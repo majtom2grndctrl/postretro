@@ -233,6 +233,58 @@ box. The reference project reimplemented point-in-brush five times.
 - Close-match suggestions on a missing key, class or texture.
 - A friction report template in `docs/` so agents record commands they wanted.
 
+### 4.9 Index and labels (tier 1, grows with each tier)
+
+Two files beside the tool's work, with different jobs. Owner idea,
+2026-11-27: a metadata file per map, rebuilt when stale, that makes the map
+queryable.
+
+**Index: derived, never committed.** Everything a query needs that costs a
+parse to learn: each object's descriptor, bounds, class, keys, group and link
+set, face planes and textures, brush vertices, and a spatial index.
+
+- Lives under `.build-caches/`, keyed by the map's path. Deleting it costs
+  speed only. Nothing that decides correctness lives in it, as for the prefab
+  index in the draft plan.
+- Stale when the map's size, modified time or content hash differs. The hash
+  decides; the timestamp only skips hashing an unchanged file. A git checkout
+  changes timestamps without changing content.
+- Every verb opens the index, rebuilds it when stale, and reads through it.
+  An edit updates it in the same transaction as the save.
+- A TrenchBroom save needs nothing from the author: the next tool run sees a
+  stale index and rebuilds.
+
+**Labels: authored, committed.** Names the map format cannot hold, in a
+sidecar beside the map. TrenchBroom drops comments and keeps no keys on
+brushes or groups, so the map cannot carry them.
+
+| Label kind | Anchored to | Use |
+|---|---|---|
+| Region | A box, or a set of boxes, in map space | `in:arrival_hall` selects by place. Recipes own a region. Rules run per region |
+| Object label | An object's geometric descriptor | `@north_door_light` survives renumbering |
+
+- Regions are not map objects, so no editor save can break them. They are
+  the durable half, and the first to build.
+- Object labels are re-anchored each time the index rebuilds: exact
+  descriptor first, then the same class and keys at the nearest position
+  within a stated distance. A label with no match or two matches is reported,
+  never guessed. The author or agent re-pins it.
+- The tool rewrites an object label itself when its own edit moves the
+  object.
+- Regions make per-room rules possible: one fog volume per room, a ceiling
+  on a room's open volume, a light budget per room.
+
+`// Proposed design`:
+
+```
+# showcase.map.labels
+[region.arrival_hall]
+box = [0, -1280, 0, 3072, 1280, 2048]
+
+[label.north_door_light]
+at = "light@1024,1169,366"
+```
+
 ## 5. Where procedure lives
 
 An in-place editor has no loops. Three homes replace the generator.
@@ -276,6 +328,8 @@ Module boundaries under `crates/tool/src/map/`. What exists: `document`,
 | Transaction | Runs operations in order, verifies, renders, saves | All above |
 | Rules | `check` findings keyed by descriptor | View, Project |
 | Project | `postretro.toml`, FGD, texture collections, prefab registry, rule data | — |
+| Index | Derived per-map cache: descriptors, bounds, spatial index; staleness by content hash | Document, View |
+| Labels | Regions and object labels; re-anchoring after an editor save | Index |
 | Front ends | Verb parsers, recipe reader, output writers | Transaction |
 
 A verb is a thin front end: parse arguments, resolve selectors, build one or
@@ -356,6 +410,9 @@ not read: the view computes vertices lazily.
   over stdin changes no operation.
 - **Other formats.** Valve 220 and Standard today. The Style layer is the
   only writer, so a third format adds a style, not a verb.
+- **Watch mode.** `map watch` rebuilds the index and runs `check` on every
+  editor save, so an author gets tool feedback without leaving TrenchBroom.
+  It reads only; the editor still does not reload files the tool writes.
 - **Compile-backed checks.** `check --compile` can call `prl-build` beside
   the tool and fold its warnings into one report. The rule interface already
   allows findings from outside.
@@ -366,7 +423,7 @@ not read: the view computes vertices lazily.
 |---|---|---|
 | 0 | Lossless document, save path, `merge-brushes` | Built |
 | 1 | Edit model of §6.2, exact geometry, Style layer | Every later verb |
-| 2 | Selectors, descriptors, `ls` `show` `get` `find` `stats` `diff`, `--json` | Agents read maps without a script |
+| 2 | Index, region labels, selectors, descriptors, `ls` `show` `get` `find` `stats` `diff`, `--json` | Agents read maps without a script |
 | 3 | `set` `unset` `add` `remove` `move` `retexture` `rename-texture`, face verbs | Light retunes and retextures in place |
 | 4 | `check` with built-in rules, project rule data, spatial queries | Project tests assert on `--json` |
 | 5 | `apply`, regions, `new` | Scripts emit recipes; generators shrink |
@@ -394,9 +451,13 @@ earlier if prefab drift hurts more than geometry.
 2. **Edit model.** Move from byte-range splices to dirty-node rendering before
    the second mutating verb. The alternative keeps splices and re-parses
    between recipe operations.
-3. **Unnamed objects.** Geometric descriptors as §4.1, or let the tool write a
-   stable id key on entities. TrenchBroom keeps custom keys on entities but
-   not on groups, and brushes carry no keys.
+3. **Unnamed objects.** Geometric descriptors as §4.1, plus the committed
+   labels sidecar of §4.9. The alternative writes a stable id key on entities;
+   TrenchBroom keeps custom keys on entities but not on groups, and brushes
+   carry no keys, so it covers less.
+8. **Labels sidecar.** A committed `<map>.labels` file beside each map, or
+   labels kept in one project file. Region labels first; object labels after
+   the re-anchoring rule is tried on real editor saves.
 4. **Recipes over generators.** Project procedure moves to scripts that emit
    recipes for one region. The alternative keeps whole-map generators and
    uses the tool only for hand-owned maps.

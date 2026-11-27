@@ -233,11 +233,10 @@ box. The reference project reimplemented point-in-brush five times.
 - Close-match suggestions on a missing key, class or texture.
 - A friction report template in `docs/` so agents record commands they wanted.
 
-### 4.9 Index and labels (tier 1, grows with each tier)
+### 4.9 Index, regions and labels (tier 1, grows with each tier)
 
-Two files beside the tool's work, with different jobs. Owner idea,
-2026-11-27: a metadata file per map, rebuilt when stale, that makes the map
-queryable.
+Owner idea, 2026-11-27: a metadata file per map, rebuilt when stale, that
+makes the map queryable. It is a cache; names themselves live in the map.
 
 **Index: derived, never committed.** Everything a query needs that costs a
 parse to learn: each object's descriptor, bounds, class, keys, group and link
@@ -254,36 +253,43 @@ set, face planes and textures, brush vertices, and a spatial index.
 - A TrenchBroom save needs nothing from the author: the next tool run sees a
   stale index and rebuilds.
 
-**Labels: authored, committed.** Names the map format cannot hold, in a
-sidecar beside the map. TrenchBroom drops comments and keeps no keys on
-brushes or groups, so the map cannot carry them.
+**Names live in the map, not beside it.** Owner direction, 2026-11-27: name
+things in TrenchBroom itself. The editor keeps custom keys on entities and
+keeps group and layer names; it drops keys on groups and layers, and brushes
+carry none. That decides where each name goes.
 
-| Label kind | Anchored to | Use |
+| Named thing | Carrier in the map | Author edits it by |
 |---|---|---|
-| Region | A box, or a set of boxes, in map space | `in:arrival_hall` selects by place. Recipes own a region. Rules run per region |
-| Object label | An object's geometric descriptor | `@north_door_light` survives renumbering |
+| Region (a room, a zone) | A `map_region` brush entity with a `name` key; its brushes are the volume | Dragging the brush; editing the key |
+| Point or brush entity | A label key on the entity | Editing the key |
+| Group, prefab instance | Group name and `_tb_id` | Renaming the group |
+| World brush, face | No carrier. Geometric descriptor, usually inside a region: `in:arrival_hall` plus bounds or normal | — |
 
-- Regions are not map objects, so no editor save can break them. They are
-  the durable half, and the first to build.
-- Object labels are re-anchored each time the index rebuilds: exact
-  descriptor first, then the same class and keys at the nearest position
-  within a stated distance. A label with no match or two matches is reported,
-  never guessed. The author or agent re-pins it.
-- The tool rewrites an object label itself when its own edit moves the
-  object.
-- Regions make per-room rules possible: one fog volume per room, a ceiling
-  on a room's open volume, a light budget per room.
+**Regions are brush entities.** The engine already has compiler-only brush
+volumes (`stream_split_volume`, `reflection_volume`). A region is one more:
+peeled before BSP, so it never shapes cells, portals or faces.
 
-`// Proposed design`:
+- Spatial, not membership: a light dropped into the room in TrenchBroom is in
+  the region with no further step. A group or a layer would need the author
+  to file every new object, and a group captures clicks on the whole room.
+- Several brushes make an L-shaped room. Regions may nest (a room inside a
+  wing) and may overlap; an object in two regions is in both.
+- Authors keep regions in their own TrenchBroom layer and hide it while
+  building.
+- `in:<region>` selects by place. Recipes own a region. Rules run per region:
+  one fog volume per room, a ceiling on a room's open volume, a light budget.
+- The compiler can use the same names: "SH demand peaks in `arrival_hall`"
+  instead of a coordinate.
+- Needs an FGD entry and a peel in the compiler's `format/` adapter. Until
+  then the tool can read regions, but a map holding them may not compile.
 
-```
-# showcase.map.labels
-[region.arrival_hall]
-box = [0, -1280, 0, 3072, 1280, 2048]
+**Layers stay free** for what the draft plan uses them for: which part of a
+map a recipe or scaffold owns, and what the author hides or locks.
 
-[label.north_door_light]
-at = "light@1024,1169,366"
-```
+**No sidecar for names.** A committed labels file beside the map was the
+first design. It is not needed once regions and labels sit in the map, and
+it would be one more file to drift. Keep it as the fallback only if the label
+key fails in the editor (owner decision 3).
 
 ## 5. Where procedure lives
 
@@ -329,7 +335,7 @@ Module boundaries under `crates/tool/src/map/`. What exists: `document`,
 | Rules | `check` findings keyed by descriptor | View, Project |
 | Project | `postretro.toml`, FGD, texture collections, prefab registry, rule data | — |
 | Index | Derived per-map cache: descriptors, bounds, spatial index; staleness by content hash | Document, View |
-| Labels | Regions and object labels; re-anchoring after an editor save | Index |
+| Names | Regions (`map_region` volumes) and entity label keys, read from the map | View, Index |
 | Front ends | Verb parsers, recipe reader, output writers | Transaction |
 
 A verb is a thin front end: parse arguments, resolve selectors, build one or
@@ -423,7 +429,7 @@ not read: the view computes vertices lazily.
 |---|---|---|
 | 0 | Lossless document, save path, `merge-brushes` | Built |
 | 1 | Edit model of §6.2, exact geometry, Style layer | Every later verb |
-| 2 | Index, region labels, selectors, descriptors, `ls` `show` `get` `find` `stats` `diff`, `--json` | Agents read maps without a script |
+| 2 | Index, regions, entity labels, selectors, descriptors, `ls` `show` `get` `find` `stats` `diff`, `--json` | Agents read maps without a script |
 | 3 | `set` `unset` `add` `remove` `move` `retexture` `rename-texture`, face verbs | Light retunes and retextures in place |
 | 4 | `check` with built-in rules, project rule data, spatial queries | Project tests assert on `--json` |
 | 5 | `apply`, regions, `new` | Scripts emit recipes; generators shrink |
@@ -451,13 +457,10 @@ earlier if prefab drift hurts more than geometry.
 2. **Edit model.** Move from byte-range splices to dirty-node rendering before
    the second mutating verb. The alternative keeps splices and re-parses
    between recipe operations.
-3. **Unnamed objects.** Geometric descriptors as §4.1, plus the committed
-   labels sidecar of §4.9. The alternative writes a stable id key on entities;
-   TrenchBroom keeps custom keys on entities but not on groups, and brushes
-   carry no keys, so it covers less.
-8. **Labels sidecar.** A committed `<map>.labels` file beside each map, or
-   labels kept in one project file. Region labels first; object labels after
-   the re-anchoring rule is tried on real editor saves.
+3. **Label key on entities.** One non-semantic key, declared for every class
+   in the FGD, distinct from the scripting `name`. To verify in TrenchBroom:
+   it survives a save on point and brush entities, and inside linked groups
+   it needs protecting or every instance shares one label.
 4. **Recipes over generators.** Project procedure moves to scripts that emit
    recipes for one region. The alternative keeps whole-map generators and
    uses the tool only for hand-owned maps.
@@ -466,3 +469,6 @@ earlier if prefab drift hurts more than geometry.
    `merge-brushes` leaves it alone.
 7. **`mirror`.** The reference library refuses it. `merge-brushes` already
    reads mirrored linked instances; writing a mirror is the open part.
+8. **`map_region` entity.** Classname, whether regions may overlap, and
+   whether the compiler reports by region name. Needs an FGD entry and a
+   compiler peel before any map carries one.

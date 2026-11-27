@@ -283,6 +283,19 @@ peeled before BSP, so it never shapes cells, portals or faces.
 - Needs an FGD entry and a peel in the compiler's `format/` adapter. Until
   then the tool can read regions, but a map holding them may not compile.
 
+**See-through volumes in the editor (requirement).** A region is useless if
+it hides the room it names. The FGD cannot change how a brush entity draws.
+TrenchBroom's game configuration can: a `tags` entry matching a classname
+with the `transparent` attribute. The engine's `sdk/TrenchBroom/GameConfig.cfg`
+has an empty `tags` section.
+
+- Ship a transparent tag for `map_region` and for every existing volume
+  class: fog, fluid, reflection, trigger, emissive and streaming-hint
+  volumes. Authors see into them today only by flying inside.
+- Each tag gives the author a View-menu toggle to hide that class.
+- A project that generates its own game config must carry the same tags.
+- Unverified until tried in TrenchBroom 2026.2 (§10).
+
 **Layers stay free** for what the draft plan uses them for: which part of a
 map a recipe or scaffold owns, and what the author hides or locks.
 
@@ -472,3 +485,22 @@ earlier if prefab drift hurts more than geometry.
 8. **`map_region` entity.** Classname, whether regions may overlap, and
    whether the compiler reports by region name. Needs an FGD entry and a
    compiler peel before any map carries one.
+
+## 10. Verify in TrenchBroom before build
+
+Owner requirement, 2026-11-27: test these in the editor before any map
+carries a region. Record the result here.
+
+- A `tags` brush entry with `"match": "classname"` and
+  `"attribs": ["transparent"]` draws those brushes see-through. Which key
+  spelling 2026.2 accepts, and whether the pattern takes wildcards
+  (`*_volume`).
+- A transparent brush entity is still selectable by clicking it.
+- Selecting an object inside a transparent volume: by click-through, by the
+  tag's View filter, or only after locking the volume's layer. Write the
+  working method into `docs/level_design.md`.
+- The tag applies to fog and reflection volumes already in a map, with no
+  edit to the map.
+- A `map_region` brush entity with a `name` key survives a save unchanged.
+- The entity label key of owner decision 3 survives a save, and behaves
+  inside a linked group as protected properties do.

@@ -63,6 +63,41 @@ Two failure modes this invariant exists to prevent:
 
 ---
 
+## Map editing
+
+> **Key invariant:** the map belongs to its author. An edit rewrites only the lines it must, and never guesses at a file it does not fully read.
+
+`postretro-tool map` edits a `.map` in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. One verb exists: `merge-brushes`.
+
+**Its own parser, not the compiler's.** The compiler's parse discards comments, spelling and order, and reads coordinates as `f32`. The tool keeps the byte range of every item and computes in `f64`. Both read the same grammar: one item per line, quotes with no escapes. A file outside it is refused with its line: brush primitives, patches, an escaped quote.
+
+**It is TrenchBroom vocabulary throughout,** as the compiler's `format/` adapter is. It shares no compiler stage and adds nothing to PRL.
+
+| Contract | Rule |
+|---|---|
+| Bytes | Untouched entities, brushes, comments, key order, number text and line endings are byte-identical. A changed brush is assembled from existing face lines; no number is reformatted. |
+| Brush comments | An entity's `// brush N` comments are renumbered when they were TrenchBroom's exact `0..n` sequence. TrenchBroom ignores them on load and rewrites them on save, so the next editor save shows no change the author did not make. Any other comment stays; a removed brush takes its own `// brush N` line and any comment inside its braces. |
+| Header | Not rewritten: no `// Generator:` line is added or changed. |
+| Save | Re-parse and verify the result, then replace the file atomically. Refuse when the file changed on disk since it was read. A symlink stays a link. |
+| Exit status | 0 done; 1 refused, or `--check` found changes; 2 bad arguments or a file that is not an editable map. |
+| Editor | TrenchBroom does not reload a file changed on disk. Authors close the map before a run and reopen it after. |
+
+### Brush merging
+
+`merge-brushes` removes brushes that exist only by accident of authoring: generated grids, walls built in segments. Fewer brushes mean fewer BSP planes, so fewer cells, portals and faces.
+
+**Rule.** Two brushes of one entity merge when a face of each lies on one plane, back to back; every other plane both have a face on carries an equal surface (texture name, axes, offsets, rotation, scales, trailing fields, numbers compared by value); and each brush lies inside the other's remaining planes. That last condition is exactly "the union is the convex solid of the remaining planes". Volume and per-face area are checked again on the result. Brushes need not be boxes. The hidden abutting faces may differ. A brush that is not a closed convex solid with a face on every plane takes no part. Merging runs to a fixpoint in file order: deterministic, and a second run changes nothing.
+
+**Scope.** Worldspawn and `func_group` only, never across entities. Every other brush entity is left alone: its brushes carry per-brush meaning (fluid, fog, trigger and mover volumes).
+
+**Linked groups.** Instances of a `_tb_linked_group_id` must stay copies of each other or TrenchBroom unlinks them. Default: skipped and counted. `--linked-groups` merges a pair only when the same pair merges the same way in every instance. Instances qualify only when each is the first under a rotation or mirror plus a translation, entity for entity and brush for brush in file order, each face on the moved plane of a face with the same texture. Every plane is checked; `_tb_transformation` is a hint, never trusted. Face order may differ between instances: TrenchBroom keeps it, generators may not, and the editor compares brushes. Nested links, and ids whose instances differ, are never merged.
+
+**Trade-off.** A lightmapped face holds four shadow-mask owner lights (§PRL section IDs, id 42). A merged face can pass more than four lights and lose a specular mask channel; the compiler warns. Merging does not avoid this.
+
+**Not built.** The rest of the `map` family: queries, key edits, selectors, prefabs, unified-diff dry runs.
+
+---
+
 ## PNG Texture Pipeline
 
 No WAD files. Textures are authored as PNGs.

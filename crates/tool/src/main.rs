@@ -14,6 +14,7 @@ mod dist;
 mod engine_trees;
 mod flag;
 mod manifest;
+mod map;
 mod mint;
 mod model_textures;
 mod mount;
@@ -56,6 +57,7 @@ fn try_main() -> Result<i32, String> {
         "mint-identity" => mint::run(rest),
         "prl-sections" => prl_sections::run(rest),
         "generate-camera-route" => camera_route::run(rest),
+        "map" => map::run(rest),
         _ => Err(format!(
             "unknown command `{}`\n\nRun `postretro-tool --help` for usage.",
             command.to_string_lossy()
@@ -90,6 +92,7 @@ USAGE:
                 [--seed <u64>] [--steps <n>] [--pitch <degrees>] [--hfov <degrees>]
                 [--walk far-point|random] [--speed <m/s>] [--turn-cap <deg/s>]
                 -o|--out <out-file>
+  postretro-tool map merge-brushes <file.map> [--check] [--linked-groups] [--json]
 
 COMMANDS:
   dist                 Assemble a runnable player distribution payload
@@ -116,6 +119,11 @@ COMMANDS:
                        decimal or hex (0x...); --pitch -89 to 89; --hfov 60
                        to 130. --walk, --speed and --turn-cap apply only to
                        --kind smoothed.
+  map                  Edit a TrenchBroom .map in place, changing only the
+                       lines an edit must; needs no project. merge-brushes
+                       merges adjacent brushes that are one convex brush and
+                       draw the same merged. `postretro-tool map --help`
+                       has the details.
 
 HELPER BINARIES:
   The tool compiles nothing. Each helper defaults to a conventional path beside

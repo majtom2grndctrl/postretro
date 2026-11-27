@@ -1,0 +1,195 @@
+//! The lossless parser: what it reads, the byte ranges it keeps, and what it
+//! refuses.
+//!
+//! See: context/lib/testing_guide.md
+
+use glam::DVec3;
+
+use super::document::{Document, SurfaceField};
+use super::test_maps::{entity, map, parse, plain, worldspawn};
+
+fn refusal(text: &str) -> (usize, String) {
+    let error = Document::parse(text.to_string()).expect_err("the map is refused");
+    (error.line, error.message)
+}
+
+#[test]
+fn a_trenchbroom_map_parses_into_entities_keys_and_brushes() {
+    let text = map(&[
+        worldspawn(&[
+            plain([0.0; 3], [64.0; 3]),
+            plain([64.0, 0.0, 0.0], [128.0, 64.0, 64.0]),
+        ]),
+        entity(1, &[("classname", "light"), ("origin", "8 8 8")], &[]),
+    ]);
+    let document = parse(&text);
+
+    assert_eq!(document.entities.len(), 2);
+    assert_eq!(document.brush_count(), 2);
+    assert_eq!(document.entities[0].classname(), "worldspawn");
+    assert_eq!(document.entities[1].property("origin"), Some("8 8 8"));
+    assert_eq!(document.entities[1].property("missing"), None);
+
+    let brush = &document.entities[0].brushes[1];
+    assert_eq!(brush.faces.len(), 6);
+    assert_eq!(brush.faces[0].points[0], DVec3::new(64.0, 0.0, 0.0));
+    assert_eq!(brush.faces[0].surface.texture, "wall");
+    let label = brush
+        .label
+        .as_ref()
+        .expect("TrenchBroom numbers each brush");
+    assert_eq!(label.number, 1);
+    assert_eq!(&text[label.line.clone()], "// brush 1\n");
+    assert_eq!(&text[label.number_span.clone()], "1");
+}
+
+#[test]
+fn every_range_covers_whole_lines_of_the_original_text() {
+    let text = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    let document = parse(&text);
+    let brush = &document.entities[0].brushes[0];
+
+    let block = &text[brush.block.clone()];
+    assert!(block.starts_with("{\n( 0 0 0 )"));
+    assert!(block.ends_with("0 1 1\n}\n"));
+    for face in &brush.faces {
+        let line = &text[face.line.clone()];
+        assert!(line.starts_with("( "), "{line:?}");
+        assert!(line.ends_with('\n'));
+        assert_eq!(line.matches('\n').count(), 1);
+    }
+}
+
+#[test]
+fn crlf_indentation_blank_lines_and_comments_stay_inside_the_ranges() {
+    let text = "// made by hand\r\n\r\n{\r\n\"classname\" \"worldspawn\"\r\n\
+                \t// a note\r\n\t{\r\n\
+                \t\t( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) wall 0 0 0 1 1\r\n\
+                \r\n\
+                \t\t// between faces\r\n\
+                \t\t( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) wall 0 0 0 1 1\r\n\
+                \t}\r\n}\r\n";
+    let document = parse(text);
+    let brush = &document.entities[0].brushes[0];
+
+    assert!(
+        brush.label.is_none(),
+        "a hand comment is not a brush number"
+    );
+    assert_eq!(brush.faces.len(), 2);
+    assert_eq!(
+        &text[brush.faces[0].line.clone()],
+        "\t\t( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) wall 0 0 0 1 1\r\n"
+    );
+    assert_eq!(&text[brush.block.clone()][..5], "\t{\r\n\t");
+    assert!(text[brush.block.clone()].ends_with("\t}\r\n"));
+    assert_eq!(document.text(), text);
+}
+
+#[test]
+fn a_brush_comment_counts_only_directly_above_the_brace() {
+    let text = "{\n\"classname\" \"worldspawn\"\n// brush 0\n\n{\n}\n// brush 7\n{\n}\n// brush x\n{\n}\n}\n";
+    let document = parse(text);
+    let labels: Vec<Option<usize>> = document.entities[0]
+        .brushes
+        .iter()
+        .map(|brush| brush.label.as_ref().map(|label| label.number))
+        .collect();
+    assert_eq!(labels, [None, Some(7), None]);
+}
+
+#[test]
+fn both_projection_dialects_and_trailing_fields_parse() {
+    let text = "{\n\"classname\" \"worldspawn\"\n{\n\
+                ( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) \"two words/wall\" [ 0 -1 0 8 ] [ 0 0 -1 0 ] 0 1 1\n\
+                ( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) wall 16 -0 0.0 1 1e0 0 128 lava\n\
+                }\n}\n";
+    let document = parse(text);
+    let faces = &document.entities[0].brushes[0].faces;
+
+    assert_eq!(faces[0].surface.texture, "two words/wall");
+    assert_eq!(faces[0].surface.fields.len(), 15);
+    assert_eq!(
+        faces[0].surface.fields[0],
+        SurfaceField::Word("[".to_string())
+    );
+    assert_eq!(faces[0].surface.fields[4], SurfaceField::Number(8.0));
+
+    let standard = &faces[1].surface.fields;
+    assert_eq!(standard.len(), 8);
+    assert_eq!(standard[6], SurfaceField::Number(128.0));
+    assert_eq!(standard[7], SurfaceField::Word("lava".to_string()));
+}
+
+#[test]
+fn surfaces_compare_numbers_by_value_and_names_exactly() {
+    let surface = |line: &str| {
+        let text = format!("{{\n\"classname\" \"worldspawn\"\n{{\n{line}\n}}\n}}\n");
+        parse(&text).entities[0].brushes[0].faces[0].surface.clone()
+    };
+    let points = "( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 )";
+    let plain = surface(&format!("{points} wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1"));
+
+    assert_eq!(
+        plain,
+        surface(&format!(
+            "{points} \"wall\" [ -0 -1.0 0 0.00 ] [ 0 0 -1 0 ] 0 1 1e0"
+        )),
+    );
+    assert_ne!(
+        plain,
+        surface(&format!("{points} Wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1"))
+    );
+    assert_ne!(
+        plain,
+        surface(&format!("{points} wall [ 0 -1 0 16 ] [ 0 0 -1 0 ] 0 1 1"))
+    );
+    assert_ne!(
+        plain,
+        surface(&format!(
+            "{points} wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0"
+        ))
+    );
+}
+
+#[test]
+fn a_value_may_span_lines() {
+    let text = "{\n\"classname\" \"worldspawn\"\n\"message\" \"first\nsecond\"\n\"after\" \"1\"\n{\n}\n}\n";
+    let document = parse(text);
+    assert_eq!(
+        document.entities[0].property("message"),
+        Some("first\nsecond")
+    );
+    assert_eq!(document.entities[0].property("after"), Some("1"));
+    assert_eq!(
+        &text[document.entities[0].brushes[0].block.clone()],
+        "{\n}\n"
+    );
+}
+
+#[test]
+fn what_the_tool_does_not_understand_is_refused_with_its_line() {
+    let (line, message) =
+        refusal("{\n\"classname\" \"worldspawn\"\n\"message\" \"say \\\"hi\\\"\"\n}\n");
+    assert_eq!(line, 3);
+    assert!(message.contains("escaped quotes"), "{message}");
+
+    let (line, message) = refusal("{\n\"classname\" \"worldspawn\"\n{\npatchDef2\n{\n}\n}\n}\n");
+    assert_eq!(line, 4);
+    assert!(message.contains("Quake 3"), "{message}");
+
+    let (line, message) = refusal("{\n{\n( 0 0 0 ) ( 0 1 0 ) ( 0 0 x ) wall 0 0 0 1 1\n}\n}\n");
+    assert_eq!(line, 3);
+    assert!(message.contains("`x` is not a number"), "{message}");
+
+    let (line, message) = refusal("{\n{\n( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) wall 0 0 0 1\n}\n}\n");
+    assert_eq!(line, 3);
+    assert!(message.contains("before its scales"), "{message}");
+
+    let (line, _) = refusal("worldspawn\n");
+    assert_eq!(line, 1);
+    let (line, _) = refusal("{\n}\n}\n");
+    assert_eq!(line, 3);
+    let (_, message) = refusal("{\n\"classname\" \"worldspawn\"\n");
+    assert!(message.contains("ends inside an entity"), "{message}");
+}

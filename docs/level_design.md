@@ -1188,6 +1188,68 @@ A **leak** is a gap in your brush hull. If you have a leak, interior rooms can v
 
 ---
 
+## Merging Brushes
+
+A wall built from many small brushes compiles to more cells, portals and faces than the same wall built from one. Maps written by a script are the usual case: a generator that lays a floor as a grid of tiles leaves hundreds of brushes where a handful would do. On one generated level of 6,741 brushes, merging left 3,931, and the compiled level had 42% fewer portals, 44% fewer cells and 24% fewer faces.
+
+`merge-brushes` joins such brushes for you, in the `.map` file itself:
+
+```bash
+bin/postretro-tool map merge-brushes <content-root>/maps/<name>.map
+```
+
+On Windows, use `bin\postretro-tool.exe`. The command needs only the map file. It prints how many brushes it merged away:
+
+```
+content/mymod/maps/arena.map: 412 brushes -> 268 (144 merged away)
+  func_group: 31
+  worldspawn: 113
+Wrote content/mymod/maps/arena.map. Reopen it in TrenchBroom before saving there.
+```
+
+**Nothing you can see changes.** Two brushes merge only when together they are exactly one convex brush, and every face they share a plane on has the same texture with the same alignment, rotation and scale. The brushes do not have to be boxes: two halves of a ramp merge as well as two halves of a wall. Where the textures differ, or the result would not be convex, the brushes stay as they are.
+
+**What it leaves alone:**
+
+- Every brush entity other than worldspawn and groups. The brushes of a `fog_volume`, `fluid_volume`, `trigger_volume` or `kinematic_mover` each mean something on their own.
+- Brushes in different entities. A brush in one group never merges with a brush in another group or in worldspawn.
+- The rest of the file. Comments, key order, the way numbers are written and line endings stay as they were. TrenchBroom's own `// brush N` comments are renumbered, as TrenchBroom itself would on its next save.
+
+**Options:**
+
+| Flag | What it does |
+|------|--------------|
+| `--check` | Change nothing. Report what would merge, and exit with status 1 if anything would. |
+| `--linked-groups` | Also merge inside linked groups. See below. |
+| `--json` | Print the report as one JSON object, for scripts. |
+
+### Working alongside TrenchBroom
+
+TrenchBroom does not notice when a map changes on disk. If the map is open while you run the command, TrenchBroom's next save puts the old brushes back. So:
+
+1. Save the map and close it in TrenchBroom.
+2. Commit it, so you can see exactly what the command changes and undo it.
+3. Run `merge-brushes`.
+4. Review the diff, then reopen the map.
+
+Running the command again on a merged map changes nothing.
+
+### Linked groups
+
+The copies of a linked group must stay identical, or TrenchBroom stops treating them as linked. By default the command skips every linked group and tells you how many brushes that left:
+
+```
+  linked groups: skipped 60 brushes under 3 link ids; --linked-groups would merge away 40
+```
+
+With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart, and linked groups inside other linked groups, are reported and left alone.
+
+### Shadow masks on merged faces
+
+Each lit face can hold precise shadows for the highlights of up to four lights. Merging makes faces larger, so a merged face can fall within reach of more than four. The compiler then warns that a light `lost its specular mask channel` on that face: that light then casts no highlight on that face. On the level measured above, merging added two such warnings. If you see one where it matters, split that brush again in TrenchBroom, or shorten a light's `_falloff_range`.
+
+---
+
 ## Compilation Errors
 
 | Error | Cause | Fix |

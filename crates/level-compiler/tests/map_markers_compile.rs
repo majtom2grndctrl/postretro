@@ -1,11 +1,16 @@
 //! The map-tooling markers `map_region` and `map_note` are dropped by the
-//! compiler: a map carrying them compiles to the bytes of the same map
-//! without them.
-//! See: context/lib/build_pipeline.md §Custom FGD
+//! compiler: they add nothing to the PRL. A marker is still an entity in the
+//! file, so it moves the source index of each entity after it.
+//! See: context/lib/build_pipeline.md §Compiler pipeline step 1
 
 mod prl_build_support;
 
+use std::collections::BTreeMap;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
+
+use postretro_level_format::teleporters::TeleportersSection;
+use postretro_level_format::{SectionId, read_container, read_section_data};
 
 use prl_build_support::{fixture_dir, prl_build};
 
@@ -96,6 +101,36 @@ fn markers() -> Vec<String> {
     ]
 }
 
+/// A teleporter in the west room and its destination in the east room. Its
+/// record and its companion entity both carry its entity index.
+fn teleporter() -> Vec<String> {
+    vec![
+        format!(
+            "{{\n\"classname\" \"trigger_teleport\"\n\"target\" \"out\"\n{}\n}}",
+            box_brush([-200, 64, 0], [-168, 112, 64], TEXTURE)
+        ),
+        "{\n\"classname\" \"teleport_destination\"\n\"name\" \"out\"\n\
+         \"origin\" \"128 64 32\"\n\"angles\" \"0 0 0\"\n}"
+            .to_string(),
+    ]
+}
+
+/// Every section payload of a compiled PRL, keyed by section id.
+fn sections(prl: &[u8]) -> BTreeMap<u32, Vec<u8>> {
+    let mut cursor = Cursor::new(prl);
+    let metadata = read_container(&mut cursor).expect("read PRL container");
+    metadata
+        .sections
+        .iter()
+        .map(|entry| {
+            let payload = read_section_data(&mut cursor, &metadata, entry.section_id)
+                .expect("read section")
+                .expect("listed section present");
+            (entry.section_id, payload)
+        })
+        .collect()
+}
+
 fn map_text(entities: &[Vec<String>]) -> String {
     let mut all = vec![worldspawn()];
     all.extend(entities.iter().flatten().cloned());
@@ -160,4 +195,47 @@ fn leading_markers_compile_to_the_same_bytes() {
     let without = compile(&dir, "plain", &map_text(&[gameplay()]));
     let with = compile(&dir, "marked", &map_text(&[markers(), gameplay()]));
     assert!(with == without, "markers changed the compiled level");
+}
+
+// Markers ahead of a teleporter move its source index, as any entity placed
+// there would: the record in Teleporters and the companion entity's key name
+// the new index, and nothing else in the level changes.
+#[test]
+fn markers_ahead_of_a_teleporter_move_only_its_source_index() {
+    let dir = fixture_dir("teleporter");
+    let without = sections(&compile(
+        &dir,
+        "plain",
+        &map_text(&[gameplay(), teleporter()]),
+    ));
+    let with = sections(&compile(
+        &dir,
+        "marked",
+        &map_text(&[gameplay(), markers(), teleporter()]),
+    ));
+
+    let changed: Vec<u32> = without
+        .keys()
+        .chain(with.keys())
+        .filter(|id| without.get(id) != with.get(id))
+        .copied()
+        .collect::<std::collections::BTreeSet<u32>>()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        changed,
+        [SectionId::MapEntity as u32, SectionId::Teleporters as u32]
+    );
+
+    let records = |sections: &BTreeMap<u32, Vec<u8>>| {
+        TeleportersSection::from_bytes(&sections[&(SectionId::Teleporters as u32)])
+            .expect("Teleporters decodes")
+            .teleporters
+    };
+    let (plain, mut marked) = (records(&without), records(&with));
+    assert_eq!(plain.len(), 1);
+    let shift = u32::try_from(markers().len()).unwrap();
+    assert_eq!(marked[0].source_entity, plain[0].source_entity + shift);
+    marked[0].source_entity = plain[0].source_entity;
+    assert_eq!(marked, plain, "only the source index differs");
 }

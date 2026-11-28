@@ -906,7 +906,8 @@
 //
 // `map_region` names the space its brushes enclose; several brushes make one
 // region, and regions may overlap world brushwork and each other. `locked`
-// marks a region as the author's alone.
+// marks a region as the author's alone: map tooling is to leave everything
+// inside it untouched.
 @SolidClass
     color(120 220 160)
     = map_region : "Named region for map tooling (brush)"
@@ -915,7 +916,7 @@
     locked(choices) : "Locked" : 0 =
     [
         0 : "No"
-        1 : "Yes (tools refuse every edit inside)"
+        1 : "Yes (map tooling leaves this region alone)"
     ]
 ]
 

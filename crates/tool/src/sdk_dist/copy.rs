@@ -1,0 +1,595 @@
+//! The one copy every engine-owned tree takes into an SDK bundle, and the rule
+//! for what it leaves behind.
+//!
+//! A bundle built from a working checkout must match one built from a fresh
+//! clone. The trees ship verbatim, so whatever a developer's machine grew inside
+//! them — a nested cargo `target/`, Python bytecode, editor backups — would ship
+//! too. Two rules keep it out:
+//!
+//! - **Structural, always.** A directory tagged as a cache (`CACHEDIR.TAG`, which
+//!   cargo writes into every target directory) and a short list of names that are
+//!   never source. This holds wherever the install root is, a bundle or a source
+//!   archive included.
+//! - **Git's ignore rules, when the install root is a git work tree.** Untracked
+//!   paths git ignores are skipped, so a new ignore rule needs no mirror here.
+//!   Git is consulted, never required: no work tree or no `git` means the
+//!   structural rule alone.
+//!
+//! See: context/lib/build_pipeline.md §Distribution packaging (§SDK bundle)
+
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The file that tags a directory as a cache, and the signature its content
+/// must start with (the Cache Directory Tagging Specification). Cargo writes
+/// one into every target directory.
+const CACHE_TAG_NAME: &str = "CACHEDIR.TAG";
+pub(super) const CACHE_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+
+/// What the copy leaves out beyond the fixed name rules: the untracked paths
+/// git ignores under the install root, when git can say.
+#[derive(Debug, Default)]
+pub(super) struct BundleFilter {
+    git_ignored: BTreeSet<PathBuf>,
+}
+
+impl BundleFilter {
+    /// Build the filter for the engine-owned `trees` under `install_root`.
+    ///
+    /// Git is asked only when the install root is itself the top of a work
+    /// tree. An install that merely sits inside one — a bundle under a
+    /// checkout's ignored `dist/` — would have every file reported ignored.
+    pub(super) fn for_install(install_root: &Path, trees: &[&str]) -> Self {
+        if !install_root.join(".git").exists() {
+            println!("  the install is not a git checkout; excluding caches and junk by name only");
+            return Self::default();
+        }
+        match git_ignored_paths(install_root, trees) {
+            Some(git_ignored) => {
+                println!(
+                    "  excluding {} git-ignored paths under the install's engine-owned trees",
+                    git_ignored.len()
+                );
+                Self { git_ignored }
+            }
+            None => {
+                println!(
+                    "  git could not list ignored paths; excluding caches and junk by name only"
+                );
+                Self::default()
+            }
+        }
+    }
+
+    /// Whether `source_path`, an entry named `name` inside a directory named
+    /// `parent_name`, must not enter the bundle. This is the single decision
+    /// point for every engine-owned tree and the starter.
+    fn skips(
+        &self,
+        source_path: &Path,
+        name: &str,
+        parent_name: Option<&str>,
+        is_dir: bool,
+        skip_stale_outputs: bool,
+    ) -> bool {
+        should_skip_bundle_entry(name, parent_name, skip_stale_outputs)
+            || self.git_ignored.contains(source_path)
+            || (is_dir && is_tagged_cache_dir(source_path))
+    }
+}
+
+/// The untracked, ignored paths under `trees`, joined onto `install_root`.
+/// `None` when git is missing or refuses.
+fn git_ignored_paths(install_root: &Path, trees: &[&str]) -> Option<BTreeSet<PathBuf>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(install_root)
+        .args([
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+            "--",
+        ])
+        .args(trees)
+        // A caller's repository overrides would answer for some other tree.
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let listing = String::from_utf8(output.stdout).ok()?;
+    Some(
+        listing
+            .split('\0')
+            .map(|path| path.trim_end_matches('/'))
+            .filter(|path| !path.is_empty())
+            .map(|path| install_root.join(path))
+            .collect(),
+    )
+}
+
+/// Whether `directory` carries a valid cache tag. The signature is checked, as
+/// the specification requires, so a file that merely has the name tags nothing.
+pub(super) fn is_tagged_cache_dir(directory: &Path) -> bool {
+    let Ok(file) = fs::File::open(directory.join(CACHE_TAG_NAME)) else {
+        return false;
+    };
+    let mut signature = Vec::with_capacity(CACHE_TAG_SIGNATURE.len());
+    file.take(CACHE_TAG_SIGNATURE.len() as u64)
+        .read_to_end(&mut signature)
+        .is_ok_and(|_| signature == CACHE_TAG_SIGNATURE)
+}
+
+/// Copy a directory tree into the bundle, leaving out what `filter` and the
+/// fixed name rules exclude. When `skip_stale_outputs` is set (the starter tree),
+/// stale committed generated `.prl`/`.js` build outputs are also dropped.
+pub(super) fn copy_bundle_tree(
+    source: &Path,
+    destination: &Path,
+    filter: &BundleFilter,
+    skip_stale_outputs: bool,
+) -> Result<usize, String> {
+    let source_parent = source.file_name().and_then(OsStr::to_str);
+    copy_bundle_tree_inner(
+        source,
+        destination,
+        filter,
+        source_parent,
+        skip_stale_outputs,
+    )
+}
+
+fn copy_bundle_tree_inner(
+    source: &Path,
+    destination: &Path,
+    filter: &BundleFilter,
+    parent_name: Option<&str>,
+    skip_stale_outputs: bool,
+) -> Result<usize, String> {
+    fs::create_dir_all(destination).map_err(|error| {
+        format!(
+            "sdk-dist stage 5: create destination tree {}: {error}",
+            destination.display()
+        )
+    })?;
+    let entries = fs::read_dir(source).map_err(|error| {
+        format!(
+            "sdk-dist stage 5: read source tree {}: {error}",
+            source.display()
+        )
+    })?;
+
+    let mut copied = 0;
+    for entry in entries {
+        let entry =
+            entry.map_err(|error| format!("sdk-dist stage 5: read source tree entry: {error}"))?;
+        let source_path = entry.path();
+        let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
+            return Err(format!(
+                "sdk-dist stage 5: source tree entry {} is not valid UTF-8",
+                source_path.display()
+            ));
+        };
+        let file_type = entry.file_type().map_err(|error| {
+            format!(
+                "sdk-dist stage 5: inspect source tree entry {}: {error}",
+                source_path.display()
+            )
+        })?;
+        if filter.skips(
+            &source_path,
+            &name,
+            parent_name,
+            file_type.is_dir(),
+            skip_stale_outputs,
+        ) {
+            continue;
+        }
+
+        let destination_path = destination.join(&name);
+        if file_type.is_dir() {
+            copied += copy_bundle_tree_inner(
+                &source_path,
+                &destination_path,
+                filter,
+                Some(name.as_str()),
+                skip_stale_outputs,
+            )?;
+        } else if file_type.is_file() {
+            fs::copy(&source_path, &destination_path).map_err(|error| {
+                format!(
+                    "sdk-dist stage 5: copy {} to {}: {error}",
+                    source_path.display(),
+                    destination_path.display()
+                )
+            })?;
+            copied += 1;
+        } else {
+            return Err(format!(
+                "sdk-dist stage 5: refuse non-regular source tree entry {}",
+                source_path.display()
+            ));
+        }
+    }
+    Ok(copied)
+}
+
+/// Return whether a tree entry's name alone keeps it out of the SDK bundle.
+///
+/// Always drops junk ([`is_bundle_junk`]), build caches, `maps/autosave/`, any
+/// `.git*` entry, and compiler scratch a killed bake left behind. When
+/// `skip_stale_outputs` is set (the starter tree), also drops committed
+/// generated `.prl`/`.js`: stage 2 supplies the fresh `.js`, and the bundle
+/// ships no `.prl`.
+fn should_skip_bundle_entry(
+    name: &str,
+    parent_name: Option<&str>,
+    skip_stale_outputs: bool,
+) -> bool {
+    if name == ".build-caches"
+        || name.starts_with(".git")
+        || is_bundle_junk(name)
+        || crate::dist::payload::is_build_scratch(name)
+    {
+        return true;
+    }
+    if name == "autosave" && parent_name == Some("maps") {
+        return true;
+    }
+    if skip_stale_outputs
+        && matches!(
+            Path::new(name).extension().and_then(OsStr::to_str),
+            Some("prl" | "js")
+        )
+    {
+        return true;
+    }
+    false
+}
+
+/// Names that are never source, whatever tree they turn up in: interpreter and
+/// package-manager output, OS folder metadata, and editor or merge backups.
+/// The sweep refuses the same names, so a second copy path cannot ship them.
+pub(super) fn is_bundle_junk(name: &str) -> bool {
+    matches!(
+        name,
+        ".DS_Store" | "Thumbs.db" | "__pycache__" | "node_modules" | ".venv"
+    ) || name.ends_with('~')
+        || name.ends_with(".rs.bk")
+        || matches!(
+            Path::new(name).extension().and_then(OsStr::to_str),
+            Some("pyc" | "orig" | "swp")
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[test]
+    fn skip_predicate_drops_caches_vcs_and_os_junk_in_both_modes() {
+        for skip_stale in [false, true] {
+            for name in [
+                ".build-caches",
+                ".DS_Store",
+                ".git",
+                ".gitignore",
+                ".gitkeep",
+                ".gitattributes",
+            ] {
+                assert!(
+                    should_skip_bundle_entry(name, None, skip_stale),
+                    "{name} (skip_stale={skip_stale})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn skip_predicate_scopes_autosave_to_the_maps_parent() {
+        assert!(should_skip_bundle_entry("autosave", Some("maps"), false));
+        assert!(!should_skip_bundle_entry(
+            "autosave",
+            Some("scripts"),
+            false
+        ));
+        assert!(!should_skip_bundle_entry("autosave", None, false));
+    }
+
+    #[test]
+    fn skip_predicate_keeps_sources_and_assets_in_both_modes() {
+        for skip_stale in [false, true] {
+            for name in [
+                "start-script.ts",
+                "start-script.luau",
+                "README.md",
+                "texture.png",
+                "scene.gltf",
+                "data.json",
+            ] {
+                assert!(
+                    !should_skip_bundle_entry(name, Some("maps"), skip_stale),
+                    "{name} (skip_stale={skip_stale})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn skip_predicate_drops_stale_build_outputs_only_for_the_starter_tree() {
+        for name in ["arena.prl", "start-script.js"] {
+            assert!(
+                should_skip_bundle_entry(name, Some("maps"), true),
+                "{name} dropped for the starter tree"
+            );
+            assert!(
+                !should_skip_bundle_entry(name, Some("maps"), false),
+                "{name} kept for a verbatim tree"
+            );
+        }
+    }
+
+    /// Compiler scratch a killed bake left behind is not a source, in either
+    /// copy mode.
+    #[test]
+    fn skip_predicate_drops_build_scratch_in_both_modes() {
+        for skip_stale in [false, true] {
+            for name in [
+                ".arena.prl.pack-a1B2c3.tmp",
+                ".arena.prl.cluster-sh-XyZ09.spool",
+                "wall_n.prm.tmp.4812",
+            ] {
+                assert!(
+                    should_skip_bundle_entry(name, Some("maps"), skip_stale),
+                    "{name} (skip_stale={skip_stale})"
+                );
+            }
+        }
+    }
+
+    /// Junk is recognised by name wherever it sits, and nothing a tree ships
+    /// on purpose is caught with it.
+    #[test]
+    fn junk_names_are_dropped_and_sources_are_kept() {
+        for name in [
+            ".DS_Store",
+            "Thumbs.db",
+            "__pycache__",
+            "node_modules",
+            ".venv",
+            "gen_normal.cpython-314.pyc",
+            "README.md~",
+            "main.rs.bk",
+            "merge.orig",
+            ".notes.md.swp",
+        ] {
+            assert!(is_bundle_junk(name), "{name}");
+            assert!(
+                should_skip_bundle_entry(name, Some("tools"), false),
+                "{name}"
+            );
+        }
+        for name in [
+            "target",
+            "Cargo.lock",
+            "gen_normal.py",
+            "requirements.txt",
+            "main.rs",
+            "postretro.d.ts",
+            "origin.png",
+        ] {
+            assert!(!is_bundle_junk(name), "{name}");
+        }
+    }
+
+    fn unique_temp_dir() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time follows Unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "postretro_sdk_copy_{}_{}_{}",
+            std::process::id(),
+            unique,
+            sequence
+        ));
+        fs::create_dir_all(&path).expect("temporary tree created");
+        path
+    }
+
+    fn write(root: &Path, relative: &str, contents: &[u8]) {
+        let path = root.join(relative);
+        fs::create_dir_all(path.parent().expect("file has a parent")).expect("parent created");
+        fs::write(path, contents).expect("file written");
+    }
+
+    /// Every file under `root`, keyed by its `/`-separated relative path.
+    fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
+        fn walk(root: &Path, directory: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+            for entry in fs::read_dir(directory).expect("directory reads") {
+                let path = entry.expect("entry reads").path();
+                if path.is_dir() {
+                    walk(root, &path, files);
+                } else {
+                    let relative = path.strip_prefix(root).expect("path is under root");
+                    let key: Vec<_> = relative
+                        .components()
+                        .map(|component| component.as_os_str().to_string_lossy())
+                        .collect();
+                    files.insert(key.join("/"), fs::read(&path).expect("file reads"));
+                }
+            }
+        }
+        let mut files = BTreeMap::new();
+        walk(root, root, &mut files);
+        files
+    }
+
+    fn valid_cache_tag() -> Vec<u8> {
+        let mut tag = CACHE_TAG_SIGNATURE.to_vec();
+        tag.extend_from_slice(b"\n# This file is a cache directory tag created by cargo.\n");
+        tag
+    }
+
+    /// The defect: `tools/` carried a nested cargo target directory into the
+    /// bundle. The tree here holds one, plus every other excluded kind; the copy
+    /// must drop exactly those and reproduce the rest byte for byte. No git is
+    /// involved, so this is the rule a bundle or source archive gets.
+    #[test]
+    fn an_engine_owned_tree_copies_without_caches_and_junk_and_is_otherwise_identical() {
+        let root = unique_temp_dir();
+        let source = root.join("install").join("tools");
+        let kept: [(&str, &[u8]); 9] = [
+            ("README.md", b"# tools\n"),
+            ("gen_normal.py", b"print('normal')\n"),
+            ("tests/fixtures/pixel.bin", &[0, 159, 146, 150, 255]),
+            ("texture-tool/Cargo.toml", b"[package]\n"),
+            ("texture-tool/Cargo.lock", b"version = 4\n"),
+            ("texture-tool/src/main.rs", b"fn main() {}\n"),
+            // A directory merely *named* `target` is source until it is tagged.
+            ("render/target/README.md", b"render targets\n"),
+            // A tag without the signature tags nothing.
+            ("render/untagged/CACHEDIR.TAG", b"not a signature\n"),
+            ("render/untagged/keep.txt", b"kept\n"),
+        ];
+        for (relative, contents) in kept {
+            write(&source, relative, contents);
+        }
+        for (relative, contents) in [
+            ("texture-tool/target/CACHEDIR.TAG", valid_cache_tag()),
+            ("texture-tool/target/.rustc_info.json", b"{}".to_vec()),
+            ("texture-tool/target/debug/deps/libimage.rlib", vec![1; 64]),
+            ("__pycache__/gen_normal.cpython-314.pyc", vec![2; 16]),
+            ("tests/__pycache__/test.cpython-314.pyc", vec![2; 16]),
+            ("stray.pyc", vec![2; 4]),
+            ("node_modules/left-pad/index.js", b"junk".to_vec()),
+            (".venv/pyvenv.cfg", b"home = /usr/bin\n".to_vec()),
+            (".pytest_cache/CACHEDIR.TAG", valid_cache_tag()),
+            (".pytest_cache/v/cache/lastfailed", b"{}".to_vec()),
+            (".DS_Store", vec![0; 8]),
+            ("tests/.DS_Store", vec![0; 8]),
+            ("Thumbs.db", vec![0; 8]),
+            ("README.md~", b"backup".to_vec()),
+            ("gen_normal.py.orig", b"merge leftover".to_vec()),
+            (".gen_normal.py.swp", b"swap".to_vec()),
+            ("texture-tool/src/main.rs.bk", b"rustfmt backup".to_vec()),
+            (".gitignore", b"target\n".to_vec()),
+        ] {
+            write(&source, relative, &contents);
+        }
+
+        let destination = root.join("bundle").join("tools");
+        let copied = copy_bundle_tree(&source, &destination, &BundleFilter::default(), false)
+            .expect("the tree copies");
+
+        let expected: BTreeMap<String, Vec<u8>> = kept
+            .iter()
+            .map(|(relative, contents)| (relative.to_string(), contents.to_vec()))
+            .collect();
+        assert_eq!(snapshot(&destination), expected);
+        assert_eq!(copied, expected.len());
+        assert!(
+            !destination.join("texture-tool").join("target").exists(),
+            "not even the empty directory ships"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn git(root: &Path, args: &[&str]) -> bool {
+        Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+
+    /// In a checkout, git's own ignore rules decide — so a rule added to
+    /// `.gitignore` needs no mirror in this module. Only *untracked* ignored
+    /// paths go: a file committed despite matching a pattern is source.
+    #[test]
+    fn a_git_checkout_install_also_drops_what_git_ignores() {
+        let root = unique_temp_dir();
+        let install = root.join("install");
+        fs::create_dir_all(&install).expect("install created");
+        if !git(&install, &["init", "--quiet"]) {
+            eprintln!("skipped: git is not available");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        write(&install, ".gitignore", b"local-bin/\n*.gen\n");
+        write(&install, "tools/gen_normal.py", b"tracked\n");
+        write(&install, "tools/untracked_new.py", b"work in progress\n");
+        write(
+            &install,
+            "tools/committed.gen",
+            b"committed despite the pattern\n",
+        );
+        write(&install, "tools/local-bin/agent-helper", b"local binary");
+        write(&install, "tools/nested/out.gen", b"generated");
+        write(&install, "tools/nested/kept.txt", b"kept\n");
+        assert!(git(&install, &["add", "tools/gen_normal.py"]));
+        assert!(git(&install, &["add", "--force", "tools/committed.gen"]));
+
+        let filter = BundleFilter::for_install(&install, &["tools"]);
+        let destination = root.join("bundle").join("tools");
+        copy_bundle_tree(&install.join("tools"), &destination, &filter, false)
+            .expect("the tree copies");
+
+        let shipped: Vec<String> = snapshot(&destination).into_keys().collect();
+        assert_eq!(
+            shipped,
+            [
+                "committed.gen",
+                "gen_normal.py",
+                "nested/kept.txt",
+                "untracked_new.py"
+            ]
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A bundle under a checkout's ignored `dist/` is an install git would call
+    /// wholly ignored. It is not the top of a work tree, so git is not asked and
+    /// its trees copy whole.
+    #[test]
+    fn an_install_inside_another_repositorys_ignored_directory_copies_whole() {
+        let root = unique_temp_dir();
+        let checkout = root.join("checkout");
+        fs::create_dir_all(&checkout).expect("checkout created");
+        if !git(&checkout, &["init", "--quiet"]) {
+            eprintln!("skipped: git is not available");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        write(&checkout, ".gitignore", b"/dist/\n");
+        let install = checkout.join("dist").join("postretro-sdk");
+        write(&install, "tools/gen_normal.py", b"shipped\n");
+
+        let filter = BundleFilter::for_install(&install, &["tools"]);
+        let destination = root.join("bundle").join("tools");
+        let copied = copy_bundle_tree(&install.join("tools"), &destination, &filter, false)
+            .expect("the tree copies");
+
+        assert_eq!(copied, 1);
+        assert!(destination.join("gen_normal.py").is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+}

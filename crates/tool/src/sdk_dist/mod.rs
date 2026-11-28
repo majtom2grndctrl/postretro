@@ -34,6 +34,7 @@ use crate::dist::resolve::guard_payload_root;
 use crate::project::Project;
 
 mod assemble;
+mod copy;
 mod readme;
 
 use assemble::{BundleBinaries, sweep_sdk_bundle};

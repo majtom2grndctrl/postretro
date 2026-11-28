@@ -517,6 +517,15 @@ return: TrenchBroom does not reload a file changed on disk
 (`build_pipeline.md` §Map editing), and the draft plan records that its next
 save overwrites the tool's edit. The author closes the map before a run and
 reopens it after. The editor gives no warning before that overwrite (§10).
+The tool cannot prevent the loss; it makes it loud:
+
+- **Warn before a write while TrenchBroom runs.** The editor holds no lock,
+  so the tool cannot tell which map is open. A warning, never a refusal: the
+  author often has another map open.
+- **Report a lost write on the next run.** The tool records the content hash
+  of each file it writes, beside the index. A later run that finds the file
+  changed and the last edit gone says so and prints the lost edit as
+  `changes` would. The record is advisory; deleting it loses only the report.
 
 ### 6.5 Linked sets are one policy
 

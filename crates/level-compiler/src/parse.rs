@@ -42,6 +42,9 @@ mod environment_volumes;
 mod fog_volumes;
 #[path = "parse/ghost_links.rs"]
 mod ghost_links;
+#[cfg(test)]
+#[path = "parse/map_marker_tests.rs"]
+mod map_marker_tests;
 #[path = "parse/map_source.rs"]
 mod map_source;
 #[path = "parse/player_starts.rs"]
@@ -1264,6 +1267,15 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 .map(|v| v.len())
                 .unwrap_or(0);
             entity_brushes_summary.push((classname.clone(), brush_count));
+        }
+
+        // Map-tooling markers carry nothing the compiler reads. Dropped before
+        // any branch can see their keys or brushes: a `map_region`'s brushes
+        // never join the world set, and a `map_note` never becomes a runtime
+        // entity. Each still holds its entity index, so a later entity's
+        // diagnostics name its position in the source file.
+        if quake_map::is_map_marker_classname(&classname) {
+            continue;
         }
 
         // Lights: translate the property bag into a canonical `MapLight`.

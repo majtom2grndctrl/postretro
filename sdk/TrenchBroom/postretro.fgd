@@ -900,6 +900,35 @@
     _tags(string) : "Script tags (whitespace-delimited)" : ""
 ]
 
+// Map-tooling markers. The compiler ignores both: neither renders, collides,
+// lights, shapes cells or reaches the compiled level. Map tooling reads them
+// from the .map file.
+//
+// `map_region` names the space its brushes enclose; several brushes make one
+// region, and regions may overlap world brushwork and each other. `locked`
+// marks a region as the author's alone.
+@SolidClass
+    color(120 220 160)
+    = map_region : "Named region for map tooling (brush)"
+[
+    name(string) : "Region name" : ""
+    locked(choices) : "Locked" : 0 =
+    [
+        0 : "No"
+        1 : "Yes (tools refuse every edit inside)"
+    ]
+]
+
+// A note left where a change belongs, for tools and agents to read.
+@PointClass
+    color(120 220 160)
+    size(-4 -4 -4, 4 4 4)
+    = map_note : "Note for tools and agents"
+[
+    origin(origin)
+    text(string) : "Note text" : ""
+]
+
 // Compiler-only brush region that overrides lightmap texel density for surfaces
 // whose first face vertex falls inside its world-space AABB. Values below 1.0
 // make those charts coarser; values above 1.0 make them finer. Overlapping

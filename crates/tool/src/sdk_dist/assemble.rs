@@ -7,10 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::binaries::binary_name;
-use crate::dist::payload::replace_payload_root;
+use crate::dist::payload::{is_junk_name, replace_payload_root};
 use crate::dist::resolve::guard_payload_root;
 use crate::project::MARKER_FILE;
 
+use super::copy::{BundleFilter, copy_bundle_tree, is_tagged_cache_dir};
 use super::readme::{render_bundle_manifest, render_readme};
 use super::{
     BIN_DIR, RELEASE_ENGINE_STEM, SDK_BUNDLE_NAME, STARTER_MOD, STARTER_TEMPLATE, TSCONFIG_TEMPLATE,
@@ -71,19 +72,24 @@ pub(super) fn assemble_bundle(
         ));
     }
 
+    // Built before the delete, like the checks above. One listing covers every
+    // tree and the starter, which lives under `sdk/`.
+    let filter = BundleFilter::for_install(target.install_root, &crate::engine_trees::BUNDLE_TREES);
+
     // The bundle bakes no levels, so the completion marker lists none: its
     // status line alone records that assembly has not finished.
     replace_payload_root(target.output_root, target.bundle_root, SDK_BUNDLE_NAME, &[])?;
 
     install_binaries(target.bundle_root, binaries)?;
 
-    // These trees ship verbatim: they are not mod source, so no stale-output drop.
-    // All four are engine-owned, so all four come from the install and never from
-    // the project — a developer's content repository carries none of them, and a
-    // project that happens to have a directory of the same name does not get to
-    // stand in for the engine's.
+    // These trees ship as the working tree holds them, minus caches, junk and
+    // git-ignored paths (`copy.rs`): they are not mod source, so no stale-output
+    // drop. All four are engine-owned, so all four come from the install
+    // and never from the project — a developer's content repository carries none
+    // of them, and a project that happens to have a directory of the same name
+    // does not get to stand in for the engine's.
     for (name, tree) in &trees {
-        let copied = copy_bundle_tree(tree, &target.bundle_root.join(name), false)?;
+        let copied = copy_bundle_tree(tree, &target.bundle_root.join(name), &filter, false)?;
         println!("  copied {copied} files from {name}/ ({})", tree.display());
     }
 
@@ -92,7 +98,7 @@ pub(super) fn assemble_bundle(
     // A stale `.js` committed beside the template is dropped in favour of the
     // one stage 2 just compiled.
     let mod_root = starter_mod_root(target.bundle_root);
-    let copied = copy_bundle_tree(&starter, &mod_root, true)?;
+    let copied = copy_bundle_tree(&starter, &mod_root, &filter, true)?;
     println!(
         "  copied {copied} starter files into content/{STARTER_MOD} ({})",
         starter.display()
@@ -178,117 +184,6 @@ fn write_bundle_file(bundle_root: &Path, name: &str, contents: &str) -> Result<(
         .map_err(|error| format!("sdk-dist stage 5: write {}: {error}", path.display()))
 }
 
-/// Copy a directory tree into the bundle, skipping build caches, autosaves, VCS
-/// metadata, and OS junk. When `skip_stale_outputs` is set (the starter tree), stale
-/// committed generated `.prl`/`.js` build outputs are also dropped.
-fn copy_bundle_tree(
-    source: &Path,
-    destination: &Path,
-    skip_stale_outputs: bool,
-) -> Result<usize, String> {
-    let source_parent = source.file_name().and_then(OsStr::to_str);
-    copy_bundle_tree_inner(source, destination, source_parent, skip_stale_outputs)
-}
-
-fn copy_bundle_tree_inner(
-    source: &Path,
-    destination: &Path,
-    parent_name: Option<&str>,
-    skip_stale_outputs: bool,
-) -> Result<usize, String> {
-    fs::create_dir_all(destination).map_err(|error| {
-        format!(
-            "sdk-dist stage 5: create destination tree {}: {error}",
-            destination.display()
-        )
-    })?;
-    let entries = fs::read_dir(source).map_err(|error| {
-        format!(
-            "sdk-dist stage 5: read source tree {}: {error}",
-            source.display()
-        )
-    })?;
-
-    let mut copied = 0;
-    for entry in entries {
-        let entry =
-            entry.map_err(|error| format!("sdk-dist stage 5: read source tree entry: {error}"))?;
-        let source_path = entry.path();
-        let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
-            return Err(format!(
-                "sdk-dist stage 5: source tree entry {} is not valid UTF-8",
-                source_path.display()
-            ));
-        };
-        if should_skip_bundle_entry(&name, parent_name, skip_stale_outputs) {
-            continue;
-        }
-
-        let destination_path = destination.join(&name);
-        let file_type = entry.file_type().map_err(|error| {
-            format!(
-                "sdk-dist stage 5: inspect source tree entry {}: {error}",
-                source_path.display()
-            )
-        })?;
-        if file_type.is_dir() {
-            copied += copy_bundle_tree_inner(
-                &source_path,
-                &destination_path,
-                Some(name.as_str()),
-                skip_stale_outputs,
-            )?;
-        } else if file_type.is_file() {
-            fs::copy(&source_path, &destination_path).map_err(|error| {
-                format!(
-                    "sdk-dist stage 5: copy {} to {}: {error}",
-                    source_path.display(),
-                    destination_path.display()
-                )
-            })?;
-            copied += 1;
-        } else {
-            return Err(format!(
-                "sdk-dist stage 5: refuse non-regular source tree entry {}",
-                source_path.display()
-            ));
-        }
-    }
-    Ok(copied)
-}
-
-/// Return whether a tree entry must not enter the SDK bundle.
-///
-/// Always drops build caches, `maps/autosave/`, any `.git*` entry, `.DS_Store`,
-/// and compiler scratch a killed bake left behind. When `skip_stale_outputs` is
-/// set (the starter tree), also drops committed generated `.prl`/`.js`: stage 2
-/// supplies the fresh `.js`, and the bundle ships no `.prl`.
-fn should_skip_bundle_entry(
-    name: &str,
-    parent_name: Option<&str>,
-    skip_stale_outputs: bool,
-) -> bool {
-    if name == ".build-caches"
-        || name == ".DS_Store"
-        || name.starts_with(".git")
-        || crate::dist::payload::is_build_scratch(name)
-    {
-        return true;
-    }
-    if name == "autosave" && parent_name == Some("maps") {
-        return true;
-    }
-    if skip_stale_outputs
-        && matches!(
-            Path::new(name).extension().and_then(OsStr::to_str),
-            Some("prl" | "js")
-        )
-    {
-        return true;
-    }
-    false
-}
-
 /// Completion check for the bundle. It confirms the required entries exist —
 /// the engines, the compilers, the tool, the project marker, every engine-owned
 /// tree (`sdk/`, `docs/`, `tools/`, and each `core/` subtree in its own right),
@@ -349,8 +244,9 @@ pub(super) fn sweep_sdk_bundle(bundle_root: &Path) -> Result<(), String> {
     }
 
     refuse_game_content(bundle_root)?;
-    // Publication locks and compiler scratch are build scaffolding rather than
-    // content; refusing them keeps a later change from quietly shipping them.
+    // Publication locks, compiler scratch, cache directories and junk are build
+    // scaffolding rather than content; refusing them keeps a later change from
+    // quietly shipping them.
     refuse_build_scaffolding(bundle_root)
 }
 
@@ -386,12 +282,23 @@ fn refuse_build_scaffolding(directory: &Path) -> Result<(), String> {
     {
         let entry = entry.map_err(|error| format!("sdk-dist sweep: read entry: {error}"))?;
         let path = entry.path();
-        if path.is_dir() {
+        let name = entry.file_name();
+        let name = name.to_str().unwrap_or_default();
+        // A cache tag means a build directory came along with its tree; junk
+        // means a copy bypassed the filter. Both are megabytes of someone's
+        // machine, and neither fails anything at runtime to announce itself.
+        let is_dir = path.is_dir();
+        if is_junk_name(name) || (is_dir && is_tagged_cache_dir(&path)) {
+            return Err(format!(
+                "sdk-dist sweep: build output or junk left in the bundle: {}. It got past the \
+                 copy filter: remove it from the install tree it was copied from and re-run.",
+                path.display()
+            ));
+        }
+        if is_dir {
             refuse_build_scaffolding(&path)?;
             continue;
         }
-        let name = entry.file_name();
-        let name = name.to_str().unwrap_or_default();
         if crate::dist::payload::is_pack_lock(name) {
             return Err(format!(
                 "sdk-dist sweep: publication lock left in the bundle: {}",
@@ -411,87 +318,6 @@ fn refuse_build_scaffolding(directory: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn skip_predicate_drops_caches_vcs_and_os_junk_in_both_modes() {
-        for skip_stale in [false, true] {
-            for name in [
-                ".build-caches",
-                ".DS_Store",
-                ".git",
-                ".gitignore",
-                ".gitkeep",
-                ".gitattributes",
-            ] {
-                assert!(
-                    should_skip_bundle_entry(name, None, skip_stale),
-                    "{name} (skip_stale={skip_stale})"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn skip_predicate_scopes_autosave_to_the_maps_parent() {
-        assert!(should_skip_bundle_entry("autosave", Some("maps"), false));
-        assert!(!should_skip_bundle_entry(
-            "autosave",
-            Some("scripts"),
-            false
-        ));
-        assert!(!should_skip_bundle_entry("autosave", None, false));
-    }
-
-    #[test]
-    fn skip_predicate_keeps_sources_and_assets_in_both_modes() {
-        for skip_stale in [false, true] {
-            for name in [
-                "start-script.ts",
-                "start-script.luau",
-                "README.md",
-                "texture.png",
-                "scene.gltf",
-                "data.json",
-            ] {
-                assert!(
-                    !should_skip_bundle_entry(name, Some("maps"), skip_stale),
-                    "{name} (skip_stale={skip_stale})"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn skip_predicate_drops_stale_build_outputs_only_for_the_starter_tree() {
-        for name in ["arena.prl", "start-script.js"] {
-            assert!(
-                should_skip_bundle_entry(name, Some("maps"), true),
-                "{name} dropped for the starter tree"
-            );
-            assert!(
-                !should_skip_bundle_entry(name, Some("maps"), false),
-                "{name} kept for a verbatim tree"
-            );
-        }
-    }
-
-    /// Compiler scratch a killed bake left behind is not a source, in either
-    /// copy mode.
-    #[test]
-    fn skip_predicate_drops_build_scratch_in_both_modes() {
-        for skip_stale in [false, true] {
-            for name in [
-                ".arena.prl.pack-a1B2c3.tmp",
-                ".arena.prl.cluster-sh-XyZ09.spool",
-                "wall_n.prm.tmp.4812",
-            ] {
-                assert!(
-                    should_skip_bundle_entry(name, Some("maps"), skip_stale),
-                    "{name} (skip_stale={skip_stale})"
-                );
-            }
-        }
-    }
 
     /// Build a minimal complete bundle tree the sweep should accept, so a test
     /// can knock one entry out, or add a forbidden one, and prove the sweep
@@ -599,6 +425,31 @@ mod tests {
         let error = sweep_sdk_bundle(&root).expect_err("scratch in the bundle is refused");
         assert!(error.contains("compiler scratch"), "{error}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The copy filter keeps a nested cargo target directory and junk out; the
+    /// sweep is what stops a later copy path bringing them back unnoticed.
+    #[test]
+    fn sweep_refuses_a_bundle_that_carries_a_cache_directory_or_junk() {
+        for relative in [
+            "tools/texture-tool/target/CACHEDIR.TAG",
+            "tools/__pycache__/gen_normal.cpython-314.pyc",
+            "sdk/node_modules/left-pad/index.js",
+            "core/textures/.DS_Store",
+        ] {
+            let root = unique_temp_dir();
+            assemble_swept_bundle(&root);
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            // The tag carries its real signature; the rest are caught by name.
+            fs::write(&path, super::super::copy::CACHE_TAG_SIGNATURE).unwrap();
+            let error = sweep_sdk_bundle(&root).expect_err("build output in the bundle is refused");
+            assert!(
+                error.contains("build output or junk"),
+                "{relative}: {error}"
+            );
+            let _ = fs::remove_dir_all(&root);
+        }
     }
 
     /// `core/ui` holds the pause menu, frontend menu and keyboard. A bundle

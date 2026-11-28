@@ -1073,12 +1073,16 @@ In the engine's own workspace, the cargo target directory is refused at or under
 A payload root carries `.dist-incomplete` while a run is still working in it:
 
 - Written into the payload root before any other content enters it, through a temp file outside the root renamed into place.
-- Rewritten after each level bake, and written into a partial tree before that tree is restored after a failed delete.
+- Rewritten after each level bake.
 - Removed only after a sweep over the finished payload passes.
 
 Its first line names the stage the run is attempting; every line after it is one resolved level not yet baked, in bake order, written as the mod-root-relative `maps/<name>.prl` path. The file therefore always holds at least its status line, so a truncated write is detectable.
 
-The gate is one-sided. A directory holding content and **no** marker was produced by a completed, swept run. A directory holding one is not known complete. The single uncovered window is a kill between the root's creation and the marker's write, which leaves an empty directory behind.
+The gate is one-sided, and it is a statement about payload roots. A payload root holding content and **no** marker was produced by a completed, swept run. A payload root holding one is not known complete. The single window the marker does not cover is a kill between the root's creation and the marker's write, which leaves an empty directory behind.
+
+**A previous payload is renamed aside, then deleted.** Stage 5 moves it to a sibling of the payload root named `.<package>.deleting-<id>`, with a `-<n>` suffix when that name is taken, and deletes it there. The payload root never holds old and new files together. A set-aside payload is never a payload and carries no marker: its name is what says so.
+
+A recursive delete can fail with "directory not empty", or with a transient lock denial on Windows, when nothing is wrong with the tree; one more pass has been enough. The delete therefore repeats a bounded number of times with backoff. A denial on any other platform is a permission no pass changes, so it is not retried. The delete changes no permissions. A delete that still fails does not fail the run, since the payload root is already free: the run warns and names the leftover. A run killed mid-delete leaves the same leftover with no warning. Either way the next run's stage 5 for that package and output root collects it, and warns again if it cannot.
 
 ### Publication locks
 
@@ -1110,6 +1114,10 @@ The bundle carries:
 - an empty starter mod at `content/base`, a generated `postretro.toml` naming it, and a generated `README.md` quickstart.
 
 The starter declares no levels, so the bundle runs no bake stage. The sweep refuses any mod but the starter under `content/` and any `baked/` tree, so game content cannot reach a bundle.
+
+**An engine-owned tree ships as the working tree holds it, minus build output, junk and what git ignores.** One copy filter serves all four trees and the starter. It never copies a directory tagged as a cache — a `CACHEDIR.TAG` carrying the standard signature, which cargo writes into every target directory — nor the interpreter, package-manager, OS and editor leftovers it matches by name, the same name rule `dist`'s copy filter applies to a mod tree. When the install root is the top of a git work tree it also skips untracked paths the repository ignores, so a new ignore rule needs no mirror in the tool. Everything else ships as it is on disk: local edits to tracked files, and untracked files nothing ignores, so an uncommitted doc or tool can be tried in a bundle.
+
+The ignore rules are the repository's: its `.gitignore` files and `.git/info/exclude`. The builder's global excludes file is not consulted, so the same tree gives the same bundle on any machine. Git is consulted, never required: a bundle or a source archive is a valid install root and gets the structural rules alone, and `sdk-dist` prints why git was not used. The sweep refuses a tagged cache directory or a junk name anywhere in the bundle.
 
 **The SDK engine is a debug build with `--features dev-tools`, never `--release`.** TS startup auto-compile and TS/Luau hot reload are gated on debug builds, not on the `dev-tools` feature — the feature only adds the debug inspector overlay, and a release engine links no TypeScript compiler at all (`scripting.md` §8), so it cannot serve an edit-and-reload authoring loop. The bundle needs both bits set: debug for the compile/hot-reload loop, the feature for the inspector.
 

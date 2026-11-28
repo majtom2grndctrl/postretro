@@ -20,6 +20,7 @@ use crate::project::{Project, ProjectLocation};
 
 pub(crate) mod launcher;
 pub(crate) mod payload;
+pub(crate) mod remove;
 pub(crate) mod resolve;
 pub(crate) mod stages;
 

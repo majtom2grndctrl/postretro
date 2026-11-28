@@ -5,13 +5,15 @@
 
 use std::ffi::OsString;
 
-use super::Failure;
 use super::document::{Document, Entity};
 use super::edit;
+use super::output::{Failure, Output};
 use super::save;
 use super::selection::{Scope, Selection};
 
 mod args;
+#[cfg(test)]
+mod command_tests;
 mod linked;
 mod pool;
 mod report;
@@ -19,22 +21,42 @@ mod rewrite;
 mod rule;
 #[cfg(test)]
 mod tests;
+mod verify;
 
+use args::{Command, MergeArgs};
 use pool::{Fate, Pool};
 use report::Report;
 use rule::Shape;
 
-pub(super) const USAGE: &str =
-    "postretro-tool map merge-brushes <file.map> [--check] [--linked-groups] [--json]";
-
-pub(super) fn run(args: Vec<OsString>) -> Result<i32, Failure> {
-    let args = args::parse_args(args)?;
+pub(super) fn execute(args: Vec<OsString>) -> Output {
+    // A caller that asked for JSON gets JSON whatever happens, bad
+    // arguments included.
+    let json = args.iter().any(|arg| arg == "--json");
+    let args = match args::parse_args(args) {
+        Ok(Command::Help) => return Output::help(),
+        Ok(Command::Merge(args)) => args,
+        Err(message) => return Output::failure(None, &Failure::Usage(message), json),
+    };
+    // The path as typed: what the user will recognise, and what an agent
+    // passed in.
     let file = args.map.display().to_string();
+    match merge_file(&args, &file) {
+        Ok((code, stdout)) => Output {
+            code,
+            stdout,
+            stderr: String::new(),
+        },
+        Err(failure) => Output::failure(Some(&file), &failure, json),
+    }
+}
+
+/// Run the merge on the file; the exit status and what to print on success.
+fn merge_file(args: &MergeArgs, file: &str) -> Result<(i32, String), Failure> {
     let opened = save::open(&args.map).map_err(Failure::Input)?;
-    let document = Document::parse(opened.text.clone())
-        .map_err(|error| Failure::Input(format!("{file}: {error}")))?;
+    let document =
+        Document::parse(opened.text.clone()).map_err(|error| Failure::Input(error.to_string()))?;
     let merged = merge(&document, args.linked_groups)
-        .map_err(|error| Failure::Refused(format!("{file}: {error}; nothing written")))?;
+        .map_err(|error| Failure::Refused(format!("{error}; nothing written")))?;
 
     let changed = merged.text != document.text();
     let write = changed && !args.check;
@@ -43,19 +65,23 @@ pub(super) fn run(args: Vec<OsString>) -> Result<i32, Failure> {
             .replace_with(&merged.text)
             .map_err(Failure::Refused)?;
     }
-    if args.json {
-        print!("{}", merged.report.json(&file, write));
+    let mut out = if args.json {
+        merged.report.json(file, write)
     } else {
-        print!("{}", merged.report.text(&file, args.check));
+        merged.report.text(file, args.check)
+    };
+    if !args.json {
         if write {
             // TrenchBroom does not reload a map changed on disk; its next
             // save would put the old brushes back.
-            println!("Wrote {file}. Reopen it in TrenchBroom before saving there.");
+            out.push_str(&format!(
+                "Wrote {file}. Reopen it in TrenchBroom before saving there.\n"
+            ));
         } else if !changed {
-            println!("Nothing to merge; {file} is unchanged.");
+            out.push_str(&format!("Nothing to merge; {file} is unchanged.\n"));
         }
     }
-    Ok(if args.check && changed { 1 } else { 0 })
+    Ok((if args.check && changed { 1 } else { 0 }, out))
 }
 
 #[derive(Debug)]
@@ -69,98 +95,133 @@ pub(crate) struct Merged {
 /// linked groups only with `linked_groups`, and then every instance of a
 /// link id changes alike or none does.
 pub(crate) fn merge(document: &Document, linked_groups: bool) -> Result<Merged, String> {
-    let selection = Selection::of(document);
-    let mut report = Report {
-        brushes_before: document.brush_count(),
-        ..Report::default()
-    };
-    report.linked.requested = linked_groups;
-    // One list per entity that changes.
-    let mut fates: Vec<Option<Vec<Fate>>> = vec![None; document.entities.len()];
-    let removed = |fates: &[Fate]| fates.iter().filter(|fate| **fate == Fate::Removed).count();
+    let plan = Plan::of(document, linked_groups);
+    let text = plan.apply(document)?;
+    let mut report = plan.report.clone();
+    report.brushes_after = verify::verify(document, &plan, &text)?;
+    Ok(Merged { text, report })
+}
 
-    for (index, entity) in document.entities.iter().enumerate() {
-        match selection.scopes[index] {
-            Scope::World => {
-                let shapes = shapes_of(entity);
-                report.not_solid += shapes.iter().filter(|shape| shape.is_none()).count();
-                let entity_fates = Pool::new(vec![shapes]).merge().remove(0);
-                let count = removed(&entity_fates);
-                if count > 0 {
-                    *report
-                        .merged
-                        .entry(entity.classname().to_string())
-                        .or_default() += count;
-                    fates[index] = Some(entity_fates);
-                }
-            }
-            Scope::Tangled => report.linked.irregular_brushes += entity.brushes.len(),
-            // Linked entities are handled per link set below.
-            Scope::Linked(_) | Scope::Other => {}
-        }
-    }
+/// What a merge will do to a document, decided before any text changes.
+struct Plan<'a> {
+    selection: Selection,
+    /// One list per entity that changes, one fate per brush.
+    fates: Vec<Option<Vec<Fate<'a>>>>,
+    /// Per link set of `selection`: the proof that its instances are copies
+    /// of each other, when they are.
+    matches: Vec<Option<Vec<linked::Match>>>,
+    /// Everything but the brush count after, which verification supplies.
+    report: Report,
+}
 
-    for set in &selection.link_sets {
-        let brushes: usize = set
-            .instances
-            .iter()
-            .flatten()
-            .map(|&member| document.entities[member].brushes.len())
-            .sum();
-        let Some(face_orders) = linked::match_instances(document, set) else {
-            report.linked.irregular_brushes += brushes;
-            continue;
+impl<'a> Plan<'a> {
+    fn of(document: &'a Document, linked_groups: bool) -> Self {
+        let selection = Selection::of(document);
+        let mut report = Report {
+            brushes_before: document.brush_count(),
+            ..Report::default()
         };
-        report.linked.link_ids += 1;
-        report.linked.brushes += brushes;
-        // Matching instances have equally many members; member `n` of each
-        // is the same entity of the group.
-        for member in 0..set.instances[0].len() {
-            let entities: Vec<usize> = set
+        report.linked.requested = linked_groups;
+        let mut fates: Vec<Option<Vec<Fate>>> = vec![None; document.entities.len()];
+        let removed = |fates: &[Fate]| fates.iter().filter(|fate| fate.is_removed()).count();
+
+        for (index, entity) in document.entities.iter().enumerate() {
+            match selection.scopes[index] {
+                Scope::World => {
+                    let shapes = shapes_of(entity);
+                    report.not_solid += shapes.iter().filter(|shape| shape.is_none()).count();
+                    let entity_fates = Pool::new(vec![shapes]).merge().remove(0);
+                    let count = removed(&entity_fates);
+                    if count > 0 {
+                        *report
+                            .merged
+                            .entry(entity.classname().to_string())
+                            .or_default() += count;
+                        fates[index] = Some(entity_fates);
+                    }
+                }
+                Scope::Tangled => report.linked.irregular_brushes += entity.brushes.len(),
+                // Linked entities are handled per link set below.
+                Scope::Linked(_) | Scope::Other => {}
+            }
+        }
+
+        let mut matches = Vec::with_capacity(selection.link_sets.len());
+        for set in &selection.link_sets {
+            let brushes: usize = set
                 .instances
                 .iter()
-                .map(|instance| instance[member])
-                .collect();
-            let shapes: Vec<Vec<Option<Shape>>> = entities
-                .iter()
-                .zip(&face_orders)
-                .map(|(&entity, order)| {
-                    let brushes = document.entities[entity].brushes.iter().enumerate();
-                    brushes
-                        .zip(&order[member])
-                        .map(|((index, brush), order)| {
-                            Shape::from_brush_ordered(index, brush, order)
-                        })
-                        .collect()
-                })
-                .collect();
-            report.not_solid += shapes
-                .iter()
                 .flatten()
-                .filter(|shape| shape.is_none())
-                .count();
-            let member_fates = Pool::new(shapes).merge();
-            let count = removed(&member_fates[0]) * entities.len();
-            report.linked.mergeable += count;
-            if linked_groups && count > 0 {
-                let class = document.entities[entities[0]].classname().to_string();
-                *report.merged.entry(class).or_default() += count;
-                for (entity, entity_fates) in entities.into_iter().zip(member_fates) {
-                    fates[entity] = Some(entity_fates);
+                .map(|&member| document.entities[member].brushes.len())
+                .sum();
+            let Some(proofs) = linked::match_instances(document, set) else {
+                report.linked.irregular_brushes += brushes;
+                matches.push(None);
+                continue;
+            };
+            report.linked.link_ids += 1;
+            report.linked.brushes += brushes;
+            // Matching instances have equally many members; member `n` of
+            // each is the same entity of the group.
+            for member in 0..set.instances[0].len() {
+                let entities: Vec<usize> = set
+                    .instances
+                    .iter()
+                    .map(|instance| instance[member])
+                    .collect();
+                let shapes: Vec<Vec<Option<Shape>>> = entities
+                    .iter()
+                    .zip(&proofs)
+                    .map(|(&entity, proof)| {
+                        let brushes = document.entities[entity].brushes.iter().enumerate();
+                        brushes
+                            .zip(&proof.order[member])
+                            .map(|((index, brush), order)| {
+                                Shape::from_brush_ordered(index, brush, order)
+                            })
+                            .collect()
+                    })
+                    .collect();
+                if linked_groups {
+                    // Without the flag these brushes are out of this run's
+                    // reach, solid or not.
+                    report.not_solid += shapes
+                        .iter()
+                        .flatten()
+                        .filter(|shape| shape.is_none())
+                        .count();
+                }
+                let member_fates = Pool::new(shapes).merge();
+                let count = removed(&member_fates[0]) * entities.len();
+                report.linked.mergeable += count;
+                if linked_groups && count > 0 {
+                    let class = document.entities[entities[0]].classname().to_string();
+                    *report.merged.entry(class).or_default() += count;
+                    for (entity, entity_fates) in entities.into_iter().zip(member_fates) {
+                        fates[entity] = Some(entity_fates);
+                    }
                 }
             }
+            matches.push(Some(proofs));
+        }
+        Self {
+            selection,
+            fates,
+            matches,
+            report,
         }
     }
 
-    let mut edits = Vec::new();
-    for (entity, entity_fates) in document.entities.iter().zip(&fates) {
-        if let Some(entity_fates) = entity_fates {
-            edits.extend(rewrite::rewrite(document.text(), entity, entity_fates));
+    /// The document's text with the plan carried out.
+    fn apply(&self, document: &Document) -> Result<String, String> {
+        let mut edits = Vec::new();
+        for (entity, entity_fates) in document.entities.iter().zip(&self.fates) {
+            if let Some(entity_fates) = entity_fates {
+                edits.extend(rewrite::rewrite(document.text(), entity, entity_fates));
+            }
         }
+        edit::apply(document.text(), edits)
     }
-    let text = edit::apply(document.text(), edits)?;
-    report.brushes_after = verify(document, &fates, &text, linked_groups)?;
-    Ok(Merged { text, report })
 }
 
 fn shapes_of(entity: &Entity) -> Vec<Option<Shape<'_>>> {
@@ -170,67 +231,4 @@ fn shapes_of(entity: &Entity) -> Vec<Option<Shape<'_>>> {
         .enumerate()
         .map(|(index, brush)| Shape::from_brush(index, brush))
         .collect()
-}
-
-/// Re-read the edited text and check it against the plan before anything
-/// reaches the disk: the same entities and keys, the planned brush counts,
-/// the same solid volume in every changed entity, and linked instances
-/// still exact copies. Returns the new brush count.
-fn verify(
-    before: &Document,
-    fates: &[Option<Vec<Fate>>],
-    text: &str,
-    linked_groups: bool,
-) -> Result<usize, String> {
-    let wrong = |what: &str| format!("internal error: the merged map {what}");
-    let after = Document::parse(text.to_string())
-        .map_err(|error| wrong(&format!("does not parse ({error})")))?;
-    if after.entities.len() != before.entities.len() {
-        return Err(wrong("lost or gained an entity"));
-    }
-    for ((old, new), entity_fates) in before.entities.iter().zip(&after.entities).zip(fates) {
-        if old.properties != new.properties {
-            return Err(wrong("changed an entity's keys"));
-        }
-        let removed = entity_fates.as_ref().map_or(0, |fates| {
-            fates.iter().filter(|fate| **fate == Fate::Removed).count()
-        });
-        if new.brushes.len() + removed != old.brushes.len() {
-            return Err(wrong("has an unplanned brush count"));
-        }
-        if entity_fates.is_none() {
-            continue;
-        }
-        let volume = |entity: &Entity| -> (usize, f64, f64) {
-            let shapes = shapes_of(entity);
-            let solids = shapes.iter().flatten().map(|shape| &shape.solid);
-            (
-                shapes.iter().filter(|shape| shape.is_none()).count(),
-                solids.clone().map(|solid| solid.volume).sum(),
-                solids.map(|solid| solid.surface_area()).sum(),
-            )
-        };
-        let (old_open, old_volume, old_area) = volume(old);
-        let (new_open, new_volume, _) = volume(new);
-        let slack = super::geometry::ON_PLANE_EPSILON * old_area + 1e-9 * old_volume;
-        if old_open != new_open || (old_volume - new_volume).abs() > slack {
-            return Err(wrong("changed an entity's solid volume"));
-        }
-    }
-    if linked_groups {
-        let selection = Selection::of(&after);
-        let before_sets = Selection::of(before).link_sets;
-        if selection.link_sets != before_sets {
-            return Err(wrong("regrouped its linked groups"));
-        }
-        for set in &selection.link_sets {
-            // A set that did not match before was left alone.
-            if linked::match_instances(before, set).is_some()
-                && linked::match_instances(&after, set).is_none()
-            {
-                return Err(wrong("has linked instances that no longer match"));
-            }
-        }
-    }
-    Ok(after.brush_count())
 }

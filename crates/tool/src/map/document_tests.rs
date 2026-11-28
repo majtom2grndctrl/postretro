@@ -10,7 +10,7 @@ use super::test_maps::{entity, map, parse, plain, worldspawn};
 
 fn refusal(text: &str) -> (usize, String) {
     let error = Document::parse(text.to_string()).expect_err("the map is refused");
-    (error.line, error.message)
+    (error.line.unwrap_or(0), error.message)
 }
 
 #[test]
@@ -192,4 +192,38 @@ fn what_the_tool_does_not_understand_is_refused_with_its_line() {
     assert_eq!(line, 3);
     let (_, message) = refusal("{\n\"classname\" \"worldspawn\"\n");
     assert!(message.contains("ends inside an entity"), "{message}");
+}
+
+#[test]
+fn a_file_with_no_entity_is_not_a_map() {
+    for text in ["", "\n\n", "// Game: Generic\n// Format: Valve\n"] {
+        let (line, message) = refusal(text);
+        assert_eq!(line, 0, "the fault is the whole file's");
+        assert!(message.contains("no entity"), "{message}");
+    }
+}
+
+#[test]
+fn bare_carriage_return_line_endings_are_named() {
+    let (line, message) = refusal("// Game: Generic\r{\r\"classname\" \"worldspawn\"\r}\r");
+    assert_eq!(line, 0);
+    assert!(message.contains("bare carriage returns"), "{message}");
+}
+
+#[test]
+fn a_byte_order_mark_is_named() {
+    let (line, message) = refusal("\u{feff}{\n\"classname\" \"worldspawn\"\n}\n");
+    assert_eq!(line, 1);
+    assert!(message.contains("byte-order mark"), "{message}");
+}
+
+#[test]
+fn a_key_repeated_in_one_entity_is_refused_with_its_line() {
+    let (line, message) =
+        refusal("{\n\"classname\" \"worldspawn\"\n\"wad\" \"a\"\n\"wad\" \"b\"\n}\n");
+    assert_eq!(line, 4);
+    assert!(message.contains("\"wad\" appears twice"), "{message}");
+
+    // The same key in two entities is ordinary.
+    parse("{\n\"classname\" \"worldspawn\"\n}\n{\n\"classname\" \"light\"\n}\n");
 }

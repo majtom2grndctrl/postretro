@@ -147,3 +147,43 @@ fn an_ambiguous_or_looping_parent_is_never_edited() {
         ]
     );
 }
+
+#[test]
+fn a_link_met_on_an_unresolved_chain_is_spoiled_everywhere() {
+    let selection = scopes(&[
+        worldspawn(&[]),
+        group(1, "7", &[]),
+        group(2, "7", &[]),
+        // Linked, under a parent id two groups claim.
+        group(3, "3", &[("_tb_group", "7"), ("_tb_linked_group_id", "a")]),
+        group(4, "4", &[("_tb_linked_group_id", "a")]),
+        // Linked, in a parent loop.
+        group(5, "5", &[("_tb_group", "6"), ("_tb_linked_group_id", "b")]),
+        group(6, "6", &[("_tb_group", "5")]),
+        group(7, "8", &[("_tb_linked_group_id", "b")]),
+        // A linked ancestor reached before the chain fails.
+        group(8, "9", &[("_tb_group", "7"), ("_tb_linked_group_id", "c")]),
+        group(9, "10", &[("_tb_group", "9")]),
+        group(10, "11", &[("_tb_linked_group_id", "c")]),
+        group(11, "12", &[("_tb_linked_group_id", "clean")]),
+    ]);
+    assert_eq!(
+        selection.scopes,
+        [
+            Scope::World,
+            Scope::World,
+            Scope::World,
+            Scope::Tangled,
+            Scope::Tangled,
+            Scope::Tangled,
+            Scope::Tangled,
+            Scope::Tangled,
+            Scope::Tangled,
+            Scope::Tangled,
+            Scope::Tangled,
+            Scope::Linked(0),
+        ]
+    );
+    assert_eq!(selection.link_sets.len(), 1);
+    assert_eq!(selection.link_sets[0].link_id, "clean");
+}

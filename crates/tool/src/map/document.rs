@@ -49,9 +49,12 @@ pub(crate) struct Face {
     pub(crate) surface: Surface,
 }
 
-/// Everything on a face line after its three points. Two faces on one plane
-/// draw identically exactly when their surfaces are equal: both projection
-/// dialects place texels in world space, never relative to the face's points.
+/// Everything on a face line after its three points. Texels are placed in
+/// world space, never relative to the face's points. Valve 220 states the two
+/// texture axes here, so equal surfaces on one plane draw identically.
+/// Standard does not: the compiler picks the axes from each face's own
+/// normal, so equal surfaces draw alike only where both normals pick the same
+/// axis (`merge/rule.rs`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Surface {
     /// The texture name, quotes stripped.
@@ -68,22 +71,43 @@ pub(crate) enum SurfaceField {
     Word(String),
 }
 
+impl Surface {
+    /// Whether the line states its texture axes (Valve 220) rather than
+    /// leaving them to the face normal (Standard).
+    pub(crate) fn states_axes(&self) -> bool {
+        self.fields.first() == Some(&SurfaceField::Word("[".to_string()))
+    }
+}
+
 /// Why a file is not a map this tool edits.
 #[derive(Debug, PartialEq)]
 pub(crate) struct ParseError {
-    /// 1-based.
-    pub(crate) line: usize,
+    /// 1-based; `None` when the fault is the whole file's.
+    pub(crate) line: Option<usize>,
     pub(crate) message: String,
+}
+
+impl ParseError {
+    fn whole_file(message: &str) -> Self {
+        Self {
+            line: None,
+            message: message.to_string(),
+        }
+    }
 }
 
 impl std::fmt::Display for ParseError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "line {}: {}", self.line, self.message)
+        match self.line {
+            Some(line) => write!(formatter, "line {line}: {}", self.message),
+            None => formatter.write_str(&self.message),
+        }
     }
 }
 
 impl Entity {
-    /// The first value stored under `key`.
+    /// The value stored under `key`. A key appears once: the parser refuses
+    /// an entity that repeats one.
     pub(crate) fn property(&self, key: &str) -> Option<&str> {
         self.properties
             .iter()
@@ -112,9 +136,29 @@ impl Document {
     /// compiler's: one item per line, `//` comment lines, blank lines and
     /// indentation ignored, CRLF or LF, and quoted strings with no escapes
     /// (`crates/level-compiler/src/parse/map_source.rs`). Anything else is
-    /// refused, because a tool that edits must not guess.
+    /// an error, because a tool that edits must not guess: so are a file
+    /// with no entity, a key repeated in one entity, a byte-order mark and
+    /// bare carriage-return line endings.
     pub(crate) fn parse(text: String) -> Result<Self, ParseError> {
+        if text.starts_with('\u{feff}') {
+            return Err(ParseError {
+                line: Some(1),
+                message: "the file starts with a byte-order mark; save it as UTF-8 without one"
+                    .to_string(),
+            });
+        }
+        if text.contains('\r') && !text.contains('\n') {
+            return Err(ParseError::whole_file(
+                "the file's lines end in bare carriage returns (classic Mac OS); \
+                 convert them to LF or CRLF",
+            ));
+        }
         let entities = Parser::default().run(&text)?;
+        if entities.is_empty() {
+            return Err(ParseError::whole_file(
+                "the file holds no entity; not a map",
+            ));
+        }
         Ok(Self { text, entities })
     }
 }
@@ -148,7 +192,7 @@ impl Parser {
                 continue;
             }
             let error = |message: &str| ParseError {
-                line: index + 1,
+                line: Some(index + 1),
                 message: message.to_string(),
             };
             match content {
@@ -209,6 +253,14 @@ impl Parser {
                             item.push_str(more.trim_end_matches(['\n', '\r']));
                         }
                         let property = parse_property(&item).map_err(|message| error(&message))?;
+                        if entity.property(&property.0).is_some() {
+                            // Which value wins is the reader's choice, and
+                            // readers differ.
+                            return Err(error(&format!(
+                                "the key \"{}\" appears twice in one entity",
+                                property.0
+                            )));
+                        }
                         entity.properties.push(property);
                     } else {
                         return Err(error("expected an entity's opening brace"));
@@ -218,7 +270,7 @@ impl Parser {
         }
         if self.entity.is_some() {
             return Err(ParseError {
-                line: text.lines().count().max(1),
+                line: Some(text.lines().count().max(1)),
                 message: "the file ends inside an entity".to_string(),
             });
         }

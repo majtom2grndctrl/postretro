@@ -28,7 +28,7 @@ pub(crate) fn rewrite(text: &str, entity: &Entity, fates: &[Fate]) -> Vec<Edit> 
     let mut edits = Vec::new();
     let mut survivors = 0;
     for (index, (brush, fate)) in entity.brushes.iter().zip(fates).enumerate() {
-        if *fate == Fate::Removed {
+        if fate.is_removed() {
             let start = brush
                 .label
                 .as_ref()
@@ -46,9 +46,10 @@ pub(crate) fn rewrite(text: &str, entity: &Entity, fates: &[Fate]) -> Vec<Edit> 
         }
         survivors += 1;
 
-        let Fate::Rewritten(sources) = fate else {
+        let Fate::Rewritten(shape) = fate else {
             continue;
         };
+        let sources = &shape.sources;
         for (face_index, face) in brush.faces.iter().enumerate() {
             let own = FaceSource {
                 brush: index,
@@ -68,4 +69,22 @@ pub(crate) fn rewrite(text: &str, entity: &Entity, fates: &[Fate]) -> Vec<Edit> 
         }
     }
     edits
+}
+
+/// The faces of rewritten brush `index` in the order [`rewrite`] leaves them
+/// on disk: its own surviving lines in file order, then the lines it gained
+/// in the order `sources` names them.
+pub(crate) fn written_order(
+    index: usize,
+    face_count: usize,
+    sources: &[FaceSource],
+) -> Vec<FaceSource> {
+    let own = (0..face_count)
+        .map(|face| FaceSource { brush: index, face })
+        .filter(|source| sources.contains(source));
+    let gained = sources
+        .iter()
+        .copied()
+        .filter(|source| source.brush != index);
+    own.chain(gained).collect()
 }

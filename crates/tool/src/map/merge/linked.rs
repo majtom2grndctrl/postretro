@@ -17,17 +17,24 @@ const NORMAL_EPSILON: f64 = 1e-6;
 /// brush's face order.
 pub(crate) type FaceOrder = Vec<Vec<Vec<usize>>>;
 
-/// The face correspondence of every instance of `set` with the first, or
-/// `None` unless each instance is the first one under a rotation or mirror
-/// plus a translation: entity for entity and brush for brush in file order,
-/// every face on the moved plane of a face with the same texture.
+/// Proof that one instance is a copy of the first: the motion that carries
+/// it there, and which of its faces is which face of the first.
+pub(crate) struct Match {
+    motion: Motion,
+    pub(crate) order: FaceOrder,
+}
+
+/// The proof for every instance of `set`, or `None` unless each instance is
+/// the first one under a rotation or mirror plus a translation: entity for
+/// entity and brush for brush in file order, every face on the moved plane
+/// of a face with the same texture.
 ///
 /// Merging the same brushes at the same faces in every instance then keeps
 /// the instances copies of each other, which is what TrenchBroom needs to
 /// keep them linked. Faces may be listed in another order per instance:
 /// TrenchBroom keeps the order, but a generator that writes instances may
 /// not, and the editor compares brushes, not face order.
-pub(crate) fn match_instances(document: &Document, set: &LinkSet) -> Option<Vec<FaceOrder>> {
+pub(crate) fn match_instances(document: &Document, set: &LinkSet) -> Option<Vec<Match>> {
     let first = set.instances.first()?;
     let reference = Instance::read(document, first)?;
     set.instances
@@ -37,18 +44,49 @@ pub(crate) fn match_instances(document: &Document, set: &LinkSet) -> Option<Vec<
             if copy.layout() != reference.layout() {
                 return None;
             }
-            // The editor's recorded placement is only a hint, and the
-            // face-order solve only a guess: either must then carry every
-            // plane of the copy onto the reference.
-            [
-                recorded_motion(&reference, &copy),
-                solved_motion(&reference, &copy),
-            ]
-            .into_iter()
-            .flatten()
-            .find_map(|motion| motion.face_order(&reference, &copy))
+            // The editor's recorded placement is only a hint, and a solved
+            // motion only a guess from one brush: either must then carry
+            // every plane of the copy onto the reference.
+            recorded_motion(&reference, &copy)
+                .into_iter()
+                .chain(solved_motions(&reference, &copy))
+                .find_map(|motion| {
+                    let order = motion.face_order(&reference, &copy)?;
+                    Some(Match { motion, order })
+                })
         })
         .collect()
+}
+
+/// Whether the instances of `set`, as `document` now holds them, are still
+/// the copies `matches` proved: each under the motion proved for it, its
+/// faces corresponding as `orders` says they now do. A merge moves no plane,
+/// so the motion stands; it only drops and reorders face lines, which is
+/// why the correspondence is handed in rather than solved again.
+pub(crate) fn still_match(
+    document: &Document,
+    set: &LinkSet,
+    matches: &[Match],
+    orders: &[FaceOrder],
+) -> bool {
+    let Some(reference) = set
+        .instances
+        .first()
+        .and_then(|first| Instance::read(document, first))
+    else {
+        return false;
+    };
+    set.instances.len() == matches.len()
+        && matches.len() == orders.len()
+        && set
+            .instances
+            .iter()
+            .zip(matches)
+            .zip(orders)
+            .all(|((members, proof), order)| {
+                Instance::read(document, members)
+                    .is_some_and(|copy| proof.motion.follows(&reference, &copy, order))
+            })
 }
 
 struct Instance<'a> {
@@ -89,13 +127,6 @@ impl<'a> Instance<'a> {
             .iter()
             .map(|entity| entity.iter().map(|brush| brush.planes.len()).collect())
             .collect()
-    }
-
-    fn planes(&self) -> impl Iterator<Item = &Plane> {
-        self.brushes
-            .iter()
-            .flatten()
-            .flat_map(|brush| &brush.planes)
     }
 }
 
@@ -189,6 +220,38 @@ impl Motion {
     }
 }
 
+impl Motion {
+    /// Whether `order` is a face correspondence under this motion: for each
+    /// face of each reference brush it names a distinct face of the copy's
+    /// brush with the same texture, on the plane that moves onto it.
+    fn follows(&self, reference: &Instance, copy: &Instance, order: &FaceOrder) -> bool {
+        let brush_follows = |expected: &BrushFaces, brush: &BrushFaces, order: &Vec<usize>| {
+            let mut taken = vec![false; brush.planes.len()];
+            expected.planes.len() == brush.planes.len()
+                && order.len() == brush.planes.len()
+                && order.iter().enumerate().all(|(face, &found)| {
+                    found < taken.len()
+                        && !std::mem::replace(&mut taken[found], true)
+                        && brush.textures[found] == expected.textures[face]
+                        && self.carries(&brush.planes[found], &expected.planes[face])
+                })
+        };
+        reference.brushes.len() == copy.brushes.len()
+            && copy.brushes.len() == order.len()
+            && reference.brushes.iter().zip(&copy.brushes).zip(order).all(
+                |((expected, entity), order)| {
+                    expected.len() == entity.len()
+                        && entity.len() == order.len()
+                        && expected
+                            .iter()
+                            .zip(entity)
+                            .zip(order)
+                            .all(|((expected, brush), order)| brush_follows(expected, brush, order))
+                },
+            )
+    }
+}
+
 /// The motion the two groups' `_tb_transformation` keys record.
 fn recorded_motion(reference: &Instance, copy: &Instance) -> Option<Motion> {
     let between = reference.placement? * copy.placement?.inverse();
@@ -198,31 +261,71 @@ fn recorded_motion(reference: &Instance, copy: &Instance) -> Option<Motion> {
         .flatten()
 }
 
-/// The motion solved from the planes themselves, taking the faces to be in
-/// the same order in both instances.
-fn solved_motion(reference: &Instance, copy: &Instance) -> Option<Motion> {
-    let to_planes: Vec<&Plane> = reference.planes().collect();
-    let from_planes: Vec<&Plane> = copy.planes().collect();
-    let basis = independent_faces(&to_planes)?;
-    let normals = |planes: &[&Plane]| {
+/// Motions solved from one brush: the first of the reference with three
+/// faces whose normals span space, and the same brush of the copy. Each
+/// choice of three same-textured faces of the copy's brush that a rigid
+/// motion carries onto those three is a candidate. Faces at the same
+/// positions are tried first, which is the answer wherever TrenchBroom wrote
+/// both instances; the rest find a copy whose faces are listed in another
+/// order.
+fn solved_motions<'a>(
+    reference: &'a Instance,
+    copy: &'a Instance,
+) -> impl Iterator<Item = Motion> + 'a {
+    let brushes = reference.brushes.iter().flatten();
+    let found = brushes
+        .zip(copy.brushes.iter().flatten())
+        .find_map(|(to, from)| Some((to, from, independent_faces(&to.planes)?)));
+    found.into_iter().flat_map(|(to, from, basis)| {
+        let faces = 0..from.planes.len();
+        let choices = faces.clone().flat_map(move |first| {
+            let faces = faces.clone();
+            faces
+                .clone()
+                .flat_map(move |second| faces.clone().map(move |third| [first, second, third]))
+        });
+        std::iter::once(basis)
+            .chain(choices)
+            .filter_map(move |chosen| motion_between(to, basis, from, chosen))
+    })
+}
+
+/// The rigid motion that carries faces `chosen` of `from` onto faces `basis`
+/// of `to`, when there is one and the textures agree.
+fn motion_between(
+    to: &BrushFaces,
+    basis: [usize; 3],
+    from: &BrushFaces,
+    chosen: [usize; 3],
+) -> Option<Motion> {
+    let textured_alike =
+        (0..3).all(|face| from.textures.get(chosen[face]) == to.textures.get(basis[face]));
+    if !textured_alike {
+        return None;
+    }
+    let normals = |planes: &[Plane], faces: [usize; 3]| {
         DMat3::from_cols(
-            planes[basis[0]].normal,
-            planes[basis[1]].normal,
-            planes[basis[2]].normal,
+            planes[faces[0]].normal,
+            planes[faces[1]].normal,
+            planes[faces[2]].normal,
         )
     };
-    let (to, from) = (normals(&to_planes), normals(&from_planes));
-    if from.determinant().abs() < 1e-3 {
+    let (to_normals, from_normals) = (normals(&to.planes, basis), normals(&from.planes, chosen));
+    if from_normals.determinant().abs() < 1e-3 {
         return None;
     }
     // Three planes fix the translation from how far each moved.
-    let moved =
-        DVec3::from_array(basis.map(|face| to_planes[face].distance - from_planes[face].distance));
-    Motion::rigid(to * from.inverse(), to.transpose().inverse() * moved)
+    let moved = DVec3::from_array(
+        [0, 1, 2].map(|face| to.planes[basis[face]].distance - from.planes[chosen[face]].distance),
+    );
+    Motion::rigid(
+        to_normals * from_normals.inverse(),
+        to_normals.transpose().inverse() * moved,
+    )
 }
 
 /// Three faces whose normals span space, as indices into `planes`.
-fn independent_faces(planes: &[&Plane]) -> Option<[usize; 3]> {
+fn independent_faces(planes: &[Plane]) -> Option<[usize; 3]> {
     let first = planes.first()?.normal;
     let second = (1..planes.len()).find(|&face| first.cross(planes[face].normal).length() > 0.1)?;
     let across = first.cross(planes[second].normal);

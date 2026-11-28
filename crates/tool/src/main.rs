@@ -1,8 +1,9 @@
 // Postretro's shippable content tool.
 //
 // It ships inside SDK bundles, so it resolves nothing at compile time and
-// compiles nothing at run time: it finds its project by walking up for
-// `postretro.toml` and drives helper binaries somebody else built.
+// compiles nothing at run time: a command that works on a project finds it by
+// walking up for `postretro.toml`, and the helper binaries it drives are ones
+// somebody else built.
 //
 // See: context/lib/build_pipeline.md §Distribution packaging
 
@@ -70,9 +71,11 @@ fn try_main() -> Result<i32, String> {
 /// indented usage line a reader relies on.
 const HELP: &str = r"Postretro content tool
 
-Every command finds its project by walking up from the working directory for
-`postretro.toml`, the way cargo finds `Cargo.toml`. Pass --project <dir> or
---manifest <path> to name one instead.
+A command that works on a project finds it by walking up from the working
+directory for `postretro.toml`, the way cargo finds `Cargo.toml`. Pass
+--project <dir> or --manifest <path> to name one instead. A command that works
+on one file needs no project: solve-weapon-mount, prl-sections,
+generate-camera-route and map.
 
 The engine-owned trees (core/, sdk/, docs/, tools/) are a separate lookup that
 never consults the project: they resolve under the install root, which defaults

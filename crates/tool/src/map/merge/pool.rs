@@ -5,16 +5,31 @@
 
 use std::collections::HashMap;
 
-use super::rule::{FaceSource, Shape, join};
+use super::rule::{Shape, join};
 use crate::map::geometry::Plane;
 
 /// What became of one brush of the entity.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Fate {
+#[derive(Debug, Clone)]
+pub(crate) enum Fate<'a> {
     Unchanged,
-    /// Absorbed others: its faces are now these, in order.
-    Rewritten(Vec<FaceSource>),
+    /// Absorbed others: it is now this shape, whose faces name the lines
+    /// they came from.
+    Rewritten(Shape<'a>),
     /// Absorbed into an earlier brush.
+    Removed,
+}
+
+impl Fate<'_> {
+    pub(crate) fn is_removed(&self) -> bool {
+        matches!(self, Self::Removed)
+    }
+}
+
+/// A slot's fate while merging; every instance shares it.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    Unchanged,
+    Rewritten,
     Removed,
 }
 
@@ -27,13 +42,18 @@ pub(crate) struct Pool<'a> {
     instances: Vec<Vec<Option<Shape<'a>>>>,
     /// Slots of the first instance by the plane a face lies on.
     by_plane: HashMap<PlaneKey, Vec<usize>>,
-    /// `fates[instance][slot]`. Instances share every fate but the face
-    /// lines a rewritten brush names, which are each instance's own.
-    fates: Vec<Vec<Fate>>,
+    /// One per slot.
+    marks: Vec<Mark>,
 }
 
-/// A plane rounded to a grid coarse enough that one plane computed from two
-/// brushes' points lands in one cell, or in a neighbouring distance cell.
+/// A plane rounded to a grid, to find brushes that may abut without trying
+/// every pair. Two abutting faces differ by up to the coplanar tolerance, so
+/// their distances land in one cell or in neighbours, and the lookup probes
+/// both neighbours. Their normals almost always land in one cell; a
+/// component within the tolerance of a cell edge can fall either side, and
+/// that pair is then never tried. Such a miss only loses a merge. It depends
+/// on the two planes' numbers alone, which a merge copies through unchanged,
+/// so a later run misses the same pair: a second run still changes nothing.
 type PlaneKey = ([i64; 3], i64);
 
 const NORMAL_CELLS: f64 = 1_000.0;
@@ -63,9 +83,8 @@ impl<'a> Pool<'a> {
         let mut pool = Self {
             instances,
             by_plane: HashMap::new(),
-            fates: Vec::new(),
+            marks: vec![Mark::Unchanged; slots],
         };
-        pool.fates = vec![vec![Fate::Unchanged; slots]; pool.instances.len()];
         for slot in 0..slots {
             pool.index(slot);
         }
@@ -131,13 +150,12 @@ impl<'a> Pool<'a> {
         if joined.iter().any(|(how, _)| *how != joined[0].0) {
             return false;
         }
-        let instances = self.instances.iter_mut().zip(&mut self.fates);
-        for ((instance, fates), (_, shape)) in instances.zip(joined) {
-            fates[low] = Fate::Rewritten(shape.sources.clone());
-            fates[high] = Fate::Removed;
+        for (instance, (_, shape)) in self.instances.iter_mut().zip(joined) {
             instance[low] = Some(shape);
             instance[high] = None;
         }
+        self.marks[low] = Mark::Rewritten;
+        self.marks[high] = Mark::Removed;
         self.index(low);
         true
     }
@@ -146,8 +164,10 @@ impl<'a> Pool<'a> {
     /// candidates in file order, so the result depends on the file alone;
     /// the earlier brush of a pair survives and keeps its place.
     ///
-    /// Returns one fate per brush for each instance.
-    pub(crate) fn merge(mut self) -> Vec<Vec<Fate>> {
+    /// Returns one fate per brush for each instance. Instances share every
+    /// fate but the shape of a rewritten brush, whose face lines are each
+    /// instance's own.
+    pub(crate) fn merge(mut self) -> Vec<Vec<Fate<'a>>> {
         let slots = self.instances.first().map_or(0, Vec::len);
         loop {
             let mut merged_any = false;
@@ -164,8 +184,23 @@ impl<'a> Pool<'a> {
                 }
             }
             if !merged_any {
-                return self.fates;
+                break;
             }
         }
+        let marks = self.marks;
+        self.instances
+            .into_iter()
+            .map(|instance| {
+                instance
+                    .into_iter()
+                    .zip(&marks)
+                    .map(|(shape, mark)| match (mark, shape) {
+                        (Mark::Rewritten, Some(shape)) => Fate::Rewritten(shape),
+                        (Mark::Removed, _) => Fate::Removed,
+                        _ => Fate::Unchanged,
+                    })
+                    .collect()
+            })
+            .collect()
     }
 }

@@ -1,6 +1,6 @@
 # Build Pipeline
 
-> **Read this when:** setting up the map authoring toolchain, modifying the asset pipeline, adding custom entities, debugging map compilation issues, or packaging a build for someone else's machine (§Distribution packaging).
+> **Read this when:** setting up the map authoring toolchain, modifying the asset pipeline, adding custom entities, debugging map compilation issues, editing a `.map` in place with `postretro-tool map` (§Map editing), or packaging a build for someone else's machine (§Distribution packaging).
 > **Key invariant:** maps are authored in TrenchBroom today; PRL is the sole runtime map format, and source-format vocabulary stops at the compiler's `format/` adapter (§Source-format neutrality). Engine canonical unit: 1 unit = 1 meter.
 > **Related:** [Architecture Index](./index.md) · [Development Guide](./development_guide.md)
 
@@ -69,7 +69,7 @@ Two failure modes this invariant exists to prevent:
 
 `postretro-tool map` edits a `.map` in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. One verb exists: `merge-brushes`.
 
-**Its own parser, not the compiler's.** The compiler's parse discards comments, spelling and order, and reads coordinates as `f32`. The tool keeps the byte range of every item and computes in `f64`. Both read the same grammar: one item per line, quotes with no escapes. A file outside it is refused with its line: brush primitives, patches, an escaped quote.
+**Its own parser, not the compiler's.** The compiler's parse discards comments, spelling and order, and reads coordinates as `f32`. The tool keeps the byte range of every item and computes in `f64`. Both read the same grammar: one item per line, quotes with no escapes. A file outside it is bad input, named by line, exit status 2: brush primitives, patches, an escaped quote. So are a file with no entity, a key repeated in one entity, a leading byte-order mark, and bare carriage-return line endings.
 
 **It is TrenchBroom vocabulary throughout,** as the compiler's `format/` adapter is. It shares no compiler stage and adds nothing to PRL.
 
@@ -78,23 +78,44 @@ Two failure modes this invariant exists to prevent:
 | Bytes | Untouched entities, brushes, comments, key order, number text and line endings are byte-identical. A changed brush is assembled from existing face lines; no number is reformatted. |
 | Brush comments | An entity's `// brush N` comments are renumbered when they were TrenchBroom's exact `0..n` sequence. TrenchBroom ignores them on load and rewrites them on save, so the next editor save shows no change the author did not make. Any other comment stays; a removed brush takes its own `// brush N` line and any comment inside its braces. |
 | Header | Not rewritten: no `// Generator:` line is added or changed. |
-| Save | Re-parse and verify the result, then replace the file atomically. Refuse when the file changed on disk since it was read. A symlink stays a link. |
-| Exit status | 0 done; 1 refused, or `--check` found changes; 2 bad arguments or a file that is not an editable map. |
+| Verify | Before the save the written text is re-parsed and checked against the plan: same entities and keys; every brush the plan leaves alone byte-identical; every merged brush rebuilt from its written lines and compared with the planned solid by volume, per-face area and face line, tolerance scaled to that brush; linked instances still copies under the motion proved before the edit. A failure is an internal error and writes nothing. |
+| Save | Replace the file atomically: a synced temporary file beside it, renamed over it. Refuse when the file changed on disk since it was read, and when it is read-only. A symlink stays a link; the mode is kept. The replace gives the file a new inode, so hard links and extended attributes do not carry over. |
+| Exit status | 0 done; 1 refused, or `--check` found changes; 2 bad arguments, or a file that cannot be read as an editable map. |
+| Messages | Stderr, one `postretro-tool map:` prefix, the path as typed. `--json` prints exactly one JSON object on stdout whatever the exit status (below). |
 | Editor | TrenchBroom does not reload a file changed on disk. Authors close the map before a run and reopen it after. |
 
 ### Brush merging
 
 `merge-brushes` removes brushes that exist only by accident of authoring: generated grids, walls built in segments. Fewer brushes mean fewer BSP planes, so fewer cells, portals and faces.
 
-**Rule.** Two brushes of one entity merge when a face of each lies on one plane, back to back; every other plane both have a face on carries an equal surface (texture name, axes, offsets, rotation, scales, trailing fields, numbers compared by value); and each brush lies inside the other's remaining planes. That last condition is exactly "the union is the convex solid of the remaining planes". Volume and per-face area are checked again on the result. Brushes need not be boxes. The hidden abutting faces may differ. A brush that is not a closed convex solid with a face on every plane takes no part. Merging runs to a fixpoint in file order: deterministic, and a second run changes nothing.
+**Rule.** Two brushes of one entity merge when a face of each lies on one plane, back to back; every other plane both have a face on carries an equal surface (texture name, axes, offsets, rotation, scales, trailing fields, numbers compared by value); and each brush lies inside the other's remaining planes. A Standard-format surface states no axes: the compiler picks them from each face's own normal (`standard_texel_uv`), so two such faces must also pick the same axis by that rule, and a normal within 10⁻³ of a tie between axes matches nothing. That last condition is exactly "the union is the convex solid of the remaining planes". Volume and per-face area are checked again on the result. Brushes need not be boxes. The hidden abutting faces may differ. A brush that is not a closed convex solid with a face on every plane takes no part. Merging runs to a fixpoint in file order: deterministic, and a second run changes nothing. Candidate pairs come from a grid over plane normals and distances; a pair whose normals straddle a grid edge is never tried, which only loses that merge, on every run alike.
 
-**Scope.** Worldspawn and `func_group` only, never across entities. Every other brush entity is left alone: its brushes carry per-brush meaning (fluid, fog, trigger and mover volumes).
+**Scope.** Worldspawn and `func_group` only, never across entities. A TrenchBroom layer is a `func_group` too, so brushes in different layers never merge. Every other brush entity is left alone: its brushes carry per-brush meaning (fluid, fog, trigger and mover volumes).
 
-**Linked groups.** Instances of a `_tb_linked_group_id` must stay copies of each other or TrenchBroom unlinks them. Default: skipped and counted. `--linked-groups` merges a pair only when the same pair merges the same way in every instance. Instances qualify only when each is the first under a rotation or mirror plus a translation, entity for entity and brush for brush in file order, each face on the moved plane of a face with the same texture. Every plane is checked; `_tb_transformation` is a hint, never trusted. Face order may differ between instances: TrenchBroom keeps it, generators may not, and the editor compares brushes. Nested links, and ids whose instances differ, are never merged.
+**Linked groups.** Instances of a `_tb_linked_group_id` must stay copies of each other or TrenchBroom unlinks them. Default: skipped and counted. `--linked-groups` merges a pair only when the same pair merges the same way in every instance. Instances qualify only when each is the first under a rotation or mirror plus a translation, entity for entity and brush for brush in file order, each face on the moved plane of a face with the same texture. Every plane is checked; `_tb_transformation` is a hint, never trusted, and without it the motion is solved from one brush's planes. Face order may differ between instances: TrenchBroom keeps it, generators may not, and the editor compares brushes. Nested links, and ids whose instances differ, are never merged.
+
+**Unresolved groups.** A group whose `_tb_group` chain reaches a `_tb_id` two groups claim, or loops, is left alone, linked or not. Every link id met on such a chain is left alone in all its instances: merging the rest would part them from the one that cannot be read.
 
 **Trade-off.** A lightmapped face holds four shadow-mask owner lights (§PRL section IDs, id 42). A merged face can pass more than four lights and lose a specular mask channel; the compiler warns. Merging does not avoid this.
 
-**Not built.** The rest of the `map` family: queries, key edits, selectors, prefabs, unified-diff dry runs.
+### `--json` report
+
+One object, keys in this order. On failure it holds `file` and `error` only.
+
+| Field | Meaning |
+|---|---|
+| `file` | The path as typed; `null` when the arguments named none. |
+| `written` | Whether the file was replaced. |
+| `brushes_before`, `brushes_after` | Whole-file brush counts. Under `--check`, after is what a run would leave. |
+| `merged` | Brushes merged away, keyed by entity classname. |
+| `linked_groups.requested` | Whether `--linked-groups` was passed. |
+| `linked_groups.link_ids` | Link ids whose instances are proved copies. |
+| `linked_groups.brushes` | Brushes under those ids, every instance counted. |
+| `linked_groups.mergeable` | Of those, the brushes merging removes: removed when requested, otherwise what the flag would remove. |
+| `linked_groups.irregular_brushes` | Brushes in groups left alone: instances differ, links nest, or the group is unresolved (linked or not). |
+| `not_solid` | Brushes in reach of this run that are not closed convex solids. |
+| `error.kind` | `refused` (exit status 1) or `input` (exit status 2). |
+| `error.message` | The stderr message without prefix or path. |
 
 ---
 

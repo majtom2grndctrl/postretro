@@ -5,7 +5,12 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::map::Failure;
+#[derive(Debug, PartialEq)]
+pub(super) enum Command {
+    /// Print the usage and exit 0.
+    Help,
+    Merge(MergeArgs),
+}
 
 #[derive(Debug, PartialEq)]
 pub(super) struct MergeArgs {
@@ -17,33 +22,33 @@ pub(super) struct MergeArgs {
     pub(super) json: bool,
 }
 
-pub(super) fn parse_args(args: Vec<OsString>) -> Result<MergeArgs, Failure> {
-    let usage =
-        |message: String| Failure::Usage(format!("{message}\n\nUSAGE:\n  {}", super::USAGE));
+/// The command the arguments ask for, or what is wrong with them.
+pub(super) fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
     let mut map = None;
     let mut check = false;
     let mut linked_groups = false;
     let mut json = false;
     for arg in args {
         match arg.to_str() {
+            Some("--help" | "-h") => return Ok(Command::Help),
             Some("--check") => check = true,
             Some("--linked-groups") => linked_groups = true,
             Some("--json") => json = true,
             Some(option) if option.starts_with('-') => {
-                return Err(usage(format!("unknown merge-brushes option {option:?}")));
+                return Err(format!("unknown merge-brushes option {option:?}"));
             }
             _ => {
                 if map.replace(PathBuf::from(arg)).is_some() {
-                    return Err(usage("merge-brushes takes exactly one map".to_string()));
+                    return Err("merge-brushes takes exactly one map".to_string());
                 }
             }
         }
     }
-    let map = map.ok_or_else(|| usage("merge-brushes needs a map file".to_string()))?;
-    Ok(MergeArgs {
+    let map = map.ok_or("merge-brushes needs a map file")?;
+    Ok(Command::Merge(MergeArgs {
         map,
         check,
         linked_groups,
         json,
-    })
+    }))
 }

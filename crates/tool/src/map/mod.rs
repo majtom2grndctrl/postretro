@@ -14,6 +14,7 @@ mod geometry;
 #[cfg(test)]
 mod geometry_tests;
 mod merge;
+mod output;
 mod save;
 mod selection;
 #[cfg(test)]
@@ -21,17 +22,7 @@ mod selection_tests;
 #[cfg(test)]
 mod test_maps;
 
-/// Why a verb did not finish. Exit status follows: 2 for input the tool
-/// cannot act on, 1 for a refusal.
-#[derive(Debug, PartialEq)]
-pub(crate) enum Failure {
-    /// The command line is wrong.
-    Usage(String),
-    /// The file is missing, unreadable, or not a map this tool edits.
-    Input(String),
-    /// The edit was not made, and the message says what to change.
-    Refused(String),
-}
+use output::{Failure, Output};
 
 pub(crate) const HELP: &str = r"Edit a TrenchBroom .map file in place
 
@@ -44,48 +35,42 @@ COMMANDS:
                  to fewer cells, portals and faces. Only worldspawn and
                  func_group brushes merge, never across entities; every
                  other brush entity is left alone.
+                   -h, --help       print this help
                    --check          write nothing; exit 1 if anything would
                                     change
                    --linked-groups  also merge inside TrenchBroom linked
                                     groups, every instance of a link alike
-                   --json           print the report as one JSON object
+                   --json           print one JSON object on stdout: the
+                                    report, or the failure
 
 An edit changes only the lines it must: comments, key order, number text and
 line endings stay as they were, except that an entity's `// brush N` comments
 are renumbered the way TrenchBroom's next save would. The file is replaced
-atomically. Save and close the map in TrenchBroom first, and reopen it after:
-TrenchBroom does not reload a file changed on disk.
+atomically; a read-only file is refused. Save and close the map in TrenchBroom
+first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
   1  refused, or --check found changes
-  2  bad arguments, or a file that is not a Standard or Valve 220 map
+  2  bad arguments, or a file that cannot be read as an editable map
+     (the format is Standard or Valve 220)
 ";
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
+    let output = execute(args);
+    print!("{}", output.stdout);
+    eprint!("{}", output.stderr);
+    Ok(output.code)
+}
+
+fn execute(args: Vec<OsString>) -> Output {
     let mut args = args.into_iter();
     let verb = args.next();
-    let result = match verb.as_ref().and_then(|verb| verb.to_str()) {
-        Some("merge-brushes") => merge::run(args.collect()),
-        Some("help" | "--help" | "-h") => {
-            println!("{HELP}");
-            return Ok(0);
-        }
-        Some(other) => Err(Failure::Usage(format!("unknown map command `{other}`"))),
-        None => Err(Failure::Usage("map needs a command".to_string())),
-    };
-    match result {
-        Ok(code) => Ok(code),
-        Err(Failure::Usage(message)) => {
-            eprintln!(
-                "postretro-tool map: {message}\n\nRun `postretro-tool map --help` for usage."
-            );
-            Ok(2)
-        }
-        Err(Failure::Input(message)) => {
-            eprintln!("postretro-tool map: {message}");
-            Ok(2)
-        }
-        Err(Failure::Refused(message)) => Err(message),
+    let usage = |message: String| Output::failure(None, &Failure::Usage(message), false);
+    match verb.as_ref().and_then(|verb| verb.to_str()) {
+        Some("merge-brushes") => merge::execute(args.collect()),
+        Some("help" | "--help" | "-h") => Output::help(),
+        Some(other) => usage(format!("unknown map command `{other}`")),
+        None => usage("map needs a command".to_string()),
     }
 }

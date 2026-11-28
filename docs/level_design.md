@@ -1212,7 +1212,12 @@ Wrote content/mymod/maps/arena.map. Reopen it in TrenchBroom before saving there
 **What it leaves alone:**
 
 - Every brush entity other than worldspawn and groups. The brushes of a `fog_volume`, `fluid_volume`, `trigger_volume` or `kinematic_mover` each mean something on their own.
-- Brushes in different entities. A brush in one group never merges with a brush in another group or in worldspawn.
+- Brushes in different entities. A brush in one group never merges with a brush in another group or in worldspawn. A TrenchBroom layer counts as a group here, so brushes in different layers never merge either.
+- A group the file does not place clearly: two groups share one group id, or groups contain each other. TrenchBroom does not write such a file, but a script or a hand edit can. The command leaves those groups alone rather than guess, along with every copy of a linked group involved, and reports the brushes:
+
+  ```
+    12 brushes left alone: in linked groups whose copies differ or nest, or in groups the file does not resolve (duplicate group id, parent loop)
+  ```
 - The rest of the file. Comments, key order, the way numbers are written and line endings stay as they were. TrenchBroom's own `// brush N` comments are renumbered, as TrenchBroom itself would on its next save.
 
 **Options:**
@@ -1221,7 +1226,9 @@ Wrote content/mymod/maps/arena.map. Reopen it in TrenchBroom before saving there
 |------|--------------|
 | `--check` | Change nothing. Report what would merge, and exit with status 1 if anything would. |
 | `--linked-groups` | Also merge inside linked groups. See below. |
-| `--json` | Print the report as one JSON object, for scripts. |
+| `--json` | Print one JSON object, for scripts: the report, or the error when the command fails. A failing command still prints its message as usual. |
+
+The command exits with status 0 when it is done, 1 when it refuses or `--check` finds something to merge, and 2 for bad arguments or a file it cannot read as a map. It refuses a read-only file.
 
 ### Working alongside TrenchBroom
 

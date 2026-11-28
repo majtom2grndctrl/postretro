@@ -1,19 +1,23 @@
 //! The one copy every engine-owned tree takes into an SDK bundle, and the rule
 //! for what it leaves behind.
 //!
-//! A bundle built from a working checkout must match one built from a fresh
-//! clone. The trees ship verbatim, so whatever a developer's machine grew inside
-//! them — a nested cargo `target/`, Python bytecode, editor backups — would ship
-//! too. Two rules keep it out:
+//! A bundle is the install's working tree minus build output, junk, and what
+//! git ignores. Whatever else is there ships: a tracked file as it is on disk,
+//! local edits included, and an untracked file that is not ignored — a
+//! developer trying out an uncommitted doc or tool must see it in the bundle.
+//! Two rules do the subtracting:
 //!
 //! - **Structural, always.** A directory tagged as a cache (`CACHEDIR.TAG`, which
 //!   cargo writes into every target directory) and a short list of names that are
 //!   never source. This holds wherever the install root is, a bundle or a source
 //!   archive included.
-//! - **Git's ignore rules, when the install root is a git work tree.** Untracked
-//!   paths git ignores are skipped, so a new ignore rule needs no mirror here.
-//!   Git is consulted, never required: no work tree or no `git` means the
-//!   structural rule alone.
+//! - **The repository's ignore rules, when the install root is a git work
+//!   tree.** Untracked paths matched by its `.gitignore` files or its
+//!   `.git/info/exclude` are skipped, so a new ignore rule needs no mirror
+//!   here. The builder's global excludes file is not consulted: what ships must
+//!   not depend on whose machine built it. Git is consulted, never required: no
+//!   work tree or no `git` means the structural rule alone, with a note saying
+//!   why.
 //!
 //! See: context/lib/build_pipeline.md §Distribution packaging (§SDK bundle)
 
@@ -31,7 +35,7 @@ const CACHE_TAG_NAME: &str = "CACHEDIR.TAG";
 pub(super) const CACHE_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 
 /// What the copy leaves out beyond the fixed name rules: the untracked paths
-/// git ignores under the install root, when git can say.
+/// the repository ignores under the install root, when git can say.
 #[derive(Debug, Default)]
 pub(super) struct BundleFilter {
     git_ignored: BTreeSet<PathBuf>,
@@ -45,20 +49,31 @@ impl BundleFilter {
     /// checkout's ignored `dist/` — would have every file reported ignored.
     pub(super) fn for_install(install_root: &Path, trees: &[&str]) -> Self {
         if !install_root.join(".git").exists() {
-            println!("  the install is not a git checkout; excluding caches and junk by name only");
+            println!(
+                "  the install root is not the top of a git work tree; excluding caches and \
+                 junk by name only"
+            );
             return Self::default();
         }
-        match git_ignored_paths(install_root, trees) {
-            Some(git_ignored) => {
+        Self::from_listing(install_root, ignored_listing_command(install_root, trees))
+    }
+
+    /// Run `command`, which lists ignored paths relative to `install_root`.
+    /// Separate from [`Self::for_install`] so a test can pin the environment
+    /// git runs in.
+    fn from_listing(install_root: &Path, command: Command) -> Self {
+        match git_ignored_paths(install_root, command) {
+            Ok(git_ignored) => {
                 println!(
                     "  excluding {} git-ignored paths under the install's engine-owned trees",
                     git_ignored.len()
                 );
                 Self { git_ignored }
             }
-            None => {
+            Err(reason) => {
                 println!(
-                    "  git could not list ignored paths; excluding caches and junk by name only"
+                    "  git's ignore rules were not applied ({reason}); excluding caches and junk \
+                     by name only"
                 );
                 Self::default()
             }
@@ -82,12 +97,25 @@ impl BundleFilter {
     }
 }
 
-/// The untracked, ignored paths under `trees`, joined onto `install_root`.
-/// `None` when git is missing or refuses.
-fn git_ignored_paths(install_root: &Path, trees: &[&str]) -> Option<BTreeSet<PathBuf>> {
-    let output = Command::new("git")
+/// The git command that lists untracked, ignored paths under `trees`.
+///
+/// `--exclude-standard` reads the repository's `.gitignore` files, its
+/// `.git/info/exclude`, and the user's global excludes file. The first two are
+/// rules someone gave this repository; the third belongs to the machine, so it
+/// is emptied. Precomposition is switched off so git reports each name in the
+/// byte form the directory holds — the form `read_dir` returns and the copy
+/// compares against. With it on, macOS git recomposes accented names.
+fn ignored_listing_command(install_root: &Path, trees: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(install_root)
+        .args([
+            "-c",
+            "core.excludesFile=",
+            "-c",
+            "core.precomposeUnicode=false",
+        ])
         .args([
             "ls-files",
             "--others",
@@ -101,21 +129,35 @@ fn git_ignored_paths(install_root: &Path, trees: &[&str]) -> Option<BTreeSet<Pat
         // A caller's repository overrides would answer for some other tree.
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_INDEX_FILE");
+    command
+}
+
+/// The paths `command` lists, joined onto `install_root`, or why there are none
+/// to trust.
+fn git_ignored_paths(
+    install_root: &Path,
+    mut command: Command,
+) -> Result<BTreeSet<PathBuf>, String> {
+    let output = command
         .output()
-        .ok()?;
+        .map_err(|error| format!("git could not be run: {error}"))?;
     if !output.status.success() {
-        return None;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "git {}: {}",
+            output.status,
+            stderr.lines().next().unwrap_or("no message")
+        ));
     }
-    let listing = String::from_utf8(output.stdout).ok()?;
-    Some(
-        listing
-            .split('\0')
-            .map(|path| path.trim_end_matches('/'))
-            .filter(|path| !path.is_empty())
-            .map(|path| install_root.join(path))
-            .collect(),
-    )
+    let listing = String::from_utf8(output.stdout)
+        .map_err(|_| "git listed an ignored path that is not valid UTF-8".to_string())?;
+    Ok(listing
+        .split('\0')
+        .map(|path| path.trim_end_matches('/'))
+        .filter(|path| !path.is_empty())
+        .map(|path| install_root.join(path))
+        .collect())
 }
 
 /// Whether `directory` carries a valid cache tag. The signature is checked, as
@@ -509,32 +551,67 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    fn git(root: &Path, args: &[&str]) -> bool {
-        Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(args)
+    /// Environment that keeps a git child away from the machine's own
+    /// configuration, so these tests see the same rules on every machine.
+    fn isolate(command: &mut Command, global_config: &Path) {
+        command
+            .env("GIT_CONFIG_GLOBAL", global_config)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .output()
-            .is_ok_and(|output| output.status.success())
+            .env_remove("GIT_INDEX_FILE");
     }
 
-    /// In a checkout, git's own ignore rules decide — so a rule added to
-    /// `.gitignore` needs no mirror in this module. Only *untracked* ignored
-    /// paths go: a file committed despite matching a pattern is source.
+    /// Run git in `root`, failing the test when it cannot. A missing `git`
+    /// fails loudly rather than letting the test pass without running.
+    fn git(root: &Path, global_config: &Path, args: &[&str]) {
+        let mut command = Command::new("git");
+        command.arg("-C").arg(root).args(args);
+        isolate(&mut command, global_config);
+        let output = command.output().unwrap_or_else(|error| {
+            panic!("the tool crate's tests need `git` on PATH, and it could not be run: {error}")
+        });
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// The filter `for_install` would build, with git's environment pinned.
+    fn isolated_filter(install: &Path, global_config: &Path, trees: &[&str]) -> BundleFilter {
+        let mut command = ignored_listing_command(install, trees);
+        isolate(&mut command, global_config);
+        BundleFilter::from_listing(install, command)
+    }
+
+    /// In a checkout, the repository's own ignore rules decide — so a rule
+    /// added to `.gitignore` needs no mirror in this module. Only *untracked*
+    /// ignored paths go: a file committed despite matching a pattern is source,
+    /// and an untracked file nothing ignores is work in progress that ships.
+    /// The builder's global excludes file decides nothing.
     #[test]
-    fn a_git_checkout_install_also_drops_what_git_ignores() {
+    fn a_git_checkout_install_also_drops_what_the_repository_ignores() {
         let root = unique_temp_dir();
         let install = root.join("install");
         fs::create_dir_all(&install).expect("install created");
-        if !git(&install, &["init", "--quiet"]) {
-            eprintln!("skipped: git is not available");
-            let _ = fs::remove_dir_all(&root);
-            return;
-        }
+        // A global configuration naming a global excludes file: the machine
+        // rule that must not reach the bundle.
+        let global_excludes = root.join("global-excludes");
+        fs::write(&global_excludes, "*.machine\n").expect("global excludes written");
+        let global_config = root.join("global-config");
+        fs::write(
+            &global_config,
+            format!(
+                "[core]\n\texcludesFile = {}\n",
+                global_excludes.display().to_string().replace('\\', "/")
+            ),
+        )
+        .expect("global config written");
+
+        git(&install, &global_config, &["init", "--quiet"]);
         write(&install, ".gitignore", b"local-bin/\n*.gen\n");
+        write(&install, ".git/info/exclude", b"*.scratch\n");
         write(&install, "tools/gen_normal.py", b"tracked\n");
         write(&install, "tools/untracked_new.py", b"work in progress\n");
         write(
@@ -545,10 +622,27 @@ mod tests {
         write(&install, "tools/local-bin/agent-helper", b"local binary");
         write(&install, "tools/nested/out.gen", b"generated");
         write(&install, "tools/nested/kept.txt", b"kept\n");
-        assert!(git(&install, &["add", "tools/gen_normal.py"]));
-        assert!(git(&install, &["add", "--force", "tools/committed.gen"]));
+        write(
+            &install,
+            "tools/notes.scratch",
+            b"excluded for this repository",
+        );
+        write(
+            &install,
+            "tools/only-here.machine",
+            b"globally ignored, still ships",
+        );
+        // A decomposed name (`e` + combining acute): git must report it in the
+        // form the directory holds, or the ignored file would ship.
+        write(&install, "tools/cafe\u{301}.gen", b"generated");
+        git(&install, &global_config, &["add", "tools/gen_normal.py"]);
+        git(
+            &install,
+            &global_config,
+            &["add", "--force", "tools/committed.gen"],
+        );
 
-        let filter = BundleFilter::for_install(&install, &["tools"]);
+        let filter = isolated_filter(&install, &global_config, &["tools"]);
         let destination = root.join("bundle").join("tools");
         copy_bundle_tree(&install.join("tools"), &destination, &filter, false)
             .expect("the tree copies");
@@ -560,6 +654,7 @@ mod tests {
                 "committed.gen",
                 "gen_normal.py",
                 "nested/kept.txt",
+                "only-here.machine",
                 "untracked_new.py"
             ]
         );
@@ -574,11 +669,9 @@ mod tests {
         let root = unique_temp_dir();
         let checkout = root.join("checkout");
         fs::create_dir_all(&checkout).expect("checkout created");
-        if !git(&checkout, &["init", "--quiet"]) {
-            eprintln!("skipped: git is not available");
-            let _ = fs::remove_dir_all(&root);
-            return;
-        }
+        let global_config = root.join("global-config");
+        fs::write(&global_config, "").expect("global config written");
+        git(&checkout, &global_config, &["init", "--quiet"]);
         write(&checkout, ".gitignore", b"/dist/\n");
         let install = checkout.join("dist").join("postretro-sdk");
         write(&install, "tools/gen_normal.py", b"shipped\n");
@@ -590,6 +683,27 @@ mod tests {
 
         assert_eq!(copied, 1);
         assert!(destination.join("gen_normal.py").is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// When git cannot answer, the copy falls back to the structural rule and
+    /// the reason is carried, not a generic note.
+    #[test]
+    fn a_listing_git_cannot_produce_reports_why() {
+        let root = unique_temp_dir();
+        let reason = git_ignored_paths(&root, Command::new(root.join("no-such-git")))
+            .expect_err("a missing program cannot list");
+        assert!(reason.starts_with("git could not be run:"), "{reason}");
+
+        // Not a repository: git itself refuses, and its own message is kept.
+        let global_config = root.join("global-config");
+        fs::write(&global_config, "").expect("global config written");
+        let mut command = ignored_listing_command(&root, &["tools"]);
+        isolate(&mut command, &global_config);
+        command.env("GIT_CEILING_DIRECTORIES", &root);
+        let reason = git_ignored_paths(&root, command).expect_err("no repository to list");
+        assert!(reason.starts_with("git exit"), "{reason}");
+        assert!(reason.contains("not a git repository"), "{reason}");
         let _ = fs::remove_dir_all(&root);
     }
 }

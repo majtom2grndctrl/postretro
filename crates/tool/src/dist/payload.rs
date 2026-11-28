@@ -9,11 +9,17 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+use super::remove::remove_tree;
 use super::resolve::{EntryExt, Resolved, is_prm_filename};
 
 pub(crate) const MARKER_NAME: &str = ".dist-incomplete";
 
 /// Replace any prior payload with an empty root carrying the completion marker.
+///
+/// The previous payload is renamed aside and then deleted. Once the rename has
+/// succeeded the payload root is free, so a delete that fails costs the run
+/// nothing but disk: it is reported as a warning, the leftover keeps its
+/// `.deleting-` name, and the next run collects it.
 pub(crate) fn replace_payload_root(
     output_root: &Path,
     payload_root: &Path,
@@ -26,16 +32,18 @@ pub(crate) fn replace_payload_root(
             output_root.display()
         )
     })?;
-    clear_stale_stage_five_siblings(output_root, package_name)?;
+    for warning in clear_stale_stage_five_siblings(output_root, package_name)? {
+        eprintln!("{warning}");
+    }
 
     if payload_root.exists() {
-        let aside = output_root.join(format!(".{package_name}.deleting-{}", std::process::id()));
-        replace_existing_payload_with(
-            payload_root,
-            &aside,
-            |path| fs::remove_dir_all(path),
-            |path| write_marker(path, output_root, package_name, "stage 5", outstanding),
-        )?;
+        let aside = unused_aside_path(output_root, package_name);
+        let warning = set_existing_payload_aside_with(payload_root, &aside, remove_tree, |path| {
+            write_marker(path, output_root, package_name, "stage 5", outstanding)
+        })?;
+        if let Some(warning) = warning {
+            eprintln!("{warning}");
+        }
     }
 
     fs::create_dir_all(payload_root).map_err(|error| {
@@ -53,12 +61,37 @@ pub(crate) fn replace_payload_root(
     )
 }
 
-fn replace_existing_payload_with<RemoveTree, MarkPartial>(
+/// The prefix every set-aside payload's name starts with.
+fn aside_prefix(package_name: &str) -> String {
+    format!(".{package_name}.deleting-")
+}
+
+/// A set-aside name nothing holds yet. A leftover the sweep above could not
+/// remove may already carry this process's id, and a rename onto it would fail.
+fn unused_aside_path(output_root: &Path, package_name: &str) -> PathBuf {
+    let base = format!("{}{}", aside_prefix(package_name), std::process::id());
+    let mut aside = output_root.join(&base);
+    let mut suffix = 1u32;
+    while fs::symlink_metadata(&aside).is_ok() {
+        aside = output_root.join(format!("{base}-{suffix}"));
+        suffix += 1;
+    }
+    aside
+}
+
+/// Move the existing payload aside and delete it, returning a warning when the
+/// delete fails.
+///
+/// A failed delete leaves a partial tree. It is marked incomplete where it
+/// lies, so nothing that reads the completion gate takes it for a finished
+/// payload, and it is not moved back: the payload root belongs to the run that
+/// is about to fill it. Only a leftover that cannot even be marked fails the run.
+fn set_existing_payload_aside_with<RemoveTree, MarkPartial>(
     payload_root: &Path,
     aside: &Path,
     remove_tree: RemoveTree,
     mark_partial: MarkPartial,
-) -> Result<(), String>
+) -> Result<Option<String>, String>
 where
     RemoveTree: FnOnce(&Path) -> io::Result<()>,
     MarkPartial: FnOnce(&Path) -> Result<(), String>,
@@ -66,30 +99,27 @@ where
     rename_aside(payload_root, aside)?;
 
     let Err(remove_error) = remove_tree(aside) else {
-        return Ok(());
+        return Ok(None);
     };
     if let Err(marker_error) = mark_partial(aside) {
         return Err(format!(
-            "stage 5: remove old payload {} aside {} failed: {remove_error}; mark partial payload at {} failed: {marker_error}; partial payload was not restored",
+            "stage 5: remove old payload {} aside {} failed: {remove_error}; mark partial payload at {} failed: {marker_error}",
             payload_root.display(),
             aside.display(),
             aside.display()
         ));
     }
+    Ok(Some(leftover_warning(aside, &remove_error)))
+}
 
-    fs::rename(aside, payload_root).map_err(|restore_error| {
-        format!(
-            "stage 5: remove old payload {} aside {} failed: {remove_error}; restore failed: {restore_error}; marked partial payload remains at {}",
-            payload_root.display(),
-            aside.display(),
-            aside.display()
-        )
-    })?;
-    Err(format!(
-        "stage 5: remove old payload aside {} failed: {remove_error}; restored marked partial payload at {}",
-        aside.display(),
-        payload_root.display()
-    ))
+/// The warning for a set-aside payload that could not be deleted.
+fn leftover_warning(aside: &Path, error: &io::Error) -> String {
+    format!(
+        "warning: stage 5: the previous payload was moved aside to {} but could not be fully \
+         removed: {error}. This run's payload is not affected. The leftover is not a payload — \
+         do not send it. The next run removes it, or delete it by hand.",
+        aside.display()
+    )
 }
 
 /// How many times the move-aside is attempted before it gives up, and the base
@@ -169,9 +199,20 @@ fn is_lock_denial(error: &io::Error) -> bool {
         || matches!(error.raw_os_error(), Some(5) | Some(32))
 }
 
-fn clear_stale_stage_five_siblings(output_root: &Path, package_name: &str) -> Result<(), String> {
-    let deleting_prefix = format!(".{package_name}.deleting-");
+/// Remove what an earlier run left beside the payload root, returning a warning
+/// for each set-aside payload that still cannot be removed.
+///
+/// A leftover set-aside payload does not block this run — the payload root is
+/// separate — so it never fails one. A stale marker temporary is a single file
+/// in the output root this run is about to write its own marker through, so a
+/// failure to remove that one is an error.
+fn clear_stale_stage_five_siblings(
+    output_root: &Path,
+    package_name: &str,
+) -> Result<Vec<String>, String> {
+    let deleting_prefix = aside_prefix(package_name);
     let marker_prefix = format!(".{package_name}.marker-");
+    let mut warnings = Vec::new();
     for entry in fs::read_dir(output_root).map_err(|error| {
         format!(
             "stage 5: scan output root {}: {error}",
@@ -181,9 +222,11 @@ fn clear_stale_stage_five_siblings(output_root: &Path, package_name: &str) -> Re
         let entry = entry.map_err(|error| format!("stage 5: read output root entry: {error}"))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(&deleting_prefix)
-            || (name.starts_with(&marker_prefix) && name.ends_with(".tmp"))
-        {
+        if name.starts_with(&deleting_prefix) {
+            if let Err(error) = remove_path(&entry.path()) {
+                warnings.push(leftover_warning(&entry.path(), &error));
+            }
+        } else if name.starts_with(&marker_prefix) && name.ends_with(".tmp") {
             remove_path(&entry.path()).map_err(|error| {
                 format!(
                     "stage 5: remove stale sibling {}: {error}",
@@ -192,7 +235,7 @@ fn clear_stale_stage_five_siblings(output_root: &Path, package_name: &str) -> Re
             })?;
         }
     }
-    Ok(())
+    Ok(warnings)
 }
 
 pub(crate) fn write_marker(
@@ -595,7 +638,7 @@ fn has_component_pair(path: &Path, first: &str, second: &str) -> bool {
 fn remove_path(path: &Path) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_dir() {
-        fs::remove_dir_all(path)
+        remove_tree(path)
     } else {
         fs::remove_file(path)
     }
@@ -612,8 +655,9 @@ mod tests {
 
     use super::{
         EntryExt, MARKER_NAME, Resolved, copy_prm_tree, is_build_scratch, is_pack_lock,
-        remove_pack_locks, rename_aside_with, replace_existing_payload_with, should_exclude,
-        sweep_payload, write_marker,
+        remove_pack_locks, rename_aside_with, replace_payload_root,
+        set_existing_payload_aside_with, should_exclude, sweep_payload, unused_aside_path,
+        write_marker,
     };
 
     /// The published mod root these sweep tests build under. A distribution now
@@ -891,7 +935,7 @@ mod tests {
         fs::write(payload_root.join("removed.txt"), "removed")
             .expect("removed payload file written");
 
-        let result = replace_existing_payload_with(
+        let result = set_existing_payload_aside_with(
             &payload_root,
             &aside,
             |partial| {
@@ -917,6 +961,105 @@ mod tests {
         assert!(!aside.join(MARKER_NAME).exists());
         assert!(error.contains(&aside.display().to_string()));
         assert!(error.contains("simulated marker failure"));
+        remove_temp_dir(&root);
+    }
+
+    /// Once the old payload is aside, the payload root is free for the run that
+    /// is about to fill it. A delete that fails must not fail that run or put
+    /// the partial tree back: it warns, naming the leftover, and marks the
+    /// leftover incomplete so the completion gate never reads it as finished.
+    #[test]
+    fn a_failed_delete_of_the_old_payload_warns_and_leaves_the_root_free() {
+        let root = unique_temp_dir();
+        let payload_root = root.join("postretro-dev");
+        let aside = root.join(".postretro-dev.deleting-test");
+        fs::create_dir_all(payload_root.join("tools")).expect("payload root created");
+        fs::write(payload_root.join("tools").join("stuck"), "stuck").expect("file written");
+
+        let result = set_existing_payload_aside_with(
+            &payload_root,
+            &aside,
+            |_| Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty)),
+            |partial| write_marker(partial, &root, "postretro-dev", "stage 5", &[]),
+        );
+
+        let warning = result
+            .expect("a failed cleanup does not fail the run")
+            .expect("a failed cleanup is reported");
+        assert!(warning.starts_with("warning:"), "{warning}");
+        assert!(warning.contains(&aside.display().to_string()), "{warning}");
+        assert!(!payload_root.exists(), "the payload root is free");
+        assert!(aside.join("tools").join("stuck").is_file());
+        assert_eq!(
+            fs::read_to_string(aside.join(MARKER_NAME)).expect("leftover is marked"),
+            "stage 5\n"
+        );
+        remove_temp_dir(&root);
+    }
+
+    /// The whole replace on a real tree: the old payload goes, a leftover an
+    /// earlier run could not delete is collected, and the new root starts with
+    /// nothing in it but the marker.
+    #[test]
+    fn replacing_a_payload_collects_an_earlier_runs_leftover() {
+        let root = unique_temp_dir();
+        let payload_root = root.join("postretro-dev");
+        fs::create_dir_all(payload_root.join("core")).expect("old payload created");
+        fs::write(payload_root.join("core").join("old.txt"), "old").expect("file written");
+        let leftover = root.join(".postretro-dev.deleting-1");
+        let nested = leftover.join("tools").join("target");
+        fs::create_dir_all(&nested).expect("leftover created");
+        fs::write(nested.join("stuck.rlib"), "stuck").expect("file written");
+        // The shape a plain recursive delete cannot clear, where the platform
+        // has one: a directory its owner cannot write.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&nested, fs::Permissions::from_mode(0o555))
+                .expect("directory made read-only");
+        }
+
+        replace_payload_root(&root, &payload_root, "postretro-dev", &[])
+            .expect("the payload root is replaced");
+
+        assert!(!leftover.exists(), "the leftover is collected");
+        let entries: Vec<_> = fs::read_dir(&root)
+            .expect("output root readable")
+            .map(|entry| entry.expect("entry readable").file_name())
+            .collect();
+        assert_eq!(entries, ["postretro-dev"], "nothing else is left behind");
+        let contents: Vec<_> = fs::read_dir(&payload_root)
+            .expect("payload root readable")
+            .map(|entry| entry.expect("entry readable").file_name())
+            .collect();
+        assert_eq!(contents, [MARKER_NAME]);
+        remove_temp_dir(&root);
+    }
+
+    /// A leftover that survived the sweep may carry this process's id. The
+    /// rename must not land on it.
+    #[test]
+    fn the_set_aside_name_avoids_a_leftover_that_already_holds_it() {
+        let root = unique_temp_dir();
+        let first = unused_aside_path(&root, "postretro-dev");
+        assert!(
+            first
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(".postretro-dev.deleting-"))
+        );
+        fs::create_dir_all(&first).expect("leftover created");
+
+        let second = unused_aside_path(&root, "postretro-dev");
+        assert_ne!(first, second);
+        assert!(!second.exists());
+        assert!(
+            second
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(".postretro-dev.deleting-")),
+            "still a name the next run's sweep collects"
+        );
         remove_temp_dir(&root);
     }
 

@@ -203,10 +203,12 @@ is a level still outstanding, written as a mod-root-relative `maps/<name>.prl`
 path with `/` separators. A marker holding only its status line means every level
 baked and the run stopped in the named later work.
 
-A failed replacement may also leave a sibling directory named like
-`.my-game.deleting-<number>`. That is the previous payload, renamed aside before
-deletion. Do not send it. Fix the reported problem and run `dist` again; the next
-run collects it before assembling the replacement.
+A run may also leave a sibling directory named like `.my-game.deleting-<number>`,
+with a warning that names it. That is the previous payload, renamed aside before
+deletion, which the tool could not finish deleting — usually because another
+program was still writing into it. The payload the run built is not affected. Do
+not send the leftover. The next `dist` run removes it, or you can delete it
+yourself.
 
 ## Zip and send it
 

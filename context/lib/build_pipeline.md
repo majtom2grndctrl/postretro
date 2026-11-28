@@ -1073,12 +1073,14 @@ In the engine's own workspace, the cargo target directory is refused at or under
 A payload root carries `.dist-incomplete` while a run is still working in it:
 
 - Written into the payload root before any other content enters it, through a temp file outside the root renamed into place.
-- Rewritten after each level bake, and written into a partial tree before that tree is restored after a failed delete.
+- Rewritten after each level bake, and written into a set-aside previous payload whose delete failed.
 - Removed only after a sweep over the finished payload passes.
 
 Its first line names the stage the run is attempting; every line after it is one resolved level not yet baked, in bake order, written as the mod-root-relative `maps/<name>.prl` path. The file therefore always holds at least its status line, so a truncated write is detectable.
 
 The gate is one-sided. A directory holding content and **no** marker was produced by a completed, swept run. A directory holding one is not known complete. The single uncovered window is a kill between the root's creation and the marker's write, which leaves an empty directory behind.
+
+**A previous payload is renamed aside, then deleted.** Stage 5 moves it to a sibling `.<package>.deleting-<n>` and deletes it there, so the payload root never holds old and new files together. A recursive delete lists a directory and then removes it; a file that enters in between fails it with "directory not empty", so the delete repeats a bounded number of times. A delete that still fails does not fail the run, since the root is already free. The run warns, marks the leftover incomplete, and the next run's stage 5 collects it. A `.deleting-` sibling is never a payload.
 
 ### Publication locks
 

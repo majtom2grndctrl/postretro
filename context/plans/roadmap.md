@@ -203,6 +203,7 @@ The headless batch runner, frame capture, and the read-only live socket channel 
 - [ ] **Renderer target inspection** *(follow-up to frame capture)* — read back named renderer-owned intermediate targets at controlled frame times, starting with animated-lightmap composition. A capture pair or difference must show whether an animated bake changes before the forward pass samples it.
 - [ ] **Scripted-run capture** *(follow-up to frame capture)* — a runspec captures at chosen ticks, presenting every tick as play does: skinned animation, particles, dynamic lights and fog volumes, optionally the viewmodel. Ships in SDK bundles. Brief: `plans/ready/E20--scripted-run-capture/`.
 - [x] **Camera-path playback** — the windowed engine flies a pose-file route at a launch-set drain cap and writes a per-frame record of frame time and drain work, for streaming and residency measurement. Serves the drain-budget spike's GPU-under-load and stutter questions. Ships in SDK bundles. Brief: `plans/done/camera-path-playback/`.
+- [ ] **Portal-walk benchmark** — a headless command: given a compiled level (PRL) and a camera path or pose list, it reports per pose the visibility walk's work (cells visited, portals tested, cells visible) as JSON, with timing as a secondary column. Counts are deterministic, so agents diff two builds exactly; it needs no window or GPU, so it runs in CI and on a locked machine. It calls the engine's own visibility code, never a copy. Timings show direction only, not frame cost: the walk is one part of CPU frame work, and render submission and cache effects fall outside it. Camera-path playback is its windowed counterpart. Serves Epic 26's compile feedback and proves the occluder classification fix. Not yet drafted.
 - [ ] **Live mutating verbs + sim-tick clock** — the live channel's mutating verbs, gated on the host-authoritative sim and needing care, not a bespoke path. A monotonic sim-tick clock as its own live-only field (never overloading the batch `ticks_run`); no session-wide tick counter exists today.
 - [ ] **MCP frontend** — expose the live channel's verbs as MCP tools. A batch fallback rides the same frontend for shell-less hosts but does not lead. The MCP tool schema doubles as the typed contract the protocol crate defers.
 - [x] **Streaming telemetry + structured log sink** — a continuous, machine-readable event stream and a bounded log ring buffer, versus the one-shot dump and `env_logger` stderr text. The first events are the diagnostics that exist today only as log lines: level-load phases (line C, unload, geometry install), SH and lightmap streaming diagnostic windows with their miss buckets, CPU stage and GPU pass timing windows, and `prl-build` bake stages. Each event is built from the same typed snapshot as its log line, and the line stays. Brief: `plans/done/E20--streaming-telemetry/`.
@@ -269,6 +270,20 @@ Players walk from one map into the next as if into the next room. A seam is a st
 - [ ] **U4 — Co-op seamless seam** — clients prefetch on host instruction and cross with no loading screen and no movement hold, predicting through the swap as through a teleport; participation stays one predicate. After U3.
 
 **Testable outcome:** a player opens an airlock door, or rounds a bend, into the next map with no loading screen and keeps their speed, facing and loadout; a co-op group crosses together.
+
+---
+
+## Epic 26: Map Editor CLI
+
+`postretro-tool map`: verbs that let agents build maps an author then edits in TrenchBroom, and edit them again without losing the author's work. The `.map` stays the level's only source; no generator owns a map after hand-off. Design, covering verbs, regions and notes, locked regions, compile feedback, play-space queries and build order: `context/research/map-editor-cli.md`, which lands with branch `map-cli-merge-brushes`. In-place edit and `.prefab.map` requirements: `context/plans/drafts/map-cli--prefab-map/`.
+
+- [ ] **`map merge-brushes`** — lossless merge of brushes into fewer convex brushes. On the showcase map: portals 13,693 → 7,890, cells 5,244 → 2,933, CPU frame work 7.32 → 6.15 ms. Built on branch `map-cli-merge-brushes`; not merged.
+- [ ] **Map markers** — a `map_region` brush entity names a room or zone, and its `locked` key reserves the region for the author; a `map_note` point entity carries an author's instruction to an agent. The compiler drops both. TrenchBroom tags draw every volume brush class see-through. Built on branch `map-metadata-entities`; not merged.
+- [ ] **Foundation** — the edit model every later mutating verb builds on: operations mutate the document and only changed nodes reprint, geometry is exact, and a Style module writes TrenchBroom's conventions. `merge-brushes` moves onto it. Not yet drafted.
+- [ ] **Read surface** — the index, selectors, descriptors, read verbs and `--json`, so agents read maps and pick up the author's changes and notes. Not yet drafted.
+- Later steps follow the design doc's build order.
+
+**Testable outcome:** an agent builds a room, the author reworks it in TrenchBroom, and the agent's next edit keeps every author change, acts on the author's notes and refuses inside a locked region.
 
 ---
 
@@ -343,6 +358,14 @@ Today's stack, finished, plus grafts and bake-only artefacts from the RTX-lite e
 - [ ] **SH probe classification and relocation** — keep only probes that bracket a receiver in their cell, and move probes out of walls instead of invalidating them (Majercik et al. 2021). Bake-only plus a small per-probe offset; shrinks stored tiles and SH residency. Leak counts from the radiance cache and navmesh-guided coarsening feed it; air probes stay. IP appears clear. Not yet drafted. Evidence from direction-aware probe visibility (2026-11-07): the lattice origin sits on the geometry bounds, so in every sealed map probe planes land on minimum-side walls and ceilings (4.8 mm off the wall in `probe-tiles-convex-room`). Those wall-hugging probes take depth tiles in open rooms, 9 in that fixture and 16 in an off-phase room; relocation moves them, and their tiles with them, since tiles bake from each probe's bake position.
 - [ ] **SH compose scoping** — compose only the resident, visible rows whose output can change this frame. Exact, with no player setting; the parked `animated-light-update-rate` brief names it as the alternative to half-rate compose. After the contributing-row filter the 5300M still pays ~4.4 ms of compose per frame at the kinematic-platform station. How "can change" is detected is a counsel question: a per-light change trigger reads toward Tencent US12293451B2 element (a); a residency and visibility gate does not. Not yet drafted.
 - [ ] **hybrid GI measurements** — grid shrink after probe classification and navmesh-guided coarsening (stored tiles, mandatory set; hallway and campaign), the 5300M forward pass with world SH on vs off, and lights within reach of each mover on `stress-warren-lit` and `stress-warren-crates` (slab shadows vs promotion rationing). Plan in the research doc. Not yet drafted.
+
+---
+
+## Visibility and Cells
+
+Cell partition and portal-walk cost, outside a numbered epic. The occluder-first partition is done: `context/plans/done/occluder-first-partition/`.
+
+- [ ] **Occluder classification fix** — the compiler's occluder classification, the partition step that decides which brushes become occluders. A prototype fix cut the showcase map's cells 5,244 → 2,584. Measured cell counts only; the frame-time effect, not yet measured, needs a windowed flythrough or the portal-walk benchmark (Epic 20). Not yet drafted.
 
 ---
 

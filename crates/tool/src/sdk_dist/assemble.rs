@@ -72,8 +72,8 @@ pub(super) fn assemble_bundle(
         ));
     }
 
-    // Asked before the delete too: git answers in milliseconds, and the answer
-    // covers every tree and the starter, which lives under `sdk/`.
+    // Built before the delete, like the checks above. One listing covers every
+    // tree and the starter, which lives under `sdk/`.
     let filter = BundleFilter::for_install(target.install_root, &crate::engine_trees::BUNDLE_TREES);
 
     // The bundle bakes no levels, so the completion marker lists none: its
@@ -82,9 +82,9 @@ pub(super) fn assemble_bundle(
 
     install_binaries(target.bundle_root, binaries)?;
 
-    // These trees ship as a fresh clone holds them: they are not mod source, so no
-    // stale-output drop, but caches, junk and git-ignored paths stay behind
-    // (`copy.rs`). All four are engine-owned, so all four come from the install
+    // These trees ship as the working tree holds them, minus caches, junk and
+    // git-ignored paths (`copy.rs`): they are not mod source, so no stale-output
+    // drop. All four are engine-owned, so all four come from the install
     // and never from the project — a developer's content repository carries none
     // of them, and a project that happens to have a directory of the same name
     // does not get to stand in for the engine's.

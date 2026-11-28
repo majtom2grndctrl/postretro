@@ -1,10 +1,12 @@
-//! Removal of a tree a distribution run has set aside or left behind.
+//! Removal of a tree a distribution run has set aside, left behind, or uses as
+//! scratch.
 //!
-//! `fs::remove_dir_all` lists a directory, unlinks what it listed, then removes
-//! the directory. Anything that enters the directory after the listing — or that
-//! the listing missed — fails that last step with "directory not empty" and
-//! leaves the rest of the tree behind. One more pass clears it, so the pass is
-//! repeated a bounded number of times.
+//! A recursive delete can fail although nothing is wrong with the tree: with
+//! "directory not empty", or, on Windows, with a denial while another program
+//! briefly holds a handle inside it. One more pass has been enough to clear
+//! either, so the pass repeats a bounded number of times with a short backoff.
+//! Nothing here changes a permission: a tree that cannot be removed as it
+//! stands is reported.
 //!
 //! See: context/lib/build_pipeline.md §Distribution packaging (§Completion gate)
 
@@ -13,14 +15,31 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-/// How many removal passes run before a tree that keeps refilling is reported,
-/// and the base delay between passes (it grows linearly with the pass number).
+/// How many removal passes run before the failure is reported, and the base
+/// delay between passes (it grows linearly with the pass number).
 pub(super) const REMOVE_TREE_ATTEMPTS: u32 = 5;
 const REMOVE_TREE_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Remove a directory tree, riding out the two failures a second pass cures.
+/// Whether an error looks like a program holding a handle inside a directory.
 ///
-/// A tree that is already gone is a success: the goal is its absence.
+/// `PermissionDenied` is the portable signal; on Windows the two raw codes that
+/// carry this — `ERROR_ACCESS_DENIED` (5, how a held descendant handle surfaces)
+/// and `ERROR_SHARING_VIOLATION` (32) — are matched directly so a future
+/// `ErrorKind` remapping cannot quietly drop them.
+pub(super) fn is_lock_denial(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::PermissionDenied
+        || matches!(error.raw_os_error(), Some(5) | Some(32))
+}
+
+/// The one definition of a removal failure worth another pass.
+fn is_transient(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::DirectoryNotEmpty || is_lock_denial(error)
+}
+
+/// Remove a directory tree, repeating the pass past a transient failure.
+///
+/// A tree that is already gone is a success: the goal is its absence. Success
+/// is never reported while the path still exists.
 pub(crate) fn remove_tree(path: &Path) -> io::Result<()> {
     remove_tree_with(path, |path| fs::remove_dir_all(path), std::thread::sleep)
 }
@@ -35,80 +54,28 @@ where
     Sleep: FnMut(Duration),
 {
     let mut attempt = 1;
-    let mut made_writable = false;
     loop {
-        match remove(path) {
+        let error = match remove(path) {
             Ok(()) => return Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error)
-                if error.kind() == io::ErrorKind::DirectoryNotEmpty
-                    && attempt < REMOVE_TREE_ATTEMPTS =>
-            {
-                sleep(REMOVE_TREE_BACKOFF * attempt);
-                attempt += 1;
-            }
-            // A directory its owner cannot write refuses to give up its entries.
-            // The tree is being deleted, so its permissions are not worth
-            // keeping: grant the access once and go again.
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && !made_writable => {
-                made_writable = true;
-                make_tree_writable(path);
-            }
-            Err(error) => return Err(error),
+            Err(error) => error,
+        };
+        // "Not found" can come from an entry inside the tree that vanished
+        // mid-pass, so it proves nothing about the root: look.
+        let vanished = error.kind() == io::ErrorKind::NotFound;
+        if vanished && is_absent(path) {
+            return Ok(());
+        }
+        if (vanished || is_transient(&error)) && attempt < REMOVE_TREE_ATTEMPTS {
+            sleep(REMOVE_TREE_BACKOFF * attempt);
+            attempt += 1;
+        } else {
+            return Err(error);
         }
     }
 }
 
-/// Best effort: whatever this cannot change, the removal that follows reports.
-/// Symlinks are neither followed nor touched.
-fn make_tree_writable(path: &Path) {
-    let Ok(metadata) = fs::symlink_metadata(path) else {
-        return;
-    };
-    if metadata.file_type().is_symlink() {
-        return;
-    }
-    grant_owner_access(path, &metadata);
-    if !metadata.is_dir() {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(path) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        make_tree_writable(&entry.path());
-    }
-}
-
-/// Unlinking needs write and search access on the *directory*; a read-only file
-/// inside a writable directory already deletes.
-#[cfg(unix)]
-fn grant_owner_access(path: &Path, metadata: &fs::Metadata) {
-    use std::os::unix::fs::PermissionsExt;
-
-    const OWNER_ALL: u32 = 0o700;
-    if !metadata.is_dir() {
-        return;
-    }
-    let mode = metadata.permissions().mode();
-    if mode & OWNER_ALL != OWNER_ALL {
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode | OWNER_ALL));
-    }
-}
-
-/// Windows refuses to delete an entry carrying the read-only attribute, so the
-/// attribute is cleared on files and directories alike.
-#[cfg(not(unix))]
-#[allow(
-    clippy::permissions_set_readonly_false,
-    reason = "off Unix this clears the read-only attribute and grants nothing else"
-)]
-fn grant_owner_access(path: &Path, metadata: &fs::Metadata) {
-    let mut permissions = metadata.permissions();
-    if permissions.readonly() {
-        permissions.set_readonly(false);
-        let _ = fs::set_permissions(path, permissions);
-    }
+fn is_absent(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
 }
 
 #[cfg(test)]
@@ -138,17 +105,18 @@ mod tests {
         path
     }
 
-    /// The observed failure: a file enters a directory after the removal pass
-    /// listed it, so the directory's own removal reports it is not empty. The
-    /// first pass here is a real one that loses that race; the plain
+    /// The failure this module exists for: the pass empties what it listed and
+    /// the directory's own removal still reports "directory not empty". The
+    /// first pass here ends that way on a real tree; the plain
     /// `fs::remove_dir_all` it stands for would stop there.
     #[test]
-    fn a_file_that_arrives_during_removal_is_cleared_by_the_next_pass() {
+    fn a_directory_not_empty_failure_is_cleared_by_the_next_pass() {
         let root = unique_temp_dir();
         let tree = root.join("aside");
         let deps = tree.join("target").join("debug").join("deps");
         fs::create_dir_all(&deps).expect("tree created");
-        fs::write(deps.join("early.rlib"), "early").expect("file written");
+        fs::write(deps.join("first.rlib"), "first").expect("file written");
+        fs::write(deps.join("second.rlib"), "second").expect("file written");
 
         let passes = Cell::new(0u32);
         let sleeps = Cell::new(0u32);
@@ -159,26 +127,48 @@ mod tests {
                 if passes.get() > 1 {
                     return fs::remove_dir_all(path);
                 }
-                // What a pass that lost the race does: unlink everything it
-                // listed, then fail to remove the directory holding a late file.
-                fs::remove_file(deps.join("early.rlib"))?;
-                fs::write(deps.join("late.rlib"), "late")?;
+                fs::remove_file(deps.join("first.rlib"))?;
                 fs::remove_dir(&deps)
             },
             |_: Duration| sleeps.set(sleeps.get() + 1),
         );
 
         assert!(result.is_ok(), "{result:?}");
-        assert_eq!(passes.get(), 2, "one losing pass, one clean pass");
+        assert_eq!(passes.get(), 2, "one failed pass, one clean pass");
         assert_eq!(sleeps.get(), 1, "one backoff before the retry");
         assert!(!tree.exists(), "the whole tree is gone");
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// A tree that refills on every pass is something still writing into it.
+    /// A handle another program briefly holds inside the tree surfaces as a
+    /// denial. It is transient in the same sense, so it takes the same retry.
+    #[test]
+    fn a_lock_denial_is_retried_with_backoff_then_succeeds() {
+        for denial in [
+            io::Error::from_raw_os_error(32),
+            io::Error::from(io::ErrorKind::PermissionDenied),
+        ] {
+            let denial = Cell::new(Some(denial));
+            let passes = Cell::new(0u32);
+            let sleeps = Cell::new(0u32);
+            let result = remove_tree_with(
+                Path::new("scratch"),
+                |_| {
+                    passes.set(passes.get() + 1);
+                    denial.take().map_or(Ok(()), Err)
+                },
+                |_: Duration| sleeps.set(sleeps.get() + 1),
+            );
+
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(passes.get(), 2);
+            assert_eq!(sleeps.get(), 1);
+        }
+    }
+
     /// The passes are bounded and the last error is the one reported.
     #[test]
-    fn a_tree_that_keeps_refilling_is_reported_after_a_bounded_number_of_passes() {
+    fn a_failure_that_never_clears_is_reported_after_a_bounded_number_of_passes() {
         let passes = Cell::new(0u32);
         let result = remove_tree_with(
             Path::new("aside"),
@@ -218,34 +208,73 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// A directory its owner cannot write keeps its entries, so the plain
-    /// recursive removal fails on it. Root ignores the permission, so the
-    /// control assertion is skipped when the plain removal succeeds.
+    /// "Not found" from a pass says an entry vanished, not that the tree did.
+    /// While the root still exists the removal goes again, and success is
+    /// reported only once it is gone.
+    #[test]
+    fn not_found_is_a_success_only_once_the_tree_itself_is_gone() {
+        let root = unique_temp_dir();
+        let tree = root.join("aside");
+        fs::create_dir_all(tree.join("kept")).expect("tree created");
+
+        let passes = Cell::new(0u32);
+        let result = remove_tree_with(
+            &tree,
+            |path| {
+                passes.set(passes.get() + 1);
+                if passes.get() > 1 {
+                    return fs::remove_dir_all(path);
+                }
+                Err(io::Error::from(io::ErrorKind::NotFound))
+            },
+            |_: Duration| {},
+        );
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(passes.get(), 2, "the tree still existed, so it went again");
+        assert!(!tree.exists());
+
+        fs::create_dir_all(&tree).expect("tree created");
+        let result = remove_tree_with(
+            &tree,
+            |_| Err(io::Error::from(io::ErrorKind::NotFound)),
+            |_: Duration| {},
+        );
+        assert_eq!(
+            result.expect_err("the tree is still there").kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(tree.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Nothing here repairs a tree's permissions. A directory its owner cannot
+    /// write is reported, and is left exactly as it was found. Root ignores the
+    /// permission, so there is nothing to observe when the removal succeeds.
     #[cfg(unix)]
     #[test]
-    fn a_read_only_nested_directory_does_not_stop_the_removal() {
+    fn a_read_only_directory_is_reported_and_its_permissions_are_left_alone() {
         use std::os::unix::fs::PermissionsExt;
 
         let root = unique_temp_dir();
         let tree = root.join("aside");
-        let locked = tree.join("tools").join("locked");
-        fs::create_dir_all(locked.join("inner")).expect("tree created");
-        fs::write(locked.join("inner").join("file"), "kept").expect("file written");
+        let locked = tree.join("locked");
+        fs::create_dir_all(&locked).expect("tree created");
         fs::write(locked.join("file"), "kept").expect("file written");
-        for directory in [locked.join("inner"), locked.clone()] {
-            fs::set_permissions(&directory, fs::Permissions::from_mode(0o555))
-                .expect("directory made read-only");
-        }
-        if fs::remove_dir_all(&tree).is_ok() {
-            // Running as root: the permission is not enforced, nothing to prove.
-            let _ = fs::remove_dir_all(&root);
-            return;
-        }
-        assert!(locked.join("file").is_file(), "the plain removal left it");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555))
+            .expect("directory made read-only");
 
-        let result = remove_tree(&tree);
-        assert!(result.is_ok(), "{result:?}");
-        assert!(!tree.exists());
+        let result = remove_tree_with(&tree, |path| fs::remove_dir_all(path), |_: Duration| {});
+
+        if let Err(error) = result {
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            let mode = fs::metadata(&locked)
+                .expect("directory still there")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o555, "permissions untouched");
+            assert!(locked.join("file").is_file());
+        }
+        let _ = fs::set_permissions(&locked, fs::Permissions::from_mode(0o755));
         let _ = fs::remove_dir_all(&root);
     }
 }

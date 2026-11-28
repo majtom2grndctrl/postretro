@@ -595,19 +595,19 @@ earlier if prefab drift hurts more than geometry.
 
 ## 9. Owner decisions
 
-1. **Geometry verbs in scope.** The draft plan excludes edits below the whole
-   brush. This doc includes construction, `push`, `clip`, `carve` and `cut`.
-   Without them generators stay.
-2. **Edit model.** Move from byte-range splices to dirty-node serialising
-   before the second mutating verb. The alternative keeps splices and
-   re-parses between recipe operations.
+Settled 2026-11-27: 1, 2 and 4. The rest are open.
+
+1. **Geometry verbs in scope.** Settled: in scope. The draft plan excludes
+   edits below the whole brush; this doc overrides it with construction,
+   `push`, `clip`, `carve` and `cut`. Without them generators stay.
+2. **Edit model.** Settled: move from byte-range splices to dirty-node
+   serialising before the second mutating verb.
 3. **Label key on entities.** One non-semantic key, declared for every class
    in the FGD, distinct from the scripting `name`. To verify in TrenchBroom:
    it survives a save on point and brush entities, and inside linked groups
    it needs protecting or every instance shares one label.
-4. **Recipes over generators.** Project procedure moves to scripts that emit
-   recipes for one region. The alternative keeps whole-map generators and
-   uses the tool only for hand-owned maps.
+4. **Recipes over generators.** Settled: project procedure moves to scripts
+   that emit recipes for one region. No whole-map generator owns a map.
 5. **Project rule data in `postretro.toml`**, or in a separate rules file.
 6. **`// Generator:` header.** The draft plan says an edit sets it;
    `merge-brushes` leaves it alone.

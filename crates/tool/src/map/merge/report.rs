@@ -5,6 +5,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+use crate::map::output::json_string;
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Report {
     pub(crate) brushes_before: usize,
@@ -12,7 +14,8 @@ pub(crate) struct Report {
     /// Brushes merged away, by the classname of the entity they were in.
     pub(crate) merged: BTreeMap<String, usize>,
     pub(crate) linked: LinkedReport,
-    /// Brushes in scope whose faces do not bound a closed convex solid.
+    /// Brushes this run could have merged whose faces do not bound a closed
+    /// convex solid.
     pub(crate) not_solid: usize,
 }
 
@@ -27,7 +30,8 @@ pub(crate) struct LinkedReport {
     pub(crate) brushes: usize,
     /// Of those, the brushes merging removes, every instance counted.
     pub(crate) mergeable: usize,
-    /// Brushes never merged: their instances differ, or their links nest.
+    /// Brushes of groups never merged, linked or not: instances of a link
+    /// differ, links nest, or the file does not resolve a group's parents.
     pub(crate) irregular_brushes: usize,
 }
 
@@ -45,8 +49,8 @@ impl Report {
         };
         let _ = writeln!(
             out,
-            "{file}: {} brushes -> {} ({} {merged})",
-            self.brushes_before,
+            "{file}: {} -> {} ({} {merged})",
+            brushes(self.brushes_before),
             self.brushes_after,
             self.merged_away()
         );
@@ -59,35 +63,42 @@ impl Report {
             let _ = if linked.requested {
                 writeln!(
                     out,
-                    "  linked groups: {} of {} brushes under {} link {ids} {merged}, every instance alike",
-                    linked.mergeable, linked.brushes, linked.link_ids
+                    "  linked groups: {} of {} under {} link {ids} {merged}, every instance alike",
+                    linked.mergeable,
+                    brushes(linked.brushes),
+                    linked.link_ids
                 )
             } else {
                 writeln!(
                     out,
-                    "  linked groups: skipped {} brushes under {} link {ids}; --linked-groups would merge away {}",
-                    linked.brushes, linked.link_ids, linked.mergeable
+                    "  linked groups: skipped {} under {} link {ids}; --linked-groups would merge away {}",
+                    brushes(linked.brushes),
+                    linked.link_ids,
+                    linked.mergeable
                 )
             };
         }
         if linked.irregular_brushes > 0 {
             let _ = writeln!(
                 out,
-                "  linked groups: {} brushes left alone (instances differ, or links nest)",
-                linked.irregular_brushes
+                "  {} left alone: in linked groups whose copies differ or nest, or in groups \
+                 the file does not resolve (duplicate group id, parent loop)",
+                brushes(linked.irregular_brushes)
             );
         }
         if self.not_solid > 0 {
-            let _ = writeln!(
-                out,
-                "  {} brushes left alone: not closed convex solids",
-                self.not_solid
-            );
+            let solids = if self.not_solid == 1 {
+                "not a closed convex solid"
+            } else {
+                "not closed convex solids"
+            };
+            let _ = writeln!(out, "  {} left alone: {solids}", brushes(self.not_solid));
         }
         out
     }
 
-    /// One object, keys in a fixed order.
+    /// One object, keys in a fixed order. `written` is whether the file was
+    /// replaced.
     pub(crate) fn json(&self, file: &str, written: bool) -> String {
         let merged: Vec<String> = self
             .merged
@@ -97,7 +108,7 @@ impl Report {
         let linked = &self.linked;
         format!(
             "{{\"file\":{},\"written\":{written},\"brushes_before\":{},\"brushes_after\":{},\
-             \"merged\":{{{}}},\"linked_groups\":{{\"merged\":{},\"link_ids\":{},\"brushes\":{},\
+             \"merged\":{{{}}},\"linked_groups\":{{\"requested\":{},\"link_ids\":{},\"brushes\":{},\
              \"mergeable\":{},\"irregular_brushes\":{}}},\"not_solid\":{}}}\n",
             json_string(file),
             self.brushes_before,
@@ -113,19 +124,10 @@ impl Report {
     }
 }
 
-fn json_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            control if (control as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", control as u32);
-            }
-            other => out.push(other),
-        }
+fn brushes(count: usize) -> String {
+    if count == 1 {
+        "1 brush".to_string()
+    } else {
+        format!("{count} brushes")
     }
-    out.push('"');
-    out
 }

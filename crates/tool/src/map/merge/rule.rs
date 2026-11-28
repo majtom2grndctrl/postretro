@@ -2,7 +2,9 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use crate::map::document::{Brush, Surface};
+use glam::DVec3;
+
+use crate::map::document::{Brush, Face, Surface};
 use crate::map::geometry::{ON_PLANE_EPSILON, PARALLEL_EPSILON, Plane, Solid, area, perimeter};
 
 /// A face of the entity as first parsed: which brush, which face line.
@@ -17,8 +19,76 @@ pub(crate) struct FaceSource {
 #[derive(Debug, Clone)]
 pub(crate) struct Shape<'a> {
     pub(crate) sources: Vec<FaceSource>,
-    surfaces: Vec<&'a Surface>,
+    textures: Vec<Texturing<'a>>,
     pub(crate) solid: Solid,
+}
+
+/// How a face draws: its surface, and where that surface leaves the texture
+/// axes unstated, the axis the compiler will pick for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Texturing<'a> {
+    surface: &'a Surface,
+    projection: Projection,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Projection {
+    /// Valve 220: the axes are on the line.
+    Stated,
+    /// Standard: projected along this map axis (0 = x, 1 = y, 2 = z).
+    Along(usize),
+    /// Standard, with a normal too near a tie between two axes to call.
+    Unsure,
+}
+
+/// How far the largest component of a unit normal must lead the next for the
+/// compiler's axis choice to be certain. The compiler picks from a normal it
+/// computes in `f32`; [`standard_axis`] rounds the points the same way, and
+/// this covers the arithmetic that follows by three orders of magnitude.
+const AXIS_TIE_MARGIN: f64 = 1e-3;
+
+impl<'a> Texturing<'a> {
+    fn of(face: &'a Face) -> Self {
+        let projection = if face.surface.states_axes() {
+            Projection::Stated
+        } else {
+            standard_axis(&face.points).map_or(Projection::Unsure, Projection::Along)
+        };
+        Self {
+            surface: &face.surface,
+            projection,
+        }
+    }
+
+    /// Whether two faces on one plane draw identically. A Standard face
+    /// near a projection tie matches nothing, itself included: when in
+    /// doubt, do not merge.
+    fn draws_like(&self, other: &Self) -> bool {
+        self.surface == other.surface
+            && self.projection != Projection::Unsure
+            && self.projection == other.projection
+    }
+}
+
+/// The map axis a Standard-format face projects its texture along: the
+/// compiler's rule and tie order (`standard_texel_uv` in
+/// `crates/level-compiler/src/geometry.rs`), z before y before x, taken from
+/// the face's own points. `None` within [`AXIS_TIE_MARGIN`] of a tie, where
+/// the compiler's choice cannot be predicted from here.
+fn standard_axis(points: &[DVec3; 3]) -> Option<usize> {
+    // The compiler reads coordinates as `f32`; far from the origin that
+    // rounding is what tips a near-tie.
+    let rounded = points.map(|point| point.as_vec3().as_dvec3());
+    let normal = Plane::from_points(&rounded)?.normal.abs();
+    let (up, right, forward) = (normal.z, normal.y, normal.x);
+    let (axis, lead) = if up >= right && up >= forward {
+        (2, up - right.max(forward))
+    } else if right >= up && right >= forward {
+        (1, right - up.max(forward))
+    } else {
+        (0, forward - up.max(right))
+    };
+    (lead > AXIS_TIE_MARGIN).then_some(axis)
 }
 
 /// How two shapes joined: the abutting face each lost, and the faces of the
@@ -54,9 +124,16 @@ impl<'a> Shape<'a> {
                 .iter()
                 .map(|&face| FaceSource { brush: index, face })
                 .collect(),
-            surfaces: faces().map(|face| &face.surface).collect(),
+            textures: faces().map(Texturing::of).collect(),
             solid: Solid::from_planes(planes)?,
         })
+    }
+}
+
+impl<'a> Shape<'a> {
+    /// The surface of each face, in face order.
+    pub(crate) fn surfaces(&self) -> impl Iterator<Item = &'a Surface> + '_ {
+        self.textures.iter().map(|texture| texture.surface)
     }
 }
 
@@ -107,7 +184,7 @@ fn join_at<'a>(
             candidate != first_abutting && coplanar(&first.solid, candidate, &second.solid, face)
         });
         match shared {
-            Some(candidate) if first.surfaces[candidate] == second.surfaces[face] => {
+            Some(candidate) if first.textures[candidate].draws_like(&second.textures[face]) => {
                 gained[candidate] += area(&second.solid.faces[face]);
             }
             Some(_) => return None,
@@ -139,18 +216,18 @@ fn join_at<'a>(
 
     let kept_first = (0..first.sources.len()).filter(|&face| face != first_abutting);
     let mut sources = Vec::new();
-    let mut surfaces = Vec::new();
+    let mut textures = Vec::new();
     let mut planes = Vec::new();
     let mut expected_areas = Vec::new();
     for face in kept_first {
         sources.push(first.sources[face]);
-        surfaces.push(first.surfaces[face]);
+        textures.push(first.textures[face]);
         planes.push(first.solid.planes[face]);
         expected_areas.push(area(&first.solid.faces[face]) + gained[face]);
     }
     for &face in &second_kept {
         sources.push(second.sources[face]);
-        surfaces.push(second.surfaces[face]);
+        textures.push(second.textures[face]);
         planes.push(second.solid.planes[face]);
         expected_areas.push(area(&second.solid.faces[face]));
     }
@@ -177,7 +254,7 @@ fn join_at<'a>(
         },
         Shape {
             sources,
-            surfaces,
+            textures,
             solid,
         },
     ))

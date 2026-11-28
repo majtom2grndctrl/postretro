@@ -6,8 +6,9 @@
 use glam::DVec3;
 
 /// How far a point may sit from a plane and still count as on it, in map
-/// units. Far below what the compiler resolves: it reads coordinates as `f32`,
-/// which steps by more than this beyond about a thousand units.
+/// units. Fixed, not scaled with distance: it is one step of the `f32` the
+/// compiler reads coordinates as at about a thousand units from the origin,
+/// finer than the compiler resolves beyond that and coarser nearer in.
 pub(crate) const ON_PLANE_EPSILON: f64 = 1e-4;
 
 /// Two unit normals closer than this (as `1 - dot`) face the same way.
@@ -18,6 +19,8 @@ const CLIP_EPSILON: f64 = 1e-6;
 /// A face smaller than this, in square units, is no face: its plane is
 /// redundant.
 const MIN_FACE_AREA: f64 = 1e-6;
+/// A solid smaller than this, in cubic units, is flat.
+const MIN_VOLUME: f64 = 1e-6;
 /// Half-size of the quad each face starts from before clipping.
 const BASE_QUAD_EXTENT: f64 = 2_097_152.0;
 /// A vertex beyond this was never clipped: the planes do not close.
@@ -110,7 +113,7 @@ impl Solid {
         for (plane, face) in planes.iter().zip(&faces) {
             volume -= area(face) * plane.offset(apex) / 3.0;
         }
-        if volume < MIN_FACE_AREA {
+        if volume < MIN_VOLUME {
             return None;
         }
         Some(Self {

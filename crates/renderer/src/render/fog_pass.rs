@@ -1379,7 +1379,8 @@ mod tests {
         }
 
         /// The read positions for a step at `t` on a ray whose first surface
-        /// is at `max_t`, as the march derives them.
+        /// is at `max_t`. The lattice calls are the shader's; the clamp to
+        /// `max_t` is restated here and bound to the march by `MARCH_SH_LINES`.
         fn reads(&self, t: f32, max_t: f32) -> (f32, f32) {
             let segment = self.segment(t);
             (self.point(segment), self.point(segment + 1.0).min(max_t))
@@ -1518,38 +1519,151 @@ mod tests {
         assert_close(fraction(9.0, 2.0, 6.0), 1.0);
     }
 
-    /// The march keeps anchor positions in `let`s computed before either read
-    /// and passes only those to the reads, so a read cannot use a stale or
-    /// unclamped position. naga cannot evaluate the march itself (it samples
-    /// textures), so these lines are pinned as text: the properties the tests
-    /// below prove for `Lattice::reads` and `fraction` hold for the shader only
-    /// while the march derives its reads this way.
+    // naga cannot evaluate the march loop: it samples textures. Everything
+    // below that concerns the march itself, rather than the lattice helpers,
+    // therefore rests on text. `MARCH_SH_LINES` pins, as text and in source
+    // order: where the lattice comes from, how a step derives its segment and
+    // its two read positions (the `max_t` clamp included), the guard and the
+    // carry rule, what each read is taken at and stored into, and the three
+    // stores that record the held segment. The pins bind `Lattice::reads` and
+    // `Carry` (Rust restatements of the clamp and the carry rule) to the
+    // shader. They do not prove values: a march that kept these lines and
+    // changed others around them could still blend something else.
+    const MARCH_SH_LINES: [&str; 20] = [
+        "let sh_anchors = sh_lattice(start_t + step * ray_jitter, cell_min, step);",
+        "var sh_held_segment: f32 = ",
+        "let sh_segment = sh_lattice_segment(sh_anchors, t);",
+        "if sh_segment != sh_held_segment {",
+        "let sh_segment_lo_t = sh_lattice_point(sh_anchors, sh_segment);",
+        "let sh_segment_hi_t = min(sh_lattice_point(sh_anchors, sh_segment + 1.0), ray.max_t);",
+        "if sh_segment == sh_held_segment + 1.0 {",
+        "sh_iso_lo = sh_iso_hi;",
+        "sh_dir_lo = sh_dir_hi;",
+        "let sh_lo = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_lo_t, sh_iso_direction, sh_view_direction);",
+        "sh_iso_lo = sh_lo.a;",
+        "sh_dir_lo = sh_lo.b;",
+        "let sh_hi = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_hi_t, sh_iso_direction, sh_view_direction);",
+        "sh_iso_hi = sh_hi.a;",
+        "sh_dir_hi = sh_hi.b;",
+        "sh_held_segment = sh_segment;",
+        "sh_lo_t = sh_segment_lo_t;",
+        "sh_hi_t = sh_segment_hi_t;",
+        "let sh_frac = sh_segment_fraction(t, sh_lo_t, sh_hi_t);",
+        "let cached_sh_iso = mix(sh_iso_lo, sh_iso_hi, sh_frac);",
+    ];
+
+    /// The value `sh_held_segment` starts at: "nothing held".
+    fn held_segment_sentinel(source: &str) -> Option<f32> {
+        let (_, rest) = source.split_once("var sh_held_segment: f32 = ")?;
+        rest.split_once(';')?.0.trim().parse().ok()
+    }
+
+    /// Every way `source` departs from the pinned march text.
+    fn march_sh_pin_failures(source: &str) -> Vec<String> {
+        let mut failures = Vec::new();
+        let mut after = 0;
+        for line in MARCH_SH_LINES {
+            if source.matches(line).count() != 1 {
+                failures.push(format!("expected exactly one `{line}`"));
+            } else if let Some(at) = source.find(line) {
+                if at < after {
+                    failures.push(format!("`{line}` is out of order"));
+                }
+                after = at;
+            }
+        }
+        // The definition plus the pinned `lo` and `hi` reads: no other SH read.
+        if source.matches("sample_sh_fog_dual(").count() != 3 {
+            failures.push("expected exactly two SH reads in the march".into());
+        }
+        match held_segment_sentinel(source) {
+            Some(sentinel) if first_fogged_step(sentinel) == Reads::Both => {}
+            Some(sentinel) => failures.push(format!(
+                "sentinel {sentinel} lets a ray's first fogged step carry a read never taken"
+            )),
+            None => failures.push("`sh_held_segment` must start at a literal".into()),
+        }
+        failures
+    }
+
+    /// The march's carry rule, restated: which reads a fogged step in
+    /// `segment` takes given the segment held. Bound to the shader by
+    /// `MARCH_SH_LINES`.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Reads {
+        None,
+        HiOnly,
+        Both,
+    }
+
+    struct Carry {
+        held: f32,
+    }
+
+    impl Carry {
+        fn step(&mut self, segment: f32) -> Reads {
+            if segment == self.held {
+                return Reads::None;
+            }
+            let reads = if segment == self.held + 1.0 {
+                Reads::HiOnly
+            } else {
+                Reads::Both
+            };
+            self.held = segment;
+            reads
+        }
+    }
+
+    /// What a ray's first fogged step reads when it lands in segment 0, the
+    /// segment every ray starts in with the camera inside a volume.
+    fn first_fogged_step(sentinel: f32) -> Reads {
+        Carry { held: sentinel }.step(0.0)
+    }
+
     #[test]
-    fn fog_march_reads_sh_only_at_lattice_points_clamped_to_the_surface() {
-        for line in [
-            // One lattice per ray, from the pixel's jitter alone.
-            "let sh_anchors = sh_lattice(start_t + step * ray_jitter, cell_min, step);",
-            "let sh_segment = sh_lattice_segment(sh_anchors, t);",
-            "let sh_segment_lo_t = sh_lattice_point(sh_anchors, sh_segment);",
-            "let sh_segment_hi_t = min(sh_lattice_point(sh_anchors, sh_segment + 1.0), ray.max_t);",
-            "let sh_lo = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_lo_t, sh_iso_direction, sh_view_direction);",
-            "let sh_hi = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_hi_t, sh_iso_direction, sh_view_direction);",
-            // The held `hi` stands in for `lo` only for the adjacent segment.
-            "if sh_segment == sh_held_segment + 1.0 {",
-            "let sh_frac = sh_segment_fraction(t, sh_lo_t, sh_hi_t);",
+    fn fog_march_sh_reads_and_carry_bookkeeping_match_the_pinned_text() {
+        let failures = march_sh_pin_failures(FOG_SHADER_SOURCE);
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    /// Each edit below keeps the shader valid and every lattice test green, so
+    /// only the pins can catch it. Guards the pins themselves.
+    #[test]
+    fn march_sh_pins_reject_carry_bookkeeping_edits() {
+        for (what, from, to) in [
+            (
+                "sentinel adjacent to segment 0: the first step carries a zero `hi`",
+                "var sh_held_segment: f32 = -2.0;",
+                "var sh_held_segment: f32 = -1.0;",
+            ),
+            (
+                "read positions stored swapped",
+                "sh_lo_t = sh_segment_lo_t;\n                    sh_hi_t = sh_segment_hi_t;",
+                "sh_lo_t = sh_segment_hi_t;\n                    sh_hi_t = sh_segment_lo_t;",
+            ),
+            (
+                "held segment never recorded: two reads on every step",
+                "                    sh_held_segment = sh_segment;\n",
+                "",
+            ),
+            (
+                "carry copies after the `hi` store: `lo` takes the new `hi`",
+                "                    sh_held_segment = sh_segment;\n",
+                "                    sh_held_segment = sh_segment;\n                    sh_iso_lo = sh_iso_hi;\n",
+            ),
         ] {
             assert_eq!(
-                FOG_SHADER_SOURCE.matches(line).count(),
+                FOG_SHADER_SOURCE.matches(from).count(),
                 1,
-                "fog march must contain exactly one `{line}`",
+                "{what}: `{from}`"
+            );
+            let edited = FOG_SHADER_SOURCE.replacen(from, to, 1);
+            assert!(
+                !march_sh_pin_failures(&edited).is_empty(),
+                "pins must reject: {what}",
             );
         }
-        // No other SH read exists: both sites are the two pinned above.
-        assert_eq!(
-            FOG_SHADER_SOURCE.matches("sample_sh_fog_dual(").count(),
-            3,
-            "the definition plus the `lo` and `hi` reads",
-        );
     }
 
     proptest! {
@@ -1581,34 +1695,98 @@ mod tests {
             prop_assert_eq!(lattice.segment(hi + (next - hi) * 0.5), segment + 1.0);
         }
 
-        /// The lattice takes no entry distance and `sh_lattice_segment` no
-        /// march state (both pinned above), so the segment for `t` cannot
-        /// depend on where the march entered or resumed. What can differ
-        /// between two marches reaching `t` is whether `lo` was read fresh or
-        /// carried over as the previous segment's `hi`, clamp included.
+        /// A `hi` read is carried into the next segment as its `lo`. That is
+        /// sound only if the carried read sits at the next segment's opening
+        /// anchor, which a clamped `hi` does not. So a clamped `hi` must never
+        /// be carried: no step before the surface may reach the next segment.
+        /// The surface is placed anywhere from just past `t` to well beyond
+        /// the segment, so both cases occur.
         #[test]
-        fn a_carried_hi_read_sits_where_a_fresh_lo_read_would(
+        fn a_hi_read_is_carried_only_when_it_sits_on_the_next_segments_anchor(
             jitter in 0.0f32..1.0,
             cell in 0.25f32..4.0,
             step in 0.1f32..1.0,
             distance in 0.0f32..80.0,
-            max_t_past in 0.01f32..10.0,
+            surface in 0.05f32..2.5,
         ) {
             let origin = 0.1 + step * jitter;
             let lattice = Lattice::new(origin, cell, step);
             let t = origin + distance;
-            let max_t = t + max_t_past;
-            let (lo, hi) = lattice.reads(t, max_t);
             let segment = lattice.segment(t);
-            if segment >= 1.0 {
-                // The previous segment, as a step just inside it derives it.
-                let earlier = (lattice.point(segment - 1.0) + lo) * 0.5;
-                prop_assert_eq!(lattice.segment(earlier), segment - 1.0);
-                let (_, carried_hi) = lattice.reads(earlier, max_t);
-                prop_assert_eq!(carried_hi, lo);
+            let end = lattice.point(segment + 1.0);
+            // In units of the distance left in this segment: below 1 the
+            // surface cuts the segment short.
+            let max_t = t + (end - t).max(1.0e-2) * surface;
+            let (lo, hi) = lattice.reads(t, max_t);
+            prop_assert!(lo < hi && hi <= max_t, "reads are distinct and before the surface");
+
+            let slack = 1.0e-4 * (1.0 + t);
+            if max_t < end - slack {
+                prop_assert_eq!(hi, max_t, "clamped to the surface");
+                // The last step a march could take before the surface.
+                prop_assert!(
+                    lattice.segment(max_t - slack * 0.5) <= segment,
+                    "a step before the surface reached the next segment",
+                );
+            } else if max_t > end + slack {
+                prop_assert_eq!(hi, end);
+                // A step in the next segment reads its `lo` where this `hi` is.
+                let next_t = (end + lattice.point(segment + 2.0).min(max_t)) * 0.5;
+                prop_assert_eq!(lattice.segment(next_t), segment + 1.0);
+                prop_assert_eq!(lattice.reads(next_t, max_t).0, hi);
             }
-            prop_assert!(hi <= max_t, "no read past the surface");
-            prop_assert!(lo < hi, "reads are distinct while t < max_t");
+        }
+
+        /// The carry rule over a whole march, stepping `t` as the shader does,
+        /// with stretches of zero density. The test tracks what was actually
+        /// read on its own, so the sentinel's arithmetic is under test too.
+        #[test]
+        fn a_march_carries_only_a_read_it_took_and_reads_twice_per_step_at_most(
+            jitter in 0.0f32..1.0,
+            cell in 0.25f32..4.0,
+            step in 0.1f32..1.0,
+            // Half the marches start in segment 0, as every ray does with the
+            // camera inside a volume.
+            entry in prop_oneof![Just(0.0f32), 0.0f32..40.0],
+            fogged in proptest::collection::vec(proptest::bool::weighted(0.8), 1..160),
+        ) {
+            let origin = 0.1 + step * jitter;
+            let lattice = Lattice::new(origin, cell, step);
+            let sentinel = held_segment_sentinel(FOG_SHADER_SOURCE).expect("sentinel literal");
+            let mut carry = Carry { held: sentinel };
+            // Segment whose two ends the march has really read, if any.
+            let mut read: Option<f32> = None;
+            let mut previous_step_fogged = false;
+            let mut t = origin + entry + step * jitter;
+            for &has_density in &fogged {
+                if has_density {
+                    let segment = lattice.segment(t);
+                    match carry.step(segment) {
+                        Reads::None => prop_assert_eq!(read, Some(segment)),
+                        Reads::HiOnly => prop_assert_eq!(
+                            read,
+                            Some(segment - 1.0),
+                            "carried a `hi` that was never read",
+                        ),
+                        Reads::Both => {
+                            // In unbroken fog a step crosses one anchor, so one
+                            // read suffices. The exception is a band floored to
+                            // exactly one step, where accumulated `t` can round
+                            // to either side of an anchor and skip a segment.
+                            if previous_step_fogged {
+                                let length = lattice.point(segment + 1.0) - lattice.point(segment);
+                                prop_assert!(
+                                    length <= step * 1.001,
+                                    "two reads in unbroken fog on a {length} m segment",
+                                );
+                            }
+                        }
+                    }
+                    read = Some(segment);
+                }
+                previous_step_fogged = has_density;
+                t += step;
+            }
         }
 
         /// Reads slide through a field; a linear field must come back exact at

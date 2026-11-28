@@ -148,14 +148,12 @@ const MAX_PIXEL_SCALE: u32 = 8u;
 // than the grid's own trilinear seams.
 //
 // Wider far away: fog nearer the camera attenuates those samples, so their
-// kinks carry less of the pixel. Pulling a threshold toward the camera brings
-// the banding back as arcs about the view axis; that is the limit to tune
-// against.
+// kinks carry less of the pixel. When moving a threshold toward the camera,
+// check for arcs about the view axis with the camera inside a volume.
 //
 // The lattice is fixed along the ray: an anchor's `t` never depends on where
-// the ray enters fog. Anchors tied to the fog
-// entry would slide against the thresholds as the camera moves, and each
-// anchor crossing one would shift every anchor behind it by a cell.
+// the ray enters fog, so anchors do not jump as the camera moves relative to
+// a volume.
 //
 // The thresholds are fixed distances in metres along the ray, set here and
 // nowhere else. A band starts at the first anchor of the previous band at or
@@ -163,10 +161,16 @@ const MAX_PIXEL_SCALE: u32 = 8u;
 // or step size. Required: MID_START <= FAR_START and 1 <= MID_SCALE <=
 // FAR_SCALE, so strides never narrow along a ray.
 //
-// Rejected: a uniform wide stride (bands near the camera), and an anchor phase
-// that differs between neighbouring pixels by more than the march's own start
-// jitter (neighbours then read on different steps, which costs more than the
-// reads it saves).
+// A uniform wide stride is rejected: it bands near the camera. The lattice
+// origin differs between neighbouring pixels only by the march's own start
+// jitter, so neighbours cross anchors on the same step when they enter fog
+// together; measure the pass before adopting a wider per-pixel phase.
+//
+// Accepted limit: with the camera outside a volume, a ray's first read can sit
+// up to one stride before the fog entry. It is still on the visible ray, never
+// behind the depth surface, so a lighting edge just outside a fog front blends
+// into up to one stride of fog. The validity-weighted probe sample keeps this
+// safe wherever the visible air lies inside the baked probe hull.
 //
 // Tightening `--probe-spacing` shrinks the cell and every stride with it. Each
 // band's stride is floored at one march step and capped at
@@ -892,11 +896,15 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 var step_scatter: vec3<f32> = vec3<f32>(0.0);
 
                 // Bracket this step on the anchor lattice, straight from `t`.
-                // In continuous fog the segment is the held one or the next,
-                // and the next costs one read: the held `hi` is its `lo`. After
-                // a stretch without density, or at the ray's first fogged step,
-                // it may be neither, and both ends are read. At most two reads
-                // per step.
+                // In unbroken fog a step crosses at most one anchor, so the
+                // segment is the held one or the next, and the next costs one
+                // read: the held `hi` is its `lo`. At the ray's first fogged
+                // step, or after a stretch without density, it may be neither,
+                // and both ends are read. So may a band whose stride is floored
+                // to exactly one step: accumulated `t` can round to either side
+                // of an anchor and skip a segment, costing a second read on
+                // that step with no change in value. At most two reads per
+                // step.
                 //
                 // `hi` is clamped to `ray.max_t`: everything before the first
                 // opaque surface is empty space with valid SH probes, but a

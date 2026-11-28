@@ -301,7 +301,7 @@ fn fgd_class_names(fgd: &str) -> Vec<String> {
 /// Every class an FGD declares, as (kind, name) in file order; the kind is the
 /// word after `@`, such as `SolidClass`.
 pub(crate) fn fgd_class_declarations(fgd: &str) -> Vec<(String, String)> {
-    let mut names = Vec::new();
+    let mut declarations = Vec::new();
     for (at, _) in fgd.match_indices('@') {
         if at != 0 && !fgd[..at].ends_with('\n') {
             continue;
@@ -339,10 +339,10 @@ pub(crate) fn fgd_class_declarations(fgd: &str) -> Vec<(String, String)> {
                 .chars()
                 .take_while(|&c| is_identifier_char(c))
                 .collect();
-            names.push((kind, name));
+            declarations.push((kind, name));
         }
     }
-    names
+    declarations
 }
 
 /// The lowercase words of a name spelled in snake_case, dotted or camelCase.

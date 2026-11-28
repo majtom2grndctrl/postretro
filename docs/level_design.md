@@ -14,9 +14,9 @@ The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: the game configuration `
    - macOS: `~/Library/Application Support/TrenchBroom/games/`
    - Windows: `%AppData%\TrenchBroom\games\`
 
-   If yours is elsewhere, open TrenchBroom's preferences, go to the games list, and use its button that opens the folder of custom game configurations. Create `games/` if it does not exist.
+   If yours is elsewhere, look in TrenchBroom's preferences, where the games are listed, for the folder it reads custom games from. Create `games/` if it does not exist.
 2. **Add a `Postretro` folder there** holding the contents of `sdk/TrenchBroom/`: `GameConfig.cfg`, `postretro.fgd` and `models/`. Copy them, or link the folder to `sdk/TrenchBroom/` so a newer SDK reaches TrenchBroom without another copy. After copying, repeat the copy whenever you install a newer SDK.
-3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. A mod folder with another name is added per map, in the map's mod list.
+3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. The configuration names only `base`: for a mod folder with another name, change `searchpath` in your copy of `GameConfig.cfg` to that name.
 4. **Choose Postretro** when you create a map, with the Standard or Valve map format. A map saved this way reopens with the same game. Both Standard and Valve 220 UV projections compile and can coexist in one file.
 
 Throughout this document `<content-root>` means the mod folder itself, not its `textures/` subdirectory: `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
@@ -938,11 +938,13 @@ pool budget or guarantee a pop-free cold doorway.
 
 ## See-Through Volumes
 
-TrenchBroom draws a brush entity that marks a volume see-through, so you can
-see the room a fog, fluid, trigger or region volume sits in. Brushwork the
-player sees or bumps into (movers, switches, `func_group`, `light_area`)
-draws solid as before. This comes from the tags in the SDK's game
-configuration, so it needs the Postretro game installed in TrenchBroom (see
+TrenchBroom draws a brush entity see-through when it is a region of effect
+and not ordinary solid brushwork, so you can see into a fog, fluid, trigger
+or region volume. A fluid is one of these: the game draws its surface, but
+you need to see what is in the pool. Solid world brushwork (the world itself,
+groups, movers, switches and `light_area` brushes) draws solid as before.
+This comes from the tags in the SDK's game configuration, so it needs the
+Postretro game installed in TrenchBroom (see
 [Setting Up TrenchBroom](#setting-up-trenchbroom)). It applies to volumes
 already in your maps.
 
@@ -964,14 +966,15 @@ inside. Tick it again to bring them back.
 ### Regions and notes
 
 Two entities mark up a map for tools and never reach the game. The compiler
-ignores both: a map compiles the same with or without them.
+ignores both: the level looks and plays the same with or without them.
 
 - **`map_region`** (brush) names a space, such as a room. Draw a brush around
   the space, tie it to `map_region`, and set `name`. One region may own
   several brushes, for an L-shaped room. Regions may overlap walls, floors
   and each other. Set `locked` to Yes to mark a region as yours alone: map
-  tooling refuses every edit inside it. A room-sized region takes every click
-  in its room, so untick the **Region** tag in the View menu while you build.
+  tooling is to leave everything inside it untouched. A room-sized region
+  takes every click in its room, so untick the **Region** tag in the View
+  menu while you build.
 - **`map_note`** (point) holds a note in its `text` key, for tools and agents
   that read the map. Drop it where the change belongs: "widen this doorway".
 

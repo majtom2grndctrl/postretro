@@ -1,5 +1,6 @@
 //! Parser contracts for the map-tooling markers `map_region` and `map_note`:
 //! the compiler drops both.
+//! See: context/lib/build_pipeline.md §Custom FGD
 
 use log::Level;
 use postretro_test_log_capture::LogCapture;
@@ -101,6 +102,21 @@ fn markers_leave_the_canonical_map_unchanged() {
             .all(|entity| !entity.classname.starts_with("map_")),
         "no marker becomes a runtime entity"
     );
+    assert_eq!(canonical_data(with), canonical_data(without));
+}
+
+// `always_active` is checked on every other entity before the walk; a stray
+// one on a marker must not fail the build.
+#[test]
+fn a_stray_engine_key_on_a_marker_never_fails_the_build() {
+    let stray = |classname: &str| {
+        format!(
+            "{{\n\"classname\" \"{classname}\"\n\"origin\" \"8 8 40\"\n\
+             \"always_active\" \"maybe\"\n\"angles\" \"north\"\n}}"
+        )
+    };
+    let without = parse_inline_map(&marked_map(&[]));
+    let with = parse_inline_map(&marked_map(&[stray("map_region"), stray("map_note")]));
     assert_eq!(canonical_data(with), canonical_data(without));
 }
 

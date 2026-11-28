@@ -1,7 +1,8 @@
 // Repository gate over TrenchBroom's game config and the FGD: every brush
-// class that marks a volume draws see-through through exactly one `tags.brush`
-// entry, and no tag matches a class whose brushwork is visible or solid. Run by
-// preflight's `cargo test`, beside the other surface gates.
+// class that is a region of effect draws see-through through exactly one
+// `tags.brush` entry, no tag matches a class that is ordinary solid world
+// brushwork, and every tag matches some class. Run by preflight's `cargo test`,
+// beside the other surface gates.
 // See: context/lib/build_pipeline.md §Custom FGD
 
 use crate::environment_gates::fgd_class_declarations;
@@ -9,8 +10,10 @@ use crate::environment_gates::fgd_class_declarations;
 const FGD_FILE: &str = "sdk/TrenchBroom/postretro.fgd";
 const GAME_CONFIG: &str = "sdk/TrenchBroom/GameConfig.cfg";
 
-/// Brush classes that mark a volume, not a surface. Each matches exactly one
-/// tag, so each has one View-menu toggle.
+/// Brush classes that are regions of effect, not ordinary solid world
+/// brushwork: the author must see into them. `fluid_volume` is one, though its
+/// surface draws. Each matches exactly one tag, so each has one View-menu
+/// toggle.
 const SEE_THROUGH_BRUSH_CLASSES: &[&str] = &[
     "map_region",
     "trigger_teleport",
@@ -30,8 +33,9 @@ const SEE_THROUGH_BRUSH_CLASSES: &[&str] = &[
     "stream_priority_region",
 ];
 
-/// Brush classes whose brushwork the player sees or collides with. No tag
-/// matches one: a see-through wall in the editor misleads.
+/// Brush classes that are ordinary solid world brushwork: the world, groups,
+/// movers, switches and area-light brushwork. No tag matches one: a see-through
+/// wall in the editor misleads.
 const OPAQUE_BRUSH_CLASSES: &[&str] = &[
     "worldspawn",
     "kinematic_mover",
@@ -81,8 +85,10 @@ fn brush_tags(config: &str) -> Vec<BrushTag> {
         .collect()
 }
 
-/// Whether `name` matches `pattern`, where `*` stands for any run of
-/// characters, as TrenchBroom reads a tag pattern.
+/// Whether `name` matches `pattern`. Implements `*` (any run of characters)
+/// only, case-sensitive; TrenchBroom's matcher accepts more. Every gap fails
+/// closed: a pattern that leans on anything else matches no class here, which
+/// the gate reports.
 fn pattern_matches(pattern: &str, name: &str) -> bool {
     match pattern.split_once('*') {
         None => pattern == name,
@@ -94,8 +100,62 @@ fn pattern_matches(pattern: &str, name: &str) -> bool {
     }
 }
 
+/// Every disagreement between the brush tags and an FGD's brush classes.
+fn tag_violations(tags: &[BrushTag], brush_classes: &[String]) -> Vec<String> {
+    let mut violations = Vec::new();
+    let mut names: Vec<&str> = tags.iter().map(|tag| tag.name.as_str()).collect();
+    names.sort_unstable();
+    if let Some(pair) = names.windows(2).find(|pair| pair[0] == pair[1]) {
+        violations.push(format!("two brush tags are named `{}`", pair[0]));
+    }
+    for tag in tags {
+        if !brush_classes
+            .iter()
+            .any(|class| pattern_matches(&tag.pattern, class))
+        {
+            violations.push(format!(
+                "brush tag `{}` pattern `{}` matches no brush class in {FGD_FILE}",
+                tag.name, tag.pattern
+            ));
+        }
+    }
+    for listed in SEE_THROUGH_BRUSH_CLASSES.iter().chain(OPAQUE_BRUSH_CLASSES) {
+        if !brush_classes.iter().any(|class| class == listed) {
+            violations.push(format!(
+                "`{listed}` is no longer a brush class in {FGD_FILE}; drop it from this gate"
+            ));
+        }
+    }
+    for class in brush_classes {
+        let see_through = SEE_THROUGH_BRUSH_CLASSES.contains(&class.as_str());
+        let opaque = OPAQUE_BRUSH_CLASSES.contains(&class.as_str());
+        let matched: Vec<&str> = tags
+            .iter()
+            .filter(|tag| pattern_matches(&tag.pattern, class))
+            .map(|tag| tag.name.as_str())
+            .collect();
+        match (see_through, opaque) {
+            (true, false) if matched.len() != 1 => violations.push(format!(
+                "`{class}` is a region of effect and must match exactly one brush tag; it \
+                 matches {matched:?}"
+            )),
+            (false, true) if !matched.is_empty() => violations.push(format!(
+                "`{class}` is solid world brushwork but brush tags {matched:?} draw it \
+                 see-through"
+            )),
+            (false, false) | (true, true) => violations.push(format!(
+                "brush class `{class}` must be in exactly one of this gate's lists: \
+                 see-through if it is a region of effect, opaque if it is solid world \
+                 brushwork"
+            )),
+            _ => {}
+        }
+    }
+    violations
+}
+
 #[test]
-fn every_volume_brush_class_draws_see_through_and_no_solid_one_does() {
+fn every_region_brush_class_draws_see_through_and_no_solid_one_does() {
     let root = crate::workspace_root().expect("workspace root");
     let read = |file: &str| {
         std::fs::read_to_string(root.join(file))
@@ -107,48 +167,38 @@ fn every_volume_brush_class_draws_see_through_and_no_solid_one_does() {
         .filter(|(kind, _)| kind == "SolidClass")
         .map(|(_, name)| name)
         .collect();
-
-    let mut violations = Vec::new();
-    let mut names: Vec<&str> = tags.iter().map(|tag| tag.name.as_str()).collect();
-    names.sort_unstable();
-    if let Some(pair) = names.windows(2).find(|pair| pair[0] == pair[1]) {
-        violations.push(format!("two brush tags are named `{}`", pair[0]));
-    }
-    for listed in SEE_THROUGH_BRUSH_CLASSES.iter().chain(OPAQUE_BRUSH_CLASSES) {
-        if !brush_classes.iter().any(|class| class == listed) {
-            violations.push(format!(
-                "`{listed}` is no longer a brush class in {FGD_FILE}; drop it from this gate"
-            ));
-        }
-    }
-    for class in &brush_classes {
-        let see_through = SEE_THROUGH_BRUSH_CLASSES.contains(&class.as_str());
-        let opaque = OPAQUE_BRUSH_CLASSES.contains(&class.as_str());
-        let matched: Vec<&str> = tags
-            .iter()
-            .filter(|tag| pattern_matches(&tag.pattern, class))
-            .map(|tag| tag.name.as_str())
-            .collect();
-        match (see_through, opaque) {
-            (true, false) if matched.len() != 1 => violations.push(format!(
-                "`{class}` marks a volume and must match exactly one brush tag; it matches \
-                 {matched:?}"
-            )),
-            (false, true) if !matched.is_empty() => violations.push(format!(
-                "`{class}` has visible or solid brushwork but brush tags {matched:?} draw it \
-                 see-through"
-            )),
-            (false, false) | (true, true) => violations.push(format!(
-                "brush class `{class}` must be in exactly one of this gate's lists: \
-                 see-through if it marks a volume, opaque if its brushwork is visible or solid"
-            )),
-            _ => {}
-        }
-    }
+    let violations = tag_violations(&tags, &brush_classes);
     assert!(
         violations.is_empty(),
         "{GAME_CONFIG} brush tags and {FGD_FILE} disagree:\n{}",
         violations.join("\n")
+    );
+}
+
+// A renamed class must not leave a tag that matches nothing.
+#[test]
+fn a_tag_matching_no_brush_class_is_a_violation() {
+    let classes: Vec<String> = SEE_THROUGH_BRUSH_CLASSES
+        .iter()
+        .chain(OPAQUE_BRUSH_CLASSES)
+        .map(|class| class.to_string())
+        .collect();
+    let tag = |name: &str, pattern: &str| BrushTag {
+        name: name.to_string(),
+        pattern: pattern.to_string(),
+    };
+    let dead = tag_violations(&[tag("Dead", "retired_class")], &classes);
+    assert!(
+        dead.iter()
+            .any(|violation| violation.contains("`Dead`") && violation.contains("matches no")),
+        "{dead:?}"
+    );
+    let live = tag_violations(&[tag("Region", "map_region")], &classes);
+    assert!(
+        !live
+            .iter()
+            .any(|violation| violation.contains("matches no")),
+        "{live:?}"
     );
 }
 

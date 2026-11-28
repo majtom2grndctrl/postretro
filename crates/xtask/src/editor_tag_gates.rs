@@ -175,18 +175,101 @@ fn every_region_brush_class_draws_see_through_and_no_solid_one_does() {
     );
 }
 
-// A renamed class must not leave a tag that matches nothing.
-#[test]
-fn a_tag_matching_no_brush_class_is_a_violation() {
-    let classes: Vec<String> = SEE_THROUGH_BRUSH_CLASSES
+fn tag(name: &str, pattern: &str) -> BrushTag {
+    BrushTag {
+        name: name.to_string(),
+        pattern: pattern.to_string(),
+    }
+}
+
+/// Every class this gate lists, as an FGD would declare them.
+fn listed_classes() -> Vec<String> {
+    SEE_THROUGH_BRUSH_CLASSES
         .iter()
         .chain(OPAQUE_BRUSH_CLASSES)
         .map(|class| class.to_string())
-        .collect();
-    let tag = |name: &str, pattern: &str| BrushTag {
-        name: name.to_string(),
-        pattern: pattern.to_string(),
-    };
+        .collect()
+}
+
+/// One exact-name tag per see-through class: a set the gate accepts.
+fn one_tag_per_see_through_class() -> Vec<BrushTag> {
+    SEE_THROUGH_BRUSH_CLASSES
+        .iter()
+        .map(|class| tag(class, class))
+        .collect()
+}
+
+fn assert_one_violation_mentioning(violations: &[String], needles: &[&str]) {
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    for needle in needles {
+        assert!(violations[0].contains(needle), "{needle:?}: {violations:?}");
+    }
+}
+
+#[test]
+fn one_tag_per_see_through_class_passes() {
+    let violations = tag_violations(&one_tag_per_see_through_class(), &listed_classes());
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
+#[test]
+fn a_brush_class_in_neither_list_is_a_violation() {
+    let mut classes = listed_classes();
+    classes.push("new_brush_class".to_string());
+    let violations = tag_violations(&one_tag_per_see_through_class(), &classes);
+    assert_one_violation_mentioning(&violations, &["`new_brush_class`", "exactly one of"]);
+}
+
+#[test]
+fn a_see_through_class_matching_no_tag_is_a_violation() {
+    let mut tags = one_tag_per_see_through_class();
+    tags.retain(|tag| tag.pattern != "fog_volume");
+    let violations = tag_violations(&tags, &listed_classes());
+    assert_one_violation_mentioning(&violations, &["`fog_volume`", "exactly one brush tag"]);
+}
+
+#[test]
+fn a_see_through_class_matching_two_tags_is_a_violation() {
+    let mut tags = one_tag_per_see_through_class();
+    tags.push(tag("Volumes", "*_volume"));
+    let violations = tag_violations(&tags, &listed_classes());
+    assert!(
+        violations
+            .iter()
+            .any(|violation| violation.contains("`fog_volume`") && violation.contains("Volumes")),
+        "{violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .all(|violation| violation.contains("exactly one brush tag")),
+        "{violations:?}"
+    );
+}
+
+#[test]
+fn a_tag_matching_an_opaque_class_is_a_violation() {
+    let mut tags = one_tag_per_see_through_class();
+    tags.push(tag("Switches", "switch"));
+    let violations = tag_violations(&tags, &listed_classes());
+    assert_one_violation_mentioning(&violations, &["`switch`", "solid world brushwork"]);
+}
+
+#[test]
+fn two_tags_with_one_name_are_a_violation() {
+    let mut tags = one_tag_per_see_through_class();
+    tags.iter_mut()
+        .find(|tag| tag.pattern == "fog_volume")
+        .expect("fog_volume tag")
+        .name = "map_region".to_string();
+    let violations = tag_violations(&tags, &listed_classes());
+    assert_one_violation_mentioning(&violations, &["two brush tags are named `map_region`"]);
+}
+
+// A renamed class must not leave a tag that matches nothing.
+#[test]
+fn a_tag_matching_no_brush_class_is_a_violation() {
+    let classes = listed_classes();
     let dead = tag_violations(&[tag("Dead", "retired_class")], &classes);
     assert!(
         dead.iter()

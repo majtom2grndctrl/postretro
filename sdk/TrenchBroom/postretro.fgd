@@ -920,11 +920,11 @@
     ]
 ]
 
-// A note left where a change belongs, for tools and agents to read.
+// A note left where a change belongs, for map tooling to read.
 @PointClass
     color(120 220 160)
     size(-4 -4 -4, 4 4 4)
-    = map_note : "Note for tools and agents"
+    = map_note : "Note for map tooling. The compiler discards it."
 [
     origin(origin)
     text(string) : "Note text" : ""
@@ -987,7 +987,8 @@
 //   2. Declare sizing KVPs (radius, height, axis angles) with defaults that
 //      match the unit-geometry asset you point at.
 //   3. Add a `model()` declaration referencing a unit-sized display asset
-//      (radius/extent 1) under `models/editor/`, and use the `scale`
+//      (radius/extent 1) under `models/editor/` (on disk, the game's
+//      `assets/models/editor/`), and use the `scale`
 //      expression to size it from the sizing KVPs. Apply rotation via the
 //      same expression when the shape has an orientation.
 //   4. Set tuned defaults for `density` and `radial_falloff` that match the

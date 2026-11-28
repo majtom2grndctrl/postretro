@@ -34,6 +34,7 @@ use crate::dist::resolve::guard_payload_root;
 use crate::project::Project;
 
 mod assemble;
+mod copy;
 mod readme;
 
 use assemble::{BundleBinaries, sweep_sdk_bundle};
@@ -103,10 +104,7 @@ fn emit_starter_script(
     let starter = crate::engine_trees::resolve(install_root, STARTER_TEMPLATE)?;
     let source = starter.join(STARTER_ENTRY_SOURCE);
     let scratch = project.scratch_root().join(SDK_BUNDLE_NAME);
-    if scratch.exists() {
-        fs::remove_dir_all(&scratch)
-            .map_err(|error| format!("stage 2: clear scratch {}: {error}", scratch.display()))?;
-    }
+    crate::dist::remove::clear_scratch(&scratch)?;
     fs::create_dir_all(&scratch)
         .map_err(|error| format!("stage 2: create scratch {}: {error}", scratch.display()))?;
     let output = scratch.join(STARTER_ENTRY_EMITTED);

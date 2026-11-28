@@ -1160,203 +1160,475 @@ mod tests {
         }
     }
 
-    /// The SH anchor schedule constants, read from the shader so the CPU
-    /// mirror below follows a retune without an edit here.
-    struct ShSchedule {
-        coverage_cells: f32,
-        mid_start: f32,
-        far_start: f32,
-        mid_scale: f32,
-        far_scale: f32,
-        max_stride_steps: f32,
+    // --- SH anchor lattice ---
+    //
+    // The lattice helpers in fog_volume.wgsl are evaluated here from the shader
+    // source itself, through naga's IR, so these tests fail when the shader's
+    // arithmetic changes. Expectations are stated independently of the helper
+    // bodies: as properties, or from the named constants.
+
+    #[derive(Clone, Debug, PartialEq)]
+    enum Value {
+        F32(f32),
+        U32(u32),
+        Bool(bool),
+        Struct(Vec<Value>),
     }
 
-    fn sh_schedule() -> &'static ShSchedule {
-        static SCHEDULE: std::sync::OnceLock<ShSchedule> = std::sync::OnceLock::new();
-        SCHEDULE.get_or_init(parse_sh_schedule)
-    }
-
-    fn parse_sh_schedule() -> ShSchedule {
-        let module =
-            naga::front::wgsl::parse_str(FOG_SHADER_SOURCE).expect("fog shader must parse");
-        let number = |name: &str| -> f32 {
-            let (_, constant) = module
-                .constants
-                .iter()
-                .find(|(_, constant)| constant.name.as_deref() == Some(name))
-                .unwrap_or_else(|| panic!("fog shader must declare `{name}`"));
-            match module.global_expressions[constant.init] {
-                naga::Expression::Literal(naga::Literal::F32(value)) => value,
-                naga::Expression::Literal(naga::Literal::U32(value)) => value as f32,
-                ref other => panic!("`{name}` must be a numeric literal, got {other:?}"),
+    impl Value {
+        fn f32(&self) -> f32 {
+            match self {
+                Value::F32(value) => *value,
+                other => panic!("expected f32, got {other:?}"),
             }
+        }
+
+        fn bool(&self) -> bool {
+            match self {
+                Value::Bool(value) => *value,
+                other => panic!("expected bool, got {other:?}"),
+            }
+        }
+    }
+
+    fn fog_module() -> &'static naga::Module {
+        static MODULE: std::sync::OnceLock<naga::Module> = std::sync::OnceLock::new();
+        MODULE.get_or_init(|| {
+            naga::front::wgsl::parse_str(FOG_SHADER_SOURCE).expect("fog shader must parse")
+        })
+    }
+
+    fn literal(literal: naga::Literal) -> Value {
+        match literal {
+            naga::Literal::F32(value) => Value::F32(value),
+            naga::Literal::U32(value) => Value::U32(value),
+            naga::Literal::Bool(value) => Value::Bool(value),
+            other => panic!("unsupported literal {other:?}"),
+        }
+    }
+
+    fn global_constant(name: &str) -> f32 {
+        let module = fog_module();
+        let (_, constant) = module
+            .constants
+            .iter()
+            .find(|(_, constant)| constant.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("fog shader must declare `{name}`"));
+        match module.global_expressions[constant.init] {
+            naga::Expression::Literal(naga::Literal::F32(value)) => value,
+            naga::Expression::Literal(naga::Literal::U32(value)) => value as f32,
+            ref other => panic!("`{name}` must be a numeric literal, got {other:?}"),
+        }
+    }
+
+    /// One call of a shader function. Supports exactly the pure scalar subset
+    /// the lattice helpers are written in and panics on anything else, so a
+    /// helper that grows a `var`, branch or loop fails here by name.
+    struct Call<'a> {
+        function: &'a naga::Function,
+        arguments: Vec<Value>,
+        call_results: std::collections::HashMap<naga::Handle<naga::Expression>, Value>,
+    }
+
+    impl Call<'_> {
+        fn eval(&self, handle: naga::Handle<naga::Expression>) -> Value {
+            use naga::{BinaryOperator as Op, Expression as E, MathFunction as M};
+            let module = fog_module();
+            match self.function.expressions[handle] {
+                E::Literal(value) => literal(value),
+                E::Constant(constant) => {
+                    match module.global_expressions[module.constants[constant].init] {
+                        E::Literal(value) => literal(value),
+                        ref other => panic!("unsupported constant initialiser {other:?}"),
+                    }
+                }
+                E::FunctionArgument(index) => self.arguments[index as usize].clone(),
+                E::CallResult(_) => self.call_results[&handle].clone(),
+                E::Compose { ref components, .. } => {
+                    Value::Struct(components.iter().map(|&c| self.eval(c)).collect())
+                }
+                E::AccessIndex { base, index } => match self.eval(base) {
+                    Value::Struct(members) => members[index as usize].clone(),
+                    other => panic!("member access on {other:?}"),
+                },
+                E::As {
+                    expr,
+                    kind: naga::ScalarKind::Float,
+                    convert: Some(4),
+                } => match self.eval(expr) {
+                    Value::U32(value) => Value::F32(value as f32),
+                    Value::F32(value) => Value::F32(value),
+                    other => panic!("unsupported f32 conversion from {other:?}"),
+                },
+                E::Select {
+                    condition,
+                    accept,
+                    reject,
+                } => {
+                    if self.eval(condition).bool() {
+                        self.eval(accept)
+                    } else {
+                        self.eval(reject)
+                    }
+                }
+                E::Binary { op, left, right } => {
+                    let (l, r) = (self.eval(left).f32(), self.eval(right).f32());
+                    match op {
+                        Op::Add => Value::F32(l + r),
+                        Op::Subtract => Value::F32(l - r),
+                        Op::Multiply => Value::F32(l * r),
+                        Op::Divide => Value::F32(l / r),
+                        Op::Less => Value::Bool(l < r),
+                        Op::LessEqual => Value::Bool(l <= r),
+                        Op::Greater => Value::Bool(l > r),
+                        Op::GreaterEqual => Value::Bool(l >= r),
+                        other => panic!("unsupported binary operator {other:?}"),
+                    }
+                }
+                E::Math {
+                    fun,
+                    arg,
+                    arg1,
+                    arg2,
+                    ..
+                } => {
+                    let a = self.eval(arg).f32();
+                    let b = arg1.map(|h| self.eval(h).f32());
+                    let c = arg2.map(|h| self.eval(h).f32());
+                    Value::F32(match (fun, b, c) {
+                        (M::Floor, None, None) => a.floor(),
+                        (M::Ceil, None, None) => a.ceil(),
+                        (M::Saturate, None, None) => a.clamp(0.0, 1.0),
+                        (M::Min, Some(b), None) => a.min(b),
+                        (M::Max, Some(b), None) => a.max(b),
+                        // WGSL clamp is min(max(e, low), high).
+                        (M::Clamp, Some(low), Some(high)) => a.max(low).min(high),
+                        other => panic!("unsupported math call {other:?}"),
+                    })
+                }
+                ref other => panic!("unsupported expression {other:?}"),
+            }
+        }
+    }
+
+    fn call_handle(function: naga::Handle<naga::Function>, arguments: Vec<Value>) -> Value {
+        let function = &fog_module().functions[function];
+        let mut call = Call {
+            function,
+            arguments,
+            call_results: std::collections::HashMap::new(),
         };
-        ShSchedule {
-            coverage_cells: number("SH_COVERAGE_CELLS"),
-            mid_start: number("SH_STRIDE_MID_START"),
-            far_start: number("SH_STRIDE_FAR_START"),
-            mid_scale: number("SH_STRIDE_MID_SCALE"),
-            far_scale: number("SH_STRIDE_FAR_SCALE"),
-            max_stride_steps: number("MAX_SH_RESAMPLE_STRIDE"),
-        }
-    }
-
-    /// Mirrors `sh_anchor_stride` in fog_volume.wgsl.
-    fn sh_anchor_stride_reference(
-        schedule: &ShSchedule,
-        t_anchor: f32,
-        cell_min: f32,
-        step: f32,
-    ) -> f32 {
-        let mut cells = schedule.coverage_cells;
-        if t_anchor >= schedule.mid_start {
-            cells = schedule.coverage_cells * schedule.mid_scale;
-        }
-        if t_anchor >= schedule.far_start {
-            cells = schedule.coverage_cells * schedule.far_scale;
-        }
-        (cells * cell_min).clamp(step, schedule.max_stride_steps * step)
-    }
-
-    /// Mirrors the march's anchor bookkeeping over one sub-interval with fog
-    /// at every step: `(t, anchor, stride)` as each step's interpolation sees
-    /// them.
-    fn march_anchors_reference(
-        schedule: &ShSchedule,
-        first_t: f32,
-        cell_min: f32,
-        step: f32,
-        steps: usize,
-    ) -> Vec<(f32, f32, f32)> {
-        let mut t = first_t;
-        let mut anchor = t;
-        let mut stride = sh_anchor_stride_reference(schedule, anchor, cell_min, step);
-        let mut out = Vec::with_capacity(steps);
-        for _ in 0..steps {
-            if t >= anchor + stride {
-                anchor += stride;
-                stride = sh_anchor_stride_reference(schedule, anchor, cell_min, step);
+        for statement in function.body.iter() {
+            match *statement {
+                // Every supported expression is pure, so evaluation is lazy.
+                naga::Statement::Emit(_) => {}
+                naga::Statement::Call {
+                    function: callee,
+                    ref arguments,
+                    result,
+                } => {
+                    let arguments = arguments.iter().map(|&a| call.eval(a)).collect();
+                    let value = call_handle(callee, arguments);
+                    call.call_results
+                        .insert(result.expect("helper calls return a value"), value);
+                }
+                naga::Statement::Return { value } => {
+                    return call.eval(value.expect("helpers return a value"));
+                }
+                ref other => panic!(
+                    "`{}` uses an unsupported statement: {other:?}",
+                    function.name.as_deref().unwrap_or("?"),
+                ),
             }
-            out.push((t, anchor, stride));
-            t += step;
         }
-        out
+        panic!("shader helper ended without returning");
+    }
+
+    fn call_shader(name: &str, arguments: Vec<Value>) -> Value {
+        let (handle, _) = fog_module()
+            .functions
+            .iter()
+            .find(|(_, function)| function.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("fog shader must define `{name}`"));
+        call_handle(handle, arguments)
+    }
+
+    fn floats(values: &[f32]) -> Vec<Value> {
+        values.iter().copied().map(Value::F32).collect()
+    }
+
+    fn band_stride(scale: f32, cell: f32, step: f32) -> f32 {
+        call_shader("sh_band_stride", floats(&[scale, cell, step])).f32()
+    }
+
+    /// A ray's lattice, as the shader's `ShLattice` value.
+    #[derive(Clone)]
+    struct Lattice(Value);
+
+    impl Lattice {
+        fn new(origin: f32, cell: f32, step: f32) -> Self {
+            Self(call_shader("sh_lattice", floats(&[origin, cell, step])))
+        }
+
+        fn segment(&self, t: f32) -> f32 {
+            call_shader("sh_lattice_segment", vec![self.0.clone(), Value::F32(t)]).f32()
+        }
+
+        fn point(&self, index: f32) -> f32 {
+            call_shader("sh_lattice_point", vec![self.0.clone(), Value::F32(index)]).f32()
+        }
+
+        /// The read positions for a step at `t` on a ray whose first surface
+        /// is at `max_t`, as the march derives them.
+        fn reads(&self, t: f32, max_t: f32) -> (f32, f32) {
+            let segment = self.segment(t);
+            (self.point(segment), self.point(segment + 1.0).min(max_t))
+        }
+    }
+
+    fn fraction(t: f32, lo_t: f32, hi_t: f32) -> f32 {
+        call_shader("sh_segment_fraction", floats(&[t, lo_t, hi_t])).f32()
     }
 
     #[test]
-    fn sh_anchor_schedule_constants_widen_with_distance() {
-        let s = sh_schedule();
-        assert!(s.coverage_cells > 0.0);
-        assert!(0.0 < s.mid_start && s.mid_start < s.far_start);
-        assert!(
-            1.0 <= s.mid_scale && s.mid_scale <= s.far_scale,
-            "strides must not narrow with distance: the single-`if` segment advance and \
-             the one-cell near stride both rely on it",
+    fn sh_band_constants_keep_bands_ordered_and_strides_from_narrowing() {
+        let mid_start = global_constant("SH_STRIDE_MID_START");
+        let far_start = global_constant("SH_STRIDE_FAR_START");
+        let mid_scale = global_constant("SH_STRIDE_MID_SCALE");
+        let far_scale = global_constant("SH_STRIDE_FAR_SCALE");
+        assert!(global_constant("SH_COVERAGE_CELLS") > 0.0);
+        assert!(0.0 <= mid_start && mid_start <= far_start);
+        assert!(1.0 <= mid_scale && mid_scale <= far_scale);
+        assert!(global_constant("MAX_SH_RESAMPLE_STRIDE") >= 1.0);
+    }
+
+    #[test]
+    fn sh_band_stride_scales_with_probe_cells_inside_the_step_floor_and_cap() {
+        let cells = global_constant("SH_COVERAGE_CELLS");
+        let max_steps = global_constant("MAX_SH_RESAMPLE_STRIDE");
+
+        // No clamp in play: stride is cells × scale × cell size.
+        assert_close(band_stride(1.0, 1.0, 0.5), cells);
+        assert_close(band_stride(4.0, 1.0, 0.5), cells * 4.0);
+        assert_close(band_stride(4.0, 0.5, 0.25), cells * 2.0);
+
+        // Floor: cells far finer than the step still give one read per step,
+        // whatever the band's scale.
+        let fine_cell = 1.0 / (cells * 64.0);
+        assert_close(band_stride(1.0, fine_cell, 1.0), 1.0);
+        assert_close(band_stride(4.0, fine_cell, 1.0), 1.0);
+
+        // Cap: the bound applies to the scaled stride, not to the cell.
+        let step = 1.0e-2;
+        let coarse_cell = step * max_steps / cells;
+        assert_close(band_stride(1.0, coarse_cell, step), step * max_steps);
+        assert_close(band_stride(4.0, coarse_cell, step), step * max_steps);
+        assert_close(
+            band_stride(4.0, coarse_cell / 8.0, step),
+            step * max_steps / 2.0,
         );
-        assert!(s.max_stride_steps >= 1.0);
     }
 
     #[test]
-    fn fog_march_takes_every_sh_stride_from_the_anchor_schedule() {
-        // Once at the sub-interval init, once at the in-loop segment advance.
+    fn sh_lattice_gives_each_band_its_own_scale() {
+        let cells = global_constant("SH_COVERAGE_CELLS");
+        let mid_scale = global_constant("SH_STRIDE_MID_SCALE");
+        let far_scale = global_constant("SH_STRIDE_FAR_SCALE");
+        let mid_start = global_constant("SH_STRIDE_MID_START");
+        let far_start = global_constant("SH_STRIDE_FAR_START");
+        // Default probe spacing, medium-tier step; an origin that puts no
+        // anchor on a threshold.
+        let lattice = Lattice::new(0.3, 1.0, 0.5);
+        let length_at = |t: f32| {
+            let segment = lattice.segment(t);
+            lattice.point(segment + 1.0) - lattice.point(segment)
+        };
+        assert_close(length_at(1.0), cells);
+        assert_close(length_at(mid_start + 2.0 * cells), cells * mid_scale);
+        assert_close(
+            length_at(far_start + 2.0 * cells * mid_scale),
+            cells * far_scale,
+        );
+        assert_close(length_at(far_start * 10.0), cells * far_scale);
+    }
+
+    #[test]
+    fn sh_lattice_band_starts_at_the_first_anchor_at_or_past_its_threshold() {
+        let cells = global_constant("SH_COVERAGE_CELLS");
+        let mid_start = global_constant("SH_STRIDE_MID_START");
+        let far_start = global_constant("SH_STRIDE_FAR_START");
+        // Index of the first anchor at or past `threshold`.
+        let first_at_or_past = |lattice: &Lattice, threshold: f32| {
+            let mut index = 0.0;
+            while lattice.point(index) < threshold {
+                index += 1.0;
+            }
+            index
+        };
+        let length =
+            |lattice: &Lattice, index: f32| lattice.point(index + 1.0) - lattice.point(index);
+
+        for origin in [0.0, 0.1, 0.35, 0.6] {
+            let lattice = Lattice::new(origin, 1.0, 0.5);
+            let mid = first_at_or_past(&lattice, mid_start);
+            let far = first_at_or_past(&lattice, far_start);
+            // The segment that opens there is the first of the wider band, and
+            // the one before it the last of the narrower.
+            assert_close(length(&lattice, mid - 1.0), band_stride(1.0, 1.0, 0.5));
+            assert_close(
+                length(&lattice, mid),
+                band_stride(global_constant("SH_STRIDE_MID_SCALE"), 1.0, 0.5),
+            );
+            assert_close(
+                length(&lattice, far - 1.0),
+                band_stride(global_constant("SH_STRIDE_MID_SCALE"), 1.0, 0.5),
+            );
+            assert_close(
+                length(&lattice, far),
+                band_stride(global_constant("SH_STRIDE_FAR_SCALE"), 1.0, 0.5),
+            );
+            // An anchor opens its own segment, at the band changes too.
+            assert_eq!(lattice.segment(lattice.point(mid)), mid);
+            assert_eq!(lattice.segment(lattice.point(far)), far);
+        }
+
+        // With thresholds a whole number of strides from the origin (the
+        // shipped constants at 1 m cells), anchors sit exactly on them.
+        if mid_start % cells == 0.0 {
+            let lattice = Lattice::new(0.0, 1.0, 0.5);
+            let mid = first_at_or_past(&lattice, mid_start);
+            assert_eq!(lattice.point(mid), mid_start);
+            assert_eq!(lattice.segment(mid_start), mid);
+            assert_eq!(lattice.segment(0.0), 0.0);
+            assert_eq!(lattice.segment(cells), 1.0);
+        }
+    }
+
+    #[test]
+    fn sh_segment_fraction_spans_the_two_read_positions() {
+        assert_close(fraction(2.0, 2.0, 6.0), 0.0);
+        assert_close(fraction(4.0, 2.0, 6.0), 0.5);
+        // `hi` clamped to a surface 1 m into a 4 m segment: the weight reaches
+        // 1 at the surface, not a quarter.
+        assert_close(fraction(3.0, 2.0, 3.0), 1.0);
+        assert_close(fraction(2.5, 2.0, 3.0), 0.5);
+        // Degenerate and out-of-range inputs stay finite and in [0, 1].
+        assert_close(fraction(2.0, 2.0, 2.0), 0.0);
+        assert_close(fraction(1.0, 2.0, 6.0), 0.0);
+        assert_close(fraction(9.0, 2.0, 6.0), 1.0);
+    }
+
+    /// The march keeps anchor positions in `let`s computed before either read
+    /// and passes only those to the reads, so a read cannot use a stale or
+    /// unclamped position. naga cannot evaluate the march itself (it samples
+    /// textures), so these lines are pinned as text: the properties the tests
+    /// below prove for `Lattice::reads` and `fraction` hold for the shader only
+    /// while the march derives its reads this way.
+    #[test]
+    fn fog_march_reads_sh_only_at_lattice_points_clamped_to_the_surface() {
+        for line in [
+            // One lattice per ray, from the pixel's jitter alone.
+            "let sh_anchors = sh_lattice(start_t + step * ray_jitter, cell_min, step);",
+            "let sh_segment = sh_lattice_segment(sh_anchors, t);",
+            "let sh_segment_lo_t = sh_lattice_point(sh_anchors, sh_segment);",
+            "let sh_segment_hi_t = min(sh_lattice_point(sh_anchors, sh_segment + 1.0), ray.max_t);",
+            "let sh_lo = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_lo_t, sh_iso_direction, sh_view_direction);",
+            "let sh_hi = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_hi_t, sh_iso_direction, sh_view_direction);",
+            // The held `hi` stands in for `lo` only for the adjacent segment.
+            "if sh_segment == sh_held_segment + 1.0 {",
+            "let sh_frac = sh_segment_fraction(t, sh_lo_t, sh_hi_t);",
+        ] {
+            assert_eq!(
+                FOG_SHADER_SOURCE.matches(line).count(),
+                1,
+                "fog march must contain exactly one `{line}`",
+            );
+        }
+        // No other SH read exists: both sites are the two pinned above.
         assert_eq!(
-            FOG_SHADER_SOURCE
-                .matches("sh_coverage_dist = sh_anchor_stride(sh_t_anchor, cell_min, step);")
-                .count(),
-            2,
-            "every SH segment must take its length from its own opening anchor",
-        );
-    }
-
-    #[test]
-    fn sh_anchor_stride_widens_at_each_threshold() {
-        let s = sh_schedule();
-        // Default probe spacing and medium-tier step: no clamp in play.
-        let (cell, step) = (1.0, 0.5);
-        let near = s.coverage_cells * cell;
-        let stride = |t: f32| sh_anchor_stride_reference(s, t, cell, step);
-
-        assert_close(stride(0.0), near);
-        assert_close(stride(s.mid_start - 1.0e-3), near);
-        assert_close(stride(s.mid_start), near * s.mid_scale);
-        assert_close(stride(s.far_start - 1.0e-3), near * s.mid_scale);
-        assert_close(stride(s.far_start), near * s.far_scale);
-        assert_close(stride(s.far_start * 10.0), near * s.far_scale);
-    }
-
-    #[test]
-    fn sh_anchor_stride_scales_with_probe_spacing_and_keeps_floor_and_cap() {
-        let s = sh_schedule();
-        let far_t = s.far_start + 1.0;
-
-        // Half the probe spacing halves every stride.
-        assert_close(
-            sh_anchor_stride_reference(s, 0.0, 0.5, 0.25),
-            s.coverage_cells * 0.5,
-        );
-        assert_close(
-            sh_anchor_stride_reference(s, far_t, 0.5, 0.25),
-            s.coverage_cells * s.far_scale * 0.5,
-        );
-
-        // Floor: a cell far finer than the step still reads once per step.
-        let step = 1.0;
-        let tiny_cell = step / (s.coverage_cells * s.far_scale * 8.0);
-        assert_close(sh_anchor_stride_reference(s, 0.0, tiny_cell, step), step);
-        assert_close(sh_anchor_stride_reference(s, far_t, tiny_cell, step), step);
-
-        // Cap: a step far finer than the cell is bounded in steps.
-        let fine_step = 1.0e-2;
-        let huge_cell = fine_step * s.max_stride_steps * 8.0 / s.coverage_cells;
-        let cap = fine_step * s.max_stride_steps;
-        assert_close(
-            sh_anchor_stride_reference(s, 0.0, huge_cell, fine_step),
-            cap,
-        );
-        assert_close(
-            sh_anchor_stride_reference(s, far_t, huge_cell, fine_step),
-            cap,
+            FOG_SHADER_SOURCE.matches("sample_sh_fog_dual(").count(),
+            3,
+            "the definition plus the `lo` and `hi` reads",
         );
     }
 
     proptest! {
-        /// Frame stability under animated density: the early-out only shortens
-        /// the march, so a shorter march must see exactly the anchors a longer
-        /// one saw at the same steps. Also pins the segment invariants the
-        /// interpolation relies on, across both threshold crossings and for a
-        /// sub-interval that starts in any distance band.
         #[test]
-        fn sh_anchor_schedule_is_a_function_of_t_alone(
-            first_t in 0.05f32..40.0,
+        fn sh_lattice_segments_bracket_t_abut_and_never_narrow(
+            jitter in 0.0f32..1.0,
             cell in 0.25f32..4.0,
             step in 0.1f32..1.0,
-            cut in 1usize..256,
+            distance in 0.0f32..120.0,
         ) {
-            let s = sh_schedule();
-            let full = march_anchors_reference(s, first_t, cell, step, 256);
-            let cut_short = march_anchors_reference(s, first_t, cell, step, cut);
-            prop_assert_eq!(&full[..cut], &cut_short[..]);
+            let origin = 0.1 + step * jitter;
+            let lattice = Lattice::new(origin, cell, step);
+            let t = origin + distance;
+            let segment = lattice.segment(t);
+            let (lo, hi) = (lattice.point(segment), lattice.point(segment + 1.0));
+            let next = lattice.point(segment + 2.0);
+            let slack = 1.0e-4 * (1.0 + t);
 
-            prop_assert_eq!(full[0].1, first_t, "a sub-interval's first anchor is its first step");
-            for pair in full.windows(2) {
-                let ((_, anchor, stride), (t, next_anchor, next_stride)) = (pair[0], pair[1]);
-                prop_assert!(stride >= step, "one segment boundary per step at most");
-                // The upper bound is open in exact arithmetic; the tolerance
-                // covers a step that rounds onto its segment's end.
-                prop_assert!(
-                    next_anchor <= t && t < next_anchor + next_stride + TEST_EPSILON,
-                    "step at t={t} must fall inside its segment [{next_anchor}, +{next_stride})",
-                );
-                if next_anchor != anchor {
-                    prop_assert_eq!(next_anchor, anchor + stride, "segments must abut");
-                    prop_assert!(next_stride >= stride, "strides never narrow along a ray");
-                }
-                prop_assert_eq!(
-                    next_stride,
-                    sh_anchor_stride_reference(s, next_anchor, cell, step),
-                    "a segment's length depends only on its opening anchor",
-                );
+            prop_assert!(segment >= 0.0 && segment.fract() == 0.0);
+            prop_assert!(lo <= t + slack && t < hi + slack, "[{lo}, {hi}) must bracket {t}");
+            prop_assert!(hi - lo >= step - slack, "a march step crosses one anchor at most");
+            prop_assert!(
+                hi - lo <= step * global_constant("MAX_SH_RESAMPLE_STRIDE") + slack,
+                "stride cap",
+            );
+            prop_assert!(next - hi >= hi - lo - slack, "strides never narrow along a ray");
+            // The neighbouring segment starts where this one ends: at an anchor
+            // strictly inside it, `t` maps to it.
+            prop_assert_eq!(lattice.segment(hi + (next - hi) * 0.5), segment + 1.0);
+        }
+
+        /// The lattice takes no entry distance and `sh_lattice_segment` no
+        /// march state (both pinned above), so the segment for `t` cannot
+        /// depend on where the march entered or resumed. What can differ
+        /// between two marches reaching `t` is whether `lo` was read fresh or
+        /// carried over as the previous segment's `hi`, clamp included.
+        #[test]
+        fn a_carried_hi_read_sits_where_a_fresh_lo_read_would(
+            jitter in 0.0f32..1.0,
+            cell in 0.25f32..4.0,
+            step in 0.1f32..1.0,
+            distance in 0.0f32..80.0,
+            max_t_past in 0.01f32..10.0,
+        ) {
+            let origin = 0.1 + step * jitter;
+            let lattice = Lattice::new(origin, cell, step);
+            let t = origin + distance;
+            let max_t = t + max_t_past;
+            let (lo, hi) = lattice.reads(t, max_t);
+            let segment = lattice.segment(t);
+            if segment >= 1.0 {
+                // The previous segment, as a step just inside it derives it.
+                let earlier = (lattice.point(segment - 1.0) + lo) * 0.5;
+                prop_assert_eq!(lattice.segment(earlier), segment - 1.0);
+                let (_, carried_hi) = lattice.reads(earlier, max_t);
+                prop_assert_eq!(carried_hi, lo);
             }
+            prop_assert!(hi <= max_t, "no read past the surface");
+            prop_assert!(lo < hi, "reads are distinct while t < max_t");
+        }
+
+        /// Reads slide through a field; a linear field must come back exact at
+        /// every step, including the last segment before a surface. Dividing by
+        /// the stride instead of the read distance fails here.
+        #[test]
+        fn sh_interpolation_reconstructs_a_linear_field_up_to_the_surface(
+            jitter in 0.0f32..1.0,
+            cell in 0.25f32..4.0,
+            step in 0.1f32..1.0,
+            distance in 0.0f32..80.0,
+            max_t_past in 0.01f32..10.0,
+        ) {
+            let origin = 0.1 + step * jitter;
+            let lattice = Lattice::new(origin, cell, step);
+            let t = origin + distance;
+            let (lo, hi) = lattice.reads(t, t + max_t_past);
+            let weight = fraction(t, lo, hi);
+            let value = lo + (hi - lo) * weight;
+            prop_assert!((value - t).abs() <= 1.0e-3 * (1.0 + t), "got {value} at t={t}");
         }
     }
 

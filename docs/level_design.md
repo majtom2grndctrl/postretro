@@ -923,6 +923,46 @@ pool budget or guarantee a pop-free cold doorway.
 
 ---
 
+## See-Through Volumes
+
+TrenchBroom draws a brush entity that marks a volume see-through, so you can
+see the room a fog, fluid, trigger or region volume sits in. Brushwork the
+player sees or bumps into (movers, switches, `func_group`, `light_area`)
+draws solid as before. This comes from the tags in the SDK's game
+configuration, `sdk/TrenchBroom/GameConfig.cfg`, so TrenchBroom must be using
+that file for the Postretro game. It applies to volumes already in your maps.
+
+**A see-through volume still takes your clicks.** Click an object inside one
+and you select the volume, not the object. To click through, open the **View**
+menu and untick the volume's tag: its brushes hide, and clicks reach what is
+inside. Tick it again to bring them back.
+
+| Tag | Brush entities |
+|-----|----------------|
+| Region | `map_region` |
+| Volume | every class ending in `_volume`: fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
+| Teleporter | `trigger_teleport` |
+| Seam | `level_seam` |
+| Ghost link | `ghost_link` |
+| Lightmap scale region | `lightmap_scale_region` |
+| Streaming priority region | `stream_priority_region` |
+
+### Regions and notes
+
+Two entities mark up a map for tools and never reach the game. The compiler
+ignores both: a map compiles the same with or without them.
+
+- **`map_region`** (brush) names a space, such as a room. Draw a brush around
+  the space, tie it to `map_region`, and set `name`. One region may own
+  several brushes, for an L-shaped room. Regions may overlap walls, floors
+  and each other. Set `locked` to Yes to mark a region as yours alone: map
+  tooling refuses every edit inside it. A room-sized region takes every click
+  in its room, so untick the **Region** tag in the View menu while you build.
+- **`map_note`** (point) holds a note in its `text` key, for tools and agents
+  that read the map. Drop it where the change belongs: "widen this doorway".
+
+---
+
 ## Textures
 
 Textures are PNG files under `content/<mod>/textures/<collection>/<name>.png`. TrenchBroom requires this one-level subdirectory structure.

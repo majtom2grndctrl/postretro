@@ -292,6 +292,15 @@ fn fgd_class_keys(fgd: &str, class: &str) -> Option<Vec<String>> {
 /// Every class an FGD declares (`@…Class … = name : "Title"`, or an untitled
 /// `@BaseClass = Name [`), in file order.
 fn fgd_class_names(fgd: &str) -> Vec<String> {
+    fgd_class_declarations(fgd)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// Every class an FGD declares, as (kind, name) in file order; the kind is the
+/// word after `@`, such as `SolidClass`.
+pub(crate) fn fgd_class_declarations(fgd: &str) -> Vec<(String, String)> {
     let mut names = Vec::new();
     for (at, _) in fgd.match_indices('@') {
         if at != 0 && !fgd[..at].ends_with('\n') {
@@ -326,7 +335,11 @@ fn fgd_class_names(fgd: &str) -> Vec<String> {
             .take_while(|&c| is_identifier_char(c))
             .collect();
         if !name.is_empty() {
-            names.push(name);
+            let kind = fgd[at + 1..]
+                .chars()
+                .take_while(|&c| is_identifier_char(c))
+                .collect();
+            names.push((kind, name));
         }
     }
     names

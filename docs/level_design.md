@@ -8,15 +8,15 @@ Levels are made in **TrenchBroom** and compiled to `.prl` files that the engine 
 
 ### Setting Up TrenchBroom
 
-The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: the game configuration `GameConfig.cfg`, the entity definitions `postretro.fgd` it names, and the editor `models/`. Install it once per machine.
+The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: the game configuration `GameConfig.cfg`, the entity definitions `postretro.fgd` it names, and the editor models under `assets/` (TrenchBroom loads a game's editor models from the `assets` folder beside its configuration). Install it once per machine.
 
 1. **Find TrenchBroom's per-user games folder.** Each folder inside it is one game.
    - macOS: `~/Library/Application Support/TrenchBroom/games/`
    - Windows: `%AppData%\TrenchBroom\games\`
 
    If yours is elsewhere, look in TrenchBroom's preferences, where the games are listed, for the folder it reads custom games from. Create `games/` if it does not exist.
-2. **Add a `Postretro` folder there** holding the contents of `sdk/TrenchBroom/`: `GameConfig.cfg`, `postretro.fgd` and `models/`. Copy them, or link the folder to `sdk/TrenchBroom/` so a newer SDK reaches TrenchBroom without another copy. After copying, repeat the copy whenever you install a newer SDK.
-3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. The configuration names only `base`: for a mod folder with another name, change `searchpath` in your copy of `GameConfig.cfg` to that name.
+2. **Add a `Postretro` folder there** holding the whole of `sdk/TrenchBroom/`: `GameConfig.cfg`, `postretro.fgd` and `assets/`. If your mod folder is named `base`, you can link `Postretro` to `sdk/TrenchBroom/` instead, so a newer SDK reaches TrenchBroom without another copy. Otherwise copy the folder, since step 3 edits the copy, and repeat the copy whenever you install a newer SDK.
+3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. The configuration names only `base`: for a mod folder with another name, change `searchpath` in your copied `GameConfig.cfg` to that name.
 4. **Choose Postretro** when you create a map, with the Standard or Valve map format. A map saved this way reopens with the same game. Both Standard and Valve 220 UV projections compile and can coexist in one file.
 
 Throughout this document `<content-root>` means the mod folder itself, not its `textures/` subdirectory: `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
@@ -975,8 +975,8 @@ ignores both: the level looks and plays the same with or without them.
   tooling is to leave everything inside it untouched. A room-sized region
   takes every click in its room, so untick the **Region** tag in the View
   menu while you build.
-- **`map_note`** (point) holds a note in its `text` key, for tools and agents
-  that read the map. Drop it where the change belongs: "widen this doorway".
+- **`map_note`** (point) holds a note in its `text` key, for tools that read
+  the map. Drop it where the change belongs: "widen this doorway".
 
 ---
 

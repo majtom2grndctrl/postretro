@@ -120,32 +120,50 @@ struct LightSpaceMatrices {
 // Must match MAX_FOG_VOLUMES in the Rust fog_volume module.
 const MAX_FOG_VOLUMES: u32 = 16u;
 
-// Upper bound on `sh_coverage_dist` expressed in steps: the clamp ceiling
-// is `MAX_SH_RESAMPLE_STRIDE * step`, so a pathologically small `fog_step_size`
-// cannot push the coverage window beyond ~16m (default: 32 × 0.5m).
-// Preserves the historical stride-[1, 32] band while expressing the bound
-// in distance rather than step count.
+// Upper bound on one SH anchor stride, in march steps: the clamp ceiling is
+// `MAX_SH_RESAMPLE_STRIDE * step`, so a very small `fog_step_size` cannot push
+// a stride beyond ~16m (default: 32 × 0.5m).
 const MAX_SH_RESAMPLE_STRIDE: u32 = 32u;
 
 // Upper bound on the depth-tap block size. Matches the FGD `fog_pixel_scale`
 // range [1, 8]; runtime `pixel_scale` values truncate via the inner `break`s.
 const MAX_PIXEL_SCALE: u32 = 8u;
 
-// World-space coverage budget per cached SH sample, expressed as a multiple of
-// the SH grid cell size. The cache is resampled once per `SH_COVERAGE_CELLS`
-// cells of march distance and the per-step value is reconstructed by linear
-// interpolation between anchors. The view-derived directional read varies at
-// the grid's spatial frequency (one cell), so a stride wider than the cell
-// under-samples it: linear interpolation across the skipped cells leaves
-// slope kinks at the anchor boundaries, which — because anchors sit at constant
-// `t` along each ray — project to screen as concentric banding when the camera
-// is inside the volume. Anchoring at one cell (Nyquist for a trilinear field)
-// makes the cache no coarser than the grid's own trilinear seams, removing the
-// banding. The dual-read fetch (one 8-corner load reconstructed for both iso
-// and dir) keeps this affordable. Tightening `--probe-spacing` shrinks the
-// cell and the stride together; tightening `fog.step_size` is floored at one
-// sample per step and capped by `MAX_SH_RESAMPLE_STRIDE`.
+// SH anchor schedule. The march caches the ambient probe read at anchors along
+// the ray and interpolates linearly between the two around each step. The
+// read is the pass's dominant cost, so the stride between anchors is as wide
+// as the image tolerates. It is `SH_COVERAGE_CELLS` probe cells, scaled by
+// the ray distance `t` of the anchor that opens the segment:
+//
+//   t < SH_STRIDE_MID_START   × 1
+//   t < SH_STRIDE_FAR_START   × SH_STRIDE_MID_SCALE
+//   otherwise                 × SH_STRIDE_FAR_SCALE
+//
+// One cell near the camera: the view-derived directional read varies at the
+// grid's spatial frequency (one cell), so a wider stride under-samples it.
+// Linear interpolation across the skipped cells leaves slope kinks at the
+// anchors, and anchors sit at constant `t` along each ray, so the kinks
+// project to screen as concentric banding when the camera is inside the
+// volume. One cell (Nyquist for a trilinear field) keeps the cache no coarser
+// than the grid's own trilinear seams.
+//
+// Wider far away: fog nearer the camera attenuates those samples, so their
+// kinks carry less of the pixel and stay below the march's own step error.
+// The thresholds are fixed distances in metres along the ray, tuned here and
+// nowhere else. In stills, 4 / 12 shows faint arcs about the view axis and
+// 8 / 24 shows none.
+//
+// Rejected: a uniform wide stride (bands near the camera), and a per-pixel
+// anchor offset (trades the bands for grain, but measured slower than a
+// uniform one-cell stride).
+//
+// Tightening `--probe-spacing` shrinks the cell and every stride with it. Each
+// stride is floored at one march step and capped by `MAX_SH_RESAMPLE_STRIDE`.
 const SH_COVERAGE_CELLS: f32 = 1.0;
+const SH_STRIDE_MID_START: f32 = 8.0;
+const SH_STRIDE_FAR_START: f32 = 24.0;
+const SH_STRIDE_MID_SCALE: f32 = 2.0;
+const SH_STRIDE_FAR_SCALE: f32 = 4.0;
 
 // --- Group 6: Fog resources ---
 
@@ -343,6 +361,21 @@ fn sample_sh_fog_dual(
         normalize(dir_a),
         normalize(dir_b),
     );
+}
+
+// Length of the SH interpolation segment opened by an anchor at ray distance
+// `t_anchor` (see SH_COVERAGE_CELLS). `cell_min` is the smallest probe-cell
+// axis; `step` is the march step. A function of the anchor's `t` alone, so a
+// ray's anchors do not depend on how far the march runs.
+fn sh_anchor_stride(t_anchor: f32, cell_min: f32, step: f32) -> f32 {
+    var cells = SH_COVERAGE_CELLS;
+    if t_anchor >= SH_STRIDE_MID_START {
+        cells = SH_COVERAGE_CELLS * SH_STRIDE_MID_SCALE;
+    }
+    if t_anchor >= SH_STRIDE_FAR_START {
+        cells = SH_COVERAGE_CELLS * SH_STRIDE_FAR_SCALE;
+    }
+    return clamp(cells * cell_min, step, f32(MAX_SH_RESAMPLE_STRIDE) * step);
 }
 
 // --- Shadow sampling (matches forward.wgsl::sample_spot_shadow) ---
@@ -595,64 +628,47 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     // The octahedral irradiance read is an 8-probe loop, with two bilinear atlas
     // taps per probe for fog's iso/dir pair. The grid is coarser than the march
-    // step, so the iso/dir reads are resampled once per
-    // `sh_coverage_dist` of march distance and the per-step value is
-    // reconstructed by linearly interpolating between two look-ahead anchors
-    // (`lo` at `t_anchor`, `hi` at `t_anchor + sh_coverage_dist`).
-    //
-    // `sh_coverage_dist` is anchored at one SH cell (see SH_COVERAGE_CELLS).
-    // The world-up (iso) read varies slowly in space and tolerates a wide
-    // stride, but the view-derived (dir) read varies at the grid's spatial
-    // frequency; a stride wider than the cell under-samples it. Linear
-    // interpolation across the skipped cells leaves slope kinks at the anchor
-    // boundaries, and because the anchors sit at constant `t` along each ray
-    // those kinks project to screen as faint concentric banding when the camera
-    // is inside the volume (worst at high `scatter_bias`, where the dir read
-    // dominates the blend). Anchoring at one cell — Nyquist for the trilinear
-    // field — keeps the cache no coarser than the grid's own trilinear seams,
-    // removing the banding while the dual fetch keeps the cost affordable.
-    // The anchors live in scalar locals (no array, no callee pointer) so they
-    // stay in registers and never hit the Metal private-memory trap.
+    // step, so the pair is read at anchors along the ray and the per-step value
+    // is reconstructed by linearly interpolating between two of them: `lo` at
+    // `sh_t_anchor`, `hi` one stride (`sh_coverage_dist`) further along. The
+    // stride widens with ray distance (`sh_anchor_stride`; rationale at
+    // SH_COVERAGE_CELLS). The anchors live in scalar locals (no array, no
+    // callee pointer) so they stay in registers and never hit the Metal
+    // private-memory trap.
     //
     // Why anchor on distance, not step count: an animated fog_lamp density
     // shifts the `transmittance < 0.01` early-out break point by ±1 step
     // frame-to-frame. A step-count schedule would let that ±1 shift change
     // which segment governs the boundary step, producing a frame-to-frame
     // radiance discontinuity (flicker). Anchoring on `t` is frame-stable: the
-    // t-sequence is deterministic per ray, so both anchors and the interpolant
-    // at step k hold the same value every frame regardless of where the
-    // early-out fires. The animated early-out only controls whether a smooth
-    // additional contribution lands — it does not alter the anchor schedule.
+    // t-sequence is deterministic per ray, each stride is a function of its
+    // opening anchor's `t` alone, and a sub-interval's first anchor is its
+    // first step. So both anchors and the interpolant at step k hold the same
+    // value every frame regardless of where the early-out fires. The animated
+    // early-out only controls whether a smooth additional contribution lands —
+    // it does not alter the anchor schedule.
     //
-    // `sh_coverage_dist` is derived once per ray from the SH grid cell size,
-    // so the meters-per-cache-sample budget stays proportional to the baked
-    // SH resolution regardless of `--probe-spacing` or `fog_step_size`.
-    // `cell_size` is a per-axis world-space length (matches
-    // `probe_spacing_meters` on the host); taking the minimum component is
-    // the conservative choice for anisotropic grids. Floored at `step` (one
-    // sample per step minimum) and capped at `MAX_SH_RESAMPLE_STRIDE * step`
-    // to keep pathological inputs (very small `step_size`) bounded.
+    // Strides scale with the SH grid cell size, so the meters-per-anchor
+    // budget stays proportional to the baked SH resolution regardless of
+    // `--probe-spacing` or `fog_step_size`. `cell_size` is a per-axis
+    // world-space length (matches `probe_spacing_meters` on the host); taking
+    // the minimum component is the conservative choice for anisotropic grids.
     //
-    // Default-case sanity: cell_size = 1.0m, step = 0.5m →
-    //   sh_coverage_dist = clamp(1.0, 0.5, 16.0) = 1.0m, i.e. anchors ~2 steps
-    //   apart — one resample per SH cell.
+    // Default-case sanity: cell_size = 1.0m, step = 0.5m → strides of 1m, 2m
+    // and 4m (2, 4 and 8 steps) by distance band.
     let cell_min = min(min(sh_grid.cell_size.x, sh_grid.cell_size.y), sh_grid.cell_size.z);
-    let sh_coverage_dist = clamp(
-        SH_COVERAGE_CELLS * cell_min,
-        step,
-        f32(MAX_SH_RESAMPLE_STRIDE) * step,
-    );
     let sh_iso_direction = vec3<f32>(0.0, 1.0, 0.0);
     let sh_view_direction = -ray.direction;
     // Interpolation anchors for the iso/dir SH reads. `*_lo` is the read at
-    // `sh_t_anchor`; `*_hi` is the read one stride further along the ray. Each
-    // is re-anchored per sub-interval (see the sub-interval init) and advanced
-    // when the march crosses past `sh_t_anchor + sh_coverage_dist`.
+    // `sh_t_anchor`; `*_hi` is the read `sh_coverage_dist` further along the
+    // ray. Each is re-anchored per sub-interval (see the sub-interval init) and
+    // advanced when the march crosses past `sh_t_anchor + sh_coverage_dist`.
     var sh_iso_lo: vec3<f32> = vec3<f32>(0.0);
     var sh_iso_hi: vec3<f32> = vec3<f32>(0.0);
     var sh_dir_lo: vec3<f32> = vec3<f32>(0.0);
     var sh_dir_hi: vec3<f32> = vec3<f32>(0.0);
     var sh_t_anchor: f32 = 0.0;
+    var sh_coverage_dist: f32 = step;
 
     for (var ui: u32 = 0u; ui < union_count; ui = ui + 1u) {
         if transmittance < 0.01 { break; }
@@ -679,6 +695,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // SH helper returns 0 — interpolating toward that zero drags the fog
         // ambient to black over the last stride before any surface.
         sh_t_anchor = t;
+        sh_coverage_dist = sh_anchor_stride(sh_t_anchor, cell_min, step);
         let sh_anchor_pos = ray.origin + ray.direction * sh_t_anchor;
         let sh_lookahead_pos = ray.origin + ray.direction * min(sh_t_anchor + sh_coverage_dist, ray.max_t);
         let sh_lo = sample_sh_fog_dual(sh_anchor_pos, sh_iso_direction, sh_view_direction);
@@ -813,14 +830,16 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 var step_scatter: vec3<f32> = vec3<f32>(0.0);
 
                 // Advance the interpolation segment when the march crosses past
-                // the current `hi` anchor. `sh_coverage_dist >= step`, so at most
+                // the current `hi` anchor. Every stride is `>= step`, so at most
                 // one segment boundary falls in a single step — a single `if`
-                // (not a loop) reanchors correctly. Reuse the old `hi` as the new
-                // `lo` (no extra read) and sample one fresh `hi` a stride ahead.
+                // (not a loop) reanchors correctly. The old `hi` becomes the new
+                // `lo` (no extra read); the new segment takes the stride of its
+                // own opening anchor, and one fresh `hi` is read that far ahead.
                 // The schedule is keyed on `t` alone, so it stays deterministic
                 // per ray independent of the animated-density early-out.
                 if t >= sh_t_anchor + sh_coverage_dist {
                     sh_t_anchor = sh_t_anchor + sh_coverage_dist;
+                    sh_coverage_dist = sh_anchor_stride(sh_t_anchor, cell_min, step);
                     sh_iso_lo = sh_iso_hi;
                     sh_dir_lo = sh_dir_hi;
                     // Clamp to `ray.max_t` so the look-ahead never samples past

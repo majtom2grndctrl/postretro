@@ -44,7 +44,7 @@ pub(crate) fn emit_entry_script(
         .to_string();
     let scratch = project.scratch_root().join(&scratch_key[..16]);
     if scratch.exists() {
-        fs::remove_dir_all(&scratch)
+        super::remove::remove_tree(&scratch)
             .map_err(|error| format!("stage 2: clear scratch {}: {error}", scratch.display()))?;
     }
     fs::create_dir_all(&scratch)

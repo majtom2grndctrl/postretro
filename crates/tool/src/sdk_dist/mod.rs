@@ -104,7 +104,7 @@ fn emit_starter_script(
     let source = starter.join(STARTER_ENTRY_SOURCE);
     let scratch = project.scratch_root().join(SDK_BUNDLE_NAME);
     if scratch.exists() {
-        fs::remove_dir_all(&scratch)
+        crate::dist::remove::remove_tree(&scratch)
             .map_err(|error| format!("stage 2: clear scratch {}: {error}", scratch.display()))?;
     }
     fs::create_dir_all(&scratch)

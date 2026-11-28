@@ -369,7 +369,7 @@ peeled before BSP, so it never shapes cells, portals or faces.
   to file every new object, and a group captures clicks on the whole room.
 - Several brushes make an L-shaped room. Regions may nest (a room inside a
   wing) and may overlap; an object in two regions is in both.
-- Authors keep regions in their own TrenchBroom layer and hide it while
+- A region takes clicks meant for the room. Authors hide regions while
   building.
 - `in:<region>` selects by location. Recipes own a region. Rules run per
   region: one fog volume per room, a ceiling on a room's open volume, a light
@@ -393,8 +393,8 @@ has an empty `tags` section.
   emissive volumes among them. Authors see into them today only by flying
   inside.
 - Each tag gives the author a View-menu toggle to hide that class.
+- A see-through volume still takes every click on what it holds (§10).
 - A project that generates its own game config must carry the same tags.
-- Unverified until tried in TrenchBroom 2026.2 (§10).
 
 **Notes carry instructions.** A `map_note` point entity holds free text in a
 `text` key. The author drops one where the change belongs: "widen this
@@ -516,8 +516,7 @@ an editor save made during the run. Nothing protects the tool's write in
 return: TrenchBroom does not reload a file changed on disk
 (`build_pipeline.md` §Map editing), and the draft plan records that its next
 save overwrites the tool's edit. The author closes the map before a run and
-reopens it after. Whether the editor warns before that overwrite is
-unverified (§10).
+reopens it after. The editor gives no warning before that overwrite (§10).
 
 ### 6.5 Linked sets are one policy
 
@@ -625,25 +624,31 @@ Settled 2026-11-27: 1, 2 and 4. The rest are open.
 11. **Player hull for `fit`.** Project data in `postretro.toml`, or read from
     the project's movement descriptors.
 
-## 10. Verify in TrenchBroom before build
+## 10. TrenchBroom checks
 
-Owner requirement, 2026-11-27: test these in the editor before any map
-carries a region, note or locked region. Record the result here.
+Run in TrenchBroom 2026.2 on a scratch game config, 2026-11-27. A map may
+carry a region, note or locked region once the open rows close.
 
-- A `tags` brush entry with `"match": "classname"` and
-  `"attribs": ["transparent"]` draws those brushes see-through. Which key
-  spelling 2026.2 accepts, and whether the pattern takes wildcards
-  (`*_volume`).
-- A transparent brush entity is still selectable by clicking it.
-- Selecting an object inside a transparent volume: by click-through, by the
-  tag's View filter, or only after locking the volume's layer in
-  TrenchBroom. Write the working method into `docs/level_design.md`.
-- The tag applies to fog and reflection volumes already in a map, with no
-  edit to the map.
-- A `map_region` brush entity with a `name` key survives a save unchanged.
-- The entity label key of owner decision 3 survives a save, and behaves
-  inside a linked group as protected properties do.
-- A `map_note` with a `text` key and a `map_region` with `locked "1"` survive
-  a save unchanged.
-- The tool writes a map that TrenchBroom has open: does the editor warn
-  before its next save overwrites the tool's write.
+| Check | Result |
+|---|---|
+| A `tags` brush entry with `"match": "classname"`, a `"pattern"` and `"attribs": ["transparent"]` draws those brushes see-through | Passes. Config version 9 accepts this spelling |
+| The pattern takes wildcards (`*_volume`) | Passes |
+| The tag applies to volumes already in a map, with no edit to the map | Passes |
+| Each tag adds a View-menu toggle | Passes |
+| Clicking an object inside a see-through volume | Fails: the volume takes the click |
+| `name` and `locked` on `map_region`, `text` on `map_note`, and an undeclared `label` key on a point entity survive a save | Passes |
+| The inspector shows declared keys, `locked` as a choice | Passes |
+| The editor warns before its save overwrites a file changed on disk | No warning seen |
+| Hiding a tag in the View menu lets clicks reach objects inside | Open |
+| The label key inside a linked group: shared by every instance unless protected | Open |
+
+Consequences:
+
+- A room-sized region blocks every click in its room. Authors hide the
+  Region tag while building; `docs/level_design.md` must say so once the
+  open row confirms it works.
+- A blank row added in the inspector saves as an empty key (`"property 1"
+  ""`). `check` reports keys of that form.
+- Moving a brush rewrites the rotation field of its Valve 220 faces from the
+  texture axes (0 became 270 on axes the tool had written). Untouched brushes
+  keep their text. The Style module derives rotation as the editor does.

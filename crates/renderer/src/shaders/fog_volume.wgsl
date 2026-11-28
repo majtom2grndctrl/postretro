@@ -131,50 +131,27 @@ const MAX_PIXEL_SCALE: u32 = 8u;
 
 // SH anchor lattice. The march reads the ambient probe pair at anchors along
 // the ray and interpolates linearly between the two that bracket each step.
-// The read is a dominant cost of the pass, so anchors sit as far apart as the
-// image tolerates. Their stride is `SH_COVERAGE_CELLS` probe cells, scaled by
-// distance band:
+// Anchor stride is `SH_COVERAGE_CELLS` probe cells, scaled by distance band:
 //
 //   near, from the lattice origin   × 1
 //   mid, from SH_STRIDE_MID_START   × SH_STRIDE_MID_SCALE
 //   far, from SH_STRIDE_FAR_START   × SH_STRIDE_FAR_SCALE
 //
-// One cell near the camera: the view-derived directional read varies at the
-// grid's spatial frequency (one cell), so a wider stride under-samples it.
-// Linear interpolation across the skipped cells leaves slope kinks at the
-// anchors, and anchors sit at constant `t` along each ray, so the kinks
-// project to screen as concentric banding when the camera is inside the
-// volume. One cell (Nyquist for a trilinear field) keeps the cache no coarser
-// than the grid's own trilinear seams.
+// One cell near the camera: the view-derived read varies at the grid's spatial
+// frequency, so a wider stride under-samples it, and the interpolation kinks
+// project to screen as concentric bands with the camera inside a volume.
+// Wider far away, where nearer fog attenuates the kinks. When moving a
+// threshold toward the camera, check for arcs about the view axis with the
+// camera inside a volume.
 //
-// Wider far away: fog nearer the camera attenuates those samples, so their
-// kinks carry less of the pixel. When moving a threshold toward the camera,
-// check for arcs about the view axis with the camera inside a volume.
+// Thresholds are ray distances in metres, set here and nowhere else. A band
+// starts at the first anchor of the previous band at or past its threshold, so
+// segments abut at band changes for any probe spacing or step size. Required:
+// MID_START <= FAR_START and 1 <= MID_SCALE <= FAR_SCALE, so strides never
+// narrow along a ray. Each band's stride is floored at one march step and
+// capped at `MAX_SH_RESAMPLE_STRIDE` steps; `--probe-spacing` scales them all.
 //
-// The lattice is fixed along the ray: an anchor's `t` never depends on where
-// the ray enters fog, so anchors do not jump as the camera moves relative to
-// a volume.
-//
-// The thresholds are fixed distances in metres along the ray, set here and
-// nowhere else. A band starts at the first anchor of the previous band at or
-// past its threshold, so segments abut at band changes for any probe spacing
-// or step size. Required: MID_START <= FAR_START and 1 <= MID_SCALE <=
-// FAR_SCALE, so strides never narrow along a ray.
-//
-// A uniform wide stride is rejected: it bands near the camera. The lattice
-// origin differs between neighbouring pixels only by the march's own start
-// jitter, so neighbours cross anchors on the same step when they enter fog
-// together; measure the pass before adopting a wider per-pixel phase.
-//
-// Accepted limit: with the camera outside a volume, a ray's first read can sit
-// up to one stride before the fog entry. It is still on the visible ray, never
-// behind the depth surface, so a lighting edge just outside a fog front blends
-// into up to one stride of fog. The validity-weighted probe sample keeps this
-// safe wherever the visible air lies inside the baked probe hull.
-//
-// Tightening `--probe-spacing` shrinks the cell and every stride with it. Each
-// band's stride is floored at one march step and capped at
-// `MAX_SH_RESAMPLE_STRIDE` steps.
+// Design rationale: context/lib/rendering_pipeline.md §7.5 (Probe read cadence).
 const SH_COVERAGE_CELLS: f32 = 1.0;
 const SH_STRIDE_MID_START: f32 = 8.0;
 const SH_STRIDE_FAR_START: f32 = 24.0;
@@ -462,11 +439,17 @@ fn sh_lattice_point(lattice: ShLattice, index: f32) -> f32 {
     return select(select(far, mid, far_index < 0.0), near, mid_index < 0.0);
 }
 
-// Interpolation weight of the `hi` read for a step at `t`, between reads taken
-// at `lo_t` and `hi_t`. Measured against the distance between the two reads,
-// which is shorter than the stride where `hi_t` is clamped to the surface.
-fn sh_segment_fraction(t: f32, lo_t: f32, hi_t: f32) -> f32 {
-    return saturate((t - lo_t) / max(hi_t - lo_t, 1.0e-6));
+// Reciprocal of the distance between reads taken at `lo_t` and `hi_t`, which
+// is shorter than the stride where `hi_t` is clamped to the surface. Computed
+// once per segment so the per-step weight needs no divide.
+fn sh_segment_inverse_span(lo_t: f32, hi_t: f32) -> f32 {
+    return 1.0 / max(hi_t - lo_t, 1.0e-6);
+}
+
+// Interpolation weight of the `hi` read for a step at `t`, given the `lo` read
+// position and `sh_segment_inverse_span` of the pair.
+fn sh_segment_fraction(t: f32, lo_t: f32, inverse_span: f32) -> f32 {
+    return saturate((t - lo_t) * inverse_span);
 }
 
 // --- Shadow sampling (matches forward.wgsl::sample_spot_shadow) ---
@@ -745,14 +728,15 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sh_anchors = sh_lattice(start_t + step * ray_jitter, cell_min, step);
     let sh_iso_direction = vec3<f32>(0.0, 1.0, 0.0);
     let sh_view_direction = -ray.direction;
-    // The held segment: its index, the ray distances its two reads were taken
-    // at, and the reads. Purely a cache of what the lattice gives for
-    // `sh_held_segment`, kept across sub-intervals. Scalar locals (no array, no
-    // callee pointer) so they stay in registers and never hit the Metal
-    // private-memory trap. -2 holds nothing and is adjacent to no segment.
+    // The held segment: its index, where its `lo` read was taken, the inverse
+    // distance between its two reads, and the reads. Purely a cache of what
+    // the lattice gives for `sh_held_segment`, kept across sub-intervals.
+    // Scalar locals (no array, no callee pointer) so they stay in registers and
+    // never hit the Metal private-memory trap. -2 holds nothing and is adjacent
+    // to no segment.
     var sh_held_segment: f32 = -2.0;
     var sh_lo_t: f32 = 0.0;
-    var sh_hi_t: f32 = 0.0;
+    var sh_inverse_span: f32 = 0.0;
     var sh_iso_lo: vec3<f32> = vec3<f32>(0.0);
     var sh_iso_hi: vec3<f32> = vec3<f32>(0.0);
     var sh_dir_lo: vec3<f32> = vec3<f32>(0.0);
@@ -899,9 +883,10 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // In unbroken fog a step crosses at most one anchor, so the
                 // segment is the held one or the next, and the next costs one
                 // read: the held `hi` is its `lo`. At the ray's first fogged
-                // step, or after a stretch without density, it may be neither,
-                // and both ends are read. So may a band whose stride is floored
-                // to exactly one step: accumulated `t` can round to either side
+                // step, after a stretch without density, or across a gap
+                // between two fog volumes on the ray, it may be neither, and
+                // both ends are read. So may a band whose stride is floored to
+                // exactly one step: accumulated `t` can round to either side
                 // of an anchor and skip a segment, costing a second read on
                 // that step with no change in value. At most two reads per
                 // step.
@@ -929,9 +914,9 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     sh_dir_hi = sh_hi.b;
                     sh_held_segment = sh_segment;
                     sh_lo_t = sh_segment_lo_t;
-                    sh_hi_t = sh_segment_hi_t;
+                    sh_inverse_span = sh_segment_inverse_span(sh_segment_lo_t, sh_segment_hi_t);
                 }
-                let sh_frac = sh_segment_fraction(t, sh_lo_t, sh_hi_t);
+                let sh_frac = sh_segment_fraction(t, sh_lo_t, sh_inverse_span);
                 let cached_sh_iso = mix(sh_iso_lo, sh_iso_hi, sh_frac);
                 let cached_sh_dir = mix(sh_dir_lo, sh_dir_hi, sh_frac);
                 // The directional read evaluates SH toward -ray.direction, so the

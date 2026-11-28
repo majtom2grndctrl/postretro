@@ -1190,7 +1190,7 @@ A **leak** is a gap in your brush hull. If you have a leak, interior rooms can v
 
 ## Merging Brushes
 
-A wall built from many small brushes compiles to more cells, portals and faces than the same wall built from one. Maps written by a script are the usual case: a generator that lays a floor as a grid of tiles leaves hundreds of brushes where a handful would do. On one generated level of 6,741 brushes, merging left 3,931, and the compiled level had 42% fewer portals, 44% fewer cells and 24% fewer faces.
+A wall built from many small brushes compiles to more cells, portals and faces than the same wall built from one. Maps written by a script are the usual case: a generator that lays a floor as a grid of tiles leaves hundreds of brushes where a handful would do. On one generated level of about 6,700 brushes, merging left about 4,000, and the compiled level had roughly 40% fewer portals and cells and a quarter fewer faces.
 
 `merge-brushes` joins such brushes for you, in the `.map` file itself:
 

@@ -7,11 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::binaries::binary_name;
-use crate::dist::payload::replace_payload_root;
+use crate::dist::payload::{is_junk_name, replace_payload_root};
 use crate::dist::resolve::guard_payload_root;
 use crate::project::MARKER_FILE;
 
-use super::copy::{BundleFilter, copy_bundle_tree, is_bundle_junk, is_tagged_cache_dir};
+use super::copy::{BundleFilter, copy_bundle_tree, is_tagged_cache_dir};
 use super::readme::{render_bundle_manifest, render_readme};
 use super::{
     BIN_DIR, RELEASE_ENGINE_STEM, SDK_BUNDLE_NAME, STARTER_MOD, STARTER_TEMPLATE, TSCONFIG_TEMPLATE,
@@ -288,9 +288,10 @@ fn refuse_build_scaffolding(directory: &Path) -> Result<(), String> {
         // means a copy bypassed the filter. Both are megabytes of someone's
         // machine, and neither fails anything at runtime to announce itself.
         let is_dir = path.is_dir();
-        if is_bundle_junk(name) || (is_dir && is_tagged_cache_dir(&path)) {
+        if is_junk_name(name) || (is_dir && is_tagged_cache_dir(&path)) {
             return Err(format!(
-                "sdk-dist sweep: build output or junk left in the bundle: {}",
+                "sdk-dist sweep: build output or junk left in the bundle: {}. It got past the \
+                 copy filter: remove it from the install tree it was copied from and re-run.",
                 path.display()
             ));
         }

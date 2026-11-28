@@ -28,6 +28,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::dist::payload::{is_build_scratch, is_junk_name};
+
 /// The file that tags a directory as a cache, and the signature its content
 /// must start with (the Cache Directory Tagging Specification). Cargo writes
 /// one into every target directory.
@@ -65,7 +67,8 @@ impl BundleFilter {
         match git_ignored_paths(install_root, command) {
             Ok(git_ignored) => {
                 println!(
-                    "  excluding {} git-ignored paths under the install's engine-owned trees",
+                    "  excluding {} git-ignored entries under the install's engine-owned trees \
+                     (an ignored directory is one entry)",
                     git_ignored.len()
                 );
                 Self { git_ignored }
@@ -135,6 +138,10 @@ fn ignored_listing_command(install_root: &Path, trees: &[&str]) -> Command {
 
 /// The paths `command` lists, joined onto `install_root`, or why there are none
 /// to trust.
+///
+/// Git separates components with `/`. Each is pushed onto `install_root` on its
+/// own, so the result matches the path `read_dir` builds even under a Windows
+/// verbatim (`\\?\`) root, where `/` is not a separator.
 fn git_ignored_paths(
     install_root: &Path,
     mut command: Command,
@@ -156,7 +163,11 @@ fn git_ignored_paths(
         .split('\0')
         .map(|path| path.trim_end_matches('/'))
         .filter(|path| !path.is_empty())
-        .map(|path| install_root.join(path))
+        .map(|path| {
+            let mut joined = install_root.to_path_buf();
+            joined.extend(path.split('/'));
+            joined
+        })
         .collect())
 }
 
@@ -268,7 +279,7 @@ fn copy_bundle_tree_inner(
 
 /// Return whether a tree entry's name alone keeps it out of the SDK bundle.
 ///
-/// Always drops junk ([`is_bundle_junk`]), build caches, `maps/autosave/`, any
+/// Always drops junk ([`is_junk_name`]), build caches, `maps/autosave/`, any
 /// `.git*` entry, and compiler scratch a killed bake left behind. When
 /// `skip_stale_outputs` is set (the starter tree), also drops committed
 /// generated `.prl`/`.js`: stage 2 supplies the fresh `.js`, and the bundle
@@ -280,8 +291,8 @@ fn should_skip_bundle_entry(
 ) -> bool {
     if name == ".build-caches"
         || name.starts_with(".git")
-        || is_bundle_junk(name)
-        || crate::dist::payload::is_build_scratch(name)
+        || is_junk_name(name)
+        || is_build_scratch(name)
     {
         return true;
     }
@@ -297,21 +308,6 @@ fn should_skip_bundle_entry(
         return true;
     }
     false
-}
-
-/// Names that are never source, whatever tree they turn up in: interpreter and
-/// package-manager output, OS folder metadata, and editor or merge backups.
-/// The sweep refuses the same names, so a second copy path cannot ship them.
-pub(super) fn is_bundle_junk(name: &str) -> bool {
-    matches!(
-        name,
-        ".DS_Store" | "Thumbs.db" | "__pycache__" | "node_modules" | ".venv"
-    ) || name.ends_with('~')
-        || name.ends_with(".rs.bk")
-        || matches!(
-            Path::new(name).extension().and_then(OsStr::to_str),
-            Some("pyc" | "orig" | "swp")
-        )
 }
 
 #[cfg(test)]
@@ -417,7 +413,7 @@ mod tests {
             "merge.orig",
             ".notes.md.swp",
         ] {
-            assert!(is_bundle_junk(name), "{name}");
+            assert!(is_junk_name(name), "{name}");
             assert!(
                 should_skip_bundle_entry(name, Some("tools"), false),
                 "{name}"
@@ -432,7 +428,7 @@ mod tests {
             "postretro.d.ts",
             "origin.png",
         ] {
-            assert!(!is_bundle_junk(name), "{name}");
+            assert!(!is_junk_name(name), "{name}");
         }
     }
 
@@ -588,7 +584,8 @@ mod tests {
     /// In a checkout, the repository's own ignore rules decide — so a rule
     /// added to `.gitignore` needs no mirror in this module. Only *untracked*
     /// ignored paths go: a file committed despite matching a pattern is source,
-    /// and an untracked file nothing ignores is work in progress that ships.
+    /// even inside an ignored directory, and an untracked file nothing ignores
+    /// is work in progress that ships.
     /// The builder's global excludes file decides nothing.
     #[test]
     fn a_git_checkout_install_also_drops_what_the_repository_ignores() {
@@ -620,6 +617,13 @@ mod tests {
             b"committed despite the pattern\n",
         );
         write(&install, "tools/local-bin/agent-helper", b"local binary");
+        // Tracked inside an ignored directory: git then lists the directory's
+        // untracked files one by one instead of the directory as one entry.
+        write(
+            &install,
+            "tools/local-bin/tracked-tool",
+            b"committed tool\n",
+        );
         write(&install, "tools/nested/out.gen", b"generated");
         write(&install, "tools/nested/kept.txt", b"kept\n");
         write(
@@ -641,6 +645,11 @@ mod tests {
             &global_config,
             &["add", "--force", "tools/committed.gen"],
         );
+        git(
+            &install,
+            &global_config,
+            &["add", "--force", "tools/local-bin/tracked-tool"],
+        );
 
         let filter = isolated_filter(&install, &global_config, &["tools"]);
         let destination = root.join("bundle").join("tools");
@@ -653,6 +662,7 @@ mod tests {
             [
                 "committed.gen",
                 "gen_normal.py",
+                "local-bin/tracked-tool",
                 "nested/kept.txt",
                 "only-here.machine",
                 "untracked_new.py"

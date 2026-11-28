@@ -1160,6 +1160,206 @@ mod tests {
         }
     }
 
+    /// The SH anchor schedule constants, read from the shader so the CPU
+    /// mirror below follows a retune without an edit here.
+    struct ShSchedule {
+        coverage_cells: f32,
+        mid_start: f32,
+        far_start: f32,
+        mid_scale: f32,
+        far_scale: f32,
+        max_stride_steps: f32,
+    }
+
+    fn sh_schedule() -> &'static ShSchedule {
+        static SCHEDULE: std::sync::OnceLock<ShSchedule> = std::sync::OnceLock::new();
+        SCHEDULE.get_or_init(parse_sh_schedule)
+    }
+
+    fn parse_sh_schedule() -> ShSchedule {
+        let module =
+            naga::front::wgsl::parse_str(FOG_SHADER_SOURCE).expect("fog shader must parse");
+        let number = |name: &str| -> f32 {
+            let (_, constant) = module
+                .constants
+                .iter()
+                .find(|(_, constant)| constant.name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("fog shader must declare `{name}`"));
+            match module.global_expressions[constant.init] {
+                naga::Expression::Literal(naga::Literal::F32(value)) => value,
+                naga::Expression::Literal(naga::Literal::U32(value)) => value as f32,
+                ref other => panic!("`{name}` must be a numeric literal, got {other:?}"),
+            }
+        };
+        ShSchedule {
+            coverage_cells: number("SH_COVERAGE_CELLS"),
+            mid_start: number("SH_STRIDE_MID_START"),
+            far_start: number("SH_STRIDE_FAR_START"),
+            mid_scale: number("SH_STRIDE_MID_SCALE"),
+            far_scale: number("SH_STRIDE_FAR_SCALE"),
+            max_stride_steps: number("MAX_SH_RESAMPLE_STRIDE"),
+        }
+    }
+
+    /// Mirrors `sh_anchor_stride` in fog_volume.wgsl.
+    fn sh_anchor_stride_reference(
+        schedule: &ShSchedule,
+        t_anchor: f32,
+        cell_min: f32,
+        step: f32,
+    ) -> f32 {
+        let mut cells = schedule.coverage_cells;
+        if t_anchor >= schedule.mid_start {
+            cells = schedule.coverage_cells * schedule.mid_scale;
+        }
+        if t_anchor >= schedule.far_start {
+            cells = schedule.coverage_cells * schedule.far_scale;
+        }
+        (cells * cell_min).clamp(step, schedule.max_stride_steps * step)
+    }
+
+    /// Mirrors the march's anchor bookkeeping over one sub-interval with fog
+    /// at every step: `(t, anchor, stride)` as each step's interpolation sees
+    /// them.
+    fn march_anchors_reference(
+        schedule: &ShSchedule,
+        first_t: f32,
+        cell_min: f32,
+        step: f32,
+        steps: usize,
+    ) -> Vec<(f32, f32, f32)> {
+        let mut t = first_t;
+        let mut anchor = t;
+        let mut stride = sh_anchor_stride_reference(schedule, anchor, cell_min, step);
+        let mut out = Vec::with_capacity(steps);
+        for _ in 0..steps {
+            if t >= anchor + stride {
+                anchor += stride;
+                stride = sh_anchor_stride_reference(schedule, anchor, cell_min, step);
+            }
+            out.push((t, anchor, stride));
+            t += step;
+        }
+        out
+    }
+
+    #[test]
+    fn sh_anchor_schedule_constants_widen_with_distance() {
+        let s = sh_schedule();
+        assert!(s.coverage_cells > 0.0);
+        assert!(0.0 < s.mid_start && s.mid_start < s.far_start);
+        assert!(
+            1.0 <= s.mid_scale && s.mid_scale <= s.far_scale,
+            "strides must not narrow with distance: the single-`if` segment advance and \
+             the one-cell near stride both rely on it",
+        );
+        assert!(s.max_stride_steps >= 1.0);
+    }
+
+    #[test]
+    fn fog_march_takes_every_sh_stride_from_the_anchor_schedule() {
+        // Once at the sub-interval init, once at the in-loop segment advance.
+        assert_eq!(
+            FOG_SHADER_SOURCE
+                .matches("sh_coverage_dist = sh_anchor_stride(sh_t_anchor, cell_min, step);")
+                .count(),
+            2,
+            "every SH segment must take its length from its own opening anchor",
+        );
+    }
+
+    #[test]
+    fn sh_anchor_stride_widens_at_each_threshold() {
+        let s = sh_schedule();
+        // Default probe spacing and medium-tier step: no clamp in play.
+        let (cell, step) = (1.0, 0.5);
+        let near = s.coverage_cells * cell;
+        let stride = |t: f32| sh_anchor_stride_reference(s, t, cell, step);
+
+        assert_close(stride(0.0), near);
+        assert_close(stride(s.mid_start - 1.0e-3), near);
+        assert_close(stride(s.mid_start), near * s.mid_scale);
+        assert_close(stride(s.far_start - 1.0e-3), near * s.mid_scale);
+        assert_close(stride(s.far_start), near * s.far_scale);
+        assert_close(stride(s.far_start * 10.0), near * s.far_scale);
+    }
+
+    #[test]
+    fn sh_anchor_stride_scales_with_probe_spacing_and_keeps_floor_and_cap() {
+        let s = sh_schedule();
+        let far_t = s.far_start + 1.0;
+
+        // Half the probe spacing halves every stride.
+        assert_close(
+            sh_anchor_stride_reference(s, 0.0, 0.5, 0.25),
+            s.coverage_cells * 0.5,
+        );
+        assert_close(
+            sh_anchor_stride_reference(s, far_t, 0.5, 0.25),
+            s.coverage_cells * s.far_scale * 0.5,
+        );
+
+        // Floor: a cell far finer than the step still reads once per step.
+        let step = 1.0;
+        let tiny_cell = step / (s.coverage_cells * s.far_scale * 8.0);
+        assert_close(sh_anchor_stride_reference(s, 0.0, tiny_cell, step), step);
+        assert_close(sh_anchor_stride_reference(s, far_t, tiny_cell, step), step);
+
+        // Cap: a step far finer than the cell is bounded in steps.
+        let fine_step = 1.0e-2;
+        let huge_cell = fine_step * s.max_stride_steps * 8.0 / s.coverage_cells;
+        let cap = fine_step * s.max_stride_steps;
+        assert_close(
+            sh_anchor_stride_reference(s, 0.0, huge_cell, fine_step),
+            cap,
+        );
+        assert_close(
+            sh_anchor_stride_reference(s, far_t, huge_cell, fine_step),
+            cap,
+        );
+    }
+
+    proptest! {
+        /// Frame stability under animated density: the early-out only shortens
+        /// the march, so a shorter march must see exactly the anchors a longer
+        /// one saw at the same steps. Also pins the segment invariants the
+        /// interpolation relies on, across both threshold crossings and for a
+        /// sub-interval that starts in any distance band.
+        #[test]
+        fn sh_anchor_schedule_is_a_function_of_t_alone(
+            first_t in 0.05f32..40.0,
+            cell in 0.25f32..4.0,
+            step in 0.1f32..1.0,
+            cut in 1usize..256,
+        ) {
+            let s = sh_schedule();
+            let full = march_anchors_reference(s, first_t, cell, step, 256);
+            let cut_short = march_anchors_reference(s, first_t, cell, step, cut);
+            prop_assert_eq!(&full[..cut], &cut_short[..]);
+
+            prop_assert_eq!(full[0].1, first_t, "a sub-interval's first anchor is its first step");
+            for pair in full.windows(2) {
+                let ((_, anchor, stride), (t, next_anchor, next_stride)) = (pair[0], pair[1]);
+                prop_assert!(stride >= step, "one segment boundary per step at most");
+                // The upper bound is open in exact arithmetic; the tolerance
+                // covers a step that rounds onto its segment's end.
+                prop_assert!(
+                    next_anchor <= t && t < next_anchor + next_stride + TEST_EPSILON,
+                    "step at t={t} must fall inside its segment [{next_anchor}, +{next_stride})",
+                );
+                if next_anchor != anchor {
+                    prop_assert_eq!(next_anchor, anchor + stride, "segments must abut");
+                    prop_assert!(next_stride >= stride, "strides never narrow along a ray");
+                }
+                prop_assert_eq!(
+                    next_stride,
+                    sh_anchor_stride_reference(s, next_anchor, cell, step),
+                    "a segment's length depends only on its opening anchor",
+                );
+            }
+        }
+    }
+
     // Regression: `set_canonical_volumes` runs every frame and previously
     // wiped `last_active_time`, so the 300 ms sticky window never fired and a
     // volume dropped from the visible cell set deactivated immediately.

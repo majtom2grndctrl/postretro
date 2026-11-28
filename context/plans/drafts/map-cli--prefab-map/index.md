@@ -51,7 +51,7 @@ Model for the CLI: mm-ptex for Material Maker graphs (`ls`, `show`, `get`, `set`
 - Output opens and saves in TrenchBroom 2026.2 with no further change: faces in TrenchBroom's order, three integer points per face where the edit allows.
 - Both Standard (Quake) and Valve 220 formats.
 - Comments: TrenchBroom discards them and writes its own `// entity N`, `// brush N`. The tool does the same and stores nothing in comments.
-- Header: an edit sets `// Generator:` to the tool's name, so a reader can tell whether the last writer was the editor or a tool. A no-op save leaves it alone.
+- Header: never rewritten. TrenchBroom stamps `// Generator:` on its own save, so the line cannot record the last writer; git does.
 - Linked-group identity (`_tb_linked_group_id`) and group names are preserved exactly. The compiler's group recognition (Epic 22) reads them.
 - Save is atomic. Re-parse and verify before replacing the file. Refuse if the file changed on disk between read and write.
 

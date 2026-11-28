@@ -603,7 +603,8 @@ earlier if prefab drift hurts more than geometry.
 
 ## 9. Owner decisions
 
-Settled 2026-11-27: 1, 2 and 4. The rest are open.
+Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9. The rest are
+open.
 
 1. **Geometry verbs in scope.** Settled: in scope. The draft plan excludes
    edits below the whole brush; this doc overrides it with construction,
@@ -617,17 +618,17 @@ Settled 2026-11-27: 1, 2 and 4. The rest are open.
 4. **Recipes over generators.** Settled: project procedure moves to scripts
    that emit recipes for one region. No whole-map generator owns a map.
 5. **Project rule data in `postretro.toml`**, or in a separate rules file.
-6. **`// Generator:` header.** The draft plan says an edit sets it;
-   `merge-brushes` leaves it alone.
+6. **`// Generator:` header.** Settled: never rewritten. TrenchBroom stamps
+   it on its own save, so it cannot record the last writer; git does.
 7. **`mirror`.** The reference library refuses it. `merge-brushes` already
    reads mirrored linked instances; writing a mirror is the open part.
-8. **`map_region` entity.** Classname, whether regions may overlap, and
-   whether the compiler reports by region name. Needs an FGD entry and a
-   compiler peel before any map carries one.
-9. **`map_note` entity and the `locked` key.** Names, and whether anything
-   short of the author clearing the key may override a locked region. This
-   doc says no. Both need FGD entries; the note needs the compiler to
-   discard it.
+8. **`map_region` entity.** Classname and its `name` key settled. Open:
+   whether regions may overlap, and whether the compiler reports by region
+   name.
+9. **`map_note` entity and the `locked` key.** Names settled: `map_note`
+   with `text`; `locked` on `map_region`. Open: whether anything short of
+   the author clearing the key may override a locked region. This doc says
+   no.
 10. **Compiler and engine work for `compile`, `reach` and `shot`.** The
     needs listed in §4.7 are changes outside the tool crate.
 11. **Player hull for `fit`.** Project data in `postretro.toml`, or read from

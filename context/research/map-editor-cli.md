@@ -638,15 +638,15 @@ carry a region, note or locked region once the open rows close.
 | Clicking an object inside a see-through volume | Fails: the volume takes the click |
 | `name` and `locked` on `map_region`, `text` on `map_note`, and an undeclared `label` key on a point entity survive a save | Passes |
 | The inspector shows declared keys, `locked` as a choice | Passes |
-| The editor warns before its save overwrites a file changed on disk | No warning seen |
-| Hiding a tag in the View menu lets clicks reach objects inside | Open |
+| The editor warns before its save overwrites a file changed on disk | Fails: it overwrites silently |
+| Hiding a tag in the View menu lets clicks reach objects inside | Passes |
 | The label key inside a linked group: shared by every instance unless protected | Open |
 
 Consequences:
 
 - A room-sized region blocks every click in its room. Authors hide the
-  Region tag while building; `docs/level_design.md` must say so once the
-  open row confirms it works.
+  Region tag in the View menu while building; `docs/level_design.md` must
+  say so.
 - A blank row added in the inspector saves as an empty key (`"property 1"
   ""`). `check` reports keys of that form.
 - Moving a brush rewrites the rotation field of its Valve 220 faces from the

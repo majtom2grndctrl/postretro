@@ -81,7 +81,7 @@ Two failure modes this invariant exists to prevent:
 | Verify | Before the save the written text is re-parsed and checked against the plan: same entities and keys; every brush the plan leaves alone byte-identical; every merged brush rebuilt from its written lines and compared with the planned solid by volume, per-face area and face line, tolerance scaled to that brush; linked instances still copies under the motion proved before the edit. A failure is an internal error and writes nothing. |
 | Save | Replace the file atomically: a synced temporary file beside it, renamed over it. Refuse when the file changed on disk since it was read, and when it is read-only. A symlink stays a link; the mode is kept. The replace gives the file a new inode, so hard links and extended attributes do not carry over. |
 | Exit status | 0 done; 1 refused, or `--check` found changes; 2 bad arguments, or a file that cannot be read as an editable map. |
-| Messages | Stderr, one `postretro-tool map:` prefix, the path as typed. `--json` prints exactly one JSON object on stdout whatever the exit status (below). |
+| Messages | Stderr, one `postretro-tool map:` prefix, the path as typed. `--json` after the verb prints exactly one JSON object on stdout whatever the exit status (below); `--help` prints the help text instead. |
 | Editor | TrenchBroom does not reload a file changed on disk. Authors close the map before a run and reopen it after. |
 
 ### Brush merging
@@ -104,7 +104,7 @@ One object, keys in this order. On failure it holds `file` and `error` only.
 
 | Field | Meaning |
 |---|---|
-| `file` | The path as typed; `null` when the arguments named none. |
+| `file` | The path as typed; `null` when the arguments did not parse. |
 | `written` | Whether the file was replaced. |
 | `brushes_before`, `brushes_after` | Whole-file brush counts. Under `--check`, after is what a run would leave. |
 | `merged` | Brushes merged away, keyed by entity classname. |

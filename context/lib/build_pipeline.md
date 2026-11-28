@@ -1073,14 +1073,16 @@ In the engine's own workspace, the cargo target directory is refused at or under
 A payload root carries `.dist-incomplete` while a run is still working in it:
 
 - Written into the payload root before any other content enters it, through a temp file outside the root renamed into place.
-- Rewritten after each level bake, and written into a set-aside previous payload whose delete failed.
+- Rewritten after each level bake.
 - Removed only after a sweep over the finished payload passes.
 
 Its first line names the stage the run is attempting; every line after it is one resolved level not yet baked, in bake order, written as the mod-root-relative `maps/<name>.prl` path. The file therefore always holds at least its status line, so a truncated write is detectable.
 
-The gate is one-sided. A directory holding content and **no** marker was produced by a completed, swept run. A directory holding one is not known complete. The single uncovered window is a kill between the root's creation and the marker's write, which leaves an empty directory behind.
+The gate is one-sided, and it is a statement about payload roots. A payload root holding content and **no** marker was produced by a completed, swept run. A payload root holding one is not known complete. The single window the marker does not cover is a kill between the root's creation and the marker's write, which leaves an empty directory behind.
 
-**A previous payload is renamed aside, then deleted.** Stage 5 moves it to a sibling `.<package>.deleting-<n>` and deletes it there, so the payload root never holds old and new files together. A recursive delete lists a directory and then removes it; a file that enters in between fails it with "directory not empty", so the delete repeats a bounded number of times. A delete that still fails does not fail the run, since the root is already free. The run warns, marks the leftover incomplete, and the next run's stage 5 collects it. A `.deleting-` sibling is never a payload.
+**A previous payload is renamed aside, then deleted.** Stage 5 moves it to a sibling of the payload root named `.<package>.deleting-<id>`, with a `-<n>` suffix when that name is taken, and deletes it there. The payload root never holds old and new files together. A set-aside payload is never a payload and carries no marker: its name is what says so.
+
+A recursive delete can fail with "directory not empty", or with a transient lock denial on Windows, when nothing is wrong with the tree; one more pass has been enough. The delete therefore repeats a bounded number of times with backoff. It changes no permissions. A delete that still fails does not fail the run, since the payload root is already free: the run warns and names the leftover. A run killed mid-delete leaves the same leftover with no warning. Either way the next run's stage 5 for that package and output root collects it, and warns again if it cannot.
 
 ### Publication locks
 

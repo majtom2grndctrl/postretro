@@ -72,6 +72,11 @@ const SLICE_AREA_TOLERANCE: f64 = 1e-9;
 /// of their own, the window cells one portal per window removed.
 const SLAB_ALONG_MIN_COS: f64 = 0.866_025_403_784_438_6;
 
+thread_local! {
+    /// EXPERIMENT: the open-slice share the current `splitter` call demands.
+    static MIN_OPEN: std::cell::Cell<f64> = const { std::cell::Cell::new(CAP_MIN_OPEN_SLICE_FRACTION) };
+}
+
 /// The horizontal world axes the cap splits on; it never splits along up.
 const CAP_AXES: [usize; 2] = [0, 2];
 
@@ -151,6 +156,17 @@ impl<'a> CellSizeCap<'a> {
         region: &RegionPolytope,
         ancestor_planes: &[(DVec3, f64)],
     ) -> Option<(DVec3, f64)> {
+        self.splitter_min_open(region, ancestor_planes, CAP_MIN_OPEN_SLICE_FRACTION)
+    }
+
+    /// EXPERIMENT: `splitter` with a caller's open-slice share.
+    pub(super) fn splitter_min_open(
+        &self,
+        region: &RegionPolytope,
+        ancestor_planes: &[(DVec3, f64)],
+        min_open: f64,
+    ) -> Option<(DVec3, f64)> {
+        MIN_OPEN.with(|cell| cell.set(min_open));
         let bounds = region.vertex_aabb();
         if !bounds.is_valid() {
             return None;
@@ -267,7 +283,7 @@ impl<'a> CellSizeCap<'a> {
             return false;
         };
         let area = polygon_area(&slice);
-        let least_open = (CAP_MIN_OPEN_SLICE_FRACTION + SLICE_AREA_TOLERANCE) * area;
+        let least_open = (MIN_OPEN.with(|cell| cell.get()) + SLICE_AREA_TOLERANCE) * area;
         area > 0.0 && self.space.open_area(&slice) > least_open
     }
 }

@@ -4,6 +4,7 @@
 
 mod cell_cap;
 mod exp;
+pub(crate) use exp::rank_summary as exp_rank_summary;
 mod occluder_tier;
 mod section_units;
 mod shadow_prism;

@@ -16,6 +16,7 @@ pub mod occluder_cluster;
 pub(crate) mod region_polytope;
 mod types;
 
+pub(crate) use brush_bsp::exp_rank_summary;
 pub use brush_bsp::{
     CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M, CellSizeCap,
     FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,

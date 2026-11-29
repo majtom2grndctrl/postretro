@@ -241,7 +241,7 @@ impl super::GeometryResult {
     /// contiguous ranges in every geometry extraction and the cut produce,
     /// so a binary search finds it; a hand-built geometry out of that order
     /// falls back to a scan.
-    fn face_of_triangle(&self, triangle: u32) -> usize {
+    pub(crate) fn face_of_triangle(&self, triangle: u32) -> usize {
         let ranges = &self.face_index_ranges;
         let owns = |range: &super::FaceIndexRange| {
             (range.index_offset..range.index_offset + range.index_count).contains(&triangle)

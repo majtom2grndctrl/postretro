@@ -14,7 +14,8 @@ mod occlusion;
 mod pad;
 
 pub(crate) use hit_test::{
-    TRACER_TOLERANCE_METERS, TraceRay, closest_point_on_triangle, distance_squared_to_triangle,
+    TRACER_TOLERANCE_METERS, TraceRay, TriangleHit, closest_point_on_triangle,
+    distance_squared_to_triangle,
 };
 #[cfg(test)]
 pub(crate) use hit_test::{with_planted_t, with_tolerance};
@@ -24,10 +25,11 @@ pub(crate) use occlusion::{
 #[cfg(test)]
 pub(crate) use occlusion::{ray_clear_brute_force, segment_clear_brute_force, without_cache_gate};
 #[cfg(test)]
+pub(crate) use pad::assert_padded;
+#[cfg(test)]
 pub(crate) use pad::assert_parents_contain_children;
 pub(crate) use pad::pad_bake_tree;
-#[cfg(test)]
-pub(crate) use pad::{assert_padded, box_pad};
+pub(crate) use pad::{box_pad, pad_box};
 
 /// Epoch of the answers this tracer gives: the hit test, τ, the box test,
 /// the bake tree's padding and the occluder-cache gate. Bump it on any

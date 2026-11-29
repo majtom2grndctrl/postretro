@@ -193,12 +193,6 @@ fn run_after_parsing(
     let mut timings = Vec::new();
     timings.push((StageId::Parsing.label(), parsing_elapsed));
     if let Some(dump) = &args.chart_dump {
-        // The parser refuses a cached dump; this holds for callers that
-        // hand the pipeline a cache of their own.
-        anyhow::ensure!(
-            stage_cache.is_none(),
-            "a chart dump needs an uncached bake: a cached stage would skip its charts"
-        );
         crate::chart_dump::prepare_dir(dump)?;
     }
     // DataScript runs after Partitioning (buried-light classification needs
@@ -797,6 +791,15 @@ fn run_after_parsing(
     let sh_progress = StageProgress::indeterminate();
     reporter.declare_progress(StageId::ShBake, sh_progress.clone());
     let sh_control = BakeControl::new(Arc::clone(&governor), &sh_progress);
+    // The ray-record measurement probe, off unless its variable is set: it
+    // traces beside the bake and moves no output byte.
+    surface_radiance::run_ray_record_probe(
+        &sh_ctx,
+        &sh_config,
+        &sh_base_handoff.patches,
+        &face_brushes,
+        &sh_control,
+    );
     // Warm and cold bake id 34 through one path: the whole volume gathers
     // from the surface radiance cache over the gate's patch set, so a warm
     // build ships the cold bytes. Warm builds cache the gathered volume as

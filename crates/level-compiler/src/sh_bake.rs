@@ -47,7 +47,7 @@ pub(crate) use section::{
 #[cfg(test)]
 pub(crate) use sh_math::evaluate_sh_rgb;
 pub(crate) use sh_math::pack_octahedral_irradiance_tile;
-pub(crate) use trace::{Hit, bounce_hit, gather_hit, segment_clear};
+pub(crate) use trace::{Hit, bounce_hit, gather_hit, lifted_origin, rehit, segment_clear};
 
 pub(crate) use animation::animation_descriptor_for_light;
 use depth_tiles::DepthTileSelector;

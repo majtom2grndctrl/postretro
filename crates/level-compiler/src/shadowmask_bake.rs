@@ -237,6 +237,8 @@ pub(crate) struct EstimateScene<'a> {
 ///
 /// `layer_input_hash` derives a partition hash from its source index and layer.
 /// It is called only when caching, without retaining a light-by-layer matrix.
+/// `read_memo` false skips the memo probe but keeps its write: a chart dump
+/// composes the section so it can read the encoder's input.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_fused_shadowmask<'a>(
     eligible: Vec<EligibleLight<'a>>,
@@ -247,6 +249,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
     scene: &EstimateScene<'_>,
     codec: BlockCodec,
     cache: Option<&'a StageCache>,
+    read_memo: bool,
     control: &'a BakeControl,
 ) -> Result<FusedShadowmaskPlan<'a>, ShadowmaskBakeError> {
     let started = Instant::now();
@@ -304,7 +307,10 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         .collect();
 
     if let (Some(cache), Some(key)) = (cache, section_key.as_ref()) {
-        if let Some(memo) = read_shadowmask_memo(cache, key, shared, bounds) {
+        if let Some(memo) = read_memo
+            .then(|| read_shadowmask_memo(cache, key, shared, bounds))
+            .flatten()
+        {
             log::info!("[cache] shadowmask_atlas hit");
             // The memo stands in for the eligible partitions it summarizes;
             // the next prune must keep them as the fallback for a light edit.

@@ -254,7 +254,7 @@ fn gather_patch(
     let mut incoming = Vec3::ZERO;
     // The ray index feeds only the test-only direction record below.
     for (_ray, local) in (0u32..).zip(directions) {
-        let dir = tangent * local.x + bitangent * local.y + normal * local.z;
+        let dir = patch_ray_direction([tangent, bitangent, normal], *local);
         #[cfg(test)]
         crate::bake_counters::record_direction(
             crate::bake_counters::Gather::Patch,
@@ -276,6 +276,14 @@ fn gather_patch(
         patch.texture_index,
         incoming * (PI / directions.len() as f32),
     )
+}
+
+/// A later-bounce ray's world direction: `local`, one of the fixed
+/// [`cosine_directions`], turned into the patch's [`patch_frame`]. The cold
+/// gather and the ray records enumerate a patch's rays through this alone.
+#[inline]
+pub(crate) fn patch_ray_direction([tangent, bitangent, normal]: [Vec3; 3], local: Vec3) -> Vec3 {
+    tangent * local.x + bitangent * local.y + normal * local.z
 }
 
 /// The fixed gather set in a +Z-up frame: a golden-angle spiral of equal

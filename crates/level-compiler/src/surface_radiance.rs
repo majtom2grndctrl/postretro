@@ -7,6 +7,7 @@ mod gather;
 mod layer;
 mod layer_set;
 mod patches;
+mod ray_record;
 mod reach;
 mod stage;
 mod sum;
@@ -30,6 +31,7 @@ pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
+pub(crate) use ray_record::run_ray_record_probe;
 pub(crate) use reach::PatchReachIndex;
 #[cfg(test)]
 pub(crate) use reach::REACH_INDEX_BYTES_PER_PATCH;

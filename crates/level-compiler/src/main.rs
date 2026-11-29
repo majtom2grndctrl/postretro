@@ -983,7 +983,7 @@ fn help_text() -> String {
          --sh-protect-aabb <AABB>   Force L0 for id-41 bricks intersecting a world-space AABB minx,miny,minz,maxx,maxy,maxz; repeatable (default: none)\n    \
          --sh-density-force-level <0|1|2> Debug base SH brick level override; storage/protection ceilings still apply (default: none)\n    \
          --sh-density-force-scale <0..3> Debug base SH hierarchy scale override; with --sh-analyze it affects analysis only, otherwise it affects emitted nodes after storage/protection clamping (default: none)\n    \
-         --dump-chart-texels <DIR>  Diagnostic: write every chart's lightmap, shadow-mask and animated weight-map texels before BC encoding to <DIR>, for an A/B comparison; needs --no-cache or --release; the PRL is unchanged (default: off)\n    \
+         --dump-chart-texels <DIR>  Diagnostic: write every chart's lightmap, shadow-mask and animated weight-map texels before BC encoding to <DIR>, for an A/B comparison; a cached build composes from its per-light layers instead of the section memos, so it dumps the warm path; the PRL is unchanged (default: off)\n    \
          --dump-chart-hashes <DIR>  As --dump-chart-texels, but only per-chart hashes: small enough for a large map, though a difference cannot be located to a texel (default: off)\n    \
          --pack-heuristic <NAME>    Diagnostic: pack every cell's lightmap blocks with one heuristic, one of {pack_heuristics}, instead of keeping the smallest of all (default: all)\n    \
          --section-codec <zstd|raw> Diagnostic: store lightmap and shadow-mask planes, SH payload chunks and the cell residency set raw instead of as checksummed zstd frames, for an uncoded A/B build of the same layout (default: zstd)\n    \
@@ -1372,15 +1372,6 @@ where
     // did not type.
     if release && bake_fidelity.is_some() {
         anyhow::bail!("--release always bakes high fidelity; remove --bake-fidelity or --release");
-    }
-
-    // A cached stage replays its memo instead of baking, so its charts would
-    // never reach a capture site.
-    if chart_dump.is_some() && !no_cache && !release {
-        anyhow::bail!(
-            "--dump-chart-texels/--dump-chart-hashes need --no-cache or --release: \
-             a cached stage skips its bake, so its charts would not be dumped"
-        );
     }
 
     let output = output.unwrap_or_else(|| input.with_extension("prl"));

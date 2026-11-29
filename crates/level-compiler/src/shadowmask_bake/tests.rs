@@ -1195,6 +1195,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
         // Raw, so the encode-residency figures below count BC5 bytes.
         postretro_level_format::coded_plane::BlockCodec::Raw,
         Some(&cache),
+        true,
         &control,
     )
     .expect("prepare");
@@ -1235,6 +1236,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
         // Raw, so the encode-residency figures below count BC5 bytes.
         postretro_level_format::coded_plane::BlockCodec::Raw,
         Some(&cache),
+        true,
         &control,
     )
     .expect("prepare");

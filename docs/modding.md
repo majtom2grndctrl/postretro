@@ -71,8 +71,11 @@ On Windows, SmartScreen may show **"Windows protected your PC"** the first time
 an executable runs. Choose **More info**, then **Run anyway**. Only do either
 for a bundle from a source you trust.
 
-Moving from an earlier bundle? `docs/changelog.md` lists what changed in each
-version and the steps an existing install takes.
+Moving from an earlier bundle? Unpack the new one beside it, not over it, or
+its starter files overwrite yours. If you built inside the old bundle, copy its
+`content/base/` and `baked/` folders into the new one, replacing the new
+`content/base/`. Then take the Upgrading steps `docs/changelog.md` lists for
+each version since yours.
 
 ## Check the install
 

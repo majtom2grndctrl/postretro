@@ -10,15 +10,18 @@ Raised by the owner: the portal walk costs too much CPU on first-game levels, an
 
 ## Decisions
 
-- **Grid first in wide open regions.** In an occluder-tier region at least a named number of caps wide on a horizontal axis, starting at 3, the cap's grid line splits before any occluder plane, when it passes the cap's own guards with at least a named share of its slice open, starting at 0.9. Everywhere else the tier ranks as today. This diverges from `done/occluder-first-partition`'s "ranked after occluder and door planes": that order lets every occluder plane cross a hall before the cap cuts each slab (`research.md` §Mechanism).
+- **The engine sets a ceiling; the front end supplies the grid.** The shared stage holds the widest a capped cell may be, in metres, starting at 32 m. Each front end supplies its cell-grid pitch in metres: the largest step of its own authoring grid at or under that ceiling. Today's constant is the Quake grid's 1024 units written in metres inside a shared stage, which `build_pipeline.md` §Source-format neutrality forbids, and grid first makes that alignment load-bearing.
+- **The pitch rounds down, never up.** The ceiling is what lets residency divide, so a front end may not pass it; rounding down costs cells, which is walk work and is reported. The ceiling sits clear of the Quake steps either side: 1024 units is 26.0096 m, 2048 would pass it, and 512 walked more on every map the predecessor swept (`research.md` §Cell grid).
+- **Everything that reads the cap reads the pitch.** Grid lines fall on whole multiples of it from the world origin; the width limit and the collapse's bound are counted in it. A map with no pitch takes the ceiling, and a pitch over the ceiling, or not positive, fails the build by name. Quake maps resolve 1024 units and compile as today.
+- **Grid first in wide open regions.** In an occluder-tier region at least a named number of pitches wide on a horizontal axis, starting at 3, the cap's grid line splits before any occluder plane, when it passes the cap's own guards with at least a named share of its slice open, starting at 0.9. Everywhere else the tier ranks as today. This diverges from `done/occluder-first-partition`'s "ranked after occluder and door planes": that order lets every occluder plane cross a hall before the cap cuts each slab (`research.md` §Mechanism).
 - **The width limit is where room scale ends.** Under it, a wall's own planes and free ends bound the space it hides, as the predecessor ruled, and its rows pass unedited. Over it, grid lines bound that space too, so some hidden space draws: the price of a bounded walk at vista scale, reported as drawn surface. The limit is a scale boundary, not a test of the geometry: the predecessor's fixtures pass at 2.5 caps and fail at 2 because they are 2.7 caps wide (`research.md` §Grid first).
 - **`stress-street` is a stress case, reported and not gated** (owner): windows opening onto a street between rows of buildings, as unusual as occlusion-test's packed pillars. Every grid-first variant costs it tests and drawn surface against section counting alone (`research.md` §By map class).
 - **The score counts each occluding section once**, as attempt 1 decided and built it: one unit a section, judged on all its members, exempt brushes uncounted. Its tiled-shell failure does not recur under grid first (`research.md` §Section counting under grid first).
 - **A collapse pass undoes splits that hide nothing.** After the tier is built, bottom-up, a tier split with a whole tier leaf on each side is undone when the open space on its two sides is mutually visible in at least a named share of sampled point pairs, starting at 0.9. It never undoes a door plane, and never leaves a cell's open space wider than the cap. The merged region is the split's own convex region, so cells, portals, the locator and the walk's portal orientation keep their contracts.
 - **The collapse is repeatable.** The same map gives the same cells on every run and under any brush order (predecessor pin R6).
-- **Cells keep the cap, and the nearby relations ride along untouched.** `CELL_SIZE_CAP_M` stays. The id-51 lattice, dilation and leads and the id-46 fanout stay; this brief reports what the new partition does to them, so a later brief tunes them on real figures.
-- **Compiler partition stage only.** The classifier, shadow prisms, door recognition, every PRL layout and version, the runtime walk, `PORTAL_WALK_EPOCH` and the step cap are unchanged. No author key and no per-map constant.
-- **Phases, each reported before the next begins:** grid first, then section counting, then the collapse. The owner sees each phase's rows and sweep.
+- **The nearby relations ride along untouched.** The id-51 lattice, dilation and leads and the id-46 fanout stay; this brief reports what the new partition does to them, so a later brief tunes them on real figures.
+- **Compiler only: the partition stage, and the pitch through the canonical map and the Quake adapter.** The classifier, shadow prisms, door recognition, every PRL layout and version, the runtime walk, `PORTAL_WALK_EPOCH` and the step cap are unchanged. No author key and no per-map constant.
+- **Phases, each reported before the next begins:** the cell grid, which moves no map; grid first; section counting; the collapse. The owner sees each phase's rows and sweep.
 - **Measure, don't gate, with ceilings from the study.** Portal tests, drawn surface and residency are reported by map class: vista (the prefab halls, the lake), play level, room scale, stress. A map whose tests per pose or drawn surface exceed 1.25 × the study's figure for the phase as built stops for the owner (`testing_guide.md` §Resource bounds; figures in `research.md` §Chosen combination, per map, §The lake fixture). The ray-grid guard, the bake gap and the nearby-set rows pass or fail.
 - **Proof runs on full bakes through the world-pose sweeps.** The study's partition-only sweep is for iteration. Its environment switches do not ship: each surviving value becomes a named constant.
 
@@ -26,7 +29,8 @@ Raised by the owner: the portal walk costs too much CPU on first-game levels, an
 
 | Not doing | Warrant |
 |---|---|
-| Removing or raising the cap | Cuts tests 47% and 32% with no regression, but cells reach 767 m and whole-cell residency demand rises 93% and 20% |
+| Removing the cap, or a wider grid for Quake maps | Cuts tests 47% and 32% with no regression, but cells reach 767 m and whole-cell residency demand rises 93% and 20% |
+| The whole cap in the front end | Cell size would differ by editor, and with it walk cost and what counts as nearby. Only the alignment is the front end's |
 | Merging cells across splits that are not siblings | Largest gain in the study, but cells leave their convex region: stored portal orientation, a PRL change and a walk epoch. It drew 21% more surface on the showcase |
 | Retuning id 46 or id 51 | Both improve untouched (`research.md` §Substrate). A follow-up owns the tuning once these figures exist |
 | Re-sizing the step cap | `rendering_pipeline.md` §2's rule sizes it from the worst measured walk. Owner call after landing |
@@ -38,6 +42,12 @@ Raised by the owner: the portal walk costs too much CPU on first-game levels, an
 ### Automated
 
 Fixtures build as the predecessor's classification rows do. The hall fixture is a sealed hall several caps long, wider than the width limit, holding free-standing occluders in some grid blocks and none in others.
+
+Cell grid:
+- [ ] *Guard:* every Quake map resolves a pitch of 1024 units, and with this phase alone every map in the measured set compiles to the cells and portals it does today.
+- [ ] A front end with a grid step exactly at the ceiling takes that step; one whose steps fall just over and well under the ceiling takes the lower.
+- [ ] A canonical map with no pitch splits on whole multiples of the ceiling. A pitch over the ceiling, zero or negative fails the build and names the pitch.
+- [ ] The hall fixture built with half the pitch has its grid lines at half the spacing, no interior cell wider than that pitch, and the width limit at half the distance.
 
 Grid first:
 - [ ] In the hall, two points in a block that holds no occluder, with clear space between them, share a cell. The plan of record shows this failing on the pre-change build.
@@ -67,7 +77,7 @@ On fresh bakes before and after each phase, identical flags, of the maps in `res
 - [ ] *Guard, pass/fail:* on each map, the share of position pairs in line of sight where one lies outside the other's lead-0 id-51 set is no higher than before, and after the last phase no walk the id-51 bake samples trips the step cap.
 - [ ] *Guard, pass/fail:* the occluder classification and shadow-prism log lines match before and after.
 - [ ] Reported per phase, per map and summed per map class: portal tests summed and per pose and drawn surface, each against its ceiling; drawn cells, frustum-kept triangles, drawn lightmap texel area, SH clusters and id-51 misses.
-- [ ] Reported per map after the last phase: interior cells and runtime portals; cell size spread and cells wider than the cap; id-51 entries and bake time; lead-0 and lead-16 set sizes at fixed positions; the share of position pairs within 30 m holding a graded id-46 record; the constants as built.
+- [ ] Reported per map after the last phase: interior cells and runtime portals; cell size spread and cells wider than the cap; id-51 entries and bake time; lead-0 and lead-16 set sizes at fixed positions; the share of position pairs within 30 m holding a graded id-46 record; the ceiling, each map's resolved pitch and the constants as built.
 
 ### Manual
 
@@ -77,13 +87,14 @@ On fresh bakes before and after each phase, identical flags, of the maps in `res
 ## Path
 
 - **Study code.** Branch `claude/trusting-goodall-z0m31v` holds every part behind `PR_EXP_*` switches (`experiments/README.md`): `partition/brush_bsp/exp.rs`, the first-rank branch in `select_occluder_splitter`, `CellSizeCap::splitter_min_open`, `exp_collapse.rs`, attempt 1's `section_units.rs` and `section_scoring_tests.rs`. It is a prototype: thread-local guard state, env reads, a global for door planes. Rebuild the shape; keep the measured behavior.
+- **Cell-grid seam.** `CELL_SIZE_CAP_M` is read by the cap's width test, least-piece guard and grid lines (`cell_cap.rs`) and the runtime-cells log line. `MapData` would carry the pitch; the Quake adapter owns the unit scale and its grid's steps, powers of two of a unit. Rival: the nearest step, which can pass the engine's bound by 41% on a doubling grid.
 - **Grid-first seam.** `select_occluder_splitter` ranks occluder, prism, door, cap. The first rank reuses `CellSizeCap::splitter` with a stricter open share; its sliver, slab and ancestor guards apply unchanged.
 - **Collapse seam.** Between `full_exterior_flood` and `RuntimeCells::build` in `pipeline.rs`, and inside `RuntimeCells::of_partition` so tests build what ships. It rewrites `OccluderTier` only: nodes are pre-order and a child's defining planes are its parent's plus one. Chosen: sampled point pairs traced through the full tree. Rival: an exact portal-to-portal test, costlier and unmeasured.
 - **Known from the study's collapse.** Folding a side with no open space into its sibling turns one solid cell into one per sub-leaf: decide whether to fold. The door row in Acceptance failed there (`research.md` §Collapse). Its sampling draws in tree order from one seed, so brush-order independence is unproven.
 - **First slice.** Grid first alone: the hall fixture, the predecessor suite, runtime-cells counts on every map, then one full bake pair of the showcase through the bake-gap replay. No bake ran in the study, and whole-cell residency demand rose 13% there, so that guard is the first thing to learn.
 - **Sweeps.** `world_poses_*` commands and bake flags: `done/occluder-first-partition/measurement/world-poses/README.md`. First-game levels sit outside the repo at the commit `research.md` §Maps names; `tint_study`, which failed attempt 1, is uncommitted there and unmeasured. The line-of-sight and id-46 rows have no world-pose reader yet; `exp_sweep.rs` `substrate` is the study's.
 - **Tests.** `pipeline/runtime_cells/` (`cap_tests.rs`, `leak_tests.rs`, `door_tests.rs`, `pocket_tests.rs`), `portals/occluder_tier/`. New rows go in new files beside them.
-- **At landing.** `build_pipeline.md` §Compiler pipeline gains the tier's rank order, what the score counts and the collapse. `rendering_pipeline.md` §2 re-states the worst measured walk. Re-measure `docs/level_design.md` §Merging Brushes. Roadmap: tick the entry.
+- **At landing.** `build_pipeline.md` §Source-format neutrality gains the authoring grid as a translated concern; §Compiler pipeline gains the ceiling and pitch, the tier's rank order, what the score counts and the collapse. `docs/level_design.md` tells authors which grid cells divide on. `rendering_pipeline.md` §2 re-states the worst measured walk. Re-measure `docs/level_design.md` §Merging Brushes. Roadmap: tick the entry.
 
 ## Open questions
 

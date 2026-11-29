@@ -72,6 +72,26 @@ A region wider than the cap takes its cap grid line (`CellSizeCap::splitter`, wi
 - **The limit is a scale boundary.** The behind-the-wall fixtures are about 2.7 caps wide. With the 0.9 guard and section counting the three `leak_tests` rows fail at limits of 1.5 and 2 caps and pass at 2.5, 3 and 4: a limit protects exactly the fixtures narrower than itself. A wider hall holding the same wall would leak the same way; on real maps that shows as the drawn-surface figures here, not as a failing row.
 - **The limit alone does not protect room maps.** At the 0.5 guard it is erratic: hallway is +39% with no limit, +14% at 2 caps, +67% at 3 and +62% at 4; `kit_brutalist` +31%, +35%, +33% and −4%. With the 0.9 guard and 3 caps hallway is flat. The two conditions work together.
 
+## Cell grid
+
+`CELL_SIZE_CAP_M` is 26.0096: 1024 Quake units at 0.0254 m, chosen so grid lines land where walls and floors already meet (`cell_cap.rs`). The value is the Quake authoring grid's, held in a shared stage. `build_pipeline.md` §Source-format neutrality's line test splits it:
+
+- **How wide a cell may be**: no front end would answer differently. Residency granularity, the id-51 leads (16 and 32 m), id-46 distances and the step cap's sizing are in metres. Engine side.
+- **Where the lines fall**: a mesh or procedural front end has another grid or none. Front-end side.
+
+Rounding, on a doubling grid such as Quake's (512 u = 13.0 m, 1024 u = 26.0 m, 2048 u = 52.0 m):
+
+| Rule | Result for Quake | Range on any doubling grid | Risk |
+|---|---|---|---|
+| Largest step at or under a 26 m target | 512 u | (13, 26] m | A target a hair under a step halves the cap. The predecessor's sweep of 512, 768 and 1024 u walked least at 1024 on every map |
+| Nearest step to a 26 m target | 1024 u | [18.4, 36.8] m | Cells can pass the engine's intent by 41% |
+| Smallest step at or over a target | 1024 u for targets in (13, 26] | [T, 2T) | Cells up to twice the intent; residency cannot divide them |
+| Largest step at or under a 32 m ceiling (**chosen**) | 1024 u | (16, 32] m | More cells when a grid's step sits just over the ceiling |
+
+A ceiling is the quantity the cap exists for: the predecessor capped cells so a cell does not draw whole and its residency can divide. So the engine states an upper bound and the front end rounds down to its own grid. 32 m leaves 19% below it before Quake's step would fall to 512 u, and 2048 u is 63% over it. Only 26.0096 m is measured; a second front end resolving anywhere else in (16, 32] is unmeasured, and the study's 52 m run (tests −32%, whole-cell residency +20%) is the only evidence of the slope.
+
+The width limit is counted in caps and the collapse is bounded by the cap, so both follow the pitch.
+
 ## Section counting under grid first
 
 Attempt 1 failed where occluding sections are a level's tiled shell (`build-attempt.md` §Stop, second finding). Under grid first the shell stops reordering the hall: `kit_gallery_mid` is −63% with all three parts against +28% with section counting alone. Section counting still earns its place: added to grid first at 3 caps, showcase goes −42% → −63%, `kit_brutalist` +15% → −13%, `kit_gallery_doors` −2% → −54%, mechanisms +9% → −11%. `stress-street` is the exception: section counting alone cuts it 22%, and under grid first with a width limit it rises instead (+8% without section counting, +14% with).
@@ -259,4 +279,5 @@ Standing compiler tests this work can disturb: R4 (a pillar on tiles and a lamp 
 
 - **Direction review, fresh reader, 2026-11-29: *Reshape (narrow)*.** It split the results by map class (§By map class), found the street loss, and proposed dropping the collapse to a follow-up, leaving the width limit open, three answers before promotion (the street, `tint_study`, one bake-gap pair) and a drawn-surface ceiling.
 - **Owner, 2026-11-29.** The prefab halls are the first maps that stand for a large exterior vista, so capacity there counts. `stress-street` is an experimental stress case, like occlusion-test's pillars, not a gate. Build more right faster: the full shape in strides.
+- **Owner, 2026-11-29, on the cap's units.** The cap should not be a Quake number in metres inside a shared stage. Agreed shape: engine ceiling in metres, front end supplies the aligned pitch, mindful of the rounding direction (§Cell grid).
 - **Applied to the brief.** The collapse stays as a phase. The width limit stays at 3 caps, restated as the scale boundary it is. The street is reported, not gated. Reporting is by map class with a drawn-surface ceiling. The bake-gap pair moves to the first slice of the build, and a row holds the id-51 bake to no tripped walk.

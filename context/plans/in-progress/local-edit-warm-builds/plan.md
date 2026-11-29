@@ -1,0 +1,151 @@
+# local-edit-warm-builds — plan of record
+
+mode: resumable
+status: proposed
+read at: 3ccd7dc43
+
+## Corrections
+Source re-read at 3ccd7dc43 for every symbol the Decisions and Path cite. No Decision premise is false. Clarifications that keep the Decisions' meaning:
+
+- **Chart seed.** `chart_raster::chart_texel_seed` (`chart_raster.rs:149`) folds the chart's world-space frame and its chart-grid texel, never placement or face index. "Chart-local" means exactly that, so the lightmap diff re-derives segments from it unchanged. A `_lightmap_scale` edit changes the frame, so RW-6 re-traces that brush's charts by construction.
+- **Block order.** `pack_cell_blocks_within` (`lightmap_bake/block_layout.rs:202`) packs cells in parallel, each on its own. A single `pack_groups_into_layers` call then places the blocks in block-id order, which is cell-sort order (cluster-major), with each block a one-member group. Research said "cluster order"; it amounts to the same thing. The delegated packing-anchor question is measured against this.
+- **Closest-hit loops.** Beyond `sh_bake/trace.rs::closest_hit` (visit-order ties), the loops a warm build may reuse are:
+  - `mover_probe_channel/posed_solid.rs:183::nearest_hit`: tie rule not yet read. It feeds the mover pose memos, which go per-entry, so it falls under the locality rule. I will read it in Task 2 and move its ties to stable identity if needed.
+  - `capture_bounds::nearest_held` (`min_by`, iterator-order ties) and `SceneTracer::nearest` (triangle-index ties): both in the exempt reflection-probe stage. They stay as they are.
+- **Reflection-probe key.** `stage_key.rs::cache_key` also folds ids 52, 60, 18 and 23, the animation descriptors and the exclusion constants, beyond research's list. Commits b3bd04f94 and e4c871231 changed only how the lookup is wired (the key is computed only when a cache exists), not what it folds. The stage stays one entry (owner).
+- **Placement memo inputs.** `place_probes` (`reflection_probes/placement.rs:279`) reads:
+  - geometry and BVH primitives;
+  - id 52;
+  - authored `reflection_volumes`;
+  - glossy `world_faces` (geometry, texture keys, `.prm`, the gate);
+  - the BSP tree and exterior leaves;
+  - the cap.
+
+  It reads no lighting section, so a placement memo on those inputs hits on a light-only edit. It must replay the warnings `authored.rs`, `derived.rs`, `front_side.rs` and `placement_cap.rs` emit. The capture-visibility "sees X%" warning runs after capture and is not placement's.
+- **Undeclared mover handles.** Research named only the mover direct half. In fact three handles are never declared and publish no total: `mover_light_stage.rs:83` (static rows), `mover_light_stage.rs:233` (animated rows) and `mover_probe_stage.rs:120`. The "every stage publishes a total" row covers all three.
+- **"Payload cap" after id 34** is the `--sh-delta-max-size` post-drop cap on ids 27, 41 and 45. Id 34 has no separate cap. The drop policy is `apply_exact_zero_drop_policy` (`delta_sections.rs:99`).
+- **Whole-world keys.**
+  - `direct_cache_key` (id 35) and both billboard scatter keys fold `geometry_content_hash`.
+  - `weight_map_cache_key` folds the raw postcard bytes of `GeometryResult`.
+  - The SH patch-layer `layer_geometry_digest` hashes every vertex and the whole index buffer.
+
+  This matches the brief's "whole-world keys" reading.
+- **Warm-equals-cold comparison.** BC6H is deterministic for the same input, so a whole-PRL `cmp` proves pre-encode equality. Where a PRL differs, the test falls back to pre-encode chart dumps, which locate the difference. `--dump-chart-*` requires `--no-cache` today, so Task 1 adds a test-only pre-encode capture for warm builds. It writes nothing and changes no output byte.
+
+## Delegated answers
+Provisional until the named task measures; each final answer is recorded here when its task lands.
+
+- **Content-derived identity** — A face is blake3 over its source brush's canonical plane set (sorted, sign-normalised, exact bits), the side's plane, its texture name and the fragment polygon's world-space corners in canonical order. That order rotates the polygon to its lexicographically least corner and keeps the winding. The adapter hands shared stages a format-neutral brush-side record, never file order (§Source-format neutrality). Charts, patches and triangles derive from the face id plus their local index within the face. Identical digests are interchangeable: they cover identical geometry and texture, so any answer they produce is the same. They break ties by occurrence order among equals, a case RW-5's coincident faces with *different* textures never reaches. Probes are identified by their world-lattice coordinate. *Reason:* this is the narrowest identity that survives file reorder and renumbering while still telling apart the coplanar faces RW-5 pins. Final at Task 1.
+- **Ray-record ceiling** — The map's ceiling is `--cache-max-size` less the spared set of every other map's record, less this map's own non-record entries from its last build. It is priced at the SH base gate from patch and probe ray counts × 4 B, before compression. *Reason:* this is the budget rule taken literally; compression only adds headroom. Final at Task 5.
+- **Default `--cache-max-size`** — set to the smallest round GiB that holds every `content/dev` map's spared set plus stress-warren-crates' records (about 943 MiB raw), with 25% headroom. That is probably 12–16 GiB; measured in Task 5 (RW-18). *Reason:* the rule names the workspace case as the floor.
+- **Packing anchor** — Start with stable identity alone. Task 7 measures the per-layer encode-memo hit rate after the arm edit and the RW-7 edit. If unchanged layers still miss because placements shift, anchor packing per cluster region in that task. *Reason:* the measured 10,711 of 10,716 unchanged placements suggests per-cell packing is already stable.
+
+## AC-to-proof
+
+Heavy-map rows run as `#[ignore]` harnesses on demand (`testing_guide.md` §Slow suites). Small fixtures are purpose-built maps under `crates/level-compiler/tests/fixtures/`, edited programmatically between a cold baseline and a warm build from a copy of its cache.
+
+| AC | Proof | Status |
+|---|---|---|
+| W1 brush moved in one room | `warm_equals_cold` fixture matrix (PRL `cmp` + pre-encode capture) | achievable as stated |
+| W2 brush added earlier, renumbering | same matrix | achievable as stated |
+| W3 upper BSP split changed | same matrix | achievable as stated |
+| W4 bounds grown | same matrix | achievable as stated |
+| W5 seal → leak → back | same matrix | achievable as stated |
+| W6 light add/delete/move/re-tint/dim to zero | same matrix | achievable as stated |
+| W7 sun moved | same matrix | achievable as stated |
+| W8 single-instance linked-group brush edit | same matrix, fixture with a TB linked group | achievable as stated |
+| W9 TB transform-and-reclone, rotated instances | same matrix, reclone written as TB writes it | achievable as stated |
+| W10 coincident faces, then renumbering (RW-5) | same matrix | achievable as stated |
+| W11 `_lightmap_scale` on one brush (RW-6) | same matrix + charts-hit assertion | achievable as stated |
+| W12 layer size changes, one layer's placements unchanged (RW-7) | same matrix + layer memo assertion | achievable as stated |
+| W13 all lights zero → brush edit → one restored (RW-12) | same matrix, three-step chain | achievable as stated |
+| W14 glossy on: brush edit before glossy wall; probe-cap edit | same matrix on `glossy-reflections-test`, with a test-only lowered probe cap | achievable as stated |
+| W15 two chained warm edits (RW-1) | chain test with re-trace counts from cost telemetry | achievable as stated |
+| W16 two edits, one build (RW-14) | union assertion over re-trace sets | achievable as stated |
+| W17 two worktrees, one cache (RW-16) | two map paths, alternating builds on one cache dir | achievable as stated |
+| L1 light outside edit hits every lightmap entry | cache-hit assertions from `[cache]` telemetry | achievable as stated |
+| L2 renumbering-only edit hits per-light lightmap, SH delta, mover entries | same | achievable as stated |
+| L3 upper-split edit re-traces only re-cut and diffed samples; Summary names re-partition | counts + Summary text assertion | achievable as stated |
+| L4 patch-direct layer localizes; outside light hits | counts + hit assertion | achievable as stated |
+| L5 tint/intensity re-traces no lightmap visibility | trace-count assertion | achievable as stated |
+| L6 plane-point reorder, side reorder, rotated re-clone: same corners, hits all but exempt | corner-order unit test + hit assertions | achievable as stated |
+| L7 edit meets only footprint clip or lead-in: texel re-traces | targeted fixture | achievable as stated |
+| L8 bounds growth moves no probe; SH re-trace = re-trace set | lattice unit test + count assertion | achievable as stated |
+| L9 SH deltas, mover pose/light-probe/probe-direct memos outside edit hit | hit assertions | achievable as stated |
+| L10 cut-face estimate / id-40 membership re-bakes the right ShadowmaskAtlas layers | targeted fixture spanning two layers | achievable as stated |
+| L11 camera cells, id 35, scatter, weight maps, cut-face estimates localize | hit/miss assertions per entry | achievable as stated |
+| L12 unchanged layers hit encode memo, equal cold, replay texel-step warnings | memo assertion + log capture | achievable as stated |
+| L13 cluster payload memo hit equals cold | byte assertion | achievable if Task 11's measurement picks a memo; if it picks parallelism alone, the row goes to the owner |
+| L14 light re-traces only the named texels; count reported | count assertion vs an independent diff oracle | achievable as stated |
+| L15 scene-wide shaft-cull bound change far away re-traces nothing local | targeted fixture | achievable as stated |
+| L16 triangle enters a culled tile's shaft margin: tile re-traces | targeted fixture | achievable as stated |
+| L17 SH rays re-traced = re-trace set; count reported | count vs oracle crossing set | achievable as stated |
+| L18 reversed re-save on water + glossy maps equals cold (RW-22) | matrix on `glossy-reflections-test`, `reflection-lake-test` | achievable as stated |
+| R1 stale stage version / corrupt or truncated record misses | cache unit tests | achievable as stated |
+| R2 epoch or stage bump: no baseline serves (RW-2) | test-only epoch override | achievable as stated |
+| R3 kill mid-record write (RW-15) | partial-write harness (records without SH entry) | achievable as stated |
+| R4 far edit never re-traces a ray; crossing edit always does | record unit tests | achievable as stated |
+| R5 tracer locality pin incl. ties + full renumber | tracer test vs brute-force reference | achievable as stated |
+| F1 Summary reports cache and ray-record footprint vs ceiling | Summary text assertion | achievable as stated |
+| F2 stress-street records under ceiling at default; local edit, no warning (RW-17) | `#[ignore]` heavy harness | achievable as stated |
+| F3 every dev map built, stress-warren-crates local at default (RW-18) | `#[ignore]` heavy harness, one long on-demand run | achievable as stated |
+| F4 past ceiling: SH whole, equals cold, named warning; ceiling ≤ budget − spared | test-only small budget | achievable as stated |
+| F5 all records evicted: Summary says SH traced whole because of it | sweep fixture | achievable as stated |
+| F6 some chunks evicted: Summary names those rays apart from the re-trace set | sweep fixture | achievable as stated |
+| F7 sweep eviction costs one full trace, then local (RW-3) | sweep fixture | achievable as stated |
+| F8 revert hits everything; with eviction, re-bakes only evicted (RW-4) | chain test | achievable as stated |
+| F9 interleaved two maps stay cold-equal; no overwrite | two-map test | achievable as stated |
+| F10 cross-map record eviction (RW-19) | two-map sweep chain | achievable as stated |
+| F11 referenced chunks outlive orphans (RW-20) | sweep-order unit test + chain | achievable as stated |
+| F12 referenced chunks outlive every orphaned entry (RW-21) | sweep-order unit test + chain | achievable as stated |
+| F13 missing or mismatched chunk misses; carried chunk serves (RW-13) | chunk tests incl. mid-bake removal hook | achievable as stated |
+| F14 warm build writes only chunks with a re-traced ray | write-set assertion | achievable as stated |
+| F15 ceiling crossing out and back (RW-11) | test-only budget chain | achievable as stated |
+| F16 streaming peak within SH gate prediction; ≤1 chunk per worker | resource-bound test (`testing_guide.md` §Resource bounds) | achievable as stated |
+| I1 record = one 4 B triangle id per fixed ray, no sample/light value | format unit test | achievable as stated |
+| I2 ray directions identical with records present/absent/corrupt | direction-equality test | achievable as stated |
+| I3 no PRL writer reads ray records | source-scanning grep test | achievable as stated |
+| P1 accounting correct for every stage kind (RW-9) | `StageProgress` unit tests | achievable as stated |
+| P2 every stage publishes a total (incl. probe hit, no probes, prefilter, all three mover handles) | pipeline test over `ORDERED_STAGES` + mover handles | achievable as stated |
+| P3 probe placement memo: no-op, one-light, brush edit, drop warning, capture-point warning | glossy-map test + log capture | achievable as stated |
+| P4 ETA from fresh rate; pause excluded; all-cached no ETA (RW-8) | deterministic-clock unit tests, TUI + plain | achievable as stated |
+| S1 bar at every width ≥ 3, full + compact; narrower omits | render unit tests | achievable as stated |
+| S2 `NO_COLOR` keeps glyph distinction | render test | achievable as stated |
+| S3 number format cases | unit test | achievable as stated |
+| S4 1-in-a-million fresh shows one cell; zero shows none | render test | achievable as stated |
+| S5 local edit reads mostly cached | heavy harness counts | achievable as stated |
+| S6 plain, Summary, telemetry carry same counts; null when no total (RW-10) | telemetry assertions | achievable as stated |
+| S7 Summary totals: fully cached stages + fresh compute; telemetry carries both | Summary + telemetry assertions | achievable as stated |
+| S8 cost lines name the changed light / brush only | Summary text assertion | achievable as stated |
+| D1 `build_pipeline.md` contract text | doc review in review panel | achievable as stated |
+| D2 `docs/level_design.md` reading guide, no diagnostic flag | doc review + grep | achievable as stated |
+| M1 non-reference machine: one-brush / one-light ≤ 2× no-op | executor timing on this Mac (default `-j`, default budget, copied cache) | manual, executor-run |
+| M2 4-core reference container targets (≤ 12 s, ≤ 45 s) | reference container | manual, owner or cloud session — not runnable on this Mac |
+| M3 23-instance edit reported beside one-instance | executor timing with per-stage re-trace counts | manual, executor-run |
+| M4 stress-warren-crates on reference setup | reference container | manual, owner or cloud session |
+| M5 Mac, SDK release-profile prl-build | executor timing | manual, executor-run |
+| M6 glossy map runs with probe-stage time | executor timing | manual, executor-run |
+| M7 light/dark themes, `NO_COLOR`, compact layout; glyph tuning | owner, in-terminal | manual, owner |
+
+## Tasks
+
+Each "split first" names a pure-move commit landed before the behaviour change (`development_guide.md` §2.5). Timing runs follow the Mac measurement memory rules: caffeinate, screen-saver checks, and nice'd cargo capped at 6 jobs while the owner is at the machine.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | **First slice (riskiest premise).** Split `geometry.rs` first. Stable face/triangle identity through the format adapter; canonical corner order; stable-identity ties in `sh_bake/trace.rs::closest_hit`; stable `patch_seed_id`. Prototype the SH ray record (4 B triangle id, distance re-intersected) over later bounces and the gather. Build the warm-cache harness and the pre-encode warm capture. On stress-street, measure: warm == cold after the arm edit; re-trace count vs re-trace set (crossing-count floor 599 patches / 589 probes); re-evaluation time; record bytes; light origins moved by a 23-instance re-save; lights whose reach holds a one-instance edit; BSP splits moved and faces re-cut. **Stop gates:** a re-intersected distance not bit-exact → owner check on 8 B; re-evaluation not cheap → stop and report before the rest of the SH half. | integrating executor | — | |
+| 2 | **Tracer locality contract.** τ-padded-bounds locality and stable-identity ties in every reused closest-hit loop (incl. `posed_solid::nearest_hit`). Tracer pin test (R5). `TRACER_EPOCH` bump lands in the branch's last answer-changing commit. | integrating executor | 1 | |
+| 3 | **World lattice.** Probe and affinity grids anchor to one world-fixed lattice snapped at the affinity multiple; chunk light-list keeps its anchor and pad. Probe identity = lattice coordinate; validity diff; `DepthTileSelector` and compaction tie by it (L8). | integrating executor | 1 | |
+| 4 | **Cache contract substrate.** Full-content-key writes; baseline lookup by (stable identity, stage version, tracer epoch); digest-named record chunks; age by last reference; sweep order; records unspared; corrupt or missing chunk is a miss; footprint pricing and ceiling; Summary footprint and eviction lines (R1–R3, F1, F4–F15). | integrating executor | 1 | |
+| 5 | **Default budget and RW-17/18.** Measure every dev map's spared set and the records; set the default `--cache-max-size`; record the answer above (F2, F3). | integrating executor | 4, 9 | |
+| 6 | **Lightmap per-sample locality.** Split `pipeline/lightmap_stage.rs` and `lightmap_layer.rs` first. Per-light partitions keyed on geometric fields + reach geometry; chart-relative texels remapped at fold; reach-geometry diff; segment re-derivation; tile-verdict rule; embedded-emitter flip (L1, L5, L7, L14–L16). | integrating executor | 2, 4 | |
+| 7 | **Per-layer encode memos.** Lightmap and ShadowmaskAtlas per atlas layer; cut-face estimate per cut parent; texel-step replay; measure the packing-anchor question (L10, L12, W12). | integrating executor | 6 | |
+| 8 | **SH patch-direct localization.** Same diff as the lightmap; key folds reach geometry only (L4). | integrating executor | 2, 4 | |
+| 9 | **SH ray records, full.** Streamed per-chunk records; re-trace set; re-evaluation in cold order; top-K reselected each build; RW-12 zero-source case (L17, F16, I1–I3, R4). Split `pipeline.rs` first. | integrating executor | 3, 4, 8 | |
+| 10 | **Cascade stages per entry.** Ids 27/41/45 over reach-local geometry; mover pose, light-probe and probe-direct memos; cell residency per camera cell; id 35 and scatter per light or probe; weight maps per (face, light) (L2, L9, L11). | delegated worker per stage group, integrated by executor | 3, 4 | |
+| 11 | **Fixed warm costs.** Measure Packing's parts; memoise or parallelise the spool and the uncached passes after id 34; reflection-probe placement memo with warning replay (L13, P3). | delegated worker; executor decides memo vs parallel from measurement | 4 | |
+| 12 | **Progress accounting.** Cached/fresh in `StageProgress`/`BakeControl`; every stage including the three mover handles, probe hit, no probes and the prefilter; ETA over unpaused fresh time (P1, P2, P4). | integrating executor | — | |
+| 13 | **Progress presentation.** Split `tui/tui_render.rs` first. Bar, glyphs, `NO_COLOR`, SI counts, width degradation, sidebar cached mark, plain reporter, telemetry, Summary cached share/totals, cost-cause lines (S1–S8). | delegated worker (TUI), executor owns the counts contract | 12 | |
+| 14 | **Acceptance matrix.** Warm-equals-cold fixtures and pin-table chains not already landed with their tasks (W1–W17, L3, L6, L18, F8–F13). | integrating executor | 6–11 | |
+| 15 | **Durable record.** `build_pipeline.md` (§Build Cache, §Ray traversal, §Progress reporting) and `docs/level_design.md` §Compiling Your Map (D1, D2). | integrating executor | 14 | |
+| 16 | **Manual measurements.** M1, M3, M5, M6 on this Mac; hand M2, M4 to the owner or a cloud session; M7 to the owner. | integrating executor | 13, 14 | |

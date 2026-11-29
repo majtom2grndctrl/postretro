@@ -33,7 +33,8 @@ fn keys(
 ) -> Vec<CacheKey> {
     let dims = [5, 1, 1];
     let layout = ProbeGridLayout {
-        world_min: DVec3::ZERO,
+        origin: DVec3::ZERO,
+        lattice_min: [0; 3],
         dims,
         cell_size: [1.0; 3],
         far_sentinel: 100.0,

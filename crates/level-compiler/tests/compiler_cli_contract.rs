@@ -437,8 +437,11 @@ fn forced_hierarchy_output_round_trips_through_production_loader() {
         .arg("--uncompressed-irradiance")
         // The node-scale check decodes id 34 whole, so keep its body.
         .arg("--whole-load-sh")
+        // Scale-1 nodes start at even bricks from the grid's snapped origin.
+        // At 1 m the room's L1 bricks fill no aligned 2×2×2 block on the
+        // world lattice; at 0.5 m they fill dozens.
         .arg("--sh-probe-spacing")
-        .arg("1")
+        .arg("0.5")
         .arg("--lightmap-density")
         .arg("0.25")
         .arg("--sh-density-force-level")

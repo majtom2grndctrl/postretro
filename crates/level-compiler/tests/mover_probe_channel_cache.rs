@@ -88,7 +88,7 @@ fn a_map_without_movers_packs_no_section() {
 #[test]
 fn moving_a_movers_last_waypoint_rebakes_only_the_lights_reaching_its_poses() {
     let warm = warm_equals_cold(&Scene {
-        plate_last: [0, 128, 104],
+        plate_last: [0, 128, PLATE_Z],
         ..Scene::default()
     });
     assert_logged(&warm, "[cache] sh_base_volume hit");
@@ -249,7 +249,7 @@ fn edits_and_their_revert_over_one_cache_build_warm_equal_to_cold() {
     let cache = tempfile::tempdir().expect("create edit-order cache");
     copy_dir(&base().0, cache.path());
     let moved = Scene {
-        plate_last: [0, 128, 104],
+        plate_last: [0, 128, PLATE_Z],
         ..Scene::default()
     };
     let warm = warm_over(&moved, cache.path());
@@ -299,7 +299,7 @@ fn a_streamed_channel_builds_warm_equal_to_cold() {
         );
     }
     let moved = Scene {
-        plate_last: [0, 128, 104],
+        plate_last: [0, 128, PLATE_Z],
         ..Scene::default()
     };
     let warm = warm_over_with(&moved, cache.path(), STREAM_BOTH);

@@ -8,7 +8,7 @@ use super::super::bounce::{
 };
 use super::super::patches::Patch;
 use crate::geometry::{GeometryResult, StableTriangleId};
-use crate::sh_bake::{ProbeGridLayout, probe_gather_directions, vec3_from};
+use crate::sh_bake::{ProbeGridLayout, ProbeLatticeCoord, probe_gather_directions, vec3_from};
 
 /// One fixed ray's answer: the hit triangle's [`StableTriangleId`] folded to
 /// 32 bits, or [`RayRecord::MISS`]. No distance, no sample and no light: the
@@ -68,14 +68,16 @@ impl PatchSampleKey {
     }
 }
 
-/// What a probe's records are filed under: its ray origin's `f32` bits, the
-/// position its gather rays leave from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct ProbeSampleKey(pub(crate) [u32; 3]);
+/// What a probe's records are filed under: its world-lattice coordinate,
+/// never its index in the grid, which a bounds change renumbers. At one
+/// probe spacing the coordinate fixes the probe's position, and so every
+/// ray it gathers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct ProbeSampleKey(pub(crate) ProbeLatticeCoord);
 
 impl ProbeSampleKey {
-    pub(crate) fn of(origin: Vec3) -> Self {
-        Self(origin.to_array().map(f32::to_bits))
+    pub(crate) fn of(layout: &ProbeGridLayout, probe: usize) -> Self {
+        Self(layout.lattice_coord(probe))
     }
 }
 

@@ -26,7 +26,7 @@ use super::direct::{
 };
 use super::direct_memo::{DirectMemo, MemoPrefix, decode, encode};
 use super::lights::{ChannelLightSources, channel_lights};
-use super::posed_solid::{PosedMovers, box_brush};
+use super::posed_solid::PosedMovers;
 use super::section::{EmittedDirectEntries, MoverRecords, channel_section};
 use super::visibility::{PosedOccluder, joint_soft_visibility};
 use crate::affinity_grid::{AffinityReachInputs, AffinityReachPolicy};
@@ -43,10 +43,24 @@ use crate::map_data::{
 use crate::mover_light_gate::{MoverPoses, Terminus};
 use crate::partition::{Aabb, BspLeaf, BspTree};
 use crate::sh_bake::{
-    ProbeGridLayout, RaytracingCtx, ShBakeCtx, ShConfig, bake_probe_direct_rgb_posed,
-    incident_radiance_at_point, probe_grid_layout, segment_clear, soft_visibility_seed, vec3_from,
+    ProbeGridLayout, ProbeLattice, ProbeLatticeCoord, RaytracingCtx, ShBakeCtx, ShConfig,
+    bake_probe_direct_rgb_posed, incident_radiance_at_point, probe_grid_layout, segment_clear,
+    soft_visibility_seed, vec3_from,
 };
 use crate::texel_footprint::ProbeEarlyOut;
+
+/// Where the world lattice puts 1 m probe coordinate 0. Every fixture point
+/// here is written as if probes stood on whole meters and is shifted by
+/// this, so each probe keeps its place against the brushes, lights and
+/// geometry whatever the lattice's phase.
+fn phase() -> DVec3 {
+    ProbeLattice::span([0; 3], [1; 3], 1.0).position_of(ProbeLatticeCoord([0; 3]))
+}
+
+/// An axis-aligned box brush over `[min, max]`, shifted by [`phase`].
+fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
+    super::posed_solid::box_brush(min + phase(), max + phase())
+}
 
 /// Mover `id`, holding `brushes` at its first waypoint, the origin; its path
 /// is [`waypoints`]'.
@@ -55,7 +69,7 @@ fn mover(id: u32, brushes: Vec<BrushVolume>, spin: bool) -> MapKinematicMover {
         mover_id: id,
         name: format!("mover{id}"),
         tags: Vec::new(),
-        origin: DVec3::ZERO,
+        origin: phase(),
         authored_origin: None,
         path: format!("first{id}"),
         speed: 1.0,
@@ -92,19 +106,19 @@ fn waypoints(id: u32, last: DVec3) -> [MapKinematicWaypoint; 2] {
         MapKinematicWaypoint {
             name: format!("first{id}"),
             next: format!("last{id}"),
-            origin: DVec3::ZERO,
+            origin: phase(),
         },
         MapKinematicWaypoint {
             name: format!("last{id}"),
             next: String::new(),
-            origin: last,
+            origin: last + phase(),
         },
     ]
 }
 
 fn point_light(origin: DVec3, range: f32, size: f32) -> MapLight {
     MapLight {
-        origin,
+        origin: origin + phase(),
         carrier: String::new(),
         light_type: LightType::Point,
         intensity: 1.0,
@@ -160,9 +174,13 @@ fn geometry() -> GeometryResult {
             if corner & 4 == 0 { -4.0 } else { 4.0 },
         ]);
     }
+    let shift = phase().as_vec3().to_array();
     GeometryResult {
         geometry: GeometrySection {
-            vertices: positions.into_iter().map(vertex).collect(),
+            vertices: positions
+                .into_iter()
+                .map(|p| vertex(std::array::from_fn(|a| p[a] + shift[a])))
+                .collect(),
             indices: vec![0, 1, 2],
             faces: vec![FaceMeta {
                 leaf_index: 0,
@@ -294,7 +312,7 @@ impl World {
         self.layout
             .probe_positions
             .iter()
-            .position(|position| position.distance(DVec3::from(point)) < 1.0e-6)
+            .position(|position| position.distance(DVec3::from(point) + phase()) < 1.0e-6)
             .expect("a probe at that point")
     }
 
@@ -907,8 +925,10 @@ fn an_animated_lights_own_tile_equals_its_id_45_tile() {
 fn bake_only_lights() -> [MapLight; 2] {
     let mut bake_only = point_light(DVec3::new(0.0, 3.5, 0.0), 10.0, 0.6);
     bake_only.bake_only = true;
+    // The runtime light stands well clear of the slab's affinity cells, which
+    // the world lattice anchors at multiples of 4 m.
     [
-        point_light(DVec3::new(-3.5, -3.5, -3.5), 1.0, 0.1),
+        point_light(DVec3::new(-20.5, -3.5, -20.5), 1.0, 0.1),
         bake_only,
     ]
 }

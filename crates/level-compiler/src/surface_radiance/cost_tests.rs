@@ -65,8 +65,24 @@ fn a_cold_bake_traces_no_shadow_ray_from_the_probe_gather() {
     );
     assert_eq!(coarse.shadow_rays, direct.shadow_rays, "{coarse:?}");
     assert_eq!(fine.shadow_rays, direct.shadow_rays, "{fine:?}");
+    // Every valid probe traces the fixed gather set once: the gather follows
+    // the probe count, and the halved spacing's grid holds more probes.
+    let gather_rays = |spacing| {
+        scene.with_ctx(&lights, |ctx| {
+            let layout = crate::sh_bake::probe_grid_layout(
+                ctx,
+                &crate::sh_bake::ShConfig {
+                    probe_spacing: spacing,
+                },
+            );
+            let valid = layout.validity.iter().filter(|&&v| v != 0).count();
+            (valid * crate::sh_bake::probe_gather_directions().len()) as u64
+        })
+    };
+    assert_eq!(coarse.gather_rays, gather_rays(1.0), "{coarse:?}");
+    assert_eq!(fine.gather_rays, gather_rays(0.5), "{fine:?}");
     assert!(
-        fine.gather_rays > 4 * coarse.gather_rays,
+        fine.gather_rays > 2 * coarse.gather_rays,
         "halved spacing gathers more: {coarse:?} vs {fine:?}"
     );
     assert!(coarse.patch_lookups > 0 && coarse.patch_lookups <= coarse.gather_rays);

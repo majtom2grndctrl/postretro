@@ -691,7 +691,8 @@ const PROBE_LIGHT: DVec3 = DVec3::new(0.0, 3.0, 0.0);
 fn probe_line() -> ProbeGridLayout {
     let world_min = DVec3::new(-4.0, 0.0, 0.0);
     ProbeGridLayout {
-        world_min,
+        origin: world_min,
+        lattice_min: [0; 3],
         dims: [9, 1, 1],
         cell_size: [1.0; 3],
         far_sentinel: 1.0,
@@ -1477,7 +1478,8 @@ fn a_mover_between_an_area_light_and_what_it_lights_is_gated() {
     assert_eq!(gated_texels(&door, &pillar, &floor), [3, 0]);
     let world_min = DVec3::new(-0.4, 1.0, 1.5);
     let layout = ProbeGridLayout {
-        world_min,
+        origin: world_min,
+        lattice_min: [0; 3],
         dims: [5, 1, 1],
         cell_size: [0.2; 3],
         far_sentinel: 1.0,

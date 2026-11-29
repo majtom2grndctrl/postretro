@@ -119,7 +119,7 @@ fn probe_key_prefix(sh_ctx: &ShBakeCtx<'_>, layout: &ProbeGridLayout) -> blake3:
     let mut hasher = gate_key_hasher();
     hasher.update(&crate::ray_traversal::TRACER_EPOCH.to_le_bytes());
     hasher.update(&geometry_content_hash(sh_ctx.geometry));
-    for component in layout.world_min.to_array() {
+    for component in layout.origin.to_array() {
         hasher.update(&component.to_bits().to_le_bytes());
     }
     for (count, size) in layout.dims.iter().zip(&layout.cell_size) {

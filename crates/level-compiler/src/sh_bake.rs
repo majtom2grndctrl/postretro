@@ -6,6 +6,7 @@ mod area_probe;
 mod bounce;
 mod depth_tiles;
 mod grid;
+mod lattice;
 mod light_eval;
 mod probe;
 mod section;
@@ -24,8 +25,9 @@ pub(crate) use depth_tiles::{
 };
 pub(crate) use grid::{
     ProbeGridLayout, probe_grid_dims, probe_grid_layout, probe_grid_layout_of, probe_is_valid_pub,
-    vec3_from,
+    probe_lattice, vec3_from,
 };
+pub(crate) use lattice::{ProbeLattice, ProbeLatticeCoord, validity_diff};
 pub(crate) use light_eval::{
     bounce_contribution, incident_radiance_at_point, light_reaches_point, spot_cone_parameters,
 };
@@ -317,7 +319,7 @@ pub(crate) fn bake_sh_volume_over(
         };
     }
 
-    let world_min = layout.world_min;
+    let origin = layout.origin;
     let dims = layout.dims;
     let total = layout.total_probes();
     let cell_size = layout.cell_size;
@@ -389,7 +391,7 @@ pub(crate) fn bake_sh_volume_over(
     let _atlas_held = crate::live_bytes::hold_vec("dense SH volume", &atlas_texels);
 
     let section = OctahedralShVolumeSection {
-        grid_origin: [world_min.x as f32, world_min.y as f32, world_min.z as f32],
+        grid_origin: [origin.x as f32, origin.y as f32, origin.z as f32],
         cell_size,
         grid_dimensions: dims,
         probe_stride: OCTAHEDRAL_PROBE_STRIDE,

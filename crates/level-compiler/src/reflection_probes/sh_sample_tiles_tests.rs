@@ -98,6 +98,9 @@ fn a_tile_naming_an_invalid_probe_is_refused() {
     );
 }
 
+/// The static door's closet face, map y (mover-closet.README.md §Door).
+const DOOR_CLOSET_FACE_Y: f64 = 472.0;
+
 // The capture reads the closet floor behind the static door as the tiled
 // runtime does: darker than the averaged moments leave it, which glow there.
 #[test]
@@ -111,10 +114,11 @@ fn the_static_door_closet_floor_reads_darker_with_tiles() {
         .unwrap()
         .with_depth_tiles(&base.depth_tiles.section)
         .unwrap();
-    // The floor behind the door's closet face at y 504, 0.05 to 0.3 m back,
-    // where the averaged moments glow: map units, floor top z 0
-    // (mover-closet.README.md).
-    for map_y in [506.0, 510.0, 516.0] {
+    // The floor behind the door's closet face, 0.05 to 0.3 m back, where the
+    // averaged moments glow: map units, floor top z 0. The closet-side probe
+    // plane falls at y 492.1, 20 units past the face (mover-closet.README.md
+    // §Probe lattice).
+    for map_y in [2.0, 6.0, 12.0].map(|back| DOOR_CLOSET_FACE_Y + back) {
         let point =
             (crate::parse::quake_to_engine(DVec3::new(320.0, map_y, 0.0)) * 0.0254).as_vec3();
         let without = plain.indirect(point, Vec3::Y);
@@ -153,7 +157,8 @@ fn a_sprite_behind_the_static_door_darkens_with_tiles() {
     let forward = crate::parse::quake_to_engine(DVec3::new(0.0, -pitch.cos(), pitch.sin()))
         .as_vec3()
         .normalize();
-    for (map_y, map_z) in [(508.0, 8.0), (512.0, 16.0), (520.0, 16.0)] {
+    for (back, map_z) in [(4.0, 8.0), (8.0, 16.0), (16.0, 16.0)] {
+        let map_y = DOOR_CLOSET_FACE_Y + back;
         let point =
             (crate::parse::quake_to_engine(DVec3::new(320.0, map_y, map_z)) * 0.0254).as_vec3();
         let without = plain.indirect_as_billboard(point, forward).max_element();

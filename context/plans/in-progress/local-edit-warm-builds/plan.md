@@ -37,8 +37,14 @@ Source re-read at 3ccd7dc43 for every symbol the Decisions and Path cite. No Dec
 - **Doc lines to restate at landing:** `build_pipeline.md` §Ray traversal "Tie order" and §Build Cache SH base (the volume key folds whole face ids, not cell ids; the layer digest folds geometry ids).
   - From Task 2: §Ray traversal Answer contract (line ~715) drops "Decided, not yet built". It names the SH and posed tracers, and says "meet the segment" means the traversal's own padded-box query with prune slack. The posed inside-brush rule is the stated exception. Step 12 *Posed occluder* gains canonical fans and stable-id ties.
   - From Task 4: §Build Cache Local-edit locality heading; *Ray-record footprint*, *Record eviction*, Budget observability, the `--cache-max-size` row, Entry format (`ray-records/chunks|refs`, `baselines/`), Eviction (two-phase; "except its ray records"), Records (`evicted-chunks`), §Progress reporting Build Summary ("Build cache:" block).
+  - From Task 3: *Stable identity* states the lattice (g+½, snapped to 4). Line ~687, *Selection, by geometry*, becomes "every probe with a valid neighbour across the door".
+- **Lattice phase** (Task 3, executor) — probes sit half a step off the world origin. A lattice through 0 lays a probe plane on every z-0 floor, which made `mover-setpiece` warn of a mover face running along 28 probes. ½ still meets the Decision's world-fixed lattice snapped at the affinity multiple.
 - **Follow-ups seen, not in scope:**
   - Posed piece order and cuts depend on brush and plane order, so an overlapping mover's face ids can move under a side reorder. That is exact, and is treated as a re-cut.
+  - Task 10 must cover three things Task 3 left:
+    - Probe-point soft-visibility seeds still read the linear probe index (ids 35, 45, billboard scatter, mover `direct.rs`, delta bake `cell × 64 + local`). Seed from `ProbeLatticeCoord`.
+    - The mover pose memo folds linear probe indices (`domain_probes`).
+    - SH hierarchy scale-1+ nodes pair even bricks counted from the snapped grid origin, not from lattice 0, so a one-brick origin shift re-pairs every node. Align them to the world lattice.
   - `PosedSolid::fold_key` folds vertices in emission order, so a mover side reorder still misses its pose memos. Task 10 may sort by face id.
 
 ## Delegated answers
@@ -153,7 +159,32 @@ Each "split first" names a pure-move commit landed before the behaviour change (
 |---|---|---|---|---|
 | 1 | **First slice (riskiest premise).** Split `geometry.rs` first. Stable face/triangle identity through the format adapter; canonical corner order; stable-identity ties in `sh_bake/trace.rs::closest_hit`; stable `patch_seed_id`. Prototype the SH ray record (4 B triangle id, distance re-intersected) over later bounces and the gather. Build the warm-cache harness and the pre-encode warm capture. On stress-street, measure: warm == cold after the arm edit; re-trace count vs re-trace set (crossing-count floor 599 patches / 589 probes); re-evaluation time; record bytes; light origins moved by a 23-instance re-save; lights whose reach holds a one-instance edit; BSP splits moved and faces re-cut. **Stop gates:** a re-intersected distance not bit-exact → owner check on 8 B; re-evaluation not cheap → stop and report before the rest of the SH half. | integrating executor | — |done. 1a: split da351b94c, identity 65d1903ca. 1b (ray-record prototype `surface_radiance/ray_record/`, env-gated probe, warm pre-encode chart dump, `warm-harness.sh`) on stress-street arm edit, dev profile, Mac i9 -j6: **warm == cold** (PRL cmp, 129,244,483 B); re-trace set 3,076 of 20.37 M patch rays (499 patches) + 578 of 57.98 M probe rays (505 probes), below the 599/589 box-crossing floor because it crosses changed triangles, not the edit box; **0 mismatches** of 78.34 M re-evaluated rays (triangle, distance bit-exact, point, normal, texture); re-evaluate+crossing vs fresh trace of the same rays 4.0 s vs 20.5 s patch (5.1×), 11.8 s vs 48.7 s probe (4.1×) busy-s; records 298.9 MiB raw at 4 B; 23-instance re-save moves 0 light origins (by analysis, owner to confirm TB); 2 of 25 lights reach the arm; BSP: no split moved, only the arm and its two touching brushes changed face ids. Stop gates clear. Full suite 3,221 pass. |
 | 2 | **Tracer locality contract.** τ-padded-bounds locality and stable-identity ties in every reused closest-hit loop (incl. `posed_solid::nearest_hit`). Tracer pin test (R5). `TRACER_EPOCH` bump lands in the branch's last answer-changing commit. | integrating executor | 1 |done. Audit: the SH closest hit already met the contract after Task 1 (bound fixed at max distance, prune keeps ties); `PosedSolid::nearest_hit` did not. It now ties by stable id, bounds at `kept.next_up()`, and fans sides from the canonical corner (mover bounce memo 13→14; no fixture byte moved). The inside-brush rule is the documented exception (its pose memo keys brushes whole). Any-hit loops are order-free; the reflection-probe tracers are exempt. R5 pins: `sh_bake::trace_locality_tests` (16,408 comparisons, 72 ties) and `mover_probe_channel::posed_locality_tests`; each fails under the old rule. Golden row closet-two-doors-corrupt-high/low recaptured (the corrupted pose moved with the key rename). Focused 85 pass; full suite 3,172 pass. **Answer changes since main for the end-of-branch `TRACER_EPOCH` bump:** SH ties (Task 1), posed ties and fans (Task 2). |
-| 3 | **World lattice.** Probe and affinity grids anchor to one world-fixed lattice snapped at the affinity multiple; chunk light-list keeps its anchor and pad. Probe identity = lattice coordinate; validity diff; `DepthTileSelector` and compaction tie by it (L8). | integrating executor | 1 | |
+| 3 | **World lattice.** Probe and affinity grids anchor to one world-fixed lattice snapped at the affinity multiple; chunk light-list keeps its anchor and pad. Probe identity = lattice coordinate; validity diff; `DepthTileSelector` and compaction tie by it (L8). | integrating executor | 1 |done. Lattice and identity:
+- `sh_bake/lattice.rs`: probe g sits at (g+½)·spacing; a grid's first coordinate snaps down to a multiple of 4 (the affinity factor). Positions come from coordinates alone, so growth on any side moves no probe and no affinity cell.
+- `ProbeLatticeCoord` is the probe's identity (also `ProbeSampleKey`); `AffinityCellCoord` is reserved for Task 10.
+- `validity_diff` returns gained and lost probes.
+- `DepthTileSelector` ties by coordinate; compaction order is proven under an index shift.
+
+Versions bumped:
+- SH base volume 4→5
+- indirect delta 5→6
+- direct SH 6→7
+- direct delta light and animated direct delta light 2→3
+- billboard scatter 4→5 and animated scatter 3→4
+
+Fixtures:
+- The mover-closet door moved 32 u south in all five maps, so probe planes straddle it again.
+- The mover cache plate was raised.
+- forced_hierarchy runs at 0.5 m spacing.
+- Two expectations were restated with evidence: closed-door tiles (pit-rim probes change visibility ≤0.005) and live-tile cap (the cap must keep id 59's own tiles).
+- Mover goldens recaptured; hinted-door PRL regenerated.
+
+Tests:
+- Full compiler suite: 3,339 pass.
+- level-loader `lightmap_stream`, postretro `sh_streaming` and tool `camera_route` pass.
+- Clippy clean.
+
+L8's count half is pending Task 9. |
 | 4 | **Cache contract substrate.** Full-content-key writes; baseline lookup by (stable identity, stage version, tracer epoch); digest-named record chunks; age by last reference; sweep order; records unspared; corrupt or missing chunk is a miss; footprint pricing and ceiling; Summary footprint and eviction lines (R1–R3, F1, F4–F15). | integrating executor | 1 |cache side done. Split 911fc6448. API:
 - **Identity:** `EntryIdentity` (stage, version, epoch, stable id) beside the content key.
 - **Entries:** `get_identified` / `put_identified`.

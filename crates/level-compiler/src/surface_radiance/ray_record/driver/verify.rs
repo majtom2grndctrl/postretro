@@ -19,7 +19,7 @@ use super::super::resolve::TriangleResolver;
 use super::super::retrace::{ChangedTriangles, RetraceReason, crosses_changed, reevaluate};
 use super::{BASELINE_FILE, PATCHES_PER_CHUNK, PROBES_PER_CHUNK, ProbeInputs, face_records, hex};
 use crate::sh_bake::{
-    Hit, RaytracingCtx, bounce_hit, gather_hit, lifted_origin, probe_grid_layout,
+    Hit, RaytracingCtx, bounce_hit, gather_hit, lifted_origin, probe_grid_layout, validity_diff,
 };
 
 /// Ways a re-evaluated answer can differ from a fresh trace of the same ray.
@@ -351,7 +351,17 @@ pub(super) fn verify(inputs: &ProbeInputs<'_, '_>, dir: &Path) -> io::Result<Pat
         .fold(Tally::default(), Tally::merge);
     let patch_wall = patch_started.elapsed();
 
-    // Probes: the baseline's valid probes' record offsets by position.
+    // Probes: the baseline's valid probes' record offsets by lattice
+    // coordinate, which names one position only at the baseline's spacing.
+    if baseline.probe_spacing.to_bits() != inputs.config.probe_spacing.to_bits() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "baseline probe spacing {} differs from this build's {}",
+                baseline.probe_spacing, inputs.config.probe_spacing
+            ),
+        ));
+    }
     let layout = probe_grid_layout(inputs.ctx, inputs.config);
     let per_probe = baseline.probe_rays as usize;
     let mut probe_index: HashMap<ProbeSampleKey, Option<usize>> = HashMap::new();
@@ -366,15 +376,12 @@ pub(super) fn verify(inputs: &ProbeInputs<'_, '_>, dir: &Path) -> io::Result<Pat
     let valid: Vec<usize> = (0..layout.probe_positions.len())
         .filter(|&p| layout.validity[p] != 0)
         .collect();
-    let now_valid: std::collections::HashSet<ProbeSampleKey> = valid
-        .iter()
-        .map(|&p| ProbeSampleKey::of(ProbeRays::origin(&layout, p)))
-        .collect();
-    let lost_validity = baseline
-        .probes
-        .iter()
-        .filter(|p| p.valid && !now_valid.contains(&p.key))
-        .count();
+    let lost_validity = validity_diff(
+        baseline.probes.iter().map(|p| (p.key.0, p.valid)),
+        layout.probe_set(),
+    )
+    .lost
+    .len();
     let probe_rays = ProbeRays::new();
     let probe_judge = Judge {
         trace: gather_hit,
@@ -389,7 +396,7 @@ pub(super) fn verify(inputs: &ProbeInputs<'_, '_>, dir: &Path) -> io::Result<Pat
                 .iter()
                 .map(|&probe| {
                     let origin = ProbeRays::origin(&layout, probe);
-                    let key = ProbeSampleKey::of(origin);
+                    let key = ProbeSampleKey::of(&layout, probe);
                     let records = match probe_index.get(&key) {
                         None => Err(RetraceReason::NewSample),
                         Some(None) => Err(RetraceReason::ValidityChanged),

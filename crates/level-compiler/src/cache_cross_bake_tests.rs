@@ -1430,10 +1430,15 @@ fn source_index_shift_reseeds_direct_and_animated_direct() {
 
 #[test]
 fn p15_seed_zero_indirect_and_animated_direct_do_not_cross_serve_one_shared_cache() {
-    let lights = vec![light(DVec3::ZERO, true)];
+    // Centred inside one world-lattice affinity cell, [0, 4) m on every axis
+    // at 1 m spacing; a cube about the origin would straddle eight.
+    let lights = vec![light(DVec3::splat(2.0), true)];
     let animated = AnimatedBakedLights::from_lights(&lights);
     assert_eq!(animated.entries()[0].source_index, 0);
-    let geometry = cube_geometry_with_extent(0.25);
+    let mut geometry = cube_geometry_with_extent(0.25);
+    for vertex in &mut geometry.geometry.vertices {
+        vertex.position = vertex.position.map(|c| c + 2.0);
+    }
     let (cold_indirect, _, cold_animated, _) = bake_animated_delta_pair(&lights, &geometry, None);
 
     assert_eq!(cold_indirect.affinity_dims, [1, 1, 1]);
@@ -1599,14 +1604,14 @@ fn five_stage_version_bumps_miss_then_hit() {
 
 #[test]
 fn lighting_scale_cache_versions_pin_current_epochs() {
-    assert_eq!(DIRECT_SH_STAGE_VERSION, 6);
-    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 2);
-    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 2);
-    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 4);
-    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 3);
-    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 5);
+    assert_eq!(DIRECT_SH_STAGE_VERSION, 7);
+    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 3);
+    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 3);
+    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 5);
+    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 4);
+    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 6);
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 3);
-    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 4);
+    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 5);
 
     let (dir, cache) = fresh_cache("cone_reach_billboard_epoch");
     let current = CacheKey::new(

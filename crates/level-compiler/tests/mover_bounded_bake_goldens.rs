@@ -49,18 +49,23 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// build rows kept their digests, so no closet byte moved. The new keys
 /// name another first `high` pose, and serving that one from `low` moves the
 /// corrupt-high row.
+/// Recaptured on `local-edit-warm-builds` for the world-fixed probe lattice
+/// (probes half a step off the world origin's planes) and the closet's door
+/// moved 32 units south to stay exposed against it
+/// (`mover-closet.README.md` §Probe lattice): every probe moved, so every
+/// section baked from probes moved with it.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "d3f81dfa588372e3f5e4344b7a5e1da8aeed56249a207e06e007be9d7a394281",
-        ("closet", "high") => "5c69ebcbf867ab2586329531eb4f7cae6bcd439dfe7da844b25f88ff25919fdf",
+        ("closet", "low") => "2c284ea20a90d6ebc9bd43bb0afc7446147db557d6d37ab73047520ce6d91fd9",
+        ("closet", "high") => "5227c66a80879ec55dd1daa3aecca692a932e3c5a9f560d8f05cb6c420d228dc",
         ("closet-two-doors", "low") => {
-            "253a49cfe72c21be1492879863b2f306e1a4e72cb6cd488929a339fea65ab0c4"
+            "c461670e11db553b915a900c1c60a29f6b1746f9a80307a0dbf5604aade71944"
         }
         ("closet-two-doors", "high") => {
-            "19c269ea9587d9749227a1d74060477554aeb58a0425c60fef508ad0bae81cdb"
+            "6aa48d040216e14854c4ebd4a5bfa578a5b942dbfd0218cb7e5b4ea62a449330"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "6a5d6c3f0f0807629b8c9abf854a7a3d049b90d12e78a56236c31f74fd36c18e"
+            "209b9743b4e71efe6df56ceb14ed6ff4a358769f83c2396b01787565d3f4527a"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

@@ -36,10 +36,11 @@ const TILE_BORDER: u32 = DEFAULT_IRRADIANCE_TILE_BORDER;
 /// The animated direct deltas' (id 45) per-light memo: one entry per
 /// animated light holding its raw unit-radiance sub-blocks at their valid
 /// probes. Bump the version when the sub-block bake or the memo payload
-/// changes. Version 2: the payload keeps valid probes only.
+/// changes. Version 2: the payload keeps valid probes only. Version 3:
+/// affinity cells anchor to the world lattice.
 pub(crate) const ANIMATED_DIRECT_DELTA_SH_STAGE: DirectDeltaStage = DirectDeltaStage {
     id: "animated_direct_sh_delta_light",
-    version: 2,
+    version: 3,
 };
 
 /// Inputs for the animated direct-SH delta bake. The probe grid comes from the
@@ -528,7 +529,10 @@ mod tests {
 
     #[test]
     fn animated_spot_bakes_cube_indirect_and_policy_selected_direct_transport() {
-        let mut light = animated_light(DVec3::new(-1.5, 0.0, 0.0));
+        // Inside one affinity cell of the world lattice (cells split at 0 on
+        // every axis here), so a narrow +x cone leaves the cells above and
+        // beside it. A light on a cell edge would touch every cell.
+        let mut light = animated_light(DVec3::new(-1.5, -1.5, -1.5));
         light.light_type = LightType::Spot;
         light.falloff_range = 20.0;
         light.cone_angle_inner = Some(6.0_f32.to_radians());

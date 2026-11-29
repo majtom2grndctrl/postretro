@@ -133,7 +133,7 @@ fn record(inputs: &ProbeInputs<'_, '_>, dir: &Path) -> io::Result<PathBuf> {
     let probe_rays = ProbeRays::new();
     let probes: Vec<ProbeEntry> = (0..layout.probe_positions.len())
         .map(|probe| ProbeEntry {
-            key: ProbeSampleKey::of(ProbeRays::origin(&layout, probe)),
+            key: ProbeSampleKey::of(&layout, probe),
             valid: layout.validity[probe] != 0,
         })
         .collect();
@@ -152,6 +152,7 @@ fn record(inputs: &ProbeInputs<'_, '_>, dir: &Path) -> io::Result<PathBuf> {
     let baseline = Baseline {
         digest: geometry_digest(&ids),
         extent: extent(&triangles),
+        probe_spacing: inputs.config.probe_spacing,
         triangles,
         faces,
         patch_rays: patch_rays.per_patch() as u32,

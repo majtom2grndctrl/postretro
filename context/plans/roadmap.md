@@ -368,7 +368,7 @@ Today's stack, finished, plus grafts and bake-only artefacts from the RTX-lite e
 
 Cell partition and portal-walk cost, outside a numbered epic. The occluder-first partition is done: `context/plans/done/occluder-first-partition/`.
 
-- [ ] **Occluder classification fix** — the compiler's occluder classification, the partition step that decides which brushes become occluders. A prototype fix cut the showcase map's cells 5,244 → 2,584. Measured cell counts only; the frame-time effect, not yet measured, needs a windowed flythrough or the portal-walk benchmark (Epic 20). Not yet drafted.
+- [ ] **Occluder classification fix** — the compiler's occluder classification, the partition step that decides which brushes become occluders. A prototype fix cut the showcase map's cells 5,244 → 2,584. Measured cell counts only; the frame-time effect, not yet measured, needs a windowed flythrough or the portal-walk benchmark (Epic 20). Drafted: `drafts/occluder-tier-section-scoring/`.
 
 ---
 

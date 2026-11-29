@@ -193,6 +193,13 @@ impl PosedSolid {
     /// `RAY_EPSILON`. A lifted origin inside a posed brush hits at distance 0
     /// and reads black: the inside-brush rule. A posed face flush with a
     /// static one ties and leaves the static hit.
+    ///
+    /// Of posed hits at exactly the same `f32` distance, the smaller stable
+    /// triangle id wins, as in the static tracer, so the answer depends on
+    /// neither face nor side order. Once a hit is kept, face boxes and
+    /// triangles are tested up to the next `f32` past its distance, not to
+    /// the distance itself: a tie can cross in `f64` just past the kept
+    /// distance and still round to it.
     pub(crate) fn nearest_hit(&self, origin: Vec3, dir: Vec3, nearest: f32) -> Option<PosedHit> {
         let lifted = origin + dir * RAY_EPSILON;
         let (o, d) = (lifted.as_dvec3(), dir.as_dvec3());
@@ -209,19 +216,28 @@ impl PosedSolid {
         }
         let ray = TraceRay::new(lifted, dir);
         let mut best: Option<(f32, u32)> = None;
+        // Every crossing that rounds to the kept distance or nearer lies
+        // before the next `f32` up; never past `nearest`, which stays strict.
+        let bound = |best: Option<(f32, u32)>| best.map_or(nearest, |(kept, _)| kept.next_up());
         for face in &self.faces {
-            let bound = best.map_or(nearest, |(distance, _)| distance);
-            if !ray_may_touch_box(o, d, f64::from(bound), &face.bounds) {
+            if !ray_may_touch_box(o, d, f64::from(bound(best)), &face.bounds) {
                 continue;
             }
             for triangle in (face.first..face.end).step_by(3) {
-                let bound = best.map_or(nearest, |(distance, _)| distance);
                 let points = triangle_points(&self.geometry, triangle as usize);
-                if let Some(hit) = ray.hit(points, RAY_EPSILON, bound) {
-                    let distance = hit.t as f32;
-                    if distance < bound {
-                        best = Some((distance, triangle));
-                    }
+                let Some(hit) = ray.hit(points, RAY_EPSILON, bound(best)) else {
+                    continue;
+                };
+                let distance = hit.t as f32;
+                let keeps = distance < nearest
+                    && best.is_none_or(|(kept, holder)| {
+                        distance < kept
+                            || (distance == kept
+                                && self.geometry.triangle_id(triangle)
+                                    < self.geometry.triangle_id(holder))
+                    });
+                if keeps {
+                    best = Some((distance, triangle));
                 }
             }
         }
@@ -508,9 +524,10 @@ fn subtract_brush(polygon: Vec<DVec3>, normal: DVec3, brush: &PosedBrush) -> Vec
 /// Append one posed side's surviving pieces as one face of fans, each wound
 /// so its Newell normal is the side's outward normal: a ray from outside
 /// reads the patch's front. A side every other brush covers has no
-/// triangles, so no patch. Returns the face's corners as its stable
-/// identity reads them: each piece's emitted corners at `f32`, rotated to
-/// canonical order, pieces in emission order.
+/// triangles, so no patch. Each piece's corners are emitted at `f32` in
+/// canonical order and fanned from the first. Returns the face's corners as
+/// its stable identity reads them: those emitted corners, pieces in
+/// emission order.
 fn push_side(
     section: &mut GeometrySection,
     ranges: &mut Vec<FaceIndexRange>,
@@ -531,12 +548,17 @@ fn push_side(
         }
         let narrowed: Vec<[f32; 3]> = points.iter().copied().map(narrow).collect();
         let start = canonical_rotation(&narrowed);
-        identity_corners
-            .extend((0..narrowed.len()).map(|k| narrowed[(start + k) % narrowed.len()]));
+        let canonical: Vec<[f32; 3]> = (0..narrowed.len())
+            .map(|k| narrowed[(start + k) % narrowed.len()])
+            .collect();
+        identity_corners.extend_from_slice(&canonical);
+        // Fanned from the canonical first corner, as extraction fans a
+        // static face, so a fan ordinal names the same triangle whatever the
+        // side's corner order.
         let base = section.vertices.len() as u32;
-        for point in &points {
+        for &position in &canonical {
             section.vertices.push(Vertex::new(
-                point.as_vec3().to_array(),
+                position,
                 [0.0, 0.0],
                 normal,
                 [1.0, 0.0, 0.0],

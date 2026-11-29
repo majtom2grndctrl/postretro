@@ -45,7 +45,9 @@ const STAGE_ID: &str = "mover_probe_bounce";
 /// 12: a mid pose that encloses the probe classifies its own gathered
 /// state, zero bounce, like any other probe.
 /// 13: posed patch seeds key on each posed face's stable id.
-const STAGE_VERSION: u32 = 13;
+/// 14: posed sides fan from their canonical first corner, and a posed
+/// closest-hit tie breaks by stable triangle id.
+const STAGE_VERSION: u32 = 14;
 
 /// What a pose bakes: a terminus gathers every valid probe, a mid pose its
 /// mover's near-field domain. Folded into the key, so the two never share

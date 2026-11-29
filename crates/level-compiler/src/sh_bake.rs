@@ -577,6 +577,8 @@ mod sh_math_tests;
 #[cfg(test)]
 mod test_fixtures;
 #[cfg(test)]
+mod trace_locality_tests;
+#[cfg(test)]
 mod trace_tests;
 #[cfg(test)]
 mod volume_tests;

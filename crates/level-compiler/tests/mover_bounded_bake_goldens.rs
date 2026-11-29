@@ -44,6 +44,11 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// worker counts. The corrupt-high row now equals the two-door `high` row:
 /// the corrupted entry is the first `high` pose by key name, the new keys
 /// pick another pose, and serving that one pose from `low` moves no byte.
+/// Recaptured for the mover bounce memo's stage version 14 (posed sides fan
+/// from their canonical corner, posed ties break by stable id): the four
+/// build rows kept their digests, so no closet byte moved. The new keys
+/// name another first `high` pose, and serving that one from `low` moves the
+/// corrupt-high row.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
         ("closet", "low") => "d3f81dfa588372e3f5e4344b7a5e1da8aeed56249a207e06e007be9d7a394281",
@@ -55,7 +60,7 @@ fn golden(fixture: &str, fidelity: &str) -> &'static str {
             "19c269ea9587d9749227a1d74060477554aeb58a0425c60fef508ad0bae81cdb"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "19c269ea9587d9749227a1d74060477554aeb58a0425c60fef508ad0bae81cdb"
+            "6a5d6c3f0f0807629b8c9abf854a7a3d049b90d12e78a56236c31f74fd36c18e"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

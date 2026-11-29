@@ -209,3 +209,106 @@ pub(super) fn soft_point_light(origin: DVec3, light_size: f32) -> MapLight {
         area: None,
     }
 }
+
+/// xorshift64: deterministic, no dependency.
+pub(super) struct XorShift(pub(super) u64);
+
+impl XorShift {
+    pub(super) fn unit(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    pub(super) fn range(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + (hi - lo) * self.unit()
+    }
+
+    /// Log-uniform in `[10^lo, 10^hi]`.
+    pub(super) fn log_range(&mut self, lo: f32, hi: f32) -> f32 {
+        10f32.powf(self.range(lo, hi))
+    }
+
+    pub(super) fn index(&mut self, len: usize) -> usize {
+        ((self.unit() * len as f32) as usize).min(len - 1)
+    }
+
+    pub(super) fn sign(&mut self) -> f32 {
+        if self.unit() < 0.5 { -1.0 } else { 1.0 }
+    }
+
+    pub(super) fn unit_vec(&mut self) -> Vec3 {
+        loop {
+            let v = Vec3::new(
+                self.range(-1.0, 1.0),
+                self.range(-1.0, 1.0),
+                self.range(-1.0, 1.0),
+            );
+            let len = v.length();
+            if len > 0.1 && len <= 1.0 {
+                return v / len;
+            }
+        }
+    }
+}
+
+/// A horizontal quad at height `y` over `x0..x1` × `z0..z1`, facing up.
+pub(super) fn floor_face(
+    y: f64,
+    [x0, x1]: [f64; 2],
+    [z0, z1]: [f64; 2],
+    texture: &str,
+) -> crate::map_data::Face {
+    polygon_face(
+        vec![
+            DVec3::new(x0, y, z0),
+            DVec3::new(x0, y, z1),
+            DVec3::new(x1, y, z1),
+            DVec3::new(x1, y, z0),
+        ],
+        texture,
+    )
+}
+
+/// A planar convex polygon as a parsed brush face, facing the way its
+/// winding turns (Newell normal), from a side of its own.
+pub(super) fn polygon_face(vertices: Vec<DVec3>, texture: &str) -> crate::map_data::Face {
+    let newell: DVec3 = (1..vertices.len() - 1)
+        .map(|i| (vertices[i] - vertices[0]).cross(vertices[i + 1] - vertices[0]))
+        .sum();
+    let normal = newell.normalize();
+    crate::map_data::Face {
+        source_side: crate::geometry::SourceSideDigest::of_polygon(&vertices),
+        distance: normal.dot(vertices[0]),
+        normal,
+        vertices,
+        texture: texture.to_string(),
+        tex_projection: crate::map_data::TextureProjection::default(),
+        brush_index: 0,
+    }
+}
+
+/// `faces` extracted with each leaf holding the listed faces: leaf order is
+/// cell order, which the BVH primitive sort key folds.
+pub(super) fn extracted(
+    faces: &[crate::map_data::Face],
+    leaves: Vec<Vec<usize>>,
+) -> GeometryResult {
+    let tree = crate::partition::BspTree {
+        nodes: Vec::new(),
+        leaves: leaves
+            .into_iter()
+            .map(|face_indices| crate::partition::BspLeaf {
+                face_indices,
+                bounds: crate::partition::Aabb {
+                    min: glam::DVec3::splat(-20.0),
+                    max: glam::DVec3::splat(20.0),
+                },
+                is_solid: false,
+                defining_planes: Vec::new(),
+            })
+            .collect(),
+    };
+    crate::geometry::extract_geometry(faces, &tree, &std::collections::HashSet::new())
+}

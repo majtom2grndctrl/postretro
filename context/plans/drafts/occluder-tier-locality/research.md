@@ -69,7 +69,7 @@ A region wider than the cap takes its cap grid line (`CellSizeCap::splitter`, wi
 - **Why it works.** Each occluder's planes then split only the blocks the occluder touches, and the score runs on room-scale regions, where it was tuned. `kit_gallery_low`: 6,584 → 589 tests per pose with nothing else changed; its bake of id 51 fell from 363 s to under 3 s.
 - **Open-share guard.** The cap's guard wants over half the line's slice open. Raising it to 0.9 for the first rank keeps lines out of walls and rooms: hallway +39% → +14%, `kit_brutalist` +31% → +12%, e24 +52% → +7%. 0.97 gains nothing more.
 - **Width limit.** With no limit, grid first cuts room-scale fixtures and the predecessor's guards fail: all three `leak_tests` behind-the-wall rows (hidden space 18% walk-visible on the lintelled-doorway fixture, 45% at its worst pose), the retaining-wall row, `light_on_an_occluder_plane` and three cap pins. At 3 or 4 caps with the 0.9 guard and section counting, the suite's only moves are `cell_size_cap_adds_no_exterior_cell_in_the_void_around_the_world` (52 exterior cells against 26) and the byte-pinned `hinted_doorway` fixture. The limit costs nine points of summed gain.
-- **The limit is a scale boundary.** The behind-the-wall fixtures are about 2.7 caps wide. With the 0.9 guard and section counting the three `leak_tests` rows fail at limits of 1.5 and 2 caps and pass at 2.5, 3 and 4: a limit protects exactly the fixtures narrower than itself. A wider hall holding the same wall would leak the same way; on real maps that shows as the drawn-surface figures here, not as a failing row.
+- **The limit is a scale boundary.** The behind-the-wall fixtures are 2.5 caps wide inside, 2.61 with the slack around the world. With the 0.9 guard and section counting the three `leak_tests` rows fail at limits of 1.5 and 2 caps and pass at 2.5, 3 and 4. At 2.5 the root region is over the limit and the rows still pass, so the limit is not a clean test of fixture width; it is chosen by scale. A wider hall holding the same wall would leak the same way; on real maps that shows as the drawn-surface figures here, not as a failing row.
 - **The limit alone does not protect room maps.** At the 0.5 guard it is erratic: hallway is +39% with no limit, +14% at 2 caps, +67% at 3 and +62% at 4; `kit_brutalist` +31%, +35%, +33% and −4%. With the 0.9 guard and 3 caps hallway is flat. The two conditions work together.
 
 ## Cell grid
@@ -233,7 +233,7 @@ Thirteen maps, real bakes, baseline → chosen combination.
 - Doors closed. Every sweep ran with doors open, as the world-pose harness does.
 - The collapse's brush-order independence, and the five test rows its hook left unjudged.
 - Why `stress-warren-showcase` rises, what separates the street from a hall (§By map class), and the one new ray-miss pose.
-- `tint_study`, the other level that failed attempt 1: uncommitted in the first-game project, not in the set.
+- `tint_study`, the other level that failed attempt 1: uncommitted in the first-game project, not in the set. Under the width limit grid first never acts, so its attempt-1 rise (+8.9%) may stand.
 - τ other than 0.9 on the chosen combination; limits between 1 and 3 caps with the 0.9 guard measured only at 2, 3 and 4.
 - The harness's line-of-sight tests trace the cell locator, not the collision mesh.
 
@@ -277,19 +277,19 @@ Standing compiler tests this work can disturb: R4 (a pillar on tiles and a lamp 
 
 ## Pins
 
-Orderings the Acceptance rows cite. P1, P2 and P9 wait on owner rulings (review 1).
+Orderings the Acceptance rows cite. P1, P2 and P9 follow owner rulings after review 1.
 
 | Id | Scenario | Ordering | Expected outcome |
 |---|---|---|---|
-| P1 | A region exactly the width limit wide on a horizontal axis | Grid first's width test, before the occluder rank, on the region's extent | Owner ruling: the study took only regions wider than the limit |
-| P2 | A grid line whose slice is exactly the open share open | Grid first's open-share guard, before the occluder rank | Owner ruling: the study took only slices more than the share open |
+| P1 | A region exactly the width limit wide on a horizontal axis | Grid first's width test, before the occluder rank, on the region's extent | Strict (owner): no grid-first line; a hair wider takes one |
+| P2 | A grid line whose slice is exactly the open share open | Grid first's open-share guard, before the occluder rank | Strict (owner): not first; a hair over splits first |
 | P3 | A split inside one grid square whose merged open space runs grid line to grid line | The collapse's bound is read on the merged open space's extent, a difference of two grid-line coordinates | Undone at exactly one pitch; kept just over it |
 | P4 | A door edge plane with a solid jamb on one side | The door guard and the cap bound are read before any side with no open space is folded in | The door plane is kept |
 | P5 | Two stacked splits through open floor within one pitch | The lower split is judged first; its merge makes its parent's sides whole leaves | Both undone; one cell |
 | P6 | Sampled pairs that see each other in exactly the named share | The share is compared as at least | Undone; one pair fewer, kept |
 | P7 | Brush order or a door elsewhere changes the tree beneath a tier leaf, or the number of tier leaves before it | Each tier leaf's samples are drawn from its own region and open space, not from one stream in tree order | Same samples, same verdicts |
 | P8 | Two compiles in one process at once | Door planes reach the pass with the compile, not through shared state | Each compile's cells are as alone |
-| P9 | A root region over the width limit that holds the slack void | A grid line splits the root before the walls separate the void from the interior | Owner ruling: the study cut the void (52 exterior cells against 26) |
+| P9 | A root region over the width limit that holds the slack void | A grid line would split the root before the walls separate the void from the interior | Void kept whole (owner): exterior cells as with no cap. The study cut it (52 against 26) |
 | P10 | An empty grid square in a block that holds an occluder or lies in a shadow | Occluder, prism and door ranks split inside a block before the last-rank cap | With grid first alone it is cut; only squares of a block nothing reaches stay whole |
 | P11 | The hall at half the pitch | The least-piece guard and the collapse's bound read the pitch, not a metre constant | A third-pitch end piece is its own cell; no merge passes half the pitch |
 
@@ -300,3 +300,4 @@ Orderings the Acceptance rows cite. P1, P2 and P9 wait on owner rulings (review 
 - **Owner, 2026-11-29, on the cap's units.** The cap should not be a Quake number in metres inside a shared stage. Agreed shape: engine ceiling in metres, front end supplies the aligned pitch, mindful of the rounding direction (§Cell grid).
 - **Applied to the brief.** The collapse stays as a phase. The width limit stays at 3 caps, restated as the scale boundary it is. The street is reported, not gated. Reporting is by map class with a drawn-surface ceiling. The bake-gap pair moves to the first slice of the build, and a row holds the id-51 bake to no tripped walk.
 - **Detail review 1, 2026-11-29.** Three lenses (premise, rows, subtract). Rows applied: pins P3–P8, P10, P11; Acceptance rows and completions citing them. Owner items held: the void row under grid first (P9), the width-limit and open-share boundaries (P1, P2), the width-limit fixtures measured 2.5 caps wide (2.61 with slack), not 2.7, `tint_study`, the classifier accessor section counting adds, the drawn-surface ceiling's reading and its missing lake figures, pin R6's scope, and Path wording in two Decisions.
+- **Owner, 2026-11-29, after review 1.** Grid first leaves the void whole. The width limit stays 3 pitches, restated by authoring scale. Width and open-share comparisons are strict, as measured. `tint_study` is measured, with a room-scale tiled-shell row. The classifier gains one accessor. Drawn surface is read per map against its before build, with a 5% floor, on world-pose metrics.

@@ -1,18 +1,11 @@
 // The re-trace test: which recorded rays an edit can reach, and re-evaluating the rest.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality) · §Ray traversal
 
-use std::collections::HashSet;
-
-use bvh::aabb::{Aabb, Bounded, IntersectsAabb};
-use bvh::bounding_hierarchy::BHShape;
-use bvh::bvh::Bvh;
 use glam::Vec3;
-use nalgebra::Point3;
 
-use super::record::{RayRecord, TriangleBox};
+use super::record::RayRecord;
+pub(crate) use crate::reach_geometry::ChangedTriangles;
 use super::resolve::{Resolution, TriangleResolver};
-use crate::geometry::StableTriangleId;
-use crate::ray_traversal::{TraceRay, box_pad, pad_box};
 use crate::sh_bake::{Hit, RaytracingCtx, lifted_origin, rehit};
 
 /// Why a ray re-traces instead of re-evaluating its record.
@@ -58,105 +51,6 @@ impl RetraceReason {
             Self::NotRehit => "resolved triangle not re-hit",
             Self::Crossing => "segment crosses changed geometry",
         }
-    }
-}
-
-/// The triangles an edit changed: every triangle of the baseline or the
-/// current geometry whose [`StableTriangleId`] the other lacks, each box
-/// padded as the bake tree pads its boxes. A triangle that keeps its id
-/// keeps its corners in canonical order, so the set difference is the whole
-/// change.
-pub(crate) struct ChangedTriangles {
-    boxes: Vec<PaddedBox>,
-    bvh: Bvh<f32, 3>,
-    /// Index-buffer offsets of the current triangles the baseline lacks,
-    /// ascending.
-    added: Vec<u32>,
-    removed: usize,
-    pad: f32,
-    /// The union of every changed triangle's padded box.
-    region: Option<Aabb<f32, 3>>,
-}
-
-impl ChangedTriangles {
-    /// The change from `baseline` to `current`. The pad is the bake tree's
-    /// (τ plus one `f32` ulp of the extent, `ray_traversal::box_pad`), at the
-    /// larger of the two geometries' extents.
-    pub(crate) fn between(baseline: &[TriangleBox], current: &[TriangleBox], extent: f32) -> Self {
-        let old: HashSet<StableTriangleId> = baseline.iter().map(|t| t.id).collect();
-        let new: HashSet<StableTriangleId> = current.iter().map(|t| t.id).collect();
-        let pad = box_pad(extent);
-        let removed: Vec<&TriangleBox> = baseline.iter().filter(|t| !new.contains(&t.id)).collect();
-        let added: Vec<&TriangleBox> = current.iter().filter(|t| !old.contains(&t.id)).collect();
-        let mut boxes: Vec<PaddedBox> = removed
-            .iter()
-            .chain(&added)
-            .map(|t| {
-                let (min, max) = pad_box(t.min, t.max, pad);
-                PaddedBox {
-                    min,
-                    max,
-                    node_index: 0,
-                }
-            })
-            .collect();
-        let bvh = Bvh::build(&mut boxes);
-        let region = boxes.iter().map(Bounded::aabb).reduce(|a, b| a.join(&b));
-        Self {
-            boxes,
-            bvh,
-            added: {
-                let mut offsets: Vec<u32> = added.iter().map(|t| t.offset).collect();
-                offsets.sort_unstable();
-                offsets
-            },
-            removed: removed.len(),
-            pad,
-            region,
-        }
-    }
-
-    pub(crate) fn added(&self) -> usize {
-        self.added.len()
-    }
-
-    pub(crate) fn removed(&self) -> usize {
-        self.removed
-    }
-
-    pub(crate) fn pad(&self) -> f32 {
-        self.pad
-    }
-
-    /// Whether the current triangle at index-buffer offset `triangle` is one
-    /// the baseline lacks.
-    pub(crate) fn is_added(&self, triangle: u32) -> bool {
-        self.added.binary_search(&triangle).is_ok()
-    }
-
-    /// Whether the traced ray from `origin` (already lifted) along `dir`
-    /// meets, at or before `bound`, the one box around every changed
-    /// triangle: the coarse edit box research's crossing count used, for
-    /// comparison with [`Self::crosses`]. False when nothing changed.
-    pub(crate) fn crosses_region(&self, origin: Vec3, dir: Vec3, bound: f32) -> bool {
-        self.region.as_ref().is_some_and(|region| {
-            TraceRay::new(origin, dir)
-                .query(bound)
-                .intersects_aabb(region)
-        })
-    }
-
-    /// Whether the traced ray from `origin` (already lifted) along `dir`
-    /// can meet a changed triangle at or before `bound`: the traversal's own
-    /// box query, bounded there, accepts a changed triangle's padded box.
-    /// The query keeps every box a hit at `bound` or nearer lies in, tied
-    /// hits included, so a ray this rejects keeps its recorded answer.
-    pub(crate) fn crosses(&self, origin: Vec3, dir: Vec3, bound: f32) -> bool {
-        if self.boxes.is_empty() {
-            return false;
-        }
-        let query = TraceRay::new(origin, dir).query(bound);
-        !self.bvh.traverse(&query, &self.boxes).is_empty()
     }
 }
 
@@ -218,28 +112,3 @@ pub(crate) fn judge(
     Ok(answer)
 }
 
-/// A changed triangle's padded box, as a shape the box tree holds.
-struct PaddedBox {
-    min: [f32; 3],
-    max: [f32; 3],
-    node_index: usize,
-}
-
-impl Bounded<f32, 3> for PaddedBox {
-    fn aabb(&self) -> Aabb<f32, 3> {
-        Aabb::with_bounds(
-            Point3::new(self.min[0], self.min[1], self.min[2]),
-            Point3::new(self.max[0], self.max[1], self.max[2]),
-        )
-    }
-}
-
-impl BHShape<f32, 3> for PaddedBox {
-    fn set_bh_node_index(&mut self, index: usize) {
-        self.node_index = index;
-    }
-
-    fn bh_node_index(&self) -> usize {
-        self.node_index
-    }
-}

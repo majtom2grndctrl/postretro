@@ -32,6 +32,9 @@ pub(crate) struct PartitionWindow {
     /// outside tests. Skips leave bytes unchanged, so no key holds this.
     #[cfg(test)]
     pub(crate) exact_skips: lightmap_layer::ExactSkips,
+    /// Records every texel each chart walk re-traced.
+    #[cfg(test)]
+    pub(crate) retrace_probe: Option<RetraceProbe>,
 }
 
 impl Default for PartitionWindow {
@@ -50,6 +53,8 @@ impl Default for PartitionWindow {
             ignore_embedded_emitters: false,
             #[cfg(test)]
             exact_skips: lightmap_layer::ExactSkips::ON,
+            #[cfg(test)]
+            retrace_probe: None,
         }
     }
 }
@@ -89,4 +94,33 @@ pub(crate) struct PartitionHooks {
     pub(crate) before_get: Option<PartitionIoHook>,
     pub(crate) before_put: Option<PartitionIoHook>,
     pub(crate) in_consume: Option<ConsumeHook>,
+}
+
+/// Test observer of the texels the chart walks re-traced: (light source
+/// index, chart face index, chart-interior texel index), in any order.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub(crate) struct RetraceProbe {
+    texels: std::sync::Arc<std::sync::Mutex<Vec<(usize, usize, u32)>>>,
+}
+
+#[cfg(test)]
+impl RetraceProbe {
+    pub(crate) fn record(&self, light: usize, chart: usize, locals: &[u32]) {
+        self.texels
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .extend(locals.iter().map(|&local| (light, chart, local)));
+    }
+
+    /// Every recorded texel, sorted.
+    pub(crate) fn texels(&self) -> Vec<(usize, usize, u32)> {
+        let mut texels = self
+            .texels
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        texels.sort_unstable();
+        texels
+    }
 }

@@ -152,48 +152,4 @@ pub(crate) fn geometry_digest(triangles: &[StableTriangleId]) -> [u8; 32] {
     *hasher.finalize().as_bytes()
 }
 
-/// Every triangle of `geometry` with its stable identity and its exact
-/// `f32` box, in index-buffer order.
-pub(crate) fn triangle_boxes(geometry: &GeometryResult) -> Vec<TriangleBox> {
-    let section = &geometry.geometry;
-    let mut out = Vec::with_capacity(section.indices.len() / 3);
-    for (face, range) in geometry.face_index_ranges.iter().enumerate() {
-        let id = geometry.face_id(face);
-        for (ordinal, tri) in (range.index_offset..range.index_offset + range.index_count)
-            .step_by(3)
-            .enumerate()
-        {
-            let corners = crate::ray_traversal::triangle_points(geometry, tri as usize);
-            let min = corners[0].min(corners[1]).min(corners[2]).to_array();
-            let max = corners[0].max(corners[1]).max(corners[2]).to_array();
-            out.push(TriangleBox {
-                id: StableTriangleId {
-                    face: id,
-                    ordinal: ordinal as u32,
-                },
-                offset: tri,
-                min,
-                max,
-            });
-        }
-    }
-    out
-}
-
-/// One triangle's identity, index-buffer offset and exact box.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct TriangleBox {
-    pub(crate) id: StableTriangleId,
-    pub(crate) offset: u32,
-    pub(crate) min: [f32; 3],
-    pub(crate) max: [f32; 3],
-}
-
-/// The largest coordinate magnitude over `boxes`: the extent the bake
-/// tree's box pad reads (`ray_traversal::box_pad`).
-pub(crate) fn extent(boxes: &[TriangleBox]) -> f32 {
-    boxes
-        .iter()
-        .flat_map(|b| b.min.iter().chain(&b.max))
-        .fold(0.0f32, |extent, &c| extent.max(c.abs()))
-}
+pub(crate) use crate::reach_geometry::{TriangleBox, extent, triangle_boxes};

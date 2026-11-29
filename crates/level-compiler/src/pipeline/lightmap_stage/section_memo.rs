@@ -16,8 +16,8 @@ pub(super) struct SectionMemo {
     pub(super) cached: Option<(LightmapSection, TexelStepReport)>,
 }
 
-/// Key the section memo, read and validate it unless a bypass applies, log
-/// the outcome, and on a hit mark every partition it summarizes used.
+/// Key the section memo, read and validate it unless a bypass applies, and
+/// log the outcome.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_section_memo(
     stage_cache: Option<&StageCache>,
@@ -83,7 +83,7 @@ pub(super) fn resolve_section_memo(
             }
         });
     let compose_lightmap = cached_section.is_none();
-    if let Some(cache) = stage_cache {
+    if stage_cache.is_some() {
         let outcome = if bypass_reads {
             "bypassed (reach verify)"
         } else if bypass_section_memos {
@@ -93,18 +93,10 @@ pub(super) fn resolve_section_memo(
         } else {
             "hit"
         };
+        // On a hit the memo stands in for every partition it summarizes;
+        // the stage's settle keeps them, and each light's directory, for the
+        // next light edit's recompose.
         log::info!("[cache] lightmap_section {outcome}");
-        if !compose_lightmap {
-            // The memo stands in for every partition it summarizes; the next
-            // prune must keep them as the recompose fallback for a light edit.
-            for hash in layer_hashes(layer_prefixes, prepared.layer_count) {
-                cache.mark_used(&CacheKey::new(
-                    "lightmap_layer",
-                    lightmap_layer::LAYER_FORMAT_VERSION,
-                    &hash,
-                ));
-            }
-        }
     }
     SectionMemo {
         key: section_key,

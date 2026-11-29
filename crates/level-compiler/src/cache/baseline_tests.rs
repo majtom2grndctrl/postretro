@@ -300,3 +300,85 @@ fn map_identity_is_the_input_file_name_not_its_path() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Marking an identified entry used without reading it: a present entry is
+/// counted in this build's use set and becomes its identity's nearest
+/// baseline, as a hit would; a missing one is reported absent and left
+/// alone. Neither rewrites the entry's file.
+#[test]
+fn mark_used_identified_files_a_present_entry_as_used_and_nearest() {
+    let dir = fresh_temp_dir("mark_used_identified");
+    let writer = StageCache::new(&dir).unwrap();
+    let identity = light(1, EPOCH);
+    let a = content_key(1, b"A");
+    let b = content_key(1, b"B");
+    writer.put_identified(&a, &identity, b"A");
+    writer.put_identified(&b, &identity, b"B");
+    drop(writer);
+    let a_bytes = fs::read(entry_file(&dir, &a)).unwrap();
+
+    let cache = StageCache::new(&dir).unwrap();
+    assert!(cache.test_live_entry_names().is_empty());
+    assert!(cache.mark_used_identified(&a, &identity), "A is present");
+    assert!(
+        cache.test_live_entry_names().contains(&a.as_filename()),
+        "A counts as this build's use"
+    );
+    assert_eq!(
+        cache.find_baseline(&identity, decode_any).unwrap().value,
+        b"A",
+        "marking A makes it the nearest baseline, as a hit would"
+    );
+    assert_eq!(fs::read(entry_file(&dir, &a)).unwrap(), a_bytes, "A untouched");
+
+    let missing = content_key(1, b"never written");
+    assert!(!cache.mark_used_identified(&missing, &identity));
+    assert!(!cache.test_live_entry_names().contains(&missing.as_filename()));
+    assert!(!entry_file(&dir, &missing).exists(), "a missing entry stays missing");
+    assert_eq!(
+        cache.find_baseline(&identity, decode_any).unwrap().value,
+        b"A",
+        "a missing entry never becomes the nearest baseline"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A baseline-only read validates like a get but is never this build's use
+/// and never makes the entry nearest; the entry's file is not rewritten. A
+/// corrupt entry reads as `None`.
+#[test]
+fn read_baseline_entry_records_no_use_and_mutates_nothing() {
+    let dir = fresh_temp_dir("read_baseline_entry");
+    let writer = StageCache::new(&dir).unwrap();
+    let identity = light(1, EPOCH);
+    let a = content_key(1, b"A");
+    let b = content_key(1, b"B");
+    writer.put_identified(&a, &identity, b"A");
+    writer.put_identified(&b, &identity, b"B");
+    drop(writer);
+    let a_bytes = fs::read(entry_file(&dir, &a)).unwrap();
+
+    let cache = StageCache::new(&dir).unwrap();
+    assert_eq!(cache.read_baseline_entry(&a), Some(b"A".to_vec()));
+    assert!(
+        cache.test_live_entry_names().is_empty(),
+        "a baseline read is never this build's use"
+    );
+    assert_eq!(
+        cache.find_baseline(&identity, decode_any).unwrap().value,
+        b"B",
+        "a baseline read does not make its entry nearest"
+    );
+    assert_eq!(fs::read(entry_file(&dir, &a)).unwrap(), a_bytes, "A untouched");
+
+    let mut corrupt = a_bytes.clone();
+    let last = corrupt.len() - 1;
+    corrupt[last] ^= 0xff;
+    fs::write(entry_file(&dir, &a), &corrupt).unwrap();
+    assert_eq!(cache.read_baseline_entry(&a), None, "a corrupt entry never serves");
+    assert_eq!(
+        cache.read_baseline_entry(&content_key(1, b"never written")),
+        None
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

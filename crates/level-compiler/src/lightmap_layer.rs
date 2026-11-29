@@ -7,26 +7,43 @@ use crate::lightmap_bake::{BlockLayout, Chart};
 
 mod cache_keys;
 mod chart_cull;
+mod chart_records;
 mod chart_walk;
 mod fold;
 mod influence;
+mod light_directory;
+mod light_keys;
 mod partition;
 mod reach_walk;
 #[cfg(test)]
 mod reference_bake;
 mod shaft_cull;
+mod texel_diff;
 #[cfg(test)]
 mod skip_stats;
 
 pub(crate) use cache_keys::atlas_layout_fingerprint;
 pub use cache_keys::{
-    LayerKeyContext, layer_input_hash, section_input_hash, validate_cached_lightmap_section,
-    validate_layer_partition,
+    section_input_hash, validate_cached_lightmap_section, validate_layer_partition,
 };
 pub(crate) use chart_cull::{ExactSkips, chart_may_cover, exact_texel_local};
 #[cfg(test)]
 pub(crate) use chart_walk::bake_light_layer_chart_controlled;
-pub(crate) use chart_walk::{bake_light_layer_chart_reached, for_each_light_layer_chart_texel};
+#[cfg(test)]
+pub(crate) use chart_records::chart_frame_digest;
+pub(crate) use chart_records::{
+    ChartRecords, StoredChart, assemble_layer, chart_tile_count, decode_partition,
+    encode_partition, records_fit,
+};
+pub(crate) use light_directory::{DirectoryPartition, LightDirectory};
+pub(crate) use light_keys::{
+    LightKeys, directory_identity, light_identities, partition_cache_key,
+};
+pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
+#[cfg(test)]
+pub(crate) use light_keys::{test_partition_key, test_stored_layer};
+pub(crate) use chart_walk::{bake_chart_records, for_each_light_layer_chart_texel};
+pub(crate) use texel_diff::ChartBaseline;
 #[cfg(test)]
 pub(crate) use chart_walk::{
     bake_light_layer_chart_without_clip_prepass, visit_light_chart_coverage_controlled,
@@ -40,6 +57,7 @@ pub(crate) use influence::{chart_texel_bounds, light_may_reach};
 pub(crate) use partition::CoveredChartTexel;
 #[cfg(test)]
 use partition::LAYER_HEADER_BYTES;
+#[cfg(test)]
 use partition::bake_sparse_layer_texel;
 pub use partition::{LayerTexel, LightmapLayer};
 pub(crate) use reach_walk::{ReachMismatchSlot, ReachTally, ReachWalk};
@@ -88,7 +106,13 @@ pub(crate) use skip_stats::{ChartTally, ReachPhase, SkipStats};
 ///
 /// v14: a chart may be stored transposed, so a texel's atlas index maps to
 /// the chart through its placement's orientation.
-pub const LAYER_FORMAT_VERSION: u32 = 14;
+///
+/// v15: partitions hold chart-relative records (chart id, frame, tile
+/// verdicts, chart-interior texels) for every texel the light reaches at
+/// some colour, keyed by the light's geometric fields, its reach geometry by
+/// stable triangle id and the charts' frames, never placement, intensity or
+/// colour; a per-light `"lightmap_light"` directory names them.
+pub const LAYER_FORMAT_VERSION: u32 = 15;
 
 /// Bump when the composite/dilate/`encode_section` pipeline, the memo entry's
 /// layout or `LightmapSection::to_bytes` serialization changes. Folded into the
@@ -141,5 +165,7 @@ pub fn atlas_layer_count(atlas: &SharedAtlas<'_>) -> u32 {
         .unwrap_or(1)
 }
 
+#[cfg(test)]
+mod record_tests;
 #[cfg(test)]
 mod tests;

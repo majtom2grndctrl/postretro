@@ -1,8 +1,11 @@
 // Per-light partition payload: the sparse texel record and its cache codec.
 // See: context/lib/build_pipeline.md §Build Cache
 
+#[cfg(test)]
 use crate::lightmap_bake::light_texel_contribution_and_visibility_with;
+#[cfg(test)]
 use crate::map_data::MapLight;
+#[cfg(test)]
 use crate::texel_footprint::TexelSite;
 
 /// One analytically reached atlas texel from a single light.
@@ -28,6 +31,7 @@ pub struct LayerTexel {
 /// direct term at `site`, and its raw value is the record. The chart walk
 /// records every texel through here, so the sparse-writer tests pin the
 /// production step.
+#[cfg(test)]
 pub(super) fn bake_sparse_layer_texel(
     idx: u32,
     light: &MapLight,

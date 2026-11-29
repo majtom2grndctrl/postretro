@@ -19,6 +19,7 @@ A branch build of `prl-build` with `PR_EXP_SWEEP=<dir>` set compiles a map as fa
 | `PR_EXP_COLLAPSE_TAU=<t>` | Post-pass: a tier node whose children are both tier leaves is undone when at least `t` of sampled point pairs across its plane see each other. Door planes stay. `PR_EXP_COLLAPSE_CAP_M` bounds the merged open space (default the cap; 0 = none). |
 | `PR_EXP_MERGE_TAU=<t>` | Sweep-side only: merges runtime cells across portals on the same test, ignoring the tier tree, and joins coplanar portals between two merged cells into one hull. An upper-bound model, not a shippable partition: cells stop being convex-contained. `PR_EXP_MERGE_CAP_M` as above. |
 | `PR_EXP_CAP_M=<m>` | Cell-size cap (0 = no cap lines). |
+| `PR_EXP_SUBSTRATE=1` | After the sweep, runs the real id-51 and id-46 bakes on the partition and appends a row to `substrate.tsv`. Slow on a partition with many cells in view: the baseline id-51 bake of `kit_gallery_low` took 363 s. |
 | `PR_EXP_PEEL=1` | A plane whose slice leaves no interior opening splits first. |
 | `PR_EXP_SPLIT`, `PR_EXP_IMBALANCE`, `PR_EXP_CROSS` | The score's spanning, balance and slice-credit weights (8, 1, 64). |
 | `PR_EXP_SNAP_K=<k>` | Runtime: coarsens the walk's screen-rect snap grid by `k`. |
@@ -45,6 +46,14 @@ Nine from `content/dev/maps` (occlusion-test, campaign-test, stress-warren-showc
 ## `summary.tsv` columns
 
 map, variant, interior cells, runtime portals, poses, poses skipped, portal tests summed, tests per pose (mean, p50, p95, max), poses over 5,000 tests, poses over 14,000 (the step cap), accepted portals, reached cells, frustum-kept triangles in reached cells, surface samples in reached cells (whole-cell residency demand), mean walk µs (this container, `profiling` profile), merge note, samples in reached cells' 26 m blocks that meet the frustum (residency demand if blocks were cut on a grid), cell expansions, rays cast, rays missed into a drawn cell, poses with such a miss, rays missed into a faceless cell, samples in reached cells inside the frustum (drawn surface), sample count.
+
+## `substrate.tsv` columns
+
+map, variant, fixed positions, positions in interior cells, interior cell horizontal extent (p50, p95, max, m), cells wider than the cap, position pairs sharing a cell, of those in line of sight, positions inside each position's id-51 set at lead 0, 16 and 32 m (summed), surface samples in those sets (three leads), position pairs in line of sight, of those where the other position's cell is not in the lead-0 set, id-51 entries, id-51 bake seconds, id-46 graded pairs, id-46 bake seconds, position pairs within 30 m, of those with a graded id-46 record or sharing a cell, pairs within 30 m out of line of sight, of those graded, mean graded horizon (m). `substrate.py <dir> base [variants]` prints the comparison. `summary.tsv` is `res4` of the session (20 maps); `substrate.tsv` is 13 of them.
+
+## Compiler tests under the switches
+
+`prl-build`'s tests matching `occluder runtime_cells brush_bsp cell_cap door portals` (215), run with the switches in the environment. Default: the three `section_scoring_tests` rows fail, as they need section counting. `PR_EXP_COUNT=section`: only the byte-pinned `hinted_doorway` fixture. Cap-first with the 0.9 open guard and no span limit: three cap pins, the retaining-wall row, `light_on_an_occluder_plane` and all three `leak_tests` behind-the-wall rows fail (hidden space 18% walk-visible on the lintelled-doorway fixture). The same with `PR_EXP_CAP_FIRST_SPAN=3` or `4` and section counting: only `cell_size_cap_adds_no_exterior_cell_in_the_void_around_the_world` and the `hinted_doorway` bytes. The collapse post-pass sits in `pipeline.rs`, outside what these tests build.
 
 ## Limits
 

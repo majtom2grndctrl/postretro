@@ -13,7 +13,7 @@ Derivation behind `index.md`. Compiler, visibility and loader source read at 3cc
 
 ### Maps
 
-Nine from `content/dev/maps`: occlusion-test, campaign-test, stress-warren-showcase, stress-warren-crates, stress-env-volumes, mover-setpiece, e24-environment-test, stress-street, stress-warren-hallway-inspection. Eleven first-game levels at that project's commit 8a0ee10: showcase, kit_brutalist, mechanisms, signal_trial, shine_study, kit_gallery_low, _mid, _tall, _doors, _mech, _sky. The kit galleries are generated prefab halls, one sealed room each; `kit_gallery_low` is 770 × 114 × 40 m. Attempt 1's `tint_study` was uncommitted there and is not in the set. The substrate runs cover thirteen of the twenty (`substrate.tsv`).
+Nine from `content/dev/maps`: occlusion-test, campaign-test, stress-warren-showcase, stress-warren-crates, stress-env-volumes, mover-setpiece, e24-environment-test, stress-street, stress-warren-hallway-inspection. Eleven first-game levels at that project's commit 8a0ee10: showcase, kit_brutalist, mechanisms, signal_trial, shine_study, kit_gallery_low, _mid, _tall, _doors, _mech, _sky. The kit galleries are generated prefab halls, one sealed room each; `kit_gallery_low` is 770 × 114 × 40 m. Attempt 1's `tint_study` was uncommitted there and is not in the set. The substrate runs cover thirteen of the twenty (`substrate.tsv`). `reflection-lake-test` was swept afterwards and belongs in the set a build measures (§The lake fixture).
 
 ## Walk work
 
@@ -69,6 +69,7 @@ A region wider than the cap takes its cap grid line (`CellSizeCap::splitter`, wi
 - **Why it works.** Each occluder's planes then split only the blocks the occluder touches, and the score runs on room-scale regions, where it was tuned. `kit_gallery_low`: 6,584 → 589 tests per pose with nothing else changed; its bake of id 51 fell from 363 s to under 3 s.
 - **Open-share guard.** The cap's guard wants over half the line's slice open. Raising it to 0.9 for the first rank keeps lines out of walls and rooms: hallway +39% → +14%, `kit_brutalist` +31% → +12%, e24 +52% → +7%. 0.97 gains nothing more.
 - **Width limit.** With no limit, grid first cuts room-scale fixtures and the predecessor's guards fail: all three `leak_tests` behind-the-wall rows (hidden space 18% walk-visible on the lintelled-doorway fixture, 45% at its worst pose), the retaining-wall row, `light_on_an_occluder_plane` and three cap pins. At 3 or 4 caps with the 0.9 guard and section counting, the suite's only moves are `cell_size_cap_adds_no_exterior_cell_in_the_void_around_the_world` (52 exterior cells against 26) and the byte-pinned `hinted_doorway` fixture. The limit costs nine points of summed gain.
+- **The limit is a scale boundary.** The behind-the-wall fixtures are about 2.7 caps wide. With the 0.9 guard and section counting the three `leak_tests` rows fail at limits of 1.5 and 2 caps and pass at 2.5, 3 and 4: a limit protects exactly the fixtures narrower than itself. A wider hall holding the same wall would leak the same way; on real maps that shows as the drawn-surface figures here, not as a failing row.
 - **The limit alone does not protect room maps.** At the 0.5 guard it is erratic: hallway is +39% with no limit, +14% at 2 caps, +67% at 3 and +62% at 4; `kit_brutalist` +31%, +35%, +33% and −4%. With the 0.9 guard and 3 caps hallway is flat. The two conditions work together.
 
 ## Section counting under grid first
@@ -171,7 +172,7 @@ Tried as the discriminator (`PR_EXP_CAP_FIRST_CLEAR=1`): a grid line splits firs
 | Chosen in the brief (3 caps) | 86 | 202 | −55% | +2.9% |
 | Crosses none + section + collapse | 125 | 301 | −33% | +1.3% |
 
-The lake sides with the galleries: grid first helps, the width limit costs (the hall is under four caps wide, so three lines qualify), and crosses-none is weakest. Of the vista-scale maps, only `stress-street` loses to grid first. The street's open space is lanes between rows of buildings; the lake's and the galleries' is one room with objects standing in it.
+The lake sides with the galleries: grid first helps, the width limit costs (the hall is under four caps wide, so three lines qualify; at 2 caps it is 171 tests a pose, −62%), and crosses-none is weakest. Of the vista-scale maps, only `stress-street` loses to grid first. The street's open space is lanes between rows of buildings; the lake's and the galleries' is one room with objects standing in it.
 
 ## Substrate
 
@@ -253,3 +254,9 @@ Count the section once, not each member. Per-member counting leaves a plane alon
 ### Predecessor rows that bind
 
 Standing compiler tests this work can disturb: R4 (a pillar on tiles and a lamp on a facade add no portal), R6 (brush order changes no classification), R13, R23 and R26 (strip facades bound cells), R8 and R17 (a door in an exempt wall), R27 and R29 (hinted fixtures), and the rule that an exempt brush leaves a room's cells and portals as without it.
+
+## Review record
+
+- **Direction review, fresh reader, 2026-11-29: *Reshape (narrow)*.** It split the results by map class (§By map class), found the street loss, and proposed dropping the collapse to a follow-up, leaving the width limit open, three answers before promotion (the street, `tint_study`, one bake-gap pair) and a drawn-surface ceiling.
+- **Owner, 2026-11-29.** The prefab halls are the first maps that stand for a large exterior vista, so capacity there counts. `stress-street` is an experimental stress case, like occlusion-test's pillars, not a gate. Build more right faster: the full shape in strides.
+- **Applied to the brief.** The collapse stays as a phase. The width limit stays at 3 caps, restated as the scale boundary it is. The street is reported, not gated. Reporting is by map class with a drawn-surface ceiling. The bake-gap pair moves to the first slice of the build, and a row holds the id-51 bake to no tripped walk.

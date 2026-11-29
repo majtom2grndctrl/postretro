@@ -196,7 +196,9 @@ pub(crate) fn cut_map_key_bytes(cut_parents: &[CutParent]) -> Vec<u8> {
 
 /// Replace each cut face in `geometry` and `charts` with its sub-faces, at
 /// its own slot, in window order. Every face owns its vertices afterwards;
-/// uncut faces keep their triangles and attributes. A no-op without cuts.
+/// uncut faces keep their triangles, attributes and stable id, and each
+/// sub-face takes its parent's id with its rank ([`crate::geometry::StableFaceId::sub_face`]).
+/// A no-op without cuts.
 pub(crate) fn apply_face_cuts(
     geometry: &mut GeometryResult,
     charts: &mut Vec<Chart>,
@@ -214,6 +216,7 @@ pub(crate) fn apply_face_cuts(
     let mut indices: Vec<u32> = Vec::with_capacity(section.indices.len());
     let mut faces = Vec::with_capacity(face_count + cuts.len());
     let mut ranges = Vec::with_capacity(face_count + cuts.len());
+    let mut face_ids = Vec::with_capacity(face_count + cuts.len());
     let mut new_charts = Vec::with_capacity(charts.len() + cuts.len());
     let mut face_remap = Vec::with_capacity(face_count);
     let mut cut_parents = Vec::with_capacity(cuts.len());
@@ -252,6 +255,7 @@ pub(crate) fn apply_face_cuts(
                     index_offset,
                     index_count: face_indices.len() as u32,
                 });
+                face_ids.push(geometry.face_id(face));
                 new_charts.push(chart.clone());
             }
             Some(cut) => {
@@ -263,6 +267,9 @@ pub(crate) fn apply_face_cuts(
                     if clipped.len() < 3 {
                         continue;
                     }
+                    // A sub-face is named by its parent and its rank among
+                    // the pieces emitted, so it needs no index of its own.
+                    face_ids.push(geometry.face_id(face).sub_face(own.len() as u32));
                     own.push([
                         cut.u_lines[piece[0]]..cut.u_lines[piece[0] + 1],
                         cut.v_lines[piece[1]]..cut.v_lines[piece[1] + 1],
@@ -297,6 +304,7 @@ pub(crate) fn apply_face_cuts(
     geometry.geometry.indices = indices;
     geometry.geometry.faces = faces;
     geometry.face_index_ranges = ranges;
+    geometry.face_ids = face_ids;
     *charts = new_charts;
     CutFaces {
         face_remap,

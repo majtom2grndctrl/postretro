@@ -59,6 +59,7 @@ fn geometry() -> GeometryResult {
             index_offset: 0,
             index_count: 3,
         }],
+        face_ids: Vec::new(),
     }
 }
 

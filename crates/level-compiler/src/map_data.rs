@@ -65,6 +65,10 @@ pub struct Face {
     /// in the same leaf, the lower index wins. Also feeds the reflection-probe
     /// face-to-brush table (`geometry::extract_geometry_with_brushes`).
     pub brush_index: usize,
+    /// The source brush side's polygon as stable identity reads it: every
+    /// fragment of one side carries the same digest, whatever brush or side
+    /// index it came from (`geometry::StableFaceId`).
+    pub source_side: crate::geometry::SourceSideDigest,
 }
 
 /// A convex brush volume defined by its bounding half-planes.

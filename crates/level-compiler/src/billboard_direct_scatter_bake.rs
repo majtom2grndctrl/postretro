@@ -728,6 +728,7 @@ mod tests {
                 index_offset: 0,
                 index_count: 3,
             }],
+            face_ids: Vec::new(),
         }
     }
 
@@ -1163,6 +1164,7 @@ mod tests {
                     index_count: 3,
                 })
                 .collect(),
+            face_ids: Vec::new(),
         }
     }
 

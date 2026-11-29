@@ -351,17 +351,20 @@ fn warm_id_34_equals_cold_after_every_edit_over_one_cache() {
     corridor = lit;
     corridor.pillar = true;
     warm_equals_cold(&temp, &corridor, "geometry", cache, &[]);
-    // The void brush changes no face a layer reads, and the
-    // spacing edit no geometry, so every layer access hits. Both edits move
-    // probe validity or the grid, so the volume misses and reads its two
-    // static lights' layers: two hits, no misses. (A volume hit would read
-    // no layer, so the check would prove nothing; the misses are pinned.)
+    // The void brush, outside the sealed corridor, changes no face and no
+    // probe's validity: it only renumbers cells, which no SH key reads now
+    // that closest-hit ties follow stable triangle ids, so the volume hits
+    // (`Scene::with_solid_beyond` pins a validity flip's miss). The spacing
+    // edit moves no geometry but the grid, so the volume misses and reads
+    // its two static lights' layers: two hits, no misses. (A volume hit
+    // reads no layer, so the check would prove nothing; the misses are
+    // pinned.)
     corridor.void_brush = true;
     let void = warm_equals_cold(&temp, &corridor, "void-brush", cache, &[]);
     assert_eq!(
-        void.count("[cache] sh_base_volume miss"),
+        void.count("[cache] sh_base_volume hit"),
         1,
-        "the void brush flips probe validity, so the volume misses\n{}",
+        "a cell renumber alone leaves the gathered volume cached\n{}",
         void.log
     );
     let spacing = warm_equals_cold(
@@ -371,18 +374,15 @@ fn warm_id_34_equals_cold_after_every_edit_over_one_cache() {
         cache,
         &["--sh-probe-spacing", "3"],
     );
-    assert_eq!(spacing.count("[cache] sh_base_volume miss"), 1);
-    for (step, built) in [("void brush", &void), ("probe spacing", &spacing)] {
-        assert_eq!(
-            (
-                built.count("[cache] sh_patch_layer hit"),
-                built.count("[cache] sh_patch_layer miss"),
-            ),
-            (2, 0),
-            "{step}: every layer access hits\n{}",
-            built.log
-        );
-    }
+    assert_eq!(
+        (
+            spacing.count("[cache] sh_patch_layer hit"),
+            spacing.count("[cache] sh_patch_layer miss"),
+        ),
+        (2, 0),
+        "probe spacing: every layer access hits\n{}",
+        spacing.log
+    );
     assert_eq!(
         spacing.count("[cache] sh_base_volume miss"),
         1,

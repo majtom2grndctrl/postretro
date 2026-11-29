@@ -13,6 +13,7 @@ use glam::DVec3;
 
 use super::brush_bsp::REGION_CLASSIFICATION_EPSILON;
 use super::types::*;
+use crate::geometry::SourceSideDigest;
 use crate::geometry_utils::split_polygon;
 use crate::map_data::{BrushVolume, Face};
 
@@ -152,6 +153,7 @@ fn compact_unlinked_faces(tree: &mut BspTree, faces: Vec<Face>) -> Vec<Face> {
 
 struct SideRecord {
     brush_index: usize,
+    source_side: SourceSideDigest,
     plane_normal: DVec3,
     plane_distance: f64,
     texture: String,
@@ -177,6 +179,7 @@ fn collect_side_records(brushes: &[BrushVolume]) -> Vec<SideRecord> {
             }
             records.push(SideRecord {
                 brush_index,
+                source_side: SourceSideDigest::of_polygon(&side.vertices),
                 plane_normal: side.normal,
                 plane_distance: side.distance,
                 texture: side.texture.clone(),
@@ -430,6 +433,7 @@ fn put_hull_into_areas(
                     texture: record.texture.clone(),
                     tex_projection: record.tex_projection.clone(),
                     brush_index: record.brush_index,
+                    source_side: record.source_side,
                 });
                 tree.leaves[idx].face_indices.push(face_idx);
             }

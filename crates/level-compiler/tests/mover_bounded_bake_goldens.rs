@@ -37,18 +37,25 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// (six lobes, colour mip count, split fluid and world bindings): a section
 /// A/B of the closet at low and high against the pre-branch compiler
 /// (8dda8a34a) differed in id 54 alone.
+/// Recaptured on `local-edit-warm-builds` for stable geometry identity: face
+/// corners start at their least corner, closest-hit ties and patch seeds
+/// follow stable ids, so the geometry and every section baked from it move.
+/// Each (fixture, fidelity) still packs one PRL across cache modes and
+/// worker counts. The corrupt-high row now equals the two-door `high` row:
+/// the corrupted entry is the first `high` pose by key name, the new keys
+/// pick another pose, and serving that one pose from `low` moves no byte.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "16f1ce54df6a918d1f9f75420f3919dc7942040659175ad48c49d55b39d4e5f6",
-        ("closet", "high") => "587b0f180f21a433f740bb2869c43668f36a46069e460b32f02c79662ac07de2",
+        ("closet", "low") => "d3f81dfa588372e3f5e4344b7a5e1da8aeed56249a207e06e007be9d7a394281",
+        ("closet", "high") => "5c69ebcbf867ab2586329531eb4f7cae6bcd439dfe7da844b25f88ff25919fdf",
         ("closet-two-doors", "low") => {
-            "c5f4dc815174ea133ac3acc3b1d47dec9025a50e64f158fc98e9dd796087eaf1"
+            "253a49cfe72c21be1492879863b2f306e1a4e72cb6cd488929a339fea65ab0c4"
         }
         ("closet-two-doors", "high") => {
-            "98c7cda853dd1f61948502684f367bc223cee8d11b5efdafc5204ba946bfb86d"
+            "19c269ea9587d9749227a1d74060477554aeb58a0425c60fef508ad0bae81cdb"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "353f7339f1c6dc4b7db832c50a8c138c868823d4859904dc8b26923a4cb54d04"
+            "19c269ea9587d9749227a1d74060477554aeb58a0425c60fef508ad0bae81cdb"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

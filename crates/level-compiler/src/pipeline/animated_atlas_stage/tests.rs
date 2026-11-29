@@ -59,6 +59,7 @@ fn empty_geometry() -> GeometryResult {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
+        face_ids: Vec::new(),
     }
 }
 

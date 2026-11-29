@@ -120,6 +120,7 @@ impl Scene {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: self.ranges,
+            face_ids: Vec::new(),
         }
     }
 }

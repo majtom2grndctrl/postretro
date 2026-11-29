@@ -733,6 +733,7 @@ fn geometry_of(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
                 index_count: 3,
             })
             .collect(),
+        face_ids: Vec::new(),
     }
 }
 

@@ -12,7 +12,10 @@ use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use postretro_level_format::mover_probe_channel::{Knot, effective_knots};
 use postretro_level_format::texture_names::TextureNamesSection;
 
-use crate::geometry::{FaceIndexRange, GeometryResult};
+use crate::geometry::{
+    FaceIdAssigner, FaceIndexRange, GeometryResult, SourceSideDigest, canonical_rotation,
+    face_content_digest, narrow,
+};
 use crate::lightmap_bake::RAY_EPSILON;
 use crate::map_data::MapKinematicMover;
 use crate::mover_light_gate::{BOX_SLACK_M, MoverPoses, Pose};
@@ -74,6 +77,8 @@ impl PosedSolid {
             faces: Vec::new(),
         };
         let mut face_index_ranges = Vec::new();
+        let mut face_ids = Vec::new();
+        let mut assigner = FaceIdAssigner::default();
         for (index, (brush, posed)) in authored.iter().zip(&pose.brushes).enumerate() {
             let offset = posed.bounds.min - brush.aabb.min;
             for side in &brush.sides {
@@ -82,7 +87,9 @@ impl PosedSolid {
                 }
                 // The parts of the side no other brush of the mover covers,
                 // as a static brush's faces are cut where brushes meet.
-                let mut pieces = vec![side.vertices.iter().map(|v| *v + offset).collect()];
+                let posed_side: Vec<DVec3> = side.vertices.iter().map(|v| *v + offset).collect();
+                let source_side = SourceSideDigest::of_polygon(&posed_side);
+                let mut pieces = vec![posed_side];
                 for (other, covering) in pose.brushes.iter().enumerate() {
                     if other != index {
                         pieces = pieces
@@ -91,19 +98,25 @@ impl PosedSolid {
                             .collect();
                     }
                 }
-                push_side(
+                let corners = push_side(
                     &mut section,
                     &mut face_index_ranges,
                     &pieces,
                     side.normal,
                     texture_index(texture_names, &side.texture),
                 );
+                face_ids.push(assigner.assign(face_content_digest(
+                    source_side,
+                    &corners,
+                    &side.texture,
+                )));
             }
         }
         let geometry = GeometryResult {
             geometry: section,
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
+            face_ids,
         };
         let faces = face_bounds(&geometry);
         Self {
@@ -495,14 +508,17 @@ fn subtract_brush(polygon: Vec<DVec3>, normal: DVec3, brush: &PosedBrush) -> Vec
 /// Append one posed side's surviving pieces as one face of fans, each wound
 /// so its Newell normal is the side's outward normal: a ray from outside
 /// reads the patch's front. A side every other brush covers has no
-/// triangles, so no patch.
+/// triangles, so no patch. Returns the face's corners as its stable
+/// identity reads them: each piece's emitted corners at `f32`, rotated to
+/// canonical order, pieces in emission order.
 fn push_side(
     section: &mut GeometrySection,
     ranges: &mut Vec<FaceIndexRange>,
     pieces: &[Vec<DVec3>],
     outward: DVec3,
     texture_index: u32,
-) {
+) -> Vec<[f32; 3]> {
+    let mut identity_corners = Vec::new();
     let index_offset = section.indices.len() as u32;
     let normal = outward.as_vec3().to_array();
     for piece in pieces {
@@ -513,6 +529,10 @@ fn push_side(
         if newell.dot(outward) < 0.0 {
             points.reverse();
         }
+        let narrowed: Vec<[f32; 3]> = points.iter().copied().map(narrow).collect();
+        let start = canonical_rotation(&narrowed);
+        identity_corners
+            .extend((0..narrowed.len()).map(|k| narrowed[(start + k) % narrowed.len()]));
         let base = section.vertices.len() as u32;
         for point in &points {
             section.vertices.push(Vertex::new(
@@ -537,6 +557,7 @@ fn push_side(
         leaf_index: 0,
         texture_index,
     });
+    identity_corners
 }
 
 /// A convex brush bounded by `planes` (outward normal, distance), with the

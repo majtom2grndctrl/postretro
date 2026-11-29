@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use glam::{DVec2, DVec3, Vec3};
 
-use crate::geometry::GeometryResult;
+use crate::geometry::{GeometryResult, StableFaceId};
 
 /// Edge of a patch's square cell on its face's plane, in metres.
 pub(crate) const PATCH_SIZE_M: f64 = 0.5;
@@ -60,20 +60,24 @@ pub(crate) struct Patch {
     /// Clipped area in m².
     pub(crate) area: f32,
     pub(crate) texture_index: u32,
+    /// [`patch_seed_id`] of the face's stable id and the cell, taken at build.
+    pub(crate) seed: u64,
 }
 
 impl Patch {
-    /// The patch's seed axis for shading noise, from the face and the cell,
-    /// never from its rank in the patch set.
+    /// The patch's seed axis for shading noise, from the face's stable id and
+    /// the cell, never from its rank in the patch set or the face's index.
     pub(crate) fn seed_id(&self) -> u64 {
-        patch_seed_id(self.face, self.cell)
+        self.seed
     }
 }
 
-/// SplitMix-style avalanche of `(face, i, j)`: a pure function of the face
-/// and the cell, so adding a face after this one leaves its patches' seeds.
-pub(crate) fn patch_seed_id(face: u32, cell: [i32; 2]) -> u64 {
-    let mut z = u64::from(face).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+/// SplitMix-style avalanche of `(face, i, j)`: a pure function of the
+/// geometry part of the face's stable id (`GeometryResult::face_id`) and the
+/// cell, so a renumbering, a retexture or a face added anywhere leaves this
+/// face's patch seeds.
+pub(crate) fn patch_seed_id(face: StableFaceId, cell: [i32; 2]) -> u64 {
+    let mut z = face.seed_word().wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ u64::from(cell[0] as u32).wrapping_mul(0xBF58_476D_1CE4_E5B9)
         ^ u64::from(cell[1] as u32).wrapping_mul(0x94D0_49BB_1331_11EB);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -199,6 +203,7 @@ impl PatchSet {
                 push_face_patches(
                     &mut patches,
                     face as u32,
+                    geo.face_id(face),
                     meta.texture_index,
                     &frame,
                     &triangles,
@@ -252,6 +257,7 @@ impl PatchSet {
                 push_face_patches(
                     &mut face_patches,
                     face as u32,
+                    geo.face_id(face),
                     meta.texture_index,
                     &frame,
                     &triangles,
@@ -440,6 +446,7 @@ fn face_triangles(geo: &GeometryResult, face: usize) -> Vec<[DVec3; 3]> {
 fn push_face_patches(
     patches: &mut Vec<Patch>,
     face: u32,
+    face_id: StableFaceId,
     texture_index: u32,
     frame: &FaceFrame,
     triangles: &[[DVec3; 3]],
@@ -484,6 +491,7 @@ fn push_face_patches(
             normal: frame.normal,
             area: area_m2 as f32,
             texture_index,
+            seed: patch_seed_id(face_id, cell),
         });
     }
 }

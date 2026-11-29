@@ -7,29 +7,32 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
-Only the TrenchBroom game needs action: its editor models moved under
-`sdk/TrenchBroom/assets/`. TrenchBroom's games folder is
+Install the new bundle as "Install a downloaded bundle" in `docs/modding.md`
+describes. Beyond that, only your TrenchBroom setup needs action: the game's editor
+models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
+matches your setup, then step 4. TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
 
 1. **If you copied the game there** (a folder such as `Postretro` holding
    `GameConfig.cfg`, `postretro.fgd` and `models/`, or only some of them),
-   delete that folder and copy the new bundle's whole `sdk/TrenchBroom/`
-   folder there as `Postretro`. If you had changed `searchpath` in the old
-   `GameConfig.cfg`, change it in the new one too.
+   replace that folder with a copy of the new bundle's whole `sdk/TrenchBroom/`
+   folder, named `Postretro`. If your mod folder is not named `base`, set
+   `searchpath` in the new `GameConfig.cfg` to its name.
 2. **If you linked `Postretro` to the old bundle's `sdk/TrenchBroom/`**, point
-   the link at the new bundle's. If the new bundle replaced the old one at the
-   same path, the link already reaches it.
-3. **If you loaded only `postretro.fgd` under another game**, your maps work as
-   they are. To get see-through volumes and editor models, install the game as
-   "Setting Up TrenchBroom" in `docs/level_design.md` describes. Then, with
-   each map closed, change its first line from `// Game: <other game>` to
-   `// Game: Postretro`.
-4. **Check it.** Restart TrenchBroom and open a map. A `fog_lamp` draws as a
-   small diamond, not a box, and the View menu lists the Region and Volume
-   tags. If the entity browser has no `map_region`, the map still loads an old
-   `postretro.fgd`: choose the new one under Entity Definitions in the Entity
-   inspector.
+   the link at the new bundle's.
+3. **If you loaded only `postretro.fgd` under another game**, your maps keep
+   working. To get see-through volumes and editor models, install the game as
+   "Setting Up TrenchBroom" in `docs/level_design.md` describes. Then close
+   each map in TrenchBroom, open it in a text editor, and change its first
+   line from `// Game: <other game>` to `// Game: Postretro`.
+4. **Check it.** Restart TrenchBroom and open a map. The entity browser lists
+   `map_note`. If it does not, the map still loads the old `postretro.fgd`:
+   under Entity Definitions in the Entity inspector, choose the Postretro
+   game's built-in `postretro.fgd`, or under another game browse to the new
+   bundle's `sdk/TrenchBroom/postretro.fgd`. Under the Postretro game, the View
+   menu also lists the Region and Volume tags, and the game's folder holds
+   `assets/`.
 
 ### Added
 

@@ -77,6 +77,17 @@ Classification of the showcase as authored: 6,606 brushes; 366 occlude alone; 12
 
 Frame cost. The merge-brushes measurement on the same level, by camera-route playback with CPU stage timing: CPU frame work 7.32 → 6.15 ms for portals 13,693 → 7,890. The requesting session reports that level GPU-bound after a later fog change, about 12.8 ms GPU against 7.1 ms CPU. Neither figure is in this repo.
 
+## Unit
+
+Fresh direction review, 2026-11-28, against `best_plane`, `count_partition` and `classify_aabb_for_candidate_routing`. The prototype's per-member count leaves two gaps that counting the section once closes:
+
+- **Seams.** Candidate routing puts a box that touches the plane within epsilon on one side. A plane running exactly along the seam between two bays spans neither, so it stays free as it is today. On a map snapped to the editor grid, other occluders' planes landing on bay seams is common. The residual 1.13× spread may be this; unmeasured.
+- **Balance on the section's own face.** Every member lies behind the section's bounding face, so that plane pays `|front − back|` of about N for N members. The slice credit is at most `CROSS_SECTION_WEIGHT`, 64. A crossing plane outscores the wall's own face once the member count passes the gap between their slice credits, at most 64 and often far less: the reverse of the fix, on many-strip facades.
+
+Counted once, a section spans any plane with members on both sides, a seam plane among them, and adds one unit to balance, as a wall built from one brush does.
+
+Sections are the predecessor's (`occluder_cluster/section.rs`): touching members exempt alone, broad faces within 10° (`SECTION_NORMAL_MAX_ANGLE_COS`), sharing a slab that carries at least half the face area (`SLAB_SHARE`), occluding when they cover more than half of the box's broad face (`OCCLUDER_COVERAGE_FRACTION`). A 90° corner is two sections (pin R26); trim, lamps and blocks proud of the slab fall outside it; a facade a third windows still occludes. Curved and rough solids, whose neighbouring faces turn more than 10°, form no section, and neither counting shape touches them.
+
 ## Proof instruments
 
 - **World-pose sweeps** (`crates/postretro/src/session/lightmap_residency/walk_measurement/world_poses/`; commands in `done/occluder-first-partition/measurement/world-poses/README.md`). Ignored tests in the `postretro` bin, no window or GPU. They pair two builds by world pose, never by cell id, which a partition change requires. Per pose: portals tested and accepted, drawn and reached cells, faces and frustum-kept triangles in drawn cells, drawn lightmap blocks and texel area, SH clusters, id-51 misses. Pass/fail: the ray-grid guard (no new drawn miss, no step-cap trip) and the bake-gap replay. `world_poses_structure` gives per-map counts.
@@ -90,7 +101,8 @@ Frame cost. The merge-brushes measurement on the same level, by camera-route pla
 ## Not verified
 
 - No committed map was compiled for this draft. Whether any in-repo map changes materially is unknown; `stress-street.map` holds strip facades and is the likeliest.
-- That the cut-wall fixture fails on the pre-change build. It is designed to: the crossing plane has the larger slice and spans no counted bay, so it should split the hall before the wall's face does and bound cells behind the wall. With the bays counted, the wall's face should split first, and the region behind it no longer holds the second occluder, so its plane is no candidate there. The first slice confirms both halves.
+- That the cut-wall rows fail on the pre-change build in the variants the one-brush wall rejects. They are designed to: the crossing plane spans no counted bay, so it costs nothing on the cut wall and one spanning brush, `SPLIT_PENALTY` (8), on the one-brush wall. The first slice confirms it.
+- Per-section counting on any real map. The prototype measured per-member counting only.
 - Whether the world-pose harness loads a PRL from a project root outside the repo.
 - The frame-time figures above.
 
@@ -99,4 +111,6 @@ Frame cost. The merge-brushes measurement on the same level, by camera-route pla
 Solo first round by the drafter, 2026-11-28. Not the fresh-context reviews the skills call for; the owner or a later session should run those before promotion.
 
 - **Direction (validate-plan lens): *Direction sound*.** Cause, not symptom; compiler-side and automatic, as the predecessor placed it; nothing foreclosed; undone by reverting one filter and rebaking. It borders *Not a brief*: the code is one filter, and the brief earns its place as the proof protocol. Load-bearing lock: the runtime portal walk with no baked PVS; with a PVS, portal count would be compile cost only. Strongest rival reached from Problem and Acceptance alone: classify merged solids, held as a non-goal.
-- **Detail (review-brief lenses), one round.** Premise: every Decision premise holds against source. Rows: the first-split row could not be asserted (the hall's own planes compete for the first split) and became a point-location row; a permit row whose outcome source could not settle was dropped for a standing guard; the exempt-brush row was restated so that a wrong count would fail it; the showcase count row now compares against the prototype binary, since that map is live content. Subtract: the frame-time bullet folded into the gating Decision; a member-without-box-plane clause moved from Decisions to Path.
+- **Direction, fresh reviewer, 2026-11-28: *Reshape (narrow)*.** Placement, layer and proof held; the counted unit moved from member to section (§Unit). The owner accepted, with sections judged on their members, and corner and window fixtures added.
+- **Detail (review-brief lenses), drafter's solo round.** Premise held; the first-split row became a point-location row; a permit row was dropped for a standing guard; the exempt-brush row was restated so that a wrong count fails it. Superseded by the per-section reshape.
+- **Detail, fresh lenses, round 1, 2026-11-28: no Blockers.** Premise: no false premise; which members judge a section's side was made explicit in Path (all in-slab members). Rows: the cut-wall, facade and L rows now assert their premises and show reject variants failing before the change; the fixtures run on the two tiers alone; pillars stand apart and fail a count-every-candidate build; the standing-tests guard allows only literal count pins on section fixtures to be re-recorded; a source gate and a log-line match back the placement Decision; the ray-grid guard exempts the misses the predecessor's guard does; the showcase portal-test row carries the stop. Subtract: Decisions and Problem trimmed to the decision, the derivation left here.

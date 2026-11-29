@@ -49,7 +49,7 @@ read at: bdb8991cf
 | 2 | Section counting in `select_occluder_splitter`; plumb sections from the classification | integrating executor | 1 | done: `partition/brush_bsp/section_units.rs` (`SectionUnits`), `best_plane` takes a count closure |
 | 3 | Rows green; predecessor suite green; per-member prototype check on seam/100-bay | integrating executor | 2 | done: `section_scoring_tests` 7/7; `--bin prl-build` 2852 pass + 1 fail (committed hinted PRL bytes), green after regenerating it |
 | 4 | Runtime-cells counts on committed maps before/after | integrating executor | 3 | done; see *Runtime-cells counts* |
-| 5 | World-pose sweeps before/after (M1–M6) | integrating executor | 4 | swept; **stopped**: portal tests rise on hallway-inspection (see *Stop*) |
+| 5 | World-pose sweeps before/after (M1–M6) | integrating executor | 4 | swept; **stopped**: portal tests rise on hallway-inspection (see *Stop*); survey adds a guard FAIL on kit_gallery_mid (see *Stop, second finding*) |
 | 6 | Preflight, review panel, fixes | integrating executor | 5 | |
 
 ## Pre-change evidence
@@ -154,3 +154,53 @@ Sweep of the current level as authored (Man2): fresh `--no-cache` bakes before a
 | SH clusters | 48,618 | 39,794 | −18.1% |
 
 Poses testing more portals: 227; fewer: 1,192; same: 333. Ray grid PASS (0 trips, 0 new misses; one culled-opening pose, with no ray that did not miss before). Bake gap PASS (0 deferred texels before and after).
+
+## Cross-section survey (owner asked, 2026-11-29)
+
+**Counts.** Runtime-cells counts, before → after, interior cells / runtime portals, on the owner's other first-game levels (on disk, uncommitted edits included) and a cross-section of this repo's maps:
+
+| Map | Before | After |
+|---|---|---|
+| *first game:* kit_brutalist | 1,844 / 4,832 | 1,113 / 2,830 |
+| kit_gallery_doors | 672 / 1,565 | 245 / 596 |
+| kit_gallery_low | 4,203 / 11,906 | 4,207 / 11,916 |
+| kit_gallery_mid | 1,740 / 4,784 | **2,291 / 6,181** |
+| mechanisms | 1,032 / 2,254 | 867 / 1,897 |
+| signal_trial | 64 / 150 | 55 / 136 |
+| tint_study | 40 / 100 | **64 / 136** |
+| kit_gallery_mech, _sky, _tall, model_test, shine_study, start | unchanged | |
+| *this repo:* stress-warren | 1,958 / 2,968 | 1,960 / 2,969 |
+| stress-warren-crates | 741 / 1,115 | 756 / 1,144 |
+| stress-env-volumes | 3,245 / 5,203 | 3,228 / 5,173 |
+| e24-environment-test | 63 / 99 | 64 / 100 |
+| mover-setpiece | 32 / 57 | 35 / 64 |
+| movement-feel, vault-test, ghost-links, glossy-reflections-showcase, combat-demo | unchanged | |
+
+**Sweeps** of the maps that move: coarse identical bakes (`--sh-probe-spacing 4.0 --lightmap-density 0.25`), poses recorded on the before bake. Sums are exact.
+
+| Map (poses) | Portal tests | Drawn faces | Frustum tris | Lightmap texels | SH clusters | Ray grid after |
+|---|---|---|---|---|---|---|
+| kit_gallery_mid (2,304) | 7,460,497 → 9,508,851 (**+27.5%**) | +3.2% | +5.4% | −0.9% | +9.7% | **FAIL: 17 step-cap trips** (0 before) |
+| tint_study (1,980) | 189,236 → 206,024 (**+8.9%**) | −2.3% | +1.6% | −4.5% | +7.9% | PASS |
+| mover-setpiece (1,384) | 57,135 → 59,445 (+4.0%) | +1.4% | +1.4% | −1.6% | −19.9% | PASS |
+| stress-warren-crates (5,696) | 190,047 → 190,844 (+0.4%) | +1.1% | +1.2% | −1.7% | −0.3% | PASS |
+| kit_brutalist (2,104) | 1,744,574 → 1,321,163 (−24.3%) | +0.2% | −3.6% | +5.3% | −6.7% | PASS |
+| kit_gallery_doors (1,288) | 695,654 → 319,288 (−54.1%) | −1.2% | −10.1% | +17.5% | −25.6% | PASS |
+| mechanisms (904) | 448,446 → 401,737 (−10.4%) | −9.6% | −9.1% | +7.3% | −23.1% | PASS |
+| stress-env-volumes (3,816) | 269,711 → 269,178 (−0.2%) | −0.0% | +0.0% | +0.1% | −0.5% | PASS |
+
+Bake gap PASS on all. Pre-existing on the before build: kit_brutalist has 1 pose with a drawn miss, kept after (paired PASS). kit_gallery_doors has 6 drawn-miss poses and 153 culled-opening poses; after, it has none.
+
+**kit_gallery_mid.** Its occluding sections are the level's shell: a floor of 276 tiles and four outer walls of 12, 24, 42 and 47 pieces, plus four small 2-member sections. Uncounted before, each shell section now pays one unit. Tier nodes on engine z-planes (across the long axis) go 802 → 1,682, and on x-planes 699 → 240. Replacing each occluding section with one box brush gives 2,247 / 6,056 under either score, close to the after build. So the after partition is roughly what a one-brush shell gets, and the old score's coarser partition came from ignoring the tiled shell. The ray-grid guard fails: 17 poses trip the 5,000-test step cap (mean tests per pose 3,238 → 4,127).
+
+**tint_study.** Its shell is also tiled: a 48-tile ceiling and walls of 16–20 pieces. The horizontal plane at Quake z = 640 goes from 1 tier node to 14. It now pays for crossing the shell walls, so vertical planes split first and it repeats in each sub-region. Here the box test does not land on the after counts (40 / 100), since boxing also changes classification.
+
+## Stop, second finding: tiled shells
+
+The brief's first Decision, one unit per occluding section, helps where sections are interior walls and facades. The showcase level is −41%, kit_gallery_doors −54%, kit_brutalist −24%, mechanisms −10%, campaign-test −41%, stress-street −22%. It hurts where sections are the level's own shell, a tiled floor, ceiling or outer walls: kit_gallery_mid +27.5% with a failed ray-grid guard (17 step-cap trips), and tint_study +8.9%. The hallway rise is a third mechanism, the cap at exactly 1024 u (see *Hallway diagnosis*). The failed guard is pass/fail, so the change cannot land as the Decision stands.
+
+Options seen:
+
+1. **Leave shell sections uncounted.** Count a section only when no broad face of its box fronts the exterior flood, so a level's tiled hull keeps today's scoring. This changes Decision 1's unit and breaks one-brush equivalence for hulls on purpose: a one-brush hull already counts today and is out of scope. It needs a cut-shell fixture row, and a re-sweep of every map above. A quick prototype on kit_gallery_mid, tint_study, the showcase level and hallway-inspection would confirm it before any rewrite.
+2. **Count wall-like sections only**, those with a vertical bounding face. This misses tiled outer walls, which kit_gallery_mid and tint_study both have. Weaker than 1.
+3. **Shelve the brief.** Record the survey for a later partition-score redesign that also covers one-brush hulls, which the box test suggests score poorly too.

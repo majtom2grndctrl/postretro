@@ -4,6 +4,7 @@
 
 mod cell_cap;
 mod occluder_tier;
+mod section_units;
 mod shadow_prism;
 
 use anyhow::{Result, bail};

@@ -311,3 +311,6 @@ mod classification_tests;
 
 #[cfg(test)]
 mod cluster_tests;
+
+#[cfg(test)]
+mod section_scoring_tests;

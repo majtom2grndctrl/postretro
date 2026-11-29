@@ -62,6 +62,7 @@ pub(crate) fn partition_with_occluders(
     let (result, tier) = partition::partition_with_occluder_tier(
         brushes,
         &classification.tier_roles(),
+        &classification.occluding_sections(),
         &prisms,
         &doors,
         cap.as_ref(),

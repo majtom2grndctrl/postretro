@@ -14,7 +14,7 @@ read at: bdb8991cf
 ## Delegated answers
 
 - *Which members judge a section's side* — all of `Section::members`, not only those among the region's candidates. A one-brush wall cut by an ancestor plane stays a candidate on both sides and is judged by its whole box; judging the section on all its members keeps the cut wall weighing what that brush weighs. The section counts in a region when any member is a candidate.
-- *How section identity reaches the tier* — `OccluderClassification::occluding_sections()` lists each occluding section's members; `build_bsp_with_occluder_tier` and `partition_with_occluder_tier` take that list beside `roles`. The classifier's rule, clusters, sections and `tier_roles()` are unchanged. Hand-built roles with no section list (one predecessor facade test) count no members, as before.
+- *How section identity reaches the tier* — `OccluderClassification::occluding_sections()` lists each occluding section's members; `build_bsp_with_occluder_tier` and `partition_with_occluder_tier` take that list beside `roles`. The classifier's rule, clusters, sections and `tier_roles()` are unchanged. Hand-built roles passed no section list count no members.
 - *Fast path* — a section whose member-union box lies strictly beyond the routing epsilon on one side counts there without visiting members; otherwise each member is routed as `count_partition` routes a brush. Exact, not an approximation.
 
 ## AC-to-proof
@@ -48,7 +48,7 @@ read at: bdb8991cf
 | 1 | Fixture rows A1–A7 against the pre-change build; record which fail | integrating executor | — | done; see *Pre-change evidence* |
 | 2 | Section counting in `select_occluder_splitter`; plumb sections from the classification | integrating executor | 1 | done: `partition/brush_bsp/section_units.rs` (`SectionUnits`), `best_plane` takes a count closure |
 | 3 | Rows green; predecessor suite green; per-member prototype check on seam/100-bay | integrating executor | 2 | done: `section_scoring_tests` 7/7; `--bin prl-build` 2852 pass + 1 fail (committed hinted PRL bytes), green after regenerating it |
-| 4 | Runtime-cells counts on committed maps before/after | integrating executor | 3 | |
+| 4 | Runtime-cells counts on committed maps before/after | integrating executor | 3 | done; see *Runtime-cells counts* |
 | 5 | World-pose sweeps before/after (M1–M6) | integrating executor | 4 | |
 | 6 | Preflight, review panel, fixes | integrating executor | 5 | |
 
@@ -72,3 +72,18 @@ Run by a temporary score switch in `select_occluder_splitter` (removed before co
 - The all-alone reference, recorded under *old*: 10 interior cells, 19 runtime portals (`ALL_ALONE_CELLS_AND_PORTALS`).
 - Under *all*, `exempt_pillars_across_the_crossing_plane_leave_cells_and_portals_as_without_them` fails: (8, 19) with the pillars against (10, 19) without.
 - *member* separates from per-section on the 100-bay variants and the facade (many members put the wall's own face out of balance), not on the 2-bay seam variant: there the occluder's other plane runs through a bay and pays.
+
+## Runtime-cells counts
+
+From the compiler's runtime-cells log line, stopped once printed; before = release `prl-build` at bdb8991cf, after = this branch; `--no-cache`, default flags (the partition reads no bake flag). Merged = `postretro-tool map merge-brushes` on a copy beside the original (relative script paths). Interior cells / runtime portals:
+
+| Map | Occluding sections (members) | As committed, before → after | Merged, before → after |
+|---|---|---|---|
+| occlusion-test | 5 (17) | 119 / 270 → 119 / 270 | nothing to merge |
+| stress-warren-hallway-inspection | 12 (51); merged 30 (115) | 1,857 / 2,924 → 1,853 / 2,940 | 1,896 / 2,919 → 1,966 / 3,129 |
+| campaign-test | 7 (21) | 136 / 306 → 86 / 175 | 121 / 271 → 83 / 168 |
+| stress-warren-showcase | 2 (10) | 522 / 823 → 522 / 823 | 546 / 857 → 546 / 857 |
+| stress-street | 13 (1,070); merged 13 (949) | 1,648 / 3,885 → 989 / 2,685 | 1,648 / 3,885 → 989 / 2,685 |
+
+- M2 guard: the occluder-classification and shadow-prism lines match before and after on every map and cutting.
+- Hallway-inspection is the one map whose runtime portals rise; the sweep's portal-test sums decide whether it stops the build.

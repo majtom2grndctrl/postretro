@@ -1,12 +1,25 @@
 # occluder-tier-section-scoring
 
-Brief · compact · reads: `context/lib/build_pipeline.md` §Compiler pipeline, `context/lib/rendering_pipeline.md` §2 · read at 98bf63de6
+Brief · compact · **shelved after build attempt 1 (2026-11-29); redraft before promoting** · reads: `context/lib/build_pipeline.md` §Compiler pipeline, `context/lib/rendering_pipeline.md` §2 · read at 98bf63de6
 
 ## Problem
 
 Raised by the owner from an experiment on the showcase map, a first-game level kept outside this repo (not `stress-warren-showcase.map`). The same level compiles to 5,244 interior cells as authored, 2,933 after `map merge-brushes` and 2,516 with its solids merged regardless of texture: the partition follows how the author cut the walls, and `docs/level_design.md` §Merging Brushes tells authors to expect it. Cause: the occluder tier chooses among every occluder-rank plane, but scores each plane's spanning and balance over the brushes that occlude alone. Members of an occluding cluster section offer planes and are never counted, so a plane that cuts through a wall built from many brushes pays nothing and the tier slices such walls freely. A prototype that counts the members roughly halved that level's cells and portals as authored and narrowed the spread across cuttings from 2.08× to 1.13× (`research.md` §Experiment); walk work, drawn geometry and frame time were not measured. The runtime walks portals every frame, so fewer portals is less CPU frame work where CPU binds, and headroom at scale. When this is done, a wall built from many brushes shapes cells about as the same wall built from one, with nothing merged by the author. The walk tests fewer portals on maps built that way, and no map draws materially more for it.
 
+## Shelved: what build attempt 1 learned
+
+Built in full on branch `occluder-tier-section-scoring` (change 61b0115f9). Every Automated row passed; the Measured ray-grid guard failed, so the change cannot land as the first Decision stands. Evidence and figures: `build-attempt.md`.
+
+- **The aim holds where sections are interior walls, doorway walls and facades.** Portal tests summed over each map's pose set: the showcase level −41%, `kit_gallery_doors` −54%, `campaign-test` −41%, `kit_brutalist` −24%, `stress-street` −22%, `mechanisms` −10%. The showcase level's spread across cuttings fell from 2.08× to 1.22×. Bake gap passed on every map, and `kit_gallery_doors`' six pre-existing drawn-miss poses cleared.
+- **It fails on levels whose occluding sections are their own tiled shell.** On `kit_gallery_mid`, whose sections are a 276-tile floor and outer walls of 12–47 pieces, portal tests rose 27.5% and 17 poses tripped the 5,000-test step cap. `tint_study`, with a tiled ceiling and walls, rose 8.9%. Counting the shell makes planes that cross it pay, so the tier splits in a different order and repeats one plane across many sub-regions.
+- **One-brush equivalence is the problem, not the cut.** Replacing each of `kit_gallery_mid`'s sections with one box brush gives 2,247 / 6,056 interior cells / runtime portals, against 2,291 / 6,181 with this change and 1,740 / 4,784 before. The score already treats one-brush hull walls badly. The first Decision makes cut walls weigh what one-brush walls weigh, so it carries that fault to cut shells. The old score's better result on that level came from ignoring the tiled shell.
+- **Hull versus interior does not separate them.** A prototype that left uncounted every section with a broad face fronting the exterior flood cleared the regression only by removing nearly the whole change. In rooms-and-corridors maps nearly every doorway wall has void behind it: all 7 sections on `campaign-test`, all 27 on `kit_gallery_doors` and 103 of 121 on the showcase level. Those maps returned to their before partitions.
+- **The hallway rise is a separate cap effect.** On `stress-warren-hallway-inspection`, portal tests rose 3.8%. The new split order leaves regions exactly 1,024 u wide, the cell-size cap's width, and the cap halves only regions wider than that, so on that map's 512 u grid such regions stay whole. That belongs in a cap brief, whatever happens here.
+- **What a redraft starts from:** the tier's plane score, not the counting unit. It has to explain why hull walls counted as units, whether cut or whole, reorder `kit_gallery_mid`'s splits badly, and change that without losing the interior-wall wins. Keep the seven fixture rows and the cross-section survey's map list as its proof. Cut-wall equivalence should probably stay an Acceptance row.
+
 ## Decisions
+
+> Build attempt 1 found the first Decision fails the ray-grid guard on a tiled-shell level (see *Shelved* above). The Decisions below are as promoted.
 
 - **The score counts each occluding section once, as it counts a brush that occludes alone.** Inside the occluder tier, spanning and balance are counted over brushes that occlude alone and over occluding sections, one unit each. A section spans a plane when a member spans it or its members lie on both sides of it; otherwise it counts on its members' side. So a cut wall weighs what the same wall built from one brush weighs (`research.md` §Unit). The unit is the predecessor's section, unchanged. Exempt brushes stay uncounted: `done/occluder-first-partition` holds that an exempt brush leaves the room's cells and portals as without it. No predecessor Decision chose the narrow set; it predates clusters (`research.md` §Cause).
 - **The change sits in the compiler's partition stage, in the tier's splitter choice.** The classifier's rule, constants, clusters and roles stay as they are, and so do the prism, door and cap ranks, the tree below the tier, the walk, every PRL layout and `PORTAL_WALK_EPOCH`. The prototype changed no brush's class, so the step is plane selection, which the predecessor's plan names so.
@@ -68,4 +81,6 @@ On fresh bakes before and after, with identical flags, of each map the predecess
 
 ## Open questions
 
-None.
+- Why does a hull wall counted as one unit, one brush or many, make the tier's score split `kit_gallery_mid` worse than leaving it uncounted? Is it the spanning penalty, the balance term, or the slice credit's interplay with both?
+- Can the score change so that interior-wall wins survive and shell levels do not regress, with no discriminator by level role? A hull or exterior-facing test has been ruled out.
+- Does the cell-size cap's strict "wider than" need its own brief regardless of this one (the hallway mechanism)?

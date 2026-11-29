@@ -3,18 +3,28 @@
 
 use super::cache_keys::{atlas_layout_fingerprint, geometry_slice_hash};
 use super::*;
+use crate::affinity_grid::{AABB_PADDING_METERS, light_aabb};
 use crate::bake_control::BakeControl;
+use crate::bvh_build::BvhPrimitive;
 use crate::bvh_build::build_bvh;
+use crate::chart_raster::{chart_interior_dims, chart_texel_world_position};
+use crate::geometry::GeometryResult;
 use crate::governor::Governor;
 use crate::lightmap_bake::{
     BlockLayout, CutParent, bake_monolithic_atlas, bake_monolithic_atlas_controlled, prepare_atlas,
 };
+use crate::lightmap_bake::{
+    CompositedAtlas, light_contribution_and_direction, light_texel_is_covered,
+};
 use crate::map_data::{FalloffModel, ShadowType};
+use crate::map_data::{LightType, MapLight};
 use crate::ray_traversal::TRACER_EPOCH;
 use crate::reporter::StageProgress;
+use crate::texel_footprint::TexelSite;
 use crate::texel_footprint::{PENUMBRA_FLOOR_DEFAULT, TexelFrame, TexelSampler};
 use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
 use glam::DVec3;
+use glam::Vec3;
 use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use postretro_level_format::texture_names::TextureNamesSection;
 use rayon::ThreadPoolBuilder;

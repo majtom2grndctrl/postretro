@@ -4,14 +4,15 @@
 use std::time::Duration;
 
 use bvh::bvh::Bvh;
-use postretro_level_format::coded_plane::CodecIdentity;
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
 
 use crate::Args;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
-use crate::cache::{CacheKey, StageCache};
+#[cfg(test)]
+use crate::cache::CacheKey;
+use crate::cache::StageCache;
 use crate::chart_dump::capture::LightmapCapture;
 use crate::chart_dump::{DumpKind, SharedDumpWriter};
 use crate::geometry::GeometryResult;
@@ -25,12 +26,15 @@ use crate::texel_footprint::EmbeddedEmitters;
 use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
 
 mod cache;
+mod emitter_warnings;
 mod metadata;
 mod mover_gate;
+mod partition_window;
 mod partitions;
 mod peak;
 mod reach;
 mod reach_verify;
+mod section_memo;
 mod texel_steps;
 mod window;
 
@@ -38,10 +42,16 @@ mod window;
 use crate::lightmap_layer::chart_texel_bounds;
 #[cfg(test)]
 use crate::texel_step_detector::StepSite;
-use crate::texel_step_detector::{CutSites, TexelStepReport};
+use crate::texel_step_detector::TexelStepReport;
+use emitter_warnings::warn_embedded_emitters;
 pub(super) use metadata::MetadataCounts;
 use mover_gate::MoverGateDetector;
-use partitions::{LayerItems, LayerPartitions, layer_hashes, layer_key_prefixes};
+#[cfg(test)]
+pub(crate) use partition_window::PartitionHooks;
+pub(crate) use partition_window::PartitionWindow;
+#[cfg(test)]
+use partitions::layer_hashes;
+use partitions::{LayerItems, LayerPartitions, layer_key_prefixes};
 pub(super) use peak::log_predicted_peak;
 #[cfg(test)]
 pub(super) use peak::predicted_peak;
@@ -71,117 +81,6 @@ pub(crate) struct FusedLightingOutput {
     /// The mover light gate's static rows, gated this build or served by its
     /// memo; `None` when no mover is analysed or the stage bakes no texel.
     pub mover_light: Option<GateTally>,
-}
-
-/// How the fused walk windows its (layer, light) partitions. Production uses
-/// [`LIGHTMAP_PARTITION_WINDOW`]; tests pick a size and attach probes.
-#[derive(Clone)]
-pub(crate) struct PartitionWindow {
-    pub(crate) size: usize,
-    #[cfg(test)]
-    pub(crate) probe: Option<WindowProbe>,
-    #[cfg(test)]
-    pub(crate) hooks: PartitionHooks,
-    #[cfg(test)]
-    pub(crate) raw_fill_probe: Option<shadowmask_bake::RawFillProbe>,
-    /// Replaces [`TEXEL_STEP_THRESHOLD`] in the detector and the section key.
-    #[cfg(test)]
-    pub(crate) step_threshold: Option<f32>,
-    /// Skips the embedded-emitter test, so every light keeps the probe
-    /// early-out, to show a fixture's bytes depend on the flags. No key
-    /// holds this; run it without a cache.
-    #[cfg(test)]
-    pub(crate) ignore_embedded_emitters: bool,
-    /// The exact skips the stage takes, [`lightmap_layer::ExactSkips::ON`]
-    /// outside tests. Skips leave bytes unchanged, so no key holds this.
-    #[cfg(test)]
-    pub(crate) exact_skips: lightmap_layer::ExactSkips,
-}
-
-impl Default for PartitionWindow {
-    fn default() -> Self {
-        Self {
-            size: LIGHTMAP_PARTITION_WINDOW,
-            #[cfg(test)]
-            probe: None,
-            #[cfg(test)]
-            hooks: PartitionHooks::default(),
-            #[cfg(test)]
-            raw_fill_probe: None,
-            #[cfg(test)]
-            step_threshold: None,
-            #[cfg(test)]
-            ignore_embedded_emitters: false,
-            #[cfg(test)]
-            exact_skips: lightmap_layer::ExactSkips::ON,
-        }
-    }
-}
-
-impl PartitionWindow {
-    /// Whether the stage tests its lights' emitters: always, outside tests.
-    #[cfg(not(test))]
-    fn tests_embedded_emitters(&self) -> bool {
-        true
-    }
-
-    #[cfg(test)]
-    fn tests_embedded_emitters(&self) -> bool {
-        !self.ignore_embedded_emitters
-    }
-}
-
-/// A test hold at one chart bake: (light position, layer, chart index).
-#[cfg(test)]
-pub(crate) type ChartHook = std::sync::Arc<dyn Fn(usize, u32, usize) + Send + Sync>;
-
-/// A test hold at one partition cache get or put: (light position, layer).
-#[cfg(test)]
-pub(crate) type PartitionIoHook = std::sync::Arc<dyn Fn(usize, u32) + Send + Sync>;
-
-/// A test hold inside the consumer's permit, before it folds: (item index).
-#[cfg(test)]
-pub(crate) type ConsumeHook = std::sync::Arc<dyn Fn(usize) + Send + Sync>;
-
-/// Test holds at a partition's chart bake and cache I/O, and in the consumer.
-/// The chart and I/O hooks receive the light's position in the stage's
-/// layer-light list and the target layer.
-#[cfg(test)]
-#[derive(Clone, Default)]
-pub(crate) struct PartitionHooks {
-    pub(crate) before_chart: Option<ChartHook>,
-    pub(crate) before_get: Option<PartitionIoHook>,
-    pub(crate) before_put: Option<PartitionIoHook>,
-    pub(crate) in_consume: Option<ConsumeHook>,
-}
-
-/// Warn each static light flagged by this stage's emitter test (`texels`,
-/// keyed by source index) or by the probe-point bakes' test (`probes`, keyed
-/// by position in `static_lights`,
-/// [`crate::direct_sh_bake::probe_point_emitters`]), once, on the caller
-/// thread. The probe stages run first and do not warn, so
-/// a light only they flag still warns here.
-fn warn_embedded_emitters(
-    texels: &EmbeddedEmitters,
-    probes: &EmbeddedEmitters,
-    static_lights: &StaticBakedLights<'_>,
-    light_source_labels: &[String],
-) {
-    let entries = static_lights.entries();
-    // Source indices ascend with position in the static namespace.
-    let probes = probes.rekeyed(|position| entries[position].source_index);
-    EmbeddedEmitters::warn(
-        "static",
-        texels,
-        &probes,
-        |source| {
-            entries
-                .binary_search_by_key(&source, |entry| entry.source_index)
-                .ok()
-                .map(|at| entries[at].light)
-        },
-        |source| light_source_labels.get(source).map(String::as_str),
-    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -478,82 +377,21 @@ pub(crate) fn bake_fused_with_movers(
     let step_threshold = TEXEL_STEP_THRESHOLD;
     #[cfg(test)]
     let step_threshold = window.step_threshold.unwrap_or(TEXEL_STEP_THRESHOLD);
-    let section_key = stage_cache.map(|_| {
-        let input_hash = lightmap_layer::section_input_hash(
-            layer_hashes(&layer_prefixes, prepared.layer_count),
-            &shared,
-            density,
-            config.uncompressed_irradiance,
-            config.direction_texel_scale,
-            step_threshold,
-            &prepared.cut_parents,
-            crate::ray_traversal::TRACER_EPOCH,
-            CodecIdentity::current(config.section_codec),
-        );
-        CacheKey::new(
-            "lightmap_section",
-            lightmap_layer::LIGHTMAP_SECTION_VERSION,
-            &input_hash,
-        )
-    });
-    let cached_section = stage_cache
-        .filter(|_| !bypass_reads && !bypass_section_memos)
-        .zip(section_key.as_ref())
-        .and_then(|(cache, key)| cache.get(key))
-        .and_then(|bytes| {
-            let sites = CutSites::new(&prepared.cut_parents, &prepared.charts);
-            let Some((report, section_bytes)) =
-                TexelStepReport::parse(&bytes, layer_lights.len(), &sites)
-            else {
-                log::warn!(
-                    "[Compiler] corrupt lightmap section, recomposing: malformed texel-step report"
-                );
-                return None;
-            };
-            match postretro_level_format::lightmap::LightmapSection::from_bytes(section_bytes) {
-                Ok(section) => match lightmap_layer::validate_cached_lightmap_section(
-                    &section,
-                    &shared,
-                    config.uncompressed_irradiance,
-                ) {
-                    Ok(()) => Some((section, report)),
-                    Err(reason) => {
-                        log::warn!(
-                            "[Compiler] lightmap_section cache entry does not match current atlas ({reason}), recomposing"
-                        );
-                        None
-                    }
-                },
-                Err(err) => {
-                    log::warn!("[Compiler] corrupt lightmap section, recomposing: {err}");
-                    None
-                }
-            }
-        });
+    let section_memo::SectionMemo {
+        key: section_key,
+        cached: cached_section,
+    } = section_memo::resolve_section_memo(
+        stage_cache,
+        &layer_prefixes,
+        &prepared,
+        &shared,
+        config,
+        step_threshold,
+        layer_lights.len(),
+        bypass_reads,
+        bypass_section_memos,
+    );
     let compose_lightmap = cached_section.is_none();
-    if let Some(cache) = stage_cache {
-        let outcome = if bypass_reads {
-            "bypassed (reach verify)"
-        } else if bypass_section_memos {
-            "bypassed (chart dump)"
-        } else if compose_lightmap {
-            "miss"
-        } else {
-            "hit"
-        };
-        log::info!("[cache] lightmap_section {outcome}");
-        if !compose_lightmap {
-            // The memo stands in for every partition it summarizes; the next
-            // prune must keep them as the recompose fallback for a light edit.
-            for hash in layer_hashes(&layer_prefixes, prepared.layer_count) {
-                cache.mark_used(&CacheKey::new(
-                    "lightmap_layer",
-                    lightmap_layer::LAYER_FORMAT_VERSION,
-                    &hash,
-                ));
-            }
-        }
-    }
 
     // The gate's memo resolves before either pass, so a pass walks only the
     // partitions of lights it did not serve.

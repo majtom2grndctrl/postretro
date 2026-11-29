@@ -204,7 +204,9 @@ fn run_after_parsing(
     // DataScript runs after Partitioning (buried-light classification needs
     // the BSP), but a missing or unsupported script path needs no BSP, so it
     // still fails before any bake work.
-    resolve_data_script_source(&args.input, map_data.data_script.as_deref())?;
+    if crate::exp_sweep::out_dir().is_none() {
+        resolve_data_script_source(&args.input, map_data.data_script.as_deref())?;
+    }
     reporter.finish_stage(StageId::Parsing);
     let sh_coarsening_enabled = !map_data.uniform_grid_optout;
     let retain_sh_analyze_dense_deltas =
@@ -262,9 +264,15 @@ fn run_after_parsing(
     buried_lights.warn(&map_data.lights, &map_data.light_source_labels);
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::DataScript);
+    // EXPERIMENT: the partition-only sweep needs no script.
+    let exp_data_script = if crate::exp_sweep::out_dir().is_some() {
+        None
+    } else {
+        map_data.data_script.clone()
+    };
     let compiled_data_script = compile_worldspawn_data_script(
         &args.input,
-        map_data.data_script.as_deref(),
+        exp_data_script.as_deref(),
         &map_data.lights,
         &buried_lights,
         crate::script_light_membership::map_members_from_map(
@@ -380,6 +388,13 @@ fn run_after_parsing(
     // occluder-tier cells. The exterior set lets the cell encoder emit
     // `face_count = 0` for outside-the-map cells in lockstep with the
     // geometry section.
+    // EXPERIMENT: undo tier splits whose two sides are visibility-coherent.
+    let tier = match crate::exp_collapse::tau() {
+        Some(tau) => {
+            crate::exp_collapse::collapse(&result.tree, tier, &full_exterior_leaves, tau)
+        }
+        None => tier,
+    };
     let runtime = runtime_cells::RuntimeCells::build(
         &result.tree,
         &tier,
@@ -413,6 +428,18 @@ fn run_after_parsing(
     );
     #[cfg(test)]
     face_removal_seam::remove_faces(&mut geo_result);
+    // EXPERIMENT: partition-only portal-walk sweep, then stop.
+    if crate::exp_sweep::out_dir().is_some() {
+        let exp_portals = pack::encode_portals(&runtime.portals)?;
+        let exp_cells = pack::encode_cells(
+            &vis_result.leaves_section,
+            &exp_portals,
+            &runtime.cells.exterior_cells,
+        )?;
+        let exp_locator = pack::encode_cell_locator(&runtime.cells.tree)?;
+        crate::exp_sweep::run(&args.input, &exp_cells, &exp_portals, &exp_locator, &geo_result)?;
+        std::process::exit(0);
+    }
     let carried_lights_by_mover = kinematic_geometry::member_lights_by_mover(
         &map_data.kinematic_movers,
         &map_data.carried_light_links,

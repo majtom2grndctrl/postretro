@@ -28,7 +28,8 @@ pub use mirror_visibility::{
 };
 pub use postretro_stage_timing::TimingGate;
 pub use region_walk::{
-    PortalTraversal, PortalWalkScratch, SeededWalk, portal_traverse, portal_walk_seeded,
+    PortalTraversal, PortalWalkScratch, SeededWalk, portal_traverse, portal_traverse_counted,
+    portal_walk_seeded,
 };
 pub use visibility::{
     CameraCullVisibility, Frustum, FrustumPlane, VisibilityPath, VisibilityResult, VisibilityStats,

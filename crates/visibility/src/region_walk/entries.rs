@@ -41,6 +41,30 @@ pub fn portal_traverse<'a>(
     )
 }
 
+/// EXPERIMENT (portal-reduction study): the camera walk under a caller's cap,
+/// returning (portal tests, accepted, tripped, cell expansions). The reach stays in `scratch`.
+pub fn portal_traverse_counted(
+    eye: Vec3,
+    view_proj: Mat4,
+    camera_cell: usize,
+    world: &LevelWorld,
+    step_limit: u32,
+    scratch: &mut PortalWalkScratch,
+) -> (u32, u32, bool, u32) {
+    let input = WalkWorld {
+        world,
+        blocked_portals: &[],
+    };
+    let view = WalkView::camera(eye, view_proj);
+    let stats = walk_from_camera(input, &view, camera_cell, step_limit, scratch);
+    (
+        stats.considered,
+        stats.accepted,
+        stats.step_limit_hit,
+        stats.exp_expansions,
+    )
+}
+
 pub(crate) fn portal_traverse_capped<'a>(
     eye: Vec3,
     view_proj: Mat4,

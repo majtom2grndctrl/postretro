@@ -21,6 +21,18 @@ use crate::partition::types::Aabb;
 /// this cap; resize it if this changes.
 pub const CELL_SIZE_CAP_M: f64 = 26.0096;
 
+/// EXPERIMENT: `PR_EXP_CAP_M` overrides the cap (0 = no cap lines at all).
+fn cap_m() -> f64 {
+    static CAP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        std::env::var("PR_EXP_CAP_M")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .map(|v: f64| if v <= 0.0 { 1.0e9 } else { v })
+            .unwrap_or(CELL_SIZE_CAP_M)
+    })
+}
+
 /// A cap line must leave each piece at least this share of the cap along the
 /// split axis, so the cap never cuts a sliver cell off a region's edge, such
 /// as a section's slab, which bounds the region it lies in. Only a region
@@ -111,6 +123,11 @@ impl Slab {
 }
 
 impl<'a> CellSizeCap<'a> {
+    /// EXPERIMENT: the first pass's open space, for the tier's score.
+    pub(super) fn space(&self) -> &OpenSpace<'a> {
+        &self.space
+    }
+
     pub fn new(space: OpenSpace<'a>, classification: &OccluderClassification) -> Self {
         let slabs = classification
             .clusters
@@ -141,7 +158,7 @@ impl<'a> CellSizeCap<'a> {
         let extent = |axis: usize| bounds.max[axis] - bounds.min[axis];
         let mut axes: Vec<usize> = CAP_AXES
             .into_iter()
-            .filter(|&axis| extent(axis) > CELL_SIZE_CAP_M + REGION_CLASSIFICATION_EPSILON)
+            .filter(|&axis| extent(axis) > cap_m() + REGION_CLASSIFICATION_EPSILON)
             .collect();
         if axes.is_empty() {
             return None;
@@ -173,7 +190,7 @@ impl<'a> CellSizeCap<'a> {
         open: &Aabb,
         ancestor_planes: &[(DVec3, f64)],
     ) -> bool {
-        let least_piece = CAP_MIN_PIECE_FRACTION * CELL_SIZE_CAP_M;
+        let least_piece = CAP_MIN_PIECE_FRACTION * cap_m();
         if line - bounds.min[axis] < least_piece || bounds.max[axis] - line < least_piece {
             return false;
         }
@@ -284,17 +301,17 @@ impl CellSizeCap<'_> {
 /// The world-grid lines at multiples of the cap between `min` and `max`,
 /// nearest their middle first, ties to the lower line.
 fn grid_lines(min: f64, max: f64) -> Vec<f64> {
-    let first = (min / CELL_SIZE_CAP_M).ceil() as i64;
-    let last = (max / CELL_SIZE_CAP_M).floor() as i64;
+    let first = (min / cap_m()).ceil() as i64;
+    let last = (max / cap_m()).floor() as i64;
     let middle = 0.5 * (min + max);
     let mut lines: Vec<i64> = (first..=last).collect();
     lines.sort_by(|&a, &b| {
-        let off = |k: i64| (k as f64 * CELL_SIZE_CAP_M - middle).abs();
+        let off = |k: i64| (k as f64 * cap_m() - middle).abs();
         off(a).total_cmp(&off(b)).then(a.cmp(&b))
     });
     lines
         .into_iter()
-        .map(|k| k as f64 * CELL_SIZE_CAP_M)
+        .map(|k| k as f64 * cap_m())
         .collect()
 }
 

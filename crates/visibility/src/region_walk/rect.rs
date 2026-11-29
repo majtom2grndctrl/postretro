@@ -125,5 +125,15 @@ impl ScreenRect {
 }
 
 fn snap(v: f32, round: fn(f32) -> f32) -> i32 {
-    (round(v) as i64).clamp(-(SNAP_STEPS as i64), SNAP_STEPS as i64) as i32
+    // EXPERIMENT: `PR_EXP_SNAP_K` coarsens the snap grid by a factor k
+    // (a power of two up to 256), still snapping outward.
+    static K: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    let k = *K.get_or_init(|| {
+        std::env::var("PR_EXP_SNAP_K")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.0)
+    });
+    let v = if k > 1.0 { round(v / k) * k } else { round(v) };
+    (v as i64).clamp(-(SNAP_STEPS as i64), SNAP_STEPS as i64) as i32
 }

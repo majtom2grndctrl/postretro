@@ -51,6 +51,11 @@ pub(crate) fn partition_with_occluders(
     };
     log_classification(&classification);
     log_doors(&doors, movers);
+    // EXPERIMENT: the collapse post-pass never undoes a door plane.
+    *crate::exp_collapse::DOOR_PLANES.lock().expect("door planes") = doors
+        .iter()
+        .flat_map(|door| door.broad_planes.iter().chain(&door.edge_planes).copied())
+        .collect();
     let cap = first_pass
         .as_ref()
         .map(|first_pass| CellSizeCap::new(first_pass.space(), &classification));

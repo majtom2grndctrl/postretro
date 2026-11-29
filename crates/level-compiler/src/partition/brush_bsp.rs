@@ -3,6 +3,7 @@
 // See: context/lib/build_pipeline.md §PRL Compilation
 
 mod cell_cap;
+mod exp;
 mod occluder_tier;
 mod section_units;
 mod shadow_prism;

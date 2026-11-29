@@ -38,6 +38,8 @@ pub(crate) mod emissive_membership;
 pub(crate) mod emissive_textures;
 pub mod entity_shadow_select;
 pub mod environment_volumes;
+mod exp_collapse;
+mod exp_sweep;
 #[cfg(test)]
 pub mod fixture_pipeline;
 pub mod fog_cell_masks;

@@ -40,7 +40,9 @@ use postretro_level_loader::LevelWorld;
 use trace::Reject;
 
 pub(crate) use entries::walk_seeded;
-pub use entries::{PortalTraversal, SeededWalk, portal_traverse, portal_walk_seeded};
+pub use entries::{
+    PortalTraversal, SeededWalk, portal_traverse, portal_traverse_counted, portal_walk_seeded,
+};
 pub(crate) use rect::{SNAP_STEPS, ScreenRect};
 pub use scratch::PortalWalkScratch;
 pub(crate) use trace::{WalkTrace, trace_out_of_range};
@@ -194,6 +196,8 @@ pub(crate) struct RegionWalkStats {
     #[cfg(test)]
     pub expansions: u32,
     pub step_limit_hit: bool,
+    /// EXPERIMENT: cells popped from the worklist (re-expansions included).
+    pub exp_expansions: u32,
 }
 
 /// The walk's world-side inputs.
@@ -269,6 +273,7 @@ fn drain(
     mut trace: Option<&mut WalkTrace>,
 ) {
     while let Some((cell, rect)) = scratch.pop() {
+        stats.exp_expansions += 1;
         #[cfg(test)]
         {
             stats.expansions += 1;

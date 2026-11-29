@@ -291,12 +291,21 @@ fn select_occluder_splitter(
     region_polytope: &RegionPolytope,
     ancestor_planes: &[(DVec3, f64)],
 ) -> Option<(DVec3, f64)> {
+    if super::exp::exp().cap_first {
+        if let Some(plane) = cap.and_then(|cap| cap.splitter(region_polytope, ancestor_planes)) {
+            return Some(plane);
+        }
+    }
     let occluders: Vec<usize> = candidates
         .iter()
         .copied()
         .filter(|&idx| roles[idx] == TierRole::Occluder)
         .collect();
-    let occluding_sections = sections.in_region(candidates);
+    let occluding_sections = if super::exp::exp().count_sections {
+        sections.in_region(candidates)
+    } else {
+        Vec::new()
+    };
     let occluder_rank: Vec<(DVec3, f64)> = candidates
         .iter()
         .flat_map(|&idx| {
@@ -309,13 +318,14 @@ fn select_occluder_splitter(
         })
         .collect();
 
-    best_plane(
+    best_plane_exp(
         occluder_rank,
         |(normal, distance)| {
             sections.count_partition(brushes, &occluders, &occluding_sections, normal, distance)
         },
         region_polytope,
         ancestor_planes,
+        cap.map(|cap| cap.space()),
     )
     .or_else(|| {
         select_prism_splitter(
@@ -399,10 +409,37 @@ fn select_door_splitter(
 /// planes, scored on `count`'s (front, back, spanning) units, less a credit
 /// for its slice through the region scaled to the largest qualifying slice.
 fn best_plane(
+    planes: Vec<(DVec3, f64)>,
+    count: impl Fn((DVec3, f64)) -> (i32, i32, i32),
+    region_polytope: &RegionPolytope,
+    ancestor_planes: &[(DVec3, f64)],
+) -> Option<(DVec3, f64)> {
+    best_plane_exp(planes, count, region_polytope, ancestor_planes, None)
+}
+
+/// EXPERIMENT: upper bound on the interior opening a split on the plane
+/// leaves between its two sides within the region: the lesser of the open
+/// areas of the slices just off the plane on each side.
+fn opening_bound(
+    space: &crate::partition::occluder_classify::OpenSpace<'_>,
+    region: &RegionPolytope,
+    (normal, distance): (DVec3, f64),
+) -> f64 {
+    let side = |offset: f64| {
+        region
+            .slice(normal, distance + offset)
+            .map_or(0.0, |slice| space.open_area(&slice))
+    };
+    side(-REGION_CLASSIFICATION_EPSILON).min(side(REGION_CLASSIFICATION_EPSILON))
+}
+
+/// `best_plane`, with the experiment's open-space terms when `space` is given.
+fn best_plane_exp(
     mut planes: Vec<(DVec3, f64)>,
     count: impl Fn((DVec3, f64)) -> (i32, i32, i32),
     region_polytope: &RegionPolytope,
     ancestor_planes: &[(DVec3, f64)],
+    space: Option<&crate::partition::occluder_classify::OpenSpace<'_>>,
 ) -> Option<(DVec3, f64)> {
     // Coplanar members share planes; score each plane once. The first of a
     // run of equivalent planes in exact order stands for it.
@@ -417,7 +454,7 @@ fn best_plane(
 
     // (plane, spanning and balance score, cross-section area), gathered
     // first so the area credit can be scaled to the region's largest slice.
-    let mut qualifying: Vec<((DVec3, f64), i32, f64)> = Vec::new();
+    let mut qualifying: Vec<((DVec3, f64), f64, f64)> = Vec::new();
     for key in planes {
         if ancestor_planes
             .iter()
@@ -429,9 +466,32 @@ fn best_plane(
             continue;
         }
         let (front, back, spanning) = count(key);
-        let score = spanning * SPLIT_PENALTY + (front - back).abs() * IMBALANCE_PENALTY;
+        let exp = super::exp::exp();
+        let score = f64::from(spanning) * exp.split_penalty
+            + f64::from((front - back).abs()) * exp.imbalance;
         let area = region_polytope.cross_section_area(key.0, key.1);
         qualifying.push((key, score, area));
+    }
+
+    let exp = super::exp::exp();
+    if let Some(space) = space.filter(|_| exp.peel || exp.open_weight != 0.0) {
+        // A plane that leaves no interior opening splits first, largest
+        // slice first: it carves solid or void off the region for free.
+        let mut free: Option<((DVec3, f64), f64)> = None;
+        for (key, score, area) in &mut qualifying {
+            let opening = opening_bound(space, region_polytope, *key);
+            if exp.peel && opening <= exp.peel_max_opening {
+                if free.is_none_or(|(_, best)| *area > best) {
+                    free = Some((*key, *area));
+                }
+            }
+            if *area > 0.0 {
+                *score += exp.open_weight * (opening / *area).min(1.0);
+            }
+        }
+        if let Some((plane, _)) = free {
+            return Some(plane);
+        }
     }
 
     let max_area = qualifying
@@ -441,11 +501,11 @@ fn best_plane(
     let mut best: Option<((DVec3, f64), f64)> = None;
     for (key, score, area) in qualifying {
         let credit = if max_area > 0.0 {
-            CROSS_SECTION_WEIGHT * area / max_area
+            super::exp::exp().cross_weight * area / max_area
         } else {
             0.0
         };
-        let total = f64::from(score) - credit;
+        let total = score - credit;
         match best {
             Some((_, best_total)) if total >= best_total => {}
             _ => best = Some((key, total)),

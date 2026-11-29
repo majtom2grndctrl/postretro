@@ -368,7 +368,7 @@ Today's stack, finished, plus grafts and bake-only artefacts from the RTX-lite e
 
 Cell partition and portal-walk cost, outside a numbered epic. The occluder-first partition is done: `context/plans/done/occluder-first-partition/`.
 
-- [ ] **Occluder-tier scoring fix** — the partition's occluder tier scores splitting planes over brushes that occlude alone, so it cuts freely through walls built from many brushes. A prototype that counts them cut the showcase map's cells 5,244 → 2,584. Walk work and frame time are measured at build. Drafted: `drafts/occluder-tier-section-scoring/`.
+- [ ] **Occluder-tier scoring fix** — the partition's occluder tier scores splitting planes over brushes that occlude alone, so it cuts freely through walls built from many brushes. A prototype that counted those brushes cut the showcase map's cells 5,244 → 2,584. The fix counts each such wall once, as one brush. Walk work and frame time are measured at build. Ready: `ready/occluder-tier-section-scoring/`.
 
 ---
 

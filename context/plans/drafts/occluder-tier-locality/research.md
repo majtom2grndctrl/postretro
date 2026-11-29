@@ -140,6 +140,22 @@ The summed figures lean on four maps: the kit galleries hold 73% of baseline tes
 
   A stricter open share does not help, and a limit wider than the map switches grid first off. So "wide and open at the line" does not tell a hall of small occluders from a street of large ones; the street's buildings are occluders whose planes earn their reach. The discriminator is open.
 
+### Grid lines that cross no occluder
+
+Tried as the discriminator (`PR_EXP_CAP_FIRST_CLEAR=1`): a grid line splits first only when it crosses no brush that occludes alone and no occluding section among the region's candidates. Cap's own 0.5 guard, no width limit, with section counting.
+
+| Variant | All maps | Galleries | Non-gallery tests / drawn | First-game non-gallery | In-repo | Maps up >2% |
+|---|---|---|---|---|---|---|
+| Section counting alone | −1.3% | +6.5% | −22.2% / +2.4% | −28.4% | −17.0% | 4 |
+| Chosen in the brief (0.9, 3 caps, + collapse) | −62.4% | −80.4% | −13.9% / +7.0% | −37.8% | +6.3% | 3 |
+| Crosses none | −36.0% | −43.6% | −15.6% / +2.6% | −32.1% | −1.8% | 4 |
+| Crosses none + collapse | −41.9% | −49.2% | −22.0% / +4.5% | −39.8% | −7.0% | 1 |
+
+- **It returns the street's drawn surface** (+4.8% against +14%) and its tests to −6% with the collapse, still short of section counting alone (−22%). On the street every grid-first variant loses to none.
+- **It loses the long hall**: `kit_gallery_low` −38% against −92%. The hall's own tiled floor and cut outer walls are occluding sections that cross every grid line, so the lines are refused. The tiled shell again.
+- **The collapse earns more here**: six to eight points on non-gallery maps, and the maps that rise fall from four to one (`stress-warren-showcase`).
+- No discriminator tried so far serves both a hall of small occluders and a street of large ones.
+
 ## Substrate
 
 Thirteen maps, real bakes, baseline → chosen combination.

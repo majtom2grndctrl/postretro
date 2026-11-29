@@ -32,6 +32,9 @@ pub(crate) struct Exp {
     /// `PR_EXP_CAP_FIRST_SPAN`: a cap line splits first only in a region
     /// wider than this many caps on a horizontal axis (default 1).
     pub cap_first_span: f64,
+    /// `PR_EXP_CAP_FIRST_CLEAR=1`: a cap line splits first only when it
+    /// crosses no brush that occludes alone and no occluding section.
+    pub cap_first_clear: bool,
 }
 
 fn num(name: &str, default: f64) -> f64 {
@@ -54,6 +57,7 @@ pub(crate) fn exp() -> &'static Exp {
         cap_first: num("PR_EXP_CAP_FIRST", 0.0) != 0.0,
         cap_first_open: num("PR_EXP_CAP_FIRST_OPEN", 0.5),
         cap_first_span: num("PR_EXP_CAP_FIRST_SPAN", 1.0),
+        cap_first_clear: num("PR_EXP_CAP_FIRST_CLEAR", 0.0) != 0.0,
     })
 }
 

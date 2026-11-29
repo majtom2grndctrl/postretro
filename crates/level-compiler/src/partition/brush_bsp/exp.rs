@@ -26,6 +26,12 @@ pub(crate) struct Exp {
     /// cap line before any occluder plane, so occluder planes split only
     /// inside cap-sized blocks.
     pub cap_first: bool,
+    /// `PR_EXP_CAP_FIRST_OPEN`: open share of its slice a cap line needs to
+    /// split ahead of occluder planes (default: the cap's own 0.5).
+    pub cap_first_open: f64,
+    /// `PR_EXP_CAP_FIRST_SPAN`: a cap line splits first only in a region
+    /// wider than this many caps on a horizontal axis (default 1).
+    pub cap_first_span: f64,
 }
 
 fn num(name: &str, default: f64) -> f64 {
@@ -46,5 +52,23 @@ pub(crate) fn exp() -> &'static Exp {
         peel_max_opening: num("PR_EXP_PEEL_MAX", 0.01),
         open_weight: num("PR_EXP_OPEN", 0.0),
         cap_first: num("PR_EXP_CAP_FIRST", 0.0) != 0.0,
+        cap_first_open: num("PR_EXP_CAP_FIRST_OPEN", 0.5),
+        cap_first_span: num("PR_EXP_CAP_FIRST_SPAN", 1.0),
     })
+}
+
+/// Tier nodes chosen per rank: cap-first, occluder, prism, door, cap.
+pub(crate) static RANKS: [std::sync::atomic::AtomicUsize; 5] =
+    [const { std::sync::atomic::AtomicUsize::new(0) }; 5];
+
+pub(crate) fn rank_summary() -> String {
+    let get = |i: usize| RANKS[i].load(std::sync::atomic::Ordering::Relaxed);
+    format!(
+        "cap-first {}, occluder {}, prism {}, door {}, cap {}",
+        get(0),
+        get(1),
+        get(2),
+        get(3),
+        get(4)
+    )
 }

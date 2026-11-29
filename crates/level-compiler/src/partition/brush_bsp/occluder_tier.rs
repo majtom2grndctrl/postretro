@@ -291,9 +291,24 @@ fn select_occluder_splitter(
     region_polytope: &RegionPolytope,
     ancestor_planes: &[(DVec3, f64)],
 ) -> Option<(DVec3, f64)> {
+    let ranked = |rank: usize, plane: Option<(DVec3, f64)>| {
+        if plane.is_some() {
+            super::exp::RANKS[rank].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        plane
+    };
     if super::exp::exp().cap_first {
-        if let Some(plane) = cap.and_then(|cap| cap.splitter(region_polytope, ancestor_planes)) {
-            return Some(plane);
+        let min_open = super::exp::exp().cap_first_open;
+        let bounds = region_polytope.vertex_aabb();
+        let widest = (bounds.max.x - bounds.min.x).max(bounds.max.z - bounds.min.z);
+        let wide_enough = bounds.is_valid()
+            && widest
+                > super::exp::exp().cap_first_span * crate::partition::CELL_SIZE_CAP_M + 1e-3;
+        if let Some(plane) = cap
+            .filter(|_| wide_enough)
+            .and_then(|cap| cap.splitter_min_open(region_polytope, ancestor_planes, min_open))
+        {
+            return ranked(0, Some(plane));
         }
     }
     let occluders: Vec<usize> = candidates
@@ -318,26 +333,37 @@ fn select_occluder_splitter(
         })
         .collect();
 
-    best_plane_exp(
-        occluder_rank,
-        |(normal, distance)| {
-            sections.count_partition(brushes, &occluders, &occluding_sections, normal, distance)
-        },
-        region_polytope,
-        ancestor_planes,
-        cap.map(|cap| cap.space()),
-    )
-    .or_else(|| {
-        select_prism_splitter(
-            brushes,
-            candidates,
-            prisms,
+    ranked(
+        1,
+        best_plane_exp(
+            occluder_rank,
+            |(normal, distance)| {
+                sections.count_partition(brushes, &occluders, &occluding_sections, normal, distance)
+            },
             region_polytope,
             ancestor_planes,
+            cap.map(|cap| cap.space()),
+        ),
+    )
+    .or_else(|| {
+        ranked(
+            2,
+            select_prism_splitter(
+                brushes,
+                candidates,
+                prisms,
+                region_polytope,
+                ancestor_planes,
+            ),
         )
     })
-    .or_else(|| select_door_splitter(brushes, candidates, doors, region_polytope, ancestor_planes))
-    .or_else(|| cap.and_then(|cap| cap.splitter(region_polytope, ancestor_planes)))
+    .or_else(|| {
+        ranked(
+            3,
+            select_door_splitter(brushes, candidates, doors, region_polytope, ancestor_planes),
+        )
+    })
+    .or_else(|| ranked(4, cap.and_then(|cap| cap.splitter(region_polytope, ancestor_planes))))
 }
 
 /// The best prism plane for a region no occluder plane spans: a free end

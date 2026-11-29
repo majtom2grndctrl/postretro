@@ -272,6 +272,71 @@ fn load_or_generate_poses(world: &LevelWorld) -> anyhow::Result<Vec<Pose>> {
     Ok(poses)
 }
 
+/// Fixed world-space surface sample points, about `density` per square
+/// metre of drawn face, each nudged off its face into open space. Written to
+/// `PR_EXP_SAMPLES` when missing and read back otherwise, so every partition
+/// of a map is measured on the same points whatever its faces look like.
+fn load_or_generate_samples(world: &LevelWorld, geo: &GeometryResult) -> anyhow::Result<Vec<Vec3>> {
+    let path = std::env::var_os("PR_EXP_SAMPLES").map(PathBuf::from);
+    if let Some(path) = &path {
+        if path.exists() {
+            let text = std::fs::read_to_string(path)?;
+            return Ok(text
+                .lines()
+                .map(|line| {
+                    let v: Vec<f32> = line
+                        .split_whitespace()
+                        .map(|t| f32::from_bits(u32::from_str_radix(t, 16).expect("sample hex")))
+                        .collect();
+                    Vec3::new(v[0], v[1], v[2])
+                })
+                .collect());
+        }
+    }
+    let g = &geo.geometry;
+    let pos = |i: u32| Vec3::from(g.vertices[i as usize].position);
+    let total: f64 = g
+        .indices
+        .chunks_exact(3)
+        .map(|t| ((pos(t[1]) - pos(t[0])).cross(pos(t[2]) - pos(t[0])).length() * 0.5) as f64)
+        .sum();
+    let density = (120_000.0 / total.max(1.0)).min(1.0) as f32;
+    let mut rng = Rng(0x5A3D_1E5);
+    let mut out = Vec::new();
+    for t in g.indices.chunks_exact(3) {
+        let (a, b, c) = (pos(t[0]), pos(t[1]), pos(t[2]));
+        let cross = (b - a).cross(c - a);
+        let area = cross.length() * 0.5;
+        if area <= 0.0 {
+            continue;
+        }
+        let normal = cross.normalize();
+        let count = (area * density + rng.unit()).floor() as usize;
+        for _ in 0..count {
+            let (mut u, mut v) = (rng.unit(), rng.unit());
+            if u + v > 1.0 {
+                u = 1.0 - u;
+                v = 1.0 - v;
+            }
+            let p = a + (b - a) * u + (c - a) * v;
+            for side in [0.03, -0.03] {
+                let q = p + normal * side;
+                if interior(world, q) {
+                    out.push(q);
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(path) = &path {
+        let mut f = std::fs::File::create(path)?;
+        for p in &out {
+            writeln!(f, "{:08x} {:08x} {:08x}", p.x.to_bits(), p.y.to_bits(), p.z.to_bits())?;
+        }
+    }
+    Ok(out)
+}
+
 fn polygon_area(poly: &[Vec3]) -> f32 {
     let mut sum = Vec3::ZERO;
     for i in 1..poly.len().saturating_sub(1) {
@@ -590,6 +655,7 @@ pub(crate) fn run(
         .map_err(|e| anyhow::anyhow!("exp sweep world: {e}"))?;
     let faces = face_records(geo);
     let poses = load_or_generate_poses(&base)?;
+    let samples = load_or_generate_samples(&base, geo)?;
 
     let (world, root, merge) = match env_f32("PR_EXP_MERGE_TAU") {
         Some(tau) => {
@@ -614,32 +680,44 @@ pub(crate) fn run(
     for (i, f) in faces.iter().enumerate() {
         cell_faces[root[f.cell as usize] as usize].push(i as u32);
     }
-    // Residency proxy for a walk decoupled from streaming granularity: each
-    // cell's faces binned on a cap-sized world grid, one block per bin.
+    // Surface samples per cell, and per cell binned on a cap-sized world
+    // grid: one block per (cell, bin), the residency unit of a walk decoupled
+    // from streaming granularity.
     struct Block {
         min: Vec3,
         max: Vec3,
-        area: f64,
+        count: u32,
     }
     const BLOCK_M: f32 = 26.0096;
-    let mut cell_blocks: Vec<Vec<Block>> = Vec::with_capacity(n);
-    for list in &cell_faces {
-        let mut bins: HashMap<(i32, i32), Block> = HashMap::new();
-        for &f in list {
-            let face = &faces[f as usize];
-            let centre = (face.min + face.max) * 0.5;
-            let key = ((centre.x / BLOCK_M).floor() as i32, (centre.z / BLOCK_M).floor() as i32);
-            let block = bins.entry(key).or_insert(Block {
-                min: face.min,
-                max: face.max,
-                area: 0.0,
-            });
-            block.min = block.min.min(face.min);
-            block.max = block.max.max(face.max);
-            block.area += face.area as f64;
+    let mut cell_samples: Vec<Vec<Vec3>> = vec![Vec::new(); n];
+    for &p in &samples {
+        let at = world.locate_cell(p);
+        if world
+            .cells
+            .get(at)
+            .is_some_and(|c| !c.is_solid && !c.is_exterior)
+        {
+            cell_samples[at].push(p);
         }
-        cell_blocks.push(bins.into_values().collect());
     }
+    let cell_blocks: Vec<Vec<Block>> = cell_samples
+        .iter()
+        .map(|list| {
+            let mut bins: HashMap<(i32, i32), Block> = HashMap::new();
+            for &p in list {
+                let key = ((p.x / BLOCK_M).floor() as i32, (p.z / BLOCK_M).floor() as i32);
+                let block = bins.entry(key).or_insert(Block {
+                    min: p,
+                    max: p,
+                    count: 0,
+                });
+                block.min = block.min.min(p);
+                block.max = block.max.max(p);
+                block.count += 1;
+            }
+            bins.into_values().collect()
+        })
+        .collect();
     let interior_cells = (0..n)
         .filter(|&i| {
             root[i] as usize == i && !world.cells[i].is_solid && !world.cells[i].is_exterior
@@ -657,6 +735,7 @@ pub(crate) fn run(
     let mut sum_area = 0f64;
     let mut sum_block = 0f64;
     let mut sum_exp = 0u64;
+    let mut sum_drawn = 0u64;
     const RAY_W: usize = 48;
     const RAY_H: usize = 27;
     let rays_on = std::env::var_os("PR_EXP_RAYS").is_some();
@@ -694,6 +773,7 @@ pub(crate) fn run(
         let mut tris = 0u64;
         let mut area = 0f64;
         let mut block_area = 0f64;
+        let mut drawn_area = 0u64;
         face_seen.clear();
         let outside_frustum = |min: Vec3, max: Vec3| {
             frustum.planes.iter().any(|plane| {
@@ -708,12 +788,21 @@ pub(crate) fn run(
         for &c in reached {
             for block in &cell_blocks[c as usize] {
                 if !outside_frustum(block.min, block.max) {
-                    block_area += block.area;
+                    block_area += block.count as f64;
+                }
+            }
+            area += cell_samples[c as usize].len() as f64;
+            for &p in &cell_samples[c as usize] {
+                if frustum
+                    .planes
+                    .iter()
+                    .all(|plane| plane.normal.dot(p) + plane.dist >= 0.0)
+                {
+                    drawn_area += 1;
                 }
             }
             for &f in &cell_faces[c as usize] {
                 let face = &faces[f as usize];
-                area += face.area as f64;
                 let outside = frustum.planes.iter().any(|plane| {
                     let p = Vec3::new(
                         if plane.normal.x >= 0.0 { face.max.x } else { face.min.x },
@@ -770,7 +859,7 @@ pub(crate) fn run(
             ray_miss_poses += pose_drawn_miss as u64;
         }
         rows.push_str(&format!(
-            "{i}\t{tests}\t{accepted}\t{}\t{tris}\t{area:.1}\t{best_ns}\t{block_area:.1}\n",
+            "{i}\t{tests}\t{accepted}\t{}\t{tris}\t{area:.1}\t{best_ns}\t{block_area:.1}\t{drawn_area}\n",
             reached.len()
         ));
         tests_all.push(tests);
@@ -780,6 +869,7 @@ pub(crate) fn run(
         sum_tris += tris;
         sum_area += area;
         sum_block += block_area;
+        sum_drawn += drawn_area;
         sum_ns += best_ns;
         trips5k += (tests > 5_000) as u32;
         trips14k += (tests > 14_000) as u32;
@@ -791,7 +881,7 @@ pub(crate) fn run(
         .map(|m| format!("{}:{}", m.tau, m.merges))
         .unwrap_or_else(|| "-".to_string());
     let line = format!(
-        "{map}\t{label}\t{interior_cells}\t{portal_count}\t{}\t{skipped}\t{sum_tests}\t{:.1}\t{}\t{}\t{}\t{trips5k}\t{trips14k}\t{sum_acc}\t{sum_cells}\t{sum_tris}\t{:.0}\t{:.1}\t{merge_note}\t{sum_block:.0}\t{sum_exp}\t{ray_total}\t{ray_miss_drawn}\t{ray_miss_poses}\t{ray_miss_faceless}\n",
+        "{map}\t{label}\t{interior_cells}\t{portal_count}\t{}\t{skipped}\t{sum_tests}\t{:.1}\t{}\t{}\t{}\t{trips5k}\t{trips14k}\t{sum_acc}\t{sum_cells}\t{sum_tris}\t{:.0}\t{:.1}\t{merge_note}\t{sum_block:.0}\t{sum_exp}\t{ray_total}\t{ray_miss_drawn}\t{ray_miss_poses}\t{ray_miss_faceless}\t{sum_drawn}\t{}\n",
         poses.len(),
         sum_tests as f64 / walked,
         pct(&tests_all, 0.5),
@@ -799,12 +889,14 @@ pub(crate) fn run(
         pct(&tests_all, 1.0),
         sum_area,
         sum_ns as f64 / walked / 1000.0,
+        samples.len(),
     );
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(out.join("summary.tsv"))?;
     f.write_all(line.as_bytes())?;
+    eprintln!("[EXP] tier nodes by rank: {}", crate::partition::exp_rank_summary());
     eprintln!(
         "[EXP] {map} {label}: interior cells {interior_cells}, portals {portal_count}, poses {} \
          (skipped {skipped}), tests sum {sum_tests} mean {:.1} p95 {} max {}, over 5k {trips5k}, \

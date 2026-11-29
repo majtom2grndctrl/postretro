@@ -1,6 +1,6 @@
 # experiments (2026-11-29)
 
-Tooling and raw results behind a study of what cuts the runtime portal walk's work. Not engine code and not a plan. `summary.tsv` holds every run; the reading of it is in the session that produced it and belongs in a redraft of `../index.md`.
+Tooling and raw results behind a study of what cuts the runtime portal walk's work. Not engine code and not a plan. `summary.tsv` and `substrate.tsv` hold every run; `../research.md` reads them.
 
 ## What runs
 
@@ -29,7 +29,7 @@ A branch build of `prl-build` with `PR_EXP_SWEEP=<dir>` set compiles a map as fa
 ```bash
 cargo build --profile profiling -p postretro-level-compiler --bin prl-build
 export R=/path/outside/the/repo PRL_BIN=$PWD/target/profiling/prl-build
-E=context/plans/drafts/occluder-tier-section-scoring/experiments
+E=context/plans/drafts/occluder-tier-locality/experiments
 $E/sweep.sh base <maps...>
 PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_COUNT=section PR_EXP_COLLAPSE_TAU=0.9 \
   $E/sweep.sh cf90_sec_c90 <maps...>
@@ -60,4 +60,3 @@ map, variant, fixed positions, positions in interior cells, interior cell horizo
 - Counts, not frame time. Walk µs is from a shared 4-core container; use it for ratios only.
 - No bake ran, so the bake-gap guard, id-51 misses, lightmap pool bounds and SH cluster counts are unmeasured for every variant.
 - Doors are open in every sweep, as in the world-pose harness.
-- The compiler's own test suite was not the gate here; see the session notes for which rows a variant moves.

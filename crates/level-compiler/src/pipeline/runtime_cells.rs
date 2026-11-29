@@ -231,6 +231,10 @@ impl RuntimeCells {
     #[cfg(test)]
     pub(crate) fn of_partition(tree: &BspTree, tier: &OccluderTier) -> (Self, HashSet<usize>) {
         let (full_exterior, full_tree_portal_count) = full_exterior_flood(tree);
+        // EXPERIMENT: the collapse post-pass, as `pipeline.rs` applies it.
+        let collapsed = crate::exp_collapse::tau()
+            .map(|tau| crate::exp_collapse::collapse(tree, tier.clone(), &full_exterior, tau));
+        let tier = collapsed.as_ref().unwrap_or(tier);
         let runtime = Self::build(tree, tier, &full_exterior, full_tree_portal_count);
         (runtime, full_exterior)
     }

@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering as AtomicOrdering;
 use super::CacheTestAccess;
 use super::{
     CacheKey, ENTRY_MAGIC, HASH_BYTES, HEADER_BYTES, LENGTH_PREFIX_BYTES, STAGE_COUNTER,
-    STREAM_BUFFER_BYTES, StageCache,
+    STREAM_BUFFER_BYTES, StageCache, hex_encode,
 };
 #[cfg(test)]
 use std::collections::HashMap;
@@ -26,94 +26,8 @@ impl StageCache {
     pub fn get(&self, key: &CacheKey) -> Option<Vec<u8>> {
         #[cfg(test)]
         self.record_test_read_attempt(key);
-        let path = self.entry_path(key);
-        let mut file = match fs::File::open(&path) {
-            Ok(f) => f,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
-            Err(err) => {
-                log::warn!("[cache] failed to open {}: {err}", path.display());
-                return None;
-            }
-        };
-
-        let mut header = [0u8; HEADER_BYTES];
-        if let Err(err) = file.read_exact(&mut header) {
-            log::warn!("[cache] entry {} header read failed: {err}", path.display());
-            return None;
-        }
-
-        if header[..ENTRY_MAGIC.len()] != ENTRY_MAGIC {
-            log::warn!(
-                "[cache] entry {} uses an obsolete header, rebuilding",
-                path.display()
-            );
-            return None;
-        }
-
-        let length_start = ENTRY_MAGIC.len();
-        let length_end = length_start + LENGTH_PREFIX_BYTES;
-        let declared_len = u64::from_le_bytes(
-            header[length_start..length_end]
-                .try_into()
-                .expect("header length slice is exactly u64 wide"),
-        );
-        let stored_hash: [u8; HASH_BYTES] = header[length_end..]
-            .try_into()
-            .expect("header slice is exactly HASH_BYTES wide");
-
-        let actual_len = match file.metadata() {
-            Ok(metadata) => metadata.len().saturating_sub(HEADER_BYTES as u64),
-            Err(err) => {
-                log::warn!(
-                    "[cache] entry {} metadata read failed: {err}",
-                    path.display()
-                );
-                return None;
-            }
-        };
-        if actual_len != declared_len {
-            log::warn!(
-                "[cache] entry {} length mismatch: header={declared_len} actual={actual_len}",
-                path.display(),
-            );
-            return None;
-        }
-        let declared_len = match usize::try_from(declared_len) {
-            Ok(length) => length,
-            Err(_) => {
-                log::warn!(
-                    "[cache] entry {} length exceeds this platform's address space",
-                    path.display()
-                );
-                return None;
-            }
-        };
-
-        let mut payload = Vec::with_capacity(declared_len);
-        if let Err(err) = file.read_to_end(&mut payload) {
-            log::warn!(
-                "[cache] entry {} payload read failed: {err}",
-                path.display()
-            );
-            return None;
-        }
-
-        if payload.len() != declared_len {
-            log::warn!(
-                "[cache] entry {} length mismatch: header={declared_len} actual={}",
-                path.display(),
-                payload.len()
-            );
-            return None;
-        }
-
-        let computed_hash = blake3::hash(&payload);
-        if computed_hash.as_bytes() != &stored_hash {
-            log::warn!("[cache] entry {} hash mismatch, ignoring", path.display());
-            return None;
-        }
-
-        self.record_live_entry(key, HEADER_BYTES as u64 + declared_len as u64);
+        let payload = read_entry_file(&self.entry_path(key))?;
+        self.record_live_entry(key, HEADER_BYTES as u64 + payload.len() as u64);
         #[cfg(test)]
         self.record_test_read_hit(key);
         Some(payload)
@@ -126,12 +40,14 @@ impl StageCache {
     /// into place, without a sync: a killed or torn write leaves a temp file or
     /// a hash mismatch, so the next build misses rather than hits wrong.
     pub fn put(&self, key: &CacheKey, bytes: &[u8]) {
+        self.put_reporting(key, bytes);
+    }
+
+    /// [`Self::put`], reporting whether the entry was published.
+    pub(super) fn put_reporting(&self, key: &CacheKey, bytes: &[u8]) -> bool {
         self.publish(key, bytes.len() as u64, |tmp_path| {
-            let header = entry_header(bytes.len() as u64, blake3::hash(bytes));
-            let mut file = fs::File::create(tmp_path)?;
-            file.write_all(&header)?;
-            file.write_all(bytes)
-        });
+            write_entry_file(tmp_path, bytes)
+        })
     }
 
     /// Write an entry atomically without requiring one contiguous payload.
@@ -147,6 +63,16 @@ impl StageCache {
         payload_len: u64,
         write_payload: impl FnOnce(&mut dyn Write) -> io::Result<()>,
     ) {
+        self.put_streamed_reporting(key, payload_len, write_payload);
+    }
+
+    /// [`Self::put_streamed`], reporting whether the entry was published.
+    pub(super) fn put_streamed_reporting(
+        &self,
+        key: &CacheKey,
+        payload_len: u64,
+        write_payload: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> bool {
         #[cfg(test)]
         let write_payload = |writer: &mut dyn Write| {
             let mut observer = StreamedWriteObserver {
@@ -166,7 +92,7 @@ impl StageCache {
         };
         self.publish(key, payload_len, |tmp_path| {
             Self::write_streamed_entry(tmp_path, payload_len, write_payload)
-        });
+        })
     }
 
     /// Stage an entry through `write_tmp`, then rename it into place.
@@ -175,37 +101,14 @@ impl StageCache {
         key: &CacheKey,
         payload_len: u64,
         write_tmp: impl FnOnce(&Path) -> io::Result<()>,
-    ) {
-        let final_path = self.entry_path(key);
-        // The stage name is unique per writer, not per key: concurrent writers of
-        // the same key (identical lights in one window) would otherwise truncate
-        // each other's bytes and race the rename. The process id separates
-        // processes sharing a cache directory; the counter separates writers
-        // within one. The `.tmp` suffix is what the prune matches.
-        let stage_id = STAGE_COUNTER.fetch_add(1, AtomicOrdering::Relaxed);
-        let tmp_path = final_path.with_extension(format!("{}-{stage_id}.tmp", std::process::id()));
-
-        if let Err(err) = write_tmp(&tmp_path) {
-            log::warn!(
-                "[cache] failed to stage entry {}: {err}",
-                tmp_path.display()
-            );
-            // Best-effort cleanup; ignore errors removing the partial file.
-            let _ = fs::remove_file(&tmp_path);
-            return;
-        }
-
-        if let Err(err) = fs::rename(&tmp_path, &final_path) {
-            log::warn!(
-                "[cache] failed to publish entry {}: {err}",
-                final_path.display()
-            );
-            let _ = fs::remove_file(&tmp_path);
-        } else {
+    ) -> bool {
+        let published = publish_file(&self.entry_path(key), write_tmp);
+        if published {
             self.record_live_entry(key, HEADER_BYTES as u64 + payload_len);
             #[cfg(test)]
             self.record_test_write(key);
         }
+        published
     }
 
     #[cfg(test)]
@@ -317,7 +220,7 @@ impl StageCache {
     }
 
     pub(super) fn entry_path(&self, key: &CacheKey) -> PathBuf {
-        self.dir.join(key.as_filename())
+        self.dir.join(hex_encode(&self.stored_digest(key)))
     }
 }
 
@@ -338,6 +241,144 @@ impl Write for StreamedWriteObserver<'_> {
     fn flush(&mut self) -> io::Result<()> {
         self.writer.flush()
     }
+}
+
+/// Read and validate one entry-format file: format marker, length prefix and
+/// blake3 digest. A missing file is `None` silently; a corrupt one warns and
+/// is `None`, so its reader falls through to a rebuild. Touches no mtime and
+/// records no use.
+pub(super) fn read_entry_file(path: &Path) -> Option<Vec<u8>> {
+    let mut file = match fs::File::open(path) {
+        Ok(f) => f,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
+        Err(err) => {
+            log::warn!("[cache] failed to open {}: {err}", path.display());
+            return None;
+        }
+    };
+
+    let mut header = [0u8; HEADER_BYTES];
+    if let Err(err) = file.read_exact(&mut header) {
+        log::warn!("[cache] entry {} header read failed: {err}", path.display());
+        return None;
+    }
+
+    if header[..ENTRY_MAGIC.len()] != ENTRY_MAGIC {
+        log::warn!(
+            "[cache] entry {} uses an obsolete header, rebuilding",
+            path.display()
+        );
+        return None;
+    }
+
+    let length_start = ENTRY_MAGIC.len();
+    let length_end = length_start + LENGTH_PREFIX_BYTES;
+    let declared_len = u64::from_le_bytes(
+        header[length_start..length_end]
+            .try_into()
+            .expect("header length slice is exactly u64 wide"),
+    );
+    let stored_hash: [u8; HASH_BYTES] = header[length_end..]
+        .try_into()
+        .expect("header slice is exactly HASH_BYTES wide");
+
+    let actual_len = match file.metadata() {
+        Ok(metadata) => metadata.len().saturating_sub(HEADER_BYTES as u64),
+        Err(err) => {
+            log::warn!(
+                "[cache] entry {} metadata read failed: {err}",
+                path.display()
+            );
+            return None;
+        }
+    };
+    if actual_len != declared_len {
+        log::warn!(
+            "[cache] entry {} length mismatch: header={declared_len} actual={actual_len}",
+            path.display(),
+        );
+        return None;
+    }
+    let declared_len = match usize::try_from(declared_len) {
+        Ok(length) => length,
+        Err(_) => {
+            log::warn!(
+                "[cache] entry {} length exceeds this platform's address space",
+                path.display()
+            );
+            return None;
+        }
+    };
+
+    let mut payload = Vec::with_capacity(declared_len);
+    if let Err(err) = file.read_to_end(&mut payload) {
+        log::warn!(
+            "[cache] entry {} payload read failed: {err}",
+            path.display()
+        );
+        return None;
+    }
+
+    if payload.len() != declared_len {
+        log::warn!(
+            "[cache] entry {} length mismatch: header={declared_len} actual={}",
+            path.display(),
+            payload.len()
+        );
+        return None;
+    }
+
+    let computed_hash = blake3::hash(&payload);
+    if computed_hash.as_bytes() != &stored_hash {
+        log::warn!("[cache] entry {} hash mismatch, ignoring", path.display());
+        return None;
+    }
+
+    Some(payload)
+}
+
+/// Stage a file through `write_tmp`, then rename it into place as
+/// `final_path`. Best-effort: an error is logged, the stage removed, and
+/// `false` returned.
+pub(super) fn publish_file(
+    final_path: &Path,
+    write_tmp: impl FnOnce(&Path) -> io::Result<()>,
+) -> bool {
+    // The stage name is unique per writer, not per key: concurrent writers of
+    // the same key (identical lights in one window) would otherwise truncate
+    // each other's bytes and race the rename. The process id separates
+    // processes sharing a cache directory; the counter separates writers
+    // within one. The `.tmp` suffix is what the prune matches.
+    let stage_id = STAGE_COUNTER.fetch_add(1, AtomicOrdering::Relaxed);
+    let tmp_path = final_path.with_extension(format!("{}-{stage_id}.tmp", std::process::id()));
+
+    if let Err(err) = write_tmp(&tmp_path) {
+        log::warn!(
+            "[cache] failed to stage entry {}: {err}",
+            tmp_path.display()
+        );
+        // Best-effort cleanup; ignore errors removing the partial file.
+        let _ = fs::remove_file(&tmp_path);
+        return false;
+    }
+
+    if let Err(err) = fs::rename(&tmp_path, final_path) {
+        log::warn!(
+            "[cache] failed to publish entry {}: {err}",
+            final_path.display()
+        );
+        let _ = fs::remove_file(&tmp_path);
+        return false;
+    }
+    true
+}
+
+/// Write `bytes` as one entry-format file: header, then payload.
+pub(super) fn write_entry_file(tmp_path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let header = entry_header(bytes.len() as u64, blake3::hash(bytes));
+    let mut file = fs::File::create(tmp_path)?;
+    file.write_all(&header)?;
+    file.write_all(bytes)
 }
 
 /// Entry header: format marker, payload length, payload hash.

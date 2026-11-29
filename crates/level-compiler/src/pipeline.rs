@@ -2334,9 +2334,12 @@ fn run_after_parsing(
     timings.push(("SH bound", footprint.sh_mandatory.elapsed));
     timings.push(("Lightmap bound", footprint.lightmap_pool.elapsed));
 
-    if let Some(cache) = stage_cache.as_ref() {
+    // Promoted first, so the ceiling the cache lines report prices this
+    // build's set as the next build's sweep will.
+    let cache_lines = stage_cache.as_ref().map_or_else(Vec::new, |cache| {
         cache.finish_successful_build(args.cache_max_bytes);
-    }
+        cache.summary_lines(args.cache_max_bytes)
+    });
     let lightmap_family_bytes =
         footprint.payload_bytes_of(&crate::mover_light_gate::LIGHTMAP_FAMILY);
     let mut details = mover_light_summary.lines(lightmap_family_bytes);
@@ -2348,6 +2351,7 @@ fn run_after_parsing(
     details.extend(mover_bounce_summary);
     details.extend(mover_placement_summary);
     details.extend(footprint.lightmap_pool.lines());
+    details.extend(cache_lines);
     reporter.finalize(BuildSummary {
         timings,
         total: started.elapsed(),

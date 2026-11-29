@@ -65,11 +65,12 @@ impl StageCache {
                 .values()
                 .flat_map(|stage| stage.iter().map(|(digest, size)| (*digest, *size)))
                 .collect();
-            if let Err(err) = journal.promote(&entries) {
-                log::warn!(
+            match journal.promote(&entries) {
+                Ok(()) => self.ray_records.finish_successful_build(),
+                Err(err) => log::warn!(
                     "[cache] cannot record this build's entries in {} ({err}); the next prune may evict them",
                     self.dir.display()
-                );
+                ),
             }
         }
         self.warn_if_live_set_exceeds(budget_bytes);
@@ -137,16 +138,17 @@ impl StageCache {
     }
 
     pub(super) fn record_live_entry(&self, key: &CacheKey, bytes: u64) {
+        let digest = self.stored_digest(key);
         let first_use = self
             .live_entries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .entry(key.stage)
             .or_default()
-            .insert(key.digest, bytes)
+            .insert(digest, bytes)
             .is_none();
         if first_use && let Some(journal) = &self.journal {
-            journal.append(&key.digest, bytes);
+            journal.append(&digest, bytes);
         }
     }
 }

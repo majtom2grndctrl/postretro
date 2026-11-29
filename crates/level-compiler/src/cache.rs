@@ -12,10 +12,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod entry;
+mod identity;
 mod prune;
+mod ray_records;
 mod records;
 mod use_set;
 
+pub use identity::{Baseline, EntryIdentity};
+pub use ray_records::{
+    ChunkRead, ChunkRef, RAY_RECORD_BYTES, RayEvictionCost, RayRecordCeiling, RayRecordChunk,
+    RayRecordFootprint, RayRecordManifest, RayRecordPrice, RayRecordVerdict,
+};
 use records::{Journal, SparedSet};
 
 /// Default size budget for the on-disk stage cache, in bytes (2 GiB). The
@@ -95,8 +102,39 @@ pub struct StageCache {
     live_set_reported: Arc<AtomicBool>,
     /// This build's use journal, when the cache was opened for a map.
     journal: Option<Arc<Journal>>,
+    /// The map's path-independent identity ([`Self::map_identity`]); empty
+    /// when the cache was not opened for a map.
+    map_identity: Arc<[u8]>,
+    /// This build's ray-record account: chunks referenced, the footprint
+    /// check, eviction cost, and the map's eviction log.
+    ray_records: Arc<ray_records::BuildState>,
     #[cfg(test)]
     test_accesses: Arc<Mutex<HashMap<String, CacheTestAccess>>>,
+    #[cfg(test)]
+    test_seams: TestSeams,
+}
+
+/// Runs before a chunk read (test only).
+#[cfg(test)]
+type ChunkReadHook = Arc<dyn Fn(&ChunkRef) + Send + Sync>;
+
+/// Test-only seams the cache contract's proofs drive.
+#[cfg(test)]
+#[derive(Clone, Default)]
+struct TestSeams {
+    /// Simulates a tracer-epoch (or stage-version) bump across every cached
+    /// stage: every entry path, and every identity's epoch, take this value.
+    epoch_override: Option<u32>,
+    /// Replaces `--cache-max-size` in the ray-record ceiling alone, so a
+    /// test can price a map past its ceiling without shrinking the sweep.
+    ray_record_budget: Option<u64>,
+    /// Runs before each chunk read: lets a test remove the chunk mid-bake,
+    /// as another build's sweep would.
+    before_chunk_read: Option<ChunkReadHook>,
+    /// Chunks this cache published, in write order.
+    chunk_writes: Arc<Mutex<Vec<[u8; HASH_BYTES]>>>,
+    /// Chunks read and not yet dropped, and the most ever at once.
+    chunk_residency: Arc<ray_records::ChunkResidency>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,8 +164,12 @@ impl StageCache {
             live_entries: Arc::new(Mutex::new(BTreeMap::new())),
             live_set_reported: Arc::new(AtomicBool::new(false)),
             journal: None,
+            map_identity: Arc::from(&[][..]),
+            ray_records: Arc::new(ray_records::BuildState::default()),
             #[cfg(test)]
             test_accesses: Arc::new(Mutex::new(HashMap::new())),
+            #[cfg(test)]
+            test_seams: TestSeams::default(),
         })
     }
 
@@ -144,14 +186,83 @@ impl StageCache {
         let mut cache = Self::new(path)?;
         cache.prune_to_budget(max_bytes);
         match Journal::begin(cache.dir.as_path(), input) {
-            Ok(journal) => cache.journal = Some(Arc::new(journal)),
+            Ok(journal) => {
+                // Read after the prune, so it names what this build's own
+                // sweep evicted too.
+                cache.ray_records.load_eviction_log(journal.map_dir());
+                cache.journal = Some(Arc::new(journal));
+            }
             Err(err) => log::warn!(
                 "[cache] cannot start a use journal in {} ({err}); the next prune may evict this build's entries",
                 cache.dir.display()
             ),
         }
+        cache.map_identity = Arc::from(map_identity_of(input));
         Ok(cache)
     }
+
+    /// The map this cache was opened for, as a stage folds it into a
+    /// map-scoped [`EntryIdentity`]: the input's file name, never its path,
+    /// so two worktrees of one map building on one cache find each other's
+    /// baselines. Empty when the cache was opened for no map. A name two
+    /// maps share costs only locality: a diff against any baseline is exact.
+    pub fn map_identity(&self) -> &[u8] {
+        &self.map_identity
+    }
+
+    /// The digest an entry is stored under: its key's, unless a test
+    /// simulates an epoch bump, which moves every entry at once.
+    fn stored_digest(&self, key: &CacheKey) -> [u8; HASH_BYTES] {
+        #[cfg(test)]
+        if let Some(epoch) = self.test_seams.epoch_override {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(&key.digest);
+            hasher.update(b"test epoch override");
+            hasher.update(&epoch.to_le_bytes());
+            return *hasher.finalize().as_bytes();
+        }
+        key.digest
+    }
+
+    /// Test only: simulate a tracer-epoch bump on this cache handle. Every
+    /// entry it reads or writes moves to a new digest, and every identity
+    /// takes `epoch`, so nothing written before the bump hits or serves as
+    /// a baseline (RW-2).
+    #[cfg(test)]
+    #[allow(dead_code)] // Consumed by binary-only cache tests, not the library test target.
+    pub(crate) fn with_tracer_epoch_override(mut self, epoch: u32) -> Self {
+        self.test_seams.epoch_override = Some(epoch);
+        self
+    }
+
+    /// Test only: price the ray-record ceiling against `bytes` instead of
+    /// `--cache-max-size`, leaving the sweep's budget alone.
+    #[cfg(test)]
+    #[allow(dead_code)] // Consumed by binary-only cache tests, not the library test target.
+    pub(crate) fn with_ray_record_budget(mut self, bytes: u64) -> Self {
+        self.test_seams.ray_record_budget = Some(bytes);
+        self
+    }
+
+    /// Test only: run `hook` before every chunk read, as another build's
+    /// sweep removing a chunk mid-bake would (RW-13).
+    #[cfg(test)]
+    #[allow(dead_code)] // Consumed by binary-only cache tests, not the library test target.
+    pub(crate) fn with_chunk_read_hook(
+        mut self,
+        hook: impl Fn(&ChunkRef) + Send + Sync + 'static,
+    ) -> Self {
+        self.test_seams.before_chunk_read = Some(Arc::new(hook));
+        self
+    }
+}
+
+/// A map's path-independent identity: its input's file name.
+fn map_identity_of(input: &Path) -> Vec<u8> {
+    input
+        .file_name()
+        .map(|name| name.to_string_lossy().as_bytes().to_vec())
+        .unwrap_or_default()
 }
 
 /// Walk parent directories from `start` looking for the first `Cargo.toml`
@@ -197,5 +308,9 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
+#[cfg(test)]
+mod baseline_tests;
+#[cfg(test)]
+mod sweep_order_tests;
 #[cfg(test)]
 mod tests;

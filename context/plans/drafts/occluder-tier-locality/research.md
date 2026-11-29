@@ -114,6 +114,32 @@ Grid first (0.9 open, 3 caps) + section counting + collapse (0.9). Interior cell
 
 Poses over 5,000 tests: 1,763 → 46. Over the cap: 405 → 0. Worst walk after: 6,708 (`stress-street`). One pose gains a ray-guard miss, unclassified. The two rises are undiagnosed. `stress-street` rises 11–13% in the combinations with a limit of 2, 3 or 4 caps and falls 4% with none; `stress-warren-showcase` rises under every grid-first variant, least with no limit (+14%). `kit_gallery_mid` (283 × 133 m) pays most for the limit: −63% at 3 caps, −81% at 2, −83% with none.
 
+## By map class
+
+The summed figures lean on four maps: the kit galleries hold 73% of baseline tests (`kit_gallery_low` 43%, `kit_gallery_mid` 21%). Split out, from `summary.tsv`:
+
+| Variant | All maps | Non-gallery tests / drawn | First-game non-gallery | In-repo |
+|---|---|---|---|---|
+| Section counting alone | −1.3% | −22.2% / +2.4% | −28.4% | −17.0% |
+| Grid first alone (0.9, 3 caps) | −54.7% | −1.3% / +2.0% | −11.5% | +7.2% |
+| Grid first + section | −59.5% | −9.6% / +5.7% | −33.1% | +10.2% |
+| Chosen (+ collapse) | −62.4% | −13.9% / +7.0% | −37.8% | +6.3% |
+| No width limit, + section + collapse | −71.4% | −25.6% / +8.0% | −46.0% | −8.5% |
+
+- **Grid first is the hall fix; section counting is the lever on play levels.** Outside the galleries the chosen combination cuts fewer tests than section counting alone and draws more. It is ahead on the first-game levels and behind on the in-repo maps.
+- **`stress-street` is the in-repo loss** (141 × 85 m, the largest in-repo walk). Section counting alone: 1,005 tests a pose, no pose over 5,000. Any grid first on top of it is worse:
+
+| Street, with section counting | Grid-first lines | Tests per pose | Poses over 5,000 | Drawn vs baseline |
+|---|---|---|---|---|
+| Baseline (no section counting) | 0 | 1,293 | 29 | — |
+| No grid first | 0 | 1,005 | 0 | +4.5% |
+| Guard 0.9, no width limit | 134 | 1,307 | 24 | +14.7% |
+| Guard 0.9, 3 caps | 33 | 1,473 | 63 | +14.3% |
+| Guard 0.99, 3 caps | 65 | 1,435 | 61 | +11.5% |
+| Guard 0.9, 6 caps | 0 | 1,005 | 0 | +4.5% |
+
+  A stricter open share does not help, and a limit wider than the map switches grid first off. So "wide and open at the line" does not tell a hall of small occluders from a street of large ones; the street's buildings are occluders whose planes earn their reach. The discriminator is open.
+
 ## Substrate
 
 Thirteen maps, real bakes, baseline → chosen combination.
@@ -152,7 +178,8 @@ Thirteen maps, real bakes, baseline → chosen combination.
 - The bake-gap gate, drawn lightmap texel area, SH clusters, pool bounds: no bake ran. Rescell +12.9% is the nearest proxy.
 - Doors closed. Every sweep ran with doors open, as the world-pose harness does.
 - The collapse's brush-order independence, and the five test rows its hook left unjudged.
-- Why `stress-warren-showcase` and `stress-street` rise, and the one new ray-miss pose.
+- Why `stress-warren-showcase` rises, what separates the street from a hall (§By map class), and the one new ray-miss pose.
+- `tint_study`, the other level that failed attempt 1: uncommitted in the first-game project, not in the set.
 - τ other than 0.9 on the chosen combination; limits between 1 and 3 caps with the 0.9 guard measured only at 2, 3 and 4.
 - The harness's line-of-sight tests trace the cell locator, not the collision mesh.
 

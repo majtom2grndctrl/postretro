@@ -89,8 +89,10 @@ sources are in `{STARTER_TEMPLATE}/` for copying into a new project.\n\
 \n\
 Or experiment in place, inside `{mod_root}/`:\n\
 \n\
-1. **Edit a level** in TrenchBroom using `sdk/TrenchBroom/postretro.fgd` and\n\
-   `sdk/TrenchBroom/GameConfig.cfg`, saved as `{mod_root}/maps/<name>.map`.\n\
+1. **Edit a level** in TrenchBroom, saved as `{mod_root}/maps/<name>.map`.\n\
+   Install the Postretro game first: the whole `sdk/TrenchBroom/` folder\n\
+   (`GameConfig.cfg`, `postretro.fgd` and the editor models' `assets/`).\n\
+   The steps are under \"Setting Up TrenchBroom\" in `docs/level_design.md`.\n\
 2. **Compile the level**:\n\
    `{BIN_DIR}/{prl_build} {mod_root}/maps/<name>.map --baked-root baked \\\n\
    --cache-dir .build-caches/prl-cache -o {mod_root}/maps/<name>.prl`.\n\
@@ -163,8 +165,10 @@ mod tests {
             "dev-tools",
             "hot-reloads",
             "postretro.toml",
-            "sdk/TrenchBroom/postretro.fgd",
+            "sdk/TrenchBroom/",
+            "postretro.fgd",
             "GameConfig.cfg",
+            "assets/",
             "prl-build",
             "scripts-build",
             "postretro-tool",

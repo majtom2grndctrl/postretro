@@ -900,6 +900,36 @@
     _tags(string) : "Script tags (whitespace-delimited)" : ""
 ]
 
+// Map-tooling markers. The compiler ignores both: neither renders, collides,
+// lights, shapes cells or reaches the compiled level. Map tooling reads them
+// from the .map file.
+//
+// `map_region` names the space its brushes enclose; several brushes make one
+// region, and regions may overlap world brushwork and each other. `locked`
+// marks a region as the author's alone: map tooling is to leave everything
+// inside it untouched.
+@SolidClass
+    color(120 220 160)
+    = map_region : "Named region for map tooling (brush)"
+[
+    name(string) : "Region name" : ""
+    locked(choices) : "Locked" : 0 =
+    [
+        0 : "No"
+        1 : "Yes (map tooling leaves this region alone)"
+    ]
+]
+
+// A note left where a change belongs, for map tooling to read.
+@PointClass
+    color(120 220 160)
+    size(-4 -4 -4, 4 4 4)
+    = map_note : "Note for map tooling. The compiler discards it."
+[
+    origin(origin)
+    text(string) : "Note text" : ""
+]
+
 // Compiler-only brush region that overrides lightmap texel density for surfaces
 // whose first face vertex falls inside its world-space AABB. Values below 1.0
 // make those charts coarser; values above 1.0 make them finer. Overlapping
@@ -957,7 +987,8 @@
 //   2. Declare sizing KVPs (radius, height, axis angles) with defaults that
 //      match the unit-geometry asset you point at.
 //   3. Add a `model()` declaration referencing a unit-sized display asset
-//      (radius/extent 1) under `models/editor/`, and use the `scale`
+//      (radius/extent 1) under `models/editor/` (on disk, the game's
+//      `assets/models/editor/`), and use the `scale`
 //      expression to size it from the sizing KVPs. Apply rotation via the
 //      same expression when the shape has an orientation.
 //   4. Set tuned defaults for `density` and `radial_falloff` that match the

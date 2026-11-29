@@ -42,6 +42,9 @@ mod environment_volumes;
 mod fog_volumes;
 #[path = "parse/ghost_links.rs"]
 mod ghost_links;
+#[cfg(test)]
+#[path = "parse/map_marker_tests.rs"]
+mod map_marker_tests;
 #[path = "parse/map_source.rs"]
 mod map_source;
 #[path = "parse/player_starts.rs"]
@@ -1224,6 +1227,10 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             && !matches!(raw.trim(), "0" | "1")
         {
             let classname = get_property(&geo_map, entity_id, "classname").unwrap_or_default();
+            // A map-tooling marker's keys never fail a build.
+            if quake_map::is_map_marker_classname(&classname) {
+                continue;
+            }
             anyhow::bail!(
                 "entity {index} '{classname}': `always_active` value `{raw}` must be 0 or 1"
             );
@@ -1264,6 +1271,16 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 .map(|v| v.len())
                 .unwrap_or(0);
             entity_brushes_summary.push((classname.clone(), brush_count));
+        }
+
+        // Map-tooling markers carry nothing the compiler reads. Dropped before
+        // any branch below reads their keys or brushes: a `map_region`'s
+        // brushes never join the world set, and a `map_note` never becomes a
+        // runtime entity. They deliberately stay in the per-source-entity
+        // lists above, so a later entity's index, in diagnostics and in the
+        // records that store it, is its position in the source file.
+        if quake_map::is_map_marker_classname(&classname) {
+            continue;
         }
 
         // Lights: translate the property bag into a canonical `MapLight`.

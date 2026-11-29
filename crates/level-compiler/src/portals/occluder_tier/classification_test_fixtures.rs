@@ -53,8 +53,8 @@ pub(crate) fn classification(brushes: &[BrushVolume]) -> OccluderClassification 
     FirstPass::of(brushes).classification(brushes)
 }
 
-/// The two-tier tree on given tier roles, with its exterior flood and the
-/// runtime cells it groups into.
+/// The two-tier tree on given tier roles and occluding sections, with its
+/// exterior flood and the runtime cells it groups into.
 pub(crate) struct TierBuild {
     pub(crate) tree: BspTree,
     pub(crate) tier: OccluderTier,
@@ -63,8 +63,8 @@ pub(crate) struct TierBuild {
 }
 
 impl TierBuild {
-    pub(crate) fn new(brushes: &[BrushVolume], roles: &[TierRole]) -> Self {
-        let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, &[], &[], None)
+    pub(crate) fn new(brushes: &[BrushVolume], roles: &[TierRole], sections: &[&[usize]]) -> Self {
+        let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], None)
             .expect("two-tier tree builds");
         let portals = generate_portals(&tree);
         let exterior = find_exterior_leaves(&tree, &portals);
@@ -84,7 +84,12 @@ impl TierBuild {
 
     /// The two tiers on `brushes`' own classification, clusters included.
     pub(crate) fn classified(brushes: &[BrushVolume]) -> Self {
-        Self::new(brushes, &classification(brushes).tier_roles())
+        let classification = classification(brushes);
+        Self::new(
+            brushes,
+            &classification.tier_roles(),
+            &classification.occluding_sections(),
+        )
     }
 
     /// The runtime portals between the cells.

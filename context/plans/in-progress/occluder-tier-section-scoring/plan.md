@@ -1,0 +1,74 @@
+# occluder-tier-section-scoring — plan of record
+
+mode: compact
+status: active
+read at: bdb8991cf
+
+## Corrections
+
+- Brief read at 98bf63de6 → only renderer fog files changed since (`fog_pass.rs`, `fog_shader_interpreter.rs`, `fog_volume.wgsl`, a fog test); no compiler, portal or visibility source moved. Decision reads reused.
+- A8 "its test unedited" → the tier builders gained a `sections` argument, so predecessor test helpers and three call sites pass one: classification-built roles pass `occluding_sections()`, hand-built all-alone roles pass `&[]`, and the hand-built facade in `tests.rs` (`*facade*` with posts, R23) passes its four walls as the section its comment names. No assertion, fixture geometry or expected value changed.
+- A9 source gate → `occluder_classify.rs` gains one read-only accessor, `occluding_sections()`, listing occluding sections' members; the rule, constants, clusters, sections and `tier_roles()` are untouched.
+- Committed `content/dev/maps/test-fixtures/sh-streaming-hinted-door.prl` → regenerated per its README (two `--no-cache` bakes byte-identical). Its dividers occlude as a cluster section (predecessor R27), so the new score reorders its cluster directory; `hinted_doorway_compiler_format_loader_round_trip_is_deterministic` pins those bytes, and the predecessor regenerated it the same way (Tasks 7, 9b).
+
+## Delegated answers
+
+- *Which members judge a section's side* — all of `Section::members`, not only those among the region's candidates. A one-brush wall cut by an ancestor plane stays a candidate on both sides and is judged by its whole box; judging the section on all its members keeps the cut wall weighing what that brush weighs. The section counts in a region when any member is a candidate.
+- *How section identity reaches the tier* — `OccluderClassification::occluding_sections()` lists each occluding section's members; `build_bsp_with_occluder_tier` and `partition_with_occluder_tier` take that list beside `roles`. The classifier's rule, clusters, sections and `tier_roles()` are unchanged. Hand-built roles with no section list (one predecessor facade test) count no members, as before.
+- *Fast path* — a section whose member-union box lies strictly beyond the routing epsilon on one side counts there without visiting members; otherwise each member is routed as `count_partition` routes a brush. Exact, not an approximation.
+
+## AC-to-proof
+
+| AC | Proof | Status |
+|---|---|---|
+| A1 cut-wall variants | `section_scoring_tests::cut_wall_*` (new file beside `cluster_tests.rs`); pre-change failures recorded below | achievable as stated |
+| A2 facade with windows | `section_scoring_tests::facade_*` | achievable as stated |
+| A3 L of two cut-wall arms | `section_scoring_tests::l_*` | achievable as stated |
+| A4 guard: sides of cut wall part | `section_scoring_tests` | achievable as stated |
+| A5 guard: brush order | `section_scoring_tests` reorder row | achievable as stated |
+| A6 guard: all-alone fixture matches pre-change reference | `section_scoring_tests` with literal counts recorded from the pre-change build | achievable as stated |
+| A7 exempt pillars uncounted | `section_scoring_tests`; count-every-candidate failure recorded below | achievable as stated |
+| A8 guard: predecessor rows | `cargo test -p postretro-level-compiler --bin prl-build` occluder/runtime_cells/brush_bsp filters, tests unedited | achievable as stated |
+| A9 guard: source gate | `git diff bdb8991cf -- <gated paths>` reviewed at preflight | achievable as stated |
+| M1 ray-grid guard | `world_poses_ray_sweep` before/after | achievable as stated |
+| M2 classification + prism log lines match | prl-build logs before/after per swept map | achievable as stated |
+| M3 bake-gap | `world_poses_bake_gap` | achievable as stated |
+| M4 portal tests summed (stop on rise) | `world_poses_structure` / sweep report | measure, stop on rise |
+| M5 cells/portals, spread, clusters, pool bounds | runtime-cells log line, `world_poses_structure` | measured |
+| M6 per-pose figures | sweep report | measured |
+| Man1 showcase counts vs prototype | owner's level outside the repo; run if reachable | manual |
+| Man2 showcase portal tests | owner's level; sweep or camera route | manual |
+| Man3 camera-route timing | owner, in-engine | manual |
+| Man4 late-surface walk | owner, in-engine | manual |
+
+## Tasks
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | Fixture rows A1–A7 against the pre-change build; record which fail | integrating executor | — | done; see *Pre-change evidence* |
+| 2 | Section counting in `select_occluder_splitter`; plumb sections from the classification | integrating executor | 1 | done: `partition/brush_bsp/section_units.rs` (`SectionUnits`), `best_plane` takes a count closure |
+| 3 | Rows green; predecessor suite green; per-member prototype check on seam/100-bay | integrating executor | 2 | done: `section_scoring_tests` 7/7; `--bin prl-build` 2852 pass + 1 fail (committed hinted PRL bytes), green after regenerating it |
+| 4 | Runtime-cells counts on committed maps before/after | integrating executor | 3 | |
+| 5 | World-pose sweeps before/after (M1–M6) | integrating executor | 4 | |
+| 6 | Preflight, review panel, fixes | integrating executor | 5 | |
+
+## Pre-change evidence
+
+Run by a temporary score switch in `select_occluder_splitter` (removed before commit): *old* counts brushes that occlude alone only (the pre-change score; no section counted), *member* counts each section member holding a flagged plane (the prototype, `PR_EXP_COUNT=all`), *all* counts every candidate. Fixture hall 40 × 25 m; reject depth 48 m, accept depth 60 m. Cell: do the two points behind the wall share a cell, cut vs one-brush.
+
+| Variant | One-brush | old | member | new |
+|---|---|---|---|---|
+| Reject, 2 bays, through bay | shares | parts ✗ | shares ✓ | shares ✓ |
+| Reject, 2 bays, seam | shares | parts ✗ | shares ✓ | shares ✓ |
+| Reject, 100 bays, through bay | shares | parts ✗ | parts ✗ | shares ✓ |
+| Reject, 100 bays, seam | shares | parts ✗ | parts ✗ | shares ✓ |
+| Accept, all four | parts | parts ✓ | parts ✓ | parts ✓ |
+| Reject, windowed facade | shares | parts ✗ | parts ✗ | shares ✓ |
+| Accept, windowed facade | parts | parts ✓ | parts ✓ | parts ✓ |
+| Reject, L of cut-wall arms | shares | parts ✗ | shares ✓ | shares ✓ |
+| Accept, L | parts | parts ✓ | parts ✓ | parts ✓ |
+
+- Under *old*, `cut_wall_parts_points_behind_it_as_the_one_brush_wall_does`, `facade_crossing_through_a_window_bounds_cells_as_the_filled_facade` and `l_of_cut_walls_bounds_cells_as_two_single_brushes` fail; the guards, the pillar row and the all-alone reference pass.
+- The all-alone reference, recorded under *old*: 10 interior cells, 19 runtime portals (`ALL_ALONE_CELLS_AND_PORTALS`).
+- Under *all*, `exempt_pillars_across_the_crossing_plane_leave_cells_and_portals_as_without_them` fails: (8, 19) with the pillars against (10, 19) without.
+- *member* separates from per-section on the 100-bay variants and the facade (many members put the wall's own face out of balance), not on the 2-bay seam variant: there the occluder's other plane runs through a bay and pays.

@@ -349,49 +349,6 @@ fn sub_epsilon_start_hit_never_tightens_bound() {
     }
 }
 
-/// xorshift64: deterministic, no dependency.
-struct XorShift(u64);
-
-impl XorShift {
-    fn unit(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 40) as f32 / (1u64 << 24) as f32
-    }
-
-    fn range(&mut self, lo: f32, hi: f32) -> f32 {
-        lo + (hi - lo) * self.unit()
-    }
-
-    /// Log-uniform in `[10^lo, 10^hi]`.
-    fn log_range(&mut self, lo: f32, hi: f32) -> f32 {
-        10f32.powf(self.range(lo, hi))
-    }
-
-    fn index(&mut self, len: usize) -> usize {
-        ((self.unit() * len as f32) as usize).min(len - 1)
-    }
-
-    fn sign(&mut self) -> f32 {
-        if self.unit() < 0.5 { -1.0 } else { 1.0 }
-    }
-
-    fn unit_vec(&mut self) -> Vec3 {
-        loop {
-            let v = Vec3::new(
-                self.range(-1.0, 1.0),
-                self.range(-1.0, 1.0),
-                self.range(-1.0, 1.0),
-            );
-            let len = v.length();
-            if len > 0.1 && len <= 1.0 {
-                return v / len;
-            }
-        }
-    }
-}
-
 /// Cut offsets across a sloped face. Each 3 cm strip is a sliver: split on
 /// its diagonal over the 30 m strip length, each triangle is ~1:1000.
 const STRIP_CUTS: [f32; 15] = [
@@ -680,51 +637,6 @@ fn bounded_queries_match_brute_force_on_random_rounding_stress() {
         hits > 2_000 && misses > 100 && clear > 3_000 && blocked > 3_000,
         "{hits} hits, {misses} misses, {clear} clear, {blocked} blocked"
     );
-}
-
-/// A horizontal quad at height `y` over `x0..x1` × `z0..z1`, facing up.
-fn floor_face(
-    y: f64,
-    [x0, x1]: [f64; 2],
-    [z0, z1]: [f64; 2],
-    texture: &str,
-) -> crate::map_data::Face {
-    let vertices = vec![
-        glam::DVec3::new(x0, y, z0),
-        glam::DVec3::new(x0, y, z1),
-        glam::DVec3::new(x1, y, z1),
-        glam::DVec3::new(x1, y, z0),
-    ];
-    crate::map_data::Face {
-        source_side: crate::geometry::SourceSideDigest::of_polygon(&vertices),
-        vertices,
-        normal: glam::DVec3::Y,
-        distance: y,
-        texture: texture.to_string(),
-        tex_projection: crate::map_data::TextureProjection::default(),
-        brush_index: 0,
-    }
-}
-
-/// `faces` extracted with each leaf holding the listed faces: leaf order is
-/// cell order, which the BVH primitive sort key folds.
-fn extracted(faces: &[crate::map_data::Face], leaves: Vec<Vec<usize>>) -> GeometryResult {
-    let tree = crate::partition::BspTree {
-        nodes: Vec::new(),
-        leaves: leaves
-            .into_iter()
-            .map(|face_indices| crate::partition::BspLeaf {
-                face_indices,
-                bounds: crate::partition::Aabb {
-                    min: glam::DVec3::splat(-20.0),
-                    max: glam::DVec3::splat(20.0),
-                },
-                is_solid: false,
-                defining_planes: Vec::new(),
-            })
-            .collect(),
-    };
-    crate::geometry::extract_geometry(faces, &tree, &std::collections::HashSet::new())
 }
 
 // R5 / RW-5: two coincident floors with different textures tie at every hit

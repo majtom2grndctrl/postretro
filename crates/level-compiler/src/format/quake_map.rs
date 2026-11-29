@@ -85,6 +85,16 @@ pub fn is_trenchbroom_container(tb_type: Option<&str>) -> bool {
     tb_type.is_some_and(|value| !value.trim().is_empty())
 }
 
+/// Map-tooling markers: a `map_region` brush entity names a region and a
+/// `map_note` point entity carries a note. Both are source vocabulary for
+/// tools that read the `.map`; the compiler drops them here, so no shared
+/// stage, PRL section or runtime entity sees one.
+const MAP_MARKER_CLASSNAMES: &[&str] = &["map_region", "map_note"];
+
+pub fn is_map_marker_classname(classname: &str) -> bool {
+    MAP_MARKER_CLASSNAMES.contains(&classname)
+}
+
 #[derive(Debug, Error)]
 pub enum TranslateError {
     #[error("unknown light classname: {0}")]

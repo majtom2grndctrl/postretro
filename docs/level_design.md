@@ -8,9 +8,22 @@ Levels are made in **TrenchBroom** and compiled to `.prl` files that the engine 
 
 ### Setting Up TrenchBroom
 
-1. Open TrenchBroom and load the Postretro game definition: `sdk/TrenchBroom/postretro.fgd`.
-2. Set the texture path to the `textures/` directory inside your content root. Throughout this document `<content-root>` means the content root itself, not its `textures/` subdirectory — `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
-3. Author your map in Quake 1/2 `.map` format. Both Standard and Valve 220 UV projections work and can coexist in the same file.
+The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: the game configuration `GameConfig.cfg`, the entity definitions `postretro.fgd` it names, and the editor models under `assets/` (TrenchBroom loads a game's editor models from the `assets` folder beside its configuration). Install it once per machine.
+
+1. **Find TrenchBroom's per-user games folder.** Each folder inside it is one game.
+   - macOS: `~/Library/Application Support/TrenchBroom/games/`
+   - Windows: `%AppData%\TrenchBroom\games\`
+
+   If yours is elsewhere, look in TrenchBroom's preferences, where the games are listed, for the folder it reads custom games from. Create `games/` if it does not exist.
+2. **Add a `Postretro` folder there** holding the whole of `sdk/TrenchBroom/`: `GameConfig.cfg`, `postretro.fgd` and `assets/`. If your mod folder is named `base`, you can link `Postretro` to `sdk/TrenchBroom/` instead, so a newer SDK reaches TrenchBroom without another copy. Otherwise copy the folder, since step 3 edits the copy, and repeat the copy whenever you install a newer SDK.
+3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. The configuration names only `base`: for a mod folder with another name, change `searchpath` in your copied `GameConfig.cfg` to that name.
+4. **Choose Postretro** when you create a map, with the Standard or Valve map format. A map saved this way reopens with the same game. Both Standard and Valve 220 UV projections compile and can coexist in one file.
+
+Throughout this document `<content-root>` means the mod folder itself, not its `textures/` subdirectory: `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
+
+**Loading only the FGD.** A map opened under another game, with `sdk/TrenchBroom/postretro.fgd` loaded as its entity definitions and the texture path pointed at `<content-root>/textures/`, still has every Postretro entity. It lacks what the game configuration adds: see-through volumes (see [See-Through Volumes](#see-through-volumes)) and a texture browser that hides specular, normal and other sibling maps.
+
+**Projects with their own game configuration.** Copy the `tags` block from `sdk/TrenchBroom/GameConfig.cfg` into yours, or volumes draw solid.
 
 ### Compiling Your Map
 
@@ -920,6 +933,50 @@ from the camera, including which of it yields under pressure.
 They never outrank visible or pinned demand. Use priority to retain the more
 important of several otherwise-safe optional regions, not to increase the GPU
 pool budget or guarantee a pop-free cold doorway.
+
+---
+
+## See-Through Volumes
+
+TrenchBroom draws a brush entity see-through when it is a region of effect
+and not ordinary solid brushwork, so you can see into a fog, fluid, trigger
+or region volume. A fluid is one of these: the game draws its surface, but
+you need to see what is in the pool. Solid world brushwork (the world itself,
+groups, movers, switches and `light_area` brushes) draws solid as before.
+This comes from the tags in the SDK's game configuration, so it needs the
+Postretro game installed in TrenchBroom (see
+[Setting Up TrenchBroom](#setting-up-trenchbroom)). It applies to volumes
+already in your maps.
+
+**A see-through volume still takes your clicks.** Click an object inside one
+and you select the volume, not the object. To click through, open the **View**
+menu and untick the volume's tag: its brushes hide, and clicks reach what is
+inside. Tick it again to bring them back.
+
+| Tag | Brush entities |
+|-----|----------------|
+| Region | `map_region` |
+| Volume | every class ending in `_volume`: fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
+| Teleporter | `trigger_teleport` |
+| Seam | `level_seam` |
+| Ghost link | `ghost_link` |
+| Lightmap scale region | `lightmap_scale_region` |
+| Streaming priority region | `stream_priority_region` |
+
+### Regions and notes
+
+Two entities mark up a map for tools and never reach the game. The compiler
+ignores both: the level looks and plays the same with or without them.
+
+- **`map_region`** (brush) names a space, such as a room. Draw a brush around
+  the space, tie it to `map_region`, and set `name`. One region may own
+  several brushes, for an L-shaped room. Regions may overlap walls, floors
+  and each other. Set `locked` to Yes to mark a region as yours alone: map
+  tooling is to leave everything inside it untouched. A room-sized region
+  takes every click in its room, so untick the **Region** tag in the View
+  menu while you build.
+- **`map_note`** (point) holds a note in its `text` key, for tools that read
+  the map. Drop it where the change belongs: "widen this doorway".
 
 ---
 

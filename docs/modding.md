@@ -39,7 +39,7 @@ postretro-sdk/
     prl-build[.exe]          level compiler (release build)
     scripts-build[.exe]      TypeScript -> JS compiler (release build)
     mint-identity[.exe]      durable state-slot identity minting
-  sdk/                       TrenchBroom FGD + GameConfig + models, lib/, types/,
+  sdk/                       TrenchBroom FGD + GameConfig + editor assets, lib/, types/,
                              templates/ (the starter mod and tsconfig.json),
                              behaviors/, type-tests/
   docs/                      this documentation set
@@ -99,10 +99,13 @@ settings and saved state under that name — see "Where player data lives" in
 
 ## The authoring loop
 
-1. **Author a level in TrenchBroom.** Load `sdk/TrenchBroom/postretro.fgd` as
-   the game definition and point the texture path at the `textures/` directory
-   inside `<mod-root>/`. Save maps under `<mod-root>/maps/`.
-   See `docs/level_design.md` for entity and lighting reference.
+1. **Author a level in TrenchBroom.** Install the Postretro game from
+   `sdk/TrenchBroom/` (the game configuration, its entity definitions and
+   the editor models under `assets/`) into TrenchBroom's games folder, and
+   set its game path to the folder that contains `<mod-root>/`: "Setting Up
+   TrenchBroom" in `docs/level_design.md` has the steps. Save maps under
+   `<mod-root>/maps/`. The same document is the entity and lighting
+   reference.
 
 2. **Recompile the level:**
 

@@ -156,6 +156,23 @@ Tried as the discriminator (`PR_EXP_CAP_FIRST_CLEAR=1`): a grid line splits firs
 - **The collapse earns more here**: six to eight points on non-gallery maps, and the maps that rise fall from four to one (`stress-warren-showcase`).
 - No discriminator tried so far serves both a hall of small occluders and a street of large ones.
 
+### The lake fixture
+
+`reflection-lake-test`: a sealed hall 97.5 m square and 54 m tall around one lake, with posts, a dock, a boathouse, shore rails and crates. Swept after the twenty; its rows are in `summary.tsv` but in none of the sums above. 2,340 poses, no ray-guard miss under any variant.
+
+| Variant | Interior cells | Tests per pose | Tests | Drawn |
+|---|---|---|---|---|
+| Baseline | 183 | 448 | — | — |
+| Section counting alone | 137 | 374 | −17% | +0.2% |
+| Collapse alone | 183 | 448 | 0% | 0% |
+| No cap | 80 | 202 | −55% | +1.5% |
+| Grid first, guard 0.9, no width limit | 147 | 220 | −51% | +2.7% |
+| … + section + collapse | 91 | 144 | −68% | +4.2% |
+| Chosen in the brief (3 caps) | 86 | 202 | −55% | +2.9% |
+| Crosses none + section + collapse | 125 | 301 | −33% | +1.3% |
+
+The lake sides with the galleries: grid first helps, the width limit costs (the hall is under four caps wide, so three lines qualify), and crosses-none is weakest. Of the vista-scale maps, only `stress-street` loses to grid first. The street's open space is lanes between rows of buildings; the lake's and the galleries' is one room with objects standing in it.
+
 ## Substrate
 
 Thirteen maps, real bakes, baseline → chosen combination.

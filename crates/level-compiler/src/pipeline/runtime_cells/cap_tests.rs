@@ -277,6 +277,7 @@ fn exterior_cells_uncapped(map: &MapText) -> usize {
     let (result, tier) = crate::partition::partition_with_occluder_tier(
         brushes,
         &classification.tier_roles(),
+        &classification.occluding_sections(),
         &[],
         &[],
         None,

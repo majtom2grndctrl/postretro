@@ -54,7 +54,8 @@ pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
 }
 
 /// Partition world brushes into a two-tier BSP tree (`roles[i]` says how
-/// brush `i` splits inside the occluder tier, each of `prisms` splits the
+/// brush `i` splits inside the occluder tier, `sections` lists each
+/// occluding section's members for the tier's score, each of `prisms` splits the
 /// tier regions it overlaps on its free end planes, each of `doors` splits the
 /// tier leaf holding its doorway, and `cap` divides tier leaves wider than
 /// the cell-size cap), then extract world faces as `partition` does.
@@ -63,6 +64,7 @@ pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
 pub fn partition_with_occluder_tier(
     brush_volumes: &[BrushVolume],
     roles: &[TierRole],
+    sections: &[&[usize]],
     prisms: &[ShadowPrism],
     doors: &[DoorSplitter],
     cap: Option<&CellSizeCap<'_>>,
@@ -75,7 +77,8 @@ pub fn partition_with_occluder_tier(
         };
         return Ok((empty_partition(), tier));
     }
-    let (tree, tier) = build_bsp_with_occluder_tier(brush_volumes, roles, prisms, doors, cap)?;
+    let (tree, tier) =
+        build_bsp_with_occluder_tier(brush_volumes, roles, sections, prisms, doors, cap)?;
     Ok((with_faces(tree, brush_volumes), tier))
 }
 

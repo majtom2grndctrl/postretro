@@ -204,3 +204,29 @@ Options seen:
 1. **Leave shell sections uncounted.** Count a section only when no broad face of its box fronts the exterior flood, so a level's tiled hull keeps today's scoring. This changes Decision 1's unit and breaks one-brush equivalence for hulls on purpose: a one-brush hull already counts today and is out of scope. It needs a cut-shell fixture row, and a re-sweep of every map above. A quick prototype on kit_gallery_mid, tint_study, the showcase level and hallway-inspection would confirm it before any rewrite.
 2. **Count wall-like sections only**, those with a vertical bounding face. This misses tiled outer walls, which kit_gallery_mid and tint_study both have. Weaker than 1.
 3. **Shelve the brief.** Record the survey for a later partition-score redesign that also covers one-brush hulls, which the box test suggests score poorly too.
+
+## Option 1 prototype: refuted
+
+Owner asked for the option 1 prototype. A section counted only when no lattice probe in front of either broad face of its box, at the face or past the solid backing it, lies in the first pass's exterior flood. Partition-only runs (compiler stopped at the runtime-cells line), interior cells / runtime portals:
+
+| Map | Occluding sections fronting the exterior | Before | After (as committed) | Option 1 |
+|---|---|---|---|---|
+| occlusion-test | 1 of 5 | 119 / 270 | 119 / 270 | 119 / 270 |
+| stress-warren-showcase | 0 of 2 | 522 / 823 | 522 / 823 | 522 / 823 |
+| stress-street | 3 of 13 | 1,648 / 3,885 | 989 / 2,685 | 1,078 / 2,856 |
+| campaign-test | 7 of 7 | 136 / 306 | 86 / 175 | 136 / 306 |
+| stress-warren-hallway-inspection | 7 of 12 | 1,857 / 2,924 | 1,853 / 2,940 | 1,848 / 2,916 |
+| kit_gallery_mid | 9 of 9 | 1,740 / 4,784 | 2,291 / 6,181 | 1,740 / 4,784 |
+| tint_study | 4 of 4 | 40 / 100 | 64 / 136 | 40 / 100 |
+| owner showcase | 103 of 121 | 5,226 / 13,628 | 2,637 / 7,062 | 4,584 / 12,304 |
+| kit_brutalist | 34 of 43 | 1,844 / 4,832 | 1,113 / 2,830 | 1,844 / 4,832 |
+| kit_gallery_doors | 27 of 27 | 672 / 1,565 | 245 / 596 | 672 / 1,565 |
+| mechanisms | 17 of 17 | 1,032 / 2,254 | 867 / 1,897 | 1,032 / 2,254 |
+| mover-setpiece | 2 of 2 | 32 / 57 | 35 / 64 | 32 / 57 |
+| stress-warren-crates | 1 of 7 | 741 / 1,115 | 756 / 1,144 | 741 / 1,115 |
+| stress-env-volumes | 3 of 12 | 3,245 / 5,203 | 3,228 / 5,173 | 3,247 / 5,207 |
+
+- The discriminator does not separate shells from walls. campaign-test's seven sections are 3-member doorway walls (26 m × 13 m × 0.41 m), each with void behind one face: rooms joined by corridors put every doorway wall on the hull. Nearly every first-game section fronts the exterior the same way.
+- It clears the regression only by dropping nearly the whole change: campaign-test, kit_gallery_doors, kit_brutalist, mechanisms, kit_gallery_mid and tint_study return exactly to the before partition. The owner showcase keeps about a quarter of its cell drop and stress-street about seven eighths.
+- No sweep was run: identical cell and portal counts to before mean the before sweep. Patch kept in the session scratchpad (`shell/option1-prototype.patch`), code reverted.
+- The wins and the regression come from the same kind of section, hull walls counted as one unit. What separates kit_gallery_mid is not where its sections sit but that the box test, one brush per section, regresses it too (2,247 / 6,056): the score reacts badly to that level's hull counted as units, however they are cut. Option 3's partition-score redesign is where that belongs.

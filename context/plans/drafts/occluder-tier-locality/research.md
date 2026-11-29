@@ -275,9 +275,28 @@ Count the section once, not each member. Per-member counting leaves a plane alon
 
 Standing compiler tests this work can disturb: R4 (a pillar on tiles and a lamp on a facade add no portal), R6 (brush order changes no classification), R13, R23 and R26 (strip facades bound cells), R8 and R17 (a door in an exempt wall), R27 and R29 (hinted fixtures), and the rule that an exempt brush leaves a room's cells and portals as without it.
 
+## Pins
+
+Orderings the Acceptance rows cite. P1, P2 and P9 wait on owner rulings (review 1).
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| P1 | A region exactly the width limit wide on a horizontal axis | Grid first's width test, before the occluder rank, on the region's extent | Owner ruling: the study took only regions wider than the limit |
+| P2 | A grid line whose slice is exactly the open share open | Grid first's open-share guard, before the occluder rank | Owner ruling: the study took only slices more than the share open |
+| P3 | A split inside one grid square whose merged open space runs grid line to grid line | The collapse's bound is read on the merged open space's extent, a difference of two grid-line coordinates | Undone at exactly one pitch; kept just over it |
+| P4 | A door edge plane with a solid jamb on one side | The door guard and the cap bound are read before any side with no open space is folded in | The door plane is kept |
+| P5 | Two stacked splits through open floor within one pitch | The lower split is judged first; its merge makes its parent's sides whole leaves | Both undone; one cell |
+| P6 | Sampled pairs that see each other in exactly the named share | The share is compared as at least | Undone; one pair fewer, kept |
+| P7 | Brush order or a door elsewhere changes the tree beneath a tier leaf, or the number of tier leaves before it | Each tier leaf's samples are drawn from its own region and open space, not from one stream in tree order | Same samples, same verdicts |
+| P8 | Two compiles in one process at once | Door planes reach the pass with the compile, not through shared state | Each compile's cells are as alone |
+| P9 | A root region over the width limit that holds the slack void | A grid line splits the root before the walls separate the void from the interior | Owner ruling: the study cut the void (52 exterior cells against 26) |
+| P10 | An empty grid square in a block that holds an occluder or lies in a shadow | Occluder, prism and door ranks split inside a block before the last-rank cap | With grid first alone it is cut; only squares of a block nothing reaches stay whole |
+| P11 | The hall at half the pitch | The least-piece guard and the collapse's bound read the pitch, not a metre constant | A third-pitch end piece is its own cell; no merge passes half the pitch |
+
 ## Review record
 
 - **Direction review, fresh reader, 2026-11-29: *Reshape (narrow)*.** It split the results by map class (§By map class), found the street loss, and proposed dropping the collapse to a follow-up, leaving the width limit open, three answers before promotion (the street, `tint_study`, one bake-gap pair) and a drawn-surface ceiling.
 - **Owner, 2026-11-29.** The prefab halls are the first maps that stand for a large exterior vista, so capacity there counts. `stress-street` is an experimental stress case, like occlusion-test's pillars, not a gate. Build more right faster: the full shape in strides.
 - **Owner, 2026-11-29, on the cap's units.** The cap should not be a Quake number in metres inside a shared stage. Agreed shape: engine ceiling in metres, front end supplies the aligned pitch, mindful of the rounding direction (§Cell grid).
 - **Applied to the brief.** The collapse stays as a phase. The width limit stays at 3 caps, restated as the scale boundary it is. The street is reported, not gated. Reporting is by map class with a drawn-surface ceiling. The bake-gap pair moves to the first slice of the build, and a row holds the id-51 bake to no tripped walk.
+- **Detail review 1, 2026-11-29.** Three lenses (premise, rows, subtract). Rows applied: pins P3–P8, P10, P11; Acceptance rows and completions citing them. Owner items held: the void row under grid first (P9), the width-limit and open-share boundaries (P1, P2), the width-limit fixtures measured 2.5 caps wide (2.61 with slack), not 2.7, `tint_study`, the classifier accessor section counting adds, the drawn-surface ceiling's reading and its missing lake figures, pin R6's scope, and Path wording in two Decisions.

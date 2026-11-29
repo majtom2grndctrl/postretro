@@ -15,7 +15,7 @@ A branch build of `prl-build` with `PR_EXP_SWEEP=<dir>` set compiles a map as fa
 | Variable | Effect |
 |---|---|
 | `PR_EXP_COUNT=section` | The tier's score counts each occluding section once (build attempt 1). |
-| `PR_EXP_CAP_FIRST=1` | A region wider than the cell-size cap takes its cap grid line before any occluder plane. `PR_EXP_CAP_FIRST_OPEN` is the open share of its slice the line needs (default 0.5, the cap's own guard); `PR_EXP_CAP_FIRST_SPAN` limits it to regions that many caps wide (default 1). |
+| `PR_EXP_CAP_FIRST=1` | A region wider than the cell-size cap takes its cap grid line before any occluder plane. `PR_EXP_CAP_FIRST_OPEN` is the open share of its slice the line needs (default 0.5, the cap's own guard); `PR_EXP_CAP_FIRST_SPAN` limits it to regions that many caps wide (default 1); `PR_EXP_CAP_FIRST_CLEAR=1` takes only lines that cross no occluder. |
 | `PR_EXP_COLLAPSE_TAU=<t>` | Post-pass: a tier node whose children are both tier leaves is undone when at least `t` of sampled point pairs across its plane see each other. Door planes stay. `PR_EXP_COLLAPSE_CAP_M` bounds the merged open space (default the cap; 0 = none). |
 | `PR_EXP_MERGE_TAU=<t>` | Sweep-side only: merges runtime cells across portals on the same test, ignoring the tier tree, and joins coplanar portals between two merged cells into one hull. An upper-bound model, not a shippable partition: cells stop being convex-contained. `PR_EXP_MERGE_CAP_M` as above. |
 | `PR_EXP_CAP_M=<m>` | Cell-size cap (0 = no cap lines). |

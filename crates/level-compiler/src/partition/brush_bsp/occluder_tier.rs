@@ -304,10 +304,23 @@ fn select_occluder_splitter(
         let wide_enough = bounds.is_valid()
             && widest
                 > super::exp::exp().cap_first_span * crate::partition::CELL_SIZE_CAP_M + 1e-3;
-        if let Some(plane) = cap
-            .filter(|_| wide_enough)
-            .and_then(|cap| cap.splitter_min_open(region_polytope, ancestor_planes, min_open))
-        {
+        let clear = super::exp::exp().cap_first_clear;
+        let alone: Vec<usize> = candidates
+            .iter()
+            .copied()
+            .filter(|&idx| roles[idx] == TierRole::Occluder)
+            .collect();
+        let in_region = sections.in_region(candidates);
+        let crosses_nothing = |(normal, distance): (DVec3, f64)| {
+            !clear
+                || sections
+                    .count_partition(brushes, &alone, &in_region, normal, distance)
+                    .2
+                    == 0
+        };
+        if let Some(plane) = cap.filter(|_| wide_enough).and_then(|cap| {
+            cap.splitter_where(region_polytope, ancestor_planes, min_open, &crosses_nothing)
+        }) {
             return ranked(0, Some(plane));
         }
     }

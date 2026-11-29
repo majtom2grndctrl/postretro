@@ -166,6 +166,17 @@ impl<'a> CellSizeCap<'a> {
         ancestor_planes: &[(DVec3, f64)],
         min_open: f64,
     ) -> Option<(DVec3, f64)> {
+        self.splitter_where(region, ancestor_planes, min_open, &|_| true)
+    }
+
+    /// EXPERIMENT: `splitter_min_open`, taking only lines `allow` passes.
+    pub(super) fn splitter_where(
+        &self,
+        region: &RegionPolytope,
+        ancestor_planes: &[(DVec3, f64)],
+        min_open: f64,
+        allow: &dyn Fn((DVec3, f64)) -> bool,
+    ) -> Option<(DVec3, f64)> {
         MIN_OPEN.with(|cell| cell.set(min_open));
         let bounds = region.vertex_aabb();
         if !bounds.is_valid() {
@@ -193,7 +204,10 @@ impl<'a> CellSizeCap<'a> {
                     normal[axis] = 1.0;
                     (normal, line)
                 })
-                .find(|&plane| self.accepts(axis, plane, region, &bounds, &open, ancestor_planes))
+                .find(|&plane| {
+                    allow(plane)
+                        && self.accepts(axis, plane, region, &bounds, &open, ancestor_planes)
+                })
         })
     }
 

@@ -119,7 +119,7 @@ Options seen:
 
 The rise is the cell-size cap meeting a new splitter order, not section counting going wrong. Probe: the shipped partition (prisms, doors, cap) of `stress-warren-hallway-inspection.map`, after and with sections uncounted.
 
-- The occluding sections in the hot area (x −20..60, z −80..0 m) are platform blocks and floor slabs of 2–5 members with a horizontal bounding face, not walls.
+- The occluding sections in the hot area (x −20..60, z −80..0 m) have 2–5 members each and a horizontal bounding face, not a wall's. The one whose span prices x = 16.26 m sits over a corridor band: two 384 u tall solid blocks over the 384 u band (Quake z 320..704) and two 256 u room-wall cubes touching them, each exempt alone (short span). Its bounding face is the corridor ceiling, facing down, and a wall cube spans the plane. The generator's jump-stair spirals are 112 u platforms that touch nothing, so they form no section and are not what moved.
 - At the four top-rising poses the camera cell widens along x, for example −13.00..0.00 → −13.00..13.00 m at (−3.0, 3.1, −33.2), in 1.6 m and 6.5 m tall storeys.
 - Before, the region was bounded at x = 16.26 m. At 29.26 m it was wider than `CELL_SIZE_CAP_M` (26.0096 m, 1024 u), and the cap's grid line at x = 0 halved it. After, x = 16.26 m now crosses a counted section and pays a spanning unit, and the tier bounds the region at x = 13.00 m instead. −13.00..13.00 m is 1024 u, not wider than the cap, so the cap leaves it whole. Tier splits on x = 0 fall from 48 to 29.
 - The walk from those 26 m cells admits more portals: considered 284 → 418 and 417 → 543 at the two worst poses, drawn cells +3 to +11.

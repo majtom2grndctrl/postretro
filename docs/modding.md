@@ -71,6 +71,9 @@ On Windows, SmartScreen may show **"Windows protected your PC"** the first time
 an executable runs. Choose **More info**, then **Run anyway**. Only do either
 for a bundle from a source you trust.
 
+Moving from an earlier bundle? `docs/changelog.md` lists what changed in each
+version and the steps an existing install takes.
+
 ## Check the install
 
 From the bundle root:
@@ -205,6 +208,7 @@ If you want to type-check your scripts, run `tsc --noEmit` yourself;
   to measure how a level streams.
 - `docs/distribution.md` — producing a lean, shippable player build.
 - `docs/external-projects.md` — keeping your game in its own repository.
+- `docs/changelog.md` — what changed in each version, and how to upgrade.
 - `tools/` — asset helpers. The Python ones (specular, normal and emissive map
   generation, model rebaking) need Python plus a small virtual environment; see
   `tools/README.md` before running them. `tools/texture-tool` is a Rust program

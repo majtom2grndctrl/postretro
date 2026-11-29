@@ -139,6 +139,7 @@ binaries already in `{BIN_DIR}/`. See `docs/distribution.md`.\n\
 - `tools/` — Python asset helpers. See `tools/README.md` for the Python and\n\
   library requirements they need.\n\
 - `docs/distribution.md` — producing a lean, shippable **player** build.\n\
+- `docs/changelog.md` — what changed in each version, and how to upgrade.\n\
 \n\
 The engine binary name on this host is `{engine_binary}`.\n"
     )
@@ -178,6 +179,7 @@ mod tests {
             "docs/level_design.md",
             "docs/scripting-reference.md",
             "docs/distribution.md",
+            "docs/changelog.md",
             "tools/",
         ] {
             assert!(readme.contains(needle), "README missing {needle:?}");

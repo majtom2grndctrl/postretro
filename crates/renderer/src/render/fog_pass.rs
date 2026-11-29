@@ -993,6 +993,14 @@ fn build_group6(
 }
 
 #[cfg(test)]
+#[path = "fog_shader_interpreter.rs"]
+mod shader_interpreter;
+
+#[cfg(test)]
+#[path = "fog_pass_lattice_tests.rs"]
+mod lattice_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{FOG_HYSTERESIS_SECONDS, FOG_SHADER_SOURCE, compute_active_mask_with_hysteresis};
     use glam::Vec3;
@@ -1032,7 +1040,7 @@ mod tests {
         iso + (dir - iso) * weight
     }
 
-    fn assert_close(actual: f32, expected: f32) {
+    pub(super) fn assert_close(actual: f32, expected: f32) {
         assert!(
             (actual - expected).abs() <= TEST_EPSILON,
             "expected {actual} to be within {TEST_EPSILON} of {expected}",

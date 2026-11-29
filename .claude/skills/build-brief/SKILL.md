@@ -128,6 +128,8 @@ Resumable mode commits each completed task with its `plan.md` update. Do not cre
 
 A false Decision premise remains a blocked stop. A Path change remains a Correction. A material Decision or Acceptance change requires owner direction. A clarification that preserves their meaning does not.
 
+A measure-and-report row does not gate the build. Never tune the change to chase its target. Its AC-to-proof result is the figure and its distance from the target, not pass or fail. When the figure misses its target, the report names the options seen; the owner decides.
+
 ## Preflight and review
 
 Run `/preflight` after integration. Then run `/review-panel` and `/fix-review-findings` as a review → fix → focused retest loop. Repeat only while new concrete findings appear.
@@ -136,7 +138,7 @@ Mechanical fixes proceed. Findings that change a Decision or Acceptance row go t
 
 ## Report results
 
-Add a result column to the AC-to-proof table. Record pass, fail, or outstanding manual proof for every row. No silent gaps.
+Add a result column to the AC-to-proof table. Record pass, fail, the measured figure, or outstanding manual proof for every row. No silent gaps.
 
 Add trial notes only when the owner is evaluating the process:
 

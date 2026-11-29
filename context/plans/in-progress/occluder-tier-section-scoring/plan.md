@@ -1,7 +1,7 @@
 # occluder-tier-section-scoring — plan of record
 
 mode: compact
-status: active
+status: blocked
 read at: bdb8991cf
 
 ## Corrections
@@ -49,7 +49,7 @@ read at: bdb8991cf
 | 2 | Section counting in `select_occluder_splitter`; plumb sections from the classification | integrating executor | 1 | done: `partition/brush_bsp/section_units.rs` (`SectionUnits`), `best_plane` takes a count closure |
 | 3 | Rows green; predecessor suite green; per-member prototype check on seam/100-bay | integrating executor | 2 | done: `section_scoring_tests` 7/7; `--bin prl-build` 2852 pass + 1 fail (committed hinted PRL bytes), green after regenerating it |
 | 4 | Runtime-cells counts on committed maps before/after | integrating executor | 3 | done; see *Runtime-cells counts* |
-| 5 | World-pose sweeps before/after (M1–M6) | integrating executor | 4 | |
+| 5 | World-pose sweeps before/after (M1–M6) | integrating executor | 4 | swept; **stopped**: portal tests rise on hallway-inspection (see *Stop*) |
 | 6 | Preflight, review panel, fixes | integrating executor | 5 | |
 
 ## Pre-change evidence
@@ -87,3 +87,30 @@ From the compiler's runtime-cells log line, stopped once printed; before = relea
 
 - M2 guard: the occluder-classification and shadow-prism lines match before and after on every map and cutting.
 - Hallway-inspection is the one map whose runtime portals rise; the sweep's portal-test sums decide whether it stops the build.
+
+## Sweep results
+
+Fresh `--no-cache` bakes, release `prl-build` before (bdb8991cf) and after (this branch), identical flags per `done/occluder-first-partition/measurement/world-poses/README.md`; hallway-inspection at `--sh-probe-spacing 4.0` on both sides. Poses recorded on each before bake (occlusion-test with the nine frame-cost poses) and replayed by world position. Sums are exact, over every pose's sweep record row.
+
+Guards (M1–M3), every map: ray-grid PASS (0 step-cap trips, 0 drawn, culled or faceless misses after); classification and prism lines match; bake-gap PASS (0 deferred texels before and after, all three sequences).
+
+| Map (poses) | Portal tests | Accepted | Drawn cells | Drawn faces | Frustum tris | Drawn lightmap texels | SH clusters | id-51 outside |
+|---|---|---|---|---|---|---|---|---|
+| occlusion-test (1,217) | 240,715 → 240,715 | = | = | = | = | = | = | 0 → 0 |
+| stress-warren-showcase (5,116) | 197,373 → 197,373 | = | = | = | = | = | = | 0 → 0 |
+| stress-street (2,960) | 3,825,809 → 2,975,824 (−22.2%) | −31.8% | −41.3% | −1.1% | −3.8% | −2.0% | −24.3% | 0 → 0 |
+| campaign-test (1,448) | 115,290 → 67,629 (−41.3%) | −45.1% | −33.7% | −3.4% | −5.4% | +5.0% | −7.9% | 0 → 0 |
+| stress-warren-hallway-inspection (4,596) | 259,403 → 269,192 (**+3.8%**) | +2.8% | +0.5% | +1.3% | +1.3% | +0.6% | −1.2% | 15 → 18 |
+
+Records and logs: scratchpad `rec/` (outside the repo).
+
+## Stop
+
+Portal tests summed over hallway-inspection's 4,596 poses rise 3.8% (259,403 → 269,192); per pose, mean 56.4 → 58.6, p95 275 → 317, max 691 → 711, against the 5,000 step cap. 587 poses test more, 360 fewer, 3,649 the same. The rise concentrates in one area, about x −20..60 m, z −80..0 m (engine): rises total +13,368 tests, falls −3,579. The map holds 12 occluding sections of 51 members (30 of 115 after merge-brushes, where runtime portals rise 2,919 → 3,129). Drawn faces and frustum triangles rise 1.3%, drawn lightmap texels 0.6%.
+
+Options seen:
+
+1. **Accept and continue** to preflight and review. The rise is small in absolute walk work (about 2 tests per pose) against −22% on stress-street and −41% on campaign-test, with no map drawing materially more.
+2. **Diagnose the hallway area first**: find which sections and plane choices change there, and whether a narrower Decision-level rule would fix it. A fix would change a Decision, so the owner rules on it.
+3. **Re-weight `CROSS_SECTION_WEIGHT`**: the Decision allows it only when a standing row fails, and none did. It would be tuning to the target.
+4. **Do not land.**

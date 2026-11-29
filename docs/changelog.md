@@ -50,6 +50,9 @@ matches your setup, then step 4. TrenchBroom's games folder is
 
 ### Changed
 
+- Fog volumes cost less to draw: the fog pass reads ambient light at wider
+  intervals farther from the camera, about a quarter faster on a fog-heavy
+  level with no visible change.
 - The TrenchBroom game installs as the whole `sdk/TrenchBroom/` folder. Its
   editor models moved from `models/` to `assets/models/`, where TrenchBroom
   looks for them, so `fog_lamp` and `fog_tube` draw as models instead of boxes.

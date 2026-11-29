@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::{DVec3, Vec3};
 
 use super::chart_cull::ExactSkips;
-use super::{LayerTexel, SharedAtlas};
-use crate::chart_raster::chart_texel_world_position;
+use super::SharedAtlas;
+use super::chart_records::ChartTexel;
+use crate::chart_raster::{chart_interior_dims, chart_texel_world_position};
 use crate::lightmap_bake::Chart;
 use crate::lightmap_reach::{ChartReach, LightmapReachIndex};
 
@@ -142,35 +143,35 @@ pub(super) fn check_rewalk(
     light_origin: DVec3,
     atlas: &SharedAtlas<'_>,
     face_idx: usize,
-    culled: &[LayerTexel],
-    kept: &[LayerTexel],
+    culled: &[ChartTexel],
+    kept: &[ChartTexel],
 ) -> bool {
-    let same = |a: &LayerTexel, b: &LayerTexel| {
-        a.idx == b.idx && a.raw_visibility.to_bits() == b.raw_visibility.to_bits()
+    let same = |a: &ChartTexel, b: &ChartTexel| {
+        a.local == b.local && a.raw_visibility.to_bits() == b.raw_visibility.to_bits()
     };
     let differs = (0..culled.len().max(kept.len()))
         .find(|&i| !matches!((culled.get(i), kept.get(i)), (Some(a), Some(b)) if same(a, b)));
     let Some(at) = differs else {
         return false;
     };
-    // Both walks visit texels in one order and record the same covered set,
+    // Both walks visit texels in one order and record the same reached set,
     // so a difference at `at` names one texel; take the lower index.
-    let idx = match (culled.get(at), kept.get(at)) {
-        (Some(a), Some(b)) => a.idx.min(b.idx),
-        (Some(a), None) | (None, Some(a)) => a.idx,
+    let local = match (culled.get(at), kept.get(at)) {
+        (Some(a), Some(b)) => a.local.min(b.local),
+        (Some(a), None) | (None, Some(a)) => a.local,
         (None, None) => return false,
     };
-    let find = |records: &[LayerTexel]| {
+    let find = |records: &[ChartTexel]| {
         records
             .iter()
-            .find(|texel| texel.idx == idx)
+            .find(|texel| texel.local == local)
             .map(|texel| texel.raw_visibility)
     };
-    let placement = &atlas.placements[face_idx];
     let chart = &atlas.charts[face_idx];
-    let (tx, ty) = placement.interior_of(idx % atlas.atlas_width, idx / atlas.atlas_width);
+    let (width, _) = chart_interior_dims(chart);
+    let (tx, ty) = (local as i32 % width, local as i32 / width);
     walk.mismatch.record(
-        (walk.light, face_idx, idx),
+        (walk.light, face_idx, local),
         ReachMismatch {
             light: walk.light,
             light_origin,

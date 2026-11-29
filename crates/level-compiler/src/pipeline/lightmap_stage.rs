@@ -27,6 +27,7 @@ use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
 
 mod cache;
 mod emitter_warnings;
+mod light_entries;
 mod metadata;
 mod mover_gate;
 mod partition_window;
@@ -47,11 +48,15 @@ use emitter_warnings::warn_embedded_emitters;
 pub(super) use metadata::MetadataCounts;
 use mover_gate::MoverGateDetector;
 #[cfg(test)]
-pub(crate) use partition_window::PartitionHooks;
+pub(crate) use partition_window::{PartitionHooks, RetraceProbe};
 pub(crate) use partition_window::PartitionWindow;
 #[cfg(test)]
 use partitions::layer_hashes;
-use partitions::{LayerItems, LayerPartitions, layer_key_prefixes};
+use light_entries::{LightEntries, stage_keys};
+#[cfg(test)]
+pub(crate) use light_entries::LightLocality;
+pub(crate) use light_entries::LightmapLocality;
+use partitions::{LayerItems, LayerPartitions};
 pub(super) use peak::log_predicted_peak;
 #[cfg(test)]
 pub(super) use peak::predicted_peak;
@@ -81,6 +86,9 @@ pub(crate) struct FusedLightingOutput {
     /// The mover light gate's static rows, gated this build or served by its
     /// memo; `None` when no mover is analysed or the stage bakes no texel.
     pub mover_light: Option<GateTally>,
+    /// Per light, the partitions served, copied and re-traced and the
+    /// texels re-traced: what the warm diff left fresh.
+    pub locality: LightmapLocality,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -226,6 +234,7 @@ pub(crate) fn bake_fused_with_movers(
             texel_step_elapsed: Duration::ZERO,
             cut_parents: prepared.cut_parents,
             mover_light: None,
+            locality: LightmapLocality::default(),
         });
     }
     let density = config.lightmap_density;
@@ -277,8 +286,8 @@ pub(crate) fn bake_fused_with_movers(
     // path's pre-encode charts. Writes stay; the bytes are the memos' own.
     let bypass_section_memos = args.chart_dump.is_some();
     // Partition keys feed only the cache, so an uncached bake hashes nothing.
-    let layer_prefixes = if stage_cache.is_some() && !prepared.placements.is_empty() {
-        layer_key_prefixes(
+    let keys = (stage_cache.is_some() && !prepared.placements.is_empty()).then(|| {
+        stage_keys(
             &layer_lights,
             &shared,
             primitives,
@@ -286,12 +295,13 @@ pub(crate) fn bake_fused_with_movers(
             density,
             args.soft_shadow_samples,
             config.penumbra_floor,
+            &embedded_emitters,
             window.size,
             lightmap_control,
         )
-    } else {
-        Vec::new()
-    };
+    });
+    let layer_prefixes: &[blake3::Hasher] = keys.as_ref().map_or(&[], |keys| &keys.prefixes);
+    let entries = LightEntries::new(layer_lights.len());
     let eligible =
         shadowmask_bake::owner_eligible_lights(static_lights, alpha_lights, shadow_selection);
     let label_source: std::collections::HashMap<u16, usize> = eligible
@@ -382,7 +392,7 @@ pub(crate) fn bake_fused_with_movers(
         cached: cached_section,
     } = section_memo::resolve_section_memo(
         stage_cache,
-        &layer_prefixes,
+        layer_prefixes,
         &prepared,
         &shared,
         config,
@@ -397,7 +407,7 @@ pub(crate) fn bake_fused_with_movers(
     // partitions of lights it did not serve.
     let mut gate = MoverGateDetector::new(mover_poses, &shared, &layer_lights);
     if let (Some(gate), Some(cache)) = (gate.as_mut(), stage_cache) {
-        gate.consult_memo(cache, !bypass_reads, &layer_prefixes, prepared.layer_count);
+        gate.consult_memo(cache, !bypass_reads, layer_prefixes, prepared.layer_count);
     }
 
     let mut texel_step_elapsed = Duration::ZERO;
@@ -466,7 +476,8 @@ pub(crate) fn bake_fused_with_movers(
                 primitives,
                 &shared,
                 &layer_lights,
-                &layer_prefixes,
+                keys.as_ref(),
+                &entries,
                 items,
                 config.penumbra_floor,
                 &embedded_emitters,
@@ -576,7 +587,8 @@ pub(crate) fn bake_fused_with_movers(
             primitives,
             &shared,
             &layer_lights,
-            &layer_prefixes,
+            keys.as_ref(),
+            &entries,
             items,
             config.penumbra_floor,
             &embedded_emitters,
@@ -616,6 +628,17 @@ pub(crate) fn bake_fused_with_movers(
     if let Some(reach) = &stage_reach {
         reach.finish(light_source_labels, !compose_lightmap)?;
     }
+    // Every light's entries stay this build's, and each diffed light
+    // reports its re-trace.
+    let locality = match (stage_cache, keys.as_ref()) {
+        (Some(cache), Some(keys)) => entries.settle(cache, keys, &layer_lights, primitives, geometry, |source| {
+            light_source_labels
+                .get(source)
+                .cloned()
+                .unwrap_or_else(|| format!("static light {source}"))
+        }),
+        _ => entries.report(&layer_lights),
+    };
     let mover_light = gate.map(|gate| {
         let (tally, elapsed) = gate.finish(stage_cache, prepared.layer_count);
         log::debug!(
@@ -658,6 +681,7 @@ pub(crate) fn bake_fused_with_movers(
         texel_step_elapsed,
         cut_parents: prepared.cut_parents,
         mover_light,
+        locality,
     })
 }
 

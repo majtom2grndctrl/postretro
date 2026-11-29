@@ -6,7 +6,6 @@
 //! Governing context: `context/lib/build_pipeline.md` §Build Cache and §Progress reporting, controls, and logging.
 
 use super::*;
-use crate::ray_traversal::TRACER_EPOCH;
 use crate::texel_footprint::PENUMBRA_FLOOR_DEFAULT;
 use std::sync::mpsc;
 use std::sync::{Condvar, Mutex};
@@ -525,20 +524,16 @@ fn cull_bake_matches_unculled(
     let mut lit_texels = vec![0; lights.len()];
     for (index, light) in lights.iter().enumerate() {
         for layer in 0..prepared.layer_count {
-            let key = CacheKey::new(
-                "lightmap_layer",
-                lightmap_layer::LAYER_FORMAT_VERSION,
-                &lightmap_layer::layer_input_hash(
-                    light,
-                    &shared,
-                    &primitives,
-                    &geometry,
-                    config.lightmap_density,
-                    args.soft_shadow_samples,
-                    config.penumbra_floor,
-                    TRACER_EPOCH,
-                    layer,
-                ),
+            let stored = lightmap_layer::test_stored_layer(
+                &cache,
+                light,
+                &shared,
+                &primitives,
+                &geometry,
+                config.lightmap_density,
+                args.soft_shadow_samples,
+                config.penumbra_floor,
+                layer,
             );
             let unculled = lightmap_layer::bake_light_layer_controlled(
                 light,
@@ -554,8 +549,8 @@ fn cull_bake_matches_unculled(
             );
             lit_texels[index] += unculled.texels.len();
             assert_eq!(
-                cache.get(&key),
-                Some(unculled.to_bytes()),
+                stored,
+                Some(unculled),
                 "light {index} layer {layer}: culled partition differs from the unculled bake"
             );
         }

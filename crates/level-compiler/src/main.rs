@@ -68,6 +68,7 @@ pub mod partition;
 pub mod pipeline;
 pub mod portals;
 pub mod ray_traversal;
+pub(crate) mod reach_geometry;
 pub mod reflection_probes;
 pub mod reporter;
 pub mod script_light_membership;

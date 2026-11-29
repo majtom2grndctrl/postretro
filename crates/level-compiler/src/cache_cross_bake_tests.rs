@@ -683,12 +683,12 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
             "fresh {stage_id} cache unexpectedly hit"
         );
     }
-    assert_real_lightmap_section_miss(&cache, "baseline");
+    assert_real_lightmap_section_miss(&cache, "baseline", true);
 
     cache.clear_test_accesses();
     run_pre_atlas_and_fused_cache_fixture(&cache, 0.25, &[]);
     assert_pre_atlas_memos_hit_without_rewrite(&cache, "density edit");
-    assert_real_lightmap_section_miss(&cache, "density edit");
+    assert_real_lightmap_section_miss(&cache, "density edit", true);
 
     let region = MapLightmapScaleRegion {
         min: [-10.0; 3],
@@ -699,7 +699,10 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
     cache.clear_test_accesses();
     run_pre_atlas_and_fused_cache_fixture(&cache, 0.5, &[region]);
     assert_pre_atlas_memos_hit_without_rewrite(&cache, "scale-region edit");
-    assert_real_lightmap_section_miss(&cache, "scale-region edit");
+    // A partition keys its own charts' frames, not the density or the
+    // atlas layout: one whose charts the region leaves unscaled keeps its
+    // key and hits, while the section, which reads the layout, misses.
+    assert_real_lightmap_section_miss(&cache, "scale-region edit", false);
 
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -737,7 +740,9 @@ fn assert_pre_atlas_memos_hit_without_rewrite(cache: &StageCache, edit: &str) {
     }
 }
 
-fn assert_real_lightmap_section_miss(cache: &StageCache, build: &str) {
+/// With `every_layer`, no lightmap partition may hit; otherwise any may.
+/// Either way each miss is rewritten.
+fn assert_real_lightmap_section_miss(cache: &StageCache, build: &str, every_layer: bool) {
     let section = cache.test_access("lightmap_section");
     assert_eq!(
         section.read_attempts, 1,
@@ -754,9 +759,12 @@ fn assert_real_lightmap_section_miss(cache: &StageCache, build: &str) {
         layers.read_attempts > 0,
         "{build} must traverse real layer callers"
     );
-    assert_eq!(layers.read_hits, 0, "{build} layer inputs must be re-keyed");
+    if every_layer {
+        assert_eq!(layers.read_hits, 0, "{build} layer inputs must be re-keyed");
+    }
     assert_eq!(
-        layers.writes, layers.read_attempts,
+        layers.writes,
+        layers.read_attempts - layers.read_hits,
         "{build} must replace every re-keyed layer partition"
     );
 }

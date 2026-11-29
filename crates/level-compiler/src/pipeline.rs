@@ -1814,8 +1814,20 @@ fn run_after_parsing(
         texel_step_elapsed,
         cut_parents,
         mover_light,
+        locality: lightmap_locality,
         ..
     } = fused_lighting;
+    let diffed_lights = lightmap_locality
+        .lights
+        .iter()
+        .filter(|light| light.diffed)
+        .count();
+    if diffed_lights > 0 {
+        log::info!(
+            "[cache] lightmap_layer: {} texels re-traced over {diffed_lights} diffed light(s)",
+            lightmap_locality.retraced()
+        );
+    }
     let lightmap_bake::LightmapBakeOutput {
         section: lightmap_section,
         charts: face_charts,

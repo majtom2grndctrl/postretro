@@ -1,7 +1,7 @@
 // Per-light lightmap layer tests: sparse codec, composite parity, cache keys, and validation.
 // See: context/lib/build_pipeline.md §Build Cache
 
-use super::cache_keys::{atlas_layout_fingerprint, geometry_slice_hash};
+use super::cache_keys::atlas_layout_fingerprint;
 use super::*;
 use crate::affinity_grid::{AABB_PADDING_METERS, light_aabb};
 use crate::bake_control::BakeControl;
@@ -761,7 +761,7 @@ fn sparse_writer_uses_adjacent_values_around_coverage_epsilon() {
 
 #[test]
 fn sparse_cache_epochs_are_pinned() {
-    assert_eq!(LAYER_FORMAT_VERSION, 14);
+    assert_eq!(LAYER_FORMAT_VERSION, 15);
     assert_eq!(LIGHTMAP_SECTION_VERSION, 7);
 }
 
@@ -940,8 +940,9 @@ fn layer_input_hash_changes_when_light_moves() {
     );
 }
 
-// The hoisted key parts must reproduce the established digest layout, or
-// every cached partition would silently miss.
+// The per-bake key context and the one-shot helper agree: the derived layer
+// hash the section, ShadowmaskAtlas and mover-gate memos fold is the light's
+// prefix finished per layer, and distinct layers never alias.
 #[test]
 fn layer_key_context_reproduces_the_layer_input_hash_layout() {
     let mut geo = two_quad_geometry();
@@ -957,28 +958,11 @@ fn layer_key_context_reproduces_the_layer_input_hash_layout() {
         atlas_height: prepared.atlas_height,
         layout: &prepared.layout,
     };
+    let context = LayerKeyContext::new(&shared, &geo, DENSITY, AREA_SAMPLES, false, TRACER_EPOCH);
+    let prefix = context.light_prefix(&light, false, &prims, &geo);
+    let mut hashes = Vec::new();
     for target_layer in [0u32, 3] {
-        let mut expected = blake3::Hasher::new();
-        expected.update(&postcard::to_allocvec(&light).unwrap());
-        expected.update(&geometry_slice_hash(
-            &light,
-            &prims,
-            &geo,
-            geometry_world_aabb(&geo),
-            0.0,
-        ));
-        expected.update(&DENSITY.to_le_bytes());
-        expected.update(&AREA_SAMPLES.to_le_bytes());
-        expected.update(&[0]);
-        expected.update(&atlas_layout_fingerprint(&shared));
-        expected.update(&TRACER_EPOCH.to_le_bytes());
-        expected.update(&target_layer.to_le_bytes());
-        let expected = *expected.finalize().as_bytes();
-
-        let context =
-            LayerKeyContext::new(&shared, &geo, DENSITY, AREA_SAMPLES, false, TRACER_EPOCH);
-        let prefix = context.light_prefix(&light, &prims, &geo);
-        assert_eq!(LayerKeyContext::layer_hash(&prefix, target_layer), expected);
+        let expected = LayerKeyContext::layer_hash(&prefix, target_layer);
         assert_eq!(
             layer_input_hash(
                 &light,
@@ -993,7 +977,9 @@ fn layer_key_context_reproduces_the_layer_input_hash_layout() {
             ),
             expected
         );
+        hashes.push(expected);
     }
+    assert_ne!(hashes[0], hashes[1]);
 }
 
 #[test]
@@ -1290,32 +1276,44 @@ fn atlas_layout_fingerprint_rekeys_lone_chart_when_uv_extent_changes() {
 }
 
 #[test]
-fn geometry_slice_hash_ignores_faces_outside_influence() {
-    // A light tightly bounded near the first quad must not fold the distant
-    // second quad's geometry into its slice hash: editing the far quad leaves
-    // the near light's key unchanged.
-    let geo = two_quad_geometry();
-    let (_, prims, _) = build_bvh(&geo).unwrap();
-    let world = geometry_world_aabb(&geo);
+fn reach_geometry_ignores_faces_outside_influence() {
+    // A light tightly bounded near the first quad holds only that quad's
+    // triangles in its reach geometry, so editing the far quad leaves its
+    // keys unchanged, and editing the near quad changes them.
+    let reach_ids = |geo: &mut GeometryResult| {
+        let light = point_light([0.5, 0.5, 0.5], 1.0);
+        let static_lights =
+            crate::light_namespaces::StaticBakedLights::from_lights(std::slice::from_ref(&light));
+        let prepared = prepare_atlas(geo, &static_lights, DENSITY, &[]).unwrap();
+        let (_, prims, _) = build_bvh(geo).unwrap();
+        let shared = SharedAtlas {
+            charts: &prepared.charts,
+            placements: &prepared.placements,
+            atlas_width: prepared.atlas_width,
+            atlas_height: prepared.atlas_height,
+            layout: &prepared.layout,
+        };
+        let context = LayerKeyContext::new(&shared, geo, DENSITY, AREA_SAMPLES, false, TRACER_EPOCH);
+        context
+            .reach_geometry(&light, &prims, geo)
+            .iter()
+            .map(|triangle| triangle.id)
+            .collect::<Vec<_>>()
+    };
+    let near = reach_ids(&mut two_quad_geometry());
+    assert_eq!(near.len(), 2, "only the near quad's two triangles are in reach");
 
-    // Tight range so the influence AABB covers only the first quad
-    // (x in [0,1]) and not the second (x in [3,4]).
-    let near = point_light([0.5, 0.5, 0.5], 1.0);
-    let slice_a = geometry_slice_hash(&near, &prims, &geo, world, 0.0);
-
-    // Move the far quad's vertices; rebuild prims/geo.
-    let mut geo2 = two_quad_geometry();
-    for v in geo2.geometry.vertices[4..].iter_mut() {
+    let mut far_moved = two_quad_geometry();
+    for v in far_moved.geometry.vertices[4..].iter_mut() {
         v.position[1] += 2.0;
     }
-    let (_, prims2, _) = build_bvh(&geo2).unwrap();
-    let world2 = geometry_world_aabb(&geo2);
-    let slice_b = geometry_slice_hash(&near, &prims2, &geo2, world2, 0.0);
+    assert_eq!(reach_ids(&mut far_moved), near);
 
-    assert_eq!(
-        slice_a, slice_b,
-        "editing geometry outside the influence AABB must not change the slice hash"
-    );
+    let mut near_moved = two_quad_geometry();
+    for v in near_moved.geometry.vertices[..4].iter_mut() {
+        v.position[1] += 0.25;
+    }
+    assert_ne!(reach_ids(&mut near_moved), near);
 }
 
 // The influence bound's emitter branch widens only a sphere that overhangs

@@ -528,15 +528,17 @@ fn fused_cold_warm_and_lightmap_reuse_paths_match_cold_bytes() {
         );
         edit_logs.assert_logged_once(Level::Info, "[cache] shadowmask_atlas miss");
         edit_logs.assert_logged_once(Level::Info, "[cache] lightmap_section miss");
+        // Intensity reaches a partition only through record presence at
+        // remap, so the edited light's partitions hit too: nothing re-traces.
         let layers = cache.test_access("lightmap_layer");
         let layer_hits = layers.read_hits;
         let layer_misses = layers.read_attempts - layers.read_hits;
         assert_eq!(
             layer_hits,
-            (lights.len() - 1) * edited.2 as usize,
-            "the unedited partitions must each load exactly once"
+            lights.len() * edited.2 as usize,
+            "every partition, the edited light's included, must load exactly once"
         );
-        assert_eq!(layer_misses, edited.2 as usize);
+        assert_eq!(layer_misses, 0);
         drop(edit_logs);
         cache.clear_test_accesses();
 
@@ -1721,3 +1723,5 @@ mod reach_warm_tests;
 mod mover_gate_tests;
 
 mod area_light_tests;
+
+mod warm_diff_tests;

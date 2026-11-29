@@ -455,8 +455,10 @@ fn retexturing_one_face_rebuilds_a_warm_report_equal_to_cold() {
         },
         &[],
     );
-    // The floor's texture coordinates are in its lights' layer keys.
-    assert_logged(&warm, "[cache] lightmap_section miss");
+    // Texture coordinates reach no lightmap key: a partition keys its
+    // lights' reach geometry and its charts' frames, which read positions
+    // alone, so the retexture serves the lightmap from its memo.
+    assert_logged(&warm, "[cache] lightmap_section hit");
 }
 
 // Only the percentage moves: no gating input changed.

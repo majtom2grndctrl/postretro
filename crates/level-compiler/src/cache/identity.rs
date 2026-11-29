@@ -121,6 +121,26 @@ impl StageCache {
         }
     }
 
+    /// [`Self::mark_used`] for an entry filed under `identity`, without
+    /// reading it: when it exists, this build counts it used and it becomes
+    /// the identity's nearest baseline, as a [`Self::get_identified`] hit
+    /// would. Returns whether it exists; a missing entry is left alone.
+    pub fn mark_used_identified(&self, key: &CacheKey, identity: &EntryIdentity) -> bool {
+        let Ok(metadata) = fs::metadata(self.entry_path(key)) else {
+            return false;
+        };
+        self.record_live_entry(key, metadata.len());
+        self.note_identity_use(key, identity);
+        true
+    }
+
+    /// Read an entry a baseline names, for a diff: validated like
+    /// [`Self::get`], but never recorded as this build's use, so it ages out
+    /// once nothing newer refers to it. A missing or corrupt entry is `None`.
+    pub fn read_baseline_entry(&self, key: &CacheKey) -> Option<Vec<u8>> {
+        read_entry_file(&self.entry_path(key))
+    }
+
     /// The nearest baseline filed under `identity`: the entry most recently
     /// written or hit under it whose bytes validate and `decode` accepts.
     /// A missing, truncated or corrupt candidate is skipped for the next

@@ -1,0 +1,206 @@
+//! Convex brush geometry in map units and map axes: planes from face points,
+//! and the solid a set of planes bounds.
+//!
+//! See: context/lib/build_pipeline.md §Map editing
+
+use glam::DVec3;
+
+/// How far a point may sit from a plane and still count as on it, in map
+/// units. Fixed, not scaled with distance: it is one step of the `f32` the
+/// compiler reads coordinates as at about a thousand units from the origin,
+/// finer than the compiler resolves beyond that and coarser nearer in.
+pub(crate) const ON_PLANE_EPSILON: f64 = 1e-4;
+
+/// Two unit normals closer than this (as `1 - dot`) face the same way.
+pub(crate) const PARALLEL_EPSILON: f64 = 1e-9;
+
+/// Classification slack while clipping a face polygon.
+const CLIP_EPSILON: f64 = 1e-6;
+/// A face smaller than this, in square units, is no face: its plane is
+/// redundant.
+const MIN_FACE_AREA: f64 = 1e-6;
+/// A solid smaller than this, in cubic units, is flat.
+const MIN_VOLUME: f64 = 1e-6;
+/// Half-size of the quad each face starts from before clipping.
+const BASE_QUAD_EXTENT: f64 = 2_097_152.0;
+/// A vertex beyond this was never clipped: the planes do not close.
+const MAX_COORDINATE: f64 = 524_288.0;
+
+/// The points `p` with `normal · p == distance`; the brush lies where
+/// `normal · p <= distance`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Plane {
+    /// Unit length, pointing out of the brush.
+    pub(crate) normal: DVec3,
+    pub(crate) distance: f64,
+}
+
+impl Plane {
+    /// The plane through a face line's three points, which wind clockwise
+    /// seen from outside. `None` when the points are collinear.
+    pub(crate) fn from_points(points: &[DVec3; 3]) -> Option<Self> {
+        let normal = (points[2] - points[0]).cross(points[1] - points[0]);
+        let length = normal.length();
+        if !length.is_finite() || length < 1e-9 {
+            return None;
+        }
+        let normal = normal / length;
+        Some(Self {
+            normal,
+            distance: normal.dot(points[0]),
+        })
+    }
+
+    /// Signed distance of `point` from the plane, positive outside.
+    pub(crate) fn offset(&self, point: DVec3) -> f64 {
+        self.normal.dot(point) - self.distance
+    }
+
+    /// Whether every vertex of `polygon` lies on this plane.
+    pub(crate) fn holds(&self, polygon: &[DVec3]) -> bool {
+        polygon
+            .iter()
+            .all(|&vertex| self.offset(vertex).abs() <= ON_PLANE_EPSILON)
+    }
+}
+
+/// A bounded convex solid in which every plane carries a face.
+#[derive(Debug, Clone)]
+pub(crate) struct Solid {
+    pub(crate) planes: Vec<Plane>,
+    /// One polygon per plane, same order.
+    pub(crate) faces: Vec<Vec<DVec3>>,
+    pub(crate) volume: f64,
+}
+
+impl Solid {
+    /// The solid `planes` bound. `None` when it is empty, open, flat, or
+    /// when a plane is redundant or repeated: such a brush is left alone
+    /// rather than reasoned about.
+    pub(crate) fn from_planes(planes: Vec<Plane>) -> Option<Self> {
+        if planes.len() < 4 {
+            return None;
+        }
+        let mut faces = Vec::with_capacity(planes.len());
+        let mut volume = 0.0;
+        for (index, plane) in planes.iter().enumerate() {
+            let mut polygon = base_quad(plane);
+            for (other_index, other) in planes.iter().enumerate() {
+                if other_index == index {
+                    continue;
+                }
+                // Two planes facing the same way cannot both carry a face.
+                if plane.normal.dot(other.normal) > 1.0 - PARALLEL_EPSILON {
+                    return None;
+                }
+                polygon = clip(&polygon, other);
+                if polygon.len() < 3 {
+                    return None;
+                }
+            }
+            let face_area = area(&polygon);
+            let open = polygon
+                .iter()
+                .any(|vertex| vertex.abs().max_element() > MAX_COORDINATE);
+            if open || face_area < MIN_FACE_AREA {
+                return None;
+            }
+            faces.push(polygon);
+        }
+        // Each face is the base of a pyramid whose apex is one vertex of
+        // the solid; a nearby apex keeps the sum exact far from the origin.
+        let apex = faces[0][0];
+        for (plane, face) in planes.iter().zip(&faces) {
+            volume -= area(face) * plane.offset(apex) / 3.0;
+        }
+        if volume < MIN_VOLUME {
+            return None;
+        }
+        Some(Self {
+            planes,
+            faces,
+            volume,
+        })
+    }
+
+    pub(crate) fn vertices(&self) -> impl Iterator<Item = DVec3> + '_ {
+        self.faces.iter().flatten().copied()
+    }
+
+    pub(crate) fn surface_area(&self) -> f64 {
+        self.faces.iter().map(|face| area(face)).sum()
+    }
+}
+
+pub(crate) fn area(polygon: &[DVec3]) -> f64 {
+    let Some((&first, rest)) = polygon.split_first() else {
+        return 0.0;
+    };
+    let doubled: DVec3 = rest
+        .windows(2)
+        .map(|edge| (edge[0] - first).cross(edge[1] - first))
+        .sum();
+    doubled.length() / 2.0
+}
+
+pub(crate) fn perimeter(polygon: &[DVec3]) -> f64 {
+    (0..polygon.len())
+        .map(|index| polygon[index].distance(polygon[(index + 1) % polygon.len()]))
+        .sum()
+}
+
+fn base_quad(plane: &Plane) -> Vec<DVec3> {
+    // Cross with the axis the normal leans on least, for a well-conditioned
+    // tangent.
+    let magnitudes = plane.normal.abs();
+    let axis = if magnitudes.x <= magnitudes.y && magnitudes.x <= magnitudes.z {
+        DVec3::X
+    } else if magnitudes.y <= magnitudes.z {
+        DVec3::Y
+    } else {
+        DVec3::Z
+    };
+    let u = plane.normal.cross(axis).normalize() * BASE_QUAD_EXTENT;
+    let v = plane.normal.cross(u);
+    let center = plane.normal * plane.distance;
+    vec![
+        center - u - v,
+        center + u - v,
+        center + u + v,
+        center - u + v,
+    ]
+}
+
+/// The part of `polygon` on or behind `plane` (Sutherland–Hodgman).
+fn clip(polygon: &[DVec3], plane: &Plane) -> Vec<DVec3> {
+    let mut kept: Vec<DVec3> = Vec::with_capacity(polygon.len() + 1);
+    let mut push = |vertex: DVec3| {
+        if kept
+            .last()
+            .is_none_or(|last| last.distance_squared(vertex) > CLIP_EPSILON * CLIP_EPSILON)
+        {
+            kept.push(vertex);
+        }
+    };
+    for index in 0..polygon.len() {
+        let current = polygon[index];
+        let next = polygon[(index + 1) % polygon.len()];
+        let current_offset = plane.offset(current);
+        let next_offset = plane.offset(next);
+        if current_offset <= CLIP_EPSILON {
+            push(current);
+        }
+        let crosses = (current_offset > CLIP_EPSILON && next_offset < -CLIP_EPSILON)
+            || (current_offset < -CLIP_EPSILON && next_offset > CLIP_EPSILON);
+        if crosses {
+            let along = current_offset / (current_offset - next_offset);
+            push(current + (next - current) * along);
+        }
+    }
+    if kept.len() > 1
+        && kept[0].distance_squared(kept[kept.len() - 1]) <= CLIP_EPSILON * CLIP_EPSILON
+    {
+        kept.pop();
+    }
+    kept
+}

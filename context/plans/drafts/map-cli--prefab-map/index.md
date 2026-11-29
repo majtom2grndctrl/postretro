@@ -3,7 +3,7 @@
 > **Status:** unreviewed draft, ported 2026-11-23 from a requirements doc written in a private game project for the engine owner to review. Not a spec. Items for the owner to confirm are listed once, at the end. Hand-off prompt: `handoff-prompt.md` in this folder.
 > **Read when:** scoping the SDK's in-place `.map` editor (`postretro-tool map`), the `.prefab.map` convention it builds its prefab registry from, and the compiler rules that check prefab instances.
 > **Key invariant:** the map belongs to its human author. A tool edit survives the author's next TrenchBroom save, provided the author reopens the map; the author's edits survive the next tool run.
-> **Related:** `context/lib/build_pipeline.md` (TrenchBroom `.map` → prl-build → `.prl`; §Source-format neutrality). Roadmap Epic 22, Kinematic Assemblies & Instanced Groups (`context/plans/drafts/E22--kinematic-assemblies/index.md`). `docs/modding.md` (SDK bundle contents).
+> **Related:** `context/lib/build_pipeline.md` (TrenchBroom `.map` → prl-build → `.prl`; §Source-format neutrality). Roadmap Epic 22, Kinematic Assemblies & Instanced Groups (`context/plans/drafts/E22--kinematic-assemblies/index.md`). `docs/modding.md` (SDK bundle contents). `context/research/map-editor-cli.md` (full feature set and architecture for the CLI; proposes widening this draft's scope).
 
 ## Problem
 
@@ -51,7 +51,7 @@ Model for the CLI: mm-ptex for Material Maker graphs (`ls`, `show`, `get`, `set`
 - Output opens and saves in TrenchBroom 2026.2 with no further change: faces in TrenchBroom's order, three integer points per face where the edit allows.
 - Both Standard (Quake) and Valve 220 formats.
 - Comments: TrenchBroom discards them and writes its own `// entity N`, `// brush N`. The tool does the same and stores nothing in comments.
-- Header: an edit sets `// Generator:` to the tool's name, so a reader can tell whether the last writer was the editor or a tool. A no-op save leaves it alone.
+- Header: never rewritten. TrenchBroom stamps `// Generator:` on its own save, so the line cannot record the last writer; git does.
 - Linked-group identity (`_tb_linked_group_id`) and group names are preserved exactly. The compiler's group recognition (Epic 22) reads them.
 - Save is atomic. Re-parse and verify before replacing the file. Refuse if the file changed on disk between read and write.
 

@@ -34,7 +34,7 @@ postretro-sdk/
   scripts-build[.exe]        beside the engine, where its hot reload looks for it
   postretro.toml             the starter project's marker
   bin/
-    postretro-tool[.exe]     the content tool: run, dist, asset bakes
+    postretro-tool[.exe]     the content tool: run, dist, asset bakes, map edits
     postretro-release[.exe]  optimized engine — what a player payload carries
     prl-build[.exe]          level compiler (release build)
     scripts-build[.exe]      TypeScript -> JS compiler (release build)

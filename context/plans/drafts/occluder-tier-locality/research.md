@@ -1,0 +1,195 @@
+# occluder-tier-locality: research
+
+Derivation behind `index.md`. Compiler, visibility and loader source read at 3ccd7dc4. The study ran 2026-11-29 on branch `claude/trusting-goodall-z0m31v`: an env-gated harness in `prl-build`, every switch off by default. Tooling, switch table and raw tables: `experiments/README.md`, `experiments/summary.tsv`, `experiments/substrate.tsv`. Build attempt 1's evidence is `build-attempt.md`; its derivation is §Attempt 1 below.
+
+## Instrument
+
+`prl-build` with `PR_EXP_SWEEP` set compiles as far as geometry extraction, then runs the runtime walk over fixed world-space poses and exits. No bake runs, so a variant over the map set takes about two minutes.
+
+- **Validation.** On the maps attempt 1 swept with the world-pose harness, pose counts match exactly and summed portal tests agree within 0.01%, baseline and section-counted alike (`kit_gallery_mid` 7,460,015 against 7,460,497; section counted 2,291 cells, 6,181 portals, +27.5% on both).
+- **Drawn surface.** Up to 120,000 fixed points per map on drawn faces. Samples in reached cells inside the frustum stand for drawn area. Frustum-kept triangles are reported too, but fall when a partition cuts faces less, so they flatter coarser partitions.
+- **Ray guard.** 48 × 27 rays per pose through the cell locator. It does not separate misses through openings under the portal-area cull, so read each variant against the baseline's count.
+- **Substrate.** The real id-51 and id-46 bakes run on the partition, then are read at fixed positions, one per pose column and floor, at most 700 a map.
+
+### Maps
+
+Nine from `content/dev/maps`: occlusion-test, campaign-test, stress-warren-showcase, stress-warren-crates, stress-env-volumes, mover-setpiece, e24-environment-test, stress-street, stress-warren-hallway-inspection. Eleven first-game levels at that project's commit 8a0ee10: showcase, kit_brutalist, mechanisms, signal_trial, shine_study, kit_gallery_low, _mid, _tall, _doors, _mech, _sky. The kit galleries are generated prefab halls, one sealed room each; `kit_gallery_low` is 770 × 114 × 40 m. Attempt 1's `tint_study` was uncommitted there and is not in the set. The substrate runs cover thirteen of the twenty (`substrate.tsv`).
+
+## Walk work
+
+- **About six portal tests per visible cell, on every map** (3.5 to 8.5). Re-expansion is not a multiplier worth chasing: coarsening the walk's snap grid eightfold cut tests 2.1%. Walk cost is cells in view.
+- **Halls are the heavy maps.** Baseline tests per pose, mean / p95 / max: `kit_gallery_low` 6,584 / 19,842 / 23,189; `kit_gallery_mid` 3,238 / 8,766 / 10,446; `stress-street` 1,293 / 3,610 / 6,467; showcase 1,076 / 3,902 / 7,140.
+- **The step cap is reached.** 405 of `kit_gallery_low`'s 2,316 poses pass 14,000 tests; `rendering_pipeline.md` §2 sizes the cap at 2× a worst walk of 6,608 and says ordinary poses never reach it. Over the set, 1,763 poses pass 5,000.
+- **Walk time**, this container, `profiling` profile, one thread: mean 1.77 ms on `kit_gallery_low`, 0.22 ms on showcase. A dev build on the owner's Mac measured 0.53 ms for 1,880 tests (`done/occluder-first-partition/measurement/frame-cost/results/cpu_timing.txt`).
+
+## Mechanism
+
+Tier nodes by the rank that chose them, baseline:
+
+| Map | Occluder | Prism | Door | Cap |
+|---|---|---|---|---|
+| kit_gallery_low | 972 | 193 | 0 | 3,432 |
+| kit_gallery_mid | 867 | 177 | 0 | 868 |
+| showcase | 10,040 | 562 | 0 | 1,728 |
+| kit_brutalist | 3,311 | 102 | 98 | 468 |
+| stress-street | 1,575 | 67 | 0 | 299 |
+
+- `select_occluder_splitter` scores occluder-rank planes over the whole region. In a hall, each occluder's planes cut everything they reach, and a later sub-region that still touches the occluder repeats them.
+- The slice credit (`CROSS_SECTION_WEIGHT`, scaled to the region's largest slice) prefers the plane with the largest slice: in a hall, the planes that cut the most open space. It was calibrated on occlusion-test, a room-scale map.
+- The cap ranks last, so it cuts every slab the occluder planes left. `kit_gallery_low` classifies 46 brushes that occlude alone and 8 occluding sections, and compiles to 4,203 interior cells.
+- q3map's blocksize, the cap's precedent, splits on the grid before structural splitting. The predecessor ranked it last on purpose (`done/occluder-first-partition/index.md` Decisions, `research.md` §Cell size).
+
+## Variants
+
+Twenty maps. Tests are summed portal tests against baseline; geomean is the per-map ratio's geometric mean; rescell is surface samples in reached cells, the whole-cell residency demand.
+
+| Variant | Tests | Geomean | Drawn | Rescell | Poses over cap | Maps up / down >2% | Note |
+|---|---|---|---|---|---|---|---|
+| Section counting (attempt 1) | −1.3% | −10% | 0.0% | +0.6% | 422 | 4 / 6 | kit_gallery_mid +28% |
+| Section + collapse, cap last | −3.6% | −14% | +0.2% | +1.3% | 405 | 2 / 13 | kit_gallery_mid +19% |
+| Collapse alone, cap kept | −2.5% | −4% | +0.2% | +0.6% | 405 | 0 / 12 | |
+| Collapse alone, no cap bound | −34% | −49% | +2.8% | +86% | 0 | 0 / 19 | |
+| No cap | −47% | −33% | +2.7% | +93% | 0 | 0 / 19 | cells to 767 m |
+| Cap 52 m | −32% | −25% | +1.4% | +20% | 0 | 0 / 19 | |
+| Hull-peel + section | −8.6% | −24% | +0.7% | +1.6% | 333 | | kit_gallery_tall +27% |
+| Balance term off | +18% | +17% | −0.7% | −1.4% | 491 | 10 / 4 | |
+| Snap grid ×8 (runtime) | −2.1% | −2% | +1.5% | +1.2% | 415 | 1 / 8 | |
+| Grid first, guard 0.5 | −61% | −34% | +3.3% | +12.5% | 0 | 8 / 11 | hallway +39%, kit_brutalist +31% |
+| Grid first, guard 0.9 | −64% | −38% | +2.0% | +11.8% | 0 | 7 / 12 | warren +37% |
+| Grid first 0.9, 3 caps | −55% | −24% | +2.0% | +10.8% | 0 | 6 / 8 | |
+| … + section | −60% | −32% | +2.9% | +12.0% | 0 | 5 / 10 | |
+| … + section + collapse (**chosen**) | −62% | −36% | +3.2% | +12.9% | 0 | 3 / 15 | |
+| Grid first 0.9, no width limit, + section + collapse | −71% | −55% | +3.5% | +15.9% | 0 | 1 / 18 | fails behind-the-wall rows |
+| Cell-graph merge, cap bound (model) | −74% | −74% | +6.3% | +22% | 0 | 0 / 20 | not shippable as modelled |
+
+## Grid first
+
+A region wider than the cap takes its cap grid line (`CellSizeCap::splitter`, with its own guards) before any occluder plane.
+
+- **Why it works.** Each occluder's planes then split only the blocks the occluder touches, and the score runs on room-scale regions, where it was tuned. `kit_gallery_low`: 6,584 → 589 tests per pose with nothing else changed; its bake of id 51 fell from 363 s to under 3 s.
+- **Open-share guard.** The cap's guard wants over half the line's slice open. Raising it to 0.9 for the first rank keeps lines out of walls and rooms: hallway +39% → +14%, `kit_brutalist` +31% → +12%, e24 +52% → +7%. 0.97 gains nothing more.
+- **Width limit.** With no limit, grid first cuts room-scale fixtures and the predecessor's guards fail: all three `leak_tests` behind-the-wall rows (hidden space 18% walk-visible on the lintelled-doorway fixture, 45% at its worst pose), the retaining-wall row, `light_on_an_occluder_plane` and three cap pins. At 3 or 4 caps with the 0.9 guard and section counting, the suite's only moves are `cell_size_cap_adds_no_exterior_cell_in_the_void_around_the_world` (52 exterior cells against 26) and the byte-pinned `hinted_doorway` fixture. The limit costs nine points of summed gain.
+- **The limit alone does not protect room maps.** At the 0.5 guard it is erratic: hallway is +39% with no limit, +14% at 2 caps, +67% at 3 and +62% at 4; `kit_brutalist` +31%, +35%, +33% and −4%. With the 0.9 guard and 3 caps hallway is flat. The two conditions work together.
+
+## Section counting under grid first
+
+Attempt 1 failed where occluding sections are a level's tiled shell (`build-attempt.md` §Stop, second finding). Under grid first the shell stops reordering the hall: `kit_gallery_mid` is −63% with all three parts against +28% with section counting alone. Section counting still earns its place: added to grid first at 3 caps, showcase goes −42% → −63%, `kit_brutalist` +15% → −13%, `kit_gallery_doors` −2% → −54%, mechanisms +9% → −11%. `stress-street` is the exception: section counting alone cuts it 22%, and under grid first with a width limit it rises instead (+8% without section counting, +14% with).
+
+## Collapse
+
+Bottom-up over the tier tree. A tier node whose children are both whole tier leaves is undone when at least τ of sampled point pairs across its plane see each other; the merged leaf is the node's region, so it stays convex. Study values: τ 0.9, 12 points a leaf, 64 pairs a test, door planes never undone, merged open space at most the cap wide. A side with no open space folds in unconditionally.
+
+- **Blocked by cap-last.** Alone it gains 2.5%: occluder splits sit above cap splits in the tree, so their children are never whole leaves. On `kit_gallery_low` 1,720 collapses were refused by the cap bound and 6 by visibility. Under grid first, occluder splits are at the bottom.
+- **On the chosen combination**: showcase 4,999 tier leaves → 1,875 (refused: 218 visibility, 250 cap); `kit_brutalist` 2,577 → 1,126 (178, 89, 44 door).
+- **Tests.** With the collapse wired into `RuntimeCells::of_partition`, the behind-the-wall and retaining-wall rows pass. `removing_a_door_between_rooms_a_and_b_leaves_room_c_unchanged` fails: room C's cells differ with the door present. Five rows fail because they index the uncollapsed tier against cells built from the collapsed one (`cell_tree_groups_each_interior_pocket…`, `no_runtime_portal_leads_into_solid…`, `pockets_a_solid_parts…`, `cell_and_portal_stage_keys_miss…`, `a_crack_under_the_portal_area_cull…`); they are unjudged, not known breaks.
+- **Folding in a solid side changes solid cells.** A solid tier leaf is one cell; folded into a neighbour, its sub-leaves each become one. Interior cells do not change.
+- **Sampling.** Points are drawn in tree order from a fixed seed, so output repeats for one tree. Brush-order independence was not tested.
+
+## Chosen combination, per map
+
+Grid first (0.9 open, 3 caps) + section counting + collapse (0.9). Interior cells, tests per pose, drawn surface:
+
+| Map | Cells | Tests per pose | Tests | Drawn |
+|---|---|---|---|---|
+| showcase | 5,226 → 1,489 | 1,076 → 361 | −66.5% | +6.5% |
+| kit_brutalist | 1,844 → 998 | 830 → 663 | −20.1% | +5.7% |
+| mechanisms | 1,032 → 819 | 496 → 430 | −13.4% | +10.0% |
+| signal_trial | 64 → 55 | 74 → 76 | +3.3% | 0.0% |
+| shine_study | 53 → 53 | 84 → 84 | 0.0% | 0.0% |
+| kit_gallery_low | 4,203 → 363 | 6,584 → 533 | −91.9% | +5.0% |
+| kit_gallery_mid | 1,740 → 541 | 3,238 → 1,197 | −63.0% | +0.3% |
+| kit_gallery_tall | 573 → 107 | 790 → 177 | −77.6% | +1.2% |
+| kit_gallery_doors | 672 → 244 | 540 → 246 | −54.4% | +8.1% |
+| kit_gallery_mech | 96 → 54 | 209 → 97 | −53.6% | 0.0% |
+| kit_gallery_sky | 45 → 48 | 55 → 52 | −5.3% | 0.0% |
+| occlusion-test | 119 → 110 | 198 → 188 | −4.9% | +0.1% |
+| campaign-test | 136 → 65 | 80 → 34 | −57.1% | +5.3% |
+| mover-setpiece | 32 → 30 | 41 → 40 | −3.1% | −0.6% |
+| e24-environment-test | 63 → 47 | 33 → 27 | −15.5% | +10.0% |
+| stress-warren-showcase | 522 → 515 | 39 → 50 | +30.4% | +0.7% |
+| stress-warren-crates | 741 → 660 | 33 → 33 | −1.8% | +1.5% |
+| stress-street | 1,648 → 1,160 | 1,293 → 1,437 | +11.2% | +14.6% |
+| stress-warren-hallway-inspection | 1,857 → 1,666 | 56 → 54 | −4.0% | +1.6% |
+| stress-env-volumes | 3,245 → 2,827 | 71 → 56 | −20.8% | +1.9% |
+
+Poses over 5,000 tests: 1,763 → 46. Over the cap: 405 → 0. Worst walk after: 6,708 (`stress-street`). One pose gains a ray-guard miss, unclassified. The two rises are undiagnosed. `stress-street` rises 11–13% in the combinations with a limit of 2, 3 or 4 caps and falls 4% with none; `stress-warren-showcase` rises under every grid-first variant, least with no limit (+14%). `kit_gallery_mid` (283 × 133 m) pays most for the limit: −63% at 3 caps, −81% at 2, −83% with none.
+
+## Substrate
+
+Thirteen maps, real bakes, baseline → chosen combination.
+
+| Measure | Baseline | Chosen | No width limit |
+|---|---|---|---|
+| Interior cell extent, p95 (mean of maps) | 25.5 m | 25.8 m | 24.9 m |
+| Interior cells wider than the cap | 329 | 183 | 111 |
+| Positions in line of sight outside the lead-0 set | 2.88% | 0.00% | 0.00% |
+| Lead-0 set: positions / surface | — | +5% / +4% | +5% / +4% |
+| Lead-16 set: positions / surface | — | +3% / +3% | +3% / +3% |
+| Lead-32 set: surface | — | +2% | +2% |
+| id-51 entries | 29.4 M | 3.7 M | 3.3 M |
+| id-51 bake, summed | 728 s | 78 s | 59 s |
+| Pairs within 30 m with a graded id-46 record | 65.2% | 71.6% | 82.8% |
+| … of those out of line of sight | 30.4% | 40.7% | 49.5% |
+| Graded horizon, mean | 43.8 m | 63.6 m | 70.0 m |
+| Same-cell pairs in line of sight | 92.6% | 92.0% | 96.2% |
+
+- **Baseline id 51 is unreliable in halls.** The bake samples the walk under the runtime cap and keeps a tripped walk's partial reach (`pvs_sampling.rs`), so on `kit_gallery_low` 6.92% of line-of-sight pairs fall outside the lead-0 set. Showcase: 0.05% → 0.07%; `kit_brutalist` 0.02% → 0.01%.
+- **id 46 gains reach.** It keeps 32 graded neighbours a cell (`CELL_VISIBILITY_FANOUT_K`); among many small cells that horizon is short. Showcase: 34% → 65% of pairs within 30 m graded.
+- **id-51 size.** Showcase 6.8 M entries → 0.5 M, bake 134 s → 5 s; `kit_gallery_low` 13.7 M → 0.13 M.
+- **Not all one way.** `kit_gallery_low` has more cells wider than the cap (15 → 25, p95 26.0 → 30.9 m), cause not found. Showcase's same-cell line-of-sight share falls 94.5% → 89.0%: the collapse merges at 0.9. `stress-street`'s lead-0 set grows 15%.
+- **No cap** leaves cells up to 767 m and 2,533 over the cap, so a cell stops saying where something is.
+
+## Rejected
+
+- **Removing or raising the cap.** Gains with no test regression, but residency cannot divide: whole-cell demand +93% and +20%.
+- **Cell-graph merge.** Merging any two cells across a portal on the same visibility test, with coplanar portals between merged cells joined into one hull. Largest and most even gain, but cells stop being contained in one convex region, which `portal_planes` reads to orient portals, so it needs stored orientation and a walk epoch. It drew 21% more surface on showcase and 27% on `stress-street`, and the model gained ray misses (4 poses at 0.9, 23 at 0.97).
+- **Score reweighting.** Balance off: +18%. Hull-peel (planes that leave no interior opening split first): −25% on occlusion-test, +27% on `kit_gallery_tall`, +16% on `kit_brutalist`. Each moves maps both ways.
+- **Runtime walk changes.** Snap coarsening: −2.1%.
+
+## Not verified
+
+- Frame time on any variant. Counts only.
+- The bake-gap gate, drawn lightmap texel area, SH clusters, pool bounds: no bake ran. Rescell +12.9% is the nearest proxy.
+- Doors closed. Every sweep ran with doors open, as the world-pose harness does.
+- The collapse's brush-order independence, and the five test rows its hook left unjudged.
+- Why `stress-warren-showcase` and `stress-street` rise, and the one new ray-miss pose.
+- τ other than 0.9 on the chosen combination; limits between 1 and 3 caps with the 0.9 guard measured only at 2, 3 and 4.
+- The harness's line-of-sight tests trace the cell locator, not the collision mesh.
+
+## Attempt 1
+
+Derivation behind build attempt 1 (section counting alone). Source read at 98bf63de6; the partition code is unchanged since.
+
+### Cause
+
+`select_occluder_splitter` builds two sets from a region's candidate brushes:
+
+- the occluder-rank planes: every plane of a brush that occludes alone, and each flagged plane of a section member (`TierRole::occluder_rank`);
+- the brushes `best_plane` counts for spanning and balance: those whose role is `TierRole::Occluder`, and no others.
+
+The second set predates clusters. The predecessor's Decisions do not mention it; its prism and door ranks count every candidate. A plane's score is `spanning × SPLIT_PENALTY + |front − back| × IMBALANCE_PENALTY`, less a slice-area credit of at most `CROSS_SECTION_WEIGHT`, eight spanning brushes' worth. A plane through a wall of members spans none of the counted brushes, so nothing weighs against it.
+
+### Experiment
+
+Local branch `exp/occluder-granularity`, commit dc434d3c2, never merged. Showcase (the first game's level), interior cells / runtime portals: as authored 5,244 / 13,693; after `map merge-brushes` 2,933 / 7,890; solids merged ignoring textures 2,516 / 6,260. Counting section members (`PR_EXP_COUNT=all` there): 2,584 / 6,677, 2,293 / 6,212 and 2,277 / 5,971. No cluster section occluding: 3,208 / 8,455. Sections flagging their bounding face only: 3,954 / 10,349. No shadow prisms: 4,798 / 12,178. Nothing occluding: 1 cell, no portals.
+
+Classification of the showcase as authored: 6,606 brushes; 366 occlude alone; 123 occluding sections hold 1,890 members. Counting changes no verdict, cluster, section or prism.
+
+### Reading
+
+- **Spread.** As authored over geometry-merged is 2.08× in cells before and 1.13× with members counted: the partition's dependence on brush cutting is mostly the score's blind spot.
+- **One cell is the warning.** Nothing occluding is the cheapest walk and draws the whole level. Cell and portal counts are a proxy; claims need walk work and drawn geometry per pose.
+- **Frame cost.** The merge-brushes measurement on that level, by camera-route playback: CPU frame work 7.32 → 6.15 ms for portals 13,693 → 7,890. Not in this repo.
+
+### Unit
+
+Count the section once, not each member. Per-member counting leaves a plane along a seam between two bays free, since candidate routing puts a box touching the plane on one side, and charges the section's own bounding face one unit of balance a member, so a many-strip facade loses its face to planes that cross it. Counted once, a section spans a plane when a member spans it or its members lie on both sides, and adds one unit to balance, as a wall built from one brush does. Sections are the predecessor's (`occluder_cluster/section.rs`): a 90° corner is two sections; trim and blocks proud of the slab fall outside it; curved solids form none.
+
+### Proof instruments
+
+- **World-pose sweeps** (`crates/postretro/src/session/lightmap_residency/walk_measurement/world_poses/`; commands in `done/occluder-first-partition/measurement/world-poses/README.md`). Ignored tests in the `postretro` bin, no window or GPU, on full bakes. They pair two builds by world pose. Pass/fail: the ray-grid guard and the bake-gap replay. They load a PRL compiled from a project outside the repo.
+- **Camera-route playback** (`docs/camera-routes.md`). Windowed; `POSTRETRO_CPU_TIMING=1` and `POSTRETRO_GPU_TIMING=1`. The only frame-time instrument.
+
+### Predecessor rows that bind
+
+Standing compiler tests this work can disturb: R4 (a pillar on tiles and a lamp on a facade add no portal), R6 (brush order changes no classification), R13, R23 and R26 (strip facades bound cells), R8 and R17 (a door in an exempt wall), R27 and R29 (hinted fixtures), and the rule that an exempt brush leaves a room's cells and portals as without it.

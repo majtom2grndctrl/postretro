@@ -1,0 +1,91 @@
+# occluder-tier-locality
+
+Brief · resumable · reads: `context/lib/build_pipeline.md` §Compiler pipeline, §PRL section IDs (CellVisibility, Cell residency set, Id-51 consumers), `context/lib/rendering_pipeline.md` §2 · read at 3ccd7dc4
+
+Redraft of `occluder-tier-section-scoring`, shelved after build attempt 1 (`build-attempt.md`). Derivation and every figure: `research.md`.
+
+## Problem
+
+Raised by the owner: the portal walk costs too much CPU on first-game levels, and cells must stay a reliable measure of what is nearby for streaming, audio occlusion, and AI and network throttling. Measured across the study's maps (`research.md` §Walk work): the walk tests about six portals per visible cell, so its cost is cells in view. A 770 m prefab hall averages 6,584 tests a pose, and a sixth of its poses pass the step cap that `rendering_pipeline.md` §2 says ordinary poses never reach. The id-51 bake samples that capped walk, so 6.9% of positions in plain sight there fall outside their nearby set. Cause: the tier picks occluder planes over a whole region, so in open space each occluder's planes cut everything they reach, and the cell-size cap, ranked last, then cuts every piece. Beside it, the score ignores walls built from many brushes (attempt 1). When this is done, an occluder in a large open space bounds cells only near itself, a wall cut into many brushes shapes cells as one brush does, and a split whose two sides see each other is undone. Cells keep the cap, no swept pose reaches the step cap, room-scale maps keep today's occlusion, and each nearby set still holds everything in line of sight.
+
+## Decisions
+
+- **Grid first in wide open regions.** In an occluder-tier region at least a named number of caps wide on a horizontal axis, starting at 3, the cap's grid line splits before any occluder plane, when it passes the cap's own guards with at least a named share of its slice open, starting at 0.9. Everywhere else the tier ranks as today. This diverges from `done/occluder-first-partition`'s "ranked after occluder and door planes": that order lets every occluder plane cross a hall before the cap cuts each slab (`research.md` §Mechanism).
+- **Both limits guard room-scale occlusion.** With no width limit the gain is larger, but the predecessor's behind-the-wall and retaining-wall rows fail; at 3 caps they pass (`research.md` §Grid first). The owner starts here. Loosening either limit is a later owner call, measured on those rows.
+- **The score counts each occluding section once**, as attempt 1 decided and built it: one unit a section, judged on all its members, exempt brushes uncounted. Its tiled-shell failure does not recur under grid first (`research.md` §Section counting under grid first).
+- **A collapse pass undoes splits that hide nothing.** After the tier is built, bottom-up, a tier split with a whole tier leaf on each side is undone when the open space on its two sides is mutually visible in at least a named share of sampled point pairs, starting at 0.9. It never undoes a door plane, and never leaves a cell's open space wider than the cap. The merged region is the split's own convex region, so cells, portals, the locator and the walk's portal orientation keep their contracts.
+- **The collapse is repeatable.** The same map gives the same cells on every run and under any brush order (predecessor pin R6).
+- **Cells keep the cap, and the nearby relations ride along untouched.** `CELL_SIZE_CAP_M` stays. The id-51 lattice, dilation and leads and the id-46 fanout stay; this brief reports what the new partition does to them, so a later brief tunes them on real figures.
+- **Compiler partition stage only.** The classifier, shadow prisms, door recognition, every PRL layout and version, the runtime walk, `PORTAL_WALK_EPOCH` and the step cap are unchanged. No author key and no per-map constant.
+- **Phases, each reported before the next begins:** grid first, then section counting, then the collapse. The owner sees each phase's rows and sweep.
+- **Measure, don't gate, with ceilings from the study.** Portal tests, drawn surface and residency are reported. A map whose tests per pose exceed 1.25 × the study's figure for the phase as built stops for the owner (`testing_guide.md` §Resource bounds; figures in `research.md` §Chosen combination, per map). The ray-grid guard, the bake gap and the line-of-sight row pass or fail.
+- **Proof runs on full bakes through the world-pose sweeps.** The study's partition-only sweep is for iteration. Its environment switches do not ship: each surviving value becomes a named constant.
+
+### Non-goals
+
+| Not doing | Warrant |
+|---|---|
+| Removing or raising the cap | Cuts tests 47% and 32% with no regression, but cells reach 767 m and whole-cell residency demand rises 93% and 20% |
+| Merging cells across splits that are not siblings | Largest gain in the study, but cells leave their convex region: stored portal orientation, a PRL change and a walk epoch. It drew 21% more surface on the showcase |
+| Retuning id 46 or id 51 | Both improve untouched (`research.md` §Substrate). A follow-up owns the tuning once these figures exist |
+| Re-sizing the step cap | `rendering_pipeline.md` §2's rule sizes it from the worst measured walk. Owner call after landing |
+| Reweighting the plane score | Balance off, hull-peel and slice-credit changes each moved maps both ways |
+| Changing the runtime walk | Coarsening its snap grid eightfold cut tests 2% |
+
+## Acceptance
+
+### Automated
+
+Fixtures build as the predecessor's classification rows do. The hall fixture is a sealed hall several caps long, wider than the width limit, holding free-standing occluders in some grid blocks and none in others.
+
+Grid first:
+- [ ] In the hall, two points in a block that holds no occluder, with clear space between them, share a cell. The plan of record shows this failing on the pre-change build.
+- [ ] In the hall, points on opposite sides of each occluding wall locate to different cells, and no interior cell is wider than the cap.
+- [ ] *Guard:* a fixture under the width limit, and one over it whose grid lines run through rooms and walls so their slices fall under the open share, compile to the cells and portals recorded from the pre-change build.
+
+Section counting:
+- [ ] The cut-wall, windowed-facade, L, wall-sides, brush-order, all-alone and exempt-pillar rows of attempt 1 pass (`build-attempt.md` §AC-to-proof, A1–A7).
+- [ ] A hall over the width limit whose floor is tiles and whose outer walls are cut into pieces compiles to no more interior cells with sections counted than without. The plan of record shows it failing on attempt 1's build.
+
+Collapse:
+- [ ] Two points either side of a tier split through open floor, with nothing between them, share a cell. The plan of record shows them parted before the pass.
+- [ ] Points on opposite sides of an occluding wall, of a wall with a doorway in it, and above and below the top of a wall too tall to see over stay in different cells.
+- [ ] A closed door seals its doorway, and removing a door between two rooms leaves a third room's cells and portals unchanged.
+- [ ] No cell's open space is wider than the cap unless it was before the pass.
+- [ ] Reordering a fixture's brushes, or compiling it twice, changes no cell and no portal.
+
+Whole change:
+- [ ] *Guard:* every Automated row of `done/occluder-first-partition` that passes today still passes with its assertions unedited. A literal count or byte pin may be re-recorded, and a test that reads tier leaves beside cells may read the collapsed tier; the plan of record lists each with both values.
+- [ ] *Guard, source gate:* everything the placement Decision names is unchanged from the read-at commit, no map key reaches the tier, and no environment switch reaches the partition.
+
+### Measured
+
+On fresh bakes before and after each phase, identical flags, of the maps in `research.md` §Maps. Poses are recorded on the before build and replayed by world position.
+- [ ] *Guard, pass/fail:* at every pose, every cell a ray from the eye hits is in the walk's visible set, under the predecessor's exemptions. After the last phase no pose on any map trips the step cap, including maps where poses trip it before.
+- [ ] *Guard, pass/fail:* on each map that streams lightmaps, deferred lightmap texel area summed over each walk does not exceed before.
+- [ ] *Guard, pass/fail:* on each map, the share of position pairs in line of sight where one lies outside the other's lead-0 id-51 set is no higher than before.
+- [ ] *Guard, pass/fail:* the occluder classification and shadow-prism log lines match before and after.
+- [ ] Reported per phase and map: portal tests summed and per pose against the ceiling, drawn cells, frustum-kept triangles, drawn lightmap texel area, SH clusters and id-51 misses.
+- [ ] Reported per map after the last phase: interior cells and runtime portals; cell size spread and cells wider than the cap; id-51 entries and bake time; lead-0 and lead-16 set sizes at fixed positions; the share of position pairs within 30 m holding a graded id-46 record; the constants as built.
+
+### Manual
+
+- [ ] The owner flies one camera route through the showcase and one through `kit_gallery_low` on before and after bakes with CPU and GPU stage timing on: CPU frame work, walk time and GPU frame time per build, with machine, present mode and route named.
+- [ ] The owner walks the showcase, `kit_brutalist` and `stress-street` on the after bake: no surface appears late or without its lightmap, and nothing behind a wall draws that did not before (visual).
+
+## Path
+
+- **Study code.** Branch `claude/trusting-goodall-z0m31v` holds every part behind `PR_EXP_*` switches (`experiments/README.md`): `partition/brush_bsp/exp.rs`, the first-rank branch in `select_occluder_splitter`, `CellSizeCap::splitter_min_open`, `exp_collapse.rs`, attempt 1's `section_units.rs` and `section_scoring_tests.rs`. It is a prototype: thread-local guard state, env reads, a global for door planes. Rebuild the shape; keep the measured behavior.
+- **Grid-first seam.** `select_occluder_splitter` ranks occluder, prism, door, cap. The first rank reuses `CellSizeCap::splitter` with a stricter open share; its sliver, slab and ancestor guards apply unchanged.
+- **Collapse seam.** Between `full_exterior_flood` and `RuntimeCells::build` in `pipeline.rs`, and inside `RuntimeCells::of_partition` so tests build what ships. It rewrites `OccluderTier` only: nodes are pre-order and a child's defining planes are its parent's plus one. Chosen: sampled point pairs traced through the full tree. Rival: an exact portal-to-portal test, costlier and unmeasured.
+- **Known from the study's collapse.** Folding a side with no open space into its sibling turns one solid cell into one per sub-leaf: decide whether to fold. The door row in Acceptance failed there (`research.md` §Collapse). Its sampling draws in tree order from one seed, so brush-order independence is unproven.
+- **First slice.** Grid first alone: the hall fixture, the predecessor suite, then runtime-cells counts on every map before any bake. It is where the study's two rises appear.
+- **Sweeps.** `world_poses_*` commands and bake flags: `done/occluder-first-partition/measurement/world-poses/README.md`. First-game levels sit outside the repo at the commit `research.md` §Maps names. The line-of-sight and id-46 rows have no world-pose reader yet; `exp_sweep.rs` `substrate` is the study's.
+- **Tests.** `pipeline/runtime_cells/` (`cap_tests.rs`, `leak_tests.rs`, `door_tests.rs`, `pocket_tests.rs`), `portals/occluder_tier/`. New rows go in new files beside them.
+- **At landing.** `build_pipeline.md` §Compiler pipeline gains the tier's rank order, what the score counts and the collapse. `rendering_pipeline.md` §2 re-states the worst measured walk. Re-measure `docs/level_design.md` §Merging Brushes. Roadmap: tick the entry.
+
+## Open questions
+
+- Why do `stress-warren-showcase` and `stress-street` test more portals under grid first with a width limit (`research.md` §Chosen combination, per map)? **delegated**: diagnose in the first phase and report the cause with its sweep.
+- Is the one pose that gains a ray-guard miss in the study an opening under the portal-area cull? **delegated**: the world-pose sweep classifies it.
+- Why does `kit_gallery_low` end with more cells wider than the cap? **delegated**: report with the cell size spread.

@@ -636,8 +636,8 @@ open.
 
 ## 10. TrenchBroom checks
 
-Run in TrenchBroom 2026.2 on a scratch game config, 2026-11-27. A map may
-carry a region, note or locked region once the open rows close.
+Run in TrenchBroom 2026.2 on a scratch game config and the showcase map,
+2026-11-27 and 2026-11-28.
 
 | Check | Result |
 |---|---|
@@ -650,7 +650,10 @@ carry a region, note or locked region once the open rows close.
 | The inspector shows declared keys, `locked` as a choice | Passes |
 | The editor warns before its save overwrites a file changed on disk | Fails: it overwrites silently |
 | Hiding a tag in the View menu lets clicks reach objects inside | Passes |
-| The label key inside a linked group: shared by every instance unless protected | Open |
+| A key changed on an entity in one linked-group instance | Changes in every instance |
+| A protected `label` survives a save and reopen | Passes. Whether protection stops a linked instance taking the change is untested |
+| The showcase after `merge-brushes --linked-groups` loads, keeps its linked groups linked, and shows no unlink notice | Passes, on one prefab's instances |
+| Saving a merged map leaves its brushes as written | Fails on order only: the first save reorders faces inside merged brushes; every face line survives unchanged |
 
 Consequences:
 
@@ -659,6 +662,11 @@ Consequences:
   say so.
 - A blank row added in the inspector saves as an empty key (`"property 1"
   ""`). `check` reports keys of that form.
+- A label inside a linked group is copied to every instance, so it names
+  several entities. Selectors resolve such a label within one group
+  instance and refuse it bare.
+- The first editor save after `merge-brushes` reorders faces, a one-time
+  diff. The Style module writes faces in the editor's order.
 - Moving a brush rewrites the rotation field of its Valve 220 faces from the
   texture axes (0 became 270 on axes the tool had written). Untouched brushes
   keep their text. The Style module derives rotation as the editor does.

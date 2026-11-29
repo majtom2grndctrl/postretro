@@ -372,6 +372,11 @@ pub(crate) fn bake_fused_with_movers(
     // Reach verify mode re-walks every culled pair, warm or cold, so it reads
     // neither the section memo nor a layer; writes stay.
     let bypass_reads = stage_reach.as_ref().is_some_and(|reach| reach.verify);
+    // A chart dump reads the encoders' input, so a cached build with one
+    // composes the lightmap and shadow-mask sections from their per-light
+    // layers, served warm, instead of replaying the section memos: the warm
+    // path's pre-encode charts. Writes stay; the bytes are the memos' own.
+    let bypass_section_memos = args.chart_dump.is_some();
     // Partition keys feed only the cache, so an uncached bake hashes nothing.
     let layer_prefixes = if stage_cache.is_some() && !prepared.placements.is_empty() {
         layer_key_prefixes(
@@ -421,6 +426,7 @@ pub(crate) fn bake_fused_with_movers(
         },
         config.section_codec,
         stage_cache,
+        !bypass_section_memos,
         shadowmask_control,
     )?;
     #[cfg(test)]
@@ -491,7 +497,7 @@ pub(crate) fn bake_fused_with_movers(
         )
     });
     let cached_section = stage_cache
-        .filter(|_| !bypass_reads)
+        .filter(|_| !bypass_reads && !bypass_section_memos)
         .zip(section_key.as_ref())
         .and_then(|(cache, key)| cache.get(key))
         .and_then(|bytes| {
@@ -528,6 +534,8 @@ pub(crate) fn bake_fused_with_movers(
     if let Some(cache) = stage_cache {
         let outcome = if bypass_reads {
             "bypassed (reach verify)"
+        } else if bypass_section_memos {
+            "bypassed (chart dump)"
         } else if compose_lightmap {
             "miss"
         } else {

@@ -140,6 +140,7 @@ mod tests {
                     index_count: 3,
                 },
             ],
+            face_ids: Vec::new(),
         }
     }
 
@@ -156,7 +157,8 @@ mod tests {
 
     // Pinned values are what these helpers computed before they moved out of
     // the retired grouped SH module; they must not change, or every dependent
-    // key (ids 27, 35, 47/48, chunk light lists) misses once.
+    // key (ids 27, 35, 47/48, chunk light lists) misses once. The geometry
+    // hash was recaptured when `GeometryResult` gained its face-id table.
     #[test]
     fn moved_key_helpers_reproduce_their_pre_move_fingerprints() {
         let geometry = geometry();
@@ -174,7 +176,7 @@ mod tests {
     }
 
     const PINNED_GEOMETRY: &str =
-        "3b55a9fd409a17ab7edc5de52b5a6157f78669cc77bd798fe8e1766b6a710d30";
+        "b119c87d5980b601725e3d5377f5829f97ed3a9c4c38c5cb34cec6618e0f9637";
     const PINNED_BOUNCE: &str = "3932ddb029b8d87cc72e0732981be93f49efd679aa89c678de1f827f8fde4064";
     const PINNED_FOLD_PRESENT: &str =
         "f5051c8f61c6bf880e9696cca2e9cfa709811b1c5067774e0f484af1eacabd15";

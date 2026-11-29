@@ -877,6 +877,7 @@ mod tests {
                 index_offset: 0,
                 index_count: 3,
             }],
+            face_ids: Vec::new(),
         }
     }
 
@@ -889,6 +890,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
+            face_ids: Vec::new(),
         }
     }
 

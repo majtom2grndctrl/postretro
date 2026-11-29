@@ -25,7 +25,8 @@ use crate::texel_footprint::ProbeEarlyOut;
 /// Build-cache stage id of one light's layer.
 pub(crate) const SH_PATCH_LAYER_STAGE_ID: &str = "sh_patch_layer";
 /// Epoch of the layer's shading and payload; bump when either changes.
-pub(crate) const SH_PATCH_LAYER_STAGE_VERSION: u32 = 2;
+/// 3: patch seeds key on the face's stable id, not its index.
+pub(crate) const SH_PATCH_LAYER_STAGE_VERSION: u32 = 3;
 
 /// Patches one governed work item shades. Chunks split a layer's reach in a
 /// fixed way, so the layer does not depend on which worker ran which chunk.
@@ -179,8 +180,8 @@ fn fold_optional<const N: usize>(hasher: &mut blake3::Hasher, value: Option<[u8;
 /// that shape patches and their shading, and the tracer epoch.
 pub(crate) struct LayerKeys {
     shared: blake3::Hasher,
-    /// [`Self::cell_id_fingerprint`], which no layer key folds.
-    cell_ids: [u8; 32],
+    /// [`Self::face_id_fingerprint`], which no layer key folds.
+    face_ids: [u8; 32],
 }
 
 impl LayerKeys {
@@ -215,7 +216,7 @@ impl LayerKeys {
         shared.update(&tracer_epoch.to_le_bytes());
         Self {
             shared,
-            cell_ids: cell_id_digest(geometry),
+            face_ids: face_id_digest(geometry),
         }
     }
 
@@ -225,13 +226,13 @@ impl LayerKeys {
         *self.shared.finalize().as_bytes()
     }
 
-    /// Every face's cell id, in face order, for the gathered volume's key.
-    /// The BVH sorts its primitives by cell id, and a closest hit keeps the
-    /// first of equal-distance hits, so a renumber can move a later-bounce
-    /// or gather tie. A layer's occlusion is any-hit, whose answer no
-    /// traversal order changes, so no layer key folds this.
-    pub(crate) fn cell_id_fingerprint(&self) -> [u8; 32] {
-        self.cell_ids
+    /// Every face's whole stable id, in face order, for the gathered volume's
+    /// key: a later-bounce or gather ray's closest-hit tie breaks by it, and
+    /// between coincident faces by the texture part no layer reads. A layer's
+    /// occlusion is any-hit and its seeds read only the geometry part, so no
+    /// layer key folds this.
+    pub(crate) fn face_id_fingerprint(&self) -> [u8; 32] {
+        self.face_ids
     }
 
     /// The key of the layer of a light with content `digest`. `embedded` is
@@ -253,11 +254,13 @@ impl LayerKeys {
 /// blake3 over exactly the geometry a layer reads: every vertex position,
 /// the index buffer, and each face's index range and texture index. Patches
 /// build from those, their normals from the positions; occlusion traces
-/// those triangles; albedo follows the texture index. A face's cell id
-/// (`leaf_index`) stays out: it only orders BVH primitives, and occlusion
-/// is any-hit ([`LayerKeys::cell_id_fingerprint`]). The texture-name table
-/// stays out too: albedo enters through the bounce-material fold, by index,
-/// and the pipeline appends mover-only names before this stage.
+/// those triangles; albedo follows the texture index. Each face's stable
+/// geometry id too: patch seeds read it, and it covers the face's source
+/// side, which no other folded byte carries. A face's cell id (`leaf_index`)
+/// stays out: it only orders BVH primitives, and occlusion is any-hit. The
+/// texture-name table stays out too: albedo enters through the
+/// bounce-material fold, by index, and the pipeline appends mover-only names
+/// before this stage.
 fn layer_geometry_digest(geometry: &GeometryResult) -> [u8; 32] {
     let section = &geometry.geometry;
     let mut hasher = blake3::Hasher::new();
@@ -286,19 +289,23 @@ fn layer_geometry_digest(geometry: &GeometryResult) -> [u8; 32] {
                 [face.texture_index, range.index_offset, range.index_count].map(u32::to_le_bytes)
             }),
     );
+    for face in 0..section.faces.len() {
+        hasher.update(&geometry.face_id(face).geometry.to_le_bytes());
+    }
     *hasher.finalize().as_bytes()
 }
 
-/// blake3 over every face's cell id, in face order.
-fn cell_id_digest(geometry: &GeometryResult) -> [u8; 32] {
-    let faces = &geometry.geometry.faces;
+/// blake3 over every face's whole stable id, in face order.
+fn face_id_digest(geometry: &GeometryResult) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"sh base face cell ids\0");
-    hasher.update(&(faces.len() as u64).to_le_bytes());
-    fold_words(
-        &mut hasher,
-        faces.iter().map(|face| face.leaf_index.to_le_bytes()),
-    );
+    hasher.update(b"sh base face ids\0");
+    let faces = geometry.geometry.faces.len();
+    hasher.update(&(faces as u64).to_le_bytes());
+    for face in 0..faces {
+        let id = geometry.face_id(face);
+        hasher.update(&id.geometry.to_le_bytes());
+        hasher.update(&id.variant.to_le_bytes());
+    }
     *hasher.finalize().as_bytes()
 }
 
@@ -563,14 +570,14 @@ mod tests {
         (layers, scene.volume_key(lights).as_filename())
     }
 
-    // A face's cell id and the texture-name table reach no
-    // layer, so a brush edit that only renumbers cells, or a mover-only
-    // texture the pipeline appends to the name table, leaves every layer
-    // key. A cell renumber still misses the gathered volume, whose
-    // closest-hit ties follow BVH order; a name append does not. A moved
-    // vertex or a face's texture index re-keys every layer.
+    // A face's cell id and the texture-name table reach no layer and no
+    // gathered volume, so a brush edit that only renumbers cells, or a
+    // mover-only texture the pipeline appends to the name table, leaves every
+    // key: closest-hit ties break by stable triangle id, not by the BVH order
+    // a cell id sorts. A moved vertex or a face's texture index re-keys
+    // every layer.
     #[test]
-    fn a_cell_renumber_or_a_texture_name_append_leaves_every_layer_key() {
+    fn a_cell_renumber_or_a_texture_name_append_leaves_every_layer_and_volume_key() {
         let base = Scene::new();
         let lights = room_lights();
         let (layers, volume) = keys(&base, &lights);
@@ -585,9 +592,18 @@ mod tests {
             renumbered_layers, layers,
             "a cell renumber re-keyed a layer"
         );
-        assert_ne!(renumbered_volume, volume, "a cell renumber kept the volume");
-        // An unchanged key serves cached bytes, so shading must not depend on
-        // the cell id: the renumbered scene's BVH is rebuilt with the new ids.
+        assert_eq!(
+            renumbered_volume, volume,
+            "a cell renumber re-keyed the volume"
+        );
+        // An unchanged key serves cached bytes, so shading and the gather must
+        // not depend on the cell id: the renumbered scene's BVH is rebuilt
+        // with the new ids.
+        assert_eq!(
+            renumbered_scene.bake(&lights, None, 1).0,
+            base.bake(&lights, None, 1).0,
+            "a cell renumber changed the gathered volume under an unchanged key"
+        );
         let bytes = |scene: &Scene| -> Vec<Vec<u8>> {
             scene
                 .cold_layers(&lights, &NO_EMBEDDED_EMITTERS)

@@ -31,13 +31,16 @@ pub(crate) struct Hit {
     pub(crate) normal: Vec3,
     pub(crate) distance: f32,
     /// Index-buffer offset of the hit triangle's first index: names the
-    /// pre-cut face through `GeometryResult::face_index_ranges`.
+    /// pre-cut face through `GeometryResult::face_index_ranges`, and its
+    /// stable identity through `GeometryResult::triangle_id`.
     pub(crate) triangle: u32,
 }
 
 /// Test one leaf's triangles against the ray; keeps the nearest hit in
-/// `best`, with a later equal-distance hit never replacing an earlier one.
-/// Returns whether `best` changed.
+/// `best`. Of hits at exactly the same `f32` distance, the one with the
+/// smaller stable triangle id wins ([`wins_tie`]), so the answer depends on
+/// neither BVH visit order nor the primitive sort key. Returns whether
+/// `best` changed.
 fn closest_hit_in_leaf(
     ctx: &RaytracingCtx<'_>,
     prim: &BvhPrimitive,
@@ -52,7 +55,13 @@ fn closest_hit_in_leaf(
             continue;
         };
         let dist = hit.t as f32;
-        if best.as_ref().is_none_or(|b| dist < b.distance) {
+        let keeps = match best.as_ref() {
+            None => true,
+            Some(b) => {
+                dist < b.distance || (dist == b.distance && wins_tie(ctx, tri as u32, b.triangle))
+            }
+        };
+        if keeps {
             *best = Some(Hit {
                 texture_index: prim.material_bucket_id,
                 point: ray.origin() + ray.direction() * dist,
@@ -64,6 +73,15 @@ fn closest_hit_in_leaf(
         }
     }
     changed
+}
+
+/// Whether triangle `challenger` beats `holder` at an equal hit distance:
+/// the smaller stable triangle id wins. Looked up only on a tie. The prune
+/// never drops a tied candidate: its padded box enters no later than the
+/// kept distance, and `BoundedRay` keeps every box entering within the
+/// bound plus its slack.
+fn wins_tie(ctx: &RaytracingCtx<'_>, challenger: u32, holder: u32) -> bool {
+    ctx.geometry.triangle_id(challenger) < ctx.geometry.triangle_id(holder)
 }
 
 /// The triangle's geometric normal, flipped toward a ray that meets its
@@ -125,8 +143,9 @@ pub(crate) fn segment_clear(ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3) -> bo
 }
 
 /// The brute-force reference: [`closest_hit`]'s answer with every triangle
-/// tested by the shipped hit test, no BVH and no box test. On a distance tie
-/// it may name another triangle than the traversal.
+/// tested by the shipped hit test, no BVH and no box test. It breaks
+/// distance ties by stable triangle id as the traversal does, so the two
+/// name the same triangle.
 #[cfg(test)]
 pub(super) fn closest_hit_brute_force(
     ctx: &RaytracingCtx<'_>,

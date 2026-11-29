@@ -1,0 +1,238 @@
+// Stable face identity and canonical corner order from `.map` text, through
+// the real parser: side, plane-point and brush reorders, an unrelated brush
+// added earlier, and geometry and texture edits. Bin-only: the parser and
+// the partition live in the `prl-build` target.
+// See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
+
+use std::collections::{BTreeMap, HashSet};
+
+use crate::geometry::identity_tests::{emitted_corners, one_leaf};
+use crate::geometry::{GeometryResult, StableFaceId, extract_geometry};
+use crate::map_format::MapFormat;
+use crate::pipeline::runtime_cells::{OccluderPartition, RuntimeCells, ShippedCells};
+
+/// One brush side as `.map` text: three plane points and a texture. The
+/// points are wound so the plane faces out of the brush.
+#[derive(Clone)]
+struct Side {
+    points: [[i32; 3]; 3],
+    texture: String,
+}
+
+impl Side {
+    fn line(&self) -> String {
+        let [a, b, c] = self.points.map(|[x, y, z]| format!("( {x} {y} {z} )"));
+        format!("{a} {b} {c} {} 0 0 0 1 1", self.texture)
+    }
+
+    /// The same plane, its points rotated: the order an editor may re-save.
+    fn rotated(&self) -> Self {
+        let [a, b, c] = self.points;
+        Self {
+            points: [b, c, a],
+            texture: self.texture.clone(),
+        }
+    }
+}
+
+/// An axis-aligned box brush over map units `min..max`, sides in the order
+/// −x, +x, −y, +y, −z, +z.
+fn box_sides(min: [i32; 3], max: [i32; 3], texture: &str) -> Vec<Side> {
+    let ([x0, y0, z0], [x1, y1, z1]) = (min, max);
+    let t = texture.to_string();
+    let side = |points| Side {
+        points,
+        texture: t.clone(),
+    };
+    vec![
+        side([[x0, 0, 0], [x0, 1, 0], [x0, 0, 1]]),
+        side([[x1, 0, 0], [x1, 0, 1], [x1, 1, 0]]),
+        side([[0, y0, 0], [0, y0, 1], [1, y0, 0]]),
+        side([[0, y1, 0], [1, y1, 0], [0, y1, 1]]),
+        side([[0, 0, z0], [1, 0, z0], [0, 1, z0]]),
+        side([[0, 0, z1], [0, 1, z1], [1, 0, z1]]),
+    ]
+}
+
+fn brush_text(sides: &[Side]) -> String {
+    let lines: Vec<String> = sides.iter().map(Side::line).collect();
+    format!("{{\n{}\n}}", lines.join("\n"))
+}
+
+/// A sealed room, interior map units −128..128 × −128..128 × 0..128, with a
+/// pillar and a crate standing on its floor.
+fn room() -> Vec<Vec<Side>> {
+    vec![
+        box_sides([-144, -144, -16], [144, 144, 0], "floor"),
+        box_sides([-144, -144, 128], [144, 144, 144], "ceiling"),
+        box_sides([-144, -144, 0], [-128, 144, 128], "wall"),
+        box_sides([128, -144, 0], [144, 144, 128], "wall"),
+        box_sides([-128, -144, 0], [128, -128, 128], "wall"),
+        box_sides([-128, 128, 0], [128, 144, 128], "wall"),
+        box_sides([-16, -16, 0], [16, 16, 96], "pillar"),
+        box_sides([48, 48, 0], [80, 80, 32], "crate"),
+    ]
+}
+
+fn map_text(brushes: &[Vec<Side>]) -> String {
+    let brushes: Vec<String> = brushes.iter().map(|sides| brush_text(sides)).collect();
+    format!(
+        "{{\n\"classname\" \"worldspawn\"\n{}\n}}\n",
+        brushes.join("\n")
+    )
+}
+
+fn parse(brushes: &[Vec<Side>]) -> crate::map_data::MapData {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "postretro-face-identity-{}-{id}.map",
+        std::process::id()
+    ));
+    std::fs::write(&path, map_text(brushes)).expect("write fixture map");
+    let map = crate::parse::parse_map_file(&path, MapFormat::IdTech2);
+    let _ = std::fs::remove_file(&path);
+    map.unwrap_or_else(|error| panic!("parse fixture map: {error:#}"))
+}
+
+/// The geometry the pipeline extracts from `brushes`, through the real
+/// parser and partition.
+fn extract(brushes: &[Vec<Side>]) -> GeometryResult {
+    let map = parse(brushes);
+    let ShippedCells {
+        partition: OccluderPartition { result, .. },
+        runtime: RuntimeCells { cells, .. },
+        ..
+    } = ShippedCells::build(&map.brush_volumes, &map.kinematic_movers).expect("partition");
+    extract_geometry(&result.faces, &cells.tree, &cells.exterior_cells)
+}
+
+/// The geometry `brushes` extract to with every side whole in one open
+/// leaf: the real parser and side projection, with no BSP to move a split.
+/// The splitter breaks score ties by brush and side order, so a re-save
+/// that reorders sides can re-cut faces; identity is tested apart from that.
+fn extract_unsplit(brushes: &[Vec<Side>]) -> GeometryResult {
+    let map = parse(brushes);
+    let mut tree = one_leaf(Vec::new());
+    let faces = crate::partition::extract_faces(&mut tree, &map.brush_volumes).faces;
+    extract_geometry(&faces, &tree, &HashSet::new())
+}
+
+/// Every face by its id: its emitted corners and texture name.
+fn faces_by_id(geo: &GeometryResult) -> BTreeMap<StableFaceId, (Vec<[f32; 3]>, String)> {
+    let by_id: BTreeMap<_, _> = (0..geo.geometry.faces.len())
+        .map(|face| {
+            let texture = &geo.texture_names.names[geo.geometry.faces[face].texture_index as usize];
+            (
+                geo.face_id(face),
+                (emitted_corners(geo, face), texture.clone()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_id.len(),
+        geo.geometry.faces.len(),
+        "every face has its own id"
+    );
+    by_id
+}
+
+fn ids_with_texture(geo: &GeometryResult, texture: &str) -> HashSet<StableFaceId> {
+    faces_by_id(geo)
+        .into_iter()
+        .filter(|(_, (_, name))| name == texture)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+// L6: a re-save that writes each brush's sides in another order and each
+// plane's points rotated keeps every face's id and emits the same corners in
+// the same order, where it moves no BSP split.
+#[test]
+fn face_ids_and_corners_survive_side_and_plane_point_reorder() {
+    let original = room();
+    let resaved: Vec<Vec<Side>> = original
+        .iter()
+        .map(|sides| sides.iter().rev().map(Side::rotated).collect())
+        .collect();
+
+    let before = faces_by_id(&extract_unsplit(&original));
+    assert_eq!(before.len(), 6 * original.len());
+    assert_eq!(faces_by_id(&extract_unsplit(&resaved)), before);
+}
+
+// Rotating every plane's points moves no split in the real partition, and
+// a clip landing on −0.0 instead of 0.0 changes no corner: every face keeps
+// its id and corners.
+#[test]
+fn face_ids_survive_plane_point_rotation_through_the_partition() {
+    let original = room();
+    let rotated: Vec<Vec<Side>> = original
+        .iter()
+        .map(|sides| sides.iter().map(Side::rotated).collect())
+        .collect();
+    assert_eq!(
+        faces_by_id(&extract(&rotated)),
+        faces_by_id(&extract(&original))
+    );
+}
+
+// W2: brushes written in another order, or an unrelated brush added earlier
+// in file order, renumber faces; every face keeps its id and corners.
+#[test]
+fn face_ids_survive_brush_reorder_and_an_unrelated_brush_added_earlier() {
+    let original = room();
+    let before = faces_by_id(&extract_unsplit(&original));
+
+    let mut reversed = original.clone();
+    reversed.reverse();
+    assert_eq!(faces_by_id(&extract_unsplit(&reversed)), before);
+
+    let mut added = original.clone();
+    added.insert(0, box_sides([-112, 96, 0], [-96, 112, 16], "stool"));
+    let after = extract_unsplit(&added);
+    let after_faces = faces_by_id(&after);
+    assert_eq!(after_faces.len(), before.len() + 6);
+    for (id, face) in &before {
+        assert_eq!(after_faces.get(id), Some(face), "{} face kept", face.1);
+    }
+}
+
+// A real geometric change, and a texture change, give the faces they touch
+// new ids and leave every other face's.
+#[test]
+fn face_ids_change_with_geometry_and_with_texture() {
+    let original = room();
+    let before = extract_unsplit(&original);
+    let pillar_before = ids_with_texture(&before, "pillar");
+
+    let mut moved = original.clone();
+    moved[6] = box_sides([-16, -16, 0], [16, 16, 97], "pillar");
+    let after_move = extract_unsplit(&moved);
+    // Raising the top moves the top and the four sides; the bottom, its own
+    // side's polygon and corners unchanged, keeps its id.
+    let pillar_after = ids_with_texture(&after_move, "pillar");
+    assert_eq!(pillar_after.len(), 6);
+    assert_eq!(pillar_after.intersection(&pillar_before).count(), 1);
+    assert_eq!(
+        ids_with_texture(&after_move, "crate"),
+        ids_with_texture(&before, "crate")
+    );
+
+    let mut retextured = original.clone();
+    retextured[6] = box_sides([-16, -16, 0], [16, 16, 96], "pillar_rusty");
+    let after_texture = extract_unsplit(&retextured);
+    let rusty = ids_with_texture(&after_texture, "pillar_rusty");
+    assert_eq!(rusty.len(), pillar_before.len());
+    assert!(rusty.is_disjoint(&pillar_before));
+    // Only the texture part moved: seeds, which read the geometry part,
+    // stay.
+    let geometry = |ids: &HashSet<StableFaceId>| -> HashSet<u128> {
+        ids.iter().map(|id| id.geometry).collect()
+    };
+    assert_eq!(geometry(&rusty), geometry(&pillar_before));
+    assert_eq!(
+        ids_with_texture(&after_texture, "crate"),
+        ids_with_texture(&before, "crate")
+    );
+}

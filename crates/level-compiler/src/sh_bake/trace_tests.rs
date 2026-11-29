@@ -89,11 +89,10 @@ fn crease_geometry(shared_leaf: bool) -> GeometryResult {
     geometry
 }
 
-/// A hit's distance and point. On a distance tie the traversal and the
-/// brute-force reference may name different triangles, so the normal is
-/// left out.
-fn hit_parts(hit: Option<Hit>) -> Option<(f32, Vec3)> {
-    hit.map(|h| (h.distance, h.point))
+/// A hit's distance, point and triangle. Both break a distance tie by
+/// stable triangle id, so they name the same triangle there too.
+fn hit_parts(hit: Option<Hit>) -> Option<(f32, Vec3, u32)> {
+    hit.map(|h| (h.distance, h.point, h.triangle))
 }
 
 /// Rays aimed at points on the crease edge from several origins.
@@ -132,7 +131,7 @@ fn bounded_closest_hit_matches_brute_force_on_shared_crease_edges() {
                 bounded, full,
                 "shared_leaf {shared_leaf}, ray {origin} {dir}"
             );
-            let Some((distance, point)) = full else {
+            let Some((distance, point, _)) = full else {
                 panic!("ray {origin} {dir} must hit the crease");
             };
             if point.x.abs() < 1e-4 && point.y.abs() < 1e-4 {
@@ -289,7 +288,7 @@ fn bounded_traversal_matches_brute_force_on_face_plane_rays() {
                                 // hit within 36 m, and a blocked segment.
                                 let over_floor = origin.x.abs() < 19.9 && origin.z.abs() < 19.9;
                                 if over_floor {
-                                    let (distance, _) =
+                                    let (distance, _, _) =
                                         bounded.expect("a ray over the floor hits something");
                                     assert!(distance <= 36.0 + 1e-3, "hit at {distance}");
                                     assert!(
@@ -342,7 +341,7 @@ fn sub_epsilon_start_hit_never_tightens_bound() {
             hit_parts(closest_hit_brute_force(&ctx, origin, dir, f32::INFINITY)),
             "ray {origin} {dir}"
         );
-        let (distance, _) = bounded.expect("the ray reaches the floor or a tile");
+        let (distance, _, _) = bounded.expect("the ray reaches the floor or a tile");
         assert!(
             distance > 1.0,
             "kept hit {distance} is past the start triangle"
@@ -627,7 +626,7 @@ fn bounded_queries_match_brute_force_on_random_rounding_stress() {
             full,
             "ray {i}: {origin} {dir}"
         );
-        let ends = if let Some((distance, _)) = full {
+        let ends = if let Some((distance, _, _)) = full {
             hits += 1;
             for max in [distance, distance.next_up()] {
                 assert_eq!(
@@ -681,4 +680,125 @@ fn bounded_queries_match_brute_force_on_random_rounding_stress() {
         hits > 2_000 && misses > 100 && clear > 3_000 && blocked > 3_000,
         "{hits} hits, {misses} misses, {clear} clear, {blocked} blocked"
     );
+}
+
+/// A horizontal quad at height `y` over `x0..x1` × `z0..z1`, facing up.
+fn floor_face(
+    y: f64,
+    [x0, x1]: [f64; 2],
+    [z0, z1]: [f64; 2],
+    texture: &str,
+) -> crate::map_data::Face {
+    let vertices = vec![
+        glam::DVec3::new(x0, y, z0),
+        glam::DVec3::new(x0, y, z1),
+        glam::DVec3::new(x1, y, z1),
+        glam::DVec3::new(x1, y, z0),
+    ];
+    crate::map_data::Face {
+        source_side: crate::geometry::SourceSideDigest::of_polygon(&vertices),
+        vertices,
+        normal: glam::DVec3::Y,
+        distance: y,
+        texture: texture.to_string(),
+        tex_projection: crate::map_data::TextureProjection::default(),
+        brush_index: 0,
+    }
+}
+
+/// `faces` extracted with each leaf holding the listed faces: leaf order is
+/// cell order, which the BVH primitive sort key folds.
+fn extracted(faces: &[crate::map_data::Face], leaves: Vec<Vec<usize>>) -> GeometryResult {
+    let tree = crate::partition::BspTree {
+        nodes: Vec::new(),
+        leaves: leaves
+            .into_iter()
+            .map(|face_indices| crate::partition::BspLeaf {
+                face_indices,
+                bounds: crate::partition::Aabb {
+                    min: glam::DVec3::splat(-20.0),
+                    max: glam::DVec3::splat(20.0),
+                },
+                is_solid: false,
+                defining_planes: Vec::new(),
+            })
+            .collect(),
+    };
+    crate::geometry::extract_geometry(faces, &tree, &std::collections::HashSet::new())
+}
+
+// R5 / RW-5: two coincident floors with different textures tie at every hit
+// distance. Renumbering every triangle, by adding faces earlier, reversing
+// the face order and moving the floors to another cell (which the BVH sort
+// key folds), keeps the winner: the floor whose stable triangle id is
+// smaller, in the traversal and the brute-force reference alike.
+#[test]
+fn closest_hit_ties_break_by_stable_triangle_id_under_renumbering() {
+    let rust = floor_face(0.0, [-2.0, 2.0], [-2.0, 2.0], "rust");
+    let moss = floor_face(0.0, [-2.0, 2.0], [-2.0, 2.0], "moss");
+    let fillers: Vec<_> = (0..10)
+        .map(|k| {
+            let x = -9.0 + 1.5 * k as f64;
+            floor_face(-3.0 - 0.1 * k as f64, [x, x + 1.0], [5.0, 6.0], "filler")
+        })
+        .collect();
+
+    let mut first_faces = vec![rust.clone(), moss.clone()];
+    first_faces.extend(fillers.iter().cloned());
+    let first = extracted(&first_faces, vec![(0..first_faces.len()).collect()]);
+
+    let mut renumbered_faces = fillers.clone();
+    renumbered_faces.push(floor_face(9.0, [-1.0, 1.0], [8.0, 9.0], "added"));
+    renumbered_faces.push(moss);
+    renumbered_faces.push(rust);
+    let count = renumbered_faces.len();
+    let renumbered = extracted(
+        &renumbered_faces,
+        vec![(0..count - 2).rev().collect(), vec![count - 1, count - 2]],
+    );
+
+    let winner = |geo: &GeometryResult| {
+        let (bvh, prims, _) = build_bvh(geo).unwrap();
+        let ctx = RaytracingCtx {
+            bounce_materials: None,
+            bvh: &bvh,
+            primitives: &prims,
+            geometry: geo,
+        };
+        let mut names = Vec::new();
+        for (x, z) in [
+            (0.3, 0.7),
+            (-1.2, 0.4),
+            (1.5, -1.5),
+            (-0.8, -1.9),
+            (0.0, 0.0),
+        ] {
+            let origin = Vec3::new(x, 4.0, z);
+            let hit = closest_hit(&ctx, origin, Vec3::NEG_Y, f32::INFINITY).expect("hits a floor");
+            let reference = closest_hit_brute_force(&ctx, origin, Vec3::NEG_Y, f32::INFINITY)
+                .expect("the reference hits a floor");
+            assert_eq!(
+                hit.triangle, reference.triangle,
+                "traversal and reference agree"
+            );
+            let tied = (0..geo.geometry.faces.len())
+                .filter(|&face| {
+                    let name =
+                        &geo.texture_names.names[geo.geometry.faces[face].texture_index as usize];
+                    name == "rust" || name == "moss"
+                })
+                .map(|face| geo.face_id(face))
+                .min()
+                .expect("both floors are present");
+            assert_eq!(
+                geo.triangle_id(hit.triangle).face,
+                tied,
+                "the smaller id wins"
+            );
+            names.push(geo.texture_names.names[hit.texture_index as usize].clone());
+        }
+        names
+    };
+    let before = winner(&first);
+    assert_eq!(winner(&renumbered), before);
 }

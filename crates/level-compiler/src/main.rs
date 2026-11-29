@@ -108,6 +108,8 @@ mod cache_prune_tests;
 #[cfg(test)]
 mod embedded_emitter_probe_tests;
 #[cfg(test)]
+mod face_identity_map_tests;
+#[cfg(test)]
 mod live_bytes;
 
 use std::collections::HashSet;

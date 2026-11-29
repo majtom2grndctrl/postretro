@@ -61,6 +61,7 @@ fn unit_floor_geometry() -> GeometryResult {
             index_offset: 0,
             index_count: 6,
         }],
+        face_ids: Vec::new(),
     }
 }
 
@@ -93,6 +94,7 @@ fn two_separate_floor_geometry() -> GeometryResult {
                 index_count: 6,
             },
         ],
+        face_ids: Vec::new(),
     }
 }
 
@@ -165,6 +167,7 @@ fn floor_plus_blocker_geometry() -> GeometryResult {
                 index_count: 6,
             },
         ],
+        face_ids: Vec::new(),
     }
 }
 
@@ -239,6 +242,7 @@ fn floor_plus_partial_blocker_geometry() -> GeometryResult {
                 index_count: 6,
             },
         ],
+        face_ids: Vec::new(),
     }
 }
 

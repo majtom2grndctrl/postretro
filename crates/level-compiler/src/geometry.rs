@@ -12,8 +12,12 @@ use crate::map_data::Face;
 use crate::map_format::MapFormat;
 use crate::partition::BspTree;
 
+mod identity;
 mod texture_projection;
 
+pub(crate) use identity::canonical_rotation;
+pub(crate) use identity::{FaceIdAssigner, face_content_digest, narrow};
+pub use identity::{SourceSideDigest, StableFaceId, StableTriangleId};
 pub use texture_projection::brush_side_texel_uv;
 use texture_projection::{compute_tangent_basis, compute_texel_uv, engine_to_quake};
 
@@ -27,18 +31,30 @@ pub struct FaceIndexRange {
     pub index_count: u32,
 }
 
-/// Result of geometry extraction: geometry section, texture name table, and
-/// the per-face index ranges used downstream by the BVH builder.
+/// Result of geometry extraction: geometry section, texture name table, the
+/// per-face index ranges used downstream by the BVH builder, and each face's
+/// stable identity.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct GeometryResult {
     pub geometry: GeometrySection,
     pub texture_names: TextureNamesSection,
     /// One entry per face in `geometry.faces`, in the same order.
     pub face_index_ranges: Vec<FaceIndexRange>,
+    /// Each face's content identity, index-aligned with `geometry.faces`;
+    /// compile-time only, like `face_index_ranges`. Read it through
+    /// [`GeometryResult::face_id`]. Empty only in hand-built test geometry.
+    /// Whole-geometry keys fold it with the rest of the result: an id also
+    /// covers the face's source side, which no output byte carries.
+    pub face_ids: Vec<StableFaceId>,
 }
 
 /// Fan-triangulate faces, compute texel-space UVs and tangent-space basis,
 /// and build a `GeometrySection` with faces ordered by `tree` leaf.
+///
+/// Each face's corners start at its lexicographically least `f32` corner,
+/// winding kept ([`canonical_rotation`]), so unchanged geometry emits the
+/// same corners in the same order whatever the source's side or point order.
+/// Each face gets its stable identity ([`StableFaceId`]).
 ///
 /// Per-vertex normals come from the face plane. Tangents come from the UV
 /// s-axis (texture U direction) projected onto the face plane and
@@ -87,6 +103,7 @@ pub fn extract_geometry_with_brushes(
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
+            face_ids: Vec::new(),
         };
         return (empty, Vec::new());
     }
@@ -116,6 +133,8 @@ pub fn extract_geometry_with_brushes(
     let mut face_metas: Vec<FaceMeta> = Vec::new();
     let mut face_index_ranges: Vec<FaceIndexRange> = Vec::new();
     let mut face_brushes: Vec<Option<u32>> = Vec::with_capacity(ordered_faces.len());
+    let mut face_ids: Vec<StableFaceId> = Vec::with_capacity(ordered_faces.len());
+    let mut assigner = FaceIdAssigner::default();
 
     for &(face_idx, bsp_leaf_idx) in &ordered_faces {
         let face = &faces[face_idx];
@@ -136,12 +155,23 @@ pub fn extract_geometry_with_brushes(
         // Emit vertices with position (engine space), UV (texel space),
         // and packed normal/tangent. This is the **output precision boundary**
         // for geometry: positional math is computed in f64, then narrowed to
-        // f32 at the PRL vertex buffer write.
-        for &v in &face.vertices {
+        // f32 at the PRL vertex buffer write. Identity and corner order read
+        // the narrowed corners, so a source edit below f32 moves neither.
+        let corners: Vec<[f32; 3]> = face.vertices.iter().copied().map(narrow).collect();
+        let start = canonical_rotation(&corners);
+        let count = corners.len();
+        let canonical: Vec<[f32; 3]> = (0..count).map(|k| corners[(start + k) % count]).collect();
+        face_ids.push(assigner.assign(face_content_digest(
+            face.source_side,
+            &canonical,
+            &face.texture,
+        )));
+        for (k, &position) in canonical.iter().enumerate() {
+            let v = face.vertices[(start + k) % count];
             let quake_pos = engine_to_quake(v) * inverse_scale;
             let (u, v_coord) = compute_texel_uv(quake_pos, face.normal, &face.tex_projection);
             vertices.push(Vertex::new(
-                [v.x as f32, v.y as f32, v.z as f32],
+                position,
                 [u as f32, v_coord as f32],
                 normal_f32,
                 tangent_f32,
@@ -154,7 +184,9 @@ pub fn extract_geometry_with_brushes(
             ));
         }
 
-        // Fan-triangulate: (0, 1, 2), (0, 2, 3), ..., (0, n-2, n-1)
+        // Fan-triangulate from the canonical first corner: (0, 1, 2),
+        // (0, 2, 3), ..., (0, n-2, n-1). A triangle's ordinal in this fan
+        // is the `ordinal` of its `StableTriangleId`.
         let index_offset = indices.len() as u32;
         let vert_count = face.vertices.len();
         for i in 1..vert_count.saturating_sub(1) {
@@ -184,6 +216,7 @@ pub fn extract_geometry_with_brushes(
             names: texture_names,
         },
         face_index_ranges,
+        face_ids,
     };
     (result, face_brushes)
 }
@@ -250,6 +283,7 @@ pub fn extract_kinematic_mover_geometry(
             texture: side.texture.clone(),
             tex_projection: side.tex_projection.clone(),
             brush_index: 0,
+            source_side: SourceSideDigest::default(),
         };
         let normal_f32 = [
             side.normal.x as f32,
@@ -346,3 +380,6 @@ pub fn log_stats(result: &GeometryResult, interior_cell_count: usize) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod identity_tests;

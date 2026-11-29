@@ -21,7 +21,9 @@ pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// Epoch of the entry's payload and of everything the gather computes that
 /// its key does not fold; bump when either changes.
 /// 3: the entry carries the probe depth tiles and their dropped count.
-pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 3;
+/// 4: closest-hit ties break by stable triangle id and patch seeds key on
+/// the face's stable id; the key folds face ids in place of cell ids.
+pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 4;
 
 /// The key of the gathered volume: every input the sum, the later bounces
 /// and the probe gather read.
@@ -32,9 +34,9 @@ pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 3;
 /// - What every layer key shares: the geometry a layer reads (so patches,
 ///   occluders and gather hits), the bounce materials, and the patch and
 ///   shading constants.
-/// - Every face's cell id, which orders the BVH and so which of two
+/// - Every face's whole stable id, which decides which of two
 ///   equal-distance hits a later-bounce or gather ray keeps
-///   ([`LayerKeys::cell_id_fingerprint`]).
+///   ([`LayerKeys::face_id_fingerprint`]); BVH order decides none.
 /// - The probe grid: spacing, origin, cell size, dimensions, miss distance
 ///   and every probe's validity, which the tree decides and no geometry
 ///   digest covers.
@@ -62,7 +64,7 @@ pub(crate) fn volume_key(
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"sh base volume\0");
     hasher.update(&layer_keys.shared_fingerprint());
-    hasher.update(&layer_keys.cell_id_fingerprint());
+    hasher.update(&layer_keys.face_id_fingerprint());
     hasher.update(&SH_PATCH_LAYER_STAGE_VERSION.to_le_bytes());
     hasher.update(&(plan.layers.len() as u64).to_le_bytes());
     for planned in &plan.layers {

@@ -1236,6 +1236,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
+            face_ids: Vec::new(),
         }
     }
 
@@ -2187,6 +2188,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
+            face_ids: Vec::new(),
         };
         let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
         let prims: Vec<crate::bvh_build::BvhPrimitive> = Vec::new();

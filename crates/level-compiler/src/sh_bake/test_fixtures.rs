@@ -61,6 +61,7 @@ pub(super) fn one_triangle_geometry(positions: [[f32; 3]; 3]) -> GeometryResult 
             index_offset: 0,
             index_count: 3,
         }],
+        face_ids: Vec::new(),
     }
 }
 
@@ -97,6 +98,7 @@ pub(super) fn multi_triangle_geometry(triangles: &[[[f32; 3]; 3]]) -> GeometryRe
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
+        face_ids: Vec::new(),
     }
 }
 

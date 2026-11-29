@@ -33,6 +33,7 @@ fn triangle_face() -> Face {
         texture: "test".to_string(),
         tex_projection: default_projection(),
         brush_index: 0,
+        source_side: Default::default(),
     }
 }
 
@@ -49,6 +50,7 @@ fn quad_face() -> Face {
         texture: "test".to_string(),
         tex_projection: default_projection(),
         brush_index: 0,
+        source_side: Default::default(),
     }
 }
 
@@ -66,6 +68,7 @@ fn pentagon_face() -> Face {
         texture: "test".to_string(),
         tex_projection: default_projection(),
         brush_index: 0,
+        source_side: Default::default(),
     }
 }
 
@@ -84,6 +87,7 @@ fn hexagon_face() -> Face {
         texture: "test".to_string(),
         tex_projection: default_projection(),
         brush_index: 0,
+        source_side: Default::default(),
     }
 }
 
@@ -230,7 +234,7 @@ fn face_index_counts_sum_to_total_indices() {
 // -- Vertex positions passthrough --
 
 #[test]
-fn vertex_positions_are_passed_through_unchanged() {
+fn vertex_positions_pass_through_unchanged_from_the_least_corner() {
     let faces = vec![Face {
         vertices: vec![
             DVec3::new(-2.0, 3.0, -1.0),
@@ -242,21 +246,20 @@ fn vertex_positions_are_passed_through_unchanged() {
         texture: "test".to_string(),
         tex_projection: default_projection(),
         brush_index: 0,
+        source_side: Default::default(),
     }];
     let tree = make_tree_with_empty_leaves(vec![(vec![0], false)]);
 
     let result = extract_geometry(&faces, &tree, &no_exterior());
     let section = &result.geometry;
 
-    assert_eq!(section.vertices[0].position[0], -2.0);
-    assert_eq!(section.vertices[0].position[1], 3.0);
-    assert_eq!(section.vertices[0].position[2], -1.0);
-    assert_eq!(section.vertices[1].position[0], -5.0);
-    assert_eq!(section.vertices[1].position[1], 6.0);
-    assert_eq!(section.vertices[1].position[2], -4.0);
-    assert_eq!(section.vertices[2].position[0], -8.0);
-    assert_eq!(section.vertices[2].position[1], 9.0);
-    assert_eq!(section.vertices[2].position[2], -7.0);
+    // The positions pass through exactly, rotated to start at the least
+    // corner with the winding kept.
+    let positions: Vec<[f32; 3]> = section.vertices.iter().map(|v| v.position).collect();
+    assert_eq!(
+        positions,
+        [[-8.0, 9.0, -7.0], [-2.0, 3.0, -1.0], [-5.0, 6.0, -4.0]]
+    );
 }
 
 // -- Leaf ordering --
@@ -508,6 +511,7 @@ fn valve_projection_produces_nonzero_uvs() {
             scale_v: 1.0,
         },
         brush_index: 0,
+        source_side: Default::default(),
     };
 
     let faces = vec![face];
@@ -545,6 +549,7 @@ fn standard_projection_with_offset_produces_nonzero_uvs() {
             scale_v: 1.0,
         },
         brush_index: 0,
+        source_side: Default::default(),
     };
 
     let faces = vec![face];
@@ -716,6 +721,7 @@ fn tangent_basis_for_axis_aligned_normals() {
             texture: "test".to_string(),
             tex_projection: default_projection(),
             brush_index: 0,
+            source_side: Default::default(),
         };
         let faces = vec![face];
         let tree = make_tree_with_empty_leaves(vec![(vec![0], false)]);
@@ -766,6 +772,7 @@ fn tangent_basis_with_valve_projection() {
             scale_v: 1.0,
         },
         brush_index: 0,
+        source_side: Default::default(),
     };
 
     let faces = vec![face];

@@ -551,4 +551,3 @@ fn exempt_pillars_across_the_crossing_plane_leave_cells_and_portals_as_without_t
         "(interior cells, runtime portals) with the pillars vs without"
     );
 }
-

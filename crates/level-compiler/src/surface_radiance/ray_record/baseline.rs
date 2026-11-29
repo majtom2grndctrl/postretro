@@ -10,8 +10,9 @@ use std::path::Path;
 
 use super::record::{PatchSampleKey, ProbeSampleKey, RayRecord, TriangleBox};
 use crate::geometry::{StableFaceId, StableTriangleId};
+use crate::sh_bake::ProbeLatticeCoord;
 
-const MAGIC: &[u8; 8] = b"PRRAYRC1";
+const MAGIC: &[u8; 8] = b"PRRAYRC2";
 
 /// One face as the baseline saw it: identity, source brush and exact box.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,11 +32,14 @@ pub(crate) struct ProbeEntry {
 
 /// A cold bake's ray records and the geometry they were traced against.
 /// Patch records run patch by patch, `patch_rays` each; probe records run
-/// valid probe by valid probe, `probe_rays` each. Keys sit apart from the
+/// valid probe by valid probe, `probe_rays` each, and `probes` lists every
+/// probe in ascending lattice coordinate. Keys sit apart from the
 /// records, so the record arrays are 4 B per ray and nothing else.
 pub(crate) struct Baseline {
     pub(crate) digest: [u8; 32],
     pub(crate) extent: f32,
+    /// The probe spacing the probe keys' lattice coordinates are at.
+    pub(crate) probe_spacing: f32,
     pub(crate) triangles: Vec<TriangleBox>,
     pub(crate) faces: Vec<FaceRecord>,
     pub(crate) patch_rays: u32,
@@ -56,6 +60,7 @@ impl Baseline {
         out.write_all(MAGIC)?;
         out.write_all(&self.digest)?;
         out.write_all(&self.extent.to_le_bytes())?;
+        out.write_all(&self.probe_spacing.to_le_bytes())?;
         out.write_all(&(self.triangles.len() as u64).to_le_bytes())?;
         for triangle in &self.triangles {
             write_triangle_id(&mut out, triangle.id)?;
@@ -78,8 +83,8 @@ impl Baseline {
         out.write_all(&self.probe_rays.to_le_bytes())?;
         out.write_all(&(self.probes.len() as u64).to_le_bytes())?;
         for probe in &self.probes {
-            for bits in probe.key.0 {
-                out.write_all(&bits.to_le_bytes())?;
+            for coord in probe.key.0.0 {
+                out.write_all(&coord.to_le_bytes())?;
             }
             out.write_all(&[u8::from(probe.valid)])?;
         }
@@ -99,6 +104,7 @@ impl Baseline {
         }
         let digest: [u8; 32] = cursor.take(32)?.try_into().expect("32 bytes");
         let extent = cursor.f32()?;
+        let probe_spacing = cursor.f32()?;
         let triangle_count = cursor.len()?;
         let mut triangles = Vec::with_capacity(triangle_count);
         for _ in 0..triangle_count {
@@ -140,7 +146,8 @@ impl Baseline {
         let probe_count = cursor.len()?;
         let mut probes = Vec::with_capacity(probe_count);
         for _ in 0..probe_count {
-            let key = ProbeSampleKey([cursor.u32()?, cursor.u32()?, cursor.u32()?]);
+            let coord = [cursor.u32()?, cursor.u32()?, cursor.u32()?].map(|c| c as i32);
+            let key = ProbeSampleKey(ProbeLatticeCoord(coord));
             let valid = cursor.take(1)?[0] != 0;
             probes.push(ProbeEntry { key, valid });
         }
@@ -152,6 +159,7 @@ impl Baseline {
         Ok(Self {
             digest,
             extent,
+            probe_spacing,
             triangles,
             faces,
             patch_rays,

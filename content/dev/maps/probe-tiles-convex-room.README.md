@@ -3,7 +3,7 @@
 Negative control for direction-aware probe visibility (`ProbeDepthTiles`, id
 59). One sealed box room with one light: no wall is thinner than the probe
 spacing, so no lattice segment between two valid probes crosses a wall. Its
-wall-hugging probes still take tiles (see Probe lattice), so the proof is
+ceiling-hugging probes still take tiles (see Probe lattice), so the proof is
 visual: `capture_probe_depth_tiles` renders it with and without id 59 and
 expects no pixel to darken by more than 2 levels.
 
@@ -29,14 +29,14 @@ TrenchBroom units (1 unit = 0.0254 m, z up). Floor top is z 0.
 
 ## Probe lattice
 
-The probe grid starts at the geometry's minimum corner in engine axes, which
-here is an inner corner of the room, so probe planes lie on the north wall
-(y 384), the floor and the east wall (x 512). On the other sides the nearest
-planes fall 4.8 mm from the west wall (x 0.19), 0.75 m from the south wall and
-0.5 m below the ceiling. Moving a wall moves that phase.
+Probe planes are world-fixed: at the 1 m default spacing they fall half a meter
+off every whole meter, at 19.685 units × an odd number. In this room the top
+plane falls 2.4 mm below the ceiling (z 255.9). The others fall 0.25 m from the
+north wall (y 374.0), 0.5 m from the floor and the south and west walls, and
+0.505 m from the east wall (x 492.1). Moving a wall moves it against the planes.
 
-The 9 probes 4.8 mm from the west wall each take a depth tile: their texels
-facing along the wall mix wall hits near 0 m with open-room depth, so their
-visibility toward a neighbour along the wall changes by about 0.105, past the
-selection threshold. That is correct per-direction depth, not a leak; probe
-relocation (roadmap) moves such probes off the wall, and their tiles with them.
+The bake keeps 18 depth tiles. 15 go to probes 2.4 mm under the ceiling: their
+texels facing along it mix ceiling hits near 0 m with open-room depth. The
+other 3 go to probes one plane below, each with such a probe as a neighbour.
+That is correct per-direction depth, not a leak; probe relocation (roadmap)
+moves such probes off the ceiling, and their tiles with them.

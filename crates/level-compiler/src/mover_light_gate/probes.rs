@@ -178,7 +178,7 @@ fn influence_ranges(light: &MapLight, layout: &ProbeGridLayout) -> [Range<usize>
     };
     std::array::from_fn(|axis| {
         let spacing = f64::from(layout.cell_size[axis]);
-        let from = layout.world_min[axis];
+        let from = layout.origin[axis];
         let low = ((centre[axis] - reach - from) / spacing).floor();
         let high = ((centre[axis] + reach - from) / spacing).ceil();
         let last = whole[axis].end as f64 - 1.0;

@@ -86,16 +86,19 @@ pub const DIRECT_SH_STAGE_ID: &str = "direct_sh_volume";
 /// assembly, the reach cull, atlas packing, or cached section payload layout).
 /// Versions independently from the indirect SH stages and from the
 /// section-internal `DIRECT_SH_VOLUME_VERSION` (which guards the on-disk format).
-pub const DIRECT_SH_STAGE_VERSION: u32 = 6;
+/// 7: the probe and affinity grids anchor to the world lattice. Folded by the
+/// id-41/45 per-light memos and the mover direct memo, so they re-key too.
+pub const DIRECT_SH_STAGE_VERSION: u32 = 7;
 
 /// The entity-shadow direct deltas' (id 41) per-light memo: one entry per
 /// selected light holding its raw pre-drop sub-blocks at their valid probes.
 /// Bump the version when the sub-block bake or the memo payload changes;
 /// independent of the base direct-SH cache and the on-disk section format.
-/// Version 2: the payload keeps valid probes only.
+/// Version 2: the payload keeps valid probes only. Version 3: affinity
+/// cells anchor to the world lattice.
 pub(crate) const DIRECT_SH_DELTA_STAGE: DirectDeltaStage = DirectDeltaStage {
     id: "direct_sh_delta_light",
-    version: 2,
+    version: 3,
 };
 
 const TILE_DIMENSION: u32 = DEFAULT_IRRADIANCE_TILE_DIMENSION;
@@ -377,9 +380,9 @@ pub fn bake_direct_sh_volume_controlled(
 
     DirectShVolumeSection {
         grid_origin: [
-            layout.world_min.x as f32,
-            layout.world_min.y as f32,
-            layout.world_min.z as f32,
+            layout.origin.x as f32,
+            layout.origin.y as f32,
+            layout.origin.z as f32,
         ],
         cell_size: layout.cell_size,
         grid_dimensions: dims,
@@ -907,7 +910,7 @@ fn direct_cache_key(
 
     // Probe-grid layout descriptor (origin / cell size / dims).
     hasher.update(&probe_spacing.to_le_bytes());
-    for v in [layout.world_min.x, layout.world_min.y, layout.world_min.z] {
+    for v in [layout.origin.x, layout.origin.y, layout.origin.z] {
         hasher.update(&v.to_le_bytes());
     }
     for v in &layout.cell_size {
@@ -2525,10 +2528,10 @@ mod tests {
     /// logical-divisor read (the bug) DIVERGES — pinning the regression.
     #[test]
     fn direct_sh_padded_physical_sample_matches_logical_reconstruction() {
-        // A 16 m floor strip → a 17×1×4 = 68-probe grid → ceil_sqrt(68) = 9 tiles per
-        // row → logical atlas axis 9·6 = 54, which is NOT 4-aligned (54 % 4 == 2), so
-        // the BC6H emitter pads it to 56 and the physical extent strictly exceeds the
-        // logical — the precondition that triggered the stretch.
+        // A 16 m floor strip, whose grid gives a logical atlas axis that is NOT
+        // 4-aligned, so the BC6H emitter pads it and the physical extent strictly
+        // exceeds the logical — the precondition that triggered the stretch
+        // (asserted below).
         let geo = long_floor_geometry(16.0);
         let (bvh, prims, _) = build_bvh(&geo).unwrap();
         let tree = tree_all_empty();
@@ -2574,12 +2577,20 @@ mod tests {
         let (padded_rgba, pw, ph) = build_padded_physical_atlas(&section);
         assert_eq!((pw, ph), (padded_w, padded_h));
 
-        let dims = section.grid_dimensions;
         // A lit probe with a HIGH linear index (large x), so its tile sits far from
         // the atlas origin where the progressive stretch is largest — the buggy
         // logical-divisor read lands on a different physical pixel there. Light is
-        // overhead at x=8, z=1.5; pick a probe directly under it.
-        let probe = flat_index(8, 0, 1, dims);
+        // overhead at x=8, z=1.5; pick the valid probe nearest a point just
+        // above the floor under it.
+        let layout = probe_grid_layout(&sh_ctx, &config);
+        let under_light = DVec3::new(8.0, 0.25, 1.5);
+        let probe = (0..layout.total_probes())
+            .filter(|&p| layout.validity[p] != 0)
+            .min_by(|&a, &b| {
+                let d = |p: usize| layout.probe_positions[p].distance(under_light);
+                d(a).total_cmp(&d(b))
+            })
+            .expect("a valid probe");
 
         // Mid-cone receiver normal (~20°-45° off the probe→light axis) — NOT the
         // exact lobe peak, which carries ~6.25% intrinsic L2 overshoot. The light

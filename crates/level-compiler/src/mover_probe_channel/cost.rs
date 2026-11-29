@@ -425,8 +425,8 @@ fn for_each_probe_in_reach(
         return;
     };
     let spacing = f64::from(layout.cell_size[0]).max(1.0e-6);
-    let lo = ((centre - radius - layout.world_min) / spacing).floor();
-    let hi = ((centre + radius - layout.world_min) / spacing).ceil();
+    let lo = ((centre - radius - layout.origin) / spacing).floor();
+    let hi = ((centre + radius - layout.origin) / spacing).ceil();
     let clamp = |value: f64, dim: u32| value.clamp(0.0, f64::from(dim) - 1.0) as usize;
     let [nx, ny, nz] = layout.dims;
     for z in clamp(lo.z, nz)..=clamp(hi.z, nz) {

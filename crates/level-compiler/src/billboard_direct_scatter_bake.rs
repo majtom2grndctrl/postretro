@@ -34,12 +34,14 @@ use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 /// Cache stage for dense, normal-free static billboard scatter.
 pub const BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "billboard_direct_scatter";
 /// Bump only when the static scatter calculation or its cached payload changes.
-pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 4;
+/// 5: the probe grid anchors to the world lattice.
+pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 5;
 
 /// Cache stage for dense, normal-free animated billboard scatter deltas.
 pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "animated_billboard_direct_scatter";
 /// Bump only when the animated scatter calculation or its cached payload changes.
-pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 3;
+/// 4: the probe and affinity grids anchor to the world lattice.
+pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 4;
 
 // Matches `sh_bake`'s direct-light seed with its ray axis fixed at zero, so a
 // soft penumbra samples the same emitter lattice in normal-free scatter and
@@ -325,9 +327,9 @@ fn bake_static_scatter(
         .collect();
     BillboardDirectScatterVolumeSection {
         grid_origin: [
-            layout.world_min.x as f32,
-            layout.world_min.y as f32,
-            layout.world_min.z as f32,
+            layout.origin.x as f32,
+            layout.origin.y as f32,
+            layout.origin.z as f32,
         ],
         cell_size: layout.cell_size,
         grid_dimensions: dims,
@@ -610,7 +612,7 @@ fn common_cache_hasher(
     let mut hasher = blake3::Hasher::new();
     hasher.update(&geometry_content_hash(inputs.sh_ctx.geometry));
     hasher.update(&probe_spacing.to_le_bytes());
-    for value in [layout.world_min.x, layout.world_min.y, layout.world_min.z] {
+    for value in [layout.origin.x, layout.origin.y, layout.origin.z] {
         hasher.update(&value.to_le_bytes());
     }
     for value in &layout.cell_size {

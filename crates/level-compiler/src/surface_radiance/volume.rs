@@ -23,7 +23,10 @@ pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// 3: the entry carries the probe depth tiles and their dropped count.
 /// 4: closest-hit ties break by stable triangle id and patch seeds key on
 /// the face's stable id; the key folds face ids in place of cell ids.
-pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 4;
+/// 5: the probe grid anchors to the world lattice and depth-tile ties break
+/// by lattice coordinate. Id 34's key reaches the bake-time record and the
+/// mover pose and absent-bounce memos, so they re-key too.
+pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 5;
 
 /// The key of the gathered volume: every input the sum, the later bounces
 /// and the probe gather read.
@@ -74,7 +77,7 @@ pub(crate) fn volume_key(
     }
 
     hasher.update(&probe_spacing.to_le_bytes());
-    for v in layout.world_min.to_array() {
+    for v in layout.origin.to_array() {
         hasher.update(&v.to_le_bytes());
     }
     for v in layout.cell_size {
@@ -218,7 +221,7 @@ fn decode_entry(
 /// Whether a decoded entry is the pre-encode volume of `layout`'s grid, with
 /// no animation table: the shape the key promises.
 fn fits(section: &OctahedralShVolumeSection, layout: &ProbeGridLayout) -> bool {
-    let origin = layout.world_min.to_array().map(|v| v as f32);
+    let origin = layout.origin.to_array().map(|v| v as f32);
     section.grid_dimensions == layout.dims
         && section.grid_origin == origin
         && section.cell_size == layout.cell_size

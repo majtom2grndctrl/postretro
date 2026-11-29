@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use glam::{DVec3, Vec3};
 
+use super::lattice::{ProbeLattice, ProbeLatticeCoord, coord_of, linear_of};
 use super::{ShBakeCtx, ShConfig};
 use crate::geometry::GeometryResult;
 use crate::partition::{BspTree, find_leaf_for_point};
@@ -14,11 +15,17 @@ use crate::partition::{BspTree, find_leaf_for_point};
 /// cached-volume key, so all resolve the same grid origin/dims, per-probe
 /// positions, validity, and `far_sentinel`.
 ///
+/// The grid is a span of the world lattice ([`ProbeLattice`]): `origin` is
+/// its first probe, snapped to an affinity-cell boundary at or below the
+/// geometry's minimum, and `lattice_min` that probe's lattice coordinate.
 /// `probe_positions`/`validity` are indexed by the flat linear probe index
-/// (`x + y*nx + z*nx*ny`, x-fastest). `is_empty()` is true when the map has no
-/// geometry (the empty-section degradation path).
+/// (`x + y*nx + z*nx*ny`, x-fastest); a probe's identity across builds is its
+/// [`ProbeLatticeCoord`] ([`Self::lattice_coord`]), never that index.
+/// `is_empty()` is true when the map has no geometry (the empty-section
+/// degradation path).
 pub(crate) struct ProbeGridLayout {
-    pub(crate) world_min: DVec3,
+    pub(crate) origin: DVec3,
+    pub(crate) lattice_min: [i32; 3],
     pub(crate) dims: [u32; 3],
     pub(crate) cell_size: [f32; 3],
     pub(crate) far_sentinel: f32,
@@ -31,7 +38,8 @@ impl ProbeGridLayout {
     #[cfg(test)]
     pub(crate) fn no_probes() -> Self {
         Self {
-            world_min: DVec3::ZERO,
+            origin: DVec3::ZERO,
+            lattice_min: [0; 3],
             dims: [0, 0, 0],
             cell_size: [1.0; 3],
             far_sentinel: 0.0,
@@ -46,6 +54,28 @@ impl ProbeGridLayout {
 
     pub(crate) fn total_probes(&self) -> usize {
         self.probe_positions.len()
+    }
+
+    /// Probe `probe`'s identity: its world-lattice coordinate.
+    pub(crate) fn lattice_coord(&self, probe: usize) -> ProbeLatticeCoord {
+        coord_of(self.lattice_min, self.dims, probe)
+    }
+
+    /// The linear index of the probe at `coord`, or `None` when this grid
+    /// does not hold it.
+    pub(crate) fn probe_of(&self, coord: ProbeLatticeCoord) -> Option<usize> {
+        linear_of(self.lattice_min, self.dims, coord)
+    }
+
+    /// Every probe as `(identity, valid)`, in linear order, which is
+    /// ascending coordinate order: the probe set [`validity_diff`] reads.
+    ///
+    /// [`validity_diff`]: super::validity_diff
+    pub(crate) fn probe_set(&self) -> impl Iterator<Item = (ProbeLatticeCoord, bool)> + '_ {
+        self.validity
+            .iter()
+            .enumerate()
+            .map(|(probe, &valid)| (self.lattice_coord(probe), valid != 0))
     }
 }
 
@@ -71,44 +101,35 @@ pub(crate) fn probe_grid_layout_of(
     probe_spacing_meters: f32,
 ) -> ProbeGridLayout {
     let cell_size = [probe_spacing_meters; 3];
-    if geometry.geometry.vertices.is_empty() {
-        return ProbeGridLayout {
-            world_min: DVec3::ZERO,
-            dims: [0, 0, 0],
-            cell_size,
-            far_sentinel: 4.0 * Vec3::from(cell_size).length(),
-            probe_positions: Vec::new(),
-            validity: Vec::new(),
-        };
-    }
-
-    let (world_min, world_max) = world_aabb(geometry);
-    let dims = grid_dimensions(world_min, world_max, probe_spacing_meters);
-    let total = dims[0] as usize * dims[1] as usize * dims[2] as usize;
-
-    let probe_positions: Vec<DVec3> = (0..total)
-        .map(|i| probe_position(i, dims, world_min, probe_spacing_meters))
-        .collect();
-
-    let validity: Vec<u8> = probe_positions
-        .iter()
-        .map(|&p| {
-            if probe_is_valid(tree, exterior_leaves, p) {
-                1
-            } else {
-                0
-            }
-        })
-        .collect();
-
     // Sky-miss rays contribute this distance to the depth moments. Cell-relative
     // (4× the full 3D cell diagonal) so it reads as "fully open" at the
     // probe-spacing scale the runtime Chebyshev interpolant operates in.
     let far_sentinel = 4.0 * Vec3::from(cell_size).length();
+    let Some(lattice) = probe_lattice(geometry, probe_spacing_meters) else {
+        return ProbeGridLayout {
+            origin: DVec3::ZERO,
+            lattice_min: [0; 3],
+            dims: [0, 0, 0],
+            cell_size,
+            far_sentinel,
+            probe_positions: Vec::new(),
+            validity: Vec::new(),
+        };
+    };
+
+    let probe_positions: Vec<DVec3> = (0..lattice.probe_count())
+        .map(|i| lattice.position(i))
+        .collect();
+
+    let validity: Vec<u8> = probe_positions
+        .iter()
+        .map(|&p| u8::from(probe_is_valid(tree, exterior_leaves, p)))
+        .collect();
 
     ProbeGridLayout {
-        world_min,
-        dims,
+        origin: lattice.origin(),
+        lattice_min: lattice.min_coord(),
+        dims: lattice.dims(),
         cell_size,
         far_sentinel,
         probe_positions,
@@ -121,36 +142,17 @@ pub(crate) fn probe_grid_layout_of(
 /// no geometry. For the SH base working-set gate, which prices the volume
 /// before any SH work.
 pub(crate) fn probe_grid_dims(geometry: &GeometryResult, probe_spacing: f32) -> [u32; 3] {
-    if geometry.geometry.vertices.is_empty() {
-        return [0, 0, 0];
-    }
-    let (world_min, world_max) = world_aabb(geometry);
-    grid_dimensions(world_min, world_max, probe_spacing)
+    probe_lattice(geometry, probe_spacing).map_or([0, 0, 0], |lattice| lattice.dims())
 }
 
-fn world_aabb(geometry: &GeometryResult) -> (DVec3, DVec3) {
-    let mut min = DVec3::splat(f64::INFINITY);
-    let mut max = DVec3::splat(f64::NEG_INFINITY);
-    for v in &geometry.geometry.vertices {
-        let p = DVec3::new(
-            v.position[0] as f64,
-            v.position[1] as f64,
-            v.position[2] as f64,
-        );
-        min = min.min(p);
-        max = max.max(p);
-    }
-    (min, max)
-}
-
-pub(super) fn grid_dimensions(min: DVec3, max: DVec3, spacing: f32) -> [u32; 3] {
-    let extents = (max - min).max(DVec3::splat(0.0));
-    let spacing = spacing.max(1.0e-4) as f64;
-    [
-        ((extents.x / spacing).ceil() as u32 + 1).max(1),
-        ((extents.y / spacing).ceil() as u32 + 1).max(1),
-        ((extents.z / spacing).ceil() as u32 + 1).max(1),
-    ]
+/// The span of the world lattice covering every world vertex, or `None` for
+/// a map with no geometry. The affinity grid resolves the same span from the
+/// same vertices (`affinity_grid`).
+pub(crate) fn probe_lattice(geometry: &GeometryResult, probe_spacing: f32) -> Option<ProbeLattice> {
+    ProbeLattice::covering_vertices(
+        geometry.geometry.vertices.iter().map(|v| &v.position),
+        probe_spacing,
+    )
 }
 
 /// z-major, then y, then x — matches the format crate's probe iteration order.
@@ -162,15 +164,6 @@ pub(super) fn probe_index_to_xyz(linear: usize, dims: [u32; 3]) -> (u32, u32, u3
     let y = rem / nx;
     let x = rem - y * nx;
     (x as u32, y as u32, z as u32)
-}
-
-fn probe_position(linear: usize, dims: [u32; 3], origin: DVec3, spacing: f32) -> DVec3 {
-    let (x, y, z) = probe_index_to_xyz(linear, dims);
-    DVec3::new(
-        origin.x + x as f64 * spacing as f64,
-        origin.y + y as f64 * spacing as f64,
-        origin.z + z as f64 * spacing as f64,
-    )
 }
 
 pub(super) fn probe_is_valid(tree: &BspTree, exterior: &HashSet<usize>, pos: DVec3) -> bool {

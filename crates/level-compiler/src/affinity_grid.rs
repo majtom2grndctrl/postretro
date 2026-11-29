@@ -10,7 +10,7 @@ use crate::light_namespaces::AnimatedBakedLights;
 use crate::map_data::{LightType, MapLight};
 use crate::partition::{BspTree, find_leaf_for_point};
 use crate::portals::Portal;
-use crate::sh_bake::spot_cone_parameters;
+use crate::sh_bake::{ProbeLattice, spot_cone_parameters};
 
 /// Edge length of an affinity cell, in base SH probes, per axis.
 ///
@@ -183,25 +183,19 @@ pub fn decompose_affinity_for_lights_with_policies(
         policies.len(),
         "every affinity light needs one reach policy"
     );
-    let (base_min, base_max) = world_aabb(inputs.geometry_vertices);
-    let base_dims = grid_dimensions(base_min, base_max, inputs.probe_spacing);
-    let affinity_dims = [
-        base_dims[0].div_ceil(AFFINITY_FACTOR).max(1),
-        base_dims[1].div_ceil(AFFINITY_FACTOR).max(1),
-        base_dims[2].div_ceil(AFFINITY_FACTOR).max(1),
-    ];
-
-    // No geometry → no base grid → no affinity cells. Return aligned-but-empty.
-    if !base_min.x.is_finite() {
+    // The base grid's span of the world lattice, resolved from the same
+    // vertices and spacing as `sh_bake::probe_lattice`, so every affinity
+    // cell groups real base probes and stays put when the bounds grow.
+    let Some(lattice) =
+        ProbeLattice::covering_vertices(inputs.geometry_vertices, inputs.probe_spacing)
+    else {
+        // No geometry → no base grid → no affinity cells. Return aligned-but-empty.
         return AffinityDecomposition {
-            affinity_dims,
+            affinity_dims: [1, 1, 1],
             per_light_cells: vec![Vec::new(); lights.len()],
         };
-    }
-
-    // One affinity cell spans AFFINITY_FACTOR base probes; base probes are
-    // `probe_spacing` apart, so an affinity cell is this many meters per axis.
-    let affinity_cell_meters = inputs.probe_spacing.max(1.0e-4) as f64 * AFFINITY_FACTOR as f64;
+    };
+    let affinity_dims = lattice.affinity_dims();
 
     // Portal adjacency graph, shared with chunk_light_list_bake.
     let adjacency = portal_adjacency(inputs.portals);
@@ -217,9 +211,7 @@ pub fn decompose_affinity_for_lights_with_policies(
             cells_for_light(
                 light,
                 world_aabb_d,
-                base_min,
-                affinity_dims,
-                affinity_cell_meters,
+                &lattice,
                 inputs,
                 reachable.as_ref(),
                 policy,
@@ -312,25 +304,22 @@ pub(crate) fn light_portal_reach(
 // ---------------------------------------------------------------------------
 // Cell decomposition
 
-#[allow(clippy::too_many_arguments)]
 fn cells_for_light(
     light: &MapLight,
     world_aabb_d: (DVec3, DVec3),
-    base_min: DVec3,
-    affinity_dims: [u32; 3],
-    affinity_cell_meters: f64,
+    lattice: &ProbeLattice,
     inputs: &AffinityReachInputs<'_>,
     reachable: Option<&HashSet<usize>>,
     policy: AffinityReachPolicy,
 ) -> Vec<u32> {
     let (light_min, light_max) = light_aabb(light, world_aabb_d);
+    let affinity_dims = lattice.affinity_dims();
+    let affinity_cell_meters = lattice.affinity_cell_meters();
 
-    // Translate the light AABB into affinity-cell index ranges, clamped to the
-    // grid. A cell `c` on an axis spans `[base_min + c*cell, base_min +
-    // (c+1)*cell]`; the light AABB overlaps cells `floor((lo-base_min)/cell)`
-    // through `floor((hi-base_min)/cell)`.
-    let lo = cell_range(light_min, base_min, affinity_cell_meters, affinity_dims);
-    let hi = cell_range(light_max, base_min, affinity_cell_meters, affinity_dims);
+    // The affinity cells the light AABB overlaps, clamped to the grid. Each
+    // cell spans `[min, min + cell]` from its world-lattice corner.
+    let lo = lattice.affinity_cell_clamped(light_min);
+    let hi = lattice.affinity_cell_clamped(light_max);
 
     let mut cells = Vec::new();
     let mut canonical = None;
@@ -343,12 +332,9 @@ fn cells_for_light(
                 // bypassed (cell kept) when reachable is None, or when the
                 // cell centroid lands in a solid/exterior/out-of-range leaf —
                 // exactly the bypass chunk_light_list_bake applies per chunk.
+                let cell_min = lattice.affinity_cell_min([x as u32, y as u32, z as u32]);
                 if let Some(set) = reachable {
-                    let centroid = DVec3::new(
-                        base_min.x + (x as f64 + 0.5) * affinity_cell_meters,
-                        base_min.y + (y as f64 + 0.5) * affinity_cell_meters,
-                        base_min.z + (z as f64 + 0.5) * affinity_cell_meters,
-                    );
+                    let centroid = cell_min + DVec3::splat(0.5 * affinity_cell_meters);
                     let leaf = find_leaf_for_point(inputs.tree, centroid);
                     let bypass = leaf >= inputs.tree.leaves.len()
                         || inputs.tree.leaves[leaf].is_solid
@@ -362,11 +348,6 @@ fn cells_for_light(
                     canonical = Some(cell);
                 }
                 if policy.cone_cull_spots {
-                    let cell_min = DVec3::new(
-                        base_min.x + x as f64 * affinity_cell_meters,
-                        base_min.y + y as f64 * affinity_cell_meters,
-                        base_min.z + z as f64 * affinity_cell_meters,
-                    );
                     let cell_max = cell_min + DVec3::splat(affinity_cell_meters);
                     if !direct_light_may_reach_cell(light, cell_min, cell_max) {
                         continue;
@@ -475,23 +456,6 @@ fn direct_light_may_reach_cell(light: &MapLight, cell_min: DVec3, cell_max: DVec
     center_angle <= outer_angle + angular_radius + CONE_BOUNDARY_TOLERANCE_RADIANS
 }
 
-/// Clamp a world coordinate to an inclusive affinity-cell index per axis.
-fn cell_range(p: DVec3, base_min: DVec3, cell_meters: f64, dims: [u32; 3]) -> [usize; 3] {
-    let idx = |v: f64, lo: f64, n: u32| -> usize {
-        let c = ((v - lo) / cell_meters).floor();
-        if c < 0.0 {
-            0
-        } else {
-            (c as usize).min(n as usize - 1)
-        }
-    };
-    [
-        idx(p.x, base_min.x, dims[0]),
-        idx(p.y, base_min.y, dims[1]),
-        idx(p.z, base_min.z, dims[2]),
-    ]
-}
-
 // ---------------------------------------------------------------------------
 // Shared geometry helpers — mirror delta_sh_bake / sh_bake so the affinity grid
 // lines up with the base SH volume and the per-light delta AABBs.
@@ -541,18 +505,6 @@ fn world_aabb_for_directional(vertices: &[[f32; 3]]) -> (DVec3, DVec3) {
         return (DVec3::splat(-r), DVec3::splat(r));
     }
     (min, max)
-}
-
-/// Base SH grid dims — identical to `sh_bake::grid::grid_dimensions` so the affinity
-/// grid is derived from the same probe count the base volume bakes.
-fn grid_dimensions(min: DVec3, max: DVec3, spacing: f32) -> [u32; 3] {
-    let extents = (max - min).max(DVec3::splat(0.0));
-    let spacing = spacing.max(1.0e-4) as f64;
-    [
-        ((extents.x / spacing).ceil() as u32 + 1).max(1),
-        ((extents.y / spacing).ceil() as u32 + 1).max(1),
-        ((extents.z / spacing).ceil() as u32 + 1).max(1),
-    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -682,25 +634,34 @@ mod tests {
         }
     }
 
-    // A 16m cube of world geometry: vertices span [-8, 8] on every axis.
+    /// Where 1 m lattice coordinate `g` sits on one axis, read from the
+    /// lattice so these tests hold at any phase.
+    fn at(g: i32) -> f64 {
+        ProbeLattice::span([0; 3], [1; 3], 1.0)
+            .position_of(crate::sh_bake::ProbeLatticeCoord([g; 3]))
+            .x
+    }
+
+    // A 16 m cube of world geometry from lattice probe -8 to probe 8 on every
+    // axis: 17 base probes, the first on a snap cell, so cells start at -8.
     fn cube_vertices() -> Vec<[f32; 3]> {
-        let s = 8.0;
+        let (lo, hi) = (at(-8) as f32, at(8) as f32);
         vec![
-            [-s, -s, -s],
-            [s, -s, -s],
-            [s, s, -s],
-            [-s, s, -s],
-            [-s, -s, s],
-            [s, -s, s],
-            [s, s, s],
-            [-s, s, s],
+            [lo, lo, lo],
+            [hi, lo, lo],
+            [hi, hi, lo],
+            [lo, hi, lo],
+            [lo, lo, hi],
+            [hi, lo, hi],
+            [hi, hi, hi],
+            [lo, hi, hi],
         ]
     }
 
     #[test]
     fn affinity_dims_is_base_dims_div_ceil_four() {
-        // World AABB [-8,8] = 16m extent. At 1m spacing base dims = ceil(16/1)+1
-        // = 17 per axis. ceil(17/4) = 5 per axis.
+        // World AABB from probe -8 to probe 8: 17 base probes per axis at 1 m
+        // spacing. ceil(17/4) = 5 per axis.
         let verts = cube_vertices();
         let lights: Vec<MapLight> = Vec::new();
         let envelope = AnimatedBakedLights::from_lights(&lights);
@@ -756,9 +717,9 @@ mod tests {
             assert!(c < total, "cell index {c} out of range");
         }
 
-        // Affinity cell = 4 base probes = 4m. base_min = (-8,-8,-8). The light
-        // AABB [-2.5, 2.5] spans cells floor((-2.5+8)/4)=1 .. floor((2.5+8)/4)=2
-        // on each axis → a 2×2×2 block = 8 cells.
+        // Affinity cell = 4 base probes = 4m, the first starting at probe -8.
+        // The light AABB [-2.5, 2.5] spans cells 1 (probes -4..-1) and 2
+        // (probes 0..3) on each axis → a 2×2×2 block = 8 cells.
         assert_eq!(cells.len(), 8);
         let nx = result.affinity_dims[0] as u32;
         let ny = result.affinity_dims[1] as u32;
@@ -822,7 +783,7 @@ mod tests {
 
         // No cell may have a centroid with x >= 0 (that lands in unreachable
         // leaf 1). cell centroid x = base_min.x + (cx+0.5)*4.
-        let base_min_x = -8.0_f64;
+        let base_min_x = at(-8);
         let cell_m = 4.0_f64;
         let nx = result.affinity_dims[0] as u32;
         let ny = result.affinity_dims[1] as u32;

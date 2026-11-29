@@ -36,7 +36,7 @@ pub(crate) fn fold_occluding_geometry(hasher: &mut Hasher, geometry: &GeometryRe
 /// The SH probe grid every probe-point bake reads: origin, per-axis count
 /// and cell size, each probe's position and its validity.
 pub(crate) fn fold_probe_grid_layout(hasher: &mut Hasher, layout: &ProbeGridLayout) {
-    for component in layout.world_min.to_array() {
+    for component in layout.origin.to_array() {
         hasher.update(&component.to_bits().to_le_bytes());
     }
     for (count, size) in layout.dims.iter().zip(&layout.cell_size) {

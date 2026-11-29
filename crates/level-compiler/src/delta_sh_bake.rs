@@ -61,7 +61,7 @@ use crate::partition::BspTree;
 use crate::portals::Portal;
 use crate::sh_bake::{
     BounceVisibility, RaytracingCtx, bake_probe_indirect_rgb, pack_octahedral_irradiance_tile,
-    probe_is_valid_pub,
+    probe_is_valid_pub, probe_lattice,
 };
 
 // The compiler-side affinity factor (cell geometry) and the format-side
@@ -88,7 +88,9 @@ pub(crate) const INDIRECT_DELTA_SH_STAGE_ID: &str = "indirect_delta_sh_subblock"
 
 /// Bump when the indirect-delta sub-block computation or its key inputs change.
 /// v5: indirect bounce reads keyed, per-texture diffuse means.
-pub(crate) const INDIRECT_DELTA_SH_STAGE_VERSION: u32 = 5;
+/// v6: the base grid anchors to the world lattice; the key's geometry hash
+/// fixes the origin, so the same geometry now bakes at other positions.
+pub(crate) const INDIRECT_DELTA_SH_STAGE_VERSION: u32 = 6;
 
 /// Inputs for the delta SH bake. Mirrors `sh_bake::ShBakeCtx` (same BVH,
 /// same geometry, same BSP tree) plus the animated-light envelope and the
@@ -170,7 +172,11 @@ pub(crate) fn bake_delta_sh_volumes_with_visibility(
 
     // Base SH grid origin/spacing — these MUST match `probe_grid_layout` so the
     // affinity cells (and thus the baked sub-blocks) land on real base probes.
-    let base_origin = world_aabb_min(inputs);
+    // The origin is a world-lattice point, so `origin + n × spacing` below is
+    // the base probe's own exact position.
+    let base_origin = probe_lattice(inputs.geometry, probe_spacing)
+        .expect("the geometry was checked non-empty above")
+        .origin();
 
     // Affinity decomposition: per-light affinity-cell lists + grid dims. Shares
     // the same world AABB / spacing as the base grid (the `geometry_vertices`
@@ -542,23 +548,6 @@ fn vertex_positions(inputs: &DeltaBakeInputs<'_>) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// Base SH grid origin = geometry vertex AABB min. Identical to
-/// `sh_bake::grid::world_aabb`'s min so sub-blocks are coincident with base probes.
-/// Returns the origin alone; an empty-geometry origin is unused (the empty-light
-/// guard already returned `None` only when there ARE animated lights, but a map
-/// with animated lights and no geometry yields a degenerate but valid section).
-fn world_aabb_min(inputs: &DeltaBakeInputs<'_>) -> DVec3 {
-    let mut min = DVec3::splat(f64::INFINITY);
-    for v in &inputs.geometry.geometry.vertices {
-        min = min.min(DVec3::new(
-            v.position[0] as f64,
-            v.position[1] as f64,
-            v.position[2] as f64,
-        ));
-    }
-    if !min.x.is_finite() { DVec3::ZERO } else { min }
-}
-
 /// Substitute world AABB used as the directional-light influence volume — the
 /// extracted geometry's vertex bounds, matching `affinity_grid`. Falls back to a
 /// small box around the origin when the geometry is empty (test fixtures).
@@ -748,16 +737,17 @@ mod tests {
     /// would double-count.
     #[test]
     fn subblock_stores_indirect_only_not_direct_plus_indirect() {
-        // Light on a base-probe position inside cell 0's block, with cube
-        // geometry so there is a real bounce to register. base_origin =
-        // (-8,-8,-8), spacing 1 → probe (1,1,1) is at (-7,-7,-7); cell 0 covers
-        // global probes 0..3 per axis, so (1,1,1) is local lx=ly=lz=1 →
-        // local = 1 + 1*4 + 1*16 = 21.
+        // Light on a base-probe position inside cell (1,1,1)'s block, with
+        // cube geometry so there is a real bounce to register. Grid probe 5
+        // per axis lies inside the cube; cell 1 covers grid probes 4..7, so it
+        // is local lx=ly=lz=1 → local = 1 + 1*4 + 1*16 = 21.
         let geo = cube_geometry();
+        let lattice = probe_lattice(&geo, 1.0).expect("the cube has geometry");
+        let probe = crate::sh_bake::ProbeLatticeCoord(lattice.min_coord().map(|c| c + 5));
+        let light_pos = lattice.position_of(probe);
         let (bvh, prims, _) = build_bvh(&geo).unwrap();
         let tree = tree_all_empty();
         let exterior: HashSet<usize> = HashSet::new();
-        let light_pos = DVec3::new(-7.0, -7.0, -7.0);
         let mut authored_light = animated_point_light(light_pos, 1.5);
         authored_light.color = [0.25, 0.5, 0.75];
         authored_light.intensity = 3.0;
@@ -777,9 +767,10 @@ mod tests {
             bake_delta_sh_volumes(&inputs, &crate::sh_bake::ShConfig { probe_spacing: 1.0 })
                 .expect("expected a section");
 
-        // The CSR entry for cell 0 must exist (the light reaches it).
-        assert!(section.affinity_offsets[1] > section.affinity_offsets[0]);
-        let cell = 0usize;
+        // The CSR entry for cell (1,1,1) must exist (the light reaches it).
+        let [nx, ny, _] = section.affinity_dims.map(|d| d as usize);
+        let cell = 1 + nx + nx * ny;
+        assert!(section.affinity_offsets[cell + 1] > section.affinity_offsets[cell]);
         let entry = section.affinity_offsets[cell] as usize;
         let local = 21usize;
         let entry_base = section.affinity_offsets[..cell]
@@ -807,7 +798,7 @@ mod tests {
             primitives: &prims,
             geometry: &geo,
         };
-        let pos = Vec3::new(-7.0, -7.0, -7.0);
+        let pos = light_pos.as_vec3();
         let mut unit_light = lights[0].clone();
         unit_light.color = [1.0; 3];
         unit_light.intensity = 1.0;
@@ -1021,7 +1012,9 @@ mod tests {
                         axis,
                         cell,
                         section.affinity_dims,
-                        world_aabb_min(inputs),
+                        probe_lattice(inputs.geometry, 1.0)
+                            .expect("the fixture has geometry")
+                            .origin(),
                         1.0,
                         BounceVisibility::OneSample,
                     )

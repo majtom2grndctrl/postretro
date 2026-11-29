@@ -114,3 +114,43 @@ Options seen:
 2. **Diagnose the hallway area first**: find which sections and plane choices change there, and whether a narrower Decision-level rule would fix it. A fix would change a Decision, so the owner rules on it.
 3. **Re-weight `CROSS_SECTION_WEIGHT`**: the Decision allows it only when a standing row fails, and none did. It would be tuning to the target.
 4. **Do not land.**
+
+## Hallway diagnosis (owner asked, 2026-11-28)
+
+The rise is the cell-size cap meeting a new splitter order, not section counting going wrong. Probe: the shipped partition (prisms, doors, cap) of `stress-warren-hallway-inspection.map`, after and with sections uncounted.
+
+- The occluding sections in the hot area (x −20..60, z −80..0 m) are platform blocks and floor slabs of 2–5 members with a horizontal bounding face, not walls.
+- At the four top-rising poses the camera cell widens along x, for example −13.00..0.00 → −13.00..13.00 m at (−3.0, 3.1, −33.2), in 1.6 m and 6.5 m tall storeys.
+- Before, the region was bounded at x = 16.26 m. At 29.26 m it was wider than `CELL_SIZE_CAP_M` (26.0096 m, 1024 u), and the cap's grid line at x = 0 halved it. After, x = 16.26 m now crosses a counted section and pays a spanning unit, and the tier bounds the region at x = 13.00 m instead. −13.00..13.00 m is 1024 u, not wider than the cap, so the cap leaves it whole. Tier splits on x = 0 fall from 48 to 29.
+- The walk from those 26 m cells admits more portals: considered 284 → 418 and 417 → 543 at the two worst poses, drawn cells +3 to +11.
+- The map is built on a 512 u grid, so regions of exactly 1024 u are common. Whether a region gets halved depends on which wall plane bounds it first, and section counting changed that choice in this area.
+
+Reading: the score now treats the platforms as it would a one-brush platform. The walk cost comes from the cap leaving regions at exactly its width whole. The cap is source-gated by this brief (A9), so any change to it is a follow-up.
+
+## Showcase (manual rows, the owner's level outside this repo)
+
+Counts from the runtime-cells line, release binaries: before (bdb8991cf), after (this branch), and the prototype (dc434d3c2, `PR_EXP_COUNT=all`). *Experiment-era* is the level at its 2026-11-22 commit, the map the experiment cut, with the experiment's tex and geo copies. *Current* is the level at its 2026-11-28 commit; tex = `map merge-brushes` on it. The before binary reproduces the experiment's base exactly (5,244 / 13,693), and the prototype reproduces its `call` rows. Interior cells / runtime portals:
+
+| Cutting | Before | After (this change) | Prototype |
+|---|---|---|---|
+| Experiment-era base | 5,244 / 13,693 | 2,613 / 7,111 | 2,584 / 6,677 |
+| Experiment-era tex | 2,933 / 7,890 | 2,137 / 5,723 | 2,293 / 6,212 |
+| Experiment-era geo | 2,516 / 6,260 | 2,261 / 5,696 | 2,277 / 5,971 |
+| Current base | 5,226 / 13,628 | 2,637 / 7,062 | 2,341 / 6,157 |
+| Current tex | 2,695 / 7,006 | 2,078 / 5,453 | 2,203 / 5,976 |
+
+Spread across the experiment-era cuttings, most cells over fewest: before 2.08×, prototype 1.13×, this change 1.22× (base over geo 1.16×). This change leaves more cells than the prototype on as-authored cuttings and fewer on merged ones.
+
+Sweep of the current level as authored (Man2): fresh `--no-cache` bakes before and after at `--sh-probe-spacing 4.0 --lightmap-density 0.25`, `--baked-root` in the scratchpad; 1,752 poses recorded on the before bake. The harness loads a PRL compiled from a project outside the repo.
+
+| Showcase (1,752 poses) | Before | After | Change |
+|---|---|---|---|
+| Portal tests | 1,885,316 | 1,108,412 | −41.2% |
+| Accepted | 760,614 | 421,133 | −44.6% |
+| Drawn cells | 250,649 | 136,410 | −45.6% |
+| Drawn faces | 2,136,384 | 1,948,203 | −8.8% |
+| Frustum triangles | 3,071,721 | 2,625,448 | −14.5% |
+| Drawn lightmap texels | 532,538,880 | 562,134,192 | +5.6% |
+| SH clusters | 48,618 | 39,794 | −18.1% |
+
+Poses testing more portals: 227; fewer: 1,192; same: 333. Ray grid PASS (0 trips, 0 new misses; one culled-opening pose, with no ray that did not miss before). Bake gap PASS (0 deferred texels before and after).

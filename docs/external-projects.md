@@ -262,8 +262,9 @@ mechanism, and what to send a recipient.
 
 ## Upgrading the install
 
-Unpack the newer bundle and point at it — the engine assets come from there, so
-there is nothing to re-copy. Delete `baked/materials/` if the release notes say
-the material format changed; the next compile repopulates it. Your repository is otherwise untouched: it holds
-content and one small TOML file, and neither has a build machine's paths baked
-into it.
+Unpack the newer bundle and point at it — the engine assets come from there.
+Then take the Upgrading steps `docs/changelog.md` lists for each version since
+yours, such as copying the TrenchBroom game again, or deleting
+`baked/materials/` when the material format changed (the next compile
+repopulates it). Your repository is otherwise untouched: it holds content and one
+small TOML file, and neither has a build machine's paths baked into it.

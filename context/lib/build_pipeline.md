@@ -1199,7 +1199,9 @@ The ignore rules are the repository's: its `.gitignore` files and `.git/info/exc
 
 `.github/workflows/release.yml` publishes the SDK bundle. A `v<version>` tag builds every shipped platform and opens a **draft** GitHub Release that the owner publishes; a manual dispatch is a dry run that keeps the archives as workflow artifacts, labelled `v<version>-dev.<sha>`.
 
-**The tag is the workspace version.** Every crate inherits `[workspace.package] version`, and the workflow refuses a tag that is not `v` plus that version. Bump the version in `Cargo.toml` on main, then tag that commit.
+**The tag is the workspace version.** Every crate inherits `[workspace.package] version`, and the workflow refuses a tag that is not `v` plus that version. To release: rename `## Unreleased` in `docs/changelog.md` to `## <version> — <date>`, bump the version in `Cargo.toml` on main, then tag that commit.
+
+**Release notes are the changelog's section for the tag.** `docs/changelog.md` ships in every bundle, so the `docs/` rules above bind it. A merged change a game developer would notice adds a line under `## Unreleased`, with numbered Upgrading steps when an existing bundle or editor install needs action. The workflow publishes the `## <version>` section, up to the next `## ` heading, under a fixed download pointer, and refuses a tag whose section is missing or empty before anything builds. A dry run skips that check.
 
 **Each platform builds on its own runner and ships only what `sdk-check` passed.** The host-builds-for-host constraint above makes this a runner matrix: `macos-arm64` (`macos-15`), `macos-x64` (`macos-15-intel`), `windows-x64` (`windows-latest`). Each runs `cargo run -p xtask -- sdk-check` and archives the `dist/postretro-sdk` that check built and verified — `.tar.gz` on macOS, which keeps executable bits, `.zip` on Windows — as `postretro-sdk-<label>-<platform>`. The archive holds the fixed `postretro-sdk/` root. One failing platform blocks the Release.
 

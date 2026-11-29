@@ -635,12 +635,189 @@ fn pct(sorted: &[u32], p: f64) -> u32 {
     sorted[((sorted.len() - 1) as f64 * p).round() as usize]
 }
 
+/// How well a partition serves as the "what is nearby" substrate, measured
+/// at fixed world positions against the real id-51 and id-46 bakes.
+#[allow(clippy::too_many_arguments)]
+fn substrate(
+    out: &Path,
+    map: &str,
+    label: &str,
+    world: &LevelWorld,
+    cells: &CellsSection,
+    portals: &PortalsSection,
+    locator: &CellLocatorSection,
+    cell_tree: &crate::partition::BspTree,
+    compiler_portals: &[crate::portals::Portal],
+    poses: &[Pose],
+    cell_sample_counts: &[u32],
+) -> anyhow::Result<()> {
+    use postretro_level_format::cell_visibility::CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE as FP;
+    let control = crate::bake_control::BakeControl::unrestricted();
+    let started = Instant::now();
+    let residency = crate::cell_residency_bake::cell_residency_set_bake_cached(
+        cells, portals, locator, None, None, &control,
+    )?;
+    let residency_secs = started.elapsed().as_secs_f64();
+    let started = Instant::now();
+    let vis = crate::cell_visibility_bake::cell_visibility_bake(cell_tree, compiler_portals, &control)?;
+    let vis_secs = started.elapsed().as_secs_f64();
+
+    // Fixed positions: one per pose column and floor, thinned to at most 700.
+    let mut eyes: Vec<Vec3> = poses.iter().step_by(4).map(|p| p.eye).collect();
+    let stride = eyes.len().div_ceil(700).max(1);
+    eyes = eyes.into_iter().step_by(stride).collect();
+    let n_cells = world.cells.len();
+    let at: Vec<usize> = eyes.iter().map(|&p| world.locate_cell(p)).collect();
+    let ok = |c: usize| {
+        world
+            .cells
+            .get(c)
+            .is_some_and(|cell| !cell.is_solid && !cell.is_exterior)
+    };
+
+    // Cell sizes.
+    let mut extents: Vec<f32> = world
+        .cells
+        .iter()
+        .filter(|c| !c.is_solid && !c.is_exterior)
+        .map(|c| (c.bounds_max.x - c.bounds_min.x).max(c.bounds_max.z - c.bounds_min.z))
+        .collect();
+    extents.sort_by(f32::total_cmp);
+    let ext = |p: f64| extents.get(((extents.len().max(1) - 1) as f64 * p).round() as usize).copied().unwrap_or(0.0);
+    let over_cap = extents.iter().filter(|&&e| e > 26.02).count();
+
+    // Pairwise line of sight between the fixed positions.
+    let n = eyes.len();
+    let mut los = vec![false; n * n];
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let clear = segment_clear(world, eyes[i], eyes[j]);
+            los[i * n + j] = clear;
+            los[j * n + i] = clear;
+        }
+    }
+
+    // Same-cell coherence: of position pairs sharing a cell, the share in
+    // line of sight.
+    let (mut same_pairs, mut same_clear) = (0u64, 0u64);
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if at[i] == at[j] && ok(at[i]) {
+                same_pairs += 1;
+                same_clear += los[i * n + j] as u64;
+            }
+        }
+    }
+
+    // Id 51: the nearby set of each position's cell at three leads.
+    let leads = [0u32, 16 * FP, 32 * FP];
+    let mut near_pos = [0u64; 3];
+    let mut near_surface = [0u64; 3];
+    let (mut vis_pairs, mut vis_missed) = (0u64, 0u64);
+    let mut entries_total = 0usize;
+    if let Some(residency) = &residency {
+        entries_total = residency.entries.len();
+        let mut lead_of = vec![u32::MAX; n_cells];
+        for i in 0..n {
+            if !ok(at[i]) {
+                continue;
+            }
+            let set = residency.entries_for(at[i]);
+            for e in set {
+                lead_of[e.cell_id as usize] = e.lead;
+            }
+            for (k, &lead) in leads.iter().enumerate() {
+                for e in set.iter().filter(|e| e.lead <= lead) {
+                    near_surface[k] += cell_sample_counts[e.cell_id as usize] as u64;
+                }
+            }
+            for j in 0..n {
+                if j == i || !ok(at[j]) {
+                    continue;
+                }
+                let lead = lead_of[at[j]];
+                for (k, &limit) in leads.iter().enumerate() {
+                    near_pos[k] += (lead <= limit) as u64;
+                }
+                if los[i * n + j] {
+                    vis_pairs += 1;
+                    vis_missed += (lead != 0) as u64;
+                }
+            }
+            for e in set {
+                lead_of[e.cell_id as usize] = u32::MAX;
+            }
+        }
+    }
+
+    // Id 46: graded coverage of position pairs within 30 m.
+    let graded: std::collections::HashSet<(u32, u32)> = vis
+        .coupled_pairs
+        .iter()
+        .map(|p| (p.cell_a.min(p.cell_b), p.cell_a.max(p.cell_b)))
+        .collect();
+    let mut horizon = vec![0u32; n_cells];
+    for p in &vis.coupled_pairs {
+        for c in [p.cell_a, p.cell_b] {
+            horizon[c as usize] = horizon[c as usize].max(p.distance);
+        }
+    }
+    let (mut near30, mut near30_graded, mut near30_blocked, mut near30_blocked_graded) =
+        (0u64, 0u64, 0u64, 0u64);
+    let mut horizon_sum = 0f64;
+    let mut placed = 0u64;
+    for i in 0..n {
+        if !ok(at[i]) {
+            continue;
+        }
+        placed += 1;
+        horizon_sum += horizon[at[i]] as f64 / FP as f64;
+        for j in (i + 1)..n {
+            if !ok(at[j]) || eyes[i].distance(eyes[j]) > 30.0 {
+                continue;
+            }
+            let (a, b) = (at[i] as u32, at[j] as u32);
+            let has = a == b || graded.contains(&(a.min(b), a.max(b)));
+            near30 += 1;
+            near30_graded += has as u64;
+            if !los[i * n + j] {
+                near30_blocked += 1;
+                near30_blocked_graded += has as u64;
+            }
+        }
+    }
+
+    let line = format!(
+        "{map}\t{label}\t{n}\t{placed}\t{:.2}\t{:.2}\t{:.2}\t{over_cap}\t{same_pairs}\t{same_clear}\t{}\t{}\t{}\t{}\t{}\t{}\t{vis_pairs}\t{vis_missed}\t{entries_total}\t{residency_secs:.2}\t{}\t{vis_secs:.2}\t{near30}\t{near30_graded}\t{near30_blocked}\t{near30_blocked_graded}\t{:.2}\n",
+        ext(0.5),
+        ext(0.95),
+        ext(1.0),
+        near_pos[0],
+        near_pos[1],
+        near_pos[2],
+        near_surface[0],
+        near_surface[1],
+        near_surface[2],
+        vis.coupled_pairs.len(),
+        horizon_sum / placed.max(1) as f64,
+    );
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(out.join("substrate.tsv"))?;
+    f.write_all(line.as_bytes())?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     input: &Path,
     cells: &CellsSection,
     portals: &PortalsSection,
     locator: &CellLocatorSection,
     geo: &GeometryResult,
+    cell_tree: &crate::partition::BspTree,
+    compiler_portals: &[crate::portals::Portal],
 ) -> anyhow::Result<()> {
     let out = out_dir().expect("enabled");
     std::fs::create_dir_all(&out)?;
@@ -897,6 +1074,22 @@ pub(crate) fn run(
         .open(out.join("summary.tsv"))?;
     f.write_all(line.as_bytes())?;
     eprintln!("[EXP] tier nodes by rank: {}", crate::partition::exp_rank_summary());
+    if std::env::var_os("PR_EXP_SUBSTRATE").is_some() && merge_note == "-" {
+        let counts: Vec<u32> = cell_samples.iter().map(|list| list.len() as u32).collect();
+        substrate(
+            &out,
+            &map,
+            &label,
+            &world,
+            cells,
+            portals,
+            locator,
+            cell_tree,
+            compiler_portals,
+            &poses,
+            &counts,
+        )?;
+    }
     eprintln!(
         "[EXP] {map} {label}: interior cells {interior_cells}, portals {portal_count}, poses {} \
          (skipped {skipped}), tests sum {sum_tests} mean {:.1} p95 {} max {}, over 5k {trips5k}, \

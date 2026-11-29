@@ -437,7 +437,15 @@ fn run_after_parsing(
             &runtime.cells.exterior_cells,
         )?;
         let exp_locator = pack::encode_cell_locator(&runtime.cells.tree)?;
-        crate::exp_sweep::run(&args.input, &exp_cells, &exp_portals, &exp_locator, &geo_result)?;
+        crate::exp_sweep::run(
+            &args.input,
+            &exp_cells,
+            &exp_portals,
+            &exp_locator,
+            &geo_result,
+            &runtime.cells.tree,
+            &runtime.portals,
+        )?;
         std::process::exit(0);
     }
     let carried_lights_by_mover = kinematic_geometry::member_lights_by_mover(

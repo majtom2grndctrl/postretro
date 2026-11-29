@@ -41,18 +41,18 @@ Raised by the owner: the portal walk costs too much CPU on first-game levels, an
 
 ### Automated
 
-Fixtures build as the predecessor's classification rows do. The hall fixture is a sealed hall several caps long, wider than the width limit, holding free-standing occluders in some grid blocks and none in others.
+Fixtures build as the predecessor's classification rows do. The hall fixture is a sealed hall a whole number of caps long and wide, inner faces on grid lines, wider than the width limit. It holds free-standing occluders clear of the grid lines in some of the blocks grid first leaves, and none, nor any occluder's shadow, in others. Pins: `research.md` §Pins.
 
 Cell grid:
 - [ ] *Guard:* every Quake map resolves a pitch of 1024 units, and with this phase alone every map in the measured set compiles to the cells and portals it does today.
 - [ ] A front end with a grid step exactly at the ceiling takes that step; one whose steps fall just over and well under the ceiling takes the lower.
-- [ ] A canonical map with no pitch splits on whole multiples of the ceiling. A pitch over the ceiling, zero or negative fails the build and names the pitch.
-- [ ] The hall fixture built with half the pitch has its grid lines at half the spacing, no interior cell wider than that pitch, and the width limit at half the distance.
+- [ ] A canonical map with no pitch splits on whole multiples of the ceiling, and one whose pitch equals the ceiling compiles. A pitch over the ceiling, zero, negative or not a number fails the build and names the pitch.
+- [ ] The hall fixture built with half the pitch has its grid lines at half the spacing, an end piece a third of that pitch wide cut off as a cell of its own, no interior cell wider than that pitch, and the width limit at half the distance (P11).
 
 Grid first:
-- [ ] In the hall, two points in a block that holds no occluder, with clear space between them, share a cell. The plan of record shows this failing on the pre-change build.
+- [ ] In the hall, two points in one grid square of a block that no occluder or shadow reaches, with clear space between them, share a cell. The plan of record shows this failing on the pre-change build (P10).
 - [ ] In the hall, points on opposite sides of each occluding wall locate to different cells, and no interior cell is wider than the cap.
-- [ ] *Guard:* a fixture under the width limit, and one over it whose grid lines run through rooms and walls so their slices fall under the open share, compile to the cells and portals recorded from the pre-change build.
+- [ ] *Guard:* with grid first alone, a fixture under the width limit, and one over it whose grid lines run through rooms and walls so their slices fall under the open share, compile to the cells and portals recorded from the pre-change build.
 
 Section counting:
 - [ ] The cut-wall, windowed-facade, L, wall-sides, brush-order, all-alone and exempt-pillar rows of attempt 1 pass (`build-attempt.md` §AC-to-proof, A1–A7).
@@ -63,11 +63,17 @@ Collapse:
 - [ ] Points on opposite sides of an occluding wall, of a wall with a doorway in it, and above and below the top of a wall too tall to see over stay in different cells.
 - [ ] A closed door seals its doorway, and removing a door between two rooms leaves a third room's cells and portals unchanged.
 - [ ] No cell's open space is wider than the cap unless it was before the pass.
-- [ ] Reordering a fixture's brushes, or compiling it twice, changes no cell and no portal.
+- [ ] Two points either side of a tier split inside one grid square, its open space reaching both of the square's grid lines and nothing between them, share a cell; a split whose sides' open space together spans just over a pitch is kept (P3).
+- [ ] Every door plane is still a tier split after the pass, including an edge plane with a solid jamb on one side. The plan of record shows the study's collapse undoing it (P4).
+- [ ] Two stacked tier splits through open floor, with nothing between any of their sides, are both undone: once the lower is undone, its parent is judged and undone too (P5).
+- [ ] A split whose sampled pairs see each other in exactly the named share is undone, and with one pair fewer it is kept (P6).
+- [ ] The hall fixture built with half the pitch has, after the pass, no interior cell wider than that pitch (P11).
+- [ ] Reordering the brushes of a fixture that holds a split near the named share, which changes the tree beneath its tier, or compiling it twice, changes no cell and no portal (P7).
+- [ ] A fixture with a door and one without, compiled at once on two threads, each give the cells and portals they give alone (P8).
 
 Whole change:
 - [ ] *Guard:* every Automated row of `done/occluder-first-partition` that passes today still passes with its assertions unedited. A literal count or byte pin may be re-recorded, and a test that reads tier leaves beside cells may read the collapsed tier; the plan of record lists each with both values.
-- [ ] *Guard, source gate:* everything the placement Decision names is unchanged from the read-at commit, no map key reaches the tier, and no environment switch reaches the partition.
+- [ ] *Guard, source gate:* everything the placement Decision names, and the id-51 lattice, dilation and leads and the id-46 fanout, is unchanged from the read-at commit. No map key reaches the tier, and no environment switch reaches the partition or the collapse.
 
 ### Measured
 

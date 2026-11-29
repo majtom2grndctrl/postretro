@@ -416,6 +416,17 @@ impl OccluderClassification {
         roles
     }
 
+    /// Each occluding section's in-slab members, the units the occluder
+    /// tier's score counts beside the brushes that occlude alone.
+    pub fn occluding_sections(&self) -> Vec<&[usize]> {
+        self.clusters
+            .iter()
+            .flat_map(|cluster| &cluster.sections)
+            .filter(|section| section.occludes)
+            .map(|section| section.members.as_slice())
+            .collect()
+    }
+
     /// One flag per brush: true when any of its planes split inside the
     /// occluder tier. A member of an occluding section none of whose planes
     /// bounds the section's box splits only beneath it, as an exempt brush.

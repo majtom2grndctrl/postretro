@@ -7,7 +7,12 @@ use thiserror::Error;
 
 use super::bounce::later_bounce_buffer_bytes;
 use super::layer::{layer_bytes, layer_transient_bytes};
+use super::layer_diff::LayerLocality;
 use super::layer_set::{LAYERS_IN_FLIGHT, PlannedLayer};
+use super::light_reach::{
+    PATCH_KEY_BUILD_BYTES_PER_FACE, PATCH_KEY_BYTES_PER_PATCH, REACH_BOUND_BYTES_PER_FACE,
+    reach_triangle_bounds,
+};
 use super::patches::{PatchCountExceeded, PatchSet, Side};
 use super::reach::{PatchReachIndex, REACH_INDEX_BYTES_PER_PATCH};
 use crate::geometry::GeometryResult;
@@ -379,11 +384,13 @@ pub(crate) fn plan_sh_base(
     );
     let patches = PatchSet::try_build(geometry)?;
     let light_reach = PatchReachIndex::new(patches.patches()).counts_in_reach(static_lights);
+    let light_reach_triangles = reach_triangle_bounds(geometry, static_lights);
     let projection = project(
         ProjectionInputs {
             patches: &patches,
             patch_build_bytes: patches.build_peak_bytes(geometry),
             light_reach: &light_reach,
+            light_reach_triangles: &light_reach_triangles,
             animation_table_bytes,
             probe_dims: probe_grid_dims(geometry, probe_spacing),
             bounce_fill,
@@ -420,6 +427,8 @@ struct ProjectionInputs<'a> {
     /// [`PatchSet::build_peak_bytes`]; `None` on overflow.
     patch_build_bytes: Option<u64>,
     light_reach: &'a [u64],
+    /// Index-parallel to `light_reach`: each light's reach-triangle bound.
+    light_reach_triangles: &'a [u64],
     animation_table_bytes: u64,
     probe_dims: [u32; 3],
     bounce_fill: f32,
@@ -445,15 +454,31 @@ fn project(
 
     let mut layer_total = 0u64;
     let mut transients = Vec::with_capacity(inputs.light_reach.len());
-    for &reach in inputs.light_reach {
+    assert_eq!(
+        inputs.light_reach.len(),
+        inputs.light_reach_triangles.len(),
+        "one triangle bound per static light"
+    );
+    for (&reach, &triangles) in inputs.light_reach.iter().zip(inputs.light_reach_triangles) {
         layer_total = layer_bytes(reach)
             .and_then(|bytes| layer_total.checked_add(bytes))
             .ok_or_else(|| overflow("patch layer projection"))?;
         transients.push(
-            layer_transient_bytes(reach)
+            layer_transient_bytes(reach, triangles)
                 .ok_or_else(|| overflow("patch layer scratch projection"))?,
         );
     }
+    // A cached bake keys its layers by patch digest and stable rank, built
+    // once beside the faces in stable order.
+    let faces = patches.face_count() as u64;
+    let patch_keys = patch_count
+        .checked_mul(PATCH_KEY_BYTES_PER_PATCH)
+        .and_then(|keys| keys.checked_add(faces.checked_mul(PATCH_KEY_BUILD_BYTES_PER_FACE)?))
+        .ok_or_else(|| overflow("patch key projection"))?;
+    // The gate's reach-triangle bound holds one box and count per face.
+    let reach_bounds = faces
+        .checked_mul(REACH_BOUND_BYTES_PER_FACE)
+        .ok_or_else(|| overflow("reach triangle bound projection"))?;
     let layer_transient_total = in_flight_scratch(transients, LAYERS_IN_FLIGHT)
         .ok_or_else(|| overflow("patch layer scratch projection"))?;
     let sum_bytes = patch_count
@@ -479,9 +504,19 @@ fn project(
     // Per static light: its reference in the stage's and the gather's light
     // lists, its reach count, and its plan entry with the plan's build
     // scratch.
+    // Also its reach-triangle bound and, once its layer resolves, its key
+    // input (listed in the volume's entry) and its locality row.
     let metadata = light_count
-        .checked_mul((3 * size_of::<u64>() + 2 * size_of::<PlannedLayer>()) as u64)
+        .checked_mul(
+            (4 * size_of::<u64>()
+                + 2 * size_of::<PlannedLayer>()
+                + size_of::<[u8; 32]>()
+                + size_of::<LayerLocality>()) as u64,
+        )
         .ok_or_else(|| overflow("per-light metadata projection"))?;
+    let layer_list = light_count
+        .checked_mul(size_of::<[u8; 32]>() as u64)
+        .ok_or_else(|| overflow("volume layer list projection"))?;
     let tables = inputs.animation_table_bytes;
     // Resident from the plan to the end of the stage.
     let resident = sum("SH base resident projection", &[metadata, volume.layout])?;
@@ -492,7 +527,7 @@ fn project(
 
     let gate_phase_bytes = sum(
         "SH base gate projection",
-        &[patch_set_bytes, reach_index, metadata],
+        &[patch_set_bytes, reach_index.max(reach_bounds), metadata],
     )?
     .max(
         inputs
@@ -501,7 +536,13 @@ fn project(
     );
     let layer_phase_bytes = sum(
         "SH base layer phase projection",
-        &[patch_cache, reach_index, layer_total, layer_transient_total],
+        &[
+            patch_cache,
+            reach_index,
+            patch_keys,
+            layer_total,
+            layer_transient_total,
+        ],
     )?;
     let sum_phase_bytes = sum(
         "SH base sum phase projection",
@@ -533,11 +574,25 @@ fn project(
         .ok_or_else(|| overflow("SH volume entry projection"))?;
     let volume_entry_phase_bytes = sum(
         "SH volume entry write projection",
-        &[resident, volume.section, tables, encoded_buffer, tiles],
+        &[
+            resident,
+            volume.section,
+            tables,
+            encoded_buffer,
+            tiles,
+            layer_list,
+        ],
     )?
     .max(sum(
         "SH volume entry read projection",
-        &[patch_cache, volume.section, tables, volume.encoded, tiles],
+        &[
+            patch_cache,
+            volume.section,
+            tables,
+            volume.encoded,
+            tiles,
+            layer_list,
+        ],
     )?);
 
     let estimated_peak_bytes = [
@@ -609,6 +664,7 @@ mod tests {
                 patches,
                 patch_build_bytes: Some(0),
                 light_reach,
+                light_reach_triangles: &vec![0; light_reach.len()],
                 animation_table_bytes: 0,
                 probe_dims,
                 bounce_fill,

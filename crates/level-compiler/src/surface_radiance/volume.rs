@@ -26,7 +26,9 @@ pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// 5: the probe grid anchors to the world lattice and depth-tile ties break
 /// by lattice coordinate. Id 34's key reaches the bake-time record and the
 /// mover pose and absent-bounce memos, so they re-key too.
-pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 5;
+/// 6: the entry lists the key input of every layer it sums, so a hit marks
+/// them used without keying them again.
+pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 6;
 
 /// The key of the gathered volume: every input the sum, the later bounces
 /// and the probe gather read.
@@ -112,29 +114,33 @@ pub(crate) struct VolumeCache<'a> {
 }
 
 impl VolumeCache<'_> {
-    /// The cached volume over `layout`, without its animation tables, and
-    /// its depth tiles, or `None` on a miss. An entry that does not decode,
-    /// decodes to another grid, or names a tile no valid probe of `layout`
-    /// holds, is a miss. Runs outside any permit.
+    /// The cached volume over `layout`, without its animation tables, its
+    /// depth tiles, and the key input of each of the `layers` layers it
+    /// sums, in plan order; or `None` on a miss. An entry that does not
+    /// decode, decodes to another grid, names a tile no valid probe of
+    /// `layout` holds, or lists another layer count, is a miss. Runs
+    /// outside any permit.
     pub(crate) fn load(
         &self,
         layout: &ProbeGridLayout,
-    ) -> Option<(OctahedralShVolumeSection, ProbeDepthTiles)> {
+        layers: usize,
+    ) -> Option<(OctahedralShVolumeSection, ProbeDepthTiles, Vec<[u8; 32]>)> {
         note_cache_io();
         let loaded = self.cache.get(&self.key).and_then(|bytes| {
             #[cfg(test)]
             let _payload = crate::live_bytes::hold_vec("id-34 cache payload", &bytes);
-            let loaded = decode_entry(&bytes, layout);
+            let loaded = decode_entry(&bytes, layout, layers);
             // The decoded copies beside the raw payload; the stage holds
             // them once it returns.
             #[cfg(test)]
-            let _decoded = loaded.as_ref().map(|(section, tiles)| {
+            let _decoded = loaded.as_ref().map(|(section, tiles, inputs)| {
                 [
                     crate::live_bytes::hold(
                         "id-34 section",
                         crate::sh_bake::section_heap_bytes(section),
                     ),
                     crate::live_bytes::hold("probe depth tiles", tiles.heap_bytes()),
+                    crate::live_bytes::hold_vec("per-light metadata", inputs),
                 ]
             });
             if loaded.is_none() {
@@ -151,8 +157,14 @@ impl VolumeCache<'_> {
 
     /// Write the gathered volume with its animation tables left out, so a
     /// later build rebuilds them from its own light set, then its depth
-    /// tiles. Runs outside any permit.
-    pub(crate) fn store(&self, section: &mut OctahedralShVolumeSection, tiles: &ProbeDepthTiles) {
+    /// tiles, then the key input of each layer it summed (`layers`, in
+    /// plan order). Runs outside any permit.
+    pub(crate) fn store(
+        &self,
+        section: &mut OctahedralShVolumeSection,
+        tiles: &ProbeDepthTiles,
+        layers: &[[u8; 32]],
+    ) {
         note_cache_io();
         let descriptors = std::mem::take(&mut section.animation_descriptors);
         let slots = std::mem::take(&mut section.slot_for_map_light);
@@ -164,9 +176,9 @@ impl VolumeCache<'_> {
                     crate::live_bytes::hold_vec("id-34 encoded copy", &volume),
                     crate::live_bytes::hold_vec("probe depth tiles", &tile_bytes),
                 ];
-                let len = 8 + volume.len() + 8 + tile_bytes.len();
+                let len = 8 + volume.len() + 8 + 8 + tile_bytes.len() + 32 * layers.len();
                 self.cache.put_streamed(&self.key, len as u64, |writer| {
-                    write_entry(writer, &volume, tiles.dropped, &tile_bytes)
+                    write_entry(writer, &volume, tiles.dropped, &tile_bytes, layers)
                 });
             }
             Err(error) => log::warn!("[cache] sh_base_volume not cached: {error}"),
@@ -177,23 +189,31 @@ impl VolumeCache<'_> {
 }
 
 /// The entry: `u64` id-34 length, the id-34 bytes, `u64` dropped count,
-/// then the id-59 bytes to the end.
+/// `u64` id-59 length, the id-59 bytes, then each summed layer's 32-byte
+/// key input to the end.
 fn write_entry(
     writer: &mut dyn Write,
     volume: &[u8],
     dropped: u64,
     tiles: &[u8],
+    layers: &[[u8; 32]],
 ) -> std::io::Result<()> {
     writer.write_all(&(volume.len() as u64).to_le_bytes())?;
     writer.write_all(volume)?;
     writer.write_all(&dropped.to_le_bytes())?;
-    writer.write_all(tiles)
+    writer.write_all(&(tiles.len() as u64).to_le_bytes())?;
+    writer.write_all(tiles)?;
+    for input in layers {
+        writer.write_all(input)?;
+    }
+    Ok(())
 }
 
 fn decode_entry(
     bytes: &[u8],
     layout: &ProbeGridLayout,
-) -> Option<(OctahedralShVolumeSection, ProbeDepthTiles)> {
+    layers: usize,
+) -> Option<(OctahedralShVolumeSection, ProbeDepthTiles, Vec<[u8; 32]>)> {
     let read_u64 = |at: usize| {
         bytes
             .get(at..at + 8)
@@ -205,16 +225,25 @@ fn decode_entry(
         .ok()
         .filter(|section| fits(section, layout))?;
     let dropped = read_u64(volume_end)?;
-    let tiles = ProbeDepthTilesSection::from_bytes(bytes.get(volume_end + 8..)?).ok()?;
+    let tiles_len = usize::try_from(read_u64(volume_end + 8)?).ok()?;
+    let tiles_start = volume_end.checked_add(16)?;
+    let tiles_end = tiles_start.checked_add(tiles_len)?;
+    let tiles = ProbeDepthTilesSection::from_bytes(bytes.get(tiles_start..tiles_end)?).ok()?;
     tiles
         .validate_against_lattice(layout.dims, |probe| layout.validity[probe as usize] != 0)
         .ok()?;
+    let rest = bytes.get(tiles_end..)?;
+    if rest.len() != layers.checked_mul(32)? {
+        return None;
+    }
+    let inputs = rest.as_chunks::<32>().0.to_vec();
     Some((
         section,
         ProbeDepthTiles {
             section: tiles,
             dropped,
         },
+        inputs,
     ))
 }
 

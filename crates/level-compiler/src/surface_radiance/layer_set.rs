@@ -5,12 +5,21 @@ use std::sync::OnceLock;
 
 use rayon::prelude::*;
 
-use super::layer::{LayerKeys, LightDigest, SparseLayer, layer_progress_units, shade_light_layer};
+use super::layer::{
+    LayerKeys, LightDigest, SparseLayer, baseline_cap, baseline_entry_cap, layer_cache_key,
+    layer_progress_units, shade_light_layer,
+};
+use super::layer_diff::{
+    LayerBaseline, LayerLocality, LayerOutcome, PatchDirectLocality, WholeReason, shade_layer,
+};
+use super::layer_entry::{BaselineLayer, decode_baseline, decode_hit, entry_len, write_entry};
+use super::light_reach::{LightReach, PatchKeys};
 use super::patches::PatchSet;
 use super::reach::PatchReachIndex;
 use crate::bake_control::BakeControl;
-use crate::cache::StageCache;
+use crate::cache::{CacheKey, EntryIdentity, StageCache};
 use crate::map_data::MapLight;
+use crate::reach_geometry::{ChangedTriangles, extent};
 use crate::sh_bake::RaytracingCtx;
 use crate::texel_footprint::EmbeddedEmitters;
 
@@ -118,15 +127,22 @@ pub(crate) struct LayerCache<'a> {
 }
 
 impl LayerCache<'_> {
-    /// The cached layer, or `None` on a miss. An entry that does not decode
-    /// for this patch set is a miss and re-shades. Runs outside any permit.
-    fn load(&self, planned: &PlannedLayer, patch_count: usize) -> Option<SparseLayer> {
+    /// The cached layer under `key`, or `None` on a miss. An entry that does
+    /// not decode as this light's layer over `reach` is a miss and
+    /// re-shades. Runs outside any permit.
+    fn load(
+        &self,
+        key: &CacheKey,
+        identity: &EntryIdentity,
+        planned: &PlannedLayer,
+        reach: &LightReach,
+        patch_keys: &PatchKeys,
+    ) -> Option<SparseLayer> {
         note_cache_io();
-        let key = self.keys.key(planned.digest, planned.embedded);
-        let layer = self.cache.get(&key).and_then(|bytes| {
+        let layer = self.cache.get_identified(key, identity).and_then(|bytes| {
             #[cfg(test)]
             let _payload = crate::live_bytes::hold_vec("patch layer cache payload", &bytes);
-            let layer = SparseLayer::from_bytes(&bytes, patch_count);
+            let layer = decode_hit(&bytes, planned.digest, planned.embedded, reach, patch_keys);
             if layer.is_none() {
                 log::warn!("[cache] corrupt sh_patch_layer entry, re-shading");
             }
@@ -139,19 +155,63 @@ impl LayerCache<'_> {
         layer
     }
 
+    /// The nearest baseline filed under `identity`, decoded, when one serves
+    /// within the price of a layer over `reach`: at most
+    /// [`baseline_cap`] patches and triangles. Runs outside any permit.
+    fn baseline(
+        &self,
+        identity: &EntryIdentity,
+        planned: &PlannedLayer,
+        reach: &LightReach,
+    ) -> Option<BaselineLayer> {
+        let (patches, triangles) = (reach.stable.len() as u64, reach.triangles.len() as u64);
+        let found = self.cache.find_baseline_within(
+            identity,
+            baseline_entry_cap(patches, triangles),
+            |bytes| {
+                #[cfg(test)]
+                let _raw = crate::live_bytes::hold_vec("patch layer baseline payload", &bytes);
+                decode_baseline(
+                    &bytes,
+                    planned.digest,
+                    baseline_cap(patches) as usize,
+                    baseline_cap(triangles) as usize,
+                )
+            },
+        )?;
+        Some(found.value)
+    }
+
     /// Write a layer the moment it is shaded, before the sum, so a build
-    /// stopped later keeps it. Runs outside any permit.
-    fn store(&self, planned: &PlannedLayer, layer: &SparseLayer, patch_count: usize) {
+    /// stopped later keeps it, filed under its light's identity as the
+    /// baseline a later miss diffs against. Runs outside any permit.
+    #[allow(clippy::too_many_arguments)]
+    fn store(
+        &self,
+        key: &CacheKey,
+        identity: &EntryIdentity,
+        planned: &PlannedLayer,
+        reach: &LightReach,
+        patch_keys: &PatchKeys,
+        layer: &SparseLayer,
+    ) {
         note_cache_io();
-        let key = self.keys.key(planned.digest, planned.embedded);
+        let len = entry_len(reach, layer) as u64;
         #[cfg(test)]
         let _stream = crate::live_bytes::hold(
             "patch layer cache stream buffer",
-            StageCache::stream_buffer_bytes(layer.byte_len() as u64),
+            StageCache::stream_buffer_bytes(len),
         );
         self.cache
-            .put_streamed(&key, layer.byte_len() as u64, |out| {
-                layer.write_to(patch_count, out)
+            .put_streamed_identified(key, identity, len, |out| {
+                write_entry(
+                    out,
+                    planned.digest,
+                    planned.embedded,
+                    reach,
+                    patch_keys,
+                    layer,
+                )
             });
     }
 }
@@ -176,13 +236,24 @@ fn note_cache_io() {
 /// machine; enough to keep a desktop's workers busy between batches.
 pub(crate) const LAYERS_IN_FLIGHT: usize = 16;
 
+/// What resolving a plan's layers hands on.
+pub(crate) struct ResolvedLayers {
+    /// Index-parallel to the plan's layers.
+    pub(crate) layers: Vec<SparseLayer>,
+    /// Each layer's cache key input, in plan order, when the bake has a
+    /// cache: the gathered volume's entry lists them, so its hit marks the
+    /// layers used without keying them again. Empty without a cache.
+    pub(crate) inputs: Vec<[u8; 32]>,
+    pub(crate) locality: PatchDirectLocality,
+}
+
 /// Every planned layer, index-parallel to `plan.layers`: read from `cache`
 /// when it holds the layer, else shaded over the light's reach under
-/// governor permits and written back as soon as it finishes. Cache reads
-/// and writes take no permit. Layers resolve in parallel, at most
-/// [`LAYERS_IN_FLIGHT`] at once; each is a pure function of its keyed
-/// inputs, so the result does not depend on worker count, batching,
-/// completion order or cache state.
+/// governor permits, against the light's nearest baseline when one serves,
+/// and written back as soon as it finishes. Cache reads and writes take no
+/// permit. Layers resolve in parallel, at most [`LAYERS_IN_FLIGHT`] at
+/// once; each is a pure function of its keyed inputs, so the result does
+/// not depend on worker count, batching, completion order or cache state.
 pub(crate) fn resolve_layers(
     ctx: &RaytracingCtx<'_>,
     patches: &PatchSet,
@@ -190,12 +261,12 @@ pub(crate) fn resolve_layers(
     plan: &LayerPlan,
     cache: Option<&LayerCache<'_>>,
     control: &BakeControl,
-) -> Vec<SparseLayer> {
+) -> ResolvedLayers {
     let started = std::time::Instant::now();
-    let layers =
+    let resolved =
         resolve_layers_capped(ctx, patches, lights, plan, cache, control, LAYERS_IN_FLIGHT);
     log_resolved(plan, started);
-    layers
+    resolved
 }
 
 /// One line per resolution: how many layers and how long, the SH base
@@ -221,27 +292,25 @@ pub(crate) fn resolve_layers_capped(
     cache: Option<&LayerCache<'_>>,
     control: &BakeControl,
     cap: usize,
-) -> Vec<SparseLayer> {
-    // Built by the first miss; a build whose layers all hit never sorts the
-    // patches.
+) -> ResolvedLayers {
     let reach_index: OnceLock<PatchReachIndex<'_>> = OnceLock::new();
+    // Every cached layer keys its reach by patch digest. Built here, before
+    // any layer task: built lazily inside one, a worker waiting on it could
+    // steal another layer's task that waits on it too.
+    let patch_keys = cache
+        .filter(|_| !plan.layers.is_empty())
+        .map(|_| PatchKeys::new(patches, ctx.geometry, ctx.bounce_materials, control));
     let mut resolved = Vec::with_capacity(plan.layers.len());
     for batch in plan.layers.chunks(cap.max(1)) {
         resolved.par_extend(batch.par_iter().map(|planned| {
             #[cfg(test)]
             let _in_flight = crate::live_bytes::hold(LAYERS_IN_FLIGHT_KIND, 1);
-            if let Some(layer) = cache.and_then(|cache| cache.load(planned, patches.len())) {
-                control.advance(layer_progress_units(planned.reach as usize));
-                #[cfg(test)]
-                crate::bake_counters::bump(|counts| counts.layers_cached += 1);
-                return layer;
-            }
             let light = lights[planned.light];
             let in_reach = reach_index
                 .get_or_init(|| PatchReachIndex::new(patches.patches()))
                 .in_reach(light);
             #[cfg(test)]
-            let in_reach_held = crate::live_bytes::hold_vec("in-reach lists", &in_reach);
+            let _in_reach_held = crate::live_bytes::hold_vec("in-reach lists", &in_reach);
             // A consistency check, not an independent proof: the gate counted
             // `planned.reach` by this same walk over this same patch set. The
             // bake shades the set the gate priced because the gate's
@@ -252,27 +321,153 @@ pub(crate) fn resolve_layers_capped(
                 planned.reach,
                 "the bake shades the patches the SH base gate priced"
             );
-            let layer = shade_light_layer(
-                ctx,
-                patches,
-                &in_reach,
-                light,
-                planned.digest.seed_axis(),
-                planned.embedded,
-                control,
-            );
-            drop(in_reach);
+            let Some(cache) = cache else {
+                let layer = shade_light_layer(
+                    ctx,
+                    patches,
+                    &in_reach,
+                    light,
+                    planned.digest.seed_axis(),
+                    planned.embedded,
+                    control,
+                );
+                #[cfg(test)]
+                crate::bake_counters::bump(|counts| counts.layers_shaded += 1);
+                let locality = shaded_cold(planned);
+                return (layer, None, locality);
+            };
+            let patch_keys = patch_keys.as_ref().expect("a cached bake keys its patches");
+            let reach = {
+                let _permit = control.governor().enter();
+                patch_keys.light_reach(light, in_reach, ctx.geometry, ctx.primitives)
+            };
             #[cfg(test)]
-            drop(in_reach_held);
+            let _reach_held =
+                crate::live_bytes::hold_vec("patch layer reach geometry", &reach.triangles);
+            let input = cache.keys.input(planned.digest, planned.embedded, &reach);
+            let key = layer_cache_key(&input);
+            let identity = cache.keys.identity(planned.digest);
+            if let Some(layer) = cache.load(&key, &identity, planned, &reach, patch_keys) {
+                control.advance(layer_progress_units(planned.reach as usize));
+                #[cfg(test)]
+                crate::bake_counters::bump(|counts| counts.layers_cached += 1);
+                let locality = LayerLocality::hit(planned.light, planned.reach);
+                return (layer, Some(input), locality);
+            }
+            let (layer, locality) = shade_missed(
+                ctx, patches, patch_keys, &reach, light, planned, cache, &identity, control,
+            );
             #[cfg(test)]
             crate::bake_counters::bump(|counts| counts.layers_shaded += 1);
-            if let Some(cache) = cache {
-                cache.store(planned, &layer, patches.len());
-            }
-            layer
+            cache.store(&key, &identity, planned, &reach, patch_keys, &layer);
+            (layer, Some(input), locality)
         }));
     }
-    resolved
+    let mut out = ResolvedLayers {
+        layers: Vec::with_capacity(resolved.len()),
+        inputs: Vec::new(),
+        locality: PatchDirectLocality::default(),
+    };
+    for (layer, input, locality) in resolved {
+        out.layers.push(layer);
+        out.inputs.extend(input);
+        out.locality.layers.push(locality);
+    }
+    out
+}
+
+/// A missed layer shaded: against the light's nearest baseline when one
+/// serves and its embedded-emitter flag matches, else whole.
+#[allow(clippy::too_many_arguments)]
+fn shade_missed(
+    ctx: &RaytracingCtx<'_>,
+    patches: &PatchSet,
+    patch_keys: &PatchKeys,
+    reach: &LightReach,
+    light: &MapLight,
+    planned: &PlannedLayer,
+    cache: &LayerCache<'_>,
+    identity: &EntryIdentity,
+    control: &BakeControl,
+) -> (SparseLayer, LayerLocality) {
+    let baseline = cache.baseline(identity, planned, reach);
+    let reason = match &baseline {
+        None => Some(WholeReason::NoBaseline),
+        Some(found) if found.embedded != planned.embedded => {
+            log::info!(
+                "[cache] sh_patch_layer: static light {}'s embedded-emitter flag changed; re-shading its layer whole",
+                planned.light
+            );
+            Some(WholeReason::EmbeddedFlip)
+        }
+        Some(_) => None,
+    };
+    let changed = baseline.as_ref().filter(|_| reason.is_none()).map(|found| {
+        ChangedTriangles::between(
+            &found.triangles,
+            &reach.triangles,
+            extent(&found.triangles).max(extent(&reach.triangles)),
+        )
+    });
+    #[cfg(test)]
+    let _changed_held = baseline
+        .as_ref()
+        .filter(|_| changed.is_some())
+        .map(|found| {
+            crate::live_bytes::hold(
+                "patch layer reach diff",
+                super::layer::changed_triangle_bytes(
+                    (found.triangles.len() + reach.triangles.len()) as u64,
+                )
+                .unwrap_or(u64::MAX),
+            )
+        });
+    let diff = baseline
+        .as_ref()
+        .zip(changed.as_ref())
+        .map(|(layer, changed)| LayerBaseline { layer, changed });
+    let (layer, counts) = shade_layer(
+        ctx,
+        patches,
+        patch_keys,
+        &reach.stable,
+        light,
+        planned.digest.seed_axis(),
+        planned.embedded,
+        diff.as_ref(),
+        control,
+    );
+    let locality = LayerLocality {
+        static_light: planned.light,
+        outcome: reason.map_or(LayerOutcome::Diffed, LayerOutcome::Whole),
+        patches: planned.reach,
+        retraced_patches: counts.retraced_patches,
+        new_patches: counts.new_patches,
+        retraced_samples: counts.retraced_samples,
+        copied_samples: counts.copied_samples,
+        changed_triangles: diff.as_ref().map_or(0, |diff| {
+            (diff.changed.added() + diff.changed.removed()) as u64
+        }),
+        #[cfg(test)]
+        retraced: counts.retraced,
+    };
+    (layer, locality)
+}
+
+/// The locality of a layer a bake with no cache shaded whole.
+fn shaded_cold(planned: &PlannedLayer) -> LayerLocality {
+    LayerLocality {
+        static_light: planned.light,
+        outcome: LayerOutcome::Whole(WholeReason::NoCache),
+        patches: planned.reach,
+        retraced_patches: planned.reach,
+        new_patches: 0,
+        retraced_samples: 0,
+        copied_samples: 0,
+        changed_triangles: 0,
+        #[cfg(test)]
+        retraced: Vec::new(),
+    }
 }
 
 /// Test only: the ledger kind holding one byte per layer in flight, so its

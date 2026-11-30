@@ -52,6 +52,30 @@ pub fn layer_influence_aabb(
     }
 }
 
+/// [`layer_influence_aabb`] rounded outward to `f32`: the box a reach
+/// geometry query tests bake-tree primitive boxes against. The lightmap's
+/// partitions and the SH patch-direct layers both read their reach geometry
+/// through it.
+pub(crate) fn influence_box_f32(
+    light: &MapLight,
+    world_aabb: (DVec3, DVec3),
+    footprint_radius: f32,
+) -> ([f32; 3], [f32; 3]) {
+    let (min, max) = layer_influence_aabb(light, world_aabb, footprint_radius);
+    let down = |c: f64| {
+        let n = c as f32;
+        if f64::from(n) > c { n.next_down() } else { n }
+    };
+    let up = |c: f64| {
+        let n = c as f32;
+        if f64::from(n) < c { n.next_up() } else { n }
+    };
+    (
+        [down(min.x), down(min.y), down(min.z)],
+        [up(max.x), up(max.y), up(max.z)],
+    )
+}
+
 /// World bounds of a chart's texel centres, padded by
 /// `AABB_PADDING_METERS` to absorb `f32` rounding in the texel walk. The pad
 /// (0.5 m, borrowed from `affinity_grid`) is deliberately generous and only

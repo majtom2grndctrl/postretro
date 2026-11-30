@@ -116,10 +116,12 @@ fn a_rebuild_hits_the_volume_entry_and_reads_no_layer() {
     assert_eq!(second, cold);
 }
 
-// A geometry edit, a texture-mean edit or a
-// saturation edit re-keys every layer and the volume entry, so the warm
-// bake re-shades every layer and equals a cold bake of the edit; restoring
-// the original hits the volume entry.
+// A texture-mean edit or a saturation edit re-keys every layer whose reach
+// holds the texture, here all four, and the volume entry; a geometry edit
+// re-keys the volume and the layer whose reach holds it (the annex light's),
+// which diffs against its baseline while the room lights' layers hit. Each
+// warm bake equals a cold bake of the edit; restoring the original hits the
+// volume entry.
 #[test]
 fn geometry_mean_and_saturation_edits_rekey_every_layer_and_the_volume() {
     let lights = room_lights();
@@ -138,11 +140,14 @@ fn geometry_mean_and_saturation_edits_rekey_every_layer_and_the_volume() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         warm(&base, dir.path(), &lights);
-        for light in &lights {
-            assert_ne!(
-                base.key(light).as_filename(),
-                edited.key(light).as_filename(),
-                "{edit}: every layer re-keys"
+        let geometry = edit == "geometry";
+        for (index, light) in lights.iter().enumerate() {
+            // Only the annex light, the last, reaches the lifted annex.
+            let rekeys = !geometry || index == lights.len() - 1;
+            assert_eq!(
+                base.key(light).as_filename() != edited.key(light).as_filename(),
+                rekeys,
+                "{edit}: light {index}"
             );
         }
         assert_ne!(
@@ -152,7 +157,8 @@ fn geometry_mean_and_saturation_edits_rekey_every_layer_and_the_volume() {
         );
         let (section, counts, access) = warm(&edited, dir.path(), &lights);
         assert_volume_miss(access, edit);
-        assert_eq!(shaded_and_cached(&counts), (4, 0), "{edit}: {counts:?}");
+        let expected = if geometry { (1, 3) } else { (4, 0) };
+        assert_eq!(shaded_and_cached(&counts), expected, "{edit}: {counts:?}");
         assert_eq!(section, edited.bake(&lights, None, 4).0, "{edit}");
 
         let (restored, counts, access) = warm(&base, dir.path(), &lights);
@@ -437,7 +443,7 @@ fn an_entry_from_before_depth_tiles_does_not_satisfy_a_tiled_build() {
     use crate::bake_control::BakeControl;
     use crate::texel_footprint::NO_EMBEDDED_EMITTERS;
 
-    assert_eq!(super::SH_BASE_VOLUME_STAGE_VERSION, 5);
+    assert_eq!(super::SH_BASE_VOLUME_STAGE_VERSION, 6);
     let scene = Scene::new();
     let lights = room_lights();
     let bake = |cache: Option<&StageCache>| {

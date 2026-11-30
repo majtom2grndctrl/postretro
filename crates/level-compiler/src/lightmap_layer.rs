@@ -52,7 +52,7 @@ pub(crate) use chart_walk::{
 pub(crate) use fold::reconstruct_light_texel;
 pub use fold::{IncrementalLayerAccumulator, composite_layers, empty_composite};
 pub use influence::{LAYER_AABB_PADDING_METERS, geometry_world_aabb, layer_influence_aabb};
-pub(crate) use influence::{chart_texel_bounds, light_may_reach};
+pub(crate) use influence::{chart_texel_bounds, influence_box_f32, light_may_reach};
 #[cfg(test)]
 pub(crate) use partition::CoveredChartTexel;
 #[cfg(test)]

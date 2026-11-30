@@ -10,6 +10,9 @@ use std::sync::Arc;
 use super::SparseLayer;
 use super::layer::{layer_bytes, layer_transient_bytes};
 use super::layer_set::{LAYERS_IN_FLIGHT_KIND, LayerCache, LayerPlan, resolve_layers_capped};
+use super::light_reach::{
+    PATCH_KEY_BUILD_BYTES_PER_FACE, PATCH_KEY_BYTES_PER_PATCH, reach_triangle_bounds,
+};
 use super::patches::PatchSet;
 use super::reach::{PatchReachIndex, REACH_INDEX_BYTES_PER_PATCH};
 use super::test_scene::{Scene, point};
@@ -82,18 +85,22 @@ fn resolve(
                 cap,
             )
         });
+        let triangles = reach_triangle_bounds(&scene.geometry, &refs);
         let priced = reach.iter().map(|&r| layer_bytes(r).unwrap()).sum::<u64>()
             + patches.len() as u64 * REACH_INDEX_BYTES_PER_PATCH
+            + patches.len() as u64 * PATCH_KEY_BYTES_PER_PATCH
+            + patches.face_count() as u64 * PATCH_KEY_BUILD_BYTES_PER_FACE
             + in_flight_scratch(
                 reach
                     .iter()
-                    .map(|&r| layer_transient_bytes(r).unwrap())
+                    .zip(&triangles)
+                    .map(|(&r, &t)| layer_transient_bytes(r, t).unwrap())
                     .collect(),
                 cap,
             )
             .unwrap();
         Resolved {
-            layers,
+            layers: layers.layers,
             in_flight: report
                 .high_water
                 .get(LAYERS_IN_FLIGHT_KIND)

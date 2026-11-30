@@ -8,7 +8,7 @@ use glam::{DVec3, Vec3};
 use super::chart_records::chart_frame_digest;
 use super::{
     LAYER_FORMAT_VERSION, SharedAtlas, atlas_layer_count, atlas_layout_fingerprint,
-    chart_texel_bounds, geometry_world_aabb, layer_influence_aabb, light_may_reach,
+    chart_texel_bounds, geometry_world_aabb, influence_box_f32, light_may_reach,
 };
 use crate::area_light::emitter::AreaEmitter;
 use crate::bvh_build::BvhPrimitive;
@@ -236,20 +236,7 @@ impl LayerKeyContext {
     /// The box holding every segment `light`'s texels trace (its influence
     /// bound, `layer_influence_aabb`), rounded outward to `f32`.
     pub(crate) fn reach_box(&self, light: &MapLight) -> ([f32; 3], [f32; 3]) {
-        let (min, max) =
-            layer_influence_aabb(light, self.world_aabb, self.footprint_radius(light));
-        let down = |c: f64| {
-            let n = c as f32;
-            if f64::from(n) > c { n.next_down() } else { n }
-        };
-        let up = |c: f64| {
-            let n = c as f32;
-            if f64::from(n) < c { n.next_up() } else { n }
-        };
-        (
-            [down(min.x), down(min.y), down(min.z)],
-            [up(max.x), up(max.y), up(max.z)],
-        )
+        influence_box_f32(light, self.world_aabb, self.footprint_radius(light))
     }
 
     /// `light`'s reach geometry: every triangle of a face whose bake-tree box

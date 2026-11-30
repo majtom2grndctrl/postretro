@@ -152,16 +152,17 @@ fn lazy_pairs_and_streamed_memos_keep_legacy_order_and_keys() {
         (0..items.len()).map(|i| items.get(i)).collect::<Vec<_>>(),
         old_pairs
     );
-    let selected = LayerItems::selected(prepared.layer_count, &[0, 2]);
+    let listed: Vec<_> = old_pairs
+        .iter()
+        .copied()
+        .filter(|(_, light)| *light != 1)
+        .collect();
+    let selected = LayerItems::listed(&listed);
     assert_eq!(
         (0..selected.len())
             .map(|i| selected.get(i))
             .collect::<Vec<_>>(),
-        old_pairs
-            .iter()
-            .copied()
-            .filter(|(_, light)| *light != 1)
-            .collect::<Vec<_>>()
+        listed
     );
     let dense: Vec<_> = old_pairs
         .iter()

@@ -9,6 +9,7 @@ use postretro_level_format::shadowmask_atlas::{NO_FACE_OWNERS, SHADOWMASK_OWNER_
 use super::*;
 use crate::chart_raster::{CHART_PADDING_TEXELS, ChartPlacement};
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
+use crate::lightmap_layer;
 use crate::lightmap_bake::{BlockLayout, CellBlock, Chart, CutParent};
 use crate::lightmap_layer::LayerTexel;
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
@@ -326,7 +327,7 @@ fn run(atlas: &Atlas, arrivals: &[(&EligibleLight<'_>, LightmapLayer)]) -> Fill 
     for (light, partition) in arrivals {
         fill.consume(light, partition, &shared);
     }
-    let (section, report) = fill.finish(&shared);
+    let (section, report) = fill.finish(&shared).into_outcome();
     let raw = if section.is_some() {
         take_last_raw_fill()
     } else {
@@ -1188,6 +1189,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     let mut plan = prepare_fused_shadowmask(
         vec![eligible(&light, 0, false)],
         &|_, _| [3u8; 32],
+        None,
         1,
         1,
         &shared,
@@ -1196,10 +1198,11 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
         postretro_level_format::coded_plane::BlockCodec::Raw,
         Some(&cache),
         true,
+        true,
         &control,
     )
     .expect("prepare");
-    assert!(plan.needs_source(0));
+    assert!(plan.needs(0, 0));
     plan.consume_partition(0, &whole_face(&atlas, 0), &shared);
     let miss = plan.finish(&shared);
     assert!(miss.section.is_some());
@@ -1229,6 +1232,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     let plan = prepare_fused_shadowmask(
         vec![eligible(&light, 0, false)],
         &|_, _| [3u8; 32],
+        None,
         1,
         1,
         &shared,
@@ -1237,10 +1241,11 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
         postretro_level_format::coded_plane::BlockCodec::Raw,
         Some(&cache),
         true,
+        true,
         &control,
     )
     .expect("prepare");
-    assert!(!plan.needs_source(0), "a memo hit needs no partition");
+    assert!(!plan.needs(0, 0), "a memo hit needs no partition");
     let hit = plan.finish(&shared);
     assert_eq!(hit.section, miss.section);
     assert_eq!(hit.report, miss.report);
@@ -1349,7 +1354,7 @@ impl CutAtlas {
         for (light, partition) in arrivals {
             fill.consume(light, partition, &shared);
         }
-        let (section, report) = fill.finish(&shared);
+        let (section, report) = fill.finish(&shared).into_outcome();
         let raw = if section.is_some() {
             take_last_raw_fill()
         } else {

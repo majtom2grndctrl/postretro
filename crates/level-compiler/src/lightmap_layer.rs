@@ -37,13 +37,13 @@ pub(crate) use chart_records::{
 };
 pub(crate) use light_directory::{DirectoryPartition, LightDirectory};
 pub(crate) use light_keys::{
-    LightKeys, directory_identity, light_identities, partition_cache_key,
+    LightKeys, directory_identity, geometric_digest, light_identities, partition_cache_key,
 };
 pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
 #[cfg(test)]
 pub(crate) use light_keys::{test_partition_key, test_stored_layer};
 pub(crate) use chart_walk::{bake_chart_records, for_each_light_layer_chart_texel};
-pub(crate) use texel_diff::ChartBaseline;
+pub(crate) use texel_diff::{ChartBaseline, SegmentCapsule, start_reach};
 #[cfg(test)]
 pub(crate) use chart_walk::{
     bake_light_layer_chart_without_clip_prepass, visit_light_chart_coverage_controlled,

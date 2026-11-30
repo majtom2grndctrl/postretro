@@ -35,6 +35,11 @@ pub(crate) struct PartitionWindow {
     /// Records every texel each chart walk re-traced.
     #[cfg(test)]
     pub(crate) retrace_probe: Option<RetraceProbe>,
+    /// Skips reading the per-layer encode, ShadowmaskAtlas layer and
+    /// cut-face estimate memos, so a fixture exercises the fill they stand
+    /// in for. Writes stay.
+    #[cfg(test)]
+    pub(crate) skip_layer_memo_reads: bool,
 }
 
 impl Default for PartitionWindow {
@@ -55,6 +60,8 @@ impl Default for PartitionWindow {
             exact_skips: lightmap_layer::ExactSkips::ON,
             #[cfg(test)]
             retrace_probe: None,
+            #[cfg(test)]
+            skip_layer_memo_reads: false,
         }
     }
 }
@@ -69,6 +76,17 @@ impl PartitionWindow {
     #[cfg(test)]
     pub(super) fn tests_embedded_emitters(&self) -> bool {
         !self.ignore_embedded_emitters
+    }
+
+    /// Whether the stage reads its per-layer memos: always, outside tests.
+    #[cfg(not(test))]
+    pub(super) fn reads_layer_memos(&self) -> bool {
+        true
+    }
+
+    #[cfg(test)]
+    pub(super) fn reads_layer_memos(&self) -> bool {
+        !self.skip_layer_memo_reads
     }
 }
 

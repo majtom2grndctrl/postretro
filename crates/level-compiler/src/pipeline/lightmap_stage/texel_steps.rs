@@ -17,17 +17,29 @@ use crate::texel_step_detector::{
     ChartSteps, CutSites, TexelRect, TexelStepReport, merge_chart_steps, scan_chart,
 };
 
-/// The steps one partition held, from the item that produced it.
+/// The steps one partition held: its layer and light position.
 struct ItemSteps {
-    item: usize,
+    layer: u32,
     light: usize,
     charts: Vec<ChartSteps>,
+}
+
+/// One bake layer's steps, by light position, in the merge's order: light,
+/// then chart. A layer encode memo stores and replays them.
+pub(super) type LayerSteps = Vec<(usize, ChartSteps)>;
+
+/// The report over every layer's steps, layers ascending: the order the
+/// compose pass scans them, so a tie for a cut face's earliest texel keeps
+/// the same chart whichever layers a memo served.
+pub(super) fn merge_layer_steps(layers: Vec<LayerSteps>, sites: &CutSites<'_>) -> TexelStepReport {
+    merge_chart_steps(layers.into_iter().flatten(), sites)
 }
 
 /// Runs the detector over each partition the compose pass bakes or loads, on
 /// the worker that produced it, and gathers the results for the caller's
 /// thread: log capture never reaches a Rayon worker, and worker order must
-/// not reach the report.
+/// not reach the report. A layer a layer memo served is not scanned: its
+/// memo replays its steps.
 pub(super) struct StepDetector<'a> {
     threshold: f32,
     shared: &'a SharedAtlas<'a>,
@@ -35,6 +47,8 @@ pub(super) struct StepDetector<'a> {
     primitives: &'a [BvhPrimitive],
     geometry: &'a GeometryResult,
     sites: CutSites<'a>,
+    /// Per bake layer, whether this pass scans it.
+    layers: Vec<bool>,
     found: Mutex<Vec<ItemSteps>>,
     /// Detector time summed over workers.
     nanos: AtomicU64,
@@ -48,6 +62,7 @@ impl<'a> StepDetector<'a> {
         primitives: &'a [BvhPrimitive],
         geometry: &'a GeometryResult,
         cut_parents: &'a [CutParent],
+        layers: Vec<bool>,
     ) -> Self {
         Self {
             threshold,
@@ -56,20 +71,24 @@ impl<'a> StepDetector<'a> {
             primitives,
             geometry,
             sites: CutSites::new(cut_parents, shared.charts),
+            layers,
             found: Mutex::new(Vec::new()),
             nanos: AtomicU64::new(0),
         }
     }
 
-    /// Check `partition`, item `item` of light position `light`, over
-    /// `charts` of its layer.
+    /// Check `partition`, of light position `light`, over `charts` of its
+    /// layer, unless a memo served that layer.
     pub(super) fn detect(
         &self,
-        item: usize,
         light: usize,
         partition: &LightmapLayer,
         charts: impl Iterator<Item = usize>,
     ) {
+        let layer = partition.target_layer;
+        if !self.layers.get(layer as usize).copied().unwrap_or(false) {
+            return;
+        }
         let started = Instant::now();
         let found: Vec<ChartSteps> = charts
             .filter_map(|chart| self.scan_chart(partition, chart))
@@ -79,7 +98,7 @@ impl<'a> StepDetector<'a> {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .push(ItemSteps {
-                    item,
+                    layer,
                     light,
                     charts: found,
                 });
@@ -119,27 +138,29 @@ impl<'a> StepDetector<'a> {
         )
     }
 
-    /// The report, one warning per stepped (light, face) with a cut face's
-    /// sub-faces merged, and the detector's time summed over workers: an
-    /// upper bound on its share of the stage's wall time.
-    pub(super) fn finish(mut self) -> (TexelStepReport, Duration) {
-        let started = Instant::now();
-        let mut found = std::mem::take(
-            self.found
-                .get_mut()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
-        found.sort_unstable_by_key(|steps| steps.item);
-        let report = merge_chart_steps(
-            found.into_iter().flat_map(|item| {
-                item.charts
-                    .into_iter()
-                    .map(move |chart| (item.light, chart))
-            }),
-            &self.sites,
-        );
-        let elapsed = Duration::from_nanos(self.nanos.load(Ordering::Relaxed)) + started.elapsed();
-        (report, elapsed)
+    /// Layer `layer`'s steps, taken once every partition of it has been
+    /// scanned: when the compose pass closes the layer.
+    pub(super) fn take_layer(&self, layer: u32) -> LayerSteps {
+        let mut found = self
+            .found
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut steps: LayerSteps = Vec::new();
+        found.retain_mut(|item| {
+            if item.layer != layer {
+                return true;
+            }
+            steps.extend(item.charts.drain(..).map(|chart| (item.light, chart)));
+            false
+        });
+        steps.sort_by_key(|(light, chart)| (*light, chart.chart));
+        steps
+    }
+
+    /// The detector's time summed over workers: an upper bound on its share
+    /// of the stage's wall time.
+    pub(super) fn elapsed(&self) -> Duration {
+        Duration::from_nanos(self.nanos.load(Ordering::Relaxed))
     }
 }
 

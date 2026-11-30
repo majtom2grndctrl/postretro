@@ -66,7 +66,7 @@ impl DirtyTexels {
 /// holding every target. A point on a segment from the first ball to the
 /// second lies within the linearly interpolated radius of the axis, so a
 /// box the capsule misses meets no segment.
-struct SegmentCapsule {
+pub(crate) struct SegmentCapsule {
     start: DVec3,
     start_radius: f64,
     end: DVec3,
@@ -75,7 +75,7 @@ struct SegmentCapsule {
 
 impl SegmentCapsule {
     /// The capsule for texel starts within `start_radius` of `start`.
-    fn new(light: &MapLight, start: DVec3, start_radius: f64) -> Self {
+    pub(crate) fn new(light: &MapLight, start: DVec3, start_radius: f64) -> Self {
         let (end, end_radius) = match light.light_type {
             LightType::Point | LightType::Spot => (
                 light.origin.as_vec3().as_dvec3(),
@@ -108,7 +108,7 @@ impl SegmentCapsule {
     /// with slack for the box query's own reach past a segment: its far-slab
     /// scale, its prune slack of 1 cm plus 0.01% of the bound, and `f32`
     /// rounding of the segment ends.
-    fn may_meet(&self, min: [f32; 3], max: [f32; 3]) -> bool {
+    pub(crate) fn may_meet(&self, min: [f32; 3], max: [f32; 3]) -> bool {
         let lo = Vec3::from(min).as_dvec3();
         let hi = Vec3::from(max).as_dvec3();
         let centre = (lo + hi) * 0.5;
@@ -139,6 +139,34 @@ impl SegmentCapsule {
         g <= reach
     }
 
+    /// A box holding every segment inside the capsule, grown by the box
+    /// query's own reach past a segment: a bake-tree box outside it is never
+    /// offered to one. Rounded outward to `f32`.
+    pub(crate) fn query_box(&self) -> bvh::aabb::Aabb<f32, 3> {
+        let length = (self.end - self.start).length();
+        let slack = 0.02
+            + 2.0e-4 * (length + self.end_radius)
+            + 1.0e-5 * (self.start.length() + self.end.length());
+        let lo = (self.start - DVec3::splat(self.start_radius))
+            .min(self.end - DVec3::splat(self.end_radius))
+            - DVec3::splat(slack);
+        let hi = (self.start + DVec3::splat(self.start_radius))
+            .max(self.end + DVec3::splat(self.end_radius))
+            + DVec3::splat(slack);
+        let down = |c: f64| {
+            let n = c as f32;
+            if f64::from(n) > c { n.next_down() } else { n }
+        };
+        let up = |c: f64| {
+            let n = c as f32;
+            if f64::from(n) < c { n.next_up() } else { n }
+        };
+        bvh::aabb::Aabb::with_bounds(
+            nalgebra::Point3::new(down(lo.x), down(lo.y), down(lo.z)),
+            nalgebra::Point3::new(up(hi.x), up(hi.y), up(hi.z)),
+        )
+    }
+
     fn may_meet_any(&self, changed: &ChangedTriangles) -> bool {
         changed.padded_boxes().any(|(min, max)| self.may_meet(min, max))
     }
@@ -147,7 +175,7 @@ impl SegmentCapsule {
 /// The radius past its texel centre within which a texel's segments start:
 /// the footprint radius, and the clip and lead-in reach of a few
 /// `RAY_EPSILON`s, plus rounding.
-fn start_reach(frame: &TexelFrame, centre: Vec3) -> f64 {
+pub(crate) fn start_reach(frame: &TexelFrame, centre: Vec3) -> f64 {
     f64::from(frame.radius()) + 5.0 * f64::from(RAY_EPSILON) + 1.0e-6 * f64::from(centre.length())
 }
 

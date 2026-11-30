@@ -84,29 +84,38 @@ pub(crate) fn reach_triangles(
         {
             continue;
         }
-        let face = geometry.face_of_triangle(prim.index_offset);
-        let range = geometry.face_index_ranges[face];
-        let id = if geometry.face_ids.is_empty() {
-            content_face_id(geometry, face)
-        } else {
-            geometry.face_id(face)
-        };
-        for tri in crate::ray_traversal::primitive_triangles(prim) {
-            let corners = crate::ray_traversal::triangle_points(geometry, tri);
-            out.push(TriangleBox {
-                id: StableTriangleId {
-                    face: id,
-                    ordinal: (tri as u32 - range.index_offset) / 3,
-                },
-                offset: tri as u32,
-                min: corners[0].min(corners[1]).min(corners[2]).to_array(),
-                max: corners[0].max(corners[1]).max(corners[2]).to_array(),
-            });
-        }
+        out.extend(primitive_boxes(geometry, prim));
     }
     out.sort_unstable_by_key(|t| t.id);
     out.dedup_by_key(|t| t.id);
     out
+}
+
+/// Each triangle of bake-tree primitive `prim`, with its identity and exact
+/// box.
+pub(crate) fn primitive_boxes<'g>(
+    geometry: &'g GeometryResult,
+    prim: &'g BvhPrimitive,
+) -> impl Iterator<Item = TriangleBox> + 'g {
+    let face = geometry.face_of_triangle(prim.index_offset);
+    let range = geometry.face_index_ranges[face];
+    let id = if geometry.face_ids.is_empty() {
+        content_face_id(geometry, face)
+    } else {
+        geometry.face_id(face)
+    };
+    crate::ray_traversal::primitive_triangles(prim).map(move |tri| {
+        let corners = crate::ray_traversal::triangle_points(geometry, tri);
+        TriangleBox {
+            id: StableTriangleId {
+                face: id,
+                ordinal: (tri as u32 - range.index_offset) / 3,
+            },
+            offset: tri as u32,
+            min: corners[0].min(corners[1]).min(corners[2]).to_array(),
+            max: corners[0].max(corners[1]).max(corners[2]).to_array(),
+        }
+    })
 }
 
 /// A hand-built geometry's face carries no identity table, so its reach

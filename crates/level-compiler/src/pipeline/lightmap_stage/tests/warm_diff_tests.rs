@@ -24,14 +24,14 @@ const DENSITY: f32 = 0.25;
 
 /// One face of a fixture: its four corners in fan order, its normal and cell.
 #[derive(Clone, Copy, Debug)]
-struct Quad {
+pub(super) struct Quad {
     corners: [[f32; 3]; 4],
     normal: [f32; 3],
     leaf: u32,
 }
 
 /// A horizontal quad facing +Y at height `y`.
-fn floor(x: f32, z: f32, size_x: f32, size_z: f32, y: f32, leaf: u32) -> Quad {
+pub(super) fn floor(x: f32, z: f32, size_x: f32, size_z: f32, y: f32, leaf: u32) -> Quad {
     Quad {
         corners: [
             [x, y, z],
@@ -47,7 +47,7 @@ fn floor(x: f32, z: f32, size_x: f32, size_z: f32, y: f32, leaf: u32) -> Quad {
 /// Hand geometry from `quads`, with each face's stable id derived from its
 /// corners, as extraction derives it from the fragment: an edit changes
 /// only the edited face's id, and renumbering changes none.
-fn geometry_of(quads: &[Quad]) -> GeometryResult {
+pub(super) fn geometry_of(quads: &[Quad]) -> GeometryResult {
     let mut geometry = quad_geometry();
     geometry.geometry.vertices.clear();
     geometry.geometry.indices.clear();

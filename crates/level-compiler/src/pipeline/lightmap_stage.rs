@@ -27,6 +27,7 @@ use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
 
 mod cache;
 mod emitter_warnings;
+mod layer_memo;
 mod light_entries;
 mod metadata;
 mod mover_gate;
@@ -43,7 +44,7 @@ mod window;
 use crate::lightmap_layer::chart_texel_bounds;
 #[cfg(test)]
 use crate::texel_step_detector::StepSite;
-use crate::texel_step_detector::TexelStepReport;
+use crate::texel_step_detector::{CutSites, TexelStepReport};
 use emitter_warnings::warn_embedded_emitters;
 pub(super) use metadata::MetadataCounts;
 use mover_gate::MoverGateDetector;
@@ -66,7 +67,7 @@ use reach::StageReach;
 pub(crate) use reach::{LAST_REACH_COUNTS, ReachCounts};
 #[cfg(test)]
 pub(crate) use reach_verify::with_reach_verify;
-use texel_steps::StepDetector;
+use texel_steps::{LayerSteps, StepDetector, merge_layer_steps};
 use window::LIGHTMAP_PARTITION_WINDOW;
 #[cfg(test)]
 pub(crate) use window::WindowProbe;
@@ -285,6 +286,9 @@ pub(crate) fn bake_fused_with_movers(
     // layers, served warm, instead of replaying the section memos: the warm
     // path's pre-encode charts. Writes stay; the bytes are the memos' own.
     let bypass_section_memos = args.chart_dump.is_some();
+    // The per-layer memos stand in for the same encoder input, so the same
+    // bypasses skip their reads; their writes stay too.
+    let read_layer_memos = !bypass_reads && !bypass_section_memos && window.reads_layer_memos();
     // Partition keys feed only the cache, so an uncached bake hashes nothing.
     let keys = (stage_cache.is_some() && !prepared.placements.is_empty()).then(|| {
         stage_keys(
@@ -316,11 +320,29 @@ pub(crate) fn bake_fused_with_movers(
             .expect("an owner-eligible light is a layer light");
         lightmap_layer::LayerKeyContext::layer_hash(&layer_prefixes[position], layer)
     };
+    // An owner-eligible light's partition key input on a layer, for the
+    // per-layer and cut-face estimate memos.
+    let eligible_partition = |source, layer: u32| {
+        let keys = keys.as_ref()?;
+        let position = layer_lights
+            .binary_search_by_key(&source, |entry| entry.source_index)
+            .ok()?;
+        keys.lights[position].partitions[layer as usize]
+            .as_ref()
+            .map(|partition| partition.input)
+    };
+    let layer_inputs = keys
+        .as_ref()
+        .map(|keys| shadowmask_bake::LayerKeyInputs {
+            context: &keys.context,
+            partition: &eligible_partition,
+        });
     // The shadowmask memo resolves before the lightmap memo can choose to skip
     // the walk; on a miss, ownership is decided inside the walk.
     let mut shadowmask = shadowmask_bake::prepare_fused_shadowmask(
         eligible,
         &eligible_layer_hash,
+        layer_inputs.as_ref(),
         static_spec_light_count,
         prepared.layer_count,
         &shared,
@@ -336,6 +358,7 @@ pub(crate) fn bake_fused_with_movers(
         config.section_codec,
         stage_cache,
         !bypass_section_memos,
+        read_layer_memos,
         shadowmask_control,
     )?;
     #[cfg(test)]
@@ -403,6 +426,23 @@ pub(crate) fn bake_fused_with_movers(
     );
     let compose_lightmap = cached_section.is_none();
 
+    // Per-layer encode memos, keyed with a cache and a layer light. A
+    // section hit stands in for every one of them; a miss probes each.
+    let layer_memo = keys
+        .as_ref()
+        .filter(|_| stage_cache.is_some() && !layer_lights.is_empty())
+        .map(|keys| {
+            layer_memo::layer_encode_keys(
+                keys,
+                &shared,
+                &prepared.cut_parents,
+                &layer_lights,
+                config,
+                step_threshold,
+                prepared.layer_count,
+            )
+        });
+
     // The gate's memo resolves before either pass, so a pass walks only the
     // partitions of lights it did not serve.
     let mut gate = MoverGateDetector::new(mover_poses, &shared, &layer_lights);
@@ -410,8 +450,40 @@ pub(crate) fn bake_fused_with_movers(
         gate.consult_memo(cache, !bypass_reads, layer_prefixes, prepared.layer_count);
     }
 
+    let mut layer_charts = vec![0usize; prepared.layer_count as usize];
+    for placement in &prepared.placements {
+        layer_charts[placement.layer as usize] += 1;
+    }
+    // The lights a layer the lightmap does not fold still reads: the
+    // shadowmask's, on a layer its own memo did not serve, and the gate's.
+    let still_read = |shadowmask: &shadowmask_bake::FusedShadowmaskPlan<'_>,
+                      gate: Option<&MoverGateDetector<'_>>,
+                      layer: u32,
+                      light: usize| {
+        shadowmask.needs(layer_lights[light].source_index, layer)
+            || gate.is_some_and(|gate| gate.wants(light))
+    };
+    // The partitions a listed pass skips complete here.
+    let advance_skipped = |items: &[(u32, usize)], served: &[bool]| {
+        let listed: usize = items
+            .iter()
+            .filter(|(layer, _)| served[*layer as usize])
+            .map(|(layer, _)| layer_charts[*layer as usize])
+            .sum();
+        let skipped: usize = served
+            .iter()
+            .zip(&layer_charts)
+            .filter(|(served, _)| **served)
+            .map(|(_, charts)| charts * layer_lights.len())
+            .sum();
+        lightmap_control.advance(skipped - listed);
+    };
+
     let mut texel_step_elapsed = Duration::ZERO;
     let (section, texel_steps) = if let Some(cached) = cached_section {
+        if let (Some(cache), Some(layers), Some(keys)) = (stage_cache, &layer_memo, &keys) {
+            layer_memo::mark_used(layers, cache, keys);
+        }
         cached
     } else {
         // Every bake layer is folded, dilated, encoded, and sliced into its
@@ -432,7 +504,8 @@ pub(crate) fn bake_fused_with_movers(
                 &prepared.placements,
             ));
         }
-        let mut texel_steps = TexelStepReport::default();
+        let sites = CutSites::new(&prepared.cut_parents, &prepared.charts);
+        let mut layer_steps: Vec<LayerSteps> = vec![Vec::new(); prepared.layer_count as usize];
         if layer_lights.is_empty() {
             for target_layer in 0..prepared.layer_count {
                 // Dilate and whole-layer encode are CPU work bounded by `-j`,
@@ -444,13 +517,29 @@ pub(crate) fn bake_fused_with_movers(
                 builder.push_layer(target_layer, &plane);
             }
         } else {
+            // A layer whose encode memo hits takes its blocks and its steps
+            // from the memo and folds nothing.
+            let served = match (stage_cache, &layer_memo, &keys) {
+                (Some(cache), Some(layers), Some(keys)) if read_layer_memos => {
+                    layer_memo::serve_layers(layers, cache, keys, &mut builder, &mut layer_steps)
+                }
+                _ => vec![false; prepared.layer_count as usize],
+            };
             // Items run layer-major in global light order, the fold order
             // `IncrementalLayerAccumulator::fold_partition` requires. One layer
             // plane is live: the consumer closes a layer when the first item of
-            // the next one arrives.
-            let items = LayerItems::all(prepared.layer_count, layer_lights.len());
-            // Every partition this pass bakes or loads is checked, so a layer
-            // cache hit reports what its bake found.
+            // another arrives.
+            let listed: Vec<(u32, usize)> = (0..prepared.layer_count)
+                .flat_map(|layer| (0..layer_lights.len()).map(move |light| (layer, light)))
+                .filter(|&(layer, light)| {
+                    !served[layer as usize] || still_read(&shadowmask, gate.as_ref(), layer, light)
+                })
+                .collect();
+            advance_skipped(&listed, &served);
+            let items = LayerItems::listed(&listed);
+            // Every partition this pass bakes or loads on a layer it folds
+            // is checked, so a partition cache hit reports what its bake
+            // found.
             let detector = StepDetector::new(
                 step_threshold,
                 &shared,
@@ -458,6 +547,7 @@ pub(crate) fn bake_fused_with_movers(
                 primitives,
                 geometry,
                 &prepared.cut_parents,
+                served.iter().map(|served| !served).collect(),
             );
             if let Some(reach) = stage_reach.as_mut() {
                 reach.build_index(
@@ -492,6 +582,13 @@ pub(crate) fn bake_fused_with_movers(
                     let mut plane = accumulator.finish();
                     plane.dilate();
                     builder.push_layer(layer, &plane);
+                    // Every partition of the layer was scanned before it
+                    // reached the fold.
+                    let steps = detector.take_layer(layer);
+                    if let (Some(cache), Some(layers)) = (stage_cache, &layer_memo) {
+                        layers[layer as usize].write(cache, &builder, &steps);
+                    }
+                    layer_steps[layer as usize] = steps;
                 };
             window::consume_in_order(
                 &source,
@@ -514,21 +611,22 @@ pub(crate) fn bake_fused_with_movers(
                     let (layer, light) = items.get(item);
                     if open
                         .as_ref()
-                        .is_none_or(|(open_layer, _)| *open_layer != layer)
+                        .is_some_and(|(open_layer, _)| *open_layer != layer)
                     {
-                        if let Some(done) = open.take() {
-                            close_layer(done);
-                        }
-                        open = Some((
-                            layer,
-                            lightmap_layer::IncrementalLayerAccumulator::for_atlas_layer(
-                                &shared, layer,
-                            ),
-                        ));
+                        close_layer(open.take().expect("a layer is open"));
                     }
                     let entry = layer_lights[light];
-                    let (_, accumulator) = open.as_mut().expect("a layer accumulator is open");
-                    accumulator.fold_partition(entry.light, &partition, &shared);
+                    if !served[layer as usize] {
+                        let (_, accumulator) = open.get_or_insert_with(|| {
+                            (
+                                layer,
+                                lightmap_layer::IncrementalLayerAccumulator::for_atlas_layer(
+                                    &shared, layer,
+                                ),
+                            )
+                        });
+                        accumulator.fold_partition(entry.light, &partition, &shared);
+                    }
                     shadowmask.consume_partition(entry.source_index, &partition, &shared);
                 },
                 #[cfg(test)]
@@ -541,9 +639,9 @@ pub(crate) fn bake_fused_with_movers(
                 close_layer(done);
             }
             drop(source);
-            (texel_steps, texel_step_elapsed) = detector.finish();
+            texel_step_elapsed = detector.elapsed();
         }
-        (builder.finish(), texel_steps)
+        (builder.finish(), merge_layer_steps(layer_steps, &sites))
     };
     // Cold, warm or replayed, the same report logs once, here, on the
     // caller's thread.
@@ -555,22 +653,19 @@ pub(crate) fn bake_fused_with_movers(
     });
 
     // After a lightmap memo hit, read the partitions the shadowmask memo or the
-    // gate's memo still needs: the owner-eligible lights on a shadowmask miss,
-    // and the lights the gate did not serve. Each partition is read (or, with
-    // its layer entry gone, baked) once here, feeds both, and is never read by
-    // a later pipeline stage. The shadowmask ignores a source that cannot own.
+    // gate's memo still needs: the owner-eligible lights on a layer the
+    // shadowmask's memos did not serve, and the lights the gate did not serve.
+    // Each partition is read (or, with its layer entry gone, baked) once here,
+    // feeds both, and is never read by a later pipeline stage. The shadowmask
+    // ignores a source that cannot own.
     if !compose_lightmap {
-        let selected: Vec<usize> = layer_lights
-            .iter()
-            .enumerate()
-            .filter_map(|(light, entry)| {
-                (shadowmask.needs_source(entry.source_index)
-                    || gate.as_ref().is_some_and(|gate| gate.wants(light)))
-                .then_some(light)
-            })
+        let listed: Vec<(u32, usize)> = (0..prepared.layer_count)
+            .flat_map(|layer| (0..layer_lights.len()).map(move |light| (layer, light)))
+            .filter(|&(layer, light)| still_read(&shadowmask, gate.as_ref(), layer, light))
             .collect();
-        let items = LayerItems::selected(prepared.layer_count, &selected);
-        if let Some(reach) = stage_reach.as_mut().filter(|_| !selected.is_empty()) {
+        advance_skipped(&listed, &vec![true; prepared.layer_count as usize]);
+        let items = LayerItems::listed(&listed);
+        if let Some(reach) = stage_reach.as_mut().filter(|_| !listed.is_empty()) {
             reach.build_index(
                 &prepared.charts,
                 config.penumbra_floor,
@@ -597,7 +692,6 @@ pub(crate) fn bake_fused_with_movers(
             stage_reach.as_ref(),
             window,
         );
-        let completed_work = prepared.placements.len().saturating_mul(selected.len());
         window::consume_in_order(
             &source,
             lightmap_control.governor(),
@@ -616,11 +710,6 @@ pub(crate) fn bake_fused_with_movers(
             #[cfg(test)]
             window.probe.clone(),
         );
-        // Each selected light advanced one unit per chart, so the rest of
-        // the published `total` is completed here to leave progress at 100%.
-        if completed_work < total {
-            lightmap_control.advance(total - completed_work);
-        }
     }
 
     // The stage line, then a verify mismatch fails the bake before the

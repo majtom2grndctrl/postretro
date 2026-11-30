@@ -1,0 +1,355 @@
+// The per-layer lightmap encode memo: one bake layer's encoded blocks and texel-step
+// scans, keyed on that layer's placements, size, contributing partitions, those lights'
+// photometric fields and the encode parameters.
+// See: context/lib/build_pipeline.md §Build Cache (Lightmap — encoded layers)
+
+use glam::Vec3;
+use postretro_level_format::coded_plane::CodecIdentity;
+
+use super::light_entries::StageKeys;
+use super::texel_steps::LayerSteps;
+use crate::cache::{CacheKey, StageCache};
+use crate::light_namespaces::StaticBakedEntry;
+use crate::lightmap_bake::{BlockSectionBuilder, CutParent, LightmapConfig};
+use crate::lightmap_layer::{self, SharedAtlas};
+use crate::texel_step_detector::ChartSteps;
+
+/// Stage id of one bake layer's encode memo.
+pub(crate) const LAYER_ENCODE_STAGE: &str = "lightmap_layer_encode";
+
+/// Bump when the entry's layout changes, or the fold, dilate, encode or
+/// texel-step scan of one layer can change without its key changing. The
+/// key also folds [`lightmap_layer::LIGHTMAP_SECTION_VERSION`] and
+/// [`lightmap_layer::LAYER_FORMAT_VERSION`], which cover the same pipeline.
+///
+/// v1: blocks' stored planes and the layer's chart-step scans.
+pub(crate) const LAYER_ENCODE_VERSION: u32 = 1;
+
+/// One bake layer's memo key and the orders its entry names things in.
+pub(super) struct LayerEncodeKey {
+    key: CacheKey,
+    /// The layer's charts by stable id and placement, and the layer size,
+    /// alone: what the debug log compares across builds to tell a placement
+    /// shift from any other miss.
+    placements: u64,
+    /// The layer's charts, by face index, in stable-id order: a stored step
+    /// names its chart by position here.
+    charts: Vec<usize>,
+    /// The layer's blocks, by block id, in (y, x) order: the entry's block
+    /// order.
+    blocks: Vec<usize>,
+    /// Layer-light positions with a partition on the layer, in fold order:
+    /// a stored step names its light by position here.
+    lights: Vec<usize>,
+}
+
+/// What a hit holds: the layer's blocks' stored planes, by block id, and
+/// its steps by current light position and face index.
+struct LayerEncodeHit {
+    pub(super) blocks: Vec<(usize, Vec<u8>, Vec<u8>)>,
+    pub(super) steps: LayerSteps,
+}
+
+/// Key every bake layer. The key never reads the whole-atlas layout: a
+/// layer whose own charts, placements and size are unchanged keys the same
+/// whatever moved on another layer.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn layer_encode_keys(
+    keys: &StageKeys,
+    shared: &SharedAtlas<'_>,
+    cut_parents: &[CutParent],
+    layer_lights: &[&StaticBakedEntry<'_>],
+    config: &LightmapConfig,
+    step_threshold: f32,
+    layer_count: u32,
+) -> Vec<LayerEncodeKey> {
+    let context = &keys.context;
+    let mut prefix = blake3::Hasher::new();
+    prefix.update(b"postretro lightmap layer encode v1\0");
+    for version in [
+        LAYER_ENCODE_VERSION,
+        lightmap_layer::LAYER_FORMAT_VERSION,
+        lightmap_layer::LIGHTMAP_SECTION_VERSION,
+        crate::ray_traversal::TRACER_EPOCH,
+        shared.atlas_width,
+        shared.atlas_height,
+        shared.layout.direction_texel_scale,
+    ] {
+        prefix.update(&version.to_le_bytes());
+    }
+    prefix.update(&config.lightmap_density.to_le_bytes());
+    prefix.update(&[u8::from(config.uncompressed_irradiance)]);
+    prefix.update(&step_threshold.to_bits().to_le_bytes());
+    CodecIdentity::current(config.section_codec).fold_into(&mut prefix);
+
+    let mut layer_charts: Vec<Vec<usize>> = vec![Vec::new(); layer_count as usize];
+    for (face, placement) in shared.placements.iter().enumerate() {
+        layer_charts[placement.layer as usize].push(face);
+    }
+    let mut layer_blocks: Vec<Vec<usize>> = vec![Vec::new(); layer_count as usize];
+    for (id, block) in shared.layout.blocks.iter().enumerate() {
+        layer_blocks[block.layer as usize].push(id);
+    }
+    // Which cut, if any, holds each chart.
+    let mut cut_of = vec![None; shared.charts.len()];
+    for (c, cut) in cut_parents.iter().enumerate() {
+        for face in cut.faces.clone() {
+            cut_of[face] = Some(c);
+        }
+    }
+
+    layer_charts
+        .into_iter()
+        .zip(layer_blocks)
+        .enumerate()
+        .map(|(layer, (mut charts, mut blocks))| {
+            let mut hasher = prefix.clone();
+            let mut placed = blake3::Hasher::new();
+            placed.update(&shared.atlas_width.to_le_bytes());
+            placed.update(&shared.atlas_height.to_le_bytes());
+            charts.sort_by_key(|&face| context.chart_id(face as u32));
+            hasher.update(&(charts.len() as u32).to_le_bytes());
+            for &face in &charts {
+                context.fold_placed_chart(&mut hasher, face, &shared.placements[face]);
+                context.fold_placed_chart(&mut placed, face, &shared.placements[face]);
+            }
+            // The step scan reads each cut's own segments and its sub-faces'
+            // windows, on whatever layer they sit.
+            let mut cuts: Vec<usize> = charts.iter().filter_map(|&face| cut_of[face]).collect();
+            cuts.sort_unstable_by_key(|&c| context.chart_id(cut_parents[c].faces.start as u32));
+            cuts.dedup();
+            hasher.update(&(cuts.len() as u32).to_le_bytes());
+            for &c in &cuts {
+                context.fold_cut(&mut hasher, &cut_parents[c]);
+            }
+            blocks.sort_by_key(|&id| {
+                let block = &shared.layout.blocks[id];
+                (block.y, block.x)
+            });
+            hasher.update(&(blocks.len() as u32).to_le_bytes());
+            for &id in &blocks {
+                let block = &shared.layout.blocks[id];
+                for word in [block.x, block.y, block.width, block.height] {
+                    hasher.update(&word.to_le_bytes());
+                }
+            }
+            let lights: Vec<usize> = (0..layer_lights.len())
+                .filter(|&light| keys.lights[light].partitions[layer].is_some())
+                .collect();
+            hasher.update(&(lights.len() as u32).to_le_bytes());
+            for &light in &lights {
+                let partition = keys.lights[light].partitions[layer]
+                    .as_ref()
+                    .expect("a contributing light has a partition");
+                hasher.update(&partition.input);
+                fold_photometric(&mut hasher, layer_lights[light].light);
+            }
+            LayerEncodeKey {
+                key: CacheKey::new(
+                    LAYER_ENCODE_STAGE,
+                    LAYER_ENCODE_VERSION,
+                    hasher.finalize().as_bytes(),
+                ),
+                placements: u64::from_le_bytes(
+                    placed.finalize().as_bytes()[..8]
+                        .try_into()
+                        .expect("8 bytes"),
+                ),
+                charts,
+                blocks,
+                lights,
+            }
+        })
+        .collect()
+}
+
+/// A light's photometric fields: what the fold reads beyond its partition.
+fn fold_photometric(hasher: &mut blake3::Hasher, light: &crate::map_data::MapLight) {
+    for c in light.color {
+        hasher.update(&c.to_bits().to_le_bytes());
+    }
+    hasher.update(&light.intensity.to_bits().to_le_bytes());
+}
+
+/// A section memo hit stands in for every layer memo and every partition
+/// they summarize: the next prune keeps them for the next edit's recompose.
+pub(super) fn mark_used(layers: &[LayerEncodeKey], cache: &StageCache, keys: &StageKeys) {
+    for (layer, memo) in layers.iter().enumerate() {
+        cache.mark_used(&memo.key);
+        memo.mark_partitions_used(cache, keys, layer as u32);
+    }
+}
+
+/// Probe every layer's memo. Each hit places its blocks in `builder` and
+/// its steps in `layer_steps`, and stands in for its partitions; the
+/// returned flags name the layers served.
+pub(super) fn serve_layers(
+    layers: &[LayerEncodeKey],
+    cache: &StageCache,
+    keys: &StageKeys,
+    builder: &mut BlockSectionBuilder<'_>,
+    layer_steps: &mut [LayerSteps],
+) -> Vec<bool> {
+    let mut served = vec![false; layers.len()];
+    for (layer, memo) in layers.iter().enumerate() {
+        let hit = memo.read(cache);
+        log::debug!(
+            "[cache] lightmap layer {layer}: placements {:016x}, encode memo {}",
+            memo.placements,
+            if hit.is_some() { "hit" } else { "miss" }
+        );
+        let Some(hit) = hit else {
+            continue;
+        };
+        for (id, irradiance, direction) in hit.blocks {
+            builder.insert_block(id, irradiance, direction);
+        }
+        layer_steps[layer] = hit.steps;
+        memo.mark_partitions_used(cache, keys, layer as u32);
+        served[layer] = true;
+    }
+    log::info!(
+        "[cache] lightmap layer encode: {} of {} layer(s) hit",
+        served.iter().filter(|served| **served).count(),
+        served.len()
+    );
+    served
+}
+
+/// One stored step: light and chart positions, pairs, worst difference,
+/// first texel, position.
+const STEP_WORDS: usize = 9;
+
+impl LayerEncodeKey {
+    /// Every contributing partition's entry, which a hit stands in for: the
+    /// next build's prune keeps them for the next edit's recompose.
+    fn mark_partitions_used(&self, cache: &StageCache, keys: &StageKeys, layer: u32) {
+        for &light in &self.lights {
+            if let Some(partition) = &keys.lights[light].partitions[layer as usize] {
+                cache.mark_used(&partition.cache_key());
+            }
+        }
+    }
+
+    /// The layer's blocks and steps, or `None` when the entry is absent or
+    /// does not fit this layer.
+    fn read(&self, cache: &StageCache) -> Option<LayerEncodeHit> {
+        let bytes = cache.get(&self.key)?;
+        let hit = self.decode(&bytes);
+        if hit.is_none() {
+            log::warn!("[Compiler] corrupt lightmap layer encode entry, re-encoding the layer");
+        }
+        hit
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Option<LayerEncodeHit> {
+        let mut reader = Reader { bytes };
+        let step_count = reader.u32()? as usize;
+        let mut steps = Vec::with_capacity(step_count.min(bytes.len() / (STEP_WORDS * 4)));
+        for _ in 0..step_count {
+            let light = *self.lights.get(reader.u32()? as usize)?;
+            let chart = *self.charts.get(reader.u32()? as usize)?;
+            let pairs = reader.u32()? as usize;
+            let worst_difference = f32::from_bits(reader.u32()?);
+            let first = [reader.u32()?, reader.u32()?];
+            let position = Vec3::new(
+                f32::from_bits(reader.u32()?),
+                f32::from_bits(reader.u32()?),
+                f32::from_bits(reader.u32()?),
+            );
+            steps.push((
+                light,
+                ChartSteps {
+                    chart,
+                    pairs,
+                    worst_difference,
+                    first,
+                    position,
+                },
+            ));
+        }
+        steps.sort_by_key(|(light, chart)| (*light, chart.chart));
+        if reader.u32()? as usize != self.blocks.len() {
+            return None;
+        }
+        let mut blocks = Vec::with_capacity(self.blocks.len());
+        for &id in &self.blocks {
+            let irradiance = reader.plane()?;
+            let direction = reader.plane()?;
+            blocks.push((id, irradiance, direction));
+        }
+        reader
+            .bytes
+            .is_empty()
+            .then_some(LayerEncodeHit { blocks, steps })
+    }
+
+    /// Write the layer `builder` just encoded, with its steps.
+    pub(super) fn write(
+        &self,
+        cache: &StageCache,
+        builder: &BlockSectionBuilder<'_>,
+        steps: &LayerSteps,
+    ) {
+        let light_slot = |light: usize| self.lights.binary_search(&light).ok();
+        let chart_slot = |face: usize| self.charts.iter().position(|&chart| chart == face);
+        let mut out = Vec::new();
+        out.extend_from_slice(&(steps.len() as u32).to_le_bytes());
+        for (light, step) in steps {
+            // A step is only ever found on a contributing light's chart of
+            // this layer; anything else would not replay, so keep no entry.
+            let (Some(light), Some(chart)) = (light_slot(*light), chart_slot(step.chart)) else {
+                return;
+            };
+            for word in [
+                light as u32,
+                chart as u32,
+                u32::try_from(step.pairs).unwrap_or(u32::MAX),
+                step.worst_difference.to_bits(),
+                step.first[0],
+                step.first[1],
+                step.position.x.to_bits(),
+                step.position.y.to_bits(),
+                step.position.z.to_bits(),
+            ] {
+                out.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&(self.blocks.len() as u32).to_le_bytes());
+        for &id in &self.blocks {
+            let Some(block) = builder.block(id) else {
+                return;
+            };
+            for plane in [&block.irradiance, &block.direction] {
+                out.extend_from_slice(&(plane.len() as u64).to_le_bytes());
+                out.extend_from_slice(plane);
+            }
+        }
+        cache.put(&self.key, &out);
+    }
+}
+
+/// A little cursor over an entry; every read fails soft on truncation.
+struct Reader<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        if self.bytes.len() < len {
+            return None;
+        }
+        let (head, rest) = self.bytes.split_at(len);
+        self.bytes = rest;
+        Some(head)
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+
+    fn plane(&mut self) -> Option<Vec<u8>> {
+        let len = usize::try_from(u64::from_le_bytes(self.take(8)?.try_into().ok()?)).ok()?;
+        Some(self.take(len)?.to_vec())
+    }
+}

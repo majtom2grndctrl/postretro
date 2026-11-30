@@ -1725,3 +1725,5 @@ mod mover_gate_tests;
 mod area_light_tests;
 
 mod warm_diff_tests;
+
+mod layer_memo_tests;

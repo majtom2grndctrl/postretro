@@ -31,10 +31,12 @@ pub(crate) use layer::{
     LayerKeys, LightDigest, SH_PATCH_LAYER_STAGE_ID, SH_PATCH_LAYER_STAGE_VERSION, SparseLayer,
     shade_light_layer, test_layer_key,
 };
+pub(crate) use layer_diff::{LayerOutcome, PatchDirectLocality, WholeReason};
 pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
+pub(crate) use ray_record::{RayRecordLocality, RecordOutcome};
 pub(crate) use reach::PatchReachIndex;
 #[cfg(test)]
 pub(crate) use reach::REACH_INDEX_BYTES_PER_PATCH;

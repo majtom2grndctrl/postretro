@@ -52,8 +52,8 @@ pub(crate) struct PrlFootprint {
     pub(crate) sh_mandatory: ShMandatoryReport,
     /// The Build Summary's view of id 58 and the pools it sizes.
     pub(crate) lightmap_pool: LightmapPoolReport,
-    /// How the id-50 chunk memo served this build's chunks.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// How the id-50 chunk memo served this build's chunks: the Packing
+    /// stage's cached and fresh units.
     pub(crate) chunk_memo: super::ChunkMemoCounts,
 }
 

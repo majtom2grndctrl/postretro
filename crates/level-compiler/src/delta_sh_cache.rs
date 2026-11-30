@@ -8,6 +8,7 @@ use rayon::prelude::*;
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
 use crate::map_data::MapLight;
+use crate::reporter::UnitKind;
 
 /// Cache hit/miss counts of a probe-point bake, one per CSR entry: an
 /// `(affinity cell, light)` pair, whatever grain the stage caches at.
@@ -252,7 +253,14 @@ where
                     (subblock, false)
                 }
             };
-            control.advance(1);
+            control.advance(
+                if hit {
+                    UnitKind::Cached
+                } else {
+                    UnitKind::Fresh
+                },
+                1,
+            );
             (subblock, hit)
         })
         .collect();
@@ -314,7 +322,7 @@ where
                 expected_subblock_f16_len,
                 "delta sub-block bake must produce the stage's fixed dense payload length"
             );
-            control.advance(1);
+            control.advance_fresh(1);
             subblock
         })
         .flatten()

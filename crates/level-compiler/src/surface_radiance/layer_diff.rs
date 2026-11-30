@@ -20,6 +20,7 @@ use super::layer_entry::BaselineLayer;
 use super::light_reach::PatchKeys;
 use super::patches::{PatchSet, Side};
 use crate::bake_control::BakeControl;
+use crate::geometry::StableFaceId;
 use crate::map_data::MapLight;
 use crate::reach_geometry::ChangedTriangles;
 use crate::sh_bake::{RaytracingCtx, bounce_contribution, segment_clear};
@@ -66,6 +67,9 @@ pub(crate) struct LayerLocality {
     pub(crate) copied_samples: u64,
     /// Triangles in the reach-geometry diff against the baseline.
     pub(crate) changed_triangles: u64,
+    /// Faces holding a changed triangle of the current geometry when the
+    /// layer re-traced a sample, sorted: what the Build Summary names.
+    pub(crate) changed_faces: Vec<StableFaceId>,
     /// Test only: every sample traced, as (patch, side) over this build's
     /// patch indices, ascending.
     #[cfg(test)]
@@ -84,6 +88,7 @@ impl LayerLocality {
             retraced_samples: 0,
             copied_samples: 0,
             changed_triangles: 0,
+            changed_faces: Vec::new(),
             #[cfg(test)]
             retraced: Vec::new(),
         }
@@ -188,7 +193,7 @@ pub(super) fn shade_layer(
     #[cfg(test)]
     let _chunks_held = crate::live_bytes::hold(
         "patch layer chunk scratch",
-        (super::layer::layer_progress_units(stable.len()) * size_of::<Chunk>()) as u64,
+        (super::layer::layer_chunk_count(stable.len()) * size_of::<Chunk>()) as u64,
     );
     let chunks: Vec<Chunk> = stable
         .par_chunks(PATCHES_PER_CHUNK)
@@ -269,7 +274,11 @@ pub(super) fn shade_layer(
                     }
                 }
             }
-            control.advance(1);
+            // A patch that traced a side is fresh; one whose every side
+            // copied, or that has no lit side, did no work.
+            let fresh = chunk.retraced_patches as usize;
+            control.advance_fresh(fresh);
+            control.advance_cached(slice.len() - fresh);
             chunk
         })
         .collect();

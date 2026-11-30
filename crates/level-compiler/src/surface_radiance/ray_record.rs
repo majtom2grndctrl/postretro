@@ -21,7 +21,7 @@ mod session;
 mod stage_records;
 
 pub(crate) use buckets::{largest_patch_bucket, plan_bytes};
-pub(crate) use locality::RayRecordLocality;
+pub(crate) use locality::{RayRecordLocality, RecordOutcome};
 pub(crate) use price::{RecordCounts, session_bytes};
 pub(crate) use probe_gather::{gather_recorded_probes, gathered_bytes};
 pub(crate) use session::RecordSession;
@@ -30,7 +30,7 @@ pub(crate) use stage_records::{StageRecords, mark_listed_manifest};
 #[cfg(test)]
 pub(crate) use buckets::{patch_bucket, probe_brick};
 #[cfg(test)]
-pub(crate) use locality::{RecordOutcome, SampleKind};
+pub(crate) use locality::SampleKind;
 #[cfg(test)]
 pub(crate) use record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord};
 #[cfg(test)]

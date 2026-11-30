@@ -34,6 +34,7 @@ use postretro_level_format::portals::PortalsSection;
 
 use super::walk_memo::{WalkMemo, walk_dependencies};
 use crate::bake_control::BakeControl;
+use crate::reporter::UnitKind;
 
 /// Eye-point lattice per axis, as fractions of the cell AABB. Inset from the
 /// faces so a point on a shared boundary doesn't locate into the neighbour.
@@ -160,7 +161,7 @@ pub(crate) fn sample_pvs(
         .map_init(PortalWalkScratch::new, |scratch, &cell| {
             let _permit = control.governor().enter();
             let sample = sample_cell(world, cell, scratch);
-            control.advance(1);
+            control.advance_fresh(1);
             sample
         })
         .collect();
@@ -260,7 +261,13 @@ pub(crate) fn sample_dense_memoized(
                     )
                 }
             };
-            control.advance(1);
+            // A served camera cell walked nothing.
+            let kind = if sample.2 {
+                UnitKind::Cached
+            } else {
+                UnitKind::Fresh
+            };
+            control.advance(kind, 1);
             sample
         })
         .collect();

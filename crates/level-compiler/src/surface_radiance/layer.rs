@@ -37,8 +37,15 @@ pub(crate) const SH_PATCH_LAYER_STAGE_VERSION: u32 = 4;
 /// fixed way, so the layer does not depend on which worker ran which chunk.
 pub(super) const PATCHES_PER_CHUNK: usize = 256;
 
-/// Progress units one light's layer advances: one per chunk of its reach.
+/// Progress units one light's layer advances: one per patch of its reach,
+/// so a re-shaded patch counts fresh alone.
 pub(super) fn layer_progress_units(patches_in_reach: usize) -> usize {
+    patches_in_reach
+}
+
+/// Work items one light's layer shades in: one per chunk of its reach.
+#[cfg(test)]
+pub(super) fn layer_chunk_count(patches_in_reach: usize) -> usize {
     patches_in_reach.div_ceil(PATCHES_PER_CHUNK)
 }
 
@@ -481,7 +488,7 @@ pub(crate) fn shade_light_layer(
     #[cfg(test)]
     let _chunks_held = crate::live_bytes::hold(
         "patch layer chunk scratch",
-        (layer_progress_units(in_reach.len()) * size_of::<ChunkEntries>()) as u64,
+        (layer_chunk_count(in_reach.len()) * size_of::<ChunkEntries>()) as u64,
     );
     let chunks: Vec<ChunkEntries> = in_reach
         .par_chunks(PATCHES_PER_CHUNK)
@@ -508,7 +515,7 @@ pub(crate) fn shade_light_layer(
                     });
                 }
             }
-            control.advance(1);
+            control.advance_fresh(slice.len());
             ChunkEntries {
                 entries,
                 #[cfg(test)]

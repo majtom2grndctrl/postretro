@@ -577,7 +577,8 @@ fn bake_atlas_layer_controlled(
         // while waiting for the lock cannot form a nested-wait deadlock. A
         // degenerate chart's local buffer is all-default and intentionally has
         // no scatter work.
-        if chart.uv_extent[0] > 0.0 && chart.uv_extent[1] > 0.0 {
+        let has_texels = chart.uv_extent[0] > 0.0 && chart.uv_extent[1] > 0.0;
+        if has_texels {
             let mut atlas = atlas
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -587,9 +588,13 @@ fn bake_atlas_layer_controlled(
             };
             scatter_chart_into_atlas(&chart_atlas, &rebased_placement, &mut atlas);
         }
-        // Progress means charts baked. Degenerate charts return an empty local
-        // contribution, still scatter as a no-op, and still advance here.
-        control.advance(1);
+        // Progress means charts baked. A degenerate chart returns an empty
+        // local contribution with no work done, so it advances cached.
+        if has_texels {
+            control.advance_fresh(1);
+        } else {
+            control.advance_cached(1);
+        }
     });
 
     let mut atlas = atlas

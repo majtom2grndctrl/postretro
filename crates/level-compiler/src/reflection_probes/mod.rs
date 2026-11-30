@@ -87,6 +87,8 @@ pub(crate) mod placement_test_fixtures;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
+mod progress_tests;
+#[cfg(test)]
 mod reflection_probes_test_fixtures;
 #[cfg(test)]
 mod tests;
@@ -114,6 +116,7 @@ use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapReflectionVolume, ReflectionCapture};
 use crate::partition::BspTree;
+use crate::reporter::UnitKind;
 
 use crate::surface_materials::SurfaceMaterials;
 use animated_direct::AnimatedDirectSampler;
@@ -134,9 +137,9 @@ use placement::{PlacedProbe, PlacementScene, place_probes, up_facing_faces};
 use placement_log::PlacementLog;
 pub(crate) use placement_memo::MemoUse;
 use placement_memo::{place_or_replay, placement_key};
-use probe_capture::capture_probes;
 #[cfg(test)]
 use probe_capture::capture_section;
+use probe_capture::{capture_probes, capture_units};
 use probe_log::log_probes;
 use roster::{check_roster, references};
 use sdf_lights::SdfLights;
@@ -393,6 +396,8 @@ fn bake_or_load_with(
         && up_facing_faces(inputs.environment_volumes).is_empty()
         && world_faces.is_empty()
     {
+        // Nothing asks for a probe: no unit of work.
+        control.publish_total(0);
         return Ok(ReflectionProbeOutcome::default());
     }
     let Some(bounds) = WorldBounds::from_positions(
@@ -404,6 +409,7 @@ fn bake_or_load_with(
             .map(|v| &v.position),
     ) else {
         log::warn!("[ReflectionProbes] the level has no static world to reflect; no probes");
+        control.publish_total(0);
         return Ok(ReflectionProbeOutcome::default());
     };
     let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
@@ -446,6 +452,16 @@ fn bake_or_load_with(
             )
         },
     )?;
+    // One unit for placement, then each probe's capture rows and prefilter.
+    control.publish_total(1 + capture_units(probes.len()));
+    control.advance(
+        if placement == MemoUse::Hit {
+            UnitKind::Cached
+        } else {
+            UnitKind::Fresh
+        },
+        1,
+    );
     if probes.is_empty() {
         return Ok(ReflectionProbeOutcome {
             section: None,
@@ -545,6 +561,7 @@ fn bake_or_load_with(
         })
     {
         log::info!("[cache] reflection_probes hit");
+        control.advance_cached(capture_units(probes.len()));
         log_probes(&section, &reports);
         warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
         return Ok(ReflectionProbeOutcome {

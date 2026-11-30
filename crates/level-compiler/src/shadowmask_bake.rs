@@ -175,7 +175,9 @@ impl FusedShadowmaskPlan<'_> {
             return;
         };
         fill.consume(light, partition, shared);
-        self.control.advance(1);
+        // Ranking a partition into owners is work this build ran, whether
+        // the lightmap traced the partition or served it.
+        self.control.advance_fresh(1);
         self.work_elapsed += started.elapsed();
     }
 
@@ -216,7 +218,7 @@ impl FusedShadowmaskPlan<'_> {
                 if let Some((cache, key)) = self.cache_write.take() {
                     cache_shadowmask_section(cache, &key, section.as_ref(), &parts.report);
                 }
-                self.control.advance(1);
+                self.control.advance_fresh(1);
                 (section, parts.report)
             }
             (None, None) => (None, OwnerReport::default()),
@@ -341,6 +343,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
     // No eligible light, or no placed chart, means nothing to own. The empty-
     // geometry atlas is 1×1 and would otherwise fail the alignment check.
     if eligible.is_empty() || shared.placements.is_empty() {
+        control.publish_total(0);
         return Ok(finished((None, OwnerReport::default()), HashMap::new()));
     }
     if !shared.atlas_width.is_multiple_of(4) || !shared.atlas_height.is_multiple_of(4) {
@@ -382,10 +385,12 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
             &input_hash,
         )
     });
-    // One unit per eligible partition the walk ranks, plus the encode.
+    // One unit per eligible partition the walk ranks, one per cut face's
+    // owner estimate (the grain its memo re-traces at), plus the encode.
     let total = eligible
         .len()
         .saturating_mul(layer_count as usize)
+        .saturating_add(scene.cut_parents.len())
         .saturating_add(1);
     control.publish_total(total);
     let eligible_by_source: HashMap<usize, EligibleLight<'a>> = eligible
@@ -438,7 +443,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
                 }
             }
             control.governor().checkpoint();
-            control.advance(total);
+            control.advance_cached(total);
             return Ok(finished(
                 (section_memo.section, section_memo.report),
                 eligible_by_source,
@@ -458,6 +463,8 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         control,
     )
     .expect("a traced estimate resolves every cut face");
+    control.advance_fresh(estimates.stats.cut_faces);
+    control.advance_cached(scene.cut_parents.len() - estimates.stats.cut_faces);
     #[cfg(test)]
     let mut estimates = estimates;
     #[cfg(test)]
@@ -525,7 +532,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
             layer_keys[layer].mark_partitions_used(cache);
         }
         fill.serve_layer(layer as u32, hit);
-        control.advance(eligible.len());
+        control.advance_cached(eligible.len());
     }
     Ok(FusedShadowmaskPlan {
         outcome: None,

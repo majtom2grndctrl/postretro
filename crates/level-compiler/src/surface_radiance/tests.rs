@@ -441,10 +441,8 @@ fn a_layer_holds_entries_only_on_patches_the_gate_counts_in_reach() {
                 patches.patches()[entry.patch as usize].centroid,
             )
         }));
-        assert_eq!(
-            progress.completed(),
-            in_reach.len().div_ceil(PATCHES_PER_CHUNK)
-        );
+        // One progress unit per patch in reach.
+        assert_eq!(progress.completed(), in_reach.len());
     }
 }
 

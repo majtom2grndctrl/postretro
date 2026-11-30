@@ -99,8 +99,8 @@ pub(crate) struct GateTally {
     /// must read the same warm and cold.
     differing_centres: BTreeMap<RowKey, Aabb>,
     /// The probe tier's per-light memo outcome (`mover_light_probes`): lights
-    /// served or re-gated; none counted with no cache. Progress accounting
-    /// reads it (local-edit-warm-builds Task 12).
+    /// served or re-gated; none counted with no cache. Tests read it; the
+    /// stage's progress advances per light as the gate runs.
     pub(crate) probe_memo: ProbeEntryTally,
 }
 

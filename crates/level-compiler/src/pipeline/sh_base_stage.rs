@@ -20,7 +20,7 @@ use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::mover_light_gate::MoverPoses;
 use crate::mover_probe_channel::{BounceBlocks, DepthReservation, PosedMovers};
-use crate::reporter::{Reporter, StageProgress};
+use crate::reporter::Reporter;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, geometry, map_data, sh_bake, surface_radiance};
 
@@ -257,6 +257,10 @@ pub(super) struct ShBaseStage {
     pub(super) mover_depth_reservation: DepthReservation,
     pub(super) mover_bounce_summary: Vec<String>,
     pub(super) sh_analyze_base_indirect: Option<OctahedralShVolumeSection>,
+    /// Id 34's patch-direct layers and ray records against their
+    /// baselines: the Build Summary's SH cost causes.
+    pub(super) patch_direct: surface_radiance::PatchDirectLocality,
+    pub(super) ray_records: surface_radiance::RayRecordLocality,
     /// What the mover channel's windows hold, for the test ledger.
     #[cfg(test)]
     pub(super) windows: window_ledger::Windows,
@@ -284,8 +288,7 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         raw_slot_for_map_light,
     } = inputs;
     let stage_start = begin_stage(reporter.as_ref(), StageId::ShBake);
-    let sh_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::ShBake, sh_progress.clone());
+    let sh_progress = super::stage_units::declare(reporter.as_ref(), StageId::ShBake);
     let sh_control = BakeControl::new(Arc::clone(governor), &sh_progress);
     // Warm and cold bake id 34 through one path: the whole volume gathers
     // from the surface radiance cache over the gate's patch set, so a warm
@@ -362,6 +365,8 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         &mover_skips,
         mover_bounce.sh_base_bake_time,
     ));
+    let patch_direct = std::mem::take(&mut mover_bounce.patch_direct);
+    let ray_records = std::mem::take(&mut mover_bounce.ray_records);
     drop(mover_bounce);
     drop(bounce_plan);
     // SH bake stages use raw MapData source indices so bake-only animated
@@ -414,6 +419,8 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         mover_depth_reservation,
         mover_bounce_summary,
         sh_analyze_base_indirect,
+        patch_direct,
+        ray_records,
         #[cfg(test)]
         windows,
     })

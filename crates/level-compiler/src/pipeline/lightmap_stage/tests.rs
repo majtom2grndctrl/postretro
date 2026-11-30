@@ -325,6 +325,25 @@ fn fused_outputs_with_workers(
     )
 }
 
+/// Lightmap progress units a bake of `lights` over the two-layer fixture
+/// counts: a unit per shaft-cull tile of each (light, chart) pair.
+fn two_layer_units(lights: &[MapLight], config: &LightmapConfig) -> usize {
+    let mut geometry = two_layer_geometry();
+    let prepared = lightmap_bake::prepare_atlas(
+        &mut geometry,
+        &StaticBakedLights::from_lights(lights),
+        config.lightmap_density,
+        &[],
+    )
+    .expect("fixture atlas must prepare");
+    let tiles: usize = prepared
+        .charts
+        .iter()
+        .map(crate::lightmap_layer::chart_tile_count)
+        .sum();
+    tiles * lights.len()
+}
+
 /// The uncached lightmap reference. The shadowmask has no separate reference:
 /// a cold single-worker uncached bake is its source of truth.
 fn reference_lightmap(lights: &[MapLight], config: &LightmapConfig) -> Vec<u8> {
@@ -449,10 +468,11 @@ fn fused_cold_warm_and_lightmap_reuse_paths_match_cold_bytes() {
             fused_outputs_with_workers(4, &args, None, &lights, &initial_selection, &config);
         assert_eq!(cold.2, 2, "fixture must exercise atlas layer 1");
         let expected_partitions = lights.len() * cold.2 as usize;
-        assert_eq!(cold_total, Some(expected_partitions));
-        assert_eq!(cold_completed, expected_partitions);
-        assert_eq!(parallel_total, Some(expected_partitions));
-        assert_eq!(parallel_completed, expected_partitions);
+        let expected_units = two_layer_units(&lights, &config);
+        assert_eq!(cold_total, Some(expected_units));
+        assert_eq!(cold_completed, expected_units);
+        assert_eq!(parallel_total, Some(expected_units));
+        assert_eq!(parallel_completed, expected_units);
         assert_eq!(
             cold.0,
             reference_lightmap(&lights, &config),

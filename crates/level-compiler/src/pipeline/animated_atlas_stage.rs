@@ -34,7 +34,6 @@ pub(super) fn bake_or_load_weight_maps(
     probe_embedded_emitters: &EmbeddedEmitters,
 ) -> anyhow::Result<WeightMapBake> {
     debug_assert_eq!(animated_lights.len(), wm_inputs.lights.len());
-    let animated_light_chunks_section = wm_inputs.chunk_section;
     let wm_key = weight_map_cache_key(
         wm_inputs,
         final_lightmap_density,
@@ -91,11 +90,12 @@ pub(super) fn bake_or_load_weight_maps(
                 ));
             }
         }
-        animated_weight_control.publish_total(animated_light_chunks_section.chunks.len());
+        // The miss path's unit: one (face, light) entry, each listed by the hit.
+        animated_weight_control.publish_total(entry_keys.len());
         // Cache-hit fast-advance on the orchestrator thread: honor pause only,
         // no permit (the parallel bake path is what needs a permit).
         animated_weight_control.governor().checkpoint();
-        animated_weight_control.advance(animated_light_chunks_section.chunks.len());
+        animated_weight_control.advance_cached(entry_keys.len());
         WeightMapBake {
             section,
             texel_steps,

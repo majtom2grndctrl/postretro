@@ -288,19 +288,27 @@ fn bake_model_textures_with<Resolve, ResolveError, Bake, BakeError>(
     }
 }
 
+/// Bake every model base-color texture the map's props name, and count each
+/// texture's unit: served by a stored sidecar, or baked (a failed bake ran).
 fn bake_model_textures(
     entities: &[map_data::MapEntityRecord],
     content_root: &Path,
     prm_root: &Path,
     byte_summary: &mut StageTextureBytes,
-) {
+) -> texture_mips::TextureUnits {
+    let mut units = texture_mips::TextureUnits::default();
     bake_model_textures_with(
         entities,
         content_root,
         prm_root,
         postretro_level_format::gltf_resolve::resolve_document_base_color_paths,
         |texture_path, cache_root| {
-            let key = texture_mips::bake_diffuse_texture(texture_path, cache_root)?;
+            let baked = texture_mips::bake_diffuse_texture_served(texture_path, cache_root);
+            match baked {
+                Ok((_, true)) => units.served += 1,
+                _ => units.baked += 1,
+            }
+            let (key, _) = baked?;
             // Name the texture relative to the content root. The report is
             // pinned deterministic for identical inputs, and an absolute
             // prefix both varies by machine and pushes the part that
@@ -331,6 +339,7 @@ fn bake_model_textures(
             anyhow::Ok(key)
         },
     );
+    units
 }
 
 /// Return the sprite collections referenced by map-visible billboard emitters.
@@ -378,17 +387,22 @@ fn bake_sprite_textures_with<Bake>(
 ///
 /// A failed or missing sidecar is intentionally non-fatal: the runtime retains
 /// its PNG decode fallback for billboard sprites.
+///
+/// Each collection is one fresh unit: `bake_sprite_collection` has no
+/// stored-sidecar path and decodes and encodes every frame every build.
 fn bake_sprite_textures(
     entities: &[map_data::MapEntityRecord],
     texture_root: &Path,
     prm_cache_root: &Path,
     byte_summary: &mut StageTextureBytes,
-) {
+) -> texture_mips::TextureUnits {
+    let mut units = texture_mips::TextureUnits::default();
     bake_sprite_textures_with(
         entities,
         texture_root,
         prm_cache_root,
         |root, collection, cache_root| {
+            units.baked += 1;
             let key = texture_mips::bake_sprite_collection(root, collection, cache_root)?;
             byte_summary.account_baked_sidecar(
                 format!("sprite:{collection}"),
@@ -399,6 +413,7 @@ fn bake_sprite_textures(
             Some(key)
         },
     );
+    units
 }
 
 /// Whether the SDF occluder atlas must bake — true iff any light carries the
@@ -691,7 +706,10 @@ fn bake_main(
     match reporter_mode {
         ReporterMode::Plain => {
             let stage_cache = construct_stage_cache(&args);
-            let reporter = std::sync::Arc::new(reporter::PlainReporter::new(started, log_sink));
+            let reporter = std::sync::Arc::new(
+                reporter::PlainReporter::new(started, log_sink)
+                    .with_governor(std::sync::Arc::clone(&governor)),
+            );
             let pipeline_reporter =
                 telemetry::TelemetryReporter::wrap(reporter.clone(), &bake_events);
             let result =
@@ -721,7 +739,7 @@ fn bake_main(
             // P9: quality choices are intentionally absent from this call.
             // Stage presence is content-driven from map lights, so the plan
             // stays valid when the subsequent screen edits bake parameters.
-            let planned = pipeline::planned_stages(&prepared.map_data.lights);
+            let planned = pipeline::planned_stages(&prepared.map_data);
             let tui_session = if should_run_config_screen(reporter_mode, &args) {
                 match tui::run_config_screen(
                     &mut args,

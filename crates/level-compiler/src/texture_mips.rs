@@ -25,7 +25,8 @@ mod world;
 #[cfg(test)]
 mod world_tests;
 // The binary pipeline consumes this export; the helper library omits it.
-pub use diffuse::bake_diffuse_texture;
+pub use diffuse::{bake_diffuse_texture, bake_diffuse_texture_served};
+pub use world::TextureUnits;
 pub use world::bake_world_texture_mips;
 #[allow(unused_imports)]
 pub(crate) use world::{MaterialBake, bake_materials_into};

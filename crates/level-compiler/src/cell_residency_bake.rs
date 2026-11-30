@@ -149,7 +149,7 @@ pub fn cell_residency_set_bake_outcome(
                         cache.mark_used(&walk_memo::walk_cache_key(input));
                     }
                     control.governor().checkpoint();
-                    control.advance(cameras.len());
+                    control.advance_cached(cameras.len());
                     return Ok(CellResidencyOutcome {
                         section: Some(section),
                         section_hit: true,

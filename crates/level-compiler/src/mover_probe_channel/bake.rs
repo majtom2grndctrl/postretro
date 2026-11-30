@@ -460,8 +460,8 @@ pub(crate) fn bake_mover_bounce(
         if let Err(refused) = finished {
             // The build fails by name before this mover's blocks join; the
             // jobs left never run, so their progress lands at once, their
-            // held poses' included.
-            control.advance(
+            // held poses' included, as units done without work.
+            control.advance_cached(
                 slots
                     .map(|(_, slot)| {
                         poses_progress_units(
@@ -531,7 +531,7 @@ fn bake_slot<'s>(
     let held = read_held_poses(job, pose_slots, memo, request);
     // A pose read back advances now; one whose read fails bakes, and
     // advances as it bakes.
-    control.advance(poses_progress_units(
+    control.advance_cached(poses_progress_units(
         job,
         pose_slots,
         valid.len(),

@@ -27,6 +27,7 @@ use crate::lightmap_layer::{
 };
 use crate::map_data::LightType;
 use crate::reach_geometry::{TriangleBox, primitive_boxes, reach_digest, stable_face_id};
+use crate::reporter::UnitKind;
 use crate::texel_footprint::{ClipReach, ProbeEarlyOut, TexelFrame};
 use crate::texel_step_detector::CutSites;
 
@@ -252,7 +253,7 @@ impl<'a> EntryMemo<'a> {
     }
 
     /// `light`'s bake on `setup`'s face, served from its entry or traced
-    /// and filed, with the entry's key input.
+    /// and filed, with the entry's key input and how it was produced.
     pub(super) fn bake_or_load(
         &self,
         inputs: &WeightMapInputs<'_>,
@@ -260,7 +261,7 @@ impl<'a> EntryMemo<'a> {
         setup: &FaceSetup<'_>,
         light: u32,
         early_out: ProbeEarlyOut,
-    ) -> (LightBake, [u8; 32]) {
+    ) -> (LightBake, [u8; 32], UnitKind) {
         let key_input = self.key_input(inputs, sites, setup, light);
         let key = weight_map_entry_cache_key(&key_input);
         let served = self
@@ -270,14 +271,18 @@ impl<'a> EntryMemo<'a> {
             .filter(|texels| holds_only_covered(setup, light, texels));
         if let Some(texels) = served {
             self.served[light as usize].fetch_add(1, Ordering::Relaxed);
-            return (setup.place_light(light, &texels), key_input);
+            return (
+                setup.place_light(light, &texels),
+                key_input,
+                UnitKind::Cached,
+            );
         }
         let (texels, detector) = setup.trace_light(inputs, sites, light, early_out);
         self.cache.put(&key, &encode(&texels));
         self.baked[light as usize].fetch_add(1, Ordering::Relaxed);
         let mut bake = setup.place_light(light, &texels);
         bake.detector = detector;
-        (bake, key_input)
+        (bake, key_input, UnitKind::Fresh)
     }
 
     pub(super) fn counts(&self) -> WeightMapEntryCounts {

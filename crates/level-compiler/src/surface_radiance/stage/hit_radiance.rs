@@ -61,7 +61,7 @@ impl PosedRadianceSource for HitRadiance<'_, '_> {
             .absent_memo
             .expect("a job reading id 34's later bounces has their memo");
         if let Some(cached) = memo.get(self.patches, self.ctx.geometry) {
-            self.control.advance(self.bounce_units);
+            self.control.advance_cached(self.bounce_units);
             return cached;
         }
         let started = std::time::Instant::now();

@@ -118,6 +118,16 @@ impl LayerPlan {
             .map(|planned| layer_progress_units(planned.reach as usize))
             .sum()
     }
+
+    /// Governed work items shading every layer cold takes: a permit per
+    /// patch chunk of each layer's reach.
+    #[cfg(test)]
+    pub(crate) fn work_items(&self) -> usize {
+        self.layers
+            .iter()
+            .map(|planned| super::layer::layer_chunk_count(planned.reach as usize))
+            .sum()
+    }
 }
 
 /// The build cache as the layers read and write it.
@@ -348,7 +358,7 @@ pub(crate) fn resolve_layers_capped(
             let key = layer_cache_key(&input);
             let identity = cache.keys.identity(planned.digest);
             if let Some(layer) = cache.load(&key, &identity, planned, &reach, patch_keys) {
-                control.advance(layer_progress_units(planned.reach as usize));
+                control.advance_cached(layer_progress_units(planned.reach as usize));
                 #[cfg(test)]
                 crate::bake_counters::bump(|counts| counts.layers_cached += 1);
                 let locality = LayerLocality::hit(planned.light, planned.reach);
@@ -448,6 +458,10 @@ fn shade_missed(
         changed_triangles: diff.as_ref().map_or(0, |diff| {
             (diff.changed.added() + diff.changed.removed()) as u64
         }),
+        changed_faces: diff
+            .as_ref()
+            .filter(|_| counts.retraced_samples > 0)
+            .map_or_else(Vec::new, |diff| diff.changed.added_faces().to_vec()),
         #[cfg(test)]
         retraced: counts.retraced,
     };
@@ -465,6 +479,7 @@ fn shaded_cold(planned: &PlannedLayer) -> LayerLocality {
         retraced_samples: 0,
         copied_samples: 0,
         changed_triangles: 0,
+        changed_faces: Vec::new(),
         #[cfg(test)]
         retraced: Vec::new(),
     }

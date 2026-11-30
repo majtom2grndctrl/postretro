@@ -784,6 +784,11 @@ pub struct MapData {
     // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_capture_override: Vec<ReflectionCapture>,
+    /// One entry per retained [`Self::brush_volumes`] item: how an author
+    /// finds the brush in the source map, its entity and its position among
+    /// that entity's brushes. Read by the Build Summary's cost lines.
+    #[allow(dead_code)]
+    pub(crate) brush_source_labels: Vec<String>,
     /// Brush count per non-worldspawn entity. Diagnostic only; editor-group
     /// brushes are flattened into static brush volumes, while semantic brush
     /// entities are resolved by their owning subsystems.

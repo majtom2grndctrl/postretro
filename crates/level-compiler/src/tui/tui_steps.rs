@@ -40,10 +40,12 @@ const SH_LIGHTING_STAGES: &[StageId] = &[
     StageId::AnimatedDirectShBake,
     StageId::EntityShadowLights,
     StageId::DirectShDeltaBake,
+    StageId::MoverPoseLight,
     StageId::BillboardDirectScatterBake,
 ];
 const ATLAS_WORLD_STAGES: &[StageId] = &[
     StageId::ChunkLightList,
+    StageId::MoverProbeShadows,
     StageId::AtlasPreparation,
     StageId::CellResidencySet,
 ];
@@ -52,6 +54,7 @@ const LIGHTMAP_LIGHTING_STAGES: &[StageId] = &[
     StageId::ShadowmaskAtlas,
     StageId::AnimatedLightChunks,
     StageId::AnimatedWeightMaps,
+    StageId::MoverAnimatedShadows,
 ];
 const PACK_STAGES: &[StageId] = &[
     StageId::SdfAtlasBake,
@@ -397,7 +400,7 @@ mod tests {
         state.begin_step(StageId::EntityShadowLights);
         state.begin_step(StageId::DirectShDeltaBake);
         let text = rendered(&mut state, 40, 30);
-        assert!(text.contains("Lighting 0/9"));
+        assert!(text.contains("Lighting 0/10"));
         assert!(text.contains("EntityShadowLights"));
         assert!(text.contains("Direct SH Delta Bake"));
         assert!(!text.contains("Parse 0/1\nParsing"));
@@ -425,9 +428,9 @@ mod tests {
         let text = rendered(&mut state, 40, 30);
         assert!(text.contains("Parse 0/1"));
         assert!(text.contains("World 0/7"));
-        assert!(text.contains("Lighting 0/9"));
-        assert!(text.contains("World 0/3"));
-        assert!(text.contains("Lighting 0/4"));
+        assert!(text.contains("Lighting 0/10"));
+        assert!(text.contains("World 0/4"));
+        assert!(text.contains("Lighting 0/5"));
         assert!(text.contains("Pack 0/5"));
         assert!(text.contains("Lightmap Bake"));
     }
@@ -613,7 +616,7 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
 
-        assert!(text.contains("Lighting 0/4"));
+        assert!(text.contains("Lighting 0/5"));
         assert!(text.contains("!   Lightmap Bake"));
     }
 

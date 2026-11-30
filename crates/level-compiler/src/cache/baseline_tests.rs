@@ -329,12 +329,23 @@ fn mark_used_identified_files_a_present_entry_as_used_and_nearest() {
         b"A",
         "marking A makes it the nearest baseline, as a hit would"
     );
-    assert_eq!(fs::read(entry_file(&dir, &a)).unwrap(), a_bytes, "A untouched");
+    assert_eq!(
+        fs::read(entry_file(&dir, &a)).unwrap(),
+        a_bytes,
+        "A untouched"
+    );
 
     let missing = content_key(1, b"never written");
     assert!(!cache.mark_used_identified(&missing, &identity));
-    assert!(!cache.test_live_entry_names().contains(&missing.as_filename()));
-    assert!(!entry_file(&dir, &missing).exists(), "a missing entry stays missing");
+    assert!(
+        !cache
+            .test_live_entry_names()
+            .contains(&missing.as_filename())
+    );
+    assert!(
+        !entry_file(&dir, &missing).exists(),
+        "a missing entry stays missing"
+    );
     assert_eq!(
         cache.find_baseline(&identity, decode_any).unwrap().value,
         b"A",
@@ -369,13 +380,21 @@ fn read_baseline_entry_records_no_use_and_mutates_nothing() {
         b"B",
         "a baseline read does not make its entry nearest"
     );
-    assert_eq!(fs::read(entry_file(&dir, &a)).unwrap(), a_bytes, "A untouched");
+    assert_eq!(
+        fs::read(entry_file(&dir, &a)).unwrap(),
+        a_bytes,
+        "A untouched"
+    );
 
     let mut corrupt = a_bytes.clone();
     let last = corrupt.len() - 1;
     corrupt[last] ^= 0xff;
     fs::write(entry_file(&dir, &a), &corrupt).unwrap();
-    assert_eq!(cache.read_baseline_entry(&a), None, "a corrupt entry never serves");
+    assert_eq!(
+        cache.read_baseline_entry(&a),
+        None,
+        "a corrupt entry never serves"
+    );
     assert_eq!(
         cache.read_baseline_entry(&content_key(1, b"never written")),
         None

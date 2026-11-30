@@ -79,7 +79,9 @@ impl LightDirectory {
         let mut reach = Vec::with_capacity(triangles.min(bytes.len() / TRIANGLE_BYTES));
         for _ in 0..triangles {
             let b = take(TRIANGLE_BYTES)?;
-            let f = |i: usize| f32::from_ne_bytes(b[28 + 4 * i..32 + 4 * i].try_into().expect("4 bytes"));
+            let f = |i: usize| {
+                f32::from_ne_bytes(b[28 + 4 * i..32 + 4 * i].try_into().expect("4 bytes"))
+            };
             let (min, max) = ([f(0), f(1), f(2)], [f(3), f(4), f(5)]);
             if !min.iter().chain(&max).all(|c| c.is_finite()) {
                 return None;

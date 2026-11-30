@@ -9,8 +9,8 @@ use postretro_level_format::shadowmask_atlas::{NO_FACE_OWNERS, SHADOWMASK_OWNER_
 use super::*;
 use crate::chart_raster::{CHART_PADDING_TEXELS, ChartPlacement};
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
-use crate::lightmap_layer;
 use crate::lightmap_bake::{BlockLayout, CellBlock, Chart, CutParent};
+use crate::lightmap_layer;
 use crate::lightmap_layer::LayerTexel;
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
 use crate::ray_traversal::TRACER_EPOCH;

@@ -5,7 +5,9 @@
 use super::{LayerTexel, LightmapLayer, SharedAtlas, atlas_layer_count};
 use crate::chart_raster::{chart_interior_dims, chart_texel_world_position};
 use crate::geometry::StableFaceId;
-use crate::lightmap_bake::{Chart, contribution_covers_shadowmask, light_contribution_and_direction};
+use crate::lightmap_bake::{
+    Chart, contribution_covers_shadowmask, light_contribution_and_direction,
+};
 use crate::map_data::MapLight;
 
 /// A shaft-cull tile the walk never tested: no covered texel of it traced.
@@ -77,7 +79,11 @@ pub(crate) fn chart_frame_digest(chart: &Chart) -> u128 {
             hasher.update(&[0]);
         }
     }
-    u128::from_le_bytes(hasher.finalize().as_bytes()[..16].try_into().expect("16 bytes"))
+    u128::from_le_bytes(
+        hasher.finalize().as_bytes()[..16]
+            .try_into()
+            .expect("16 bytes"),
+    )
 }
 
 /// Interior texels of a chart, zero for a degenerate chart, which walks none.

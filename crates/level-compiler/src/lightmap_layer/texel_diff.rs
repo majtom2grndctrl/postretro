@@ -168,7 +168,9 @@ impl SegmentCapsule {
     }
 
     fn may_meet_any(&self, changed: &ChangedTriangles) -> bool {
-        changed.padded_boxes().any(|(min, max)| self.may_meet(min, max))
+        changed
+            .padded_boxes()
+            .any(|(min, max)| self.may_meet(min, max))
     }
 }
 
@@ -216,7 +218,10 @@ pub(super) fn mark_crossing_texels(
     for tile_y in 0..(height + edge - 1) / edge {
         for tile_x in 0..(width + edge - 1) / edge {
             let (tx0, ty0) = (tile_x * edge, tile_y * edge);
-            let (tx1, ty1) = (((tile_x + 1) * edge).min(width) - 1, ((tile_y + 1) * edge).min(height) - 1);
+            let (tx1, ty1) = (
+                ((tile_x + 1) * edge).min(width) - 1,
+                ((tile_y + 1) * edge).min(height) - 1,
+            );
             let corners = [(tx0, ty0), (tx1, ty0), (tx0, ty1), (tx1, ty1)]
                 .map(|(tx, ty)| chart_texel_world_position(chart, tx, ty).as_dvec3());
             let centre = corners.iter().copied().sum::<DVec3>() * 0.25;
@@ -224,11 +229,8 @@ pub(super) fn mark_crossing_texels(
                 .iter()
                 .map(|corner| corner.distance(centre))
                 .fold(0.0, f64::max);
-            let tile_capsule = SegmentCapsule::new(
-                light,
-                centre,
-                spread + start_reach(frame, centre.as_vec3()),
-            );
+            let tile_capsule =
+                SegmentCapsule::new(light, centre, spread + start_reach(frame, centre.as_vec3()));
             if !tile_capsule.may_meet_any(changed) {
                 continue;
             }
@@ -241,11 +243,8 @@ pub(super) fn mark_crossing_texels(
                     if !light_texel_reached(light, world_p, chart.normal) {
                         continue;
                     }
-                    let capsule = SegmentCapsule::new(
-                        light,
-                        world_p.as_dvec3(),
-                        start_reach(frame, world_p),
-                    );
+                    let capsule =
+                        SegmentCapsule::new(light, world_p.as_dvec3(), start_reach(frame, world_p));
                     if !capsule.may_meet_any(changed) {
                         continue;
                     }
@@ -293,7 +292,8 @@ pub(super) fn mark_verdict_tiles(
         if !changed.meets_box(&query) {
             continue;
         }
-        let clear = *verdicts[tile].get_or_insert_with(|| force_clear || shaft.tile_clear(tile_x, tile_y));
+        let clear =
+            *verdicts[tile].get_or_insert_with(|| force_clear || shaft.tile_clear(tile_x, tile_y));
         if clear != (stored == super::chart_records::TILE_CLEAR) {
             dirty.mark_tile(tile_x, tile_y);
         }

@@ -728,7 +728,11 @@ pub(crate) fn light_contribution_and_direction(
 /// record visibility over this set, so they hold no photometric field, and
 /// apply the photometric test when they meet the light's current colour.
 /// Keep it in step with `light_contribution_and_direction`.
-pub(crate) fn light_texel_reached(light: &MapLight, surface_point: Vec3, surface_normal: Vec3) -> bool {
+pub(crate) fn light_texel_reached(
+    light: &MapLight,
+    surface_point: Vec3,
+    surface_normal: Vec3,
+) -> bool {
     match light.light_type {
         LightType::Point | LightType::Spot => {
             let to_light = Vec3::new(

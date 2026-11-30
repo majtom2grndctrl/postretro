@@ -1293,7 +1293,8 @@ fn reach_geometry_ignores_faces_outside_influence() {
             atlas_height: prepared.atlas_height,
             layout: &prepared.layout,
         };
-        let context = LayerKeyContext::new(&shared, geo, DENSITY, AREA_SAMPLES, false, TRACER_EPOCH);
+        let context =
+            LayerKeyContext::new(&shared, geo, DENSITY, AREA_SAMPLES, false, TRACER_EPOCH);
         context
             .reach_geometry(&light, &prims, geo)
             .iter()
@@ -1301,7 +1302,11 @@ fn reach_geometry_ignores_faces_outside_influence() {
             .collect::<Vec<_>>()
     };
     let near = reach_ids(&mut two_quad_geometry());
-    assert_eq!(near.len(), 2, "only the near quad's two triangles are in reach");
+    assert_eq!(
+        near.len(),
+        2,
+        "only the near quad's two triangles are in reach"
+    );
 
     let mut far_moved = two_quad_geometry();
     for v in far_moved.geometry.vertices[4..].iter_mut() {

@@ -46,17 +46,17 @@ use crate::lightmap_layer::chart_texel_bounds;
 use crate::texel_step_detector::StepSite;
 use crate::texel_step_detector::{CutSites, TexelStepReport};
 use emitter_warnings::warn_embedded_emitters;
-pub(super) use metadata::MetadataCounts;
-use mover_gate::MoverGateDetector;
-#[cfg(test)]
-pub(crate) use partition_window::{PartitionHooks, RetraceProbe};
-pub(crate) use partition_window::PartitionWindow;
-#[cfg(test)]
-use partitions::layer_hashes;
-use light_entries::{LightEntries, stage_keys};
 #[cfg(test)]
 pub(crate) use light_entries::LightLocality;
 pub(crate) use light_entries::LightmapLocality;
+use light_entries::{LightEntries, stage_keys};
+pub(super) use metadata::MetadataCounts;
+use mover_gate::MoverGateDetector;
+pub(crate) use partition_window::PartitionWindow;
+#[cfg(test)]
+pub(crate) use partition_window::{PartitionHooks, RetraceProbe};
+#[cfg(test)]
+use partitions::layer_hashes;
 use partitions::{LayerItems, LayerPartitions};
 pub(super) use peak::log_predicted_peak;
 #[cfg(test)]
@@ -331,12 +331,10 @@ pub(crate) fn bake_fused_with_movers(
             .as_ref()
             .map(|partition| partition.input)
     };
-    let layer_inputs = keys
-        .as_ref()
-        .map(|keys| shadowmask_bake::LayerKeyInputs {
-            context: &keys.context,
-            partition: &eligible_partition,
-        });
+    let layer_inputs = keys.as_ref().map(|keys| shadowmask_bake::LayerKeyInputs {
+        context: &keys.context,
+        partition: &eligible_partition,
+    });
     // The shadowmask memo resolves before the lightmap memo can choose to skip
     // the walk; on a miss, ownership is decided inside the walk.
     let mut shadowmask = shadowmask_bake::prepare_fused_shadowmask(
@@ -720,12 +718,14 @@ pub(crate) fn bake_fused_with_movers(
     // Every light's entries stay this build's, and each diffed light
     // reports its re-trace.
     let locality = match (stage_cache, keys.as_ref()) {
-        (Some(cache), Some(keys)) => entries.settle(cache, keys, &layer_lights, primitives, geometry, |source| {
-            light_source_labels
-                .get(source)
-                .cloned()
-                .unwrap_or_else(|| format!("static light {source}"))
-        }),
+        (Some(cache), Some(keys)) => {
+            entries.settle(cache, keys, &layer_lights, primitives, geometry, |source| {
+                light_source_labels
+                    .get(source)
+                    .cloned()
+                    .unwrap_or_else(|| format!("static light {source}"))
+            })
+        }
         _ => entries.report(&layer_lights),
     };
     let mover_light = gate.map(|gate| {

@@ -35,8 +35,8 @@ pub(crate) use eligibility::{
     EligibleLight, MAX_STATIC_SPEC_LIGHTS, owner_eligible_lights, static_spec_light_count,
 };
 use fill::*;
-use layer_memo::{LayerOutcome, ShadowmaskLayerKey, cut_layers, shadowmask_layer_keys};
 pub(crate) use layer_memo::LayerKeyInputs;
+use layer_memo::{LayerOutcome, ShadowmaskLayerKey, cut_layers, shadowmask_layer_keys};
 pub(crate) use memo::shadowmask_atlas_input_hash;
 use memo::{cache_shadowmask_section, read_shadowmask_memo};
 pub(crate) use metadata::metadata_bytes;
@@ -245,7 +245,9 @@ impl FusedShadowmaskPlan<'_> {
             .map(|cut| {
                 (
                     cut.faces.start as u32,
-                    *cut_layers(cut, shared).last().expect("a cut has a sub-face"),
+                    *cut_layers(cut, shared)
+                        .last()
+                        .expect("a cut has a sub-face"),
                 )
             })
             .collect();

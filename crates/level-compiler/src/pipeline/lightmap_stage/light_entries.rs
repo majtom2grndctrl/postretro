@@ -215,14 +215,12 @@ impl LightEntries {
             for partition in light_keys.partition_keys() {
                 cache.mark_used(&partition.cache_key());
             }
-            let present = cache.mark_used_identified(
-                &light_keys.directory_cache_key(),
-                &keys.identities[light],
-            );
+            let present = cache
+                .mark_used_identified(&light_keys.directory_cache_key(), &keys.identities[light]);
             if !present && !light_is_dark(layer_lights[light].light) {
-                let current = keys
-                    .context
-                    .reach_geometry(layer_lights[light].light, primitives, geometry);
+                let current =
+                    keys.context
+                        .reach_geometry(layer_lights[light].light, primitives, geometry);
                 file_directory(cache, keys, light, &current);
             }
         }

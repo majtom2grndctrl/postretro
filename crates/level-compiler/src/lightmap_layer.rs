@@ -27,11 +27,9 @@ pub use cache_keys::{
     section_input_hash, validate_cached_lightmap_section, validate_layer_partition,
 };
 pub(crate) use chart_cull::{ExactSkips, chart_may_cover, exact_texel_local};
-#[cfg(test)]
-pub(crate) use chart_records::chart_frame_digest;
 pub(crate) use chart_records::{
-    ChartRecords, StoredChart, assemble_layer, chart_tile_count, decode_partition,
-    encode_partition, records_fit,
+    ChartRecords, StoredChart, assemble_layer, chart_frame_digest, chart_tile_count,
+    decode_partition, encode_partition, records_fit,
 };
 #[cfg(test)]
 pub(crate) use chart_walk::bake_light_layer_chart_controlled;

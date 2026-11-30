@@ -134,6 +134,14 @@ impl StageCache {
         true
     }
 
+    /// Whether `key` names the entry stored under `digest` (a
+    /// [`Baseline::digest`]): a stage that derives its key from its baseline
+    /// can then serve the baseline it already decoded instead of reading the
+    /// entry again.
+    pub fn names_entry(&self, key: &CacheKey, digest: &[u8; HASH_BYTES]) -> bool {
+        self.stored_digest(key) == *digest
+    }
+
     /// Read an entry a baseline names, for a diff: validated like
     /// [`Self::get`], but never recorded as this build's use, so it ages out
     /// once nothing newer refers to it. A missing or corrupt entry is `None`.

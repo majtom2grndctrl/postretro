@@ -3,6 +3,7 @@ use super::dense::{
 };
 use super::wire::BLOCK_KIND_SPARSE_ROWS;
 use super::*;
+use crate::governor::Governor;
 use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
@@ -36,8 +37,14 @@ use postretro_level_format::sh_volume::{
 };
 
 fn raw_octahedral_source() -> OctahedralShVolumeSection {
+    raw_octahedral_source_with_grid([4, 4, 4])
+}
+
+/// [`raw_octahedral_source`] over a `grid` of probes.
+fn raw_octahedral_source_with_grid(grid: [u32; 3]) -> OctahedralShVolumeSection {
+    let probe_count = grid.iter().product::<u32>();
     let layout = irradiance_atlas_array_layout(
-        [64, 1, 1],
+        [probe_count, 1, 1],
         CLUSTER_SH_LOGICAL_TILE_DIMENSION,
         MAX_SH_ATLAS_DIMENSION,
     )
@@ -56,7 +63,7 @@ fn raw_octahedral_source() -> OctahedralShVolumeSection {
     OctahedralShVolumeSection {
         grid_origin: [0.0; 3],
         cell_size: [1.0; 3],
-        grid_dimensions: [4, 4, 4],
+        grid_dimensions: grid,
         probe_stride: OCTAHEDRAL_PROBE_STRIDE,
         tile_dimension: CLUSTER_SH_LOGICAL_TILE_DIMENSION,
         tile_border: 1,
@@ -72,7 +79,7 @@ fn raw_octahedral_source() -> OctahedralShVolumeSection {
                 density_level: Level::L0.to_u8(),
                 node_scale: 0,
             };
-            64
+            probe_count as usize
         ],
         irradiance_format: IRRADIANCE_FORMAT_RGBA16F,
         compact_atlas,
@@ -442,8 +449,15 @@ fn encoded_spool_bytes(
     emission: FinalizedShEmissionView<'_>,
     sources: FinalizedShPackSources<'_>,
 ) -> Vec<u8> {
-    let spool = build_cluster_payload_spool(output, directory, emission, sources, BlockCodec::Raw)
-        .expect("fixture must encode id 50");
+    let spool = build_cluster_payload_spool(
+        output,
+        directory,
+        emission,
+        sources,
+        BlockCodec::Raw,
+        &work(),
+    )
+    .expect("fixture must encode id 50");
     let mut bytes = spool.section.metadata_bytes().unwrap();
     bytes.extend_from_slice(&std::fs::read(spool.spool.path()).unwrap());
     bytes
@@ -670,6 +684,7 @@ fn cluster_payload_keeps_legacy_bodies_and_excludes_billboard_scatter() {
         emission,
         sources,
         BlockCodec::Zstd,
+        &work(),
     )
     .unwrap();
     assert_eq!(base.try_to_bytes().unwrap(), base_before);
@@ -725,6 +740,7 @@ fn cluster_payload_gives_both_clusters_a_shared_row_for_each_sparse_namespace() 
         emission,
         sources,
         BlockCodec::Zstd,
+        &work(),
     )
     .unwrap();
     let metadata_sources = source_metadata_from_sections(
@@ -855,6 +871,7 @@ fn coded_and_raw_spools_decode_to_identical_chunks() {
             emission,
             sources,
             codec,
+            &work(),
         )
         .unwrap();
         let payload = std::fs::read(spool.spool.path()).unwrap();
@@ -902,6 +919,7 @@ fn cluster_payload_preserves_scaled_l1_node_base_and_all_corner_cells() {
         emission,
         sources,
         BlockCodec::Zstd,
+        &work(),
     )
     .unwrap();
     let metadata_sources = source_metadata_from_sections(&base, None, None, None, None, None);
@@ -970,8 +988,15 @@ fn failed_cluster_payload_encoding_removes_its_spool() {
     let output = tempdir.path().join("fixture.prl");
     let before = std::fs::read_dir(tempdir.path()).unwrap().count();
     assert!(
-        build_cluster_payload_spool(&output, &directory, emission, sources, BlockCodec::Zstd)
-            .is_err()
+        build_cluster_payload_spool(
+            &output,
+            &directory,
+            emission,
+            sources,
+            BlockCodec::Zstd,
+            &work()
+        )
+        .is_err()
     );
     let after = std::fs::read_dir(tempdir.path()).unwrap().count();
     assert_eq!(after, before, "failed id-50 emission must remove its spool");
@@ -987,9 +1012,15 @@ fn failed_staged_writer_removes_cluster_payload_spool() {
     let sources = FinalizedShPackSources::new(&base, None).unwrap();
     let tempdir = tempfile::tempdir().unwrap();
     let output = tempdir.path().join("fixture.prl");
-    let spool =
-        build_cluster_payload_spool(&output, &directory, emission, sources, BlockCodec::Zstd)
-            .unwrap();
+    let spool = build_cluster_payload_spool(
+        &output,
+        &directory,
+        emission,
+        sources,
+        BlockCodec::Zstd,
+        &work(),
+    )
+    .unwrap();
     let spool_path = spool.spool.path().to_path_buf();
     let error = super::super::write_and_validate_sections(
         &output,
@@ -1013,8 +1044,16 @@ fn failed_staged_writer_removes_cluster_payload_spool() {
 fn staged_cluster_payload_appends_after_every_legacy_body_unchanged() {
     let raw_base = raw_octahedral_source();
     let raw_direct = raw_direct_source(&raw_base);
-    let base = crate::sh_bake::encode_sh_volume_section_bc6h(&raw_base, false);
-    let direct = crate::direct_sh_bake::encode_direct_section_bc6h(&raw_direct, false);
+    let base = crate::sh_bake::encode_sh_volume_section_bc6h(
+        &raw_base,
+        false,
+        &crate::governor::Governor::new(1, false),
+    );
+    let direct = crate::direct_sh_bake::encode_direct_section_bc6h(
+        &raw_direct,
+        false,
+        &crate::governor::Governor::new(1, false),
+    );
     let billboard = raw_billboard_scatter_source();
     let animated_billboard = raw_animated_billboard_scatter_source();
     let directory = directory(true, false);
@@ -1046,9 +1085,15 @@ fn staged_cluster_payload_appends_after_every_legacy_body_unchanged() {
     let sources = FinalizedShPackSources::new(&raw_base, Some(&raw_direct)).unwrap();
     let tempdir = tempfile::tempdir().unwrap();
     let output = tempdir.path().join("fixture.prl");
-    let spool =
-        build_cluster_payload_spool(&output, &directory, emission, sources, BlockCodec::Zstd)
-            .unwrap();
+    let spool = build_cluster_payload_spool(
+        &output,
+        &directory,
+        emission,
+        sources,
+        BlockCodec::Zstd,
+        &work(),
+    )
+    .unwrap();
     super::super::write_and_validate_sections(
         &output,
         vec![
@@ -1123,8 +1168,16 @@ fn staged_cluster_payload_appends_after_every_legacy_body_unchanged() {
 fn cluster_payload_reencodes_raw_cells_when_legacy_atlases_are_bc6h() {
     let raw_base = raw_octahedral_source();
     let raw_direct = raw_direct_source(&raw_base);
-    let emitted_base = crate::sh_bake::encode_sh_volume_section_bc6h(&raw_base, false);
-    let emitted_direct = crate::direct_sh_bake::encode_direct_section_bc6h(&raw_direct, false);
+    let emitted_base = crate::sh_bake::encode_sh_volume_section_bc6h(
+        &raw_base,
+        false,
+        &crate::governor::Governor::new(1, false),
+    );
+    let emitted_direct = crate::direct_sh_bake::encode_direct_section_bc6h(
+        &raw_direct,
+        false,
+        &crate::governor::Governor::new(1, false),
+    );
     assert_eq!(raw_base.irradiance_format, IRRADIANCE_FORMAT_RGBA16F);
     assert_eq!(raw_direct.irradiance_format, IRRADIANCE_FORMAT_RGBA16F);
     assert_eq!(emitted_base.irradiance_format, IRRADIANCE_FORMAT_BC6H);
@@ -1151,6 +1204,7 @@ fn cluster_payload_reencodes_raw_cells_when_legacy_atlases_are_bc6h() {
         emission,
         sources,
         BlockCodec::Zstd,
+        &work(),
     )
     .unwrap();
     let metadata_sources =
@@ -1204,6 +1258,7 @@ fn isolated_cells_dilate_two_right_and_bottom_texels() {
         emission,
         sources,
         BlockCodec::Zstd,
+        &work(),
     )
     .unwrap();
     let metadata_sources = source_metadata_from_sections(&base, None, None, None, None, None);
@@ -1234,4 +1289,164 @@ fn isolated_cells_dilate_two_right_and_bottom_texels() {
         &payload[row_six..row_six + 8],
         &payload[row_five..row_five + 8]
     );
+}
+
+/// No cache, one worker: the spool as a serial build without a cache makes it.
+fn work() -> PackWork<'static> {
+    static GOVERNOR: std::sync::OnceLock<Governor> = std::sync::OnceLock::new();
+    PackWork {
+        cache: None,
+        governor: GOVERNOR.get_or_init(|| Governor::new(1, false)),
+    }
+}
+
+/// A base-only directory over [`stacked_source`], one cluster per 4×4×4
+/// node: each reads its own 64 probes.
+fn split_directory(clusters: u32) -> ClusterDirectorySection {
+    let mut directory = directory(false, false);
+    let per_cluster = 64;
+    directory.resources[0].dimensions = [4, 4, 4 * clusters];
+    directory.runtime_cell_count = clusters;
+    directory.ranges = (0..clusters)
+        .map(|cluster| ClusterRangeRecord {
+            resource_index: 0,
+            start: cluster * per_cluster,
+            count: per_cluster,
+        })
+        .collect();
+    directory.clusters = (0..clusters)
+        .map(|cluster| ClusterRecord {
+            bounds_min: [cluster as f32, 0.0, 0.0],
+            bounds_max: [cluster as f32 + 1.0, 1.0, 1.0],
+            member_start: cluster,
+            member_count: 1,
+            range_start: cluster,
+            range_count: 1,
+            primitive_count: 0,
+            flags: 0,
+        })
+        .collect();
+    directory.members = (0..clusters).collect();
+    directory
+}
+
+/// The id-50 metadata and stored spool a base-only fixture packs to under
+/// `work`, as production stores it, with the memo's counts.
+fn base_spool(
+    base: &OctahedralShVolumeSection,
+    directory: &ClusterDirectorySection,
+    work: &PackWork<'_>,
+) -> (Vec<u8>, ChunkMemoCounts) {
+    let emission =
+        FinalizedShEmissionView::new(base, None, None, None, None, None, None, None, None).unwrap();
+    let sources = FinalizedShPackSources::new(base, None).unwrap();
+    let tempdir = tempfile::tempdir().unwrap();
+    let spool = build_cluster_payload_spool(
+        &tempdir.path().join("memo.prl"),
+        directory,
+        emission,
+        sources,
+        BlockCodec::Zstd,
+        work,
+    )
+    .expect("fixture must encode id 50");
+    let mut bytes = spool.section.metadata_bytes().unwrap();
+    bytes.extend_from_slice(&std::fs::read(spool.spool.path()).unwrap());
+    (bytes, spool.memo())
+}
+
+/// The raw base over `clusters` 4×4×4 nodes stacked along z, its probe
+/// runs contiguous per node.
+fn stacked_source(clusters: u32) -> OctahedralShVolumeSection {
+    raw_octahedral_source_with_grid([4, 4, 4 * clusters])
+}
+
+// L13: a memo hit stores exactly the bytes a cold encode stores, and an edit
+// that changes one cluster's content re-encodes that chunk alone.
+#[test]
+fn chunk_memo_hit_equals_the_cold_encode_and_a_changed_cluster_misses() {
+    let base = stacked_source(2);
+    let directory = split_directory(2);
+    let governor = Governor::new(1, false);
+    let cold_work = PackWork {
+        cache: None,
+        governor: &governor,
+    };
+    let cache_dir = tempfile::tempdir().unwrap();
+    let cache = crate::cache::StageCache::new(cache_dir.path()).unwrap();
+    let warm_work = PackWork {
+        cache: Some(&cache),
+        governor: &governor,
+    };
+
+    let (cold, _) = base_spool(&base, &directory, &cold_work);
+    let (first, first_memo) = base_spool(&base, &directory, &warm_work);
+    assert_eq!(
+        first_memo,
+        ChunkMemoCounts {
+            served: 0,
+            encoded: 2
+        }
+    );
+    assert_eq!(first, cold, "a missed chunk stores the cold encode");
+    let (hit, hit_memo) = base_spool(&base, &directory, &warm_work);
+    assert_eq!(
+        hit_memo,
+        ChunkMemoCounts {
+            served: 2,
+            encoded: 0
+        }
+    );
+    assert_eq!(hit, cold, "a served chunk is byte-for-byte the cold encode");
+
+    // Probe 80 belongs to the second cluster alone.
+    let mut edited = base.clone();
+    edited.probes[80].mean_distance = 0x4400;
+    let (edited_cold, _) = base_spool(&edited, &directory, &cold_work);
+    assert_ne!(edited_cold, cold, "the edit must reach id 50");
+    let (edited_warm, edited_memo) = base_spool(&edited, &directory, &warm_work);
+    assert_eq!(
+        edited_memo,
+        ChunkMemoCounts {
+            served: 1,
+            encoded: 1
+        },
+        "only the changed cluster re-encodes"
+    );
+    assert_eq!(edited_warm, edited_cold);
+}
+
+// Chunks gather and encode in parallel and land in cluster order: the bytes
+// are the same at one worker and at many, with and without the memo.
+#[test]
+fn spool_is_identical_at_one_worker_and_at_many() {
+    let base = stacked_source(16);
+    let directory = split_directory(16);
+    let spool_at = |workers: usize, cache: Option<&crate::cache::StageCache>| {
+        let governor = Governor::new(workers, false);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap();
+        pool.install(|| {
+            base_spool(
+                &base,
+                &directory,
+                &PackWork {
+                    cache,
+                    governor: &governor,
+                },
+            )
+        })
+    };
+    let (serial, _) = spool_at(1, None);
+    let (parallel, _) = spool_at(6, None);
+    assert_eq!(parallel, serial, "a miss at six workers");
+    let cache_dir = tempfile::tempdir().unwrap();
+    let cache = crate::cache::StageCache::new(cache_dir.path()).unwrap();
+    let (stored, _) = spool_at(6, Some(&cache));
+    let (served, memo) = spool_at(6, Some(&cache));
+    assert_eq!(memo.encoded, 0);
+    assert_eq!(stored, serial);
+    assert_eq!(served, serial, "a hit at six workers");
 }

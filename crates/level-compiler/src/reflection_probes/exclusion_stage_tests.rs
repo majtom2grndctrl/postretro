@@ -49,6 +49,7 @@ fn bake(
         }
     })
     .unwrap()
+    .section
     .expect("the pool keeps its probe")
 }
 
@@ -447,6 +448,7 @@ fn a_perturbed_rule_constant_moves_a_brush_near_the_threshold_and_misses_the_cap
     let bake_under = |constants: &ExclusionConstants| {
         room.with_inputs(|inputs| bake_or_load_under(inputs, Some(&cache), &control, constants))
             .unwrap()
+            .section
             .expect("the pool keeps its probe")
             .to_bytes()
     };
@@ -574,7 +576,7 @@ fn moving_an_excluded_hull_plane_or_a_contact_side_misses_the_capture() {
 
 /// A full prl-build pipeline run of `map_text` at `map` with a stage cache in
 /// `root`, as prl-build runs it. Returns the cache handle the build used.
-fn pipeline_build(root: &Path, map: &Path, map_text: &str) -> StageCache {
+pub(super) fn pipeline_build(root: &Path, map: &Path, map_text: &str) -> StageCache {
     std::fs::write(map, map_text).unwrap();
     let path = |name: &str| root.join(name).to_string_lossy().into_owned();
     let args = crate::parse_args_from(

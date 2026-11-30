@@ -45,10 +45,12 @@ pub(super) fn bc6h_padded_atlas_dimensions(atlas_dimensions: [u32; 2]) -> (u32, 
 /// When `uncompressed_irradiance` is set (the same debug bypass the lightmap path
 /// honors, for A/B + determinism baselines) the RGBA16F section is returned as-is.
 /// Empty sections (no probe grid) pass through unchanged — there is nothing to
-/// compress.
+/// compress. Block rows encode in parallel on `governor`, with the same bytes
+/// at any worker count.
 pub fn encode_direct_section_bc6h(
     section: &DirectShVolumeSection,
     uncompressed_irradiance: bool,
+    governor: &crate::governor::Governor,
 ) -> DirectShVolumeSection {
     if uncompressed_irradiance || section.grid_dimensions == [0, 0, 0] {
         return section.clone();
@@ -85,8 +87,11 @@ pub fn encode_direct_section_bc6h(
                 }
             }
         }
-        bc6h_bytes.extend_from_slice(&bc6h::encode_bc6h_rgb_from_f32_rgba(
-            &rgba_f32, padded_w, padded_h,
+        bc6h_bytes.extend_from_slice(&bc6h::encode_bc6h_rgb_from_f32_rgba_parallel(
+            &rgba_f32,
+            padded_w,
+            padded_h,
+            || governor.enter(),
         ));
     }
 

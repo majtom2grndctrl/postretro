@@ -184,9 +184,12 @@ pub(crate) fn section_heap_bytes(section: &OctahedralShVolumeSection) -> u64 {
 /// Re-encode the packed, lossless base atlas for its at-rest representation.
 /// The stored geometry stays unchanged; only the BC6H input gains a
 /// zero-filled 4×4 fringe that is never addressed by the runtime tile layout.
+/// Block rows encode in parallel on `governor`, with the same bytes at any
+/// worker count.
 pub(crate) fn encode_sh_volume_section_bc6h(
     section: &OctahedralShVolumeSection,
     uncompressed_irradiance: bool,
+    governor: &crate::governor::Governor,
 ) -> OctahedralShVolumeSection {
     if uncompressed_irradiance {
         return section.clone();
@@ -222,10 +225,11 @@ pub(crate) fn encode_sh_volume_section_bc6h(
                 }
             }
         }
-        compact_atlas.extend_from_slice(&crate::bc6h::encode_bc6h_rgb_from_f32_rgba(
+        compact_atlas.extend_from_slice(&crate::bc6h::encode_bc6h_rgb_from_f32_rgba_parallel(
             &rgba_f32,
             padded_width,
             padded_height,
+            || governor.enter(),
         ));
     }
 

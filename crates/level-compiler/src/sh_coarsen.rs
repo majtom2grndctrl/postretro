@@ -23,6 +23,7 @@ use postretro_level_format::sh_reconstruct::{Level, Tile, local_xyz, zero_tile};
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use crate::affinity_grid::AFFINITY_FACTOR;
+use crate::governor::Governor;
 use crate::sh_analyze::{
     AnalyzeInputs, DeltaView, LevelKind, accumulate_delta_for_cell, brick_world_aabb,
     build_brick_tiles, level_errors, level_errors_with_l1_zero_fallback, tile_magnitude,
@@ -30,6 +31,8 @@ use crate::sh_analyze::{
 
 const AF: usize = AFFINITY_FACTOR as usize; // 4
 const PROBES_PER_CELL: usize = AF * AF * AF; // 64
+/// Bricks each parallel work item scores: enough to amortize its permit.
+pub(crate) const BRICK_BAND: usize = 64;
 
 /// Tunable gate parameters — the precommitted operating point.
 pub(crate) struct CoarsenParams {
@@ -358,7 +361,7 @@ pub(crate) struct SectionGrid<'a> {
 /// id 41's own reconstruction error. A cell holding a mover probe channel
 /// direct entry is capped at L0, so a gated light's id-41 tile stays per
 /// probe there. Returns per-cell Level-as-u8, x-fastest, length ==
-/// affinity_cell_count.
+/// affinity_cell_count. Bricks score in parallel on `governor`.
 pub(crate) fn classify_direct_levels(
     base_indirect: &OctahedralShVolumeSection, // pre-BC6H RGBA16F id34
     base_direct: Option<&DirectShVolumeSection>, // pre-BC6H id35 (may be absent)
@@ -366,6 +369,7 @@ pub(crate) fn classify_direct_levels(
     grid: SectionGrid<'_>,                     // affinity dims + origin + spacing + validity
     protect_aabbs: &[[f32; 6]],
     params: &CoarsenParams,
+    governor: &Governor,
 ) -> Vec<u8> {
     let base = base_indirect;
     let tile_dim = base.tile_dimension as usize;
@@ -447,95 +451,93 @@ pub(crate) fn classify_direct_levels(
         thresholds: &[],
     };
 
-    let mut bricks: Vec<BrickClass> = Vec::with_capacity(brick_count);
-    for cz in 0..az {
-        for cy in 0..ay {
-            for cx in 0..ax {
-                let cell_lin = cx + cy * ax + cz * ax * ay;
+    // Bricks classify independently: the governor maps them in parallel and
+    // returns them in brick order, so the levels never depend on the worker
+    // count.
+    let bricks: Vec<BrickClass> = governor.ordered_map(0..brick_count, BRICK_BAND, |cell_lin| {
+        let (cx, cy, cz) = (cell_lin % ax, (cell_lin / ax) % ay, cell_lin / (ax * ay));
 
-                // COMPOSED receiver tiles (shared across sections) = base
-                // indirect + base direct + Σ all three delta sections. This is
-                // exactly `build_brick_tiles`' `composed` output, so the
-                // magnitude denominator + darkness floor are identical no matter
-                // which section is the target.
-                let bt = build_brick_tiles(
-                    &inputs,
-                    base,
-                    tile_dim,
-                    interior,
-                    border,
-                    &valid_rank,
-                    dims,
-                    cell_lin,
-                    cx,
-                    cy,
-                    cz,
-                    ax,
-                    ay,
-                    &dv_ind,
-                    &dv_dir,
-                    &dv_anim,
-                );
-                let mag = tile_magnitude(&bt.composed, texels);
+        // COMPOSED receiver tiles (shared across sections) = base
+        // indirect + base direct + Σ all three delta sections. This is
+        // exactly `build_brick_tiles`' `composed` output, so the
+        // magnitude denominator + darkness floor are identical no matter
+        // which section is the target.
+        let bt = build_brick_tiles(
+            &inputs,
+            base,
+            tile_dim,
+            interior,
+            border,
+            &valid_rank,
+            dims,
+            cell_lin,
+            cx,
+            cy,
+            cz,
+            ax,
+            ay,
+            &dv_ind,
+            &dv_dir,
+            &dv_anim,
+        );
+        let mag = tile_magnitude(&bt.composed, texels);
 
-                // THE TARGET SECTION'S OWN delta tiles for this brick: seed an
-                // all-zero accumulator, fold in ONLY the target section, then
-                // expose Some(tile) exactly at the target's in-bounds valid
-                // probes (its `valid_probe_mask`). Reconstruction error over
-                // these dense tiles is, by linearity, the composed error that
-                // coarsening THIS section would induce.
-                let mut acc: [Tile; PROBES_PER_CELL] = std::array::from_fn(|_| zero_tile(texels));
-                accumulate_delta_for_cell(target_view, cell_lin, interior, border, &mut acc);
+        // THE TARGET SECTION'S OWN delta tiles for this brick: seed an
+        // all-zero accumulator, fold in ONLY the target section, then
+        // expose Some(tile) exactly at the target's in-bounds valid
+        // probes (its `valid_probe_mask`). Reconstruction error over
+        // these dense tiles is, by linearity, the composed error that
+        // coarsening THIS section would induce.
+        let mut acc: [Tile; PROBES_PER_CELL] = std::array::from_fn(|_| zero_tile(texels));
+        accumulate_delta_for_cell(target_view, cell_lin, interior, border, &mut acc);
 
-                // Scored valid set = BASE validity (the sole validity authority,
-                // and exactly the mask valid-probe compaction will emit for this
-                // section). The dense, pre-compaction section carries an all-ones
-                // `valid_probe_mask`, so scoring from the section mask would wrongly
-                // include in-solid probes. Base validity is section-agnostic, so all
-                // three sections share the same valid set — hence α computes one
-                // consistent map-wide darkness floor across sections.
-                const NONE_TILE: Option<Tile> = None;
-                let mut s_tiles: [Option<Tile>; PROBES_PER_CELL] = [NONE_TILE; PROBES_PER_CELL];
-                let mut any_valid = false;
-                for local in 0..PROBES_PER_CELL {
-                    let (lx, ly, lz) = local_xyz(local);
-                    let (px, py, pz) = (cx * AF + lx, cy * AF + ly, cz * AF + lz);
-                    if px >= nx || py >= ny || pz >= nz {
-                        continue;
-                    }
-                    let probe_index = px + py * nx + pz * nx * ny;
-                    if grid.validity.get(probe_index).copied().unwrap_or(0) == 0 {
-                        continue;
-                    }
-                    any_valid = true;
-                    s_tiles[local] = Some(std::mem::take(&mut acc[local]));
-                }
-
-                let l1 = level_errors_with_l1_zero_fallback(&s_tiles, texels, interior, &weights);
-                let l2 = level_errors(&s_tiles, LevelKind::L2, texels, interior, &weights);
-
-                let (wmin, wmax) = brick_world_aabb(&inputs, dims, cx, cy, cz);
-
-                bricks.push(BrickClass {
-                    // Shared composed brightness.
-                    mag_p95: mag.p95,
-                    mag_max: mag.max,
-                    // Per-section (target-only) reconstruction error.
-                    l1_p95: l1.p95,
-                    l1_max: l1.max,
-                    l1_evaluable: l1.texel_samples > 0,
-                    l2_p95: l2.p95,
-                    l2_max: l2.max,
-                    l2_evaluable: l2.texel_samples > 0,
-                    // ≥1 base-valid probe in this brick (section-agnostic).
-                    has_any_valid: any_valid,
-                    // Shared world AABB.
-                    world_min: [wmin.x, wmin.y, wmin.z],
-                    world_max: [wmax.x, wmax.y, wmax.z],
-                });
+        // Scored valid set = BASE validity (the sole validity authority,
+        // and exactly the mask valid-probe compaction will emit for this
+        // section). The dense, pre-compaction section carries an all-ones
+        // `valid_probe_mask`, so scoring from the section mask would wrongly
+        // include in-solid probes. Base validity is section-agnostic, so all
+        // three sections share the same valid set — hence α computes one
+        // consistent map-wide darkness floor across sections.
+        const NONE_TILE: Option<Tile> = None;
+        let mut s_tiles: [Option<Tile>; PROBES_PER_CELL] = [NONE_TILE; PROBES_PER_CELL];
+        let mut any_valid = false;
+        for local in 0..PROBES_PER_CELL {
+            let (lx, ly, lz) = local_xyz(local);
+            let (px, py, pz) = (cx * AF + lx, cy * AF + ly, cz * AF + lz);
+            if px >= nx || py >= ny || pz >= nz {
+                continue;
             }
+            let probe_index = px + py * nx + pz * nx * ny;
+            if grid.validity.get(probe_index).copied().unwrap_or(0) == 0 {
+                continue;
+            }
+            any_valid = true;
+            s_tiles[local] = Some(std::mem::take(&mut acc[local]));
         }
-    }
+
+        let l1 = level_errors_with_l1_zero_fallback(&s_tiles, texels, interior, &weights);
+        let l2 = level_errors(&s_tiles, LevelKind::L2, texels, interior, &weights);
+
+        let (wmin, wmax) = brick_world_aabb(&inputs, dims, cx, cy, cz);
+
+        BrickClass {
+            // Shared composed brightness.
+            mag_p95: mag.p95,
+            mag_max: mag.max,
+            // Per-section (target-only) reconstruction error.
+            l1_p95: l1.p95,
+            l1_max: l1.max,
+            l1_evaluable: l1.texel_samples > 0,
+            l2_p95: l2.p95,
+            l2_max: l2.max,
+            l2_evaluable: l2.texel_samples > 0,
+            // ≥1 base-valid probe in this brick (section-agnostic).
+            has_any_valid: any_valid,
+            // Shared world AABB.
+            world_min: [wmin.x, wmin.y, wmin.z],
+            world_max: [wmax.x, wmax.y, wmax.z],
+        }
+    });
 
     match all_deltas.mover_channel {
         None => classify_levels(&bricks, affinity_dims, protect_aabbs, params),

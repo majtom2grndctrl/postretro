@@ -21,10 +21,10 @@ use crate::sh_coarsen::DeltaSectionsRef;
 
 mod base_levels;
 #[cfg(test)]
+use crate::sh_analyze::evaluate_hierarchy_node;
+#[cfg(test)]
 use base_levels::CompactHierarchyTruth;
 pub(crate) use base_levels::classify_base_levels;
-#[cfg(test)]
-use crate::sh_analyze::evaluate_hierarchy_node;
 
 /// Default multiplier for the inherited composed-error relative gates.
 pub(crate) const DEFAULT_SH_DENSITY_FIDELITY: f32 = 1.0;

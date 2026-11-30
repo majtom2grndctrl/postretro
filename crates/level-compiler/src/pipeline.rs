@@ -1090,6 +1090,7 @@ fn run_after_parsing(
             sh_analyze_base_direct.as_ref(),
             &mut delta_sections,
             &script_mutable_descriptor_slots,
+            &governor,
         )
     })?;
 
@@ -1172,6 +1173,7 @@ fn run_after_parsing(
             all_deltas,
             &protect_aabbs,
             &density_params,
+            &governor,
         )
         .map_err(|error| anyhow::anyhow!("base SH density classification failed: {error}"))?;
         // Phase-1 analysis owns the scale override when `--sh-analyze` is
@@ -1272,8 +1274,11 @@ fn run_after_parsing(
         &density_classification.scales,
     )
     .map_err(|error| anyhow::anyhow!("indirect SH stored-set packing failed: {error}"))?;
-    sh_volume_section =
-        sh_bake::encode_sh_volume_section_bc6h(&packed_sh_volume, args.uncompressed_irradiance);
+    sh_volume_section = sh_bake::encode_sh_volume_section_bc6h(
+        &packed_sh_volume,
+        args.uncompressed_irradiance,
+        &governor,
+    );
     let packed_direct = sh_analyze_base_direct
         .take()
         .map(|raw_direct| {
@@ -1282,7 +1287,11 @@ fn run_after_parsing(
         })
         .transpose()?;
     direct_sh_volume_section = packed_direct.as_ref().map(|section| {
-        direct_sh_bake::encode_direct_section_bc6h(section, lightmap_config.uncompressed_irradiance)
+        direct_sh_bake::encode_direct_section_bc6h(
+            section,
+            lightmap_config.uncompressed_irradiance,
+            &governor,
+        )
     });
     let indirect_section_bytes = sh_volume_section
         .try_to_bytes()
@@ -2019,7 +2028,7 @@ fn run_after_parsing(
     let reflection_progress = StageProgress::indeterminate();
     reporter.declare_progress(StageId::ReflectionProbes, reflection_progress.clone());
     let reflection_control = BakeControl::new(Arc::clone(&governor), &reflection_progress);
-    let reflection_probes_section = reflection_probes::bake_or_load_reflection_probes(
+    let reflection_probes = reflection_probes::bake_or_load_reflection_probes(
         &reflection_probes::ReflectionProbeInputs {
             bvh: &bvh,
             primitives: &bvh_primitives,
@@ -2054,7 +2063,7 @@ fn run_after_parsing(
         reporter.as_ref(),
         StageId::ReflectionProbes,
         stage_start,
-        reflection_probes_section.is_some(),
+        reflection_probes.section.is_some(),
     );
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::ClusterDirectory);
@@ -2125,7 +2134,7 @@ fn run_after_parsing(
         seams: &map_data.seams,
         mover_probe_channel: delta_sections.mover_channel.as_ref(),
         push_forces: push_forces_section.as_ref(),
-        reflection_probes: reflection_probes_section.as_ref(),
+        reflection_probes: reflection_probes.section.as_ref(),
         cell_draw_index: cell_draw_index_section.as_ref(),
         cell_visibility: Some(&cell_visibility_section),
         cell_residency_set: cell_residency_set_section.as_ref(),
@@ -2136,6 +2145,10 @@ fn run_after_parsing(
             animated_billboard_direct_scatter_delta_volumes_section.as_ref(),
         whole_load_sh: args.whole_load_sh,
         metadata: finalized_cluster_metadata,
+        work: pack::PackWork {
+            cache: stage_cache.as_ref(),
+            governor: &governor,
+        },
     })?;
     finish_stage(
         &mut timings,

@@ -16,13 +16,16 @@ pub(super) fn score_dense_levels(
     direct: &DirectShDeltaVolumesSection,
     valid_masks: &[u64],
     levels: &[u8],
+    governor: &Governor,
 ) -> anyhow::Result<Vec<EnvelopeStats>> {
     anyhow::ensure!(
         levels.len() == valid_masks.len(),
         "id-41 envelope level count mismatch"
     );
-    (0..levels.len())
-        .map(|cell| {
+    // Cells score independently, in parallel, returned in cell order; the
+    // first error in cell order is the one reported.
+    governor
+        .ordered_map(0..levels.len(), BRICK_BAND, |cell| {
             let level = Level::from_u8(levels[cell]).ok_or_else(|| {
                 anyhow::anyhow!(
                     "id-41 runtime envelope cell {cell} has invalid level {}",
@@ -31,6 +34,7 @@ pub(super) fn score_dense_levels(
             })?;
             score_dense_cell(direct, valid_masks[cell], cell, level)
         })
+        .into_iter()
         .collect()
 }
 
@@ -63,6 +67,7 @@ pub(super) fn score_dense_cell(
 pub(super) fn score_emitted(
     dense: &DirectShDeltaVolumesSection,
     emitted: &DirectShDeltaVolumesSection,
+    governor: &Governor,
 ) -> anyhow::Result<Vec<EnvelopeStats>> {
     let dense = DenseDirectView::new(dense)?;
     let emitted = EmittedDeltaSectionRef::from_direct(emitted)?;
@@ -70,28 +75,31 @@ pub(super) fn score_emitted(
         dense.cell_count == emitted.cell_count(),
         "id-41 final envelope cell mismatch"
     );
-    let mut output = Vec::with_capacity(dense.cell_count);
-    for cell in 0..dense.cell_count {
-        let validity = emitted.valid_probe_mask(cell).expect("validated cell");
-        let mut envelope: [Tile; PROBES_PER_CELL] =
-            std::array::from_fn(|_| zero_tile(dense.interior_texels));
-        for entry in dense.entry_range(cell)? {
-            let tiles = dense.decode_valid_entry(entry, validity)?;
-            let represented = emitted.reconstruct_entry_tiles(cell, entry)?;
-            for local in bits(validity) {
-                let truth = tiles[local].as_ref().expect("valid bit decoded");
-                add_abs_residual(
-                    &mut envelope[local],
-                    represented[local]
-                        .as_ref()
-                        .expect("valid target reconstructs"),
-                    truth,
-                );
+    let output = governor.ordered_map(
+        0..dense.cell_count,
+        BRICK_BAND,
+        |cell| -> anyhow::Result<EnvelopeStats> {
+            let validity = emitted.valid_probe_mask(cell).expect("validated cell");
+            let mut envelope: [Tile; PROBES_PER_CELL] =
+                std::array::from_fn(|_| zero_tile(dense.interior_texels));
+            for entry in dense.entry_range(cell)? {
+                let tiles = dense.decode_valid_entry(entry, validity)?;
+                let represented = emitted.reconstruct_entry_tiles(cell, entry)?;
+                for local in bits(validity) {
+                    let truth = tiles[local].as_ref().expect("valid bit decoded");
+                    add_abs_residual(
+                        &mut envelope[local],
+                        represented[local]
+                            .as_ref()
+                            .expect("valid target reconstructs"),
+                        truth,
+                    );
+                }
             }
-        }
-        output.push(envelope_stats(&envelope, validity));
-    }
-    Ok(output)
+            Ok(envelope_stats(&envelope, validity))
+        },
+    );
+    output.into_iter().collect()
 }
 
 fn represent_dense_entry_tiles(

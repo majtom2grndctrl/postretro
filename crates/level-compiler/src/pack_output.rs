@@ -52,6 +52,9 @@ pub(crate) struct PrlFootprint {
     pub(crate) sh_mandatory: ShMandatoryReport,
     /// The Build Summary's view of id 58 and the pools it sizes.
     pub(crate) lightmap_pool: LightmapPoolReport,
+    /// How the id-50 chunk memo served this build's chunks.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) chunk_memo: super::ChunkMemoCounts,
 }
 
 /// What pack's pool bounds hand the Build Summary.
@@ -92,6 +95,7 @@ pub(super) fn report_section_footprint(
         payload_bytes,
         sh_mandatory: reports.sh_mandatory,
         lightmap_pool: reports.lightmap_pool,
+        chunk_memo: super::ChunkMemoCounts::default(),
     }
 }
 

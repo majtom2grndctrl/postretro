@@ -1,7 +1,7 @@
 //! Compiler progress reporting independent of terminal presentation.
 //! See: `context/lib/build_pipeline.md`.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -9,88 +9,11 @@ use std::time::{Duration, Instant};
 use crate::logger::LogSink;
 use crate::pipeline::StageId;
 
-/// Shared, display-only progress state for one quantifiable stage.
-///
-/// Publication is tracked separately from the value, so a late-published zero
-/// means a present stage completed without work rather than indeterminate.
-#[derive(Clone, Debug)]
-pub struct StageProgress {
-    completed: Arc<AtomicUsize>,
-    total: Arc<AtomicUsize>,
-    total_published: Arc<AtomicBool>,
-}
+mod build_summary;
+mod stage_progress;
 
-impl StageProgress {
-    pub fn indeterminate() -> Self {
-        Self {
-            completed: Arc::new(AtomicUsize::new(0)),
-            total: Arc::new(AtomicUsize::new(0)),
-            total_published: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    pub fn with_total(total: usize) -> Self {
-        let progress = Self::indeterminate();
-        progress.publish_total(total);
-        progress
-    }
-
-    pub fn completed_handle(&self) -> Arc<AtomicUsize> {
-        Arc::clone(&self.completed)
-    }
-
-    pub fn total_handle(&self) -> Arc<AtomicUsize> {
-        Arc::clone(&self.total)
-    }
-
-    pub fn total_published_handle(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.total_published)
-    }
-
-    pub fn publish_total(&self, total: usize) {
-        self.total.store(total, Ordering::Release);
-        self.total_published.store(true, Ordering::Release);
-    }
-
-    pub fn completed(&self) -> usize {
-        self.completed.load(Ordering::Relaxed)
-    }
-
-    pub fn total(&self) -> Option<usize> {
-        if self.total_published.load(Ordering::Acquire) {
-            Some(self.total.load(Ordering::Acquire))
-        } else {
-            None
-        }
-    }
-}
-
-/// A successful build's closing summary: stage timings, then detail blocks.
-#[derive(Debug)]
-pub struct BuildSummary {
-    pub timings: Vec<(&'static str, Duration)>,
-    pub total: Duration,
-    /// Lines printed after the timings and a blank line, each carrying its
-    /// own indent: e.g. the mover-lighting block.
-    pub details: Vec<String>,
-}
-
-impl BuildSummary {
-    /// Print to stdout; every frontend prints the same text.
-    pub fn print(&self) {
-        println!("\nBuild Summary:");
-        for (name, duration) in &self.timings {
-            println!("  {: <15} {:>6.2}s", name, duration.as_secs_f32());
-        }
-        println!("  {: <15} {:>6.2}s", "Total", self.total.as_secs_f32());
-        if !self.details.is_empty() {
-            println!();
-            for line in &self.details {
-                println!("{line}");
-            }
-        }
-    }
-}
+pub use build_summary::BuildSummary;
+pub use stage_progress::StageProgress;
 
 /// Presentation contract shared by plain and TUI compiler frontends.
 ///
@@ -350,24 +273,6 @@ impl Reporter for PlainReporter {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn progress_supports_late_total_publication() {
-        let progress = StageProgress::indeterminate();
-        assert_eq!(progress.total(), None);
-        progress.completed_handle().store(3, Ordering::Relaxed);
-        progress.publish_total(8);
-        assert_eq!(progress.completed(), 3);
-        assert_eq!(progress.total(), Some(8));
-    }
-
-    #[test]
-    fn progress_distinguishes_published_zero_from_indeterminate() {
-        let progress = StageProgress::indeterminate();
-        assert_eq!(progress.total(), None);
-        progress.publish_total(0);
-        assert_eq!(progress.total(), Some(0));
-    }
 
     #[test]
     fn failure_finalization_is_idempotent() {

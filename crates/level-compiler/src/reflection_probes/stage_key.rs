@@ -61,15 +61,70 @@ pub(super) fn parse_cache_payload(
     Ok((section, reports))
 }
 
-/// `blake3` over every input the capture reads, in a fixed order, plus the
-/// constants that shape its output. Placement enters as its output: every
-/// probe's box, capture point, bound faces and, unless up, its facing.
-/// Exclusion enters as its inputs and output: the override table and the
-/// rule's `constants`, then each probe's `exclusions` (parallel to `probes`)
-/// with what the capture reads of the brushes CSG may hide, since geometry
-/// shows only what survived it. `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary and
-/// shadow rays trace.
+/// The capture key's first sections: the geometry, the BVH primitives over
+/// it and id 52. Placement reads them too, so its memo keys from this prefix
+/// and the capture key continues it: one pass over the geometry serves both.
+/// Geometry carries the positions the BVH is built over, the UVs and the
+/// lightmap UVs and block ids the capture interpolates.
+pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> blake3::Hasher {
+    let mut hasher = blake3::Hasher::new();
+    fold_section(
+        &mut hasher,
+        "geometry",
+        &postcard::to_allocvec(inputs.geometry).expect("postcard serialize geometry"),
+    );
+    let primitives: Vec<u8> = inputs
+        .primitives
+        .iter()
+        .flat_map(|p| [p.index_offset, p.index_count])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    fold_section(&mut hasher, "bvh primitives", &primitives);
+    fold_section(
+        &mut hasher,
+        "environment volumes",
+        &inputs.environment_volumes.to_bytes(),
+    );
+    hasher
+}
+
+/// One labelled, length-prefixed section of a key.
+fn fold_section(hasher: &mut blake3::Hasher, label: &str, bytes: &[u8]) {
+    hasher.update(label.as_bytes());
+    hasher.update(&(bytes.len() as u64).to_le_bytes());
+    hasher.update(bytes);
+}
+
+/// [`cache_key_from`] over this level's [`world_prefix`].
+#[cfg(test)]
 pub(super) fn cache_key(
+    inputs: &ReflectionProbeInputs<'_>,
+    probes: &[PlacedProbe],
+    exclusions: &[ProbeExclusion<'_>],
+    constants: &ExclusionConstants,
+    tracer_epoch: u32,
+) -> anyhow::Result<CacheKey> {
+    cache_key_from(
+        world_prefix(inputs),
+        inputs,
+        probes,
+        exclusions,
+        constants,
+        tracer_epoch,
+    )
+}
+
+/// `blake3` over every input the capture reads, in a fixed order, plus the
+/// constants that shape its output, continuing `world` ([`world_prefix`]).
+/// Placement enters as its output: every probe's box, capture point, bound
+/// faces and, unless up, its facing. Exclusion enters as its inputs and
+/// output: the override table and the rule's `constants`, then each probe's
+/// `exclusions` (parallel to `probes`) with what the capture reads of the
+/// brushes CSG may hide, since geometry shows only what survived it.
+/// `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary and shadow rays
+/// trace.
+pub(super) fn cache_key_from(
+    mut hasher: blake3::Hasher,
     inputs: &ReflectionProbeInputs<'_>,
     probes: &[PlacedProbe],
     exclusions: &[ProbeExclusion<'_>],
@@ -82,29 +137,7 @@ pub(super) fn cache_key(
         exclusions.len(),
         probes.len()
     );
-    let mut hasher = blake3::Hasher::new();
-    let mut section = |label: &str, bytes: &[u8]| {
-        hasher.update(label.as_bytes());
-        hasher.update(&(bytes.len() as u64).to_le_bytes());
-        hasher.update(bytes);
-    };
-    // Geometry carries the positions the BVH is built over, the UVs and the
-    // lightmap UVs and block ids the capture interpolates.
-    section(
-        "geometry",
-        &postcard::to_allocvec(inputs.geometry).expect("postcard serialize geometry"),
-    );
-    let primitives: Vec<u8> = inputs
-        .primitives
-        .iter()
-        .flat_map(|p| [p.index_offset, p.index_count])
-        .flat_map(u32::to_le_bytes)
-        .collect();
-    section("bvh primitives", &primitives);
-    section(
-        "environment volumes",
-        &inputs.environment_volumes.to_bytes(),
-    );
+    let mut section = |label: &str, bytes: &[u8]| fold_section(&mut hasher, label, bytes);
     let mut placement = Vec::new();
     for probe in probes {
         placement.extend_from_slice(&probe.source_entity.to_le_bytes());

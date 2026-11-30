@@ -101,6 +101,29 @@ impl Governor {
         permit
     }
 
+    /// `f` over every index in `range`, in parallel, each band of up to
+    /// `band` consecutive indices under one permit; the results come back in
+    /// index order, so they never depend on the worker count. `f` must not
+    /// take a permit of its own.
+    pub fn ordered_map<T: Send>(
+        &self,
+        range: std::ops::Range<usize>,
+        band: usize,
+        f: impl Fn(usize) -> T + Sync,
+    ) -> Vec<T> {
+        use rayon::prelude::*;
+        let band = band.max(1);
+        let starts: Vec<usize> = range.clone().step_by(band).collect();
+        let bands: Vec<Vec<T>> = starts
+            .par_iter()
+            .map(|&start| {
+                let _permit = self.enter();
+                (start..(start + band).min(range.end)).map(&f).collect()
+            })
+            .collect();
+        bands.into_iter().flatten().collect()
+    }
+
     /// Install an admission rendezvous for deterministic concurrency tests.
     #[cfg(test)]
     pub(crate) fn set_enter_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {

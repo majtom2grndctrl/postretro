@@ -108,10 +108,14 @@ fn compact_atlas_excludes_invalid_tiles_in_x_fastest_order() {
         "second compact slot must skip invalid global probe 1 and retain probe 2",
     );
 
-    let bc6h = encode_sh_volume_section_bc6h(&compact, false);
+    let bc6h =
+        encode_sh_volume_section_bc6h(&compact, false, &crate::governor::Governor::new(1, false));
     assert_eq!(bc6h.irradiance_format, IRRADIANCE_FORMAT_BC6H);
     assert_eq!(bc6h.compact_atlas.len(), 3 * 2 * 16);
-    assert_eq!(encode_sh_volume_section_bc6h(&compact, true), compact);
+    assert_eq!(
+        encode_sh_volume_section_bc6h(&compact, true, &crate::governor::Governor::new(1, false)),
+        compact
+    );
 }
 
 #[test]

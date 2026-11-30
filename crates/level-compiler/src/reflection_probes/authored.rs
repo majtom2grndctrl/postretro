@@ -9,6 +9,7 @@ use super::capture_point::{PointClassifier, PointFault, capture_point_over};
 use super::facing::Facing;
 use super::front_side::served;
 use super::placement::{PLANE_TOLERANCE_M, PlacedProbe, ReflectorFace, plane_heights, tied};
+use super::placement_log::{PlacementLog, placement_warn};
 
 /// A box keeping more probes than this warns, naming the box and its count:
 /// a box room's floor, ceiling and four walls make six.
@@ -76,11 +77,12 @@ type Settled = Result<DVec3, (Vec3, PointFault)>;
 /// A kept probe that binds nothing drops too: it claimed nothing, so nothing
 /// rebinds. A probe binding world faces then keeps only the faces whose
 /// front its capture point lies on (`front_side`); the rest bind nothing and
-/// stay claimed.
+/// stay claimed. Each warning goes to `log`.
 pub(crate) fn place_authored<'a>(
     faces: &'a [ReflectorFace],
     authored: &'a [MapReflectionVolume],
     classifier: &PointClassifier<'_>,
+    log: &PlacementLog,
 ) -> anyhow::Result<AuthoredPlacement> {
     let world_offered = faces.iter().any(|face| face.world_face().is_some());
     let mut kept: Vec<Candidate<'a>> = Vec::new();
@@ -93,7 +95,7 @@ pub(crate) fn place_authored<'a>(
             .filter(|face| contains(face.geometry.centroid))
             .collect();
         if inside.is_empty() {
-            warn_binds_no_face(volume, world_offered);
+            warn_binds_no_face(volume, world_offered, log);
             continue;
         }
         let mut facings: Vec<Facing> = Vec::new();
@@ -120,7 +122,7 @@ pub(crate) fn place_authored<'a>(
                 match settle(&candidate, &water, frontmost, classifier)? {
                     Ok(point) => candidate.capture = Some(point),
                     Err((point, fault)) => {
-                        warn_dropped(&candidate, point, fault);
+                        warn_dropped(&candidate, point, fault, log);
                         continue;
                     }
                 }
@@ -153,7 +155,7 @@ pub(crate) fn place_authored<'a>(
             })
             .min_by(|a, b| kept[a.0].volume_m3().total_cmp(&kept[b.0].volume_m3()));
         if let Some((slot, (point, fault))) = smallest_fault {
-            warn_dropped(&kept[slot], point, fault);
+            warn_dropped(&kept[slot], point, fault, log);
             kept.remove(slot);
             continue;
         }
@@ -180,12 +182,13 @@ pub(crate) fn place_authored<'a>(
             + kept[start..].partition_point(|candidate| std::ptr::eq(candidate.volume, volume));
         let first = probes.len();
         if bound[start..end].iter().all(Vec::is_empty) {
-            warn_binds_no_face(volume, world_offered);
+            warn_binds_no_face(volume, world_offered, log);
         }
         for (candidate, members) in kept[start..end].iter().zip(&bound[start..end]) {
             if members.is_empty() {
                 if end - start > 1 {
-                    log::warn!(
+                    placement_warn!(
+                        log,
                         "[ReflectionProbes] {} binds no face a smaller box leaves it; dropped",
                         candidate.label()
                     );
@@ -193,7 +196,7 @@ pub(crate) fn place_authored<'a>(
                 continue;
             }
             let members: Vec<&ReflectorFace> = members.iter().map(|&i| &faces[i]).collect();
-            warn_planes(candidate, &members);
+            warn_planes(candidate, &members, log);
             let probe = PlacedProbe {
                 source_entity: volume.source_entity,
                 authored: true,
@@ -215,11 +218,12 @@ pub(crate) fn place_authored<'a>(
                     .filter_map(|face| face.world_face())
                     .collect(),
             };
-            probes.extend(served(probe, &members, &candidate.label()));
+            probes.extend(served(probe, &members, &candidate.label(), log));
         }
         let count = probes.len() - first;
         if count > BOX_PROBE_WARNING {
-            log::warn!(
+            placement_warn!(
+                log,
                 "[ReflectionProbes] {} keeps {count} probes, one per facing of the faces it \
                  binds, past {BOX_PROBE_WARNING}; each takes a probe slot, so split the box or \
                  leave some faces to derived probes",
@@ -296,13 +300,14 @@ fn settle(
 
 /// A probe dropped for its capture point. Water's message is unchanged: an
 /// up-facing probe names its box alone.
-fn warn_dropped(candidate: &Candidate<'_>, point: Vec3, fault: PointFault) {
+fn warn_dropped(candidate: &Candidate<'_>, point: Vec3, fault: PointFault, log: &PlacementLog) {
     let what = if candidate.facing.is_up() {
         candidate.volume.source_label.clone()
     } else {
         candidate.label()
     };
-    log::warn!(
+    placement_warn!(
+        log,
         "[ReflectionProbes] {what} capture point {:?} is {fault}; dropped",
         point.to_array(),
     );
@@ -311,13 +316,14 @@ fn warn_dropped(candidate: &Candidate<'_>, point: Vec3, fault: PointFault) {
 /// The binding-no-face warning: a box over no reflector face, and a kept box
 /// every face of which a smaller box claimed. Water's message is unchanged
 /// on a level that offers no glossy world face.
-fn warn_binds_no_face(volume: &MapReflectionVolume, world_offered: bool) {
+fn warn_binds_no_face(volume: &MapReflectionVolume, world_offered: bool, log: &PlacementLog) {
     let what = if world_offered {
         "up-facing fluid face or glossy world face"
     } else {
         "up-facing fluid face"
     };
-    log::warn!(
+    placement_warn!(
+        log,
         "[ReflectionProbes] {} binds no {what}; dropped",
         volume.source_label
     );
@@ -327,21 +333,23 @@ fn warn_binds_no_face(volume: &MapReflectionVolume, world_offered: bool) {
 /// captures over the lowest water in its box; a probe binding world faces
 /// names the planes' heights along its normal and captures in front of the
 /// frontmost it binds.
-fn warn_planes(candidate: &Candidate<'_>, members: &[&ReflectorFace]) {
+fn warn_planes(candidate: &Candidate<'_>, members: &[&ReflectorFace], log: &PlacementLog) {
     let heights = plane_heights(members.iter().map(|face| face.plane_height()));
     if heights.len() <= 1 {
         return;
     }
     let named: Vec<String> = heights.iter().map(|h| format!("{h:.3}")).collect();
     if members.iter().all(|face| face.world_face().is_none()) {
-        log::warn!(
+        placement_warn!(
+            log,
             "[ReflectionProbes] {} binds water at more than one height ({} m); it captures \
              above the lowest water inside it",
             candidate.volume.source_label,
             named.join(", "),
         );
     } else {
-        log::warn!(
+        placement_warn!(
+            log,
             "[ReflectionProbes] {} binds faces on more than one plane ({} m along its normal); \
              it captures in front of the frontmost it binds",
             candidate.label(),

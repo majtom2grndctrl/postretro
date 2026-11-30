@@ -461,6 +461,7 @@ fn provider_uniform_target_over_bright_composed_coarsens() {
         grid_ref(dims, &validity),
         &[],
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     );
     assert_eq!(
         out,
@@ -530,6 +531,7 @@ fn provider_caps_id41_at_l0_under_a_channel_direct_entry_only() {
             grid_ref(dims, &validity),
             &[],
             &CoarsenParams::default(),
+            &crate::governor::Governor::new(1, false),
         );
         assert_eq!(out, vec![expected], "direct entry {direct}");
     }
@@ -555,6 +557,7 @@ fn provider_high_variance_target_stays_l0() {
         grid_ref(dims, &validity),
         &[],
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     );
     assert_eq!(
         out,
@@ -588,6 +591,7 @@ fn provider_sparse_l1_scores_shader_zero_fallback() {
         grid_ref(dims, &validity),
         &[],
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     );
     assert_eq!(
         out,
@@ -621,6 +625,7 @@ fn provider_magnitude_denominator_is_composed_not_target() {
         grid_ref(dims, &validity),
         &[],
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     );
     assert_eq!(
         out,
@@ -644,6 +649,7 @@ fn provider_absent_target_is_all_l0() {
         grid_ref(dims, &validity),
         &[],
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     );
     assert_eq!(out, vec![L0, L0], "absent target section ⇒ all cells L0");
 }
@@ -670,6 +676,7 @@ fn provider_base_invalid_brick_is_l0_despite_dense_mask() {
         grid_ref(dims, &validity),
         &[],
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     );
     assert_eq!(
         out,
@@ -701,6 +708,7 @@ fn provider_protection_keeps_id41_l0_and_smooths_adjacent_l2_to_l1() {
         grid_ref(dims, &validity),
         &protect,
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     );
 
     assert_eq!(out, vec![L0, L1]);
@@ -785,4 +793,43 @@ fn fidelity_multiplier_is_monotone_for_every_candidate() {
             .all(|(tight, loose)| tight <= loose),
         "a tighter base-density fidelity multiplier must never choose a coarser level"
     );
+}
+
+// Bricks score in parallel and land in brick order: the levels are the same
+// at one worker and at many, across several bands of bricks.
+#[test]
+fn direct_levels_are_identical_at_one_worker_and_at_many() {
+    let values: Vec<f32> = (0..200)
+        .map(|cell| [0.5, 8.0, 0.05, 3.0][cell % 4])
+        .collect();
+    let dims = [4 * values.len() as u32, 4, 4];
+    let validity = all_valid(dims);
+    let base = bright_base_indirect(dims, 10.0);
+    let delta = direct_delta_row(&values);
+    // Protects cells 40 to 79.
+    let protect = [[160.0, 0.0, 0.0, 319.0, 3.0, 3.0]];
+    let classify = |workers: usize| {
+        let governor = crate::governor::Governor::new(workers, false);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap();
+        pool.install(|| {
+            classify_direct_levels(
+                &base,
+                None,
+                DeltaSectionsRef {
+                    direct: Some(&delta),
+                    ..Default::default()
+                },
+                grid_ref(dims, &validity),
+                &protect,
+                &CoarsenParams::default(),
+                &governor,
+            )
+        })
+    };
+    let serial = classify(1);
+    assert!(serial.contains(&L0) && serial.contains(&L2), "{serial:?}");
+    assert_eq!(classify(6), serial);
 }

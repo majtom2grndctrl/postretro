@@ -41,6 +41,7 @@ pub(super) fn apply_coarsen_classification(
     base_direct: Option<&postretro_level_format::direct_sh_volume::DirectShVolumeSection>,
     delta_sections: &mut delta_sections::PostBakeDeltaSections,
     mutable_descriptors: &crate::delta_drop_policy::ScriptMutableDescriptorSlots,
+    governor: &Governor,
 ) -> anyhow::Result<()> {
     // Enforce the owner-approved section scope even on degenerate/absent-base
     // exits. The bake producers currently initialize these arrays to L0, but
@@ -81,6 +82,7 @@ pub(super) fn apply_coarsen_classification(
                 grid,
                 &protect_aabbs,
                 &params,
+                governor,
             )
         })
     };
@@ -118,6 +120,7 @@ pub(super) fn apply_coarsen_classification(
         delta_sections,
         mutable_descriptors,
         &params,
+        governor,
     )?;
     Ok(())
 }

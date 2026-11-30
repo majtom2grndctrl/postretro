@@ -116,7 +116,17 @@ use section_plan::{FinalizedSectionPlanInputs, build_finalized_section_plan};
 mod bound_report;
 mod lightmap_pool_bound;
 mod sh_mandatory_bound;
+pub(crate) use cluster_sh_payloads::ChunkMemoCounts;
 use lightmap_pool_bound::{LightmapPoolBoundInputs, resolve_lightmap_pool_bound};
+
+/// What pack's parallel and memoised parts run on: the stage cache, when the
+/// build has one (the id-50 chunk memo), and the governor that bounds their
+/// workers to `-j`.
+#[derive(Clone, Copy)]
+pub(crate) struct PackWork<'a> {
+    pub(crate) cache: Option<&'a crate::cache::StageCache>,
+    pub(crate) governor: &'a crate::governor::Governor,
+}
 pub(crate) use lightmap_pool_bound::{all_resident_layers, pool_demand};
 use sh_mandatory_bound::{ShMandatoryBoundInputs, resolve_sh_mandatory_bound};
 
@@ -533,6 +543,10 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         BlockCodec::default(),
         // No id 50 here, so the bodies are always written; the flag is moot.
         false,
+        &PackWork {
+            cache: None,
+            governor: &crate::governor::Governor::new(1, false),
+        },
     )
     .map(|_| ())
 }
@@ -611,6 +625,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     // `--whole-load-sh`: write the bodies of ids 27/34/35/41/45 even though
     // id 50 carries their payload. Without id 50 they are always written.
     whole_load_sh: bool,
+    work: &PackWork<'_>,
 ) -> anyhow::Result<PrlFootprint> {
     let texture_cache_keys_section = TextureCacheKeysSection {
         keys: geo_result
@@ -685,6 +700,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
             finalized_sh,
             sources,
             section_codec,
+            work,
         )?),
         // The legacy public pack helper has no borrowed pre-BC6H source to
         // gather from. It remains behavior-compatible; the production pipeline
@@ -706,6 +722,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         cells: &cells_section,
         directory: &cluster_bake.directory,
         residency: cell_residency_set_section,
+        governor: work.governor,
     })?;
     log::info!(
         "[Compiler] SH cluster directory: {} clusters, {} ranges, {} active affinity cells, {} covering references, max {} adaptive nodes visited/cluster, {} bytes, <= {} bytes construction metadata, {:.3} ms",
@@ -718,6 +735,10 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         cluster_bake.stats.construction_metadata_bytes,
         cluster_bake.stats.elapsed.as_secs_f64() * 1000.0,
     );
+    let chunk_memo = cluster_payload
+        .as_ref()
+        .map(cluster_sh_payloads::ClusterPayloadSpool::memo)
+        .unwrap_or_default();
     let sections = build_finalized_section_plan(FinalizedSectionPlanInputs {
         geo_result,
         texture_cache_keys: &texture_cache_keys_section,
@@ -773,13 +794,14 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         .iter()
         .map(|section| section.descriptor.clone())
         .collect();
-    let footprint = report_section_footprint(
+    let mut footprint = report_section_footprint(
         &descriptors,
         BoundReports {
             sh_mandatory: sh_bound.report,
             lightmap_pool: lightmap_pool.report,
         },
     );
+    footprint.chunk_memo = chunk_memo;
     let largest_payload_bytes = footprint
         .sections
         .iter()

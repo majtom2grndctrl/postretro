@@ -1080,7 +1080,8 @@ fn encode_direct_section_bc6h_tags_and_pads_to_block_size() {
     let raw = bake_direct_sh_volume(&inputs, &config);
     assert_eq!(raw.irradiance_format, IRRADIANCE_FORMAT_RGBA16F);
 
-    let encoded = encode_direct_section_bc6h(&raw, false);
+    let encoded =
+        encode_direct_section_bc6h(&raw, false, &crate::governor::Governor::new(1, false));
     assert_eq!(encoded.irradiance_format, IRRADIANCE_FORMAT_BC6H);
     // Logical tile geometry is unchanged — only the encoded buffer is padded.
     assert_eq!(encoded.grid_dimensions, raw.grid_dimensions);
@@ -1133,7 +1134,8 @@ fn encode_direct_section_bc6h_debug_bypass_is_passthrough() {
     let config = ShConfig { probe_spacing: 1.0 };
 
     let raw = bake_direct_sh_volume(&inputs, &config);
-    let bypassed = encode_direct_section_bc6h(&raw, true);
+    let bypassed =
+        encode_direct_section_bc6h(&raw, true, &crate::governor::Governor::new(1, false));
     assert_eq!(
         bypassed, raw,
         "debug bypass must return the RGBA16F section as-is"
@@ -1170,7 +1172,8 @@ fn encode_direct_section_bc6h_concatenates_layer_blocks_in_order() {
         atlas: vec![0; atlas_layout.layer_count as usize * layer_bytes],
     };
 
-    let encoded = encode_direct_section_bc6h(&raw, false);
+    let encoded =
+        encode_direct_section_bc6h(&raw, false, &crate::governor::Governor::new(1, false));
     let (padded_w, padded_h) = bc6h_padded_atlas_dimensions(raw.atlas_dimensions);
     let encoded_layer_len = (padded_w / 4) as usize * (padded_h / 4) as usize * 16;
     assert_eq!(
@@ -1187,7 +1190,8 @@ fn encode_direct_section_bc6h_concatenates_layer_blocks_in_order() {
 #[test]
 fn encode_direct_section_bc6h_empty_section_passthrough() {
     let empty = empty_section();
-    let encoded = encode_direct_section_bc6h(&empty, false);
+    let encoded =
+        encode_direct_section_bc6h(&empty, false, &crate::governor::Governor::new(1, false));
     assert_eq!(encoded, empty);
     assert_eq!(direct_dense_atlas_byte_size(&empty), 0);
 }

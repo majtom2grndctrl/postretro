@@ -3,20 +3,22 @@
 
 use glam::Vec3;
 use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
-use postretro_level_format::sh_reconstruct::{Level, corner_locals, local_xyz};
+use postretro_level_format::sh_reconstruct::{Level, Tile, corner_locals, local_xyz};
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::{
     DensityClassification, checked_probe_count, delta_pin_counts, protection_pin_count,
     storage_level_ceilings,
 };
+use crate::governor::Governor;
 use crate::sh_analyze::{
     AnalyzeInputs, DeltaView, HierarchyTruth, LevelKind, brick_world_aabb, build_brick_tiles,
     classifier_darkness_floor, evaluate_hierarchy_node, level_errors,
     level_errors_with_l1_zero_fallback, tile_magnitude,
 };
 use crate::sh_coarsen::{
-    BrickClass, CoarsenParams, DeltaSectionsRef, classify_levels, classify_levels_with_ceiling,
+    BRICK_BAND, BrickClass, CoarsenParams, DeltaSectionsRef, classify_levels,
+    classify_levels_with_ceiling,
 };
 
 pub(super) struct CompactHierarchyTruth {
@@ -44,6 +46,7 @@ pub(crate) fn classify_base_levels(
     deltas: DeltaSectionsRef<'_>,
     protect_aabbs: &[[f32; 6]],
     params: &CoarsenParams,
+    governor: &Governor,
 ) -> Result<DensityClassification, String> {
     let dimensions = base_indirect.grid_dimensions;
     let affinity_dimensions = dimensions.map(|dimension| dimension.div_ceil(4));
@@ -116,10 +119,9 @@ pub(crate) fn classify_base_levels(
     };
     let texels = interior * interior;
     let weights = vec![1.0; texels];
-    let (ax, ay, az) = (
+    let (ax, ay) = (
         affinity_dimensions[0] as usize,
         affinity_dimensions[1] as usize,
-        affinity_dimensions[2] as usize,
     );
     let mut bricks = Vec::with_capacity(brick_count);
     // Production emits at most scale 1, so hierarchy evaluation only needs a
@@ -133,99 +135,45 @@ pub(crate) fn classify_base_levels(
     let mut valid_masks = Vec::with_capacity(brick_count);
     let mut brick_in_bounds = Vec::with_capacity(brick_count);
     let mut brick_protected = Vec::with_capacity(brick_count);
-    for cell_z in 0..az {
-        for cell_y in 0..ay {
-            for cell_x in 0..ax {
-                let cell = cell_x + cell_y * ax + cell_z * ax * ay;
-                let tiles = build_brick_tiles(
-                    &inputs,
-                    base_indirect,
-                    tile_dimension,
-                    interior,
-                    border,
-                    &valid_rank,
-                    dimensions,
-                    cell,
-                    cell_x,
-                    cell_y,
-                    cell_z,
-                    ax,
-                    ay,
-                    &delta_indirect,
-                    &delta_direct,
-                    &delta_animated,
-                );
-                let mut valid_mask = [false; 64];
-                let mut in_bounds = 0u32;
-                for (local, valid) in valid_mask.iter_mut().enumerate() {
-                    let (local_x, local_y, local_z) = local_xyz(local);
-                    let probe_x = cell_x * 4 + local_x;
-                    let probe_y = cell_y * 4 + local_y;
-                    let probe_z = cell_z * 4 + local_z;
-                    if probe_x >= nx || probe_y >= ny || probe_z >= nz {
-                        continue;
-                    }
-                    in_bounds += 1;
-                    let probe = probe_x + probe_y * nx + probe_z * nx * ny;
-                    *valid = validity[probe] != 0;
-                    if *valid {
-                        let truth = tiles.composed[local].as_deref().ok_or_else(|| {
-                            format!("SH density composed truth is missing for valid probe {probe}")
-                        })?;
-                        if truth.len() != texels {
-                            return Err(format!(
-                                "SH density composed truth for probe {probe} has {} texels, expected {texels}",
-                                truth.len()
-                            ));
-                        }
-                        let start = valid_rank[probe] as usize * texels;
-                        hierarchy_values[start..start + texels].copy_from_slice(truth);
-                    }
-                }
-                let magnitude = tile_magnitude(&tiles.composed, texels);
-                let l1 =
-                    level_errors_with_l1_zero_fallback(&tiles.composed, texels, interior, &weights);
-                let l2 = level_errors(&tiles.composed, LevelKind::L2, texels, interior, &weights);
-                // The zero fallback faithfully scores what reconstruction would
-                // produce for a missing L1 corner lattice, but a v11 base
-                // brick with no valid corner is not allowed to carry an L1
-                // stamp. Reserve L1 for bricks with an actual valid corner;
-                // otherwise the classifier can still use its always-
-                // representable L2 mean or L0.
-                let local_is_valid = |local: usize| {
-                    let (local_x, local_y, local_z) = local_xyz(local);
-                    let probe_x = cell_x * 4 + local_x;
-                    let probe_y = cell_y * 4 + local_y;
-                    let probe_z = cell_z * 4 + local_z;
-                    probe_x < nx
-                        && probe_y < ny
-                        && probe_z < nz
-                        && validity[probe_x + probe_y * nx + probe_z * nx * ny] != 0
-                };
-                let l1_has_stored_corner = corner_locals().into_iter().any(local_is_valid);
-                let (world_min, world_max) =
-                    brick_world_aabb(&inputs, dimensions, cell_x, cell_y, cell_z);
-                valid_masks.push(valid_mask);
-                brick_in_bounds.push(in_bounds);
-                brick_protected.push(protect_aabbs.iter().any(|aabb| {
-                    (0..3).all(|axis| {
-                        world_min[axis] <= aabb[axis + 3] && world_max[axis] >= aabb[axis]
-                    })
-                }));
-                bricks.push(BrickClass {
-                    mag_p95: magnitude.p95,
-                    mag_max: magnitude.max,
-                    l1_p95: l1.p95,
-                    l1_max: l1.max,
-                    l1_evaluable: l1.texel_samples > 0 && l1_has_stored_corner,
-                    l2_p95: l2.p95,
-                    l2_max: l2.max,
-                    l2_evaluable: l2.texel_samples > 0,
-                    has_any_valid: (0..64).any(local_is_valid),
-                    world_min: world_min.to_array(),
-                    world_max: world_max.to_array(),
-                });
+    // Bricks score independently, in parallel on `governor`, a bounded batch
+    // at a time so a batch's composed tiles are all that is held beside the
+    // truth field; each batch lands in brick order, so the classification
+    // never depends on the worker count, and the first error in brick order
+    // is the one reported.
+    let scene = BrickScene {
+        inputs: &inputs,
+        base_indirect,
+        tile_dimension,
+        interior,
+        border,
+        valid_rank: &valid_rank,
+        dimensions,
+        validity: &validity,
+        texels,
+        weights: &weights,
+        protect_aabbs,
+        affinity: (ax, ay),
+        deltas: (&delta_indirect, &delta_direct, &delta_animated),
+    };
+    for batch in (0..brick_count).step_by(BRICK_BATCH) {
+        let scored = governor.ordered_map(
+            batch..(batch + BRICK_BATCH).min(brick_count),
+            BRICK_BAND,
+            |cell| {
+                let (cell_x, cell_y, cell_z) = (cell % ax, (cell / ax) % ay, cell / (ax * ay));
+                score_brick(&scene, cell, cell_x, cell_y, cell_z)
+            },
+        );
+        for brick in scored {
+            let brick = brick?;
+            for (probe, truth) in brick.truths {
+                let start = valid_rank[probe] as usize * texels;
+                hierarchy_values[start..start + texels].copy_from_slice(&truth);
             }
+            valid_masks.push(brick.valid_mask);
+            brick_in_bounds.push(brick.in_bounds);
+            brick_protected.push(brick.protected);
+            bricks.push(brick.class);
         }
     }
 
@@ -327,5 +275,169 @@ pub(crate) fn classify_base_levels(
         delta_pins,
         protection_pins,
         hierarchy_blocks: projection.blocks,
+    })
+}
+
+/// Bricks each batch scores before its results land: bounds the composed
+/// tiles held beside the truth field (12 KiB a brick at the default 6-texel
+/// tile, so about 12 MiB a batch).
+const BRICK_BATCH: usize = 1024;
+
+/// What scoring one brick reads, shared by every brick.
+struct BrickScene<'a> {
+    inputs: &'a AnalyzeInputs<'a>,
+    base_indirect: &'a OctahedralShVolumeSection,
+    tile_dimension: usize,
+    interior: usize,
+    border: usize,
+    valid_rank: &'a [i64],
+    dimensions: [u32; 3],
+    validity: &'a [u8],
+    texels: usize,
+    weights: &'a [f32],
+    protect_aabbs: &'a [[f32; 6]],
+    /// Affinity bricks along x and y.
+    affinity: (usize, usize),
+    deltas: (
+        &'a Option<DeltaView<'a>>,
+        &'a Option<DeltaView<'a>>,
+        &'a Option<DeltaView<'a>>,
+    ),
+}
+
+/// One brick's classifier inputs, and each valid probe's composed truth tile
+/// for the hierarchy field.
+struct ScoredBrick {
+    class: BrickClass,
+    valid_mask: [bool; 64],
+    in_bounds: u32,
+    protected: bool,
+    truths: Vec<(usize, Tile)>,
+}
+
+fn score_brick(
+    scene: &BrickScene<'_>,
+    cell: usize,
+    cell_x: usize,
+    cell_y: usize,
+    cell_z: usize,
+) -> Result<ScoredBrick, String> {
+    let BrickScene {
+        inputs,
+        base_indirect,
+        tile_dimension,
+        interior,
+        border,
+        valid_rank,
+        dimensions,
+        validity,
+        texels,
+        weights,
+        protect_aabbs,
+        affinity: (ax, ay),
+        deltas: (delta_indirect, delta_direct, delta_animated),
+    } = *scene;
+    let (nx, ny, nz) = (
+        dimensions[0] as usize,
+        dimensions[1] as usize,
+        dimensions[2] as usize,
+    );
+    let mut tiles = build_brick_tiles(
+        inputs,
+        base_indirect,
+        tile_dimension,
+        interior,
+        border,
+        valid_rank,
+        dimensions,
+        cell,
+        cell_x,
+        cell_y,
+        cell_z,
+        ax,
+        ay,
+        delta_indirect,
+        delta_direct,
+        delta_animated,
+    );
+    let mut valid_mask = [false; 64];
+    let mut in_bounds = 0u32;
+    let mut truth_locals = Vec::new();
+    for (local, valid) in valid_mask.iter_mut().enumerate() {
+        let (local_x, local_y, local_z) = local_xyz(local);
+        let probe_x = cell_x * 4 + local_x;
+        let probe_y = cell_y * 4 + local_y;
+        let probe_z = cell_z * 4 + local_z;
+        if probe_x >= nx || probe_y >= ny || probe_z >= nz {
+            continue;
+        }
+        in_bounds += 1;
+        let probe = probe_x + probe_y * nx + probe_z * nx * ny;
+        *valid = validity[probe] != 0;
+        if *valid {
+            let truth = tiles.composed[local].as_deref().ok_or_else(|| {
+                format!("SH density composed truth is missing for valid probe {probe}")
+            })?;
+            if truth.len() != texels {
+                return Err(format!(
+                    "SH density composed truth for probe {probe} has {} texels, expected {texels}",
+                    truth.len()
+                ));
+            }
+            truth_locals.push((probe, local));
+        }
+    }
+    let magnitude = tile_magnitude(&tiles.composed, texels);
+    let l1 = level_errors_with_l1_zero_fallback(&tiles.composed, texels, interior, weights);
+    let l2 = level_errors(&tiles.composed, LevelKind::L2, texels, interior, weights);
+    // The zero fallback faithfully scores what reconstruction would
+    // produce for a missing L1 corner lattice, but a v11 base
+    // brick with no valid corner is not allowed to carry an L1
+    // stamp. Reserve L1 for bricks with an actual valid corner;
+    // otherwise the classifier can still use its always-
+    // representable L2 mean or L0.
+    let local_is_valid = |local: usize| {
+        let (local_x, local_y, local_z) = local_xyz(local);
+        let probe_x = cell_x * 4 + local_x;
+        let probe_y = cell_y * 4 + local_y;
+        let probe_z = cell_z * 4 + local_z;
+        probe_x < nx
+            && probe_y < ny
+            && probe_z < nz
+            && validity[probe_x + probe_y * nx + probe_z * nx * ny] != 0
+    };
+    let l1_has_stored_corner = corner_locals().into_iter().any(local_is_valid);
+    let (world_min, world_max) = brick_world_aabb(inputs, dimensions, cell_x, cell_y, cell_z);
+    let protected = protect_aabbs.iter().any(|aabb| {
+        (0..3).all(|axis| world_min[axis] <= aabb[axis + 3] && world_max[axis] >= aabb[axis])
+    });
+    let class = BrickClass {
+        mag_p95: magnitude.p95,
+        mag_max: magnitude.max,
+        l1_p95: l1.p95,
+        l1_max: l1.max,
+        l1_evaluable: l1.texel_samples > 0 && l1_has_stored_corner,
+        l2_p95: l2.p95,
+        l2_max: l2.max,
+        l2_evaluable: l2.texel_samples > 0,
+        has_any_valid: (0..64).any(local_is_valid),
+        world_min: world_min.to_array(),
+        world_max: world_max.to_array(),
+    };
+    let truths = truth_locals
+        .into_iter()
+        .map(|(probe, local)| {
+            let tile = tiles.composed[local]
+                .take()
+                .expect("a valid probe's truth was checked above");
+            (probe, tile)
+        })
+        .collect();
+    Ok(ScoredBrick {
+        class,
+        valid_mask,
+        in_bounds,
+        protected,
+        truths,
     })
 }

@@ -5,6 +5,7 @@ use crate::map_data::MapReflectionVolume;
 
 use super::{PlacedProbe, ReflectorSource, tied};
 use crate::reflection_probes::front_side::describe;
+use crate::reflection_probes::placement_log::{PlacementLog, placement_warn};
 
 /// Whether `probe` binds water: such a probe keeps its slot ahead of every
 /// probe binding world faces alone.
@@ -61,6 +62,7 @@ pub(super) fn apply_probe_cap(
     probes: Vec<PlacedProbe>,
     limit: usize,
     cap: usize,
+    log: &PlacementLog,
 ) -> Vec<PlacedProbe> {
     let keep = keep_largest(&probes, limit);
     let dropped: Vec<String> = probes
@@ -76,7 +78,8 @@ pub(super) fn apply_probe_cap(
         })
         .collect();
     if !dropped.is_empty() {
-        log::warn!(
+        placement_warn!(
+            log,
             "[ReflectionProbes] {} derived probe(s) past the {cap}-probe cap dropped, \
              smallest bound water first; their faces reflect nothing: {}",
             dropped.len(),
@@ -96,6 +99,7 @@ pub(super) fn world_probes_kept(
     volumes: &[MapReflectionVolume],
     limit: usize,
     cap: usize,
+    log: &PlacementLog,
 ) -> Vec<bool> {
     let keep = keep_largest(probes, limit);
     let dropped: Vec<String> = probes
@@ -119,7 +123,8 @@ pub(super) fn world_probes_kept(
         })
         .collect();
     if !dropped.is_empty() {
-        log::warn!(
+        placement_warn!(
+            log,
             "[ReflectionProbes] {} glossy world probe(s) past the {cap}-probe cap \
              dropped, smallest bound area first; their faces reflect nothing: {}",
             dropped.len(),

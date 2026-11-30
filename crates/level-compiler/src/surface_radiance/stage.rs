@@ -4,7 +4,7 @@
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::bake_time::BakeTimeRecord;
-use super::bounce::{add_later_bounces_keeping, later_bounce_layers, later_bounce_progress_units};
+use super::bounce::{add_later_bounces_keeping, later_bounce_progress_units};
 use super::gather::{PatchGather, PatchLookup};
 use super::layer::{LayerKeys, layer_cache_key};
 use super::layer_diff::{LayerLocality, PatchDirectLocality};
@@ -16,7 +16,6 @@ use super::working_set::ShBaseHandoff;
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::light_namespaces::StaticBakedLights;
-use crate::map_data::MapLight;
 #[cfg(test)]
 use crate::mover_probe_channel::MoverBounceStates;
 #[cfg(test)]
@@ -32,6 +31,10 @@ use crate::sh_bake::{
     bake_sh_volume_over, probe_grid_layout, static_light_refs,
 };
 use crate::texel_footprint::EmbeddedEmitters;
+
+mod hit_radiance;
+
+use hit_radiance::HitRadiance;
 
 /// The bake-only cache one SH base bake builds: the gate's patches and
 /// the radiance the probe gather reads over them, every static light's
@@ -516,83 +519,6 @@ pub(crate) fn bake_sh_base_with_movers(
         },
         outcome,
     )
-}
-
-/// What an id-34 volume hit builds for the movers' posed bakes: the cached
-/// layers summed into bounce one, and id 34's later bounces from their memo,
-/// else gathered afresh and written back. Built before the mover bake when
-/// a pending job needs them, else by the first slot whose read-back fails
-/// and needs them, which adds their progress units to the total then.
-struct HitRadiance<'a, 'c> {
-    ctx: &'a ShBakeCtx<'c>,
-    patches: &'a PatchSet,
-    lights: &'a [&'a MapLight],
-    plan: &'a LayerPlan,
-    layers: Option<&'a LayerCache<'a>>,
-    absent_memo: Option<&'a AbsentBounceMemo<'a>>,
-    bounce_fill: f32,
-    control: &'a BakeControl,
-    /// The published progress total.
-    total: usize,
-    /// Whether the published total already counts what is built.
-    planned: bool,
-    shading_units: usize,
-    bounce_units: usize,
-}
-
-impl HitRadiance<'_, '_> {
-    fn add_units(&mut self, units: usize) {
-        if !self.planned {
-            self.total += units;
-            self.control.publish_total(self.total);
-        }
-    }
-}
-
-impl PosedRadianceSource for HitRadiance<'_, '_> {
-    fn bounce_one(&mut self) -> PatchRadiance {
-        self.add_units(self.shading_units);
-        let resolved = resolve_layers(
-            &self.ctx.ray_ctx(),
-            self.patches,
-            self.lights,
-            self.plan,
-            self.layers,
-            self.control,
-        );
-        PatchRadiance::sum(self.patches.len(), self.plan, &resolved.layers)
-    }
-
-    fn absent(&mut self, bounce_one: &PatchRadiance) -> AbsentLaterBounces {
-        self.add_units(self.bounce_units);
-        let memo = self
-            .absent_memo
-            .expect("a job reading id 34's later bounces has their memo");
-        if let Some(cached) = memo.get(self.patches.len()) {
-            self.control.advance(self.bounce_units);
-            return cached;
-        }
-        let started = std::time::Instant::now();
-        let absent = AbsentLaterBounces {
-            layers: later_bounce_layers(
-                &self.ctx.ray_ctx(),
-                self.patches,
-                bounce_one,
-                self.bounce_fill,
-                0,
-                self.control,
-            ),
-        };
-        log::info!(
-            "[MoverLight] probe channel: id 34's {} later bounce(s) over {} static patch(es) \
-             re-traced for the movers, {:.1} s",
-            absent.layers.len(),
-            self.patches.len(),
-            started.elapsed().as_secs_f64()
-        );
-        memo.put(&absent, self.patches.len());
-        absent
-    }
 }
 
 /// Warn once for each static light only the bounce family's test flags:

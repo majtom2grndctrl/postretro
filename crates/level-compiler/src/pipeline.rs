@@ -44,6 +44,7 @@ mod mover_window_tests;
 pub(crate) mod runtime_cells;
 mod sdf_stage;
 mod sh_analysis_stage;
+mod sh_base_stage;
 mod sh_working_set_gates;
 mod stage_registry;
 mod texture_stage;
@@ -534,7 +535,7 @@ fn run_after_parsing(
     let subblock_f16_len = PROBES_PER_CELL
         .checked_mul(delta_probe_f16_stride(DEFAULT_IRRADIANCE_TILE_DIMENSION))
         .ok_or_else(|| anyhow::anyhow!("delta sub-block f16 length overflow"))?;
-    let mut delta_working_set_projection = project_delta_working_set(
+    let delta_working_set_projection = project_delta_working_set(
         [
             DeltaCsrProjectionInput {
                 label: "DeltaShVolumes (id 27)",
@@ -556,141 +557,23 @@ fn run_after_parsing(
         args.working_set_max_bytes,
         delta_working_set_copy_chain_factor(retain_sh_analyze_dense_deltas),
     )?;
-    // Mover poses depend on map data and the probe grid's layout, never on a
-    // ray. They resolve ahead of the SH gates and every SH bake, so the probe
-    // channel's bakes, and the storage classifiers its cells cap, all read
-    // one set.
-    let mut mover_poses = crate::mover_light_gate::MoverPoses::resolve(
-        &map_data.kinematic_movers,
-        &map_data.kinematic_waypoints,
-    );
-    // An authored `light_poses` too large to place, or authored counts whose
-    // poses together hold more than the working-set budget before the SH
-    // base gate, fail by the movers' names before placement allocates for
-    // them.
-    mover_poses.admit_pose_counts(
-        &map_data.kinematic_movers,
-        &geo_result.texture_names,
-        args.working_set_max_bytes,
-    )?;
-    // The probe grid is laid out from geometry, the BSP and the spacing
-    // alone, with no ray, so placement reads it ahead of the SH gates:
-    // geometry knots sit where a mover's brushes start or stop enclosing a
-    // near-field probe. The bounce half reads the same layout.
-    let probe_layout = crate::sh_bake::probe_grid_layout_of(
-        &geo_result,
-        &runtime.cells.tree,
-        &runtime.cells.exterior_cells,
-        sh_config.probe_spacing,
-    );
-    mover_poses.place_poses(
-        &map_data.kinematic_movers,
-        sh_config.probe_spacing,
-        &probe_layout,
-    )?;
-    // Geometry poses first have a count here: every mover's placed poses,
-    // automatic ones included, are admitted before each is posed as a solid
-    // and a scene, by the movers' names.
-    mover_poses.admit_placed_poses(
-        &map_data.kinematic_movers,
-        &geo_result.texture_names,
-        args.working_set_max_bytes,
-    )?;
-    // Every analysed mover posed at each of its poses, once: the bounce
-    // half's scenes and the direct half's occluders share these solids.
-    let posed_movers = crate::mover_probe_channel::PosedMovers::resolve(
-        &mover_poses,
-        &map_data.kinematic_movers,
-        &geo_result.texture_names,
-    )?;
-    // The probe channel's bounce half poses every analysed mover at each of
-    // its poses, so the SH base gate prices its scenes, one mover's states
-    // at a time, the blocks at the payload cap and the direct half's
-    // entries before any SH ray.
-    let probe_depth_tile_cap = args.probe_depth_tile_cap;
-    let bounce_plan = {
-        let direct_lights: Vec<&crate::map_data::MapLight> = static_baked_lights
-            .entries()
-            .iter()
-            .map(|entry| entry.light)
-            .chain(
-                animated_baked_lights
-                    .entries()
-                    .iter()
-                    .map(|entry| entry.light),
-            )
-            .collect();
-        mover_bounce_stage::plan_bounce_half(mover_bounce_stage::BouncePlanInputs {
-            poses: &mover_poses,
-            posed: &posed_movers,
-            movers: &map_data.kinematic_movers,
-            layout: &probe_layout,
-            probe_spacing: sh_config.probe_spacing,
-            bounce_fill: map_data.bounce_fill,
-            direct_lights: &direct_lights,
-            uncompressed: args.uncompressed_irradiance,
-            tile_cap: probe_depth_tile_cap,
-            payload_cap: args.mover_payload_max_bytes,
-            mode: args.bake_mode(),
-        })?
-    };
-    // The SH bake lays the grid out again for itself; this copy was only
-    // placement's and the plan's, so it holds no memory past the gates.
-    drop(probe_layout);
-    // The SH base gate prices the patch cache, the later bounces at the
-    // map's `_bounce_fill` and the id-34 volume from the patch set, the
-    // static lights' ranges and the probe grid's dimensions, and the mover
-    // probe channel beside them. Its patch set and fill move whole into the
-    // SH base bake.
-    let (sh_base_handoff, mut sh_base_projection) = surface_radiance::plan_sh_base(
-        &geo_result,
-        &static_baked_lights
-            .entries()
-            .iter()
-            .map(|entry| entry.light)
-            .collect::<Vec<_>>(),
-        sh_bake::animation_table_bytes(&animated_baked_lights, map_data.lights.len()),
-        sh_config.probe_spacing,
-        map_data.bounce_fill,
-        args.working_set_max_bytes,
-    )?;
-    // The mover channel's direct half runs after the delta and direct-SH
-    // stages, beside every SH section alive there: the dense deltas at the
-    // SH-delta gate's bound, id 35 and its analysis clone from the probe
-    // grid, and the entity-shadow selection.
-    let direct_window = surface_radiance::DirectWindow {
-        // Dense and compaction residency, and the analysis clone when kept:
-        // the copy chain less its base-copy share, priced apart below.
-        dense_delta_bytes: delta_working_set_projection
-            .cumulative_dense_bytes
-            .saturating_mul(delta_working_set_projection.copy_chain_factor - 1),
-        direct_volume_bytes: if static_baked_lights.is_empty() {
-            0
-        } else {
-            2 * sh_bake::sh_volume_bytes(sh_bake::probe_grid_dims(
-                &geo_result,
-                sh_config.probe_spacing,
-            ))
-            .map_or(0, |bytes| bytes.section)
-        },
-        entity_shadow_bytes: planned_entity_shadow_bytes(&planned_deltas.entity_shadow_lights),
-        delta_metadata_bytes: [
-            &planned_deltas.indirect,
-            &planned_deltas.direct,
-            &planned_deltas.animated_direct,
-        ]
-        .into_iter()
-        .map(|plan| plan.metadata_bytes())
-        .sum::<u64>()
-        .saturating_mul(delta_working_set_projection.copy_chain_factor - 1),
-    };
-    sh_base_projection.price_movers(&bounce_plan.cost, &direct_window)?;
-    delta_working_set_projection.carry(sh_base_projection.carried_bytes(&bounce_plan.cost)?);
-    sh_working_set_gates::admit_sh_working_sets(
+    let sh_base_stage::ShBaseGate {
+        mover_poses,
+        posed_movers,
+        probe_depth_tile_cap,
+        bounce_plan,
+        sh_base_handoff,
+    } = sh_base_stage::gate_sh_base(sh_base_stage::ShBaseGateInputs {
+        args,
+        map_data: &map_data,
+        geo_result: &geo_result,
+        runtime: &runtime,
+        sh_config: &sh_config,
+        static_baked_lights: &static_baked_lights,
+        animated_baked_lights: &animated_baked_lights,
+        planned_deltas: &planned_deltas,
         delta_working_set_projection,
-        &sh_base_projection,
-        args.verbose,
-    )?;
+    })?;
 
     // Static lights whose emitter sphere reaches into geometry, tested once
     // on the pre-cut geometry after both SH gates admit and before any
@@ -787,138 +670,34 @@ fn run_after_parsing(
         total_light_count: map_data.lights.len(),
     };
 
-    let stage_start = begin_stage(reporter.as_ref(), StageId::ShBake);
-    let sh_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::ShBake, sh_progress.clone());
-    let sh_control = BakeControl::new(Arc::clone(&governor), &sh_progress);
-    // The ray-record measurement probe, off unless its variable is set: it
-    // traces beside the bake and moves no output byte.
-    surface_radiance::run_ray_record_probe(
-        &sh_ctx,
-        &sh_config,
-        &sh_base_handoff.patches,
-        &face_brushes,
-        &sh_control,
-    );
-    // Warm and cold bake id 34 through one path: the whole volume gathers
-    // from the surface radiance cache over the gate's patch set, so a warm
-    // build ships the cold bytes. Warm builds cache the gathered volume as
-    // one entry keyed on everything the gather reads; on a miss they read
-    // and write each light's patch layer, so a light edit re-shades only its
-    // layer and a `_bounce_fill` edit re-shades none. The patch cache is
-    // freed inside the bake; only id 34 and the probe depth tiles (id 59),
-    // binned from the same gather rays, leave the stage.
-    let (
-        surface_radiance::ShBase {
-            section: mut sh_volume_section,
-            depth_tiles: mut probe_depth_tiles,
-        },
-        mut mover_bounce,
-    ) = surface_radiance::bake_sh_base_with_movers(
-        &sh_ctx,
-        &sh_config,
+    let sh_base_stage::ShBaseStage {
+        mut sh_volume_section,
+        probe_depth_tiles,
+        mover_bounce_blocks,
+        mover_depth_reservation,
+        mover_bounce_summary,
+        mut sh_analyze_base_indirect,
+        #[cfg(test)]
+        mut windows,
+    } = sh_base_stage::bake_sh_base_stage(sh_base_stage::ShBaseStageInputs {
+        args,
+        reporter: &reporter,
+        governor: &governor,
+        timings: &mut timings,
+        sh_ctx: &sh_ctx,
+        sh_config: &sh_config,
         sh_base_handoff,
-        &bounce_embedded_emitters,
-        stage_cache.as_ref(),
-        &sh_control,
+        face_brushes: &face_brushes,
+        bounce_embedded_emitters: &bounce_embedded_emitters,
+        stage_cache: &stage_cache,
         probe_depth_tile_cap,
-        &bounce_plan.request,
-    );
-    // Every mover finished into its blocks inside the bake, judged against
-    // the tile range before it skipped and the payload cap before its
-    // blocks joined: a bake past either fails here by name.
-    if let Some(refused) = mover_bounce.refused.take() {
-        return Err(refused.into());
-    }
-    let mover_bounce_blocks = std::mem::take(&mut mover_bounce.blocks);
-    let mover_skips = std::mem::take(&mut mover_bounce.skips);
-    let mover_depth_reservation = mover_bounce_stage::finish_bounce_half(
-        &mover_bounce_blocks,
-        !bounce_plan.request.jobs.is_empty(),
-        &sh_volume_section,
-        &mut probe_depth_tiles,
-        probe_depth_tile_cap,
-    )?;
-    // What the mover channel's windows hold, for the test ledger: the SH
-    // delta and direct-SH stages, then the direct half.
-    #[cfg(test)]
-    let mut windows = window_ledger::Windows::default();
-    #[cfg(test)]
-    {
-        windows.hold(
-            "id-34 section",
-            sh_bake::section_heap_bytes(&sh_volume_section),
-        );
-        windows.hold("probe depth tiles", probe_depth_tiles.heap_bytes());
-        windows.hold("posed solids", posed_movers.heap_bytes());
-    }
-    let mut mover_bounce_summary: Vec<String> = (mover_bounce_blocks
-        != crate::mover_probe_channel::BounceBlocks::default())
-    .then(|| {
-        mover_bounce_stage::summary_line(
-            &mover_bounce_blocks,
-            &mover_depth_reservation,
-            args.mover_payload_max_bytes,
-        )
-    })
-    .into_iter()
-    .collect();
-    let mover_knots: Vec<_> = mover_poses
-        .analysed
-        .iter()
-        .map(|mover| (mover.mover_id, mover.knot_counts))
-        .collect();
-    mover_bounce_summary.extend(mover_fidelity_summary::fidelity_lines(
-        args.bake_mode(),
-        &mover_bounce.pose_bounces,
-        &mover_knots,
-        &mover_skips,
-        mover_bounce.sh_base_bake_time,
-    ));
-    drop(mover_bounce);
-    drop(bounce_plan);
-    // SH bake stages use raw MapData source indices so bake-only animated
-    // lights can own descriptors. Runtime map lights come from compact
-    // AlphaLights (`_bake_only` and buried lights omitted), so remap the
-    // lookup table exactly once at the PRL boundary.
-    sh_volume_section.slot_for_map_light =
-        alpha_lights_ns.compact_source_table(&raw_slot_for_map_light);
-    // The SH base bake reaches this packaging seam as a lossless RGBA16F
-    // valid-probe-order intermediate; final v11 packing/BC6H encoding happens
-    // only after the delta envelope and base-density classifier settle.
-    let compact_atlas_bytes = sh_volume_section.compact_atlas.len();
-    // Base stored-set packing now happens only after all delta classifiers have
-    // finalized their cell levels. Retain this dense RGBA16F source for every
-    // v11 bake — including `_sh_coarsen "0"` — so both the final pack and an
-    // optional analysis have the same pre-BC6H tiles.
-    let mut sh_analyze_base_indirect: Option<
-        postretro_level_format::sh_volume::OctahedralShVolumeSection,
-    > = Some(sh_volume_section.clone());
-    #[cfg(test)]
-    windows.hold(
-        "id-34 analysis clone",
-        sh_bake::section_heap_bytes(&sh_volume_section),
-    );
-    let total_probes = sh_volume_section.total_probes();
-    let valid_probes = sh_volume_section
-        .probes
-        .iter()
-        .filter(|probe| probe.validity != 0)
-        .count();
-    log::info!(
-        "[Compiler] OctahedralShVolume compact atlas: {valid_probes}/{total_probes} valid probes, \
-         dense RGBA16F source {compact_atlas_bytes} bytes",
-    );
-    finish_stage(
-        &mut timings,
-        reporter.as_ref(),
-        StageId::ShBake,
-        stage_start,
-        sh_volume_section.grid_dimensions != [0, 0, 0],
-    );
-    if args.verbose {
-        sh_bake::log_stats(&sh_volume_section);
-    }
+        bounce_plan,
+        #[cfg(test)]
+        posed_movers: &posed_movers,
+        mover_poses: &mover_poses,
+        alpha_lights_ns: &alpha_lights_ns,
+        raw_slot_for_map_light: &raw_slot_for_map_light,
+    })?;
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::DeltaShBake);
     let delta_sh_progress = StageProgress::indeterminate();

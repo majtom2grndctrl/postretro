@@ -24,6 +24,7 @@ use crate::chart_raster::ChartPlacement;
 use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{BlockLayout, Chart, CutParent};
 use crate::map_data::MapLight;
+use crate::reporter::UnitKind;
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 use crate::texel_step_detector::{CutSites, TexelStepReport, merge_chart_steps};
 
@@ -482,6 +483,7 @@ fn bake_weight_maps_on(
     control: &BakeControl,
 ) -> Result<WeightMapBake, AnimatedWeightMapBakeError> {
     if inputs.chunk_section.chunks.is_empty() {
+        control.publish_total(0);
         return Ok(WeightMapBake {
             section: AnimatedLightWeightMapsSection::empty(),
             texel_steps: TexelStepReport::default(),
@@ -538,19 +540,20 @@ fn bake_weight_maps_on(
         .map(|&(face, light)| {
             let _permit = control.governor().enter();
             let early_out = early_out(light as usize);
-            let baked = match &memo {
+            let (bake, key, kind) = match &memo {
                 Some(memo) => {
-                    let (bake, key) =
+                    let (bake, key, kind) =
                         memo.bake_or_load(inputs, &sites, &setups[face], light, early_out);
-                    (bake, Some(key))
+                    (bake, Some(key), kind)
                 }
                 None => (
                     setups[face].bake_light(inputs, &sites, light, early_out),
                     None,
+                    UnitKind::Fresh,
                 ),
             };
-            control.advance(1);
-            baked
+            control.advance(kind, 1);
+            (bake, key)
         })
         .collect::<Vec<_>>();
     let entry_keys: Vec<[u8; 32]> = light_bakes.iter().filter_map(|(_, key)| *key).collect();

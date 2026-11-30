@@ -577,6 +577,19 @@ fn moving_an_excluded_hull_plane_or_a_contact_side_misses_the_capture() {
 /// A full prl-build pipeline run of `map_text` at `map` with a stage cache in
 /// `root`, as prl-build runs it. Returns the cache handle the build used.
 pub(super) fn pipeline_build(root: &Path, map: &Path, map_text: &str) -> StageCache {
+    let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
+        crate::reporter::PlainReporter::new(Instant::now(), crate::logger::LogSink::default()),
+    );
+    pipeline_build_reporting(root, map, map_text, reporter)
+}
+
+/// [`pipeline_build`] through `reporter`.
+pub(super) fn pipeline_build_reporting(
+    root: &Path,
+    map: &Path,
+    map_text: &str,
+    reporter: Arc<dyn crate::reporter::Reporter>,
+) -> StageCache {
     std::fs::write(map, map_text).unwrap();
     let path = |name: &str| root.join(name).to_string_lossy().into_owned();
     let args = crate::parse_args_from(
@@ -594,9 +607,6 @@ pub(super) fn pipeline_build(root: &Path, map: &Path, map_text: &str) -> StageCa
     .expect("bake arguments parse");
     let cache = crate::construct_stage_cache(&args).expect("cache is enabled");
     let started = Instant::now();
-    let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
-        crate::reporter::PlainReporter::new(started, crate::logger::LogSink::default()),
-    );
     // These tests count cache reads and writes, which need production's
     // walk: reach verify mode bypasses the lightmap caches' reads.
     crate::pipeline::lightmap_stage::with_reach_verify(false, || {

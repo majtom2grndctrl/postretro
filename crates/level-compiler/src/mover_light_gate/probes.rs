@@ -64,8 +64,10 @@ pub(crate) struct LightProbes {
 }
 
 /// Gate every light in `lights` over the probe grid, one governed work item
-/// per light. Output follows `lights`' order, whatever order workers finish
-/// in, and holds only lights with a gated probe.
+/// and one progress unit per light: fresh when it gates a candidate mover,
+/// cached when nothing could be gated. Output follows `lights`' order,
+/// whatever order workers finish in, and holds only lights with a gated
+/// probe.
 ///
 /// A valid probe counts at a terminus when the light reaches it (inside its
 /// falloff range, inside a spot's outer cone, and on a centre segment clear
@@ -79,6 +81,7 @@ pub(crate) fn gate_probes(
     control: &BakeControl,
 ) -> Vec<LightProbes> {
     if poses.analysed.is_empty() || scene.layout.is_empty() {
+        control.advance_cached(lights.len());
         return Vec::new();
     }
     lights
@@ -87,8 +90,10 @@ pub(crate) fn gate_probes(
             let _permit = control.governor().enter();
             let candidates = light_candidates(gate_light.light, poses);
             if candidates.is_empty() {
+                control.advance_cached(1);
                 return None;
             }
+            control.advance_fresh(1);
             let movers = gate_light_probes(poses, gate_light.light, &candidates, scene);
             (!movers.is_empty()).then_some(LightProbes {
                 source_index: gate_light.source_index,

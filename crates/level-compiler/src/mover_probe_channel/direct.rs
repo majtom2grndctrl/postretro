@@ -143,11 +143,11 @@ pub(crate) struct LightEntries {
 pub(crate) struct MoverDirectBake {
     pub(crate) lights: Vec<LightEntries>,
     /// The per-light memo's outcome over the lights that may meet a mover:
-    /// hit, or re-baked. With no cache every such light is a miss. Progress
-    /// accounting reads it (local-edit-warm-builds Task 12).
+    /// hit, or re-baked. With no cache every such light is a miss. Tests
+    /// read it; the stage's progress advances per (light, cell) as it bakes.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "Task 12's progress accounting reads it")
+        expect(dead_code, reason = "tests read it; progress advances in the bake")
     )]
     pub(crate) memo: ProbeEntryTally,
 }
@@ -323,13 +323,17 @@ pub(crate) fn bake_direct(
         .iter()
         .flat_map(|&slot| light_cells[slot].iter().map(move |&cell| (slot, cell)))
         .collect();
-    control.publish_total(items.len());
+    // Every gated light's (light, reached cell) pairs; a memo hit serves
+    // its light's pairs at once.
+    let gated_units: usize = gated.iter().map(|&slot| light_cells[slot].len()).sum();
+    control.publish_total(gated_units);
+    control.advance_cached(gated_units - items.len());
     let cell_entries: Vec<Vec<DirectEntry>> = items
         .par_iter()
         .map(|&(slot, cell)| {
             let _permit = control.governor().enter();
             let entries = bake_cell(&lights[slot], &movers[slot], cell, scene);
-            control.advance(1);
+            control.advance_fresh(1);
             entries
         })
         .collect();

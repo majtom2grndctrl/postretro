@@ -440,7 +440,7 @@ where
                 if let Some(starts) = memo.cached_starts(cells, block_len / SLOTS, &bytes) {
                     // A whole-light hit checkpoints without a bake permit.
                     control.governor().checkpoint();
-                    control.advance(cells.len());
+                    control.advance_cached(cells.len());
                     let slots = cells.iter().map(|&cell| memo.slots(cell)).collect();
                     return Some((
                         LightPayload::Cached {
@@ -469,7 +469,7 @@ where
                         "a probe light block bake must produce the stage's fixed length"
                     );
                     slot.copy_from_slice(&block);
-                    control.advance(1);
+                    control.advance_fresh(1);
                 });
             if let (Some(memo), Some(key)) = (memo, key.as_ref()) {
                 memo.put(key, cells, block_len, &halves);

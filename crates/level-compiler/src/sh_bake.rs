@@ -310,7 +310,7 @@ pub(crate) fn bake_sh_volume_over(
             .map(|i| {
                 let _permit = control.governor().enter();
                 let probe = gather.bake(i, source);
-                control.advance(1);
+                control.advance_fresh(1);
                 probe
             })
             .collect()

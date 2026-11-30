@@ -10,7 +10,7 @@ use postretro_telemetry::{ExitReason, Hub, HubConfig, Kind, ProducerEntry, Sourc
 use serde::Serialize;
 
 use crate::pipeline::{ORDERED_STAGES, StageId};
-use crate::reporter::{BuildSummary, Reporter, StageProgress};
+use crate::reporter::{BuildSummary, CostCauses, ProgressCounts, Reporter, StageProgress};
 
 const PRODUCER_BAKE_STAGES: &str = "bake_stages";
 const PRODUCER_BAKE_SUMMARY: &str = "bake_summary";
@@ -77,10 +77,10 @@ impl BakeEvents {
             }
             begun.push((id, background));
         }
-        emit_stage(id, Transition::Begin, background);
+        emit_stage_with(id, Transition::Begin, background, StageCounts::NULL);
     }
 
-    fn end_stage(&self, id: StageId, transition: Transition) {
+    fn end_stage(&self, id: StageId, transition: Transition, counts: ProgressCounts) {
         let background = self
             .begun
             .lock()
@@ -88,7 +88,7 @@ impl BakeEvents {
             .iter()
             .find(|(known, _)| *known == id)
             .is_some_and(|(_, background)| *background);
-        emit_stage(id, transition, background);
+        emit_stage_with(id, transition, background, StageCounts::of(counts));
     }
 
     fn summary(&self, event: &BakeSummaryEvent) {
@@ -118,24 +118,56 @@ impl BakeEvents {
     }
 }
 
-fn emit_stage(id: StageId, transition: Transition, background: bool) {
+fn emit_stage_with(id: StageId, transition: Transition, background: bool, counts: StageCounts) {
     postretro_telemetry::emit(
         Kind::BakeStage,
         &BakeStageEvent {
             stage: id.label(),
             transition,
             background,
+            counts,
         },
     );
 }
 
+/// A stage's unit counts as the reporters show them: all three null until
+/// the stage publishes a total, so an unknown count never reads as zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct StageCounts {
+    pub(crate) cached: Option<usize>,
+    pub(crate) fresh: Option<usize>,
+    pub(crate) total: Option<usize>,
+}
+
+impl StageCounts {
+    const NULL: Self = Self {
+        cached: None,
+        fresh: None,
+        total: None,
+    };
+
+    fn of(counts: ProgressCounts) -> Self {
+        match counts.total {
+            Some(total) => Self {
+                cached: Some(counts.cached),
+                fresh: Some(counts.fresh),
+                total: Some(total),
+            },
+            None => Self::NULL,
+        }
+    }
+}
+
 /// `bake_stage`: one reporter transition. Order only: durations come from
 /// the summary, because transitions overlap or begin late under the TUI.
+/// A finish or skip carries the stage's final counts; a begin carries none.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct BakeStageEvent {
     pub(crate) stage: &'static str,
     pub(crate) transition: Transition,
     pub(crate) background: bool,
+    #[serde(flatten)]
+    pub(crate) counts: StageCounts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -148,11 +180,14 @@ pub(crate) enum Transition {
 }
 
 /// One Build Summary row; `stage` is false for the rows that name no stage.
+/// A stage row carries the stage's final counts, null without a total.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct SummaryRow {
     pub(crate) name: &'static str,
     pub(crate) ms: f64,
     pub(crate) stage: bool,
+    #[serde(flatten)]
+    pub(crate) counts: StageCounts,
 }
 
 /// `bake_summary`: the source map and output `.prl` as absolute paths, so a
@@ -165,6 +200,12 @@ pub(crate) struct BakeSummaryEvent {
     pub(crate) output: String,
     pub(crate) timings: Option<Vec<SummaryRow>>,
     pub(crate) total_ms: Option<f64>,
+    /// Stages whose every unit was cached, in summary order.
+    pub(crate) fully_cached_stages: Option<Vec<&'static str>>,
+    /// The summed time of the stages that computed a fresh unit.
+    pub(crate) fresh_compute_ms: Option<f64>,
+    /// What made the re-tracing stages re-trace.
+    pub(crate) cost_causes: Option<CostCauses>,
 }
 
 impl BakeSummaryEvent {
@@ -181,10 +222,16 @@ impl BakeSummaryEvent {
                         name,
                         ms: duration.as_secs_f64() * 1000.0,
                         stage: ORDERED_STAGES.iter().any(|id| id.label() == *name),
+                        counts: summary
+                            .counts_of(name)
+                            .map_or(StageCounts::NULL, StageCounts::of),
                     })
                     .collect(),
             ),
             total_ms: Some(summary.total.as_secs_f64() * 1000.0),
+            fully_cached_stages: Some(summary.fully_cached_stages()),
+            fresh_compute_ms: Some(summary.fresh_compute().as_secs_f64() * 1000.0),
+            cost_causes: Some(summary.cost_causes.clone()),
         }
     }
 
@@ -195,6 +242,9 @@ impl BakeSummaryEvent {
             output: absolute(output),
             timings: None,
             total_ms: None,
+            fully_cached_stages: None,
+            fresh_compute_ms: None,
+            cost_causes: None,
         }
     }
 }
@@ -217,6 +267,8 @@ fn absolute(path: &Path) -> String {
 pub(crate) struct TelemetryReporter {
     inner: Arc<dyn Reporter>,
     events: Arc<BakeEvents>,
+    /// Each stage's declared progress, read for its finish event's counts.
+    declared: Mutex<Vec<(StageId, StageProgress)>>,
 }
 
 impl TelemetryReporter {
@@ -229,7 +281,18 @@ impl TelemetryReporter {
         Arc::new(Self {
             inner,
             events: Arc::clone(events),
+            declared: Mutex::new(Vec::new()),
         })
+    }
+
+    /// The stage's counts as it ends: null when it declared no progress.
+    fn final_counts(&self, id: StageId) -> ProgressCounts {
+        self.declared
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .find(|(known, _)| *known == id)
+            .map_or_else(ProgressCounts::default, |(_, progress)| progress.counts())
     }
 }
 
@@ -245,17 +308,24 @@ impl Reporter for TelemetryReporter {
     }
 
     fn declare_progress(&self, id: StageId, progress: StageProgress) {
+        {
+            let mut declared = self.declared.lock().unwrap_or_else(|p| p.into_inner());
+            declared.retain(|(known, _)| *known != id);
+            declared.push((id, progress.clone()));
+        }
         self.inner.declare_progress(id, progress);
     }
 
     fn finish_stage(&self, id: StageId) {
         self.inner.finish_stage(id);
-        self.events.end_stage(id, Transition::Finish);
+        self.events
+            .end_stage(id, Transition::Finish, self.final_counts(id));
     }
 
     fn skip_stage(&self, id: StageId) {
         self.inner.skip_stage(id);
-        self.events.end_stage(id, Transition::Skip);
+        self.events
+            .end_stage(id, Transition::Skip, self.final_counts(id));
     }
 
     fn finalize(&self, summary: BuildSummary) {
@@ -385,15 +455,15 @@ mod tests {
         let inner = Arc::new(Recording::default());
         let events = BakeEvents::new(Path::new("a.map"), Path::new("a.prl"));
         let reporter = TelemetryReporter::wrap(inner, &events);
-        reporter.finalize(BuildSummary {
-            timings: vec![
+        reporter.finalize(BuildSummary::new(
+            vec![
                 ("Parsing", Duration::from_millis(1500)),
                 ("  TexelSteps", Duration::from_millis(250)),
                 ("SH bound", Duration::from_millis(5)),
             ],
-            total: Duration::from_millis(1755),
-            details: Vec::new(),
-        });
+            Duration::from_millis(1755),
+            Vec::new(),
+        ));
         let summary = &payloads(&hub, Kind::BakeSummary)[0];
         assert_eq!(summary["success"], true);
         let rows = summary["timings"].as_array().unwrap();
@@ -422,11 +492,11 @@ mod tests {
         let events = BakeEvents::new(Path::new("a.map"), Path::new("a.prl"));
         let reporter = TelemetryReporter::wrap(Arc::new(Recording::default()), &events);
         reporter.begin_stage(StageId::Parsing);
-        reporter.finalize(BuildSummary {
-            timings: vec![("Parsing", Duration::from_millis(3))],
-            total: Duration::from_millis(3),
-            details: Vec::new(),
-        });
+        reporter.finalize(BuildSummary::new(
+            vec![("Parsing", Duration::from_millis(3))],
+            Duration::from_millis(3),
+            Vec::new(),
+        ));
         events.end(&Err(anyhow::anyhow!("terminal gone")));
         let summaries = payloads(&hub, Kind::BakeSummary);
         assert_eq!(summaries.len(), 1);
@@ -512,7 +582,7 @@ mod tests {
             let events = BakeEvents::new(&args.input, &args.output);
             if tui {
                 let prepared = crate::pipeline::prepare(&args).unwrap();
-                let planned = crate::pipeline::planned_stages(&prepared.map_data.lights);
+                let planned = crate::pipeline::planned_stages(&prepared.map_data);
                 let inner: Arc<dyn Reporter> =
                     Arc::new(crate::tui::TuiReporter::new(&planned, logs));
                 let reporter = TelemetryReporter::wrap(inner, &events);

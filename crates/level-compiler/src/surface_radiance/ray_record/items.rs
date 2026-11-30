@@ -17,6 +17,7 @@ use super::resolve::reevaluate;
 use super::retrace::{RetraceReason, judge};
 use super::session::{ChunkState, RecordSession, lookup};
 use crate::cache::{ChunkRef, RayRecordChunk};
+use crate::reporter::UnitKind;
 use crate::sh_bake::{Hit, ProbeGridLayout, RaytracingCtx, bounce_hit, gather_hit};
 
 /// A probe's hits in ray order, or `None` for an invalid probe.
@@ -63,18 +64,23 @@ fn item_bytes(samples: usize, key: usize, rays: usize) -> u64 {
     2 * RayRecordChunk::resident_bytes_bound(samples as u64, key as u32, rays as u32)
 }
 
+/// A patch pass's callback: each patch's hits in ray order, and whether a
+/// ray of it traced (fresh) or every ray re-evaluated (cached).
+pub(crate) type EachPatch<'f> = dyn FnMut(u32, &[Option<Hit>], UnitKind) + 'f;
+
 impl RecordSession<'_> {
     /// The first later bounce of patch bucket `item`: each patch's rays
     /// re-evaluated from the baseline's records, or traced where the edit's
     /// re-trace set or a missing record names them. `each` takes every
-    /// patch's hits in ray order. The bucket's chunk for this build is
-    /// written when a ray traced, else the baseline's is carried.
+    /// patch's hits in ray order, and whether a ray of it traced. The
+    /// bucket's chunk for this build is written when a ray traced, else the
+    /// baseline's is carried.
     pub(crate) fn first_patch_pass(
         &self,
         ctx: &RaytracingCtx<'_>,
         patches: &PatchSet,
         item: usize,
-        each: &mut dyn FnMut(u32, &[Option<Hit>]),
+        each: &mut EachPatch<'_>,
     ) {
         let bucket: &Bucket = &self.patch_plan[item];
         let per = self.patch_rays.per_patch();
@@ -107,6 +113,7 @@ impl RecordSession<'_> {
             };
             hits.clear();
             let mut in_set = false;
+            let mut kind = UnitKind::Cached;
             for (ray, (origin, dir)) in self.patch_rays.of(patch).enumerate() {
                 let verdict = baseline.and_then(|records| {
                     let record = RayRecord(records[ray]);
@@ -123,6 +130,7 @@ impl RecordSession<'_> {
                         counts.traced[reason as usize] += 1;
                         in_set |= reason.in_retrace_set();
                         traced_any = true;
+                        kind = UnitKind::Fresh;
                         #[cfg(test)]
                         traced.push((SampleKind::Patch, index, ray as u32, reason));
                         (hit, RayRecord::of_hit(self.geometry, hit.as_ref()))
@@ -135,7 +143,7 @@ impl RecordSession<'_> {
             counts.samples += 1;
             counts.rays += per as u64;
             counts.retraced_samples += u64::from(in_set);
-            each(index, &hits);
+            each(index, &hits, kind);
         }
         drop(state);
         let chunk = self.settle(
@@ -152,13 +160,14 @@ impl RecordSession<'_> {
 
     /// A later bounce past the first over patch bucket `item`: every ray
     /// re-evaluated from the chunk the first pass left, which answers for
-    /// this geometry. A ray whose chunk does not read back traces.
+    /// this geometry. A ray whose chunk does not read back traces, and
+    /// `each` hears whether one of the patch's did.
     pub(crate) fn later_patch_pass(
         &self,
         ctx: &RaytracingCtx<'_>,
         patches: &PatchSet,
         item: usize,
-        each: &mut dyn FnMut(u32, &[Option<Hit>]),
+        each: &mut EachPatch<'_>,
     ) {
         let bucket: &Bucket = &self.patch_plan[item];
         let per = self.patch_rays.per_patch();
@@ -179,6 +188,7 @@ impl RecordSession<'_> {
             let bytes = PatchSampleKey::of(self.geometry, patch).to_bytes();
             let records = chunk.as_ref().and_then(|chunk| lookup(chunk, &bytes));
             hits.clear();
+            let mut kind = UnitKind::Cached;
             for (ray, (origin, dir)) in self.patch_rays.of(patch).enumerate() {
                 let kept = records.and_then(|records| {
                     reevaluate(ctx, &self.resolver, RayRecord(records[ray]), origin, dir).ok()
@@ -187,11 +197,12 @@ impl RecordSession<'_> {
                     Some(hit) => hit,
                     None => {
                         later_traced += 1;
+                        kind = UnitKind::Fresh;
                         bounce_hit(ctx, origin, dir)
                     }
                 });
             }
-            each(index, &hits);
+            each(index, &hits, kind);
         }
         if later_traced > 0 {
             self.lock().patch.later_traced += later_traced;
@@ -201,13 +212,14 @@ impl RecordSession<'_> {
     /// The gather of probe brick `item`: each valid probe's rays
     /// re-evaluated from the baseline's records or traced, as
     /// [`Self::first_patch_pass`] takes a patch's. `each` takes every probe
-    /// of the brick in grid order, with its hits when it is valid.
+    /// of the brick in grid order, with its hits when it is valid, and
+    /// whether a ray of it traced (an invalid probe traces none).
     pub(crate) fn probe_pass(
         &self,
         ctx: &RaytracingCtx<'_>,
         layout: &ProbeGridLayout,
         item: usize,
-        each: &mut dyn FnMut(usize, ProbeHits<'_>),
+        each: &mut dyn FnMut(usize, ProbeHits<'_>, UnitKind),
     ) {
         let brick: &Bucket = &self.probe_plan[item];
         let per = self.probe_rays.per_probe();
@@ -237,7 +249,7 @@ impl RecordSession<'_> {
         for &probe in &brick.members {
             let probe = probe as usize;
             if !valid(probe) {
-                each(probe, None);
+                each(probe, None, UnitKind::Cached);
                 continue;
             }
             let key = ProbeSampleKey::of(layout, probe);
@@ -249,6 +261,7 @@ impl RecordSession<'_> {
             let origin = super::record::ProbeRays::origin(layout, probe);
             hits.clear();
             let mut in_set = false;
+            let mut kind = UnitKind::Cached;
             for (ray, (origin, dir)) in self.probe_rays.of(origin).enumerate() {
                 let verdict = baseline.and_then(|records| {
                     let record = RayRecord(records[ray]);
@@ -265,6 +278,7 @@ impl RecordSession<'_> {
                         counts.traced[reason as usize] += 1;
                         in_set |= reason.in_retrace_set();
                         traced_any = true;
+                        kind = UnitKind::Fresh;
                         #[cfg(test)]
                         traced.push((SampleKind::Probe, probe as u32, ray as u32, reason));
                         (hit, RayRecord::of_hit(self.geometry, hit.as_ref()))
@@ -277,7 +291,7 @@ impl RecordSession<'_> {
             counts.samples += 1;
             counts.rays += per as u64;
             counts.retraced_samples += u64::from(in_set);
-            each(probe, Some(&hits));
+            each(probe, Some(&hits), kind);
         }
         drop(state);
         let chunk = if built.keys.is_empty() {

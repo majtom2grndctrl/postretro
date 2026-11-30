@@ -4,9 +4,7 @@
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::bake_time::BakeTimeRecord;
-use super::bounce::{
-    add_later_bounces_keeping, later_bounce_progress_units, later_bounce_record_units,
-};
+use super::bounce::{add_later_bounces_keeping, later_bounce_progress_units};
 use super::gather::{PatchGather, PatchLookup};
 use super::layer::{LayerKeys, layer_cache_key};
 use super::layer_diff::{LayerLocality, PatchDirectLocality};
@@ -88,14 +86,12 @@ pub(crate) struct MoverBounceOutcome {
     /// Id 34's patch-direct layers: per layer, hit, diffed or shaded whole,
     /// with the patches and samples it traced and copied. A volume hit
     /// reports every layer hit. The stage logs it; the build's progress
-    /// accounting reads it (local-edit-warm-builds Task 12).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// and the Build Summary's cost causes read it.
     pub(crate) patch_direct: PatchDirectLocality,
     /// Id 34's later-bounce and gather rays against their records: re-traced
     /// by reason, re-evaluated, chunks written and carried. A volume hit
-    /// traces none. The stage logs it; the build's progress accounting and
-    /// Build Summary read it (local-edit-warm-builds Tasks 12 and 13).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// traces none. The stage logs it; the Build Summary's cost causes read
+    /// it.
     pub(crate) ray_records: RayRecordLocality,
     /// Each pose's re-bake, when the request keeps them: the full re-bake.
     #[cfg(test)]
@@ -353,7 +349,9 @@ pub(crate) fn bake_sh_base_with_movers(
         // bakes: the total counts each pose at the count it resolves at.
         let total = volume_units + lookup.total_units(movers, slot_units);
         control.publish_total(total);
-        control.advance(volume_units - rerun);
+        // Served whole by the volume entry; what the movers re-run
+        // advances as it runs.
+        control.advance_cached(volume_units - rerun);
         let mut source = HitRadiance {
             ctx,
             patches: &patches,
@@ -481,12 +479,6 @@ pub(crate) fn bake_sh_base_with_movers(
         config.probe_spacing,
         bounce_fill != 0.0 && !radiance.is_zero(),
     );
-    if let Some(session) = records.session() {
-        let record_units = later_bounce_record_units(session.patch_items(), bounce_fill);
-        if record_units != bounce_units {
-            control.publish_total(miss_total - bounce_units + record_units);
-        }
-    }
     let kept = add_later_bounces_keeping(
         &ctx.ray_ctx(),
         &patches,

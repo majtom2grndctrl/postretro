@@ -11,7 +11,8 @@ use crate::surface_radiance::PatchGather;
 /// Every probe of `layout` gathered through `gather`, brick by brick: a
 /// valid probe over the hits its records re-evaluate to or its rays trace,
 /// an invalid one over none. Each brick takes a governor permit; each probe
-/// advances progress by one, as the traced gather does. Returns the probes
+/// advances progress by one, fresh when one of its rays traced, as the
+/// traced gather does. Returns the probes
 /// in grid order, each exactly as the traced gather bakes it.
 pub(crate) fn gather_recorded_probes(
     records: &RecordSession<'_>,
@@ -31,7 +32,7 @@ pub(crate) fn gather_recorded_probes(
         .map(|item| {
             let _permit = control.governor().enter();
             let mut baked = Vec::new();
-            records.probe_pass(ctx, layout, item, &mut |probe, hits| {
+            records.probe_pass(ctx, layout, item, &mut |probe, hits, kind| {
                 let source = match hits {
                     Some(hits) => RadianceSource::Recorded {
                         gather: patches,
@@ -40,7 +41,7 @@ pub(crate) fn gather_recorded_probes(
                     None => RadianceSource::Patches(patches),
                 };
                 baked.push((probe, gather.bake(probe, source)));
-                control.advance(1);
+                control.advance(kind, 1);
             });
             baked
         })

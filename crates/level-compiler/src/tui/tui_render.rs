@@ -6,6 +6,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
 
+use std::time::Instant;
+
 use crate::governor::Governor;
 use crate::logger::CapturedRecord;
 
@@ -80,9 +82,11 @@ pub(super) fn draw(
 ) {
     let area = frame.area();
     let mut state = reporter.lock();
+    let now = Instant::now();
+    let paused = governor.paused_time(now);
     for step in &mut state.steps {
         if step.status == StepStatus::Active {
-            step.observe_liveness();
+            step.observe_liveness(now, paused);
         }
     }
 
@@ -396,8 +400,7 @@ mod tests {
     use crate::reporter::{Reporter, StageProgress};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-    use std::sync::atomic::Ordering;
-    use std::time::Instant;
+    use std::time::Duration;
 
     fn descriptor(id: StageId) -> StageDescriptor {
         StageDescriptor {
@@ -475,9 +478,7 @@ mod tests {
 
     fn render_progress(total: Option<usize>, completed: usize, compact: bool) -> String {
         let progress = StageProgress::indeterminate();
-        progress
-            .completed_handle()
-            .store(completed, Ordering::Relaxed);
+        progress.advance_fresh(completed);
         if let Some(total) = total {
             progress.publish_total(total);
         }
@@ -531,18 +532,19 @@ mod tests {
         let mut step = StepState::new(descriptor(StageId::ShBake));
         step.status = StepStatus::Active;
         step.progress = Some(progress.clone());
-        step.observe_liveness();
+        let now = Instant::now();
+        step.observe_liveness(now, Duration::ZERO);
         assert_eq!(step.activity_index, 0);
         assert_eq!(ACTIVITY_FRAMES[step.activity_index].chars().count(), 3);
         let initial = render_step(&step);
-        progress.completed_handle().store(1, Ordering::Relaxed);
-        step.observe_liveness();
+        progress.advance_fresh(1);
+        step.observe_liveness(now, Duration::ZERO);
         assert_eq!(step.activity_index, 1);
         assert_eq!(ACTIVITY_FRAMES[step.activity_index].chars().count(), 3);
         let advanced = render_step(&step);
         assert_ne!(&initial[2..5], &advanced[2..5]);
         assert_eq!(&initial[6..], &advanced[6..]);
-        step.observe_liveness();
+        step.observe_liveness(now, Duration::ZERO);
         assert_eq!(step.activity_index, 1);
         assert_eq!(advanced, render_step(&step));
     }
@@ -800,12 +802,7 @@ mod tests {
         let mut state = TuiState::new(&[descriptor(StageId::LightmapBake)]);
         state.steps[0].status = StepStatus::Active;
         state.steps[0].progress = Some(StageProgress::with_total(100));
-        state.steps[0]
-            .progress
-            .as_ref()
-            .unwrap()
-            .completed_handle()
-            .store(40, Ordering::Relaxed);
+        state.steps[0].progress.as_ref().unwrap().advance_fresh(40);
         state
             .logs
             .extend((0..20).map(|index| record(format!("log-{index:02} {}", "x".repeat(40)))));

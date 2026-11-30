@@ -361,7 +361,8 @@ where
     face_lights.sort_unstable();
     face_lights.dedup();
     if section_chunks.chunks.is_empty() {
-        assert_eq!(progress.total(), None);
+        // No unit: the stage publishes a zero total.
+        assert_eq!(progress.total(), Some(0));
         assert_eq!(progress.completed(), 0);
     } else {
         assert_eq!(progress.total(), Some(face_lights.len()));

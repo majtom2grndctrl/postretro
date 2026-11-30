@@ -6,6 +6,16 @@ use super::*;
 /// Bake one base-color PNG as a diffuse-only `.prm` under `cache_root`.
 /// Returns the 32-byte filename key used for the cache sidecar.
 pub fn bake_diffuse_texture(diffuse_path: &Path, cache_root: &Path) -> anyhow::Result<[u8; 32]> {
+    bake_diffuse_texture_served(diffuse_path, cache_root).map(|(key, _)| key)
+}
+
+/// [`bake_diffuse_texture`], and whether a stored sidecar served it: `true`
+/// when the bake read a valid sidecar already at its address and baked
+/// nothing.
+pub fn bake_diffuse_texture_served(
+    diffuse_path: &Path,
+    cache_root: &Path,
+) -> anyhow::Result<([u8; 32], bool)> {
     let diffuse_bytes = std::fs::read(diffuse_path).map_err(|e| {
         anyhow::anyhow!(
             "failed to read diffuse texture {}: {e}",
@@ -36,7 +46,7 @@ pub fn bake_diffuse_texture(diffuse_path: &Path, cache_root: &Path) -> anyhow::R
                 && hdr.slot_mask != PrmSlots::DIFFUSE
                 && valid_slots;
             if matching_diffuse_only || valid_richer_world_bundle {
-                return Ok(filename_key);
+                return Ok((filename_key, true));
             }
         }
     }
@@ -74,5 +84,5 @@ pub fn bake_diffuse_texture(diffuse_path: &Path, cache_root: &Path) -> anyhow::R
     })?;
     atomic_write(&prm_path, &encoded)?;
 
-    Ok(filename_key)
+    Ok((filename_key, false))
 }

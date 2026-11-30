@@ -1,0 +1,120 @@
+//! What made a build re-trace: per stage that re-traces per sample or per
+//! ray, the changed lights and source brushes and the work re-traced.
+//! See: `context/lib/build_pipeline.md` §Progress reporting, controls, and logging
+
+use serde::Serialize;
+
+/// One re-tracing stage's cost this build. A light or brush is named only
+/// when it changed and samples re-traced because of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct StageCost {
+    /// The stage's Build Summary label.
+    pub stage: &'static str,
+    /// Lights that re-traced because they changed (moved, added, re-tinted
+    /// where the stage stores colour, or flipped embedded), by the label an
+    /// author finds the entity under, in light order.
+    pub lights: Vec<String>,
+    /// Source brushes holding changed geometry that samples re-traced
+    /// across, by entity and brush index in the source map, sorted.
+    pub brushes: Vec<String>,
+    /// Changed faces of the current geometry that name no source brush.
+    pub unnamed_faces: usize,
+    /// Samples re-traced: lightmap texels, or SH patch sides and the
+    /// patches and probes whose recorded rays re-traced.
+    pub samples: u64,
+    /// Rays re-traced, for a stage that counts them (the SH ray records'
+    /// re-trace set); `None` where the stage counts samples alone.
+    pub rays: Option<u64>,
+}
+
+/// The build's cost causes: one entry per re-tracing stage that re-traced
+/// anything, in pipeline order. Empty on a no-op or a build without a cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct CostCauses {
+    pub stages: Vec<StageCost>,
+}
+
+impl CostCauses {
+    /// Keep `cost` when it re-traced anything.
+    pub fn push(&mut self, cost: StageCost) {
+        if cost.samples > 0 || cost.rays.is_some_and(|rays| rays > 0) {
+            self.stages.push(cost);
+        }
+    }
+
+    /// [`Self::push`] each cost a stage reported.
+    pub fn extend(&mut self, costs: impl IntoIterator<Item = StageCost>) {
+        for cost in costs {
+            self.push(cost);
+        }
+    }
+
+    /// A minimal plain rendering, one block per stage; the Build Summary's
+    /// final presentation is the reporter's.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for cost in &self.stages {
+            let rays = cost
+                .rays
+                .map_or_else(String::new, |rays| format!(", {rays} rays"));
+            lines.push(format!(
+                "  {}: re-traced {} samples{rays}",
+                cost.stage, cost.samples
+            ));
+            for light in &cost.lights {
+                lines.push(format!("    changed light: {light}"));
+            }
+            for brush in &cost.brushes {
+                lines.push(format!("    changed brush: {brush}"));
+            }
+            if cost.unnamed_faces > 0 {
+                lines.push(format!(
+                    "    changed faces with no source brush: {}",
+                    cost.unnamed_faces
+                ));
+            }
+        }
+        lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stage_that_retraced_nothing_is_left_out() {
+        let mut causes = CostCauses::default();
+        causes.push(StageCost {
+            stage: "Lightmap Bake",
+            ..StageCost::default()
+        });
+        causes.push(StageCost {
+            stage: "SH Bake",
+            rays: Some(0),
+            ..StageCost::default()
+        });
+        assert!(causes.stages.is_empty());
+    }
+
+    #[test]
+    fn the_lines_name_each_cause_under_its_stage() {
+        let mut causes = CostCauses::default();
+        causes.push(StageCost {
+            stage: "SH Bake",
+            lights: vec!["entity 3 'light' at origin \"0 0 0\"".to_owned()],
+            brushes: vec!["entity 0 'worldspawn' brush 7".to_owned()],
+            unnamed_faces: 0,
+            samples: 12,
+            rays: Some(40),
+        });
+        assert_eq!(
+            causes.lines(),
+            [
+                "  SH Bake: re-traced 12 samples, 40 rays",
+                "    changed light: entity 3 'light' at origin \"0 0 0\"",
+                "    changed brush: entity 0 'worldspawn' brush 7",
+            ]
+        );
+    }
+}

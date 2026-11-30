@@ -31,6 +31,8 @@ use postretro_level_format::kinematic_geometry::KINEMATIC_WAYPOINT_MIN_SEGMENT_L
 mod attack_pools;
 #[path = "parse/authoring_regions.rs"]
 mod authoring_regions;
+#[path = "parse/brush_sources.rs"]
+mod brush_sources;
 #[path = "parse/emissive_volumes.rs"]
 mod emissive_volumes;
 #[cfg(test)]
@@ -1919,6 +1921,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let brush_assembly = brush_assembly_for_retained_hulls(&world_hulls, &assembly_by_brush_id);
     let area_lights = area_lights_for_retained_hulls(&world_hulls, pending_area_lights);
     let brush_capture_override = reflection_capture_overrides.for_retained_hulls(&world_hulls);
+    let brush_source_labels = brush_sources::brush_source_labels(&geo_map, &world_hulls, &entities);
     let brush_volumes: Vec<BrushVolume> =
         world_hulls.into_iter().map(|(_, volume)| volume).collect();
     debug_assert_eq!(brush_volumes.len(), brush_assembly.len());
@@ -1970,6 +1973,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         assemblies,
         brush_assembly,
         brush_capture_override,
+        brush_source_labels,
         entity_brushes: entity_brushes_summary,
         entities,
         lights,

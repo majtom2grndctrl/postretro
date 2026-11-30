@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::logger::{CapturedRecord, LogSink};
 use crate::pipeline::{StageDescriptor, StageId};
@@ -72,18 +72,21 @@ impl StepState {
         }
     }
 
-    fn observe_liveness(&mut self) {
+    /// Sample the step's progress at `now`, when the build had spent
+    /// `paused` paused in all.
+    fn observe_liveness(&mut self, now: Instant, paused: Duration) {
         let Some(progress) = &self.progress else {
             return;
         };
-        let completed = progress.completed();
+        let counts = progress.counts();
+        let completed = counts.done();
         if completed != self.last_completed {
             self.last_completed = completed;
             self.activity_index = (self.activity_index + 1) % ACTIVITY_FRAMES.len();
         }
         if let Some(started) = self.started {
             self.remaining_estimate
-                .observe(Instant::now(), started, completed, progress.total());
+                .observe(now, started, counts, paused);
         }
     }
 }
@@ -420,8 +423,8 @@ mod tests {
         reporter.declare_progress(StageId::LightmapBake, lightmap.clone());
         reporter.begin_background_stage(StageId::ShadowmaskAtlas);
         reporter.declare_progress(StageId::ShadowmaskAtlas, shadowmask.clone());
-        lightmap.completed_handle().store(3, Ordering::Relaxed);
-        shadowmask.completed_handle().store(2, Ordering::Relaxed);
+        lightmap.advance_fresh(3);
+        shadowmask.advance_cached(2);
 
         let state = reporter.lock();
         assert_eq!(state.steps[0].status, StepStatus::Active);
@@ -491,10 +494,12 @@ mod tests {
     #[test]
     fn first_terminal_finalization_wins() {
         let reporter = TuiReporter::new(&[], LogSink::default());
-        let summary = || BuildSummary {
-            timings: vec![("parse", Duration::from_secs(1))],
-            total: Duration::from_secs(1),
-            details: vec!["Mover lighting: 0 movers".to_string()],
+        let summary = || {
+            BuildSummary::new(
+                vec![("parse", Duration::from_secs(1))],
+                Duration::from_secs(1),
+                vec!["Mover lighting: 0 movers".to_string()],
+            )
         };
         reporter.finalize(summary());
         reporter.finalize_failure();

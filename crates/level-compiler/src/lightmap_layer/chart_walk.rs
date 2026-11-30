@@ -81,6 +81,11 @@ pub(crate) struct ChartWalk {
     pub(crate) records: ChartRecords,
     pub(crate) retraced: u64,
     pub(crate) copied: u64,
+    /// Shaft-cull tiles over the chart (`chart_tile_count`) and those this
+    /// walk re-derived a texel in: the lightmap stage's progress units. A
+    /// tile with every texel copied, unreached or reach-skipped did no work.
+    pub(crate) tiles: usize,
+    pub(crate) fresh_tiles: usize,
     /// The chart-interior index of every texel walked, in order.
     #[cfg(test)]
     pub(crate) retraced_locals: Vec<u32>,
@@ -311,7 +316,8 @@ fn chart_records_clipped(
             }
         }
     }
-    control.advance(1);
+    control.advance_fresh(walked.fresh_tiles);
+    control.advance_cached(walked.tiles - walked.fresh_tiles);
     walked
 }
 
@@ -378,6 +384,7 @@ fn walk_chart(
     // Each tile's verdict once tested. One thread walks the chart, so the
     // verdicts sit beside the occluder caches with no synchronisation.
     let mut verdicts: Vec<Option<bool>> = vec![None; tile_count];
+    let mut fresh_tile = vec![false; tile_count];
     // The warm diff: the texels its edit can reach re-trace.
     let mut dirty = DirtyTexels::new(width, height);
     if let Some(baseline) = baseline.filter(|baseline| !baseline.changed.is_empty()) {
@@ -506,6 +513,9 @@ fn walk_chart(
             }
             sampler.visibility(light, &site, trace, reach, lead_in)
         })();
+        if !culled.is_some_and(|reach| reach.skips(sample.tx, sample.ty)) {
+            fresh_tile[tile] = true;
+        }
         // The bake's stored form (`light_texel_contribution_and_visibility_with`):
         // a non-positive visibility stores 0.
         let raw_visibility = if visibility <= 0.0 { 0.0 } else { visibility };
@@ -569,6 +579,8 @@ fn walk_chart(
         records: ChartRecords { texels, tiles },
         retraced,
         copied,
+        tiles: tile_count,
+        fresh_tiles: fresh_tile.iter().filter(|&&fresh| fresh).count(),
         #[cfg(test)]
         retraced_locals,
     }
@@ -678,7 +690,7 @@ pub(crate) fn visit_light_chart_coverage_controlled(
             });
         }
     });
-    control.advance(1);
+    control.advance_fresh(1);
 }
 
 #[derive(Clone, Copy)]

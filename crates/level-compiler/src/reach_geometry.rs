@@ -184,6 +184,9 @@ pub(crate) struct ChangedTriangles {
     /// Current triangles the baseline lacks.
     added: usize,
     removed: usize,
+    /// The faces of the current triangles the baseline lacks, sorted, once
+    /// each: what the Build Summary names by source brush.
+    added_faces: Vec<StableFaceId>,
 }
 
 impl ChangedTriangles {
@@ -209,11 +212,15 @@ impl ChangedTriangles {
             })
             .collect();
         let bvh = Bvh::build(&mut boxes);
+        let mut added_faces: Vec<StableFaceId> = added.iter().map(|t| t.id.face).collect();
+        added_faces.sort_unstable();
+        added_faces.dedup();
         Self {
             boxes,
             bvh,
             added: added.len(),
             removed: removed.len(),
+            added_faces,
         }
     }
 
@@ -268,6 +275,11 @@ impl ChangedTriangles {
 
     pub(crate) fn removed(&self) -> usize {
         self.removed
+    }
+
+    /// The faces holding a current triangle the baseline lacks.
+    pub(crate) fn added_faces(&self) -> &[StableFaceId] {
+        &self.added_faces
     }
 
     /// Whether the traced ray from `origin` (already lifted) along `dir`

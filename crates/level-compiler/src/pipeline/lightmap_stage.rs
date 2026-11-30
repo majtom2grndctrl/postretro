@@ -401,7 +401,21 @@ pub(crate) fn bake_fused_with_movers(
         )
     };
 
-    let total = prepared.placements.len().saturating_mul(layer_lights.len());
+    // One unit per shaft-cull tile of each (light, chart) pair: the stage
+    // re-traces per texel, so its unit is no coarser than a tile.
+    let shared_tiles: Vec<usize> = prepared
+        .charts
+        .iter()
+        .map(lightmap_layer::chart_tile_count)
+        .collect();
+    let mut layer_tiles = vec![0usize; prepared.layer_count as usize];
+    for (face, placement) in prepared.placements.iter().enumerate() {
+        layer_tiles[placement.layer as usize] += shared_tiles[face];
+    }
+    let total = layer_tiles
+        .iter()
+        .sum::<usize>()
+        .saturating_mul(layer_lights.len());
     lightmap_control.publish_total(total);
 
     #[cfg(not(test))]
@@ -448,10 +462,6 @@ pub(crate) fn bake_fused_with_movers(
         gate.consult_memo(cache, !bypass_reads, layer_prefixes, prepared.layer_count);
     }
 
-    let mut layer_charts = vec![0usize; prepared.layer_count as usize];
-    for placement in &prepared.placements {
-        layer_charts[placement.layer as usize] += 1;
-    }
     // The lights a layer the lightmap does not fold still reads: the
     // shadowmask's, on a layer its own memo did not serve, and the gate's.
     let still_read = |shadowmask: &shadowmask_bake::FusedShadowmaskPlan<'_>,
@@ -466,15 +476,15 @@ pub(crate) fn bake_fused_with_movers(
         let listed: usize = items
             .iter()
             .filter(|(layer, _)| served[*layer as usize])
-            .map(|(layer, _)| layer_charts[*layer as usize])
+            .map(|(layer, _)| layer_tiles[*layer as usize])
             .sum();
         let skipped: usize = served
             .iter()
-            .zip(&layer_charts)
+            .zip(&layer_tiles)
             .filter(|(served, _)| **served)
-            .map(|(_, charts)| charts * layer_lights.len())
+            .map(|(_, tiles)| tiles * layer_lights.len())
             .sum();
-        lightmap_control.advance(skipped - listed);
+        lightmap_control.advance_cached(skipped - listed);
     };
 
     let mut texel_step_elapsed = Duration::ZERO;

@@ -6,15 +6,17 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
 use crate::partition::BspTree;
+use crate::reporter::UnitKind;
 use crate::sdf_bake;
 
-/// The SDF atlas for `geometry`, from the cache when its key hits.
+/// The SDF atlas for `geometry`, from the cache when its key hits (the
+/// stage's one progress unit cached), else baked (fresh).
 pub(super) fn bake_or_load_sdf_atlas(
     geometry: &GeometryResult,
     tree: &BspTree,
     config: &sdf_bake::SdfConfig,
     stage_cache: Option<&StageCache>,
-) -> SdfAtlasSection {
+) -> (SdfAtlasSection, UnitKind) {
     // Positions, indices and BSP solidity only: the key captures triangle
     // order, and the lightmap attributes atlas preparation wrote stay out of it.
     let sdf_key = sdf_bake::cache_key(geometry, tree, config);
@@ -28,7 +30,7 @@ pub(super) fn bake_or_load_sdf_atlas(
 
     if let Some(section) = cached_section {
         log::info!("[cache] sdf_atlas hit");
-        return section;
+        return (section, UnitKind::Cached);
     }
     log::info!("[cache] sdf_atlas miss");
     let ctx = sdf_bake::SdfBakeCtx { geometry, tree };
@@ -36,5 +38,5 @@ pub(super) fn bake_or_load_sdf_atlas(
     if let Some(c) = stage_cache {
         c.put(&sdf_key, &section.to_bytes());
     }
-    section
+    (section, UnitKind::Fresh)
 }

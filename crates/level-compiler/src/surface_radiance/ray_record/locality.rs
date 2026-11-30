@@ -7,6 +7,7 @@
 
 use super::retrace::RetraceReason;
 use crate::cache::RayEvictionCost;
+use crate::geometry::StableFaceId;
 
 /// How the build's SH rays met their records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,8 +72,8 @@ impl RayCounts {
     }
 }
 
-/// The build's SH ray-record locality: what Task 12's progress accounting
-/// and the Build Summary read. Re-evaluated rays count cached; traced rays
+/// The build's SH ray-record locality: what the Build Summary's cost causes
+/// read. Re-evaluated rays count cached; traced rays
 /// count fresh.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RayRecordLocality {
@@ -81,6 +82,9 @@ pub(crate) struct RayRecordLocality {
     pub(crate) probe: RayCounts,
     /// Triangles in the diff against the baseline, old and new.
     pub(crate) changed_triangles: u64,
+    /// Faces holding a changed triangle of the current geometry, sorted,
+    /// once each: what the Build Summary names by source brush.
+    pub(crate) changed_faces: Vec<StableFaceId>,
     /// Chunks this build wrote: each holds a traced ray.
     pub(crate) chunks_written: u64,
     /// Chunks this build referenced again as the baseline's files.
@@ -110,8 +114,7 @@ impl RayRecordLocality {
     }
 
     /// SH rays of the edit's re-trace set, patch and probe: what the Build
-    /// Summary's cost lines read (local-edit-warm-builds Task 13).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Summary's cost lines read.
     pub(crate) fn retrace_set(&self) -> u64 {
         self.patch.retrace_set() + self.probe.retrace_set()
     }

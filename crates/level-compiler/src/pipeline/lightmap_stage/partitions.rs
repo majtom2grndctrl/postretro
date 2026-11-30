@@ -130,6 +130,9 @@ pub(super) struct LayerPartitions<'a> {
     gate: Option<&'a MoverGateDetector<'a>>,
     /// Each bake layer's charts in placement order, built once.
     pub(super) layer_charts: Vec<Vec<usize>>,
+    /// Each bake layer's shaft-cull tiles over its charts: what one
+    /// (layer, light) partition counts in progress units.
+    layer_tiles: Vec<usize>,
     /// Padded world bounds of each chart's texels; `None` for a chart with no
     /// texels.
     chart_bounds: Vec<Option<(Vec3, Vec3)>>,
@@ -158,6 +161,13 @@ pub(super) fn stage_exact_skips(
     #[cfg(test)]
     let exact_skips = window.exact_skips;
     exact_skips
+}
+
+/// Progress units over `charts`: their shaft-cull tiles.
+pub(super) fn tiles_of(shared: &SharedAtlas<'_>, charts: impl Iterator<Item = usize>) -> usize {
+    charts
+        .map(|chart| chart_tile_count(&shared.charts[chart]))
+        .sum()
 }
 
 /// The empty partition of a layer a light reaches nothing on.
@@ -196,6 +206,10 @@ impl<'a> LayerPartitions<'a> {
         for (face_idx, placement) in shared.placements.iter().enumerate() {
             layer_charts[placement.layer as usize].push(face_idx);
         }
+        let layer_tiles = layer_charts
+            .iter()
+            .map(|charts| tiles_of(shared, charts.iter().copied()))
+            .collect();
         let chart_bounds = shared.charts.iter().map(chart_texel_bounds).collect();
         let exact_skips = stage_exact_skips(window);
         Self {
@@ -215,6 +229,7 @@ impl<'a> LayerPartitions<'a> {
             steps,
             gate,
             layer_charts,
+            layer_tiles,
             chart_bounds,
             exact_skips,
             shaft_scene: OnceLock::new(),
@@ -354,7 +369,7 @@ impl PartitionSource for LayerPartitions<'_> {
         // with no cache entry.
         if light_is_dark(entry.light) || (self.keys.is_some() && !reaches_layer) {
             self.control
-                .advance(self.layer_charts[target_layer as usize].len());
+                .advance_cached(self.layer_tiles[target_layer as usize]);
             let partition = empty_partition(self.shared, target_layer);
             self.inspect(item, &partition);
             return Some(partition);
@@ -408,7 +423,7 @@ impl PartitionSource for LayerPartitions<'_> {
                 .hits
                 .fetch_add(1, Ordering::Relaxed);
             self.control
-                .advance(self.layer_charts[target_layer as usize].len());
+                .advance_cached(self.layer_tiles[target_layer as usize]);
             self.inspect(item, partition);
         }
         partition
@@ -445,7 +460,9 @@ impl PartitionSource for LayerPartitions<'_> {
             self.take_baseline_charts(item, &baseline);
         }
         // A culled chart bakes no texel, so it completes here.
-        self.control.advance(layer_charts.len() - planned.len());
+        let planned_tiles = tiles_of(self.shared, planned.iter().copied());
+        self.control
+            .advance_cached(self.layer_tiles[layer as usize] - planned_tiles);
         planned
     }
 

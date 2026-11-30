@@ -494,6 +494,7 @@ impl<'a> RecordSession<'a> {
         } = self;
         drop(resolver);
         let changed_triangles = (changed.added() + changed.removed()) as u64;
+        let changed_faces = changed.added_faces().to_vec();
         drop(changed);
         let tally = tally
             .into_inner()
@@ -567,6 +568,7 @@ impl<'a> RecordSession<'a> {
             patch: tally.patch,
             probe: tally.probe,
             changed_triangles,
+            changed_faces,
             chunks_written: tally.chunks_written,
             chunks_carried: tally.chunks_carried,
             eviction,

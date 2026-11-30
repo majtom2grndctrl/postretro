@@ -242,7 +242,17 @@ impl LightEntries {
 
     /// The counts so far, per layer light.
     pub(super) fn report(&self, layer_lights: &[&StaticBakedEntry<'_>]) -> LightmapLocality {
+        let mut changed_faces: Vec<StableFaceId> = self
+            .lights
+            .iter()
+            .filter(|state| state.retraced.load(Ordering::Relaxed) > 0)
+            .filter_map(|state| state.baseline.get().cloned().flatten())
+            .flat_map(|baseline| baseline.changed.added_faces().to_vec())
+            .collect();
+        changed_faces.sort_unstable();
+        changed_faces.dedup();
         LightmapLocality {
+            changed_faces,
             lights: self
                 .lights
                 .iter()
@@ -319,6 +329,10 @@ pub(crate) struct LightLocality {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct LightmapLocality {
     pub(crate) lights: Vec<LightLocality>,
+    /// Faces holding a changed triangle in the reach diff of a light that
+    /// re-traced texels, sorted, once each: the geometry that cost this
+    /// build its re-trace.
+    pub(crate) changed_faces: Vec<StableFaceId>,
 }
 
 impl LightmapLocality {

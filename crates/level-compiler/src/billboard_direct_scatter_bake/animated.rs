@@ -20,6 +20,7 @@ use crate::cache::StageCache;
 use crate::delta_sh_cache::ProbeEntryTally;
 use crate::direct_sh_bake::for_each_cell_slot;
 use crate::light_namespaces::AnimatedBakedLights;
+use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::{MapLight, ShadowType};
 use crate::probe_light_memo::{
     ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
@@ -137,7 +138,7 @@ pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
     let entries = inputs.animated_lights.entries();
     let affinity_dims = direct_deltas.affinity_dims;
     // Each light as its blocks read it: unit radiance (the runtime descriptor
-    // applies colour and intensity), its source index (the seed axis), its
+    // applies colour and intensity), its content seed axis, its
     // early-out and, for a cached bake, its reach over its cells' probes.
     let unit_lights: Vec<MapLight> = entries
         .iter()
@@ -154,12 +155,10 @@ pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
     }
     let reach_scene =
         cache.map(|_| ProbeReachScene::new(inputs.sh_ctx.geometry, inputs.sh_ctx.primitives));
-    let lights: Vec<ProbeLight<'_>> = entries
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| ProbeLight {
+    let lights: Vec<ProbeLight<'_>> = (0..entries.len())
+        .map(|index| ProbeLight {
             light: &unit_lights[index],
-            seed_axis: entry.source_index as u64,
+            seed_axis: light_seed_axis(&unit_lights[index]),
             early_out: ProbeEarlyOut::for_probe_point(
                 inputs.animated_embedded_emitters.is_embedded(index),
             ),

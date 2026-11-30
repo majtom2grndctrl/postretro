@@ -1396,11 +1396,15 @@ fn p11_direct_stats_observe_raw_zero_entries_before_selection_retention_drop() {
     capture.assert_logged_once(Level::Info, "DirectShDeltaVolumes:");
 }
 
+// A light written ahead of the others shifts every source index but seeds
+// no other light: each light seeds on its content
+// ([`crate::light_seed_axis::light_seed_axis`]), so every old light's direct
+// and animated-direct entry is served, and the warm bake equals the cold.
 #[test]
-fn source_index_shift_reseeds_direct_and_animated_direct() {
+fn source_index_shift_keeps_direct_and_animated_direct_entries() {
     let lights = delta_lights();
     let (dir, cache) = fresh_cache("animated_direct_source_index");
-    bake_deltas(&lights, Some(&cache));
+    let base = bake_deltas(&lights, Some(&cache));
     let mut shifted = lights.clone();
     shifted.insert(0, light(DVec3::new(20.0, 0.0, 0.0), false));
     let shifted_result = bake_deltas(&shifted, Some(&cache));
@@ -1414,20 +1418,27 @@ fn source_index_shift_reseeds_direct_and_animated_direct() {
             .animated_direct
             .try_to_bytes()
             .expect("shifted cold animated-direct codec"),
-        "P13 a source-index shift re-seeds animated-direct entries"
+        "P13 a source-index shift keeps animated-direct bytes"
     );
     assert_eq!(
         shifted_result.direct.to_bytes(),
         shifted_cold.direct.to_bytes(),
-        "a static-index shift re-seeds direct-delta entries"
+        "a static-index shift keeps direct-delta bytes"
     );
+    assert!(base.animated_direct_tally.misses > 0 && base.direct_tally.misses > 0);
     assert_eq!(
-        shifted_result.animated_direct_tally.hits, 0,
-        "every animated seed moved, so no animated entry may be served"
+        shifted_result.animated_direct_tally.hits, base.animated_direct_tally.misses,
+        "every animated light's seed held, so every animated entry is served"
     );
+    // Only the new light's entries miss; every old light's entry the
+    // selection still holds is served (under index seeds none was).
     assert_eq!(
-        shifted_result.direct_tally.hits, 0,
-        "every static seed moved, so no direct entry may be served"
+        (
+            shifted_result.direct_tally.hits,
+            shifted_result.direct_tally.misses
+        ),
+        (8, 4),
+        "every old light's seed held, so its direct entries are served"
     );
     let repeat = bake_deltas(&lights, Some(&cache));
     assert_eq!(repeat.indirect_tally.misses, 0);
@@ -1606,11 +1617,11 @@ fn five_stage_version_bumps_miss_then_hit() {
 
 #[test]
 fn lighting_scale_cache_versions_pin_current_epochs() {
-    assert_eq!(DIRECT_SH_STAGE_VERSION, 8);
-    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 4);
-    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 4);
-    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
-    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 5);
+    assert_eq!(DIRECT_SH_STAGE_VERSION, 9);
+    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 5);
+    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 5);
+    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 7);
+    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
     assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
     assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 7);

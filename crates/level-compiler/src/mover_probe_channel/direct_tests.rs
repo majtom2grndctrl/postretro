@@ -21,10 +21,10 @@ use postretro_level_format::texture_names::TextureNamesSection;
 use super::blocks::BounceBlocks;
 use super::cost::direct_entry_bound;
 use super::direct::{
-    ChannelLight, DirectEntry, DirectScene, LightEntries, MoverDirectBake, ProbeCells, bake_direct,
-    light_movers,
+    ChannelLight, DirectEntry, DirectScene, LightEntries, LightMover, MoverDirectBake, ProbeCells,
+    bake_direct, light_movers, memo_key,
 };
-use super::direct_memo::{DirectMemo, MemoPrefix, decode, encode};
+use super::direct_memo::{CellFrame, decode, encode};
 use super::lights::{ChannelLightSources, channel_lights};
 use super::posed_solid::PosedMovers;
 use super::section::{EmittedDirectEntries, MoverRecords, channel_section};
@@ -35,6 +35,7 @@ use crate::bake_counters::counted;
 use crate::bvh_build::{BvhPrimitive, build_bvh};
 use crate::cache::StageCache;
 use crate::geometry::{FaceIndexRange, GeometryResult};
+use crate::light_seed_axis::light_seed_axis;
 use crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT;
 use crate::map_data::{
     BrushVolume, FalloffModel, KinematicMoveMode, LightType, MapKinematicMover,

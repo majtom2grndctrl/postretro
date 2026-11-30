@@ -448,7 +448,7 @@ fn a_blocked_sun_stores_q_below_one_and_a_spinner_stores_no_entry() {
 }
 
 // The carried tile is the light's own term as id 45 bakes it: unit radiance,
-// its seed axis, at the same probe.
+// its content seed axis, at the same probe.
 #[test]
 fn an_animated_lights_own_tile_equals_its_id_45_tile() {
     let world = world();
@@ -499,7 +499,7 @@ fn an_animated_lights_own_tile_equals_its_id_45_tile() {
         baked,
         authored: &authored,
         source_index: 0,
-        seed_axis: 0,
+        seed_axis: light_seed_axis(&authored),
         early_out: ProbeEarlyOut::Agreed,
         policy: AffinityReachPolicy::DIRECT,
     };

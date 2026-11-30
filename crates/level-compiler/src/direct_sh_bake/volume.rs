@@ -68,7 +68,6 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
         &layout,
         &csr,
         &direct_lights,
-        &global_indices,
         &early_outs,
         cache.is_some(),
     );
@@ -99,7 +98,7 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
                             &ctx,
                             vec3_from(layout.probe_positions[probe]),
                             direct_lights[light],
-                            global_indices[light],
+                            lights[light].seed_axis,
                             early_outs[light],
                             layout.probe_seed(probe),
                             None,

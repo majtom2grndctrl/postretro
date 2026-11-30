@@ -52,11 +52,10 @@ use crate::affinity_grid::{
 };
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
-use crate::delta_sh_cache::{
-    DeltaShCacheInputs, ProbeEntryTally, bake_or_load_delta_subblocks, encoded_key_light,
-};
+use crate::delta_sh_cache::{DeltaShCacheInputs, ProbeEntryTally, bake_or_load_delta_subblocks};
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::AnimatedBakedLights;
+use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::{LightType, MapLight};
 use crate::partition::BspTree;
 use crate::portals::Portal;
@@ -236,7 +235,7 @@ pub(crate) fn bake_delta_sh_volumes_with_visibility(
     // Indirect soft-visibility is seeded from each probe's lattice
     // coordinate and each light's content axis, both folded in the entry key
     // (the cell's world identity and the unit light).
-    let light_axes: Vec<u64> = keyed_lights.iter().map(indirect_light_axis).collect();
+    let light_axes: Vec<u64> = keyed_lights.iter().map(light_seed_axis).collect();
     // Each light's reach with the bounce albedo its gather hits read; only a
     // cached bake reads the keys.
     let light_reaches: Vec<[u8; 32]> = match cache {
@@ -404,19 +403,6 @@ fn bake_subblock(
     }
 
     out
-}
-
-/// Soft-visibility seed axis for one keyed unit light: the first eight bytes
-/// of a digest of the bytes its cache key folds. Animated lights sharing a cell
-/// would otherwise share one axis, and so the same stratification offsets and
-/// lattice rotations, correlating their one-sample noise when deltas compose. A
-/// list position would decorrelate them too, but would change bytes under an
-/// unchanged key whenever lights reorder.
-pub(crate) fn indirect_light_axis(unit_light: &MapLight) -> u64 {
-    let digest = blake3::hash(&encoded_key_light(unit_light));
-    let mut axis = [0u8; 8];
-    axis.copy_from_slice(&digest.as_bytes()[..8]);
-    u64::from_le_bytes(axis)
 }
 
 /// Normalize a delta's single light to unit radiance. The runtime descriptor

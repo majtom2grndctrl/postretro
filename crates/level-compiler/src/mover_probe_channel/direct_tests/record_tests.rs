@@ -200,6 +200,7 @@ fn the_own_tile_flag_follows_ids_41_and_45_as_emitted() {
                 entries: vec![entry(1, 2)],
             },
         ],
+        ..MoverDirectBake::default()
     };
     let ramps = MoverRecords::new(
         &[mover(4, Vec::new(), false), mover(2, Vec::new(), false)],
@@ -281,6 +282,7 @@ fn with_no_id_45_no_animated_baked_record_is_written() {
                 entries: vec![entry(1, 2)],
             })
             .collect(),
+        ..MoverDirectBake::default()
     };
     let section = |bake: &MoverDirectBake, emitted: &EmittedDirectEntries<'_>| {
         channel_section(

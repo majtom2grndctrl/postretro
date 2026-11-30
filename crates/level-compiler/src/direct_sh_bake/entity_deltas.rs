@@ -18,6 +18,7 @@ use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::delta_sh_cache::ProbeEntryTally;
 use crate::light_namespaces::AlphaLightsNs;
+use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::{MapLight, ShadowType};
 use crate::probe_light_memo::{
     ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
@@ -36,10 +37,11 @@ use crate::texel_footprint::ProbeEarlyOut;
 /// Version 2: the payload keeps valid probes only. Version 3: affinity
 /// cells anchor to the world lattice. Version 4: the key folds the light's
 /// reach geometry and its cells by world-lattice identity, never the whole
-/// world or grid, and probes seed from their lattice coordinate.
+/// world or grid, and probes seed from their lattice coordinate. Version 5:
+/// each light seeds on its content, never its static index.
 pub(crate) const DIRECT_SH_DELTA_STAGE: ProbeLightStage = ProbeLightStage {
     id: "direct_sh_delta_light",
-    version: 4,
+    version: 5,
 };
 
 /// Bake sparse per-selected-light direct SH deltas. `affinity_lights` entries are
@@ -180,8 +182,8 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
 
     let csr_cells = csr_entry_cells(&affinity_offsets);
     // The memo keys each selected light as the sub-block bake reads it: the
-    // authored light, its static index (the seed), its early-out and its
-    // reach geometry. The selection slot only orders the CSR, so it is not
+    // authored light, its content seed axis, its early-out (by static index)
+    // and its reach geometry. The selection slot only orders the CSR, so it is not
     // keyed. Only a cached bake reads the keys, so only it finds the reach.
     let reach_scene =
         cache.map(|_| ProbeReachScene::new(inputs.sh_ctx.geometry, inputs.sh_ctx.primitives));
@@ -190,7 +192,7 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
         .zip(&decomposition.per_light_cells)
         .map(|(entry, cells)| ProbeLight {
             light: entry.light,
-            seed_axis: entry.static_index,
+            seed_axis: light_seed_axis(entry.light),
             early_out: direct_delta_early_out(inputs, entry.static_index),
             reach: reach_scene.as_ref().map_or([0; 32], |scene| {
                 scene.light_reach(
@@ -219,11 +221,10 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
         |selection_index, cell| {
             let selection_slot = usize::try_from(selection_index)
                 .expect("direct SH delta selection indices fit usize");
-            let entry = selected
+            let light = memo_lights
                 .get(selection_slot)
-                .copied()
                 .expect("direct SH delta CSR entry must index the selected-light slice");
-            bake_direct_delta_subblock(inputs, &layout, entry.light, entry.static_index, cell)
+            bake_direct_delta_subblock(inputs, &layout, light, cell)
         },
     );
 
@@ -362,8 +363,7 @@ fn direct_delta_early_out(inputs: &DirectBakeInputs<'_, '_>, static_index: u64) 
 fn bake_direct_delta_subblock(
     inputs: &DirectBakeInputs<'_, '_>,
     layout: &ProbeGridLayout,
-    light: &MapLight,
-    static_index: u64,
+    light: &ProbeLight<'_>,
     affinity_cell: u32,
 ) -> Vec<u16> {
     let nx = layout.dims[0] as usize;
@@ -381,7 +381,7 @@ fn bake_direct_delta_subblock(
         primitives: inputs.sh_ctx.primitives,
         geometry: inputs.sh_ctx.geometry,
     };
-    let early_out = direct_delta_early_out(inputs, static_index);
+    let early_out = light.early_out;
     let mut out =
         Vec::with_capacity(FORMAT_PROBES_PER_CELL * FORMAT_DEFAULT_DELTA_PROBE_F16_STRIDE);
 
@@ -398,8 +398,8 @@ fn bake_direct_delta_subblock(
                         let coefficients = bake_probe_direct_rgb(
                             &ctx,
                             probe_pos,
-                            &[light],
-                            &[static_index],
+                            &[light.light],
+                            &[light.seed_axis],
                             &[early_out],
                             layout.probe_seed(probe_index),
                         );

@@ -113,6 +113,10 @@ pub(crate) fn volume_key(
 pub(crate) struct VolumeCache<'a> {
     pub(crate) cache: &'a StageCache,
     pub(crate) key: CacheKey,
+    /// The mover memos' whole-world key ([`super::mover_world_key`]): what
+    /// this volume reads, by stable content, so a renumbering that misses
+    /// [`Self::key`] keeps it.
+    pub(crate) world: [u8; 32],
 }
 
 impl VolumeCache<'_> {

@@ -54,6 +54,7 @@ use crate::affinity_grid::{
 };
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
+use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::{MapLight, ShadowType};
 use crate::portals::Portal;
 use crate::probe_light_memo::ProbeLight;
@@ -95,8 +96,9 @@ pub const DIRECT_SH_STAGE_ID: &str = "direct_sh_volume";
 /// per light holding its raw terms, keyed on its reach geometry and its
 /// cells by world-lattice identity; probes seed from their lattice
 /// coordinate. Folded by the id-41/45 per-light memos and the mover direct
-/// memo, so they re-key too.
-pub const DIRECT_SH_STAGE_VERSION: u32 = 8;
+/// memo, so they re-key too. 9: each light seeds on its content
+/// ([`light_seed_axis`]), never its list position.
+pub const DIRECT_SH_STAGE_VERSION: u32 = 9;
 
 const TILE_DIMENSION: u32 = DEFAULT_IRRADIANCE_TILE_DIMENSION;
 const TILE_BORDER: u32 = DEFAULT_IRRADIANCE_TILE_BORDER;
@@ -146,8 +148,8 @@ fn empty_section() -> DirectShVolumeSection {
 /// — their direct term is runtime-traced, so baking it here would double-count.
 /// Animated/dynamic lights are already excluded by the `StaticBakedLights` filter.
 /// Returns `(lights, global_indices)`: `global_indices[i]` is `lights[i]`'s
-/// position in the full `static_lights` slice (the soft-visibility seed axis that
-/// keeps culled and unculled bakes byte-identical).
+/// position in the full `static_lights` slice, which its embedded-emitter
+/// flag is looked up by. Its seed axis is its content ([`light_seed_axis`]).
 pub(crate) fn static_direct_lights<'a>(
     static_lights: &[&'a MapLight],
 ) -> (Vec<&'a MapLight>, Vec<u64>) {
@@ -288,15 +290,14 @@ pub(crate) fn direct_reach_csr(
 }
 
 /// Each static-direct light as its per-light probe bakes key it: the
-/// authored light, its global static index (the seed axis), its early-out
-/// and, when `keyed` (a cached bake), its reach geometry over the probes of
+/// authored light, its content seed axis ([`light_seed_axis`]), its
+/// early-out and, when `keyed` (a cached bake), its reach geometry over the probes of
 /// the cells it reaches.
 pub(crate) fn static_probe_lights<'l>(
     inputs: &DirectBakeInputs<'_, '_>,
     layout: &ProbeGridLayout,
     csr: &DirectReachCsr,
     direct_lights: &[&'l MapLight],
-    global_indices: &[u64],
     early_outs: &[ProbeEarlyOut],
     keyed: bool,
 ) -> Vec<ProbeLight<'l>> {
@@ -307,7 +308,7 @@ pub(crate) fn static_probe_lights<'l>(
         .enumerate()
         .map(|(index, &light)| ProbeLight {
             light,
-            seed_axis: global_indices[index],
+            seed_axis: light_seed_axis(light),
             early_out: early_outs[index],
             reach: scene.as_ref().map_or([0; 32], |scene| {
                 scene.light_reach(

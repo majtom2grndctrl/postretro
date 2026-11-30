@@ -18,7 +18,7 @@ use crate::geometry::{
 };
 use crate::lightmap_bake::RAY_EPSILON;
 use crate::map_data::MapKinematicMover;
-use crate::mover_light_gate::{BOX_SLACK_M, MoverPoses, Pose};
+use crate::mover_light_gate::{BOX_SLACK_M, MoverPoses, Pose, fold_pose_brushes};
 use crate::mover_pose::PosedBrush;
 use crate::partition::Aabb;
 use crate::ray_traversal::{ShadowSegment, TraceRay, triangle_points};
@@ -279,35 +279,44 @@ impl PosedSolid {
     /// Fold what the pose occludes with: its bounds, each brush's bounds and
     /// planes (the inside test), and its sides' triangles (the hit test).
     /// Texture indices are not folded: they shade, never occlude.
+    ///
+    /// Order-free: the brushes fold as sets ([`fold_pose_brushes`]), since
+    /// the inside test reads a brush's planes and the pose's brushes as
+    /// sets; each side folds its stable id with its
+    /// triangles' corners, in stable-id order ([`Self::faces_in_stable_order`]),
+    /// since every posed hit breaks its ties by stable id. So writing a
+    /// mover's sides or brushes in another order keeps the key wherever it
+    /// keeps the posed geometry. Brushes that overlap cut each other's sides
+    /// in brush order; the cut pieces fold as they are, so a reorder that
+    /// moves a cut re-keys.
     pub(crate) fn fold_key(&self, hasher: &mut blake3::Hasher) {
-        fold_aabb(hasher, &self.pose.bounds);
-        hasher.update(&(self.pose.brushes.len() as u32).to_le_bytes());
-        for brush in &self.pose.brushes {
-            fold_aabb(hasher, &brush.bounds);
-            hasher.update(&(brush.planes.len() as u32).to_le_bytes());
-            for &(normal, distance) in &brush.planes {
-                for component in normal.to_array() {
+        fold_pose_brushes(hasher, &self.pose);
+        let geometry = &self.geometry;
+        let faces = self.faces_in_stable_order();
+        hasher.update(&(faces.len() as u64).to_le_bytes());
+        for face in faces {
+            let id = geometry.face_id(face);
+            hasher.update(&id.geometry.to_le_bytes());
+            hasher.update(&id.variant.to_le_bytes());
+            let range = geometry.face_index_ranges[face];
+            hasher.update(&range.index_count.to_le_bytes());
+            let first = range.index_offset as usize;
+            for &index in &geometry.geometry.indices[first..first + range.index_count as usize] {
+                for component in geometry.geometry.vertices[index as usize].position {
                     hasher.update(&component.to_bits().to_le_bytes());
                 }
-                hasher.update(&distance.to_bits().to_le_bytes());
             }
         }
-        let geometry = &self.geometry.geometry;
-        hasher.update(&(geometry.vertices.len() as u64).to_le_bytes());
-        for vertex in &geometry.vertices {
-            for component in vertex.position {
-                hasher.update(&component.to_bits().to_le_bytes());
-            }
-        }
-        hasher.update(&(geometry.indices.len() as u64).to_le_bytes());
-        for index in &geometry.indices {
-            hasher.update(&index.to_le_bytes());
-        }
-        hasher.update(&(self.geometry.face_index_ranges.len() as u64).to_le_bytes());
-        for range in &self.geometry.face_index_ranges {
-            hasher.update(&range.index_offset.to_le_bytes());
-            hasher.update(&range.index_count.to_le_bytes());
-        }
+    }
+
+    /// The posed sides' face indices in stable-id order: the order every
+    /// key over the pose's sides folds them in. Ids are distinct within one
+    /// solid ([`FaceIdAssigner`] numbers equal content apart).
+    pub(crate) fn faces_in_stable_order(&self) -> Vec<usize> {
+        let geometry = &self.geometry;
+        let mut faces: Vec<usize> = (0..geometry.face_index_ranges.len()).collect();
+        faces.sort_unstable_by_key(|&face| geometry.face_id(face));
+        faces
     }
 
     /// Heap bytes the solid's geometry and face bounds hold.
@@ -419,17 +428,6 @@ pub(crate) fn enclosure_inset(probe: Vec3) -> f64 {
     let lift = f64::from(RAY_EPSILON);
     let magnitude = f64::from(probe.abs().max_element()) + lift;
     lift + 3.0_f64.sqrt() * magnitude * f64::from(f32::EPSILON)
-}
-
-fn fold_aabb(hasher: &mut blake3::Hasher, bounds: &Aabb) {
-    for component in bounds
-        .min
-        .to_array()
-        .into_iter()
-        .chain(bounds.max.to_array())
-    {
-        hasher.update(&component.to_bits().to_le_bytes());
-    }
 }
 
 /// Each posed side's triangle range, bounds and brush, in face order.

@@ -166,21 +166,26 @@ fn retexturing_a_static_surface_rebakes_no_direct_entry() {
     }
 }
 
-// Direct half: duplicating a static light, appended so no
-// other light's seed shifts, re-bakes only the duplicate's entries, in id 57
-// and id 41.
+// Direct half: duplicating a static light, appended after every other
+// entity. Lights seed on their content, so the duplicate's direct entries
+// are the original's: id 57 and id 41 serve it from the original's entry and
+// re-bake nothing, while every mover's bounce re-bakes (id 34 sums the
+// duplicate's layer once more).
 #[test]
-fn duplicating_a_static_light_rebakes_only_the_duplicate() {
+fn duplicating_a_static_light_rebakes_no_direct_entry() {
     let warm = warm_equals_cold(&Scene {
         appended_light: true,
         ..Scene::default()
     });
-    assert_eq!(miss_share(&warm), (1, base_probed() + 1), "{warm}");
-    assert_eq!(
-        memo_miss_share(&warm, ENTITY_SHADOW_DIRECT),
-        (1, base_probed_by(ENTITY_SHADOW_DIRECT) + 1),
-        "{warm}"
-    );
+    for stage in [MOVER_DIRECT, ENTITY_SHADOW_DIRECT] {
+        assert_logged(
+            &warm,
+            &format!(
+                "[cache] {stage} hit ({} light(s))",
+                base_probed_by(stage) + 1
+            ),
+        );
+    }
     assert_all_hit(&warm, ANIMATED_DIRECT);
     assert_eq!(
         bounce_share(&warm),

@@ -572,6 +572,7 @@ fn run_after_parsing(
         static_baked_lights: &static_baked_lights,
         animated_baked_lights: &animated_baked_lights,
         planned_deltas: &planned_deltas,
+        stage_cache: &stage_cache,
         delta_working_set_projection,
     })?;
 
@@ -687,7 +688,6 @@ fn run_after_parsing(
         sh_ctx: &sh_ctx,
         sh_config: &sh_config,
         sh_base_handoff,
-        face_brushes: &face_brushes,
         bounce_embedded_emitters: &bounce_embedded_emitters,
         stage_cache: &stage_cache,
         probe_depth_tile_cap,

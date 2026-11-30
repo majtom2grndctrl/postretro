@@ -1,18 +1,42 @@
-// SH ray records: each fixed later-bounce and gather ray's hit triangle, and the re-trace test.
+// SH ray records: each fixed later-bounce and gather ray's hit triangle, streamed per chunk, and the re-trace test.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality) · §Ray traversal
 //
-// A record is a memoised ray cast, (sample, fixed ray index, baseline
-// geometry digest) → hit triangle, 4 B per ray. It names no patch, sample or
-// light, and never chooses or weights a ray: the rays are the cold bake's own
-// fixed sets. Nothing that writes PRL reads one.
+// IP guard (owner): a record is a memoised ray cast, (sample, fixed ray
+// index, baseline geometry digest) → hit triangle, 4 B per ray. It never
+// stores a patch or sample index, no per-sample array of hit samples and no
+// per-sample light list, and carries no per-light coefficient. Ray
+// directions stay the cold bake's fixed sets, never chosen or weighted by a
+// record. Nothing that writes PRL reads one.
 
-mod baseline;
-mod driver;
+mod buckets;
+mod items;
+mod locality;
+mod manifest_body;
+mod price;
+mod probe_gather;
 mod record;
 mod resolve;
 mod retrace;
+mod session;
+mod stage_records;
 
-pub(crate) use driver::run_ray_record_probe;
+pub(crate) use buckets::{largest_patch_bucket, plan_bytes};
+pub(crate) use locality::RayRecordLocality;
+pub(crate) use price::{RecordCounts, session_bytes};
+pub(crate) use probe_gather::{gather_recorded_probes, gathered_bytes};
+pub(crate) use session::RecordSession;
+pub(crate) use stage_records::{StageRecords, mark_listed_manifest};
+
+#[cfg(test)]
+pub(crate) use buckets::{patch_bucket, probe_brick};
+#[cfg(test)]
+pub(crate) use locality::{RecordOutcome, SampleKind};
+#[cfg(test)]
+pub(crate) use record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord};
+#[cfg(test)]
+pub(crate) use retrace::RetraceReason;
+#[cfg(test)]
+pub(crate) use session::manifest_identity;
 
 #[cfg(test)]
 mod tests;

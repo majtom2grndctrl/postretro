@@ -63,9 +63,21 @@ impl<'a> PatchGather<'a> {
         dir: Vec3,
         far_sentinel: f32,
     ) -> (Vec3, f32) {
-        match gather_hit(ctx, origin, dir) {
+        self.sample_hit(gather_hit(ctx, origin, dir).as_ref(), dir, far_sentinel)
+    }
+
+    /// [`Self::sample`] for a ray whose hit is already known: traced, or
+    /// re-evaluated from its ray record. The same hit reads the same
+    /// radiance and distance either way.
+    pub(crate) fn sample_hit(
+        &self,
+        hit: Option<&Hit>,
+        dir: Vec3,
+        far_sentinel: f32,
+    ) -> (Vec3, f32) {
+        match hit {
             None => (Vec3::from(SKY_COLOR), far_sentinel),
-            Some(hit) => (self.radiance_at(&hit, dir), hit.distance),
+            Some(hit) => (self.radiance_at(hit, dir), hit.distance),
         }
     }
 

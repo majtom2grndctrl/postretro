@@ -32,6 +32,7 @@ fn at(
             animation_table_bytes: 0,
             probe_dims,
             bounce_fill,
+            records: RecordCounts::default(),
         },
         budget_bytes,
     )
@@ -57,6 +58,7 @@ fn no_static_lights_price_no_layer() {
             + volume.section
             + volume.atlas
             + 2 * depth_tile_bytes(24)
+            + projection.ray_record_bytes
     );
     assert_eq!(
         projection.estimated_peak_bytes,
@@ -192,8 +194,7 @@ fn a_payload_cap_too_large_to_price_refuses_by_name() {
     let mut below = 0;
     while below <= 4 << 20 {
         let mut projection = base.clone();
-        match projection
-            .price_movers(&one_mover(true, u64::MAX - below), &DirectWindow::default())
+        match projection.price_movers(&one_mover(true, u64::MAX - below), &DirectWindow::default())
         {
             Err(ShBaseWorkingSetGateError::ArithmeticOverflow { calculation }) => {
                 refused.insert(calculation);

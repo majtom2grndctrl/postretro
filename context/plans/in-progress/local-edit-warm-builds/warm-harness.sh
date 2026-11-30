@@ -2,11 +2,15 @@
 # Warm-cache harness for local-edit-warm-builds (Task 1b; moves to an #[ignore] suite in Task 14) (stress-street arm edit).
 #
 #   harness.sh setup     copy binaries, lay out a scratch content root, base map in place
-#   harness.sh base      cold base build with --cache-dir A (records the SH rays)
+#   harness.sh base      cold base build with --cache-dir A (writes the SH ray records)
 #   harness.sh edit      apply the arm edit to the scratch map (original untouched)
 #   harness.sh warm      copy A to B, warm build of the edited map against B
-#   harness.sh cold      cold --no-cache build of the edited map (verifies SH rays)
+#   harness.sh cold      cold --no-cache build of the edited map
 #   harness.sh compare   cmp the warm and cold PRLs
+#
+# The warm build's `[cache] sh_ray_records` line (RUST_LOG=info) reports the SH
+# re-trace set, re-evaluated rays and chunks written; the prototype's
+# POSTRETRO_RAY_RECORD_PROBE side channel is gone (Task 9).
 #
 # Every build: dev-profile prl-build, -j 6 under nice -n 10, private cache dir.
 set -euo pipefail
@@ -16,7 +20,6 @@ SCR="${SCR:-${TMPDIR:-/tmp}/postretro-warm-harness}"
 BIN=$SCR/bin
 CONTENT=$SCR/content
 MAP=$CONTENT/maps/stress-street.map
-REC=$SCR/records
 JOBS=${JOBS:-6}
 
 build() {
@@ -43,7 +46,7 @@ base)
   cp "$REPO/content/dev/maps/stress-street.map" "$MAP"
   rm -rf "$SCR/cache-A"
   EXTRA=(--cache-dir "$SCR/cache-A")
-  build "$SCR/base.prl" "$SCR/base" env POSTRETRO_RAY_RECORD_PROBE="record:$REC"
+  build "$SCR/base.prl" "$SCR/base" env
   ;;
 edit)
   python3 - "$REPO/content/dev/maps/stress-street.map" "$MAP" <<'EOF'
@@ -74,14 +77,14 @@ warm)
   ;;
 cold)
   EXTRA=(--no-cache)
-  build "$SCR/cold.prl" "$SCR/cold" env POSTRETRO_RAY_RECORD_PROBE="verify:$REC"
+  build "$SCR/cold.prl" "$SCR/cold" env
   ;;
 compare)
   ls -l "$SCR/warm.prl" "$SCR/cold.prl"
   if cmp "$SCR/warm.prl" "$SCR/cold.prl"; then echo "warm == cold: PRLs byte-identical"; fi
   ;;
 *)
-  sed -n 2,11p "$0"
+  sed -n 2,15p "$0"
   exit 2
   ;;
 esac

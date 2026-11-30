@@ -5,7 +5,7 @@ use std::fmt;
 
 use thiserror::Error;
 
-use super::bounce::later_bounce_buffer_bytes;
+use super::bounce::{BOUNCE_RAYS_PER_PATCH, later_bounce_buffer_bytes, recorded_bounce_bytes};
 use super::layer::{layer_bytes, layer_transient_bytes};
 use super::layer_diff::LayerLocality;
 use super::layer_set::{LAYERS_IN_FLIGHT, PlannedLayer};
@@ -14,11 +14,13 @@ use super::light_reach::{
     reach_triangle_bounds,
 };
 use super::patches::{PatchCountExceeded, PatchSet, Side};
+use super::ray_record::{RecordCounts, gathered_bytes, largest_patch_bucket, session_bytes};
 use super::reach::{PatchReachIndex, REACH_INDEX_BYTES_PER_PATCH};
+use crate::cache::{RayRecordPrice, RayRecordVerdict};
 use crate::geometry::GeometryResult;
 use crate::map_data::MapLight;
 use crate::mover_probe_channel::MoverChannelCost;
-use crate::sh_bake::{depth_tile_bytes, probe_grid_dims, sh_volume_bytes};
+use crate::sh_bake::{RAYS_PER_PROBE, depth_tile_bytes, probe_grid_dims, sh_volume_bytes};
 
 /// The SH base stage's predicted host working set: the peak of each phase
 /// and the terms they sum. Every term is priced from the patch set, the
@@ -42,6 +44,13 @@ pub(crate) struct ShBaseWorkingSetProjection {
     /// Buffers later bounces hold beside the sum: zero at fill 0, which
     /// allocates none.
     pub(crate) bounce_buffer_bytes: u64,
+    /// The ray-record session the later bounces and the gather hold: this
+    /// build's triangles and resolver, the baseline manifest decoded and
+    /// diffed, both bucket plans, and one chunk read and one built per
+    /// worker ([`session_bytes`]). Priced whether or not a cache keeps
+    /// records, so the bound is the same cold and warm (a budget a cold build
+    /// admits, a warm one admits) and conservative past the ceiling.
+    pub(crate) ray_record_bytes: u64,
     /// The gate: the patch set's build, then the reach index that counts
     /// each light's patches.
     pub(crate) gate_phase_bytes: u64,
@@ -359,6 +368,25 @@ pub(crate) struct ShBaseHandoff {
     pub(crate) light_reach: Vec<u64>,
     /// The map's resolved `_bounce_fill`, in [0, 1].
     pub(crate) bounce_fill: f32,
+    /// Whether a cached bake keeps SH ray records: the ray-record
+    /// footprint's verdict at the gate ([`ray_record_price`]). The gate
+    /// alone leaves it [`RayRecordVerdict::Fits`]; past the ceiling SH
+    /// traces whole and keeps none.
+    pub(crate) ray_records: RayRecordVerdict,
+}
+
+/// The ray records a bake of `handoff` would keep, before compression:
+/// every later-bounce patch ray (none at fill 0) and every gather ray of
+/// the `valid_probes` valid probes. What the footprint check prices.
+pub(crate) fn ray_record_price(handoff: &ShBaseHandoff, valid_probes: u64) -> RayRecordPrice {
+    RayRecordPrice {
+        patch_rays: if handoff.bounce_fill == 0.0 {
+            0
+        } else {
+            (handoff.patches.len() as u64).saturating_mul(u64::from(BOUNCE_RAYS_PER_PATCH))
+        },
+        probe_rays: valid_probes.saturating_mul(u64::from(RAYS_PER_PROBE)),
+    }
 }
 
 /// Build the patch set over `geometry` (pre-cut static world faces after
@@ -385,6 +413,18 @@ pub(crate) fn plan_sh_base(
     let patches = PatchSet::try_build(geometry)?;
     let light_reach = PatchReachIndex::new(patches.patches()).counts_in_reach(static_lights);
     let light_reach_triangles = reach_triangle_bounds(geometry, static_lights);
+    let probe_dims = probe_grid_dims(geometry, probe_spacing);
+    let (largest_patch_bucket, patch_buckets) = largest_patch_bucket(&patches);
+    let records = RecordCounts {
+        triangles: (geometry.geometry.indices.len() / 3) as u64,
+        faces: geometry.face_index_ranges.len() as u64,
+        patches: patches.len() as u64,
+        patch_buckets,
+        largest_patch_bucket,
+        probes: probe_dims.iter().map(|&d| u64::from(d)).product(),
+        probe_bricks: RecordCounts::bricks_spanning(probe_dims),
+        workers: rayon::current_num_threads() as u64,
+    };
     let projection = project(
         ProjectionInputs {
             patches: &patches,
@@ -392,8 +432,9 @@ pub(crate) fn plan_sh_base(
             light_reach: &light_reach,
             light_reach_triangles: &light_reach_triangles,
             animation_table_bytes,
-            probe_dims: probe_grid_dims(geometry, probe_spacing),
+            probe_dims,
             bounce_fill,
+            records,
         },
         budget_bytes,
     )?;
@@ -404,6 +445,7 @@ pub(crate) fn plan_sh_base(
             patches,
             light_reach,
             bounce_fill,
+            ray_records: RayRecordVerdict::Fits,
         },
         projection,
     ))
@@ -432,6 +474,8 @@ struct ProjectionInputs<'a> {
     animation_table_bytes: u64,
     probe_dims: [u32; 3],
     bounce_fill: f32,
+    /// What the ray-record session is priced from.
+    records: RecordCounts,
 }
 
 /// Sum `terms`, or name `calculation` on overflow.
@@ -525,9 +569,17 @@ fn project(
         &[patch_set_bytes, resident],
     )?;
 
+    // The gate's bucket plan, held while it finds the largest bucket.
+    let bucket_plan =
+        super::ray_record::plan_bytes(inputs.records.patches, inputs.records.patch_buckets)
+            .ok_or_else(|| overflow("patch bucket projection"))?;
     let gate_phase_bytes = sum(
         "SH base gate projection",
-        &[patch_set_bytes, reach_index.max(reach_bounds), metadata],
+        &[
+            patch_set_bytes,
+            reach_index.max(reach_bounds).max(bucket_plan),
+            metadata,
+        ],
     )?
     .max(
         inputs
@@ -548,9 +600,23 @@ fn project(
         "SH base sum phase projection",
         &[patch_cache, layer_total, sum_bytes],
     )?;
+    // The session stands through the later bounces and the gather, which
+    // each collect their results by bucket.
+    let ray_record_bytes =
+        session_bytes(inputs.records).ok_or_else(|| overflow("ray-record session projection"))?;
+    let recorded_bounce = recorded_bounce_bytes(patch_count)
+        .ok_or_else(|| overflow("recorded later-bounce projection"))?;
+    let recorded_gather = gathered_bytes(inputs.records.probes)
+        .ok_or_else(|| overflow("recorded gather projection"))?;
     let bounce_phase_bytes = sum(
         "SH base later-bounce phase projection",
-        &[patch_cache, sum_bytes, bounce_buffer_bytes],
+        &[
+            patch_cache,
+            sum_bytes,
+            bounce_buffer_bytes,
+            ray_record_bytes,
+            recorded_bounce,
+        ],
     )?;
     let gather_phase_bytes = sum(
         "SH base probe gather projection",
@@ -562,6 +628,8 @@ fn project(
             volume.atlas,
             tables,
             tiles,
+            ray_record_bytes,
+            recorded_gather,
         ],
     )?;
     // A miss writes the section serialized whole: the serializer reserves
@@ -613,6 +681,7 @@ fn project(
         layer_bytes: layer_total,
         sum_bytes,
         bounce_buffer_bytes,
+        ray_record_bytes,
         gate_phase_bytes,
         layer_phase_bytes,
         sum_phase_bytes,

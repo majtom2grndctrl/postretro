@@ -321,7 +321,11 @@ fn layer_entries_and_id_34_are_byte_identical_at_one_worker_and_many() {
     };
     let (one, one_entries) = bake(1);
     let (many, many_entries) = bake(8);
-    assert_eq!(one_entries.len(), 5, "four layers and the gathered volume");
+    assert_eq!(
+        one_entries.len(),
+        6,
+        "four layers, the gathered volume and the ray-record manifest"
+    );
     assert_eq!(one_entries, many_entries);
     same_id_34(&one, &cold, "warm at one worker");
     same_id_34(&many, &cold, "warm at eight workers");

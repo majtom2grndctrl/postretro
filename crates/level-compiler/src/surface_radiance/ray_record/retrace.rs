@@ -1,102 +1,72 @@
-// The re-trace test: which recorded rays an edit can reach, and re-evaluating the rest.
+// The re-trace test: which recorded rays an edit can reach, and why a ray traces fresh.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality) · §Ray traversal
 
 use glam::Vec3;
 
 use super::record::RayRecord;
+use super::resolve::{TriangleResolver, reevaluate};
 pub(crate) use crate::reach_geometry::ChangedTriangles;
-use super::resolve::{Resolution, TriangleResolver};
-use crate::sh_bake::{Hit, RaytracingCtx, lifted_origin, rehit};
+use crate::sh_bake::{Hit, RaytracingCtx, lifted_origin};
 
-/// Why a ray re-traces instead of re-evaluating its record.
+/// Why a ray traces fresh instead of re-evaluating its record. The first
+/// three are the edit's re-trace set; the rest are rays the baseline holds
+/// no usable record for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum RetraceReason {
-    /// Its sample is new: a patch whose face geometry or cell the baseline
-    /// lacks, or a probe at a position the baseline lacks.
+    /// Its sample is new or changed: a patch on geometry the baseline
+    /// lacks, or a probe the baseline did not hold at this spacing.
     NewSample,
     /// Its probe was invalid in the baseline and traced nothing.
     ValidityChanged,
-    /// No current triangle folds to its record: the hit triangle is gone.
-    TriangleGone,
-    /// Several current triangles fold to its record.
-    Ambiguous,
-    /// Its record resolves to a triangle the baseline lacks: a truncated id
-    /// that a new triangle happens to share.
-    ResolvedToChanged,
-    /// The resolved triangle no longer accepts the ray.
-    NotRehit,
-    /// Its segment, from the lifted origin to the recorded hit (to infinity
-    /// for a miss), meets the padded box of a changed triangle.
+    /// Its recorded segment, from the lifted origin to the recorded hit (to
+    /// infinity for a miss), meets the padded box of a changed triangle, old
+    /// or new.
     Crossing,
+    /// The baseline traced no such ray: no baseline, a past-ceiling
+    /// baseline, a baseline whose later bounces were zero, or a chunk it
+    /// never wrote.
+    Unrecorded,
+    /// Its chunk was evicted by a cache sweep while the map referenced it.
+    Evicted,
+    /// Its chunk was missing, torn, or disagreed with its reference.
+    ChunkLost,
 }
 
 impl RetraceReason {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::NewSample,
         Self::ValidityChanged,
-        Self::TriangleGone,
-        Self::Ambiguous,
-        Self::ResolvedToChanged,
-        Self::NotRehit,
         Self::Crossing,
+        Self::Unrecorded,
+        Self::Evicted,
+        Self::ChunkLost,
     ];
+
+    /// Whether the ray belongs to the edit's re-trace set.
+    pub(crate) fn in_retrace_set(self) -> bool {
+        matches!(
+            self,
+            Self::NewSample | Self::ValidityChanged | Self::Crossing
+        )
+    }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::NewSample => "new or changed sample",
+            Self::NewSample => "new or changed samples",
             Self::ValidityChanged => "probe validity changed",
-            Self::TriangleGone => "recorded triangle gone",
-            Self::Ambiguous => "truncated id ambiguous",
-            Self::ResolvedToChanged => "resolved to a changed triangle",
-            Self::NotRehit => "resolved triangle not re-hit",
             Self::Crossing => "segment crosses changed geometry",
+            Self::Unrecorded => "no baseline record",
+            Self::Evicted => "evicted chunks",
+            Self::ChunkLost => "missing or corrupt chunks",
         }
     }
 }
 
-/// A recorded ray's answer re-evaluated in the current geometry, before the
-/// crossing test: the hit the record names, re-intersected, or why it
-/// cannot be. `origin` and `dir` are the ray as enumerated (before the lift).
-pub(crate) fn reevaluate(
-    ctx: &RaytracingCtx<'_>,
-    resolver: &TriangleResolver,
-    changed: &ChangedTriangles,
-    record: RayRecord,
-    origin: Vec3,
-    dir: Vec3,
-) -> Result<Option<Hit>, RetraceReason> {
-    match resolver.resolve(record) {
-        Resolution::Miss => Ok(None),
-        Resolution::Gone => Err(RetraceReason::TriangleGone),
-        Resolution::Ambiguous => Err(RetraceReason::Ambiguous),
-        Resolution::Triangle(triangle) => {
-            if changed.is_added(triangle) {
-                return Err(RetraceReason::ResolvedToChanged);
-            }
-            rehit(ctx, origin, dir, triangle)
-                .map(Some)
-                .ok_or(RetraceReason::NotRehit)
-        }
-    }
-}
-
-/// Whether `answer`, re-evaluated for the ray from `origin` along `dir`,
-/// crosses changed geometry on its way: the segment to the hit, or to
-/// infinity for a miss.
-pub(crate) fn crosses_changed(
-    changed: &ChangedTriangles,
-    answer: Option<&Hit>,
-    origin: Vec3,
-    dir: Vec3,
-) -> bool {
-    let bound = answer.map_or(f32::INFINITY, |hit| hit.distance);
-    changed.crosses(lifted_origin(origin, dir), dir, bound)
-}
-
-/// The whole verdict for one recorded ray: its re-evaluated answer, or why
-/// it re-traces. The measurement driver runs its two halves apart to time
-/// them; this is their composition.
-#[cfg(test)]
+/// The verdict for one recorded ray: its answer re-evaluated in the current
+/// geometry, or [`RetraceReason::Crossing`] when the edit can reach it.
+/// `origin` and `dir` are the ray as enumerated (before the lift). A record
+/// that resolves to no accepting triangle names a removed one, which its
+/// recorded segment ends on, so it crosses changed geometry too.
 pub(crate) fn judge(
     ctx: &RaytracingCtx<'_>,
     resolver: &TriangleResolver,
@@ -105,10 +75,11 @@ pub(crate) fn judge(
     origin: Vec3,
     dir: Vec3,
 ) -> Result<Option<Hit>, RetraceReason> {
-    let answer = reevaluate(ctx, resolver, changed, record, origin, dir)?;
-    if crosses_changed(changed, answer.as_ref(), origin, dir) {
+    let answer =
+        reevaluate(ctx, resolver, record, origin, dir).map_err(|_| RetraceReason::Crossing)?;
+    let bound = answer.as_ref().map_or(f32::INFINITY, |hit| hit.distance);
+    if changed.crosses(lifted_origin(origin, dir), dir, bound) {
         return Err(RetraceReason::Crossing);
     }
     Ok(answer)
 }
-

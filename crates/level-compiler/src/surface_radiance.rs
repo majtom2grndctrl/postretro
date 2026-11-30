@@ -34,7 +34,6 @@ pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
-pub(crate) use ray_record::run_ray_record_probe;
 pub(crate) use reach::PatchReachIndex;
 #[cfg(test)]
 pub(crate) use reach::REACH_INDEX_BYTES_PER_PATCH;
@@ -49,7 +48,7 @@ pub(crate) use sum::PatchRadiance;
 #[cfg(test)]
 pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, volume_key};
 pub(crate) use working_set::{
-    DirectWindow, ShBaseHandoff, ShBaseWorkingSetProjection, plan_sh_base,
+    DirectWindow, ShBaseHandoff, ShBaseWorkingSetProjection, plan_sh_base, ray_record_price,
 };
 
 #[cfg(test)]
@@ -66,6 +65,8 @@ mod layer_cap_tests;
 mod patch_direct_diff_tests;
 #[cfg(test)]
 mod pipeline_tests;
+#[cfg(test)]
+mod ray_record_tests;
 #[cfg(test)]
 mod test_scene;
 #[cfg(test)]

@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 
-use bvh::aabb::{Aabb, Bounded, IntersectsAabb};
+use bvh::aabb::{Aabb, Bounded};
 use bvh::bounding_hierarchy::BHShape;
 use bvh::bvh::Bvh;
 use glam::Vec3;
@@ -27,7 +27,7 @@ pub(crate) fn triangle_boxes(geometry: &GeometryResult) -> Vec<TriangleBox> {
     let section = &geometry.geometry;
     let mut out = Vec::with_capacity(section.indices.len() / 3);
     for (face, range) in geometry.face_index_ranges.iter().enumerate() {
-        let id = geometry.face_id(face);
+        let id = stable_face_id(geometry, face);
         for (ordinal, tri) in (range.index_offset..range.index_offset + range.index_count)
             .step_by(3)
             .enumerate()
@@ -99,11 +99,7 @@ pub(crate) fn primitive_boxes<'g>(
 ) -> impl Iterator<Item = TriangleBox> + 'g {
     let face = geometry.face_of_triangle(prim.index_offset);
     let range = geometry.face_index_ranges[face];
-    let id = if geometry.face_ids.is_empty() {
-        content_face_id(geometry, face)
-    } else {
-        geometry.face_id(face)
-    };
+    let id = stable_face_id(geometry, face);
     crate::ray_traversal::primitive_triangles(prim).map(move |tri| {
         let corners = crate::ray_traversal::triangle_points(geometry, tri);
         TriangleBox {
@@ -116,6 +112,27 @@ pub(crate) fn primitive_boxes<'g>(
             max: corners[0].max(corners[1]).max(corners[2]).to_array(),
         }
     })
+}
+
+/// Face `face`'s identity as every warm diff reads it: its stable id, or,
+/// on hand-built geometry with no identity table, [`content_face_id`].
+pub(crate) fn stable_face_id(geometry: &GeometryResult, face: usize) -> StableFaceId {
+    if geometry.face_ids.is_empty() {
+        content_face_id(geometry, face)
+    } else {
+        geometry.face_id(face)
+    }
+}
+
+/// The identity of the triangle at index-buffer offset `triangle`, as every
+/// warm diff reads it: its face's [`stable_face_id`] and its fan ordinal.
+pub(crate) fn stable_triangle_id(geometry: &GeometryResult, triangle: u32) -> StableTriangleId {
+    let face = geometry.face_of_triangle(triangle);
+    let range = geometry.face_index_ranges[face];
+    StableTriangleId {
+        face: stable_face_id(geometry, face),
+        ordinal: (triangle - range.index_offset) / 3,
+    }
 }
 
 /// A hand-built geometry's face carries no identity table, so its reach
@@ -133,7 +150,11 @@ fn content_face_id(geometry: &GeometryResult, face: usize) -> StableFaceId {
         }
     }
     StableFaceId {
-        geometry: u128::from_le_bytes(hasher.finalize().as_bytes()[..16].try_into().expect("16 bytes")),
+        geometry: u128::from_le_bytes(
+            hasher.finalize().as_bytes()[..16]
+                .try_into()
+                .expect("16 bytes"),
+        ),
         variant: face as u64,
     }
 }
@@ -160,13 +181,9 @@ pub(crate) fn reach_digest(sorted: &[TriangleBox]) -> [u8; 32] {
 pub(crate) struct ChangedTriangles {
     boxes: Vec<PaddedBox>,
     bvh: Bvh<f32, 3>,
-    /// Index-buffer offsets of the current triangles the baseline lacks,
-    /// ascending.
-    added: Vec<u32>,
+    /// Current triangles the baseline lacks.
+    added: usize,
     removed: usize,
-    pad: f32,
-    /// The union of every changed triangle's padded box.
-    region: Option<Aabb<f32, 3>>,
 }
 
 impl ChangedTriangles {
@@ -192,18 +209,11 @@ impl ChangedTriangles {
             })
             .collect();
         let bvh = Bvh::build(&mut boxes);
-        let region = boxes.iter().map(Bounded::aabb).reduce(|a, b| a.join(&b));
         Self {
             boxes,
             bvh,
-            added: {
-                let mut offsets: Vec<u32> = added.iter().map(|t| t.offset).collect();
-                offsets.sort_unstable();
-                offsets
-            },
+            added: added.len(),
             removed: removed.len(),
-            pad,
-            region,
         }
     }
 
@@ -253,33 +263,11 @@ impl ChangedTriangles {
     }
 
     pub(crate) fn added(&self) -> usize {
-        self.added.len()
+        self.added
     }
 
     pub(crate) fn removed(&self) -> usize {
         self.removed
-    }
-
-    pub(crate) fn pad(&self) -> f32 {
-        self.pad
-    }
-
-    /// Whether the current triangle at index-buffer offset `triangle` is one
-    /// the baseline lacks.
-    pub(crate) fn is_added(&self, triangle: u32) -> bool {
-        self.added.binary_search(&triangle).is_ok()
-    }
-
-    /// Whether the traced ray from `origin` (already lifted) along `dir`
-    /// meets, at or before `bound`, the one box around every changed
-    /// triangle: the coarse edit box research's crossing count used, for
-    /// comparison with [`Self::crosses`]. False when nothing changed.
-    pub(crate) fn crosses_region(&self, origin: Vec3, dir: Vec3, bound: f32) -> bool {
-        self.region.as_ref().is_some_and(|region| {
-            TraceRay::new(origin, dir)
-                .query(bound)
-                .intersects_aabb(region)
-        })
     }
 
     /// Whether the traced ray from `origin` (already lifted) along `dir`
@@ -295,7 +283,6 @@ impl ChangedTriangles {
         !self.bvh.traverse(&query, &self.boxes).is_empty()
     }
 }
-
 
 /// A changed triangle's padded box, as a shape the box tree holds.
 struct PaddedBox {

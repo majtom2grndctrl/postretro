@@ -6,8 +6,9 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use super::bake_time::BakeTimeRecord;
 use super::bounce::{add_later_bounces_keeping, later_bounce_layers, later_bounce_progress_units};
 use super::gather::{PatchGather, PatchLookup};
-use super::layer::LayerKeys;
-use super::layer_set::{LayerCache, LayerPlan, resolve_layers};
+use super::layer::{LayerKeys, layer_cache_key};
+use super::layer_diff::{LayerLocality, PatchDirectLocality};
+use super::layer_set::{LayerCache, LayerPlan, ResolvedLayers, resolve_layers};
 use super::patches::PatchSet;
 use super::sum::PatchRadiance;
 use super::volume::{VolumeCache, volume_key};
@@ -75,6 +76,12 @@ pub(crate) struct MoverBounceOutcome {
     /// Id 34's bake time: this build's own when it baked id 34, else the
     /// time recorded under its volume key, else `None`.
     pub(crate) sh_base_bake_time: Option<std::time::Duration>,
+    /// Id 34's patch-direct layers: per layer, hit, diffed or shaded whole,
+    /// with the patches and samples it traced and copied. A volume hit
+    /// reports every layer hit. The stage logs it; the build's progress
+    /// accounting reads it (local-edit-warm-builds Task 12).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) patch_direct: PatchDirectLocality,
     /// Each pose's re-bake, when the request keeps them: the full re-bake.
     #[cfg(test)]
     pub(crate) poses: Vec<PosedBounce>,
@@ -117,8 +124,10 @@ fn outcome(
     movers: &MoverBounceRequest,
     baked: MoverBounceBake,
     sh_base_bake_time: Option<std::time::Duration>,
+    patch_direct: PatchDirectLocality,
 ) -> MoverBounceOutcome {
     MoverBounceOutcome {
+        patch_direct,
         blocks: baked.blocks,
         skips: baked.skips,
         refused: baked.refused,
@@ -247,13 +256,22 @@ pub(crate) fn bake_sh_base_with_movers(
         (LayerCache { cache, keys }, volume)
     });
     if let Some((layers, volume)) = &caches
-        && let Some((mut section, depth_tiles)) = volume.load(&layout)
+        && let Some((mut section, depth_tiles, inputs)) = volume.load(&layout, plan.layers.len())
     {
-        for planned in &plan.layers {
-            layers
-                .cache
-                .mark_used(&layers.keys.key(planned.digest, planned.embedded));
+        for (planned, input) in plan.layers.iter().zip(&inputs) {
+            layers.cache.mark_used_identified(
+                &layer_cache_key(input),
+                &layers.keys.identity(planned.digest),
+            );
         }
+        drop(inputs);
+        let patch_direct = PatchDirectLocality {
+            layers: plan
+                .layers
+                .iter()
+                .map(|planned| LayerLocality::hit(planned.light, planned.reach))
+                .collect(),
+        };
         (section.animation_descriptors, section.slot_for_map_light) = animation_tables(ctx);
         #[cfg(test)]
         let _section = [
@@ -348,7 +366,7 @@ pub(crate) fn bake_sh_base_with_movers(
             crate::live_bytes::phase("mover bake");
         }
         let recorded = BakeTimeRecord::new(volume.cache, &volume.key).get();
-        let outcome = outcome(&lookup, movers, baked, recorded);
+        let outcome = outcome(&lookup, movers, baked, recorded, patch_direct);
         return (
             ShBase {
                 section,
@@ -361,7 +379,11 @@ pub(crate) fn bake_sh_base_with_movers(
     // Id 34's own bake, from its layers to its gather, without the movers':
     // the time a mover's `--release` bounce bake is projected from.
     let id34_started = std::time::Instant::now();
-    let layers = resolve_layers(
+    let ResolvedLayers {
+        layers,
+        inputs: layer_inputs,
+        locality: patch_direct,
+    } = resolve_layers(
         &ctx.ray_ctx(),
         &patches,
         &lights,
@@ -369,6 +391,9 @@ pub(crate) fn bake_sh_base_with_movers(
         caches.as_ref().map(|(layers, _)| layers),
         control,
     );
+    if caches.is_some() {
+        patch_direct.log(|static_light| ctx.static_lights.entries()[static_light].source_index);
+    }
     #[cfg(test)]
     crate::live_bytes::phase("layers");
     let mut radiance = PatchRadiance::sum(patches.len(), &plan, &layers);
@@ -478,9 +503,10 @@ pub(crate) fn bake_sh_base_with_movers(
     drop(bounce_one);
     drop(patch_cache);
     if let Some((_, volume)) = &caches {
-        volume.store(&mut section, &depth_tiles);
+        volume.store(&mut section, &depth_tiles, &layer_inputs);
     }
-    let outcome = outcome(&lookup, movers, baked, Some(id34_time));
+    drop(layer_inputs);
+    let outcome = outcome(&lookup, movers, baked, Some(id34_time), patch_direct);
     #[cfg(test)]
     crate::live_bytes::phase("volume store");
     (
@@ -534,7 +560,7 @@ impl PosedRadianceSource for HitRadiance<'_, '_> {
             self.layers,
             self.control,
         );
-        PatchRadiance::sum(self.patches.len(), self.plan, &resolved)
+        PatchRadiance::sum(self.patches.len(), self.plan, &resolved.layers)
     }
 
     fn absent(&mut self, bounce_one: &PatchRadiance) -> AbsentLaterBounces {

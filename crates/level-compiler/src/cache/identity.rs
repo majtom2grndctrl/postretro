@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::entry::{publish_file, read_entry_file};
-use super::{CacheKey, HASH_BYTES, StageCache, hex_encode};
+use super::{CacheKey, HASH_BYTES, HEADER_BYTES, StageCache, hex_encode};
 
 /// Directory of baseline index files, one per identity.
 pub(super) const BASELINES_DIR: &str = "baselines";
@@ -150,11 +150,35 @@ impl StageCache {
     pub fn find_baseline<T>(
         &self,
         identity: &EntryIdentity,
+        decode: impl FnMut(Vec<u8>) -> Option<T>,
+    ) -> Option<Baseline<T>> {
+        self.find_baseline_within(identity, u64::MAX, decode)
+    }
+
+    /// [`Self::find_baseline`] reading no candidate whose payload exceeds
+    /// `max_payload` bytes: a stage that prices a baseline's read skips one
+    /// past its price for the next newest, unread.
+    pub fn find_baseline_within<T>(
+        &self,
+        identity: &EntryIdentity,
+        max_payload: u64,
         mut decode: impl FnMut(Vec<u8>) -> Option<T>,
     ) -> Option<Baseline<T>> {
         let index = self.index_path(identity);
         for digest in newest_first(&read_index(&index)) {
-            let Some(payload) = read_entry_file(&self.dir.join(hex_encode(&digest))) else {
+            let path = self.dir.join(hex_encode(&digest));
+            let too_large = fs::metadata(&path).is_ok_and(|metadata| {
+                metadata.len().saturating_sub(HEADER_BYTES as u64) > max_payload
+            });
+            if too_large {
+                log::info!(
+                    "[cache] baseline {} for {} exceeds its priced {max_payload} bytes; trying an older one",
+                    hex_encode(&digest),
+                    identity.stage_id
+                );
+                continue;
+            }
+            let Some(payload) = read_entry_file(&path) else {
                 continue;
             };
             if let Some(value) = decode(payload) {

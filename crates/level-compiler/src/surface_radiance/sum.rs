@@ -77,7 +77,7 @@ impl PatchRadiance {
         let reach = PatchReachIndex::new(patches.patches()).counts_in_reach(lights);
         let plan = LayerPlan::new(lights, &reach, embedded);
         let layers = resolve_layers(ctx, patches, lights, &plan, None, control);
-        Self::sum(patches.len(), &plan, &layers)
+        Self::sum(patches.len(), &plan, &layers.layers)
     }
 
     /// Add `scale` × `front[patch]` to each patch's front side: the later

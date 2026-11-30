@@ -54,6 +54,10 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// moved 32 units south to stay exposed against it
 /// (`mover-closet.README.md` §Probe lattice): every probe moved, so every
 /// section baked from probes moved with it.
+/// Recaptured for the SH patch layer's stage version 4 and the id-34 volume
+/// entry's version 6, whose key every pose memo key folds: the four build
+/// rows kept their digests, the new keys name another first `high` pose,
+/// and serving that one from `low` moves the corrupt-high row.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
         ("closet", "low") => "2c284ea20a90d6ebc9bd43bb0afc7446147db557d6d37ab73047520ce6d91fd9",
@@ -65,7 +69,7 @@ fn golden(fixture: &str, fidelity: &str) -> &'static str {
             "6aa48d040216e14854c4ebd4a5bfa578a5b942dbfd0218cb7e5b4ea62a449330"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "209b9743b4e71efe6df56ceb14ed6ff4a358769f83c2396b01787565d3f4527a"
+            "4f06d99fdc8d38942dc33dd9371565fd9c7c2745103be057615f409647bfb0c4"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

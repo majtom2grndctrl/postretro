@@ -10,8 +10,8 @@ use postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::bounce::DEFAULT_BOUNCE_FILL;
-use super::layer::{LayerKeys, LightDigest};
-use super::layer_set::{LayerPlan, resolve_layers};
+use super::layer::{LayerKeys, layer_cache_key, test_layer_key};
+use super::layer_set::{LayerCache, LayerPlan, resolve_layers};
 use super::patches::PatchSet;
 use super::reach::PatchReachIndex;
 use super::tests::polygon_geometry;
@@ -316,35 +316,39 @@ impl Scene {
         })
     }
 
-    /// Each layer a cold bake of `lights` shades, serialized, beside the
-    /// key of the cache entry that holds it.
+    /// Each layer a bake of `lights` into an empty cache writes, beside the
+    /// key of the cache entry that holds it: what a cold bake would store.
     pub(super) fn cold_layers(
         &self,
         lights: &[MapLight],
         embedded: &EmbeddedEmitters,
     ) -> Vec<(CacheKey, Vec<u8>)> {
         let patches = PatchSet::build(&self.geometry);
+        let dir = tempfile::tempdir().expect("cache dir");
+        let cache = StageCache::new(dir.path()).expect("cache");
         self.with_ctx(lights, |ctx| {
             let refs = static_light_refs(ctx);
             let reach = PatchReachIndex::new(patches.patches()).counts_in_reach(&refs);
             let plan = LayerPlan::new(&refs, &reach, embedded);
-            let layers = resolve_layers(
+            let layer_cache = LayerCache {
+                cache: &cache,
+                keys: self.keys(),
+            };
+            let resolved = resolve_layers(
                 &ctx.ray_ctx(),
                 &patches,
                 &refs,
                 &plan,
-                None,
+                Some(&layer_cache),
                 &BakeControl::unrestricted(),
             );
-            let keys = self.keys();
-            plan.layers
+            resolved
+                .inputs
                 .iter()
-                .zip(layers)
-                .map(|(planned, layer)| {
-                    (
-                        keys.key(planned.digest, planned.embedded),
-                        layer.to_bytes(patches.len()),
-                    )
+                .map(|input| {
+                    let key = layer_cache_key(input);
+                    let bytes = cache.get(&key).expect("the layer was written");
+                    (key, bytes)
                 })
                 .collect()
         })
@@ -361,7 +365,19 @@ impl Scene {
 
     /// The cache key of `light`'s layer, unflagged.
     pub(super) fn key(&self, light: &MapLight) -> CacheKey {
-        self.keys().key(LightDigest::of(light), false)
+        self.key_with(light, false)
+    }
+
+    /// The cache key of `light`'s layer under flag `embedded`, keyed as the
+    /// bake keys it: the light, its flag and its reach over this geometry.
+    pub(super) fn key_with(&self, light: &MapLight, embedded: bool) -> CacheKey {
+        test_layer_key(
+            &self.geometry,
+            &self.primitives,
+            self.materials.as_ref(),
+            light,
+            embedded,
+        )
     }
 
     /// The key of the gathered volume a bake of `lights` at `spacing` and

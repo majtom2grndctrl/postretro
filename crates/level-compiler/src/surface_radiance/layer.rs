@@ -1,21 +1,23 @@
-// One static light's patch direct: its sparse layer of bounced outgoing radiance, keyed on content.
+// One static light's patch direct: its sparse layer of bounced outgoing radiance, keyed on
+// the light's content and what its reach reads.
 // See: context/lib/build_pipeline.md §Build Cache
-
-use std::io::{self, Write};
 
 use glam::Vec3;
 use rayon::prelude::*;
 
+use super::layer_entry::{baseline_bytes, entry_bytes_bound};
+use super::light_reach::LightReach;
 use super::patches::{MIN_PATCH_AREA_M2, PATCH_SIZE_M, Patch, PatchSet, Side};
 use crate::area_light::AreaEmitter;
 use crate::bake_content_keys::{bounce_material_hash, fold_bounce_hash};
 use crate::bake_control::BakeControl;
-use crate::cache::CacheKey;
+use crate::cache::{CacheKey, EntryIdentity};
 use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{
     DEFAULT_AREA_SAMPLE_COUNT, fold_soft_visibility_constants, soft_visibility_early_out,
 };
 use crate::map_data::{FalloffModel, LightType, MapLight};
+use crate::reach_geometry::TriangleBox;
 use crate::sh_bake::{
     RaytracingCtx, bounce_contribution, reflected_radiance, segment_clear, soft_visibility_seed,
 };
@@ -26,7 +28,10 @@ use crate::texel_footprint::ProbeEarlyOut;
 pub(crate) const SH_PATCH_LAYER_STAGE_ID: &str = "sh_patch_layer";
 /// Epoch of the layer's shading and payload; bump when either changes.
 /// 3: patch seeds key on the face's stable id, not its index.
-pub(crate) const SH_PATCH_LAYER_STAGE_VERSION: u32 = 3;
+/// 4: the key folds the light's reach (its patches by digest and its reach
+/// geometry) in place of the whole geometry; the entry stores radiance by
+/// patch digest with the reach geometry, the baseline a warm miss diffs.
+pub(crate) const SH_PATCH_LAYER_STAGE_VERSION: u32 = 4;
 
 /// Patches one governed work item shades. Chunks split a layer's reach in a
 /// fixed way, so the layer does not depend on which worker ran which chunk.
@@ -43,20 +48,57 @@ pub(super) fn layer_bytes(reach: u64) -> Option<u64> {
     reach.checked_mul((Side::BOTH.len() * size_of::<LayerEntry>()) as u64)
 }
 
-/// The most a layer over `reach` patches holds beside itself while it
-/// resolves, by step: shading's chunk scratch (exact, both sides per patch)
-/// with the in-reach list; then a cache write's stream buffer; or, on a
-/// hit, the raw entry it decodes. `None` on overflow.
-pub(super) fn layer_transient_bytes(reach: u64) -> Option<u64> {
+/// A baseline a layer over `reach` patches and `triangles` reach triangles
+/// diffs against holds at most this many patches and triangles: twice its
+/// own, plus a margin for a small reach. A larger one is not read, so the
+/// layer re-shades whole; that costs locality, never bytes.
+pub(super) fn baseline_cap(count: u64) -> u64 {
+    count.saturating_mul(2).saturating_add(64)
+}
+
+/// Host bytes [`crate::reach_geometry::ChangedTriangles`] holds over at
+/// most `boxes` changed triangles, building and built: both id sets, the
+/// padded boxes, their tree and the added offsets. `None` on overflow.
+pub(super) fn changed_triangle_bytes(boxes: u64) -> Option<u64> {
+    let id_sets = 2 * 2 * (size_of::<crate::geometry::StableTriangleId>() + size_of::<u64>());
+    let per_box = id_sets
+        + 2 * size_of::<&TriangleBox>()
+        + size_of::<[[f32; 3]; 2]>()
+        + size_of::<usize>()
+        + 2 * size_of::<bvh::bvh::BvhNode<f32, 3>>()
+        + size_of::<u32>();
+    boxes.checked_mul(per_box as u64)
+}
+
+/// The most a layer over `reach` patches with at most `triangles` reach
+/// triangles holds beside itself while it resolves. Throughout: its reach
+/// list in stable order and its reach geometry. Then, by step: a hit's raw
+/// entry; or, on a miss, a baseline's raw entry and its decode, then that
+/// decode, the reach diff and shading's chunk scratch (exact, both sides
+/// per patch), then a cache write's stream buffer. A cold bake's shading
+/// scratch is under the miss's. `None` on overflow.
+pub(super) fn layer_transient_bytes(reach: u64, triangles: u64) -> Option<u64> {
     let chunks = reach.div_ceil(PATCHES_PER_CHUNK as u64);
-    let shading = layer_bytes(reach)?
-        .checked_add(chunks.checked_mul(size_of::<ChunkEntries>() as u64)?)?
-        .checked_add(reach.checked_mul(size_of::<u32>() as u64)?)?;
-    let payload = reach
-        .checked_mul((Side::BOTH.len() * ENTRY_BYTES) as u64)?
-        .checked_add(HEADER_BYTES as u64)?;
+    let scratch_per_chunk = size_of::<ChunkEntries>().max(super::layer_diff::CHUNK_BYTES) as u64;
+    let shading = layer_bytes(reach)?.checked_add(chunks.checked_mul(scratch_per_chunk)?)?;
+    let keyed = reach
+        .checked_mul(size_of::<u32>() as u64)?
+        .checked_add(triangles.checked_mul(size_of::<TriangleBox>() as u64)?)?;
+    let payload = entry_bytes_bound(reach, triangles)?;
     let stream = crate::cache::StageCache::stream_buffer_bytes(payload);
-    Some(shading.max(stream).max(payload))
+    let (cap_patches, cap_triangles) = (baseline_cap(reach), baseline_cap(triangles));
+    let baseline_raw = entry_bytes_bound(cap_patches, cap_triangles)?;
+    let baseline = baseline_bytes(cap_patches, cap_triangles)?;
+    let changed = changed_triangle_bytes(cap_triangles.checked_add(triangles)?)?;
+    let read = baseline_raw.checked_add(baseline)?;
+    let diff = baseline.checked_add(changed)?.checked_add(shading)?;
+    keyed.checked_add(shading.max(stream).max(payload).max(read).max(diff))
+}
+
+/// The raw entry size a warm miss reads a baseline up to, for a layer over
+/// `reach` patches and `triangles` reach triangles.
+pub(super) fn baseline_entry_cap(reach: u64, triangles: u64) -> u64 {
+    entry_bytes_bound(baseline_cap(reach), baseline_cap(triangles)).unwrap_or(u64::MAX)
 }
 
 /// One lit side of one patch.
@@ -175,11 +217,19 @@ fn fold_optional<const N: usize>(hasher: &mut blake3::Hasher, value: Option<[u8;
     }
 }
 
-/// The inputs every layer key of one bake shares: the geometry a layer
-/// reads ([`layer_geometry_digest`]), the bounce materials, the constants
-/// that shape patches and their shading, and the tracer epoch.
+/// What one bake's layer keys and the gathered volume's key share. A layer
+/// key folds the constants that shape patches and their shading and the
+/// tracer epoch, then the light, its flag and its reach
+/// ([`LightReach::digest`]): never the whole geometry, so an edit outside a
+/// light's reach keeps its key. The volume's key reads every patch, so it
+/// folds the whole geometry ([`layer_geometry_digest`]) and the bounce
+/// materials beside the constants.
 pub(crate) struct LayerKeys {
+    /// The volume's share: geometry, bounce materials, constants, epoch.
     shared: blake3::Hasher,
+    /// Every layer key's share: constants and epoch.
+    constants: [u8; 32],
+    tracer_epoch: u32,
     /// [`Self::face_id_fingerprint`], which no layer key folds.
     face_ids: [u8; 32],
 }
@@ -193,6 +243,25 @@ impl LayerKeys {
         materials: Option<&BounceMaterials>,
         tracer_epoch: u32,
     ) -> Self {
+        let mut constants = blake3::Hasher::new();
+        constants.update(&PATCH_SIZE_M.to_le_bytes());
+        constants.update(&MIN_PATCH_AREA_M2.to_le_bytes());
+        // Patch direct samples the default lattice whatever
+        // `--soft-shadow-samples` says, so that flag stays out.
+        constants.update(&DEFAULT_AREA_SAMPLE_COUNT.to_le_bytes());
+        // An unresolved texture reflects this grey, so it shapes layer bytes.
+        constants.update(&crate::surface_materials::stats::GREY_BOUNCE_ALBEDO.to_le_bytes());
+        // The patch seed's avalanche offset and the occlusion segment's
+        // self-intersection step, both the SH bake's.
+        constants.update(&crate::sh_bake::SAMPLING_LATTICE_OFFSET.to_le_bytes());
+        constants.update(&crate::sh_bake::RAY_EPSILON.to_le_bytes());
+        // Soft visibility's own lift, lattice rotation, sun ray length,
+        // probe count and sampling epoch.
+        fold_soft_visibility_constants(&mut constants);
+        constants.update(&tracer_epoch.to_le_bytes());
+
+        // The volume's share keeps its bytes: the whole geometry, the bounce
+        // materials, then the same constants in the same order.
         let mut shared = blake3::Hasher::new();
         shared.update(&layer_geometry_digest(geometry));
         fold_bounce_hash(
@@ -201,27 +270,22 @@ impl LayerKeys {
         );
         shared.update(&PATCH_SIZE_M.to_le_bytes());
         shared.update(&MIN_PATCH_AREA_M2.to_le_bytes());
-        // Patch direct samples the default lattice whatever
-        // `--soft-shadow-samples` says, so that flag stays out.
         shared.update(&DEFAULT_AREA_SAMPLE_COUNT.to_le_bytes());
-        // An unresolved texture reflects this grey, so it shapes layer bytes.
         shared.update(&crate::surface_materials::stats::GREY_BOUNCE_ALBEDO.to_le_bytes());
-        // The patch seed's avalanche offset and the occlusion segment's
-        // self-intersection step, both the SH bake's.
         shared.update(&crate::sh_bake::SAMPLING_LATTICE_OFFSET.to_le_bytes());
         shared.update(&crate::sh_bake::RAY_EPSILON.to_le_bytes());
-        // Soft visibility's own lift, lattice rotation, sun ray length,
-        // probe count and sampling epoch.
         fold_soft_visibility_constants(&mut shared);
         shared.update(&tracer_epoch.to_le_bytes());
         Self {
             shared,
+            constants: *constants.finalize().as_bytes(),
+            tracer_epoch,
             face_ids: face_id_digest(geometry),
         }
     }
 
-    /// The digest of the inputs every layer key shares, for a key over the
-    /// layers' sum to fold.
+    /// The digest of what the gathered volume's key shares with the layers:
+    /// the whole geometry, the bounce materials, the constants and epoch.
     pub(crate) fn shared_fingerprint(&self) -> [u8; 32] {
         *self.shared.finalize().as_bytes()
     }
@@ -235,32 +299,92 @@ impl LayerKeys {
         self.face_ids
     }
 
-    /// The key of the layer of a light with content `digest`. `embedded` is
-    /// that light's effective flag: set only with the penumbra floor on and
-    /// the light classified, so an unflagged light keys the same either way
-    /// and no other light's flag reaches this key.
-    pub(crate) fn key(&self, digest: LightDigest, embedded: bool) -> CacheKey {
-        let mut hasher = self.shared.clone();
+    /// The key input of the layer of a light with content `digest` over
+    /// `reach`. `embedded` is that light's effective flag: set only with the
+    /// penumbra floor on and the light classified, so an unflagged light
+    /// keys the same either way and no other light's flag reaches this key.
+    pub(crate) fn input(
+        &self,
+        digest: LightDigest,
+        embedded: bool,
+        reach: &LightReach,
+    ) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"sh patch layer key v2\0");
+        hasher.update(&self.constants);
         hasher.update(&digest.0);
         hasher.update(&[u8::from(embedded)]);
-        CacheKey::new(
+        hasher.update(&reach.digest);
+        *hasher.finalize().as_bytes()
+    }
+
+    /// The key of the layer of a light with content `digest` over `reach`.
+    #[cfg(test)]
+    pub(crate) fn key(&self, digest: LightDigest, embedded: bool, reach: &LightReach) -> CacheKey {
+        layer_cache_key(&self.input(digest, embedded, reach))
+    }
+
+    /// The identity a layer is filed under, the baseline a later miss of
+    /// the same light content diffs against: the content digest and the
+    /// shading constants, under this stage version and tracer epoch. The
+    /// content is the whole light, colour and intensity included, since a
+    /// layer stores radiance: a re-tinted or dimmed light finds no baseline
+    /// and re-shades whole. Never a list position.
+    pub(crate) fn identity(&self, digest: LightDigest) -> EntryIdentity {
+        let mut stable = Vec::with_capacity(64);
+        stable.extend_from_slice(&digest.0);
+        stable.extend_from_slice(&self.constants);
+        EntryIdentity::new(
             SH_PATCH_LAYER_STAGE_ID,
             SH_PATCH_LAYER_STAGE_VERSION,
-            hasher.finalize().as_bytes(),
+            self.tracer_epoch,
+            &stable,
         )
     }
 }
 
-/// blake3 over exactly the geometry a layer reads: every vertex position,
-/// the index buffer, and each face's index range and texture index. Patches
-/// build from those, their normals from the positions; occlusion traces
-/// those triangles; albedo follows the texture index. Each face's stable
-/// geometry id too: patch seeds read it, and it covers the face's source
-/// side, which no other folded byte carries. A face's cell id (`leaf_index`)
-/// stays out: it only orders BVH primitives, and occlusion is any-hit. The
-/// texture-name table stays out too: albedo enters through the
-/// bounce-material fold, by index, and the pipeline appends mover-only names
-/// before this stage.
+/// The key a bake writes `light`'s layer under, flag `embedded`, over
+/// `geometry` and its bake tree's `primitives`, keyed at the shipped tracer
+/// epoch.
+#[cfg(test)]
+pub(crate) fn test_layer_key(
+    geometry: &GeometryResult,
+    primitives: &[crate::bvh_build::BvhPrimitive],
+    materials: Option<&BounceMaterials>,
+    light: &MapLight,
+    embedded: bool,
+) -> CacheKey {
+    let patches = PatchSet::build(geometry);
+    let in_reach = super::PatchReachIndex::new(patches.patches()).in_reach(light);
+    let reach = super::light_reach::PatchKeys::new(
+        &patches,
+        geometry,
+        materials,
+        &BakeControl::unrestricted(),
+    )
+    .light_reach(light, in_reach, geometry, primitives);
+    LayerKeys::new(geometry, materials, crate::ray_traversal::TRACER_EPOCH).key(
+        LightDigest::of(light),
+        embedded,
+        &reach,
+    )
+}
+
+/// The layer entry key for key input `input` ([`LayerKeys::input`]).
+pub(crate) fn layer_cache_key(input: &[u8; 32]) -> CacheKey {
+    CacheKey::new(SH_PATCH_LAYER_STAGE_ID, SH_PATCH_LAYER_STAGE_VERSION, input)
+}
+
+/// blake3 over exactly the geometry the patch set reads, for the gathered
+/// volume's key: every vertex position, the index buffer, and each face's
+/// index range and texture index. Patches build from those, their normals
+/// from the positions; bounces and the gather trace those triangles; albedo
+/// follows the texture index. Each face's stable geometry id too: patch
+/// seeds read it, and it covers the face's source side, which no other
+/// folded byte carries. A face's cell id (`leaf_index`) stays out: it only
+/// orders BVH primitives. The texture-name table stays out too: albedo
+/// enters through the bounce-material fold, by index, and the pipeline
+/// appends mover-only names before this stage.
 fn layer_geometry_digest(geometry: &GeometryResult) -> [u8; 32] {
     let section = &geometry.geometry;
     let mut hasher = blake3::Hasher::new();
@@ -323,119 +447,6 @@ fn fold_words(hasher: &mut blake3::Hasher, words: impl Iterator<Item = [u8; 4]>)
         }
     }
     hasher.update(&buffer[..len]);
-}
-
-// Payload layout, little-endian: a header of magic, the patch set's size
-// and the entry count (4 B each), then per entry 4 B patch, 1 B side and
-// 12 B RGB radiance. A layout change needs an
-// `SH_PATCH_LAYER_STAGE_VERSION` bump.
-const LAYER_MAGIC: [u8; 4] = *b"SRPL";
-const HEADER_BYTES: usize = 12;
-const ENTRY_BYTES: usize = 17;
-
-impl SparseLayer {
-    /// Serialized length: a header naming the patch set's size and the
-    /// entry count, then each entry's patch, side and radiance.
-    pub(crate) fn byte_len(&self) -> usize {
-        HEADER_BYTES + ENTRY_BYTES * self.entries.len()
-    }
-
-    /// Write the serialized layer, entry by entry, so a cache write holds no
-    /// second copy of the layer.
-    pub(crate) fn write_to(&self, patch_count: usize, out: &mut dyn Write) -> io::Result<()> {
-        let patch_count = u32::try_from(patch_count).expect("patch count checked at plan time");
-        // Up to two entries per patch, so a count past `u32::MAX` is possible
-        // in principle: the entry is then not cached, and the bake goes on.
-        let entry_count = u32::try_from(self.entries.len()).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "patch layer entry count exceeds u32",
-            )
-        })?;
-        out.write_all(&LAYER_MAGIC)?;
-        out.write_all(&patch_count.to_le_bytes())?;
-        out.write_all(&entry_count.to_le_bytes())?;
-        for entry in &self.entries {
-            let mut bytes = [0u8; ENTRY_BYTES];
-            bytes[..4].copy_from_slice(&entry.patch.to_le_bytes());
-            bytes[4] = entry.side as u8;
-            for (chunk, v) in bytes[5..]
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-                .zip(entry.radiance)
-            {
-                *chunk = v.to_le_bytes();
-            }
-            out.write_all(&bytes)?;
-        }
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn to_bytes(&self, patch_count: usize) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(self.byte_len());
-        self.write_to(patch_count, &mut bytes)
-            .expect("writing to a Vec cannot fail");
-        bytes
-    }
-
-    /// Decode a layer for a set of `patch_count` patches, or `None` when the
-    /// bytes are not one: wrong magic or patch count, a length that is not
-    /// the entry count's, or entries out of range or out of order.
-    pub(crate) fn from_bytes(bytes: &[u8], patch_count: usize) -> Option<Self> {
-        let header = bytes.get(..HEADER_BYTES)?;
-        let word = |at: usize| {
-            u32::from_le_bytes(
-                header[at..at + 4]
-                    .try_into()
-                    .expect("a header word is four bytes"),
-            )
-        };
-        if header[..4] != LAYER_MAGIC || word(4) as usize != patch_count {
-            return None;
-        }
-        let count = word(8) as usize;
-        let body = &bytes[HEADER_BYTES..];
-        if body.len() != count.checked_mul(ENTRY_BYTES)? {
-            return None;
-        }
-        let mut entries = Vec::with_capacity(count);
-        #[cfg(test)]
-        let held = crate::live_bytes::hold_vec("patch layers", &entries);
-        for record in body.as_chunks::<ENTRY_BYTES>().0 {
-            let patch = u32::from_le_bytes(
-                record[..4]
-                    .try_into()
-                    .expect("an entry opens with its four-byte patch"),
-            );
-            let side = match record[4] {
-                0 => Side::Front,
-                1 => Side::Back,
-                _ => return None,
-            };
-            let mut radiance = [0.0f32; 3];
-            for (v, chunk) in radiance.iter_mut().zip(record[5..].as_chunks::<4>().0) {
-                *v = f32::from_le_bytes(*chunk);
-            }
-            let ascending = entries
-                .last()
-                .is_none_or(|last: &LayerEntry| (last.patch, last.side) < (patch, side));
-            if patch as usize >= patch_count || !ascending {
-                return None;
-            }
-            entries.push(LayerEntry {
-                patch,
-                side,
-                radiance,
-            });
-        }
-        Some(Self {
-            entries,
-            #[cfg(test)]
-            held,
-        })
-    }
 }
 
 /// Shade `light`'s layer over `in_reach`, the ascending indices of the
@@ -548,6 +559,35 @@ pub(crate) fn shade_patch_side(
     ))
 }
 
+/// Visit every segment [`shade_patch_side`] can trace for `side` of
+/// `patch` under `light`, whatever its probes find: the full lattice with no
+/// early-out, a superset of what either early-out rule traces. A side whose
+/// segments meet no changed triangle shades as it did. Call only for a side
+/// the light's Lambert term reaches.
+pub(super) fn for_each_side_segment(
+    patch: &Patch,
+    side: Side,
+    light: &MapLight,
+    light_axis: u64,
+    mut visit: impl FnMut(Vec3, Vec3),
+) {
+    let normal = side.normal(patch.normal);
+    let seed = soft_visibility_seed(patch.seed_id(), side as u64, light_axis);
+    let visit = std::cell::RefCell::new(&mut visit);
+    soft_visibility_early_out(
+        patch.centroid,
+        normal,
+        light,
+        seed,
+        DEFAULT_AREA_SAMPLE_COUNT,
+        ProbeEarlyOut::Off,
+        |from, to| {
+            (visit.borrow_mut())(from, to);
+            true
+        },
+    );
+}
+
 /// One work item's entries, waiting for the layer to take them.
 struct ChunkEntries {
     entries: Vec<LayerEntry>,
@@ -574,8 +614,9 @@ mod tests {
     // gathered volume, so a brush edit that only renumbers cells, or a
     // mover-only texture the pipeline appends to the name table, leaves every
     // key: closest-hit ties break by stable triangle id, not by the BVH order
-    // a cell id sorts. A moved vertex or a face's texture index re-keys
-    // every layer.
+    // a cell id sorts. A moved vertex, or a face's texture index whose
+    // albedo differs, re-keys the layer of every light whose reach holds the
+    // face and keeps the annex light's, whose reach does not.
     #[test]
     fn a_cell_renumber_or_a_texture_name_append_leaves_every_layer_and_volume_key() {
         let base = Scene::new();
@@ -626,26 +667,68 @@ mod tests {
         assert_eq!(appended_layers, layers, "a name append re-keyed a layer");
         assert_eq!(appended_volume, volume, "a name append re-keyed the volume");
 
+        // The floor is face 0; the annex light is the last and reaches only
+        // the annex floor.
+        let materials = || {
+            crate::surface_materials::stats::BounceMaterials::new(
+                vec![
+                    crate::surface_materials::stats::MaterialStats::with_snapped_mean([255; 3]),
+                    crate::surface_materials::stats::MaterialStats::with_snapped_mean([
+                        40, 90, 200,
+                    ]),
+                ],
+                1.0,
+            )
+            .expect("two materials")
+        };
         let mut moved = base.geometry.clone();
         moved.geometry.vertices[0].position[1] += 0.01;
         let mut retextured = base.geometry.clone();
         retextured.geometry.faces[0].texture_index += 1;
-        for (edit, geometry) in [("moved vertex", moved), ("texture index", retextured)] {
-            let (edited, _) = keys(&Scene::of(geometry), &lights);
-            for (before, after) in layers.iter().zip(&edited) {
-                assert_ne!(before, after, "{edit} kept a layer key");
+        let coloured = |geometry| Scene::of(geometry).with_materials(materials());
+        for (edit, before, after) in [
+            (
+                "moved vertex",
+                keys(&base, &lights).0,
+                keys(&Scene::of(moved), &lights).0,
+            ),
+            (
+                "texture index",
+                keys(&coloured(base.geometry.clone()), &lights).0,
+                keys(&coloured(retextured.clone()), &lights).0,
+            ),
+        ] {
+            let annex = lights.len() - 1;
+            for (light, (before, after)) in before.iter().zip(&after).enumerate() {
+                if light == annex {
+                    assert_eq!(before, after, "{edit} re-keyed the annex light's layer");
+                } else {
+                    assert_ne!(before, after, "{edit} kept light {light}'s layer key");
+                }
             }
         }
+        // With no material table every index bounces the same grey, so the
+        // index alone re-keys no layer.
+        assert_eq!(keys(&Scene::of(retextured), &lights).0, layers);
     }
 
     #[test]
     fn sh_patch_layer_key_changes_with_tracer_epoch() {
         let scene = Scene::new();
         let lights = room_lights();
+        let patches = PatchSet::build(&scene.geometry);
+        let in_reach = super::super::PatchReachIndex::new(patches.patches()).in_reach(&lights[0]);
+        let reach = super::super::light_reach::PatchKeys::new(
+            &patches,
+            &scene.geometry,
+            None,
+            &BakeControl::unrestricted(),
+        )
+        .light_reach(&lights[0], in_reach, &scene.geometry, &scene.primitives);
         let key = |tracer_epoch| {
             scene
                 .keys_at(tracer_epoch)
-                .key(LightDigest::of(&lights[0]), false)
+                .key(LightDigest::of(&lights[0]), false, &reach)
                 .as_filename()
         };
 

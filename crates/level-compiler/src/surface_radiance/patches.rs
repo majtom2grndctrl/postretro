@@ -314,8 +314,18 @@ impl PatchSet {
 
     /// Face `face`'s patches, ascending by cell.
     pub(crate) fn face_patches(&self, face: u32) -> &[Patch] {
+        &self.patches[self.face_range(face)]
+    }
+
+    /// The indices of face `face`'s patches.
+    pub(crate) fn face_range(&self, face: u32) -> std::ops::Range<usize> {
         let face = face as usize;
-        &self.patches[self.face_patches[face] as usize..self.face_patches[face + 1] as usize]
+        self.face_patches[face] as usize..self.face_patches[face + 1] as usize
+    }
+
+    /// Faces the set was built over, patched or not.
+    pub(crate) fn face_count(&self) -> usize {
+        self.face_patches.len() - 1
     }
 
     /// The face whose index range holds the triangle at index offset

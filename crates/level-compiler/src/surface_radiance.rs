@@ -5,7 +5,10 @@ mod bake_time;
 mod bounce;
 mod gather;
 mod layer;
+mod layer_diff;
+mod layer_entry;
 mod layer_set;
+mod light_reach;
 mod patches;
 mod ray_record;
 mod reach;
@@ -25,7 +28,7 @@ pub(crate) use layer::shade_patch_side;
 #[cfg(test)]
 pub(crate) use layer::{
     LayerKeys, LightDigest, SH_PATCH_LAYER_STAGE_ID, SH_PATCH_LAYER_STAGE_VERSION, SparseLayer,
-    shade_light_layer,
+    shade_light_layer, test_layer_key,
 };
 pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
@@ -57,6 +60,8 @@ mod determinism_tests;
 mod layer_cache_tests;
 #[cfg(test)]
 mod layer_cap_tests;
+#[cfg(test)]
+mod patch_direct_diff_tests;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]

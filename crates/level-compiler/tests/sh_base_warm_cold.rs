@@ -551,9 +551,9 @@ fn cache_entries(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
 /// blake3 digest (`cache.rs`).
 const ENTRY_HEADER_BYTES: usize = 4 + 8 + 32;
 
-/// Whether a cache entry's payload is an SH patch layer (`SRPL`).
+/// Whether a cache entry's payload is an SH patch layer (`SRL2`).
 fn is_patch_layer(entry: &[u8]) -> bool {
-    entry.get(ENTRY_HEADER_BYTES..ENTRY_HEADER_BYTES + 4) == Some(b"SRPL")
+    entry.get(ENTRY_HEADER_BYTES..ENTRY_HEADER_BYTES + 4) == Some(b"SRL2")
 }
 
 /// Keep the whole-load SH bodies, so id 34 decodes whole.

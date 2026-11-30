@@ -7,7 +7,9 @@ use crate::cache::{CacheKey, StageCache};
 use crate::delta_sh_bake::{INDIRECT_DELTA_SH_STAGE_ID, INDIRECT_DELTA_SH_STAGE_VERSION};
 use crate::delta_sh_cache::{DeltaShEntryKeyInputs, delta_sh_entry_cache_key};
 use crate::ray_traversal::TRACER_EPOCH;
-use crate::surface_radiance::{DEFAULT_BOUNCE_FILL, LayerKeys, LayerPlan, LightDigest, volume_key};
+use crate::surface_radiance::{
+    DEFAULT_BOUNCE_FILL, LayerKeys, LayerPlan, test_layer_key, volume_key,
+};
 use crate::texel_footprint::NO_EMBEDDED_EMITTERS;
 
 fn paint(room: &Room, name: &str, rgba: [u8; 4]) {
@@ -28,6 +30,7 @@ fn paint(room: &Room, name: &str, rgba: [u8; 4]) {
 fn keys(
     room: &Room,
     geometry: &GeometryResult,
+    primitives: &[crate::bvh_build::BvhPrimitive],
     materials: Option<&BounceMaterials>,
     delta_version: u32,
 ) -> Vec<CacheKey> {
@@ -48,7 +51,7 @@ fn keys(
     let layer_keys = LayerKeys::new(geometry, materials, TRACER_EPOCH);
     let plan = LayerPlan::new(&[room.static_light()], &[1], &NO_EMBEDDED_EMITTERS);
     let mut keys = vec![
-        layer_keys.key(LightDigest::of(room.static_light()), false),
+        test_layer_key(geometry, primitives, materials, room.static_light(), false),
         volume_key(
             &layer_keys,
             &plan,
@@ -88,6 +91,7 @@ fn current_keys(room: &Room, materials: &BounceMaterials) -> Vec<CacheKey> {
     keys(
         room,
         &room.pipeline.geometry,
+        &room.pipeline.primitives,
         Some(materials),
         INDIRECT_DELTA_SH_STAGE_VERSION,
     )
@@ -180,12 +184,28 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
     );
     let baseline = current_keys(&room, &room.materials(1.0));
     assert!(!used.is_empty());
+    // The layer key folds the albedo of each patch in the light's reach, so
+    // a mean re-keys the layer exactly when some such patch takes it; the
+    // volume and delta keys fold every used mean.
+    let patches = crate::surface_radiance::PatchSet::build(&room.pipeline.geometry);
+    let lit: std::collections::BTreeSet<u32> = patches
+        .patches()
+        .iter()
+        .filter(|patch| light_reaches_point(room.static_light(), patch.centroid))
+        .map(|patch| patch.texture_index)
+        .collect();
     for index in used {
         let name = &room.pipeline.geometry.texture_names.names[index as usize];
         let path = room.dir.path().join("textures").join(format!("{name}.png"));
         let original_png = std::fs::read(&path).unwrap();
         paint(&room, name, [0, 0, 255, 255]);
-        every_key_changes(&baseline, &current_keys(&room, &room.materials(1.0)));
+        let painted = current_keys(&room, &room.materials(1.0));
+        assert_eq!(
+            baseline[0].as_filename() != painted[0].as_filename(),
+            lit.contains(&index),
+            "{name}: the layer re-keys exactly when a patch in reach takes it"
+        );
+        every_key_changes(&baseline[1..], &painted[1..]);
         std::fs::write(path, original_png).unwrap();
         assert_eq!(
             filenames(&baseline),
@@ -206,6 +226,7 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
     let first = keys(
         &room,
         &no_faces,
+        &[],
         Some(&room.materials(1.0)),
         INDIRECT_DELTA_SH_STAGE_VERSION,
     );
@@ -214,6 +235,7 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
     let edited = keys(
         &room,
         &no_faces,
+        &[],
         Some(&room.materials(1.0)),
         INDIRECT_DELTA_SH_STAGE_VERSION,
     );
@@ -225,10 +247,14 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
     let saturated = keys(
         &room,
         &no_faces,
+        &[],
         Some(&room.materials(0.5)),
         INDIRECT_DELTA_SH_STAGE_VERSION,
     );
-    every_key_changes(&edited, &saturated);
+    // With no static face there is no patch to read the saturation, so the
+    // layer key keeps; the volume and delta keys fold it directly.
+    assert_eq!(edited[0].as_filename(), saturated[0].as_filename());
+    every_key_changes(&edited[1..], &saturated[1..]);
 }
 
 #[test]
@@ -248,11 +274,18 @@ fn pre_colour_delta_epoch_misses_and_material_dependency_changes_sh_keys() {
     let without_materials = keys(
         &room,
         &room.pipeline.geometry,
+        &room.pipeline.primitives,
         None,
         INDIRECT_DELTA_SH_STAGE_VERSION,
     );
     every_key_changes(&current, &without_materials);
-    let old_delta_epoch = keys(&room, &room.pipeline.geometry, Some(&materials), 4);
+    let old_delta_epoch = keys(
+        &room,
+        &room.pipeline.geometry,
+        &room.pipeline.primitives,
+        Some(&materials),
+        4,
+    );
     let cache = StageCache::new(room.dir.path().join("epoch-cache")).unwrap();
     // The SH base keys fix their epochs in their builders; delta exposes the
     // stage epoch as a real input, so exercise its old on-disk entry directly.

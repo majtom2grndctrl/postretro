@@ -5078,7 +5078,6 @@ lifeStates: {
     alive: {},
     down: {
       movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-      switchWeapon: false,
       use: false,
       touch: false,
       occupancy: false,
@@ -5110,6 +5109,16 @@ Every omitted capability permits its action. Omitted movement values mean
 | `touch` | Allows new Touch entries, pickups and teleporter entry. Refusal keeps existing physical volume membership and emits no artificial Exit. |
 | `occupancy` | Includes the pawn in trigger occupant counts. |
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
+
+In co-op, a client learns its life state from the host, a moment after the
+change. `look`, `fire`, `switchWeapon`, `reload` and the `movement` keys are
+also applied on the player's own machine, so each one that differs between two
+states can briefly misjudge input around a change: a weapon switch pressed just
+as a player goes down plays and then snaps back, and one pressed just after a
+revive is ignored. `use`, `touch`, `occupancy` and `damageable` are judged only
+by the host and cost nothing. Set a state apart with the host-judged keys
+where you can, and spend the others only where the difference is the point,
+such as a downed crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the
@@ -5215,7 +5224,7 @@ reactions you author.
 ```typescript
 down: {
   movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-  switchWeapon: false, use: false, touch: false, occupancy: false,
+  use: false, touch: false, occupancy: false,
   assistable: {},                       // 1.5 m reach, 3000 ms hold
 },
 ```

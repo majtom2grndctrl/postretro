@@ -5111,14 +5111,14 @@ Every omitted capability permits its action. Omitted movement values mean
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
 
 In co-op, a client learns its life state from the host, a moment after the
-change. `look`, `fire`, `switchWeapon`, `reload` and the `movement` keys are
-also applied on the player's own machine, so each one that differs between two
-states can briefly misjudge input around a change: a weapon switch pressed just
-as a player goes down plays and then snaps back, and one pressed just after a
-revive is ignored. `use`, `touch`, `occupancy` and `damageable` are judged only
-by the host and cost nothing. Set a state apart with the host-judged keys
-where you can, and spend the others only where the difference is the point,
-such as a downed crawl.
+change. `look`, `fire`, `switchWeapon`, `reload`, the `movement` keys, `touch`
+(teleporter entry) and `use` (holding `assist`) are also applied on the
+player's own machine, so each one that differs between two states can briefly
+misjudge input around a change: a weapon switch pressed just as a player goes
+down plays and then snaps back, and one pressed just after a revive is ignored.
+Only `occupancy` and `damageable` are judged by the host alone. Make a state
+differ in the others only where the difference is the point, such as a downed
+crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the

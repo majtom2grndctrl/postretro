@@ -49,6 +49,7 @@ pub mod geometry_utils;
 pub mod governor;
 pub mod kinematic_geometry;
 pub mod light_namespaces;
+pub(crate) mod light_seed_axis;
 pub mod lightmap_bake;
 pub mod lightmap_layer;
 pub mod lightmap_reach;

@@ -16,6 +16,7 @@ mod stage;
 mod sum;
 mod volume;
 mod working_set;
+mod world_key;
 
 pub(crate) use bounce::{
     BOUNCE_RAYS_PER_PATCH, DEFAULT_BOUNCE_FILL, LATER_BOUNCE_COUNT, cosine_directions,
@@ -50,6 +51,7 @@ pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, v
 pub(crate) use working_set::{
     DirectWindow, ShBaseHandoff, ShBaseWorkingSetProjection, plan_sh_base, ray_record_price,
 };
+pub(crate) use world_key::{PatchIdentity, patch_identity, patch_identity_order};
 
 #[cfg(test)]
 mod bounce_tests;

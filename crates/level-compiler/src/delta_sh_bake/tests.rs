@@ -230,7 +230,7 @@ fn subblock_stores_indirect_only_not_direct_plus_indirect() {
         &ctx,
         pos,
         &unit_light,
-        indirect_light_axis(&unit_light),
+        light_seed_axis(&unit_light),
         (cell * PROBES_PER_CELL + local) as u64,
         BounceVisibility::OneSample,
     );
@@ -399,7 +399,7 @@ fn indirect_delta_lights_sharing_a_cell_sample_independently() {
     ];
     let axes = lights
         .each_ref()
-        .map(|l| indirect_light_axis(&unit_radiance_light(l)));
+        .map(|l| light_seed_axis(&unit_radiance_light(l)));
     assert_ne!(axes[0], axes[1]);
     with_occluded_floor_bake(&lights, BounceVisibility::OneSample, |inputs, section| {
         let full = bake_delta_sh_volumes_with_visibility(

@@ -528,7 +528,7 @@ fn bake_slot<'s>(
         absent_depth,
     } = *slot;
     let started = Instant::now();
-    let held = read_held_poses(job, pose_slots, memo, inputs.layout, request);
+    let held = read_held_poses(job, pose_slots, memo, request);
     // A pose read back advances now; one whose read fails bakes, and
     // advances as it bakes.
     control.advance(poses_progress_units(
@@ -734,7 +734,6 @@ fn read_held_poses(
     job: &MoverBounceJob,
     poses: &[PoseSlot],
     memo: Option<&PoseMemo<'_>>,
-    layout: &ProbeGridLayout,
     request: &MoverBounceRequest,
 ) -> Vec<Option<PoseState>> {
     #[cfg(not(test))]
@@ -744,12 +743,7 @@ fn read_held_poses(
         .enumerate()
         .map(|(pose, slot)| {
             let (memo, key) = memo.zip(slot.key.as_ref()).filter(|_| slot.held)?;
-            let state = memo.get(
-                key,
-                PoseKind::of(pose, poses.len()),
-                layout,
-                &job.domain_probes,
-            );
+            let state = memo.get(key, PoseKind::of(pose, poses.len()), &job.domain_probes);
             #[cfg(test)]
             if state.is_some() && request.fail_read_back.contains(&(job.mover_id, pose)) {
                 crate::bake_counters::bump(|counts| counts.read_backs_failed += 1);

@@ -43,7 +43,8 @@ pub const BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "billboard_direct_scatter";
 /// 5: the probe grid anchors to the world lattice. 6: one entry per light
 /// holding its radiance per probe, keyed on its reach geometry and its cells
 /// by world-lattice identity; probes seed from their lattice coordinate.
-pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 6;
+/// 7: each light seeds on its content, never its list position.
+pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 7;
 
 /// The static scatter's per-light memo.
 pub(crate) const STATIC_SCATTER_STAGE: ProbeLightStage = ProbeLightStage {
@@ -57,8 +58,8 @@ pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "animated_billboard
 /// 4: the probe and affinity grids anchor to the world lattice. 5: one entry
 /// per animated light over its id-45 cells, keyed on its reach geometry and
 /// its cells by world-lattice identity; probes seed from their lattice
-/// coordinate.
-pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 5;
+/// coordinate. 6: each light seeds on its content, never its list position.
+pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 6;
 
 // Matches `sh_bake`'s direct-light seed with its ray axis fixed at zero, so a
 // soft penumbra samples the same emitter lattice in normal-free scatter and
@@ -136,7 +137,6 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
         &layout,
         &csr,
         &direct_lights,
-        &global_indices,
         &early_outs,
         cache.is_some(),
     );
@@ -167,7 +167,7 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
                         visible_radiance(
                             vec3_from(layout.probe_positions[probe]),
                             direct_lights[light],
-                            global_indices[light],
+                            lights[light].seed_axis,
                             early_outs[light],
                             layout.probe_seed(probe),
                             |from, to| segment_clear(&ray_ctx, from, to),

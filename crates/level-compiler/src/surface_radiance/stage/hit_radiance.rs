@@ -60,7 +60,7 @@ impl PosedRadianceSource for HitRadiance<'_, '_> {
         let memo = self
             .absent_memo
             .expect("a job reading id 34's later bounces has their memo");
-        if let Some(cached) = memo.get(self.patches.len()) {
+        if let Some(cached) = memo.get(self.patches, self.ctx.geometry) {
             self.control.advance(self.bounce_units);
             return cached;
         }
@@ -82,7 +82,7 @@ impl PosedRadianceSource for HitRadiance<'_, '_> {
             self.patches.len(),
             started.elapsed().as_secs_f64()
         );
-        memo.put(&absent, self.patches.len());
+        memo.put(&absent, self.patches, self.ctx.geometry);
         absent
     }
 }

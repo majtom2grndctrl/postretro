@@ -8,20 +8,21 @@ use std::time::Instant;
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 
-use crate::bake_content_keys::geometry_content_hash;
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
 use crate::chart_raster::ChartPlacement;
+use crate::delta_sh_cache::ProbeEntryTally;
 use crate::governor::Governor;
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::lightmap_bake::{BlockLayout, Chart};
 use crate::lightmap_layer::{SharedAtlas, atlas_layout_fingerprint};
-use crate::map_data::ShadowType;
+use crate::map_data::{MapLight, ShadowType};
 use crate::mover_light_gate::{
     ANIMATED_MEMO, AnimatedScene, GateLight, GateLights, GateMemo, GateTally, MoverPoses,
     PROBE_MEMO, ProbeScene, fold_gate_light, gate_animated, gate_key_hasher, gate_probes,
-    light_candidates,
+    light_candidates, reached_probes,
 };
+use crate::probe_reach::ProbeReachScene;
 use crate::reporter::StageProgress;
 use crate::sh_bake::{self, ProbeGridLayout, ShBakeCtx, ShConfig};
 
@@ -29,10 +30,12 @@ use crate::sh_bake::{self, ProbeGridLayout, ShBakeCtx, ShConfig};
 /// family lays it out and traces it: before atlas preparation, on the
 /// pre-cut world. `None` when no mover is analysed.
 ///
-/// The memo is per analysed light. Its key holds what every light's probe
-/// gate reads (the whole static world the trace sees, the grid's probes and
-/// validity, the tracer epoch), then the light and each mover pose its
-/// influence reaches.
+/// The memo is per analysed light. Its key holds the gate and tracer epochs
+/// and the probe spacing, then what this light's probe gate reads: its reach
+/// (the triangles its segments can meet, by stable identity, never the whole
+/// world), the valid probes it reaches by world-lattice identity, the light
+/// and each mover pose its influence reaches. An edit outside its reach, a
+/// renumbering or a grid grown elsewhere keeps its entry.
 pub(super) fn probe_gate(
     poses: &MoverPoses,
     lights: &GateLights<'_>,
@@ -51,9 +54,8 @@ pub(super) fn probe_gate(
     let mut keys: Vec<(usize, CacheKey)> = Vec::new();
     if let Some(cache) = cache.filter(|_| !layout.is_empty()) {
         let memo = GateMemo::new(cache, PROBE_MEMO);
-        // Hashing the whole world is the dear part, so only a light that
-        // may meet a mover pays for it.
-        let mut prefix: Option<blake3::Hasher> = None;
+        let prefix = probe_key_prefix(&layout);
+        let reach = ProbeReachScene::new(sh_ctx.geometry, sh_ctx.primitives);
         let (mut probed, mut hits) = (0, 0);
         to_gate.clear();
         for gate_light in &lights.analysed {
@@ -61,9 +63,8 @@ pub(super) fn probe_gate(
             if candidates.is_empty() {
                 continue;
             }
-            let mut hasher = prefix
-                .get_or_insert_with(|| probe_key_prefix(sh_ctx, &layout))
-                .clone();
+            let mut hasher = prefix.clone();
+            fold_light_probe_reach(&mut hasher, gate_light.light, &reach, &layout);
             fold_gate_light(&mut hasher, gate_light.light, poses, &candidates);
             let key = memo.key(&hasher);
             probed += 1;
@@ -79,6 +80,10 @@ pub(super) fn probe_gate(
             }
         }
         memo.log_outcome(probed, hits);
+        tally.probe_memo = ProbeEntryTally {
+            hits,
+            misses: probed - hits,
+        };
     }
     let control = BakeControl::new(Arc::clone(governor), &StageProgress::indeterminate());
     let probes = gate_probes(
@@ -112,28 +117,35 @@ pub(super) fn probe_gate(
     Some(tally)
 }
 
-/// The gate epoch, the tracer epoch, the whole-map geometry the probe trace
-/// reads (the BVH is built from it), and the probe grid: positions and
-/// validity, which the geometry alone does not fix.
-fn probe_key_prefix(sh_ctx: &ShBakeCtx<'_>, layout: &ProbeGridLayout) -> blake3::Hasher {
+/// The gate epoch, the tracer epoch and the probe spacing: a probe's position
+/// is its lattice coordinate times the spacing.
+fn probe_key_prefix(layout: &ProbeGridLayout) -> blake3::Hasher {
     let mut hasher = gate_key_hasher();
     hasher.update(&crate::ray_traversal::TRACER_EPOCH.to_le_bytes());
-    hasher.update(&geometry_content_hash(sh_ctx.geometry));
-    for component in layout.origin.to_array() {
-        hasher.update(&component.to_bits().to_le_bytes());
-    }
-    for (count, size) in layout.dims.iter().zip(&layout.cell_size) {
-        hasher.update(&count.to_le_bytes());
+    for size in layout.cell_size {
         hasher.update(&size.to_bits().to_le_bytes());
     }
-    hasher.update(&(layout.probe_positions.len() as u64).to_le_bytes());
-    for position in &layout.probe_positions {
-        for component in position.to_array() {
-            hasher.update(&component.to_bits().to_le_bytes());
+    hasher
+}
+
+/// What `light`'s probe gate reads of the static world and the grid: its
+/// reach (every triangle its probe-to-emitter segments can meet, as
+/// occluders by stable identity, so a retexture keeps it) and the valid
+/// probes it reaches, by world-lattice coordinate.
+fn fold_light_probe_reach(
+    hasher: &mut blake3::Hasher,
+    light: &MapLight,
+    reach: &ProbeReachScene<'_>,
+    layout: &ProbeGridLayout,
+) {
+    hasher.update(&reach.light_reach(light, None));
+    let probes = reached_probes(light, layout);
+    hasher.update(&(probes.len() as u64).to_le_bytes());
+    for probe in probes {
+        for coordinate in probe.0 {
+            hasher.update(&coordinate.to_le_bytes());
         }
     }
-    hasher.update(&layout.validity);
-    hasher
 }
 
 /// The finished animated sections the animated gate reads, and the static

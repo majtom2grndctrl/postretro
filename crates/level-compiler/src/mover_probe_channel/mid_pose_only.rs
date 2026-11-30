@@ -112,6 +112,7 @@ mod tests {
                 // Mover 2: its only mid pose.
                 light(2, vec![entry(2, 3, &[&[255, 128, 255]])]),
             ],
+            ..MoverDirectBake::default()
         };
         let pairs = mid_pose_only_pairs(&bake, |_, light_index| 10 + light_index as usize);
         assert_eq!(pairs, [(1, 10), (2, 12)]);

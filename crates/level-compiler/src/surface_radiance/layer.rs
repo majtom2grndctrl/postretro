@@ -284,6 +284,13 @@ impl LayerKeys {
         }
     }
 
+    /// Every layer key's share: the patch and shading constants and the
+    /// tracer epoch, with no geometry. The mover memos' whole-world key
+    /// folds it beside its own stable-content geometry.
+    pub(crate) fn constants(&self) -> [u8; 32] {
+        self.constants
+    }
+
     /// The digest of what the gathered volume's key shares with the layers:
     /// the whole geometry, the bounce materials, the constants and epoch.
     pub(crate) fn shared_fingerprint(&self) -> [u8; 32] {

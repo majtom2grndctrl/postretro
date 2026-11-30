@@ -63,18 +63,26 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// A/B of the closet at low and high against the parent (377439e6a) differed
 /// in id 47 (static billboard scatter) and id 50 (the streamed SH bodies,
 /// which hold the seeded id-35/41/45/27 payloads) alone.
+/// Recaptured on `local-edit-warm-builds` for light seed axes read from the
+/// light's content, never its list position (ids 35, 41, 45, 47, 48 and id
+/// 57's direct q; id 27 already seeded so and keeps its bytes), and for the
+/// pose memo keyed on the whole world by stable content. The four build
+/// rows moved; no section A/B against the parent was run, so the seeded
+/// sections are the expected cause, not a measured one. The new pose keys
+/// name another first `high` pose, and serving that one from `low` moves no
+/// byte: the corrupt-high row equals the two-door `high` row again.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "6c0080bb58e9d977b343fc8b1c2c67faa60c134ec106d25c66de6a80073dd16b",
-        ("closet", "high") => "528d710539921422d068e94d08b71b16924f835d262c877058098aa9eddf1854",
+        ("closet", "low") => "8cdcc1e43c6e827df7ccfb5e20a6a12552609b8ef99810a4045c3662ee4c06c7",
+        ("closet", "high") => "0045346a8bb8ec23dbb327cac40e2d01e53fbe91a3aeb63f301a10768a1e7ca2",
         ("closet-two-doors", "low") => {
-            "e360f536aa512a18cda9cb819cf416e48b5dcd646cc845f7e20fdad4104b319e"
+            "098c05d7a89e6655f45c72096a957c001681927b5e96120ca8f11d395239a12b"
         }
         ("closet-two-doors", "high") => {
-            "9548800f27bbebe45f7d7687228ef7ffd61f6de6214ac761d01b075322a85c89"
+            "31a156113fc1a3885a33067e47372e84776c99993ed561f76c528aefdb31aa38"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "8f2a5aab168a104bbe049efb470334f2e3011f443be0690b9057623298e1e291"
+            "31a156113fc1a3885a33067e47372e84776c99993ed561f76c528aefdb31aa38"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

@@ -7,7 +7,7 @@ use postretro_level_format::probe_depth_tiles::PROBE_DEPTH_TILE_TEXELS;
 
 use super::pose_memo::PoseKind;
 use super::states::{ChangedProbe, MidPoseStates, MidState, PoseState, PoseStates};
-use crate::sh_bake::ProbeGridLayout;
+use crate::sh_bake::{ProbeGridLayout, ProbeLatticeCoord};
 
 const TERMINUS: u8 = 0;
 const MID: u8 = 1;
@@ -15,26 +15,33 @@ const STORED: u8 = 1;
 const BASE: u8 = 2;
 
 /// A kind byte (0 terminus, 1 mid pose), then two probe lists, each a `u32`
-/// count and its probes ascending by `u32` index. A terminus lists its
+/// count and its probes ascending, each named by its world-lattice
+/// coordinate (three little-endian `i32`s), never its index in `layout`,
+/// which a bounds change renumbers. A terminus lists its
 /// changed probes, each with an affected byte (0 or 1) and 108 little-endian
 /// halves, then the probes its rays met, each with 100 `[f16; 2]` texels. A
 /// mid pose lists its bounce probes, each with a state byte (1 stored, 2
 /// base) and, stored, 108 halves, then every domain probe's depth, each with
 /// a state byte and, stored, 100 texels.
-pub(crate) fn encode(state: &PoseState) -> Vec<u8> {
+pub(crate) fn encode(state: &PoseState, layout: &ProbeGridLayout) -> Vec<u8> {
     let mut out = Vec::new();
+    let put_probe = |out: &mut Vec<u8>, probe: u32| {
+        for c in layout.lattice_coord(probe as usize).0 {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+    };
     match state {
         PoseState::Terminus(states) => {
             out.push(TERMINUS);
             out.extend_from_slice(&(states.changed.len() as u32).to_le_bytes());
             for probe in &states.changed {
-                out.extend_from_slice(&probe.probe.to_le_bytes());
+                put_probe(&mut out, probe.probe);
                 out.push(u8::from(probe.affected));
                 put_halves(&mut out, &probe.tile);
             }
             out.extend_from_slice(&(states.depth.len() as u32).to_le_bytes());
             for (probe, tile) in &states.depth {
-                out.extend_from_slice(&probe.to_le_bytes());
+                put_probe(&mut out, *probe);
                 put_depth(&mut out, tile);
             }
         }
@@ -42,12 +49,12 @@ pub(crate) fn encode(state: &PoseState) -> Vec<u8> {
             out.push(MID);
             out.extend_from_slice(&(states.bounce.len() as u32).to_le_bytes());
             for (probe, state) in &states.bounce {
-                out.extend_from_slice(&probe.to_le_bytes());
+                put_probe(&mut out, *probe);
                 put_mid(&mut out, state, put_halves);
             }
             out.extend_from_slice(&(states.depth.len() as u32).to_le_bytes());
             for (probe, state) in &states.depth {
-                out.extend_from_slice(&probe.to_le_bytes());
+                put_probe(&mut out, *probe);
                 put_mid(&mut out, state, put_depth);
             }
         }
@@ -79,8 +86,9 @@ fn put_mid<T>(out: &mut Vec<u8>, state: &MidState<Vec<T>>, put: fn(&mut Vec<u8>,
     }
 }
 
-/// The states of a well-formed payload of `kind`: every probe a valid probe
-/// of `layout`, each list strictly ascending, every tile whole and no
+/// The states of a well-formed payload of `kind`, each probe resolved from
+/// its lattice coordinate to its index in `layout`: every probe a valid
+/// probe of `layout`, each list strictly ascending, every tile whole and no
 /// trailing bytes. A terminus's affected bytes are 0 or 1. A mid pose's
 /// state bytes are known, its bounce probes lie in `domain` (its near-field
 /// probes, ascending) and its depth lists exactly `domain`, as its bake
@@ -91,7 +99,7 @@ pub(crate) fn decode(
     layout: &ProbeGridLayout,
     domain: &[u32],
 ) -> Option<PoseState> {
-    let mut reader = Reader(bytes);
+    let mut reader = Reader { bytes, layout };
     let valid = |probe: u32| layout.validity.get(probe as usize).is_some_and(|&v| v != 0);
     let state = match (reader.u8()?, kind) {
         (TERMINUS, PoseKind::Terminus) => {
@@ -129,18 +137,21 @@ pub(crate) fn decode(
         }
         _ => return None,
     };
-    reader.0.is_empty().then_some(state)
+    reader.bytes.is_empty().then_some(state)
 }
 
-struct Reader<'b>(&'b [u8]);
+struct Reader<'b> {
+    bytes: &'b [u8],
+    layout: &'b ProbeGridLayout,
+}
 
 impl<'b> Reader<'b> {
     fn take(&mut self, len: usize) -> Option<&'b [u8]> {
-        if self.0.len() < len {
+        if self.bytes.len() < len {
             return None;
         }
-        let (head, rest) = self.0.split_at(len);
-        self.0 = rest;
+        let (head, rest) = self.bytes.split_at(len);
+        self.bytes = rest;
         Some(head)
     }
 
@@ -153,18 +164,28 @@ impl<'b> Reader<'b> {
             .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
-    /// A `u32` count, then that many items, each a probe index `admits`
-    /// takes, strictly ascending, followed by what `item` reads.
+    /// A probe's lattice coordinate, resolved to its index in the layout:
+    /// `None` outside the grid.
+    fn probe(&mut self) -> Option<u32> {
+        let mut coord = [0i32; 3];
+        for c in &mut coord {
+            *c = i32::from_le_bytes(self.take(4)?.try_into().ok()?);
+        }
+        u32::try_from(self.layout.probe_of(ProbeLatticeCoord(coord))?).ok()
+    }
+
+    /// A `u32` count, then that many items, each a probe `admits` takes,
+    /// strictly ascending by index, followed by what `item` reads.
     fn list<T>(
         &mut self,
         admits: &dyn Fn(u32) -> bool,
         mut item: impl FnMut(&mut Self, u32) -> Option<T>,
     ) -> Option<Vec<T>> {
         let count = self.u32()? as usize;
-        let mut items = Vec::with_capacity(count.min(self.0.len() / 4));
+        let mut items = Vec::with_capacity(count.min(self.bytes.len() / 12));
         let mut last = None;
         for _ in 0..count {
-            let probe = self.u32()?;
+            let probe = self.probe()?;
             if !admits(probe) || last.is_some_and(|last| last >= probe) {
                 return None;
             }
@@ -280,38 +301,43 @@ mod tests {
     fn a_pose_payload_round_trips_each_kind_and_refuses_malformed_ones() {
         let layout = layout();
         let decode = |bytes: &[u8], kind| decode(bytes, kind, &layout, &DOMAIN);
-        let terminus_bytes = encode(&terminus());
+        let terminus_bytes = encode(&terminus(), &layout);
         assert_eq!(
             decode(&terminus_bytes, PoseKind::Terminus),
             Some(terminus())
         );
         assert_eq!(decode(&terminus_bytes, PoseKind::Mid), None, "other kind");
-        let mid_bytes = encode(&mid());
+        let mid_bytes = encode(&mid(), &layout);
         assert_eq!(decode(&mid_bytes, PoseKind::Mid), Some(mid()));
         assert_eq!(decode(&mid_bytes, PoseKind::Terminus), None, "other kind");
 
-        // Kind, changed count, then probe 0's index and its affected byte.
-        let affected = 1 + 4 + 4;
+        // Kind, changed count, then probe 0's coordinate and its affected
+        // byte.
+        let affected = 1 + 4 + 12;
         assert_eq!(terminus_bytes[affected], 1);
         let mut unknown = terminus_bytes.clone();
         unknown[affected] = 2;
         assert_eq!(decode(&unknown, PoseKind::Terminus), None, "affected byte");
         let mut invalid = terminus_bytes.clone();
-        invalid[5..9].copy_from_slice(&2u32.to_le_bytes());
+        // Probe 2's coordinate: inside the grid, but not valid.
+        invalid[5..9].copy_from_slice(&2i32.to_le_bytes());
         assert_eq!(decode(&invalid, PoseKind::Terminus), None, "invalid probe");
         let mut torn = terminus_bytes;
         torn.pop();
         assert_eq!(decode(&torn, PoseKind::Terminus), None, "a torn tile");
 
-        // Kind, bounce count, then probe 1's index and its state byte.
-        let state = 1 + 4 + 4;
+        // Kind, bounce count, then probe 1's coordinate and its state byte.
+        let state = 1 + 4 + 12;
         assert_eq!(mid_bytes[state], STORED);
         let mut unknown = mid_bytes.clone();
         unknown[state] = 3;
         assert_eq!(decode(&unknown, PoseKind::Mid), None, "state byte");
         let mut outside = mid_bytes.clone();
-        outside[5..9].copy_from_slice(&0u32.to_le_bytes());
+        outside[5..9].copy_from_slice(&0i32.to_le_bytes());
         assert_eq!(decode(&outside, PoseKind::Mid), None, "outside its domain");
+        let mut off_grid = mid_bytes.clone();
+        off_grid[5..9].copy_from_slice(&9i32.to_le_bytes());
+        assert_eq!(decode(&off_grid, PoseKind::Mid), None, "outside the grid");
         assert_eq!(
             super::decode(&mid_bytes, PoseKind::Mid, &layout, &[0, 1, 3, 4]),
             None,

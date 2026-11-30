@@ -8,6 +8,7 @@ use super::cache::LightRows;
 use super::pose::{MoverPoses, Terminus};
 use super::probes::MoverProbes;
 use super::rows::{MoverTexels, mask_estimate};
+use crate::delta_sh_cache::ProbeEntryTally;
 use crate::partition::Aabb;
 
 /// A row's key. Field order is the report's order: `mover_id`, then
@@ -97,6 +98,10 @@ pub(crate) struct GateTally {
     /// a memo has none; they stay out of [`RowTally`] and the report, which
     /// must read the same warm and cold.
     differing_centres: BTreeMap<RowKey, Aabb>,
+    /// The probe tier's per-light memo outcome (`mover_light_probes`): lights
+    /// served or re-gated; none counted with no cache. Progress accounting
+    /// reads it (local-edit-warm-builds Task 12).
+    pub(crate) probe_memo: ProbeEntryTally,
 }
 
 impl GateTally {
@@ -198,6 +203,8 @@ impl GateTally {
 
     /// Fold every row of `other` in.
     pub(crate) fn merge(&mut self, other: &GateTally) {
+        self.probe_memo.hits += other.probe_memo.hits;
+        self.probe_memo.misses += other.probe_memo.misses;
         for (key, row) in &other.rows {
             self.rows.entry(*key).or_default().merge(row);
         }

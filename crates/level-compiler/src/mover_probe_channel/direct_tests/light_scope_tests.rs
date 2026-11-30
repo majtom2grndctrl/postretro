@@ -80,8 +80,16 @@ fn the_gated_set_names_bake_only_lights_by_static_baked_index_and_no_light_twice
     assert_eq!(
         names,
         [
-            (MoverLightNamespace::StaticLight, 0, 0),
-            (MoverLightNamespace::BakeOnlyStaticLight, 1, 1),
+            (
+                MoverLightNamespace::StaticLight,
+                0,
+                light_seed_axis(&lights[0])
+            ),
+            (
+                MoverLightNamespace::BakeOnlyStaticLight,
+                1,
+                light_seed_axis(&lights[1])
+            ),
         ]
     );
 }

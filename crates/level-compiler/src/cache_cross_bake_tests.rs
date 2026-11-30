@@ -223,9 +223,9 @@ struct DeltaSnapshot {
     indirect: DeltaShVolumesSection,
     direct: DirectShDeltaVolumesSection,
     animated_direct: AnimatedDirectShDeltaVolumesSection,
-    indirect_tally: crate::delta_sh_cache::DeltaShCacheTally,
-    direct_tally: crate::delta_sh_cache::DeltaShCacheTally,
-    animated_direct_tally: crate::delta_sh_cache::DeltaShCacheTally,
+    indirect_tally: crate::delta_sh_cache::ProbeEntryTally,
+    direct_tally: crate::delta_sh_cache::ProbeEntryTally,
+    animated_direct_tally: crate::delta_sh_cache::ProbeEntryTally,
     direct_stats: crate::direct_sh_bake::DirectDeltaBakeStats,
 }
 
@@ -345,9 +345,9 @@ fn bake_animated_delta_pair(
     cache: Option<&StageCache>,
 ) -> (
     DeltaShVolumesSection,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
     AnimatedDirectShDeltaVolumesSection,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
 ) {
     let (bvh, primitives, _) = build_bvh(geometry).expect("build paired delta test BVH");
     let tree = empty_tree();
@@ -409,7 +409,7 @@ fn bake_direct_delta_only(
         DirectShDeltaVolumesSection,
         crate::direct_sh_bake::DirectDeltaBakeStats,
     )>,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
 ) {
     let geometry = cube_geometry();
     let (bvh, primitives, _) = build_bvh(&geometry).expect("build direct-delta test BVH");
@@ -1127,7 +1127,7 @@ fn bake_deltas_empty_animated(
     cache: Option<&StageCache>,
 ) -> (
     Option<DeltaShVolumesSection>,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
 ) {
     let geometry = cube_geometry();
     let (bvh, primitives, _) = build_bvh(&geometry).expect("empty animated BVH");
@@ -1529,29 +1529,23 @@ fn five_stage_version_bumps_miss_then_hit() {
     let delta_keys = [(INDIRECT_DELTA_SH_STAGE_ID, INDIRECT_DELTA_SH_STAGE_VERSION)];
     for (stage_id, version) in delta_keys {
         let previous = delta_sh_entry_cache_key(&DeltaShEntryKeyInputs {
-            bounce_hash: None,
             stage_id,
             stage_version: version - 1,
-            geometry_hash: &[9; 32],
-            affinity_dims: [1, 1, 1],
-            cell: 0,
+            cell: [0; 3],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: 0,
             light: &key_light,
+            reach: &[9; 32],
             tracer_epoch: 0,
         });
         let current = delta_sh_entry_cache_key(&DeltaShEntryKeyInputs {
-            bounce_hash: None,
             stage_id,
             stage_version: version,
-            geometry_hash: &[9; 32],
-            affinity_dims: [1, 1, 1],
-            cell: 0,
+            cell: [0; 3],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: 0,
             light: &key_light,
+            reach: &[9; 32],
             tracer_epoch: 0,
         });
         cache.put(&previous, b"previous-format payload");
@@ -1612,12 +1606,12 @@ fn five_stage_version_bumps_miss_then_hit() {
 
 #[test]
 fn lighting_scale_cache_versions_pin_current_epochs() {
-    assert_eq!(DIRECT_SH_STAGE_VERSION, 7);
-    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 3);
-    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 3);
-    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 5);
-    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 4);
-    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 6);
+    assert_eq!(DIRECT_SH_STAGE_VERSION, 8);
+    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 4);
+    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 4);
+    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
+    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 5);
+    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
     assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 7);
 

@@ -2,10 +2,10 @@
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use super::*;
-use crate::bake_content_keys::{bounce_material_hash, geometry_content_hash};
 use crate::cache::{CacheKey, StageCache};
 use crate::delta_sh_bake::{INDIRECT_DELTA_SH_STAGE_ID, INDIRECT_DELTA_SH_STAGE_VERSION};
 use crate::delta_sh_cache::{DeltaShEntryKeyInputs, delta_sh_entry_cache_key};
+use crate::probe_reach::ProbeReachScene;
 use crate::ray_traversal::TRACER_EPOCH;
 use crate::surface_radiance::{
     DEFAULT_BOUNCE_FILL, LayerKeys, LayerPlan, test_layer_key, volume_key,
@@ -46,8 +46,6 @@ fn keys(
             .collect(),
         validity: vec![1; dims[0] as usize],
     };
-    let geometry_hash = geometry_content_hash(geometry);
-    let hash = bounce_material_hash(materials, geometry);
     let layer_keys = LayerKeys::new(geometry, materials, TRACER_EPOCH);
     let plan = LayerPlan::new(&[room.static_light()], &[1], &NO_EMBEDDED_EMITTERS);
     let mut keys = vec![
@@ -69,18 +67,16 @@ fn keys(
         .find(|light| light.animation.is_some())
         .unwrap();
     let unit = unit_radiance_light(animated);
+    let reach = ProbeReachScene::new(geometry, primitives).bounce_reach(&unit, materials);
     keys.extend((0..2).map(|cell| {
         delta_sh_entry_cache_key(&DeltaShEntryKeyInputs {
-            bounce_hash: hash.as_ref(),
             stage_id: INDIRECT_DELTA_SH_STAGE_ID,
             stage_version: delta_version,
-            geometry_hash: &geometry_hash,
-            affinity_dims: [2, 1, 1],
-            cell,
+            cell: [cell, 0, 0],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: indirect_light_axis(&unit),
             light: &unit,
+            reach: &reach,
             tracer_epoch: TRACER_EPOCH,
         })
     }));
@@ -155,7 +151,7 @@ fn saturation_and_mean_edits_rekey_every_entry_and_restoring_both_reuses_cache()
 }
 
 #[test]
-fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do_not() {
+fn every_bvh_texture_mean_in_reach_rekeys_but_unused_names_and_empty_faces_do_not() {
     let mut room = Room::new();
     room.pipeline.geometry.texture_names.names.extend([
         "bounce/mover_only".to_owned(),
@@ -186,7 +182,8 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
     assert!(!used.is_empty());
     // The layer key folds the albedo of each patch in the light's reach, so
     // a mean re-keys the layer exactly when some such patch takes it; the
-    // volume and delta keys fold every used mean.
+    // delta keys fold the albedo of each triangle in the animated light's
+    // reach the same way; the volume key folds every used mean.
     let patches = crate::surface_radiance::PatchSet::build(&room.pipeline.geometry);
     let lit: std::collections::BTreeSet<u32> = patches
         .patches()
@@ -194,6 +191,21 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
         .filter(|patch| light_reaches_point(room.static_light(), patch.centroid))
         .map(|patch| patch.texture_index)
         .collect();
+    let animated = room
+        .pipeline
+        .lights
+        .iter()
+        .find(|light| light.animation.is_some())
+        .unwrap();
+    let geometry = &room.pipeline.geometry;
+    let delta_lit: std::collections::BTreeSet<u32> =
+        ProbeReachScene::new(geometry, &room.pipeline.primitives)
+            .light_triangles(&unit_radiance_light(animated), None)
+            .iter()
+            .map(|triangle| {
+                geometry.geometry.faces[geometry.face_of_triangle(triangle.offset)].texture_index
+            })
+            .collect();
     for index in used {
         let name = &room.pipeline.geometry.texture_names.names[index as usize];
         let path = room.dir.path().join("textures").join(format!("{name}.png"));
@@ -205,7 +217,15 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
             lit.contains(&index),
             "{name}: the layer re-keys exactly when a patch in reach takes it"
         );
-        every_key_changes(&baseline[1..], &painted[1..]);
+        every_key_changes(&baseline[1..2], &painted[1..2]);
+        for (index_in_keys, (before, after)) in baseline[2..].iter().zip(&painted[2..]).enumerate()
+        {
+            assert_eq!(
+                before.as_filename() != after.as_filename(),
+                delta_lit.contains(&index),
+                "{name}: delta entry {index_in_keys} re-keys exactly when a triangle in reach takes it"
+            );
+        }
         std::fs::write(path, original_png).unwrap();
         assert_eq!(
             filenames(&baseline),
@@ -251,10 +271,12 @@ fn every_bvh_texture_mean_rekeys_both_stages_but_unused_names_and_empty_faces_do
         Some(&room.materials(0.5)),
         INDIRECT_DELTA_SH_STAGE_VERSION,
     );
-    // With no static face there is no patch to read the saturation, so the
-    // layer key keeps; the volume and delta keys fold it directly.
+    // With no static face there is no patch or reach triangle to read the
+    // saturation, so the layer and delta keys keep; the volume key folds it
+    // directly.
     assert_eq!(edited[0].as_filename(), saturated[0].as_filename());
-    every_key_changes(&edited[1..], &saturated[1..]);
+    every_key_changes(&edited[1..2], &saturated[1..2]);
+    assert_eq!(filenames(&edited[2..]), filenames(&saturated[2..]));
 }
 
 #[test]

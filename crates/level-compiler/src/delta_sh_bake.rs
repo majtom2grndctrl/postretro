@@ -22,10 +22,11 @@
 // The runtime compose pass reads one per-cell light list per workgroup and adds
 // `delta × authored_radiance × curve_modulation(t)` to the base irradiance atlas.
 //
-// Sub-blocks are COINCIDENT with base SH probes 1:1: the base-probe global coords
+// Sub-blocks are COINCIDENT with base SH probes 1:1: the base-probe grid coords
 // of in-cell probe `local` in cell `(cx,cy,cz)` are `(cx*4+lx, cy*4+ly, cz*4+lz)`
-// and its world position is `base_origin + global_coords * base_spacing` — the
-// same origin/spacing the base SH grid uses (`probe_grid_layout`).
+// past the grid's first lattice coordinate, and its world position is that
+// lattice coordinate's — the same lattice the base SH grid uses
+// (`probe_grid_layout`).
 //
 // Index-space contract: `affinity_lights[i]` and
 // `animation_descriptor_indices[affinity_lights[i]]` both index
@@ -52,17 +53,19 @@ use crate::affinity_grid::{
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
 use crate::delta_sh_cache::{
-    DeltaShCacheInputs, DeltaShCacheTally, bake_or_load_delta_subblocks, encoded_key_light,
+    DeltaShCacheInputs, ProbeEntryTally, bake_or_load_delta_subblocks, encoded_key_light,
 };
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::map_data::{LightType, MapLight};
 use crate::partition::BspTree;
 use crate::portals::Portal;
+use crate::probe_reach::ProbeReachScene;
 use crate::sh_bake::{
-    BounceVisibility, RaytracingCtx, bake_probe_indirect_rgb, pack_octahedral_irradiance_tile,
-    probe_is_valid_pub, probe_lattice,
+    BounceVisibility, ProbeLattice, ProbeLatticeCoord, RaytracingCtx, bake_probe_indirect_rgb,
+    pack_octahedral_irradiance_tile, probe_is_valid_pub, probe_lattice,
 };
+use rayon::prelude::*;
 
 // The compiler-side affinity factor (cell geometry) and the format-side
 // factor (written into the section, validated by the loader) must agree, or
@@ -90,7 +93,10 @@ pub(crate) const INDIRECT_DELTA_SH_STAGE_ID: &str = "indirect_delta_sh_subblock"
 /// v5: indirect bounce reads keyed, per-texture diffuse means.
 /// v6: the base grid anchors to the world lattice; the key's geometry hash
 /// fixes the origin, so the same geometry now bakes at other positions.
-pub(crate) const INDIRECT_DELTA_SH_STAGE_VERSION: u32 = 6;
+/// v7: the key folds the light's reach geometry with its bounce albedo and
+/// the cell's world-lattice identity, never the whole world or grid; probes
+/// seed from their lattice coordinate.
+pub(crate) const INDIRECT_DELTA_SH_STAGE_VERSION: u32 = 7;
 
 /// Inputs for the delta SH bake. Mirrors `sh_bake::ShBakeCtx` (same BVH,
 /// same geometry, same BSP tree) plus the animated-light envelope and the
@@ -137,7 +143,7 @@ pub(crate) fn bake_delta_sh_volumes_controlled_with_tally(
     config: &crate::sh_bake::ShConfig,
     cache: Option<&StageCache>,
     control: &BakeControl,
-) -> (Option<DeltaShVolumesSection>, DeltaShCacheTally) {
+) -> (Option<DeltaShVolumesSection>, ProbeEntryTally) {
     bake_delta_sh_volumes_with_visibility(
         inputs,
         config,
@@ -156,27 +162,25 @@ pub(crate) fn bake_delta_sh_volumes_with_visibility(
     cache: Option<&StageCache>,
     control: &BakeControl,
     visibility: BounceVisibility,
-) -> (Option<DeltaShVolumesSection>, DeltaShCacheTally) {
+) -> (Option<DeltaShVolumesSection>, ProbeEntryTally) {
     debug_assert!(
         cache.is_none() || visibility == BounceVisibility::OneSample,
         "only the one-sample bounce may bake through the cache"
     );
     if inputs.animated_lights.is_empty() {
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
     if inputs.geometry.geometry.vertices.is_empty() {
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
     let probe_spacing = config.probe_spacing;
     let animated_light_count = inputs.animated_lights.len();
 
-    // Base SH grid origin/spacing — these MUST match `probe_grid_layout` so the
-    // affinity cells (and thus the baked sub-blocks) land on real base probes.
-    // The origin is a world-lattice point, so `origin + n × spacing` below is
-    // the base probe's own exact position.
-    let base_origin = probe_lattice(inputs.geometry, probe_spacing)
-        .expect("the geometry was checked non-empty above")
-        .origin();
+    // The base SH grid's span of the world lattice — it MUST match
+    // `probe_grid_layout` so the affinity cells (and thus the baked
+    // sub-blocks) land on real base probes, each at its lattice position.
+    let lattice = probe_lattice(inputs.geometry, probe_spacing)
+        .expect("the geometry was checked non-empty above");
 
     // Affinity decomposition: per-light affinity-cell lists + grid dims. Shares
     // the same world AABB / spacing as the base grid (the `geometry_vertices`
@@ -217,43 +221,46 @@ pub(crate) fn bake_delta_sh_volumes_with_visibility(
     }
 
     // --- Per-light logging (AC #2): emitted-cell vs full-AABB probe counts.
-    log_per_light_culling(
-        inputs,
-        &decomposition.per_light_cells,
-        base_origin,
-        probe_spacing,
-    );
+    log_per_light_culling(inputs, &decomposition.per_light_cells, probe_spacing);
 
     // --- Sub-blocks: one dense 64-probe block per CSR entry, index-parallel to
     // `affinity_lights`. The shared cache holds this raw pre-drop payload, so
     // every downstream delta pass remains identical for hit and miss paths.
     let entries = inputs.animated_lights.entries();
     let csr_cells = csr_entry_cells(&affinity_offsets);
-    let valid_probe_masks = valid_probe_masks(inputs, affinity_dims, base_origin, probe_spacing);
+    let valid_probe_masks = valid_probe_masks(inputs, affinity_dims, &lattice);
     let keyed_lights: Vec<MapLight> = entries
         .iter()
         .map(|entry| unit_radiance_light(entry.light))
         .collect();
+    // Indirect soft-visibility is seeded from each probe's lattice
+    // coordinate and each light's content axis, both folded in the entry key
+    // (the cell's world identity and the unit light).
     let light_axes: Vec<u64> = keyed_lights.iter().map(indirect_light_axis).collect();
-    // Indirect soft-visibility is seeded from stable cell/probe coordinates and
-    // each light's content axis, all already folded in the entry key. Unlike the
-    // two direct-delta bakes it has no light-global seed axis to add.
-    let light_seed_axes = vec![0; keyed_lights.len()];
-    let bounce_hash = cache.and_then(|_| {
-        crate::bake_content_keys::bounce_material_hash(inputs.bounce_materials, inputs.geometry)
-    });
+    // Each light's reach with the bounce albedo its gather hits read; only a
+    // cached bake reads the keys.
+    let light_reaches: Vec<[u8; 32]> = match cache {
+        Some(_) => {
+            let scene = ProbeReachScene::new(inputs.geometry, inputs.primitives);
+            keyed_lights
+                .par_iter()
+                .map(|light| scene.bounce_reach(light, inputs.bounce_materials))
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let factor = AFFINITY_FACTOR as i32;
     let cached_subblocks = bake_or_load_delta_subblocks(
         &DeltaShCacheInputs {
-            bounce_hash: bounce_hash.as_ref(),
             stage_id: INDIRECT_DELTA_SH_STAGE_ID,
             stage_version: INDIRECT_DELTA_SH_STAGE_VERSION,
-            geometry_hash: crate::bake_content_keys::geometry_content_hash(inputs.geometry),
+            first_cell: lattice.min_coord().map(|c| c.div_euclid(factor)),
             affinity_dims,
             affinity_lights: &affinity_lights,
             csr_entry_cells: &csr_cells,
             valid_probe_masks: &valid_probe_masks,
             probe_spacing,
-            light_seed_axes: &light_seed_axes,
+            light_reaches: &light_reaches,
             expected_subblock_f16_len: PROBES_PER_CELL * DEFAULT_DELTA_PROBE_F16_STRIDE,
             tracer_epoch: crate::ray_traversal::TRACER_EPOCH,
         },
@@ -267,8 +274,7 @@ pub(crate) fn bake_delta_sh_volumes_with_visibility(
                 light_axes[light_index as usize],
                 cell,
                 affinity_dims,
-                base_origin,
-                probe_spacing,
+                &lattice,
                 visibility,
             )
         },
@@ -332,15 +338,13 @@ pub fn log_stats(section: &DeltaShVolumesSection) {
 /// uses the affinity-cell centroid rather than per-probe portal tests.
 // Each argument is a distinct input to the sub-block: the bake context, the
 // keyed light and its seed axis, the cell and grid frame, and the bounce mode.
-#[allow(clippy::too_many_arguments)]
 fn bake_subblock(
     inputs: &DeltaBakeInputs<'_>,
     unit_light: &MapLight,
     light_axis: u64,
     cell: u32,
     affinity_dims: [u32; 3],
-    base_origin: DVec3,
-    base_spacing: f32,
+    lattice: &ProbeLattice,
     visibility: BounceVisibility,
 ) -> Vec<u16> {
     let (light_min, light_max) = light_aabb(unit_light, world_aabb_for_directional(inputs));
@@ -356,10 +360,10 @@ fn bake_subblock(
     for local in 0..PROBES_PER_CELL {
         // In-cell local coords, x-fastest: local = lx + ly*4 + lz*16. Matches the
         // compose shader's `local_invocation_index` for @workgroup_size(4,4,4).
-        // Base-probe global coords, then world position (coincident with the
-        // base SH probe at the same global coords). This shared helper is also
-        // what derives the cache key's per-cell validity mask.
-        let pos_d = delta_probe_position(cell, local, affinity_dims, base_origin, base_spacing);
+        // The base probe's lattice coordinate, then its world position
+        // (coincident with the base SH probe there). This shared helper is
+        // also what derives the cache key's per-cell validity mask.
+        let (coord, pos_d) = delta_probe(cell, local, affinity_dims, lattice);
 
         // Per-probe AABB clip + solid/exterior validity gate. Out-of-region probes
         // inside an included cell stay zero (their slot is already zero-filled).
@@ -374,16 +378,16 @@ fn bake_subblock(
         // Indirect-only: the same bounce math as the base bake. The animated
         // light's DIRECT contribution lives in `lm_anim` (occlusion-tested),
         // so baking it here too would double-count. Delta irradiance is indirect-only.
-        // Stable per-probe index for the soft-visibility seed: the affinity cell
-        // plus the in-cell local slot uniquely (and deterministically) identify
-        // this delta probe across separate processes — no RNG, no hash order.
-        // Base-vs-delta numeric collisions are harmless: each bake writes a
-        // separate PRL section (DeltaShVolumes vs OctahedralShVolume) and the
-        // two are never combined — a shared seed just reuses the same lattice
-        // rotation, never mixing values between the bakes.
-        let probe_index = cell as u64 * PROBES_PER_CELL as u64 + local as u64;
-        let indirect =
-            bake_probe_indirect_rgb(&ctx, pos, unit_light, light_axis, probe_index, visibility);
+        // The probe's soft-visibility seed reads its lattice identity, so a
+        // grid that grows or shifts moves no probe's noise.
+        let indirect = bake_probe_indirect_rgb(
+            &ctx,
+            pos,
+            unit_light,
+            light_axis,
+            coord.seed_index(),
+            visibility,
+        );
         let tile = pack_octahedral_irradiance_tile(
             &indirect,
             true,
@@ -427,20 +431,18 @@ pub(crate) fn unit_radiance_light(light: &MapLight) -> MapLight {
 
 /// Per-cell validity for cache keys. This mirrors the precise `pos_d` and
 /// `probe_is_valid_pub` gate in `bake_subblock`; BSP/exterior changes are not
-/// represented by the render-geometry content hash alone.
+/// represented by the reach geometry alone.
 fn valid_probe_masks(
     inputs: &DeltaBakeInputs<'_>,
     affinity_dims: [u32; 3],
-    base_origin: DVec3,
-    base_spacing: f32,
+    lattice: &ProbeLattice,
 ) -> Vec<u64> {
     let affinity_cell_count = affinity_dims[0] * affinity_dims[1] * affinity_dims[2];
     (0..affinity_cell_count)
         .map(|cell| {
             let mut mask = 0u64;
             for local in 0..PROBES_PER_CELL {
-                let pos_d =
-                    delta_probe_position(cell, local, affinity_dims, base_origin, base_spacing);
+                let (_, pos_d) = delta_probe(cell, local, affinity_dims, lattice);
                 if probe_is_valid_pub(inputs.tree, inputs.exterior_leaves, pos_d) {
                     mask |= 1u64 << local;
                 }
@@ -450,28 +452,30 @@ fn valid_probe_masks(
         .collect()
 }
 
-fn delta_probe_position(
+/// Slot `local` (x fastest) of affinity cell `cell`: its base probe's
+/// lattice coordinate and world position.
+fn delta_probe(
     cell: u32,
     local: usize,
     affinity_dims: [u32; 3],
-    base_origin: DVec3,
-    base_spacing: f32,
-) -> DVec3 {
-    let nx = affinity_dims[0];
-    let ny = affinity_dims[1];
-    let cell_x = cell % nx;
-    let cell_y = (cell / nx) % ny;
-    let cell_z = cell / (nx * ny);
-    let lx = (local % AFFINITY_FACTOR as usize) as u32;
-    let ly = ((local / AFFINITY_FACTOR as usize) % AFFINITY_FACTOR as usize) as u32;
-    let lz = (local / (AFFINITY_FACTOR as usize * AFFINITY_FACTOR as usize)) as u32;
-    let spacing = base_spacing as f64;
-
-    DVec3::new(
-        base_origin.x + (cell_x * AFFINITY_FACTOR + lx) as f64 * spacing,
-        base_origin.y + (cell_y * AFFINITY_FACTOR + ly) as f64 * spacing,
-        base_origin.z + (cell_z * AFFINITY_FACTOR + lz) as f64 * spacing,
-    )
+    lattice: &ProbeLattice,
+) -> (ProbeLatticeCoord, DVec3) {
+    let factor = AFFINITY_FACTOR as usize;
+    let cell = [
+        cell % affinity_dims[0],
+        cell / affinity_dims[0] % affinity_dims[1],
+        cell / (affinity_dims[0] * affinity_dims[1]),
+    ];
+    let slot = [
+        local % factor,
+        local / factor % factor,
+        local / (factor * factor),
+    ];
+    let min = lattice.min_coord();
+    let coord = ProbeLatticeCoord(std::array::from_fn(|axis| {
+        min[axis] + (cell[axis] * AFFINITY_FACTOR) as i32 + slot[axis] as i32
+    }));
+    (coord, lattice.position_of(coord))
 }
 
 // ---------------------------------------------------------------------------
@@ -480,7 +484,6 @@ fn delta_probe_position(
 fn log_per_light_culling(
     inputs: &DeltaBakeInputs<'_>,
     per_light_cells: &[Vec<u32>],
-    base_origin: DVec3,
     base_spacing: f32,
 ) {
     let world = world_aabb_for_directional(inputs);
@@ -493,7 +496,6 @@ fn log_per_light_culling(
     {
         let emitted_probes = cells.len() * PROBES_PER_CELL;
         let full_aabb_probes = full_aabb_probe_count(entry.light, world, base_spacing);
-        let _ = base_origin;
         log::info!(
             "[Compiler]   delta light {i}: {emitted_probes} emitted probes ({} cells) vs {full_aabb_probes} full-AABB probes",
             cells.len(),

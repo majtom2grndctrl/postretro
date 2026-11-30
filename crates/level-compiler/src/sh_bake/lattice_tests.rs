@@ -391,3 +391,53 @@ fn validity_diff_over_grown_bounds_names_only_the_new_probes() {
         ValidityDiff::default()
     );
 }
+
+// Every probe-point bake seeds a probe from its identity: a grid grown on
+// every low side shifts every linear index and moves no probe's seed, and
+// each seed is the coordinate's own ([`ProbeLatticeCoord::seed_index`]).
+#[test]
+fn probe_seeds_read_the_lattice_coordinate_and_survive_bounds_growth() {
+    let before = layout(&room_plus(&[]));
+    let after = layout(&room_plus(&[sliver([-3.71, -2.05, -4.4])]));
+    let mut shifted = 0;
+    for probe in 0..before.total_probes() {
+        let coord = before.lattice_coord(probe);
+        let seed = before.probe_seed(probe);
+        assert_eq!(seed, coord.seed_index(), "probe {coord:?}");
+        let moved = after.probe_of(coord).expect("growth keeps every probe");
+        assert_eq!(
+            after.probe_seed(moved),
+            seed,
+            "probe {coord:?}'s seed moved"
+        );
+        shifted += usize::from(moved != probe);
+    }
+    assert!(
+        shifted == before.total_probes(),
+        "the growth must shift every linear index to prove anything"
+    );
+    let seeds: HashSet<u64> = (0..after.total_probes())
+        .map(|probe| after.probe_seed(probe))
+        .collect();
+    assert_eq!(seeds.len(), after.total_probes(), "seeds are distinct");
+}
+
+#[test]
+fn seed_indices_are_distinct_across_signs_and_axes() {
+    let coords = [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+        [-1, 0, 0],
+        [0, -1, 0],
+        [0, 0, -1],
+        [-1, -1, -1],
+        [(1 << 20) - 1, -(1 << 20), 7],
+    ];
+    let seeds: HashSet<u64> = coords
+        .iter()
+        .map(|&c| ProbeLatticeCoord(c).seed_index())
+        .collect();
+    assert_eq!(seeds.len(), coords.len());
+}

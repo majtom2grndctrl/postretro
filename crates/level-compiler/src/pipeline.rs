@@ -703,6 +703,9 @@ fn run_after_parsing(
     let delta_sh_progress = StageProgress::indeterminate();
     reporter.declare_progress(StageId::DeltaShBake, delta_sh_progress.clone());
     let delta_sh_control = BakeControl::new(Arc::clone(&governor), &delta_sh_progress);
+    // Per-entry cache outcomes of the probe-point stages, for progress
+    // accounting (Task 12's counter) and the build's one summary line.
+    let mut probe_point_counts = crate::delta_sh_cache::ProbePointCacheCounts::default();
     let delta_sh_volumes_section = {
         let inputs = delta_sh_bake::DeltaBakeInputs {
             bounce_materials: Some(&material_stage.bounce_materials),
@@ -714,12 +717,14 @@ fn run_after_parsing(
             portals: &runtime.portals,
             animated_lights: &animated_baked_lights,
         };
-        delta_sh_bake::bake_delta_sh_volumes_controlled(
+        let (section, tally) = delta_sh_bake::bake_delta_sh_volumes_controlled_with_tally(
             &inputs,
             &sh_config,
             stage_cache.as_ref(),
             &delta_sh_control,
-        )
+        );
+        probe_point_counts.indirect_delta = tally;
+        section
     };
     #[cfg(test)]
     windows.delta("id-27 section", delta_sh_volumes_section.as_ref());
@@ -784,15 +789,16 @@ fn run_after_parsing(
             embedded_emitters: &static_embedded_emitters,
         };
         // Warm path passes the shared `StageCache`; cold (`--no-cache`/`--release`)
-        // passes `None`. The direct bake uses a strict whole-section cache key with
-        // the provably-zero light-reach cull in both modes — output is
-        // byte-identical regardless of path.
-        let raw = direct_sh_bake::bake_direct_sh_volume_cached_controlled(
+        // passes `None`. The direct bake caches each light's terms over its
+        // reach with the provably-zero light-reach cull in both modes — output
+        // is byte-identical regardless of path.
+        let (raw, tally) = direct_sh_bake::bake_direct_sh_volume_with_tally(
             &inputs,
             &sh_config,
             stage_cache.as_ref(),
             &direct_sh_control,
         );
+        probe_point_counts.direct_volume = tally;
         if args.verbose {
             direct_sh_bake::log_cull_savings(&inputs, &sh_config);
         }
@@ -835,12 +841,15 @@ fn run_after_parsing(
             mutable_descriptors: &script_mutable_descriptor_slots,
             embedded_emitters: &animated_embedded_emitters,
         };
-        animated_direct_sh_bake::bake_animated_direct_sh_delta_volumes_controlled(
-            &inputs,
-            &sh_config,
-            stage_cache.as_ref(),
-            &animated_direct_sh_control,
-        )
+        let (section, tally) =
+            animated_direct_sh_bake::bake_animated_direct_sh_delta_volumes_controlled_with_tally(
+                &inputs,
+                &sh_config,
+                stage_cache.as_ref(),
+                &animated_direct_sh_control,
+            );
+        probe_point_counts.animated_direct_delta = tally;
+        section
     };
     #[cfg(test)]
     windows.animated_delta(
@@ -903,14 +912,17 @@ fn run_after_parsing(
                     portals: &runtime.portals,
                     embedded_emitters: &static_embedded_emitters,
                 };
-                direct_sh_bake::bake_direct_sh_delta_volumes_controlled(
-                    &inputs,
-                    &sh_config,
-                    &alpha_lights_ns,
-                    section,
-                    stage_cache.as_ref(),
-                    &direct_sh_delta_control,
-                )
+                let (section, tally) =
+                    direct_sh_bake::bake_direct_sh_delta_volumes_controlled_with_tally(
+                        &inputs,
+                        &sh_config,
+                        &alpha_lights_ns,
+                        section,
+                        stage_cache.as_ref(),
+                        &direct_sh_delta_control,
+                    );
+                probe_point_counts.direct_delta = tally;
+                section
             });
     match raw_direct_sh_delta_volumes_section.as_ref() {
         Some((section, _)) => ensure_bake_csr_matches_plan(
@@ -1315,7 +1327,7 @@ fn run_after_parsing(
     let scatter_control = BakeControl::new(Arc::clone(&governor), &StageProgress::indeterminate());
     let mut billboard_direct_scatter_volume_section = animated_scatter_layout_fits_pack_cap
         .then(|| {
-            billboard_direct_scatter_bake::bake_billboard_direct_scatter_volume_cached_controlled(
+            billboard_direct_scatter_bake::bake_billboard_direct_scatter_volume_with_tally(
                 &scatter_inputs,
                 &sh_config,
                 delta_sections
@@ -1331,21 +1343,32 @@ fn run_after_parsing(
                 &scatter_control,
             )
         })
-        .flatten();
+        .flatten()
+        .map(|(section, tally)| {
+            probe_point_counts.scatter = tally;
+            section
+        });
     let animated_scatter_control =
         BakeControl::new(Arc::clone(&governor), &StageProgress::indeterminate());
     let animated_billboard_direct_scatter_delta_volumes_section =
         billboard_direct_scatter_volume_section.as_ref().and_then(|_| {
             delta_sections.animated_direct.as_ref().and_then(|direct_deltas| {
-                billboard_direct_scatter_bake::bake_animated_billboard_direct_scatter_delta_volumes_cached_controlled(
+                billboard_direct_scatter_bake::bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
                     &scatter_inputs,
                     &sh_config,
                     direct_deltas,
                     stage_cache.as_ref(),
                     &animated_scatter_control,
                 )
+                .map(|(section, tally)| {
+                    probe_point_counts.animated_scatter = tally;
+                    section
+                })
             })
         });
+    if stage_cache.is_some() {
+        probe_point_counts.log();
+    }
     if billboard_direct_scatter_volume_section.is_some()
         && delta_sections.animated_direct.is_some()
         && animated_billboard_direct_scatter_delta_volumes_section.is_none()

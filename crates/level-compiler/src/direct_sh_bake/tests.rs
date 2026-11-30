@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bvh_build::build_bvh;
-use crate::delta_sh_cache::DeltaShCacheTally;
+use crate::delta_sh_cache::ProbeEntryTally;
 use crate::geometry::{FaceIndexRange, GeometryResult};
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::map_data::{FalloffModel, LightAnimation, LightType, ShadowType};
@@ -870,7 +870,7 @@ fn direct_sh_delta_all_culled_publishes_zero_progress() {
     );
     assert_eq!(progress.total(), Some(0));
     assert_eq!(progress.completed(), 0);
-    assert_eq!(tally, DeltaShCacheTally::default());
+    assert_eq!(tally, ProbeEntryTally::default());
 }
 
 #[test]
@@ -1441,8 +1441,10 @@ fn direct_sh_padded_physical_sample_matches_logical_reconstruction() {
     );
 }
 
-/// AC 10: mutating a keyed input (here, `probe_spacing`) changes the
-/// `DirectCacheKey`, causing a cache miss and producing a different bake.
+/// AC 10: mutating a keyed input (here, `probe_spacing`) re-keys every
+/// light's entry: a build at the new spacing over the same cache misses
+/// every entry and bakes different bytes. (The tracer epoch's fold is the
+/// shared memo's: `probe_light_memo` tests.)
 #[test]
 fn direct_sh_cache_key_changes_when_keyed_input_mutates() {
     let geo = floor_and_walls_geometry();
@@ -1475,109 +1477,24 @@ fn direct_sh_cache_key_changes_when_keyed_input_mutates() {
 
     let config_a = ShConfig { probe_spacing: 1.0 };
     let config_b = ShConfig { probe_spacing: 0.5 };
+    let dir = tempfile::tempdir().expect("cache dir");
+    let cache = StageCache::new(dir.path()).expect("cache dir");
+    let control = BakeControl::unrestricted();
 
-    // Compute keys for both configs; they must differ.
-    let static_refs = static_light_refs(&sh_ctx);
-    let (direct_lights, global_indices) = static_direct_lights(&static_refs);
-    let geom_hash = geometry_content_hash(inputs.sh_ctx.geometry);
+    let (bake_a, _) = bake_direct_sh_volume_with_tally(&inputs, &config_a, Some(&cache), &control);
+    let (bake_b, tally_b) =
+        bake_direct_sh_volume_with_tally(&inputs, &config_b, Some(&cache), &control);
 
-    let layout_a = probe_grid_layout(inputs.sh_ctx, &config_a);
-    let key_a = direct_cache_key(
-        &inputs,
-        &layout_a,
-        &direct_lights,
-        &global_indices,
-        config_a.probe_spacing,
-        &geom_hash,
-        crate::ray_traversal::TRACER_EPOCH,
+    assert_eq!(
+        tally_b.hits, 0,
+        "mutating probe_spacing must re-key every light's entry"
     );
-
-    let layout_b = probe_grid_layout(inputs.sh_ctx, &config_b);
-    let key_b = direct_cache_key(
-        &inputs,
-        &layout_b,
-        &direct_lights,
-        &global_indices,
-        config_b.probe_spacing,
-        &geom_hash,
-        crate::ray_traversal::TRACER_EPOCH,
-    );
-
+    assert!(tally_b.misses > 0);
     assert_ne!(
-        key_a.as_filename(),
-        key_b.as_filename(),
-        "mutating probe_spacing must produce a different DirectCacheKey (miss)",
-    );
-
-    // Warm the cache with config_a, then bake with config_b using the same
-    // cache: it must be a miss (different key) and produce different bytes.
-    let dir = std::env::temp_dir().join(format!(
-        "postretro_direct_sh_cache_miss_test_{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    let cache = StageCache::new(&dir).expect("cache dir");
-
-    let bake_a = bake_direct_sh_volume_cached(&inputs, &config_a, Some(&cache)).to_bytes();
-    let bake_b = bake_direct_sh_volume_cached(&inputs, &config_b, Some(&cache)).to_bytes();
-
-    assert_ne!(
-        bake_a, bake_b,
+        bake_a.to_bytes(),
+        bake_b.to_bytes(),
         "mutated probe_spacing must produce a different bake result (cache miss path)",
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn direct_sh_volume_key_changes_with_tracer_epoch() {
-    let geo = floor_and_walls_geometry();
-    let (bvh, prims, _) = build_bvh(&geo).unwrap();
-    let tree = tree_all_empty();
-    let exterior: HashSet<usize> = HashSet::new();
-    let lights = vec![static_point_light(
-        DVec3::new(2.0, 1.5, 2.0),
-        8.0,
-        [1.0, 0.8, 0.6],
-    )];
-    let static_lights = StaticBakedLights::from_lights(&lights);
-    let animated_lights = AnimatedBakedLights::from_lights(&lights);
-    let sh_ctx = ShBakeCtx {
-        bounce_materials: None,
-        bvh: &bvh,
-        primitives: &prims,
-        geometry: &geo,
-        tree: &tree,
-        exterior_leaves: &exterior,
-        static_lights: &static_lights,
-        animated_lights: &animated_lights,
-        total_light_count: lights.len(),
-    };
-    let inputs = DirectBakeInputs {
-        sh_ctx: &sh_ctx,
-        portals: &[],
-        embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
-    };
-    let config = ShConfig { probe_spacing: 1.0 };
-    let layout = probe_grid_layout(inputs.sh_ctx, &config);
-    let static_refs = static_light_refs(&sh_ctx);
-    let (direct_lights, global_indices) = static_direct_lights(&static_refs);
-    let geom_hash = geometry_content_hash(inputs.sh_ctx.geometry);
-    let key = |tracer_epoch| {
-        direct_cache_key(
-            &inputs,
-            &layout,
-            &direct_lights,
-            &global_indices,
-            config.probe_spacing,
-            &geom_hash,
-            tracer_epoch,
-        )
-        .as_filename()
-    };
-
-    let epoch = crate::ray_traversal::TRACER_EPOCH;
-    assert_ne!(key(epoch), key(epoch + 1));
 }
 
 /// Cache round-trip: a second build with a warm cache reproduces the first

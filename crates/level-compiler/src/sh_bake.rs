@@ -37,7 +37,7 @@ pub(crate) use probe::bake_probe;
 pub(crate) use probe::probe_direct_joint_visibility;
 pub(crate) use probe::{
     bake_probe_direct_rgb, bake_probe_direct_rgb_posed, bake_probe_indirect_rgb,
-    bake_probe_with_source, probe_gather_directions,
+    bake_probe_with_source, probe_direct_light_term, probe_direct_sh, probe_gather_directions,
 };
 pub use section::log_stats;
 #[cfg(test)]

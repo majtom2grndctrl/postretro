@@ -62,6 +62,12 @@ pub(crate) fn influence_box_f32(
     footprint_radius: f32,
 ) -> ([f32; 3], [f32; 3]) {
     let (min, max) = layer_influence_aabb(light, world_aabb, footprint_radius);
+    outward_f32_box(min, max)
+}
+
+/// `[min, max]` rounded outward to `f32`, so the `f32` box holds the `f64`
+/// one.
+pub(crate) fn outward_f32_box(min: DVec3, max: DVec3) -> ([f32; 3], [f32; 3]) {
     let down = |c: f64| {
         let n = c as f32;
         if f64::from(n) > c { n.next_down() } else { n }

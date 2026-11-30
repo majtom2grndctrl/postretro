@@ -250,12 +250,18 @@ fn a_plain_bake_brackets_itself_and_leaves_its_output_unchanged() {
         summary.payload["output"].as_str(),
         Some(output.to_string_lossy().as_ref())
     );
-    // Every Build Summary row on stdout carries the event's duration.
+    // Every Build Summary row on stdout carries the event's duration, its
+    // label padded to the widest label (at least 15).
     let stdout = String::from_utf8_lossy(&on.stdout);
-    for row in summary.payload["timings"].as_array().unwrap() {
+    let rows = summary.payload["timings"].as_array().unwrap();
+    let column = rows
+        .iter()
+        .map(|row| row["name"].as_str().unwrap().chars().count())
+        .fold(15, usize::max);
+    for row in rows {
         let name = row["name"].as_str().unwrap();
         let seconds = row["ms"].as_f64().unwrap() / 1000.0;
-        let printed = format!("  {: <15} {:>6.2}s", name, seconds as f32);
+        let printed = format!("  {: <column$} {:>6.2}s", name, seconds as f32);
         assert!(stdout.contains(&printed), "{printed:?} in\n{stdout}");
     }
 }

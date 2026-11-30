@@ -4,6 +4,9 @@
 
 use serde::Serialize;
 
+use super::SiCount;
+use crate::pipeline::StageId;
+
 /// One re-tracing stage's cost this build. A light or brush is named only
 /// when it changed and samples re-traced because of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -49,17 +52,25 @@ impl CostCauses {
         }
     }
 
-    /// A minimal plain rendering, one block per stage; the Build Summary's
-    /// final presentation is the reporter's.
+    /// The Build Summary's cost lines, one block per stage: what it
+    /// re-traced, in SI ([`SiCount`]), then each changed light and source
+    /// brush that caused it. The lightmap counts texels, which are not its
+    /// progress units (shaft-cull tiles), so its line names them.
     pub fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         for cost in &self.stages {
+            let noun = if cost.stage == StageId::LightmapBake.label() {
+                "texels"
+            } else {
+                "samples"
+            };
             let rays = cost
                 .rays
-                .map_or_else(String::new, |rays| format!(", {rays} rays"));
+                .map_or_else(String::new, |rays| format!(" and {} rays", SiCount(rays)));
             lines.push(format!(
-                "  {}: re-traced {} samples{rays}",
-                cost.stage, cost.samples
+                "  {}: {} {noun}{rays} re-traced",
+                cost.stage,
+                SiCount(cost.samples)
             ));
             for light in &cost.lights {
                 lines.push(format!("    changed light: {light}"));
@@ -70,7 +81,7 @@ impl CostCauses {
             if cost.unnamed_faces > 0 {
                 lines.push(format!(
                     "    changed faces with no source brush: {}",
-                    cost.unnamed_faces
+                    SiCount::of(cost.unnamed_faces)
                 ));
             }
         }
@@ -97,21 +108,34 @@ mod tests {
         assert!(causes.stages.is_empty());
     }
 
+    // S8: each stage's block counts its re-traced work in SI, the
+    // lightmap in texels, and names each changed light and brush under it.
     #[test]
     fn the_lines_name_each_cause_under_its_stage() {
         let mut causes = CostCauses::default();
+        causes.push(StageCost {
+            stage: "Lightmap Bake",
+            lights: Vec::new(),
+            brushes: vec!["entity 0 'worldspawn' brush 7".to_owned()],
+            unnamed_faces: 2,
+            samples: 1_048,
+            rays: None,
+        });
         causes.push(StageCost {
             stage: "SH Bake",
             lights: vec!["entity 3 'light' at origin \"0 0 0\"".to_owned()],
             brushes: vec!["entity 0 'worldspawn' brush 7".to_owned()],
             unnamed_faces: 0,
             samples: 12,
-            rays: Some(40),
+            rays: Some(41_200),
         });
         assert_eq!(
             causes.lines(),
             [
-                "  SH Bake: re-traced 12 samples, 40 rays",
+                "  Lightmap Bake: 1.05k texels re-traced",
+                "    changed brush: entity 0 'worldspawn' brush 7",
+                "    changed faces with no source brush: 2",
+                "  SH Bake: 12 samples and 41.2k rays re-traced",
                 "    changed light: entity 3 'light' at origin \"0 0 0\"",
                 "    changed brush: entity 0 'worldspawn' brush 7",
             ]

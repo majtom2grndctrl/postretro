@@ -2,7 +2,7 @@
 //! See: `context/lib/build_pipeline.md`.
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph};
 
@@ -13,10 +13,10 @@ use crate::governor::Governor;
 use super::tui_bar::progress_bar_line;
 use super::tui_controls::{core_capacity_spans, draw_controls};
 use super::tui_logs::{draw_logs, log_line, scrollable_log_paragraph};
-use super::tui_progress::progress_text;
-use super::tui_steps::draw_steps;
-use super::tui_theme::PRIMARY;
-use super::{ACTIVITY_FRAMES, StepStatus, TuiReporter, TuiState};
+use super::tui_progress::{ReadoutShape, readout_text};
+use super::tui_steps::{draw_steps, step_marker_of};
+use super::tui_theme::{ColourMode, MUTED, PRIMARY};
+use super::{StepStatus, TuiReporter, TuiState};
 
 const MIN_FULL_WIDTH: u16 = 68;
 const MIN_FULL_HEIGHT: u16 = 18;
@@ -27,6 +27,7 @@ pub(super) fn draw(
     governor: &Governor,
     max_permits: usize,
     phase: TuiPhase,
+    colour: ColourMode,
 ) {
     let area = frame.area();
     let mut state = reporter.lock();
@@ -51,6 +52,7 @@ pub(super) fn draw(
     } else {
         draw_full(frame, area, &mut state, governor, max_permits, phase);
     }
+    colour.apply(frame.buffer_mut());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,25 +163,28 @@ fn draw_compact(
         content_area.width.saturating_sub(4),
     )));
     if let Some(step) = focused {
-        let (marker, marker_style) = if step.status == StepStatus::Failed {
-            (
-                "!  ",
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-            )
-        } else {
-            (
-                ACTIVITY_FRAMES[step.activity_index],
-                Style::default().fg(PRIMARY),
-            )
-        };
+        // The sidebar's marker for the focused step: a failure, a stage
+        // with nothing to do, or the live activity pulse.
+        let (marker, marker_style) = step_marker_of(step, true);
         header_lines.push(Line::from(vec![
             Span::styled(format!("{marker}  "), marker_style),
             Span::styled(step.label, Style::default().add_modifier(Modifier::BOLD)),
         ]));
         if step.status == StepStatus::Active {
-            let (progress, eta) = progress_text(step);
-            header_lines.push(Line::from(format!("{progress}  {eta}")));
-            if let Some(bar) = progress_bar_line(step, content_area.width.saturating_sub(4)) {
+            let width = content_area.width.saturating_sub(4);
+            let readout = readout_text(step, usize::from(width), ReadoutShape::Line);
+            let style = if step.nothing_to_do() {
+                Style::default().fg(MUTED)
+            } else {
+                Style::default()
+            };
+            header_lines.extend(
+                readout
+                    .lines
+                    .into_iter()
+                    .map(|line| Line::from(Span::styled(line, style))),
+            );
+            if let Some(bar) = progress_bar_line(step, width) {
                 header_lines.push(bar);
             }
         }

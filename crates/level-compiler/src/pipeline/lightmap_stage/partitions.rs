@@ -32,14 +32,16 @@ use super::reach::StageReach;
 use super::texel_steps::StepDetector;
 use super::window::PartitionSource;
 
-/// Layer-major Cartesian work, indexed without a layer-by-light allocation.
-/// The re-read pass after a section memo hit borrows an ascending subset of
-/// light positions.
+/// Layer-major work: every (layer, light) pair, indexed without a
+/// layer-by-light allocation, or a listed subset. A list is layer-major and
+/// in light order within each layer, the fold order: a layer memo serves
+/// some layers whole, and the re-read pass after a section memo hit reads
+/// only what the shadowmask and the mover gate still need.
 #[derive(Clone, Copy)]
 pub(super) struct LayerItems<'a> {
     layers: u32,
     lights: usize,
-    selected: Option<&'a [usize]>,
+    listed: Option<&'a [(u32, usize)]>,
 }
 
 impl<'a> LayerItems<'a> {
@@ -47,31 +49,34 @@ impl<'a> LayerItems<'a> {
         Self {
             layers,
             lights,
-            selected: None,
+            listed: None,
         }
     }
 
-    pub(super) fn selected(layers: u32, selected: &'a [usize]) -> Self {
+    pub(super) fn listed(listed: &'a [(u32, usize)]) -> Self {
+        debug_assert!(listed.windows(2).all(|pair| pair[0] < pair[1]));
         Self {
-            layers,
-            lights: selected.len(),
-            selected: Some(selected),
+            layers: 0,
+            lights: 0,
+            listed: Some(listed),
         }
     }
 
     pub(super) fn len(self) -> usize {
-        (self.layers as usize)
-            .checked_mul(self.lights)
-            .expect("admitted partition count fits address space")
+        match self.listed {
+            Some(listed) => listed.len(),
+            None => (self.layers as usize)
+                .checked_mul(self.lights)
+                .expect("admitted partition count fits address space"),
+        }
     }
 
     pub(super) fn get(self, item: usize) -> (u32, usize) {
         assert!(item < self.len());
-        let light = item % self.lights;
-        (
-            (item / self.lights) as u32,
-            self.selected.map_or(light, |selected| selected[light]),
-        )
+        match self.listed {
+            Some(listed) => listed[item],
+            None => ((item / self.lights) as u32, item % self.lights),
+        }
     }
 }
 
@@ -258,7 +263,7 @@ impl<'a> LayerPartitions<'a> {
         };
         let _permit = self.control.governor().enter();
         if let Some(steps) = self.steps {
-            steps.detect(item, light, partition, reached());
+            steps.detect(light, partition, reached());
         }
         if let Some(gate) = gate {
             gate.detect(

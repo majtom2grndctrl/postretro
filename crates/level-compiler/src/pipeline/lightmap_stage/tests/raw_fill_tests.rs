@@ -12,6 +12,8 @@ struct RawBake {
     layers: u32,
 }
 
+/// Every bake skips the per-layer memo reads, so a shadowmask section miss
+/// always runs the fill this test measures.
 fn bake_residency(cache: &StageCache, cut: bool) -> RawBake {
     let lights = [over([12.0, 20.0, 12.0], 1000.0, 5.0)];
     let mut geo = if cut {
@@ -44,6 +46,7 @@ fn bake_residency(cache: &StageCache, cut: bool) -> RawBake {
     let window = PartitionWindow {
         size: 4,
         raw_fill_probe: Some(probe.clone()),
+        skip_layer_memo_reads: true,
         ..PartitionWindow::default()
     };
     let control = BakeControl::new(

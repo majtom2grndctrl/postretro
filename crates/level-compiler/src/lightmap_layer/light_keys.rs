@@ -364,6 +364,41 @@ impl LayerKeyContext {
         self.charts[face as usize].frame
     }
 
+    /// Fold chart `face` into a layer memo key: its stable id, its frame and
+    /// where it sits on its layer. The layer index is left out, so a layer
+    /// whose contents move to another index whole still hits.
+    pub(crate) fn fold_placed_chart(
+        &self,
+        hasher: &mut blake3::Hasher,
+        face: usize,
+        placement: &crate::chart_raster::ChartPlacement,
+    ) {
+        let chart = &self.charts[face];
+        hasher.update(&chart.id.geometry.to_le_bytes());
+        hasher.update(&chart.id.variant.to_le_bytes());
+        hasher.update(&chart.frame.to_le_bytes());
+        for word in [placement.x, placement.y] {
+            hasher.update(&word.to_le_bytes());
+        }
+        hasher.update(&[u8::from(placement.transposed)]);
+    }
+
+    /// Fold cut face `cut` into a layer memo key by content: each sub-face
+    /// in cut order (its stable id, frame, and own segment on the parent
+    /// grid). Never its pre-cut or sub-face indices, which only name it.
+    pub(crate) fn fold_cut(&self, hasher: &mut blake3::Hasher, cut: &crate::lightmap_bake::CutParent) {
+        hasher.update(&(cut.own.len() as u32).to_le_bytes());
+        for (face, [u, v]) in cut.faces.clone().zip(&cut.own) {
+            let chart = &self.charts[face];
+            hasher.update(&chart.id.geometry.to_le_bytes());
+            hasher.update(&chart.id.variant.to_le_bytes());
+            hasher.update(&chart.frame.to_le_bytes());
+            for word in [u.start, u.end, v.start, v.end] {
+                hasher.update(&word.to_le_bytes());
+            }
+        }
+    }
+
     /// Finish a light's prefix for one target layer: the hash of the
     /// atlas-layer partition the fold reads there.
     pub fn layer_hash(prefix: &blake3::Hasher, target_layer: u32) -> [u8; 32] {

@@ -267,14 +267,16 @@ pub(crate) struct TexelRect {
     pub(crate) height: u32,
 }
 
-/// One chart's steps for one light, its first texel on the parent grid.
+/// One chart's steps for one light, its first texel on the parent grid. A
+/// layer encode memo stores these, chart named by its place in the layer's
+/// key, so a hit replays them into the same merge as fresh scans.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ChartSteps {
-    chart: usize,
-    pairs: usize,
-    worst_difference: f32,
-    first: [u32; 2],
-    position: Vec3,
+    pub(crate) chart: usize,
+    pub(crate) pairs: usize,
+    pub(crate) worst_difference: f32,
+    pub(crate) first: [u32; 2],
+    pub(crate) position: Vec3,
 }
 
 /// The steps among `region` of chart `face`, streamed a row at a time:

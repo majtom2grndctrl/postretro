@@ -15,13 +15,15 @@ use crate::bvh_build::BvhPrimitive;
 use crate::cache::{CacheKey, StageCache};
 use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{self, CutParent};
-use crate::lightmap_layer::{self, LightmapLayer, SharedAtlas};
+use crate::lightmap_layer::{LightmapLayer, SharedAtlas};
 
 mod carry;
 mod eligibility;
 mod encode;
 mod estimate;
+mod estimate_memo;
 mod fill;
+mod layer_memo;
 mod mask_layout;
 mod memo;
 mod metadata;
@@ -33,6 +35,8 @@ pub(crate) use eligibility::{
     EligibleLight, MAX_STATIC_SPEC_LIGHTS, owner_eligible_lights, static_spec_light_count,
 };
 use fill::*;
+use layer_memo::{LayerOutcome, ShadowmaskLayerKey, cut_layers, shadowmask_layer_keys};
+pub(crate) use layer_memo::LayerKeyInputs;
 pub(crate) use memo::shadowmask_atlas_input_hash;
 use memo::{cache_shadowmask_section, read_shadowmask_memo};
 pub(crate) use metadata::metadata_bytes;
@@ -126,21 +130,29 @@ const SHADOWMASK_FILL_CHECKPOINT_TEXELS: usize = 1024;
 
 /// Shadowmask state prepared before the fused lightmap walk. A memo hit, or a
 /// level with nothing to own, carries its finished outcome and requests no
-/// partitions. A miss owns an empty fill that ranks each eligible light's
-/// partition while the lightmap fold still has it resident.
+/// partitions. A miss owns a fill that ranks each eligible light's partition
+/// while the lightmap fold still has it resident, on every layer its layer
+/// memo did not serve.
 pub(crate) struct FusedShadowmaskPlan<'a> {
     outcome: Option<(Option<ShadowmaskAtlasSection>, OwnerReport)>,
     fill: Option<OwnershipFill<'a>>,
     eligible_by_source: HashMap<usize, EligibleLight<'a>>,
     cache_write: Option<(&'a StageCache, CacheKey)>,
+    /// Each layer's memo key, with a cache, for the layers the fill bakes.
+    layer_keys: Vec<ShadowmaskLayerKey>,
+    /// The cut faces, for naming a stored drop's cut and a drop's layer.
+    cut_parents: Vec<CutParent>,
     control: &'a BakeControl,
     estimate: EstimateStats,
     work_elapsed: Duration,
 }
 
 impl FusedShadowmaskPlan<'_> {
-    pub(crate) fn needs_source(&self, source_index: usize) -> bool {
-        self.fill.is_some() && self.eligible_by_source.contains_key(&source_index)
+    /// Whether the fill still needs light `source_index`'s partition on
+    /// `layer`: an eligible light, on a layer no memo served.
+    pub(crate) fn needs(&self, source_index: usize, layer: u32) -> bool {
+        self.fill.as_ref().is_some_and(|fill| !fill.serves(layer))
+            && self.eligible_by_source.contains_key(&source_index)
     }
 
     pub(crate) fn consume_partition(
@@ -152,6 +164,9 @@ impl FusedShadowmaskPlan<'_> {
         let Some(fill) = self.fill.as_mut() else {
             return;
         };
+        if fill.serves(partition.target_layer) {
+            return;
+        }
         let started = Instant::now();
         // Every item advances the layer, including a source that cannot own.
         fill.advance_layer(partition.target_layer, shared);
@@ -190,12 +205,19 @@ impl FusedShadowmaskPlan<'_> {
         let (section, report) = match (self.outcome.take(), self.fill.take()) {
             (Some(outcome), _) => outcome,
             (None, Some(fill)) => {
-                let (section, report) = fill.finish(shared);
+                let served: Vec<bool> = (0..self.layer_keys.len() as u32)
+                    .map(|layer| fill.serves(layer))
+                    .collect();
+                let parts = fill.finish(shared);
+                if let Some((cache, _)) = self.cache_write {
+                    self.write_layer_memos(cache, &parts, &served, shared);
+                }
+                let section = parts.any_owner.then_some(parts.section);
                 if let Some((cache, key)) = self.cache_write.take() {
-                    cache_shadowmask_section(cache, &key, section.as_ref(), &report);
+                    cache_shadowmask_section(cache, &key, section.as_ref(), &parts.report);
                 }
                 self.control.advance(1);
-                (section, report)
+                (section, parts.report)
             }
             (None, None) => (None, OwnerReport::default()),
         };
@@ -205,6 +227,50 @@ impl FusedShadowmaskPlan<'_> {
             report,
             estimate: self.estimate,
             elapsed: self.work_elapsed,
+        }
+    }
+
+    /// Write each baked layer's memo: its faces' owners and offsets, its
+    /// blocks, and the drops and demand reported on it.
+    fn write_layer_memos(
+        &self,
+        cache: &StageCache,
+        parts: &FillParts,
+        served: &[bool],
+        shared: &SharedAtlas<'_>,
+    ) {
+        let cut_last: HashMap<u32, u32> = self
+            .cut_parents
+            .iter()
+            .map(|cut| {
+                (
+                    cut.faces.start as u32,
+                    *cut_layers(cut, shared).last().expect("a cut has a sub-face"),
+                )
+            })
+            .collect();
+        let mut drops: Vec<Vec<ownership::OwnerDrop>> = vec![Vec::new(); self.layer_keys.len()];
+        for drop in &parts.report.drops {
+            let layer = match drop.site {
+                ownership::DropSite::Face(face) => shared.placements[face as usize].layer,
+                ownership::DropSite::CutFace { first_face, .. } => cut_last[&first_face],
+            };
+            drops[layer as usize].push(*drop);
+        }
+        for (layer, (key, drops)) in self.layer_keys.iter().zip(drops).enumerate() {
+            if served[layer] {
+                continue;
+            }
+            key.write(
+                cache,
+                &LayerOutcome {
+                    section: &parts.section,
+                    identity_blocks: parts.layer_identity[layer],
+                    demand: parts.layer_demand[layer],
+                    drops,
+                },
+                &self.cut_parents,
+            );
         }
     }
 }
@@ -232,17 +298,22 @@ pub(crate) struct EstimateScene<'a> {
 }
 
 /// Probe the whole shadowmask memo and, on a miss, set up the owner fill the
-/// fused walk ranks partitions into. A miss traces the cut-face estimate here,
-/// after the memo probe and before the walk; nothing else is traced.
+/// fused walk ranks partitions into. A miss resolves the cut-face estimate
+/// here (each cut face from its memo or traced), then probes each layer's
+/// memo; the fill bakes only the layers none served. Nothing else is traced.
 ///
-/// `layer_input_hash` derives a partition hash from its source index and layer.
-/// It is called only when caching, without retaining a light-by-layer matrix.
-/// `read_memo` false skips the memo probe but keeps its write: a chart dump
-/// composes the section so it can read the encoder's input.
+/// `layer_input_hash` derives a partition hash from its source index and layer
+/// for the whole-section key. It is called only when caching, without
+/// retaining a light-by-layer matrix. `layer_inputs` keys the per-layer and
+/// estimate memos; present with a cache. `read_memo` false skips the section
+/// memo probe and `read_layers` the per-layer and estimate probes, keeping
+/// every write: a chart dump composes the section so it can read the
+/// encoder's input.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_fused_shadowmask<'a>(
     eligible: Vec<EligibleLight<'a>>,
     layer_input_hash: &impl Fn(usize, u32) -> [u8; 32],
+    layer_inputs: Option<&LayerKeyInputs<'_>>,
     static_spec_light_count: usize,
     layer_count: u32,
     shared: &SharedAtlas<'_>,
@@ -250,6 +321,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
     codec: BlockCodec,
     cache: Option<&'a StageCache>,
     read_memo: bool,
+    read_layers: bool,
     control: &'a BakeControl,
 ) -> Result<FusedShadowmaskPlan<'a>, ShadowmaskBakeError> {
     let started = Instant::now();
@@ -258,6 +330,8 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         fill: None,
         eligible_by_source,
         cache_write: None,
+        layer_keys: Vec::new(),
+        cut_parents: Vec::new(),
         control,
         estimate: EstimateStats::default(),
         work_elapsed: started.elapsed(),
@@ -289,6 +363,17 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
             crate::ray_traversal::TRACER_EPOCH,
             CodecIdentity::current(codec),
         );
+        // A test's estimate override is an input the section holds.
+        #[cfg(test)]
+        let input_hash = match CUT_ESTIMATE_OVERRIDE.with(std::cell::Cell::get) {
+            Some((cut, channel)) => *blake3::Hasher::new()
+                .update(&input_hash)
+                .update(&(cut as u64).to_le_bytes())
+                .update(&(channel as u64).to_le_bytes())
+                .finalize()
+                .as_bytes(),
+            None => input_hash,
+        };
         CacheKey::new(
             SHADOWMASK_ATLAS_STAGE_ID,
             SHADOWMASK_ATLAS_STAGE_VERSION,
@@ -305,72 +390,174 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         .iter()
         .map(|light| (light.source_index, *light))
         .collect();
+    let memo = cache.zip(layer_inputs);
+    let layer_keys = |owners: &[ownership::FaceChannels], inputs: &LayerKeyInputs<'_>| {
+        shadowmask_layer_keys(
+            &eligible,
+            inputs,
+            shared,
+            scene.cut_parents,
+            owners,
+            layer_count,
+            codec,
+        )
+    };
 
     if let (Some(cache), Some(key)) = (cache, section_key.as_ref()) {
-        if let Some(memo) = read_memo
+        if let Some(section_memo) = read_memo
             .then(|| read_shadowmask_memo(cache, key, shared, bounds))
             .flatten()
         {
             log::info!("[cache] shadowmask_atlas hit");
-            // The memo stands in for the eligible partitions it summarizes;
-            // the next prune must keep them as the fallback for a light edit.
-            for light in &eligible {
-                for layer in 0..layer_count {
-                    cache.mark_used(&CacheKey::new(
-                        "lightmap_layer",
-                        lightmap_layer::LAYER_FORMAT_VERSION,
-                        &layer_input_hash(light.source_index, layer),
-                    ));
+            // The memo stands in for the per-layer and cut-face estimate
+            // memos and the eligible partitions it summarizes; the next prune
+            // must keep them as the fallback for an edit. An estimate memo
+            // gone missing leaves its layers' keys unknown, and nothing is
+            // traced to recover them.
+            if let Some((cache, inputs)) = memo
+                && let Some(estimates) = estimate_memo::resolve_cut_estimates(
+                    scene.cut_parents,
+                    &eligible,
+                    shared,
+                    scene,
+                    Some((cache, inputs.context)),
+                    true,
+                    false,
+                    control,
+                )
+            {
+                #[cfg(test)]
+                let mut estimates = estimates;
+                #[cfg(test)]
+                apply_cut_estimate_override(&mut estimates.owners);
+                for layer in layer_keys(&estimates.owners, inputs) {
+                    cache.mark_used(&layer.key);
+                    layer.mark_partitions_used(cache);
                 }
             }
             control.governor().checkpoint();
             control.advance(total);
-            return Ok(finished((memo.section, memo.report), eligible_by_source));
+            return Ok(finished(
+                (section_memo.section, section_memo.report),
+                eligible_by_source,
+            ));
         }
         log::info!("[cache] shadowmask_atlas miss");
     }
 
-    let estimate_started = Instant::now();
-    let cut_estimate = estimate::estimate_cut_owners(
+    let estimates = estimate_memo::resolve_cut_estimates(
         scene.cut_parents,
         &eligible,
         shared,
-        scene.bvh,
-        scene.primitives,
-        scene.geometry,
-        scene.area_sample_count,
-        scene.penumbra_floor,
-        scene.embedded_emitters,
+        scene,
+        memo.map(|(cache, inputs)| (cache, inputs.context)),
+        read_layers,
+        true,
         control,
-    );
-    let estimate_stats = EstimateStats {
-        cut_faces: scene.cut_parents.len(),
-        samples: cut_estimate.samples,
-        traces: cut_estimate.traces,
-        elapsed: estimate_started.elapsed(),
-    };
+    )
+    .expect("a traced estimate resolves every cut face");
+    #[cfg(test)]
+    let mut estimates = estimates;
+    #[cfg(test)]
+    apply_cut_estimate_override(&mut estimates.owners);
+    let layer_keys: Vec<ShadowmaskLayerKey> = memo
+        .map(|(_, inputs)| layer_keys(&estimates.owners, inputs))
+        .unwrap_or_default();
+    // Probe each layer's memo. A cut face's exact counts sum over every
+    // layer it spans, so a layer that misses re-bakes every layer sharing a
+    // cut face with it: no cut is ever split between a memo and the fill.
+    let mut hits: Vec<Option<layer_memo::ShadowmaskLayerHit>> = layer_keys
+        .iter()
+        .map(|layer| {
+            let (cache, _) = memo.filter(|_| read_layers)?;
+            layer.read(cache, scene.cut_parents)
+        })
+        .collect();
+    if !hits.is_empty() {
+        let mut baked: Vec<bool> = hits.iter().map(Option::is_none).collect();
+        let spans: Vec<Vec<u32>> = scene
+            .cut_parents
+            .iter()
+            .map(|cut| cut_layers(cut, shared))
+            .collect();
+        loop {
+            let mut grew = false;
+            for span in &spans {
+                if span.iter().any(|&layer| baked[layer as usize])
+                    && span.iter().any(|&layer| !baked[layer as usize])
+                {
+                    for &layer in span {
+                        baked[layer as usize] = true;
+                    }
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        for (hit, baked) in hits.iter_mut().zip(&baked) {
+            if *baked {
+                *hit = None;
+            }
+        }
+        log::info!(
+            "[cache] shadowmask layer: {} of {} layer(s) hit",
+            hits.iter().filter(|hit| hit.is_some()).count(),
+            hits.len()
+        );
+    }
+    let mut fill = OwnershipFill::new(
+        shared,
+        layer_count,
+        scene.cut_parents,
+        estimates.owners,
+        Some(control),
+    )
+    .with_codec(codec);
+    for (layer, hit) in hits.into_iter().enumerate() {
+        let Some(hit) = hit else {
+            continue;
+        };
+        if let Some((cache, _)) = memo {
+            layer_keys[layer].mark_partitions_used(cache);
+        }
+        fill.serve_layer(layer as u32, hit);
+        control.advance(eligible.len());
+    }
     Ok(FusedShadowmaskPlan {
         outcome: None,
-        fill: Some(
-            OwnershipFill::new(
-                shared,
-                layer_count,
-                scene.cut_parents,
-                cut_estimate.owners,
-                Some(control),
-            )
-            .with_codec(codec),
-        ),
+        fill: Some(fill),
         eligible_by_source,
         cache_write: cache.zip(section_key),
+        layer_keys,
+        cut_parents: scene.cut_parents.to_vec(),
         control,
-        estimate: estimate_stats,
+        estimate: estimates.stats,
         work_elapsed: started.elapsed(),
     })
 }
 
+/// Clear one channel of one cut face's resolved estimate on this thread's
+/// bakes, after its memo: a test's way to change only the estimate.
+#[cfg(test)]
+pub(crate) fn override_cut_estimate(cut_channel: Option<(usize, usize)>) {
+    CUT_ESTIMATE_OVERRIDE.with(|slot| slot.set(cut_channel));
+}
+
+#[cfg(test)]
+fn apply_cut_estimate_override(owners: &mut [ownership::FaceChannels]) {
+    if let Some((cut, channel)) = CUT_ESTIMATE_OVERRIDE.with(std::cell::Cell::get)
+        && let Some(owners) = owners.get_mut(cut)
+    {
+        owners.clear(channel);
+    }
+}
+
 #[cfg(test)]
 thread_local! {
+    static CUT_ESTIMATE_OVERRIDE: std::cell::Cell<Option<(usize, usize)>> =
+        const { std::cell::Cell::new(None) };
     static LAST_RAW_FILL: std::cell::RefCell<Option<Vec<u8>>> = const {
         std::cell::RefCell::new(None)
     };

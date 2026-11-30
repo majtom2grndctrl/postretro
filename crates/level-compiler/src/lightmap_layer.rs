@@ -18,9 +18,9 @@ mod reach_walk;
 #[cfg(test)]
 mod reference_bake;
 mod shaft_cull;
-mod texel_diff;
 #[cfg(test)]
 mod skip_stats;
+mod texel_diff;
 
 pub(crate) use cache_keys::atlas_layout_fingerprint;
 pub use cache_keys::{
@@ -28,22 +28,14 @@ pub use cache_keys::{
 };
 pub(crate) use chart_cull::{ExactSkips, chart_may_cover, exact_texel_local};
 #[cfg(test)]
-pub(crate) use chart_walk::bake_light_layer_chart_controlled;
-#[cfg(test)]
 pub(crate) use chart_records::chart_frame_digest;
 pub(crate) use chart_records::{
     ChartRecords, StoredChart, assemble_layer, chart_tile_count, decode_partition,
     encode_partition, records_fit,
 };
-pub(crate) use light_directory::{DirectoryPartition, LightDirectory};
-pub(crate) use light_keys::{
-    LightKeys, directory_identity, geometric_digest, light_identities, partition_cache_key,
-};
-pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
 #[cfg(test)]
-pub(crate) use light_keys::{test_partition_key, test_stored_layer};
+pub(crate) use chart_walk::bake_light_layer_chart_controlled;
 pub(crate) use chart_walk::{bake_chart_records, for_each_light_layer_chart_texel};
-pub(crate) use texel_diff::{ChartBaseline, SegmentCapsule, start_reach};
 #[cfg(test)]
 pub(crate) use chart_walk::{
     bake_light_layer_chart_without_clip_prepass, visit_light_chart_coverage_controlled,
@@ -53,6 +45,13 @@ pub(crate) use fold::reconstruct_light_texel;
 pub use fold::{IncrementalLayerAccumulator, composite_layers, empty_composite};
 pub use influence::{LAYER_AABB_PADDING_METERS, geometry_world_aabb, layer_influence_aabb};
 pub(crate) use influence::{chart_texel_bounds, influence_box_f32, light_may_reach};
+pub(crate) use light_directory::{DirectoryPartition, LightDirectory};
+pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
+pub(crate) use light_keys::{
+    LightKeys, directory_identity, geometric_digest, light_identities, partition_cache_key,
+};
+#[cfg(test)]
+pub(crate) use light_keys::{test_partition_key, test_stored_layer};
 #[cfg(test)]
 pub(crate) use partition::CoveredChartTexel;
 #[cfg(test)]
@@ -70,6 +69,7 @@ pub(crate) use shaft_cull::{EMITTER_SLACK, FRAME_NORM_LIMIT, FRAME_SKEW_LIMIT, S
 pub(crate) use shaft_cull::{SHAFT_TILE_TEXELS, ShaftCull};
 #[cfg(test)]
 pub(crate) use skip_stats::{ChartTally, ReachPhase, SkipStats};
+pub(crate) use texel_diff::{ChartBaseline, SegmentCapsule, start_reach};
 
 /// Bump when the per-light layer payload format or the single-light bake math
 /// changes. Folded into every `"lightmap_layer"` cache key, so a bump

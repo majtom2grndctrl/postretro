@@ -118,7 +118,11 @@ fn directory_codec_round_trips_and_rejects_every_malformed_payload() {
     let bytes = directory.encode();
     assert_eq!(LightDirectory::decode(&bytes), Some(directory.clone()));
     for len in 0..bytes.len() {
-        assert_eq!(LightDirectory::decode(&bytes[..len]), None, "truncated to {len}");
+        assert_eq!(
+            LightDirectory::decode(&bytes[..len]),
+            None,
+            "truncated to {len}"
+        );
     }
     let mut trailing = bytes.clone();
     trailing.push(0);
@@ -163,12 +167,7 @@ fn light(light_type: LightType) -> MapLight {
 fn geometric_presence_holds_every_photometrically_covered_texel() {
     let tints = [[1.0, 1.0, 1.0], [1.0e-6, 0.0, 0.0], [0.0, 0.0, 1.0e3]];
     let intensities = [1.0e-7_f32, 1.0, 50.0];
-    let normals = [
-        Vec3::Y,
-        Vec3::new(0.0, 0.6, 0.8),
-        Vec3::X,
-        -Vec3::Y,
-    ];
+    let normals = [Vec3::Y, Vec3::new(0.0, 0.6, 0.8), Vec3::X, -Vec3::Y];
     let mut reached = 0;
     for light_type in [LightType::Point, LightType::Spot, LightType::Directional] {
         for x in -12..=12 {

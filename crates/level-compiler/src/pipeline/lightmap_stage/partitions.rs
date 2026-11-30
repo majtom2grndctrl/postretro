@@ -346,9 +346,9 @@ impl PartitionSource for LayerPartitions<'_> {
     fn load(&self, item: usize) -> Option<lightmap_layer::LightmapLayer> {
         let (target_layer, light) = self.items.get(item);
         let entry = self.layer_lights[light];
-        let reaches_layer = self.keys.is_none_or(|keys| {
-            keys.lights[light].partitions[target_layer as usize].is_some()
-        });
+        let reaches_layer = self
+            .keys
+            .is_none_or(|keys| keys.lights[light].partitions[target_layer as usize].is_some());
         // A dark light covers no texel, and a light whose range reaches no
         // chart of the layer has nothing there: either partition is empty,
         // with no cache entry.
@@ -464,13 +464,14 @@ impl PartitionSource for LayerPartitions<'_> {
             .get_mut(&item)
             .and_then(|diff| diff.charts.remove(&(chart as u32)));
         let light_baseline = stored.as_ref().and_then(|_| self.light_baseline(light));
-        let baseline = stored
-            .as_ref()
-            .zip(light_baseline.as_deref())
-            .map(|(records, light_baseline)| ChartBaseline {
-                records,
-                changed: &light_baseline.changed,
-            });
+        let baseline =
+            stored
+                .as_ref()
+                .zip(light_baseline.as_deref())
+                .map(|(records, light_baseline)| ChartBaseline {
+                    records,
+                    changed: &light_baseline.changed,
+                });
         let walk = lightmap_layer::bake_chart_records(
             entry.light,
             self.shared,

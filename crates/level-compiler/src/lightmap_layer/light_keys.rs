@@ -338,7 +338,8 @@ impl LayerKeyContext {
         primitives: &[BvhPrimitive],
         geometry: &GeometryResult,
     ) -> blake3::Hasher {
-        self.light_keys(light, embedded, primitives, geometry).prefix
+        self.light_keys(light, embedded, primitives, geometry)
+            .prefix
     }
 
     /// The charts a partition key lists, as the stable ids its entry holds.
@@ -373,7 +374,11 @@ impl LayerKeyContext {
     /// Fold cut face `cut` into a layer memo key by content: each sub-face
     /// in cut order (its stable id, frame, and own segment on the parent
     /// grid). Never its pre-cut or sub-face indices, which only name it.
-    pub(crate) fn fold_cut(&self, hasher: &mut blake3::Hasher, cut: &crate::lightmap_bake::CutParent) {
+    pub(crate) fn fold_cut(
+        &self,
+        hasher: &mut blake3::Hasher,
+        cut: &crate::lightmap_bake::CutParent,
+    ) {
         hasher.update(&(cut.own.len() as u32).to_le_bytes());
         for (face, [u, v]) in cut.faces.clone().zip(&cut.own) {
             let chart = &self.charts[face];
@@ -447,7 +452,9 @@ pub(crate) fn test_partition_key(
         penumbra_floor,
         crate::ray_traversal::TRACER_EPOCH,
     );
-    context.light_keys(light, false, primitives, geometry).partitions[target_layer as usize]
+    context
+        .light_keys(light, false, primitives, geometry)
+        .partitions[target_layer as usize]
         .as_ref()
         .map(PartitionKey::cache_key)
 }
@@ -484,7 +491,12 @@ pub(crate) fn test_stored_layer(
     for embedded in [false, true] {
         let keys = context.light_keys(light, embedded, primitives, geometry);
         let Some(partition) = keys.partitions[target_layer as usize].clone() else {
-            return Some(super::assemble_layer(light, atlas, target_layer, std::iter::empty()));
+            return Some(super::assemble_layer(
+                light,
+                atlas,
+                target_layer,
+                std::iter::empty(),
+            ));
         };
         if let Some(bytes) = cache.get(&partition.cache_key()) {
             found = Some((partition, bytes));

@@ -10,27 +10,27 @@ use glam::Vec3;
 
 #[cfg(test)]
 use super::CoveredChartTexel;
+#[cfg(test)]
+use super::LayerTexel;
+use super::SharedAtlas;
 use super::chart_cull::ExactSkips;
+#[cfg(test)]
+use super::chart_records::remap_chart;
+use super::chart_records::{
+    ChartRecords, ChartTexel, TILE_BLOCKED, TILE_CLEAR, TILE_UNTESTED, chart_texel_count,
+};
 use super::reach_walk::{ReachTally, ReachWalk, check_rewalk};
 use super::shaft_cull::{SHAFT_TILE_TEXELS, ShaftCull, ShaftScene};
 #[cfg(test)]
 use super::skip_stats::{ChartTally, ReachPhase, TexelTally, TileTally};
-use super::chart_records::{
-    ChartRecords, ChartTexel, TILE_BLOCKED, TILE_CLEAR, TILE_UNTESTED, chart_texel_count,
-};
-#[cfg(test)]
-use super::chart_records::remap_chart;
 use super::texel_diff::{ChartBaseline, DirtyTexels, mark_crossing_texels, mark_verdict_tiles};
-#[cfg(test)]
-use super::LayerTexel;
-use super::SharedAtlas;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::chart_raster::{chart_interior_dims, chart_texel_seed, chart_texel_world_position};
 use crate::geometry::GeometryResult;
-use crate::lightmap_bake::light_texel_reached;
 #[cfg(test)]
 use crate::lightmap_bake::light_texel_is_covered;
+use crate::lightmap_bake::light_texel_reached;
 use crate::lightmap_reach::ChartReach;
 use crate::map_data::{LightType, MapLight};
 #[cfg(test)]
@@ -361,8 +361,7 @@ fn walk_chart(
     let shaft = || {
         shaft_cell
             .get_or_init(|| {
-                if traces && exact_skips.shaft_cull && light.light_type != LightType::Directional
-                {
+                if traces && exact_skips.shaft_cull && light.light_type != LightType::Directional {
                     let scene = shaft_scene.get_or_init(|| ShaftScene::new(primitives, geometry));
                     ShaftCull::new(
                         light, chart, &sampler, &frame, scene, bvh, primitives, geometry,

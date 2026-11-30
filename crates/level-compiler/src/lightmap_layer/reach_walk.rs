@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DVec3, Vec3};
 
-use super::chart_cull::ExactSkips;
 use super::SharedAtlas;
+use super::chart_cull::ExactSkips;
 use super::chart_records::ChartTexel;
 use crate::chart_raster::{chart_interior_dims, chart_texel_world_position};
 use crate::lightmap_bake::Chart;

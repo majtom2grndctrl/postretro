@@ -17,7 +17,9 @@ use crate::geometry::StableFaceId;
 use crate::lightmap_bake::{Chart, light_texel_reached};
 use crate::lightmap_layer::{SHAFT_TILE_TEXELS, ShaftCull, ShaftScene, chart_frame_digest};
 use crate::ray_traversal::{ShadowSegment, TraceRay, box_pad, pad_box, triangle_points};
-use crate::texel_footprint::{PENUMBRA_FLOOR_DEFAULT, SegmentKind, TexelFrame, TexelSampler, TexelSite};
+use crate::texel_footprint::{
+    PENUMBRA_FLOOR_DEFAULT, SegmentKind, TexelFrame, TexelSampler, TexelSite,
+};
 
 /// The fixture's density and soft-sample count, as `config` and `test_args`.
 const DENSITY: f32 = 0.25;
@@ -60,7 +62,11 @@ pub(super) fn geometry_of(quads: &[Quad]) -> GeometryResult {
         } else {
             [0.0, 1.0, 0.0]
         };
-        for (corner, uv) in quad.corners.iter().zip([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]) {
+        for (corner, uv) in
+            quad.corners
+                .iter()
+                .zip([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
+        {
             geometry.geometry.vertices.push(Vertex::new(
                 *corner,
                 uv,
@@ -284,7 +290,12 @@ impl Scene {
     }
 
     /// The tile's cull query box in this geometry.
-    fn tile_query(&self, light: &MapLight, face: usize, tile: (i32, i32)) -> Option<bvh::aabb::Aabb<f32, 3>> {
+    fn tile_query(
+        &self,
+        light: &MapLight,
+        face: usize,
+        tile: (i32, i32),
+    ) -> Option<bvh::aabb::Aabb<f32, 3>> {
         let chart = &self.charts[face];
         let sampler = TexelSampler::new(light, 4, PENUMBRA_FLOOR_DEFAULT, false);
         let frame = TexelFrame::for_chart(chart);
@@ -315,13 +326,15 @@ fn segment_meets(kind: SegmentKind, from: Vec3, to: Vec3, padded: &([f32; 3], [f
         Point3::new(padded.1[0], padded.1[1], padded.1[2]),
     );
     match kind {
-        SegmentKind::Shadow | SegmentKind::Clip => ShadowSegment::new(from, to).is_some_and(|s| {
-            s.ray().query(s.max_distance()).intersects_aabb(&aabb)
-        }),
+        SegmentKind::Shadow | SegmentKind::Clip => ShadowSegment::new(from, to)
+            .is_some_and(|s| s.ray().query(s.max_distance()).intersects_aabb(&aabb)),
         SegmentKind::LeadIn => {
             let delta = to - from;
             let length = delta.length();
-            length > 0.0 && TraceRay::new(from, delta / length).query(length).intersects_aabb(&aabb)
+            length > 0.0
+                && TraceRay::new(from, delta / length)
+                    .query(length)
+                    .intersects_aabb(&aabb)
         }
     }
 }
@@ -377,18 +390,27 @@ fn oracle(before: &Scene, after: &Scene, light: &MapLight) -> Oracle {
         changed_triangles: changed.len(),
     };
     for (face, chart) in after.charts.iter().enumerate() {
-        if !crate::lightmap_layer::light_may_reach(light, crate::lightmap_layer::chart_texel_bounds(chart)) {
+        if !crate::lightmap_layer::light_may_reach(
+            light,
+            crate::lightmap_layer::chart_texel_bounds(chart),
+        ) {
             continue;
         }
         let id = after.geometry.face_id(face);
         let before_face = old_charts
             .iter()
-            .find(|(old, f)| *old == id && chart_frame_digest(&before.charts[*f]) == chart_frame_digest(chart))
+            .find(|(old, f)| {
+                *old == id && chart_frame_digest(&before.charts[*f]) == chart_frame_digest(chart)
+            })
             .map(|&(_, f)| f);
         let (width, height) = chart_interior_dims(chart);
         let frame = TexelFrame::for_chart(chart);
         let reached = |tx: i32, ty: i32| {
-            light_texel_reached(light, chart_texel_world_position(chart, tx, ty), chart.normal)
+            light_texel_reached(
+                light,
+                chart_texel_world_position(chart, tx, ty),
+                chart.normal,
+            )
         };
         for ty in 0..height {
             for tx in 0..width {
@@ -435,7 +457,9 @@ fn oracle(before: &Scene, after: &Scene, light: &MapLight) -> Oracle {
         for tile_y in 0..(height + edge - 1) / edge {
             for tile_x in 0..(width + edge - 1) / edge {
                 let texels: Vec<(i32, i32)> = (tile_y * edge..((tile_y + 1) * edge).min(height))
-                    .flat_map(|ty| (tile_x * edge..((tile_x + 1) * edge).min(width)).map(move |tx| (tx, ty)))
+                    .flat_map(|ty| {
+                        (tile_x * edge..((tile_x + 1) * edge).min(width)).map(move |tx| (tx, ty))
+                    })
                     .filter(|&(tx, ty)| reached(tx, ty))
                     .collect();
                 if texels.is_empty() {
@@ -504,7 +528,11 @@ fn a_far_light_hits_every_partition_and_a_near_light_retraces_only_the_named_tex
     let far_light = warm.light(1);
     assert!(far_light.hits > 0, "{far_light:?}");
     assert_eq!(
-        (far_light.retraced, far_light.copied_partitions, far_light.walked_partitions),
+        (
+            far_light.retraced,
+            far_light.copied_partitions,
+            far_light.walked_partitions
+        ),
         (0, 0, 0),
         "room B's light must hit every partition it had: {far_light:?}"
     );
@@ -513,18 +541,29 @@ fn a_far_light_hits_every_partition_and_a_near_light_retraces_only_the_named_tex
     // Room A's light re-traced exactly the oracle's texels.
     let near = warm.light(0);
     assert!(near.diffed && near.changed_triangles > 0, "{near:?}");
-    let expected = oracle(&Scene::new(&before, &lights), &Scene::new(&after, &lights), &lights[0]);
+    let expected = oracle(
+        &Scene::new(&before, &lights),
+        &Scene::new(&after, &lights),
+        &lights[0],
+    );
     // The light's reach holds the crate's two old and two new triangles,
     // not the far quad's; the oracle counts every changed triangle.
     assert_eq!(near.changed_triangles, 4, "{near:?}");
     assert_eq!(expected.changed_triangles, 6);
     let retraced = warm.retraced_by(0);
-    assert!(!expected.by_segment.is_empty(), "the edit must shade the floor");
+    assert!(
+        !expected.by_segment.is_empty(),
+        "the edit must shade the floor"
+    );
     assert_eq!(
         retraced, expected.expected,
         "the re-traced texels must be exactly the oracle's"
     );
-    assert_eq!(near.retraced, retraced.len() as u64, "the build reports the count");
+    assert_eq!(
+        near.retraced,
+        retraced.len() as u64,
+        "the build reports the count"
+    );
     assert!(near.copied > 0, "most of the floor copies");
     let reported = format!("{:?}", warm.locality);
     assert!(reported.contains("retraced"));
@@ -591,7 +630,11 @@ fn an_edit_meeting_only_clip_segments_or_lead_ins_retraces_the_texel() {
     let warm = bake(&after, &lights, Some(&cache));
     warm.assert_equals(&bake(&after, &lights, None), "decal");
 
-    let expected = oracle(&Scene::new(&before, &lights), &Scene::new(&after, &lights), &lights[0]);
+    let expected = oracle(
+        &Scene::new(&before, &lights),
+        &Scene::new(&after, &lights),
+        &lights[0],
+    );
     assert!(
         !expected.clip_or_lead_in_only.is_empty(),
         "the decal must meet some texel's clip segment or lead-in alone"
@@ -637,12 +680,7 @@ fn wall_facing_out(x: f32, y0: f32, z0: f32, size: f32, leaf: u32) -> Quad {
 
 /// Every tile of chart `face` that holds a reached texel: (tile, verdict
 /// before, verdict after, query box changed).
-fn tile_report(
-    before: &Scene,
-    after: &Scene,
-    light: &MapLight,
-    face: usize,
-) -> Vec<TileRow> {
+fn tile_report(before: &Scene, after: &Scene, light: &MapLight, face: usize) -> Vec<TileRow> {
     let chart = &after.charts[face];
     let (width, height) = chart_interior_dims(chart);
     let edge = SHAFT_TILE_TEXELS;
@@ -650,7 +688,10 @@ fn tile_report(
     for tile_y in 0..(height + edge - 1) / edge {
         for tile_x in 0..(width + edge - 1) / edge {
             let tile = (tile_x, tile_y);
-            let queries = (before.tile_query(light, face, tile), after.tile_query(light, face, tile));
+            let queries = (
+                before.tile_query(light, face, tile),
+                after.tile_query(light, face, tile),
+            );
             let moved = match queries {
                 (Some(a), Some(b)) => a.min != b.min || a.max != b.max,
                 (a, b) => a.is_some() != b.is_some(),
@@ -717,7 +758,11 @@ fn reached_texels(quads: &[Quad], light: &MapLight, face: usize) -> BTreeSet<(us
     let mut out = BTreeSet::new();
     for ty in 0..height {
         for tx in 0..width {
-            if light_texel_reached(light, chart_texel_world_position(chart, tx, ty), chart.normal) {
+            if light_texel_reached(
+                light,
+                chart_texel_world_position(chart, tx, ty),
+                chart.normal,
+            ) {
                 out.insert((face, (ty * width + tx) as u32));
             }
         }
@@ -749,14 +794,21 @@ fn a_far_edit_moving_a_chart_to_another_layer_rewrites_two_partitions_by_copy() 
     let light = warm.light(0);
     assert!(warm.retraced.is_empty(), "{light:?}");
     assert_eq!(
-        (light.retraced, light.copied_partitions, light.walked_partitions),
+        (
+            light.retraced,
+            light.copied_partitions,
+            light.walked_partitions
+        ),
         (0, 2, 0),
         "two partitions rebuilt by copy: {light:?}"
     );
     assert!(light.copied > 0);
     let layers = cache.test_access("lightmap_layer");
     assert_eq!(layers.read_attempts - layers.read_hits, 2, "{layers:?}");
-    assert_eq!(layers.writes, 2, "only the two affected partitions are rewritten");
+    assert_eq!(
+        layers.writes, 2,
+        "only the two affected partitions are rewritten"
+    );
     drop(cache);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -822,7 +874,13 @@ fn a_far_scene_wide_shaft_bound_change_retraces_nothing_local() {
     let (floor_quads, light) = open_floor();
     let lights = vec![light.clone()];
     let mut walled = floor_quads.clone();
-    walled.push(wall_facing_out(30.0, -WALL_SIZE / 2.0, -WALL_SIZE / 2.0, WALL_SIZE, 1));
+    walled.push(wall_facing_out(
+        30.0,
+        -WALL_SIZE / 2.0,
+        -WALL_SIZE / 2.0,
+        WALL_SIZE,
+        1,
+    ));
 
     let before = Scene::new(&floor_quads, &lights);
     let after = Scene::new(&walled, &lights);
@@ -862,7 +920,10 @@ fn a_triangle_entering_a_culled_tiles_shaft_margin_retraces_the_tile() {
     let after = Scene::new(&capped, &lights);
     let expected = oracle(&before, &after, &light);
     assert!(expected.by_segment.is_empty(), "the cap meets no segment");
-    assert!(!expected.flipped_tiles.is_empty(), "the cap flips a culled tile");
+    assert!(
+        !expected.flipped_tiles.is_empty(),
+        "the cap flips a culled tile"
+    );
     for &(_, tile_x, tile_y) in &expected.flipped_tiles {
         assert_eq!(
             before.verdict(&light, 0, (tile_x, tile_y)),
@@ -911,7 +972,10 @@ fn an_embedded_emitter_flip_rebakes_the_light_whole() {
     // flip's own line runs on the worker that resolves the baseline).
     let logs = LogCapture::start();
     let warm = bake(&embedded, &lights, Some(&cache));
-    logs.assert_logged_once(Level::Warn, "[Lightmap] emitter inside geometry: static light #0");
+    logs.assert_logged_once(
+        Level::Warn,
+        "[Lightmap] emitter inside geometry: static light #0",
+    );
     drop(logs);
     warm.assert_equals(&bake(&embedded, &lights, None), "embedded flip");
     // A baseline directory exists under the light's identity, yet the
@@ -922,7 +986,11 @@ fn an_embedded_emitter_flip_rebakes_the_light_whole() {
     let reached: BTreeSet<_> = (0..3)
         .flat_map(|face| reached_texels(&embedded, &light, face))
         .collect();
-    assert_eq!(warm.retraced_by(0), reached, "every reached texel re-traces");
+    assert_eq!(
+        warm.retraced_by(0),
+        reached,
+        "every reached texel re-traces"
+    );
     drop(cache);
     let _ = std::fs::remove_dir_all(&dir);
 }

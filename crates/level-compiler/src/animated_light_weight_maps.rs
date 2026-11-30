@@ -17,6 +17,7 @@ use thiserror::Error;
 
 use crate::animated_atlas_layout::apply_identity_layout;
 use crate::bake_control::BakeControl;
+use crate::cache::StageCache;
 
 use crate::bvh_build::BvhPrimitive;
 use crate::chart_raster::ChartPlacement;
@@ -26,8 +27,15 @@ use crate::map_data::MapLight;
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 use crate::texel_step_detector::{CutSites, TexelStepReport, merge_chart_steps};
 
+mod entry_memo;
+#[cfg(test)]
+mod entry_memo_tests;
 mod face_bake;
 mod static_atlas_frame;
+
+pub(crate) use entry_memo::{
+    WEIGHT_MAP_ENTRY_STAGE_ID, WeightMapEntryCounts, weight_map_entry_cache_key,
+};
 
 #[cfg(test)]
 use static_atlas_frame::layer_rects_may_overlap;
@@ -91,6 +99,10 @@ pub(crate) const WEIGHT_EPSILON: f32 = 1.0e-6;
 /// v14: a transposed chart's chunk rects and weight texels are stored turned,
 /// in placed-rect order.
 ///
+/// v15: the entry lists each (face, light) entry's key (`entry_memo`) between
+/// the texel-step report and the section, so a hit marks them used; the
+/// (face, light) entry keys fold this version too.
+///
 /// Bump when the baked weights, the section or entry layout, or the
 /// texel-step detector's verdicts change: the entry stores the detector's
 /// report, and only its threshold is keyed, so a verdict change alone would
@@ -103,7 +115,7 @@ pub(crate) const WEIGHT_EPSILON: f32 = 1.0e-6;
 /// build. The `CacheKey`/STAGE_VERSION contract is exercised by
 /// `stage_version_bump_misses_then_hits` and `stage_version_bump_changes_cache_key`
 /// in this module's test suite.
-pub const STAGE_VERSION: u32 = 14;
+pub const STAGE_VERSION: u32 = 15;
 
 pub struct WeightMapInputs<'a> {
     pub bvh: &'a Bvh<f32, 3>,
@@ -148,6 +160,12 @@ pub(crate) struct WeightMapBake {
     pub(crate) texel_steps: TexelStepReport,
     /// Detector time summed over workers. Never keyed.
     pub(crate) texel_step_elapsed: Duration,
+    /// Per light, how its (face, light) entries were reached; `None` when
+    /// no entry was offered a cache (no cache, or a whole-section hit).
+    pub(crate) entries: Option<WeightMapEntryCounts>,
+    /// Every (face, light) entry's key input, in (face, light) order: the
+    /// whole-section entry lists them, so its hit marks them used.
+    pub(crate) entry_keys: Vec<[u8; 32]>,
 }
 
 /// Failure from the animated-light weight-map bake.
@@ -394,7 +412,8 @@ pub(crate) fn bake_animated_light_weight_maps_controlled(
 /// The weight-map lights' emitter tests, keyed by position in
 /// `inputs.lights`, with the floor on; with it off nothing reads the flags.
 /// The test reads only the lights and geometry, which the
-/// `animated_lm_weight_maps` key folds whole, so the flags need no key.
+/// `animated_lm_weight_maps` key folds whole, so the flags need no key
+/// there; each (face, light) entry folds its light's flag.
 pub(crate) fn embedded_emitters(
     inputs: &WeightMapInputs<'_>,
     control: &BakeControl,
@@ -413,14 +432,29 @@ pub(crate) fn embedded_emitters(
 
 /// `bake_animated_light_weight_maps_controlled` with the lights' emitter
 /// flags already tested ([`embedded_emitters`]).
+#[cfg(test)]
 pub(crate) fn bake_animated_light_weight_maps_with(
     inputs: &WeightMapInputs<'_>,
     embedded_emitters: &EmbeddedEmitters,
     control: &BakeControl,
 ) -> Result<WeightMapBake, AnimatedWeightMapBakeError> {
+    bake_animated_light_weight_maps_memoized(inputs, embedded_emitters, None, control)
+}
+
+/// The bake with the lights' emitter flags already tested
+/// ([`embedded_emitters`]), each (face, light) bake first offered to its
+/// entry in `cache` (`entry_memo`): a served entry traces nothing, and every
+/// other one traces and files its entry.
+pub(crate) fn bake_animated_light_weight_maps_memoized(
+    inputs: &WeightMapInputs<'_>,
+    embedded_emitters: &EmbeddedEmitters,
+    cache: Option<&StageCache>,
+    control: &BakeControl,
+) -> Result<WeightMapBake, AnimatedWeightMapBakeError> {
     bake_weight_maps_on(
         inputs,
         |light| ProbeEarlyOut::for_light(embedded_emitters.is_embedded(light)),
+        cache,
         control,
     )
 }
@@ -436,7 +470,7 @@ pub(crate) fn bake_animated_light_weight_maps_full_sets(
     control: &BakeControl,
 ) -> Result<WeightMapBake, AnimatedWeightMapBakeError> {
     assert!(inputs.penumbra_floor, "the full set is a floored bake");
-    bake_weight_maps_on(inputs, |_| ProbeEarlyOut::Off, control)
+    bake_weight_maps_on(inputs, |_| ProbeEarlyOut::Off, None, control)
 }
 
 /// The bake, with each light's footprint early-out (by position in
@@ -444,6 +478,7 @@ pub(crate) fn bake_animated_light_weight_maps_full_sets(
 fn bake_weight_maps_on(
     inputs: &WeightMapInputs<'_>,
     early_out: impl Fn(usize) -> ProbeEarlyOut + Sync,
+    cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> Result<WeightMapBake, AnimatedWeightMapBakeError> {
     if inputs.chunk_section.chunks.is_empty() {
@@ -451,6 +486,8 @@ fn bake_weight_maps_on(
             section: AnimatedLightWeightMapsSection::empty(),
             texel_steps: TexelStepReport::default(),
             texel_step_elapsed: Duration::ZERO,
+            entries: None,
+            entry_keys: Vec::new(),
         });
     }
 
@@ -495,16 +532,29 @@ fn bake_weight_maps_on(
         .flat_map(|(face, setup)| setup.lights.iter().map(move |&light| (face, light)))
         .collect();
     control.publish_total(tasks.len());
-    let mut light_bakes = tasks
+    let memo = cache.map(|cache| entry_memo::EntryMemo::new(cache, inputs, &setups, &early_out));
+    let light_bakes = tasks
         .par_iter()
         .map(|&(face, light)| {
             let _permit = control.governor().enter();
-            let baked = setups[face].bake_light(inputs, &sites, light, early_out(light as usize));
+            let early_out = early_out(light as usize);
+            let baked = match &memo {
+                Some(memo) => {
+                    let (bake, key) =
+                        memo.bake_or_load(inputs, &sites, &setups[face], light, early_out);
+                    (bake, Some(key))
+                }
+                None => (
+                    setups[face].bake_light(inputs, &sites, light, early_out),
+                    None,
+                ),
+            };
             control.advance(1);
             baked
         })
-        .collect::<Vec<_>>()
-        .into_iter();
+        .collect::<Vec<_>>();
+    let entry_keys: Vec<[u8; 32]> = light_bakes.iter().filter_map(|(_, key)| *key).collect();
+    let mut light_bakes = light_bakes.into_iter().map(|(bake, _)| bake);
 
     // Merged in (face, light) order, so section bytes and the report never
     // depend on which worker baked what.
@@ -608,6 +658,8 @@ fn bake_weight_maps_on(
         section,
         texel_steps,
         texel_step_elapsed,
+        entries: memo.map(|memo| memo.counts()),
+        entry_keys,
     })
 }
 

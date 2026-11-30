@@ -9,16 +9,14 @@ use glam::Vec3;
 use super::super::patches::PatchSet;
 use super::super::test_scene::Scene;
 use super::super::tests::polygon_geometry;
-use super::record::{
-    PatchRays, PatchSampleKey, ProbeRays, RayRecord, TriangleBox, extent, triangle_boxes,
-    truncated_triangle_id,
-};
-use super::resolve::{Resolution, TriangleResolver};
+use super::record::{PatchRays, PatchSampleKey, ProbeRays, RayRecord, truncated_triangle_id};
+use super::resolve::{TriangleResolver, reevaluate};
 use super::retrace::{ChangedTriangles, RetraceReason, judge};
 use crate::bake_control::BakeControl;
 use crate::bake_counters::{Gather, directions_traced};
 use crate::bvh_build::{BvhPrimitive, build_bvh};
 use crate::geometry::{GeometryResult, StableFaceId};
+use crate::reach_geometry::{extent, triangle_boxes};
 use crate::sh_bake::{Hit, RaytracingCtx, bounce_hit};
 use crate::texel_footprint::NO_EMBEDDED_EMITTERS;
 
@@ -98,7 +96,7 @@ impl Traced {
 
     fn record(&self, origin: Vec3, dir: Vec3) -> RayRecord {
         let ctx = self.ctx();
-        RayRecord::of(bounce_hit(&ctx, origin, dir).map(|h| self.geometry.triangle_id(h.triangle)))
+        RayRecord::of_hit(&self.geometry, bounce_hit(&ctx, origin, dir).as_ref())
     }
 }
 
@@ -340,10 +338,13 @@ fn a_far_edit_never_retraces_a_ray_and_an_edit_across_it_always_does() {
     );
 }
 
-// A record that no current triangle folds to is gone, and one that several
-// fold to is ambiguous: both re-trace rather than guess.
+// A record that no current triangle folds to names a removed triangle, which
+// its recorded segment ends on: it re-traces as a crossing. A record that
+// several current triangles fold to re-evaluates to the nearest of them
+// that accepts the ray, which is the closest hit whenever the recorded
+// triangle is one of them.
 #[test]
-fn resolve_refuses_gone_and_ambiguous_records_and_the_ray_retraces() {
+fn unresolvable_records_retrace_and_shared_ids_keep_the_nearest_candidate() {
     let traced = corridor(false, false);
     let ctx = traced.ctx();
     let current = triangle_boxes(&traced.geometry);
@@ -352,50 +353,48 @@ fn resolve_refuses_gone_and_ambiguous_records_and_the_ray_retraces() {
     let origin = Vec3::new(0.0, 1.0, 0.0);
 
     let wall = traced.record(origin, Vec3::X);
-    assert!(matches!(
-        edit.resolver.resolve(wall),
-        Resolution::Triangle(_)
-    ));
-    assert_eq!(edit.resolver.resolve(RayRecord::MISS), Resolution::Miss);
+    assert_eq!(edit.resolver.candidates(wall).len(), 1);
+    assert!(edit.resolver.candidates(RayRecord::MISS).is_empty());
 
     // Gone: an id this geometry never held.
     let gone = (1..)
         .map(RayRecord)
-        .find(|r| matches!(edit.resolver.resolve(*r), Resolution::Gone))
+        .find(|r| edit.resolver.candidates(*r).is_empty())
         .expect("some value folds from no current triangle");
     assert_eq!(
         judge(&ctx, &edit.resolver, &edit.changed, gone, origin, Vec3::X).err(),
-        Some(RetraceReason::TriangleGone)
+        Some(RetraceReason::Crossing)
     );
 
-    // Ambiguous: two current triangles folding alike, as two distinct ids
-    // whose truncations collide would.
-    let mut doubled = current.clone();
-    doubled.push(TriangleBox {
-        offset: doubled.len() as u32 * 3,
-        ..current[0]
-    });
-    let resolver = TriangleResolver::new(&doubled);
-    assert_eq!(resolver.ambiguous_ids(), 1);
-    let collided = RayRecord(truncated_triangle_id(current[0].id));
-    assert_eq!(resolver.resolve(collided), Resolution::Ambiguous);
-    let along = current[0].min.map(|c| c + 0.01);
+    // Shared: every wall triangle filed under the floor's first triangle's
+    // value, as distinct ids whose truncations collide would be.
+    let floor = current[0];
+    let mut forged = current.clone();
+    for triangle in &mut forged {
+        if triangle.min[0] == 10.0 && triangle.max[0] == 10.0 {
+            triangle.id = floor.id;
+        }
+    }
+    let resolver = TriangleResolver::new(&forged);
+    assert_eq!(resolver.shared_ids(), 1);
+    let shared = RayRecord(truncated_triangle_id(floor.id));
     assert_eq!(
-        judge(
-            &ctx,
-            &resolver,
-            &edit.changed,
-            collided,
-            Vec3::new(along[0], 1.0, along[2]),
-            -Vec3::Y
-        )
-        .err(),
-        Some(RetraceReason::Ambiguous)
+        resolver.candidates(shared).len(),
+        3,
+        "the floor and both wall triangles"
     );
+    for (from, dir) in [(origin, Vec3::X), (origin, -Vec3::Y)] {
+        let kept = reevaluate(&ctx, &resolver, shared, from, dir).expect("a candidate accepts");
+        assert_same_hit(
+            kept.as_ref(),
+            bounce_hit(&ctx, from, dir).as_ref(),
+            "the nearest shared candidate",
+        );
+    }
 }
 
-// A record whose truncated id a newly added triangle shares names that
-// triangle: it re-traces instead of re-evaluating against new geometry.
+// A record whose truncated id a newly added triangle shares resolves to it,
+// and its segment ends in that triangle's padded box: it re-traces.
 #[test]
 fn a_record_resolving_to_an_added_triangle_retraces() {
     let baseline = corridor(false, false);
@@ -410,7 +409,7 @@ fn a_record_resolving_to_an_added_triangle_retraces() {
     let origin = Vec3::new(0.0, 1.0, 0.0);
     assert_eq!(
         judge(&ctx, &edit.resolver, &edit.changed, record, origin, Vec3::X).err(),
-        Some(RetraceReason::ResolvedToChanged)
+        Some(RetraceReason::Crossing)
     );
 }
 

@@ -291,6 +291,9 @@ fn bake_probe_rgb_along(
                 visibility,
             ),
             RadianceSource::Patches(patches) => patches.sample(&ctx, probe_pos, *dir, far_sentinel),
+            RadianceSource::Recorded { gather, hits } => {
+                gather.sample_hit(hits[ray_index].as_ref(), *dir, far_sentinel)
+            }
             RadianceSource::Posed(posed) => posed.sample(&ctx, probe_pos, *dir, far_sentinel),
         };
         accumulate_sh_rgb(&mut acc, *dir, radiance, mc_weight);

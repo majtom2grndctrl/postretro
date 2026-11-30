@@ -1,4 +1,4 @@
-// The 4 B ray record, what it is filed under, and the fixed rays it answers for.
+// The 4 B ray record, the sample keys it is filed under, and the fixed rays it answers for.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 use glam::Vec3;
@@ -8,7 +8,8 @@ use super::super::bounce::{
 };
 use super::super::patches::Patch;
 use crate::geometry::{GeometryResult, StableTriangleId};
-use crate::sh_bake::{ProbeGridLayout, ProbeLatticeCoord, probe_gather_directions, vec3_from};
+use crate::reach_geometry::{stable_face_id, stable_triangle_id};
+use crate::sh_bake::{Hit, ProbeGridLayout, ProbeLatticeCoord, probe_gather_directions, vec3_from};
 
 /// One fixed ray's answer: the hit triangle's [`StableTriangleId`] folded to
 /// 32 bits, or [`RayRecord::MISS`]. No distance, no sample and no light: the
@@ -25,6 +26,11 @@ impl RayRecord {
         hit.map_or(Self::MISS, |id| Self(truncated_triangle_id(id)))
     }
 
+    /// The record of a traced answer over `geometry`.
+    pub(crate) fn of_hit(geometry: &GeometryResult, hit: Option<&Hit>) -> Self {
+        Self::of(hit.map(|hit| stable_triangle_id(geometry, hit.triangle)))
+    }
+
     pub(crate) fn is_miss(self) -> bool {
         self == Self::MISS
     }
@@ -32,8 +38,9 @@ impl RayRecord {
 
 /// `id` folded to 32 bits, never [`RayRecord::MISS`]. The face's geometry
 /// part is already a blake3 digest, so a SplitMix finish over all four words
-/// spreads ids evenly. Two triangles may fold alike: resolve refuses an
-/// ambiguous value and the ray re-traces (`resolve::TriangleResolver`).
+/// spreads ids evenly. Two triangles may fold alike: a record then resolves
+/// to every current triangle of its value, and re-evaluation keeps the
+/// nearest of them (`resolve::reevaluate`).
 pub(crate) fn truncated_triangle_id(id: StableTriangleId) -> u32 {
     let geometry = id.face.geometry;
     let mut z = (geometry as u64)
@@ -49,22 +56,40 @@ pub(crate) fn truncated_triangle_id(id: StableTriangleId) -> u32 {
     }
 }
 
-/// What a patch's records are filed under: its face's geometry identity
-/// and its cell, never its rank in the patch set or the face's index. A
-/// patch's rays read only its centroid, normal and seed, which follow from
-/// these alone, so coincident faces of different textures share records.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// What a patch's records are filed under: everything its rays read. Its
+/// face's geometry identity and its cell fix its centroid and normal; its
+/// seed turns its ray frame. In a compiled map the seed follows from the
+/// other two (`patches::patch_seed_id`); hand-built test geometry seeds by
+/// face index, so the key carries it. Never the patch's rank in the set or
+/// its face's index, so coincident faces of different textures share
+/// records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct PatchSampleKey {
     pub(crate) face_geometry: u128,
     pub(crate) cell: [i32; 2],
+    pub(crate) seed: u64,
 }
+
+/// A [`PatchSampleKey`]'s bytes in a chunk.
+pub(crate) const PATCH_KEY_BYTES: usize = 16 + 8 + 8;
 
 impl PatchSampleKey {
     pub(crate) fn of(geometry: &GeometryResult, patch: &Patch) -> Self {
         Self {
-            face_geometry: geometry.face_id(patch.face as usize).geometry,
+            face_geometry: stable_face_id(geometry, patch.face as usize).geometry,
             cell: patch.cell,
+            seed: patch.seed_id(),
         }
+    }
+
+    /// Big-endian, so byte order is key order.
+    pub(crate) fn to_bytes(self) -> [u8; PATCH_KEY_BYTES] {
+        let mut bytes = [0u8; PATCH_KEY_BYTES];
+        bytes[..16].copy_from_slice(&self.face_geometry.to_be_bytes());
+        bytes[16..20].copy_from_slice(&order_bits(self.cell[0]).to_be_bytes());
+        bytes[20..24].copy_from_slice(&order_bits(self.cell[1]).to_be_bytes());
+        bytes[24..].copy_from_slice(&self.seed.to_be_bytes());
+        bytes
     }
 }
 
@@ -75,10 +100,29 @@ impl PatchSampleKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct ProbeSampleKey(pub(crate) ProbeLatticeCoord);
 
+/// A [`ProbeSampleKey`]'s bytes in a chunk.
+pub(crate) const PROBE_KEY_BYTES: usize = 12;
+
 impl ProbeSampleKey {
     pub(crate) fn of(layout: &ProbeGridLayout, probe: usize) -> Self {
         Self(layout.lattice_coord(probe))
     }
+
+    /// Big-endian, sign-flipped, z then y then x: byte order is the
+    /// lattice's own order.
+    pub(crate) fn to_bytes(self) -> [u8; PROBE_KEY_BYTES] {
+        let [x, y, z] = self.0.0;
+        let mut bytes = [0u8; PROBE_KEY_BYTES];
+        for (at, c) in [z, y, x].into_iter().enumerate() {
+            bytes[4 * at..4 * at + 4].copy_from_slice(&order_bits(c).to_be_bytes());
+        }
+        bytes
+    }
+}
+
+/// `value`'s bits with the sign flipped, so unsigned order is signed order.
+fn order_bits(value: i32) -> u32 {
+    (value as u32) ^ 0x8000_0000
 }
 
 /// The fixed later-bounce rays every patch traces, the same at every later
@@ -151,5 +195,3 @@ pub(crate) fn geometry_digest(triangles: &[StableTriangleId]) -> [u8; 32] {
     }
     *hasher.finalize().as_bytes()
 }
-
-pub(crate) use crate::reach_geometry::{TriangleBox, extent, triangle_boxes};

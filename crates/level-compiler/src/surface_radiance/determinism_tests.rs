@@ -342,9 +342,10 @@ fn no_gather_direction_source_reads_cache_radiance() {
         calls(&sh_bake, "probe_gather_directions("),
         ["let directions = probe_gather_directions();"]
     );
+    // The traced later bounce and the recorded one each make the set.
     assert_eq!(
         calls(&bounce, "cosine_directions("),
-        ["let directions = cosine_directions(BOUNCE_RAYS_PER_PATCH);"]
+        ["let directions = cosine_directions(BOUNCE_RAYS_PER_PATCH);"; 2]
     );
     assert_eq!(
         calls(&bounce, "patch_frame("),

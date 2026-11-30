@@ -24,6 +24,7 @@ pub(super) fn sphere_directions(count: u32, seed: u64) -> Vec<Vec3> {
     out
 }
 
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Hit {
     pub(crate) texture_index: u32,
     pub(crate) point: Vec3,
@@ -104,6 +105,16 @@ fn kept_hit(
 /// bound plus its slack.
 fn wins_tie(ctx: &RaytracingCtx<'_>, challenger: u32, holder: u32) -> bool {
     ctx.geometry.triangle_id(challenger) < ctx.geometry.triangle_id(holder)
+}
+
+/// Whether `challenger` is kept over `holder` for one ray: nearer, or at the
+/// same `f32` distance with the smaller stable triangle id, as every
+/// closest-hit loop keeps its hit. A ray record resolving to several
+/// candidate triangles keeps the nearest by this rule.
+pub(crate) fn kept_over(ctx: &RaytracingCtx<'_>, challenger: &Hit, holder: &Hit) -> bool {
+    challenger.distance < holder.distance
+        || (challenger.distance == holder.distance
+            && wins_tie(ctx, challenger.triangle, holder.triangle))
 }
 
 /// The triangle's geometric normal, flipped toward a ray that meets its

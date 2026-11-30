@@ -34,6 +34,8 @@ pub(super) struct ShBaseGateInputs<'a, 'l> {
     pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
     pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
     pub(super) planned_deltas: &'a PlannedDeltaBakes,
+    /// The build cache, which the ray-record footprint is priced against.
+    pub(super) stage_cache: &'a Option<cache::StageCache>,
     /// The SH-delta gate's projection, checked here beside the base's.
     pub(super) delta_working_set_projection: DeltaWorkingSetProjection,
 }
@@ -61,6 +63,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
         static_baked_lights,
         animated_baked_lights,
         planned_deltas,
+        stage_cache,
         mut delta_working_set_projection,
     } = inputs;
     // Mover poses depend on map data and the probe grid's layout, never on a
@@ -142,14 +145,20 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
         })?
     };
     // The SH bake lays the grid out again for itself; this copy was only
-    // placement's and the plan's, so it holds no memory past the gates.
+    // placement's, the plan's and the ray-record price's, so it holds no
+    // memory past the gates.
+    let valid_probes = probe_layout
+        .validity
+        .iter()
+        .filter(|&&valid| valid != 0)
+        .count() as u64;
     drop(probe_layout);
     // The SH base gate prices the patch cache, the later bounces at the
     // map's `_bounce_fill` and the id-34 volume from the patch set, the
     // static lights' ranges and the probe grid's dimensions, and the mover
     // probe channel beside them. Its patch set and fill move whole into the
     // SH base bake.
-    let (sh_base_handoff, mut sh_base_projection) = surface_radiance::plan_sh_base(
+    let (mut sh_base_handoff, mut sh_base_projection) = surface_radiance::plan_sh_base(
         geo_result,
         &static_baked_lights
             .entries()
@@ -192,6 +201,16 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
         .saturating_mul(delta_working_set_projection.copy_chain_factor - 1),
     };
     sh_base_projection.price_movers(&bounce_plan.cost, &direct_window)?;
+    // The SH ray records are priced before any SH ray, against the cache
+    // budget less every map's spared set: past that ceiling the bake traces
+    // SH whole, keeps no record and warns by name.
+    if let Some(cache) = stage_cache.as_ref() {
+        let footprint = cache.check_ray_record_footprint(
+            args.cache_max_bytes,
+            surface_radiance::ray_record_price(&sh_base_handoff, valid_probes),
+        );
+        sh_base_handoff.ray_records = footprint.verdict;
+    }
     delta_working_set_projection.carry(sh_base_projection.carried_bytes(&bounce_plan.cost)?);
     sh_working_set_gates::admit_sh_working_sets(
         delta_working_set_projection,
@@ -217,7 +236,6 @@ pub(super) struct ShBaseStageInputs<'a, 'c> {
     pub(super) sh_ctx: &'a sh_bake::ShBakeCtx<'c>,
     pub(super) sh_config: &'a sh_bake::ShConfig,
     pub(super) sh_base_handoff: surface_radiance::ShBaseHandoff,
-    pub(super) face_brushes: &'a [Option<u32>],
     pub(super) bounce_embedded_emitters: &'a EmbeddedEmitters,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     pub(super) probe_depth_tile_cap: u32,
@@ -246,9 +264,7 @@ pub(super) struct ShBaseStage {
 
 /// The SH bake stage: id 34 through the surface radiance cache, its depth
 /// tiles, and the mover probe channel's bounce half.
-pub(super) fn bake_sh_base_stage(
-    inputs: ShBaseStageInputs<'_, '_>,
-) -> anyhow::Result<ShBaseStage> {
+pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::Result<ShBaseStage> {
     let ShBaseStageInputs {
         args,
         reporter,
@@ -257,7 +273,6 @@ pub(super) fn bake_sh_base_stage(
         sh_ctx,
         sh_config,
         sh_base_handoff,
-        face_brushes,
         bounce_embedded_emitters,
         stage_cache,
         probe_depth_tile_cap,
@@ -272,15 +287,6 @@ pub(super) fn bake_sh_base_stage(
     let sh_progress = StageProgress::indeterminate();
     reporter.declare_progress(StageId::ShBake, sh_progress.clone());
     let sh_control = BakeControl::new(Arc::clone(governor), &sh_progress);
-    // The ray-record measurement probe, off unless its variable is set: it
-    // traces beside the bake and moves no output byte.
-    surface_radiance::run_ray_record_probe(
-        sh_ctx,
-        sh_config,
-        &sh_base_handoff.patches,
-        face_brushes,
-        &sh_control,
-    );
     // Warm and cold bake id 34 through one path: the whole volume gathers
     // from the surface radiance cache over the gate's patch set, so a warm
     // build ships the cold bytes. Warm builds cache the gathered volume as

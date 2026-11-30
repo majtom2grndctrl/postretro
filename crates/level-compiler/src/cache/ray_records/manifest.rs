@@ -33,6 +33,14 @@ pub struct RayRecordManifest {
 }
 
 impl RayRecordManifest {
+    /// The payload a manifest of `chunks` references and `body_bytes` of
+    /// body stores: what a stage prices a baseline's read at.
+    pub fn payload_bytes(chunks: u64, body_bytes: u64) -> Option<u64> {
+        (MANIFEST_MAGIC.len() as u64 + 16)
+            .checked_add(chunks.checked_mul(REF_BYTES as u64)?)?
+            .checked_add(body_bytes)
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(
             MANIFEST_MAGIC.len() + 16 + self.chunks.len() * REF_BYTES + self.body.len(),
@@ -151,6 +159,19 @@ impl StageCache {
         identity: &EntryIdentity,
     ) -> Option<Baseline<RayRecordManifest>> {
         self.find_baseline(identity, |bytes| RayRecordManifest::decode(&bytes))
+    }
+
+    /// [`Self::find_baseline_manifest`] reading no manifest whose payload
+    /// exceeds `max_payload` bytes, as a stage that priced its baseline's
+    /// read asks.
+    pub fn find_baseline_manifest_within(
+        &self,
+        identity: &EntryIdentity,
+        max_payload: u64,
+    ) -> Option<Baseline<RayRecordManifest>> {
+        self.find_baseline_within(identity, max_payload, |bytes| {
+            RayRecordManifest::decode(&bytes)
+        })
     }
 
     /// Count the manifest under `key` as this build's use without reading

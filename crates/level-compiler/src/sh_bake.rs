@@ -49,7 +49,9 @@ pub(crate) use section::{
 #[cfg(test)]
 pub(crate) use sh_math::evaluate_sh_rgb;
 pub(crate) use sh_math::pack_octahedral_irradiance_tile;
-pub(crate) use trace::{Hit, bounce_hit, gather_hit, lifted_origin, rehit, segment_clear};
+pub(crate) use trace::{
+    Hit, bounce_hit, gather_hit, kept_over, lifted_origin, rehit, segment_clear,
+};
 
 pub(crate) use animation::animation_descriptor_for_light;
 use depth_tiles::DepthTileSelector;
@@ -82,7 +84,7 @@ use crate::texel_footprint::EmbeddedEmitters;
 /// Default grid cell size in meters. Overridden by `--probe-spacing`.
 pub const DEFAULT_PROBE_SPACING: f32 = 1.0;
 
-const RAYS_PER_PROBE: u32 = 256;
+pub(crate) const RAYS_PER_PROBE: u32 = 256;
 
 // The delta bake's one-sample bounce strides a probe's rays across the
 // emitter lattice; a whole number of passes is what makes every lattice
@@ -142,6 +144,13 @@ pub(crate) enum RadianceSource<'a> {
     /// Read the surface radiance cache's patch at the hit; traces no shadow
     /// ray. The SH base bake, warm and cold (`surface_radiance::bake_sh_base`).
     Patches(&'a PatchGather<'a>),
+    /// [`Self::Patches`] with the probe's hits already known, one per ray in
+    /// direction order: traced or re-evaluated from their ray records
+    /// (`surface_radiance::RecordSession`). The directions are the same.
+    Recorded {
+        gather: &'a PatchGather<'a>,
+        hits: &'a [Option<Hit>],
+    },
     /// The mover probe channel's posed gather: the static patches and a
     /// mover posed at one terminus, its brushes nearer than a static hit
     /// where a ray meets them first (`mover_probe_channel::PosedGather`).
@@ -295,6 +304,66 @@ pub(crate) fn bake_sh_volume_over(
     source: RadianceSource<'_>,
     tile_cap: u32,
 ) -> GatheredVolume {
+    gather_volume_with(inputs, layout, tile_cap, |gather| {
+        (0..layout.total_probes())
+            .into_par_iter()
+            .map(|i| {
+                let _permit = control.governor().enter();
+                let probe = gather.bake(i, source);
+                control.advance(1);
+                probe
+            })
+            .collect()
+    })
+}
+
+/// One probe gather's shared inputs: the fixed direction set, the static
+/// lights, the miss distance and the depth-tile selector every valid probe's
+/// distances bin into.
+pub(crate) struct ProbeGather<'g> {
+    inputs: &'g ShBakeCtx<'g>,
+    layout: &'g ProbeGridLayout,
+    directions: &'g [glam::Vec3],
+    static_lights: &'g [&'g MapLight],
+    selector: &'g DepthTileSelector<'g>,
+}
+
+impl ProbeGather<'_> {
+    /// Probe `probe` gathered from `source`: its coefficients and moments,
+    /// its distances binned into its depth tile when it is valid. An
+    /// invalid probe traces nothing and reads no source.
+    pub(crate) fn bake(&self, probe: usize, source: RadianceSource<'_>) -> BakedProbe {
+        let valid = self.layout.validity[probe] != 0;
+        let mut distances = [0.0f32; RAYS_PER_PROBE as usize];
+        let baked = bake_probe_with_source(
+            self.directions,
+            self.inputs,
+            vec3_from(self.layout.probe_positions[probe]),
+            self.static_lights,
+            // Whole-volume bake: the slice IS the global set, so identity.
+            None,
+            self.layout.far_sentinel,
+            valid,
+            probe as u64,
+            source,
+            &mut distances,
+        );
+        if valid {
+            self.selector.consider(probe, &baked.metadata, &distances);
+        }
+        baked
+    }
+}
+
+/// [`bake_sh_volume_over`] with every probe gathered by `gather_probes`,
+/// which returns each probe's result in grid order through
+/// [`ProbeGather::bake`]: the volume and depth tiles assembled from them.
+pub(crate) fn gather_volume_with(
+    inputs: &ShBakeCtx<'_>,
+    layout: &ProbeGridLayout,
+    tile_cap: u32,
+    gather_probes: impl FnOnce(&ProbeGather<'_>) -> Vec<BakedProbe>,
+) -> GatheredVolume {
     if layout.is_empty() {
         let section = OctahedralShVolumeSection {
             grid_origin: [0.0, 0.0, 0.0],
@@ -323,7 +392,6 @@ pub(crate) fn bake_sh_volume_over(
     let dims = layout.dims;
     let total = layout.total_probes();
     let cell_size = layout.cell_size;
-    let far_sentinel = layout.far_sentinel;
 
     let static_lights: Vec<&MapLight> = static_light_refs(inputs);
     let (animation_descriptors, slot_for_map_light) = animation_tables(inputs);
@@ -344,32 +412,18 @@ pub(crate) fn bake_sh_volume_over(
     #[cfg(test)]
     let heap_held = crate::live_bytes::hold("probe depth tiles", selector.reserved_bytes());
 
-    let baked_probes: Vec<BakedProbe> = (0..total)
-        .into_par_iter()
-        .map(|i| {
-            let _permit = control.governor().enter();
-            let valid = layout.validity[i] != 0;
-            let mut distances = [0.0f32; RAYS_PER_PROBE as usize];
-            let probe = bake_probe_with_source(
-                &directions,
-                inputs,
-                vec3_from(layout.probe_positions[i]),
-                &static_lights,
-                // Whole-volume bake: the slice IS the global set, so identity.
-                None,
-                far_sentinel,
-                valid,
-                i as u64,
-                source,
-                &mut distances,
-            );
-            if valid {
-                selector.consider(i, &probe.metadata, &distances);
-            }
-            control.advance(1);
-            probe
-        })
-        .collect();
+    let baked_probes: Vec<BakedProbe> = gather_probes(&ProbeGather {
+        inputs,
+        layout,
+        directions: &directions,
+        static_lights: &static_lights,
+        selector: &selector,
+    });
+    debug_assert_eq!(
+        baked_probes.len(),
+        total,
+        "one gathered probe per grid probe"
+    );
     let depth_tiles = selector.finish();
     #[cfg(test)]
     let _tiles_held = crate::live_bytes::hold("probe depth tiles", depth_tiles.heap_bytes());

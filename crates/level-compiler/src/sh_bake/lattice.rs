@@ -37,6 +37,18 @@ impl PartialOrd for ProbeLatticeCoord {
 }
 
 impl ProbeLatticeCoord {
+    /// The probe's soft-visibility seed index: its coordinate packed 21 bits
+    /// per axis (x low, then y, then z), two's complement. Every probe-point
+    /// bake seeds from it, never from a linear probe index, so a grid that
+    /// grows or shifts moves no probe's noise. Distinct for every coordinate
+    /// within 2²⁰ probes of the world origin on each axis.
+    pub(crate) fn seed_index(self) -> u64 {
+        const AXIS_BITS: u32 = 21;
+        const AXIS_MASK: u64 = (1 << AXIS_BITS) - 1;
+        let [x, y, z] = self.0.map(|c| u64::from(c as u32) & AXIS_MASK);
+        x | (y << AXIS_BITS) | (z << (2 * AXIS_BITS))
+    }
+
     /// The affinity cell holding this probe: its coordinate floor-divided by
     /// [`AFFINITY_FACTOR`] per axis.
     // Per-cell cache keys adopt the cell identity with the per-entry SH deltas.

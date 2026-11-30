@@ -44,7 +44,9 @@ pub(crate) use chart_walk::{
 pub(crate) use fold::reconstruct_light_texel;
 pub use fold::{IncrementalLayerAccumulator, composite_layers, empty_composite};
 pub use influence::{LAYER_AABB_PADDING_METERS, geometry_world_aabb, layer_influence_aabb};
-pub(crate) use influence::{chart_texel_bounds, influence_box_f32, light_may_reach};
+pub(crate) use influence::{
+    chart_texel_bounds, influence_box_f32, light_may_reach, outward_f32_box,
+};
 pub(crate) use light_directory::{DirectoryPartition, LightDirectory};
 pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
 pub(crate) use light_keys::{

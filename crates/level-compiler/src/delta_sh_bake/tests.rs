@@ -436,10 +436,7 @@ fn indirect_delta_lights_sharing_a_cell_sample_independently() {
                     axis,
                     cell,
                     section.affinity_dims,
-                    probe_lattice(inputs.geometry, 1.0)
-                        .expect("the fixture has geometry")
-                        .origin(),
-                    1.0,
+                    &probe_lattice(inputs.geometry, 1.0).expect("the fixture has geometry"),
                     BounceVisibility::OneSample,
                 )
             };
@@ -611,16 +608,13 @@ fn indirect_delta_cache_key_uses_unit_radiance_light_and_stage_version() {
 
     let key = crate::delta_sh_cache::delta_sh_entry_cache_key(
         &crate::delta_sh_cache::DeltaShEntryKeyInputs {
-            bounce_hash: None,
             stage_id: INDIRECT_DELTA_SH_STAGE_ID,
             stage_version: INDIRECT_DELTA_SH_STAGE_VERSION,
-            geometry_hash: &[11; 32],
-            affinity_dims: [2, 3, 4],
-            cell: 5,
+            cell: [1, 1, 0],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: 0,
             light: &unit,
+            reach: &[11; 32],
             tracer_epoch: crate::ray_traversal::TRACER_EPOCH,
         },
     );
@@ -629,31 +623,25 @@ fn indirect_delta_cache_key_uses_unit_radiance_light_and_stage_version() {
     recolored.intensity = 0.1;
     let recolored_key = crate::delta_sh_cache::delta_sh_entry_cache_key(
         &crate::delta_sh_cache::DeltaShEntryKeyInputs {
-            bounce_hash: None,
             stage_id: INDIRECT_DELTA_SH_STAGE_ID,
             stage_version: INDIRECT_DELTA_SH_STAGE_VERSION,
-            geometry_hash: &[11; 32],
-            affinity_dims: [2, 3, 4],
-            cell: 5,
+            cell: [1, 1, 0],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: 0,
             light: &unit_radiance_light(&recolored),
+            reach: &[11; 32],
             tracer_epoch: crate::ray_traversal::TRACER_EPOCH,
         },
     );
     let bumped_version_key = crate::delta_sh_cache::delta_sh_entry_cache_key(
         &crate::delta_sh_cache::DeltaShEntryKeyInputs {
-            bounce_hash: None,
             stage_id: INDIRECT_DELTA_SH_STAGE_ID,
             stage_version: INDIRECT_DELTA_SH_STAGE_VERSION + 1,
-            geometry_hash: &[11; 32],
-            affinity_dims: [2, 3, 4],
-            cell: 5,
+            cell: [1, 1, 0],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: 0,
             light: &unit,
+            reach: &[11; 32],
             tracer_epoch: crate::ray_traversal::TRACER_EPOCH,
         },
     );

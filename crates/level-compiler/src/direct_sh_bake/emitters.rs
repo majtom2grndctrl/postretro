@@ -47,7 +47,7 @@ pub(crate) fn bounce_embedded_emitters(
 /// those bakes test, `StaticLightMap` lights with an emitter sphere. A
 /// light's fraction reads only the light and the pre-cut geometry, so the
 /// kept flags, fractions and order, and so the
-/// [`EmbeddedEmitters::hash_keys`] bytes, are what testing those lights
+/// `EmbeddedEmitters::hash_keys` bytes, are what testing those lights
 /// alone gives, and no light is traced twice. Empty when the bounce set is,
 /// as with the penumbra floor off, so `--no-penumbra-floor` probes keep
 /// their pre-floor bytes; the cached stages fold the flagged keys, so

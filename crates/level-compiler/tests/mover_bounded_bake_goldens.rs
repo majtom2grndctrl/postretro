@@ -58,18 +58,23 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// entry's versions 6 and 7, whose key every pose memo key folds: the four
 /// build rows kept their digests, the new keys name another first `high`
 /// pose, and serving that one from `low` moves the corrupt-high row.
+/// Recaptured on `local-edit-warm-builds` for probe soft-visibility seeds
+/// read from the probe's lattice coordinate, never a grid index: a section
+/// A/B of the closet at low and high against the parent (377439e6a) differed
+/// in id 47 (static billboard scatter) and id 50 (the streamed SH bodies,
+/// which hold the seeded id-35/41/45/27 payloads) alone.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "2c284ea20a90d6ebc9bd43bb0afc7446147db557d6d37ab73047520ce6d91fd9",
-        ("closet", "high") => "5227c66a80879ec55dd1daa3aecca692a932e3c5a9f560d8f05cb6c420d228dc",
+        ("closet", "low") => "6c0080bb58e9d977b343fc8b1c2c67faa60c134ec106d25c66de6a80073dd16b",
+        ("closet", "high") => "528d710539921422d068e94d08b71b16924f835d262c877058098aa9eddf1854",
         ("closet-two-doors", "low") => {
-            "c461670e11db553b915a900c1c60a29f6b1746f9a80307a0dbf5604aade71944"
+            "e360f536aa512a18cda9cb819cf416e48b5dcd646cc845f7e20fdad4104b319e"
         }
         ("closet-two-doors", "high") => {
-            "6aa48d040216e14854c4ebd4a5bfa578a5b942dbfd0218cb7e5b4ea62a449330"
+            "9548800f27bbebe45f7d7687228ef7ffd61f6de6214ac761d01b075322a85c89"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "209b9743b4e71efe6df56ceb14ed6ff4a358769f83c2396b01787565d3f4527a"
+            "8f2a5aab168a104bbe049efb470334f2e3011f443be0690b9057623298e1e291"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

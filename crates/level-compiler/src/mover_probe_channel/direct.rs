@@ -433,7 +433,7 @@ pub(crate) fn bake_cell(
         if radiance == Vec3::ZERO {
             continue;
         }
-        let seed = soft_visibility_seed(probe as u64, 0, light.seed_axis);
+        let seed = soft_visibility_seed(layout.probe_seed(probe), 0, light.seed_axis);
         let statics = StaticSamples::default();
         for (mover, gate) in movers.iter().enumerate() {
             let pose_count = gate.poses.len();
@@ -501,7 +501,7 @@ fn own_tile(
         &[&light.baked],
         &[light.seed_axis],
         &[light.early_out],
-        probe as u64,
+        layout.probe_seed(probe),
         None,
     );
     let tile: Vec<u16> = pack_octahedral_irradiance_tile(

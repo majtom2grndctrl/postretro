@@ -61,6 +61,12 @@ impl ProbeGridLayout {
         coord_of(self.lattice_min, self.dims, probe)
     }
 
+    /// Probe `probe`'s soft-visibility seed index, from its identity
+    /// ([`ProbeLatticeCoord::seed_index`]).
+    pub(crate) fn probe_seed(&self, probe: usize) -> u64 {
+        self.lattice_coord(probe).seed_index()
+    }
+
     /// The linear index of the probe at `coord`, or `None` when this grid
     /// does not hold it.
     pub(crate) fn probe_of(&self, coord: ProbeLatticeCoord) -> Option<usize> {

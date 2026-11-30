@@ -1,67 +1,31 @@
-// The direct delta bakes' per-light memo: key contents, entry order, and
+// The probe-point bakes' per-light memo: key contents, entry order, and
 // corrupt-entry handling, over a synthetic grid and closure bake.
-// See: context/lib/build_pipeline.md §Build Cache
+// See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use glam::DVec3;
-use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
-use postretro_level_format::texture_names::TextureNamesSection;
 
-use super::direct_light_memo::{
-    DirectDeltaLight, DirectDeltaMemo, DirectDeltaStage, bake_or_load_direct_delta_subblocks,
+use super::{
+    LightBlocks, ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_blocks,
+    bake_or_load_light_subblocks,
 };
-use super::{DeltaShCacheTally, bake_delta_subblocks_uncached};
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
-use crate::geometry::{FaceIndexRange, GeometryResult};
+use crate::delta_sh_cache::{
+    DeltaShCachedSubblocks, ProbeEntryTally, bake_delta_subblocks_uncached,
+};
 use crate::governor::Governor;
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
 use crate::reporter::StageProgress;
 use crate::sh_bake::ProbeGridLayout;
 use crate::texel_footprint::ProbeEarlyOut;
 
-const STAGE: DirectDeltaStage = DirectDeltaStage {
-    id: "direct_light_memo_test",
+const STAGE: ProbeLightStage = ProbeLightStage {
+    id: "probe_light_memo_test",
     version: 1,
 };
-
-fn geometry() -> GeometryResult {
-    let vertex = |position| {
-        Vertex::new(
-            position,
-            [0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 0.0, 0.0],
-            true,
-            [0.0, 0.0],
-            0,
-        )
-    };
-    GeometryResult {
-        geometry: GeometrySection {
-            vertices: vec![
-                vertex([0.0, 0.0, 0.0]),
-                vertex([1.0, 0.0, 0.0]),
-                vertex([0.0, 0.0, 1.0]),
-            ],
-            indices: vec![0, 1, 2],
-            faces: vec![FaceMeta {
-                leaf_index: 0,
-                texture_index: 0,
-            }],
-        },
-        texture_names: TextureNamesSection {
-            names: vec!["floor".to_owned()],
-        },
-        face_index_ranges: vec![FaceIndexRange {
-            index_offset: 0,
-            index_count: 3,
-        }],
-        face_ids: Vec::new(),
-    }
-}
 
 /// Five probes along x over two affinity cells: cell 0 holds probes 0–3
 /// (probe 2 invalid), cell 1 holds probe 4.
@@ -130,11 +94,12 @@ fn light(origin_x: f64) -> MapLight {
     }
 }
 
-fn memo_light(light: &MapLight, seed_axis: u64) -> DirectDeltaLight<'_> {
-    DirectDeltaLight {
+fn memo_light(light: &MapLight, seed_axis: u64) -> ProbeLight<'_> {
+    ProbeLight {
         light,
         seed_axis,
         early_out: ProbeEarlyOut::Agreed,
+        reach: [7; 32],
     }
 }
 
@@ -144,111 +109,134 @@ fn control(progress: &StageProgress) -> BakeControl {
 
 fn key_of(
     cache: &StageCache,
-    stage: DirectDeltaStage,
-    geometry: &GeometryResult,
+    stage: ProbeLightStage,
     layout: &ProbeGridLayout,
-    light: &DirectDeltaLight<'_>,
+    light: &ProbeLight<'_>,
     cells: &[u32],
 ) -> String {
-    DirectDeltaMemo::new(cache, stage, geometry, layout, [1, 1, 1])
+    ProbeLightMemo::new(cache, stage, layout, AFFINITY_DIMS, &[])
         .key(light, cells)
         .as_filename()
 }
 
 #[test]
-fn the_key_folds_what_the_bake_reads_and_not_texture() {
+fn the_key_folds_what_the_bake_reads() {
     let dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(dir.path()).expect("cache");
-    let (geometry, layout, base_light) = (geometry(), layout(), light(0.0));
-    let key =
-        |stage: DirectDeltaStage,
-         geometry: &GeometryResult,
-         layout: &ProbeGridLayout,
-         light: &DirectDeltaLight<'_>,
-         cells: &[u32]| { key_of(&cache, stage, geometry, layout, light, cells) };
-    let base = key(STAGE, &geometry, &layout, &memo_light(&base_light, 3), &[0]);
+    let (layout, base_light) = (layout(), light(0.0));
+    let key = |stage: ProbeLightStage,
+               layout: &ProbeGridLayout,
+               light: &ProbeLight<'_>,
+               cells: &[u32]| { key_of(&cache, stage, layout, light, cells) };
+    let base = key(STAGE, &layout, &memo_light(&base_light, 3), &[0]);
 
-    let mut retextured = geometry.clone();
-    retextured.geometry.faces[0].texture_index = 1;
-    retextured.texture_names.names.push("wall".to_owned());
-    assert_eq!(
-        key(
-            STAGE,
-            &retextured,
-            &layout,
-            &memo_light(&base_light, 3),
-            &[0]
-        ),
-        base,
-        "a retexture keeps the key"
-    );
-
-    let mut moved = geometry.clone();
-    moved.geometry.vertices[2].position[1] = 0.5;
     let mut invalid = self::layout();
     invalid.validity[1] = 0;
+    let mut spaced = self::layout();
+    spaced.cell_size = [0.5; 3];
     let recoloured = MapLight {
         color: [1.0, 0.5, 0.5],
         ..base_light.clone()
     };
-    let bumped = DirectDeltaStage {
+    let bumped = ProbeLightStage {
         version: STAGE.version + 1,
         ..STAGE
     };
-    let embedded = DirectDeltaLight {
+    let embedded = ProbeLight {
         early_out: ProbeEarlyOut::Off,
         ..memo_light(&base_light, 3)
     };
+    let reached_elsewhere = ProbeLight {
+        reach: [8; 32],
+        ..memo_light(&base_light, 3)
+    };
+    let epoch_key = ProbeLightMemo::at_epoch(
+        &cache,
+        STAGE,
+        &layout,
+        AFFINITY_DIMS,
+        &[],
+        crate::ray_traversal::TRACER_EPOCH + 1,
+    )
+    .key(&memo_light(&base_light, 3), &[0])
+    .as_filename();
+    let constants_key = ProbeLightMemo::new(&cache, STAGE, &layout, AFFINITY_DIMS, &[1])
+        .key(&memo_light(&base_light, 3), &[0])
+        .as_filename();
     for (what, other) in [
         (
-            "an occluder edit",
-            key(STAGE, &moved, &layout, &memo_light(&base_light, 3), &[0]),
+            "a reach geometry edit",
+            key(STAGE, &layout, &reached_elsewhere, &[0]),
         ),
         (
             "a probe validity edit",
-            key(
-                STAGE,
-                &geometry,
-                &invalid,
-                &memo_light(&base_light, 3),
-                &[0],
-            ),
+            key(STAGE, &invalid, &memo_light(&base_light, 3), &[0]),
+        ),
+        (
+            "a probe spacing edit",
+            key(STAGE, &spaced, &memo_light(&base_light, 3), &[0]),
         ),
         (
             "a light edit",
-            key(STAGE, &geometry, &layout, &memo_light(&recoloured, 3), &[0]),
+            key(STAGE, &layout, &memo_light(&recoloured, 3), &[0]),
         ),
         (
             "a seed shift",
-            key(STAGE, &geometry, &layout, &memo_light(&base_light, 4), &[0]),
+            key(STAGE, &layout, &memo_light(&base_light, 4), &[0]),
         ),
         (
             "an embedded-emitter flag",
-            key(STAGE, &geometry, &layout, &embedded, &[0]),
+            key(STAGE, &layout, &embedded, &[0]),
         ),
         (
             "a reach edit",
-            key(
-                STAGE,
-                &geometry,
-                &layout,
-                &memo_light(&base_light, 3),
-                &[0, 1],
-            ),
+            key(STAGE, &layout, &memo_light(&base_light, 3), &[0, 1]),
         ),
         (
             "a stage version bump",
-            key(
-                bumped,
-                &geometry,
-                &layout,
-                &memo_light(&base_light, 3),
-                &[0],
-            ),
+            key(bumped, &layout, &memo_light(&base_light, 3), &[0]),
         ),
+        ("a tracer epoch bump", epoch_key),
+        ("the stage's constants", constants_key),
     ] {
         assert_ne!(other, base, "{what} re-keys the light");
     }
+}
+
+// A cell keys by its world-lattice identity: a grid grown by one affinity
+// cell on the low side renumbers every cell, and the same light over the
+// same world cell, its probes and validity unchanged, keeps its key.
+#[test]
+fn a_grid_grown_on_the_low_side_keeps_every_cells_key() {
+    let dir = tempfile::tempdir().expect("cache dir");
+    let cache = StageCache::new(dir.path()).expect("cache");
+    let base_light = light(0.0);
+    let layout = layout();
+    let mut grown = ProbeGridLayout {
+        origin: DVec3::new(-4.0, 0.0, 0.0),
+        lattice_min: [-4, 0, 0],
+        dims: [9, 1, 1],
+        cell_size: [1.0; 3],
+        far_sentinel: 8.0,
+        probe_positions: (-4..5).map(|x| DVec3::X * f64::from(x)).collect(),
+        validity: vec![0, 0, 0, 0, 1, 1, 0, 1, 1],
+    };
+    let key = |layout: &ProbeGridLayout, dims: [u32; 3], cells: &[u32]| {
+        ProbeLightMemo::new(&cache, STAGE, layout, dims, &[])
+            .key(&memo_light(&base_light, 3), cells)
+            .as_filename()
+    };
+    assert_eq!(
+        key(&grown, [3, 1, 1], &[1, 2]),
+        key(&layout, AFFINITY_DIMS, &[0, 1]),
+        "the same world cells key alike in the grown grid"
+    );
+    grown.validity[5] = 0;
+    assert_ne!(
+        key(&grown, [3, 1, 1], &[1, 2]),
+        key(&layout, AFFINITY_DIMS, &[0, 1]),
+        "a validity change in a reached cell still re-keys"
+    );
 }
 
 /// Two lights over three cells; light 1 reaches two. The closure's block
@@ -261,7 +249,7 @@ fn bake_with(
     lights: &[MapLight],
     calls: &AtomicUsize,
     progress: &StageProgress,
-) -> super::DeltaShCachedSubblocks {
+) -> DeltaShCachedSubblocks {
     bake_with_invalid(cache, lights, calls, progress, 0)
 }
 
@@ -271,15 +259,15 @@ fn bake_with_invalid(
     calls: &AtomicUsize,
     progress: &StageProgress,
     invalid: u16,
-) -> super::DeltaShCachedSubblocks {
-    let (geometry, layout) = (geometry(), layout());
-    let memo = DirectDeltaMemo::new(cache, STAGE, &geometry, &layout, AFFINITY_DIMS);
+) -> DeltaShCachedSubblocks {
+    let layout = layout();
+    let memo = ProbeLightMemo::new(cache, STAGE, &layout, AFFINITY_DIMS, &[]);
     let memo_lights: Vec<_> = lights
         .iter()
         .enumerate()
         .map(|(index, light)| memo_light(light, index as u64))
         .collect();
-    bake_or_load_direct_delta_subblocks(
+    bake_or_load_light_subblocks(
         Some(&memo),
         &memo_lights,
         &LIGHTS,
@@ -318,13 +306,13 @@ fn warm_serves_cold_bytes_in_csr_order_and_counts_entries() {
     let progress = StageProgress::indeterminate();
     let first = bake_with(&cache, &lights, &calls, &progress);
     assert_eq!(first.subblocks, cold.subblocks);
-    assert_eq!(first.tally, DeltaShCacheTally { hits: 0, misses: 3 });
+    assert_eq!(first.tally, ProbeEntryTally { hits: 0, misses: 3 });
     assert_eq!(progress.completed(), 3);
 
     let progress = StageProgress::indeterminate();
     let warm = bake_with(&cache, &lights, &calls, &progress);
     assert_eq!(warm.subblocks, cold.subblocks);
-    assert_eq!(warm.tally, DeltaShCacheTally { hits: 3, misses: 0 });
+    assert_eq!(warm.tally, ProbeEntryTally { hits: 3, misses: 0 });
     assert_eq!(
         progress.completed(),
         3,
@@ -340,7 +328,7 @@ fn warm_serves_cold_bytes_in_csr_order_and_counts_entries() {
     let edited = bake_with(&cache, &lights, &calls, &progress);
     assert_eq!(
         edited.tally,
-        DeltaShCacheTally { hits: 1, misses: 2 },
+        ProbeEntryTally { hits: 1, misses: 2 },
         "only the edited light's two entries re-bake"
     );
     assert_eq!(calls.load(Ordering::Relaxed), 5);
@@ -355,12 +343,12 @@ fn a_corrupt_entry_rebakes_that_light() {
     let progress = StageProgress::indeterminate();
     let first = bake_with(&cache, &lights, &calls, &progress);
 
-    let (geometry, layout) = (geometry(), layout());
-    let memo = DirectDeltaMemo::new(&cache, STAGE, &geometry, &layout, AFFINITY_DIMS);
+    let layout = layout();
+    let memo = ProbeLightMemo::new(&cache, STAGE, &layout, AFFINITY_DIMS, &[]);
     cache.put(&memo.key(&memo_light(&lights[1], 1), &[0, 1]), &[1, 2, 3]);
     let rebuilt = bake_with(&cache, &lights, &calls, &progress);
     assert_eq!(rebuilt.subblocks, first.subblocks);
-    assert_eq!(rebuilt.tally, DeltaShCacheTally { hits: 1, misses: 2 });
+    assert_eq!(rebuilt.tally, ProbeEntryTally { hits: 1, misses: 2 });
 }
 
 // A light's entry holds its tiles at valid probes only, so an
@@ -374,8 +362,8 @@ fn an_entry_holds_tiles_at_valid_probes_only() {
     let lights = vec![light(0.0), light(1.0)];
     let calls = AtomicUsize::new(0);
     bake_with(&cache, &lights, &calls, &StageProgress::indeterminate());
-    let (geometry, layout) = (geometry(), layout());
-    let memo = DirectDeltaMemo::new(&cache, STAGE, &geometry, &layout, AFFINITY_DIMS);
+    let layout = layout();
+    let memo = ProbeLightMemo::new(&cache, STAGE, &layout, AFFINITY_DIMS, &[]);
     let entry = cache
         .get(&memo.key(&memo_light(&lights[1], 1), &[0, 1]))
         .expect("light 1 is memoized");
@@ -401,7 +389,52 @@ fn a_light_with_a_non_zero_invalid_tile_is_not_memoized() {
     assert_eq!(warm.subblocks, cold.subblocks);
     assert_eq!(
         warm.tally,
-        DeltaShCacheTally { hits: 2, misses: 1 },
+        ProbeEntryTally { hits: 2, misses: 1 },
         "light 0's one entry re-bakes; light 1's two hit"
     );
+}
+
+// A per-cell consumer (ids 35 and 47) reads each cell's entries' blocks in
+// CSR order, served or baked alike, and a cell no light reaches gets none.
+#[test]
+fn map_cells_serves_each_cells_blocks_in_csr_order_warm_and_cold() {
+    let dir = tempfile::tempdir().expect("cache dir");
+    let cache = StageCache::new(dir.path()).expect("cache");
+    let lights = [light(0.0), light(1.0)];
+    let memo_lights: Vec<_> = lights
+        .iter()
+        .enumerate()
+        .map(|(index, light)| memo_light(light, index as u64))
+        .collect();
+    let layout = layout();
+    // Cell 0 holds light 1, cell 1 lights 0 and 1, and a third cell none.
+    let offsets = [0, 1, 3, 3];
+    let bake = |memo: Option<&ProbeLightMemo<'_>>| -> LightBlocks {
+        bake_or_load_light_blocks(
+            memo,
+            &memo_lights,
+            &LIGHTS,
+            &CELLS,
+            SUBBLOCK,
+            &control(&StageProgress::indeterminate()),
+            |light, cell| subblock(light, cell, 0),
+        )
+    };
+    let names = |blocks: &LightBlocks| {
+        blocks.map_cells(&offsets, &LIGHTS, |cell, entries| {
+            (
+                cell,
+                entries.iter().map(|block| block[0]).collect::<Vec<_>>(),
+            )
+        })
+    };
+    let expected = vec![(0, vec![100]), (1, vec![1, 101]), (2, vec![])];
+    let cold = bake(None);
+    assert_eq!(names(&cold), expected);
+    assert_eq!(cold.tally, ProbeEntryTally { hits: 0, misses: 3 });
+    let memo = ProbeLightMemo::new(&cache, STAGE, &layout, AFFINITY_DIMS, &[]);
+    bake(Some(&memo));
+    let warm = bake(Some(&memo));
+    assert_eq!(warm.tally, ProbeEntryTally { hits: 3, misses: 0 });
+    assert_eq!(names(&warm), expected);
 }

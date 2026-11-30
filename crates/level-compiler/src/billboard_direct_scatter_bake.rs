@@ -6,18 +6,21 @@ use postretro_level_format::billboard_direct_scatter_volume::{
     BILLBOARD_DIRECT_SCATTER_VALIDITY_ONE_F16, BillboardDirectScatterVolumeSection,
 };
 use postretro_level_format::lightmap::f32_to_f16_bits;
-use rayon::prelude::*;
 
-use crate::bake_content_keys::geometry_content_hash;
 use crate::bake_control::BakeControl;
-use crate::cache::{CacheKey, StageCache};
+use crate::cache::StageCache;
+use crate::delta_sh_cache::ProbeEntryTally;
 use crate::direct_sh_bake::{
-    DirectBakeInputs, ReachIndex, build_reach_index, direct_early_outs, static_direct_lights,
+    DirectBakeInputs, direct_early_outs, direct_reach_csr, for_each_cell_slot,
+    static_direct_lights, static_probe_lights,
 };
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::lightmap_bake::{DEFAULT_AREA_SAMPLE_COUNT, soft_visibility_early_out};
 use crate::map_data::MapLight;
 use crate::portals::Portal;
+use crate::probe_light_memo::{
+    ProbeLightMemo, ProbeLightStage, bake_or_load_light_blocks, f32_from_halves, push_f32_halves,
+};
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShBakeCtx, ShConfig, incident_radiance_at_point,
     probe_grid_layout, static_light_refs, vec3_from,
@@ -27,25 +30,35 @@ use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 mod animated;
 
 pub use animated::bake_animated_billboard_direct_scatter_delta_volumes_cached_controlled;
+pub(crate) use animated::bake_animated_billboard_direct_scatter_delta_volumes_with_tally;
 #[cfg(test)]
-use animated::{
-    animated_cache_key, animated_layout_matches, animated_scatter_layout_fits_pack_cap_with_limit,
-};
+use animated::{animated_layout_matches, animated_scatter_layout_fits_pack_cap_with_limit};
 pub(crate) use animated::{
     animated_scatter_layout_fits_pack_cap, has_animated_static_light_map_entries,
 };
 
-/// Cache stage for dense, normal-free static billboard scatter.
+/// Cache stage for normal-free static billboard scatter, per light.
 pub const BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "billboard_direct_scatter";
 /// Bump only when the static scatter calculation or its cached payload changes.
-/// 5: the probe grid anchors to the world lattice.
-pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 5;
+/// 5: the probe grid anchors to the world lattice. 6: one entry per light
+/// holding its radiance per probe, keyed on its reach geometry and its cells
+/// by world-lattice identity; probes seed from their lattice coordinate.
+pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 6;
 
-/// Cache stage for dense, normal-free animated billboard scatter deltas.
+/// The static scatter's per-light memo.
+pub(crate) const STATIC_SCATTER_STAGE: ProbeLightStage = ProbeLightStage {
+    id: BILLBOARD_DIRECT_SCATTER_STAGE_ID,
+    version: BILLBOARD_DIRECT_SCATTER_STAGE_VERSION,
+};
+
+/// Cache stage for normal-free animated billboard scatter deltas, per light.
 pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "animated_billboard_direct_scatter";
 /// Bump only when the animated scatter calculation or its cached payload changes.
-/// 4: the probe and affinity grids anchor to the world lattice.
-pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 4;
+/// 4: the probe and affinity grids anchor to the world lattice. 5: one entry
+/// per animated light over its id-45 cells, keyed on its reach geometry and
+/// its cells by world-lattice identity; probes seed from their lattice
+/// coordinate.
+pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 5;
 
 // Matches `sh_bake`'s direct-light seed with its ray axis fixed at zero, so a
 // soft penumbra samples the same emitter lattice in normal-free scatter and
@@ -77,6 +90,28 @@ pub fn bake_billboard_direct_scatter_volume_cached_controlled(
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> Option<BillboardDirectScatterVolumeSection> {
+    bake_billboard_direct_scatter_volume_with_tally(
+        inputs,
+        config,
+        animated_anchor_required,
+        cache,
+        control,
+    )
+    .map(|(section, _)| section)
+}
+
+/// [`bake_billboard_direct_scatter_volume_cached_controlled`] and its
+/// per-entry tally. Each static-direct light's visible radiance per probe is
+/// one memo entry over its reach ([`STATIC_SCATTER_STAGE`]); a probe sums its
+/// lights' radiance in light order, which reproduces the multi-light sum bit
+/// for bit.
+pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
+    inputs: &BillboardDirectScatterBakeInputs<'_, '_>,
+    config: &ShConfig,
+    animated_anchor_required: bool,
+    cache: Option<&StageCache>,
+    control: &BakeControl,
+) -> Option<(BillboardDirectScatterVolumeSection, ProbeEntryTally)> {
     let static_lights = static_light_refs(inputs.sh_ctx);
     let (direct_lights, global_indices) = static_direct_lights(&static_lights);
     if !scatter_base_required(!direct_lights.is_empty(), animated_anchor_required) {
@@ -93,119 +128,21 @@ pub fn bake_billboard_direct_scatter_volume_cached_controlled(
         portals: inputs.portals,
         embedded_emitters: inputs.static_embedded_emitters,
     };
-    let key = static_cache_key(
-        inputs,
+    let early_outs = direct_early_outs(inputs.static_embedded_emitters, &global_indices);
+    let csr = direct_reach_csr(&direct_inputs, &direct_lights, config.probe_spacing);
+    control.publish_total(csr.lights.len());
+    let lights = static_probe_lights(
+        &direct_inputs,
         &layout,
+        &csr,
         &direct_lights,
         &global_indices,
-        config.probe_spacing,
-        crate::ray_traversal::TRACER_EPOCH,
+        &early_outs,
+        cache.is_some(),
     );
-    if let Some(cache) = cache {
-        if let Some(bytes) = cache.get(&key) {
-            match BillboardDirectScatterVolumeSection::from_bytes(&bytes) {
-                Ok(section) => {
-                    log::info!("[cache] billboard_direct_scatter hit");
-                    control.publish_total(layout.total_probes());
-                    control.governor().checkpoint();
-                    control.advance(layout.total_probes());
-                    return Some(section);
-                }
-                Err(error) => {
-                    log::warn!(
-                        "[cache] corrupt billboard_direct_scatter entry, re-baking: {error}"
-                    );
-                }
-            }
-        } else {
-            log::info!("[cache] billboard_direct_scatter miss");
-        }
-    }
-
-    let reach = build_reach_index(&direct_inputs, &direct_lights, config.probe_spacing);
-    let section = bake_static_scatter(
-        inputs,
-        &layout,
-        &direct_lights,
-        &global_indices,
-        &reach,
-        control,
-    );
-    if let Some(cache) = cache {
-        cache.put(&key, &section.to_bytes());
-    }
-    Some(section)
-}
-
-fn scatter_base_required(has_static_direct: bool, has_animated_entries: bool) -> bool {
-    has_static_direct || has_animated_entries
-}
-
-fn bake_static_scatter(
-    inputs: &BillboardDirectScatterBakeInputs<'_, '_>,
-    layout: &ProbeGridLayout,
-    direct_lights: &[&MapLight],
-    global_indices: &[u64],
-    reach: &ReachIndex,
-    control: &BakeControl,
-) -> BillboardDirectScatterVolumeSection {
-    let dims = layout.dims;
-    let nx = dims[0] as usize;
-    let ny = dims[1] as usize;
-    let early_outs = direct_early_outs(inputs.static_embedded_emitters, global_indices);
-    control.publish_total(layout.total_probes());
-    let scatter_rgba: Vec<u16> = (0..layout.total_probes())
-        .into_par_iter()
-        .flat_map(|probe_index| {
-            let _permit = control.governor().enter();
-            let rgba = static_probe_scatter(
-                inputs,
-                layout,
-                direct_lights,
-                global_indices,
-                &early_outs,
-                reach,
-                probe_index,
-                nx,
-                ny,
-            );
-            control.advance(1);
-            rgba
-        })
-        .collect();
-    BillboardDirectScatterVolumeSection {
-        grid_origin: [
-            layout.origin.x as f32,
-            layout.origin.y as f32,
-            layout.origin.z as f32,
-        ],
-        cell_size: layout.cell_size,
-        grid_dimensions: dims,
-        scatter_rgba,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn static_probe_scatter(
-    inputs: &BillboardDirectScatterBakeInputs<'_, '_>,
-    layout: &ProbeGridLayout,
-    direct_lights: &[&MapLight],
-    global_indices: &[u64],
-    early_outs: &[ProbeEarlyOut],
-    reach: &ReachIndex,
-    probe_index: usize,
-    nx: usize,
-    ny: usize,
-) -> [u16; 4] {
-    if layout.validity[probe_index] == 0 {
-        return [0; 4];
-    }
-    let (px, py, pz) = probe_coordinates(probe_index, nx, ny);
-    let reaching = reach
-        .cell_lights
-        .get(reach.cell_for_probe(px, py, pz))
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    let memo = cache.map(|cache| {
+        ProbeLightMemo::new(cache, STATIC_SCATTER_STAGE, &layout, csr.affinity_dims, &[])
+    });
     let ray_ctx = RaytracingCtx {
         // Direct-light visibility rays never bounce, so they stay colour-blind.
         bounce_materials: None,
@@ -213,32 +150,100 @@ fn static_probe_scatter(
         primitives: inputs.sh_ctx.primitives,
         geometry: inputs.sh_ctx.geometry,
     };
-    encode_static_scatter(
-        vec3_from(layout.probe_positions[probe_index]),
-        reaching.iter().map(|&index| {
-            let index = index as usize;
-            (
-                direct_lights[index],
-                global_indices[index],
-                early_outs[index],
-            )
-        }),
-        probe_index as u64,
-        |from, to| segment_clear(&ray_ctx, from, to),
-    )
+    let blocks = bake_or_load_light_blocks(
+        memo.as_ref(),
+        &lights,
+        &csr.lights,
+        &csr.cells,
+        SLOTS * RADIANCE_HALVES,
+        control,
+        |light, cell| {
+            let light = light as usize;
+            let mut block = Vec::with_capacity(SLOTS * RADIANCE_HALVES);
+            for_each_cell_slot(&layout, csr.affinity_dims, cell, |probe| {
+                let radiance = probe
+                    .filter(|&probe| layout.validity[probe] != 0)
+                    .and_then(|probe| {
+                        visible_radiance(
+                            vec3_from(layout.probe_positions[probe]),
+                            direct_lights[light],
+                            global_indices[light],
+                            early_outs[light],
+                            layout.probe_seed(probe),
+                            |from, to| segment_clear(&ray_ctx, from, to),
+                        )
+                    })
+                    .unwrap_or(Vec3::ZERO);
+                push_f32_halves(&mut block, &radiance.to_array());
+            });
+            block
+        },
+    );
+
+    // Each cell's probes sum their lights' radiance in CSR (ascending light)
+    // order; a valid probe no light reaches stores zero radiance.
+    let cell_probes = blocks.map_cells(&csr.offsets, &csr.lights, |cell, radiance| {
+        let mut probes = Vec::new();
+        let mut slot = 0;
+        for_each_cell_slot(&layout, csr.affinity_dims, cell, |probe| {
+            if let Some(probe) = probe {
+                probes.push((probe, probe_scatter(&layout, probe, slot, radiance)));
+            }
+            slot += 1;
+        });
+        probes
+    });
+    let mut scatter_rgba = vec![0u16; layout.total_probes() * 4];
+    for (probe, rgba) in cell_probes.into_iter().flatten() {
+        scatter_rgba[probe * 4..probe * 4 + 4].copy_from_slice(&rgba);
+    }
+    let section = BillboardDirectScatterVolumeSection {
+        grid_origin: [
+            layout.origin.x as f32,
+            layout.origin.y as f32,
+            layout.origin.z as f32,
+        ],
+        cell_size: layout.cell_size,
+        grid_dimensions: layout.dims,
+        scatter_rgba,
+    };
+    Some((section, blocks.tally))
 }
 
-fn encode_static_scatter<'a>(
-    probe: Vec3,
-    lights: impl IntoIterator<Item = (&'a MapLight, u64, ProbeEarlyOut)>,
-    probe_index: u64,
-    trace: impl Fn(Vec3, Vec3) -> bool,
+fn scatter_base_required(has_static_direct: bool, has_animated_entries: bool) -> bool {
+    has_static_direct || has_animated_entries
+}
+
+/// Halves per probe in a static light's block: its RGB radiance as exact
+/// `f32`s.
+const RADIANCE_HALVES: usize = 3 * 2;
+/// Probe slots per affinity cell.
+const SLOTS: usize = 64;
+
+/// Probe `probe`'s base texel: its lights' radiance at block slot `slot`
+/// summed in order, with validity alpha. An invalid probe stores zeros.
+fn probe_scatter(
+    layout: &ProbeGridLayout,
+    probe: usize,
+    slot: usize,
+    radiance: &[Vec<u16>],
 ) -> [u16; 4] {
-    let radiance = visible_radiance_sum(probe, lights, probe_index, trace);
+    if layout.validity[probe] == 0 {
+        return [0; 4];
+    }
+    let mut sum = Vec3::ZERO;
+    for block in radiance {
+        let term = &block[slot * RADIANCE_HALVES..(slot + 1) * RADIANCE_HALVES];
+        sum += Vec3::new(
+            f32_from_halves(&[term[0], term[1]]),
+            f32_from_halves(&[term[2], term[3]]),
+            f32_from_halves(&[term[4], term[5]]),
+        );
+    }
     [
-        f32_to_f16_bits(radiance.x),
-        f32_to_f16_bits(radiance.y),
-        f32_to_f16_bits(radiance.z),
+        f32_to_f16_bits(sum.x),
+        f32_to_f16_bits(sum.y),
+        f32_to_f16_bits(sum.z),
         BILLBOARD_DIRECT_SCATTER_VALIDITY_ONE_F16,
     ]
 }
@@ -252,91 +257,41 @@ fn encode_static_scatter<'a>(
 pub(crate) fn visible_radiance_sum<'a>(
     probe: Vec3,
     lights: impl IntoIterator<Item = (&'a MapLight, u64, ProbeEarlyOut)>,
-    probe_index: u64,
+    probe_seed: u64,
     trace: impl Fn(Vec3, Vec3) -> bool,
 ) -> Vec3 {
     let mut sum = Vec3::ZERO;
     for (light, global_index, early_out) in lights {
-        let Some((radiance, direction)) = incident_radiance_at_point(light, probe) else {
-            continue;
-        };
-        let visibility = soft_visibility_early_out(
-            probe,
-            direction,
-            light,
-            scatter_visibility_seed(probe_index, global_index),
-            DEFAULT_AREA_SAMPLE_COUNT,
-            early_out,
-            &trace,
-        );
-        sum += radiance * visibility;
+        if let Some(radiance) =
+            visible_radiance(probe, light, global_index, early_out, probe_seed, &trace)
+        {
+            sum += radiance;
+        }
     }
     sum
 }
 
-fn probe_coordinates(probe_index: usize, nx: usize, ny: usize) -> (u32, u32, u32) {
-    let pz = (probe_index / (nx * ny)) as u32;
-    let remainder = probe_index - pz as usize * nx * ny;
-    let py = (remainder / nx) as u32;
-    let px = (remainder - py as usize * nx) as u32;
-    (px, py, pz)
-}
-
-fn static_cache_key(
-    inputs: &BillboardDirectScatterBakeInputs<'_, '_>,
-    layout: &ProbeGridLayout,
-    lights: &[&MapLight],
-    global_indices: &[u64],
-    probe_spacing: f32,
-    tracer_epoch: u32,
-) -> CacheKey {
-    let mut hasher = common_cache_hasher(inputs, layout, probe_spacing, tracer_epoch);
-    hasher.update(&(lights.len() as u32).to_le_bytes());
-    for (light, &global_index) in lights.iter().zip(global_indices) {
-        hasher.update(&global_index.to_le_bytes());
-        let encoded = postcard::to_allocvec(*light).expect("postcard serialize MapLight");
-        hasher.update(&(encoded.len() as u32).to_le_bytes());
-        hasher.update(&encoded);
-    }
-    // Flagged lights trace their full set; the flags exist only with the
-    // penumbra floor on, so the flagged set is keyed (as for direct SH).
-    inputs.static_embedded_emitters.hash_keys(&mut hasher);
-    CacheKey::new(
-        BILLBOARD_DIRECT_SCATTER_STAGE_ID,
-        BILLBOARD_DIRECT_SCATTER_STAGE_VERSION,
-        hasher.finalize().as_bytes(),
-    )
-}
-
-/// What both scatter keys fold first: geometry, the probe grid, the portal
-/// adjacency, then `tracer_epoch` (`ray_traversal::TRACER_EPOCH`), since
-/// scatter visibility traces.
-fn common_cache_hasher(
-    inputs: &BillboardDirectScatterBakeInputs<'_, '_>,
-    layout: &ProbeGridLayout,
-    probe_spacing: f32,
-    tracer_epoch: u32,
-) -> blake3::Hasher {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(&geometry_content_hash(inputs.sh_ctx.geometry));
-    hasher.update(&probe_spacing.to_le_bytes());
-    for value in [layout.origin.x, layout.origin.y, layout.origin.z] {
-        hasher.update(&value.to_le_bytes());
-    }
-    for value in &layout.cell_size {
-        hasher.update(&value.to_le_bytes());
-    }
-    for value in &layout.dims {
-        hasher.update(&value.to_le_bytes());
-    }
-    hasher.update(&layout.validity);
-    hasher.update(&(inputs.portals.len() as u32).to_le_bytes());
-    for portal in inputs.portals {
-        hasher.update(&(portal.front_leaf as u64).to_le_bytes());
-        hasher.update(&(portal.back_leaf as u64).to_le_bytes());
-    }
-    hasher.update(&tracer_epoch.to_le_bytes());
-    hasher
+/// One light's term of [`visible_radiance_sum`], or `None` where the light
+/// has no incident direction at `probe`.
+fn visible_radiance(
+    probe: Vec3,
+    light: &MapLight,
+    global_index: u64,
+    early_out: ProbeEarlyOut,
+    probe_seed: u64,
+    trace: impl Fn(Vec3, Vec3) -> bool,
+) -> Option<Vec3> {
+    let (radiance, direction) = incident_radiance_at_point(light, probe)?;
+    let visibility = soft_visibility_early_out(
+        probe,
+        direction,
+        light,
+        scatter_visibility_seed(probe_seed, global_index),
+        DEFAULT_AREA_SAMPLE_COUNT,
+        early_out,
+        &trace,
+    );
+    Some(radiance * visibility)
 }
 
 fn scatter_visibility_seed(probe_index: u64, light_index: u64) -> u64 {

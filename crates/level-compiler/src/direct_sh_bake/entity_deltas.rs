@@ -9,19 +9,20 @@ use postretro_level_format::delta_sh_volumes::{
 use postretro_level_format::direct_sh_delta_volumes::DirectShDeltaVolumesSection;
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
 
-use super::{DirectBakeInputs, TILE_BORDER, TILE_DIMENSION};
+use super::{DirectBakeInputs, TILE_BORDER, TILE_DIMENSION, probe_direct_tile_constants};
 use crate::affinity_grid::{
     AFFINITY_FACTOR, AffinityReachInputs, AffinityReachPolicy, build_csr, csr_entry_cells,
     decompose_affinity_for_lights,
 };
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
-use crate::delta_sh_cache::DeltaShCacheTally;
-use crate::delta_sh_cache::direct_light_memo::{
-    DirectDeltaLight, DirectDeltaMemo, DirectDeltaStage, bake_or_load_direct_delta_subblocks,
-};
+use crate::delta_sh_cache::ProbeEntryTally;
 use crate::light_namespaces::AlphaLightsNs;
 use crate::map_data::{MapLight, ShadowType};
+use crate::probe_light_memo::{
+    ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
+};
+use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShConfig, bake_probe_direct_rgb,
     pack_octahedral_irradiance_tile, probe_grid_layout, vec3_from,
@@ -33,10 +34,12 @@ use crate::texel_footprint::ProbeEarlyOut;
 /// Bump the version when the sub-block bake or the memo payload changes;
 /// independent of the base direct-SH cache and the on-disk section format.
 /// Version 2: the payload keeps valid probes only. Version 3: affinity
-/// cells anchor to the world lattice.
-pub(crate) const DIRECT_SH_DELTA_STAGE: DirectDeltaStage = DirectDeltaStage {
+/// cells anchor to the world lattice. Version 4: the key folds the light's
+/// reach geometry and its cells by world-lattice identity, never the whole
+/// world or grid, and probes seed from their lattice coordinate.
+pub(crate) const DIRECT_SH_DELTA_STAGE: ProbeLightStage = ProbeLightStage {
     id: "direct_sh_delta_light",
-    version: 3,
+    version: 4,
 };
 
 /// Bake sparse per-selected-light direct SH deltas. `affinity_lights` entries are
@@ -107,7 +110,7 @@ pub(crate) fn bake_direct_sh_delta_volumes_controlled_with_tally(
     control: &BakeControl,
 ) -> (
     Option<(DirectShDeltaVolumesSection, DirectDeltaBakeStats)>,
-    DeltaShCacheTally,
+    ProbeEntryTally,
 ) {
     bake_direct_sh_delta_volumes_with_reach_policy(
         inputs,
@@ -130,22 +133,22 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
     reach_policy: AffinityReachPolicy,
 ) -> (
     Option<(DirectShDeltaVolumesSection, DirectDeltaBakeStats)>,
-    DeltaShCacheTally,
+    ProbeEntryTally,
 ) {
     if entity_shadow_lights.light_indices.is_empty()
         || inputs.sh_ctx.geometry.geometry.vertices.is_empty()
     {
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
 
     let layout = probe_grid_layout(inputs.sh_ctx, config);
     if layout.is_empty() {
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
 
     let selected = selected_direct_lights(inputs, alpha_lights, entity_shadow_lights);
     if selected.is_empty() {
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
     let selected_lights: Vec<&MapLight> = selected.iter().map(|entry| entry.light).collect();
 
@@ -171,32 +174,42 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
         build_csr(&decomposition.per_light_cells, affinity_cell_count);
     if affinity_lights.is_empty() {
         control.publish_total(0);
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
     control.publish_total(affinity_lights.len());
 
     let csr_cells = csr_entry_cells(&affinity_offsets);
     // The memo keys each selected light as the sub-block bake reads it: the
-    // authored light, its static index (the seed) and its early-out. The
-    // selection slot only orders the CSR, so it is not keyed.
-    let memo_lights: Vec<DirectDeltaLight<'_>> = selected
+    // authored light, its static index (the seed), its early-out and its
+    // reach geometry. The selection slot only orders the CSR, so it is not
+    // keyed. Only a cached bake reads the keys, so only it finds the reach.
+    let reach_scene =
+        cache.map(|_| ProbeReachScene::new(inputs.sh_ctx.geometry, inputs.sh_ctx.primitives));
+    let memo_lights: Vec<ProbeLight<'_>> = selected
         .iter()
-        .map(|entry| DirectDeltaLight {
+        .zip(&decomposition.per_light_cells)
+        .map(|(entry, cells)| ProbeLight {
             light: entry.light,
             seed_axis: entry.static_index,
             early_out: direct_delta_early_out(inputs, entry.static_index),
+            reach: reach_scene.as_ref().map_or([0; 32], |scene| {
+                scene.light_reach(
+                    entry.light,
+                    cells_probe_bounds(&layout, affinity_dims, cells),
+                )
+            }),
         })
         .collect();
     let memo = cache.map(|cache| {
-        DirectDeltaMemo::new(
+        ProbeLightMemo::new(
             cache,
             DIRECT_SH_DELTA_STAGE,
-            inputs.sh_ctx.geometry,
             &layout,
             affinity_dims,
+            &probe_direct_tile_constants(),
         )
     });
-    let baked_subblocks = bake_or_load_direct_delta_subblocks(
+    let baked_subblocks = bake_or_load_light_subblocks(
         memo.as_ref(),
         &memo_lights,
         &affinity_lights,
@@ -388,7 +401,7 @@ fn bake_direct_delta_subblock(
                             &[light],
                             &[static_index],
                             &[early_out],
-                            probe_index as u64,
+                            layout.probe_seed(probe_index),
                         );
                         pack_octahedral_irradiance_tile(
                             &coefficients,

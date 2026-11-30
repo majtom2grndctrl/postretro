@@ -18,16 +18,19 @@
 //   accumulate_sh_rgb along probe→light
 // then after all lights apply_cosine_lobe_rgb and pack into the octahedral atlas.
 //
-// Per-probe light-reach culling: before the per-probe shadow-ray pass, each
-// probe's reaching-light set is derived from the SAME reach cull the direct
-// delta bake uses (falloff-sphere AABB clip, portal-reachability flood, and
-// policy-enabled spotlight-cone cull via `affinity_grid::decompose_affinity_for_lights`).
-// That yields a per-LIGHT→cell
-// CSR; this module inverts it ONCE into cell→lights, then maps each probe to its
-// affinity cell to read its reaching-light set. A culled light is provably
-// zero-contribution at that probe, so baked coefficients stay byte-identical to an
-// unculled bake. The falloff and cone stages reject only cells outside the light's
-// reach; the portal stage shares the delta bake's disjoint-reach contract.
+// Light-reach culling: each light's reach is the SAME cull the direct delta
+// bake uses (falloff-sphere AABB clip, portal-reachability flood, and
+// policy-enabled spotlight-cone cull via
+// `affinity_grid::decompose_affinity_for_lights`), a per-LIGHT→cell CSR. A
+// culled light is provably zero-contribution at that probe, so baked
+// coefficients stay byte-identical to an unculled bake.
+//
+// Per-light terms (`volume.rs`): each light bakes its raw, pre-lobe SH term at
+// every probe of its cells, one cache entry per light keyed on its reach
+// geometry and its cells by world-lattice identity
+// (`probe_light_memo`). A probe then sums its lights' terms in CSR order —
+// the order the per-probe accumulation added them — so a warm build that
+// serves some lights from the cache reproduces the cold sum bit for bit.
 //
 // Embedded emitters: a light whose emitter sphere reaches into geometry
 // (`texel_footprint::EmbeddedEmitters`, tested once per compile in the pipeline
@@ -41,30 +44,27 @@
 use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::octahedral::{
-    DEFAULT_IRRADIANCE_TILE_BORDER, DEFAULT_IRRADIANCE_TILE_DIMENSION, IrradianceAtlasArrayLayout,
-    irradiance_array_tile_location,
+    DEFAULT_IRRADIANCE_TILE_BORDER, DEFAULT_IRRADIANCE_TILE_DIMENSION,
 };
-use postretro_level_format::sh_volume::OctahedralAtlasTexel;
 use rayon::prelude::*;
 
 use crate::affinity_grid::{
-    AFFINITY_FACTOR, AffinityReachInputs, AffinityReachPolicy, decompose_affinity_for_lights,
+    AFFINITY_FACTOR, AffinityReachInputs, AffinityReachPolicy, build_csr, csr_entry_cells,
+    decompose_affinity_for_lights,
 };
-use crate::bake_content_keys::geometry_content_hash;
 use crate::bake_control::BakeControl;
-use crate::cache::{CacheKey, StageCache};
+use crate::cache::StageCache;
 use crate::map_data::{MapLight, ShadowType};
 use crate::portals::Portal;
-use crate::sh_bake::{
-    ProbeGridLayout, RaytracingCtx, ShBakeCtx, ShConfig, bake_probe_direct_rgb,
-    pack_octahedral_irradiance_tile, probe_grid_layout, sh_atlas_array_layout, static_light_refs,
-    vec3_from,
-};
+use crate::probe_light_memo::ProbeLight;
+use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
+use crate::sh_bake::{ProbeGridLayout, ShBakeCtx, ShConfig, probe_grid_layout, static_light_refs};
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 
 mod emitters;
 mod encode;
 mod entity_deltas;
+mod volume;
 
 pub(crate) use emitters::{
     EmitterScene, bounce_embedded_emitters, direct_early_outs, probe_point_emitters,
@@ -73,29 +73,42 @@ pub(crate) use emitters::{
 use encode::bc6h_padded_atlas_dimensions;
 pub use encode::{direct_dense_atlas_byte_size, encode_direct_section_bc6h};
 #[cfg(test)]
-use entity_deltas::bake_direct_sh_delta_volumes_with_reach_policy;
+pub(crate) use entity_deltas::DIRECT_SH_DELTA_STAGE;
+pub(crate) use entity_deltas::bake_direct_sh_delta_volumes_controlled_with_tally;
 #[cfg(test)]
-pub(crate) use entity_deltas::{
-    DIRECT_SH_DELTA_STAGE, bake_direct_sh_delta_volumes_controlled_with_tally,
-};
+use entity_deltas::bake_direct_sh_delta_volumes_with_reach_policy;
 pub use entity_deltas::{
     DirectDeltaBakeStats, DirectDeltaBakeStatsRow, bake_direct_sh_delta_volumes,
     bake_direct_sh_delta_volumes_controlled,
 };
+pub(crate) use volume::{bake_direct_sh_volume_with_tally, for_each_cell_slot};
 
-/// Cache stage id for the whole-section direct SH bake on the shared `StageCache`.
+/// Cache stage id for the direct SH bake's per-light memo on the shared
+/// `StageCache` ([`volume::DIRECT_SH_STAGE`]).
 pub const DIRECT_SH_STAGE_ID: &str = "direct_sh_volume";
 
 /// Bump when the direct SH bake's output computation changes (the radiance
-/// assembly, the reach cull, atlas packing, or cached section payload layout).
+/// assembly, the reach cull, atlas packing, or cached payload layout).
 /// Versions independently from the indirect SH stages and from the
 /// section-internal `DIRECT_SH_VOLUME_VERSION` (which guards the on-disk format).
-/// 7: the probe and affinity grids anchor to the world lattice. Folded by the
-/// id-41/45 per-light memos and the mover direct memo, so they re-key too.
-pub const DIRECT_SH_STAGE_VERSION: u32 = 7;
+/// 7: the probe and affinity grids anchor to the world lattice. 8: one entry
+/// per light holding its raw terms, keyed on its reach geometry and its
+/// cells by world-lattice identity; probes seed from their lattice
+/// coordinate. Folded by the id-41/45 per-light memos and the mover direct
+/// memo, so they re-key too.
+pub const DIRECT_SH_STAGE_VERSION: u32 = 8;
 
 const TILE_DIMENSION: u32 = DEFAULT_IRRADIANCE_TILE_DIMENSION;
 const TILE_BORDER: u32 = DEFAULT_IRRADIANCE_TILE_BORDER;
+
+/// What the direct SH delta memos (ids 41, 45) fold beside the shared
+/// prefix: the probe-direct radiance's stage version and the tile shape.
+pub(crate) fn probe_direct_tile_constants() -> Vec<u8> {
+    [DIRECT_SH_STAGE_VERSION, TILE_DIMENSION, TILE_BORDER]
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
 
 /// Inputs for the direct-at-probe SH bake. Mirrors `delta_sh_bake::DeltaBakeInputs`
 /// (same BVH/geometry/BSP tree + the portal graph the reach cull floods over),
@@ -149,6 +162,7 @@ pub(crate) fn static_direct_lights<'a>(
     (lights, global_indices)
 }
 
+#[cfg(test)]
 /// Per-probe reaching-light index lists, derived from falloff, portal, and
 /// spotlight-cone reach culling.
 ///
@@ -168,6 +182,7 @@ pub(crate) struct ReachIndex {
     affinity_dims: [u32; 3],
 }
 
+#[cfg(test)]
 impl ReachIndex {
     /// Affinity-cell linear index (x-fastest) for a probe at grid coords
     /// `(px, py, pz)`. One affinity cell spans `AFFINITY_FACTOR` probes per axis.
@@ -181,6 +196,7 @@ impl ReachIndex {
     }
 }
 
+#[cfg(test)]
 /// Build the per-cell reaching-light index by running the reach decomposition over
 /// `direct_lights` and inverting the per-light CSR into a cell-keyed one.
 pub(crate) fn build_reach_index(
@@ -222,12 +238,88 @@ pub(crate) fn build_reach_index(
     }
 }
 
-/// Bake the dense direct SH atlas without touching the cache. Returns the
-/// lossless intermediate section (`IRRADIANCE_FORMAT_RGBA16F`); BC6H encoding
-/// happens at emit time via [`encode_direct_section_bc6h`]. The cache stores this
-/// lossless form so the cache key covers inputs, not the output format — matching
-/// the lightmap stage's encode-on-emit pattern. Empty geometry yields the
-/// empty-section degradation path (`grid_dimensions == [0,0,0]`).
+/// The static-direct lights' reach as a CSR over the affinity grid: each
+/// light's cells (falloff, portal and spotlight-cone cull, as
+/// [`build_reach_index`] reads them), and the cell-major entries the
+/// per-light bakes of ids 35 and 47 fill and their per-cell sums read, each
+/// cell's lights ascending.
+pub(crate) struct DirectReachCsr {
+    pub(crate) affinity_dims: [u32; 3],
+    pub(crate) per_light_cells: Vec<Vec<u32>>,
+    pub(crate) offsets: Vec<u32>,
+    pub(crate) lights: Vec<u32>,
+    pub(crate) cells: Vec<u32>,
+}
+
+pub(crate) fn direct_reach_csr(
+    inputs: &DirectBakeInputs<'_, '_>,
+    direct_lights: &[&MapLight],
+    probe_spacing: f32,
+) -> DirectReachCsr {
+    let geometry_vertices: Vec<[f32; 3]> = inputs
+        .sh_ctx
+        .geometry
+        .geometry
+        .vertices
+        .iter()
+        .map(|v| v.position)
+        .collect();
+    let reach = AffinityReachInputs {
+        geometry_vertices: &geometry_vertices,
+        tree: inputs.sh_ctx.tree,
+        exterior_leaves: inputs.sh_ctx.exterior_leaves,
+        portals: inputs.portals,
+        probe_spacing,
+    };
+    let decomposition =
+        decompose_affinity_for_lights(&reach, direct_lights, AffinityReachPolicy::DIRECT);
+    let (offsets, lights) = build_csr(
+        &decomposition.per_light_cells,
+        decomposition.affinity_cell_count(),
+    );
+    let cells = csr_entry_cells(&offsets);
+    DirectReachCsr {
+        affinity_dims: decomposition.affinity_dims,
+        per_light_cells: decomposition.per_light_cells,
+        offsets,
+        lights,
+        cells,
+    }
+}
+
+/// Each static-direct light as its per-light probe bakes key it: the
+/// authored light, its global static index (the seed axis), its early-out
+/// and, when `keyed` (a cached bake), its reach geometry over the probes of
+/// the cells it reaches.
+pub(crate) fn static_probe_lights<'l>(
+    inputs: &DirectBakeInputs<'_, '_>,
+    layout: &ProbeGridLayout,
+    csr: &DirectReachCsr,
+    direct_lights: &[&'l MapLight],
+    global_indices: &[u64],
+    early_outs: &[ProbeEarlyOut],
+    keyed: bool,
+) -> Vec<ProbeLight<'l>> {
+    let scene =
+        keyed.then(|| ProbeReachScene::new(inputs.sh_ctx.geometry, inputs.sh_ctx.primitives));
+    direct_lights
+        .par_iter()
+        .enumerate()
+        .map(|(index, &light)| ProbeLight {
+            light,
+            seed_axis: global_indices[index],
+            early_out: early_outs[index],
+            reach: scene.as_ref().map_or([0; 32], |scene| {
+                scene.light_reach(
+                    light,
+                    cells_probe_bounds(layout, csr.affinity_dims, &csr.per_light_cells[index]),
+                )
+            }),
+        })
+        .collect()
+}
+
+/// [`bake_direct_sh_volume_cached_controlled`] with no cache.
 pub fn bake_direct_sh_volume(
     inputs: &DirectBakeInputs<'_, '_>,
     config: &ShConfig,
@@ -235,267 +327,15 @@ pub fn bake_direct_sh_volume(
     bake_direct_sh_volume_controlled(inputs, config, &BakeControl::unrestricted())
 }
 
+/// [`bake_direct_sh_volume_cached_controlled`] with no cache.
 pub fn bake_direct_sh_volume_controlled(
     inputs: &DirectBakeInputs<'_, '_>,
     config: &ShConfig,
     control: &BakeControl,
 ) -> DirectShVolumeSection {
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
-    if layout.is_empty() {
-        return empty_section();
-    }
-
-    let static_lights = static_light_refs(inputs.sh_ctx);
-    let (direct_lights, global_indices) = static_direct_lights(&static_lights);
-    let early_outs = direct_early_outs(inputs.embedded_emitters, &global_indices);
-    let reach = build_reach_index(inputs, &direct_lights, config.probe_spacing);
-
-    let dims = layout.dims;
-    let total = layout.total_probes();
-    control.publish_total(total);
-    let nx = dims[0] as usize;
-    let ny = dims[1] as usize;
-
-    // Per-probe direct SH tiles, order-preserving fan-out (no float reduce, no
-    // HashMap iteration) so the encoded atlas is byte-identical across runs.
-    let tiles: Vec<Vec<OctahedralAtlasTexel>> = (0..total)
-        .into_par_iter()
-        .map(|probe_index| {
-            let _permit = control.governor().enter();
-            let tile = bake_probe_tile(
-                inputs,
-                &layout,
-                &direct_lights,
-                &global_indices,
-                &early_outs,
-                &reach,
-                probe_index,
-                nx,
-                ny,
-            );
-            control.advance(1);
-            tile
-        })
-        .collect();
-
-    let atlas_layout =
-        sh_atlas_array_layout(dims, TILE_DIMENSION).unwrap_or_else(|e| panic!("{e}"));
-    let atlas = pack_atlas(&tiles, atlas_layout);
-
-    DirectShVolumeSection {
-        grid_origin: [
-            layout.origin.x as f32,
-            layout.origin.y as f32,
-            layout.origin.z as f32,
-        ],
-        cell_size: layout.cell_size,
-        grid_dimensions: dims,
-        tile_dimension: TILE_DIMENSION,
-        tile_border: TILE_BORDER,
-        atlas_dimensions: [atlas_layout.atlas_width, atlas_layout.atlas_height],
-        layer_count: atlas_layout.layer_count,
-        tiles_per_layer: atlas_layout.tiles_per_layer,
-        atlas_tiles_per_row: atlas_layout.atlas_tiles_per_row,
-        irradiance_format: IRRADIANCE_FORMAT_RGBA16F,
-        atlas,
-    }
+    bake_direct_sh_volume_with_tally(inputs, config, None, control).0
 }
 
-/// Bake one probe's packed octahedral direct-SH tile. Invalid probes pack the
-/// all-zero tile (matching the indirect bake). The probe's reaching-light set is
-/// read from its affinity cell; culled lights never enter the radiance sum.
-#[allow(clippy::too_many_arguments)]
-fn bake_probe_tile(
-    inputs: &DirectBakeInputs<'_, '_>,
-    layout: &ProbeGridLayout,
-    direct_lights: &[&MapLight],
-    global_indices: &[u64],
-    early_outs: &[ProbeEarlyOut],
-    reach: &ReachIndex,
-    probe_index: usize,
-    nx: usize,
-    ny: usize,
-) -> Vec<OctahedralAtlasTexel> {
-    let valid = layout.validity[probe_index] != 0;
-    if !valid {
-        return pack_octahedral_irradiance_tile(&[0.0; 27], false, TILE_DIMENSION, TILE_BORDER);
-    }
-
-    // Probe grid coords (x-fastest linear order, matching `sh_bake`).
-    let pz = (probe_index / (nx * ny)) as u32;
-    let rem = probe_index - pz as usize * nx * ny;
-    let py = (rem / nx) as u32;
-    let px = (rem - py as usize * nx) as u32;
-
-    let cell = reach.cell_for_probe(px, py, pz);
-    let reaching = reach
-        .cell_lights
-        .get(cell)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-
-    // Gather the reaching subset (light refs + their global static_lights index).
-    let lights: Vec<&MapLight> = reaching
-        .iter()
-        .map(|&i| direct_lights[i as usize])
-        .collect();
-    let seed_indices: Vec<u64> = reaching
-        .iter()
-        .map(|&i| global_indices[i as usize])
-        .collect();
-    let light_early_outs: Vec<ProbeEarlyOut> =
-        reaching.iter().map(|&i| early_outs[i as usize]).collect();
-
-    let ctx = RaytracingCtx {
-        // Direct-light visibility rays never bounce, so they stay colour-blind.
-        bounce_materials: None,
-        bvh: inputs.sh_ctx.bvh,
-        primitives: inputs.sh_ctx.primitives,
-        geometry: inputs.sh_ctx.geometry,
-    };
-    let probe_pos = vec3_from(layout.probe_positions[probe_index]);
-    let coefficients = bake_probe_direct_rgb(
-        &ctx,
-        probe_pos,
-        &lights,
-        &seed_indices,
-        &light_early_outs,
-        probe_index as u64,
-    );
-    pack_octahedral_irradiance_tile(&coefficients, true, TILE_DIMENSION, TILE_BORDER)
-}
-
-/// Pack per-probe octahedral tiles into the dense near-square atlas, then
-/// serialize to the row-major `Rgba16Float` byte blob (the lossless intermediate
-/// variant). Byte layout matches the indirect `OctahedralShVolumeSection` atlas
-/// block, so the BC6H encoder in [`encode_direct_section_bc6h`] reads a familiar input.
-fn pack_atlas(
-    tiles: &[Vec<OctahedralAtlasTexel>],
-    atlas_layout: IrradianceAtlasArrayLayout,
-) -> Vec<u8> {
-    let atlas_width = atlas_layout.atlas_width as usize;
-    let layer_texel_count = atlas_width * atlas_layout.atlas_height as usize;
-    let atlas_texel_count = atlas_layout.layer_count as usize * layer_texel_count;
-    let mut atlas = vec![OctahedralAtlasTexel::default(); atlas_texel_count];
-    for (probe_index, tile) in tiles.iter().enumerate() {
-        let [layer, tile_x, tile_y] = irradiance_array_tile_location(
-            probe_index,
-            atlas_layout.tiles_per_layer,
-            atlas_layout.atlas_tiles_per_row,
-        );
-        let origin = [tile_x * TILE_DIMENSION, tile_y * TILE_DIMENSION];
-        let layer_offset = layer as usize * layer_texel_count;
-        for tile_y in 0..TILE_DIMENSION {
-            for tile_x in 0..TILE_DIMENSION {
-                let texel = tile[(tile_y * TILE_DIMENSION + tile_x) as usize];
-                let atlas_x = origin[0] + tile_x;
-                let atlas_y = origin[1] + tile_y;
-                let off = layer_offset + atlas_y as usize * atlas_width + atlas_x as usize;
-                atlas[off] = texel;
-            }
-        }
-    }
-
-    // Row-major f16×4 RGBA, little-endian — byte-identical to the indirect atlas
-    // texel block. Stored verbatim under `irradiance_len`.
-    let mut bytes = Vec::with_capacity(atlas_texel_count * 8);
-    for texel in &atlas {
-        for channel in &texel.rgba {
-            bytes.extend_from_slice(&channel.to_le_bytes());
-        }
-    }
-    bytes
-}
-
-// ---------------------------------------------------------------------------
-// Cache
-
-/// Single whole-section cache key for the direct SH bake. Folds the geometry
-/// content hash, `probe_spacing`, the probe-grid layout sub-key (origin / cell
-/// size / dims — the SAME grid-derivation input the indirect key uses), the
-/// per-probe validity bytes (derived from `tree`/`exterior_leaves`, not covered by
-/// the geometry hash), and the static-direct light set (postcard-encoded, in
-/// global order, each paired with its global index). A grid/geometry/static-light
-/// change invalidates this entry in lockstep with the indirect SH entries; the
-/// indirect entry is otherwise untouched (distinct `stage_id`). Last comes
-/// `tracer_epoch` (`ray_traversal::TRACER_EPOCH`): probe direct traces shadow
-/// rays.
-fn direct_cache_key(
-    inputs: &DirectBakeInputs<'_, '_>,
-    layout: &ProbeGridLayout,
-    direct_lights: &[&MapLight],
-    global_indices: &[u64],
-    probe_spacing: f32,
-    geom_hash: &[u8; 32],
-    tracer_epoch: u32,
-) -> CacheKey {
-    let mut hasher = blake3::Hasher::new();
-
-    // Geometry content hash — SH shadow rays trace full geometry.
-    hasher.update(geom_hash);
-
-    // Probe-grid layout descriptor (origin / cell size / dims).
-    hasher.update(&probe_spacing.to_le_bytes());
-    for v in [layout.origin.x, layout.origin.y, layout.origin.z] {
-        hasher.update(&v.to_le_bytes());
-    }
-    for v in &layout.cell_size {
-        hasher.update(&v.to_le_bytes());
-    }
-    for v in &layout.dims {
-        hasher.update(&v.to_le_bytes());
-    }
-
-    // Per-probe validity (derives from tree / exterior_leaves, which the geometry
-    // content hash does not cover — same rationale as the per-group SH key).
-    for &v in &layout.validity {
-        hasher.update(&[v]);
-    }
-
-    // Static-direct light set, in global order, each with its global index so a
-    // reorder (which would change the per-probe sum order) invalidates.
-    hasher.update(&(direct_lights.len() as u32).to_le_bytes());
-    for (light, &global_index) in direct_lights.iter().zip(global_indices.iter()) {
-        hasher.update(&(global_index as u32).to_le_bytes());
-        let encoded = postcard::to_allocvec(light).expect("postcard serialize MapLight");
-        hasher.update(&(encoded.len() as u32).to_le_bytes());
-        hasher.update(&encoded);
-    }
-
-    // The portal graph drives the reach cull; fold the leaf-pair adjacency (the
-    // only portal data the flood reads) so a portal change re-bakes. The portal
-    // polygon geometry never affects the cull, so it is intentionally excluded.
-    hasher.update(&(inputs.portals.len() as u32).to_le_bytes());
-    for portal in inputs.portals {
-        hasher.update(&(portal.front_leaf as u64).to_le_bytes());
-        hasher.update(&(portal.back_leaf as u64).to_le_bytes());
-    }
-
-    // Flagged embedded emitters trace their full set. The flags derive from the
-    // keyed lights and geometry, but only with the penumbra floor on, so the
-    // flagged set itself is folded: toggling the floor re-keys a map that
-    // flags a light, and no other.
-    inputs.embedded_emitters.hash_keys(&mut hasher);
-
-    hasher.update(&tracer_epoch.to_le_bytes());
-
-    let digest = hasher.finalize();
-    CacheKey::new(
-        DIRECT_SH_STAGE_ID,
-        DIRECT_SH_STAGE_VERSION,
-        digest.as_bytes(),
-    )
-}
-
-/// Bake the direct SH section, going through the shared `StageCache` when one is
-/// supplied. Produces the section + atlas (`IRRADIANCE_FORMAT_RGBA16F` lossless
-/// intermediate) and handles the whole-section cache get/put around the full bake.
-/// The cold `--no-cache` path passes `cache == None` and runs the exact uncached
-/// bake (matching the indirect cold path).
-///
-/// The cull is the STRICT provably-zero falloff+portal+spot-cone test in BOTH warm
-/// and cold modes, so the bake output is byte-identical whether or not a cache is
-/// present.
 pub fn bake_direct_sh_volume_cached(
     inputs: &DirectBakeInputs<'_, '_>,
     config: &ShConfig,
@@ -504,60 +344,17 @@ pub fn bake_direct_sh_volume_cached(
     bake_direct_sh_volume_cached_controlled(inputs, config, cache, &BakeControl::unrestricted())
 }
 
+/// Bake the direct SH section (id 35), through the shared `StageCache` per
+/// light when one is supplied ([`bake_direct_sh_volume_with_tally`]). Warm
+/// and cold bake the same bytes: the reach cull is the strict provably-zero
+/// falloff, portal and spotlight-cone test in both.
 pub fn bake_direct_sh_volume_cached_controlled(
     inputs: &DirectBakeInputs<'_, '_>,
     config: &ShConfig,
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> DirectShVolumeSection {
-    let Some(cache) = cache else {
-        return bake_direct_sh_volume_controlled(inputs, config, control);
-    };
-
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
-    if layout.is_empty() {
-        // Empty geometry: nothing to cache; the section is trivial.
-        return empty_section();
-    }
-    let static_lights = static_light_refs(inputs.sh_ctx);
-    let (direct_lights, global_indices) = static_direct_lights(&static_lights);
-    let geom_hash = geometry_content_hash(inputs.sh_ctx.geometry);
-    let key = direct_cache_key(
-        inputs,
-        &layout,
-        &direct_lights,
-        &global_indices,
-        config.probe_spacing,
-        &geom_hash,
-        crate::ray_traversal::TRACER_EPOCH,
-    );
-
-    if let Some(bytes) = cache.get(&key) {
-        match DirectShVolumeSection::from_bytes(&bytes) {
-            Ok(section) => {
-                log::info!("[cache] direct_sh_volume hit");
-                // Cache-hit path never reaches the controlled worker, so publish the
-                // total here instead — exactly once, matching the miss path's single
-                // `publish_total` call inside `bake_direct_sh_volume_controlled`.
-                control.publish_total(layout.total_probes());
-                // Whole-section cache-hit fast-advance on the orchestrator thread:
-                // honor pause only, no permit (the per-probe parallel bake path is
-                // what needs a permit).
-                control.governor().checkpoint();
-                control.advance(layout.total_probes());
-                return section;
-            }
-            Err(e) => {
-                log::warn!("[cache] corrupt direct_sh_volume entry, re-baking: {e}");
-            }
-        }
-    } else {
-        log::info!("[cache] direct_sh_volume miss");
-    }
-
-    let section = bake_direct_sh_volume_controlled(inputs, config, control);
-    cache.put(&key, &section.to_bytes());
-    section
+    bake_direct_sh_volume_with_tally(inputs, config, cache, control).0
 }
 
 /// Log a per-light cull-savings summary mirroring `delta_sh_bake::log_per_light_culling`:

@@ -437,7 +437,7 @@ fn production_q_is_the_joint_sample_surviving_fraction_at_every_gated_probe() {
                 point,
                 l,
                 &light,
-                soft_visibility_seed(probe as u64, 0, channel.seed_axis),
+                soft_visibility_seed(world.layout.probe_seed(probe), 0, channel.seed_axis),
                 DEFAULT_AREA_SAMPLE_COUNT,
                 ProbeEarlyOut::Agreed,
                 |from, to| segment_clear(&ctx, from, to),
@@ -465,7 +465,7 @@ fn production_q_is_the_joint_sample_surviving_fraction_at_every_gated_probe() {
                         &[&light],
                         &[channel.seed_axis],
                         &[ProbeEarlyOut::Agreed],
-                        probe as u64,
+                        world.layout.probe_seed(probe),
                         posed,
                     )[0]
                 };
@@ -739,7 +739,7 @@ fn a_probe_beside_a_face_is_not_enclosed_and_keeps_the_per_ray_rule() {
         point,
         l,
         &light,
-        soft_visibility_seed(probe as u64, 0, 3),
+        soft_visibility_seed(world.layout.probe_seed(probe), 0, 3),
         DEFAULT_AREA_SAMPLE_COUNT,
         ProbeEarlyOut::Agreed,
         |from, to| segment_clear(&ctx, from, to),
@@ -787,7 +787,7 @@ fn a_probe_within_the_lift_of_a_face_stores_its_per_ray_q_and_one_past_it_stores
             point,
             l,
             &light,
-            soft_visibility_seed(probe as u64, 0, 3),
+            soft_visibility_seed(world.layout.probe_seed(probe), 0, 3),
             DEFAULT_AREA_SAMPLE_COUNT,
             ProbeEarlyOut::Agreed,
             |from, to| segment_clear(&ctx, from, to),
@@ -1911,7 +1911,7 @@ fn an_area_lights_q_and_tile_integrate_over_its_polygons() {
                     &[&light],
                     &[channel.seed_axis],
                     &[ProbeEarlyOut::Agreed],
-                    probe as u64,
+                    world.layout.probe_seed(probe),
                     posed,
                 )
             };
@@ -1943,7 +1943,7 @@ fn an_area_lights_q_and_tile_integrate_over_its_polygons() {
                 point,
                 l,
                 &light,
-                soft_visibility_seed(probe as u64, 0, channel.seed_axis),
+                soft_visibility_seed(world.layout.probe_seed(probe), 0, channel.seed_axis),
                 DEFAULT_AREA_SAMPLE_COUNT,
                 ProbeEarlyOut::Agreed,
                 |from, to| segment_clear(&ctx, from, to),

@@ -67,6 +67,8 @@ pub mod parse;
 pub mod partition;
 pub mod pipeline;
 pub mod portals;
+pub(crate) mod probe_light_memo;
+pub(crate) mod probe_reach;
 pub mod ray_traversal;
 pub(crate) mod reach_geometry;
 pub mod reflection_probes;
@@ -112,6 +114,8 @@ mod embedded_emitter_probe_tests;
 mod face_identity_map_tests;
 #[cfg(test)]
 mod live_bytes;
+#[cfg(test)]
+mod probe_entry_locality_tests;
 
 use std::collections::HashSet;
 use std::fmt::Display;

@@ -14,12 +14,14 @@ mod build_summary;
 mod cost_causes;
 mod fresh_eta;
 mod progress_ledger;
+mod si_count;
 mod stage_progress;
 
 pub use build_summary::BuildSummary;
 pub use cost_causes::{CostCauses, StageCost};
 pub use fresh_eta::FreshEta;
 pub(crate) use progress_ledger::ProgressLedger;
+pub use si_count::SiCount;
 pub use stage_progress::{ProgressCounts, StageProgress, UnitKind};
 
 /// Presentation contract shared by plain and TUI compiler frontends.
@@ -73,19 +75,25 @@ impl PlainProgress {
     }
 }
 
-/// `  Label:  42%  120 cached, 30 fresh of 360  ETA 4.1s`: one plain
-/// progress line, or `None` before a total is published.
+/// `  Label:  42%  12.0k cached, 3.00k fresh of 36.0k  ETA 4.1s`: one plain
+/// progress line, counts in SI ([`SiCount`]), or `None` before a total is
+/// published. A zero total reads `nothing to do`, never `100%`.
 fn progress_line(label: &str, counts: ProgressCounts, eta: Option<Duration>) -> Option<String> {
     let total = counts.total?;
+    if total == 0 {
+        return Some(format!("  {label}: nothing to do"));
+    }
     let done = counts.done().min(total);
-    let percent = done.saturating_mul(100).checked_div(total).unwrap_or(100);
+    let percent = done.saturating_mul(100) / total;
     let eta = eta.map_or_else(
         || "--".to_owned(),
         |eta| format!("{:.1}s", eta.as_secs_f64()),
     );
     Some(format!(
-        "  {label}: {percent:>3}%  {} cached, {} fresh of {total}  ETA {eta}",
-        counts.cached, counts.fresh
+        "  {label}: {percent:>3}%  {} cached, {} fresh of {}  ETA {eta}",
+        SiCount::of(counts.cached),
+        SiCount::of(counts.fresh),
+        SiCount::of(total),
     ))
 }
 
@@ -387,6 +395,36 @@ mod tests {
         assert_eq!(
             line,
             "  Cell Residency Set: 100%  40 cached, 0 fresh of 40  ETA --"
+        );
+    }
+
+    // S6 (plain): counts read in the same SI form the TUI shows, and a
+    // zero total reads as nothing to do, never as 100%.
+    #[test]
+    fn plain_lines_show_si_counts_and_a_zero_total_as_nothing_to_do() {
+        assert_eq!(
+            progress_line("SH Bake", counts(24_422, 13_346, 40_000), None).as_deref(),
+            Some("  SH Bake:  94%  24.4k cached, 13.3k fresh of 40.0k  ETA --")
+        );
+        assert_eq!(
+            progress_line("SH Bake", counts(999_999, 0, 1_000_000), None).as_deref(),
+            Some("  SH Bake:  99%  1.00M cached, 0 fresh of 1.00M  ETA --"),
+            "a percent never rounds up to 100% while a unit is pending"
+        );
+        assert_eq!(
+            progress_line("NavMesh", counts(0, 0, 0), None).as_deref(),
+            Some("  NavMesh: nothing to do")
+        );
+        assert_eq!(
+            progress_line(
+                "NavMesh",
+                ProgressCounts {
+                    total: None,
+                    ..ProgressCounts::default()
+                },
+                None
+            ),
+            None
         );
     }
 

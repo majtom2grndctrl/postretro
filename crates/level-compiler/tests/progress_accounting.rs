@@ -129,6 +129,38 @@ fn warm(edit: Edit, state: &Path) -> Built {
 }
 
 type Counts = (Option<u64>, Option<u64>, Option<u64>);
+
+/// A count as the reporters print it: SI with three significant digits,
+/// exact below 1,000, rounded half up with the carry (a test oracle beside
+/// the compiler's own formatter).
+fn si(count: u64) -> String {
+    if count < 1_000 {
+        return count.to_string();
+    }
+    let count = u128::from(count);
+    let mut dropped = 1;
+    let scaled = loop {
+        let divisor = 10u128.pow(dropped);
+        let scaled = count / divisor + u128::from(count % divisor >= divisor / 2);
+        if scaled < 1_000 {
+            break scaled;
+        }
+        dropped += 1;
+    };
+    let group = dropped.div_ceil(3);
+    let decimals = group * 3 - dropped;
+    let prefix = ['k', 'M', 'G', 'T', 'P', 'E'][group as usize - 1];
+    let unit = 10u128.pow(decimals);
+    match decimals {
+        0 => format!("{scaled}{prefix}"),
+        _ => format!(
+            "{}.{:0width$}{prefix}",
+            scaled / unit,
+            scaled % unit,
+            width = decimals as usize
+        ),
+    }
+}
 /// A stage's cost causes: lights, brushes, samples and rays re-traced.
 type Causes = (Vec<String>, Vec<String>, u64, Option<u64>);
 
@@ -176,8 +208,9 @@ impl Built {
             .collect()
     }
 
-    /// The counts on the plain reporter's last line for `stage`.
-    fn plain_counts(&self, stage: &str) -> Option<Counts> {
+    /// The count tokens on the plain reporter's last counted line for
+    /// `stage`, as printed (SI).
+    fn plain_counts(&self, stage: &str) -> Option<[String; 3]> {
         let prefix = format!("  {stage}: ");
         let line = self
             .stderr
@@ -191,12 +224,22 @@ impl Built {
                 .position(|w| *w == word)
                 .unwrap_or_else(|| panic!("`{word}` in {line}"))
         };
-        let number = |index: usize| words[index].trim_end_matches(',').parse::<u64>().ok();
-        Some((
-            number(at("cached,") - 1),
-            number(at("fresh") - 1),
-            number(at("of") + 1),
-        ))
+        let token = |index: usize| words[index].trim_end_matches(',').to_owned();
+        Some([
+            token(at("cached,") - 1),
+            token(at("fresh") - 1),
+            token(at("of") + 1),
+        ])
+    }
+
+    /// The Build Summary's row for `stage`.
+    fn summary_row(&self, stage: &str) -> &str {
+        let prefix = format!("  {stage} ");
+        self.stdout
+            .lines()
+            .skip_while(|line| *line != "Build Summary:")
+            .find(|line| line.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("a summary row for {stage}\n{}", self.stdout))
     }
 
     /// The summary's cost causes: per stage, (lights, brushes, samples, rays).
@@ -227,9 +270,10 @@ impl Built {
             .collect()
     }
 
-    /// S6: every finish event's counts are the summary row's and the plain
-    /// reporter's last line's; a stage without a total carries null counts
-    /// and prints no counted line.
+    /// S6: every finish event's counts are the summary event row's, the
+    /// plain reporter's last line's and the Build Summary row's, the text
+    /// forms in SI; a zero total reads as nothing to do; a stage without a
+    /// total carries null counts and prints no counted line.
     fn assert_counts_agree(&self) {
         let finished = self.finish_counts();
         let rows = self.summary_counts();
@@ -239,12 +283,81 @@ impl Built {
             match counts {
                 (Some(cached), Some(fresh), Some(total)) => {
                     assert_eq!(cached + fresh, *total, "{stage}");
-                    assert_eq!(self.plain_counts(stage), Some(*counts), "{stage}: plain");
+                    let row = self.summary_row(stage);
+                    if *total == 0 {
+                        assert!(
+                            self.stderr
+                                .lines()
+                                .any(|line| line == format!("  {stage}: nothing to do")),
+                            "{stage}: nothing to do\n{}",
+                            self.stderr
+                        );
+                        assert!(!row.contains("% cached"), "{stage}: {row}");
+                        continue;
+                    }
+                    assert_eq!(
+                        self.plain_counts(stage),
+                        Some([si(*cached), si(*fresh), si(*total)]),
+                        "{stage}: plain"
+                    );
+                    let share = format!(
+                        "{:>3}% cached  {:>5} fresh of {}",
+                        cached * 100 / total,
+                        si(*fresh),
+                        si(*total)
+                    );
+                    assert!(row.ends_with(&share), "{stage}: `{row}` ends `{share}`");
                 }
-                (None, None, None) => assert_eq!(self.plain_counts(stage), None, "{stage}"),
+                (None, None, None) => {
+                    assert_eq!(self.plain_counts(stage), None, "{stage}");
+                    assert!(!self.summary_row(stage).contains("% cached"), "{stage}");
+                }
                 partial => panic!("{stage}: partly null counts {partial:?}"),
             }
         }
+        self.assert_totals_agree();
+    }
+
+    /// S7: the Build Summary's totals give the fresh compute time and the
+    /// fully cached stages the summary event carries.
+    fn assert_totals_agree(&self) {
+        let summary = self.summary();
+        let fresh_ms = summary["fresh_compute_ms"].as_f64().expect("fresh compute");
+        let fresh_line = self
+            .stdout
+            .lines()
+            .find(|line| line.starts_with("  Fresh compute "))
+            .unwrap_or_else(|| panic!("a fresh compute line\n{}", self.stdout));
+        let seconds: f64 = fresh_line
+            .split_whitespace()
+            .nth(2)
+            .and_then(|token| token.strip_suffix('s'))
+            .and_then(|token| token.parse().ok())
+            .unwrap_or_else(|| panic!("seconds in `{fresh_line}`"));
+        assert!(
+            (seconds - fresh_ms / 1000.0).abs() <= 0.0051,
+            "{fresh_line} against {fresh_ms} ms"
+        );
+
+        let cached: Vec<&str> = summary["fully_cached_stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|stage| stage.as_str().unwrap())
+            .collect();
+        let shown = match cached.len() {
+            0 => "none".to_owned(),
+            1..=5 => cached.join(", "),
+            count => format!("{count} of "),
+        };
+        assert!(
+            self.stdout.lines().any(|row| {
+                row.strip_prefix("  Fully cached ")
+                    .is_some_and(|rest| rest.trim_start().starts_with(&shown))
+            }),
+            "Fully cached {shown}\n{}",
+            self.stdout
+        );
     }
 
     fn stage(&self, stage: &str) -> (u64, u64, u64) {
@@ -280,8 +393,12 @@ fn a_no_op_reads_fully_cached_and_every_surface_agrees() {
         );
         assert!(cached_stages.contains(&stage), "{stage}: {cached_stages:?}");
     }
-    assert!(built.stdout.contains("Fully cached: "), "{}", built.stdout);
     assert!(built.summary()["fresh_compute_ms"].as_f64().is_some());
+    assert!(
+        !built.stdout.contains("Re-traced because of:"),
+        "a no-op prints no cost block\n{}",
+        built.stdout
+    );
     assert!(
         built.causes().is_empty(),
         "a no-op re-traces nothing: {:?}",
@@ -324,13 +441,40 @@ fn a_crate_move_reads_mostly_cached_and_names_only_the_crate() {
         assert!(lights.is_empty(), "{stage}: {causes:?}");
         assert!(*samples > 0, "{stage}");
     }
-    assert!(
-        built
-            .stdout
-            .contains(&format!("    changed brush: {crate_label}")),
-        "{}",
-        built.stdout
-    );
+    // The Build Summary's cost block: each stage's re-traced work in SI,
+    // the lightmap counted in texels, the crate's brush named under it, and
+    // no light.
+    for stage in ["Lightmap Bake", "SH Bake"] {
+        let (_, _, samples, rays) = &causes[stage];
+        let noun = if stage == "Lightmap Bake" {
+            "texels"
+        } else {
+            "samples"
+        };
+        let rays = rays.map_or_else(String::new, |rays| format!(" and {} rays", si(rays)));
+        let heading = format!("  {stage}: {} {noun}{rays} re-traced", si(*samples));
+        assert_eq!(
+            cost_block(&built.stdout, &heading),
+            [format!("    changed brush: {crate_label}")],
+            "{}",
+            built.stdout
+        );
+    }
+    assert!(!built.stdout.contains("changed light:"), "{}", built.stdout);
+}
+
+/// The lines under `heading` in the Build Summary's cost block, up to the
+/// next stage's heading or the block's end.
+fn cost_block(stdout: &str, heading: &str) -> Vec<String> {
+    let mut lines = stdout
+        .lines()
+        .skip_while(|line| *line != "Re-traced because of:")
+        .skip_while(|line| *line != heading);
+    assert_eq!(lines.next(), Some(heading), "`{heading}` in\n{stdout}");
+    lines
+        .take_while(|line| line.starts_with("    "))
+        .map(str::to_owned)
+        .collect()
 }
 
 // S8 on a light move: the moved light alone is named, with re-traced
@@ -359,4 +503,13 @@ fn a_light_move_names_only_that_light() {
         assert!(brushes.is_empty(), "{stage}: {causes:?}");
         assert!(*samples > 0, "{stage}");
     }
+    // The Build Summary names the moved light under each re-tracing
+    // stage, and no brush.
+    let named = built
+        .stdout
+        .lines()
+        .filter(|line| *line == format!("    changed light: {moved}"))
+        .count();
+    assert_eq!(named, causes.len(), "{}", built.stdout);
+    assert!(!built.stdout.contains("changed brush:"), "{}", built.stdout);
 }

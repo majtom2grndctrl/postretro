@@ -76,6 +76,22 @@ impl StepState {
         }
     }
 
+    /// Whether the step published a zero total: it has nothing to do, and
+    /// reads as skipped rather than as a full bar.
+    fn nothing_to_do(&self) -> bool {
+        self.progress
+            .as_ref()
+            .is_some_and(|progress| progress.total() == Some(0))
+    }
+
+    /// Whether every unit of the step's non-empty total was cached: a
+    /// whole-stage hit, or every entry a hit.
+    fn fully_cached(&self) -> bool {
+        self.progress
+            .as_ref()
+            .is_some_and(|progress| progress.counts().fully_cached())
+    }
+
     /// Sample the step's progress at `now`, when the build had spent
     /// `paused` paused in all.
     fn observe_liveness(&mut self, now: Instant, paused: Duration) {
@@ -439,8 +455,13 @@ mod tests {
         assert_eq!(state.steps[1].progress.as_ref().unwrap().total(), Some(5));
         assert_eq!(state.steps[1].progress.as_ref().unwrap().completed(), 2);
         assert_eq!(
-            super::tui_progress::progress_text(&state.steps[0]).0,
-            "3/8   37%"
+            super::tui_progress::readout_text(
+                &state.steps[0],
+                40,
+                super::tui_progress::ReadoutShape::Footer
+            )
+            .lines,
+            ["0 cached  3 fresh", "of 8  37%"]
         );
         assert_eq!(
             state.steps[state.active_index().unwrap()].id,

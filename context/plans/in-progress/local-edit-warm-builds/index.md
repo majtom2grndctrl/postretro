@@ -57,7 +57,7 @@ Brief · resumable · reads: `context/lib/build_pipeline.md` §Build Cache, §Ra
 - **Fixed warm costs are owned here.** Packing and the uncached passes after id 34 are memoised or parallelised, as measurement decides. Reflection-probe placement is memoised on its own inputs, so a no-op or a light-only edit hits it (owner). Byte output is unchanged.
 - **The ray-record footprint is priced before tracing.**
   - The per-map ceiling is priced against `--cache-max-size` less the spared set, so the budget never holds records it cannot keep.
-  - The default `--cache-max-size` rises (owner), so a workspace with every `content/dev` map built still prices its largest map's records under the ceiling (`research.md` §Footprint).
+  - The default `--cache-max-size` rises (owner), so a workspace with every regular `content/dev` map (all but the `stress-*` and `emissive-volumes-stress-*` scope fixtures) plus stress-warren-crates built still prices its largest map's records under the ceiling (`research.md` §Footprint). Cache entries are stored zstd-compressed (owner, 2026-11-30).
   - A map priced past it bakes SH as one whole entry, exact, with a named warning.
   - Ray records are exempt from the spared set and evict in the sweep's order above. When eviction removed a map's ray records, its Build Summary says which SH rays traced because of it: all of them, or those chunks'.
   - The Build Summary reports the footprint against the ceiling.
@@ -144,7 +144,7 @@ Brief · resumable · reads: `context/lib/build_pipeline.md` §Build Cache, §Ra
 **Footprint.**
 - [ ] The Build Summary reports the cache footprint with the ray records, and the ray-record footprint against its ceiling.
 - [ ] At the default `--cache-max-size`, stress-street's ray records price under the ceiling, and a warm one-brush edit traces SH locally with no ceiling or eviction warning (RW-17).
-- [ ] From a cache holding every `content/dev` map's last build, at the default `--cache-max-size`, a warm one-brush edit on stress-warren-crates traces SH locally with no ceiling or eviction warning (RW-18).
+- [ ] From a cache holding the last build of every regular `content/dev` map (all but the `stress-*` and `emissive-volumes-stress-*` scope fixtures) plus stress-warren-crates, at the default `--cache-max-size`, a warm one-brush edit on stress-warren-crates traces SH locally with no ceiling or eviction warning (RW-18).
 - [ ] A map priced past the ray-record ceiling bakes SH whole, byte-identical to cold, and warns by name. The ceiling never exceeds the cache budget less the spared set.
 - [ ] When the sweep evicts all of a map's ray records, its next Build Summary says SH traced whole because of the eviction.
 - [ ] When the sweep evicts some of a map's record chunks, its next Build Summary names the SH rays traced because of the eviction, counted apart from the re-trace set.

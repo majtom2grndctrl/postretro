@@ -505,7 +505,7 @@ mod tests {
     use super::*;
 
     fn core_capacity_text(permits: usize, max_permits: usize, width: u16) -> String {
-        super::super::tui_render::core_capacity_spans(permits, max_permits, width)
+        super::super::tui_controls::core_capacity_spans(permits, max_permits, width)
             .iter()
             .map(|span| span.content.as_ref())
             .collect()

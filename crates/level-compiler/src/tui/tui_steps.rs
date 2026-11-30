@@ -8,8 +8,9 @@ use ratatui::widgets::{Block, Borders, Padding, Paragraph};
 
 use crate::pipeline::{self, StageId};
 
+use super::tui_bar::progress_bar_line;
 use super::tui_progress::progress_text;
-use super::tui_render::{MUTED, PRIMARY, SECONDARY, divider_style, progress_bar_line};
+use super::tui_theme::{MUTED, PRIMARY, SECONDARY, divider_style};
 use super::{ACTIVITY_FRAMES, StepState, StepStatus, TuiState};
 
 struct StepSection {

@@ -9,11 +9,15 @@ use crate::logger::{CapturedRecord, LogSink};
 use crate::pipeline::{StageDescriptor, StageId};
 use crate::reporter::{BuildSummary, Reporter, StageProgress};
 
+mod tui_bar;
 mod tui_config;
+mod tui_controls;
+mod tui_logs;
 mod tui_progress;
 mod tui_render;
 mod tui_steps;
 mod tui_terminal;
+mod tui_theme;
 mod tui_worker;
 
 use tui_progress::RemainingEstimate;

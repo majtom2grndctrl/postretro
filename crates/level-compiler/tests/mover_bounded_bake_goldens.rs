@@ -71,18 +71,24 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// sections are the expected cause, not a measured one. The new pose keys
 /// name another first `high` pose, and serving that one from `low` moves no
 /// byte: the corrupt-high row equals the two-door `high` row again.
+/// Recaptured on `local-edit-warm-builds` (Task 14c) for the order-free BSP
+/// splitter (score ties break on the canonical plane, never brush or side
+/// order), faces emitted in content order, and `TRACER_EPOCH` 6: the
+/// closet's splits moved, so every row moved; all five passed at the parent
+/// (81429ffb2). The corrupt-high row no longer equals the two-door `high`
+/// row: the new keys name another first `high` pose.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "8cdcc1e43c6e827df7ccfb5e20a6a12552609b8ef99810a4045c3662ee4c06c7",
-        ("closet", "high") => "0045346a8bb8ec23dbb327cac40e2d01e53fbe91a3aeb63f301a10768a1e7ca2",
+        ("closet", "low") => "8be96e3f4911534e76ac11067713c41f5d439b1d8704f8a4f542913f97fab627",
+        ("closet", "high") => "90fd4bac09505d3241440a37be19e6913bff25e64e65f86ad5a361e0994000a2",
         ("closet-two-doors", "low") => {
-            "098c05d7a89e6655f45c72096a957c001681927b5e96120ca8f11d395239a12b"
+            "84b4d334c27be0fee00ee11f67a359817ac3b3ff2e5e9e9c3409c4f874aac8f6"
         }
         ("closet-two-doors", "high") => {
-            "31a156113fc1a3885a33067e47372e84776c99993ed561f76c528aefdb31aa38"
+            "d41549c2afea3c6ddb7f512929da5c2506f97df1f37887be6467bb0281e1d8bc"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "31a156113fc1a3885a33067e47372e84776c99993ed561f76c528aefdb31aa38"
+            "6cd6d6adcfc69e2242f5d44088d9aed6deec19202dd3d8bdbe9281e50fd6bd86"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

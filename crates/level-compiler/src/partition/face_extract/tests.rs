@@ -673,51 +673,54 @@ fn standalone_wedge_emits_five_faces() {
 }
 
 #[test]
-fn coplanar_identical_brushes_dedup_to_first_arrival() {
-    // Polygons are mutually contained (identical shape), so dedup drops the
-    // second arrival (brush 1). Conflicts fire because textures differ.
-    let brushes = vec![
+fn coplanar_identical_brushes_dedup_to_the_first_in_content_order() {
+    // Polygons are mutually contained (identical shape), so dedup keeps the
+    // side first in content order: equal source polygons, so the texture
+    // name decides, in either brush order. Conflicts fire because textures
+    // differ.
+    let zero = || {
         box_brush_with_sides(
             DVec3::new(0.0, 0.0, 0.0),
             DVec3::new(10.0, 10.0, 10.0),
             "brush_zero",
-        ),
+        )
+    };
+    let one = || {
         box_brush_with_sides(
             DVec3::new(0.0, 0.0, 0.0),
             DVec3::new(10.0, 10.0, 10.0),
             "brush_one",
-        ),
-    ];
-    let mut tree = build_bsp_from_brushes(&brushes).expect("stacked boxes should build");
-    let result = extract_faces(&mut tree, &brushes);
+        )
+    };
+    for (brushes, winner, loser) in [(vec![zero(), one()], 1, 0), (vec![one(), zero()], 0, 1)] {
+        let mut tree = build_bsp_from_brushes(&brushes).expect("stacked boxes should build");
+        let result = extract_faces(&mut tree, &brushes);
 
-    assert_eq!(
-        result.faces.len(),
-        6,
-        "stacked identical boxes should dedup to a single box's six faces"
-    );
-    for face in &result.faces {
         assert_eq!(
-            face.brush_index, 0,
-            "lower-index brush should win the coplanar tiebreak"
+            result.faces.len(),
+            6,
+            "stacked identical boxes should dedup to a single box's six faces"
         );
-        assert_eq!(
-            face.texture, "brush_zero",
-            "surviving face should carry the winner's texture"
-        );
-    }
+        for face in &result.faces {
+            assert_eq!(face.brush_index, winner, "brush_one's sides come first");
+            assert_eq!(
+                face.texture, "brush_one",
+                "surviving face should carry the winner's texture"
+            );
+        }
 
-    // One conflict per side pair (six sides).
-    assert_eq!(
-        result.coplanar_conflicts.len(),
-        6,
-        "each of the six coplanar same-orientation pairs should emit a texture conflict"
-    );
-    for conflict in &result.coplanar_conflicts {
-        assert_eq!(conflict.winner_brush, 0);
-        assert_eq!(conflict.loser_brush, 1);
-        assert_eq!(conflict.winner_texture, "brush_zero");
-        assert_eq!(conflict.loser_texture, "brush_one");
+        // One conflict per side pair (six sides).
+        assert_eq!(
+            result.coplanar_conflicts.len(),
+            6,
+            "each of the six coplanar same-orientation pairs should emit a texture conflict"
+        );
+        for conflict in &result.coplanar_conflicts {
+            assert_eq!(conflict.winner_brush, winner);
+            assert_eq!(conflict.loser_brush, loser);
+            assert_eq!(conflict.winner_texture, "brush_one");
+            assert_eq!(conflict.loser_texture, "brush_zero");
+        }
     }
 }
 
@@ -935,41 +938,50 @@ fn partially_overlapping_coplanar_wall_emits_single_layer() {
 }
 
 #[test]
-fn partial_overlap_with_mismatched_textures_keeps_first_arrival() {
+fn partial_overlap_with_mismatched_textures_is_free_of_brush_order() {
     // An exposed corner overlap: the west wall's top and bottom partially
-    // overlap the south wall's. The first-arriving brush keeps the overlap
-    // and the loser's mismatched texture is reported.
-    let brushes = vec![
-        box_brush_with_sides(DVec3::ZERO, DVec3::new(16.0, 512.0, 192.0), "west"),
-        box_brush_with_sides(DVec3::ZERO, DVec3::new(640.0, 16.0, 192.0), "south"),
-    ];
-    let mut tree = build_bsp_from_brushes(&brushes).expect("corner should build");
-    let result = extract_faces(&mut tree, &brushes);
+    // overlap the south wall's. The side first in content order keeps each
+    // partial overlap, so either brush order emits the same faces, and the
+    // loser's mismatched texture is reported.
+    let west = || box_brush_with_sides(DVec3::ZERO, DVec3::new(16.0, 512.0, 192.0), "west");
+    let south = || box_brush_with_sides(DVec3::ZERO, DVec3::new(640.0, 16.0, 192.0), "south");
+    let extract = |brushes: Vec<BrushVolume>| {
+        let mut tree = build_bsp_from_brushes(&brushes).expect("corner should build");
+        let result = extract_faces(&mut tree, &brushes);
+        assert_no_overlapping_coplanar_faces(&result.faces);
+        let report = crate::partition::check_watertight(&result.faces);
+        assert!(
+            report.is_watertight(),
+            "corner should be closed, got {} open edge(s): {:?}",
+            report.open_edge_count,
+            report.samples,
+        );
+        let mut faces: Vec<String> = result
+            .faces
+            .iter()
+            .map(|face| format!("{} {:?}", face.texture, face.vertices))
+            .collect();
+        faces.sort();
+        let mut conflicts: Vec<(String, String)> = result
+            .coplanar_conflicts
+            .iter()
+            .map(|c| (c.winner_texture.clone(), c.loser_texture.clone()))
+            .collect();
+        conflicts.sort();
+        (faces, conflicts)
+    };
 
-    assert_no_overlapping_coplanar_faces(&result.faces);
-    let report = crate::partition::check_watertight(&result.faces);
+    let (faces, conflicts) = extract(vec![west(), south()]);
+    assert_eq!(extract(vec![south(), west()]), (faces, conflicts.clone()));
+    // West wins its -X side (contains the south's), south the -Y side
+    // (contains the west's end cap); the top and bottom partial overlaps
+    // each report one more.
+    assert_eq!(conflicts.len(), 4, "conflicts: {conflicts:?}");
+    let wins = |texture: &str| conflicts.iter().filter(|(w, _)| w == texture).count();
     assert!(
-        report.is_watertight(),
-        "corner should be closed, got {} open edge(s): {:?}",
-        report.open_edge_count,
-        report.samples,
+        wins("west") >= 1 && wins("south") >= 1,
+        "conflicts: {conflicts:?}"
     );
-
-    // West wins its -X side (contains the south's) and both partial
-    // overlaps (top, bottom); south wins the -Y side (contains the west's
-    // end cap).
-    let west_wins = result
-        .coplanar_conflicts
-        .iter()
-        .filter(|c| c.winner_brush == 0 && c.winner_texture == "west")
-        .count();
-    let south_wins = result
-        .coplanar_conflicts
-        .iter()
-        .filter(|c| c.winner_brush == 1 && c.winner_texture == "south")
-        .count();
-    assert_eq!(west_wins, 3, "conflicts: {:?}", result.coplanar_conflicts);
-    assert_eq!(south_wins, 1, "conflicts: {:?}", result.coplanar_conflicts);
 }
 
 #[test]

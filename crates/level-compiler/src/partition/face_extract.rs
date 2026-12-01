@@ -9,6 +9,8 @@
 // Mirrors id Tech 4 ClipSideByTree_r / PutWindingIntoAreas_r (Doom 3 GPL dmap).
 // See: context/lib/build_pipeline.md §PRL Compilation
 
+use std::cmp::Ordering;
+
 use glam::DVec3;
 
 use super::brush_bsp::REGION_CLASSIFICATION_EPSILON;
@@ -70,8 +72,12 @@ pub fn extract_faces(tree: &mut BspTree, brushes: &[BrushVolume]) -> FaceExtract
         leaf.face_indices.clear();
     }
 
-    // Pass 1: build each brush side's visible hull.
+    // Pass 1: build each brush side's visible hull. Sides go in content
+    // order, so which of two coplanar sides arrives first and keeps their
+    // overlap, and the order faces are emitted in, follow the brush set's
+    // geometry and never its brush or side order.
     let mut side_records = collect_side_records(brushes);
+    side_records.sort_by(SideRecord::content_order);
     for record in side_records.iter_mut() {
         let polygon = record.source_polygon();
         clip_side_by_tree(
@@ -167,6 +173,57 @@ struct SideRecord {
 impl SideRecord {
     fn source_polygon(&self) -> Vec<DVec3> {
         self.source_vertices.clone()
+    }
+
+    /// An exact order on sides by content: the source polygon's identity
+    /// digest, then the texture name, then the projection. Sides equal in
+    /// all three emit equal faces whichever arrives first; only the brush a
+    /// face names follows file order between them.
+    fn content_order(&self, other: &Self) -> Ordering {
+        self.source_side
+            .0
+            .cmp(&other.source_side.0)
+            .then_with(|| self.texture.cmp(&other.texture))
+            .then_with(|| {
+                let (a, b) = (
+                    projection_words(&self.tex_projection),
+                    projection_words(&other.tex_projection),
+                );
+                a.iter()
+                    .zip(&b)
+                    .map(|(x, y)| x.total_cmp(y))
+                    .find(|order| order.is_ne())
+                    .unwrap_or(Ordering::Equal)
+            })
+    }
+}
+
+/// A projection's fields in a fixed order, led by its kind.
+fn projection_words(projection: &crate::map_data::TextureProjection) -> Vec<f64> {
+    use crate::map_data::TextureProjection::{Standard, Valve};
+    match *projection {
+        Standard {
+            u_offset,
+            v_offset,
+            angle,
+            scale_u,
+            scale_v,
+        } => vec![0.0, u_offset, v_offset, angle, scale_u, scale_v],
+        Valve {
+            u_axis,
+            u_offset,
+            v_axis,
+            v_offset,
+            scale_u,
+            scale_v,
+        } => {
+            let mut words = vec![1.0];
+            words.extend(u_axis.to_array());
+            words.extend([u_offset]);
+            words.extend(v_axis.to_array());
+            words.extend([v_offset, scale_u, scale_v]);
+            words
+        }
     }
 }
 

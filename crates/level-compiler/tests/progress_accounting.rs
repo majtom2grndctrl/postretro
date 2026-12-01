@@ -270,6 +270,31 @@ impl Built {
             .collect()
     }
 
+    /// A stage's re-partition from the summary event: re-cut faces, re-cut
+    /// brushes and their labels.
+    fn recut(&self, stage: &str) -> (u64, u64, Vec<String>) {
+        let row = self.summary()["cost_causes"]["stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["stage"] == stage)
+            .unwrap_or_else(|| panic!("{stage} has a cost row"));
+        let labels = row["recut_brush_labels"]
+            .as_array()
+            .map(|labels| {
+                labels
+                    .iter()
+                    .map(|label| label.as_str().unwrap().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        (
+            row["recut_faces"].as_u64().unwrap_or(0),
+            row["recut_brushes"].as_u64().unwrap_or(0),
+            labels,
+        )
+    }
+
     /// S6: every finish event's counts are the summary event row's, the
     /// plain reporter's last line's and the Build Summary row's, the text
     /// forms in SI; a zero total reads as nothing to do; a stage without a
@@ -407,8 +432,12 @@ fn a_no_op_reads_fully_cached_and_every_surface_agrees() {
 }
 
 // S5, S6 and S8 on a crate move: the re-tracing stages read mostly cached,
-// every surface agrees, and the cost causes name the crate's brush alone,
-// with re-traced counts, and no light.
+// every surface agrees, and the cost causes name the crate's brush alone as
+// changed, with re-traced counts, and no light. Lifting the crate moves a
+// BSP split through room A's walls: the crate's own planes tie on score in
+// room A's region, and the order-free splitter takes a horizontal one, so
+// each stage also names a re-partition (L3), its face count as the
+// telemetry carries it and only room A's unedited brushes.
 #[test]
 fn a_crate_move_reads_mostly_cached_and_names_only_the_crate() {
     let cache = base_cache();
@@ -453,12 +482,40 @@ fn a_crate_move_reads_mostly_cached_and_names_only_the_crate() {
         };
         let rays = rays.map_or_else(String::new, |rays| format!(" and {} rays", si(rays)));
         let heading = format!("  {stage}: {} {noun}{rays} re-traced", si(*samples));
-        assert_eq!(
-            cost_block(&built.stdout, &heading),
-            [format!("    changed brush: {crate_label}")],
-            "{}",
-            built.stdout
+        let block = cost_block(&built.stdout, &heading);
+        let (recut_faces, recut_brushes, recut_labels) = built.recut(stage);
+        let mut expected = vec![format!("    changed brush: {crate_label}")];
+        assert!(recut_faces > 0, "{stage}: the lift re-partitions room A");
+        let plural =
+            |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        expected.push(format!(
+            "    re-partition: {} re-cut (in {} unedited {})",
+            plural(recut_faces, "face", "faces"),
+            recut_brushes,
+            if recut_brushes == 1 {
+                "brush"
+            } else {
+                "brushes"
+            }
+        ));
+        expected.extend(
+            recut_labels
+                .iter()
+                .take(5)
+                .map(|label| format!("      re-cut brush: {label}")),
         );
+        if recut_labels.len() > 5 {
+            expected.push(format!("      and {} more", recut_labels.len() - 5));
+        }
+        let room_a: Vec<String> = (0..6)
+            .map(|brush| format!("entity 0 'worldspawn' brush {brush}"))
+            .collect();
+        assert!(
+            recut_labels.iter().all(|label| room_a.contains(label)),
+            "{stage}: only room A's brushes re-cut: {recut_labels:?}"
+        );
+        assert_eq!(recut_labels.len() as u64, recut_brushes, "{stage}");
+        assert_eq!(block, expected, "{}", built.stdout);
     }
     assert!(!built.stdout.contains("changed light:"), "{}", built.stdout);
 }

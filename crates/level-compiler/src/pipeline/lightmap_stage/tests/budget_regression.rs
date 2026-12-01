@@ -16,24 +16,30 @@ use super::*;
 // shadow mask has an owner, was recaptured for local-edit-warm-builds Task 1
 // (65d1903ca): canonical corner order moved each chart's frame (origin,
 // u-axis) off the parser's first corner, and the chart texel seed folds the
-// frame. The rows with no mask owner keep their id 42.
+// frame. The rows with no mask owner keep their id 42. The id 22 and id 42
+// digests of gate-heavily-lit, soft_shadow_test and
+// test_animated_weight_maps_mixed, and area-light-panel's id 22, were
+// recaptured for local-edit-warm-builds Task 14c: the BSP splitter breaks
+// score ties on the canonical plane, never brush or side order, so these
+// fixtures' splits, and the faces and charts cut from them, moved.
+// Each passed at the parent (81429ffb2).
 fn expected_sections(name: &str) -> (&'static str, &'static str) {
     match name {
         "gate-heavily-lit" => (
-            "f7ef21b8ba5247863db99227db874abfaf64c6d5412e1320fb4cfde5c5e737c7",
-            "041e42a4794ec3e03addcb70f8ce378f301b20248649b2d449a1e927d55e93b9",
+            "7d392ee89df879d66545d001af5d67e2b354b7e8db7ca63cba71f908c00262fe",
+            "5dd8bcfea1f373a55c28907137a717407db05d058114542f72ba5506accad82a",
         ),
         "soft_shadow_test" => (
-            "48921263eea0516b52ac26c51f8cb65e545acfa8b1d6b1b0ab10d643a11a627b",
-            "ec27998b7196bfe2faf3e57127c6bdcadd915b99dd61810a8b4bbf0f11e95a4d",
+            "861c4ebac2caf090a6d4154586e7463a6e79b037d2b7d15002926b68c911d99a",
+            "a3c1c9764a5e07d6613a0598838dc4388bfcc1e53b7c7504ad553d41dba75764",
         ),
         "test_animated_weight_maps_cap" => (
             "5419d7fa998d7497a99a3f49f7ec248a47b6b5eb1e417e2240298b3b1b71def0",
             "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
         ),
         "test_animated_weight_maps_mixed" => (
-            "d3b09dd369acc09322e4b7bb113427144f7c1edfb26d6aac527e7127063cd049",
-            "cf54f703aea5a6c716750e4fbe4923f74ede2ca5062049b9789bac38a1d4ff06",
+            "2c7d2e14338bd6cda905cbf2b3511787f9cc169a0b26a76d7ec767c0d95f67c7",
+            "3e667fcc41852d9fd3c7edd91a915a16cb2e5a4149b0b69507e64119a675accb",
         ),
         "test_animated_weight_maps_occluded" => (
             "5419d7fa998d7497a99a3f49f7ec248a47b6b5eb1e417e2240298b3b1b71def0",
@@ -47,7 +53,7 @@ fn expected_sections(name: &str) -> (&'static str, &'static str) {
         // `GATE_FIXTURES`. An area light owns no shadowmask channel, so its
         // id 42 matches the animated fixtures', which have no owner either.
         "area-light-panel" => (
-            "e19d8aa1c31e409bde1c3dfb504ccc1bf4b8d33d9e5c35bef8663e789b0fcf8d",
+            "ca1efba7f7f977ae9e0f78c65cf1fd961b5a38c9a767fe5034b77821427cf967",
             "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
         ),
         "four-layer-cut" => (

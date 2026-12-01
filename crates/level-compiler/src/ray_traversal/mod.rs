@@ -37,7 +37,7 @@ pub(crate) use pad::{box_pad, pad_box};
 /// whose computation reaches the tracer takes it as a key input, as the
 /// residency stage folds `PORTAL_WALK_EPOCH`, so one bump re-keys them all
 /// (`build_pipeline.md` §Build Cache).
-pub(crate) const TRACER_EPOCH: u32 = 5;
+pub(crate) const TRACER_EPOCH: u32 = 6;
 
 /// The first index-buffer offsets of a BVH primitive's triangles.
 pub(crate) fn primitive_triangles(prim: &BvhPrimitive) -> impl Iterator<Item = usize> {

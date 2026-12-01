@@ -484,10 +484,22 @@ fn a_perturbed_rule_constant_moves_a_brush_near_the_threshold_and_misses_the_cap
 #[test]
 fn flush_and_sunk_excluded_pillars_key_the_capture_differently() {
     let flush = pillar_room(ROOM_MAX[2]);
+    // Every triangle's corners, as a set: faces are emitted in content
+    // order, and a sunk pillar's sides are other polygons, so the same
+    // surfaces can come in another order.
     let surfaces = |room: &CaptureFixture| {
         let geometry = &room.world.geometry.geometry;
-        let positions: Vec<[f32; 3]> = geometry.vertices.iter().map(|v| v.position).collect();
-        (positions, geometry.indices.clone())
+        let mut triangles: Vec<[[u32; 3]; 3]> = geometry
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|tri| {
+                tri.map(|index| geometry.vertices[index as usize].position.map(f32::to_bits))
+            })
+            .collect();
+        triangles.sort();
+        triangles
     };
     // Sunk half a metre, CSG hides every sunk point; half a millimetre, f32
     // rounding of the clipped sides may tell them apart, and the key must

@@ -27,9 +27,13 @@ fn edit_x(scene: &mut Scene) {
     scene.crate_at[1] += 32;
 }
 
-/// Edit Y: room B's linked table raised and re-cloned.
+/// Edit Y: room B's linked table's top thickened and re-cloned, which moves
+/// no BSP split. Raising the top instead moves one under the order-free
+/// splitter, and the two edits' re-trace sets then overlapped (W16's SH
+/// rays fell 47 short of the sum), so the exact counts below would no
+/// longer hold.
 fn edit_y(scene: &mut Scene) {
-    scene.table.content.brushes[0] = Brush::cuboid([-48, -32, 48], [48, 32, 56], WALL);
+    scene.table.content.brushes[0] = Brush::cuboid([-48, -32, 40], [48, 32, 52], WALL);
     scene.table = scene.table.clone().recloned();
 }
 

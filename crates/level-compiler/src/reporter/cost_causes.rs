@@ -22,6 +22,13 @@ pub struct StageCost {
     pub brushes: Vec<String>,
     /// Changed faces of the current geometry that name no source brush.
     pub unnamed_faces: usize,
+    /// Changed faces whose source brush is unedited since the baseline
+    /// build: re-cut because an edit moved a BSP split (a re-partition).
+    pub recut_faces: usize,
+    /// How many unedited source brushes those faces belong to.
+    pub recut_brushes: usize,
+    /// Those brushes, by label, sorted; never among [`Self::brushes`].
+    pub recut_brush_labels: Vec<String>,
     /// Samples re-traced: lightmap texels, or SH patch sides and the
     /// patches and probes whose recorded rays re-traced.
     pub samples: u64,
@@ -84,10 +91,40 @@ impl CostCauses {
                     SiCount::of(cost.unnamed_faces)
                 ));
             }
+            if cost.recut_faces > 0 {
+                lines.push(format!(
+                    "    re-partition: {} {} re-cut (in {} unedited {})",
+                    SiCount::of(cost.recut_faces),
+                    if cost.recut_faces == 1 {
+                        "face"
+                    } else {
+                        "faces"
+                    },
+                    SiCount::of(cost.recut_brushes),
+                    if cost.recut_brushes == 1 {
+                        "brush"
+                    } else {
+                        "brushes"
+                    },
+                ));
+                for brush in cost.recut_brush_labels.iter().take(RECUT_BRUSHES_NAMED) {
+                    lines.push(format!("      re-cut brush: {brush}"));
+                }
+                if cost.recut_brushes > RECUT_BRUSHES_NAMED {
+                    lines.push(format!(
+                        "      and {} more",
+                        SiCount::of(cost.recut_brushes - RECUT_BRUSHES_NAMED)
+                    ));
+                }
+            }
         }
         lines
     }
 }
+
+/// Re-cut brushes a stage's re-partition line names before it counts the
+/// rest.
+const RECUT_BRUSHES_NAMED: usize = 5;
 
 #[cfg(test)]
 mod tests {
@@ -108,8 +145,10 @@ mod tests {
         assert!(causes.stages.is_empty());
     }
 
-    // S8: each stage's block counts its re-traced work in SI, the
-    // lightmap in texels, and names each changed light and brush under it.
+    // S8 and L3: each stage's block counts its re-traced work in SI, the
+    // lightmap in texels, and names each changed light and brush under it;
+    // faces re-cut in unedited brushes read as a re-partition, naming up to
+    // five of those brushes and counting the rest.
     #[test]
     fn the_lines_name_each_cause_under_its_stage() {
         let mut causes = CostCauses::default();
@@ -118,6 +157,9 @@ mod tests {
             lights: Vec::new(),
             brushes: vec!["entity 0 'worldspawn' brush 7".to_owned()],
             unnamed_faces: 2,
+            recut_faces: 1,
+            recut_brushes: 1,
+            recut_brush_labels: vec!["entity 0 'worldspawn' brush 2".to_owned()],
             samples: 1_048,
             rays: None,
         });
@@ -126,6 +168,11 @@ mod tests {
             lights: vec!["entity 3 'light' at origin \"0 0 0\"".to_owned()],
             brushes: vec!["entity 0 'worldspawn' brush 7".to_owned()],
             unnamed_faces: 0,
+            recut_faces: 14,
+            recut_brushes: 7,
+            recut_brush_labels: (0..7)
+                .map(|brush| format!("entity 0 'worldspawn' brush {brush}"))
+                .collect(),
             samples: 12,
             rays: Some(41_200),
         });
@@ -135,9 +182,18 @@ mod tests {
                 "  Lightmap Bake: 1.05k texels re-traced",
                 "    changed brush: entity 0 'worldspawn' brush 7",
                 "    changed faces with no source brush: 2",
+                "    re-partition: 1 face re-cut (in 1 unedited brush)",
+                "      re-cut brush: entity 0 'worldspawn' brush 2",
                 "  SH Bake: 12 samples and 41.2k rays re-traced",
                 "    changed light: entity 3 'light' at origin \"0 0 0\"",
                 "    changed brush: entity 0 'worldspawn' brush 7",
+                "    re-partition: 14 faces re-cut (in 7 unedited brushes)",
+                "      re-cut brush: entity 0 'worldspawn' brush 0",
+                "      re-cut brush: entity 0 'worldspawn' brush 1",
+                "      re-cut brush: entity 0 'worldspawn' brush 2",
+                "      re-cut brush: entity 0 'worldspawn' brush 3",
+                "      re-cut brush: entity 0 'worldspawn' brush 4",
+                "      and 2 more",
             ]
         );
     }

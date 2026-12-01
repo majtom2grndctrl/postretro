@@ -70,6 +70,8 @@ mod patch_direct_diff_tests;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
+mod ray_record_chain_tests;
+#[cfg(test)]
 mod ray_record_test_fixtures;
 #[cfg(test)]
 mod ray_record_tests;

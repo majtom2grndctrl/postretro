@@ -731,6 +731,9 @@ fn run_after_parsing(
     })?;
 
     // The SH base traced the pre-cut world: name its causes against it.
+    // Both cost stages tell edited brushes from re-cut ones by the nearest
+    // earlier build's brush record, read here before this build files its own.
+    let brush_edits = stage_costs::recut::brush_edits(stage_cache.as_ref(), &map_data);
     let mut cost_causes = CostCauses::default();
     cost_causes.extend(stage_costs::sh_cost(
         &sh_patch_direct,
@@ -741,6 +744,7 @@ fn run_after_parsing(
             face_brushes: &face_brushes,
             brush_labels: &map_data.brush_source_labels,
             light_labels: &map_data.light_source_labels,
+            edits: brush_edits.as_ref(),
         },
     ));
     drop((sh_patch_direct, sh_ray_records));
@@ -1763,6 +1767,7 @@ fn run_after_parsing(
             face_brushes: &face_brushes,
             brush_labels: &map_data.brush_source_labels,
             light_labels: &map_data.light_source_labels,
+            edits: brush_edits.as_ref(),
         },
     ));
     let lightmap_bake::LightmapBakeOutput {
@@ -2210,6 +2215,7 @@ fn run_after_parsing(
             area_glow: area_glow_section.as_ref(),
             prm_root: &prm_root,
             glossy_reflections: args.glossy_reflections,
+            probe_cap: args.reflection_probe_cap,
         },
         stage_cache.as_ref(),
         &reflection_control,

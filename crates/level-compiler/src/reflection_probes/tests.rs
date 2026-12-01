@@ -254,6 +254,7 @@ pub(super) fn with_inputs<R>(
         area_glow: extras.area_glow.as_ref(),
         prm_root: room.prm_dir.path(),
         glossy_reflections: extras.glossy_reflections,
+        probe_cap: MAX_REFLECTION_PROBES,
     })
 }
 

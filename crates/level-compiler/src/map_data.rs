@@ -789,6 +789,12 @@ pub struct MapData {
     /// that entity's brushes. Read by the Build Summary's cost lines.
     #[allow(dead_code)]
     pub(crate) brush_source_labels: Vec<String>,
+    /// One entry per retained [`Self::brush_volumes`] item: a digest of its
+    /// owning entity's classname and brush-affecting keys. Read by the Build
+    /// Summary's re-partition line, which tells an edited brush from a
+    /// re-cut one.
+    #[allow(dead_code)]
+    pub(crate) brush_owner_digests: Vec<u128>,
     /// Brush count per non-worldspawn entity. Diagnostic only; editor-group
     /// brushes are flattened into static brush volumes, while semantic brush
     /// entities are resolved by their owning subsystems.

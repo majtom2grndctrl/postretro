@@ -15,6 +15,10 @@ use crate::surface_radiance::{
 
 use super::StageId;
 
+pub(super) mod recut;
+
+use recut::BrushEdits;
+
 /// How an author finds a light or a brush: the source map's labels, and the
 /// geometry a stage traced with its faces' source brushes.
 pub(super) struct CostNames<'a> {
@@ -23,6 +27,22 @@ pub(super) struct CostNames<'a> {
     pub(super) face_brushes: &'a [Option<u32>],
     pub(super) brush_labels: &'a [String],
     pub(super) light_labels: &'a [String],
+    /// Which source brushes changed since the baseline build; `None` names
+    /// every changed face's brush as edited.
+    pub(super) edits: Option<&'a BrushEdits>,
+}
+
+/// The source brushes behind a stage's changed faces.
+#[derive(Default)]
+struct BrushCauses {
+    /// Edited or new brushes, by label, sorted, once each.
+    edited: Vec<String>,
+    /// Changed faces that name no source brush.
+    unnamed_faces: usize,
+    /// Changed faces of unedited brushes: re-cut by a moved BSP split.
+    recut_faces: usize,
+    /// Those faces' brushes, by label, sorted, once each.
+    recut_brushes: Vec<String>,
 }
 
 impl CostNames<'_> {
@@ -33,29 +53,39 @@ impl CostNames<'_> {
             .unwrap_or_else(|| format!("light {source_index}"))
     }
 
-    /// The source brushes holding `faces`, sorted, once each, and how many
-    /// of `faces` name none.
-    fn brushes(&self, faces: &[StableFaceId]) -> (Vec<String>, usize) {
+    /// The source brushes holding `faces`: edited ones apart from those
+    /// whose faces were only re-cut, and the faces that name none.
+    fn brushes(&self, faces: &[StableFaceId]) -> BrushCauses {
         if faces.is_empty() {
-            return (Vec::new(), 0);
+            return BrushCauses::default();
         }
         let by_id: HashMap<StableFaceId, usize> = (0..self.geometry.face_index_ranges.len())
             .map(|face| (stable_face_id(self.geometry, face), face))
             .collect();
-        let mut brushes: Vec<u32> = Vec::new();
-        let mut unnamed = 0;
+        let mut causes = BrushCauses::default();
+        let (mut edited, mut recut): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
         for id in faces {
             match by_id
                 .get(id)
                 .and_then(|&face| self.face_brushes.get(face).copied().flatten())
             {
-                Some(brush) => brushes.push(brush),
-                None => unnamed += 1,
+                Some(brush) if self.edits.is_some_and(|edits| !edits.edited(brush)) => {
+                    causes.recut_faces += 1;
+                    recut.push(brush);
+                }
+                Some(brush) => edited.push(brush),
+                None => causes.unnamed_faces += 1,
             }
         }
+        causes.edited = self.labels(edited);
+        causes.recut_brushes = self.labels(recut);
+        causes
+    }
+
+    fn labels(&self, mut brushes: Vec<u32>) -> Vec<String> {
         brushes.sort_unstable();
         brushes.dedup();
-        let labels = brushes
+        brushes
             .into_iter()
             .map(|brush| {
                 self.brush_labels
@@ -63,8 +93,7 @@ impl CostNames<'_> {
                     .cloned()
                     .unwrap_or_else(|| format!("brush {brush}"))
             })
-            .collect();
-        (labels, unnamed)
+            .collect()
     }
 }
 
@@ -99,12 +128,15 @@ pub(super) fn lightmap_cost(
         .filter(|light| light.retraced > 0 && !light.diffed)
         .map(|light| names.light(light.source_index))
         .collect();
-    let (brushes, unnamed_faces) = names.brushes(&locality.changed_faces);
+    let causes = names.brushes(&locality.changed_faces);
     Some(StageCost {
         stage: StageId::LightmapBake.label(),
         lights,
-        brushes,
-        unnamed_faces,
+        brushes: causes.edited,
+        unnamed_faces: causes.unnamed_faces,
+        recut_faces: causes.recut_faces,
+        recut_brushes: causes.recut_brushes.len(),
+        recut_brush_labels: causes.recut_brushes,
         samples: locality.retraced(),
         rays: None,
     })
@@ -155,12 +187,15 @@ pub(super) fn sh_cost(
             .map(|layer| layer.changed_faces.iter().copied())
             .chain(std::iter::once(ray_records.changed_faces.iter().copied())),
     );
-    let (brushes, unnamed_faces) = names.brushes(&faces);
+    let causes = names.brushes(&faces);
     Some(StageCost {
         stage: StageId::ShBake.label(),
         lights,
-        brushes,
-        unnamed_faces,
+        brushes: causes.edited,
+        unnamed_faces: causes.unnamed_faces,
+        recut_faces: causes.recut_faces,
+        recut_brushes: causes.recut_brushes.len(),
+        recut_brush_labels: causes.recut_brushes,
         samples: patch_direct.retraced_samples()
             + ray_records.patch.retraced_samples
             + ray_records.probe.retraced_samples,

@@ -87,6 +87,8 @@ pub(crate) mod placement_test_fixtures;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
+mod probe_cap_warm_tests;
+#[cfg(test)]
 mod progress_tests;
 #[cfg(test)]
 mod reflection_probes_test_fixtures;
@@ -107,7 +109,9 @@ use postretro_level_format::emissive::{EmissiveTexture, EmissiveVolumeRecord};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::lightmap::LightmapSection;
 use postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection;
-use postretro_level_format::reflection_probes::{MAX_REFLECTION_PROBES, ReflectionProbesSection};
+#[cfg(test)]
+use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use crate::bake_control::BakeControl;
@@ -250,6 +254,9 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// derived or authored. Off, every map bakes as it did before glossy
     /// placement, its glossy materials included.
     pub glossy_reflections: bool,
+    /// The most probes placement keeps: `MAX_REFLECTION_PROBES`, which the
+    /// id-54 format and the runtime's texture array bound; tests lower it.
+    pub probe_cap: usize,
 }
 
 /// The bindings placement gives `environment` over a compiled static world,
@@ -430,7 +437,7 @@ fn bake_or_load_with(
             &world_faces,
             inputs.tree,
             inputs.exterior_leaves,
-            MAX_REFLECTION_PROBES,
+            inputs.probe_cap,
         );
         (cache, key)
     });
@@ -448,7 +455,7 @@ fn bake_or_load_with(
                     governor: control.governor(),
                     log,
                 },
-                MAX_REFLECTION_PROBES,
+                inputs.probe_cap,
             )
         },
     )?;

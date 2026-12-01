@@ -1,0 +1,121 @@
+# coop--remote-spawn-first-motion — research
+
+Read at 545ac7ad. Derivation behind the brief; the brief carries the decisions.
+
+## Mechanism
+
+Two terms stack on a connected client observing a mid-session spawn. The host seat has neither.
+
+- **Presentation term (first sample ahead of the render tick).** `apply_full_baseline` spawns an unmapped entity at its first Transform and `apply_components_to` records one interpolation sample at the snapshot's server tick T. The client draws remotes at R ≈ E − D. `ClientReplication::sample_into_registry` → `EntityBuffer::sample_at(R)` returns `HeldOldest` while R ≤ T, so the body sits at its T pose, ahead of the delayed shooter. With no buffered pose the entity keeps its spawn Transform and still draws.
+- **Send term (in-flight skip).** `encode_for_client_with_sequence` skips every entity in `ClientReplicationState::in_flight_baselines`. `apply_ack` closes the flight only when an ack at or after `BaselineFlight::sent_sequence` lands. Until then no second sample exists; once R passes T, `extrapolate_or_hold` holds (`HeldNewest`): one sample has no velocity.
+
+Stationary time ≈ max(D − L, G). D is the interpolation delay, L the first record's arrival lag, G the ack round trip rounded up to a snapshot. Motion resumes with a forward jump when G > D − L.
+
+| Link | Estimate | Dominant term |
+|---|---|---|
+| LAN | ≈ 40–67 ms | presentation |
+| 100 ms RTT | ≈ 100–150 ms, then jump | send |
+| `POSTRETRO_NET_LAG=45,60,5` | ≈ 130–250 ms, visible lurch | send |
+
+Estimates are reasoned from source, not measured. Governing constants: `SERVER_TICK_MICROS`, `SNAPSHOT_TICK_INTERVAL`, `MIN_DELAY_MICROS`, `MAX_DELAY_MICROS`, `JITTER_MULTIPLIER`, `MAX_EXTRAPOLATION_MICROS` (does not help: one sample cannot extrapolate).
+
+A lost first-baseline snapshot leaves the entity unspawned until a qualifying ack re-pends it (`apply_ack` retain closure), then the same gap repeats.
+
+## Why a full-baseline resend works on the client
+
+- `encode.rs::entity_record` builds `FullBaseline` and `Delta` through one path: the same metadata, projectile presentation facts, binding and full component set. A resend costs what the entity's post-ack delta costs.
+- `apply_full_baseline` on a mapped, live entity updates components in place, no respawn; on an unmapped id it spawns. Either way `apply_components_to` records a sample at the snapshot tick.
+- `apply_delta` with no held baseline queues repair (`REFRESH_REASON_UNKNOWN_BASELINE`), and the host emits refreshes only for entities with an acked baseline. A delta naming an unacked baseline therefore cannot heal a lost first record.
+
+## Commitment touched
+
+`plans/done/coop--networked-by-default` Decision 10 and AC 13: a sent baseline is not re-sent while in flight, "otherwise every snapshot inside one round trip re-sends the same window." Its fixture is 1,324 bound presentation records (lights, emitters, fog), static at join. Resending only entities whose baseline id moved since their send keeps that purpose. networking.md §Join baseline budget already says the budget is not a total byte cap, and deltas and forced refreshes never wait on it.
+
+## Seats
+
+```mermaid
+flowchart TD
+  subgraph HOST["Host fixed tick"]
+    H0["Host input intake: ServerReplication::apply_ack"]
+    H2["sim tick: authorized shot or host gameplay projectile"]
+    H3["HostProjectilePresentations::spawn_remote / mirror_local_gameplay_projectile"]
+    H4["HostProjectilePresentations::advance"]
+  end
+  subgraph ENCODE["host_replicate every SNAPSHOT_TICK_INTERVAL"]
+    E2{"encode_for_client_with_sequence: acked baseline?"}
+    E3["none, not in flight: FullBaseline, in_flight_baselines.insert"]
+    E4["in flight: SKIPPED until qualifying ack"]
+    E5["acked and changed: Delta"]
+  end
+  subgraph CLIENT["Observer client frame"]
+    C2["apply_full_baseline: spawn at sample T"]
+    C3["interp.record sample T"]
+    C4["AckMessage on reliable Input"]
+    C6["InterpolationDelayState::render_server_tick R = E - D"]
+    C7["sample_into_registry -> EntityBuffer::sample_at R"]
+    C9["R at or before oldest: HeldOldest"]
+    C10["one sample, R past it: extrapolate_or_hold HeldNewest"]
+    C11["bracketed: Interpolated"]
+  end
+  H0 --> H2 --> H3 --> H4 --> E2
+  E2 -->|"first send"| E3
+  E2 -->|"in flight"| E4
+  E2 -->|"acked"| E5
+  E3 --> C2 --> C3 --> C6 --> C7
+  C2 --> C4 -->|"one-way later"| H0
+  C7 -->|"first sample in the future"| C9
+  C7 -->|"awaiting post-ack record"| C10
+  C7 -->|"second sample arrived"| C11
+```
+
+Client seat, worked example at RTT ≈ 100 ms (D ≈ 7 ticks, L ≈ 3.5):
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant RE as Host encode
+  participant NET as Wire
+  participant CA as Client apply
+  participant IB as Client render, R = E - D
+  RE->>NET: tick T FullBaseline b0, flight open
+  RE->>RE: ticks T+2 to T+6 entity skipped
+  NET->>CA: arrives at E about T+3.5
+  CA->>IB: spawn at pose T, one sample
+  Note over IB: R about T-3.5, HeldOldest, drawn ahead of the delayed shooter
+  CA->>NET: ack b0
+  Note over IB: R reaches T, one sample, HeldNewest, still stationary
+  NET->>RE: ack lands about T+6.5, flight closed
+  RE->>NET: tick T+8 Delta b0 to b8
+  NET->>CA: arrives about T+11.5
+  Note over IB: R about T+4.5 bracketed by T and T+8, moves with a forward jump
+```
+
+Host seat: `spawn_remote` and `advance` run in the same tick and `EntityRegistry::spawn` seeds previous = current, so the flight moves from its first frame. The shot leaves the live eye while the avatar draws `PRESENTATION_DELAY_TICKS` behind: a lead, not a freeze. A marched splash flight holds on its FIRE tick only (`SplashMarch::step`), one tick. Agent-read, not re-verified this session.
+
+## Observer cues and despawn
+
+Observer fire and impact cues carry sound and impact bursts, never the flight (`spawn_observer_impact_bursts`). The fire cue plays on arrival, already ahead of the delayed avatar. Tombstones apply on receipt (`EntityRecord::Despawn` → `apply_despawn`); a reason-1 despawn materializes the impact flash at the last applied Transform.
+
+## Tests that pin today's behaviour
+
+- `join_budget_flight_waits_for_qualifying_sequence_then_repends_latest_after_loss` asserts an empty snapshot for a moved in-flight entity. It changes.
+- `target_older_than_oldest_holds_oldest`, `transform_only_entity_without_transform_history_holds_on_starvation` pin the buffer contract; the gate sits above it.
+- `same_tick_enemy_projectile_events_replicate_interpolate_and_retire_independently` and helper `ack_current_entity_baseline` ack synchronously and sample only between two samples; they never see either term.
+
+## Lossy-link commitment
+
+`plans/done/coop--lossy-link-delivery` AC P15 bounds a new entity's freeze to one snapshot past a single lost ack; the freeze itself was accepted. `relay_latency_cost_test` measures it:
+- `lost_ack_delays_a_new_entitys_first_delta_by_at_most_one_snapshot` uses a moving entity and asserts one `FullBaseline` per run.
+- `reordered_baseline_with_a_lost_ack_sends_the_baseline_once` (ignored finding): a reordered baseline snapshot plus a split ack closes the flight uncovered, the host re-sends, and the entity freezes another round trip.
+
+Under this brief a moving entity's repeated `FullBaseline` is the fix, so both measure frozen snapshots instead.
+
+## Rejected rivals
+
+- **A `Delta` spawns an unmapped entity.** A delta already carries the full component set and metadata, so the host could drop the in-flight skip. It changes what a record kind means and how repair works. The full-baseline resend gets the same result with no change in meaning.
+- **Launch velocity on `WireProjectilePresentation`** so one sample extrapolates. Projectile-only, moves `SNAPSHOT_VERSION`, and still draws the body ahead of the muzzle.
+- **Both ends of life on the render timeline.** The tombstone applies on receipt, and `apply_despawn` takes the flash from the registry Transform, so a drawn remote flight likely vanishes short of the wall today. Deferring retirement needs the contact pose on the tombstone. The spawn end is fixable on its own, so the end is a follow-up brief.
+
+## Flight closing
+
+`apply_ack` keeps a flight while the ack's sequence trails `BaselineFlight::sent_sequence`. Moving that sequence to each resend would keep an entity that changes every snapshot in flight forever, on `FullBaseline`s for its whole life. Any acked baseline for the entity should close the flight.

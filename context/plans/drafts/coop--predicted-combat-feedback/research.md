@@ -57,7 +57,7 @@ Stale pointer found: `E16--aoe-splash-damage` names a "Damage & Defenses knockba
 ## Direction review (validate-plan, Reshape) and owner answers
 - The splash hold resolves after the contact tick is simulated in the steady case, so a self push keyed on the declaration usually lands late. Owner chose scheduling world-contact pushes at FIRE from frozen fire facts. Entity contacts ride the declaration.
 - Stand-ins for host-only facts would have the engine define what health and state facts mean on the shooter. That conflicts with "the author decides what a hit means" (`E16--combat-presentation-substrate`), with "per-entity modder state is host-authoritative only" (`E16--impact-policy-substrate`) and with the `present()` SDK doc. Owner chose load-time input sorting. Shipped `present()` calls in `content/dev/scripts/combat-lifecycle.ts` read only the impact amount.
-- Owner added a cosmetic flinch, an engine-owned procedural jolt, and moved host enemy animation to the render tick.
+- Owner added a cosmetic flinch and an engine-owned procedural jolt. Host enemy animation timing later moved to `coop--remote-presentation-timeline`.
 - Owner folded in `client-holding-projectile-cleanup`. Its defect: predicted projectiles survived Holding, producing effects and sounds until contact or expiry, with declarations suppressed by transport.
 
 ## Client-perceived delay audit (2026-10-21)
@@ -68,7 +68,7 @@ A connected client skips `sim::simulate_tick`. Locally it runs wieldable predict
 | Weapon resources | Magazine, heat, cell, reload start, sounds and completion trail by ~RTT (+ 30 Hz stepping). The dry-fire boundary is wrong for ~RTT after the last round. Fire during an unseen reload presents. Ammo after a switch shows the old weapon's for ~RTT. | Owner-routed to its own draft session. It decides whether `coop--timed-slot-projection` still earns its build. |
 | Hitmarker | Predicted state exists (`hitmarker_visible`), but nothing renders it on any role | Owner-routed to its own draft session |
 | Recoil, viewmodel kick | Not implemented | `viewmodel-motion-layer` (draft) for kick; none for recoil |
-| Enemy reactions | Pain and death names apply on receipt, ahead of the pose. Behavior-entry sounds are host-only. Gibs vanish on receipt. Bars run at RTT + ≤100 ms. | This brief: animation timing and the jolt. Others unowned. |
+| Enemy reactions | Pain and death names apply on receipt, ahead of the pose. Behavior-entry sounds are host-only. Gibs vanish on receipt. Bars run at RTT + ≤100 ms. | Animation timing and removal: `coop--remote-presentation-timeline`. The jolt: this brief. Others unowned. |
 | Enemy projectiles | Drawn ~200 ms behind the host; a clean-looking dodge can still hit | Non-goal (no lag compensation) |
 | Doors / use | Motion starts ~RTT late; the phase fast-forward pops the door partly open; door sounds never play on clients | Sounds: roadmap Audio step 4. Motion and pop: unowned. |
 | Triggers | UI verbs never shown on clients; presentation commands ~RTT and lossy | Unowned |

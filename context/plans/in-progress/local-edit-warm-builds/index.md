@@ -44,7 +44,7 @@ Brief · resumable · reads: `context/lib/build_pipeline.md` §Build Cache, §Ra
   - Every entry, patched or fresh, is written under the full content key of what it now holds. An exact match hits outright, so a revert is free.
   - On a miss, the bake diffs against the nearest baseline with the same stable identity, stage version and tracer epoch, and writes a new entry. It never mutates the baseline.
   - Each record chunk names its baseline geometry digest. A patched entry references each unchanged chunk by that chunk's own digest and rewrites nothing. A chunk whose digest disagrees with the entry's reference is a miss.
-  - A chunk ages by its last reference, not its write time (owner): writing an entry that references a chunk refreshes the chunk's age. The sweep evicts every unspared entry that no map's newest build references, oldest first, before any record chunk a map's newest entry references (owner).
+  - A chunk ages by its last reference, not its write time (owner): a build that references a chunk, by writing or reading an entry that names it, refreshes the chunk's age. The sweep evicts every unspared entry that no map's newest build references, oldest first, before any record chunk a map's newest entry references (owner).
   - One diff model serves direct and SH alike (`research.md` §Rivals).
 - **The tracer contracts its locality.** §Ray traversal's Answer contract gains a rule: a ray's answer depends only on triangles whose τ-padded bounds meet its segment, and ties break by stable identity. Every closest-hit loop whose answers a warm build reuses obeys it.
 - **No visibility relation is added.** The no-PVS rule stands (`build_pipeline.md` §Id-51 consumers).
@@ -70,7 +70,7 @@ Brief · resumable · reads: `context/lib/build_pipeline.md` §Build Cache, §Ra
   - A record is a memoised ray cast: (sample, fixed ray index, baseline geometry digest) → hit triangle. It never stores a patch or sample index.
   - No per-sample array of hit samples, and no per-sample light list.
   - Ray directions stay fixed and are never chosen or weighted by a record.
-  - Records carry no per-light coefficient, and the cache never reaches PRL.
+  - Records carry no per-light coefficient, and no ray record or per-light layer reaches PRL.
 - **Progress accounting.**
   - Each stage counts cached and fresh units. A unit is fresh if this build computed it: a unit whose work traces, if it traced; any other unit, if it ran its work rather than reading or replaying a stored result. Units served from cache, re-evaluated from records, patched without a re-trace, or proven to need no work count cached. In stages that re-trace per sample or per ray, a unit is no coarser than one patch, probe or texel tile.
   - Every stage reports, whole-stage memo hits included.
@@ -147,7 +147,7 @@ Brief · resumable · reads: `context/lib/build_pipeline.md` §Build Cache, §Ra
 - [ ] The Build Summary reports the cache footprint with the ray records, and the ray-record footprint against its ceiling.
 - [ ] At the default `--cache-max-size`, stress-street's ray records price under the ceiling, and a warm one-brush edit traces SH locally with no ceiling or eviction warning (RW-17).
 - [ ] From a cache holding the last build of every regular `content/dev` map (all but the `stress-*` and `emissive-volumes-stress-*` scope fixtures) plus stress-warren-crates, at the default `--cache-max-size`, a warm one-brush edit on stress-warren-crates traces SH locally with no ceiling or eviction warning (RW-18).
-- [ ] A map priced past the ray-record ceiling bakes SH whole, byte-identical to cold, and warns by name. The ceiling never exceeds the cache budget less the spared set.
+- [ ] A map priced past the ray-record ceiling bakes SH whole, byte-identical to cold, and warns by name. The ceiling never exceeds the cache budget less the spared set of the map's last build.
 - [ ] When the sweep evicts all of a map's ray records, its next Build Summary says SH traced whole because of the eviction.
 - [ ] When the sweep evicts some of a map's record chunks, its next Build Summary names the SH rays traced because of the eviction, counted apart from the re-trace set.
 - [ ] Evicting a map's ray records through the start-of-build sweep, at a budget too small to keep them, costs one full SH trace on its next build; the output stays byte-identical, and the build after that is local again. Evicting only some of its record chunks re-traces at most those chunks' rays (RW-3).

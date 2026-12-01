@@ -4,7 +4,7 @@ Read at 545ac7ad. Derivation behind the brief; the brief carries the decisions.
 
 ## Mechanism
 
-Two terms stack on a connected client observing a mid-session spawn. The host seat has neither.
+A presentation term and a send term stack on a connected client observing a mid-session spawn. The host seat has neither.
 
 - **Presentation term (first sample ahead of the render tick).** `apply_full_baseline` spawns an unmapped entity at its first Transform and `apply_components_to` records one interpolation sample at the snapshot's server tick T. The client draws remotes at R ≈ E − D. `ClientReplication::sample_into_registry` → `EntityBuffer::sample_at(R)` returns `HeldOldest` while R ≤ T, so the body sits at its T pose, ahead of the delayed shooter. With no buffered pose the entity keeps its spawn Transform and still draws.
 - **Send term (in-flight skip).** `encode_for_client_with_sequence` skips every entity in `ClientReplicationState::in_flight_baselines`. `apply_ack` closes the flight only when an ack at or after `BaselineFlight::sent_sequence` lands. Until then no second sample exists; once R passes T, `extrapolate_or_hold` holds (`HeldNewest`): one sample has no velocity.
@@ -25,11 +25,11 @@ A lost first-baseline snapshot leaves the entity unspawned until a qualifying ac
 
 - `encode.rs::entity_record` builds `FullBaseline` and `Delta` through one path: the same metadata, projectile presentation facts, binding and full component set. A resend costs what the entity's post-ack delta costs.
 - `apply_full_baseline` on a mapped, live entity updates components in place, no respawn; on an unmapped id it spawns. Either way `apply_components_to` records a sample at the snapshot tick.
-- `apply_delta` with no held baseline queues repair (`REFRESH_REASON_UNKNOWN_BASELINE`), and the host emits refreshes only for entities with an acked baseline. A delta naming an unacked baseline therefore cannot heal a lost first record.
+- `apply_delta` ignores `baseline_ref` and applies whenever the client holds any baseline. With none held it queues repair (`REFRESH_REASON_UNKNOWN_BASELINE`), and the host drops that repair while the flight is open: it emits refreshes only for entities with an acked baseline. A delta therefore cannot heal a lost first record.
 
 ## Commitment touched
 
-`plans/done/coop--networked-by-default` Decision 10 and AC 13: a sent baseline is not re-sent while in flight, "otherwise every snapshot inside one round trip re-sends the same window." Its fixture is 1,324 bound presentation records (lights, emitters, fog), static at join. Resending only entities whose baseline id moved since their send keeps that purpose. networking.md §Join baseline budget already says the budget is not a total byte cap, and deltas and forced refreshes never wait on it.
+`plans/done/coop--networked-by-default` Decision 10 and AC 13: a sent baseline is not re-sent while in flight, "otherwise every snapshot inside one round trip re-sends the same window." Its fixture is the bound presentation records of `stress-env-volumes-baseline` (lights, emitters, fog), static at join. Resending only entities whose baseline id moved since their send keeps that purpose. networking.md §Join baseline budget already says the budget is not a total byte cap, and deltas and forced refreshes never wait on it.
 
 ## Seats
 
@@ -94,11 +94,16 @@ Host seat: `spawn_remote` and `advance` run in the same tick and `EntityRegistry
 
 ## Observer cues and despawn
 
-Observer fire and impact cues carry sound and impact bursts, never the flight (`spawn_observer_impact_bursts`). The fire cue plays on arrival, already ahead of the delayed avatar. Tombstones apply on receipt (`EntityRecord::Despawn` → `apply_despawn`); a reason-1 despawn materializes the impact flash at the last applied Transform.
+Observer fire and impact cues carry sound and impact bursts, never the flight (`spawn_observer_impact_bursts`). The fire cue plays on arrival, already ahead of the delayed avatar. Tombstones apply on receipt (`EntityRecord::Despawn` → `apply_despawn`); a reason-1 despawn materializes the impact flash at the registry Transform.
+
+- Every applied record writes the newest received pose into the registry Transform, and `sample_into_registry`'s `set_presentation_transform` writes the same component. Hiding by visibility while sampling continues would put the flash at a sampled pose, not the last received one.
+- `apply_despawn` emits the flash only for an entity carrying `DescriptorProvenance` from `materialize_armed_remote_projectile`. Deferring `RemoteEntityMaterialize` while hidden also defers that provenance, so a tombstone on a hidden, unmaterialized projectile would show none. Deferral must keep the flash and stamp the visuals with the first sample's tick.
 
 ## Tests that pin today's behaviour
 
 - `join_budget_flight_waits_for_qualifying_sequence_then_repends_latest_after_loss` asserts an empty snapshot for a moved in-flight entity. It changes.
+- `join_budget_older_baseline_ack_cannot_hide_newer_state_or_release_newer_flight` asserts an empty snapshot for a moved in-flight entity. It changes to carry the resend.
+- `conditioned_link_delivers_and_materializes_enemy_before_spawn_windup_expires` asserts a drawable mesh on mapping, inside the spawn attack windup. Under deferred materialization it fails. Under registry visibility it must assert presentation, not only the mesh.
 - `target_older_than_oldest_holds_oldest`, `transform_only_entity_without_transform_history_holds_on_starvation` pin the buffer contract; the gate sits above it.
 - `same_tick_enemy_projectile_events_replicate_interpolate_and_retire_independently` and helper `ack_current_entity_baseline` ack synchronously and sample only between two samples; they never see either term.
 
@@ -119,3 +124,15 @@ Under this brief a moving entity's repeated `FullBaseline` is the fix, so both m
 ## Flight closing
 
 `apply_ack` keeps a flight while the ack's sequence trails `BaselineFlight::sent_sequence`. Moving that sequence to each resend would keep an entity that changes every snapshot in flight forever, on `FullBaseline`s for its whole life. Any acked baseline for the entity should close the flight.
+
+## Ordering pins
+
+| id | scenario | ordering | expected outcome |
+|---|---|---|---|
+| O1 | Render clock across level unload and demotion | Both reset `InterpolationDelayState`'s last render tick; time sync keeps its estimate; the next frame names a tick at once | "Clock named" lives where both production sampling and `client_sample_interpolation_at` set it, and clears in `ClientReplication`'s level-unload and demotion resets |
+| O2 | Ack of the first send lands after newer resends | Host sends FullBaseline b0 at S0, resends b1, b2 at S1, S2; ack (S0, b0) arrives after S2 | Flight closes on that ack; next snapshot carries Delta b0→current; no further FullBaseline; the ack of b2 then ends the delta |
+| O3 | Resend overtakes the original | S0 (b0) delayed; S1 resend (b1) arrives first | Client maps from S1, drops S0 as an older snapshot for a mapped id, acks b1; first sample tick is S1's; host closes on that ack and sends deltas |
+| O4 | First-baseline snapshot lost | Spawn at Ts, FullBaseline at T0 ≥ Ts lost, resend at T0+2 arrives | Hidden until render tick reaches T0+2; emerges at the resend's pose; continuous after |
+| O5 | Contact tombstone while hidden | Projectile hidden; resends arrive; tombstone lands before render tick reaches the first sample | No body drawn on any frame; flash at the last received pose; a flight under one snapshot flashes at its only sample |
+| O6 | Readers of a hidden entity | Mapped, materialized or not, render tick before first sample | Body, trail emitter, dynamic light, status presentation and capsule marker read nothing from it; all start on its emergence frame |
+| O7 | Render tick passes the first sample within one frame | Snap, hitch, or a first sample that arrives already behind the render tick | Emerges at the pose sampled at the render tick, not held at the first sample |

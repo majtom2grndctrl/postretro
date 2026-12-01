@@ -96,14 +96,14 @@ Host seat: `spawn_remote` and `advance` run in the same tick and `EntityRegistry
 
 Observer fire and impact cues carry sound and impact bursts, never the flight (`spawn_observer_impact_bursts`). The fire cue plays on arrival, already ahead of the delayed avatar. Tombstones apply on receipt (`EntityRecord::Despawn` → `apply_despawn`); a reason-1 despawn materializes the impact flash at the registry Transform.
 
-- Every applied record writes the newest received pose into the registry Transform, and `sample_into_registry`'s `set_presentation_transform` writes the same component. Hiding by visibility while sampling continues would put the flash at a sampled pose, not the last received one.
-- `apply_despawn` emits the flash only for an entity carrying `DescriptorProvenance` from `materialize_armed_remote_projectile`. Deferring `RemoteEntityMaterialize` while hidden also defers that provenance, so a tombstone on a hidden, unmaterialized projectile would show none. Deferral must keep the flash and stamp the visuals with the first sample's tick.
+- Every applied record writes the newest received pose into the registry Transform, and `sample_into_registry`'s `set_presentation_transform` writes the same component. Hiding while sampling continues would put the flash at a sampled pose, not the last received one. This is why the gate skips the pose write.
+- `apply_despawn` emits the flash only for an entity carrying `DescriptorProvenance` from `materialize_armed_remote_projectile`. Deferring `RemoteEntityMaterialize` while hidden would defer that provenance, so a tombstone on a hidden, unmaterialized projectile would show none, and the visuals' spawn tick would shift. This is why a hidden entity materializes on arrival.
 
 ## Tests that pin today's behaviour
 
 - `join_budget_flight_waits_for_qualifying_sequence_then_repends_latest_after_loss` asserts an empty snapshot for a moved in-flight entity. It changes.
 - `join_budget_older_baseline_ack_cannot_hide_newer_state_or_release_newer_flight` asserts an empty snapshot for a moved in-flight entity. It changes to carry the resend.
-- `conditioned_link_delivers_and_materializes_enemy_before_spawn_windup_expires` asserts a drawable mesh on mapping, inside the spawn attack windup. Under deferred materialization it fails. Under registry visibility it must assert presentation, not only the mesh.
+- `conditioned_link_delivers_and_materializes_enemy_before_spawn_windup_expires` asserts a drawable mesh on mapping, inside the spawn attack windup. It keeps passing, since materialization stays on arrival, but a mesh on mapping no longer means drawn. It must also assert the enemy draws from its emergence frame.
 - `target_older_than_oldest_holds_oldest`, `transform_only_entity_without_transform_history_holds_on_starvation` pin the buffer contract; the gate sits above it.
 - `same_tick_enemy_projectile_events_replicate_interpolate_and_retire_independently` and helper `ack_current_entity_baseline` ack synchronously and sample only between two samples; they never see either term.
 
@@ -134,7 +134,7 @@ Under this brief a moving entity's repeated `FullBaseline` is the fix, so both m
 | O3 | Resend overtakes the original | S0 (b0) delayed; S1 resend (b1) arrives first | Client maps from S1, drops S0 as an older snapshot for a mapped id, acks b1; first sample tick is S1's; host closes on that ack and sends deltas |
 | O4 | First-baseline snapshot lost | Spawn at Ts, FullBaseline at T0 ≥ Ts lost, resend at T0+2 arrives | Hidden until render tick reaches T0+2; emerges at the resend's pose; continuous after |
 | O5 | Contact tombstone while hidden | Projectile hidden; resends arrive; tombstone lands before render tick reaches the first sample | No body drawn on any frame; flash at the last received pose; a flight under one snapshot flashes at its only sample |
-| O6 | Readers of a hidden entity | Mapped, materialized or not, render tick before first sample | Body, trail emitter, dynamic light, status presentation and capsule marker read nothing from it; all start on its emergence frame |
+| O6 | Readers of a hidden entity | Mapped and materialized, render tick before first sample | Body, trail emitter, dynamic light, status presentation and capsule marker read nothing from it; all start on its emergence frame |
 | O7 | Render tick passes the first sample within one frame | Snap, hitch, or a first sample that arrives already behind the render tick | With two or more samples buffered, emerges at the pose sampled at the render tick; with one, emerges held at it and moves on the next sample's arrival |
 | O8 | Epoch's first snapshot overtaken or lost | Epoch snapshots S0, S1; S1 arrives first; S0 arrives later and applies its first baselines as late baselines; or S0 is lost | Overtaken: entities S0 or S1 maps inside the opening window draw at their baseline pose from their first frame. Lost: S0's entities re-pend and arrive as backlog; inside the window they draw at once, after it they present from their first sample's tick |
 | O9 | In-flight entity moves once, then stays still | FullBaseline b0 at S0; entity changes before S1, unchanged through S2, S3; no ack yet | S1 carries a FullBaseline at b1; S2 and S3 carry no record for it; the first qualifying ack then closes the flight as O2 does |

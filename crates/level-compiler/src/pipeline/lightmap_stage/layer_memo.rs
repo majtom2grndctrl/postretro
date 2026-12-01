@@ -20,7 +20,8 @@ pub(crate) const LAYER_ENCODE_STAGE: &str = "lightmap_layer_encode";
 /// Bump when the entry's layout changes, or the fold, dilate, encode or
 /// texel-step scan of one layer can change without its key changing. The
 /// key also folds [`lightmap_layer::LIGHTMAP_SECTION_VERSION`] and
-/// [`lightmap_layer::LAYER_FORMAT_VERSION`], which cover the same pipeline.
+/// [`lightmap_layer::LAYER_FORMAT_VERSION`], which cover the same pipeline,
+/// and [`crate::bc6h::BC6H_CODEC_VERSION`] for the irradiance encode.
 ///
 /// v1: blocks' stored planes and the layer's chart-step scans.
 pub(crate) const LAYER_ENCODE_VERSION: u32 = 1;
@@ -71,6 +72,7 @@ pub(super) fn layer_encode_keys(
         lightmap_layer::LAYER_FORMAT_VERSION,
         lightmap_layer::LIGHTMAP_SECTION_VERSION,
         crate::ray_traversal::TRACER_EPOCH,
+        crate::bc6h::BC6H_CODEC_VERSION,
         shared.atlas_width,
         shared.atlas_height,
         shared.layout.direction_texel_scale,

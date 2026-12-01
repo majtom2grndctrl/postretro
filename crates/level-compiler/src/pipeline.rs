@@ -732,8 +732,8 @@ fn run_after_parsing(
 
     // The SH base traced the pre-cut world: name its causes against it.
     // Both cost stages tell edited brushes from re-cut ones by the nearest
-    // earlier build's brush record, read here before this build files its own.
-    let brush_edits = stage_costs::recut::brush_edits(stage_cache.as_ref(), &map_data);
+    // earlier build's brush record; this build files its own at success.
+    let brush_sources = stage_costs::recut::brush_sources(stage_cache.as_ref(), &map_data);
     let mut cost_causes = CostCauses::default();
     cost_causes.extend(stage_costs::sh_cost(
         &sh_patch_direct,
@@ -744,7 +744,7 @@ fn run_after_parsing(
             face_brushes: &face_brushes,
             brush_labels: &map_data.brush_source_labels,
             light_labels: &map_data.light_source_labels,
-            edits: brush_edits.as_ref(),
+            edits: brush_sources.edits(),
         },
     ));
     drop((sh_patch_direct, sh_ray_records));
@@ -1767,7 +1767,7 @@ fn run_after_parsing(
             face_brushes: &face_brushes,
             brush_labels: &map_data.brush_source_labels,
             light_labels: &map_data.light_source_labels,
-            edits: brush_edits.as_ref(),
+            edits: brush_sources.edits(),
         },
     ));
     let lightmap_bake::LightmapBakeOutput {
@@ -2339,6 +2339,8 @@ fn run_after_parsing(
     // Promoted first, so the ceiling the cache lines report prices this
     // build's set as the next build's sweep will.
     let cache_lines = stage_cache.as_ref().map_or_else(Vec::new, |cache| {
+        // Filed in this build's use set before it is promoted.
+        brush_sources.file(cache);
         cache.finish_successful_build(args.cache_max_bytes);
         cache.summary_lines(args.cache_max_bytes)
     });

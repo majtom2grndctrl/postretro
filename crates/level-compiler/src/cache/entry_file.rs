@@ -50,7 +50,7 @@ pub(super) const CODED_ABOVE_BYTES: u64 = 4096;
 
 /// zstd level for coded payloads: level 3 codes a typical 7.5 MB lightmap
 /// partition about 10–23× at roughly 1 GB/s and decodes it at about 3 GB/s,
-/// so it costs milliseconds per entry beside its bake (Task 5 measurement).
+/// so it costs milliseconds per entry beside its bake (measured when the codec was chosen).
 const ZSTD_LEVEL: i32 = 3;
 
 /// Upper bound on one zstd level-3 encoder's or decoder's context with its

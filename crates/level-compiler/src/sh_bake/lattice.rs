@@ -48,36 +48,6 @@ impl ProbeLatticeCoord {
         let [x, y, z] = self.0.map(|c| u64::from(c as u32) & AXIS_MASK);
         x | (y << AXIS_BITS) | (z << (2 * AXIS_BITS))
     }
-
-    /// The affinity cell holding this probe: its coordinate floor-divided by
-    /// [`AFFINITY_FACTOR`] per axis.
-    // Per-cell cache keys adopt the cell identity with the per-entry SH deltas.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn affinity_cell(self) -> AffinityCellCoord {
-        let factor = AFFINITY_FACTOR as i32;
-        AffinityCellCoord(self.0.map(|c| c.div_euclid(factor)))
-    }
-}
-
-/// An affinity cell's identity: the world-lattice coordinate of its first
-/// probe divided by [`AFFINITY_FACTOR`]. Ordered as [`ProbeLatticeCoord`].
-// Per-cell cache keys adopt it with the per-entry SH deltas.
-#[cfg_attr(not(test), allow(dead_code))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct AffinityCellCoord(pub(crate) [i32; 3]);
-
-impl Ord for AffinityCellCoord {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let [x, y, z] = self.0;
-        let [ox, oy, oz] = other.0;
-        (z, y, x).cmp(&(oz, oy, ox))
-    }
-}
-
-impl PartialOrd for AffinityCellCoord {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 /// The span of the world lattice one probe grid covers.
@@ -186,14 +156,6 @@ impl ProbeLattice {
     /// Affinity cells per axis: `ceil(dims / AFFINITY_FACTOR)`.
     pub(crate) fn affinity_dims(&self) -> [u32; 3] {
         self.dims.map(|d| d.div_ceil(AFFINITY_FACTOR).max(1))
-    }
-
-    /// The identity of linear affinity cell `cell` (x fastest).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn affinity_cell(&self, cell: usize) -> AffinityCellCoord {
-        let factor = AFFINITY_FACTOR as i32;
-        let first = self.min.map(|c| c / factor);
-        AffinityCellCoord(coord_of(first, self.affinity_dims(), cell).0)
     }
 
     /// Edge of one affinity cell, meters.

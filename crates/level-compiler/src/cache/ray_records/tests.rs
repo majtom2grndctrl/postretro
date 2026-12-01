@@ -362,3 +362,176 @@ fn marking_a_manifest_used_makes_it_the_nearest_baseline_again() {
     assert!(!cache.mark_manifest_used(&manifest_key("never written"), &identity));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// One build of the map at `map` as prl-build opens it: sweep at `budget`,
+/// run `body`, then record its set as the map's last success.
+fn build<T>(cache_dir: &Path, map: &Path, budget: u64, body: impl FnOnce(&StageCache) -> T) -> T {
+    let cache = StageCache::open_for_build(cache_dir, map, budget).expect("open build");
+    let out = body(&cache);
+    cache.finish_successful_build(u64::MAX);
+    out
+}
+
+fn map_file(root: &Path, name: &str) -> PathBuf {
+    let path = root.join(name);
+    fs::write(&path, b"// map").unwrap();
+    path
+}
+
+fn set_age(path: &Path, seconds: u64) {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(seconds))
+        .unwrap();
+}
+
+fn stored_size(dir: &Path, chunk: &ChunkRef) -> u64 {
+    fs::metadata(chunk_path(dir, chunk)).unwrap().len()
+}
+
+/// Every file the sweep counts: top-level entries, chunks and sidecars.
+fn swept_total(cache_dir: &Path) -> u64 {
+    [
+        cache_dir.to_path_buf(),
+        chunk_dir(cache_dir),
+        super::refs_dir(cache_dir),
+    ]
+    .iter()
+    .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten())
+    .filter(|file| file.path().is_file())
+    .map(|file| file.metadata().unwrap().len())
+    .sum()
+}
+
+/// A build that reads a manifest, as an exact or unchanged SH session does,
+/// or marks it used on a volume hit, ages every chunk it references from
+/// then: the sweep's second phase takes an idle map's referenced chunks
+/// before theirs, though theirs were written earlier.
+#[test]
+fn reads_refresh_chunk_ages_so_an_idle_maps_referenced_chunks_go_first() {
+    let root = fresh_temp_dir("read_refresh");
+    fs::create_dir_all(&root).unwrap();
+    let cache_dir = root.join("cache");
+    let names = ["read.map", "volume-hit.map", "idle.map"];
+    let maps: Vec<PathBuf> = names.iter().map(|name| map_file(&root, name)).collect();
+    let chunks: Vec<Vec<ChunkRef>> = maps
+        .iter()
+        .zip(0u32..)
+        .map(|(map, seed)| {
+            build(&cache_dir, map, u64::MAX, |cache| {
+                let chunks: Vec<ChunkRef> = (0..2)
+                    .map(|n| cache.write_chunk(&chunk(1, 4, 10 * seed + n)).unwrap())
+                    .collect();
+                cache.put_manifest(
+                    &manifest_key(names[seed as usize]),
+                    &sh_identity(cache),
+                    &RayRecordManifest {
+                        chunks: chunks.clone(),
+                        body: Vec::new(),
+                    },
+                );
+                chunks
+            })
+        })
+        .collect();
+    let [read, hit, idle] = [&chunks[0], &chunks[1], &chunks[2]];
+    // The idle map's chunks are the youngest until the reads.
+    for chunk in read.iter().chain(hit) {
+        set_age(&chunk_path(&cache_dir, chunk), 20_000);
+    }
+    for chunk in idle {
+        set_age(&chunk_path(&cache_dir, chunk), 10_000);
+    }
+
+    build(&cache_dir, &maps[0], u64::MAX, |cache| {
+        let manifest = cache.get_manifest(&manifest_key(names[0]), &sh_identity(cache));
+        assert_eq!(manifest.unwrap().chunks, *read);
+    });
+    build(&cache_dir, &maps[1], u64::MAX, |cache| {
+        assert!(cache.mark_manifest_used(&manifest_key(names[1]), &sh_identity(cache)));
+    });
+
+    let idle_bytes: u64 = idle
+        .iter()
+        .map(|chunk| stored_size(&cache_dir, chunk))
+        .sum();
+    let budget = swept_total(&cache_dir) - idle_bytes;
+    build(&cache_dir, &map_file(&root, "other.map"), budget, |_| {});
+    for chunk in read.iter().chain(hit) {
+        assert!(
+            chunk_path(&cache_dir, chunk).is_file(),
+            "a chunk a build read was evicted before an idle map's"
+        );
+    }
+    assert!(
+        idle.iter()
+            .all(|chunk| !chunk_path(&cache_dir, chunk).is_file()),
+        "the idle map's chunks go first"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A manifest whose sidecar is lost gets it back when a build marks it used
+/// or reads it as a baseline, so the sweep still counts its chunks as
+/// referenced: an orphan chunk goes before them though they are older.
+#[test]
+fn a_lost_sidecar_comes_back_so_the_sweep_keeps_its_chunks_referenced() {
+    let root = fresh_temp_dir("lost_sidecar");
+    fs::create_dir_all(&root).unwrap();
+    let cache_dir = root.join("cache");
+    let map = map_file(&root, "a.map");
+    let key = manifest_key("a");
+    let chunks: Vec<ChunkRef> = build(&cache_dir, &map, u64::MAX, |cache| {
+        let chunks: Vec<ChunkRef> = (0..2)
+            .map(|n| cache.write_chunk(&chunk(1, 4, n)).unwrap())
+            .collect();
+        cache.put_manifest(
+            &key,
+            &sh_identity(cache),
+            &RayRecordManifest {
+                chunks: chunks.clone(),
+                body: Vec::new(),
+            },
+        );
+        chunks
+    });
+    let sidecar = super::refs_dir(&cache_dir).join(key.as_filename());
+
+    fs::remove_file(&sidecar).unwrap();
+    build(&cache_dir, &map, u64::MAX, |cache| {
+        assert!(cache.mark_manifest_used(&key, &sh_identity(cache)));
+    });
+    assert!(
+        sidecar.is_file(),
+        "a volume hit's mark restores the sidecar"
+    );
+
+    let orphan = build(&cache_dir, &map_file(&root, "b.map"), u64::MAX, |cache| {
+        cache.write_chunk(&chunk(1, 4, 99)).unwrap()
+    });
+    for chunk in &chunks {
+        set_age(&chunk_path(&cache_dir, chunk), 20_000);
+    }
+    set_age(&chunk_path(&cache_dir, &orphan), 100);
+    let budget = swept_total(&cache_dir) - stored_size(&cache_dir, &orphan);
+    build(&cache_dir, &map_file(&root, "c.map"), budget, |_| {});
+    assert!(
+        !chunk_path(&cache_dir, &orphan).is_file(),
+        "the orphan goes first"
+    );
+    for chunk in &chunks {
+        assert!(
+            chunk_path(&cache_dir, chunk).is_file(),
+            "a referenced chunk went as an orphan"
+        );
+    }
+
+    fs::remove_file(&sidecar).unwrap();
+    build(&cache_dir, &map, u64::MAX, |cache| {
+        assert!(cache.find_baseline_manifest(&sh_identity(cache)).is_some());
+    });
+    assert!(sidecar.is_file(), "a baseline read restores the sidecar");
+    let _ = fs::remove_dir_all(&root);
+}

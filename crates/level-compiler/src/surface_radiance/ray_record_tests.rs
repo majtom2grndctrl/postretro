@@ -14,8 +14,8 @@ use super::bounce::DEFAULT_BOUNCE_FILL;
 use super::patches::PatchSet;
 use super::plan_sh_base;
 use super::ray_record::{
-    PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord, RecordOutcome, RetraceReason,
-    SampleKind, patch_bucket, probe_brick,
+    PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, ProbeSampleKey, RayRecord, RecordOutcome,
+    RetraceReason, SampleKind, patch_bucket, probe_brick,
 };
 use crate::bake_counters::directions_traced;
 use crate::cache::{RayRecordVerdict, StageCache};
@@ -378,6 +378,10 @@ fn a_ray_record_chunk_holds_one_four_byte_triangle_identity_per_fixed_ray() {
                 .to_vec()
         })
         .collect();
+    let probe_layout = layout(&scene, &lights);
+    let probe_keys: HashSet<Vec<u8>> = (0..probe_layout.total_probes())
+        .map(|probe| ProbeSampleKey::of(&probe_layout, probe).to_bytes().to_vec())
+        .collect();
     let triangles: HashSet<u32> = crate::reach_geometry::triangle_boxes(&scene.geometry)
         .iter()
         .map(|t| RayRecord::of(Some(t.id)).0)
@@ -407,6 +411,11 @@ fn a_ray_record_chunk_holds_one_four_byte_triangle_identity_per_fixed_ray() {
                 assert!(
                     patch_keys.contains(sample_key),
                     "a patch key, never an index"
+                );
+            } else {
+                assert!(
+                    probe_keys.contains(sample_key),
+                    "a probe's lattice coordinate, never an index"
                 );
             }
             for &record in records {
@@ -462,6 +471,9 @@ fn no_prl_writer_reads_ray_records() {
         "get_manifest",
         "find_baseline_manifest",
         "sh_ray_records",
+        "sh_patch_layer",
+        "SparseLayer",
+        "LayerCache",
     ];
     let reader_calls = ["read_chunk(", "get_manifest(", "find_baseline_manifest"];
     let readers_allowed = |name: &str| {

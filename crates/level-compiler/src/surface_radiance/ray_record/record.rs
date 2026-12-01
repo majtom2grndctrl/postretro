@@ -1,12 +1,15 @@
 // The 4 B ray record, the sample keys it is filed under, and the fixed rays it answers for.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
+use std::sync::LazyLock;
+
 use glam::Vec3;
 
 use super::super::bounce::{
     BOUNCE_RAYS_PER_PATCH, cosine_directions, patch_frame, patch_ray_direction,
 };
-use super::super::patches::Patch;
+use super::super::patches::{PATCH_SIZE_M, Patch};
+use super::buckets::{PATCH_BUCKET_M, PROBE_BRICK};
 use crate::geometry::{GeometryResult, StableTriangleId};
 use crate::reach_geometry::{stable_face_id, stable_triangle_id};
 use crate::sh_bake::{Hit, ProbeGridLayout, ProbeLatticeCoord, probe_gather_directions, vec3_from};
@@ -145,10 +148,22 @@ impl PatchRays {
     /// `patch`'s rays in the cold gather's order, as `(origin, direction)`
     /// before the `RAY_EPSILON` lift `bounce_hit` applies.
     pub(crate) fn of<'a>(&'a self, patch: &'a Patch) -> impl Iterator<Item = (Vec3, Vec3)> + 'a {
-        let frame = patch_frame(patch.normal, patch.seed_id());
+        self.turned(patch_frame(patch.normal, patch.seed_id()))
+            .map(move |direction| (patch.centroid, direction))
+    }
+
+    /// The fixed set turned into `frame`, in ray order: the directions a
+    /// patch of that frame traces, and what [`ray_constants_digest`] folds.
+    fn turned(&self, frame: [Vec3; 3]) -> impl ExactSizeIterator<Item = Vec3> + '_ {
         self.directions
             .iter()
-            .map(move |&local| (patch.centroid, patch_ray_direction(frame, local)))
+            .map(move |&local| patch_ray_direction(frame, local))
+    }
+
+    /// A set of `directions` in place of the fixed one.
+    #[cfg(test)]
+    pub(super) fn with_directions(directions: Vec<Vec3>) -> Self {
+        Self { directions }
     }
 }
 
@@ -177,6 +192,65 @@ impl ProbeRays {
     /// before the `RAY_EPSILON` lift `gather_hit` applies.
     pub(crate) fn of(&self, origin: Vec3) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
         self.directions.iter().map(move |&dir| (origin, dir))
+    }
+
+    /// A set of `directions` in place of the fixed one.
+    #[cfg(test)]
+    pub(super) fn with_directions(directions: Vec<Vec3>) -> Self {
+        Self { directions }
+    }
+}
+
+/// The digest of every fixed ray a record answers for and every constant
+/// that places one: the f32 bits of both direction sets, the later-bounce
+/// set turned by [`patch_frame`] at fixed normals and seeds, the patch ray
+/// count, the patch and bucket sizes, and the gather's constants
+/// ([`crate::sh_bake::fold_gather_constants`]). A record names ray `i` of
+/// these sets and nothing else, so the manifest's identity and key fold this
+/// digest: a baseline recorded under other rays is never found. The
+/// directions enter only as a key; no record chooses or weights one.
+pub(crate) fn ray_constants_digest() -> [u8; 32] {
+    static DIGEST: LazyLock<[u8; 32]> =
+        LazyLock::new(|| digest_rays(&PatchRays::new(), &ProbeRays::new(), patch_frame));
+    *DIGEST
+}
+
+/// [`ray_constants_digest`] over `patch` and `probe`'s sets, turning the
+/// patch set with `frame`.
+pub(super) fn digest_rays(
+    patch: &PatchRays,
+    probe: &ProbeRays,
+    frame: impl Fn(Vec3, u64) -> [Vec3; 3],
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"postretro sh ray record rays v1\0");
+    fold_directions(&mut hasher, probe.directions.iter().copied());
+    fold_directions(&mut hasher, patch.directions.iter().copied());
+    // An axis and an oblique normal; seeds that turn the tangent pair by
+    // nothing, part of a turn and nearly a whole one.
+    let samples = [
+        (Vec3::Z, 0),
+        (Vec3::new(1.0, 2.0, 3.0).normalize(), 0x0123_4567_89AB_CDEF),
+        (Vec3::NEG_Y, u64::MAX),
+    ];
+    for (normal, seed) in samples {
+        fold_directions(&mut hasher, patch.turned(frame(normal, seed)));
+    }
+    hasher.update(&BOUNCE_RAYS_PER_PATCH.to_le_bytes());
+    hasher.update(&PATCH_SIZE_M.to_le_bytes());
+    hasher.update(&PATCH_BUCKET_M.to_le_bytes());
+    hasher.update(&PROBE_BRICK.to_le_bytes());
+    crate::sh_bake::fold_gather_constants(&mut hasher);
+    *hasher.finalize().as_bytes()
+}
+
+/// Fold a direction set's length and every component's bits.
+fn fold_directions(hasher: &mut blake3::Hasher, directions: impl ExactSizeIterator<Item = Vec3>) {
+    hasher.update(&(directions.len() as u64).to_le_bytes());
+    for direction in directions {
+        for component in direction.to_array() {
+            hasher.update(&component.to_bits().to_le_bytes());
+        }
     }
 }
 

@@ -3,7 +3,9 @@
 //! ceiling and traces SH locally, with no ceiling or eviction warning, from an
 //! empty cache on stress-street (RW-17, F2) and from a cache holding every
 //! regular `content/dev` map plus stress-warren-crates (RW-18, F3).
-//! Heavy and on demand: real dev maps through the real CLI, tens of minutes.
+//! Heavy and on demand: real dev maps through the real CLI. F2 takes about 260 s and F3
+//! about 1,714 s (about half an hour):
+//! `cargo test -p postretro-level-compiler --test default_budget_fit -- --ignored`
 //! `POSTRETRO_HEAVY_JOBS` caps prl-build's workers.
 //! See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
@@ -203,7 +205,7 @@ fn assert_local_edit(text: &str) {
 // F2 (RW-17): an empty cache at the default budget, cold stress-street, then
 // the arm edit.
 #[test]
-#[ignore = "heavy: cold and warm stress-street through the real CLI"]
+#[ignore = "heavy, about 260 s; see the file header for the run command"]
 fn stress_street_edit_is_local_at_the_default_budget() {
     let root = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("scratch root");
     let map = scratch_content(root.path(), "stress-street");
@@ -221,7 +223,7 @@ fn stress_street_edit_is_local_at_the_default_budget() {
 // F3 (RW-18): every regular dev map plus stress-warren-crates built into one
 // cache at the default budget, then a one-brush edit on stress-warren-crates.
 #[test]
-#[ignore = "heavy: every regular dev map and stress-warren-crates through the real CLI"]
+#[ignore = "heavy, about 1,714 s; see the file header for the run command"]
 fn crates_edit_is_local_beside_every_regular_dev_map_at_the_default_budget() {
     let root = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("scratch root");
     let (cache, baked) = (root.path().join("cache"), root.path().join("baked"));

@@ -1,5 +1,6 @@
-// Geometry extraction: fan-triangulate faces, compute UVs and tangent-space basis,
-// build vertex/index buffers in the `Geometry` section format.
+// Geometry extraction: fan-triangulate faces and build the vertex/index buffers
+// in the `Geometry` section format. UV and tangent math lives in
+// `geometry/texture_projection.rs`; identity digests in `geometry/identity.rs`.
 // See: context/lib/build_pipeline.md §PRL, rendering_pipeline.md §6
 
 use std::collections::HashSet;

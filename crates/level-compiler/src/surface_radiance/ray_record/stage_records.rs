@@ -22,6 +22,8 @@ impl<'a> StageRecords<'a> {
     /// Open this gather's records: a session over the patch buckets and
     /// probe bricks when `cache` keeps them and the gate priced them under
     /// the ceiling. `patch_records` is whether the later bounces trace.
+    /// Opened only when the id-34 volume missed, so a gather past the
+    /// ceiling warns here that SH bakes whole; a volume hit never does.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open(
         cache: Option<&'a StageCache>,
@@ -36,6 +38,7 @@ impl<'a> StageRecords<'a> {
             return Self::Off;
         };
         if verdict == RayRecordVerdict::PastCeiling {
+            cache.note_sh_baked_past_ceiling();
             return Self::PastCeiling(cache);
         }
         Self::Session(Box::new(RecordSession::open(

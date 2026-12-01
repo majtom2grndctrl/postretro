@@ -124,9 +124,16 @@ impl StageCache {
     /// [`Self::mark_used`] for an entry filed under `identity`, without
     /// reading it: when it exists, this build counts it used and it becomes
     /// the identity's nearest baseline, as a [`Self::get_identified`] hit
-    /// would. Returns whether it exists; a missing entry is left alone.
+    /// would. Returns whether it exists with a current entry header; a
+    /// missing file, or one of an older format or with a torn header, is
+    /// left alone and reads absent, so a caller that writes on `false`
+    /// replaces it.
     pub fn mark_used_identified(&self, key: &CacheKey, identity: &EntryIdentity) -> bool {
-        let Ok(metadata) = fs::metadata(self.entry_path(key)) else {
+        let path = self.entry_path(key);
+        if entry_file_raw_len(&path).is_none() {
+            return false;
+        }
+        let Ok(metadata) = fs::metadata(&path) else {
             return false;
         };
         self.record_live_entry(key, metadata.len());
@@ -226,7 +233,21 @@ impl StageCache {
         let appended = path
             .parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::OpenOptions::new().create(true).append(true).open(&path))
+            .and_then(|()| {
+                // A torn tail from an interrupted append would shift every
+                // later record off its 40-byte boundary.
+                if let Ok(metadata) = fs::metadata(&path) {
+                    let record_bytes = INDEX_RECORD_BYTES as u64;
+                    let aligned = metadata.len() / record_bytes * record_bytes;
+                    if aligned != metadata.len() {
+                        fs::OpenOptions::new()
+                            .write(true)
+                            .open(&path)?
+                            .set_len(aligned)?;
+                    }
+                }
+                fs::OpenOptions::new().create(true).append(true).open(&path)
+            })
             .and_then(|mut file| {
                 file.write_all(&record)?;
                 file.metadata()

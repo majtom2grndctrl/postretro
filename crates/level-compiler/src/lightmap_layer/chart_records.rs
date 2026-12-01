@@ -1,6 +1,6 @@
 // Chart-relative partition payload: per-chart texel records and tile verdicts, their
 // cache codec, and the remap through current placement into an atlas-layer partition.
-// See: context/lib/build_pipeline.md §Build Cache (Lightmap — per-light partitions)
+// See: context/lib/build_pipeline.md §Build Cache (Lightmap — per-light, per-atlas-layer partitions)
 
 use super::{LayerTexel, LightmapLayer, SharedAtlas, atlas_layer_count};
 use crate::chart_raster::{chart_interior_dims, chart_texel_world_position};

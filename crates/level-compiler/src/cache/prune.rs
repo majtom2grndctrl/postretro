@@ -30,7 +30,8 @@ impl StageCache {
     ///    referenced it.
     ///
     /// An entry ages by its write time; a chunk by its last reference
-    /// ([`StageCache::put_manifest`] refreshes it). Within the same mtime,
+    /// ([`StageCache::put_manifest`], [`StageCache::get_manifest`] and
+    /// [`StageCache::mark_manifest_used`] refresh it). Within the same mtime,
     /// eviction order is unspecified.
     ///
     /// Best-effort: any I/O error while scanning or deleting is logged and the

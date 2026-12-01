@@ -4,8 +4,9 @@
 // The ceiling is `--cache-max-size` less every other map's spared set, less
 // this map's own entries from its last build, so the budget never holds
 // records it cannot keep. The price is the ray counts × 4 B, before
-// compression; compression only adds headroom. A map priced past it bakes SH
-// as one whole entry, exact, and writes no records.
+// compression; compression only adds headroom. A map priced past it that
+// misses its id-34 volume bakes SH as one whole entry, exact, writes no
+// records and warns; a volume hit traces nothing, so it says nothing.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -101,6 +102,9 @@ struct Account {
     referenced: BTreeMap<[u8; HASH_BYTES], u64>,
     wrote_manifest: bool,
     footprint: Option<RayRecordFootprint>,
+    /// The SH stage baked whole because of the ceiling: warned, and the
+    /// Build Summary says so.
+    baked_whole: bool,
     eviction: Option<RayEvictionCost>,
 }
 
@@ -181,38 +185,69 @@ impl StageCache {
     }
 
     /// Price the map's ray records against its ceiling, before any SH ray:
-    /// what the SH base gate calls. Past the ceiling it warns by name and the
-    /// caller bakes SH as one whole entry, exact, writing no records. The
-    /// result is kept for the Build Summary.
-    pub fn check_ray_record_footprint(
-        &self,
-        budget: u64,
-        price: RayRecordPrice,
-    ) -> RayRecordFootprint {
+    /// what the SH base gate calls. The result is kept for the Build Summary.
+    /// Past the ceiling a stage that misses its id-34 volume bakes SH as one
+    /// whole entry, exact, writing no records, and says so through
+    /// [`Self::note_sh_baked_past_ceiling`]. The gate runs before the stage
+    /// knows whether its volume hits, which traces nothing, so it warns of
+    /// nothing.
+    pub fn price_ray_records(&self, budget: u64, price: RayRecordPrice) -> RayRecordFootprint {
         let ceiling = self.ray_record_ceiling(budget);
         let verdict = if price.bytes() <= ceiling.ceiling {
             RayRecordVerdict::Fits
         } else {
             RayRecordVerdict::PastCeiling
         };
-        if verdict == RayRecordVerdict::PastCeiling {
-            log::warn!(
-                "[cache] SH ray records past their ceiling: {} prices {} of records ({} patch and {} probe rays at {RAY_RECORD_BYTES} B) against a ceiling of {} ({} budget less {} spared); SH bakes whole this build",
-                String::from_utf8_lossy(self.map_identity()),
-                human_bytes(price.bytes()),
-                price.patch_rays,
-                price.probe_rays,
-                human_bytes(ceiling.ceiling),
-                human_bytes(ceiling.budget),
-                human_bytes(ceiling.spared),
-            );
-        }
         let footprint = RayRecordFootprint {
             price,
             ceiling,
             verdict,
         };
         self.ray_records.lock().footprint = Some(footprint);
+        footprint
+    }
+
+    /// The SH stage bakes whole this build because its records were priced
+    /// past the ceiling: warn by name, once, and have the Build Summary say
+    /// so.
+    pub fn note_sh_baked_past_ceiling(&self) {
+        let footprint = {
+            let mut account = self.ray_records.lock();
+            if std::mem::replace(&mut account.baked_whole, true) {
+                return;
+            }
+            account.footprint
+        };
+        let map = String::from_utf8_lossy(self.map_identity());
+        match footprint {
+            Some(RayRecordFootprint { price, ceiling, .. }) => log::warn!(
+                "[cache] SH ray records past their ceiling: {map} prices {} of records ({} patch and {} probe rays at {RAY_RECORD_BYTES} B) against a ceiling of {} ({} budget less {} spared); SH bakes whole this build; raise `--cache-max-size` to keep them",
+                human_bytes(price.bytes()),
+                price.patch_rays,
+                price.probe_rays,
+                human_bytes(ceiling.ceiling),
+                human_bytes(ceiling.budget),
+                human_bytes(ceiling.spared),
+            ),
+            None => log::warn!(
+                "[cache] SH ray records past their ceiling: {map}; SH bakes whole this build; raise `--cache-max-size` to keep them"
+            ),
+        }
+    }
+
+    /// Test only: the gate's price and, past the ceiling, the whole bake's
+    /// warning in one call, for a test that prices without running the SH
+    /// stage.
+    #[cfg(test)]
+    pub fn check_ray_record_footprint(
+        &self,
+        budget: u64,
+        price: RayRecordPrice,
+    ) -> RayRecordFootprint {
+        let footprint = self.price_ray_records(budget, price);
+        if footprint.verdict == RayRecordVerdict::PastCeiling {
+            self.note_sh_baked_past_ceiling();
+        }
         footprint
     }
 
@@ -226,7 +261,7 @@ impl StageCache {
     /// traced because a sweep evicted records.
     pub fn summary_lines(&self, budget: u64) -> Vec<String> {
         let live = self.live_set();
-        let (record_bytes, record_chunks, footprint, eviction) = {
+        let (record_bytes, record_chunks, footprint, baked_whole, eviction) = {
             let account = self.ray_records.lock();
             (
                 account
@@ -236,6 +271,7 @@ impl StageCache {
                     .fold(0u64, u64::saturating_add),
                 account.referenced.len(),
                 account.footprint,
+                account.baked_whole,
                 account.eviction,
             )
         };
@@ -260,10 +296,8 @@ impl StageCache {
                     human_bytes(ceiling.ceiling),
                     human_bytes(ceiling.budget),
                     human_bytes(ceiling.spared),
-                    match footprint.verdict {
-                        RayRecordVerdict::Fits => "",
-                        RayRecordVerdict::PastCeiling => "; SH baked whole",
-                    }
+                    // A volume hit past the ceiling traced nothing.
+                    if baked_whole { "; SH baked whole" } else { "" }
                 )
             }
             None => {

@@ -202,10 +202,11 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     };
     sh_base_projection.price_movers(&bounce_plan.cost, &direct_window)?;
     // The SH ray records are priced before any SH ray, against the cache
-    // budget less every map's spared set: past that ceiling the bake traces
-    // SH whole, keeps no record and warns by name.
+    // budget less every map's spared set: past that ceiling a bake that
+    // misses the id-34 volume traces SH whole, keeps no record and warns by
+    // name. A volume hit traces nothing and warns of nothing.
     if let Some(cache) = stage_cache.as_ref() {
-        let footprint = cache.check_ray_record_footprint(
+        let footprint = cache.price_ray_records(
             args.cache_max_bytes,
             surface_radiance::ray_record_price(&sh_base_handoff, valid_probes),
         );

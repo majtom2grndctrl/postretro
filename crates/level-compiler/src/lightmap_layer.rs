@@ -45,7 +45,7 @@ pub use influence::{LAYER_AABB_PADDING_METERS, geometry_world_aabb, layer_influe
 pub(crate) use influence::{
     chart_texel_bounds, influence_box_f32, light_may_reach, outward_f32_box,
 };
-pub(crate) use light_directory::{DirectoryPartition, LightDirectory};
+pub(crate) use light_directory::{DirectoryChart, DirectoryPartition, LightDirectory};
 pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
 pub(crate) use light_keys::{
     LightKeys, directory_identity, geometric_digest, light_identities, partition_cache_key,

@@ -45,11 +45,29 @@ fn entities(west_near: f64, intensity: u32) -> Vec<String> {
     ]
 }
 
-fn map_text(west_near: f64, intensity: u32) -> String {
+/// Where the animated light starts, by the west wall, and where it moves, by
+/// the east wall: its short reach lights different faces from each.
+const ANIMATED_WEST: i32 = -96;
+const ANIMATED_EAST: i32 = 96;
+
+/// An animated light (`style` 2) at map x `x` in the room's south half.
+fn animated_light(x: i32) -> String {
+    entity(
+        "light",
+        &format!(
+            "\"origin\" \"{x} -96 64\"\n\"light\" \"200\"\n\"style\" \"2\"\n\"_falloff_range\" \"96\"\n\"_light_size\" \"0\""
+        ),
+        &[],
+    )
+}
+
+/// The room with [`entities`] and the animated light at map x `animated_x`.
+fn map_text(west_near: f64, intensity: u32, animated_x: i32) -> String {
     let mut world = textured_room();
     world.push(block());
     let mut all = vec![entity("worldspawn", "", &world)];
     all.extend(entities(west_near, intensity));
+    all.push(animated_light(animated_x));
     all.join("\n") + "\n"
 }
 
@@ -73,10 +91,12 @@ fn hits_and_writes(cache: &StageCache, stage: &str) -> (usize, usize) {
 // Tests
 // ---------------------------------------------------------------------------
 
-// P3: an unchanged rebuild and a light edit hit the placement memo, a brush
-// edit that moves a probe misses it, and a hit replays the cold build's drop
-// and capture-point warnings word for word. Every warm build's PRL is the
-// cold build's.
+// P3: an unchanged rebuild, a light edit and an animated light's move hit
+// the placement memo, a brush edit that moves a probe misses it, and a hit
+// replays the cold build's drop and capture-point warnings word for word.
+// The animated light's move changes only what the capture reads (its weight
+// maps and the vertices' animated blocks), so capture re-runs. Every warm
+// build's PRL is the cold build's.
 #[test]
 fn placement_memo_hits_unless_placement_moves_and_replays_its_warnings() {
     let warm = tempfile::tempdir().unwrap();
@@ -89,7 +109,7 @@ fn placement_memo_hits_unless_placement_moves_and_replays_its_warnings() {
     };
     let logs = LogCapture::start();
 
-    let base = map_text(-96.0, 300);
+    let base = map_text(-96.0, 300, ANIMATED_WEST);
     let cache = pipeline_build(warm.path(), &map, &base);
     assert_eq!(hits_and_writes(&cache, PLACEMENT_STAGE), (0, 1), "cold");
     let cold_warnings = probe_warnings(&logs);
@@ -112,7 +132,7 @@ fn placement_memo_hits_unless_placement_moves_and_replays_its_warnings() {
     assert_eq!(probe_warnings(&logs), cold_warnings, "a hit replays");
     assert_eq!(warm_prl(), base_prl, "no-op");
 
-    let dimmed = map_text(-96.0, 240);
+    let dimmed = map_text(-96.0, 240, ANIMATED_WEST);
     logs.clear();
     let cache = pipeline_build(warm.path(), &map, &dimmed);
     assert_eq!(
@@ -123,8 +143,33 @@ fn placement_memo_hits_unless_placement_moves_and_replays_its_warnings() {
     assert_eq!(probe_warnings(&logs), cold_warnings, "a light edit replays");
     assert_eq!(warm_prl(), cold_prl(&dimmed), "light edit");
 
+    let animated = map_text(-96.0, 240, ANIMATED_EAST);
+    logs.clear();
+    let cache = pipeline_build(warm.path(), &map, &animated);
+    assert_eq!(
+        hits_and_writes(&cache, PLACEMENT_STAGE),
+        (1, 0),
+        "animated light move"
+    );
+    assert_eq!(
+        hits_and_writes(&cache, STAGE_ID),
+        (0, 1),
+        "an animated light move re-captures"
+    );
+    let replayed = probe_warnings(&logs);
+    for warning in cold_warnings
+        .iter()
+        .filter(|(_, message)| message.contains(DROP_WARNING) || message.contains(POINT_WARNING))
+    {
+        assert!(
+            replayed.contains(warning),
+            "an animated light move replays {warning:?}: {replayed:?}"
+        );
+    }
+    assert_eq!(warm_prl(), cold_prl(&animated), "animated light move");
+
     // The west pool's near edge moves, and its derived probe with it.
-    let moved = map_text(-64.0, 240);
+    let moved = map_text(-64.0, 240, ANIMATED_EAST);
     let cache = pipeline_build(warm.path(), &map, &moved);
     assert_eq!(
         hits_and_writes(&cache, PLACEMENT_STAGE),

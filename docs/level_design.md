@@ -48,12 +48,14 @@ bin/prl-build <content-root>/maps/input.map \
 | `--mover-payload-max-size <SIZE>` | `256MiB` | The most memory the compiler may hold for the movers' baked indirect lighting blocks, counted as it works. Past it the build stops with an error naming the movers; it never drops or coarsens their lighting. The Build Summary reports how much of it the blocks hold. The memory check before baking charges the full cap, three times over while the lighting is assembled, so raising it can make that check refuse instead. Accepts a byte count or a size such as `512MiB`. See Compilation Errors. |
 | `--cache-max-size <SIZE>` | `4GiB` | How much disk the build cache may keep. See [The build cache](#the-build-cache). Accepts a byte count or a size such as `8GiB`. |
 | `--no-cache` | off | Build cold: neither read nor write the cache. See [The build cache](#the-build-cache). |
-| `--release` | off | Build the map to ship: every stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. `bin/postretro-tool dist` passes it for you. |
+| `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro-tool dist` passes it for you. |
 | `-v`, `--verbose` | off | Prints each compilation step — useful when something goes wrong |
 
 **`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro-tool run` points the engine at the right directory for you, and `bin/postretro-tool dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
 
 **Unit scale:** 1 map unit = 0.0254 m (one inch). A standard player-height room is roughly 72–80 units tall.
+
+**Overlapping brushes** are ordinary. Where two coplanar faces overlap, which texture shows follows the faces' content, not their order in the file, so moving one brush can flip the winner. When the two textures differ, the compiler warns and names the mismatch; give both faces the same texture to settle it.
 
 #### Reading a build
 
@@ -75,7 +77,9 @@ The segments differ by shape as well as colour, so the bar still reads with colo
   Lightmap Bake     4.00s   97% cached      3 fresh of 100
 ```
 
-Below the total, **Fresh compute** is the time spent in stages that computed anything, and **Fully cached** names the stages that computed nothing. Then, when Lightmap Bake or SH Bake re-traced light, **Re-traced because of:** says what the edit cost and why:
+The spacing in these examples is illustrative; real rows are padded to the widest name. The Lightmap Bake row counts shadow-test tiles, while its cost line under **Re-traced because of** counts texels, so the two units differ.
+
+Below the total, **Fresh compute** is the time spent in stages that computed anything, and **Fully cached** names the stages that computed nothing (up to five; past that it gives a count). Then, when Lightmap Bake or SH Bake re-traced light, **Re-traced because of:** says what the edit cost and why:
 
 ```
 Re-traced because of:
@@ -90,7 +94,7 @@ Re-traced because of:
       and 2 more
 ```
 
-A `changed light` or `changed brush` is one you added, moved or edited, named by its entity's position in the `.map` (worldspawn is `0`) and the brush's position within that entity. A `re-partition` line means your edit moved one of the lines the compiler divides the map along, so faces of brushes you never touched were cut differently and re-baked; the `re-cut brush` lines name up to five of them. A `baked whole` line means an edit changed so much of what one light sees that re-checking it piece by piece would cost more than baking that light from scratch, so the compiler baked it fresh. The result is identical either way; only the time differs. You'll see it after moving a large block, after a re-save whose brushes split differently, or after editing the fixture a light sits in. The last lines of the summary report the cache: what this build used against its budget, and how much lighting re-traced because the cache had to delete this map's records to stay within it.
+A `changed light` or `changed brush` is one you added, moved or edited, named by its entity's position in the `.map` (worldspawn is `0`) and the brush's position within that entity. A `re-partition` line means your edit moved one of the lines the compiler divides the map along, so faces of brushes you never touched were cut differently and re-baked; the `re-cut brush` lines name up to five of them. A `baked whole` line means an edit changed so much of what one light sees that re-checking it piece by piece would cost more than baking that light from scratch, so the compiler baked it fresh. The result is identical either way; only the time differs. You'll see it after moving a large block, after a re-save whose brushes split differently, or after editing the fixture a light sits in. A `baked whole` line that says the light's embedded-emitter flag flipped means your edit changed whether the light sits inside a brush; it names the brushes that did it. The last lines of the summary report the cache: what this build used against its budget, and how much lighting re-traced because the cache had to delete this map's records to stay within it.
 
 **Which edits cost the most:**
 
@@ -103,7 +107,7 @@ A `changed light` or `changed brush` is one you added, moved or edited, named by
 
 #### The build cache
 
-The cache lives in the directory `--cache-dir` names: `.build-caches/prl-cache` in a project. It is disposable: delete it whenever you like, and the next build starts cold. It may keep 4 GiB by default; `--cache-max-size` changes that. When it passes its budget, a build deletes what no map's last build used, oldest first, then, only if it must, the oldest lighting records, which costs that map one full re-bake of its indirect lighting on its next build. A map whose lighting records cannot fit in the budget re-bakes its indirect lighting in full on every build and warns, naming the map: raise `--cache-max-size`. `--no-cache` builds cold without touching the cache, and `--release` always does.
+The cache lives in the directory `--cache-dir` names: `.build-caches/prl-cache` in a project. It is disposable: delete it whenever you like, and the next build starts cold. It may keep 4 GiB by default; `--cache-max-size` changes that. When it passes its budget, a build deletes what no map's last build used, oldest first, then, only if it must, the oldest lighting records, which costs that map one full re-bake of its indirect lighting on its next build. A map whose lighting records cannot fit in the budget re-bakes its indirect lighting in full on every build and warns, naming the map and suggesting you raise `--cache-max-size`. `--no-cache` builds cold without touching the cache, and `--release` always does.
 
 ### Entity facing
 

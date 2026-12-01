@@ -194,9 +194,12 @@ pub(crate) struct ChangedTriangles {
 }
 
 impl ChangedTriangles {
-    /// The change from `baseline` to `current`. The pad is the bake tree's
-    /// (τ plus one `f32` ulp of the extent, `ray_traversal::box_pad`), at the
-    /// larger of the two geometries' extents.
+    /// The change from `baseline` to `current`. The pad follows the bake
+    /// tree's rule (τ plus one `f32` ulp, `ray_traversal::box_pad`) at
+    /// `extent`, which callers pass as the larger of the two triangle sets'
+    /// extents, not the whole geometry's: it bounds every changed triangle's
+    /// coordinates, so each box still holds every hit the test accepts on its
+    /// triangle, though it may pad less than the bake tree does.
     pub(crate) fn between(baseline: &[TriangleBox], current: &[TriangleBox], extent: f32) -> Self {
         let old: HashSet<StableTriangleId> = baseline.iter().map(|t| t.id).collect();
         let new: HashSet<StableTriangleId> = current.iter().map(|t| t.id).collect();

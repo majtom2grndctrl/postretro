@@ -62,10 +62,8 @@ pub(super) fn parse_cache_payload(
 }
 
 /// The capture key's first sections: the geometry, the BVH primitives over
-/// it and id 52. Placement reads them too, so its memo keys from this prefix
-/// and the capture key continues it: one pass over the geometry serves both.
-/// Geometry carries the positions the BVH is built over, the UVs and the
-/// lightmap UVs and block ids the capture interpolates.
+/// it and id 52. Geometry carries the positions the BVH is built over, the
+/// UVs and the lightmap UVs and block ids the capture interpolates.
 pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> blake3::Hasher {
     let mut hasher = blake3::Hasher::new();
     fold_section(
@@ -73,19 +71,74 @@ pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> blake3::Hasher
         "geometry",
         &postcard::to_allocvec(inputs.geometry).expect("postcard serialize geometry"),
     );
+    fold_traced_scene(&mut hasher, inputs);
+    hasher
+}
+
+/// The placement memo key's first sections: the geometry placement reads,
+/// then the BVH primitives and id 52. Its tracer hits positions through the
+/// indices and face ranges, and its box fit reads the hit's normal, so those
+/// fold, with each face's stable id. Texture and lightmap UVs, tangents and
+/// lightmap and animated blocks stay out: only the capture reads them, so an
+/// edit that moves only them, such as an animated light's move re-packing
+/// its blocks, still hits placement.
+pub(super) fn placement_prefix(inputs: &ReflectionProbeInputs<'_>) -> blake3::Hasher {
+    let geometry = inputs.geometry;
+    let mut hasher = blake3::Hasher::new();
+    let vertices: Vec<u8> = geometry
+        .geometry
+        .vertices
+        .iter()
+        .flat_map(|vertex| {
+            let position = vertex.position.into_iter().flat_map(f32::to_le_bytes);
+            position.chain(vertex.normal_oct.into_iter().flat_map(u16::to_le_bytes))
+        })
+        .collect();
+    fold_section(&mut hasher, "vertex positions and normals", &vertices);
+    let indices: Vec<u8> = geometry
+        .geometry
+        .indices
+        .iter()
+        .flat_map(|index| index.to_le_bytes())
+        .collect();
+    fold_section(&mut hasher, "indices", &indices);
+    let ranges: Vec<u8> = geometry
+        .face_index_ranges
+        .iter()
+        .flat_map(|range| [range.index_offset, range.index_count])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    fold_section(&mut hasher, "face ranges", &ranges);
+    let ids: Vec<u8> = geometry
+        .face_ids
+        .iter()
+        .flat_map(|id| {
+            id.geometry
+                .to_le_bytes()
+                .into_iter()
+                .chain(id.variant.to_le_bytes())
+        })
+        .collect();
+    fold_section(&mut hasher, "face ids", &ids);
+    fold_traced_scene(&mut hasher, inputs);
+    hasher
+}
+
+/// The BVH primitives over the geometry, then id 52: what both prefixes
+/// fold after their geometry.
+fn fold_traced_scene(hasher: &mut blake3::Hasher, inputs: &ReflectionProbeInputs<'_>) {
     let primitives: Vec<u8> = inputs
         .primitives
         .iter()
         .flat_map(|p| [p.index_offset, p.index_count])
         .flat_map(u32::to_le_bytes)
         .collect();
-    fold_section(&mut hasher, "bvh primitives", &primitives);
+    fold_section(hasher, "bvh primitives", &primitives);
     fold_section(
-        &mut hasher,
+        hasher,
         "environment volumes",
         &inputs.environment_volumes.to_bytes(),
     );
-    hasher
 }
 
 /// One labelled, length-prefixed section of a key.

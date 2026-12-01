@@ -13,16 +13,14 @@ use super::*;
 // id 22 digest, owner table and drop report unchanged; the mask copy's byte
 // identity is pinned by `assert_masks_are_translations` and the chart-dump
 // comparator. Every id 22 digest, and the id 42 digest of each row whose
-// shadow mask has an owner, was recaptured for local-edit-warm-builds Task 1
-// (65d1903ca): canonical corner order moved each chart's frame (origin,
-// u-axis) off the parser's first corner, and the chart texel seed folds the
-// frame. The rows with no mask owner keep their id 42. The id 22 and id 42
-// digests of gate-heavily-lit, soft_shadow_test and
-// test_animated_weight_maps_mixed, and area-light-panel's id 22, were
-// recaptured for local-edit-warm-builds Task 14c: the BSP splitter breaks
-// score ties on the canonical plane, never brush or side order, so these
-// fixtures' splits, and the faces and charts cut from them, moved.
-// Each passed at the parent (81429ffb2).
+// shadow mask has an owner, follow canonical corner order: a chart's frame
+// (origin, u-axis) no longer starts at the parser's first corner, and the
+// chart texel seed folds the frame. The rows with no mask owner keep their
+// id 42. The id 22 and id 42 digests of gate-heavily-lit, soft_shadow_test
+// and test_animated_weight_maps_mixed, and area-light-panel's id 22, follow
+// the BSP splitter breaking score ties on the canonical plane, never brush or
+// side order, which moved these fixtures' splits and the faces and charts cut
+// from them.
 fn expected_sections(name: &str) -> (&'static str, &'static str) {
     match name {
         "gate-heavily-lit" => (

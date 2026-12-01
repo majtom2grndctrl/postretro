@@ -31,6 +31,10 @@ pub(crate) use stage_records::{StageRecords, mark_listed_manifest};
 pub(crate) use buckets::{patch_bucket, probe_brick};
 #[cfg(test)]
 pub(crate) use locality::SampleKind;
+#[cfg(debug_assertions)]
+pub(crate) use record::PatchRays;
+#[cfg(test)]
+pub(crate) use record::ProbeSampleKey;
 #[cfg(test)]
 pub(crate) use record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord};
 #[cfg(test)]
@@ -38,5 +42,9 @@ pub(crate) use retrace::RetraceReason;
 #[cfg(test)]
 pub(crate) use session::manifest_identity;
 
+#[cfg(test)]
+mod ceiling_tests;
+#[cfg(test)]
+mod shape_tests;
 #[cfg(test)]
 mod tests;

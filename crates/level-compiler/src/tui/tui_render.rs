@@ -1,4 +1,6 @@
-//! Ratatui rendering of compiler steps, progress, logs, and controls.
+//! Ratatui layout and compositor for the compiler TUI; the logs, controls,
+//! bar and theme are delegated to `tui_logs`, `tui_controls`, `tui_bar` and
+//! `tui_theme`.
 //! See: `context/lib/build_pipeline.md`.
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};

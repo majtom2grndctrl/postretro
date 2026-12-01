@@ -120,7 +120,7 @@ mod tests {
     // Pinned values are what these helpers computed before they moved out of
     // the retired grouped SH module; they must not change, or every dependent
     // key (ids 27, 35, 47/48, chunk light lists) misses once. The geometry
-    // hash was recaptured when `GeometryResult` gained its face-id table.
+    // golden covers `face_ids`.
     #[test]
     fn moved_key_helpers_reproduce_their_pre_move_fingerprints() {
         let geometry = geometry();

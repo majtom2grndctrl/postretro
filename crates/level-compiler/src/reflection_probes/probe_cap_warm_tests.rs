@@ -2,7 +2,9 @@
 // production pipeline: the placement memo folds the cap, so a lowered cap misses and the
 // default hits again; an edit that changes which probes the cap keeps builds warm equal to
 // cold. The routine test runs on two water pools; the heavy one on glossy-reflections-test
-// with glossy reflections on.
+// with glossy reflections on. The heavy test is `#[ignore]`d and takes several minutes (eight
+// builds); run it on demand with
+// `cargo test -p postretro-level-compiler --bins -- --ignored glossy_map_brush_edit_and_lowered_cap`
 // See: context/lib/build_pipeline.md §Build Cache, §Compiler pipeline step 14
 
 use std::path::{Path, PathBuf};
@@ -189,7 +191,7 @@ fn with_step(text: &str) -> String {
 // then the step (a brush edit in front of a glossy wall), then the base and
 // the step under the lowered cap. Each warm build equals cold.
 #[test]
-#[ignore = "heavy: glossy-reflections-test in process, eight builds"]
+#[ignore = "heavy, several minutes; see the file header for the run command"]
 fn glossy_map_brush_edit_and_lowered_cap_build_warm_equal_to_cold() {
     let root = tempfile::tempdir().unwrap();
     let map = scratch_content(root.path(), "glossy-reflections-test");

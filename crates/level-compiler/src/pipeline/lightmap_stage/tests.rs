@@ -1746,4 +1746,6 @@ mod area_light_tests;
 
 mod warm_diff_tests;
 
+mod light_entry_tests;
+
 mod layer_memo_tests;

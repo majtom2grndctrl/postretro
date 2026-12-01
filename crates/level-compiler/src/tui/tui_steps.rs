@@ -189,6 +189,9 @@ pub(super) fn draw_steps(frame: &mut ratatui::Frame<'_>, area: Rect, state: &Tui
 /// the estimate. Rows keep their places as the readout thins, so the bar
 /// never jumps.
 const FOOTER_ROWS: u16 = 4;
+/// Rows of the step readout the footer's counts occupy; the readout pads to
+/// this so its height never changes. Distinct from `FOOTER_ROWS`, which also
+/// counts the bar and estimate rows.
 const READOUT_ROWS: usize = 2;
 
 /// The active step's footer at `width` cells.

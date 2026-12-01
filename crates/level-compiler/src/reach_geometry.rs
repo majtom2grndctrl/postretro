@@ -11,9 +11,9 @@
 
 use std::collections::HashSet;
 
-use bvh::aabb::{Aabb, Bounded};
+use bvh::aabb::{Aabb, Bounded, IntersectsAabb};
 use bvh::bounding_hierarchy::BHShape;
-use bvh::bvh::Bvh;
+use bvh::bvh::{Bvh, BvhNode};
 use glam::Vec3;
 use nalgebra::Point3;
 
@@ -229,9 +229,49 @@ impl ChangedTriangles {
         self.boxes.is_empty()
     }
 
-    /// Every changed triangle's padded box, as `(min, max)`.
+    /// Every changed triangle's padded box, as `(min, max)`. The capsule
+    /// test scans these and stops at the first box it passes. A tree walk
+    /// measured twice the scan's cost on a 436-triangle change: a node test
+    /// conservative for the capsule costs as much as a box test and passes
+    /// most nodes near the capsule.
     pub(crate) fn padded_boxes(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + '_ {
         self.boxes.iter().map(|b| (b.min, b.max))
+    }
+
+    /// Whether the tree offers `query` a changed triangle's padded box: the
+    /// same answer as `!bvh.traverse(query, ..).is_empty()`, from the same
+    /// box tests in the same order up to the first box reached, where it
+    /// returns, with no allocation. A root that is a leaf is tested by its
+    /// own box, as `Bvh::traverse` tests it.
+    fn offers(&self, query: &impl IntersectsAabb<f32, 3>) -> bool {
+        match self.bvh.nodes.first() {
+            None => false,
+            Some(&BvhNode::Leaf { shape_index, .. }) => {
+                query.intersects_aabb(&self.boxes[shape_index].aabb())
+            }
+            Some(BvhNode::Node { .. }) => self.offers_below(0, query),
+        }
+    }
+
+    /// [`Self::offers`] below node `node`, whose box the query entered:
+    /// each child whose box it enters, left before right as `Bvh::traverse`
+    /// walks them, down to the first leaf. Recursive, as `Bvh::traverse`
+    /// is, so no tree depth bounds it.
+    fn offers_below(&self, node: usize, query: &impl IntersectsAabb<f32, 3>) -> bool {
+        match self.bvh.nodes[node] {
+            BvhNode::Node {
+                ref child_l_aabb,
+                child_l_index,
+                ref child_r_aabb,
+                child_r_index,
+                ..
+            } => {
+                (query.intersects_aabb(child_l_aabb) && self.offers_below(child_l_index, query))
+                    || (query.intersects_aabb(child_r_aabb)
+                        && self.offers_below(child_r_index, query))
+            }
+            BvhNode::Leaf { .. } => true,
+        }
     }
 
     /// Whether the shadow segment `from → to`, as `segment_clear` and the
@@ -245,7 +285,7 @@ impl ChangedTriangles {
             return false;
         };
         let query = segment.ray().query(segment.max_distance());
-        !self.bvh.traverse(&query, &self.boxes).is_empty()
+        self.offers(&query)
     }
 
     /// Whether the whole-length segment `from → to`, as the footprint's
@@ -261,12 +301,12 @@ impl ChangedTriangles {
             return false;
         }
         let query = TraceRay::new(from, delta / length).query(length);
-        !self.bvh.traverse(&query, &self.boxes).is_empty()
+        self.offers(&query)
     }
 
     /// Whether a changed triangle's padded box overlaps the box `query`.
     pub(crate) fn meets_box(&self, query: &Aabb<f32, 3>) -> bool {
-        !self.boxes.is_empty() && !self.bvh.traverse(query, &self.boxes).is_empty()
+        !self.boxes.is_empty() && self.offers(query)
     }
 
     pub(crate) fn added(&self) -> usize {
@@ -292,7 +332,7 @@ impl ChangedTriangles {
             return false;
         }
         let query = TraceRay::new(origin, dir).query(bound);
-        !self.bvh.traverse(&query, &self.boxes).is_empty()
+        self.offers(&query)
     }
 }
 
@@ -321,3 +361,6 @@ impl BHShape<f32, 3> for PaddedBox {
         self.node_index
     }
 }
+
+#[cfg(test)]
+mod tests;

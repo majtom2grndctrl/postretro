@@ -40,6 +40,8 @@ The authoring surface for an enemy's death is the impact policy (`defineImpactEv
 
 **P5. Revive keeps identity.** Positive `set_health_absolute` clears the latch and credit; `impact_effects::resume_recovered_brain_presentation` requests the rest clip; no despawn occurs, so the `NetworkId` and mapping persist. **Verified, high** (network id by construction).
 
+**P5b. Where a revive lands.** `setHealth` without `afterMs` writes at once through `impact_effects::set_health_inner` → `set_health_absolute`; with `afterMs` it queues a `SetHealth` that `tick_deferred_effects` lands through `set_health_absolute`, then requests the rest clip if the body was depleted and recovered. `set_health_absolute` also serves player respawn and grants (E18), so a stateless-revive refusal belongs in the two impact-effect landings, not there. No other path raises a non-player's health: `grantHealth` addresses only `impact.source`, group damage refuses negative amounts. Whether a target is stateless is not knowable when a policy binds, because its tag filter matches by map tags. **Verified, high.**
+
 **P6. Replication of a body.** Enemies replicate Transform and mesh animation state; Health and Brain are host-only (`networking.md` §Presentation events vs. replicated state, §Connected-client spawn suppression). A client display copy carries a non-damageable hit volume. An unchanged body costs no bytes after ack (`net::replication` `ingest_tick`, wire-mirror equality), but every snapshot walks the replicable set, and a late joiner's backlog holds one `FullBaseline` per body under the 16 KiB join budget. **Verified, high.** A client cannot tell a corpse from a live enemy except by animation name. **Verified, medium-high.**
 
 **P7. Linear scans.** Ray queries are a linear scan of candidates (`entity_model.md` §9 non-goal: no spatial partitioning); `tick_corpses` scans every agent. Corpse count multiplies per-pellet and per-tick cost. **Verified, high.** Skinned draw cost of a held death pose: **not measured.**
@@ -83,7 +85,7 @@ All **verified, high** unless marked.
 | Spawner keys handed to spawns | `spawned_tags` is parsed from the raw KVP table (`entity_spawner::spawned_tags_from_entity`), stored on `SpawnerComponent` and stamped on every spawn (`spawner.rs`); the spawner's own `_tags` never pass | **verified, high** |
 | Per-instance descriptor overrides | `DescriptorMapOverride` covers light and emitter initial values only | `provenance.rs` — **verified, high**; not the right family |
 
-So `keep_corpse` sits on `AiEnemy` and `entity_spawner`, `SpawnerComponent` carries it beside `spawned_tags`, and every spawn is stamped with it. Nothing else needed the dropped `budget: false` state key: exemption is per character, not per state.
+So `keep_corpse` is offered on any placed entity with health — enemies, breakables, any body the budget could evict — through a new FGD base class `Damageable` that `AiEnemy` inherits and a mod's health-bearing classes extend (mod classes already inherit engine bases: "every concrete AI-enemy FGD class must inherit `AiEnemy`"), and directly on `entity_spawner`. `SpawnerComponent` carries it beside `spawned_tags`, and every spawn is stamped with it. Nothing else needed the dropped `budget: false` state key: exemption is per body, not per state.
 
 ## Corpse-hit default precedent
 
@@ -116,7 +118,7 @@ This brief's entry events replace the store relays for every death-gated row.
 | Commitment | Source | This brief |
 |---|---|---|
 | Zero HP is inert; the engine holds no death policy | `done/E16--impact-death-lifecycle`; `scripting.md` §10.4, §11 | Kept. States change only by authored verbs; the budget is accounting, not policy. |
-| Kill report fires off removal | `done/E16--impact-death-lifecycle` | Diverges: retimed to the corpse transition, so a corpse that stays counts. |
+| Kill report fires off removal; a revive never inflates kills | `done/E16--impact-death-lifecycle` | Diverges on timing, keeps the guarantee. `progress` counts at the corpse transition, so a corpse that stays counts. A stateless body counts at zero health, which E16 avoided because a zombie could then count per down; that is allowed here exactly because a stateless body can no longer revive (positive health writes on it are refused), so it has no second down to count. Down states, the only revivable bodies, never count. |
 | HP never changes a declared state; names select closed profiles | `done/E18--player-life-states`; `scripting.md` §12 | Extended to enemies. |
 | E16 put enemy downed/stagger in modder-owned per-entity state | `done/E18--player-life-states` | Diverges for down and dead: they become engine-known states so budget, hits and events can read them. Stagger stays per-entity state. |
 | A corpse's fate (despawn, gib, revive) is mod policy | `movement.md` §6 | Kept. |
@@ -128,7 +130,7 @@ This brief's entry events replace the store relays for every death-gated row.
 
 ## Rejected rivals
 
-- **R1 Fates derived from health and queued effects, plus a `down` fact.** Smaller surface (P1), but stages are engine-named and not events. The owner chose named states, which give authored stage names, reads and entry events in one shape shared with players.
+- **R1 Engine-named facts, no author stages** — the strongest rival (validate-plan): an engine `down` fact (a revive is queued), a `corpse` fact set by an effect such as `target.becomeCorpse()`, and a `becameCorpse` entry event. It covers revivable, corpse, gib, budget and kill counting with less surface. Named states win on three things it cannot give. One vocabulary: `inLifeState` already reads players (`source.inLifeState`, player events, `assist.target.inLifeState`), and one name table makes `"down"` one id for both. Author-defined stages: a mod can add `stunned`, `burning`, `storyDead` and attach reactions to entering each, where the rival fixes two engine stages and one event. The door: `drafts/E10--npc-response-to-downed-targets` reads a target's life state by name; with named NPC states those reads cover enemy targets with no new fact. Cost accepted: a declared table per enemy, softened by `defaultNpcLifeStates`.
 - **R2 Declarative descriptor `death` block** (`death: { linger, gibBelow, revive }`). Death keys on impact facts the policy already reads; a block duplicates the policy language with less reach.
 - **R3 Refuse new corpses past the budget** (particle precedent). The newest death is the one a player watches; evicting the oldest unseen pops out of view.
 - **R4 Per-tick condition events for NPCs** (`becomes(inLifeState(…))` as players have). Exact entries are known at write time; a condition per NPC per tick costs a horde and misses an entry and exit within one tick.
@@ -142,6 +144,7 @@ This brief's entry events replace the store relays for every death-gated row.
 - **Saves.** Entity serialization is a non-goal (`entity_model.md` §9). A future live-world save adds the state id per NPC and the budget order.
 - **Co-op presentation.** Removal presents at the render tick (`ready/coop--remote-presentation-timeline`); a client-visible NPC state (a downed marker) would add the state byte and tables to the wire, as players have.
 - **Gore and gibs.** Separate brief. It attaches its presentation to the drawn removal of a corpse entry.
+- **Finer hit keys.** `shots` covers hitscan, pellets and projectiles as one switch, and down states take no hit keys (validate-plan foreclosure). "A down body ignores splash" and "rockets pass a corpse, pellets stop" are not expressible. Accepted; a split key or a down-state hit key is additive later.
 - **Necromancer, group `setLifeState` on NPCs, revive by condition.** Named states give them a target; each waits for a consumer.
 - **Encounter waves.** Gate on entry events, and retire `progress` with live wave counts.
 - **Registry capacity** (P8): the budget keeps a long wave session's live slots bounded.

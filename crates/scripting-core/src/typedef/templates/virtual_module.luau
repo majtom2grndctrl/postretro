@@ -151,8 +151,6 @@ export type PostretroUiModule = {
   displayModeAction: (op: DisplayModeOperation) -> string,
   --- The reserved `onPress` action for one accessibility field. Toggles `cycle`; numeric fields `increase` or `decrease`.
   accessibilityAction: ((field: AccessibilityToggleField, op: "cycle") -> string) & ((field: AccessibilityNumericField, op: "increase" | "decrease") -> string),
-  --- Write a literal, fluent or runtime value at game-logic time. Fluent values (`byPlayer(on.player)` reads included) and runtime values may read known Number/Boolean slots, including readonly slots; unknown/nonprojectable inputs and readonly output targets reject.
-  updateState: <T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef) -> SystemReactionStep,
   appendText: (ref: Ref<string>, text: string) -> SystemReactionStep,
   backspaceText: (ref: Ref<string>) -> SystemReactionStep,
   clearText: (ref: Ref<string>) -> SystemReactionStep,
@@ -245,6 +243,8 @@ export type PostretroModule = {
   update: typeof(update),
   --- Gate impact effects with a Bool expression.
   when: typeof(when),
+  --- Write a literal, fluent or runtime value to a writable state ref at game-logic time. Fluent values (`byPlayer(on.player)` reads included) and runtime values may read known Number/Boolean slots, including readonly slots; unknown/nonprojectable inputs and readonly output targets reject.
+  updateState: typeof(updateState),
   --- The helper and target of an assist pair, for `assistable` expressions.
   assist: Assist,
   --- Pre-wrapped behavior-graph guard inputs for the fixed `@brain.*` namespace.

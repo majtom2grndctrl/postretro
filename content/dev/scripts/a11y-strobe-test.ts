@@ -23,6 +23,7 @@ import {
   fire,
   wait,
   getMapEntities,
+  updateState,
 } from "postretro";
 import {
   Tree,
@@ -30,7 +31,6 @@ import {
   defineUiTree,
   flashScreen,
   stateEquals,
-  updateState,
   type UiTreeRegistration,
 } from "postretro/ui";
 import { a11yStrobeStore } from "./a11y-strobe-store";

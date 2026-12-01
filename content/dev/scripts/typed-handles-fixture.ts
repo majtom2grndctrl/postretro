@@ -15,6 +15,7 @@ import {
   read,
   set,
   update,
+  updateState,
   type ComputedRef,
   type Ref,
   type StateValue,
@@ -34,7 +35,6 @@ import {
   getGameState,
   onStateCrossing,
   stateEquals,
-  updateState,
   type LocalizedText,
 } from "postretro/ui";
 

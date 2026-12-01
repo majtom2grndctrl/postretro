@@ -5,9 +5,9 @@
 // named — derived ids differ per runtime).
 // See: context/lib/scripting.md §12 (Player events)
 
-import { players, becomes, ceases, read, defineReaction, getGameState } from "postretro";
+import { players, becomes, ceases, read, defineReaction, getGameState, updateState } from "postretro";
 import type { PlayerEventParams } from "postretro";
-import { playSound, flashScreen, screenShake, vignette, updateState, onStateCrossing } from "postretro/ui";
+import { playSound, flashScreen, screenShake, vignette, onStateCrossing } from "postretro/ui";
 import { progression } from "./combat-lifecycle";
 import { shield } from "./defenses";
 import { leveling } from "./leveling";

@@ -44,7 +44,8 @@ A developer spike measured the cost and found a lever. Every recorded frame, the
 ### Scripting surface
 ```ts
 import { defineReaction } from "postretro";
-import { getGameState, stateEquals, updateState } from "postretro/ui";
+import { updateState } from "postretro";
+import { getGameState, stateEquals } from "postretro/ui";
 
 const options = getGameState().options;
 // options.animatedLightUpdate: Ref<"full" | "half">; writable, unreplicated.

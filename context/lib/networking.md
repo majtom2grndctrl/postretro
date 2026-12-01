@@ -236,7 +236,7 @@ Within a type the digest does reach, the recipe is a **denylist**: bind every fi
 
 Two values answering two questions. **Identity** says *which map* — the catalog id, falling back to a normalized content-root-relative path for an uncatalogued level. **The content digest** says *is the content the same*.
 
-The digest's membership rule is one line: **a deterministic input to client prediction belongs in the hash.** That rule is what put mover identity, path, motion, carry policy, and mover collision geometry in it, and what later added the static world collision the client builds its own trimesh from — the same fail-open recurring on a second surface, because movement prediction and client-authoritative hit declaration both run against that trimesh. Environment volumes joined by the same rule (`FINGERPRINT_EPOCH` 3): every record field — source entity, priority, gravity, push, fluid name, brush planes and bounds — in map order, since order breaks overlap ties. A push volume's `force` rides a sibling section the record recipe cannot see, so it is hashed explicitly after the records: only forces other than 1, each keyed by its record index. A map whose every force is 1 hashes as it did before `force` existed, with or without the section, so the epoch stays 3. The digest names three skips: fluid surface faces, which are presentation, the level default gravity, which the tuning payload sends, and the worldspawn `ai_wake_lead`, which only the host's AI tiers read. Fluid declarations stay out of the mod compatibility digest for the same reason. Teleporters joined by the same rule (`FINGERPRINT_EPOCH` 4): each record's source entity, mode, brush leaves, destination pose and, for seamless, landmark pose, in map order. They skip `arrival_sound`, which is presentation, `on_teleport`, which only the host dispatches, and `enabled_on_spawn`, since armed state replicates. Anything a client *simulates against* and the host cannot send is a candidate; presentation is not.
+The digest's membership rule is one line: **a deterministic input to client prediction belongs in the hash.** That rule is what put mover identity, path, motion, carry policy, and mover collision geometry in it, and what later added the static world collision the client builds its own trimesh from — the same fail-open recurring on a second surface, because movement prediction and client-authoritative hit declaration both run against that trimesh. Environment volumes joined by the same rule (`FINGERPRINT_EPOCH` 3): every record field — source entity, priority, gravity, push, fluid name, brush planes and bounds — in map order, since order breaks overlap ties. A push volume's `force` rides a sibling section the record recipe cannot see, so it is hashed explicitly after the records: only forces other than 1, each keyed by its record index. A map whose every force is 1 hashes as it did before `force` existed, with or without the section, so the epoch stays 3. The digest names three skips: fluid surface faces, which are presentation, the level default gravity, which the tuning payload sends, and the worldspawn `ai_wake_lead`, which only the host's AI tiers read. Fluid declarations stay out of the mod compatibility digest for the same reason. Decided, not yet built: worldspawn `corpse_budget` is a fourth skip, since only the host's corpse budget reads it. Teleporters joined by the same rule (`FINGERPRINT_EPOCH` 4): each record's source entity, mode, brush leaves, destination pose and, for seamless, landmark pose, in map order. They skip `arrival_sound`, which is presentation, `on_teleport`, which only the host dispatches, and `enabled_on_spawn`, since armed state replicates. Anything a client *simulates against* and the host cannot send is a candidate; presentation is not.
 
 They stay separate rather than folded together because same-map-different-content is a different diagnosis from wrong-map, and a player can act on the difference. Identity alone cannot discriminate: a catalog id is **mod-scoped**, so two mods may each declare the same id over different files. Admission closes that case, not identity.
 
@@ -358,12 +358,13 @@ A teleport-record mismatch — a post-replay generation, accumulated yaw or last
 
 **Joiner gate.** A client predicts nothing for its pawn until that pawn's first record merges. A record that arrives before the host tuning installs cannot merge, and an idle pawn's later records arrive only while its resolved command tick advances, so while tuning gives the pawn a movement component the client requests a full baseline (refresh reason 3, unmerged local pawn): once immediately, then paced by the 200 ms repair resend cadence, because a forced refresh bypasses the join baseline budget. The merged first record snaps the camera to the pawn's eye through a hold, with no cue, view turn or carry change. A command sampled before that merge carries a zero yaw stamp. Once predicting, the client reads each teleporter's installed armed state, seeded from `enabled_on_spawn`, until that teleporter's payload arrives; a mispredict reconciles like any other.
 
-Three distinct metadata validity gates apply:
+These metadata validity gates apply:
 
 - **Movement-authority metadata** (`local_player`, `last_processed_client_tick`): valid only on records carrying `PlayerMovementState`. No other record type may carry these fields.
 - **Active-weapon metadata** (`active_weapon_archetype`): valid only on records carrying `PlayerMovementState`. `None` means no weapon is equipped.
 - **Assist facts** (`has_assist_facts` and the pair table and received required ticks it gates): valid only on a `local_player` record, empty or zero when the pawn is unflagged, and never on a despawn. Each pair radius lies in [0, 16] and each required tick count is at most 3600. The pair table is strictly ascending by network id, so no pawn has two entries; an unsorted or duplicate table fails validation.
 - **Descriptor `entity_class`**: valid on any non-despawn entity record (`FullBaseline` or `Delta`) that carries at least one finite `Transform` payload — it no longer requires `PlayerMovementState`. On despawn records, `entity_class` (and all metadata) remains invalid.
+- **Rays-pass bit** (decided, not yet built): valid on any non-despawn entity record, and true only for a corpse whose state lets shots pass (§Combat authority). It changes only when a body enters or leaves such a state or a reload changes its rule, so an unchanged corpse sends no delta, and a late joiner's baseline carries it.
 
 Despawn records carry tombstone metadata only, never component payloads.
 
@@ -1096,6 +1097,15 @@ Entities never cut the host path short, so a direct hit the host's flight passes
 still detonates. The client selects only which point on the host's path counts. One
 authoritative blast still reaches every peer.
 
+Decided, not yet built: **corpses that pass shots.** The host
+resolves one bit per entity, true only for an NPC corpse whose life state lets shots pass
+(`entity_model.md` §7c, Life states and corpses), and carries it on the entity's
+replicated record. A client's cast passes those bodies, as a host ray does, and declares
+the enemy behind. The host refuses a record naming a body that passes shots when the
+record applies, with no damage or policy. A record naming an enemy behind a body that has
+just begun to stop shots lands, since validation checks no entity occlusion
+(§World-LOS-only validation). Splash needs no bit: the host picks splash receivers.
+
 ### `shot_id`: the security spine
 
 A `shot_id` binds a hit declaration to a specific host-authorized fire. The host mints and
@@ -1350,6 +1360,8 @@ Statuses advance `WIRE_VERSION` to 42, `SNAPSHOT_VERSION` to 26 and the tuning e
 Emissive volumes advance `WIRE_VERSION` to 43 and `SNAPSHOT_VERSION` to 27: component payloads gain the emissive presentation record (component kind 31: the written brightness, colour, brightness curve and its host start), and presentation bindings gain the emissive-volume kind 3, bound by emissive record index. Peers at 42 are refused at handshake.
 
 Decided, not yet built: the observer cue's tick, projectile and damaged-pawn fields (§Message family) advance `WIRE_VERSION` once and refuse a peer at the old version at handshake. `SNAPSHOT_VERSION` holds, since cues ride the Input channel and no snapshot record changes.
+
+Decided, not yet built: the entity record's rays-pass bit, appended after its existing metadata, advances `WIRE_VERSION`, and `SNAPSHOT_VERSION` with it, since the change lands on the snapshot record. A peer at the old version is refused at handshake.
 
 ## Current contract
 

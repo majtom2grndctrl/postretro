@@ -270,6 +270,42 @@ impl Built {
             .collect()
     }
 
+    /// A stage's `baked whole:` lines as the Build Summary prints them, from
+    /// the summary event's raw `baked_whole` rows (L3b): each reach the
+    /// stage baked whole past the dense-change threshold, with its share.
+    fn baked_whole_lines(&self, stage: &str) -> Vec<String> {
+        let row = self.summary()["cost_causes"]["stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["stage"] == stage)
+            .unwrap_or_else(|| panic!("{stage} has a cost row"));
+        row["baked_whole"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|whole| {
+                let (changed, total, percent) = (
+                    whole["changed"].as_u64().unwrap(),
+                    whole["total"].as_u64().unwrap(),
+                    whole["percent"].as_u64().unwrap(),
+                );
+                assert!(changed <= total && changed > 0, "{whole}");
+                let reason = match whole["unit"].as_str().unwrap() {
+                    "lightmap tiles" => {
+                        format!("changed set reaches {percent}% of its lightmap tiles")
+                    }
+                    "map" => format!("changed set {percent}% of the map"),
+                    unit => format!("changed set {percent}% of {unit}"),
+                };
+                format!(
+                    "    baked whole: {} ({reason}, past the dense-change threshold)",
+                    whole["name"].as_str().unwrap()
+                )
+            })
+            .collect()
+    }
+
     /// A stage's re-partition from the summary event: re-cut faces, re-cut
     /// brushes and their labels.
     fn recut(&self, stage: &str) -> (u64, u64, Vec<String>) {
@@ -437,7 +473,10 @@ fn a_no_op_reads_fully_cached_and_every_surface_agrees() {
 // BSP split through room A's walls: the crate's own planes tie on score in
 // room A's region, and the order-free splitter takes a horizontal one, so
 // each stage also names a re-partition (L3), its face count as the
-// telemetry carries it and only room A's unedited brushes.
+// telemetry carries it and only room A's unedited brushes. The re-cut
+// covers most of room A's light's reach, so it bakes whole past the
+// dense-change threshold and each stage names it with its share (L3b),
+// the Build Summary line matching the telemetry's raw row.
 #[test]
 fn a_crate_move_reads_mostly_cached_and_names_only_the_crate() {
     let cache = base_cache();
@@ -484,7 +523,13 @@ fn a_crate_move_reads_mostly_cached_and_names_only_the_crate() {
         let heading = format!("  {stage}: {} {noun}{rays} re-traced", si(*samples));
         let block = cost_block(&built.stdout, &heading);
         let (recut_faces, recut_brushes, recut_labels) = built.recut(stage);
-        let mut expected = vec![format!("    changed brush: {crate_label}")];
+        // The lift re-cuts most of the small room around its one light, so
+        // the light bakes whole past the dense-change threshold (L3b): the
+        // block names it with its share, and still the crate and the
+        // re-partition behind the cost.
+        let mut expected = built.baked_whole_lines(stage);
+        assert!(!expected.is_empty(), "{stage}: the lift is dense");
+        expected.push(format!("    changed brush: {crate_label}"));
         assert!(recut_faces > 0, "{stage}: the lift re-partitions room A");
         let plural =
             |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });

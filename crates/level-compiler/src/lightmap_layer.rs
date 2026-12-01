@@ -69,7 +69,7 @@ pub(crate) use shaft_cull::{EMITTER_SLACK, FRAME_NORM_LIMIT, FRAME_SKEW_LIMIT, S
 pub(crate) use shaft_cull::{SHAFT_TILE_TEXELS, ShaftCull};
 #[cfg(test)]
 pub(crate) use skip_stats::{ChartTally, ReachPhase, SkipStats};
-pub(crate) use texel_diff::{ChartBaseline, SegmentCapsule, start_reach};
+pub(crate) use texel_diff::{ChartBaseline, SegmentCapsule, flagged_tile_share, start_reach};
 
 /// Bump when the per-light layer payload format or the single-light bake math
 /// changes. Folded into every `"lightmap_layer"` cache key, so a bump

@@ -21,6 +21,10 @@ use crate::bvh_build::BvhPrimitive;
 use crate::geometry::{GeometryResult, StableFaceId, StableTriangleId};
 use crate::ray_traversal::{ShadowSegment, TraceRay, box_pad, pad_box};
 
+mod dense;
+
+pub(crate) use dense::{ChangedShare, DenseSignal, bakes_whole};
+
 /// Every triangle of `geometry` with its stable identity and its exact
 /// `f32` box, in index-buffer order.
 pub(crate) fn triangle_boxes(geometry: &GeometryResult) -> Vec<TriangleBox> {

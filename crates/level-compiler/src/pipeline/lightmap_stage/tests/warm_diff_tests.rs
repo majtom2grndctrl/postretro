@@ -509,7 +509,12 @@ fn a_far_light_hits_every_partition_and_a_near_light_retraces_only_the_named_tex
     let after = two_rooms(grown, &[far]);
 
     let dir = fresh_cache_dir("warm_diff_far_light");
-    let cache = StageCache::new(&dir).expect("create warm diff cache");
+    // The grown crate's changed set reaches 7 of room A's 9 tiles, past the
+    // dense-change threshold; pin the diff this test proves (the backstop
+    // has its own: `reach_geometry::dense::pipeline_tests`).
+    let cache = StageCache::new(&dir)
+        .expect("create warm diff cache")
+        .with_dense_change_threshold(1.0);
     let base = bake(&before, &lights, Some(&cache));
     cache.clear_test_accesses();
     let warm = bake(&after, &lights, Some(&cache));

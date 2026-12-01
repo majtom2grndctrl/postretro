@@ -2,7 +2,7 @@
 // diffs against, the directory this build files, and the per-light re-trace report.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -14,9 +14,9 @@ use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::light_is_dark;
 use crate::lightmap_layer::{
     DirectoryPartition, LayerKeyContext, LightDirectory, LightKeys, SharedAtlas,
-    directory_identity, light_identities,
+    directory_identity, flagged_tile_share, light_identities,
 };
-use crate::reach_geometry::{ChangedTriangles, extent};
+use crate::reach_geometry::{ChangedShare, ChangedTriangles, DenseSignal, bakes_whole, extent};
 use crate::texel_footprint::EmbeddedEmitters;
 
 /// Every key one bake reads, built once per stage with a cache.
@@ -96,6 +96,10 @@ pub(crate) fn stage_keys(
 /// directory it is, and where that build kept each chart.
 pub(super) struct LightBaseline {
     pub(super) changed: ChangedTriangles,
+    /// Set when the changed set passed the dense-change threshold: the
+    /// light bakes whole, as cold, and reads no chart of this baseline. The
+    /// changed set still names the brushes behind its cost.
+    pub(super) dense: Option<ChangedShare>,
     /// The baseline's partition entry key inputs.
     pub(super) partitions: Vec<[u8; 32]>,
     pub(super) chart_partition: HashMap<StableFaceId, u32>,
@@ -118,6 +122,11 @@ pub(super) struct LightEntry {
     /// Changed triangles in the baseline diff, for the report.
     pub(super) changed: AtomicU64,
     pub(super) diffed: AtomicBool,
+    /// The share of its kept charts' tiles the changed set reaches, once
+    /// its baseline resolved: the dense-change signal.
+    pub(super) tile_share: OnceLock<ChangedShare>,
+    /// Set when the light baked whole past the dense-change threshold.
+    pub(super) dense: OnceLock<ChangedShare>,
 }
 
 /// Every layer light's state for one stage.
@@ -136,7 +145,9 @@ impl LightEntries {
     /// nearest directory filed under its identity (before this build files
     /// its own), diff its reach geometry against the current one, and file
     /// this build's directory. `None` when no directory serves, or the
-    /// embedded-emitter flag flipped, which re-bakes the light whole.
+    /// embedded-emitter flag flipped, which re-bakes the light whole. A
+    /// changed set past the dense-change threshold resolves to a baseline
+    /// marked `dense`, which the walks never diff against.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn baseline(
         &self,
@@ -144,8 +155,10 @@ impl LightEntries {
         cache: &StageCache,
         keys: &StageKeys,
         entry: &StaticBakedEntry<'_>,
+        atlas: &SharedAtlas<'_>,
         primitives: &[BvhPrimitive],
         geometry: &GeometryResult,
+        control: &BakeControl,
     ) -> Option<Arc<LightBaseline>> {
         self.lights[light]
             .baseline
@@ -170,11 +183,41 @@ impl LightEntries {
                     extent(&found.reach).max(extent(&current)),
                 );
                 let state = &self.lights[light];
-                state.diffed.store(true, Ordering::Relaxed);
                 state.changed.store(
                     (changed.added() + changed.removed()) as u64,
                     Ordering::Relaxed,
                 );
+                // The dense-change signal, before any chart is diffed, over
+                // the charts the baseline holds: a new chart traces whole
+                // either way, so only a kept chart's diff can cost more than
+                // it saves. An empty change copies everything.
+                let flagged = if changed.is_empty() {
+                    ChangedShare::default()
+                } else {
+                    let kept: HashSet<StableFaceId> = found
+                        .partitions
+                        .iter()
+                        .flat_map(|partition| partition.charts.iter().copied())
+                        .collect();
+                    let charts = keys.lights[light]
+                        .partition_keys()
+                        .flat_map(|partition| &partition.charts)
+                        .filter(|&&face| kept.contains(&keys.context.chart_id(face)))
+                        .map(|&face| &atlas.charts[face as usize]);
+                    let _permit = control.governor().enter();
+                    flagged_tile_share(entry.light, charts, &changed)
+                };
+                let _ = state.tile_share.set(flagged);
+                if let Some(share) = bakes_whole(cache, DenseSignal::LightmapTiles, flagged) {
+                    let _ = state.dense.set(share);
+                    return Some(Arc::new(LightBaseline {
+                        changed,
+                        dense: Some(share),
+                        partitions: Vec::new(),
+                        chart_partition: HashMap::new(),
+                    }));
+                }
+                state.diffed.store(true, Ordering::Relaxed);
                 let mut chart_partition = HashMap::new();
                 for (index, partition) in found.partitions.iter().enumerate() {
                     for &id in &partition.charts {
@@ -183,6 +226,7 @@ impl LightEntries {
                 }
                 Some(Arc::new(LightBaseline {
                     changed,
+                    dense: None,
                     partitions: found.partitions.iter().map(|p| p.input).collect(),
                     chart_partition,
                 }))
@@ -225,13 +269,26 @@ impl LightEntries {
             }
         }
         let report = self.report(layer_lights);
+        for light in &report.lights {
+            if let Some(share) = light.dense {
+                log::info!(
+                    "[cache] lightmap_layer {}: baked whole, changed set reaches {}% of its tiles ({} of {}) past the dense-change threshold; traced {} texels",
+                    label(light.source_index),
+                    share.percent(),
+                    share.changed,
+                    share.reach,
+                    light.retraced,
+                );
+            }
+        }
         for light in report.lights.iter().filter(|light| light.diffed) {
             log::info!(
-                "[cache] lightmap_layer {}: re-traced {} of {} texels ({} changed triangles; {} partitions hit, {} copied, {} re-traced)",
+                "[cache] lightmap_layer {}: re-traced {} of {} texels ({} changed triangles reaching {}% of its tiles; {} partitions hit, {} copied, {} re-traced)",
                 label(light.source_index),
                 light.retraced,
                 light.retraced + light.copied,
                 light.changed_triangles,
+                light.tile_share.percent(),
                 light.hits,
                 light.copied_partitions,
                 light.walked_partitions,
@@ -260,6 +317,8 @@ impl LightEntries {
                 .map(|(state, entry)| LightLocality {
                     source_index: entry.source_index,
                     diffed: state.diffed.load(Ordering::Relaxed),
+                    dense: state.dense.get().copied(),
+                    tile_share: state.tile_share.get().copied().unwrap_or_default(),
                     changed_triangles: state.changed.load(Ordering::Relaxed),
                     retraced: state.retraced.load(Ordering::Relaxed),
                     copied: state.copied.load(Ordering::Relaxed),
@@ -317,6 +376,13 @@ pub(crate) struct LightLocality {
     pub(crate) source_index: usize,
     /// Whether a baseline directory served this light's misses.
     pub(crate) diffed: bool,
+    /// The share of the light's kept charts' shaft-cull tiles its changed
+    /// set reaches, when that passed the dense-change threshold: the light baked whole,
+    /// as cold, and every reached texel it walked counts re-traced.
+    pub(crate) dense: Option<ChangedShare>,
+    /// The dense-change signal of a light whose baseline resolved: its
+    /// kept charts' tiles the changed set reaches, of all of them.
+    pub(crate) tile_share: ChangedShare,
     pub(crate) changed_triangles: u64,
     pub(crate) retraced: u64,
     pub(crate) copied: u64,
@@ -330,8 +396,9 @@ pub(crate) struct LightLocality {
 pub(crate) struct LightmapLocality {
     pub(crate) lights: Vec<LightLocality>,
     /// Faces holding a changed triangle in the reach diff of a light that
-    /// re-traced texels, sorted, once each: the geometry that cost this
-    /// build its re-trace.
+    /// re-traced texels, diffed or baked whole past the dense-change
+    /// threshold, sorted, once each: the geometry that cost this build its
+    /// re-trace.
     pub(crate) changed_faces: Vec<StableFaceId>,
 }
 

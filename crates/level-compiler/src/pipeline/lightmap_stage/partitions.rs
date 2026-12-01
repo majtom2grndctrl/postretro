@@ -289,17 +289,22 @@ impl<'a> LayerPartitions<'a> {
         }
     }
 
-    /// The light's baseline, resolved on its first miss.
+    /// The light's baseline, resolved on its first miss; `None` when it
+    /// bakes whole, for want of one or past the dense-change threshold.
     fn light_baseline(&self, light: usize) -> Option<Arc<LightBaseline>> {
         let (cache, keys) = self.reads_cache()?;
-        self.entries.baseline(
-            light,
-            cache,
-            keys,
-            self.layer_lights[light],
-            self.primitives,
-            self.geometry,
-        )
+        self.entries
+            .baseline(
+                light,
+                cache,
+                keys,
+                self.layer_lights[light],
+                self.shared,
+                self.primitives,
+                self.geometry,
+                self.control,
+            )
+            .filter(|baseline| baseline.dense.is_none())
     }
 
     /// Take the item's charts from its light's baseline: each chart the

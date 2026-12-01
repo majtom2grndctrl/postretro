@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use super::lightmap_stage::LightmapLocality;
 use crate::geometry::{GeometryResult, StableFaceId};
 use crate::light_namespaces::StaticBakedLights;
-use crate::reach_geometry::stable_face_id;
-use crate::reporter::StageCost;
+use crate::reach_geometry::{ChangedShare, stable_face_id};
+use crate::reporter::{BakedWhole, StageCost};
 use crate::surface_radiance::{
     LayerOutcome, PatchDirectLocality, RayRecordLocality, RecordOutcome, WholeReason,
 };
@@ -97,6 +97,18 @@ impl CostNames<'_> {
     }
 }
 
+/// A reach baked whole past the dense-change threshold, as the Build
+/// Summary names it.
+fn baked_whole(name: String, unit: &'static str, share: ChangedShare) -> BakedWhole {
+    BakedWhole {
+        name,
+        unit,
+        changed: share.changed,
+        total: share.reach,
+        percent: share.percent(),
+    }
+}
+
 fn sorted_union(
     sets: impl IntoIterator<Item = impl IntoIterator<Item = StableFaceId>>,
 ) -> Vec<StableFaceId> {
@@ -107,10 +119,11 @@ fn sorted_union(
 }
 
 /// The lightmap's cost: texels re-traced; each light that re-traced with no
-/// baseline of its own (moved, added, or flipped embedded), and each source
-/// brush whose changed geometry a diffed light re-traced across. `None` when
-/// no light found anything of an earlier build: a cold cache explains the
-/// whole bake, so nothing is named.
+/// baseline of its own (moved, added, or flipped embedded), each light baked
+/// whole past the dense-change threshold, and each source brush whose
+/// changed geometry a diffed or densely changed light re-traced across.
+/// `None` when no light found anything of an earlier build: a cold cache
+/// explains the whole bake, so nothing is named.
 pub(super) fn lightmap_cost(
     locality: &LightmapLocality,
     names: &CostNames<'_>,
@@ -118,15 +131,24 @@ pub(super) fn lightmap_cost(
     let knew_map = locality
         .lights
         .iter()
-        .any(|light| light.diffed || light.hits > 0 || light.copied > 0);
+        .any(|light| light.diffed || light.dense.is_some() || light.hits > 0 || light.copied > 0);
     if !knew_map {
         return None;
     }
     let lights = locality
         .lights
         .iter()
-        .filter(|light| light.retraced > 0 && !light.diffed)
+        .filter(|light| light.retraced > 0 && !light.diffed && light.dense.is_none())
         .map(|light| names.light(light.source_index))
+        .collect();
+    let whole = locality
+        .lights
+        .iter()
+        .filter_map(|light| {
+            light
+                .dense
+                .map(|share| baked_whole(names.light(light.source_index), "lightmap tiles", share))
+        })
         .collect();
     let causes = names.brushes(&locality.changed_faces);
     Some(StageCost {
@@ -139,6 +161,7 @@ pub(super) fn lightmap_cost(
         recut_brush_labels: causes.recut_brushes,
         samples: locality.retraced(),
         rays: None,
+        baked_whole: whole,
     })
 }
 
@@ -159,10 +182,14 @@ pub(super) fn sh_cost(
         RecordOutcome::Recorded { baseline: true, .. }
     );
     let knew_map = recorded_baseline
-        || patch_direct
-            .layers
-            .iter()
-            .any(|layer| matches!(layer.outcome, LayerOutcome::Hit | LayerOutcome::Diffed));
+        || patch_direct.layers.iter().any(|layer| {
+            matches!(
+                layer.outcome,
+                LayerOutcome::Hit
+                    | LayerOutcome::Diffed
+                    | LayerOutcome::Whole(WholeReason::Dense(_))
+            )
+        });
     if !knew_map {
         return None;
     }
@@ -180,6 +207,19 @@ pub(super) fn sh_cost(
         .filter_map(|layer| entries.get(layer.static_light))
         .map(|entry| names.light(entry.source_index))
         .collect();
+    let mut whole: Vec<BakedWhole> = patch_direct
+        .layers
+        .iter()
+        .filter_map(|layer| match layer.outcome {
+            LayerOutcome::Whole(WholeReason::Dense(share)) => entries
+                .get(layer.static_light)
+                .map(|entry| baked_whole(names.light(entry.source_index), "reach", share)),
+            _ => None,
+        })
+        .collect();
+    if let Some(share) = ray_records.dense {
+        whole.push(baked_whole("SH ray records".to_owned(), "map", share));
+    }
     let faces = sorted_union(
         patch_direct
             .layers
@@ -200,5 +240,6 @@ pub(super) fn sh_cost(
             + ray_records.patch.retraced_samples
             + ray_records.probe.retraced_samples,
         rays: Some(ray_records.retrace_set()),
+        baked_whole: whole,
     })
 }

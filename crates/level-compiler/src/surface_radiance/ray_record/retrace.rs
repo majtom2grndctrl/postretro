@@ -30,23 +30,29 @@ pub(crate) enum RetraceReason {
     Evicted,
     /// Its chunk was missing, torn, or disagreed with its reference.
     ChunkLost,
+    /// The edit's changed set passed the dense-change threshold, so the
+    /// build traced every ray whole, as cold, rather than judge records.
+    DenseChange,
 }
 
 impl RetraceReason {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::NewSample,
         Self::ValidityChanged,
         Self::Crossing,
         Self::Unrecorded,
         Self::Evicted,
         Self::ChunkLost,
+        Self::DenseChange,
     ];
 
-    /// Whether the ray belongs to the edit's re-trace set.
+    /// Whether the ray belongs to the edit's re-trace set: the work the
+    /// edit itself cost. A dense edit's whole trace is its cost, so its
+    /// rays read whole there.
     pub(crate) fn in_retrace_set(self) -> bool {
         matches!(
             self,
-            Self::NewSample | Self::ValidityChanged | Self::Crossing
+            Self::NewSample | Self::ValidityChanged | Self::Crossing | Self::DenseChange
         )
     }
 
@@ -58,6 +64,7 @@ impl RetraceReason {
             Self::Unrecorded => "no baseline record",
             Self::Evicted => "evicted chunks",
             Self::ChunkLost => "missing or corrupt chunks",
+            Self::DenseChange => "the dense-change threshold",
         }
     }
 }

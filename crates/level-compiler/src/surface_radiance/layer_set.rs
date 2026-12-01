@@ -19,7 +19,7 @@ use super::reach::PatchReachIndex;
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, EntryIdentity, StageCache};
 use crate::map_data::MapLight;
-use crate::reach_geometry::{ChangedTriangles, extent};
+use crate::reach_geometry::{ChangedShare, ChangedTriangles, DenseSignal, bakes_whole, extent};
 use crate::sh_bake::RaytracingCtx;
 use crate::texel_footprint::EmbeddedEmitters;
 
@@ -419,6 +419,19 @@ fn shade_missed(
             extent(&found.triangles).max(extent(&reach.triangles)),
         )
     });
+    // Past the dense-change threshold the layer shades whole, as cold; its
+    // changed set still names the brushes behind the cost.
+    let dense = baseline
+        .as_ref()
+        .zip(changed.as_ref())
+        .and_then(|(found, changed)| {
+            bakes_whole(
+                cache.cache,
+                DenseSignal::PatchLayerReach,
+                ChangedShare::of(changed, found.triangles.len()),
+            )
+        });
+    let reason = reason.or(dense.map(WholeReason::Dense));
     #[cfg(test)]
     let _changed_held = baseline
         .as_ref()
@@ -435,6 +448,7 @@ fn shade_missed(
     let diff = baseline
         .as_ref()
         .zip(changed.as_ref())
+        .filter(|_| dense.is_none())
         .map(|(layer, changed)| LayerBaseline { layer, changed });
     let (layer, counts) = shade_layer(
         ctx,
@@ -455,13 +469,13 @@ fn shade_missed(
         new_patches: counts.new_patches,
         retraced_samples: counts.retraced_samples,
         copied_samples: counts.copied_samples,
-        changed_triangles: diff.as_ref().map_or(0, |diff| {
-            (diff.changed.added() + diff.changed.removed()) as u64
-        }),
-        changed_faces: diff
+        changed_triangles: changed
+            .as_ref()
+            .map_or(0, |changed| (changed.added() + changed.removed()) as u64),
+        changed_faces: changed
             .as_ref()
             .filter(|_| counts.retraced_samples > 0)
-            .map_or_else(Vec::new, |diff| diff.changed.added_faces().to_vec()),
+            .map_or_else(Vec::new, |changed| changed.added_faces().to_vec()),
         #[cfg(test)]
         retraced: counts.retraced,
     };

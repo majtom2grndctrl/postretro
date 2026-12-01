@@ -12,7 +12,7 @@ use crate::lightmap_bake::{
     light_texel_reached,
 };
 use crate::map_data::{LightType, MapLight};
-use crate::reach_geometry::ChangedTriangles;
+use crate::reach_geometry::{ChangedShare, ChangedTriangles};
 use crate::texel_footprint::{SegmentKind, TexelFrame, TexelSampler, TexelSite};
 
 /// A chart's baseline in a warm diff: the records an earlier build stored
@@ -202,6 +202,61 @@ pub(crate) fn texel_crosses(
     crosses
 }
 
+/// The capsule around every segment the texels of `chart` from `(tx0, ty0)`
+/// to `(tx1, ty1)` can trace toward `light`: the diff's tile test.
+fn tile_capsule(
+    light: &MapLight,
+    chart: &Chart,
+    frame: &TexelFrame,
+    (tx0, ty0): (i32, i32),
+    (tx1, ty1): (i32, i32),
+) -> SegmentCapsule {
+    let corners = [(tx0, ty0), (tx1, ty0), (tx0, ty1), (tx1, ty1)]
+        .map(|(tx, ty)| chart_texel_world_position(chart, tx, ty).as_dvec3());
+    let centre = corners.iter().copied().sum::<DVec3>() * 0.25;
+    let spread = corners
+        .iter()
+        .map(|corner| corner.distance(centre))
+        .fold(0.0, f64::max);
+    SegmentCapsule::new(light, centre, spread + start_reach(frame, centre.as_vec3()))
+}
+
+/// The dense-change signal of a lightmap light: of the shaft-cull tiles of
+/// `charts` (its kept charts), those whose tile capsule may meet a changed
+/// triangle, as the warm diff's own first test finds them. The diff tests every texel of
+/// such a tile segment by segment, so this share predicts its cost before
+/// it runs. Reads only the charts, the light and the changed set: the same
+/// inputs give the same share.
+pub(crate) fn flagged_tile_share<'c>(
+    light: &MapLight,
+    charts: impl IntoIterator<Item = &'c Chart>,
+    changed: &ChangedTriangles,
+) -> ChangedShare {
+    let edge = SHAFT_TILE_TEXELS;
+    let mut share = ChangedShare::default();
+    for chart in charts {
+        let (width, height) = chart_interior_dims(chart);
+        if width <= 0 || height <= 0 {
+            continue;
+        }
+        let frame = TexelFrame::for_chart(chart);
+        for tile_y in 0..(height + edge - 1) / edge {
+            for tile_x in 0..(width + edge - 1) / edge {
+                let (tx0, ty0) = (tile_x * edge, tile_y * edge);
+                let last = (
+                    ((tile_x + 1) * edge).min(width) - 1,
+                    ((tile_y + 1) * edge).min(height) - 1,
+                );
+                share.reach += 1;
+                if tile_capsule(light, chart, &frame, (tx0, ty0), last).may_meet_any(changed) {
+                    share.changed += 1;
+                }
+            }
+        }
+    }
+    share
+}
+
 /// Mark every reached texel of `chart` one of whose segments can meet a
 /// changed triangle. Tiles and then texels whose capsule misses every
 /// changed box skip the per-segment test.
@@ -222,15 +277,7 @@ pub(super) fn mark_crossing_texels(
                 ((tile_x + 1) * edge).min(width) - 1,
                 ((tile_y + 1) * edge).min(height) - 1,
             );
-            let corners = [(tx0, ty0), (tx1, ty0), (tx0, ty1), (tx1, ty1)]
-                .map(|(tx, ty)| chart_texel_world_position(chart, tx, ty).as_dvec3());
-            let centre = corners.iter().copied().sum::<DVec3>() * 0.25;
-            let spread = corners
-                .iter()
-                .map(|corner| corner.distance(centre))
-                .fold(0.0, f64::max);
-            let tile_capsule =
-                SegmentCapsule::new(light, centre, spread + start_reach(frame, centre.as_vec3()));
+            let tile_capsule = tile_capsule(light, chart, frame, (tx0, ty0), (tx1, ty1));
             if !tile_capsule.may_meet_any(changed) {
                 continue;
             }

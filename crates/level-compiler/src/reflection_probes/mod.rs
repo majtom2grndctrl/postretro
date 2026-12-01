@@ -190,7 +190,9 @@ const STAGE_ID: &str = "reflection_probes";
 /// mip count (1), and a world binding list. Glossy placement added no
 /// version: the key gained the gate, each probe's world faces and its
 /// transparent faces, so no earlier entry can hit.
-const STAGE_VERSION: u32 = 16;
+/// 17: capture exclusion crosses every excluded hull tied at a skipped hit
+/// within τ, not only the one the tracer's triangle-order tie names.
+const STAGE_VERSION: u32 = 17;
 
 /// What the stage reads. Everything here enters its cache key.
 pub(crate) struct ReflectionProbeInputs<'a> {

@@ -45,7 +45,7 @@ function setupLevel(_ctx)
   -- rouse the closet, and resupply every seat-bound player. Stepping off the
   -- plate during the hold cancels the rest.
   local reveal = Postretro.defineReaction("closet.timedReveal", {
-    UI.updateState(closetStore.alarm, 1), -- a system step: the replicated alarm write
+    Postretro.updateState(closetStore.alarm, 1), -- a system step: the replicated alarm write
     Postretro.wait(800, { interruptible = true }),
     map(door, function(m) return m:start() end),
     map(closets, function(s) return s:fire() end),

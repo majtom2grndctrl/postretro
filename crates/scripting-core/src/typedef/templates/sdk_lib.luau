@@ -1504,17 +1504,6 @@ declare function setSentiment(from: string, to: string, value: number): SystemRe
 --- deltas bond it. Unknown faction names warn and no-op.
 declare function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep
 
---- System reaction (M13 Goal F): write a literal, fluent or runtime value
---- at the game-logic stage. Literals use the normal readonly-gated coercion and
---- range path. A fluent value (`read(...)` and its operators,
---- `byPlayer(on.player)` reads in a player-event reaction included) or a raw
---- runtime value binds once at level install. Known Number and Boolean
---- slots, including readonly slots, project as inputs. The output target must
---- be writable; unknown or nonprojectable inputs and readonly targets reject
---- the IR before the reaction can fire. Pure:
---- returns a `SystemReactionStep`, no FFI.
-declare function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep
-
 --- System reaction (M13 Text Entry): append `text` to the current string
 --- value of the writable String slot `slot` at the game-logic stage. Readonly-
 --- gated through the same writable-slot gate as `setState` -- a readonly slot
@@ -1799,6 +1788,17 @@ declare function set(ref: Ref<number> | OwnerAddressedRef<number>, value: Number
 declare function update(ref: Ref<number> | OwnerAddressedRef<number>, build: (cur: NumberRef) -> NumberValue): Effect
 --- Build a deferred impact-effect group guarded by a Bool expression.
 declare function when(cond: BoolRef, effects: {Effect}): GatedEffect
+--- System reaction: write a literal, fluent or runtime value to a writable
+--- state ref at the game-logic stage. Literals use the normal readonly-gated
+--- coercion and range path. A fluent value (`read(...)` and its operators,
+--- `byPlayer(on.player)` reads in a player-event reaction included) or a raw
+--- runtime value binds once at level install. Known Number and Boolean
+--- slots, including readonly slots, project as inputs. The output target must
+--- be writable; unknown or nonprojectable inputs and readonly targets reject
+--- the IR before the reaction can fire. A `byPlayer` ref errors: write a
+--- per-owner slot with `on.player:addSlot`. Pure: returns a
+--- `SystemReactionStep`, no FFI.
+declare function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep
 --- One side of an assist pair expression, evaluated on the host for each
 --- helper and target.
 export type AssistSide = {

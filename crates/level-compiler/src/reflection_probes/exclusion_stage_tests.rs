@@ -659,7 +659,14 @@ fn an_override_only_edit_misses_only_the_capture_stage() {
         accesses.len() > 1,
         "earlier stages are cached: {accesses:?}"
     );
-    for (stage, access) in accesses.iter().filter(|(stage, _)| *stage != STAGE_ID) {
+    // The Build Summary's brush record (`brush_sources`) is no bake: it
+    // follows each brush's owning entity's keys, the override among them, so
+    // it files a new record here by design.
+    let brush_record = "brush_sources";
+    for (stage, access) in accesses
+        .iter()
+        .filter(|(stage, _)| *stage != STAGE_ID && *stage != brush_record)
+    {
         assert_eq!(access.read_hits, access.read_attempts, "{stage} hits");
         assert_eq!(access.writes, 0, "{stage} re-bakes nothing");
     }

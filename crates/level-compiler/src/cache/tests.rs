@@ -275,14 +275,9 @@ fn cache_uses_a_u64_payload_length_and_rejects_legacy_entries() {
     assert!(cache.get(&key).is_none());
 
     cache.put(&key, b"payload");
-    let encoded = fs::read(&path).expect("read v2 entry");
-    assert_eq!(&encoded[..ENTRY_MAGIC.len()], ENTRY_MAGIC);
-    let length_start = ENTRY_MAGIC.len();
-    let length_end = length_start + LENGTH_PREFIX_BYTES;
-    assert_eq!(
-        u64::from_le_bytes(encoded[length_start..length_end].try_into().unwrap()),
-        7
-    );
+    let encoded = fs::read(&path).expect("read v3 entry");
+    assert_eq!(&encoded[..4], b"PRC3", "a small payload is stored raw");
+    assert_eq!(u64::from_le_bytes(encoded[4..12].try_into().unwrap()), 7);
     assert_eq!(cache.get(&key), Some(b"payload".to_vec()));
 
     let _ = fs::remove_dir_all(&dir);

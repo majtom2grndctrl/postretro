@@ -12,12 +12,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod entry;
+mod entry_file;
 mod identity;
 mod prune;
 mod ray_records;
 mod records;
 mod use_set;
 
+use entry_file::HEADER_BYTES;
+#[cfg(test)]
+#[allow(unused_imports)] // Consumed by binary-only tests, not the library test target.
+pub(crate) use entry_file::decode_entry_file_for_test;
 pub use identity::{Baseline, EntryIdentity};
 pub use ray_records::{
     ChunkRead, ChunkRef, RAY_RECORD_BYTES, RayEvictionCost, RayRecordCeiling, RayRecordChunk,
@@ -25,7 +30,7 @@ pub use ray_records::{
 };
 use records::{Journal, SparedSet};
 
-/// Default size budget for the on-disk stage cache, in bytes (2 GiB). The
+/// Default size budget for the on-disk stage cache, in bytes (4 GiB). The
 /// start-of-build prune spares every live map's use record (the entries its
 /// last successful build read or wrote, plus every entry later builds of it
 /// read or wrote) and evicts everything else, oldest first, down to this
@@ -33,20 +38,15 @@ use records::{Journal, SparedSet};
 /// reclaims orphaned generations on its own, so this bound is what stops the
 /// cache from growing without limit; the cache can still exceed it by the
 /// spared set.
-pub const DEFAULT_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+///
+/// Sized to hold, with 25% headroom, the on-disk spared sets of every regular
+/// `content/dev` map plus stress-warren-crates, and stress-warren-crates' SH
+/// ray records priced at 4 B per ray: 1.32 + 0.51 + 0.92 = 2.75 GiB measured
+/// with coded entries (local-edit-warm-builds Task 5).
+pub const DEFAULT_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
-/// Cache-entry format marker. Entries without this marker predate the 64-bit
-/// payload length and are treated as cache misses.
-const ENTRY_MAGIC: [u8; 4] = *b"PRC2";
-/// Length-of-payload prefix (u64 little endian) preceding the integrity hash.
-const LENGTH_PREFIX_BYTES: usize = 8;
 /// blake3 digest length.
 const HASH_BYTES: usize = 32;
-/// Combined header size in front of the payload on disk.
-const HEADER_BYTES: usize = ENTRY_MAGIC.len() + LENGTH_PREFIX_BYTES + HASH_BYTES;
-/// Write buffer for streamed entries, so a payload streamed in small pieces
-/// reaches the file in few writes.
-const STREAM_BUFFER_BYTES: usize = 64 * 1024;
 /// Age past which the prune deletes a `*.tmp` stage file. A live build's
 /// in-flight stage is seconds old (or minutes for a very large streamed
 /// entry), so a day-old stage can only be debris from a killed build; younger
@@ -310,6 +310,8 @@ fn hex_encode(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod baseline_tests;
+#[cfg(test)]
+mod entry_file_tests;
 #[cfg(test)]
 mod sweep_order_tests;
 #[cfg(test)]

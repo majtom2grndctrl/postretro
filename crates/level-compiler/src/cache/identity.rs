@@ -21,8 +21,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::entry::{publish_file, read_entry_file};
-use super::{CacheKey, HASH_BYTES, HEADER_BYTES, StageCache, hex_encode};
+use super::entry_file::{entry_file_raw_len, publish_file, read_entry_file};
+use super::{CacheKey, HASH_BYTES, StageCache, hex_encode};
 
 /// Directory of baseline index files, one per identity.
 pub(super) const BASELINES_DIR: &str = "baselines";
@@ -175,9 +175,7 @@ impl StageCache {
         let index = self.index_path(identity);
         for digest in newest_first(&read_index(&index)) {
             let path = self.dir.join(hex_encode(&digest));
-            let too_large = fs::metadata(&path).is_ok_and(|metadata| {
-                metadata.len().saturating_sub(HEADER_BYTES as u64) > max_payload
-            });
+            let too_large = entry_file_raw_len(&path).is_some_and(|raw| raw > max_payload);
             if too_large {
                 log::info!(
                     "[cache] baseline {} for {} exceeds its priced {max_payload} bytes; trying an older one",

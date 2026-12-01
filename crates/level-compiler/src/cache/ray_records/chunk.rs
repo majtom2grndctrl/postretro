@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use postretro_level_format::coded_plane::{BlockCodec, decode_plane_from, encode_plane};
 
-use super::super::entry::{publish_file, read_entry_file, write_entry_file};
+use super::super::entry_file::{EntryCodec, publish_file, read_entry_file, write_entry_file_as};
 use super::super::{HASH_BYTES, HEADER_BYTES, StageCache, hex_encode};
 use super::RAY_RECORDS_DIR;
 
@@ -267,7 +267,10 @@ impl StageCache {
             return None;
         }
         let path = dir.join(hex_encode(&digest));
-        if !publish_file(&path, |tmp| write_entry_file(tmp, &payload)) {
+        // Already zstd-coded per chunk: stored raw, never coded twice.
+        if !publish_file(&path, |tmp| {
+            write_entry_file_as(tmp, EntryCodec::Raw, &payload).map(drop)
+        }) {
             return None;
         }
         #[cfg(test)]

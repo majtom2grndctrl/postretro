@@ -16,7 +16,9 @@ use std::path::Path;
 use std::process::Output;
 
 use mover_cache_support::{assert_logged, box_brush, light, mover_with, waypoint};
-use prl_build_support::{BuildDir, REACH_VERIFY_ENV, copy_dir, link_dev_textures, prl_build};
+use prl_build_support::{
+    BuildDir, REACH_VERIFY_ENV, cache_entry_payload, copy_dir, link_dev_textures, prl_build,
+};
 
 /// Room B's offset along x from room A, in map units.
 const ROOM_B: i32 = 1024;
@@ -251,8 +253,6 @@ fn a_brush_and_side_reorder_hits_every_pose_memo() {
 /// Delete id 34's volume entry from `cache`: the one entry whose payload is
 /// a length-prefixed id-34 section, `SH_VOLUME_VERSION` first.
 fn forget_volume(cache: &Path) {
-    // Format marker, length and blake3 digest ahead of every payload.
-    const HEADER: usize = 4 + 8 + 32;
     let version = postretro_level_format::sh_volume::SH_VOLUME_VERSION.to_le_bytes();
     let volumes: Vec<_> = std::fs::read_dir(cache)
         .expect("list cache")
@@ -260,7 +260,7 @@ fn forget_volume(cache: &Path) {
         .filter(|path| path.is_file())
         .filter(|path| {
             let bytes = std::fs::read(path).expect("read cache entry");
-            let Some(payload) = bytes.get(HEADER..) else {
+            let Some(payload) = cache_entry_payload(&bytes) else {
                 return false;
             };
             let section = payload

@@ -61,7 +61,7 @@ fn digest(bytes: &[u8]) -> String {
 fn entries(dir: &std::path::Path) -> Vec<Vec<u8>> {
     std::fs::read_dir(dir)
         .unwrap()
-        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .filter_map(|entry| crate::cache::decode_entry_file_for_test(&entry.unwrap().path()))
         .collect()
 }
 
@@ -179,13 +179,13 @@ fn layer_budget_sections_match_pre_change_cold_and_warm() {
     let id22 = out.lightmap.section.to_bytes();
     let section = out.shadowmask.unwrap();
     let id42 = section.to_bytes();
-    // The cache's PRC2 header is 44 bytes, followed by the report prefix.
+    // The decoded memo payload is the report prefix, then the section.
     let memo = entries(&dir)
         .into_iter()
         .find(|entry| entry.ends_with(&id42))
         .unwrap();
     let prefix_len = memo.len() - id42.len() - 1;
-    let report = &memo[44..prefix_len];
+    let report = &memo[..prefix_len];
     println!(
         "BASELINE four-layer-cut layers=4 id22={} id42={} owners={:?} report={:?} report_digest={}",
         digest(&id22),

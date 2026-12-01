@@ -35,6 +35,41 @@ pub struct StageCost {
     /// Rays re-traced, for a stage that counts them (the SH ray records'
     /// re-trace set); `None` where the stage counts samples alone.
     pub rays: Option<u64>,
+    /// Reaches the stage baked whole, as cold, because the edit's changed
+    /// set passed the dense-change threshold: lights in the order the stage
+    /// resolved them, then the SH ray records.
+    pub baked_whole: Vec<BakedWhole>,
+}
+
+/// One reach a stage baked whole rather than diff: diffing it would cost
+/// more than the tracing it saves.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct BakedWhole {
+    /// The light's label, or `SH ray records` for the build's SH rays.
+    pub name: String,
+    /// What the share counts: `lightmap tiles` (a lightmap light's tiles
+    /// its changed set reaches), `reach` (an SH layer's reach triangles) or
+    /// `map` (the map's triangles, for the ray records).
+    pub unit: &'static str,
+    /// The changed units, and every unit counted.
+    pub changed: u64,
+    pub total: u64,
+    /// Their share in whole percent, rounded, never 0 for a change.
+    pub percent: u64,
+}
+
+impl BakedWhole {
+    /// Why it baked whole, as the Build Summary reads it.
+    fn reason(&self) -> String {
+        match self.unit {
+            "lightmap tiles" => format!(
+                "changed set reaches {}% of its lightmap tiles",
+                self.percent
+            ),
+            "map" => format!("changed set {}% of the map", self.percent),
+            unit => format!("changed set {}% of {unit}", self.percent),
+        }
+    }
 }
 
 /// The build's cost causes: one entry per re-tracing stage that re-traced
@@ -81,6 +116,13 @@ impl CostCauses {
             ));
             for light in &cost.lights {
                 lines.push(format!("    changed light: {light}"));
+            }
+            for whole in &cost.baked_whole {
+                lines.push(format!(
+                    "    baked whole: {} ({}, past the dense-change threshold)",
+                    whole.name,
+                    whole.reason(),
+                ));
             }
             for brush in &cost.brushes {
                 lines.push(format!("    changed brush: {brush}"));
@@ -145,10 +187,12 @@ mod tests {
         assert!(causes.stages.is_empty());
     }
 
-    // S8 and L3: each stage's block counts its re-traced work in SI, the
-    // lightmap in texels, and names each changed light and brush under it;
-    // faces re-cut in unedited brushes read as a re-partition, naming up to
-    // five of those brushes and counting the rest.
+    // S8, L3 and L3b: each stage's block counts its re-traced work in SI,
+    // the lightmap in texels, and names each changed light and brush under
+    // it, and each reach baked whole past the dense-change threshold with
+    // its changed share; faces re-cut in unedited brushes read as a
+    // re-partition, naming up to five of those brushes and counting the
+    // rest.
     #[test]
     fn the_lines_name_each_cause_under_its_stage() {
         let mut causes = CostCauses::default();
@@ -162,6 +206,13 @@ mod tests {
             recut_brush_labels: vec!["entity 0 'worldspawn' brush 2".to_owned()],
             samples: 1_048,
             rays: None,
+            baked_whole: vec![BakedWhole {
+                name: "entity 2 'light' at origin \"0 64 0\"".to_owned(),
+                unit: "lightmap tiles",
+                changed: 96,
+                total: 100,
+                percent: 96,
+            }],
         });
         causes.push(StageCost {
             stage: "SH Bake",
@@ -175,17 +226,36 @@ mod tests {
                 .collect(),
             samples: 12,
             rays: Some(41_200),
+            baked_whole: vec![
+                BakedWhole {
+                    name: "entity 4 'light' at origin \"64 0 0\"".to_owned(),
+                    unit: "reach",
+                    changed: 412,
+                    total: 1_030,
+                    percent: 40,
+                },
+                BakedWhole {
+                    name: "SH ray records".to_owned(),
+                    unit: "map",
+                    changed: 436,
+                    total: 1_544,
+                    percent: 28,
+                },
+            ],
         });
         assert_eq!(
             causes.lines(),
             [
                 "  Lightmap Bake: 1.05k texels re-traced",
+                "    baked whole: entity 2 'light' at origin \"0 64 0\" (changed set reaches 96% of its lightmap tiles, past the dense-change threshold)",
                 "    changed brush: entity 0 'worldspawn' brush 7",
                 "    changed faces with no source brush: 2",
                 "    re-partition: 1 face re-cut (in 1 unedited brush)",
                 "      re-cut brush: entity 0 'worldspawn' brush 2",
                 "  SH Bake: 12 samples and 41.2k rays re-traced",
                 "    changed light: entity 3 'light' at origin \"0 0 0\"",
+                "    baked whole: entity 4 'light' at origin \"64 0 0\" (changed set 40% of reach, past the dense-change threshold)",
+                "    baked whole: SH ray records (changed set 28% of the map, past the dense-change threshold)",
                 "    changed brush: entity 0 'worldspawn' brush 7",
                 "    re-partition: 14 faces re-cut (in 7 unedited brushes)",
                 "      re-cut brush: entity 0 'worldspawn' brush 0",

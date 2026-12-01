@@ -285,6 +285,9 @@ pub struct Cost {
     pub rays: Option<u64>,
     pub recut_faces: u64,
     pub recut_brushes: u64,
+    /// Reaches the stage baked whole past the dense-change threshold, by
+    /// name.
+    pub baked_whole: Vec<String>,
 }
 
 impl Built {
@@ -354,6 +357,15 @@ impl Built {
                         rays: stage["rays"].as_u64(),
                         recut_faces: stage["recut_faces"].as_u64().unwrap_or(0),
                         recut_brushes: stage["recut_brushes"].as_u64().unwrap_or(0),
+                        baked_whole: stage["baked_whole"]
+                            .as_array()
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .map(|whole| whole["name"].as_str().unwrap().to_owned())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                     },
                 )
             })

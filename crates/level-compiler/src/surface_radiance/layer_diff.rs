@@ -22,7 +22,7 @@ use super::patches::{PatchSet, Side};
 use crate::bake_control::BakeControl;
 use crate::geometry::StableFaceId;
 use crate::map_data::MapLight;
-use crate::reach_geometry::ChangedTriangles;
+use crate::reach_geometry::{ChangedShare, ChangedTriangles};
 use crate::sh_bake::{RaytracingCtx, bounce_contribution, segment_clear};
 use crate::texel_footprint::ProbeEarlyOut;
 
@@ -36,6 +36,9 @@ pub(crate) enum WholeReason {
     NoBaseline,
     /// The light's embedded-emitter flag differs from its baseline's.
     EmbeddedFlip,
+    /// The reach geometry's changed set passed the dense-change threshold:
+    /// diffing would cost more than the shading it saves.
+    Dense(ChangedShare),
 }
 
 /// How one layer resolved.
@@ -133,9 +136,16 @@ impl PatchDirectLocality {
                     "[cache] sh_patch_layer light {light}: shaded {} patches whole ({})",
                     layer.patches,
                     match reason {
-                        WholeReason::NoCache => "no cache",
-                        WholeReason::NoBaseline => "no baseline for this light's content",
-                        WholeReason::EmbeddedFlip => "embedded-emitter flag changed",
+                        WholeReason::NoCache => "no cache".to_owned(),
+                        WholeReason::NoBaseline =>
+                            "no baseline for this light's content".to_owned(),
+                        WholeReason::EmbeddedFlip => "embedded-emitter flag changed".to_owned(),
+                        WholeReason::Dense(share) => format!(
+                            "changed set {}% of reach ({} of {} triangles) past the dense-change threshold",
+                            share.percent(),
+                            share.changed,
+                            share.reach
+                        ),
                     }
                 ),
             }

@@ -138,7 +138,12 @@ fn warm_equals_cold(
     dir: &std::path::Path,
     case: &str,
 ) -> PatchDirectLocality {
-    let cache = StageCache::new(dir).expect("cache");
+    // These scenes hold a handful of triangles per reach, so any edit
+    // passes the dense-change threshold; pin the diff these tests prove
+    // (the backstop has its own: `reach_geometry::dense::pipeline_tests`).
+    let cache = StageCache::new(dir)
+        .expect("cache")
+        .with_dense_change_threshold(1.0);
     let (warm, locality) = bake(scene, lights, embedded, Some(&cache));
     let (cold, _) = bake(scene, lights, embedded, None);
     assert_eq!(

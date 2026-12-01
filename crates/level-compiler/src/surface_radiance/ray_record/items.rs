@@ -92,7 +92,7 @@ impl RecordSession<'_> {
         let state = if self.baseline_has_patch_records() {
             self.read_baseline_chunk(false, bucket.coord)
         } else {
-            ChunkState::Unusable(RetraceReason::Unrecorded)
+            ChunkState::Unusable(self.missing_reason())
         };
         let mut built = ItemRecords::<PATCH_KEY_BYTES>::new(bucket.members.len(), per);
         let mut counts = RayCounts::default();
@@ -105,7 +105,7 @@ impl RecordSession<'_> {
             let key = PatchSampleKey::of(self.geometry, patch);
             let bytes = key.to_bytes();
             let baseline = if !self.baseline_has_patch_records() {
-                Err(RetraceReason::Unrecorded)
+                Err(self.missing_reason())
             } else if !self.baseline_face(key.face_geometry) {
                 Err(RetraceReason::NewSample)
             } else {

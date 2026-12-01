@@ -131,6 +131,9 @@ struct TestSeams {
     /// Runs before each chunk read: lets a test remove the chunk mid-bake,
     /// as another build's sweep would.
     before_chunk_read: Option<ChunkReadHook>,
+    /// Replaces the dense-change threshold every warm diff reads, so a
+    /// test can force each changed reach to bake whole (0) or diff (1).
+    dense_change: Option<f64>,
     /// Chunks this cache published, in write order.
     chunk_writes: Arc<Mutex<Vec<[u8; HASH_BYTES]>>>,
     /// Chunks read and not yet dropped, and the most ever at once.
@@ -254,6 +257,22 @@ impl StageCache {
     ) -> Self {
         self.test_seams.before_chunk_read = Some(Arc::new(hook));
         self
+    }
+
+    /// Test only: replace the dense-change threshold every warm diff on this
+    /// handle reads: 0 bakes every changed reach whole, 1 diffs every one.
+    #[cfg(test)]
+    #[allow(dead_code)] // Consumed by binary-only cache tests, not the library test target.
+    pub(crate) fn with_dense_change_threshold(mut self, threshold: f64) -> Self {
+        self.test_seams.dense_change = Some(threshold);
+        self
+    }
+
+    /// Test only: the threshold [`Self::with_dense_change_threshold`] set.
+    #[cfg(test)]
+    #[allow(dead_code)] // Read by the binary's warm diffs, not the library test target.
+    pub(crate) fn dense_change_override(&self) -> Option<f64> {
+        self.test_seams.dense_change
     }
 }
 

@@ -90,7 +90,7 @@ Re-traced because of:
       and 2 more
 ```
 
-A `changed light` or `changed brush` is one you added, moved or edited, named by its entity's position in the `.map` (worldspawn is `0`) and the brush's position within that entity. A `re-partition` line means your edit moved one of the lines the compiler divides the map along, so faces of brushes you never touched were cut differently and re-baked; the `re-cut brush` lines name up to five of them. The last lines of the summary report the cache: what this build used against its budget, and how much lighting re-traced because the cache had to delete this map's records to stay within it.
+A `changed light` or `changed brush` is one you added, moved or edited, named by its entity's position in the `.map` (worldspawn is `0`) and the brush's position within that entity. A `re-partition` line means your edit moved one of the lines the compiler divides the map along, so faces of brushes you never touched were cut differently and re-baked; the `re-cut brush` lines name up to five of them. A `baked whole` line means an edit changed so much of what one light sees that re-checking it piece by piece would cost more than baking that light from scratch, so the compiler baked it fresh. The result is identical either way; only the time differs. You'll see it after moving a large block, after a re-save whose brushes split differently, or after editing the fixture a light sits in. The last lines of the summary report the cache: what this build used against its budget, and how much lighting re-traced because the cache had to delete this map's records to stay within it.
 
 **Which edits cost the most:**
 

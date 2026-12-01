@@ -21,7 +21,9 @@ use crate::cache::{
     RayRecordManifest, StageCache,
 };
 use crate::geometry::GeometryResult;
-use crate::reach_geometry::{TriangleBox, extent, triangle_boxes};
+use crate::reach_geometry::{
+    ChangedShare, DenseSignal, TriangleBox, bakes_whole, extent, triangle_boxes,
+};
 use crate::sh_bake::{ProbeGridLayout, ProbeLatticeCoord, RaytracingCtx, validity_diff};
 
 /// Build-cache stage id of the SH ray-record manifest.
@@ -172,6 +174,13 @@ pub(super) fn lookup<'c>(chunk: &'c RayRecordChunk, key: &[u8]) -> Option<&'c [u
 struct BaselineRecords {
     /// Whether any manifest served.
     present: bool,
+    /// Set when the changed set passed the dense-change threshold: the
+    /// build reads no record and traces every ray, as cold, under
+    /// [`RetraceReason::DenseChange`].
+    dense: Option<ChangedShare>,
+    /// Triangles its geometry held: the baseline side of the changed set's
+    /// share.
+    triangles: usize,
     /// Whether its patch buckets hold records.
     patch_records: bool,
     /// Its faces' geometry identities, ascending.
@@ -301,6 +310,21 @@ impl<'a> RecordSession<'a> {
                 ChangedTriangles::between(&[], &[], 0.0),
             ),
         };
+        // Past the dense-change threshold every ray traces, as cold, and the
+        // build writes every chunk anew: the next build's baseline is whole.
+        if let Some(share) = bakes_whole(
+            cache,
+            DenseSignal::RayRecordMap,
+            ChangedShare::of(&changed, baseline.triangles),
+        )
+        .filter(|_| baseline.present)
+        {
+            baseline = BaselineRecords {
+                present: true,
+                dense: Some(share),
+                ..BaselineRecords::default()
+            };
+        }
         // The probes whose validity changed: valid now, invalid or absent in
         // the baseline's grid at this spacing.
         let valid_before = std::mem::take(&mut baseline.valid_probes);
@@ -387,6 +411,16 @@ impl<'a> RecordSession<'a> {
         self.baseline.present && self.baseline.patch_records
     }
 
+    /// Why a ray traces when the baseline holds no record of its kind at
+    /// all: past the dense-change threshold, or none recorded.
+    pub(super) fn missing_reason(&self) -> RetraceReason {
+        if self.baseline.dense.is_some() {
+            RetraceReason::DenseChange
+        } else {
+            RetraceReason::Unrecorded
+        }
+    }
+
     /// Whether the baseline held a face of this geometry identity.
     pub(super) fn baseline_face(&self, face_geometry: u128) -> bool {
         self.baseline.faces.binary_search(&face_geometry).is_ok()
@@ -397,7 +431,7 @@ impl<'a> RecordSession<'a> {
     pub(super) fn probe_baseline_gap(&self, coord: ProbeLatticeCoord) -> Option<RetraceReason> {
         let baseline = &self.baseline;
         if !baseline.present || baseline.probe_spacing.is_none() {
-            return Some(RetraceReason::Unrecorded);
+            return Some(self.missing_reason());
         }
         if baseline.probe_spacing.map(f32::to_bits) != Some(self.probe_spacing.to_bits()) {
             return Some(RetraceReason::NewSample);
@@ -565,6 +599,7 @@ impl<'a> RecordSession<'a> {
                 exact,
                 baseline: baseline.present,
             },
+            dense: baseline.dense,
             patch: tally.patch,
             probe: tally.probe,
             changed_triangles,
@@ -599,6 +634,7 @@ fn baseline_of(
             ChangedTriangles::between(&[], &[], 0.0),
         );
     }
+    let triangles = body.triangles.len();
     let changed = if body.geometry == digest {
         ChangedTriangles::between(&[], &[], 0.0)
     } else {
@@ -624,6 +660,8 @@ fn baseline_of(
     (
         BaselineRecords {
             present: true,
+            dense: None,
+            triangles,
             patch_records: body.patch_records,
             faces,
             probe_spacing: Some(body.probe_spacing),

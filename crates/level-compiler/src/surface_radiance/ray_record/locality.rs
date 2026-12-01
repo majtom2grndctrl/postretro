@@ -8,6 +8,7 @@
 use super::retrace::RetraceReason;
 use crate::cache::RayEvictionCost;
 use crate::geometry::StableFaceId;
+use crate::reach_geometry::ChangedShare;
 
 /// How the build's SH rays met their records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,6 +81,9 @@ pub(crate) struct RayRecordLocality {
     pub(crate) outcome: RecordOutcome,
     pub(crate) patch: RayCounts,
     pub(crate) probe: RayCounts,
+    /// Set when the changed set passed the dense-change threshold: every
+    /// ray traced whole, as cold, under [`RetraceReason::DenseChange`].
+    pub(crate) dense: Option<ChangedShare>,
     /// Triangles in the diff against the baseline, old and new.
     pub(crate) changed_triangles: u64,
     /// Faces holding a changed triangle of the current geometry, sorted,
@@ -162,12 +166,16 @@ impl RayRecordLocality {
             }
             RecordOutcome::Recorded { exact, baseline } => log::info!(
                 "[cache] sh_ray_records: {}; {}; {}; {} changed triangles; chunks {} written, {} carried",
-                if exact {
-                    "own manifest"
-                } else if baseline {
-                    "diffed against the nearest baseline"
-                } else {
-                    "no baseline"
+                match self.dense {
+                    _ if exact => "own manifest".to_owned(),
+                    Some(share) => format!(
+                        "traced whole, changed set {}% of the map ({} of {} triangles) past the dense-change threshold",
+                        share.percent(),
+                        share.changed,
+                        share.reach
+                    ),
+                    None if baseline => "diffed against the nearest baseline".to_owned(),
+                    None => "no baseline".to_owned(),
                 },
                 rays("patch", &self.patch),
                 rays("probe", &self.probe),

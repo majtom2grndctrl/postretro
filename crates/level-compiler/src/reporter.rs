@@ -18,7 +18,7 @@ mod si_count;
 mod stage_progress;
 
 pub use build_summary::BuildSummary;
-pub use cost_causes::{CostCauses, StageCost};
+pub use cost_causes::{BakedWhole, CostCauses, StageCost};
 pub use fresh_eta::FreshEta;
 pub(crate) use progress_ledger::ProgressLedger;
 pub use si_count::SiCount;

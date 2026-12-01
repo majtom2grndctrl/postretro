@@ -10,7 +10,7 @@
 mod prl_build_support;
 mod warm_matrix_support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use warm_matrix_support::{
@@ -78,24 +78,38 @@ fn from_base(case: &str, base: &Path, edits: &[Edit]) -> Built {
 // The second chained build re-traces exactly what Y alone re-traces from
 // the base, per stage, samples and rays alike: its own edit's work, not
 // X's again. Both edits in one build re-trace exactly the sum of each
-// alone in lightmap texels and SH rays (the rooms are sealed apart, so the
-// two re-trace sets are disjoint), and between the larger and the sum in SH
-// samples: the sun's patch-direct segments are long enough that a sample
-// can cross both edits, and a sample counts once in the union.
+// alone in SH rays (the rooms are sealed apart, so the two re-trace sets
+// are disjoint), and between the larger and the sum in SH samples: the
+// sun's patch-direct segments are long enough that a sample can cross both
+// edits, and a sample counts once in the union. Lightmap texels sum exactly
+// while every light diffs. A light past the dense-change threshold in
+// either edit alone bakes whole together too (the changed set only grows),
+// and a whole bake re-traces the other edit's texels in that light once,
+// so the texels then lie between the larger and the sum.
 #[test]
 fn w15_w16_chained_and_combined_edits_retrace_their_own_work() {
     let base = seeded(&Scene::default());
-    let x = work(&from_base("X alone", base.path(), &[edit_x]));
-    let y = work(&from_base("Y alone", base.path(), &[edit_y]));
+    let x_built = from_base("X alone", base.path(), &[edit_x]);
+    let y_built = from_base("Y alone", base.path(), &[edit_y]);
+    let (x, y) = (work(&x_built), work(&y_built));
     assert!(
         !x.is_empty() && !y.is_empty(),
         "both edits re-trace: {x:?} {y:?}"
     );
-    let both = work(&from_base(
-        "X and Y together",
-        base.path(),
-        &[edit_x, edit_y],
-    ));
+    let both_built = from_base("X and Y together", base.path(), &[edit_x, edit_y]);
+    let both = work(&both_built);
+    let whole = |built: &Built| -> BTreeSet<String> {
+        built
+            .costs()
+            .get("Lightmap Bake")
+            .map(|cost| cost.baked_whole.iter().cloned().collect())
+            .unwrap_or_default()
+    };
+    let whole_alone: BTreeSet<String> = whole(&x_built).union(&whole(&y_built)).cloned().collect();
+    assert!(
+        whole_alone.is_subset(&whole(&both_built)),
+        "a light baked whole for either edit bakes whole for both: {whole_alone:?}"
+    );
     let summed = sum(&x, &y);
     assert_eq!(
         both.keys().collect::<Vec<_>>(),
@@ -111,7 +125,7 @@ fn w15_w16_chained_and_combined_edits_retrace_their_own_work() {
             rays, max_rays,
             "W16: {stage} rays are the union of disjoint sets"
         );
-        if stage == "Lightmap Bake" {
+        if stage == "Lightmap Bake" && whole(&both_built).is_empty() {
             assert_eq!(samples, max_samples, "W16: lightmap texels are disjoint");
         }
         assert!(

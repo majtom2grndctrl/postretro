@@ -353,7 +353,7 @@ Higher-level vocabulary (`getMapEntities`, `npcs`, `timeline`, `sequence`, etc.)
 - `sdk/lib/entities/triggers.{ts,luau}` — trigger vocabulary: `TriggerVolumeHandle` wrapper with closed `arm`/`disarm` builders and the per-volume `on` event source.
 - `sdk/lib/entities/spawners.{ts,luau}` — spawner vocabulary: `SpawnerEntityHandle` wrapper with `fire()`.
 - `sdk/lib/util/keyframes.{ts,luau}` — structurally generic keyframe utilities: the `Keyframe` type alias, `timeline`, and `sequence`. Not light-specific; usable for any keyframed animation.
-- `sdk/lib/data_script.{ts,luau}` — definition-context vocabulary: shared descriptor types, impact events, stores, and mod/entity builders. Its parts live under `sdk/lib/data_script/`:
+- `sdk/lib/data_script.{ts,luau}` — definition-context vocabulary: shared descriptor types, impact events, stores and their `updateState` reaction write, and mod/entity builders. Its parts live under `sdk/lib/data_script/`:
   - `reactions.{ts,luau}` — `defineReaction`, the shared dispatch params and their opaque target tokens, `wait`/`fire`, `scopeReactions`.
   - `commands.{ts,luau}` — command targets: the `npcs` and `players` groups and the `on.activators` / `on.trigger` subject tokens, each carrying exactly its kind's verbs.
   - `trigger_events.{ts,luau}` — `defineTriggerEvent`, `defineTriggerPool`.

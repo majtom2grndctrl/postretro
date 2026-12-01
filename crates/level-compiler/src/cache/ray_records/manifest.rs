@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::super::entry::{publish_file, read_entry_file, write_entry_file};
+use super::super::entry_file::{publish_file, read_entry_file, write_entry_file};
 use super::super::identity::{Baseline, EntryIdentity};
 use super::super::{CacheKey, HASH_BYTES, StageCache, hex_encode};
 use super::RAY_RECORDS_DIR;
@@ -198,7 +198,7 @@ impl StageCache {
         }
         let bytes = encode_refs(chunks);
         publish_file(&dir.join(hex_encode(manifest)), |tmp| {
-            write_entry_file(tmp, &bytes)
+            write_entry_file(tmp, &bytes).map(drop)
         });
     }
 

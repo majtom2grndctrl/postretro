@@ -36,11 +36,21 @@ fn parse_args_no_cache_defaults() {
 }
 
 #[test]
-fn parse_args_cache_max_size_default_is_two_gib() {
+fn parse_args_cache_max_size_default_is_four_gib() {
     let args = vec!["input.map".to_string()];
     let parsed = parse_args_from(args.into_iter()).unwrap();
     assert_eq!(parsed.cache_max_bytes, cache::DEFAULT_MAX_BYTES);
-    assert_eq!(parsed.cache_max_bytes, 2 * 1024 * 1024 * 1024);
+    assert_eq!(parsed.cache_max_bytes, 4 * 1024 * 1024 * 1024);
+}
+
+#[test]
+fn help_names_the_four_gib_cache_default() {
+    let help = help_text();
+    let line = help
+        .lines()
+        .find(|line| line.contains("--cache-max-size <SIZE>"))
+        .expect("the cache budget's help line");
+    assert!(line.contains("(default: 4 GiB)"), "{line}");
 }
 
 #[test]

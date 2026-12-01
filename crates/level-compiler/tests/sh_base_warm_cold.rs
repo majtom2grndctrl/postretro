@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
 
-use prl_build_support::prl_build;
+use prl_build_support::{cache_entry_payload, prl_build};
 
 const WALL: &str = "test/sh_base_wall";
 
@@ -547,13 +547,9 @@ fn cache_entries(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
-/// Cache-entry header bytes ahead of a payload: format marker, length and
-/// blake3 digest (`cache.rs`).
-const ENTRY_HEADER_BYTES: usize = 4 + 8 + 32;
-
-/// Whether a cache entry's payload is an SH patch layer (`SRL2`).
+/// Whether a cache entry file's payload is an SH patch layer (`SRL2`).
 fn is_patch_layer(entry: &[u8]) -> bool {
-    entry.get(ENTRY_HEADER_BYTES..ENTRY_HEADER_BYTES + 4) == Some(b"SRL2")
+    cache_entry_payload(entry).is_some_and(|payload| payload.starts_with(b"SRL2"))
 }
 
 /// Keep the whole-load SH bodies, so id 34 decodes whole.
@@ -600,7 +596,9 @@ fn a_cold_build_ignores_a_populated_poisoned_cache_directory() {
     // A volume entry's payload: `u64` id-34 length, id 34, then the dropped
     // count and id 59 (`surface_radiance/volume.rs`).
     let volume_entry = |entries: &std::collections::BTreeMap<String, Vec<u8>>, name: &str| {
-        let payload = &entries[name][ENTRY_HEADER_BYTES..];
+        let Some(payload) = cache_entry_payload(&entries[name]) else {
+            return false;
+        };
         payload
             .get(..8)
             .map(|len| u64::from_le_bytes(len.try_into().unwrap()) as usize)

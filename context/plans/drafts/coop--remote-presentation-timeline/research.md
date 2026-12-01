@@ -1,4 +1,4 @@
-# coop--remote-spawn-first-motion — research
+# coop--remote-presentation-timeline — research
 
 Read at 545ac7ad. Derivation behind the brief; the brief carries the decisions.
 
@@ -96,8 +96,18 @@ Host seat: `spawn_remote` and `advance` run in the same tick and `EntityRegistry
 
 Observer fire and impact cues carry sound and impact bursts, never the flight (`spawn_observer_impact_bursts`). The fire cue plays on arrival, already ahead of the delayed avatar. Tombstones apply on receipt (`EntityRecord::Despawn` → `apply_despawn`); a reason-1 despawn materializes the impact flash at the registry Transform.
 
-- Every applied record writes the newest received pose into the registry Transform, and `sample_into_registry`'s `set_presentation_transform` writes the same component. Hiding while sampling continues would put the flash at a sampled pose, not the last received one. This is why the gate skips the pose write.
-- `apply_despawn` emits the flash only for an entity carrying `DescriptorProvenance` from `materialize_armed_remote_projectile`. Deferring `RemoteEntityMaterialize` while hidden would defer that provenance, so a tombstone on a hidden, unmaterialized projectile would show none, and the visuals' spawn tick would shift. This is why a hidden entity materializes on arrival.
+- Every applied record writes the newest received pose into the registry Transform, and `sample_into_registry`'s `set_presentation_transform` writes the same component. A flash read from that Transform therefore lands at the drawn pose. Under this brief the flash point comes from the matched contact, or from the newest buffered sample on the no-contact path, never from the registry Transform.
+- The flash kind comes from the entity's `DescriptorProvenance`, set by `materialize_armed_remote_projectile`. Deferring `RemoteEntityMaterialize` while hidden would defer that provenance and shift the visuals' spawn tick. This is why a hidden entity materializes on arrival.
+
+## End of flight
+
+- **Today.** Tombstones apply on receipt (`apply_despawn`). The host publishes a projectile's tombstone only after every recipient acks its end pose (`endpoint_ready`), so the client already holds that pose as its newest sample. The gap between the drawn contact and the tombstone is about RTT plus snapshot quantization minus the render buffer (≈ 50 ms + 2·jitter). On LAN that gap is negative, so the body vanishes short. At ≈ 100 ms RTT it is positive, so the body extrapolates into the wall for up to `MAX_EXTRAPOLATION_MICROS`, then snaps back. The reason-1 flash reads the registry Transform, which `set_presentation_transform` overwrites with the presented pose, so it lands at the drawn pose on every link, contrary to networking.md's "last applied Transform". Burst and impact sound fire on cue arrival, 50–85 ms ahead of the drawn contact.
+- **Cue matching.** Client shots (`spawn_remote`), host, enemy and trap shots (`mirror_gameplay_projectile_with_descriptor_class`) all carry `WireProjectilePresentation::shot_id`, and each publishes an Impact cue with one `Contacts` contact under the same id: `finish_hit_declaration` for client shots, `projectile_impact_emissions` → `publish_observer_weapon_cues` for the rest. `WireShotId` holds the shooter's never-recycled network id, so the whole struct is unique. Projectiles never pierce or ricochet; multi-contact cues are hitscan only.
+- **Cue arrival.** Cues ride reliable Input and apply in their arrival frame: burst after `net_sample_remote_interpolation`, sound in the Audio stage, named events through the `observer:` drains. A cue can precede the first record; it follows the tombstone only after several lost resends. A tombstone never precedes the first record.
+- **Flash routes.** The flash comes from the tombstone (`apply_despawn` → `spawn_retired_projectile_presentation_flashes`); burst, sound and named events come from the cue. Firing both at retirement needs the tombstone path to skip a cue-retired projectile.
+- **Splash.** A client's splash shot publishes its cue at the blast, but its marched flight ends at `MarchRelease::flight_end` with reason 0 and no flash. Host, enemy and trap splash projectiles (`FollowGameplay`) retire with the contact reason and flash.
+- **Host seat.** A client's straight-line flight jumps to its contact at HIT intake and fires flash, burst and sound together, then stays drawn on the wall, trail running, until `endpoint_ready`. On expiry the client's empty declaration retires the open shot about `INPUT_BUFFER_TARGET` ticks before the host flight reaches its end, and the flight ends where it stands; a late-admitted FIRE adds its lateness.
+- **Range.** No distance cull exists on any path. `reference_plasma_bolt` has range 96 m against speed × lifetime 200 m, so it stops mid-air at 96 m, unflashed, on every seat; the rocket is lifetime-bound at 120 m. That is content, outside this brief.
 
 ## Tests that pin today's behaviour
 
@@ -105,7 +115,11 @@ Observer fire and impact cues carry sound and impact bursts, never the flight (`
 - `join_budget_older_baseline_ack_cannot_hide_newer_state_or_release_newer_flight` asserts an empty snapshot for a moved in-flight entity. It changes to carry the resend.
 - `conditioned_link_delivers_and_materializes_enemy_before_spawn_windup_expires` asserts a drawable mesh on mapping, inside the spawn attack windup. It keeps passing, since materialization stays on arrival, but a mesh on mapping no longer means drawn. It must also assert the enemy draws from its emergence frame.
 - `target_older_than_oldest_holds_oldest`, `transform_only_entity_without_transform_history_holds_on_starvation` pin the buffer contract; the gate sits above it.
-- `same_tick_enemy_projectile_events_replicate_interpolate_and_retire_independently` and helper `ack_current_entity_baseline` ack synchronously and sample only between two samples; they never see either term.
+- `same_tick_enemy_projectile_events_replicate_interpolate_and_retire_independently` and helper `ack_current_entity_baseline` ack synchronously and sample only between two samples; they never see either start term. Its reason-0 tombstone assertion (entity gone on apply) changes with the no-contact path.
+- `remote_projectile_visual_is_hidden_from_firer_visible_to_observer_and_retires` asserts the observer visual is gone on tombstone apply and the flash comes from the retired Transform. It changes.
+- `client_frame_bursts_observed_impact_cues_once_in_their_arrival_frame` pins burst on arrival. It holds for unmatched cues and changes for matched ones.
+- Generic despawn tests (`despawn_drops_mapping_and_is_idempotent`, `despawn_forgets_interpolation_buffer`, `host_despawned_enemy_is_removed_and_interp_forgotten_on_client`) stay: only projectile presentations defer.
+- networking.md's `Despawn.reason == 1` paragraph ("retires it … at the last applied Transform") and §Presentation events' burst route are rewritten at promotion.
 
 ## Lossy-link commitment
 
@@ -119,7 +133,9 @@ Under this brief a moving entity's repeated `FullBaseline` is the fix, so both m
 
 - **A `Delta` spawns an unmapped entity.** A delta already carries the full component set and metadata, so the host could drop the in-flight skip. It changes what a record kind means and how repair works. The full-baseline resend gets the same result with no change in meaning.
 - **Launch velocity on `WireProjectilePresentation`** so one sample extrapolates. Projectile-only, moves `SNAPSHOT_VERSION`, and still draws the body ahead of the muzzle.
-- **Both ends of life on the render timeline.** The tombstone applies on receipt, and `apply_despawn` takes the flash from the registry Transform, so a drawn remote flight likely vanishes short of the wall today. Deferring retirement needs the contact pose on the tombstone. The spawn end is fixable on its own, so the end is a follow-up brief.
+- **A terminal flag or contact pose on the tombstone.** Gives the client the end before the render tick reaches it, but moves `SNAPSHOT_VERSION`. The impact cue already carries the contact for every projectile kind.
+- **Retire at the terminal sample's tick.** The client does not know a sample is terminal until the cue or tombstone, and a step-back at HIT intake or a marched flight's end can lie past the contact; a spatial clamp at the contact plane covers both.
+- **Every despawn at the render tick.** Symmetric with the start gate, but gibs, pickups and departing pawns have non-drawing readers; a separate brief.
 
 ## Flight closing
 
@@ -133,13 +149,18 @@ Under this brief a moving entity's repeated `FullBaseline` is the fix, so both m
 | O2 | Ack of the first send lands after newer resends | Host sends FullBaseline b0 at S0, resends b1, b2 at S1, S2; ack (S0, b0) arrives after S2 | Flight closes on that ack; next snapshot carries Delta b0→current; no further FullBaseline; the ack of b2 then ends the delta |
 | O3 | Resend overtakes the original | S0 (b0) delayed; S1 resend (b1) arrives first | Client maps from S1, drops S0 as an older snapshot for a mapped id, acks b1; first sample tick is S1's; host closes on that ack and sends deltas |
 | O4 | First-baseline snapshot lost | Spawn at Ts, FullBaseline at T0 ≥ Ts lost, resend at T0+2 arrives | Hidden until render tick reaches T0+2; emerges at the resend's pose; continuous after |
-| O5 | Contact tombstone while hidden | Projectile hidden; resends arrive; tombstone lands before render tick reaches the first sample | No body drawn on any frame; flash at the last received pose; a flight under one snapshot flashes at its only sample |
+| O5 | Contact cue while hidden | Projectile hidden; its matched impact cue lands before the render tick reaches its first sample | It emerges at its first sample's tick, flies to the contact, and retires there with flash, burst and sound; nothing fires earlier |
 | O6 | Readers of a hidden entity | Mapped and materialized, render tick before first sample | Body, trail emitter, dynamic light, status presentation and capsule marker read nothing from it; all start on its emergence frame |
 | O7 | Render tick passes the first sample within one frame | Snap, hitch, or a first sample that arrives already behind the render tick | With two or more samples buffered, emerges at the pose sampled at the render tick; with one, emerges held at it and moves on the next sample's arrival |
 | O8 | Epoch's first snapshot overtaken or lost | Epoch snapshots S0, S1; S1 arrives first; S0 arrives later and applies its first baselines as late baselines; or S0 is lost | Overtaken: entities S0 or S1 maps inside the opening window draw at their baseline pose from their first frame. Lost: S0's entities re-pend and arrive as backlog; inside the window they draw at once, after it they present from their first sample's tick |
 | O9 | In-flight entity moves once, then stays still | FullBaseline b0 at S0; entity changes before S1, unchanged through S2, S3; no ack yet | S1 carries a FullBaseline at b1; S2 and S3 carry no record for it; the first qualifying ack then closes the flight as O2 does |
 | O10 | Terminal pose resend lost while in flight | Projectile in flight; contact at Tc; the snapshot carrying its terminal-pose FullBaseline is lost; entity unchanged afterwards | No resend while unchanged; the next qualifying ack closes the flight uncovered; the terminal pose arrives as a Delta (or a re-pended FullBaseline if nothing was acked); the tombstone follows only after its ack; the flash lands at the contact pose |
 | O11 | U4 seamless commit, teammate's first B record after the opening window | Commit unloads A by U4's path and re-arms the window; held-aside snapshots apply; the teammate's B pawn maps from a later snapshot and is gated | U4's carried teammate presentation holds until that record emerges, not until it maps; a teammate mapped inside the window hands over on its mapping frame |
+| O12 | Matched cue, drawn body short of contact | Cue arrives about one way after contact; render tick still D behind | Cue's burst, sound and named events held; flight clamped at the contact plane; all fire with the flash on the frame the drawn body reaches it |
+| O13 | Tombstone before drawn contact (low RTT) | Terminal pose and tombstone both land before the render tick reaches the contact | Tombstone acked on receipt; entity kept under a retiring entry with its buffer; retires at the contact; one flash |
+| O14 | Drawn contact before tombstone (≈100 ms RTT) | Render tick reaches the contact; tombstone still an ack round trip away; a resend for the id may still arrive | Entity hidden, sampling stopped, mapping kept; a resend or repair spawns nothing; the tombstone clears the mapping with no flash |
+| O15 | Cue before the first record | Cue lands while the id is unmapped (first snapshot lost, deferred, or overtaken) | Burst and sound play on arrival; contact stored; the projectile that maps later flies to it and retires there with its flash only |
+| O16 | No matched contact | Range or lifetime expiry, or a cue that never arrives; reason-0 or reason-1 tombstone | Draws to the newest sample, which is the host's retained end pose, and retires there; no extrapolation past it after the tombstone; flash only for a contact reason |
 
 ## Client epoch and own pawn
 

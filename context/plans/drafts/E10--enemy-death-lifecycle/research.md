@@ -14,8 +14,9 @@ The authoring surface for an enemy's death is the impact policy (`defineImpactEv
 | Revive cap | Yes | per-entity `setState`/`state` counter as a gate | `TargetHandle.state` — **verified, high** |
 | Permanent corpse | Body yes, kill no | omit `despawn`; the body persists, but its kill is never reported, so `progress` never counts it | `FrameEndRemoval::report_to_progress` is the only caller of `ProgressTracker::on_entity_killed` outside tests (`frame_loop/mod.rs`, `observability/driver.rs`) — **verified, high** |
 | Corpse budget | No | nothing counts bodies or evicts them | no such state in `crates/sim` — **verified, medium-high** (absence) |
-| Per-enemy timed respawn | No | impact effects cannot spawn; no per-NPC death event source; `respawn` is player-only and denied on npc groups; a `wait` drops subject tokens | `scripting.md` §12 (Context, group table); `done/E18--player-life-states` (deny on npc groups) — **verified, high**. The owner reframed the need as encounter waves (§Encounter waves). |
-| First-kill and frag awards | Mostly | kill edge and overkill are impact facts; awards are store writes to `impact.source`. Not expressible: telling a down body from a corpse inside one policy (`healthBefore.le(0)` is true for both) | §Stage vocabulary — **verified, high** |
+| React to an enemy's death (wave count) | No | no reaction source fires per NPC death; `npcs()` has no `.on`; impact effects are closed and cannot fire a reaction | `NpcGroup` in `sdk/types/postretro.d.ts`; `scripting.md` §12 — **verified, high** |
+| Name, set or read an enemy's stage | No | `lifeStates` requires player movement; `life_state_commands::set_life_state` warns "is not a player pawn" and skips | **verified, high** |
+| First-kill and frag awards | Partly | kill edge and overkill are impact facts; awards are store writes to `impact.source`. A policy cannot tell a down body from a corpse (`healthBefore.le(0)` holds for both) | §Kill counting — **verified, high** |
 | Condition-based revive (no player near, ally necromancer) | No | `setHealth` is reachable only from an impact policy; reactions have no NPC heal verb; cross-entity writes wait on `scripting.md` §11 | — **verified, medium** |
 | Gib a timed corpse during its linger | No | a queued despawn makes the body "terminally committed"; later hits do nothing | `is_terminally_committed_to_removal`; `commands/local.rs` skip; test `local_pellet_policy_stops_after_target_commits_to_queued_despawn` — **verified, high** |
 
@@ -23,7 +24,7 @@ The authoring surface for an enemy's death is the impact policy (`defineImpactEv
 
 ## Premises (engine mechanics a decision rests on)
 
-**P1. Death fate is already implicit in two components.** `HealthComponent.death_handled` + `pending_kill_credit` (latched by `scripting_systems::health::sweep_deaths`) and `DeferredEffectComponent.pending` (queued `SetHealth` / `Despawn`, `inert`). A depleted body with a queued positive `SetHealth` is "down"; with a queued or immediate `Despawn` it is removal-committed; with neither it is a permanent body. No stored "corpse" marker exists. **Verified, high.**
+**P1. Death fate is already implicit in two components.** `HealthComponent.death_handled` + `pending_kill_credit` (latched by `scripting_systems::health::sweep_deaths`) and `DeferredEffectComponent.pending` (queued `SetHealth` / `Despawn`, `inert`). A depleted body with a queued positive `SetHealth` is "down"; with a queued or immediate `Despawn` it is removal-committed; with neither it is a permanent body. No stored "corpse" marker exists. **Verified, high.** This was the basis of the derived-fate rival (R1); the owner chose named states instead.
 
 **P2. Policies settle before the sweep that latches their kill.** In-tick hits evaluate policies right after damage (`scripting.md` §2); the death sweep is stage 12 (`entity_model.md` §5), after weapons, projectiles, statuses. Script damage outside a tick evaluates at next tick start or frame end; a frame-end drain can zero and despawn before any sweep (`FrameEndRemoval::depleted`). Remote client hits run their own sweep after authorization. So at the sweep, a body's fate queue is known. **Hypothesis, medium-high** — the ordering is documented; the remote-hit sweep path was not traced.
 
@@ -47,88 +48,105 @@ The authoring surface for an enemy's death is the impact policy (`defineImpactEv
 
 **P9. Level change.** Level unload destroys every entity; seams carry players only; revisited-map state is unsupported (`entity_model.md` §3, §7e). **Verified, high.** Bodies never cross and reset on every load and `restartLevel`.
 
-## Stage vocabulary (owner answer: scripts determine what each stage is worth)
+## Player life states: the shape enemies reuse (owner answer: named enemy life states)
 
-- **Where the dev mod awards XP today.** `combat-lifecycle.ts` `ammoOnKill` (tag `dummy`) grants ammo, `progression.xp.byPlayer(impact.source)` +10 and `teamKills` +1 on the kill edge (`healthBefore.gt(0).and(healthAfter.le(0))`). Dummies revive (`combatDummyLifecycle`), so they pay on every down. `player-death.ts` `secondWind` (tag `enemy`) pays +50 XP to a downed player who kills an enemy. `enemyDeath` (tag `enemy`) pays nothing. Consumers: `hud.ts` XP text, `leveling.ts` / `player-events.ts` level-up crossings. **Verified, high.**
-- **Hooks that exist.** Impact policies read the kill edge, `healthAfter` overkill, per-entity `state`, damage type and `source.inLifeState`; they write store slots (`set`, `update`) per owner through `byPlayer(source)`. Store slots feed crossings and UI. `progress` (`{ progress: { tag, at, fire } }`) counts the engine kill report over map-placed members. No reaction source fires per NPC death. **Verified, high.**
-- **The gap.** A frag is a finishing hit on a down body. `healthBefore.le(0)` holds for a down body and for a corpse alike, so a policy covering both cannot pay the frag only on the down one. Inside the dev zombie override every depleted body is down, so the gap shows only where one policy covers both stages or a revive cap turns a down body into a corpse. A `down` fact closes it. **Verified (reads), high; need inferred, medium-high.**
-- **Kill credit.** The contributor ledger freezes at the first zero-health latch (`HealthComponent::apply_damage_with_context` records only while `!death_handled`), and nothing consumes it at removal except `FrameEndRemoval::is_kill`. Player-facing credit therefore rides impact-policy awards to `impact.source`, so a frag by a second player credits that player. **Verified, high.**
-- **`progress` stage.** Keying the engine report to final death serves the owner's dev-mod rule ("award when they die, not when they despawn") and wave gates. A per-`progress` stage choice is possible but duplicates what a store slot plus a crossing already express; owner call.
+All **verified, high** unless marked.
 
-## Corpse-hit default precedent (owner answer: per enemy, mod default, shots pass and splash hits)
+| Piece | Player today | Enemy |
+|---|---|---|
+| Declaration | `components.lifeStates` (`LifeStatesDescriptor`: `initial`, `states`, optional `rejoin`); requires player movement (`startup/life_state_validation.rs`); closed `LifeStateProfile` keys, unknown keys reject | Same key and shape on non-player descriptors; `rejoin` rejected; profile keys are the body keys (`body`, `shots`, `splash`, `budget`), and player keys reject |
+| Names | One mod-wide table, at most 255 names (`life_state_names`); `life_state_inputs::resolve_life_state_id` binds a read by name; a name a pawn lacks reads false; `rebuild_life_state_table` on reload | Same table, so `"down"` means one id for players and enemies |
+| Storage | `PlayerMovementComponent.life_state` (u8), `life_state_elapsed_ticks`, `life_state_table_revision`, capability stamps derived at `enter_life_state` | Host-only field, no movement component; elapsed time not needed (no consumer) |
+| Writes | `setLifeState` on `players()` / `on.player` / `on.activators`, `source.setLifeState` in impact policies, `respawn({ lifeState })`; all route `life_state_commands::set_life_state`; current state is a no-op | `target.setLifeState(name, { afterMs? })` in impact policies; deferred form joins the deferred-effect queue beside `SetHealth`/`Despawn` |
+| Reads | `inLifeState` in player events and crossings, `source.inLifeState`, `assist.target.inLifeState`, `player.lifeState`, `player.lifeStateMs` | `target.inLifeState(name)` in impact policies |
+| Events | `players().on(becomes(inLifeState(…)))` — a condition evaluated per player per tick; discrete `assistReceived()` | Discrete `entersLifeState(name)` on `npcs({ tag }).on`: entries come only from authored writes, so the engine knows each one; a per-tick condition over hundreds of NPCs costs a horde for nothing |
+| HP coupling | "HP never changes a declared pawn's state" (`scripting.md` §12) | Same. Quiescence keeps today's HP rule and adds body states |
+| Replication | State byte, elapsed and table revision ride player movement; profiles and the name table ride `TuningPayload`, because client movement replay and input gates read them (`networking.md` §What gates) | No client gate reads an enemy state; only the resolved rays-pass bit replicates |
+| Capabilities | movement, look, fire, switchWeapon, reload, use, touch, occupancy, damageable, assistable — all but damageable and assistable gate a player's own input | None apply. `damageable` (gates projectile, splash, AI attack, knockback but not hitscan) is replaced for enemies by `body` plus the corpse hit keys |
+
+**Door for `drafts/E10--npc-response-to-downed-targets`.** That draft reads a target's life state (`brain.targetInLifeState`, `candidate.inLifeState`), reading false for a non-player, and lists downed NPC targets as a non-goal held in per-entity state. With enemy life states its reads can resolve NPC targets by the shared name table, so an infighting NPC can skip a downed zombie, and its non-goal's premise no longer holds. Not edited here.
+
+## Kill counting (owner answer: death reactions update a state value)
+
+- **Event pattern covers it.** A reaction on `entersLifeState("dead")` runs `updateState(slot, read(slot).plus(1))`; a crossing on that slot fires the gate. Store writes from reactions: `updateState` (`player-events.ts`). Crossings from `setupLevel`: `LevelManifest.crossings`. **Verified, high.**
+- **What `progress` does that the pattern does not.** It computes the total from install-time tag membership, so `at: 0.5` needs no hard-coded count; it counts only map-placed members, never runtime spawns (`scripting.md` §12). The pattern needs the author's count, which a closet or wave author knows; a live tag count is encounter-brief vocabulary. **Verified, high.**
+- **What retiring removes.** `ProgressTracker` (`reaction_dispatch/progress.rs`), `PendingKillCredit` on `HealthComponent`, `FrameEndRemoval::is_kill` / `report_to_progress` and their two call sites (`frame_loop/mod.rs`, `observability/driver.rs`), the `{ progress }` body in both SDKs (`sdk/lib/data_script.ts`). The contributor ledger has no other consumer at removal. `death_handled`, `playerDied`, `brain.targetDied` and `candidate.died` stay. **Verified, high** (consumers by grep).
+- **Consumers to migrate.** `combat-demo-reaction.ts` (`dummy`, `at: 0.5`), `coop-presentation-test.ts` / `.luau` (`coop_death_enemy`, `at: 1`), `teleporters.ts` / `.luau` (`closet`, `at: 1` → `gate.open`), `docs/scripting-reference.md` §progress, the map READMEs that describe them. **Verified, high.**
+- **XP.** Rides the impact row that sets the state: that row has `impact.source`, and an entry event has no killer. Today: `ammoOnKill` pays dummies on each down; `secondWind` pays a downed player who kills; `enemyDeath` pays nothing. Consumers: `hud.ts`, `leveling.ts`, `player-events.ts`. **Verified, high.**
+
+## Budget exemption (owner answer: exempt specific characters)
+
+| Option | Precedent | For | Against |
+|---|---|---|---|
+| `budget: false` corpse state, chosen by a tag-narrowed policy override | `combatZombieLifecycle` narrows `enemyDeath` by map tag; per-state profiles | No per-instance surface; works for map placements and spawns (`spawned_tags`); the story script can set it late | Exempt corpses are unbounded by construction |
+| Per-placement map key (`_corpse_keep`) | `DescriptorMapOverride` covers light and emitter initial values only | Visible in TrenchBroom | New override family; no reach to spawns |
+| Impact effect (`target.keepCorpse()`) | none | Explicit | A second verb beside states |
+
+Recommended: the state key. **Verified (precedents), high.**
+
+## Corpse-hit default precedent
 
 | Mod default | Per-descriptor field | Resolution | Source |
 |---|---|---|---|
-| `ModManifest.defaultDamageType` | weapon `damageType` | omitted field takes the mod default | `sdk/types/postretro.d.ts` — **verified, high** |
-| `ModManifest.defaultWeaponPlacement` | weapon placement | whole-value tiers: per-weapon > mod default > engine | `sdk/types/postretro.d.ts` — **verified, high** |
-| `ModManifest.movers.autoCloseMs` | map `auto_close_ms` | authored map value overrides | `sdk/types/postretro.d.ts` `MoverDefaults` — **verified, high** |
+| `ModManifest.defaultDamageType` | weapon `damageType` | omitted field takes the mod default | **verified, high** |
+| `ModManifest.defaultWeaponPlacement` | weapon placement | whole-value tiers: per-weapon > mod default > engine | **verified, high** |
+| `ModManifest.movers.autoCloseMs` | map `auto_close_ms` | authored map value overrides | **verified, high** |
 
-The brief follows the first two: a top-level `default…` manifest field, an optional per-descriptor field, whole-value resolution. Clients do not pick splash receivers: the host marches a client splash shot and applies splash from its own detonation (`networking.md` §Combat authority), so only "shots pass" needs replicating. **Verified (doc), high.**
+With named states, corpse hits are corpse-state profile keys, and the mod default is a default state table, `defaultNpcLifeStates`, resolved whole-value. Clients do not pick splash receivers: the host marches a client splash shot and applies splash from its own detonation (`networking.md` §Combat authority), so only "shots pass" replicates. **Verified (doc), high.**
 
-## Encounter waves (owner reframing of respawn)
+## Encounter waves (owner: separate brief, drafted later)
 
-Seams: spawner members (`getMapEntities("spawner")`, `fire()` spawns one batch, host-only; `crates/sim/src/spawner.rs`), `progress` bodies (`ProgressTracker`, `reaction_dispatch/progress.rs`), level `setupLevel` returning `reactions`, `events` (level impact policies), `crossings` (`LevelManifest`), reaction `wait`/`fire` steps, store slots (mod `defineStore`).
+What authors can express today, for that brief. Seams: spawner members (`fire()`, host-only, `crates/sim/src/spawner.rs`), `progress`, level `reactions` / `events` / `crossings`, `wait` / `fire`, store slots.
 
 | Example | Today | How, or the gap | Confidence |
 |---|---|---|---|
-| Next wave after all map-placed enemies die | Expressible | `progress { tag, at: 1, fire }` → level reaction running spawner `fire()`. Fires at removal today (4 s late in the dev mod; never for a kept corpse); this brief moves it to final death | verified, high |
-| Next wave after a spawned wave dies | Small gap | `progress` never counts runtime spawns (`scripting.md` §12). Relay: an impact policy on the wave tag `update`s a store counter at final death; a level crossing at the wave size fires the next spawner. The author hard-codes the size, and a member removed above zero health never counts, so the wave stalls | verified (pieces), medium |
-| Champion after the first wave | Expressible or small gap | as the two rows above, by whether the wave was placed or spawned | verified, medium-high |
-| Fodder after the champion dies | Expressible or small gap | placed champion: `progress { tag: "champion", at: 1 }`; spawned champion: the store relay | verified, medium-high |
-| Spawn when the champion drops below a health threshold | Small gap | no reaction source reads an NPC's health. Relay: a level impact policy gated `healthBefore.gt(T).and(healthAfter.le(T))` writes a slot; a crossing fires the spawner. Damage-driven only, which suits a threshold | verified (pieces), medium |
-| Time-based waves | Expressible | reaction `wait` steps after `levelLoad`, a trigger or a `progress` fire; a `wait` then `fire` of the same reaction repeats. Same-frame chains stop at the 256-hop cap (`dispatch_deferred_named_events_with_sequences`); a repeat across a `wait` was not traced | medium |
-| Recursive spawning (spawned enemies trigger further spawns) | Small gap | spawned NPCs carry `spawned_tags`, so tag-filtered policies and relays reach them; every spawn still comes from a fixed map spawner | verified, medium-high |
-| Spawn at the dying enemy (split, brood) | Missing | no effect spawns; spawners are fixed map members | verified, high |
+| Next wave after all map-placed enemies die | Expressible | `progress { tag, at: 1 }` → spawner `fire()`; fires at removal | verified, high |
+| Next wave after a spawned wave dies | Small gap | `progress` ignores runtime spawns; an impact-policy store relay plus a crossing works with a hard-coded size | verified (pieces), medium |
+| Champion after a wave / fodder after the champion | Expressible or small gap | as above, by placed or spawned | verified, medium-high |
+| Spawn on champion health below a threshold | Small gap | no NPC health source; impact-policy relay to a slot and a crossing | verified (pieces), medium |
+| Time-based | Expressible | `wait` steps; a `wait` then `fire` chain repeats (repeat across a `wait` not traced) | medium |
+| Recursive spawning | Small gap | spawned NPCs carry `spawned_tags`; spawns still come from fixed spawners | verified, medium-high |
+| Spawn at the dying enemy | Missing | no effect spawns | verified, high |
 
-Final-death timing feeds every death-gated row: `progress` and the relays should count a down zombie only when it is finished. That timing and the `down` fact belong here. The wave vocabulary belongs elsewhere: `progress` over runtime spawns or a spawner's batch, an NPC health-threshold or death source in place of store relays, spawn at an entity. It is set-piece authoring, the shape of roadmap E18 "E — Playable encounter", and is independent of the corpse lifecycle. Nothing left in this brief needs `target.respawn`.
+This brief's entry events replace the store relays for every death-gated row.
 
 ## Commitments touched
 
 | Commitment | Source | This brief |
 |---|---|---|
-| Zero HP is inert; the engine holds no death policy | `done/E16--impact-death-lifecycle`; `scripting.md` §10.4, §11 | Kept for behavior. The floor adds accounting (budget), not a death policy. |
-| Kill report fires off removal | `done/E16--impact-death-lifecycle` Decisions | Diverges: a permanent body can never be reported, so `progress` gates on bodies never open. Resurrect-inflation stays prevented for down bodies. |
-| A corpse's fate (despawn, gib, revive) is mod policy | `movement.md` §6 | Kept; this brief gives that policy the missing verbs and a floor. |
-| Death is not a graph transition | `entity_model.md` §7c | Kept. |
-| Author-named states with closed capabilities over a closed alive/down/dead set | `done/E18--player-life-states` (rejected alternatives) | Considered as R1; not adopted for enemies (no replay gate needs it). |
-| E16 put enemy downed/stagger in modder-owned per-entity state | `done/E18--player-life-states` | Kept. |
-| Statuses: a full entity evicts the instance with least time left | `entity_model.md` §2 | Precedent for evict-oldest. |
-| Particles: past the budget new spawns drop, live ones never evicted | `entity_model.md` §8 | Rival precedent (R6). |
-| Mod-wide default with authored per-map override | `ModManifest.movers` + `auto_close_ms`; worldspawn `ai_wake_lead` | Precedent for budget declaration. |
-| Spawned NPCs never count in `progress` totals | `scripting.md` §12 (Spawned NPCs and `progress`) | Kept; the wave gap in §Encounter waves. |
-| Mod default under a per-descriptor field | `defaultDamageType`, `defaultWeaponPlacement` | Followed for corpse hits. |
-| Remote enemy removal presents at the render tick | `ready/coop--remote-presentation-timeline` | Eviction and gib removals ride it unchanged. |
-
-## Precedents
-
-- **Player life states** (`done/E18--player-life-states`): named states, readable by `source.inLifeState`; the `down` fact mirrors that read for enemies without named states.
-- **Spawner** (`done/E18--spawner-and-closet-containment`, `crates/sim/src/spawner.rs`): runtime spawn with `spawned_tags`, host-authoritative. The wave brief's seam, not this one's.
-- **Deferred-effect queue** (`impact_effects::enqueue`, `MAX_PENDING_EFFECTS_PER_ENTITY`): per-entity timers die with the entity; the `down` fact reads its queued `SetHealth`.
-- **Glory kills** (roadmap E16 "executions"): reuses the deferred-despawn seam; a down body is its natural window.
+| Zero HP is inert; the engine holds no death policy | `done/E16--impact-death-lifecycle`; `scripting.md` §10.4, §11 | Kept. States change only by authored verbs; the budget is accounting, not policy. |
+| Kill report fires off removal | `done/E16--impact-death-lifecycle` | Diverges if `progress` retires: the report is removed, not retimed. |
+| HP never changes a declared state; names select closed profiles | `done/E18--player-life-states`; `scripting.md` §12 | Extended to enemies. |
+| E16 put enemy downed/stagger in modder-owned per-entity state | `done/E18--player-life-states` | Diverges for down and dead: they become engine-known states so budget, hits and events can read them. Stagger stays per-entity state. |
+| A corpse's fate (despawn, gib, revive) is mod policy | `movement.md` §6 | Kept. |
+| Death is not a graph transition | `entity_model.md` §7c | Kept: life states are not behavior-graph activities. |
+| Statuses evict least time left; particles refuse new spawns | `entity_model.md` §2, §8 | Evict-oldest follows statuses (R3). |
+| Mod-wide default with per-map override | `movers.autoCloseMs` + `auto_close_ms` | Followed for the budget. |
+| Mod default under a per-descriptor field, whole-value | `defaultWeaponPlacement` | Followed for `defaultNpcLifeStates`. |
+| Remote enemy removal presents at the render tick | `ready/coop--remote-presentation-timeline` | Eviction and gib ride it unchanged. |
 
 ## Rejected rivals
 
-- **R1 NPC author-named life states** (mirror players: `lifeStates` on NPC descriptors, `target.setLifeState`). E18 made player state engine data because movement replay gates read it; no enemy consumer needs that, and the fate is derivable from health plus the queue (P1). Larger surface for the same three outcomes. Door left: if NPC capability profiles become needed (crawl while down, downed-target reads), named NPC states can layer on and the fate becomes a read of them. The owner's stage-vocabulary answer narrows the gap: a named state would give a read (`target.inLifeState("down")`) as `source.inLifeState` reads a player's. The `down` fact gives the same read without a second place to declare the stage. R1 wins if authors want stages beyond down and dead.
-- **R2 Declarative descriptor `death` block** (`death: { linger, gibBelow, revive }`). Death keys on impact facts — overkill, damage type, revive count — which the impact policy already reads. A block would duplicate the policy language with less reach.
-- **R3 Explicit corpse verb** (`target.becomeCorpse()`). The no-verb body still needs a fate for the floor; with one, the verb only restates the default.
-- **R4 `target.respawn({ afterMs })`** (a per-enemy respawn effect). Dropped: the owner's need is encounter waves gated on group death, health thresholds and time (§Encounter waves), which a per-body timer does not express.
-- **R5 Per-`progress` stage choice** (`progress` counting downs). A store slot plus a crossing already counts any stage an impact row names; a second counting path is surface without a consumer.
-- **R6 Refuse new corpses past the budget** (particle precedent). The newest death is the one a player is watching; dropping it pops in view. Evicting the oldest pops out of view more often.
-- **R7 Keep kill-at-removal and require removal for counting.** Makes "permanent within a budget" and an arena gate mutually exclusive.
+- **R1 Fates derived from health and queued effects, plus a `down` fact.** Smaller surface (P1), but stages are engine-named and not events. The owner chose named states, which give authored stage names, reads and entry events in one shape shared with players.
+- **R2 Declarative descriptor `death` block** (`death: { linger, gibBelow, revive }`). Death keys on impact facts the policy already reads; a block duplicates the policy language with less reach.
+- **R3 Refuse new corpses past the budget** (particle precedent). The newest death is the one a player watches; evicting the oldest unseen pops out of view.
+- **R4 Per-tick condition events for NPCs** (`becomes(inLifeState(…))` as players have). Exact entries are known at write time; a condition per NPC per tick costs a horde and misses an entry and exit within one tick.
+- **R5 Keep `progress`, counting corpse-state entries.** Smaller break, but two ways to count deaths, and the tracker cannot see spawned waves, the owner's main case.
 
 ## Doors
 
-- **Hordes.** AI at scale was measured at 64–128 engaged and 500–1,000 placed (`done/perf-ai-tick-cost`, `done/E10--ai-tick-scheduling`). Spawners and waves make a level's cumulative deaths unbounded, so body count must be bounded independently of population. Size default and ceiling on a horde stress row, not today's maps.
-- **Seamless transitions (E25).** Bodies reset at every load (P9). U3: a body inside the active seam vanishes with its level (E25 draft non-goal). A bounded per-level body set is what a future revisited-map record would persist ("dead enemies stay dead"), so the budget also bounds that record.
-- **Saves.** Entity serialization is a non-goal (`entity_model.md` §9); live-state saves are future. Fate stays derivable from health and the queue, plus budget order, so a future save serializes no new concept.
-- **Co-op presentation.** `ready/coop--remote-presentation-timeline` presents removal at the render tick; budget eviction and gibs need nothing more there. Under the shots-pass default, a rays-pass bit on the wire lets host and client agree on what a ray hits (P6); splash needs none.
-- **Gibs.** Gib = immediate removal today. A future gib feature attaches its presentation (burst, chunks, sound) to the drawn removal; chunk debris with physics waits on the Destruction rigid-body work (roadmap Future).
-- **NPC downed-target reads** (`drafts/E10--npc-response-to-downed-targets`) and ally revive (necromancer): both want an engine-readable body fate; this brief makes it one.
+- **Hordes.** AI at scale was measured at 64–128 engaged and 500–1,000 placed (`done/perf-ai-tick-cost`, `done/E10--ai-tick-scheduling`). Waves make cumulative deaths unbounded; the budget bounds bodies independently. Size default and ceiling on a horde stress row.
+- **Seamless transitions (E25).** Bodies reset at every load (P9). A bounded per-level corpse set is what a future revisited-map record would persist.
+- **Saves.** Entity serialization is a non-goal (`entity_model.md` §9). A future live-world save adds the state id per NPC and the budget order.
+- **Co-op presentation.** Removal presents at the render tick (`ready/coop--remote-presentation-timeline`); a client-visible NPC state (a downed marker) would add the state byte and tables to the wire, as players have.
+- **Gore and gibs.** Separate brief. It attaches its presentation to the drawn removal of a corpse entry.
+- **Necromancer, group `setLifeState` on NPCs, revive by condition.** Named states give them a target; each waits for a consumer.
+- **Encounter waves.** Gate on entry events.
 - **Registry capacity** (P8): the budget keeps a long wave session's live slots bounded.
-- **Encounter waves** (§Encounter waves): a separate brief reads this one's final-death report and `down` fact.
 
 ## Not verified
 
 - Remote-client hit sweep ordering versus policy evaluation (P2).
 - Per-body render cost of a held skinned pose; per-body CPU cost at scale.
 - Whether client hitscan prediction includes display-copy hit volumes of bodies (expected yes: Mesh entities are ray candidates).
+- Whether `rebuild_life_state_table` remaps any non-player holder today (none exist).

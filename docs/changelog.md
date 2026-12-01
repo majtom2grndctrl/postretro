@@ -8,9 +8,10 @@ someone holding the previous version's bundle takes.
 ### Upgrading
 
 Install the new bundle as "Install a downloaded bundle" in `docs/modding.md`
-describes. Beyond that, only your TrenchBroom setup needs action: the game's editor
+describes. Beyond that, your TrenchBroom setup needs action: the game's editor
 models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
-matches your setup, then step 4. TrenchBroom's games folder is
+matches your setup, then step 4. If a script calls `updateState`, also take
+step 5. TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
 
@@ -33,6 +34,11 @@ matches your setup, then step 4. TrenchBroom's games folder is
    bundle's `sdk/TrenchBroom/postretro.fgd`. Under the Postretro game, the View
    menu also lists the Region and Volume tags, and the game's folder holds
    `assets/`.
+5. **If a script calls `updateState`**, import it from `postretro` instead of
+   `postretro/ui`. In Luau, replace `UI.updateState` with
+   `require("postretro").updateState` or the bare global `updateState`; the
+   old name is now nil and fails when called. A TypeScript import from
+   `postretro/ui` still runs but fails `tsc`.
 
 ### Added
 
@@ -50,6 +56,8 @@ matches your setup, then step 4. TrenchBroom's games folder is
 
 ### Changed
 
+- `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
+  it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider
   intervals farther from the camera, about a quarter faster on a fog-heavy
   level with no visible change.

@@ -38,6 +38,7 @@ Brief · resumable · reads: `context/lib/build_pipeline.md` §Build Cache, §Ra
   - Together these are the edit's re-trace set.
   - Every other ray is re-evaluated from its record, in the cold bake's order. The depth-tile top-K is reselected every build.
   - Re-gathering the dirty closure was rejected on measurement (`research.md` §SH dependency spread).
+- **Dense changes bake whole (owner ruling 2026-11-30).** Where an edit's changed set covers a large share of a light's reach, diffing costs more than the tracing it saves: a geometry-free re-save that re-cut 103 of 254 faces built warm in 38 s against 23 s cold. Past a measured threshold, that light's lightmap partition and SH patch-direct layer, and the SH ray-record pass, take the cold path for this build instead of diffing. Each "re-traces only" rule above holds below the threshold. A light baked whole this way equals cold, and the Build Summary names it with the reason. The threshold is measured so a warm build never takes materially longer than cold.
 - **Reflection probes stay one whole-stage entry on today's key (owner).** The stage costs well under a second per build today (`research.md` §Reflection probes).
 - **The cache contract changes.** §Build Cache (Key composition, Determinism invariant) states it:
   - Every entry, patched or fresh, is written under the full content key of what it now holds. An exact match hits outright, so a revert is free.
@@ -117,6 +118,7 @@ Brief · resumable · reads: `context/lib/build_pipeline.md` §Build Cache, §Ra
 **Locality.**
 - [ ] After a local brush edit that renumbers faces and moves other charts in the atlas, a light whose reach excludes the edit hits every lightmap entry it had.
 - [ ] A renumbering-only edit that moves no BSP split, with no geometry near any light, hits every per-light lightmap, SH delta and mover entry.
+- [ ] An edit whose changed set in a light's reach passes the dense-change threshold bakes that light whole: the build equals cold, takes no longer than the cold build within run-to-run noise, and the Build Summary names each light baked whole and why (owner ruling 2026-11-30).
 - [ ] An edit that moves an upper BSP split re-traces only texels and rays on re-cut faces, the texels and samples the lightmap and patch-direct diffs name, and the re-trace set; equals cold, and its Build Summary names the re-partition and the re-cut face count.
 - [ ] After a brush edit inside a light's reach, that light's SH patch-direct layer re-traces only patches on changed geometry and samples whose segment meets the changed triangles; a light whose reach excludes the edit hits its layer.
 - [ ] A tint or intensity change with no presence change re-traces no lightmap visibility.

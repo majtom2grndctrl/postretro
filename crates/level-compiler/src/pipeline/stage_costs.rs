@@ -8,7 +8,7 @@ use super::lightmap_stage::LightmapLocality;
 use crate::geometry::{GeometryResult, StableFaceId};
 use crate::light_namespaces::StaticBakedLights;
 use crate::reach_geometry::{ChangedShare, stable_face_id};
-use crate::reporter::{BakedWhole, StageCost};
+use crate::reporter::{BakedWhole, BakedWholeReason, StageCost};
 use crate::surface_radiance::{
     LayerOutcome, PatchDirectLocality, RayRecordLocality, RecordOutcome, WholeReason,
 };
@@ -54,25 +54,38 @@ impl CostNames<'_> {
     }
 
     /// The source brushes holding `faces`: edited ones apart from those
-    /// whose faces were only re-cut, and the faces that name none.
-    fn brushes(&self, faces: &[StableFaceId]) -> BrushCauses {
-        if faces.is_empty() {
+    /// whose faces were only re-cut, and the faces that name none. The
+    /// brushes of `reframed` faces read as edited whatever their record
+    /// says: a re-framed chart kept its stable id, so no BSP split re-cut it.
+    fn brushes(&self, faces: &[StableFaceId], reframed: &[StableFaceId]) -> BrushCauses {
+        if faces.is_empty() && reframed.is_empty() {
             return BrushCauses::default();
         }
         let by_id: HashMap<StableFaceId, usize> = (0..self.geometry.face_index_ranges.len())
             .map(|face| (stable_face_id(self.geometry, face), face))
             .collect();
+        let brush_of = |id: &StableFaceId| {
+            by_id
+                .get(id)
+                .and_then(|&face| self.face_brushes.get(face).copied().flatten())
+        };
         let mut causes = BrushCauses::default();
         let (mut edited, mut recut): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
         for id in faces {
-            match by_id
-                .get(id)
-                .and_then(|&face| self.face_brushes.get(face).copied().flatten())
-            {
+            match brush_of(id) {
                 Some(brush) if self.edits.is_some_and(|edits| !edits.edited(brush)) => {
                     causes.recut_faces += 1;
                     recut.push(brush);
                 }
+                Some(brush) => edited.push(brush),
+                None => causes.unnamed_faces += 1,
+            }
+        }
+        for id in reframed
+            .iter()
+            .filter(|&id| faces.binary_search(id).is_err())
+        {
+            match brush_of(id) {
                 Some(brush) => edited.push(brush),
                 None => causes.unnamed_faces += 1,
             }
@@ -102,10 +115,22 @@ impl CostNames<'_> {
 fn baked_whole(name: String, unit: &'static str, share: ChangedShare) -> BakedWhole {
     BakedWhole {
         name,
+        reason: BakedWholeReason::DenseChange,
         unit,
         changed: share.changed,
         total: share.reach,
         percent: share.percent(),
+    }
+}
+
+/// A light baked whole because its embedded-emitter flag flipped: no share
+/// explains it.
+fn flipped_whole(name: String, unit: &'static str) -> BakedWhole {
+    BakedWhole {
+        name,
+        reason: BakedWholeReason::EmbeddedFlip,
+        unit,
+        ..BakedWhole::default()
     }
 }
 
@@ -119,38 +144,49 @@ fn sorted_union(
 }
 
 /// The lightmap's cost: texels re-traced; each light that re-traced with no
-/// baseline of its own (moved, added, or flipped embedded), each light baked
-/// whole past the dense-change threshold, and each source brush whose
-/// changed geometry a diffed or densely changed light re-traced across.
+/// baseline of its own (moved or added), each light baked whole past the
+/// dense-change threshold or for a flipped embedded-emitter flag, each
+/// source brush whose changed geometry a light that found its baseline
+/// re-traced across, and each brush whose re-framed charts re-traced.
 /// `None` when no light found anything of an earlier build: a cold cache
 /// explains the whole bake, so nothing is named.
 pub(super) fn lightmap_cost(
     locality: &LightmapLocality,
     names: &CostNames<'_>,
 ) -> Option<StageCost> {
-    let knew_map = locality
-        .lights
-        .iter()
-        .any(|light| light.diffed || light.dense.is_some() || light.hits > 0 || light.copied > 0);
+    let knew_map = locality.lights.iter().any(|light| {
+        light.diffed
+            || light.dense.is_some()
+            || light.embedded_flip
+            || light.hits > 0
+            || light.copied > 0
+    });
     if !knew_map {
         return None;
     }
     let lights = locality
         .lights
         .iter()
-        .filter(|light| light.retraced > 0 && !light.diffed && light.dense.is_none())
+        .filter(|light| {
+            light.retraced > 0 && !light.diffed && light.dense.is_none() && !light.embedded_flip
+        })
         .map(|light| names.light(light.source_index))
         .collect();
     let whole = locality
         .lights
         .iter()
         .filter_map(|light| {
-            light
-                .dense
-                .map(|share| baked_whole(names.light(light.source_index), "lightmap tiles", share))
+            let name = || names.light(light.source_index);
+            match light.dense {
+                Some(share) => Some(baked_whole(name(), "lightmap tiles", share)),
+                None if light.embedded_flip && light.retraced > 0 => {
+                    Some(flipped_whole(name(), "lightmap tiles"))
+                }
+                None => None,
+            }
         })
         .collect();
-    let causes = names.brushes(&locality.changed_faces);
+    let causes = names.brushes(&locality.changed_faces, &locality.reframed_faces);
     Some(StageCost {
         stage: StageId::LightmapBake.label(),
         lights,
@@ -167,10 +203,11 @@ pub(super) fn lightmap_cost(
 
 /// The SH base's cost: patch-direct samples, and the patches and probes
 /// whose recorded rays re-traced, with the re-trace set's rays. A light is
-/// named when its layer shaded whole for want of a baseline (its content
-/// changed: moved, added, re-tinted or dimmed) or for an embedded flip; a
-/// brush when a diffed layer or the ray records re-traced across it. `None`
-/// when nothing of an earlier build served.
+/// named changed when its layer shaded whole for want of a baseline (its
+/// content changed: moved, added, re-tinted or dimmed), and baked whole when
+/// its layer passed the dense-change threshold or its embedded-emitter flag
+/// flipped; a brush when a diffed layer or the ray records re-traced across
+/// it. `None` when nothing of an earlier build served.
 pub(super) fn sh_cost(
     patch_direct: &PatchDirectLocality,
     ray_records: &RayRecordLocality,
@@ -187,7 +224,7 @@ pub(super) fn sh_cost(
                 layer.outcome,
                 LayerOutcome::Hit
                     | LayerOutcome::Diffed
-                    | LayerOutcome::Whole(WholeReason::Dense(_))
+                    | LayerOutcome::Whole(WholeReason::Dense(_) | WholeReason::EmbeddedFlip)
             )
         });
     if !knew_map {
@@ -199,10 +236,7 @@ pub(super) fn sh_cost(
         .iter()
         .filter(|layer| {
             layer.retraced_samples > 0
-                && matches!(
-                    layer.outcome,
-                    LayerOutcome::Whole(WholeReason::NoBaseline | WholeReason::EmbeddedFlip)
-                )
+                && matches!(layer.outcome, LayerOutcome::Whole(WholeReason::NoBaseline))
         })
         .filter_map(|layer| entries.get(layer.static_light))
         .map(|entry| names.light(entry.source_index))
@@ -214,6 +248,9 @@ pub(super) fn sh_cost(
             LayerOutcome::Whole(WholeReason::Dense(share)) => entries
                 .get(layer.static_light)
                 .map(|entry| baked_whole(names.light(entry.source_index), "reach", share)),
+            LayerOutcome::Whole(WholeReason::EmbeddedFlip) if layer.retraced_samples > 0 => entries
+                .get(layer.static_light)
+                .map(|entry| flipped_whole(names.light(entry.source_index), "reach")),
             _ => None,
         })
         .collect();
@@ -227,7 +264,7 @@ pub(super) fn sh_cost(
             .map(|layer| layer.changed_faces.iter().copied())
             .chain(std::iter::once(ray_records.changed_faces.iter().copied())),
     );
-    let causes = names.brushes(&faces);
+    let causes = names.brushes(&faces, &[]);
     Some(StageCost {
         stage: StageId::ShBake.label(),
         lights,

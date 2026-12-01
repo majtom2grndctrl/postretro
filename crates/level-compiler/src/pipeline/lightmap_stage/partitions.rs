@@ -290,7 +290,8 @@ impl<'a> LayerPartitions<'a> {
     }
 
     /// The light's baseline, resolved on its first miss; `None` when it
-    /// bakes whole, for want of one or past the dense-change threshold.
+    /// bakes whole, for want of one, past the dense-change threshold or for
+    /// a flipped embedded-emitter flag.
     fn light_baseline(&self, light: usize) -> Option<Arc<LightBaseline>> {
         let (cache, keys) = self.reads_cache()?;
         self.entries
@@ -304,7 +305,7 @@ impl<'a> LayerPartitions<'a> {
                 self.geometry,
                 self.control,
             )
-            .filter(|baseline| baseline.dense.is_none())
+            .filter(|baseline| !baseline.bakes_whole())
     }
 
     /// Take the item's charts from its light's baseline: each chart the
@@ -324,7 +325,11 @@ impl<'a> LayerPartitions<'a> {
         let mut sources: Vec<u32> = Vec::new();
         for &face in &partition.charts {
             let id = context.chart_id(face);
-            if let Some(&source) = baseline.chart_partition.get(&id) {
+            // A re-framed chart re-traces whole, so its partition is not read
+            // for it.
+            if let Some(&(source, frame)) = baseline.charts.get(&id)
+                && frame == context.chart_frame(face)
+            {
                 wanted.insert(id, face);
                 sources.push(source);
             }
@@ -485,7 +490,8 @@ impl PartitionSource for LayerPartitions<'_> {
             .diffs()
             .get_mut(&item)
             .and_then(|diff| diff.charts.remove(&(chart as u32)));
-        let light_baseline = stored.as_ref().and_then(|_| self.light_baseline(light));
+        let had_records = stored.is_some();
+        let light_baseline = self.light_baseline(light);
         let baseline =
             stored
                 .as_ref()
@@ -513,6 +519,21 @@ impl PartitionSource for LayerPartitions<'_> {
         let state = &self.entries.lights[light];
         state.retraced.fetch_add(walk.retraced, Ordering::Relaxed);
         state.copied.fetch_add(walk.copied, Ordering::Relaxed);
+        // A chart its baseline holds under another frame traced with no
+        // triangle changed: the cost lines name it apart from the changed set.
+        if !had_records
+            && walk.retraced > 0
+            && let (Some(baseline), Some((_, keys))) = (&light_baseline, self.reads_cache())
+        {
+            let id = keys.context.chart_id(chart as u32);
+            if baseline.reframes(id, keys.context.chart_frame(chart as u32)) {
+                state
+                    .reframed
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(id);
+            }
+        }
         if let Some(diff) = self.diffs().get_mut(&item) {
             diff.retraced += walk.retraced;
         }

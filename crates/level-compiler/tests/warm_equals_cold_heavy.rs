@@ -8,6 +8,9 @@
 //! L3b moves the glossy map's dividing middle block, re-cutting faces across most lights'
 //! reach: past the dense-change threshold those lights bake whole, and the warm build takes
 //! no longer than cold. `POSTRETRO_HEAVY_JOBS` caps prl-build's workers (default 6).
+//! Run on demand, several minutes in all (each row builds a real dev map two or three
+//! times):
+//! `cargo test -p postretro-level-compiler --test warm_equals_cold_heavy -- --ignored`
 //! See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 mod prl_build_support;
@@ -177,14 +180,14 @@ fn a_reversed_resave_reverses_brushes_and_sides_only() {
 
 // L18 (RW-22), water map.
 #[test]
-#[ignore = "heavy: reflection-lake-test through the binary, three builds"]
+#[ignore = "heavy, several minutes; see the file header for the run command"]
 fn l18_reversed_resave_of_the_water_map_equals_cold() {
     reversed_resave_equals_cold("reflection-lake-test", &[]);
 }
 
 // L18 (RW-22), the glossy reflections test map with glossy reflections on.
 #[test]
-#[ignore = "heavy: glossy-reflections-test through the binary, three builds"]
+#[ignore = "heavy, several minutes; see the file header for the run command"]
 fn l18_reversed_resave_of_the_glossy_map_equals_cold() {
     reversed_resave_equals_cold("glossy-reflections-test", &["--glossy-reflections"]);
 }
@@ -224,7 +227,7 @@ fn middle_block_moved(text: &str) -> String {
 // run-to-run noise (10%), and its Build Summary names each light baked
 // whole with the reason.
 #[test]
-#[ignore = "heavy: glossy-reflections-test through the binary, three timed builds"]
+#[ignore = "heavy, several minutes; see the file header for the run command"]
 fn l3b_a_dense_repartition_bakes_whole_no_slower_than_cold() {
     let extra = ["--glossy-reflections"];
     let root = tempfile::tempdir().expect("scratch root");

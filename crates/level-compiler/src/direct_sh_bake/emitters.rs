@@ -46,12 +46,11 @@ pub(crate) fn bounce_embedded_emitters(
 /// bounce family's set ([`bounce_embedded_emitters`]) kept for the lights
 /// those bakes test, `StaticLightMap` lights with an emitter sphere. A
 /// light's fraction reads only the light and the pre-cut geometry, so the
-/// kept flags, fractions and order, and so the
-/// `EmbeddedEmitters::hash_keys` bytes, are what testing those lights
-/// alone gives, and no light is traced twice. Empty when the bounce set is,
-/// as with the penumbra floor off, so `--no-penumbra-floor` probes keep
-/// their pre-floor bytes; the cached stages fold the flagged keys, so
-/// toggling the floor re-keys only when a light is flagged. The lightmap
+/// kept flags, fractions and order are what testing those lights alone
+/// gives, and no light is traced twice. Empty when the bounce set is, as
+/// with the penumbra floor off, so `--no-penumbra-floor` probes keep their
+/// pre-floor bytes; each light's early-out folds that light's own flag into
+/// its own cache key, so toggling the floor re-keys only a flagged light. The lightmap
 /// stage tests the same lights on the cut geometry, so the verdicts can
 /// differ only where a face cut passes through a light's sphere. This set
 /// does not warn: the lightmap stage takes it and warns once for each light

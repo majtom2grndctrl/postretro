@@ -145,6 +145,16 @@ fn growing_the_min_side_within_one_snap_cell_keeps_the_origin() {
     assert_probes_kept(&before, &after);
 }
 
+/// A linear affinity cell's identity: the lattice coordinate of its first
+/// probe divided by the affinity factor, per axis (x fastest).
+fn cell_id(lattice: &ProbeLattice, cell: usize) -> [i32; 3] {
+    let [nx, ny, _] = lattice.affinity_dims().map(|d| d as usize);
+    let local = [cell % nx, (cell / nx) % ny, cell / (nx * ny)];
+    let factor = AFFINITY_FACTOR as i32;
+    let min = lattice.min_coord();
+    [0, 1, 2].map(|axis| min[axis] / factor + local[axis] as i32)
+}
+
 #[test]
 fn growing_the_bounds_moves_no_affinity_cell() {
     let before_geometry = room_plus(&[]);
@@ -160,19 +170,19 @@ fn growing_the_bounds_moves_no_affinity_cell() {
 
         // Every cell keeps its identity, its world corner and its probes.
         let [nx, ny, nz] = before.affinity_dims();
-        let after_cells: HashMap<AffinityCellCoord, [u32; 3]> = {
+        let after_cells: HashMap<[i32; 3], [u32; 3]> = {
             let [ax, ay, az] = after.affinity_dims();
             (0..az)
                 .flat_map(|z| (0..ay).flat_map(move |y| (0..ax).map(move |x| [x, y, z])))
                 .enumerate()
-                .map(|(cell, local)| (after.affinity_cell(cell), local))
+                .map(|(cell, local)| (cell_id(&after, cell), local))
                 .collect()
         };
         let mut cell = 0;
         for z in 0..nz {
             for y in 0..ny {
                 for x in 0..nx {
-                    let id = before.affinity_cell(cell);
+                    let id = cell_id(&before, cell);
                     let &after_local = after_cells
                         .get(&id)
                         .unwrap_or_else(|| panic!("cell {id:?} left the grown grid"));
@@ -181,8 +191,7 @@ fn growing_the_bounds_moves_no_affinity_cell() {
                         bits(before.affinity_cell_min([x, y, z])),
                         "cell {id:?} moved",
                     );
-                    let first = ProbeLatticeCoord(id.0.map(|c| c * 4));
-                    assert_eq!(first.affinity_cell(), id);
+                    let first = ProbeLatticeCoord(id.map(|c| c * 4));
                     assert_eq!(
                         bits(before.position_of(first)),
                         bits(before.affinity_cell_min([x, y, z])),
@@ -200,7 +209,7 @@ fn growing_the_bounds_moves_no_affinity_cell() {
         // the room's vertex box.
         let mut light = point_light_with_falloff(FalloffModel::Linear, 0.9);
         light.origin = DVec3::new(3.5, 1.65, 0.75);
-        let reach = |lattice: &ProbeLattice, g: &GeometryResult| -> Vec<AffinityCellCoord> {
+        let reach = |lattice: &ProbeLattice, g: &GeometryResult| -> Vec<[i32; 3]> {
             let vertices = vertices(g);
             let tree = tree_all_empty();
             let exterior = HashSet::new();
@@ -216,9 +225,9 @@ fn growing_the_bounds_moves_no_affinity_cell() {
                 AffinityReachPolicy::DIRECT,
             );
             assert_eq!(decomposition.affinity_dims, lattice.affinity_dims());
-            let mut cells: Vec<AffinityCellCoord> = decomposition.per_light_cells[0]
+            let mut cells: Vec<[i32; 3]> = decomposition.per_light_cells[0]
                 .iter()
-                .map(|&cell| lattice.affinity_cell(cell as usize))
+                .map(|&cell| cell_id(lattice, cell as usize))
                 .collect();
             cells.sort_unstable();
             cells
@@ -301,15 +310,10 @@ fn the_affinity_grid_divides_the_snapped_grid() {
     assert_eq!(lattice.min_coord(), [-8, 0, 0]);
     assert_eq!(lattice.dims(), [14, 2, 10]);
     assert_eq!(lattice.affinity_dims(), [4, 1, 3]);
-    assert_eq!(lattice.affinity_cell(0), AffinityCellCoord([-2, 0, 0]));
-    assert_eq!(
-        ProbeLatticeCoord([-5, 0, 0]).affinity_cell(),
-        AffinityCellCoord([-2, 0, 0])
-    );
-    assert_eq!(
-        ProbeLatticeCoord([-4, 3, 4]).affinity_cell(),
-        AffinityCellCoord([-1, 0, 1])
-    );
+    assert_eq!(cell_id(&lattice, 0), [-2, 0, 0]);
+    let factor = AFFINITY_FACTOR as i32;
+    assert_eq!([-5, 0, 0].map(|c: i32| c.div_euclid(factor)), [-2, 0, 0]);
+    assert_eq!([-4, 3, 4].map(|c: i32| c.div_euclid(factor)), [-1, 0, 1]);
     // A point on a cell's first probe resolves to the cell it starts.
     assert_eq!(lattice.affinity_cell_clamped(p(-4, 0, 0))[0], 1);
     assert_eq!(

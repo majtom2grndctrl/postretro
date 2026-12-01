@@ -28,7 +28,8 @@ pub(crate) enum RetraceReason {
     Unrecorded,
     /// Its chunk was evicted by a cache sweep while the map referenced it.
     Evicted,
-    /// Its chunk was missing, torn, or disagreed with its reference.
+    /// Its chunk was missing, torn, or disagreed with its reference, or
+    /// held another key width or ray count than this build's rays.
     ChunkLost,
     /// The edit's changed set passed the dense-change threshold, so the
     /// build traced every ray whole, as cold, rather than judge records.

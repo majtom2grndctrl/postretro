@@ -1,9 +1,10 @@
 //! Progress accounting and cost causes through the binary, on two sealed rooms each lit by
 //! one static light, a crate floating in room A. A no-op rebuild and a crate move read
 //! mostly cached; the plain reporter's lines, the Build Summary's rows and the telemetry
-//! finish events carry the same counts (S5, S6). A moved light and a moved crate are each
-//! named as the cause of the re-tracing stages, with their re-traced counts, and nothing
-//! unchanged is named (S8).
+//! finish events carry the same counts (S5, S6). A moved light, and a retextured crate top
+//! (a one-brush edit that moves no BSP split), are each named alone as the cause of the
+//! re-tracing stages, with their re-traced counts (S8). The crate move moves a split, so it
+//! names the re-partition and the light it bakes whole beside the crate (L3, L3b).
 //! See: context/lib/build_pipeline.md §Progress reporting, controls, and logging
 
 mod mover_cache_support;
@@ -15,7 +16,7 @@ use std::path::Path;
 use postretro_telemetry::{Envelope, Kind, TELEMETRY_ENV};
 use serde_json::Value;
 
-use mover_cache_support::{box_brush, light};
+use mover_cache_support::{RETEXTURE, box_brush, box_brush_textured, light};
 use prl_build_support::{BuildDir, REACH_VERIFY_ENV, copy_dir, link_dev_textures, prl_build};
 
 /// Room B's offset along x from room A, in map units: past either light's
@@ -26,6 +27,8 @@ const ROOM_B: i32 = 1024;
 struct Edit {
     /// The crate raised 32 u.
     crate_raised: bool,
+    /// The crate's top retextured: every plane stays, so no split moves.
+    crate_retextured: bool,
     /// Room B's light moved 32 u along y.
     light_b_moved: bool,
 }
@@ -49,7 +52,12 @@ fn map(edit: Edit) -> String {
     let mut world = room(0);
     world.extend(room(ROOM_B));
     let lift = if edit.crate_raised { 32 } else { 0 };
-    world.push(box_brush([-160, -32, 64 + lift], [-96, 32, 128 + lift], 1));
+    let (crate_min, crate_max) = ([-160, -32, 64 + lift], [-96, 32, 128 + lift]);
+    world.push(if edit.crate_retextured {
+        box_brush_textured(crate_min, crate_max, 1, RETEXTURE)
+    } else {
+        box_brush(crate_min, crate_max, 1)
+    });
     let light_b_y = if edit.light_b_moved { 32 } else { 0 };
     let entities = [
         format!("{{\n\"classname\" \"worldspawn\"\n{}\n}}", world.join("\n")),
@@ -272,7 +280,8 @@ impl Built {
 
     /// A stage's `baked whole:` lines as the Build Summary prints them, from
     /// the summary event's raw `baked_whole` rows (L3b): each reach the
-    /// stage baked whole past the dense-change threshold, with its share.
+    /// stage baked whole, past the dense-change threshold with its share or
+    /// for a flipped embedded-emitter flag.
     fn baked_whole_lines(&self, stage: &str) -> Vec<String> {
         let row = self.summary()["cost_causes"]["stages"]
             .as_array()
@@ -285,23 +294,27 @@ impl Built {
             .unwrap()
             .iter()
             .map(|whole| {
+                let name = whole["name"].as_str().unwrap();
+                match whole["reason"].as_str().unwrap() {
+                    "embedded_flip" => {
+                        return format!("    baked whole: {name} (embedded-emitter flag flipped)");
+                    }
+                    reason => assert_eq!(reason, "dense_change", "{whole}"),
+                }
                 let (changed, total, percent) = (
                     whole["changed"].as_u64().unwrap(),
                     whole["total"].as_u64().unwrap(),
                     whole["percent"].as_u64().unwrap(),
                 );
                 assert!(changed <= total && changed > 0, "{whole}");
-                let reason = match whole["unit"].as_str().unwrap() {
+                let share = match whole["unit"].as_str().unwrap() {
                     "lightmap tiles" => {
                         format!("changed set reaches {percent}% of its lightmap tiles")
                     }
                     "map" => format!("changed set {percent}% of the map"),
                     unit => format!("changed set {percent}% of {unit}"),
                 };
-                format!(
-                    "    baked whole: {} ({reason}, past the dense-change threshold)",
-                    whole["name"].as_str().unwrap()
-                )
+                format!("    baked whole: {name} ({share}, past the dense-change threshold)")
             })
             .collect()
     }
@@ -577,6 +590,60 @@ fn cost_block(stdout: &str, heading: &str) -> Vec<String> {
         .take_while(|line| line.starts_with("    "))
         .map(str::to_owned)
         .collect()
+}
+
+// S8 on a one-brush edit that moves no BSP split: retexturing the crate's top
+// keeps every brush plane, so the splitter sees the same candidates and no
+// face re-cuts. Each re-tracing stage names the crate's brush alone, with
+// its re-traced work, and no light, no re-partition and nothing baked whole.
+#[test]
+fn a_crate_retexture_moves_no_split_and_names_only_the_crate() {
+    let cache = base_cache();
+    let built = warm(
+        Edit {
+            crate_retextured: true,
+            ..Edit::default()
+        },
+        cache.path(),
+    );
+    built.assert_counts_agree();
+    let crate_label = format!("entity 0 'worldspawn' brush {CRATE_BRUSH}");
+    let causes = built.causes();
+    for stage in ["Lightmap Bake", "SH Bake"] {
+        let (lights, brushes, samples, rays) = causes
+            .get(stage)
+            .unwrap_or_else(|| panic!("{stage} named a cause: {causes:?}"));
+        assert_eq!(
+            brushes,
+            std::slice::from_ref(&crate_label),
+            "{stage}: {causes:?}"
+        );
+        assert!(lights.is_empty(), "{stage}: {causes:?}");
+        assert!(*samples > 0, "{stage}");
+        assert_eq!(
+            built.recut(stage),
+            (0, 0, Vec::new()),
+            "{stage}: no split moved"
+        );
+        assert!(
+            built.baked_whole_lines(stage).is_empty(),
+            "{stage}: nothing baked whole"
+        );
+        let noun = if stage == "Lightmap Bake" {
+            "texels"
+        } else {
+            "samples"
+        };
+        let rays = rays.map_or_else(String::new, |rays| format!(" and {} rays", si(rays)));
+        let heading = format!("  {stage}: {} {noun}{rays} re-traced", si(*samples));
+        assert_eq!(
+            cost_block(&built.stdout, &heading),
+            [format!("    changed brush: {crate_label}")],
+            "{}",
+            built.stdout
+        );
+    }
+    assert_eq!(causes.len(), 2, "{causes:?}");
 }
 
 // S8 on a light move: the moved light alone is named, with re-traced

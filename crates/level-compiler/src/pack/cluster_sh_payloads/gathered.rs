@@ -2,12 +2,14 @@
 //! encode: the content the chunk memo keys, and the encode a miss runs.
 //! See: context/lib/build_pipeline.md §Build Cache · §PRL section IDs
 
+use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_PAYLOADS_VERSION;
 use postretro_level_format::coded_plane::{BlockCodec, CodecIdentity};
 
 use super::atlas::PendingAtlas;
 use super::shared_bytes::{SparseRowHashes, node_hashes};
 use super::wire::{BLOCK_KIND_ISOLATED_ATLAS, EncodedBlock, encode_chunk_wire};
 use super::{DenseNode, ENCODE_VERSION};
+use crate::bc6h::BC6H_CODEC_VERSION;
 
 /// A chunk block: ready as gathered, or an atlas still to encode.
 pub(super) enum PendingBlock {
@@ -56,11 +58,18 @@ impl GatheredChunk {
     /// Every byte the encoded chunk and its stored frame read: the cluster id
     /// (the chunk header carries it), each block's identity and body or, for
     /// an atlas, its header and the RGBA16F tiles its encode reads, the
-    /// encoder version and the storage codec's identity.
+    /// encoder, wire-format and BC6H codec versions and the storage codec's
+    /// identity.
     pub(super) fn digest(&self, codec: BlockCodec) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"postretro id-50 chunk\0");
-        hasher.update(&ENCODE_VERSION.to_le_bytes());
+        for version in [
+            ENCODE_VERSION,
+            CLUSTER_SH_PAYLOADS_VERSION,
+            BC6H_CODEC_VERSION,
+        ] {
+            hasher.update(&version.to_le_bytes());
+        }
         CodecIdentity::current(codec).fold_into(&mut hasher);
         hasher.update(&self.cluster_id.to_le_bytes());
         hasher.update(&(self.blocks.len() as u64).to_le_bytes());

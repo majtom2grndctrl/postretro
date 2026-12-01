@@ -1,7 +1,7 @@
 // Per-light partition keys: the light's identity and content key, each layer's
 // chart-relative partition key, its directory key, and the derived layer hashes
 // the downstream memos fold.
-// See: context/lib/build_pipeline.md §Build Cache (Lightmap — per-light partitions)
+// See: context/lib/build_pipeline.md §Build Cache (Lightmap — per-light, per-atlas-layer partitions)
 
 use glam::{DVec3, Vec3};
 
@@ -142,6 +142,7 @@ pub(crate) fn directory_identity(
     let mut stable = identity.to_vec();
     stable.extend_from_slice(&area_sample_count.to_le_bytes());
     stable.push(u8::from(penumbra_floor));
+    stable.extend_from_slice(&super::light_directory::DIRECTORY_FORMAT.to_le_bytes());
     EntryIdentity::new(DIRECTORY_STAGE, LAYER_FORMAT_VERSION, tracer_epoch, &stable)
 }
 
@@ -307,6 +308,7 @@ impl LayerKeyContext {
         inputs.sort_unstable();
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"postretro lightmap light directory v1\0");
+        hasher.update(&super::light_directory::DIRECTORY_FORMAT.to_le_bytes());
         hasher.update(&light_key);
         hasher.update(&(inputs.len() as u32).to_le_bytes());
         for input in &inputs {

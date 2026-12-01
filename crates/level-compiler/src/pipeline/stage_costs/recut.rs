@@ -6,8 +6,9 @@
 // is what the baseline build held, the face changed only because an edit moved a BSP split
 // across it: a re-cut, named as a re-partition. The baseline's brushes come from a small
 // map-scoped record, `"brush_sources"`, of every world brush's content digest: each build
-// reads the nearest one before it files its own. A missing or corrupt record names every
-// changed face's brush as edited, as a build with no record would.
+// reads the nearest one before its lighting stages and files its own only once it succeeds.
+// A missing or corrupt record names every changed face's brush as edited, as a build with
+// no record would.
 
 use std::collections::HashSet;
 
@@ -156,12 +157,53 @@ fn decode(bytes: Vec<u8>) -> Option<HashSet<u128>> {
         .then(|| chunks.iter().map(|c| u128::from_le_bytes(*c)).collect())
 }
 
-/// Which of `map`'s world brushes the nearest earlier build of this map
-/// lacked, then this build's record filed as the nearest for the next.
-/// `None` without a cache, or when no earlier record serves: every changed
-/// face's brush then reads as edited.
-pub(crate) fn brush_edits(cache: Option<&StageCache>, map: &MapData) -> Option<BrushEdits> {
-    let cache = cache?;
+/// This build's brush record and what the nearest earlier one tells the cost
+/// lines.
+pub(crate) struct BrushSources {
+    edits: Option<BrushEdits>,
+    record: Option<PendingRecord>,
+}
+
+/// A record read against its baseline and not yet filed.
+struct PendingRecord {
+    key: CacheKey,
+    identity: EntryIdentity,
+    payload: Vec<u8>,
+}
+
+impl BrushSources {
+    /// Which of the map's world brushes the nearest earlier build lacked.
+    /// `None` without a cache, or when no earlier record serves: every
+    /// changed face's brush then reads as edited.
+    pub(crate) fn edits(&self) -> Option<&BrushEdits> {
+        self.edits.as_ref()
+    }
+
+    /// File this build's record as the nearest for the next build. Called
+    /// once the build succeeds, so a failed or cancelled build leaves the
+    /// earlier record nearest and the next build names its edits against
+    /// that.
+    pub(crate) fn file(&self, cache: &StageCache) {
+        let Some(record) = &self.record else {
+            return;
+        };
+        // A record, not a bake: it logs no `[cache]` line of its own.
+        if !cache.mark_used_identified(&record.key, &record.identity) {
+            cache.put_identified(&record.key, &record.identity, &record.payload);
+        }
+    }
+}
+
+/// Read the nearest earlier build's record of this map and diff `map`'s
+/// world brushes against it, keeping this build's record for
+/// [`BrushSources::file`].
+pub(crate) fn brush_sources(cache: Option<&StageCache>, map: &MapData) -> BrushSources {
+    let Some(cache) = cache else {
+        return BrushSources {
+            edits: None,
+            record: None,
+        };
+    };
     let identity = EntryIdentity::new(
         BRUSH_SOURCES_STAGE,
         BRUSH_SOURCES_VERSION,
@@ -172,17 +214,20 @@ pub(crate) fn brush_edits(cache: Option<&StageCache>, map: &MapData) -> Option<B
     let digests = brush_digests(map);
     let payload = encode(&digests);
     let key = CacheKey::new(BRUSH_SOURCES_STAGE, BRUSH_SOURCES_VERSION, &payload);
-    // A record, not a bake: it logs no `[cache]` line of its own.
-    if !cache.mark_used_identified(&key, &identity) {
-        cache.put_identified(&key, &identity, &payload);
-    }
-    let baseline = baseline?.value;
-    Some(BrushEdits {
+    let edits = baseline.map(|baseline| BrushEdits {
         edited: digests
             .iter()
-            .map(|digest| !baseline.contains(digest))
+            .map(|digest| !baseline.value.contains(digest))
             .collect(),
-    })
+    });
+    BrushSources {
+        edits,
+        record: Some(PendingRecord {
+            key,
+            identity,
+            payload,
+        }),
+    }
 }
 
 #[cfg(test)]

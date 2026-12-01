@@ -121,34 +121,37 @@ impl StageCache {
     /// Write a manifest under its full content key, filed under `identity` as
     /// its nearest baseline. Every chunk it references takes this write as
     /// its last reference, so the sweep ages it from now.
+    ///
+    /// The sweep's sidecar is written first: a build killed between the two
+    /// leaves a sidecar naming no manifest, which spares nothing, never a
+    /// spared manifest whose chunks the sweep would take for orphans.
     pub fn put_manifest(
         &self,
         key: &CacheKey,
         identity: &EntryIdentity,
         manifest: &RayRecordManifest,
     ) {
+        let stored = self.stored_digest(key);
+        self.write_refs(&stored, &manifest.chunks);
         if !self.put_reporting(key, &manifest.encode()) {
             return;
         }
         self.note_identity_use(key, identity);
-        let stored = self.stored_digest(key);
-        self.write_refs(&stored, &manifest.chunks);
         self.refresh_chunk_ages(&manifest.chunks);
         self.ray_records.reference(&manifest.chunks, true);
     }
 
     /// Read the manifest under `key`, filed under `identity`. A hit is this
-    /// build's use, like [`Self::get_identified`].
+    /// build's use, like [`Self::get_identified`], and a read of every chunk
+    /// it references: the sweep ages each from now.
     pub fn get_manifest(
         &self,
         key: &CacheKey,
         identity: &EntryIdentity,
     ) -> Option<RayRecordManifest> {
         let manifest = RayRecordManifest::decode(&self.get_identified(key, identity)?)?;
-        let stored = self.stored_digest(key);
-        if !refs_dir(&self.dir).join(hex_encode(&stored)).is_file() {
-            self.write_refs(&stored, &manifest.chunks);
-        }
+        self.restore_refs(&self.stored_digest(key), &manifest.chunks);
+        self.refresh_chunk_ages(&manifest.chunks);
         self.ray_records.reference(&manifest.chunks, false);
         Some(manifest)
     }
@@ -158,39 +161,54 @@ impl StageCache {
         &self,
         identity: &EntryIdentity,
     ) -> Option<Baseline<RayRecordManifest>> {
-        self.find_baseline(identity, |bytes| RayRecordManifest::decode(&bytes))
+        self.find_baseline_manifest_within(identity, u64::MAX)
     }
 
     /// [`Self::find_baseline_manifest`] reading no manifest whose payload
     /// exceeds `max_payload` bytes, as a stage that priced its baseline's
-    /// read asks.
+    /// read asks. A baseline whose sidecar is gone gets it back.
     pub fn find_baseline_manifest_within(
         &self,
         identity: &EntryIdentity,
         max_payload: u64,
     ) -> Option<Baseline<RayRecordManifest>> {
-        self.find_baseline_within(identity, max_payload, |bytes| {
+        let baseline = self.find_baseline_within(identity, max_payload, |bytes| {
             RayRecordManifest::decode(&bytes)
-        })
+        })?;
+        self.restore_refs(&baseline.digest, &baseline.value.chunks);
+        Some(baseline)
     }
 
     /// Count the manifest under `key` as this build's use without reading
     /// it, as a stage does when a memo downstream of the records hits: its
-    /// chunks stay the map's newest references, and it stays `identity`'s
-    /// nearest baseline. `false` when it is gone.
+    /// chunks stay the map's newest references, each aged from now, and it
+    /// stays `identity`'s nearest baseline. `false` when it is gone.
     pub fn mark_manifest_used(&self, key: &CacheKey, identity: &EntryIdentity) -> bool {
         let stored = self.stored_digest(key);
         let Some(chunks) = read_refs(&self.dir, &stored) else {
             return false;
         };
+        self.restore_refs(&stored, &chunks);
         self.mark_used(key);
         self.note_identity_use(key, identity);
+        self.refresh_chunk_ages(&chunks);
         self.ray_records.reference(&chunks, false);
         true
     }
 
-    /// The sweep's copy of a manifest's references. Best effort: without
-    /// it, the sweep reads the manifest itself.
+    /// Write the sidecar of the manifest stored under `manifest` when it is
+    /// missing: the sweep counts a spared manifest's chunks as referenced
+    /// only through its sidecar. A torn one still reads, through the
+    /// manifest ([`read_refs`]).
+    fn restore_refs(&self, manifest: &[u8; HASH_BYTES], chunks: &[ChunkRef]) {
+        if !refs_dir(&self.dir).join(hex_encode(manifest)).is_file() {
+            self.write_refs(manifest, chunks);
+        }
+    }
+
+    /// The sweep's copy of a manifest's references. Best effort: a manifest
+    /// left without one gets it back on its next read or mark
+    /// ([`Self::restore_refs`]).
     fn write_refs(&self, manifest: &[u8; HASH_BYTES], chunks: &[ChunkRef]) {
         let dir = refs_dir(&self.dir);
         if fs::create_dir_all(&dir).is_err() {
@@ -202,8 +220,9 @@ impl StageCache {
         });
     }
 
-    /// Age every referenced chunk from now. A chunk already gone stays gone:
-    /// the next build's read of it misses and re-traces its rays.
+    /// Age every referenced chunk from now: a build wrote or read a manifest
+    /// that references it. A chunk already gone stays gone: a read of it
+    /// misses and re-traces its rays.
     fn refresh_chunk_ages(&self, chunks: &[ChunkRef]) {
         let dir = chunk_dir(&self.dir);
         let now = SystemTime::now();
@@ -221,7 +240,7 @@ impl StageCache {
             .count();
         if gone > 0 {
             log::info!(
-                "[cache] {gone} of {} referenced ray-record chunks are gone; their rays re-trace next build",
+                "[cache] {gone} of {} referenced ray-record chunks are gone; their rays re-trace when read",
                 chunks.len()
             );
         }

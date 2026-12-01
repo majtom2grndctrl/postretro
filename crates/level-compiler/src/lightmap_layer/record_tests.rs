@@ -107,7 +107,16 @@ fn directory_codec_round_trips_and_rejects_every_malformed_payload() {
         partitions: vec![
             DirectoryPartition {
                 input: [3; 32],
-                charts: vec![id(1), id(4)],
+                charts: vec![
+                    DirectoryChart {
+                        id: id(1),
+                        frame: 7,
+                    },
+                    DirectoryChart {
+                        id: id(4),
+                        frame: u128::MAX,
+                    },
+                ],
             },
             DirectoryPartition {
                 input: [9; 32],

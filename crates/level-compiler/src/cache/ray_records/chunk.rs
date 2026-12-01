@@ -36,7 +36,8 @@ pub(in super::super) fn chunk_dir(cache_dir: &Path) -> PathBuf {
 /// identity, or the stage's miss value. Nothing else: no sample or patch
 /// index, no hit-sample list, no light value (IP guard, module header).
 pub struct RayRecordChunk {
-    /// The geometry digest the records were traced against.
+    /// The geometry its records answer for at write time: the digest of the
+    /// geometry they were last traced or re-evaluated against.
     pub baseline_geometry: [u8; HASH_BYTES],
     key_width: u32,
     rays_per_sample: u32,
@@ -105,6 +106,10 @@ impl RayRecordChunk {
 
     pub fn rays_per_sample(&self) -> u32 {
         self.rays_per_sample
+    }
+
+    pub fn key_width(&self) -> u32 {
+        self.key_width
     }
 
     pub fn ray_count(&self) -> u64 {

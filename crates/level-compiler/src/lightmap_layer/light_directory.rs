@@ -1,5 +1,5 @@
 // A light's directory entry: the reach geometry its partitions were baked against,
-// its embedded-emitter flag, and which partition holds each chart.
+// its embedded-emitter flag, and which partition holds each chart under which frame.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 use crate::geometry::{StableFaceId, StableTriangleId};
@@ -9,7 +9,17 @@ use crate::reach_geometry::TriangleBox;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DirectoryPartition {
     pub(crate) input: [u8; 32],
-    pub(crate) charts: Vec<StableFaceId>,
+    pub(crate) charts: Vec<DirectoryChart>,
+}
+
+/// One chart a partition holds: its stable id and the frame its records were
+/// walked in. A chart of the same id under another frame holds no record a
+/// warm build can reuse, so the dense-change signal and the cost lines tell
+/// it apart from a kept chart before any partition is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct DirectoryChart {
+    pub(crate) id: StableFaceId,
+    pub(crate) frame: u128,
 }
 
 /// What a warm miss diffs against: the reach geometry and flag the light's
@@ -23,10 +33,17 @@ pub(crate) struct LightDirectory {
     pub(crate) partitions: Vec<DirectoryPartition>,
 }
 
+/// The directory payload's layout. It folds into the directory's key and the
+/// identity it is filed under, so a directory of another layout is neither
+/// served nor found as a baseline.
+///
+/// 2: each listed chart carries its frame.
+pub(crate) const DIRECTORY_FORMAT: u32 = 2;
+
 /// Bytes per reach triangle: face geometry, variant, ordinal, box.
 const TRIANGLE_BYTES: usize = 16 + 8 + 4 + 24;
-/// Bytes per listed chart id.
-const CHART_ID_BYTES: usize = 24;
+/// Bytes per listed chart: id geometry, variant, frame.
+const CHART_BYTES: usize = 16 + 8 + 16;
 
 impl LightDirectory {
     pub(crate) fn encode(&self) -> Vec<u8> {
@@ -34,7 +51,7 @@ impl LightDirectory {
         let mut out = Vec::with_capacity(
             9 + TRIANGLE_BYTES * self.reach.len()
                 + 36 * self.partitions.len()
-                + CHART_ID_BYTES * charts,
+                + CHART_BYTES * charts,
         );
         out.push(u8::from(self.embedded));
         out.extend_from_slice(&(self.reach.len() as u32).to_ne_bytes());
@@ -50,9 +67,10 @@ impl LightDirectory {
         for partition in &self.partitions {
             out.extend_from_slice(&partition.input);
             out.extend_from_slice(&(partition.charts.len() as u32).to_ne_bytes());
-            for id in &partition.charts {
-                out.extend_from_slice(&id.geometry.to_ne_bytes());
-                out.extend_from_slice(&id.variant.to_ne_bytes());
+            for chart in &partition.charts {
+                out.extend_from_slice(&chart.id.geometry.to_ne_bytes());
+                out.extend_from_slice(&chart.id.variant.to_ne_bytes());
+                out.extend_from_slice(&chart.frame.to_ne_bytes());
             }
         }
         out
@@ -104,16 +122,19 @@ impl LightDirectory {
         for _ in 0..count {
             let input: [u8; 32] = take(32)?.try_into().expect("32 bytes");
             let charts = u32_of(take(4)?) as usize;
-            let ids = take(charts.checked_mul(CHART_ID_BYTES)?)?;
+            let listed = take(charts.checked_mul(CHART_BYTES)?)?;
             partitions.push(DirectoryPartition {
                 input,
-                charts: ids
-                    .as_chunks::<CHART_ID_BYTES>()
+                charts: listed
+                    .as_chunks::<CHART_BYTES>()
                     .0
                     .iter()
-                    .map(|b| StableFaceId {
-                        geometry: u128::from_ne_bytes(b[..16].try_into().expect("16 bytes")),
-                        variant: u64::from_ne_bytes(b[16..].try_into().expect("8 bytes")),
+                    .map(|b| DirectoryChart {
+                        id: StableFaceId {
+                            geometry: u128::from_ne_bytes(b[..16].try_into().expect("16 bytes")),
+                            variant: u64::from_ne_bytes(b[16..24].try_into().expect("8 bytes")),
+                        },
+                        frame: u128::from_ne_bytes(b[24..].try_into().expect("16 bytes")),
                     })
                     .collect(),
             });

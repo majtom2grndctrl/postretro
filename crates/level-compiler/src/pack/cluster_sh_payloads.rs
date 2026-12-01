@@ -285,10 +285,21 @@ fn produce_chunk(
         sparse_rows,
         source,
     };
-    if let Some(stored) = memo
+    if let Some(mut stored) = memo
         .as_ref()
         .and_then(|(cache, key)| chunk_memo::serve(cache, key))
     {
+        // The stored node indices are those of the build that wrote the entry;
+        // the hashes are positional, so pair them with the current indices.
+        anyhow::ensure!(
+            stored.node_hashes.len() == gathered.dense_nodes.len(),
+            "id-50 chunk memo holds {} node hashes for {} dense nodes",
+            stored.node_hashes.len(),
+            gathered.dense_nodes.len()
+        );
+        for ((index, _), node) in stored.node_hashes.iter_mut().zip(&gathered.dense_nodes) {
+            *index = node.index;
+        }
         return Ok(produced(stored, ChunkSource::Served));
     }
     let stored = {

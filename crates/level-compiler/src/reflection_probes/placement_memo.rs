@@ -17,10 +17,12 @@ use crate::partition::{BspChild, BspTree};
 pub(super) const PLACEMENT_STAGE: &str = "reflection_probe_placement";
 
 /// Bump when placement, its warnings or the entry's layout can change
-/// without the key changing.
+/// without the key changing, or when the key's composition changes.
 ///
 /// v1: the kept probes, then each warning's target and message.
-pub(super) const PLACEMENT_VERSION: u32 = 1;
+/// v2: keyed on the geometry placement reads, not the capture's whole
+/// geometry.
+pub(super) const PLACEMENT_VERSION: u32 = 2;
 
 /// Entry magic, ahead of the probes.
 const MAGIC: &[u8; 4] = b"RPP1";
@@ -37,13 +39,13 @@ pub(crate) enum MemoUse {
     Miss,
 }
 
-/// What placement reads besides the world prefix: the authored boxes, the
-/// glossy world faces (their geometry, texture keys, `.prm` and the gate
-/// already decided them), the compiler BSP and its exterior leaves (the
-/// capture-point classifier) and the cap. `world` is the capture key's
-/// prefix (geometry, BVH primitives and id 52), computed once for both keys.
+/// What placement reads: `scene`, the geometry its tracer and box fit read
+/// with the BVH primitives and id 52 (`stage_key::placement_prefix`), then
+/// the authored boxes, the glossy world faces (their geometry, texture keys,
+/// `.prm` and the gate already decided them), the compiler BSP and its
+/// exterior leaves (the capture-point classifier) and the cap.
 pub(super) fn placement_key(
-    world: &blake3::Hasher,
+    scene: &blake3::Hasher,
     authored: &[MapReflectionVolume],
     world_faces: &[ReflectorFace],
     tree: &BspTree,
@@ -51,7 +53,7 @@ pub(super) fn placement_key(
     cap: usize,
 ) -> CacheKey {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(world.finalize().as_bytes());
+    hasher.update(scene.finalize().as_bytes());
     hasher.update(&crate::ray_traversal::TRACER_EPOCH.to_le_bytes());
     hasher.update(&(cap as u64).to_le_bytes());
     hasher.update(&(authored.len() as u64).to_le_bytes());

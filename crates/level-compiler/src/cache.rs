@@ -41,8 +41,8 @@ use records::{Journal, SparedSet};
 ///
 /// Sized to hold, with 25% headroom, the on-disk spared sets of every regular
 /// `content/dev` map plus stress-warren-crates, and stress-warren-crates' SH
-/// ray records priced at 4 B per ray: 1.32 + 0.51 + 0.92 = 2.75 GiB measured
-/// with coded entries (local-edit-warm-builds Task 5).
+/// ray records priced at 4 B per ray: 1.32 + 0.51 + 0.92 = 2.75 GiB, measured
+/// with coded entries when the budget was set.
 pub const DEFAULT_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 /// blake3 digest length.

@@ -153,7 +153,9 @@ use shading::CaptureScene;
 use share::log_negative_references;
 #[cfg(test)]
 use stage_key::cache_key;
-use stage_key::{cache_key_from, cache_payload, parse_cache_payload, world_prefix};
+use stage_key::{
+    cache_key_from, cache_payload, parse_cache_payload, placement_prefix, world_prefix,
+};
 
 /// Cache stage identity for the whole id-54 section.
 const STAGE_ID: &str = "reflection_probes";
@@ -298,10 +300,11 @@ pub(crate) fn placed_bindings(
 pub(crate) struct ReflectionProbeOutcome {
     /// Id 54, or `None` when no probe is kept, so the section is omitted.
     pub(crate) section: Option<ReflectionProbesSection>,
-    /// The placement memo: hit on a no-op or a light-only edit.
+    /// The placement memo: hit on a no-op or a light-only edit. Read by tests
+    /// only.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) placement: MemoUse,
-    /// The whole-stage capture entry.
+    /// The whole-stage capture entry. Read by tests only.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) capture: MemoUse,
 }
@@ -424,17 +427,17 @@ fn bake_or_load_with(
     let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
     // Placement's output keys the capture. Its memo keys on what it reads, so
     // a no-op or light-only edit places nothing and replays its drop
-    // warnings. Only a build with a cache hashes the world, once for both
-    // keys.
+    // warnings. Only a build with a cache hashes the world: placement the
+    // geometry it reads, the capture all of it.
     let classifier = PointClassifier::new(
         inputs.tree,
         inputs.exterior_leaves,
         inputs.environment_volumes,
     );
     let world = stage_cache.map(|_| world_prefix(inputs));
-    let placement_memo = stage_cache.zip(world.as_ref()).map(|(cache, world)| {
+    let placement_memo = stage_cache.map(|cache| {
         let key = placement_key(
-            world,
+            &placement_prefix(inputs),
             inputs.reflection_volumes,
             &world_faces,
             inputs.tree,

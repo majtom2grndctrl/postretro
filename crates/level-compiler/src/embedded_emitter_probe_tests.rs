@@ -1205,8 +1205,8 @@ pub(crate) fn embedded_bounce_fixture() -> (GeometryResult, Vec<MapLight>) {
 // rule, and filters the probe-point set from it. That set must be the one
 // testing the probe-point lights alone gives (`StaticLightMap` lights,
 // classified under the probe rule): the same keys, fractions and order, so
-// the same `hash_keys` bytes, or ids 35, 41, 47 and 48 and their cache keys
-// would move.
+// the same flags per light, or the per-light early-out bytes folded into
+// ids 35, 41, 47 and 48 cache keys would move.
 #[test]
 fn the_probe_point_set_filtered_from_the_bounce_set_matches_its_own_classification() {
     use crate::direct_sh_bake::{EmitterScene, bounce_embedded_emitters, probe_point_emitters};

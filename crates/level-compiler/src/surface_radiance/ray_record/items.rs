@@ -160,8 +160,9 @@ impl RecordSession<'_> {
 
     /// A later bounce past the first over patch bucket `item`: every ray
     /// re-evaluated from the chunk the first pass left, which answers for
-    /// this geometry. A ray whose chunk does not read back traces, and
-    /// `each` hears whether one of the patch's did.
+    /// this geometry. A ray whose chunk does not read back at this build's
+    /// key width and ray count traces, and `each` hears whether one of the
+    /// patch's did.
     pub(crate) fn later_patch_pass(
         &self,
         ctx: &RaytracingCtx<'_>,
@@ -180,7 +181,8 @@ impl RecordSession<'_> {
             .get()
             .copied()
             .flatten()
-            .and_then(|chunk| self.cache.read_chunk(&chunk).served());
+            .and_then(|chunk| self.cache.read_chunk(&chunk).served())
+            .filter(|chunk| self.fits_rays(false, chunk));
         let mut later_traced = 0u64;
         let mut hits: Vec<Option<Hit>> = Vec::with_capacity(per);
         for &index in &bucket.members {

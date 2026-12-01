@@ -824,7 +824,7 @@ pub struct Args {
     /// validation happens in the source-format parse layer.
     sh_density_fidelity: Option<f32>,
     /// Soft-shadow area-sample count (penumbra escalation target). Raising it
-    /// invalidates cached lightmap layers, any shadowmask memo keyed through
+    /// invalidates cached per-light lightmap partitions, any shadowmask memo keyed through
     /// eligible layer hashes, and the cached animated weight-map stage,
     /// triggering a re-bake/rebuild of each affected stage. Default
     /// `lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT`.
@@ -854,7 +854,9 @@ pub struct Args {
     /// Size budget for the stage cache, in bytes. The build-start prune spares
     /// every live map's use record (its last successful build's entries plus
     /// any later build's; a record retires a day after its map file goes
-    /// missing) and evicts the rest, oldest first, down to this. Defaults
+    /// missing) and evicts the rest, oldest first, down to this. If still over
+    /// budget, the sweep then evicts the oldest referenced ray-record chunks,
+    /// costing that map one full SH re-bake. Defaults
     /// to `cache::DEFAULT_MAX_BYTES`; ignored when the cache is disabled.
     cache_max_bytes: u64,
     /// Per-stage host-RAM ceiling, shared by the SH base, SH-delta and lightmap gates.
@@ -939,8 +941,9 @@ pub struct Args {
     /// the same storage/protection constraints as production classification.
     sh_density_force_scale: Option<u8>,
     /// `--dump-chart-texels` / `--dump-chart-hashes`: write every chart's
-    /// pre-BC texels (or only their hashes) for an A/B comparison. Requires
-    /// an uncached bake; never changes the PRL.
+    /// pre-BC texels (or only their hashes) for an A/B comparison. A cached
+    /// build dumps through the warm path (per-light layers composed, section
+    /// memos bypassed); never changes the PRL.
     chart_dump: Option<chart_dump::ChartDumpConfig>,
     /// `--pack-heuristic`: pack every cell's lightmap blocks with this one
     /// heuristic instead of keeping the smallest of all. A diagnostic that
@@ -993,7 +996,7 @@ fn help_text() -> String {
          --sdf-voxel-size <METERS>  SDF occluder-atlas voxel edge length in meters, > 0 (default: {voxel})\n    \
          --cache-dir <PATH>         Override the stage-cache directory (default: <workspace>/.build-caches/prl-cache)\n    \
          --baked-root <DIR>         Directory that CONTAINS materials/; .prm sidecars are written to <DIR>/materials/. Pass the engine the same directory. (default: <workspace>/baked)\n    \
-         --cache-max-size <SIZE>    Stage-cache budget: the build-start prune keeps every map's last-build entries and evicts the rest, oldest first, down to this; accepts e.g. 2GiB, 512MiB, or a byte count (default: {cache_max})\n    \
+         --cache-max-size <SIZE>    Stage-cache budget: the build-start prune keeps every map's last-build entries and evicts the rest, oldest first, down to this, then, if still over, the oldest referenced ray-record chunks (that map re-bakes SH in full); accepts e.g. 2GiB, 512MiB, or a byte count (default: {cache_max})\n    \
          --sh-delta-max-size <SIZE> Aggregate raw payload cap for ids 27, 41, and 45 after the compiler delta policy; accepts e.g. 256MiB or a byte count (default: {delta_max})\n    \
          --mover-payload-max-size <SIZE> Cap on the mover probe channel's per-mover lighting blocks (id 57); past it the build fails by name, never dropping or coarsening; accepts e.g. 512MiB or a byte count (default: {mover_payload_max})\n    \
          --working-set-max-size <SIZE> Per-stage host-RAM ceiling for the SH base, SH-delta and lightmap bakes; accepts e.g. 16GiB or a byte count (default: {delta_working_set_max})\n    \

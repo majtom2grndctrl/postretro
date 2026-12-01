@@ -57,7 +57,7 @@ thread_local! {
 
 /// Run `f` with reach verify mode set to `on` for stages run on this thread.
 /// For tests that count cache reads and writes: verify mode reads neither
-/// the lightmap layer cache nor the section memo, so only a build with it
+/// the per-light partitions nor the section memo, so only a build with it
 /// off serves a warm stage from cache.
 #[cfg(test)]
 pub(crate) fn with_reach_verify<T>(on: bool, f: impl FnOnce() -> T) -> T {

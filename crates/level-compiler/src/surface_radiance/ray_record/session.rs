@@ -5,15 +5,19 @@
 // for (the triangle set, the probe grid and validity, whether the later
 // bounces traced, the ray constants and the tracer epoch), so a revert or a
 // light-only edit finds its own manifest and re-traces nothing. On a miss
-// the nearest manifest filed under the map's identity is the baseline. Each
-// bucket's chunk is read one at a time, inside the work item that needs it.
+// the nearest manifest filed under the map's identity and the ray constants
+// is the baseline. Each bucket's chunk is read one at a time, inside the
+// work item that needs it, and serves only at this build's key width and
+// ray count.
 
 use std::sync::{Mutex, OnceLock};
 
 use super::buckets::Bucket;
 use super::locality::{RayCounts, RayRecordLocality, RecordOutcome};
 use super::manifest_body::ManifestBody;
-use super::record::{PatchRays, ProbeRays, geometry_digest};
+use super::record::{
+    PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchRays, ProbeRays, geometry_digest, ray_constants_digest,
+};
 use super::resolve::TriangleResolver;
 use super::retrace::{ChangedTriangles, RetraceReason};
 use crate::cache::{
@@ -32,16 +36,22 @@ pub(crate) const SH_RAY_RECORDS_STAGE_ID: &str = "sh_ray_records";
 /// changes, or when what a record answers for does.
 /// 1: per-bucket chunks under a manifest naming its triangles, probes and
 /// buckets.
-pub(crate) const SH_RAY_RECORDS_STAGE_VERSION: u32 = 1;
+/// 2: the identity and key fold the ray-constant digest.
+pub(crate) const SH_RAY_RECORDS_STAGE_VERSION: u32 = 2;
 
 /// The identity every manifest of this map files under: its nearest
-/// baseline is the build before it.
+/// baseline is the build before it, recorded under the same fixed rays
+/// ([`ray_constants_digest`]). A manifest from other rays files elsewhere
+/// and is never found, so a direction-table change re-traces cold.
 pub(crate) fn manifest_identity(cache: &StageCache, tracer_epoch: u32) -> EntryIdentity {
+    let mut stable = cache.map_identity().to_vec();
+    stable.push(0);
+    stable.extend_from_slice(&ray_constants_digest());
     EntryIdentity::new(
         SH_RAY_RECORDS_STAGE_ID,
         SH_RAY_RECORDS_STAGE_VERSION,
         tracer_epoch,
-        cache.map_identity(),
+        &stable,
     )
 }
 
@@ -52,8 +62,9 @@ pub(crate) fn manifest_key(input: &[u8; 32]) -> CacheKey {
 
 /// What a manifest's records answer for: the triangle set's digest, the
 /// probe grid (spacing, lattice box, every probe's validity), whether the
-/// later bounces traced, every constant a fixed ray reads, the bucket shape
-/// and the tracer epoch.
+/// later bounces traced, the fixed rays and every constant that places one
+/// ([`ray_constants_digest`], the bucket shape among them) and the tracer
+/// epoch.
 fn manifest_input(
     geometry: &[u8; 32],
     layout: &ProbeGridLayout,
@@ -74,11 +85,7 @@ fn manifest_input(
     hasher.update(&(layout.validity.len() as u64).to_le_bytes());
     hasher.update(&layout.validity);
     hasher.update(&[u8::from(patch_records)]);
-    hasher.update(&super::super::bounce::BOUNCE_RAYS_PER_PATCH.to_le_bytes());
-    hasher.update(&super::super::patches::PATCH_SIZE_M.to_le_bytes());
-    hasher.update(&super::buckets::PATCH_BUCKET_M.to_le_bytes());
-    hasher.update(&super::buckets::PROBE_BRICK.to_le_bytes());
-    crate::sh_bake::fold_gather_constants(&mut hasher);
+    hasher.update(&ray_constants_digest());
     hasher.update(&tracer_epoch.to_le_bytes());
     *hasher.finalize().as_bytes()
 }
@@ -451,8 +458,21 @@ impl<'a> RecordSession<'a> {
         })
     }
 
+    /// Whether `chunk` holds samples of this build's key width and ray
+    /// count for its kind: only then can its records index this build's
+    /// rays.
+    pub(super) fn fits_rays(&self, probes: bool, chunk: &RayRecordChunk) -> bool {
+        let (key, rays) = if probes {
+            (PROBE_KEY_BYTES, self.probe_rays.per_probe())
+        } else {
+            (PATCH_KEY_BYTES, self.patch_rays.per_patch())
+        };
+        chunk.key_width() as usize == key && chunk.rays_per_sample() as usize == rays
+    }
+
     /// Read the baseline's chunk for the patch bucket or probe brick at
-    /// `coord`, once, in the work item that needs it.
+    /// `coord`, once, in the work item that needs it. A chunk of another key
+    /// width or ray count is lost: its rays trace.
     pub(super) fn read_baseline_chunk(&self, probes: bool, coord: [i32; 3]) -> ChunkState {
         let chunks = if probes {
             &self.baseline.probe_chunks
@@ -466,14 +486,15 @@ impl<'a> RecordSession<'a> {
         let mut tally = self.lock();
         tally.baseline_chunks_read += 1;
         match read {
-            ChunkRead::Served(chunk) => ChunkState::Served(chunk),
+            ChunkRead::Served(chunk) if self.fits_rays(probes, &chunk) => ChunkState::Served(chunk),
             ChunkRead::Evicted => {
                 tally.baseline_chunks_evicted += 1;
                 ChunkState::Unusable(RetraceReason::Evicted)
             }
-            ChunkRead::Missing | ChunkRead::Mismatch | ChunkRead::Corrupt => {
-                ChunkState::Unusable(RetraceReason::ChunkLost)
-            }
+            ChunkRead::Served(_)
+            | ChunkRead::Missing
+            | ChunkRead::Mismatch
+            | ChunkRead::Corrupt => ChunkState::Unusable(RetraceReason::ChunkLost),
         }
     }
 

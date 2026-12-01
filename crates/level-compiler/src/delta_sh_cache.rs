@@ -103,15 +103,10 @@ pub(crate) struct DeltaShCacheInputs<'a> {
     pub(crate) tracer_epoch: u32,
 }
 
-/// Build one `(affinity cell, light)` key.
-///
-/// This is `pub(crate)` so the cached bake and its version-contract tests use
-/// one explicit fold order. The stage id/version live in [`CacheKey`] itself;
-/// stage ids must stay distinct from the two direct memos', whose payloads
-/// hold the same dense f16 sub-blocks. Every input the sub-block reads is
-/// folded: the cell's world-lattice identity and the spacing (its probes'
-/// positions, and so their seeds), its valid probes, the unit light (its
-/// soft-visibility axis is the light's digest) and the light's reach
+/// The inputs of one `(affinity cell, light)` key. Every input the sub-block
+/// reads is folded: the cell's world-lattice identity and the spacing (its
+/// probes' positions, and so their seeds), its valid probes, the unit light
+/// (its soft-visibility axis is the light's digest) and the light's reach
 /// geometry with its bounce albedo. No whole-world input is: an edit
 /// outside the light's reach, a renumbering or a grid that grows elsewhere
 /// keeps the entry.
@@ -127,6 +122,12 @@ pub(crate) struct DeltaShEntryKeyInputs<'a> {
     pub(crate) tracer_epoch: u32,
 }
 
+/// Build one `(affinity cell, light)` key.
+///
+/// This is `pub(crate)` so the cached bake and its version-contract tests use
+/// one explicit fold order. The stage id/version live in [`CacheKey`] itself;
+/// stage ids must stay distinct from `probe_light_memo`'s, whose payloads
+/// hold the same dense f16 sub-blocks.
 pub(crate) fn delta_sh_entry_cache_key(inputs: &DeltaShEntryKeyInputs<'_>) -> CacheKey {
     let encoded_light = encoded_key_light(inputs.light);
     let light_len = u64::try_from(encoded_light.len()).expect("MapLight encoding length fits u64");

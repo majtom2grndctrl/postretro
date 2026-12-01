@@ -27,9 +27,9 @@ const DENSITY: f32 = 0.25;
 /// One face of a fixture: its four corners in fan order, its normal and cell.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Quad {
-    corners: [[f32; 3]; 4],
-    normal: [f32; 3],
-    leaf: u32,
+    pub(super) corners: [[f32; 3]; 4],
+    pub(super) normal: [f32; 3],
+    pub(super) leaf: u32,
 }
 
 /// A horizontal quad facing +Y at height `y`.
@@ -202,7 +202,7 @@ fn soft_light(origin: [f64; 3], range: f32, color: [f32; 3]) -> MapLight {
 /// Room A: a 6 m floor under a 1 m crate top, lit by light 0; room B: a
 /// 6 m floor 30 m east, lit by light 1. Neither light's reach holds the
 /// other room.
-fn two_rooms(crate_top: Quad, prefix: &[Quad]) -> Vec<Quad> {
+pub(super) fn two_rooms(crate_top: Quad, prefix: &[Quad]) -> Vec<Quad> {
     let mut quads = prefix.to_vec();
     quads.extend([
         floor(0.0, 0.0, 6.0, 6.0, 0.0, 0),
@@ -212,7 +212,7 @@ fn two_rooms(crate_top: Quad, prefix: &[Quad]) -> Vec<Quad> {
     quads
 }
 
-fn two_room_lights() -> Vec<MapLight> {
+pub(super) fn two_room_lights() -> Vec<MapLight> {
     vec![
         soft_light([3.5, 3.0, 3.5], 6.0, [1.0, 0.8, 0.6]),
         soft_light([33.0, 3.0, 3.0], 6.0, [0.6, 0.8, 1.0]),
@@ -488,7 +488,7 @@ fn oracle(before: &Scene, after: &Scene, light: &MapLight) -> Oracle {
 // ---------------------------------------------------------------------
 
 /// Room A's crate top: 1 m square at `x`, 1 m up.
-fn crate_at(x: f32) -> Quad {
+pub(super) fn crate_at(x: f32) -> Quad {
     floor(x, 2.0, 1.0, 1.0, 1.0, 0)
 }
 
@@ -660,7 +660,7 @@ fn an_edit_meeting_only_clip_segments_or_lead_ins_retraces_the_texel() {
 /// The layer light's second floor Y (leaf 0), a far quad F `far` metres square
 /// (leaf 1), its first floor X (leaf 2), and a big far quad Z
 /// (leaf 3) that sizes the atlas layer.
-fn layer_move_scene(far: f32) -> Vec<Quad> {
+pub(super) fn layer_move_scene(far: f32) -> Vec<Quad> {
     vec![
         floor(37.0, 0.0, 4.0, 4.0, 0.0, 0),
         floor(100.0, 100.0, far, far, 0.0, 1),
@@ -717,9 +717,9 @@ fn tile_report(before: &Scene, after: &Scene, light: &MapLight, face: usize) -> 
 
 /// The far quad's side before and after the far edit that moves X.
 const FAR_SMALL: f32 = 1.0;
-const FAR_LARGE: f32 = 10.0;
+pub(super) const FAR_LARGE: f32 = 10.0;
 
-fn layer_light() -> MapLight {
+pub(super) fn layer_light() -> MapLight {
     soft_light([35.5, 3.0, 2.5], 6.0, [1.0, 0.9, 0.7])
 }
 
@@ -857,7 +857,7 @@ fn a_corrupt_baseline_partition_retraces_exactly_its_charts() {
 // Tile verdicts.
 
 /// A 6 m floor under a soft light reaching 40 m.
-fn open_floor() -> (Vec<Quad>, MapLight) {
+pub(super) fn open_floor() -> (Vec<Quad>, MapLight) {
     (
         vec![floor(0.0, 0.0, 6.0, 6.0, 0.0, 0)],
         soft_light([3.0, 3.0, 3.0], 40.0, [1.0; 3]),

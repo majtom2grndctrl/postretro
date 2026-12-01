@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Warm-cache harness for local-edit-warm-builds (Task 1b; moves to an #[ignore] suite in Task 14) (stress-street arm edit).
+# Warm-cache scratch harness for local-edit-warm-builds (stress-street arm edit); superseded by tests/default_budget_fit.rs and tests/warm_equals_cold_heavy.rs.
 #
 #   harness.sh setup     copy binaries, lay out a scratch content root, base map in place
 #   harness.sh base      cold base build with --cache-dir A (writes the SH ray records)

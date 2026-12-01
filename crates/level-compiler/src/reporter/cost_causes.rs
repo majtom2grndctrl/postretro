@@ -13,12 +13,13 @@ use crate::pipeline::StageId;
 pub struct StageCost {
     /// The stage's Build Summary label.
     pub stage: &'static str,
-    /// Lights that re-traced because they changed (moved, added, re-tinted
-    /// where the stage stores colour, or flipped embedded), by the label an
-    /// author finds the entity under, in light order.
+    /// Lights that re-traced because they changed (moved, added, or
+    /// re-tinted where the stage stores colour), by the label an author
+    /// finds the entity under, in light order.
     pub lights: Vec<String>,
     /// Source brushes holding changed geometry that samples re-traced
-    /// across, by entity and brush index in the source map, sorted.
+    /// across, or a re-framed lightmap chart that re-traced, by entity and
+    /// brush index in the source map, sorted.
     pub brushes: Vec<String>,
     /// Changed faces of the current geometry that name no source brush.
     pub unnamed_faces: usize,
@@ -35,18 +36,31 @@ pub struct StageCost {
     /// Rays re-traced, for a stage that counts them (the SH ray records'
     /// re-trace set); `None` where the stage counts samples alone.
     pub rays: Option<u64>,
-    /// Reaches the stage baked whole, as cold, because the edit's changed
-    /// set passed the dense-change threshold: lights in the order the stage
-    /// resolved them, then the SH ray records.
+    /// Reaches the stage baked whole, as cold, rather than diff: lights in
+    /// the order the stage resolved them, then the SH ray records. A light
+    /// baked whole is not a changed light.
     pub baked_whole: Vec<BakedWhole>,
 }
 
-/// One reach a stage baked whole rather than diff: diffing it would cost
-/// more than the tracing it saves.
+/// Why a stage baked a reach whole rather than diff it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BakedWholeReason {
+    /// The edit's changed set passed the dense-change threshold: diffing
+    /// would cost more than the tracing it saves.
+    #[default]
+    DenseChange,
+    /// The light's embedded-emitter flag flipped since its baseline, which
+    /// changes every sample's visibility test. The share fields are zero.
+    EmbeddedFlip,
+}
+
+/// One reach a stage baked whole rather than diff.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct BakedWhole {
     /// The light's label, or `SH ray records` for the build's SH rays.
     pub name: String,
+    pub reason: BakedWholeReason,
     /// What the share counts: `lightmap tiles` (a lightmap light's tiles
     /// its changed set reaches), `reach` (an SH layer's reach triangles) or
     /// `map` (the map's triangles, for the ray records).
@@ -60,15 +74,19 @@ pub struct BakedWhole {
 
 impl BakedWhole {
     /// Why it baked whole, as the Build Summary reads it.
-    fn reason(&self) -> String {
-        match self.unit {
+    fn explain(&self) -> String {
+        if self.reason == BakedWholeReason::EmbeddedFlip {
+            return "embedded-emitter flag flipped".to_owned();
+        }
+        let share = match self.unit {
             "lightmap tiles" => format!(
                 "changed set reaches {}% of its lightmap tiles",
                 self.percent
             ),
             "map" => format!("changed set {}% of the map", self.percent),
             unit => format!("changed set {}% of {unit}", self.percent),
-        }
+        };
+        format!("{share}, past the dense-change threshold")
     }
 }
 
@@ -119,9 +137,9 @@ impl CostCauses {
             }
             for whole in &cost.baked_whole {
                 lines.push(format!(
-                    "    baked whole: {} ({}, past the dense-change threshold)",
+                    "    baked whole: {} ({})",
                     whole.name,
-                    whole.reason(),
+                    whole.explain()
                 ));
             }
             for brush in &cost.brushes {
@@ -189,8 +207,9 @@ mod tests {
 
     // S8, L3 and L3b: each stage's block counts its re-traced work in SI,
     // the lightmap in texels, and names each changed light and brush under
-    // it, and each reach baked whole past the dense-change threshold with
-    // its changed share; faces re-cut in unedited brushes read as a
+    // it, and each reach baked whole with its reason (past the dense-change
+    // threshold, with its changed share, or a flipped embedded-emitter
+    // flag); faces re-cut in unedited brushes read as a
     // re-partition, naming up to five of those brushes and counting the
     // rest.
     #[test]
@@ -206,13 +225,22 @@ mod tests {
             recut_brush_labels: vec!["entity 0 'worldspawn' brush 2".to_owned()],
             samples: 1_048,
             rays: None,
-            baked_whole: vec![BakedWhole {
-                name: "entity 2 'light' at origin \"0 64 0\"".to_owned(),
-                unit: "lightmap tiles",
-                changed: 96,
-                total: 100,
-                percent: 96,
-            }],
+            baked_whole: vec![
+                BakedWhole {
+                    name: "entity 2 'light' at origin \"0 64 0\"".to_owned(),
+                    reason: BakedWholeReason::DenseChange,
+                    unit: "lightmap tiles",
+                    changed: 96,
+                    total: 100,
+                    percent: 96,
+                },
+                BakedWhole {
+                    name: "entity 5 'light' at origin \"0 0 64\"".to_owned(),
+                    reason: BakedWholeReason::EmbeddedFlip,
+                    unit: "lightmap tiles",
+                    ..BakedWhole::default()
+                },
+            ],
         });
         causes.push(StageCost {
             stage: "SH Bake",
@@ -229,6 +257,7 @@ mod tests {
             baked_whole: vec![
                 BakedWhole {
                     name: "entity 4 'light' at origin \"64 0 0\"".to_owned(),
+                    reason: BakedWholeReason::DenseChange,
                     unit: "reach",
                     changed: 412,
                     total: 1_030,
@@ -236,6 +265,7 @@ mod tests {
                 },
                 BakedWhole {
                     name: "SH ray records".to_owned(),
+                    reason: BakedWholeReason::DenseChange,
                     unit: "map",
                     changed: 436,
                     total: 1_544,
@@ -248,6 +278,7 @@ mod tests {
             [
                 "  Lightmap Bake: 1.05k texels re-traced",
                 "    baked whole: entity 2 'light' at origin \"0 64 0\" (changed set reaches 96% of its lightmap tiles, past the dense-change threshold)",
+                "    baked whole: entity 5 'light' at origin \"0 0 64\" (embedded-emitter flag flipped)",
                 "    changed brush: entity 0 'worldspawn' brush 7",
                 "    changed faces with no source brush: 2",
                 "    re-partition: 1 face re-cut (in 1 unedited brush)",

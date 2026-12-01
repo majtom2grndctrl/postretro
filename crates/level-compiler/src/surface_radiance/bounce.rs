@@ -8,6 +8,8 @@ use glam::Vec3;
 use rayon::prelude::*;
 
 use super::patches::{Patch, PatchSet, Side};
+#[cfg(debug_assertions)]
+use super::ray_record::PatchRays;
 use super::ray_record::RecordSession;
 use super::sum::PatchRadiance;
 use crate::bake_control::BakeControl;
@@ -355,6 +357,8 @@ fn gather_recorded_bounce(
         "later-bounce buffers",
         recorded_bounce_bytes(patches.len() as u64).unwrap_or(0),
     );
+    #[cfg(debug_assertions)]
+    let traced_rays = PatchRays::new();
     let gathered: Vec<Vec<(u32, [f32; 3])>> = (0..records.patch_items())
         .into_par_iter()
         .map(|item| {
@@ -362,8 +366,20 @@ fn gather_recorded_bounce(
             let mut values = Vec::new();
             let mut each = |index: u32, hits: &[Option<Hit>], traced: UnitKind| {
                 let patch = &patches.patches()[index as usize];
-                let value =
-                    gather_patch(ctx, patches, source, &directions, patch, |ray, _| hits[ray]);
+                // The record's hit answers the ray it was traced or
+                // re-evaluated along; the gather weights it by the same
+                // direction, to the bit.
+                #[cfg(debug_assertions)]
+                let traced_dirs: Vec<Vec3> = traced_rays.of(patch).map(|(_, dir)| dir).collect();
+                let value = gather_patch(ctx, patches, source, &directions, patch, |ray, _dir| {
+                    #[cfg(debug_assertions)]
+                    debug_assert_eq!(
+                        _dir.to_array().map(f32::to_bits),
+                        traced_dirs[ray].to_array().map(f32::to_bits),
+                        "ray {ray} of patch {index} accumulates a direction it was not traced along"
+                    );
+                    hits[ray]
+                });
                 values.push((index, value.to_array()));
                 let kind = match (traced, bounce) {
                     (UnitKind::Fresh, 0) => {

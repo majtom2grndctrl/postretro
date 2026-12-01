@@ -167,20 +167,39 @@ fn a_content_edit_changes_only_its_own_brush_digest() {
     }
 }
 
+/// A build of `room` over the cache at `<root>/cache`: it reads the nearest
+/// earlier record, then files its own when `succeeds`, as the pipeline does
+/// at build success.
+fn build(root: &std::path::Path, room: &Room, succeeds: bool) -> Option<BrushEdits> {
+    let input = root.join("recut.map");
+    std::fs::write(&input, b"// map").unwrap();
+    let cache = StageCache::open_for_build(root.join("cache"), &input, u64::MAX).unwrap();
+    let sources = brush_sources(Some(&cache), &parse_inline(&room.text()));
+    if succeeds {
+        sources.file(&cache);
+    }
+    sources.edits().cloned()
+}
+
+fn crate_moved() -> Room {
+    Room {
+        crate_min: [32, 32, 16],
+        ..Room::default()
+    }
+}
+
 // A build reads the nearest earlier build's record before it files its own:
 // the first build has none, a re-save names no brush edited, a crate move
 // names the crate alone, and a corrupt record reads as none.
 #[test]
 fn a_build_reads_the_last_builds_record_and_names_only_edited_brushes() {
     let root = tempfile::tempdir().expect("root");
-    let input = root.path().join("recut.map");
-    std::fs::write(&input, b"// map").unwrap();
-    let open = || StageCache::open_for_build(root.path().join("cache"), &input, u64::MAX).unwrap();
-    let edits = |room: &Room| brush_edits(Some(&open()), &parse_inline(&room.text()));
+    let edits = |room: &Room| build(root.path(), room, true);
 
-    assert_eq!(
-        brush_edits(None, &parse_inline(&Room::default().text())),
-        None
+    assert!(
+        brush_sources(None, &parse_inline(&Room::default().text()))
+            .edits()
+            .is_none()
     );
     assert_eq!(edits(&Room::default()), None, "no earlier record");
     let resaved = edits(&Room {
@@ -191,17 +210,14 @@ fn a_build_reads_the_last_builds_record_and_names_only_edited_brushes() {
     .expect("the base build's record");
     assert!((0..8).all(|brush| !resaved.edited(brush)), "{resaved:?}");
 
-    let moved = Room {
-        crate_min: [32, 32, 16],
-        ..Room::default()
-    };
+    let moved = crate_moved();
     let map = parse_inline(&moved.text());
     let crate_index = map
         .brush_source_labels
         .iter()
         .position(|label| label == "entity 0 'worldspawn' brush 6")
         .expect("the crate's label") as u32;
-    let crate_moved = brush_edits(Some(&open()), &map).expect("a record");
+    let crate_moved = edits(&moved).expect("a record");
     for brush in 0..8 {
         assert_eq!(
             crate_moved.edited(brush),
@@ -222,4 +238,48 @@ fn a_build_reads_the_last_builds_record_and_names_only_edited_brushes() {
         }
     }
     assert_eq!(edits(&moved), None, "a corrupt record reads as none");
+}
+
+// A build that fails after reading the record files none: the next build
+// still names its edits against the last build that succeeded.
+#[test]
+fn a_failed_build_leaves_the_last_successful_record_nearest() {
+    let root = tempfile::tempdir().expect("root");
+    assert_eq!(build(root.path(), &Room::default(), true), None);
+    let moved = crate_moved();
+    let failed = build(root.path(), &moved, false).expect("the base build's record");
+    let retried = build(root.path(), &moved, true).expect("still the base build's record");
+    assert_eq!(retried, failed, "the failed build filed nothing");
+    assert!(
+        (0..8).any(|brush| retried.edited(brush)),
+        "the crate still reads as edited: {retried:?}"
+    );
+    let after = build(root.path(), &moved, true).expect("the retried build's record");
+    assert!((0..8).all(|brush| !after.edited(brush)), "{after:?}");
+}
+
+// A record file under this build's key in an older entry format (`PRC2`)
+// is no record: filing rewrites it, so the next build reads it back.
+#[test]
+fn a_record_in_an_older_entry_format_is_rewritten() {
+    let root = tempfile::tempdir().expect("root");
+    let room = Room::default();
+    assert_eq!(build(root.path(), &room, true), None);
+    let key = CacheKey::new(
+        BRUSH_SOURCES_STAGE,
+        BRUSH_SOURCES_VERSION,
+        &encode(&brush_digests(&parse_inline(&room.text()))),
+    );
+    let path = root.path().join("cache").join(key.as_filename());
+    let mut stale = b"PRC2".to_vec();
+    stale.extend_from_slice(&[0; 40]);
+    std::fs::write(&path, stale).expect("an older-format record");
+
+    assert_eq!(
+        build(root.path(), &room, true),
+        None,
+        "the older-format record serves no baseline"
+    );
+    let next = build(root.path(), &room, true).expect("the rewritten record serves");
+    assert!((0..8).all(|brush| !next.edited(brush)), "{next:?}");
 }

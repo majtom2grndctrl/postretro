@@ -274,6 +274,43 @@ fn identity_index_stays_bounded_and_keeps_the_newest() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A torn tail from an interrupted append is cut before the next record, so
+/// every record stays on its 40-byte boundary and reads back whole.
+#[test]
+fn a_torn_index_tail_is_cut_before_the_next_append() {
+    use std::io::Write;
+    let dir = fresh_temp_dir("index_torn");
+    let cache = StageCache::new(&dir).unwrap();
+    let identity = light(1, EPOCH);
+    let first = content_key(1, b"first");
+    cache.put_identified(&first, &identity, b"first");
+
+    let index = fs::read_dir(dir.join(super::identity::BASELINES_DIR))
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap()
+        .path();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&index)
+        .unwrap()
+        .write_all(&[0xAB; 17])
+        .unwrap();
+
+    let second = content_key(1, b"second");
+    cache.put_identified(&second, &identity, b"second");
+
+    let len = fs::metadata(&index).unwrap().len();
+    assert_eq!(len % 40, 0, "index is {len} bytes");
+    assert_eq!(len, 2 * 40);
+    assert_eq!(
+        cache.find_baseline(&identity, decode_any).unwrap().value,
+        b"second"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// The map identity is the input's file name, so two worktrees of one map
 /// on one cache share map-scoped baselines.
 #[test]

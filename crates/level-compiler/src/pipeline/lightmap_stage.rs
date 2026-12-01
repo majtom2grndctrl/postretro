@@ -725,17 +725,23 @@ pub(crate) fn bake_fused_with_movers(
     if let Some(reach) = &stage_reach {
         reach.finish(light_source_labels, !compose_lightmap)?;
     }
-    // Every light's entries stay this build's, and each diffed light
-    // reports its re-trace.
+    // Every partition is written: each light's directory files now, its
+    // entries stay this build's, and each diffed light reports its re-trace.
     let locality = match (stage_cache, keys.as_ref()) {
-        (Some(cache), Some(keys)) => {
-            entries.settle(cache, keys, &layer_lights, primitives, geometry, |source| {
+        (Some(cache), Some(keys)) => entries.settle(
+            cache,
+            keys,
+            &layer_lights,
+            primitives,
+            geometry,
+            lightmap_control,
+            |source| {
                 light_source_labels
                     .get(source)
                     .cloned()
                     .unwrap_or_else(|| format!("static light {source}"))
-            })
-        }
+            },
+        ),
         _ => entries.report(&layer_lights),
     };
     let mover_light = gate.map(|gate| {

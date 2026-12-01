@@ -489,3 +489,80 @@ fn recursion_depth_cap_returns_error_on_overflow() {
         );
     }
 }
+
+// Every split is a function of the brush set's geometry: the same boxes with
+// each brush's planes reversed, with its planes' signed zeros flipped (as a
+// rotated re-save's plane points can leave them), and with the brushes in
+// reverse order build the same tree, plane for plane, bit for bit. The
+// boxes are symmetric, so many planes tie on score; the splitter breaks
+// those ties on the canonical plane, never on brush or plane order.
+#[test]
+fn reordered_brushes_and_planes_choose_the_same_splits() {
+    let room = || {
+        vec![
+            box_brush(DVec3::new(-5.0, -5.0, -1.0), DVec3::new(5.0, 5.0, 0.0)),
+            box_brush(DVec3::new(-5.0, -5.0, 4.0), DVec3::new(5.0, 5.0, 5.0)),
+            box_brush(DVec3::new(-5.0, -5.0, 0.0), DVec3::new(-4.0, 5.0, 4.0)),
+            box_brush(DVec3::new(4.0, -5.0, 0.0), DVec3::new(5.0, 5.0, 4.0)),
+            box_brush(DVec3::new(-4.0, -5.0, 0.0), DVec3::new(4.0, -4.0, 4.0)),
+            box_brush(DVec3::new(-4.0, 4.0, 0.0), DVec3::new(4.0, 5.0, 4.0)),
+            box_brush(DVec3::new(-1.0, -1.0, 0.0), DVec3::new(1.0, 1.0, 3.0)),
+        ]
+    };
+    let splits = |brushes: &[BrushVolume]| -> Vec<String> {
+        let tree = build_bsp_from_brushes(brushes).expect("the room builds");
+        let nodes = tree.nodes.iter().map(|node| {
+            format!(
+                "{:?}",
+                (
+                    node.plane_normal.to_array(),
+                    node.plane_distance,
+                    &node.front,
+                    &node.back
+                )
+            )
+        });
+        let leaves = tree.leaves.iter().map(|leaf| {
+            format!(
+                "{:?}",
+                (
+                    leaf.bounds.min.to_array(),
+                    leaf.bounds.max.to_array(),
+                    leaf.is_solid
+                )
+            )
+        });
+        nodes.chain(leaves).collect()
+    };
+    let flip_zeros = |brush: &BrushVolume| {
+        let mut brush = brush.clone();
+        for plane in &mut brush.planes {
+            plane.normal = DVec3::from_array(
+                plane
+                    .normal
+                    .to_array()
+                    .map(|c| if c == 0.0 { -c } else { c }),
+            );
+        }
+        brush
+    };
+    let before = splits(&room());
+    assert!(before.len() > 1, "the room splits");
+    let planes_reversed: Vec<BrushVolume> = room()
+        .into_iter()
+        .map(|mut brush| {
+            brush.planes.reverse();
+            brush
+        })
+        .collect();
+    let zeros_flipped: Vec<BrushVolume> = room().iter().map(flip_zeros).collect();
+    let mut brushes_reversed = room();
+    brushes_reversed.reverse();
+    for (case, brushes) in [
+        ("planes reversed", planes_reversed),
+        ("signed zeros flipped", zeros_flipped),
+        ("brushes reversed", brushes_reversed),
+    ] {
+        assert_eq!(splits(&brushes), before, "{case}");
+    }
+}

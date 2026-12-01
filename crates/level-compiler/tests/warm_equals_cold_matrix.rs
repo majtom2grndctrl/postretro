@@ -259,15 +259,17 @@ fn w13_every_light_dimmed_then_a_brush_edit_then_one_restored() {
     ]);
 }
 
-// L6: three re-saves that change no geometry and move no BSP split, each
-// over the base cache: every room brush's plane points rotated; room B's
-// brushes' sides written in reverse; the bench's rotated instance re-cloned
-// from its first (it holds no light, and an earlier save wrote its plane
-// points rotated). A re-clone that also reorders the instance's sides can
-// move a BSP split (the splitter breaks ties by side order), which L6
-// leaves out: this fixture's bench measured 754 new patches that way (at 1 m probe
-// spacing). Each equals cold and computes nothing fresh a no-op build
-// does not, outside the exempt whole-section stages; nothing re-traces.
+// L6: re-saves that change no geometry, each over the base cache: every
+// room brush's plane points rotated; every world brush's sides written in
+// reverse; the world brushes written in reverse order; the bench's rotated
+// instance re-cloned from its first (it holds no light, and an earlier save
+// wrote its plane points rotated and its sides in reverse); and the first
+// three at once. None moves a BSP split: the splitter breaks score ties on
+// the plane, never on brush or side order (side order alone once re-cut
+// this fixture's bench, 754 new patches at 1 m probe spacing). Each equals
+// cold and computes nothing fresh a no-op build does not, outside the
+// exempt whole-section stages: every per-light lightmap partition, SH patch
+// layer and probe-point entry hits, and nothing re-traces.
 #[test]
 fn l6_resaves_with_no_geometric_change_hit_every_entry() {
     let no_op = {
@@ -279,14 +281,44 @@ fn l6_resaves_with_no_geometric_change_hit_every_entry() {
             "L6 plane points rotated",
             &(|scene: &mut Scene| scene.rotate_plane_points = true) as &dyn Fn(&mut Scene),
         ),
-        ("L6 room B sides reversed", &|scene: &mut Scene| {
-            scene.room_b_sides_reversed = true
+        ("L6 sides reversed", &|scene: &mut Scene| {
+            scene.sides_reversed = true
+        }),
+        ("L6 brushes reversed", &|scene: &mut Scene| {
+            scene.brushes_reversed = true
         }),
         ("L6 bench re-cloned", &|scene: &mut Scene| {
             scene.bench = scene.bench.clone().recloned()
         }),
+        (
+            "L6 points, sides and brushes reordered",
+            &|scene: &mut Scene| {
+                scene.rotate_plane_points = true;
+                scene.sides_reversed = true;
+                scene.brushes_reversed = true;
+            },
+        ),
     ] {
         let warm = edited(case, edit);
         assert_costs_no_more_than_a_no_op(case, &warm, &no_op);
+        // Per-light lightmap partitions: every texel served, none re-traced.
+        let lightmap = warm.stage_counts()["Lightmap Bake"];
+        assert!(
+            lightmap.is_some_and(|(cached, fresh, _)| cached > 0 && fresh == 0),
+            "{case}: every lightmap partition hits: {lightmap:?}"
+        );
+        // SH patch layers: none re-shades (a volume hit reads none).
+        assert!(
+            warm.logged("[cache] sh_patch_layer miss").is_empty(),
+            "{case}: every SH patch layer hits"
+        );
+        let probe_points = warm.logged("[cache] probe-point stages:");
+        assert!(
+            !probe_points.is_empty()
+                && probe_points
+                    .iter()
+                    .all(|line| line.ends_with(" 0 re-baked")),
+            "{case}: every probe-point entry hits: {probe_points:?}"
+        );
     }
 }

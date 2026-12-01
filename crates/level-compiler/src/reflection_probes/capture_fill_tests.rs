@@ -202,6 +202,13 @@ fn the_filled_ceiling_patch_reads_the_ceilings_material_and_lighting() {
             .into_iter()
             .map(|q| {
                 let (point, distance) = surface_toward(scene, capture, &none, engine(q).as_vec3());
+                // Texture indices follow each level's own face order, so
+                // the two levels are compared by name.
+                assert_eq!(
+                    point.texture_index,
+                    texture_index(scene, CEILING_TEXTURE),
+                    "{q:?}: the intact ceiling"
+                );
                 let albedo = scene
                     .materials
                     .sample(
@@ -224,7 +231,6 @@ fn the_filled_ceiling_patch_reads_the_ceilings_material_and_lighting() {
             let (direction, _) = toward(capture, q);
             let (point, distance) = scene.surface_of(&outcome, capture, direction).unwrap();
             assert_eq!(point.texture_index, texture_index(scene, CEILING_TEXTURE));
-            assert_eq!(point.texture_index, expected.texture_index);
             for axis in 0..2 {
                 assert!(
                     (point.uv[axis] - expected.uv[axis]).abs() < 1e-2,
@@ -824,53 +830,75 @@ fn excluded_seals_read_their_own_surfaces_and_a_post_before_one_reads_itself() {
     });
 }
 
-// A kept wall and an excluded trim whose front sides are
-// coplanar and partly overlap, the trim straddling the wall's end, read the
-// wall in either map order: through the fill with the trim first (it wins
-// the coplanar overlap), traced with the wall first; none misses or takes
-// the leak guard.
+// A kept wall and an excluded trim whose front sides are coplanar and partly
+// overlap, the trim straddling the wall's end, read the wall in either map
+// order: through the fill where the trim's side wins the coplanar overlap,
+// traced where the wall's does; none misses or takes the leak guard. The
+// side first in content order wins, so both map orders give one winner; the
+// trim's length varies so both winners occur.
 #[test]
 fn a_coplanar_trim_over_a_wall_reads_the_wall_in_either_map_order() {
     let (wall_min, wall_max) = ([96.0, -40.0, 0.0], [112.0, 40.0, 96.0]);
-    let (trim_min, trim_max) = ([96.0, 32.0, 40.0], [104.0, 56.0, 56.0]);
-    for trim_first in [true, false] {
-        let mut world = textured_room();
-        let (wall, trim) = (
-            textured_box_brush(wall_min, wall_max, WALL_TEXTURE),
-            textured_box_brush(trim_min, trim_max, TRIM_TEXTURE),
-        );
-        if trim_first {
-            world.extend([trim, wall]);
-        } else {
-            world.extend([wall, trim]);
-        }
-        let room = CaptureFixture::compile(&world, &[pool_entity()]);
-        let trim = brush_with_box(&room, trim_min, trim_max);
-        let wall = brush_with_box(&room, wall_min, wall_max);
-        room.with_scene(|scene, probes| {
-            let probe = only_probe(probes);
-            let capture = probe.capture_point_vec3();
-            let filter = exclusion(scene, probe, &[trim]);
-            for y in [33.5, 37.5] {
-                for z in [44.0, 52.0] {
-                    let q = [96.0, y, z];
-                    if trim_first {
-                        fill_toward(scene, capture, &filter, q, &[wall]);
-                        continue;
-                    }
-                    let (direction, distance) = toward(capture, q);
-                    match scene.trace(capture, direction, &filter) {
-                        RayOutcome::Hit(hit) => {
-                            assert_eq!(room.face_brush(hit.face), Some(wall));
-                            assert!((hit.distance - distance).abs() < 1e-3);
+    let mut winners = Vec::new();
+    for trim_end in [56.0, 48.0, 52.0, 60.0, 64.0] {
+        let (trim_min, trim_max) = ([96.0, 32.0, 40.0], [104.0, trim_end, 56.0]);
+        let mut trim_won = None;
+        for trim_first in [true, false] {
+            let mut world = textured_room();
+            let (wall, trim) = (
+                textured_box_brush(wall_min, wall_max, WALL_TEXTURE),
+                textured_box_brush(trim_min, trim_max, TRIM_TEXTURE),
+            );
+            if trim_first {
+                world.extend([trim, wall]);
+            } else {
+                world.extend([wall, trim]);
+            }
+            let room = CaptureFixture::compile(&world, &[pool_entity()]);
+            let trim = brush_with_box(&room, trim_min, trim_max);
+            let wall = brush_with_box(&room, wall_min, wall_max);
+            room.with_scene(|scene, probes| {
+                let probe = only_probe(probes);
+                let capture = probe.capture_point_vec3();
+                let none = exclusion(scene, probe, &[]);
+                let filter = exclusion(scene, probe, &[trim]);
+                for y in [33.5, 37.5] {
+                    for z in [44.0, 52.0] {
+                        let q = [96.0, y, z];
+                        let (direction, distance) = toward(capture, q);
+                        let seen = *scene.trace(capture, direction, &none).surface().unwrap();
+                        let trim_wins = room.face_brush(seen.face) == Some(trim);
+                        assert!(
+                            trim_wins || room.face_brush(seen.face) == Some(wall),
+                            "{q:?}: {seen:?}"
+                        );
+                        assert_eq!(
+                            *trim_won.get_or_insert(trim_wins),
+                            trim_wins,
+                            "{trim_end}: one winner in either map order"
+                        );
+                        if trim_wins {
+                            fill_toward(scene, capture, &filter, q, &[wall]);
+                            continue;
                         }
-                        other => panic!("{q:?} reads the wall, not {other:?}"),
+                        match scene.trace(capture, direction, &filter) {
+                            RayOutcome::Hit(hit) => {
+                                assert_eq!(room.face_brush(hit.face), Some(wall));
+                                assert!((hit.distance - distance).abs() < 1e-3);
+                            }
+                            other => panic!("{q:?} reads the wall, not {other:?}"),
+                        }
                     }
                 }
-            }
-            sweep_stays_inside(scene, probe, &filter, (ROOM_MIN, ROOM_MAX));
-        });
+                sweep_stays_inside(scene, probe, &filter, (ROOM_MIN, ROOM_MAX));
+            });
+        }
+        winners.push(trim_won.expect("an overlap point"));
     }
+    assert!(
+        winners.contains(&true) && winners.contains(&false),
+        "both the fill and the traced path run: {winners:?}"
+    );
 }
 
 // One map, two probes. A beam the small probe excludes and

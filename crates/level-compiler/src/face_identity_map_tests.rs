@@ -98,19 +98,53 @@ fn parse(brushes: &[Vec<Side>]) -> crate::map_data::MapData {
 /// The geometry the pipeline extracts from `brushes`, through the real
 /// parser and partition.
 fn extract(brushes: &[Vec<Side>]) -> GeometryResult {
+    extract_with_splits(brushes).0
+}
+
+/// [`extract`], with the full tree's splits: every node's plane, children
+/// and parent, then every leaf's bounds, solidity and defining planes, each
+/// printed exactly (`Debug` round-trips an `f64` and keeps a zero's sign).
+/// Leaves' face lists are left out: they index faces in emission order.
+fn extract_with_splits(brushes: &[Vec<Side>]) -> (GeometryResult, Vec<String>) {
     let map = parse(brushes);
     let ShippedCells {
         partition: OccluderPartition { result, .. },
         runtime: RuntimeCells { cells, .. },
         ..
     } = ShippedCells::build(&map.brush_volumes, &map.kinematic_movers).expect("partition");
-    extract_geometry(&result.faces, &cells.tree, &cells.exterior_cells)
+    let nodes = result.tree.nodes.iter().map(|node| {
+        format!(
+            "{:?}",
+            (
+                node.plane_normal.to_array(),
+                node.plane_distance,
+                &node.front,
+                &node.back,
+                node.parent
+            )
+        )
+    });
+    let leaves = result.tree.leaves.iter().map(|leaf| {
+        format!(
+            "{:?}",
+            (
+                leaf.bounds.min.to_array(),
+                leaf.bounds.max.to_array(),
+                leaf.is_solid,
+                &leaf.defining_planes
+            )
+        )
+    });
+    let splits = nodes.chain(leaves).collect();
+    (
+        extract_geometry(&result.faces, &cells.tree, &cells.exterior_cells),
+        splits,
+    )
 }
 
 /// The geometry `brushes` extract to with every side whole in one open
-/// leaf: the real parser and side projection, with no BSP to move a split.
-/// The splitter breaks score ties by brush and side order, so a re-save
-/// that reorders sides can re-cut faces; identity is tested apart from that.
+/// leaf: the real parser and side projection, with no BSP to move a split,
+/// so identity is tested apart from the partition.
 fn extract_unsplit(brushes: &[Vec<Side>]) -> GeometryResult {
     let map = parse(brushes);
     let mut tree = one_leaf(Vec::new());
@@ -175,6 +209,48 @@ fn face_ids_survive_plane_point_rotation_through_the_partition() {
         faces_by_id(&extract(&rotated)),
         faces_by_id(&extract(&original))
     );
+}
+
+// L6 through the real partition: a re-save that writes each brush's sides
+// in reverse, rotates each plane's points, writes the brushes in reverse, or
+// does all three, moves no split, bit for bit, and keeps every face's id and
+// corners. The splitter breaks score ties on the plane itself, never on
+// brush or side order; this room's symmetric brushes tie on balance, and
+// side order alone once re-cut 29 of its 38 faces.
+#[test]
+fn a_resave_reordering_sides_plane_points_and_brushes_moves_no_split() {
+    let original = room();
+    let sides_reversed = |brushes: &[Vec<Side>]| -> Vec<Vec<Side>> {
+        brushes
+            .iter()
+            .map(|sides| sides.iter().rev().cloned().collect())
+            .collect()
+    };
+    let points_rotated = |brushes: &[Vec<Side>]| -> Vec<Vec<Side>> {
+        brushes
+            .iter()
+            .map(|sides| sides.iter().map(Side::rotated).collect())
+            .collect()
+    };
+    let brushes_reversed =
+        |brushes: &[Vec<Side>]| -> Vec<Vec<Side>> { brushes.iter().rev().cloned().collect() };
+
+    let (before, before_splits) = extract_with_splits(&original);
+    let before = faces_by_id(&before);
+    assert!(before_splits.len() > 1, "the room splits");
+    for (case, resaved) in [
+        ("sides reversed", sides_reversed(&original)),
+        ("plane points rotated", points_rotated(&original)),
+        ("brushes reversed", brushes_reversed(&original)),
+        (
+            "all three",
+            brushes_reversed(&points_rotated(&sides_reversed(&original))),
+        ),
+    ] {
+        let (after, after_splits) = extract_with_splits(&resaved);
+        assert_eq!(after_splits, before_splits, "{case}: every split kept");
+        assert_eq!(faces_by_id(&after), before, "{case}: every face kept");
+    }
 }
 
 // W2: brushes written in another order, or an unrelated brush added earlier

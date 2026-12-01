@@ -281,8 +281,10 @@ pub struct Scene {
     pub divider_x: i64,
     /// Every room brush's plane points rotated.
     pub rotate_plane_points: bool,
-    /// Room B's brushes' sides written in reverse.
-    pub room_b_sides_reversed: bool,
+    /// Every world brush's sides written in reverse.
+    pub sides_reversed: bool,
+    /// The world brushes written in reverse order.
+    pub brushes_reversed: bool,
     pub table: LinkedGroup,
     pub lamp: LinkedGroup,
     pub bench: LinkedGroup,
@@ -313,7 +315,8 @@ impl Default for Scene {
             crate_at: [96, -176, 0],
             divider_x: -96,
             rotate_plane_points: false,
-            room_b_sides_reversed: false,
+            sides_reversed: false,
+            brushes_reversed: false,
             table: LinkedGroup {
                 name: "Table",
                 linked_id: "0b8e7d1a-1111-4c8e-9a6f-2d4b8e1c0a71",
@@ -366,9 +369,14 @@ impl Default for Scene {
                     Instance {
                         transform: bench_b,
                         // An earlier save wrote this instance's plane
-                        // points rotated: the same geometry, which a
-                        // re-clone rewrites (L6).
-                        written: Some(vec![bench.transformed(&bench_b).plane_points_rotated()]),
+                        // points rotated and its sides in reverse: the
+                        // same geometry, which a re-clone rewrites (L6).
+                        written: Some(vec![
+                            bench
+                                .transformed(&bench_b)
+                                .plane_points_rotated()
+                                .sides_reversed(),
+                        ]),
                     },
                 ],
                 light_brightness: 300,
@@ -416,14 +424,7 @@ impl Scene {
         };
         let mut world: Vec<Brush> = self.ahead.clone();
         world.extend(rotate(room(0, 256, false)));
-        let room_b = rotate(room(ROOM_B, self.room_b_east, self.leak));
-        world.extend(room_b.into_iter().map(|brush| {
-            if self.room_b_sides_reversed {
-                brush.sides_reversed()
-            } else {
-                brush
-            }
-        }));
+        world.extend(rotate(room(ROOM_B, self.room_b_east, self.leak)));
         let d = self.divider_x;
         world.extend(rotate(vec![
             Brush::cuboid([d - 8, -256, 0], [d + 8, -64, 256], WALL),
@@ -449,6 +450,12 @@ impl Scene {
             PAVING,
         ));
 
+        if self.sides_reversed {
+            world = world.iter().map(Brush::sides_reversed).collect();
+        }
+        if self.brushes_reversed {
+            world.reverse();
+        }
         let world: Vec<String> = world.iter().map(Brush::text).collect();
         let mut entities = vec![
             format!("{{\n\"classname\" \"worldspawn\"\n{}\n}}", world.join("\n")),

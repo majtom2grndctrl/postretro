@@ -210,13 +210,36 @@ fn a_plain_bake_brackets_itself_and_leaves_its_output_unchanged() {
             .collect::<Vec<_>>(),
     );
     assert!(on.status.success());
+    let on_lines = shape(&on.stderr);
+    let off_lines: Vec<String> = shape(&off.stderr)
+        .into_iter()
+        .map(|line| line.replace("off.prl", "on.prl"))
+        .collect();
+    // Stages start in pipeline order, so their start lines keep one order.
+    // Stages that run concurrently (Lightmap Bake beside ShadowmaskAtlas)
+    // settle on their own threads, so their status lines ("nothing to do",
+    // "skipped") may interleave either way: compare those as a set.
+    let starts = |lines: &[String]| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|line| line.trim_start().starts_with("#.#s"))
+            .cloned()
+            .collect()
+    };
     assert_eq!(
-        shape(&on.stderr),
-        shape(&off.stderr)
-            .into_iter()
-            .map(|line| line.replace("off.prl", "on.prl"))
-            .collect::<Vec<_>>(),
-        "stderr holds the same lines in the same order"
+        starts(&on_lines),
+        starts(&off_lines),
+        "stderr starts the same stages in the same order"
+    );
+    let sorted = |lines: &[String]| -> Vec<String> {
+        let mut lines = lines.to_vec();
+        lines.sort();
+        lines
+    };
+    assert_eq!(
+        sorted(&on_lines),
+        sorted(&off_lines),
+        "stderr holds the same lines"
     );
     assert_eq!(
         shape(&on.stdout),

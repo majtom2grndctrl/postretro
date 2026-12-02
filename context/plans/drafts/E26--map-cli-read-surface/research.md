@@ -16,13 +16,14 @@ Read at a478322a. Derivation behind the brief's Decisions.
 ## Descriptors
 - **Owner omitted from brush descriptors.** The design doc proposed `brush@world[...]`. Grouping, ungrouping or moving a brush to another layer in TrenchBroom changes its owning `func_group` without moving it. Bounds change only when the brush itself changes. A brush that exactly duplicates another's bounds is rare; the `~N` tiebreak covers it.
 - **Every tie gets a suffix.** If the first duplicate were left bare, adding a second copy would silently retarget the bare descriptor. Suffixing all copies makes the bare form ambiguous, so it is refused, as any ambiguous selection is.
+- **`~N` is not identity.** A TrenchBroom save reorders, so a held `~2` can name its twin after the author's save. Harmless while nothing writes. The entity-edit stride decides whether mutating verbs refuse a `~N` selection.
 - **Precedence.** Label, then `name`, then region name, then `_tb_id`, then geometry. Labels exist only for tooling, so they win. `name` is the scripting identity (`scripting.md` §12) and is usually unique, but nothing checks it yet (`check` is step 4), so uniqueness is tested per file.
 - **Largest reference level** (design doc §6.8): 6,741 brushes, 1,160 entities, 640 unnamed lights. Lights get `light@x,y,z`. Two lights at one origin are the tie case.
 
 ## Region membership
 - Bounds overlap alone misplaces diagonal brushes, so the test uses each solid: separating-axis on two convex polytopes, with face normals and edge-cross axes. Both are small.
 - Positive volume excludes walls that only touch a region drawn as the room's air. An author who wants the walls inside draws the region around them.
-- The design doc's lock test uses the same "intersects" wording, so the entity-edit stride inherits one definition.
+- The design doc's lock test (§4.10) is looser: it refuses any object whose bounds intersect a locked region, so the walls around a region drawn as the room's air stay protected. The entity-edit stride decides the lock test; it does not inherit this one.
 
 ## In-memory index
 - The largest `content/dev` map is about 2.9 MB; the reference level is 5 MB and 72,800 lines. A line-oriented parse in Rust is expected in the tens of milliseconds, and descriptors and a bounds index are linear. At ten times that size, a cold query stays well under a few seconds. That is an estimate; the measure row confirms it.

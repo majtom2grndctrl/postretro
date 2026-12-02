@@ -64,6 +64,7 @@ pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
 pub fn partition_with_occluder_tier(
     brush_volumes: &[BrushVolume],
     roles: &[TierRole],
+    sections: &[&[usize]],
     prisms: &[ShadowPrism],
     doors: &[DoorSplitter],
     cap: Option<&CellSizeCap<'_>>,
@@ -76,7 +77,8 @@ pub fn partition_with_occluder_tier(
         };
         return Ok((empty_partition(), tier));
     }
-    let (tree, tier) = build_bsp_with_occluder_tier(brush_volumes, roles, prisms, doors, cap)?;
+    let (tree, tier) =
+        build_bsp_with_occluder_tier(brush_volumes, roles, sections, prisms, doors, cap)?;
     Ok((with_faces(tree, brush_volumes), tier))
 }
 

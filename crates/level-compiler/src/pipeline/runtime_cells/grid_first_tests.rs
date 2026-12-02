@@ -337,7 +337,7 @@ fn grid_first_reads_its_width_limit_in_the_resolved_pitch() {
 // ---- pre-change figures ----
 
 /// A fixture's interior cells, runtime portals and partition digest on the
-/// build before grid first (phase 1, 7d189758b), recorded in the plan of
+/// build without grid first (phase 1, 7d189758b, unless noted), recorded in the plan of
 /// record's Evidence.
 struct PreChange(usize, usize, &'static str);
 
@@ -349,7 +349,10 @@ const THREE_PITCHES: PreChange = PreChange(28, 63, "d4485e995080d855");
 const THREE_PITCHES_AND_A_HAIR: PreChange = PreChange(28, 63, "ca32cbb9f866ae7a");
 const UNDER_INSIDE_OVER_OUTSIDE: PreChange = PreChange(28, 63, "461c27e79d676851");
 const ROOM_SCALE: PreChange = PreChange(28, 63, "9f3c330e17fa7f9c");
-const CLOSED_SLICES: PreChange = PreChange(4, 3, "e70cf1b6565a4f24");
+/// Its doorway partitions are occluding sections, so section counting moved
+/// it; recorded on the section-counting build with grid first switched off
+/// (4, 3, "e70cf1b6565a4f24" before section counting).
+const CLOSED_SLICES: PreChange = PreChange(4, 3, "70adc8fe6b0aa4b0");
 
 /// True when the plane is a vertical world-grid plane on a whole multiple of
 /// `pitch`.

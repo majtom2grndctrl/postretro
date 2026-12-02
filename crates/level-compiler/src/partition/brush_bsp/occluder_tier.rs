@@ -8,6 +8,7 @@ use anyhow::Result;
 use glam::DVec3;
 
 use super::cell_cap::CellSizeCap;
+use super::section_units::SectionUnits;
 use super::shadow_prism::ShadowPrism;
 use super::{
     IMBALANCE_PENALTY, REGION_CLASSIFICATION_EPSILON, SPLIT_PENALTY, SplitTier, build_recursive,
@@ -87,17 +88,21 @@ pub struct OccluderTier {
 }
 
 /// What splits inside the occluder tier, in rank order: each brush's role,
-/// the shadow prisms, the doors, and the cell-size cap.
+/// the shadow prisms, the doors, and the cell-size cap; and the occluding
+/// sections the occluder rank's score counts.
 #[derive(Clone, Copy)]
 pub(super) struct TierPlanes<'a> {
     roles: &'a [TierRole],
+    sections: &'a SectionUnits<'a>,
     prisms: &'a [ShadowPrism],
     doors: &'a [DoorSplitter],
     cap: Option<&'a CellSizeCap<'a>>,
 }
 
 /// Build a two-tier BSP tree. `roles[i]` says how brush `i`'s planes split
-/// inside the tier. With `cap`, a region whose open space is wider than the
+/// inside the tier, and `sections` lists each occluding cluster section's
+/// members, which the occluder rank's score counts as one unit per section;
+/// a `SectionMember` brush in no listed section is not counted. With `cap`, a region whose open space is wider than the
 /// grid-first limit takes the cap's grid line first; otherwise occluder-rank
 /// planes split first, then the free end
 /// planes of each prism in `prisms` inside the regions it overlaps, then the
@@ -111,14 +116,24 @@ pub(super) struct TierPlanes<'a> {
 pub fn build_bsp_with_occluder_tier(
     brushes: &[BrushVolume],
     roles: &[TierRole],
+    sections: &[&[usize]],
     prisms: &[ShadowPrism],
     doors: &[DoorSplitter],
     cap: Option<&CellSizeCap<'_>>,
 ) -> Result<(BspTree, OccluderTier)> {
     assert_eq!(roles.len(), brushes.len(), "one tier role per brush");
+    debug_assert!(
+        sections
+            .iter()
+            .flat_map(|members| members.iter())
+            .all(|&brush| matches!(roles[brush], TierRole::SectionMember(_))),
+        "every occluding section member has a section-member role"
+    );
+    let sections = SectionUnits::new(brushes, sections);
     let mut recorder = TierRecorder::default();
     let planes = TierPlanes {
         roles,
+        sections: &sections,
         prisms,
         doors,
         cap,
@@ -244,7 +259,10 @@ impl TierRecorder {
 /// bounds cells only near itself. Otherwise, among the occluder-rank planes of the
 /// candidates (occluders' planes, and section members' flagged planes)
 /// scored by the full tree's `SPLIT_PENALTY` and `IMBALANCE_PENALTY` terms
-/// over the occluder candidates; failing those, among the free end planes of
+/// over the occluder candidates and the occluding sections with a member
+/// among them, one unit each (`SectionUnits`), so a wall built from many
+/// brushes weighs what it weighs built from one; exempt brushes are never
+/// counted there, so they leave a room's cells as without them. Failing those, among the free end planes of
 /// the shadow prisms the region overlaps, scored over every candidate;
 /// failing those, among the planes of the doors the region holds, broad-face
 /// planes before edge planes, scored over every candidate. Each of those ranks takes a credit
@@ -278,6 +296,7 @@ fn select_occluder_splitter(
     candidates: &[usize],
     TierPlanes {
         roles,
+        sections,
         prisms,
         doors,
         cap,
@@ -305,10 +324,12 @@ fn select_occluder_splitter(
         })
         .collect();
 
+    let occluding_sections = sections.in_region(candidates);
     best_plane(
-        brushes,
         occluder_rank,
-        &occluders,
+        |(normal, distance)| {
+            sections.count_partition(brushes, &occluders, &occluding_sections, normal, distance)
+        },
         region_polytope,
         ancestor_planes,
     )
@@ -352,9 +373,8 @@ fn select_prism_splitter(
         return None;
     }
     best_plane(
-        brushes,
         planes,
-        candidates,
+        |(normal, distance)| count_partition(brushes, candidates, normal, distance),
         region_polytope,
         ancestor_planes,
     )
@@ -382,18 +402,18 @@ fn select_door_splitter(
             .flat_map(|door| pick(door).iter().copied())
             .collect()
     };
+    let count =
+        |(normal, distance): (DVec3, f64)| count_partition(brushes, candidates, normal, distance);
     best_plane(
-        brushes,
         planes_of(|door| &door.broad_planes),
-        candidates,
+        count,
         region_polytope,
         ancestor_planes,
     )
     .or_else(|| {
         best_plane(
-            brushes,
             planes_of(|door| &door.edge_planes),
-            candidates,
+            count,
             region_polytope,
             ancestor_planes,
         )
@@ -401,12 +421,11 @@ fn select_door_splitter(
 }
 
 /// The best of `planes` that qualifies as `select_splitter` qualifies
-/// planes, scored over `counted`, less a credit for its slice through the
-/// region scaled to the largest qualifying slice.
+/// planes, scored on `count`'s (front, back, spanning) units, less a credit
+/// for its slice through the region scaled to the largest qualifying slice.
 fn best_plane(
-    brushes: &[BrushVolume],
     mut planes: Vec<(DVec3, f64)>,
-    counted: &[usize],
+    count: impl Fn((DVec3, f64)) -> (i32, i32, i32),
     region_polytope: &RegionPolytope,
     ancestor_planes: &[(DVec3, f64)],
 ) -> Option<(DVec3, f64)> {
@@ -432,7 +451,7 @@ fn best_plane(
         if !region_polytope.plane_spans(key.0, key.1, REGION_CLASSIFICATION_EPSILON) {
             continue;
         }
-        let (front, back, spanning) = count_partition(brushes, counted, key.0, key.1);
+        let (front, back, spanning) = count(key);
         let score = spanning * SPLIT_PENALTY + (front - back).abs() * IMBALANCE_PENALTY;
         let area = region_polytope.cross_section_area(key.0, key.1);
         qualifying.push((key, score, area));

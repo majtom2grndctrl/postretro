@@ -293,7 +293,7 @@ Standing compiler tests this work can disturb: R4 (a pillar on tiles and a lamp 
 
 ## Pins
 
-Orderings the Acceptance rows cite. P1, P2 and P9 follow owner rulings after review 1.
+Orderings the Acceptance rows cite. P1, P2, P9 and P12 follow owner rulings.
 
 | Id | Scenario | Ordering | Expected outcome |
 |---|---|---|---|
@@ -305,9 +305,11 @@ Orderings the Acceptance rows cite. P1, P2 and P9 follow owner rulings after rev
 | P6 | Sampled pairs that see each other in exactly the named share | The share is compared as at least | Undone; one pair fewer, kept |
 | P7 | Brush order or a door elsewhere changes the tree beneath a tier leaf, or the number of tier leaves before it | Each tier leaf's samples are drawn from its own region and open space, not from one stream in tree order | Same samples, same verdicts |
 | P8 | Two compiles in one process at once | Door planes reach the pass with the compile, not through shared state | Each compile's cells are as alone |
-| P9 | A root region over the width limit that holds the slack void | A grid line would split the root before the walls separate the void from the interior | Void kept whole (owner): exterior cells as with no cap. The study cut it (52 against 26) |
+| P9 | A root region over the width limit that holds the slack void | A grid line would split the root before the walls separate the void from the interior | Void kept whole (owner): no more exterior cells than with no cap. The study cut it (52 against 26) |
 | P10 | An empty grid square in a block that holds an occluder or lies in a shadow | Occluder, prism and door ranks split inside a block before the last-rank cap | With grid first alone it is cut; only squares of a block nothing reaches stay whole |
 | P11 | The hall at half the pitch | The least-piece guard and the collapse's bound read the pitch, not a metre constant | A third-pitch end piece is its own cell; no merge passes half the pitch |
+| P12 | A hall over the width limit whose root region holds the void and free-standing occluders | In a region where a grid-first line passes its guards, the faces that wall off the void split before it and before any occluder plane (owner) | No more void cells than with no cap; no occluder plane crosses a block it does not reach |
+| P13 | A sealed hall exactly the width limit wide inside its walls | The width test reads a region the faces walling off the void have already bounded, not the world's bounds with their slack | No grid-first line; one more than a millimetre wider takes one |
 | P14 | A tier split with no open space on one side | The share is not read over zero pairs; the fold rule is read after the door guard and the cap bound (P4) | As the plan of record names; solid cells listed before and after |
 | P15 | A brush added ahead in the tree, in another room; on the order-free splitter, reordering brushes or sides keeps every split | Each tier leaf's samples come from its own region and open space, so a change elsewhere shifts none of them | That split's verdict and cells unchanged |
 
@@ -321,3 +323,4 @@ Orderings the Acceptance rows cite. P1, P2 and P9 follow owner rulings after rev
 - **Owner, 2026-11-29, after review 1.** Grid first leaves the void whole. The width limit stays 3 pitches, restated by authoring scale. Width and open-share comparisons are strict, as measured. `tint_study` is measured, with a room-scale tiled-shell row. The classifier gains one accessor. Drawn surface is read per map against its before build, with a 5% floor, on world-pose metrics.
 - **Merge of `local-edit-warm-builds`, 2026-12-02.** Re-measured on the order-free splitter (§Re-measured after the order-free splitter): no figure the brief cites moves enough to change a ceiling. The repeatability Decision now rests on the owner's 2026-11-30 ruling that splitter ties and faces are order-free.
 - **Detail review 2, 2026-12-02.** Three lenses on the brief after the owner's rulings and the merge. Rows applied: pins P14, P15; the width-limit clause moved from the cell-grid phase to a grid-first row; the exact-share row at a dividing pair count; the zero-pair fold row; the repeatability row perturbed by an added brush, since the order-free splitter makes reordering keep every split. Owner items: `tint_study` against the room-scale row; the drawn-surface metric; the void ordering; the id-51 guard on showcase (6 → 9 of 13,098 pairs); collapse wording; the street non-goal; restatement.
+- **Owner, 2026-12-02, after review 2.** `tint_study`'s rise is accepted and reported under its ceiling; the room-scale row and the open question it raised are closed. Drawn surface reads the study's surface samples, ported into the world-pose sweep. Void: the faces walling it off split first where a grid-first line would act, and the void row reads "no more than". The id-51 line-of-sight guard passes at no higher than before or under 0.1%. The collapse Decision binds sampled pairs; "bottom-up" and the exact-test rival are dropped. The street discriminator is a non-goal. Restatement cut.

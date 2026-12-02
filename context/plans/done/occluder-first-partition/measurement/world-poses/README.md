@@ -84,6 +84,21 @@ Add `POSTRETRO_WORLD_POSES_REGION=x0,y0,z0,x1,y1,z1`, in engine metres, to list 
 - Arena interior, inside the walls, floor top to ceiling underside: `-45.5168,1.6256,-61.7728,13.0048,17.8816,61.7728`.
 - Arena staircase, the 32 step brushes: `6.5024,1.6256,35.7632,13.0048,11.3792,58.5216`.
 
+**6. Uncapped walk work and drawn surface** (added for `in-progress/occluder-tier-locality`). Every ray sweep also walks each pose with no step cap (`portal_traverse_uncapped`) and records its portal tests. Add `POSTRETRO_WORLD_POSES_SAMPLES=<harness samples file>` to step 2 for drawn surface: samples in the uncapped reach inside the frustum. The file is the study harness's `PR_EXP_SAMPLES` output from the map's pre-change build, and every later build reads the same file. The sweep imports it because the atlas stage recuts faces after the harness reads geometry, so no PRL holds the harness's triangles.
+
+**7. Nearby relations at fixed positions.** One position per distinct eye in the pose file, thinned to at most 700:
+
+```bash
+POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
+POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
+POSTRETRO_WORLD_POSES_SAMPLES=$R/$M.samples \
+POSTRETRO_WORLD_POSES_OUT=$R/$M.after.los \
+POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.los \
+  cargo test -p postretro --bin postretro world_poses_substrate -- --ignored --nocapture
+```
+
+It reports line-of-sight pairs outside the lead-0 id-51 set, id-51 set sizes at leads 0 and 16 m, and pairs within 30 m holding a graded id-46 record. With BEFORE it fails when the line-of-sight share rises and is not under 0.1%. Omit BEFORE in the before build. `experiments/phase_report.py` in that brief reads the sweep and substrate records against the study's ceilings.
+
 ## What each row reads
 
 - **Poses.** A column grid over the interior cells' xz footprint. Spacing is the larger of 1 m and √(area / 600), rounded up to 0.25 m. Each column holds every floor a downward ray meets with interior space 5 cm above it and solid 5 cm below. The eye stands 1.5 m above the floor, is located interior, has no geometry between floor and eye, and has none within the 0.2 m capsule radius horizontally. Each floor gets four poses, at yaw 0, 90, 180 and 270 and pitch 0. The pose file is the pin: floats are written shortest-exact, and replay checks them bit for bit.

@@ -29,7 +29,7 @@ A branch build of `prl-build` with `PR_EXP_SWEEP=<dir>` set compiles a map as fa
 ```bash
 cargo build --profile profiling -p postretro-level-compiler --bin prl-build
 export R=/path/outside/the/repo PRL_BIN=$PWD/target/profiling/prl-build
-E=context/plans/drafts/occluder-tier-locality/experiments
+E=context/plans/ready/occluder-tier-locality/experiments
 $E/sweep.sh base <maps...>
 PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_COUNT=section PR_EXP_COLLAPSE_TAU=0.9 \
   $E/sweep.sh cf90_sec_c90 <maps...>

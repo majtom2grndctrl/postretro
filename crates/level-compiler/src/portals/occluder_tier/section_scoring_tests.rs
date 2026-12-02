@@ -551,3 +551,100 @@ fn exempt_pillars_across_the_crossing_plane_leave_cells_and_portals_as_without_t
         "(interior cells, runtime portals) with the pillars vs without"
     );
 }
+
+// ---- a tiled shell over the width limit ----
+
+/// Tile and wall-piece size, metres: each piece is exempt alone, so the
+/// floor and each outer wall occlude only as a cluster section.
+const TILE_M: f64 = 6.5;
+
+/// A sealed hall over the grid-first limit, about 4.5 pitches long and two
+/// wide inside, built as a generated prefab hall is: a floor of tiles, outer
+/// walls cut into pieces, one ceiling slab, and two free-standing walls long
+/// enough to occlude alone.
+fn tiled_hall() -> Vec<BrushVolume> {
+    let pitch = crate::pipeline::runtime_cells::quake_pitch_m();
+    let (tiles_x, tiles_z) = (18, 8);
+    let (length, width, height) = (tiles_x as f64 * TILE_M, tiles_z as f64 * TILE_M, 12.0);
+    assert!(length > 3.0 * pitch, "over the grid-first limit");
+    let t = 0.5;
+    let mut brushes = Vec::new();
+    for i in 0..tiles_x {
+        for k in 0..tiles_z {
+            let (x, z) = (i as f64 * TILE_M, k as f64 * TILE_M);
+            brushes.push(box_brush(
+                DVec3::new(x, -t, z),
+                DVec3::new(x + TILE_M, 0.0, z + TILE_M),
+            ));
+        }
+    }
+    brushes.push(box_brush(
+        DVec3::new(-t, height, -t),
+        DVec3::new(length + t, height + t, width + t),
+    ));
+    for i in 0..tiles_x {
+        let x = i as f64 * TILE_M;
+        brushes.push(box_brush(
+            DVec3::new(x, 0.0, -t),
+            DVec3::new(x + TILE_M, height, 0.0),
+        ));
+        brushes.push(box_brush(
+            DVec3::new(x, 0.0, width),
+            DVec3::new(x + TILE_M, height, width + t),
+        ));
+    }
+    for k in 0..tiles_z {
+        let z = k as f64 * TILE_M;
+        brushes.push(box_brush(
+            DVec3::new(-t, 0.0, z),
+            DVec3::new(0.0, height, z + TILE_M),
+        ));
+        brushes.push(box_brush(
+            DVec3::new(length, 0.0, z),
+            DVec3::new(length + t, height, z + TILE_M),
+        ));
+    }
+    // Corner posts close the shell where the cut walls meet.
+    for (x, z) in [(-t, -t), (length, -t), (-t, width), (length, width)] {
+        brushes.push(box_brush(
+            DVec3::new(x, -t, z),
+            DVec3::new(x + t, height, z + t),
+        ));
+    }
+    brushes.push(box_brush(
+        DVec3::new(8.0, 0.0, 20.0),
+        DVec3::new(30.0, 7.0, 20.4),
+    ));
+    brushes.push(box_brush(
+        DVec3::new(70.0, 0.0, 30.0),
+        DVec3::new(70.4, 7.0, 51.0),
+    ));
+    brushes
+}
+
+#[test]
+fn a_tiled_hall_over_the_width_limit_has_no_more_cells_with_sections_counted() {
+    // Attempt 1 counted the tiled shell's sections with the cap last, and a
+    // prefab hall gained cells; under grid first the shell no longer
+    // reorders the hall.
+    let brushes = tiled_hall();
+    let classification = classification(&brushes);
+    let sections = classification.occluding_sections();
+    assert!(
+        sections.len() >= 3,
+        "the tiled floor and cut walls occlude as sections: {}",
+        sections.len()
+    );
+    let pitch = crate::pipeline::runtime_cells::quake_pitch_m();
+    let counted = TierBuild::capped(&brushes, &classification, &sections, pitch);
+    let uncounted = TierBuild::capped(&brushes, &classification, &[], pitch);
+    let (with, without) = (
+        counted.cells.interior_cell_count(),
+        uncounted.cells.interior_cell_count(),
+    );
+    eprintln!("tiled hall interior cells: {with} with sections counted, {without} without");
+    assert!(
+        with <= without,
+        "{with} interior cells with sections counted against {without} without"
+    );
+}

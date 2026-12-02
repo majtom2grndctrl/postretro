@@ -75,52 +75,71 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 - [ ] Reordering entities and brushes and renumbering `// brush N` comments, as a TrenchBroom save does, changes no descriptor except `~N` among ties.
 - [ ] A label repeated across a link's instances prints instance-scoped descriptors. Bare `label:` is refused, listing them; each scoped form selects one entity. A `name` repeated outside any link prints the geometric form.
 - [ ] A label or name unique in the file prints as `label:` or `name:`, and label wins over name.
+- [ ] Coordinates print to 1/1000 with trailing zeros trimmed and `-0` as `0`. A normal that rounds to an axis prints as the axis. Any spelling that canonicalizes to a printed descriptor selects the same object (R-11).
+- [ ] A brush with a plane that carries no face, as in `combat-demo.map` and `kinematic-platform.map`, prints a bounds descriptor that selects it, and each of its face lines prints one that selects that line (R-7).
+- [ ] A `label` key on a TrenchBroom group or layer is not printed; the group prints `group#<id>`.
 
 **Selectors**
 - [ ] Ambiguous `show` and `get` exit 1 with the candidates; the same selection with `--all` succeeds.
 - [ ] No match: `find` exits 0 with an empty result, `show` exits 1. A malformed term exits 2.
 - [ ] `get` of a key the entity lacks exits 1 and names a close match.
 - [ ] Faces appear only under a face descriptor or `kind:face`.
+- [ ] `find class:ligth` exits 0 with an empty result and suggests `light`. An unknown texture name suggests close matches.
 
 **Regions**
 - [ ] A point entity on a region brush's face is in the region.
 - [ ] A brush that touches a region only by a face is not in it.
 - [ ] A diagonal brush whose bounds overlap a region but whose solid does not is not in it.
 - [ ] An object in two overlapping regions, or in a nested pair, lists both.
+- [ ] A brush entity with one brush inside a region is in it; its outside brush is not. A brush meeting a region only along an edge or at a vertex is not in it (R-8).
 
 **Label key**
-- [ ] A map compiles to identical PRL bytes with and without `label` keys on point and brush entities, mirroring the marker compile test.
-- [ ] A gate parses the FGD and fails when a class other than `worldspawn` does not declare `label`.
+- [ ] A map compiles to identical PRL bytes with and without `label` keys on point and brush entities, one of them a point entity whose keys reach the map-entity section, mirroring the marker compile test.
+- [ ] A gate parses the FGD and fails when a class other than `worldspawn` does not declare `label`. It passes a class that inherits `label` only through a base, and a fixture class without it fails.
 
 **Diff and changes**
 - [ ] Pure reordering diffs empty. A labelled entity moved and rekeyed reports one moved object with its key changes.
 - [ ] A unique translated copy reports as moved. Two identical copies both moved report as removed plus added. A retextured face reports on its brush.
+- [ ] Respelled numbers, reordered keys within an entity, reordered faces within a brush and CRLF line endings change no descriptor and diff empty (R-1).
+- [ ] `diff b a` reports the mirror of `diff a b`. One object against two translated copies pairs in neither order (R-2).
+- [ ] Three identical lights against two report one removed and nothing added (R-3).
 - [ ] `changes` with no `--since` compares against `HEAD`. A map untracked at the revision reports everything added.
 - [ ] An unknown revision exits 2; a file outside a git work tree exits 2.
 - [ ] Removed objects group by the old file's regions and others by the new file's. An object in two regions lists under both.
+- [ ] `changes` on a tracked map gives one result run from the repository root, from a subdirectory, with an absolute path, and from inside another repository (R-4).
 
 **Render**
 - [ ] A plan cut through a brush fills it; a brush wholly above the cut does not draw.
 - [ ] SVG and PNG of one request show the same objects. With `--descriptors`, every drawn object's descriptor appears in the SVG text.
 - [ ] Rerunning a render writes identical bytes.
+- [ ] Each brush the SVG fills has its fill colour at that fill's centre pixel in the PNG of the same request.
 
 **Other verbs**
 - [ ] `refs` finds a name in a trigger's target key, as a token of `_tags`, and in the data script. `door` does not match `door_east`.
 - [ ] Without a project, `refs` scans the map and its data script only.
 - [ ] `stats` reports fog volumes against the cap and flags one map over it.
 - [ ] `notes` lists each note's text, regions and nearest objects.
+- [ ] When the data script lies under the mod root, `refs` prints each of its matches once (R-9).
+- [ ] `refs` finds the project by walking up from the map: run from project B on a map in project A, it scans A's scripts only (R-10).
+- [ ] `measure` of two 64-unit boxes 32 apart on x reports distance 96 and gaps 32, -64, -64. Overlapping brushes of one entity sum both volumes (R-12).
+- [ ] `textures` lists each texture once with its face count; a quoted name with a space counts as one texture.
 
 **Contract**
 - [ ] Every verb, under `--json`, prints exactly one JSON object for success, refusal and bad input. Golden files cover each verb.
 - [ ] A directory walk orders results by path, then file order. One unreadable map in the walk exits 2 and names it, printing no partial result.
 - [ ] No verb changes a map's bytes or modification time. `render` writes only its `-o` path.
 - [ ] `--agent-guide` prints the `docs/` file byte for byte. Every command in the guide parses as a valid verb and selection.
+- [ ] Each command in the guide, run against a fixture map holding the objects it names, exits with the status the guide states.
+- [ ] `show` over a directory where two maps each hold the label exits 1 and lists both with their files (R-5).
+- [ ] A walk over a directory holding a link to its parent finishes and lists each map once (R-6).
+- [ ] Run in a project, no verb creates or changes a file under the project root, the map's directory or the working directory, except `render`'s `-o` path.
 
 **Measure and report**
-- [ ] Cold `find` and `show` wall time on a stress fixture of ten times the largest reference level (about 67,000 brushes), split into parse, index and query. Reported, not gated; it decides whether a persisted index is next.
+- [ ] Cold `find` and `show` wall time on a stress fixture of ten times the largest reference level (about 67,000 brushes), built by tiling a named dev map and not committed, split into parse, index and query: median of five fresh processes, release build, one thread, machine class recorded. Reported, not gated; it decides whether a persisted index is next.
 
 ### Manual
 - [ ] In TrenchBroom 2026.2, `label` shows in the inspector on a point and a brush entity and survives a save. On a protected `label` in one linked instance, record whether the other instances take a change to it.
+- [ ] In TrenchBroom 2026.2, a group's and a layer's `_tb_id` survive a save, and survive regrouping other objects.
 - [ ] A fresh agent session, given only `--help` and `--agent-guide`, finds the lights in a named region, reads their colours, renders the region's plan, and names three objects from the image by descriptor.
 
 ## Path
@@ -134,7 +153,7 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
   - `sdk_dist/copy.rs` already shells out to `git`.
   - `postretro_level_format::fog_volumes::MAX_FOG_VOLUMES` is the fog cap.
 - **Precedents.**
-  - The compiler drops `label` in `parse.rs` `is_runtime_map_entity_key`.
+  - The `label` drop goes in `parse.rs` `is_runtime_map_entity_key`, which today drops only `RESERVED_MAP_ENTITY_KEYS` and `_tb_*`.
   - Compile parity: `crates/level-compiler/tests/map_markers_compile.rs`.
   - FGD gate: `crates/xtask/src/editor_tag_gates.rs`.
 - **Module shape.** Follows design doc §6.1 for View, Map metadata, Index, Selection, Queries, Drawing and Front ends. Today's `selection.rs` is merge scoping; split it rather than overload it.

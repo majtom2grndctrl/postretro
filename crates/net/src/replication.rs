@@ -534,15 +534,16 @@ impl ServerReplication {
             }
         }
 
-        // A qualifying snapshot ack closes the window even when the packet or
-        // this record was lost. Preserve additive older baseline progress: it can
-        // support a delta; otherwise the newest state becomes a pending full.
+        // Any acked send of the entity, first or resend, closes its flight. An
+        // ack reaching its latest send uncovered closes it too, since every send
+        // was lost. Preserve additive older baseline progress: it can support a
+        // delta; otherwise the newest state becomes a pending full.
         state.in_flight_baselines.retain(|network_id, flight| {
-            if latest_snapshot_sequence < flight.sent_sequence {
-                return true;
-            }
             let covered = state.acked_baselines.get(network_id).copied().unwrap_or(0)
                 >= flight.sent_baseline_id;
+            if !covered && latest_snapshot_sequence < flight.last_sent_sequence {
+                return true;
+            }
             if !covered {
                 // No flight state may suppress the next repair. The ack map alone
                 // decides whether that repair is a full baseline or a delta.
@@ -816,6 +817,8 @@ mod tests {
     const CLIENT_A: u64 = 1;
     const CLIENT_B: u64 = 2;
 
+    mod baseline_resend_tests;
+
     #[test]
     fn forgetting_bound_entity_clears_all_delivery_state_without_tombstone() {
         let mut server = ServerReplication::new();
@@ -840,8 +843,9 @@ mod tests {
             state.in_flight_baselines.insert(
                 7,
                 encode::BaselineFlight {
-                    sent_sequence: 1,
                     sent_baseline_id: baseline,
+                    last_sent_baseline_id: baseline,
+                    last_sent_sequence: 1,
                 },
             );
         }
@@ -2372,7 +2376,7 @@ mod tests {
     }
 
     #[test]
-    fn join_budget_flight_waits_for_qualifying_sequence_then_repends_latest_after_loss() {
+    fn join_budget_flight_resends_moved_state_then_repends_latest_after_loss() {
         let mut server = ServerReplication::new();
         server.register_client(CLIENT_A);
         // Ensure an older sequence exists: the first real flight has sequence 1.
@@ -2380,20 +2384,43 @@ mod tests {
         server.ingest_tick(vec![entity(1, vec![transform(1.0)])]);
         let lost = server.encode_for_client(CLIENT_A, 1).unwrap();
         server.ingest_tick(vec![entity(1, vec![transform(2.0)])]);
+        // A refresh for an unacked entity never forces a record: the flight owns
+        // its repair.
         server.request_refresh(CLIENT_A, 1, 0);
         server.apply_ack(CLIENT_A, old.sequence, &[], &[]);
-        let waiting = server.encode_for_client(CLIENT_A, 2).unwrap();
-        assert!(waiting.records.is_empty());
-        server.apply_ack(CLIENT_A, waiting.sequence, &[], &[]);
-        let repair = server.encode_for_client(CLIENT_A, 3).unwrap();
+        // Moved while in flight: resent at its current state, outside the budget.
+        let resend = server.encode_for_client(CLIENT_A, 2).unwrap();
+        assert_eq!(join_budget_ids(&resend), [1]);
+        assert_eq!(
+            resend.records[0].record_kind,
+            crate::wire::RECORD_KIND_FULL_BASELINE
+        );
+        assert_ne!(
+            resend.records[0].baseline_id_or_ref,
+            lost.records[0].baseline_id_or_ref
+        );
+        assert_eq!(
+            resend.records[0].components[0].transform.unwrap().position[0],
+            2.0
+        );
+        // An ack of the first send's sequence that covers nothing does not close
+        // the flight while its resend is still unacked.
+        server.apply_ack(CLIENT_A, lost.sequence, &[], &[]);
+        assert!(
+            server
+                .encode_for_client(CLIENT_A, 3)
+                .unwrap()
+                .records
+                .is_empty(),
+            "an unchanged in-flight entity is never resent"
+        );
+        // Both sends lost: an ack reaching the resend uncovered re-pends it.
+        server.apply_ack(CLIENT_A, resend.sequence, &[], &[]);
+        let repair = server.encode_for_client(CLIENT_A, 4).unwrap();
         assert_eq!(join_budget_ids(&repair), [1]);
         assert_eq!(
             repair.records[0].record_kind,
             crate::wire::RECORD_KIND_FULL_BASELINE
-        );
-        assert_ne!(
-            repair.records[0].baseline_id_or_ref,
-            lost.records[0].baseline_id_or_ref
         );
         assert_eq!(
             repair.records[0].components[0].transform.unwrap().position[0],
@@ -2402,41 +2429,56 @@ mod tests {
         join_budget_ack(&mut server, &repair);
         assert!(
             server
-                .encode_for_client(CLIENT_A, 4)
+                .encode_for_client(CLIENT_A, 5)
                 .unwrap()
                 .records
                 .is_empty()
         );
     }
 
+    // Research O2: the first send's ack lands after newer resends.
     #[test]
-    fn join_budget_older_baseline_ack_cannot_hide_newer_state_or_release_newer_flight() {
+    fn join_budget_older_baseline_ack_closes_flight_and_deltas_to_newer_state() {
         let mut server = ServerReplication::new();
         server.register_client(CLIENT_A);
         server.ingest_tick(vec![entity(1, vec![transform(1.0)])]);
         let old = server.encode_for_client(CLIENT_A, 0).unwrap();
         let old_id = old.records[0].baseline_id_or_ref;
         server.ingest_tick(vec![entity(1, vec![transform(2.0)])]);
-        assert!(
-            server
-                .encode_for_client(CLIENT_A, 1)
+        let resend = server.encode_for_client(CLIENT_A, 1).unwrap();
+        assert_eq!(
+            resend.records[0].record_kind,
+            crate::wire::RECORD_KIND_FULL_BASELINE
+        );
+        server.ingest_tick(vec![entity(1, vec![transform(3.0)])]);
+        let resend_two = server.encode_for_client(CLIENT_A, 2).unwrap();
+        assert_eq!(
+            resend_two.records[0].components[0]
+                .transform
                 .unwrap()
-                .records
-                .is_empty()
+                .position[0],
+            3.0
         );
         server.apply_ack(CLIENT_A, old.sequence, &[(1, old_id)], &[]);
-        let newer = server.encode_for_client(CLIENT_A, 2).unwrap();
+        let newer = server.encode_for_client(CLIENT_A, 3).unwrap();
+        assert_eq!(join_budget_ids(&newer), [1]);
         assert_eq!(newer.records[0].record_kind, crate::wire::RECORD_KIND_DELTA);
         assert_eq!(newer.records[0].baseline_id_or_ref, old_id);
         assert_eq!(
             newer.records[0].components[0].transform.unwrap().position[0],
-            2.0
+            3.0
         );
-        join_budget_ack(&mut server, &newer);
+        // The ack of the newest resend ends the delta; a stale ack hides nothing.
+        server.apply_ack(
+            CLIENT_A,
+            resend_two.sequence,
+            &[(1, resend_two.records[0].baseline_id_or_ref)],
+            &[],
+        );
         server.apply_ack(CLIENT_A, old.sequence, &[(1, old_id)], &[]);
         assert!(
             server
-                .encode_for_client(CLIENT_A, 3)
+                .encode_for_client(CLIENT_A, 4)
                 .unwrap()
                 .records
                 .is_empty()

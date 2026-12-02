@@ -48,13 +48,14 @@ Cell grid:
 - [ ] *Guard:* every Quake map resolves a pitch of 1024 units, and with this phase alone every map in the measured set compiles to the cells and portals it does today.
 - [ ] A front end with a grid step exactly at the ceiling takes that step; one whose steps fall just over and well under the ceiling takes the lower.
 - [ ] A canonical map with no pitch splits on whole multiples of the ceiling, and one whose pitch equals the ceiling compiles. A pitch over the ceiling, zero, negative or not a number fails the build and names the pitch.
-- [ ] The hall fixture built with half the pitch has its grid lines at half the spacing, an end piece a third of that pitch wide cut off as a cell of its own, no interior cell wider than that pitch, and the width limit at half the distance (P11).
+- [ ] The hall fixture built with half the pitch has its grid lines at half the spacing, an end piece a third of that pitch wide cut off as a cell of its own, and no interior cell wider than that pitch (P11).
 
 Grid first:
 - [ ] In the hall, two points in one grid square of a block that no occluder or shadow reaches, with clear space between them, share a cell. The plan of record shows this failing on the pre-change build (P10).
 - [ ] In the hall, points on opposite sides of each occluding wall locate to different cells, and no interior cell is wider than the cap.
 - [ ] A tier region exactly three pitches wide takes no grid-first line; one a hair wider does (P1).
 - [ ] A grid line whose slice is exactly the open share open does not split first; one a hair over it does (P2).
+- [ ] The hall fixture built with half the pitch takes grid-first lines in regions wider than three of that pitch, and none in a region exactly three of it wide (P1, P11).
 - [ ] *Guard:* the hall fixture's void around the world has as many exterior cells as the same hall built with no cap (P9).
 - [ ] *Guard:* with grid first alone, a fixture under the width limit, and one over it whose grid lines run through rooms and walls so their slices fall under the open share, compile to the cells and portals recorded from the pre-change build.
 
@@ -71,9 +72,10 @@ Collapse:
 - [ ] Two points either side of a tier split inside one grid square, its open space reaching both of the square's grid lines and nothing between them, share a cell; a split whose sides' open space together spans just over a pitch is kept (P3).
 - [ ] Every door plane is still a tier split after the pass, including an edge plane with a solid jamb on one side. The plan of record shows the study's collapse undoing it (P4).
 - [ ] Two stacked tier splits through open floor, with nothing between any of their sides, are both undone: once the lower is undone, its parent is judged and undone too (P5).
-- [ ] A split whose sampled pairs see each other in exactly the named share is undone, and with one pair fewer it is kept (P6).
+- [ ] A split whose sampled pairs see each other in exactly the named share, at a pair count the share divides, is undone, and with one pair fewer it is kept (P6).
+- [ ] A tier split with no open space on one side is judged by the fold rule the plan of record names, not by the share over no pairs. The plan of record lists the solid and interior cells of a wall standing beside open floor, before and after the pass (P14).
 - [ ] The hall fixture built with half the pitch has, after the pass, no interior cell wider than that pitch (P11).
-- [ ] Reordering the brushes or a brush's sides in a fixture that holds a split near the named share, which changes the tree beneath its tier, or compiling it twice, changes no cell and no portal (P7).
+- [ ] A brush added in another room of a fixture that holds a split near the named share, ahead of it in the tree, leaves that split's cells and portals unchanged. Reordering the brushes or a brush's sides, or compiling twice, changes no cell and no portal (P7, P15).
 - [ ] A fixture with a door and one without, compiled at once on two threads, each give the cells and portals they give alone (P8).
 
 Whole change:

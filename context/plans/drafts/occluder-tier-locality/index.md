@@ -1,6 +1,6 @@
 # occluder-tier-locality
 
-Brief · resumable · reads: `context/lib/build_pipeline.md` §Compiler pipeline, §PRL section IDs (CellVisibility, Cell residency set, Id-51 consumers), `context/lib/rendering_pipeline.md` §2 · read at 3ccd7dc4
+Brief · resumable · reads: `context/lib/build_pipeline.md` §Compiler pipeline, §PRL section IDs (CellVisibility, Cell residency set, Id-51 consumers), `context/lib/rendering_pipeline.md` §2 · read at 5a16b088
 
 Redraft of `occluder-tier-section-scoring`, shelved after build attempt 1 (`build-attempt.md`). Derivation and every figure: `research.md`.
 
@@ -19,7 +19,7 @@ Raised by the owner: the portal walk costs too much CPU on first-game levels, an
 - **`stress-street` is a stress case, reported and not gated** (owner): windows opening onto a street between rows of buildings, as unusual as occlusion-test's packed pillars. Every grid-first variant with a width limit costs it tests against section counting alone (`research.md` §By map class).
 - **The score counts each occluding section once**, as attempt 1 decided and built it: one unit a section, judged on all its members, exempt brushes uncounted. Over the width limit its tiled-shell failure does not recur (`research.md` §Section counting under grid first). Under it grid first never acts, so room-scale tiled shells are measured: `tint_study`, which rose 8.9% on attempt 1, joins the measured set, and a room-scale tiled-shell row holds the unit.
 - **A collapse pass undoes splits that hide nothing.** After the tier is built, bottom-up, a tier split with a whole tier leaf on each side is undone when the open space on its two sides is mutually visible in at least a named share of sampled point pairs, starting at 0.9. It never undoes a door plane, and never leaves a cell's open space wider than the cap. The merged region is the split's own convex region, so cells, portals, the locator and the walk's portal orientation keep their contracts.
-- **The collapse is repeatable.** The same map gives the same cells on every run and under any brush order, as predecessor pin R6 holds classification.
+- **The collapse is repeatable.** The same map gives the same cells on every run and under any brush or side order, as the splitters' ties and face order already are (owner, 2026-11-30).
 - **The nearby relations ride along untouched.** The id-51 lattice, dilation and leads and the id-46 fanout stay; this brief reports what the new partition does to them, so a later brief tunes them on real figures.
 - **Compiler only: the partition stage, and the pitch through the canonical map and the Quake adapter.** The classifier's verdicts, clusters and sections, shadow prisms, door recognition, every PRL layout and version, the runtime walk, `PORTAL_WALK_EPOCH` and the step cap are unchanged. The classifier gains only the accessor that hands sections to the score. No author key and no per-map constant.
 - **Phases, each reported before the next begins:** the cell grid, which moves no map; grid first; section counting; the collapse. The owner sees each phase's rows and sweep.
@@ -73,11 +73,12 @@ Collapse:
 - [ ] Two stacked tier splits through open floor, with nothing between any of their sides, are both undone: once the lower is undone, its parent is judged and undone too (P5).
 - [ ] A split whose sampled pairs see each other in exactly the named share is undone, and with one pair fewer it is kept (P6).
 - [ ] The hall fixture built with half the pitch has, after the pass, no interior cell wider than that pitch (P11).
-- [ ] Reordering the brushes of a fixture that holds a split near the named share, which changes the tree beneath its tier, or compiling it twice, changes no cell and no portal (P7).
+- [ ] Reordering the brushes or a brush's sides in a fixture that holds a split near the named share, which changes the tree beneath its tier, or compiling it twice, changes no cell and no portal (P7).
 - [ ] A fixture with a door and one without, compiled at once on two threads, each give the cells and portals they give alone (P8).
 
 Whole change:
 - [ ] *Guard:* every Automated row of `done/occluder-first-partition` that passes today still passes with its assertions unedited. A literal count or byte pin may be re-recorded, and a test that reads tier leaves beside cells may read the collapsed tier; the plan of record lists each with both values.
+- [ ] *Guard:* the rows of `done/local-edit-warm-builds` still pass: a warm build after an edit equals a cold build, and a re-save with brushes and every brush's sides in reverse builds equal to cold (RW-22).
 - [ ] *Guard, source gate:* everything the placement Decision names, apart from the one classifier accessor it allows, and the id-51 lattice, dilation and leads and the id-46 fanout, is unchanged from the read-at commit. No map key reaches the tier, and no environment switch reaches the partition or the collapse.
 
 ### Measured
@@ -97,7 +98,7 @@ On fresh bakes before and after each phase, identical flags, of the maps in `res
 
 ## Path
 
-- **Study code.** Branch `claude/trusting-goodall-z0m31v` holds every part behind `PR_EXP_*` switches (`experiments/README.md`): `partition/brush_bsp/exp.rs`, the first-rank branch in `select_occluder_splitter`, `CellSizeCap::splitter_min_open`, `exp_collapse.rs`, attempt 1's `section_units.rs` and `section_scoring_tests.rs`. It is a prototype: thread-local guard state, env reads, a global for door planes. Rebuild the shape; keep the measured behavior.
+- **Study code.** Branch `claude/trusting-goodall-z0m31v` holds every part behind `PR_EXP_*` switches (`experiments/README.md`): `partition/brush_bsp/exp.rs`, the first-rank branch in `select_occluder_splitter`, `CellSizeCap::splitter_min_open`, `exp_collapse.rs`, attempt 1's `section_units.rs` and `section_scoring_tests.rs`. It is a prototype: thread-local guard state, env reads, a global for door planes. Rebuild the shape; keep the measured behavior. It is merged with the order-free splitter (`canonical_plane`, `plane_order`), and its figures hold there (`research.md` §Re-measured after the order-free splitter).
 - **Cell-grid seam.** `CELL_SIZE_CAP_M` is read by the cap's width test, least-piece guard and grid lines (`cell_cap.rs`) and the runtime-cells log line. `MapData` would carry the pitch; the Quake adapter owns the unit scale and its grid's steps, powers of two of a unit. Rival: the nearest step, which can pass the engine's bound by 41% on a doubling grid.
 - **Grid-first seam.** `select_occluder_splitter` ranks occluder, prism, door, cap. The first rank reuses `CellSizeCap::splitter` with a stricter open share; its sliver, slab and ancestor guards apply unchanged.
 - **Collapse seam.** Between `full_exterior_flood` and `RuntimeCells::build` in `pipeline.rs`, and inside `RuntimeCells::of_partition` so tests build what ships. It rewrites `OccluderTier` only: nodes are pre-order and a child's defining planes are its parent's plus one. Chosen: sampled point pairs traced through the full tree. Rival: an exact portal-to-portal test, costlier and unmeasured.

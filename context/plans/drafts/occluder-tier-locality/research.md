@@ -135,6 +135,10 @@ Grid first (0.9 open, 3 caps) + section counting + collapse (0.9). Interior cell
 
 Poses over 5,000 tests: 1,763 → 46. Over the cap: 405 → 0. Worst walk after: 6,708 (`stress-street`). One pose gains a ray-guard miss, unclassified. The two rises are undiagnosed. `stress-street` rises 11–13% in the combinations with a limit of 2, 3 or 4 caps and falls 4% with none; `stress-warren-showcase` rises under every grid-first variant, least with no limit (+14%). `kit_gallery_mid` (283 × 133 m) pays most for the limit: −63% at 3 caps, −81% at 2, −83% with none.
 
+### Re-measured after the order-free splitter
+
+Main gained order-free splitter ties (canonical planes, ties broken by geometry, a re-save byte-identical) and content-order faces; this branch merged it at 5a16b088. The baseline and the chosen combination were swept again on the twenty maps and the lake (`experiments/summary-5a16b088.tsv`). Baseline tests per map moved by at most 0.6% (`kit_brutalist`), cells by at most 8 (`kit_gallery_mid`). Under the chosen combination summed tests are −62.3% against −62.2%; per map the change moved by at most 4 points (`e24-environment-test`, −15.5% → −11.5%), and drawn surface by at most 0.2 points. The figures above stand as the build's ceilings.
+
 ## By map class
 
 The summed figures lean on four maps: the kit galleries hold 73% of baseline tests (`kit_gallery_low` 43%, `kit_gallery_mid` 21%). Split out, from `summary.tsv`:
@@ -301,3 +305,4 @@ Orderings the Acceptance rows cite. P1, P2 and P9 follow owner rulings after rev
 - **Applied to the brief.** The collapse stays as a phase. The width limit stays at 3 caps, restated as the scale boundary it is. The street is reported, not gated. Reporting is by map class with a drawn-surface ceiling. The bake-gap pair moves to the first slice of the build, and a row holds the id-51 bake to no tripped walk.
 - **Detail review 1, 2026-11-29.** Three lenses (premise, rows, subtract). Rows applied: pins P3–P8, P10, P11; Acceptance rows and completions citing them. Owner items held: the void row under grid first (P9), the width-limit and open-share boundaries (P1, P2), the width-limit fixtures measured 2.5 caps wide (2.61 with slack), not 2.7, `tint_study`, the classifier accessor section counting adds, the drawn-surface ceiling's reading and its missing lake figures, pin R6's scope, and Path wording in two Decisions.
 - **Owner, 2026-11-29, after review 1.** Grid first leaves the void whole. The width limit stays 3 pitches, restated by authoring scale. Width and open-share comparisons are strict, as measured. `tint_study` is measured, with a room-scale tiled-shell row. The classifier gains one accessor. Drawn surface is read per map against its before build, with a 5% floor, on world-pose metrics.
+- **Merge of `local-edit-warm-builds`, 2026-12-02.** Re-measured on the order-free splitter (§Re-measured after the order-free splitter): no figure the brief cites moves enough to change a ceiling. The repeatability Decision now rests on the owner's 2026-11-30 ruling that splitter ties and faces are order-free.

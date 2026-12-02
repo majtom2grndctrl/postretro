@@ -5846,10 +5846,15 @@ impl App {
         );
     }
 
+    /// Advance the host's projectile presentations one fixed tick, then hold
+    /// or release this tick's remote impacts by whether their flight reached
+    /// the contact, so a client direct shot's burst, impact sound and named
+    /// events present on its arrival frame.
     fn host_advance_projectile_presentations(
         &mut self,
         registry: &std::rc::Rc<std::cell::RefCell<postretro_entities::EntityRegistry>>,
         tick_dt: f32,
+        remote_impacts: &mut Vec<postretro_sim::emission::WeaponEmission>,
     ) {
         let Some(netcode::NetEndpoint::Host {
             allocator,
@@ -5865,14 +5870,16 @@ impl App {
         else {
             return;
         };
+        let mut registry = registry.borrow_mut();
         projectile_presentations.advance(
-            &mut registry.borrow_mut(),
+            &mut registry,
             allocator,
             replicable,
             replication,
             open_shots,
             tick_dt,
         );
+        projectile_presentations.present_impacts_on_arrival(&mut registry, remote_impacts);
     }
 
     fn host_note_local_projectile_contacts(&mut self, contacts: &[sim::ProjectileContactEvent]) {
@@ -5895,6 +5902,7 @@ impl App {
         &mut self,
         remote_impacts: &mut Vec<postretro_sim::emission::WeaponEmission>,
     ) -> bool {
+        let tick_dt = self.frame_timing.tick_dt();
         let Some(script_ctx) = self
             .session
             .as_ref()
@@ -5974,9 +5982,8 @@ impl App {
                     },
                 );
             },
-            |shot_id, point| {
-                projectile_presentations.note_contact(shot_id, point);
-                projectile_presentations.presentation_for_shot(shot_id)
+            |registry, shot_id, point| {
+                projectile_presentations.note_contact(registry, shot_id, point, tick_dt)
             },
             |impact| remote_impacts.push(impact),
         );

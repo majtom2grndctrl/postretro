@@ -106,6 +106,9 @@ pub struct HostProjectilePresentations {
     /// on, and while its shot's authorization or march stays open, so a late
     /// HIT or a march released after its flight ended still finds it.
     retired_shots: Vec<(ShotId, NetworkId)>,
+    /// Client direct shots whose HIT the host ingested ahead of their flight:
+    /// their host burst and `impact` emission wait here for the arrival.
+    arrival_impacts: Vec<contact_arrival::ArrivalImpact>,
 }
 
 /// Host-local source facts for one gameplay projectile mirror. The source's class
@@ -124,6 +127,7 @@ impl HostProjectilePresentations {
             let _ = registry.despawn(id);
         }
         self.retired_shots.clear();
+        self.arrival_impacts.clear();
     }
 
     /// The network id of the projectile presentation flying `shot_id`, the
@@ -136,24 +140,6 @@ impl HostProjectilePresentations {
             .filter_map(PresentationFlight::shot)
             .chain(self.retired_shots.iter().copied())
             .find_map(|(shot, network_id)| (shot == shot_id).then_some(network_id))
-    }
-
-    /// Retain a validated contact endpoint on the matching remote-fire visual.
-    /// Unknown or already-retired shots are ignored, so contact state cannot leak
-    /// forward into a later presentation.
-    pub fn note_contact(&mut self, shot_id: ShotId, point: Vec3) {
-        for flight in self.flights.values_mut() {
-            if let PresentationFlight::StraightLine {
-                shot_id: live,
-                contact_point,
-                ..
-            } = flight
-                && *live == shot_id
-            {
-                *contact_point = Some(point);
-                return;
-            }
-        }
     }
 
     /// Retain how a client splash shot's march ended on its marched flight.
@@ -427,6 +413,7 @@ impl HostProjectilePresentations {
                 despawn.push((id, 0));
                 continue;
             };
+            let arrives_at_contact = flight.ticks_to_contact(registry, id, dt) == Some(0);
             let retire_reason = match flight {
                 PresentationFlight::FollowGameplay {
                     source,
@@ -551,9 +538,10 @@ impl HostProjectilePresentations {
                             .as_mut()
                             .and_then(|endpoint| endpoint_ready(replication, network_id, endpoint))
                     } else {
-                        if endpoint.is_none()
-                            && let Some(point) = contact_point.take()
-                        {
+                        // A noted contact ends the flight only once it flies
+                        // there: the HIT can reach the host ahead of the
+                        // flight, which trails the client by its input buffer.
+                        if arrives_at_contact && let Some(point) = contact_point.take() {
                             let changed = set_presentation_endpoint(registry, id, point);
                             *pose_dirty |= changed;
                             *path_finished = true;
@@ -600,6 +588,7 @@ impl HostProjectilePresentations {
                         // FIRE) still flies to its nominal end before that end publishes.
                         if endpoint.is_none()
                             && *path_finished
+                            && contact_point.is_none()
                             && open_shots.get(*shot_id).is_none()
                         {
                             *endpoint = Some(begin_endpoint_publication(
@@ -905,6 +894,9 @@ pub(super) fn attach_projectile_visual_components(
         );
     }
 }
+
+mod contact_arrival;
+pub use contact_arrival::ProjectileContactPresentation;
 
 #[cfg(test)]
 mod host_seat_tests;
@@ -2544,7 +2536,7 @@ mod tests {
             .get_component::<Transform>(visual)
             .expect("advanced presentation has a contact endpoint")
             .position;
-        presentations.note_contact(shot_id, contact_point);
+        let _ = presentations.note_contact(&registry, shot_id, contact_point, 1.0 / 60.0);
         open_shots.retire(shot_id);
         presentations.advance(
             &mut registry,
@@ -2742,7 +2734,7 @@ mod tests {
             .get_component::<Transform>(visual)
             .expect("advanced presentation has a contact endpoint")
             .position;
-        presentations.note_contact(shot_id, contact_point);
+        let _ = presentations.note_contact(&registry, shot_id, contact_point, 0.0);
         open_shots.retire(shot_id);
         presentations.advance(
             &mut registry,
@@ -3296,7 +3288,7 @@ mod tests {
             .get_component::<Transform>(visual)
             .expect("finished path retains its endpoint")
             .position;
-        presentations.note_contact(shot_id, contact_point);
+        let _ = presentations.note_contact(&registry, shot_id, contact_point, 0.0);
         open_shots.retire(shot_id);
         presentations.advance(
             &mut registry,

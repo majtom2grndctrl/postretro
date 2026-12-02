@@ -1216,7 +1216,7 @@ impl Fixture {
             &mut self.pending,
             self.tick,
             |_| {},
-            |_, _| None,
+            |_, _, _| None,
             |_| {},
         );
         self.resend_switch_tuning();

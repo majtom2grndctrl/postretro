@@ -274,7 +274,7 @@ pub use presentation::{
     ClientOverlayFactState, HostOverlayFactTracker, ingest_client_presentation_messages,
     route_host_presentation_spawns, update_client_overlay_anchors, update_host_overlay_roster,
 };
-pub use projectile_presentation::HostProjectilePresentations;
+pub use projectile_presentation::{HostProjectilePresentations, ProjectileContactPresentation};
 pub use seat::clear_released_seat_slot_values;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -2004,7 +2004,11 @@ pub fn host_flush_pending_hit_declarations(
     pending_hit_declarations: &mut PendingHitDeclarations,
     current_tick: u32,
     mut on_impact: impl FnMut(&mut EntityRegistry),
-    mut on_projectile_contact: impl FnMut(ShotId, Vec3) -> Option<NetworkId>,
+    mut on_projectile_contact: impl FnMut(
+        &EntityRegistry,
+        ShotId,
+        Vec3,
+    ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let ready = host_take_ready_hit_declarations(
@@ -2030,9 +2034,11 @@ pub fn host_flush_pending_hit_declarations(
 
 /// Send one settled declaration's verdict and present its contacts: the
 /// host's own bursts, the observer impact cue, and the `impact` emission.
-/// `cue_tick` stamps the cue ([`observer_cue_tick`] of its contact's tick).
+/// `contact_tick` is the host tick counter the contact is known on.
 /// `on_projectile_contact` hears a projectile's contact and names the shot's
-/// projectile presentation, which the cue then carries; a hitscan names none.
+/// projectile presentation, which the cue then carries, and when its flight
+/// reaches the contact; a hitscan names none. The cue's tick is
+/// [`observer_cue_tick`] of that arrival.
 #[allow(clippy::too_many_arguments)]
 fn finish_hit_declaration(
     server: &mut NetServer,
@@ -2042,8 +2048,12 @@ fn finish_hit_declaration(
     shot_id: ShotId,
     fire_authorized: bool,
     result: HitDeclarationResult,
-    cue_tick: u32,
-    on_projectile_contact: &mut impl FnMut(ShotId, Vec3) -> Option<NetworkId>,
+    contact_tick: u32,
+    on_projectile_contact: &mut impl FnMut(
+        &EntityRegistry,
+        ShotId,
+        Vec3,
+    ) -> Option<ProjectileContactPresentation>,
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let hit_accepted = result.hit_accepted;
@@ -2056,12 +2066,19 @@ fn finish_hit_declaration(
     );
     let projectile = result
         .projectile_contact
-        .and_then(|point| on_projectile_contact(shot_id, point));
+        .and_then(|point| on_projectile_contact(registry, shot_id, point));
+    let cue_tick = observer_cue_tick(
+        contact_tick.wrapping_add(projectile.map_or(0, |projectile| projectile.arrival_ticks)),
+    );
     // A remote shot's validated contacts are its one `impact`, as a local shot's are.
-    // The host's own screen bursts once per contact here, splash included; every
-    // other peer bursts from the cue below.
+    // The host's own screen bursts once per contact here, splash included, unless
+    // its flight has yet to reach the contact: then it bursts on the arrival
+    // (`HostProjectilePresentations::present_impacts_on_arrival`). Every other
+    // peer bursts from the cue below.
     if !result.contacts.is_empty() {
-        weapon::spawn_impact_effects_for_contacts(registry, &result.contacts);
+        if !projectile.is_some_and(|projectile| projectile.presents_on_arrival) {
+            weapon::spawn_impact_effects_for_contacts(registry, &result.contacts);
+        }
         let emitter = emission::Emitter::Contacts(result.contacts);
         if let Some(cue) = weapon_cues::freeze_observer_weapon_cue(
             shot_id,
@@ -2076,7 +2093,7 @@ fn finish_hit_declaration(
             &emitter,
             allocator,
             cue_tick,
-            projectile,
+            projectile.map(|projectile| projectile.network_id),
             weapon_cues::damaged_pawn_ids(result.damaged_pawns, allocator),
         ) {
             weapon_cues::send_observer_weapon_cue_to_server(server, Some(client_id), cue);
@@ -2114,12 +2131,16 @@ pub fn host_ingest_ready_hit_declarations(
     ready: Vec<PendingHitDeclaration>,
     current_tick: u32,
     mut on_impact: impl FnMut(&mut EntityRegistry),
-    mut on_projectile_contact: impl FnMut(ShotId, Vec3) -> Option<NetworkId>,
+    mut on_projectile_contact: impl FnMut(
+        &EntityRegistry,
+        ShotId,
+        Vec3,
+    ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
     // A HIT's contact is known to the host on the tick it is ingested, late or
-    // not: its cue names that tick (a late client hitscan presents late).
-    let cue_tick = observer_cue_tick(current_tick);
+    // not: a hitscan cue names that tick (a late client hitscan presents
+    // late); a direct projectile's names the tick its host flight reaches it.
     let mut accepted_any_hit = false;
     for pending in ready {
         let shot_id = crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id);
@@ -2159,7 +2180,7 @@ pub fn host_ingest_ready_hit_declarations(
             crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id),
             pending.fire_authorized,
             result,
-            cue_tick,
+            current_tick,
             &mut on_projectile_contact,
             &mut on_remote_impact,
         );
@@ -4184,7 +4205,7 @@ mod tests {
             ready,
             tick,
             |_| {},
-            |_, point| {
+            |_, _, point| {
                 projectile_contacts.push(point);
                 None
             },
@@ -5141,7 +5162,7 @@ mod tests {
             ready,
             tick,
             |_| panic!("a retired HIT cannot apply damage again"),
-            |_, _| panic!("a retired HIT cannot dispatch projectile contact"),
+            |_, _, _| panic!("a retired HIT cannot dispatch projectile contact"),
             |_| panic!("a retired HIT cannot dispatch impact presentation"),
         ));
         for packet in server.packets_to_send(7) {
@@ -5534,7 +5555,7 @@ mod tests {
             ready,
             220,
             |_| panic!("expired undecided HIT cannot dispatch damage"),
-            |_, _| panic!("expired undecided HIT cannot dispatch projectile contact"),
+            |_, _, _| panic!("expired undecided HIT cannot dispatch projectile contact"),
             |_| panic!("expired undecided HIT cannot dispatch impact presentation"),
         ));
         for packet in server.packets_to_send(7) {

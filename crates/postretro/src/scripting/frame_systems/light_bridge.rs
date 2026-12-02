@@ -14,7 +14,6 @@ use postretro_render_cpu::sh_volume::{
 use postretro_render_data::influence::LightInfluence;
 use postretro_renderer::{PROMOTE_SECONDS, RUNTIME_DYNAMIC_LIGHT_RESERVE};
 
-use postretro_entities::Transform;
 use postretro_entities::components::light::LightAnimation;
 use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
 use postretro_entities::components::mesh::MeshComponent;
@@ -1312,7 +1311,7 @@ fn follow_transform_position(
     }
     if surface.get_component::<SpriteVisual>(id).is_ok() {
         return surface
-            .get_component::<Transform>(id)
+            .transform(id)
             .ok()
             .map(|transform| transform.position);
     }
@@ -1326,7 +1325,7 @@ fn follow_transform_position(
     // components above. If presentation is mid-transition, still use the
     // entity's current live pose rather than the spawn-origin cache.
     surface
-        .get_component::<Transform>(id)
+        .transform(id)
         .ok()
         .map(|transform| transform.position)
 }
@@ -1940,6 +1939,7 @@ fn settled_radiance(component: &LightComponent) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use postretro_entities::Transform;
     use postretro_level_loader::{FalloffModel, LightType};
 
     fn sample_point_light() -> MapLight {
@@ -4313,6 +4313,47 @@ mod tests {
         light.follow_transform = true;
         registry.set_component(id, light).unwrap();
         id
+    }
+
+    // AC 17d (coop--remote-presentation-timeline, research O55, O56): a follow
+    // light packs at its body's pose plus the emergence offset: a sprite body's
+    // raw pose plus the current offset, a mesh body's blend plus the blended
+    // offset.
+    #[test]
+    fn follow_lights_pack_at_their_bodys_pose_plus_the_emergence_offset() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[], &mut registry, 0);
+        let sprite = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(8.0, 0.0, 0.0));
+        let mesh = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(8.0, 0.0, 0.0));
+        registry
+            .remove_component::<postretro_entities::components::sprite_visual::SpriteVisual>(mesh)
+            .unwrap();
+        registry
+            .set_component(mesh, MeshComponent::stateless("bolt".to_string()))
+            .unwrap();
+        for id in [sprite, mesh] {
+            registry
+                .set_emergence_offset(
+                    id,
+                    Some(glam::Vec3::new(-2.0, 1.0, 0.0)),
+                    glam::Vec3::new(-4.0, 0.0, 0.0),
+                )
+                .unwrap();
+        }
+        bridge.absorb_dynamic_lights(&registry);
+        let update = bridge.update(&mut registry, 0.0, 0.25).unwrap();
+        let sprite_light = packed_dynamic_position(&update.lights_bytes[..GPU_LIGHT_SIZE]);
+        let mesh_light = packed_dynamic_position(&update.lights_bytes[GPU_LIGHT_SIZE..]);
+        assert_eq!(bridge.entity_ids, [sprite, mesh]);
+        assert!(
+            sprite_light.distance(glam::Vec3::new(4.0, 0.0, 0.0)) <= 1.0e-5,
+            "raw sprite pose plus the current offset: {sprite_light:?}"
+        );
+        assert!(
+            mesh_light.distance(glam::Vec3::new(-0.5, 0.75, 0.0)) <= 1.0e-5,
+            "blended mesh pose plus the blended offset: {mesh_light:?}"
+        );
     }
 
     // AC 16 (coop--remote-presentation-timeline): a light on an undrawn entity

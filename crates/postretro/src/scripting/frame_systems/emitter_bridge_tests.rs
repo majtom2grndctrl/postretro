@@ -576,3 +576,42 @@ fn emitter_bridge_emits_nothing_for_undrawn_emitter_and_resumes_when_shown() {
     assert_eq!(harness.bridge.tracked_count(), 1, "the state entry is kept");
     assert_eq!(harness.pool.live_count(id), 4);
 }
+
+// AC 17d (coop--remote-presentation-timeline, research O55, O56): a trail
+// emits at its body's raw pose plus the current emergence offset.
+#[test]
+fn emitter_bridge_emits_at_the_raw_pose_plus_the_emergence_offset() {
+    let mut harness = FrameHarness::new(5.0);
+    let mut emitter = component(5.0);
+    emitter.burst = Some(3);
+    emitter.velocity = [0.0; 3];
+    let id = harness.spawn(emitter);
+    harness.registry.snapshot_transforms();
+    harness
+        .registry
+        .set_component(
+            id,
+            Transform {
+                position: Vec3::new(4.0, 0.0, 0.0),
+                ..Transform::default()
+            },
+        )
+        .unwrap();
+    harness
+        .registry
+        .set_emergence_offset(
+            id,
+            Some(Vec3::new(7.0, 7.0, 7.0)),
+            Vec3::new(-3.0, 1.0, 0.0),
+        )
+        .unwrap();
+    harness.update(0.1, 0.0);
+    assert!(harness.pool.live_count(id) > 0, "the trail emitted");
+    assert!(
+        harness
+            .pool
+            .iter()
+            .all(|particle| particle.position.distance(Vec3::new(1.0, 1.0, 0.0)) < 1.0e-5),
+        "particles spawn at the raw pose plus the current offset"
+    );
+}

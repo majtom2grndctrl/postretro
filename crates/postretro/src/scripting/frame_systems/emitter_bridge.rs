@@ -325,7 +325,7 @@ impl EmitterBridge {
         for (id, value) in surface.iter_with_kind(ComponentKind::BillboardEmitter) {
             if let ComponentValue::BillboardEmitter(component) = value {
                 let origin = surface
-                    .get_component::<Transform>(id)
+                    .transform(id)
                     .map(|t| t.position)
                     .unwrap_or(Vec3::ZERO);
                 plans.push(Plan {

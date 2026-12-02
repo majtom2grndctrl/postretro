@@ -34,6 +34,9 @@ use crate::{
     NetworkIdAllocator, OpenAuthorizedShots, PROJECTILE_CONTACT_DESPAWN_REASON, ReplicableSet,
 };
 
+#[path = "host_seat_emergence_tests.rs"]
+mod emergence;
+
 const TICK_DT: f32 = 1.0 / 60.0;
 /// One host tick of the straight-line bolt's travel: 4 m/s.
 const STRAIGHT_STEP: f32 = 4.0 * TICK_DT;

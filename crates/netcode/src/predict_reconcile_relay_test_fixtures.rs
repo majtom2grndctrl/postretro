@@ -174,7 +174,17 @@ pub(crate) struct RelayHarness {
     pub(crate) presented_cues: Vec<(u64, postretro_net::wire::WeaponCue)>,
     /// Frames on which a remote projectile's contact flash fired, once per flash.
     pub(crate) flash_frames: Vec<u64>,
+    /// Each contact flash's frame and point.
+    pub(crate) flash_points: Vec<(u64, glam::Vec3)>,
+    /// The launch point the engine's emergence pass resolves, run after
+    /// sampling and cue release while `sample_remotes` is on. `None` runs no
+    /// emergence pass, as a build without the offset.
+    pub(crate) launch_point: Option<HarnessLaunchPoint>,
 }
+
+/// A synthetic launch point for the relay client's emergence pass.
+pub(crate) type HarnessLaunchPoint =
+    Box<dyn FnMut(&EntityRegistry, super::LaunchShooter) -> Option<glam::Vec3>>;
 
 impl RelayHarness {
     /// A host whose pawn stands at [`START`] on [`floor_world`], and a client
@@ -282,6 +292,8 @@ impl RelayHarness {
             render_ticks: Vec::new(),
             presented_cues: Vec::new(),
             flash_frames: Vec::new(),
+            flash_points: Vec::new(),
+            launch_point: None,
         }
     }
 
@@ -333,6 +345,39 @@ impl RelayHarness {
         transform: Transform,
         start_tick: u32,
     ) -> (EntityId, super::NetworkId) {
+        self.spawn_replicated_host_projectile_shot_by(transform, start_tick, 1)
+    }
+
+    /// Spawn a replicated player pawn the client maps as a remote player:
+    /// movement-bearing, on `spawn_path` (`PlayerSpawn` for the host's own pawn,
+    /// `NetworkSlot` for another client's), owned by no client of this harness.
+    pub(crate) fn spawn_replicated_host_shooter(
+        &mut self,
+        transform: Transform,
+        spawn_path: postretro_entities::provenance::DescriptorSpawnPath,
+    ) -> (EntityId, super::NetworkId) {
+        let entity = self.host_registry.spawn(transform);
+        self.host_registry
+            .set_component(entity, component())
+            .unwrap();
+        let mut provenance = net_slot_provenance();
+        provenance.spawn_path = spawn_path;
+        self.host_registry
+            .set_component(entity, provenance)
+            .unwrap();
+        self.replicable.register(entity);
+        let network_id = self.allocator.stamp(entity);
+        (entity, network_id)
+    }
+
+    /// [`Self::spawn_replicated_host_projectile`], shot by the pawn whose
+    /// network id is `pawn`.
+    pub(crate) fn spawn_replicated_host_projectile_shot_by(
+        &mut self,
+        transform: Transform,
+        start_tick: u32,
+        pawn: u32,
+    ) -> (EntityId, super::NetworkId) {
         use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
         let entity = self.host_registry.spawn(transform);
         self.host_registry
@@ -352,7 +397,7 @@ impl RelayHarness {
                 sprite_size: None,
                 model_scale: 1.0,
                 shot_id: Some(postretro_net::wire::WireShotId {
-                    pawn: 1,
+                    pawn,
                     start_tick,
                     lane: 0,
                     ordinal: 0,
@@ -780,11 +825,25 @@ impl RelayHarness {
             &mut released,
         );
         let frame = self.frame;
-        let flashes = replication.take_projectile_flashes().len();
+        let flashes = replication.take_projectile_flashes();
         self.flash_frames
-            .extend(std::iter::repeat_n(frame, flashes));
+            .extend(std::iter::repeat_n(frame, flashes.len()));
+        self.flash_points.extend(
+            flashes
+                .iter()
+                .map(|flash| (frame, flash.transform.position)),
+        );
         self.presented_cues
             .extend(released.into_iter().map(|cue| (frame, cue)));
+        // The engine's emergence pass, after every avatar writer.
+        if let Some(launch_point) = self.launch_point.as_mut() {
+            super::seed_emergence_offsets(
+                &mut self.endpoint,
+                &mut self.client_registry,
+                0.0,
+                |registry, shooter| launch_point(registry, shooter),
+            );
+        }
     }
 
     /// The part of a client frame every render frame runs, fixed tick due or

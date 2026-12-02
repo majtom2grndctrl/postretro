@@ -1756,3 +1756,36 @@ fn client_overlay_suppresses_undrawn_enemy_anchor_and_keeps_its_entry() {
     approx(anchor.y, 6.0);
     approx(anchor.z, 5.0);
 }
+
+// AC 17d (coop--remote-presentation-timeline, research O55): an overlay
+// anchors at its entity's raw Transform plus the current emergence offset.
+#[test]
+fn client_overlay_anchor_carries_the_emergence_offset() {
+    let mut host = Host::new(1, 2_000);
+    let mut peer = Peer::connect(&mut host, 41);
+    let target = host.target(false);
+    let id = host.id(target);
+    host.hit(target, None, 1.0, 30.0);
+    host.frame(1.0);
+    let config = host.runtime.client_overlay_config().unwrap();
+    peer.deliver(host.packets(&peer));
+    assert_eq!(peer.intake(&config, 10.0, Some(0.0)), 1);
+    host.snapshot(&mut peer, 1, 1.0, 10.0);
+    let entity = peer.replication.entity_for_network_id(id).unwrap();
+    let mut displayed = *peer.registry.get_component::<Transform>(entity).unwrap();
+    displayed.position = Vec3::new(3.0, 4.0, 5.0);
+    peer.registry
+        .set_presentation_transform(entity, displayed)
+        .unwrap();
+    peer.registry
+        .set_emergence_offset(entity, Some(Vec3::splat(9.0)), Vec3::new(-1.0, 0.5, 0.0))
+        .unwrap();
+    peer.project(&config, 10.2, Some(0.0));
+    let anchor = peer
+        .pool
+        .overlay_anchor(OverlayKind::DamagedEnemies, entity)
+        .unwrap();
+    approx(anchor.x, 2.0);
+    approx(anchor.y, 6.5);
+    approx(anchor.z, 5.0);
+}

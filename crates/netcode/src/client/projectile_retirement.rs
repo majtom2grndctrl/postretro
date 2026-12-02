@@ -401,6 +401,13 @@ impl ClientReplication {
             },
         );
         let _ = registry.set_drawn(entity_id, false);
+        self.end_emergence(registry, network_id);
+    }
+
+    /// The clamp plane of `network_id`'s known contact, as `(point, normal)`.
+    pub(super) fn flight_contact_plane(&self, network_id: NetworkId) -> Option<(Vec3, Vec3)> {
+        let contact = self.retirement.flights.get(&network_id)?.contact?;
+        Some((contact.point, contact.direction))
     }
 
     /// Remove every retired flight whose tombstone has applied. Runs at the

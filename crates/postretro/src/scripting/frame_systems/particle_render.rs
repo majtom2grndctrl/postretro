@@ -321,14 +321,14 @@ impl ParticleRenderCollector {
             let ComponentValue::Projectile(projectile) = value else {
                 continue;
             };
-            let Ok(transform) = surface.get_component::<Transform>(id) else {
+            let Ok(transform) = surface.transform(id) else {
                 continue;
             };
             let Ok(visual) = registry.get_component::<SpriteVisual>(id) else {
                 continue;
             };
             self.collect_sprite(
-                transform,
+                &transform,
                 visual,
                 gameplay_sprite_age(projectile),
                 world,
@@ -348,14 +348,14 @@ impl ParticleRenderCollector {
             {
                 continue;
             }
-            let Ok(transform) = surface.get_component::<Transform>(id) else {
+            let Ok(transform) = surface.transform(id) else {
                 continue;
             };
             let Ok(visual) = registry.get_component::<SpriteVisual>(id) else {
                 continue;
             };
             let age = presentation_sprite_age(registry, id, presentation_tick);
-            self.collect_sprite(transform, visual, age, world, reflect);
+            self.collect_sprite(&transform, visual, age, world, reflect);
         }
     }
 
@@ -797,6 +797,34 @@ mod tests {
             age.abs() <= f32::EPSILON,
             "persistent projectile bodies use frame zero"
         );
+    }
+
+    // AC 17d (coop--remote-presentation-timeline, research O55, O56): a sprite
+    // body packs at its raw pose plus the current emergence offset.
+    #[test]
+    fn collect_packs_a_sprite_body_at_its_raw_pose_plus_the_emergence_offset() {
+        let mut registry = EntityRegistry::new();
+        let particles = ParticlePool::new();
+        let mut collector = ParticleRenderCollector::new();
+        collector.register_sprite("sprites/plasma.png");
+        let id = spawn_projectile_sprite(
+            &mut registry,
+            Vec3::new(1.0, 2.0, 3.0),
+            "sprites/plasma.png",
+        );
+        registry
+            .set_emergence_offset(
+                id,
+                Some(Vec3::new(9.0, 9.0, 9.0)),
+                Vec3::new(-0.5, 0.25, 1.0),
+            )
+            .unwrap();
+        collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
+        let (_, bytes) = collector.iter_collections().next().unwrap();
+        let packed: Vec<f32> = (0..3)
+            .map(|axis| f32::from_ne_bytes(bytes[axis * 4..axis * 4 + 4].try_into().unwrap()))
+            .collect();
+        assert_eq!(packed, [0.5, 2.25, 4.0], "raw pose plus the current offset");
     }
 
     #[test]

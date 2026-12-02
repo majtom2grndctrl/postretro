@@ -446,6 +446,8 @@ pub(crate) struct TransformSample {
     pub(crate) intrinsic_velocity: Option<Vec3>,
     pub(crate) stance: Option<LocomotionStance>,
     pub(crate) capsule_half_height: Option<f32>,
+    /// The same payload's eye height above the transform for its stance.
+    pub(crate) eye_height: Option<f32>,
     pub(crate) aim_pitch: f32,
 }
 
@@ -463,6 +465,7 @@ pub(crate) struct MovementOnlySample {
     pub(crate) intrinsic_velocity: Vec3,
     pub(crate) stance: LocomotionStance,
     pub(crate) capsule_half_height: f32,
+    pub(crate) eye_height: f32,
     pub(crate) aim_pitch: f32,
     pub(crate) teleport: Option<TeleportSample>,
 }
@@ -487,6 +490,7 @@ fn cut_pose(
     sample: &TransformSample,
     stance: LocomotionStance,
     capsule_half_height: Option<f32>,
+    eye_height: Option<f32>,
     holds_newest: bool,
     state_tick: f64,
 ) -> PresentedPose {
@@ -500,6 +504,7 @@ fn cut_pose(
         intrinsic_velocity: sample.intrinsic_velocity,
         stance,
         capsule_half_height,
+        eye_height,
         aim_pitch: sample.aim_pitch,
     }
 }
@@ -546,6 +551,9 @@ pub(crate) struct PresentedPose {
     /// with it between two samples, otherwise the sample's own (stepped like
     /// `stance`). `None` when no movement state is known.
     pub(crate) capsule_half_height: Option<f32>,
+    /// Replicated eye height above `transform` for the presented stance,
+    /// stepped like `stance`. `None` when no movement state is known.
+    pub(crate) eye_height: Option<f32>,
     /// Interpolated remote camera pitch for avatar pose presentation.
     pub(crate) aim_pitch: f32,
 }
@@ -638,6 +646,7 @@ impl EntityBuffer {
                 horizontal_velocity: Vec3::ZERO,
                 intrinsic_velocity: self.intrinsic_velocity_at_or_before(oldest.server_tick),
                 stance: self.stance_at_or_before(oldest.server_tick),
+                eye_height: self.eye_height_at_or_before(oldest.server_tick),
                 capsule_half_height: self.capsule_half_height_at_or_before(oldest.server_tick),
                 aim_pitch: oldest.aim_pitch,
             });
@@ -673,6 +682,7 @@ impl EntityBuffer {
                         at,
                         self.stance_at_or_before(at.server_tick),
                         self.capsule_half_height_at_or_before(at.server_tick),
+                        self.eye_height_at_or_before(at.server_tick),
                         false,
                         state_tick,
                     ));
@@ -694,6 +704,7 @@ impl EntityBuffer {
                     horizontal_velocity: xz_velocity_between(a, b),
                     intrinsic_velocity: self.interpolated_intrinsic_velocity(a, b, alpha),
                     stance: self.stance_at_or_before(at.server_tick),
+                    eye_height: self.eye_height_at_or_before(at.server_tick),
                     capsule_half_height: self.interpolated_capsule_half_height(a, b, alpha),
                     aim_pitch: a.aim_pitch + (b.aim_pitch - a.aim_pitch) * alpha,
                 });
@@ -712,6 +723,7 @@ impl EntityBuffer {
             horizontal_velocity: Vec3::ZERO,
             intrinsic_velocity: self.intrinsic_velocity_at_or_before(newest.server_tick),
             stance: self.stance_at_or_before(newest.server_tick),
+            eye_height: self.eye_height_at_or_before(newest.server_tick),
             capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
             aim_pitch: newest.aim_pitch,
         })
@@ -733,6 +745,7 @@ impl EntityBuffer {
                 newest,
                 self.stance_at_or_before(newest.server_tick),
                 self.capsule_half_height_at_or_before(newest.server_tick),
+                self.eye_height_at_or_before(newest.server_tick),
                 true,
                 target_tick,
             );
@@ -766,6 +779,7 @@ impl EntityBuffer {
                     horizontal_velocity: Vec3::new(velocity.x, 0.0, velocity.z),
                     intrinsic_velocity: self.intrinsic_velocity_at_or_before(newest.server_tick),
                     stance: self.stance_at_or_before(newest.server_tick),
+                    eye_height: self.eye_height_at_or_before(newest.server_tick),
                     capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
                     aim_pitch: newest.aim_pitch,
                 }
@@ -781,6 +795,7 @@ impl EntityBuffer {
                 horizontal_velocity: Vec3::ZERO,
                 intrinsic_velocity: self.intrinsic_velocity_at_or_before(newest.server_tick),
                 stance: self.stance_at_or_before(newest.server_tick),
+                eye_height: self.eye_height_at_or_before(newest.server_tick),
                 capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
                 aim_pitch: newest.aim_pitch,
             },
@@ -859,6 +874,12 @@ impl EntityBuffer {
             (Some(from), Some(to)) => Some(from + (to - from) * alpha),
             _ => from,
         }
+    }
+
+    /// Most recent replicated eye height at or before `server_tick`, inherited
+    /// the same way as [`Self::stance_at_or_before`].
+    fn eye_height_at_or_before(&self, server_tick: u32) -> Option<f32> {
+        self.movement_field_at_or_before(server_tick, |sample| sample.eye_height)
     }
 
     /// Most recent replicated live capsule half-height at or before
@@ -1013,6 +1034,7 @@ impl RemoteInterpolationBuffer {
             intrinsic_velocity,
             stance,
             capsule_half_height,
+            eye_height,
             aim_pitch,
             teleport,
         } = movement;
@@ -1029,6 +1051,7 @@ impl RemoteInterpolationBuffer {
             intrinsic_velocity: Some(intrinsic_velocity),
             stance: Some(stance),
             capsule_half_height: Some(capsule_half_height),
+            eye_height: Some(eye_height),
             aim_pitch,
         };
         self.record(network_id, sample);
@@ -1081,6 +1104,40 @@ impl RemoteInterpolationBuffer {
             .samples
             .front()
             .map(|sample| sample.transform.position)
+    }
+
+    /// The two newest distinct-tick buffered samples, older first, as
+    /// `(server_tick, position)`: a projectile's flight direction and speed on
+    /// its emergence frame. `None` with fewer than two samples.
+    pub(crate) fn newest_two_positions(
+        &self,
+        network_id: NetworkId,
+    ) -> Option<((u32, Vec3), (u32, Vec3))> {
+        let mut newest = self.buffers.get(&network_id)?.samples.iter().rev();
+        let last = newest.next()?;
+        let previous = newest.next()?;
+        Some((
+            (previous.server_tick, previous.transform.position),
+            (last.server_tick, last.transform.position),
+        ))
+    }
+
+    /// The teleport generation of the newest sample at or before `tick`, or of
+    /// the oldest sample when every sample is newer. `None` when nothing is
+    /// buffered or the sample carries no generation.
+    pub(crate) fn teleport_generation_at_or_before(
+        &self,
+        network_id: NetworkId,
+        tick: u32,
+    ) -> Option<u8> {
+        let samples = &self.buffers.get(&network_id)?.samples;
+        samples
+            .iter()
+            .rev()
+            .find(|sample| sample.server_tick <= tick)
+            .or_else(|| samples.front())?
+            .teleport
+            .map(|teleport| teleport.generation)
     }
 
     /// The tick of the first received sample at or after `tick`, if one has
@@ -1264,6 +1321,7 @@ mod tests {
             intrinsic_velocity: None,
             stance: None,
             capsule_half_height: None,
+            eye_height: None,
             aim_pitch: 0.0,
         }
     }
@@ -2448,6 +2506,7 @@ mod tests {
             intrinsic_velocity: Some(Vec3::new(3.0, 10.0, 4.0)),
             stance: None,
             capsule_half_height: None,
+            eye_height: None,
             aim_pitch: 0.0,
         };
         let segment_secs = 3.0 * DEFAULT_MICROS_PER_TICK as f32 / 1_000_000.0;
@@ -2464,6 +2523,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::new(3.0, 10.0, 4.0)),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2514,6 +2574,7 @@ mod tests {
             intrinsic_velocity: Some(Vec3::new(2.0, 0.0, 0.0)),
             stance: None,
             capsule_half_height: None,
+            eye_height: None,
             aim_pitch: 0.0,
         };
         let segment_secs = 3.0 * DEFAULT_MICROS_PER_TICK as f32 / 1_000_000.0;
@@ -2613,6 +2674,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::ZERO),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2629,6 +2691,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::ZERO),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2665,6 +2728,7 @@ mod tests {
                 intrinsic_velocity: Some(intrinsic_velocity),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2681,6 +2745,7 @@ mod tests {
                 intrinsic_velocity: Some(intrinsic_velocity),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2716,6 +2781,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::ZERO),
                 stance: Some(stance(LocomotionFooting::Grounded)),
                 capsule_half_height: None,
+                eye_height: None,
                 ..sample(100, 0.0)
             },
         );
@@ -2725,6 +2791,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::Y * 6.0),
                 stance: Some(stance(takeoff)),
                 capsule_half_height: None,
+                eye_height: None,
                 ..sample(110, 0.0)
             },
         );

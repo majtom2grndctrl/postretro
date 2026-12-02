@@ -353,18 +353,16 @@ impl KinematicMoverRenderCollector {
             let ComponentValue::KinematicMover(mover) = value else {
                 continue;
             };
-            let Ok(current) = surface.get_component::<Transform>(id) else {
+            let Ok(current) = surface.transform(id) else {
                 continue;
             };
             let Some(local_bounds) = self.mover_bounds.get(&mover.mover_id).copied() else {
                 continue;
             };
 
-            let current_model = transform_matrix(*current);
+            let current_model = transform_matrix(current);
             let current_world_aabb = local_bounds.transformed(&current_model);
-            let interpolated = surface
-                .interpolated_transform(id, alpha)
-                .unwrap_or(*current);
+            let interpolated = surface.interpolated_transform(id, alpha).unwrap_or(current);
             let transform = transform_matrix(interpolated);
             let world_aabb = local_bounds.transformed(&transform);
             let instance = KinematicMoverInstance {

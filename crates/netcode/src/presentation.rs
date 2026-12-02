@@ -166,6 +166,12 @@ fn client_overlay_anchor(
     hitbox: Option<ClientOverlayHitbox>,
     anim_time: f64,
 ) -> Option<Vec3> {
+    // An undrawn entity has no anchor: its overlay is suppressed, keeping its
+    // linger clock, until it is drawn (`entity_model.md` §5).
+    let surface = registry.presentation();
+    if !surface.draws(entity) {
+        return None;
+    }
     let offset = Vec3::Y * anchor.offset_y;
     if let Some(socket) = anchor
         .socket
@@ -175,7 +181,7 @@ fn client_overlay_anchor(
         return Some(socket + offset);
     }
 
-    let transform = registry
+    let transform = surface
         .get_component::<postretro_entities::Transform>(entity)
         .ok()?;
     if !transform.position.is_finite() {

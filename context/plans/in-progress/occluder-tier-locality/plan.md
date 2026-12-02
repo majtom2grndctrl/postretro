@@ -205,9 +205,9 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 |---|---|---|---|---|
 | 1 | **Riskiest premise first.** Grid first through a full bake. Build `prl-build-main` and `prl-build-study`. Bake the showcase level with each, the study binary under `PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_CAP_FIRST_SPAN=3`. Record poses on the main bake, then run the ray sweep and the bake-gap replay. No bake ran in the study, and whole-cell residency demand rose 13% there. Report the bake gap, deferred texels, SH clusters and drawn lightmap texels. A failed guard stops for the owner before any phase code lands | integrating executor | — | done: premise holds, no stop. See *Evidence*, Task 1 |
 | 2 | **Measurement tooling.** The world-pose sweep gains: per-pose portal tests and drawn surface on `portal_traverse_uncapped`; the study's surface samples; a line-of-sight reader against the lead-0 id-51 set at fixed positions; the id-46 graded-pair share; a per-map and per-class report against the ceilings. The samples are written once per map from its pre-change build. First check the sample generator's triangle order against the harness (`exp_sweep.rs` draws over the compiler's `GeometryResult` order). If a PRL-side port cannot match it, the sweep imports the harness's sample file instead | worker, `crates/postretro/.../world_poses/` and the one `crates/visibility` seam | 1 | |
-| 3a | **Baseline bakes.** The full and walk sets with `prl-build-main` at the pinned flags; the pilot fills in the map table. Counts-set runtime-cells lines from `prl-build-main`. Study-harness re-runs into `$R/harness`: `base` on the six swept maps (for M5), and `cf90s3` and `cf90s3_sec` on the lake | integrating executor | 1 | |
+| 3a | **Baseline bakes.** The full and walk sets with `prl-build-main` at the pinned flags; the pilot fills in the map table. Counts-set runtime-cells lines from `prl-build-main`. Study-harness re-runs into `$R/harness`: `base` on the six swept maps (for M5), and `cf90s3` and `cf90s3_sec` on the lake | integrating executor | 1 | in progress: harness re-runs done; counts-set base lines in *Evidence*, Task 4; showcase baked in Task 1 |
 | 3b | **Baseline sweeps.** Record poses and samples, run every sweep into `rec/base`, and prove M5 on the six swept maps | integrating executor | 2, 3a | |
-| 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | |
+| 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | done: G1–G4 pass; see *Evidence*, Task 4 |
 | 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | |
 | 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | |
 | 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | |
@@ -247,4 +247,48 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
 - **Bake gap:** PASS. Deferred texels were 0 before and after in all three sequences: random walk, far-point tour and pose tour.
   - Left-behind texels are reported, not gated. Random walk: 0 → 5,134,944. Pose tour: 462,883,312 → 378,882,624.
 - **Against the study.** Its partition-only `cf90s3` gave 3,143 cells and 619.8 tests per pose, so the full bake reproduces it. Its whole-cell residency proxy rose 13.2%; the bake's drawn lightmap texels rise 9.7%, and the pool still sizes one layer smaller.
+
+### Task 4: phase 1, cell grid (2026-12-01)
+
+- **G2–G4.** `cell_grid_tests`: 8 pass. The predecessor `cap_tests` (19) pass, their `CELL_SIZE_CAP_M` reads renamed to the Quake pitch.
+- **G1.** On all 22 maps, `prl-build-p1` (7d189758b) prints the same partition digest as `prl-build-digest` (ab99b2355), and the same runtime-cells counts as `prl-build-main`. `cell_grid_tests::quake_maps_resolve_a_1024_unit_pitch` asserts the Quake pitch's bits equal 26.0096's. Runs: `$R/scripts/g1.sh`, `$R/logs/g1/summary.tsv`.
+- **Base counts, all maps:**
+
+  | Map | Tier leaves | Interior cells | Runtime portals |
+  |---|---|---|---|
+  | occlusion-test | 339 | 119 | 270 |
+  | campaign-test | 566 | 136 | 306 |
+  | stress-warren-showcase | 1,258 | 522 | 823 |
+  | stress-warren-crates | 1,857 | 741 | 1,115 |
+  | stress-env-volumes | 9,512 | 3,245 | 5,203 |
+  | mover-setpiece | 176 | 32 | 57 |
+  | e24-environment-test | 227 | 63 | 99 |
+  | stress-street | 1,942 | 1,648 | 3,885 |
+  | stress-warren-hallway-inspection | 5,459 | 1,857 | 2,924 |
+  | reflection-lake-test | 294 | 183 | 496 |
+  | showcase | 12,331 | 5,226 | 13,628 |
+  | kit_brutalist | 3,981 | 1,847 | 4,845 |
+  | mechanisms | 1,975 | 1,032 | 2,254 |
+  | signal_trial | 227 | 64 | 150 |
+  | shine_study | 297 | 53 | 118 |
+  | tint_study | 134 | 40 | 100 |
+  | kit_gallery_low | 4,598 | 4,202 | 11,906 |
+  | kit_gallery_mid | 1,913 | 1,748 | 4,784 |
+  | kit_gallery_tall | 729 | 573 | 1,600 |
+  | kit_gallery_doors | 1,207 | 672 | 1,565 |
+  | kit_gallery_mech | 149 | 96 | 255 |
+  | kit_gallery_sky | 180 | 45 | 123 |
+
+- **Study harness re-runs** (`$R/harness`, `prl-build-study`). `base` on the six swept maps, tests per pose:
+
+  | Map | Tests per pose |
+  |---|---|
+  | showcase | 1,075.9 |
+  | kit_brutalist | 835.1 |
+  | lake | 447.6 |
+  | stress-street | 1,289.8 |
+  | kit_gallery_low | 6,583.7 |
+  | kit_gallery_mid | 3,248.7 |
+
+  The lake under `cf90s3` and `cf90s3_sec` gives 203.7 tests per pose and 88 interior cells for both: none of its occluding sections moves the order there.
 

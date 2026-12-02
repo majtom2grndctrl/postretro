@@ -1,5 +1,5 @@
-import type { ComputedRef, Ref } from "postretro";
-import { displayModeAction, getGameState, updateState } from "postretro/ui";
+import { updateState, type ComputedRef, type Ref } from "postretro";
+import { displayModeAction, getGameState } from "postretro/ui";
 const { options, window } = getGameState();
 const next: "ui.displayMode.next" = displayModeAction("next");
 const apply: "ui.displayMode.apply" = displayModeAction("apply");

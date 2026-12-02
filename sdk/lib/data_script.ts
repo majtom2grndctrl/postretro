@@ -740,6 +740,30 @@ function storeRef(slot: string, kind: StateRef["kind"], perOwner: boolean): Stat
   return Object.freeze(ref) as StateRef;
 }
 
+/**
+ * Write `value` to the writable state reference at the game-logic stage.
+ * Pure — returns the existing `setState` system reaction (a body on its own or
+ * a step in a sequence or array body), no engine side effect. Literal values
+ * use the normal runtime readonly gate, coercion, and range path. A fluent value
+ * (`read(…)` and its operators, including `byPlayer(on.player)` reads in a
+ * player-event reaction) or a raw `RuntimeValue` binds once at level install.
+ * Known Number and Boolean slots, including readonly slots, project as inputs.
+ * The write target must be writable; unknown or nonprojectable inputs and
+ * readonly targets reject the IR before it can fire.
+ */
+export function updateState<T extends number | boolean | string | ReadonlyArray<number>>(
+  ref: Ref<T>,
+  value: T | RuntimeValue | NumberRef | BoolRef,
+): SystemReactionStep {
+  if (typeof ref === "object" && ref !== null && "owner" in ref && (ref as { owner?: unknown }).owner !== undefined) {
+    throw new Error("updateState: a byPlayer ref cannot be written; write a per-owner slot with on.player.addSlot");
+  }
+  if (ref === null || typeof ref !== "object" || typeof ref.slot !== "string" || ref.slot.length === 0) {
+    throw new Error("updateState: expected a state reference with a nonempty `slot`");
+  }
+  return { primitive: "setState", args: { slot: ref.slot, value: loweredValue(value) } };
+}
+
 // Declarations a `defineMod` list resolves its handles through, as stores do.
 const defenseLayerDeclarations = new WeakMap<object, object>();
 const damageTypeDeclarations = new WeakMap<object, object>();

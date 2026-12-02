@@ -201,7 +201,6 @@ fn root_type_outputs_do_not_expose_ui_authoring_helpers() {
         "setSentiment",
         "adjustSentiment",
         "openTextEntry",
-        "updateState",
         "appendText",
         "backspaceText",
         "clearText",
@@ -522,17 +521,16 @@ fn ir_valued_state_reactions_are_emitted_in_both_sdk_surfaces() {
             && ts.contains("slot?: never;"),
         "TypeScript typedefs must expose IR-valued state writes and predicate crossings:\n{ts}"
     );
-    // `postretro/ui` names `RuntimeValue` in both overloads and `updateState`.
-    // Verify its declaration imports that root-module type so the generated
-    // module is consumable, not merely textually present in the combined file.
+    // `postretro/ui` names `RuntimeValue` in the predicate overload. Verify
+    // its declaration imports that root-module type so the generated module is
+    // consumable, not merely textually present in the combined file.
     assert!(
         ts_ui.contains("    RuntimeValue,")
-            && ts_ui.contains("onStateCrossing(predicate: RuntimeValue")
-            && ts_ui.contains("value: T | RuntimeValue"),
+            && ts_ui.contains("onStateCrossing(predicate: RuntimeValue"),
         "TypeScript postretro/ui declaration must import RuntimeValue before using it:\n{ts_ui}"
     );
     assert!(
-        luau.contains("updateState: <T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef) -> SystemReactionStep,")
+        luau.contains("declare function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep")
             && luau.contains("& ((predicate: RuntimeValue | BoolRef, fire: {Reaction<any> | string}, options: CrossingOptions?) -> CrossingDescriptor)")
             && luau.contains("export type PredicateCrossingDescriptor = {")
             && luau.contains("predicate: RuntimeValue,")
@@ -541,6 +539,52 @@ fn ir_valued_state_reactions_are_emitted_in_both_sdk_surfaces() {
             && luau.contains("} & (\n  { below: number, above: nil? }\n  | { below: nil?, above: number }\n)"),
         "Luau typedefs must expose IR-valued state writes and predicate crossings:\n{luau}"
     );
+}
+
+/// `updateState` writes game store slots, so it is a core `postretro` export
+/// in both runtimes and `postretro/ui` does not export it: a TypeScript
+/// `import { updateState } from "postretro/ui"` fails to type-check, and the
+/// Luau UI module type has no such field.
+#[test]
+fn update_state_is_a_core_export_and_absent_from_the_ui_module() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+    use postretro_scripting_core::luau_prelude::{
+        POSTRETRO_ROOT_MODULE_EXPORTS, POSTRETRO_UI_MODULE_EXPORTS,
+    };
+
+    let mut registry = PrimitiveRegistry::new();
+    register_all(&mut registry, ScriptCtx::new());
+    let ts = generate_typescript(&registry);
+    let luau = generate_luau(&registry);
+
+    assert!(
+        ts_module_block(&ts, "postretro").contains("export function updateState<T>("),
+        "root `postretro` TS module must export updateState"
+    );
+    assert!(
+        !ts_module_block(&ts, "postretro/ui").contains("updateState"),
+        "`postretro/ui` TS module must not export updateState"
+    );
+
+    let luau_block = |marker: &str| -> &str {
+        luau.split_once(marker)
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .map(|(block, _)| block)
+            .unwrap_or_else(|| panic!("Luau output must contain `{marker}`"))
+    };
+    assert!(
+        luau_block("export type PostretroModule = {\n")
+            .contains("  updateState: typeof(updateState),"),
+        "Luau PostretroModule must carry updateState"
+    );
+    assert!(
+        !luau_block("export type PostretroUiModule = {\n").contains("updateState"),
+        "Luau PostretroUiModule must not carry updateState"
+    );
+
+    assert!(POSTRETRO_ROOT_MODULE_EXPORTS.contains(&"updateState"));
+    assert!(!POSTRETRO_UI_MODULE_EXPORTS.contains(&"updateState"));
 }
 
 /// `WidgetAnchor` in both typedef outputs must enumerate EXACTLY the variants

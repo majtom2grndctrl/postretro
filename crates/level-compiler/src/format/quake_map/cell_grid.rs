@@ -17,7 +17,7 @@ pub(crate) fn cell_grid_pitch_m(format: MapFormat) -> Option<f64> {
 /// way to the step below. Doubling is exact in floating point, so the result
 /// is the grid step's own value.
 pub(crate) fn largest_doubling_step_at_or_under(unit_m: f64, ceiling_m: f64) -> Option<f64> {
-    if !(unit_m > 0.0) || unit_m > ceiling_m {
+    if unit_m.is_nan() || unit_m <= 0.0 || unit_m > ceiling_m {
         return None;
     }
     let mut step = unit_m;

@@ -1082,6 +1082,28 @@ function DataScriptSdk.defineStore(...: any): StoreDefinition
   return handle
 end
 
+--- Write `value` to the writable state reference at the game-logic stage.
+--- Pure: returns the existing `setState` system reaction (a body on its own or
+--- a step in a sequence or array body), no engine side effect. Literal values
+--- use the normal runtime readonly gate, coercion, and range path. A fluent
+--- value (`read(...)` and its operators, including `byPlayer(on.player)` reads
+--- in a player-event reaction) or a raw `RuntimeValue` binds once at level
+--- install. Known Number and Boolean slots, including readonly slots, project
+--- as inputs. The write target must be writable; unknown or nonprojectable
+--- inputs and readonly targets reject the IR before it can fire.
+function DataScriptSdk.updateState(ref: any, value: any): SystemReactionStep
+  if type(ref) == "table" and ref.owner ~= nil then
+    error("updateState: a byPlayer ref cannot be written; write a per-owner slot with on.player.addSlot")
+  end
+  if type(ref) ~= "table" or type(ref.slot) ~= "string" or #ref.slot == 0 then
+    error("updateState: expected a state reference with a nonempty `slot`")
+  end
+  return {
+    primitive = "setState",
+    args = { slot = ref.slot, value = loweredValue(value) },
+  }
+end
+
 --- Declare a defense layer kind: a shield, armor or any pool that drains
 --- before health. Luau passes the name explicitly. Register it with
 --- `defineMod({ defenseLayers = { layer } })`, then attach it to descriptors in

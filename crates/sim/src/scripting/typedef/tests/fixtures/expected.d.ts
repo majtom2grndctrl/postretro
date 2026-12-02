@@ -3125,6 +3125,8 @@ declare module "postretro" {
   export function update(ref: Ref<number> | OwnerAddressedRef<number>, build: (cur: NumberRef) => NumberValue): Effect;
   /** Build a deferred impact-effect group guarded by a Bool expression. */
   export function when(cond: BoolRef, effects: readonly Effect[]): GatedEffect;
+  /** Write a literal, fluent or runtime value to a writable state ref at game-logic time; returns a `setState` system reaction. Literals use the normal readonly-gated coercion and range path. A fluent value (`read(…)` and its operators, `byPlayer(on.player)` reads in a player-event reaction included) or a raw runtime value binds once at level install: known Number and Boolean slots, including readonly slots, project as inputs; only a writable Number/Boolean output target is accepted. Unknown/nonprojectable inputs and readonly targets reject. A `byPlayer` ref throws: write a per-owner slot with `on.player.addSlot`. */
+  export function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep;
   const assistSideBrand: unique symbol;
   /** One side of an assist pair expression, evaluated on the host for each helper and target. */
   export interface AssistSide {
@@ -3513,7 +3515,6 @@ declare module "postretro/ui" {
     Reaction,
     CrossingDescriptor,
     NumberValue,
-    NumberRef,
     BoolRef,
     RuntimeValue,
     CommandId,
@@ -3857,8 +3858,6 @@ declare module "postretro/ui" {
   export function setSentiment(from: string, to: string, value: number): SystemReactionStep;
   /** Add `delta` to the current live sentiment from `from` toward `to` at frame end (or its authored baseline when unchanged). The pair is directional. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op. */
   export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;
-  /** Write a literal, fluent or runtime value at game-logic time. Literals use the normal readonly-gated coercion and range path. A fluent value (`read(…)` and its operators, `byPlayer(on.player)` reads in a player-event reaction included) or a raw runtime value binds once at level install: known Number and Boolean slots, including readonly slots, project as inputs; only a writable Number/Boolean output target is accepted. Unknown/nonprojectable inputs and readonly targets reject. */
-  export function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep;
   export function appendText(ref: Ref<string>, text: string): SystemReactionStep;
   export function backspaceText(ref: Ref<string>): SystemReactionStep;
   export function clearText(ref: Ref<string>): SystemReactionStep;

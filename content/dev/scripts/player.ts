@@ -38,7 +38,6 @@ export const playerEntity = defineEntity({
         alive: {},
         down: {
           movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-          switchWeapon: false,
           use: false,
           touch: false,
           occupancy: false,

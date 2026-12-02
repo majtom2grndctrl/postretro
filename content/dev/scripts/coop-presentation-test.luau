@@ -28,7 +28,7 @@ local read = Postretro.read
 local levelUp = Postretro.defineReaction("leveling.levelUp", function(on)
   return {
     on.player:addSlot(leveling.level, 1),
-    UI.updateState(leveling.lastLevelUpXp, read(progression.xp:byPlayer(on.player))),
+    Postretro.updateState(leveling.lastLevelUpXp, read(progression.xp:byPlayer(on.player))),
     UI.playSound("sfx/test_tone"),
     UI.flashScreen({ 1, 0.9, 0.3, 0.4 }, 300),
     UI.screenShake(6, 350, 18),

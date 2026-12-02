@@ -391,6 +391,8 @@ mod tests {
                 assert(type(UI.getDesignTokens) == "function", "UI.getDesignTokens must be available through postretro/ui")
                 assert(root.Text == nil, "root module must not expose UI factories")
                 assert(root.showDialog == nil, "root module must not expose UI reactions")
+                assert(UI.updateState == nil, "postretro/ui must not expose the core updateState")
+                assert(root.updateState == updateState, "root updateState must be the bare global")
                 assert(root.defineTheme == nil, "root module must not expose UI theme helpers")
                 assert(root.getDesignTokens == nil, "root module must not expose UI theme helpers")
                 assert(UI.getGameState().player.health.slot == "player.health", "UI getGameState must expose refs")
@@ -468,6 +470,7 @@ mod tests {
                 "set",
                 "update",
                 "when",
+                "updateState",
                 "assist",
                 "brain",
                 "candidate",
@@ -550,7 +553,6 @@ mod tests {
                 "checkpoint",
                 "setSentiment",
                 "adjustSentiment",
-                "updateState",
                 "appendText",
                 "backspaceText",
                 "clearText",

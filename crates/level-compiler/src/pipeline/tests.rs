@@ -346,6 +346,7 @@ fn watertight_open_edge_provenance_names_groups_and_leaves_ungrouped_edges_unnam
     let assemblies = vec![map_data::MapAssembly {
         provenance: "service tunnel".to_string(),
         group_id: "17".to_string(),
+        address: vec!["17".to_string()],
         linked_group_id: None,
     }];
 
@@ -370,11 +371,13 @@ fn watertight_open_edge_provenance_disambiguates_same_named_groups() {
         map_data::MapAssembly {
             provenance: "pink ambient lights".to_string(),
             group_id: "3".to_string(),
+            address: vec!["3".to_string()],
             linked_group_id: None,
         },
         map_data::MapAssembly {
             provenance: "pink ambient lights".to_string(),
             group_id: "4".to_string(),
+            address: vec!["4".to_string()],
             linked_group_id: Some("other-template".to_string()),
         },
     ];

@@ -81,6 +81,8 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 - [ ] A label or name unique in the file prints as `label:` or `name:`, and label wins over name. A `map_region` with a unique name prints `region:<n>`.
 - [ ] A label inside nested linked groups is scoped by its innermost instance, and each scoped form selects one entity. A label repeated inside one instance prints the geometric form (R-13).
 - [ ] A brush whose planes bound no solid prints the bounds of its face points and selects itself.
+- [ ] Of two lights at one origin, one labelled, the other prints a suffixed form that selects it alone; the bare form is refused (R-15).
+- [ ] `group#<id>/class:light` on an unlinked group lists only that group's lights. `link:<id>` lists the members of every instance of the link.
 - [ ] Coordinates print to 1/1000 with trailing zeros trimmed and `-0` as `0`. A normal that rounds to an axis prints as the axis. Any spelling that canonicalizes to a printed descriptor selects the same object (R-11).
 - [ ] A brush with a plane that carries no face, as in `combat-demo.map` and `kinematic-platform.map`, prints a bounds descriptor that selects it, and each of its face lines prints one that selects that line (R-7).
 - [ ] A `label` key on a TrenchBroom group or layer is not printed; the group prints `group#<id>`.
@@ -89,7 +91,7 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 - [ ] Ambiguous `show` and `get` exit 1 with the candidates; the same selection with `--all` succeeds.
 - [ ] No match: `find` exits 0 with an empty result, `show` exits 1. A malformed term exits 2.
 - [ ] `get` of a key the entity lacks exits 1 and names a close match. `get --all` over three lights, one lacking the key, prints two values and exits 1 naming the third.
-- [ ] `measure a -- b` reports both operands; `measure` with an operand matching two objects is refused.
+- [ ] `measure a -- b` reports both operands; `measure` with an operand matching two objects is refused, and one matching none exits 1.
 - [ ] Faces appear only under a face descriptor or `kind:face`.
 - [ ] `find class:ligth` exits 0 with an empty result and suggests `light`. An unknown texture name suggests close matches.
 
@@ -100,6 +102,7 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 - [ ] An object in two overlapping regions, or in a nested pair, lists both. A region is not listed as in itself.
 - [ ] `in:<r> kind:face` lists the faces of the brushes in the region. A brush with no solid is in no region.
 - [ ] Two `map_region` entities with one name act as one region: an object in either is in it.
+- [ ] A region with `locked "1"` reports locked in `show` and `ls`; one without reports unlocked.
 - [ ] A brush entity with one brush inside a region is in it; its outside brush is not. A brush meeting a region only along an edge or at a vertex is not in it (R-8).
 
 **Label key**
@@ -111,6 +114,7 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 - [ ] Pure reordering diffs empty. A labelled entity moved and rekeyed reports one moved object with its key changes.
 - [ ] An unlabelled light whose colour changed reports keys changed. A brush whose geometric descriptor is unique in both files and whose face was retextured reports faces retextured.
 - [ ] A brush moved with texture lock, its offsets shifted, reports as moved.
+- [ ] Grouping three unlabelled lights reports one group added and no light changed; moving one to a layer reports a layer change only (R-19).
 - [ ] Grouping three world brushes reports one group added and no brush changed; their descriptors are unchanged. Ungrouping reports the group removed (R-14).
 - [ ] A unique translated copy reports as moved. Two identical copies both moved report as removed plus added. A retextured face reports on its brush.
 - [ ] Respelled numbers, reordered keys within an entity, reordered faces within a brush and CRLF line endings change no descriptor and diff empty (R-1).
@@ -122,7 +126,8 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 - [ ] `changes` on a tracked map gives one result run from the repository root, from a subdirectory, with an absolute path, and from inside another repository (R-4).
 
 **Render**
-- [ ] A plan cut through a brush fills it; a brush wholly above the cut does not draw.
+- [ ] A plan cut through a brush fills it; a brush wholly below the cut draws as an outline; a brush wholly above it, or with no solid, does not draw.
+- [ ] `--section x=<n>` through a brush fills it, and a brush wholly on the near side does not draw. `--elevation +x` cuts nothing and draws every brush with a solid as an outline.
 - [ ] SVG and PNG of one request show the same objects. With `--descriptors`, every drawn object's descriptor appears in the SVG text.
 - [ ] Rerunning a render writes identical bytes.
 - [ ] Each brush the SVG fills has its fill colour at that fill's centre pixel in the PNG of the same request.
@@ -131,10 +136,11 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 **Other verbs**
 - [ ] `refs` finds a name in a trigger's target key, as a token of `_tags`, and in the data script. `door` does not match `door_east`.
 - [ ] Without a project, `refs` scans the map and its data script only.
-- [ ] `stats` reports fog volumes against the cap and flags one map over it.
+- [ ] `stats` counts `fog_volume`, `fog_lamp` and `fog_tube` together; 16 is not flagged and 17 is (R-23).
 - [ ] `notes` lists each note's text, regions and nearest objects.
 - [ ] When the data script lies under the mod root, `refs` prints each of its matches once (R-9).
 - [ ] `refs` skips a `.js` with a `.ts` of the same stem beside it, and scans a lone `.js`.
+- [ ] `refs` over a directory of two maps in one project prints each script match once (R-22).
 - [ ] `refs` finds the project by walking up from the map: run from project B on a map in project A, it scans A's scripts only (R-10).
 - [ ] `measure` of two 64-unit boxes 32 apart on x reports distance 96 and gaps 32, -64, -64. Overlapping brushes of one entity sum both volumes (R-12).
 - [ ] `textures` lists each texture once with its face count; a quoted name with a space counts as one texture.
@@ -147,7 +153,8 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
 - [ ] Each command in the guide, run against a fixture map holding the objects it names, exits with the status the guide states.
 - [ ] `show` over a directory where two maps each hold the label exits 1 and lists both with their files (R-5).
 - [ ] A walk over a directory holding a link to its parent finishes and lists each map once (R-6).
-- [ ] A walk skips an `autosave/` folder holding an unreadable map. A directory with no map gives an empty result and exits 0.
+- [ ] A walk skips an `autosave/` folder holding an unreadable map. `find` over a directory with no map gives an empty result and exits 0; `show` over it exits 1.
+- [ ] The agent guide states that `~N` follows file order and does not survive a save, which way a section looks, and what a cut on a face plane draws. No command in it invokes `cargo` or names a `content/dev` path.
 - [ ] Run in a project, no verb creates or changes a file under the project root, the map's directory or the working directory, except `render`'s `-o` path.
 
 **Measure and report**
@@ -174,7 +181,7 @@ Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, 
   - `git show <rev>:<path>` reads the path from the repository root (R-4).
   - Compile parity: `crates/level-compiler/tests/map_markers_compile.rs`.
   - FGD gate: `crates/xtask/src/editor_tag_gates.rs`.
-- **Module shape.** Follows design doc §6.1 for View, Map metadata, Index, Selection, Queries, Drawing and Front ends. Today's `selection.rs` is merge scoping; split it rather than overload it.
+- **Module shape.** Follows design doc §6.1 for View, Map metadata, Index, Selection, Queries, Drawing and Front ends, except that Index holds no disk cache or staleness rule. Today's `selection.rs` is merge scoping; split it rather than overload it.
 - **Rival.** A persisted on-disk index first, per the design doc. Rejected: it adds a cache format and staleness rules before any measurement says a parse is slow.
 - **First slice.** View, descriptors, `ls`, `show` and `find`, with the round-trip test over every `content/dev` map. It falsifies the riskiest assumption: that descriptors are unique and stable on real content.
 - **Render.** The workspace already carries `png`. The executor chooses between a small embedded rasterizer with a bitmap font and an SVG rasterizer crate. A new crate dependency is reported in the plan of record.

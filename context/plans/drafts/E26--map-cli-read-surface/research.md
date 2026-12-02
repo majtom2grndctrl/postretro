@@ -53,6 +53,10 @@ Read at a478322a. Derivation behind the brief's Decisions.
 | R-12 | Two boxes, then two overlapping brushes of one entity | Boxes 0..64 on each axis and 96..160 on x, 0..64 on y and z; a brush entity of two 64-unit cubes overlapping by 32 on x | Distance 96; gaps x 32, y -64, z -64; the entity's volume is 524,288, both brushes summed |
 | R-13 | Labels under nested links | A labelled light in link L2, whose instances sit inside both instances of link L1; separately, one label on two entities of one instance | The light prints `group#<innermost instance _tb_id>/label:<l>` and each such form selects one entity; the in-instance repeat prints the geometric form |
 | R-14 | Author groups world brushes, then ungroups them | Save 1: three worldspawn brushes; save 2: the same brushes inside a new `func_group` group; save 3: ungrouped | 1→2: one group added, no brush changed or moved, brush descriptors unchanged; 2→3: one group removed, likewise |
+| R-15 | A labelled object in a geometric tie | Two lights at one origin p, the first labelled `lamp` | The first prints `label:lamp`; the second prints a suffixed `light@p~N` that selects it alone; bare `light@p` is refused, listing both |
+| R-19 | Author groups point entities, then moves one to a layer | Save 1: three unlabelled lights; save 2: the three in a new group; save 3: one light moved to a new layer | 1→2: one group added, no light changed, moved, added or removed; 2→3: one layer added and that light's layer change, no key change |
+| R-22 | `refs` over a directory of one project | dir holds a.map and b.map in one project, sharing one data script under the mod root | Each script match prints once; each map's key matches print with their file |
+| R-23 | Fog count at and past the cap | Map 1: 16 fog entities, mixing `fog_volume`, `fog_lamp` and `fog_tube`; map 2: the same plus one `fog_tube` | Map 1 reports 16 and is not flagged; map 2 reports 17 and is flagged |
 
 ## Source notes
 - `MAX_FOG_VOLUMES` counts `fog_volume`, `fog_lamp` and `fog_tube` together (`parse.rs`, fog collection). `stats` counts all three against the cap.

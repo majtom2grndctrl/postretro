@@ -744,6 +744,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "set",
     "update",
     "when",
+    "updateState",
     "assist",
 ];
 /// `ui/widgets.luau` constructors exported through `require("postretro/ui")`.
@@ -801,9 +802,9 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
     copy_lua_fields(&globals, &data, DATA_SCRIPT_FIELDS)?;
 
     // Keep the SDK's virtual-module construction in its runtime order. In
-    // particular, `updateState` captures the expression-ref bridge and widgets
-    // and layouts capture the temporary theme-token validator before each is
-    // hidden from author code.
+    // particular, `onStateCrossing` captures the expression-ref bridge and
+    // widgets and layouts capture the temporary theme-token validator before
+    // each is hidden from author code.
     let ui_reactions = eval_lua_table(lua, UI_REACTIONS_LUAU, "sdk/lib/ui/reactions.luau")?;
     globals.set("__postretroExpressionRefs", LuaValue::Nil)?;
     let ui_theme = eval_lua_table(lua, UI_THEME_LUAU, "sdk/lib/ui/theme.luau")?;
@@ -915,7 +916,6 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
             "checkpoint",
             "setSentiment",
             "adjustSentiment",
-            "updateState",
             "appendText",
             "backspaceText",
             "clearText",

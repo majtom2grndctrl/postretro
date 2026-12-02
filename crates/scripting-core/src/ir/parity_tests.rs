@@ -123,10 +123,11 @@ pub(super) fn quickjs_fixture_value(source: &str) -> serde_json::Value {
 }
 
 /// Run one authored Luau fixture and bridge its descriptor-shaped return value
-/// through serde. The fixture uses the public `require("postretro/ui")`
-/// module, matching the Luau authoring surface rather than internal globals.
+/// through serde. The fixture uses the public `require("postretro")` and
+/// `require("postretro/ui")` modules, matching the Luau authoring surface
+/// rather than internal globals.
 pub(super) fn luau_fixture_value(source: &str) -> serde_json::Value {
-    // A mod-rooted state installs the virtual `postretro/ui` module. The
+    // A mod-rooted state installs the virtual SDK modules. The
     // long-lived definition-only state deliberately leaves `require` absent.
     let lua = build_lua_state(&[], None, Some(Path::new(env!("CARGO_MANIFEST_DIR"))))
         .expect("build mod-rooted luau fixture state");
@@ -361,14 +362,15 @@ fn spatial_damage_brain_facts_emit_identical_ir_in_both_runtimes() {
 
 #[test]
 fn increment_and_predicate_crossing_fixtures_match_across_authoring_runtimes() {
-    // These fixtures deliberately use the public UI authoring surfaces. The
-    // TypeScript module imports the UI helpers before `scripts-build` strips
-    // those bare SDK imports; Luau reads the corresponding virtual module.
-    // Both author one increment reaction and one predicate crossing over the
-    // same slot, exercising updateState, onStateCrossing, and literal wrapping.
+    // These fixtures deliberately use the public authoring surfaces. The
+    // TypeScript module imports core `updateState` and the UI crossing helper
+    // before `scripts-build` strips those bare SDK imports; Luau reads the
+    // corresponding virtual modules. Both author one increment reaction and one
+    // predicate crossing over the same slot, exercising updateState,
+    // onStateCrossing, and literal wrapping.
     const TYPESCRIPT_FIXTURE: &str = r#"
-        import { runtime } from "postretro";
-        import { onStateCrossing, updateState } from "postretro/ui";
+        import { runtime, updateState } from "postretro";
+        import { onStateCrossing } from "postretro/ui";
 
         const ref = { slot: "counter.charge" };
         const increment = updateState(
@@ -382,9 +384,12 @@ fn increment_and_predicate_crossing_fixtures_match_across_authoring_runtimes() {
         JSON.stringify({ increment, crossing });
     "#;
     const LUAU_FIXTURE: &str = r#"
+        local Postretro = require("postretro")
         local Ui = require("postretro/ui")
+        assert(Ui.updateState == nil, "postretro/ui must not export updateState")
+        assert(Postretro.updateState == updateState, "core updateState is also the bare global")
         local ref = { slot = "counter.charge" }
-        local increment = Ui.updateState(
+        local increment = Postretro.updateState(
           ref,
           runtime.add(runtime.read(ref.slot), 1)
         )
@@ -768,8 +773,8 @@ fn trigger_pool_manifest_data_is_byte_identical_across_authoring_runtimes() {
 #[test]
 fn dispatch_tracers_accumulators_and_state_refs_match_across_runtimes() {
     const TYPESCRIPT_FIXTURE: &str = r#"
-        import { defineMod, defineReaction, defineStore, runtime } from "postretro";
-        import { onStateCrossing, updateState } from "postretro/ui";
+        import { defineMod, defineReaction, defineStore, runtime, updateState } from "postretro";
+        import { onStateCrossing } from "postretro/ui";
 
         const store = defineStore("dispatch", {
           countdown: {
@@ -826,7 +831,7 @@ fn dispatch_tracers_accumulators_and_state_refs_match_across_runtimes() {
           active = { type = "boolean", default = false },
         })
         local toggle = Postretro.defineReaction("toggle", function(on)
-          return Ui.updateState(store.active, Postretro.runtime.select(on.rising, true, false))
+          return Postretro.updateState(store.active, Postretro.runtime.select(on.rising, true, false))
         end)
         local crossing = Ui.onStateCrossing(
           store.countdown,

@@ -34,7 +34,6 @@ fn level_script(body: &str) -> String {
     format!(
         r#"
 local Postretro = require("postretro")
-local UI = require("postretro/ui")
 local e16 = Postretro.defineStore("e16", {{
   trip = {{ type = "number", default = 0, perOwner = true }},
   cap = {{ type = "number", default = 100 }},
@@ -309,7 +308,7 @@ fn crossing_body_raises_capacity_then_grants_in_body_order() {
 #[test]
 fn crossing_set_state_then_grant_layer_reads_new_capacity() {
     let (mut app, ctx, pawns) =
-        install("UI.updateState(e16.cap, 150), Postretro.players():grantLayer(shield)");
+        install("Postretro.updateState(e16.cap, 150), Postretro.players():grantLayer(shield)");
     trip(&ctx);
     player_event_frame(&mut app);
     for &pawn in &pawns {
@@ -565,7 +564,7 @@ fn global_number(ctx: &ScriptCtx, slot: &str) -> f32 {
 fn ui_press_store_write_lands_before_that_frames_ticks() {
     use crate::input::{NavIntent, UiCaptureMode, UiIntentPayload};
     let (mut app, ctx, pawns) =
-        install("UI.updateState(e16.cap, 150), Postretro.players():grantLayer(shield)");
+        install("Postretro.updateState(e16.cap, 150), Postretro.players():grantLayer(shield)");
     export_press_button(&mut app, "e16.body");
 
     // Frame N's input stage captures the confirm on the focused button.

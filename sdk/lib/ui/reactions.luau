@@ -140,7 +140,7 @@ function UiReactionsSdk.onStateCrossing(
   conditionOrFire: any,
   maybeFire: {any}?
 ): CrossingDescriptor
-  -- A fluent predicate lowers to its IR node, as `updateState` lowers a fluent
+  -- A fluent predicate lowers to its IR node, as core `updateState` lowers a fluent
   -- value; a raw node or a state ref passes through unchanged.
   local predicate = loweredValue(refOrPredicate)
   local predicateForm = type(predicate) == "table" and type(predicate.op) == "string"
@@ -608,25 +608,6 @@ function UiReactionsSdk.adjustSentiment(
   delta: number
 ): SystemReactionStep
   return { primitive = "adjustSentiment", args = { from = from, to = to, delta = delta } }
-end
-
---- Write `value` to the writable state reference at the game-logic stage.
---- Pure: returns the existing `setState` system reaction (a body on its own or
---- a step in a sequence or array body), no engine side effect. Literal values
---- use the normal runtime readonly gate, coercion, and range path. A fluent
---- value (`read(...)` and its operators, including `byPlayer(on.player)` reads
---- in a player-event reaction) or a raw `RuntimeValue` binds once at level
---- install. Known Number and Boolean slots, including readonly slots, project
---- as inputs. The write target must be writable; unknown or nonprojectable
---- inputs and readonly targets reject the IR before it can fire.
-function UiReactionsSdk.updateState(ref: any, value: any): SystemReactionStep
-  if type(ref) == "table" and ref.owner ~= nil then
-    error("updateState: a byPlayer ref cannot be written; write a per-owner slot with on.player.addSlot")
-  end
-  return {
-    primitive = "setState",
-    args = { slot = stateSlot(ref, "updateState"), value = loweredValue(value) },
-  }
 end
 
 --- Append `text` to the current string value of the writable String slot `slot`

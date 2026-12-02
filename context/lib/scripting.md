@@ -237,7 +237,9 @@ There is no `.get()`, `.set()`, `gameState` global, `playerState` global, `gameS
 - `stateCompare(ref, op, value)` builds a numeric comparison predicate on a number ref (`ui.md` §3);
 - `updateState(ref, value)` builds a `setState` reaction descriptor. `value` is a literal or a fluent value — any `read(…)` expression, `byPlayer` reads included — in TypeScript and Luau.
 
-The retained wire stays dotted-name based. State references are SDK authoring descriptors, not live values. `read(ref)` lifts a number or boolean ref into the fluent impact-expression algebra; `fromRuntime.number(...)` and `.bool(...)` bridge a raw `runtime.*` node into that public algebra; `set(ref, value)` builds an absolute impact slot write; and `update(ref, cur => expression)` builds a frozen-snapshot read-modify-write while naming the slot once. `when(condition, effects)` is the deferred impact guard — a native `if` would inspect the author-time descriptor object, not a live value. UI/reaction helpers remain separate: `bindState`, `stateEquals`, `stateCompare`, and `updateState` operate on their own descriptor and dispatch path.
+The first three are `postretro/ui` helpers. `updateState` is a core `postretro` export (also a bare global in Luau, §7): a general reaction step for game state. The text-entry helpers `appendText`, `backspaceText` and `clearText` also write store slots but stay in `postretro/ui`: they serve text-field controls.
+
+The retained wire stays dotted-name based. State references are SDK authoring descriptors, not live values. `read(ref)` lifts a number or boolean ref into the fluent impact-expression algebra; `fromRuntime.number(...)` and `.bool(...)` bridge a raw `runtime.*` node into that public algebra; `set(ref, value)` builds an absolute impact slot write; and `update(ref, cur => expression)` builds a frozen-snapshot read-modify-write while naming the slot once. `when(condition, effects)` is the deferred impact guard — a native `if` would inspect the author-time descriptor object, not a live value. The four helpers above remain separate from that algebra: each builds its own descriptor and dispatch path.
 
 TypeScript and Luau expose the same vocabulary. Luau reserves `and`, `or`, and `not`, so boolean fluent composition uses bracket spelling: `ref["and"](ref, other)` rather than method syntax.
 
@@ -351,7 +353,7 @@ Higher-level vocabulary (`getMapEntities`, `npcs`, `timeline`, `sequence`, etc.)
 - `sdk/lib/entities/triggers.{ts,luau}` — trigger vocabulary: `TriggerVolumeHandle` wrapper with closed `arm`/`disarm` builders and the per-volume `on` event source.
 - `sdk/lib/entities/spawners.{ts,luau}` — spawner vocabulary: `SpawnerEntityHandle` wrapper with `fire()`.
 - `sdk/lib/util/keyframes.{ts,luau}` — structurally generic keyframe utilities: the `Keyframe` type alias, `timeline`, and `sequence`. Not light-specific; usable for any keyframed animation.
-- `sdk/lib/data_script.{ts,luau}` — definition-context vocabulary: shared descriptor types, impact events, stores, and mod/entity builders. Its parts live under `sdk/lib/data_script/`:
+- `sdk/lib/data_script.{ts,luau}` — definition-context vocabulary: shared descriptor types, impact events, stores and their `updateState` reaction write, and mod/entity builders. Its parts live under `sdk/lib/data_script/`:
   - `reactions.{ts,luau}` — `defineReaction`, the shared dispatch params and their opaque target tokens, `wait`/`fire`, `scopeReactions`.
   - `commands.{ts,luau}` — command targets: the `npcs` and `players` groups and the `on.activators` / `on.trigger` subject tokens, each carrying exactly its kind's verbs.
   - `trigger_events.{ts,luau}` — `defineTriggerEvent`, `defineTriggerPool`.

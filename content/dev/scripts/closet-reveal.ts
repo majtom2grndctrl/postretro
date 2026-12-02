@@ -5,9 +5,9 @@
 // named — derived ids differ per runtime).
 // See: context/lib/scripting.md §12
 
-import { defineReaction, getMapEntities, npcs, players, wait } from "postretro";
+import { defineReaction, getMapEntities, npcs, players, updateState, wait } from "postretro";
 import type { TriggerEventParams } from "postretro";
-import { onStateCrossing, updateState } from "postretro/ui";
+import { onStateCrossing } from "postretro/ui";
 import { closetStore } from "./closet-store";
 
 // Stepping off the plate heals whoever stepped off.

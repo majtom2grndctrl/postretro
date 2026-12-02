@@ -7,86 +7,223 @@ branch: `occluder-tier-locality`
 
 ## Corrections
 
-- Brief read at 5a16b088 → only context docs, plan files and one unrelated engine test (`player_death_surface_tests.rs`) changed since. No compiler, visibility, loader or format source moved. Every cited symbol re-read at 4cc6d6ac8 matches the brief: `CELL_SIZE_CAP_M` has exactly the four readers the Path names (width test, least piece, `grid_lines`, runtime-cells log line); `select_occluder_splitter` ranks occluder, prism, door, cap; `CellSizeCap::splitter` carries the sliver, slab and ancestor guards; `RuntimeCells::of_partition` runs `full_exterior_flood` and then `build`; `MapFormat::units_to_meters` (defined in `map_format.rs`, applied in `parse.rs`) owns the Quake unit scale.
-- Study branch `claude/trusting-goodall-z0m31v` is merged with main at 4cc6d6ac8 (a5fcde297), so its prototype diffs cleanly against this branch.
-- The study's grid-first width test reads `region_polytope.vertex_aabb()`: the region with its walls and slack. The brief's Decision and P13, P16, P17 read the extent of all the region's open space. That is `OpenSpace::open_bounds_within` on the region's bounds, the box the cap's open-share guard already reads. Building to the Decision. The brief already names this as unmeasured (Path, First slice), so the grid-first phase compares the halls' tests per pose with the study's figures.
-- The study's collapse folds a side with no open space in before the door guard and the cap bound, so it undoes door edge planes that have a solid jamb on one side (P4). It draws samples from one RNG stream in tree order (P7, P15) and reads door planes through a process global (P8). Rebuilding all three; see *Delegated answers*.
-- First-game maps: the project's current copy on the build machine is at c53b94f; the study swept 8a0ee10. `mechanisms`, `signal_trial` and `kit_gallery_doors` differ; the other eight are unchanged. `tint_study` is now committed there. Per the owner's 2026-12-02 ruling, the three changed maps take their ceilings from a re-run of the study's harness on the current copy (`base`; grid first alone; grid first + section; chosen). The first-game project is never named in this repo.
+- **Unchanged since the brief was read.** Brief read at 5a16b088. Since then only context docs, plan files and one unrelated engine test (`player_death_surface_tests.rs`) changed. No compiler, visibility, loader or format source moved. Every cited symbol re-read at 4cc6d6ac8 matches the brief:
+  - Outside tests, `CELL_SIZE_CAP_M` has exactly the four readers the Path names: the width test, the least piece, `grid_lines` and the runtime-cells log line.
+  - `select_occluder_splitter` ranks occluder, prism, door, cap.
+  - `CellSizeCap::splitter` carries the sliver, slab and ancestor guards.
+  - `RuntimeCells::of_partition` runs `full_exterior_flood`, then `build`.
+  - `MapFormat::units_to_meters` owns the Quake unit scale: defined in `map_format.rs`, applied in `parse.rs`.
+- **Test reads of the cap constant.** `cap_tests.rs` reads `CELL_SIZE_CAP_M` at 13 sites, some inside assertions. These become reads of the resolved Quake pitch. That is a mechanical rename that keeps each assertion's meaning, as attempt 1's A8 Correction handled its helper change.
+- **Study branch is current.** `claude/trusting-goodall-z0m31v` merged main at 4cc6d6ac8 (a5fcde297), so its prototype diffs cleanly against this branch.
+- **Width reading.** The study's grid-first width test reads `region_polytope.vertex_aabb()`: the region with its walls and slack. The Decision and P13, P16 and P17 read the extent of all the region's open space. That extent is `OpenSpace::open_bounds_within` on the region's bounds, the box the cap's open-share guard already reads. Building to the Decision. The brief already names this as unmeasured (Path, First slice), so phase 2 compares the halls' tests per pose with the study's figures.
+- **Study collapse defects, rebuilt.** See *Delegated answers*.
+  - It folds a side with no open space in before the door guard and the cap bound, so it undoes a door edge plane with a solid jamb on one side (P4).
+  - It draws samples from one RNG stream in tree order (P7, P15).
+  - It reads door planes through a process global (P8).
+- **Changed first-game maps.** The project's current copy on the build machine is at c53b94f; the study swept 8a0ee10. `mechanisms`, `signal_trial` and `kit_gallery_doors` differ; the other eight are unchanged. `tint_study` is now committed there. Under the owner's 2026-12-01 measured-set ruling, all three are counts-set maps, so no ceiling and no harness re-run is needed. The first-game project is never named in this repo.
+- **Measured set narrowed (owner, 2026-12-01).** Full bakes are costly, so the brief's Measured rows read a strategic selection, not every map in `research.md` §Maps with the lake and `tint_study`. This restates the Measured preamble; the rows themselves keep their meaning on the maps that read them.
+  - **Full set.** The showcase, `kit_brutalist`, `reflection-lake-test` and `stress-street` get full bakes at production lightmap density, and every Measured row reads them.
+  - **Walk set.** `kit_gallery_low` and `kit_gallery_mid` are where the step cap trips and id 51 misses 7% of line-of-sight pairs. They get coarse bakes and read only the rows that do not depend on lightmap density: M1, M3, M4, M5, M6, and M7's portal tests and drawn surface. Their bake-gap and texel rows are not read.
+  - **Counts set.** Every other map in the study's set, `tint_study` included, reads per phase only its runtime-cells line (interior cells, runtime portals) and M6. These are partition-only runs, stopped once the line prints. They have no ceiling and no sweep.
+  - The three first-game maps changed since the study (`mechanisms`, `signal_trial`, `kit_gallery_doors`) are counts-set maps, so they need no harness re-run.
+- **Lake ceilings.** The study's lake rows lack the grid-first-alone (`cf90s3`) and grid-first-plus-section (`cf90s3_sec`) variants, so phases 2 and 3 have no lake ceiling. The harness re-run adds both.
+- **Cell-dependent goldens outside W1's filters.** These are `#[ignore]`-gated, so plain `cargo test` does not catch them moving:
+  - `layer_budget_sections_match_pre_change_cold_and_warm` (`budget_regression.rs`; pins id-22 and id-42 digests per gate fixture)
+  - `coverage_proof/gate_map_tests`
+  - `ray_traversal/census_tests`
+  - the `tests/reflection_probe_exclusion_compile.rs` fixture (`--test reflection_probe_exclusion_compile`)
+
+  The predecessor re-pinned them when cells regrouped. Each phase that moves cells runs them, and re-pins with a provenance comment where cells moved them. These are goldens, not Acceptance rows; *Evidence* lists every re-pin.
+- **Hinted fixture.** `hinted_doorway_compiler_format_loader_round_trip_is_deterministic` pins the bytes of `content/dev/maps/test-fixtures/sh-streaming-hinted-door.prl`. Grid first and section counting move those bytes (`research.md` §Grid first, `build-attempt.md` Corrections). The PRL is regenerated per its README in each phase that moves it.
+- **Open question 1 reading.** The brief says "diagnose in the first phase". Phase 1 (cell grid) moves no map, so `stress-warren-showcase`'s rise is diagnosed in phase 2, the first phase that moves it.
 
 ## Delegated answers
 
-- *Fold rule for a side with no open space (P14)* — fold it into its sibling, but only after the door guard and the cap bound pass. The merged leaf's open space is the other side's. Folding is what lets a pillar's or a wall's solid column merge upward (P5 needs it), and its cost, more solid cells, carries no portal and no walk. The plan's evidence table lists the solid and interior cells of a wall beside open floor before and after.
-- *Samples, repeatable (P7, P15)* — each tier leaf and each merged leaf draws its points from its own convex region and open space. The seed is a hash of the leaf's canonical defining planes, quantised as `canonical_plane` and `plane_order` already order them. A pair test seeds from the split plane and the two sides' seeds. A merged leaf draws afresh from its own region; it never keeps survivors from its children. No stream runs in tree order, so a brush elsewhere, brush order, side order or a second compile changes no sample.
-- *Door planes reach the pass with the compile (P8)* — `OccluderPartition` carries the door planes beside the tier; the pass takes them as an argument. Nothing is global or thread-local.
-- *Share comparisons* — the collapse share is a rational constant (9/10), compared in integers (`seen × 10 ≥ 9 × pairs`), so "exactly the share" is exact (P6). The grid-first open share reuses the cap's slice reading with `SLICE_AREA_TOLERANCE`, as the 0.5 guard does: exactly 0.9 open does not pass (P2). Width is strict past `REGION_CLASSIFICATION_EPSILON` (1 mm), as the study's 1e-3 (P1, P13). The collapse's cap bound refuses a merged open extent past pitch + `REGION_CLASSIFICATION_EPSILON` (P3).
-- *Where the numbers live* — `CELL_CEILING_M = 32.0` in the shared stage (`cell_cap.rs`). `MapData` gains `cell_grid_pitch_m: Option<f64>`. The Quake adapter sets it to the largest power-of-two count of units at or under the ceiling (1024 u = 26.0096 m). The shared stage validates it at partition entry: absent → the ceiling; over the ceiling, zero, negative or not finite → a build error naming the pitch. `CellSizeCap` holds the resolved pitch; grid lines, least piece, width test, grid-first width limit, collapse bound and the runtime-cells log line read it. Named constants: `GRID_FIRST_MIN_WIDTH_PITCHES = 3`, `GRID_FIRST_MIN_OPEN_SLICE_FRACTION = 0.9`, `COLLAPSE_MIN_SEEN_SHARE = 9/10`, `COLLAPSE_SAMPLES_PER_LEAF = 12`, `COLLAPSE_PAIRS = 64` (the study's values).
-- *Module layout* — grid first stays in `occluder_tier.rs` (one rank) and `cell_cap.rs` (its guard takes a share argument; no thread-local). Section counting lands as the study's `partition/brush_bsp/section_units.rs`, reshaped without env reads. The collapse is a new module, `pipeline/runtime_cells/collapse.rs`, beside its two call sites. New rows go in new test files beside the existing suites: `cell_grid_tests.rs`, `grid_first_tests.rs`, `collapse_tests.rs` under `pipeline/runtime_cells/`, and `section_scoring_tests.rs` under `portals/occluder_tier/`.
-- *Uncapped walk for measurement* — `crates/visibility` exposes `portal_traverse_capped` under `test-seams`, as `determine_mirror_visible_cells_capped` does for mirrors. The walk's code is untouched.
+- *Fold rule (P14).* A side with no open space folds into its sibling, judged only after the door guard and the cap bound pass. The merged leaf's open space is the other side's.
+  - **Why fold.** Folding lets a split beside a solid column merge upward. Without it, a pillar's or a wall's solid slab leaf blocks every merge above it.
+  - **Cost.** More solid cells, which carry no portal and no walk.
+  - **Sampling never decides it.** "No open space" means the leaf has no open full-tree sub-leaf. A side that has open space always gets at least one sample. If rejection sampling keeps none, the side takes the vertex centroid of each open sub-leaf, which lies inside that convex leaf. The sub-leaf vertices come from the same build-time record as the seeds (*Samples*).
+  - **Deliberate change from the study.** The study folded any side that drew no samples, unconditionally. Here a side with open space but no rejection sample is judged by visibility through its centroid samples. That is more conservative, and rare.
+  - **Proof.** C9 adds a thin open sliver beside a solid side. *Evidence* lists solid and interior cells before and after for a wall beside open floor.
+- *Samples, repeatable (P7, P15).* Built as measured, made repeatable:
+  - **Tier leaf.** 12 kept points from at most 400 tries, uniform over the open space's bounds inset 2% a side. A point is kept when it locates to an open sub-leaf of this leaf.
+  - **Merged leaf.** Keeps the union of its children's samples, trimmed to 48 by seeded draws.
+  - **Pair test.** 64 pairs drawn with replacement.
+  - **Seeds.** Each comes from a fixed hash (blake3, already a compiler dependency), with domain tags "leaf", "merge" and "pair".
+    - A tier leaf seeds from its region polytope's vertex set, signed zeros folded, quantised to 1e-6 m, sorted and deduplicated after quantising. The region, not its root-to-leaf plane path: an added brush can re-choose an ancestor without moving the leaf's region.
+    - **Where the vertices come from.** Neither `TierLeaf` nor `BspNode` stores a polytope. `TierRecorder` records the quantised vertex set of each tier leaf's and each tier node's region when it is built, from the `region_polytope` already in hand in `build_tier_region` and `split_region`. It records each full-tree sub-leaf's vertex centroid the same way, for the fold rule's fallback. Nothing rebuilds a region by clipping afterwards.
+    - A merge seeds from its region's vertex set. A pair test seeds from its split plane (canonical, quantised) and both sides' seeds.
+  - **Result.** No stream runs in tree order, so a brush elsewhere, brush order, side order or a second compile changes no sample.
+- *Door planes reach the pass with the compile (P8).* `OccluderPartition` carries the door planes and the resolved pitch beside the tier, and the pass takes both as arguments. No `static` and no `thread_local!` in the pass, `cell_cap.rs` or `occluder_tier.rs`.
+- *Share comparisons.*
+  - **Collapse share.** A rational constant, 9/10, compared in integers (`seen × 10 ≥ 9 × pairs`), so "exactly the share" is exact (P6).
+  - **Grid-first open share.** Reuses the cap's slice reading with `SLICE_AREA_TOLERANCE`, as the 0.5 guard does, so a slice exactly 0.9 open does not pass (P2).
+  - **Width.** Strict past `REGION_CLASSIFICATION_EPSILON` (1 mm), as the study's 1e-3 (P1, P13).
+  - **Collapse bound.** Reads the merged open space's horizontal extent (x and z, as the study did) and refuses past pitch + `REGION_CLASSIFICATION_EPSILON` (P3). That is 1 mm where the study used 1 cm: a deliberate tightening, so "just over a pitch" is kept. This and the fold rule's centroid fallback are the pass's two deliberate changes from the study's measured behaviour.
+- *Where the numbers live.*
+  - **Ceiling.** `CELL_CEILING_M = 32.0` in the shared stage (`cell_cap.rs`).
+  - **Pitch.** `MapData` gains `cell_grid_pitch_m: Option<f64>`. The Quake adapter sets it to the largest power-of-two count of units whose length is at or under the ceiling: 1024 u = 1024 × 0.0254 m. Multiplying by 2^10 is exact, so its bits equal the old 26.0096 constant's.
+  - **Validation.** The shared stage validates the pitch at partition entry. Absent → the ceiling. Over the ceiling, zero, negative or not finite → a build error naming the pitch value and the ceiling.
+  - **Readers.** `OccluderPartition` and `CellSizeCap` hold the resolved pitch. The grid lines, least piece, width test, grid-first width limit, collapse bound and runtime-cells log line read it.
+  - **Named constants.** `GRID_FIRST_MIN_WIDTH_PITCHES = 3`, `GRID_FIRST_MIN_OPEN_SLICE_FRACTION = 0.9`, `COLLAPSE_MIN_SEEN_SHARE = 9/10`, `COLLAPSE_SAMPLES_PER_LEAF = 12`, `COLLAPSE_SAMPLE_TRIES = 400`, `COLLAPSE_SAMPLE_INSET = 0.02`, `COLLAPSE_MERGED_SAMPLES = 48`, `COLLAPSE_PAIRS = 64`.
+- *Module layout.*
+  - **Grid first.** Stays in `occluder_tier.rs` (one rank) and `cell_cap.rs`, whose guard takes the share as an argument.
+  - **Section counting.** Lands as the study's `partition/brush_bsp/section_units.rs`, reshaped without env reads.
+  - **Collapse.** A new module, `pipeline/runtime_cells/collapse.rs`, beside its two call sites.
+  - **Collapsed tier.** `of_partition` returns the collapsed tier, and the test-side `ShippedCells` holds it. The five rows `research.md` §Collapse names, which index the tier beside cells, then read the collapsed tier under W1's allowance. They are not re-records.
+  - **New tests.** New rows go in new files beside the existing suites: `cell_grid_tests.rs`, `grid_first_tests.rs` and `collapse_tests.rs` under `pipeline/runtime_cells/`, and `section_scoring_tests.rs` under `portals/occluder_tier/`.
+- *Uncapped walk for measurement.* `crates/visibility` gains `portal_traverse_uncapped(eye, view_proj, camera_cell, world, scratch)` under `#[cfg(any(test, feature = "test-seams"))]`. It has no cap parameter and returns `considered`, `accepted` and the reach from `RegionWalkStats` and the scratch. It calls `walk_from_camera` with `u32::MAX`. The walk's code is untouched, and the study's `exp_expansions` counter is not ported.
+  - **Uncapped walk reads:** portal tests per pose, drawn surface (surface samples in the reach inside the frustum) and the sample-port guard, as the study's harness did.
+  - **Runtime path reads, frustum fallback included:** drawn cells, frustum-kept triangles, drawn lightmap texel area, SH clusters, the ray guard and the bake gap.
+
+## Runs and ceilings
+
+So a new session can resume without this conversation.
+
+- **Records root.** `R=~/Developer/otl-runs`, outside both repositories. Layout:
+  - `bin/`: `prl-build-main`, `prl-build-study`, `prl-build-digest`, `prl-build-p2`, `prl-build-p3`, `prl-build-p4`, each a release build copied aside.
+  - `rec/`: `<map>.poses` and `<map>.samples`, written once from the pre-change build and never rewritten.
+  - `rec/<phase>/<map>.{sweep,bakegap,los,structure}`
+  - `prl/<phase>/<map>.prl`
+  - `logs/<phase>/<map>.log`
+  - `harness/`: the study harness's `res`, `poses`, `samples` and `logs`.
+
+  Phases: `base`, `p1`, `p2`, `p3`, `p4`, `spike`.
+- **Binaries.**
+  - `prl-build-main`: release, built on this branch before any source edit. Source equals main.
+  - `prl-build-study`: built in a throwaway worktree of `origin/claude/trusting-goodall-z0m31v` with its own `target/`, `CARGO_INCREMENTAL=0`, release `prl-build` only. Copied out, then the worktree and its target are deleted (`development_guide.md` §Worktree builds).
+  - Each phase's binary is copied aside when the phase's code is final.
+  - Sweeps run `cargo test -p postretro --bin postretro world_poses_* -- --ignored` from this branch. `crates/postretro` changes only in Task 2, so every phase is swept with the same tooling.
+- **Bake flags.** Flags are fixed per map before any phase bakes, and every phase uses the same flags for that map.
+  - **Full set, at production density.** The production density is what the residency pool really loads, so the bake-gap guard (Task 1, M2) and the drawn-texel rows mean something there. No `--lightmap-density` flag is passed: the CLI value overrides a map's `_lightmap_density` (`resolve_lightmap_density`). The showcase and `kit_brutalist` author 0.1 and the lake authors 0.125. `stress-street` authors none, so it takes the engine default, 0.025 m, which the owner keeps as the production default (owner, 2026-12-01). Flags: `--sh-probe-spacing 4.0`.
+  - **Walk set, coarse.** `--lightmap-density 0.25 --sh-probe-spacing 10.0`. Cells, portals, the walk and id 51 do not depend on either flag.
+  - **Always.** `--no-cache --no-tui`. First-game maps add `--baked-root $R/baked`.
+  - **Pilot.** The pilot records each map's bake time and PRL size in the map table below. A full-set map over 45 min first takes a coarser SH spacing, since SH spacing moves no cell, portal or lightmap block. If `stress-street` is still over, it falls back to its README's `--lightmap-density 0.25`, recorded and reported as a weaker guard there. Any other map still over stops for the owner.
+- **Maps.** Task 3a fills in the pilot columns.
+
+| Map | Set | Source | Class | Flags beyond the always-on | Bake time | PRL size |
+|---|---|---|---|---|---|---|
+| showcase | full | first-game `content/base/maps/` | play level | `--sh-probe-spacing 4.0` (authored 0.1) | | |
+| kit_brutalist | full | first-game | play level | `--sh-probe-spacing 4.0` (authored 0.1) | | |
+| reflection-lake-test | full | `content/dev/maps/` | vista | `--sh-probe-spacing 4.0` (authored 0.125) | | |
+| stress-street | full | `content/dev/maps/` | stress | `--sh-probe-spacing 4.0` (default 0.025; fallback 0.25 per `stress-street.README.md`) | | |
+| kit_gallery_low | walk | first-game | vista | `--lightmap-density 0.25 --sh-probe-spacing 10.0` | | |
+| kit_gallery_mid | walk | first-game | vista | `--lightmap-density 0.25 --sh-probe-spacing 10.0` | | |
+| every other map in `research.md` §Maps, and `tint_study` | counts | both | — | partition only, stopped at the runtime-cells line | — | — |
+
+- **Disk.** Keep poses, samples, records and logs. Delete a phase's PRLs once its sweeps and report are written; keep `base` PRLs to the end. Counts-set runs write no PRL worth keeping. Check free space after every task, and clear caches under 15 GB (build-brief §Disk space).
+- **Ceilings per phase.** Study variant per phase:
+
+  | Phase | Variant |
+  |---|---|
+  | p2 | `cf90s3` |
+  | p3 | `cf90s3_sec` |
+  | p4 | `cf90s3_sec_c90` |
+
+  - **Applies to** the full and walk sets: six maps.
+  - **Sources.** `experiments/summary-5a16b088.tsv` for `base` and `cf90s3_sec_c90`, else `experiments/summary.tsv`. The lake's `cf90s3` and `cf90s3_sec` read `$R/harness` re-runs.
+  - **Tests ceiling.** 1.25 × the variant's mean tests per pose (`testing_guide.md` §Resource bounds).
+  - **Drawn ceiling.** Drawn surface may rise against the pre-change build by at most the larger of 1.25 × the variant's drawn rise over `base` and 5%. In `summary.tsv`, drawn is the column "samples in reached cells inside the frustum".
+  - **No figure.** Where no figure exists, the build records one and reports it.
+  - A breach stops the build for the owner.
+- **Gates per phase.**
+
+  | Rows | Set | Gate in every phase | Report only before p4; gates at p4 |
+  |---|---|---|---|
+  | M1 | full + walk | a new ray miss (paired against base) | step-cap trips |
+  | M2 | full | yes | |
+  | M3 | full + walk | the line-of-sight share | trips in the id-51 bake's walks |
+  | M4 | walk (the two galleries) | | the 0.1% share |
+  | M5 | full + walk | base only (Task 3b) | |
+  | M6 | every map | yes | |
+  | M7 ceilings | full + walk | yes | |
+
+  Base builds trip the step cap on `kit_gallery_low` (405 poses), so a trip there before p4 is a figure, not a failure. Cap-tripped poses cast no rays in the ray sweep; they read through the uncapped walk for drawn surface.
+- **W3 gated paths.**
+  - Runtime walk: all of `crates/visibility/src` outside tests, except the one `test-seams` entry and its `lib.rs` re-export. This covers `PORTAL_WALK_EPOCH` and `MAX_PORTAL_WALK_STEPS`.
+  - Formats and loading: `crates/level-format/`, `crates/level-loader/`.
+  - Classifier and partition stages: `crates/level-compiler/src/partition/occluder_classify.rs` (except the one accessor), `occluder_cluster/`, `door_recognition.rs`, `brush_bsp/shadow_prism.rs`.
+  - Substrate bakes: the id-51 bake (`pvs_sampling.rs` and its lattice, dilation and leads) and the id-46 fanout (`CELL_VISIBILITY_FANOUT_K` and its bake).
+  - No `.map` key reaches the tier or the pass. No `std::env` read in `partition/` or `pipeline/runtime_cells/`.
 
 ## AC-to-proof
 
-Bakes: identical flags before and after per `done/occluder-first-partition/measurement/world-poses/README.md`; first-game levels and the lake at `--sh-probe-spacing 4.0 --lightmap-density 0.25` with `--baked-root` and outputs outside both repositories. Poses and surface samples come from each map's pre-change build and are replayed in every phase.
+Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*, *Runs and ceilings*). Poses and surface samples come from each map's pre-change build and are replayed by world position in every phase. "Pre-change counts and keys" below means interior cells, runtime portals and the `stage_keys` digest of cell bounds and portal polygons, recorded as literals from the pre-change build.
 
 | AC | Proof | Status |
 |---|---|---|
-| G1 guard: Quake 1024 u; this phase moves no map | `cell_grid_tests::quake_maps_resolve_a_1024_unit_pitch`; runtime-cells line and the cells, portals and locator section bytes, before and after, on every measured map | achievable as stated |
+| G1 guard: Quake 1024 u; this phase moves no map | `cell_grid_tests::quake_maps_resolve_a_1024_unit_pitch` asserts `to_bits` equal to 26.0096's. On every map, the digest line's value from the pitch build matches `prl-build-digest`'s. That line is a blake3 digest of the encoded cells, portals and locator, logged at debug in `pipeline.rs` after `encode_vis`, behind `log_enabled!(Debug)`, read with a target-scoped `RUST_LOG`. The build is stopped once the line prints, so no bake round runs | achievable as stated |
 | G2 rounding at, just over and well under the ceiling | `cell_grid_tests` on the adapter's step function | achievable as stated |
 | G3 no pitch → ceiling; pitch = ceiling compiles; bad pitch fails by name | `cell_grid_tests` on a canonical `MapData` through the partition | achievable as stated |
 | G4 half-pitch hall, lengthened end piece (P11) | `cell_grid_tests` on the hall fixture | achievable as stated |
-| F1 untouched grid square shares a cell (P10) | `grid_first_tests`; the pre-change failure recorded in *Evidence* | achievable as stated |
+| F1 untouched grid square shares a cell (P10) | `grid_first_tests`; the pre-change failure in *Evidence* | achievable as stated |
 | F2 occluding walls part points; no interior cell wider than the cap | `grid_first_tests` | achievable as stated |
-| F3 exactly 3 pitches inside = pre-change; +1 mm and more takes a line (P1, P13) | `grid_first_tests`, counts recorded from the pre-change build | achievable as stated |
+| F3 exactly 3 pitches inside = pre-change; +1 mm and more takes a line, cells differ (P1, P13) | `grid_first_tests` against pre-change counts and keys | achievable as stated |
 | F4 open share exact vs a hair over (P2) | `grid_first_tests` on the cap's guard seam with a built slice | achievable as stated |
 | F5 half-pitch hall takes lines past 3 of that pitch, none at exactly 3 (P1, P11) | `grid_first_tests` | achievable as stated |
 | F6 two rooms, each under, together over (P17) | `grid_first_tests` | achievable as stated |
-| F7 under inside, over with walls and slack = pre-change (P16) | `grid_first_tests` | achievable as stated |
+| F7 under inside, over with walls and slack = pre-change (P16) | `grid_first_tests` against pre-change counts and keys | achievable as stated |
 | F8 guard: no runtime portal touches an exterior cell; exterior cells listed (P9) | `grid_first_tests`; both counts in *Evidence* | achievable as stated |
-| F9 guard: grid first alone leaves room-scale and closed-slice fixtures as pre-change | `grid_first_tests`, counts recorded from the pre-change build | achievable as stated |
+| F9 guard: grid first alone leaves room-scale and closed-slice fixtures as pre-change | `grid_first_tests` against pre-change counts and keys | achievable as stated |
 | S1 attempt 1's A1–A7 | `section_scoring_tests`, ported from the study branch | achievable as stated |
-| S2 tiled hall over the limit: no more interior cells with sections counted | `section_scoring_tests`; attempt 1's failure recorded in *Evidence* | achievable as stated |
+| S2 tiled hall over the limit: no more interior cells with sections counted | `section_scoring_tests`; attempt 1's failure in *Evidence* | achievable as stated |
 | C1 split through open floor undone; parted before the pass | `collapse_tests`; pre-pass counts in *Evidence* | achievable as stated |
 | C2 wall, doorway wall, too-tall wall keep cells apart | `collapse_tests` | achievable as stated |
-| C3 closed door seals; removing a door leaves a third room unchanged | `collapse_tests` and the predecessor door rows with the pass wired into `of_partition` | achievable as stated |
+| C3 closed door seals; removing a door leaves a third room unchanged | `collapse_tests` and the predecessor door rows, with the pass wired into `of_partition` | achievable as stated |
 | C4 no cell wider than the cap unless it was | `collapse_tests` over every collapse fixture | achievable as stated |
 | C5 one grid square, line to line; kept just over a pitch (P3) | `collapse_tests` | achievable as stated |
-| C6 every door plane survives, solid jamb included (P4) | `collapse_tests`; the study's collapse undoing it recorded in *Evidence* | achievable as stated |
+| C6 every door plane survives, solid jamb included (P4) | `collapse_tests`; the study's collapse undoing it in *Evidence* | achievable as stated |
 | C7 stacked splits both undone (P5) | `collapse_tests` | achievable as stated |
 | C8 exact share undone, one pair fewer kept (P6) | `collapse_tests` on the pass's verdict seam, at a pair count the share divides | achievable as stated |
-| C9 zero-pair side follows the fold rule (P14) | `collapse_tests`; solid and interior cells listed in *Evidence* | achievable as stated |
+| C9 zero-pair side follows the fold rule (P14) | `collapse_tests`, with a thin-open-sliver sub-case; solid and interior cells in *Evidence* | achievable as stated |
 | C10 half-pitch hall: no cell wider than that pitch after the pass (P11) | `collapse_tests` | achievable as stated |
-| C11 added brush elsewhere, reorder, compile twice (P7, P15) | `collapse_tests` | achievable as stated |
-| C12 two compiles on two threads (P8) | `collapse_tests` with a handshake per `testing_guide.md` §Concurrent order | achievable as stated |
-| W1 guard: predecessor Automated rows | `cargo test -p postretro-level-compiler --bin prl-build` on the occluder, runtime_cells, brush_bsp, cell_cap, door and portals filters; every re-record listed with both values | achievable as stated |
-| W2 guard: `local-edit-warm-builds` rows, RW-22 | that brief's tests, unedited | achievable as stated |
-| W3 guard: source gate | `git diff 5a16b088 --` the gated paths, read at preflight; grep that no map key and no env read reaches the tier or the pass | achievable as stated |
-| M1 guard: ray grid; no step-cap trip after the last phase | `world_poses_ray_sweep` per map per phase | achievable as stated |
-| M2 guard: bake gap | `world_poses_bake_gap` replay per map per phase | achievable as stated |
-| M3 guard: id-51 line-of-sight share; no tripped id-51 walk | new world-pose reader (Task 2) plus the id-51 bake's trip count | achievable as stated |
-| M4 guard: kit galleries low and mid under 0.1% | M3's reader | achievable as stated |
-| M5 guard: ported samples match the study's harness; drawn within 0.1% | Task 2 port checked on each pre-change build against the study's `exp_sweep` | achievable as stated |
-| M6 guard: classification and prism log lines match | prl-build logs per map per phase | achievable as stated |
-| M7 reported per phase, against ceilings | sweep records → per-map and per-class report | measure, stop on ceiling |
-| M8 reported after the last phase | runtime-cells line, sweep records, M3 reader, id-51 bake log | measured |
-| Man1 owner camera routes with CPU and GPU timing | owner, in-engine | manual |
+| C11 added brush elsewhere, reorder, compile twice (P7, P15) | `collapse_tests` against counts and keys | achievable as stated |
+| C12 two compiles on two threads (P8) | `collapse_tests`: two scoped threads compile a door fixture and a doorless one, each asserting counts and keys equal to its single-thread compile. Order is not the contract, so the test asserts final state (`testing_guide.md` §Concurrent order). A source scan asserts no `static` or `thread_local!` in the pass, `cell_cap.rs` or `occluder_tier.rs` | achievable as stated |
+| W1 guard: predecessor Automated rows | `cargo test -p postretro-level-compiler --bin prl-build` on the occluder, runtime_cells, brush_bsp, cell_cap, door and portals filters, in every phase; every re-record listed with both values | achievable as stated |
+| W2 guard: `local-edit-warm-builds` rows, RW-22 | that brief's tests unedited, including `tests/warm_equals_cold_heavy.rs::l18_reversed_resave_of_the_{water,glossy}_map_equals_cold` with `--ignored` | achievable as stated |
+| W3 guard: source gate | `git diff 5a16b088 --` the paths in *Runs and ceilings*, read at preflight; grep for map keys and `std::env` | achievable as stated |
+| M1 guard: ray grid; no step-cap trip after the last phase | `world_poses_ray_sweep` per full- and walk-set map per phase, gated per *Runs and ceilings* | achievable as restated (owner ruling) |
+| M2 guard: bake gap | `world_poses_bake_gap` replay per full-set map per phase | achievable as restated (owner ruling) |
+| M3 guard: id-51 line-of-sight share; no tripped id-51 walk | Task 2's line-of-sight reader plus the id-51 bake's trip count, on full- and walk-set maps | achievable as restated (owner ruling) |
+| M4 guard: kit galleries low and mid under 0.1% | M3's reader, at p4 | achievable as stated |
+| M5 guard: ported samples match the study's harness; drawn within 0.1% | each full- and walk-set map's pre-change build in Task 3b, against a harness `base` run on the same source | achievable as restated (owner ruling) |
+| M6 guard: classification and prism log lines match | prl-build logs per map per phase, all three sets | achievable as stated |
+| M7 reported per phase, against ceilings | full and walk sets: sweep records → per-map and per-class report, with the walk set's texel and SH rows omitted; counts set: interior cells and runtime portals | measure, stop on ceiling |
+| M8 reported after the last phase | full and walk sets: runtime-cells line, sweep records, M3 reader, id-51 bake log; counts set: runtime-cells line | measured |
+| Man1 owner camera routes with CPU and GPU timing | owner, in-engine. The showcase and lake routes fly the full-set bakes. The `kit_gallery_low` route flies the walk-set bakes, so its GPU figures are at coarse density, labelled as such, unless the owner bakes that map at production density for the route | manual |
 | Man2 owner walks for late surfaces | owner, in-engine | manual |
 
 ## Tasks
 
-Heavy runs hold the machine-sharing lock (`~/.cache/postretro-heavy/run-heavy.sh`) with a timeout. While the owner works, cargo and prl-build run at most 6 jobs under `nice`. Each measurement batch pilots one map per configuration and aborts on the first invalid run.
+- **Machine sharing.** Heavy runs hold the lock (`~/.cache/postretro-heavy/run-heavy.sh`) with a timeout: 2,400 s for a suite, and per-bake timeouts from the pilot.
+- **Throttle.** While the owner works, cargo and prl-build run at most 6 jobs under `nice`.
+- **Pilots.** Each measurement batch pilots one map per configuration and aborts on the first invalid run.
+- **First-game bakes** run the DataScript stage, which the study harness skipped. Task 1 surfaces any scripts-build setup they need.
+- **Each phase task ends with** the predecessor suite, the cell-dependent goldens (*Corrections*) and the hinted-fixture check.
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **Riskiest premise first.** Grid first through a full bake: copy aside a release `prl-build` built from main and one from the study branch. Bake the showcase level both ways, the second under `PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_CAP_FIRST_SPAN=3`. Record poses on the before bake, then run the ray sweep and the bake-gap replay. No bake ran in the study, and whole-cell residency demand rose 13% there. Report the bake gap, deferred texels, SH clusters and drawn lightmap texels before any engine code | integrating executor | — | |
-| 2 | **Measurement tooling.** The world-pose sweep gains: per-pose portal tests on the uncapped walk (`test-seams`, *Delegated answers*); the study's surface samples, written once per map from its pre-change build, and drawn surface from them; an id-51 line-of-sight reader at fixed positions; the id-46 graded-pair share; a per-map and per-class report with each map's ceilings. Prove M5 on three pre-change builds against the study's harness | worker, `crates/postretro/.../world_poses/` and the one `crates/visibility` seam | 1 | |
-| 3 | **Baselines.** Pre-change bakes of every measured map (the twenty, the lake, `tint_study`) with the main binary. Record poses and samples, then run every sweep into before records. Re-run the study's harness on the three changed first-game maps for their ceilings. Machine time; runs beside Task 4 | integrating executor | 2 | |
-| 4 | **Phase 1, cell grid.** Ceiling, pitch through `MapData` and the Quake adapter, validation, `CellSizeCap` reading the pitch. G1–G4. Runtime-cells counts and the cells, portals and locator bytes unchanged on every map. Report the phase | integrating executor | — (codes while Task 1 bakes) | |
-| 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`, width on open-space extent, the open-share guard as an argument. The hall fixture and F1–F9. Predecessor suite, listing re-records. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise. Full bakes and sweeps on every map; M1–M7 against ceilings. Report the phase | integrating executor | 3, 4 | |
-| 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1, S2 (attempt 1's failure recorded). Bakes and sweeps; M1–M7. Report the phase | integrating executor | 5 | |
-| 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition`; geometric seeds, door planes by argument, the fold rule. C1–C12; W1 re-records listed. Bakes and sweeps; M1–M8. Classify the ray-guard pose; report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | |
-| 8 | **Whole-change guards.** W1–W3, M6, the hinted fixture's PRL regenerated per its README if its bytes move | integrating executor | 7 | |
+| 1 | **Riskiest premise first.** Grid first through a full bake. Build `prl-build-main` and `prl-build-study`. Bake the showcase level with each, the study binary under `PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_CAP_FIRST_SPAN=3`. Record poses on the main bake, then run the ray sweep and the bake-gap replay. No bake ran in the study, and whole-cell residency demand rose 13% there. Report the bake gap, deferred texels, SH clusters and drawn lightmap texels. A failed guard stops for the owner before any phase code lands | integrating executor | — | |
+| 2 | **Measurement tooling.** The world-pose sweep gains: per-pose portal tests and drawn surface on `portal_traverse_uncapped`; the study's surface samples; a line-of-sight reader against the lead-0 id-51 set at fixed positions; the id-46 graded-pair share; a per-map and per-class report against the ceilings. The samples are written once per map from its pre-change build. First check the sample generator's triangle order against the harness (`exp_sweep.rs` draws over the compiler's `GeometryResult` order). If a PRL-side port cannot match it, the sweep imports the harness's sample file instead | worker, `crates/postretro/.../world_poses/` and the one `crates/visibility` seam | 1 | |
+| 3a | **Baseline bakes.** The full and walk sets with `prl-build-main` at the pinned flags; the pilot fills in the map table. Counts-set runtime-cells lines from `prl-build-main`. Study-harness re-runs into `$R/harness`: `base` on the six swept maps (for M5), and `cf90s3` and `cf90s3_sec` on the lake | integrating executor | 1 | |
+| 3b | **Baseline sweeps.** Record poses and samples, run every sweep into `rec/base`, and prove M5 on the six swept maps | integrating executor | 2, 3a | |
+| 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | |
+| 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | |
+| 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | |
+| 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | |
+| 8 | **Whole change.** W1–W3, M6. Re-measure `docs/level_design.md` §Merging Brushes's cell and portal figures on the generated level, and record them for landing | integrating executor | 7 | |
 
-Phases stop for the owner on any ceiling breach (tests per pose over 1.25 × the study's figure for the phase as built; drawn surface past the larger of 1.25 × the study's rise and 5%) or on a failed pass/fail row. The owner sees each phase's rows and sweep before the next begins (Decision, *Phases*).
+The owner sees each phase's rows and sweep before the next phase begins (Decision, *Phases*). A ceiling breach or a failed gate stops the build for the owner. At landing, `research.md` §Review record gains the owner's 2026-12-01 measured-set and density rulings, and `docs/level_design.md` gains which grid cells divide on and the re-measured §Merging Brushes figures, beside the context updates the brief's Path lists.
 
 ## Evidence
 
-Filled as tasks run: pre-change failures (F1, S2, C1, C6), pre-change counts (F3, F7, F9), exterior cells with and without the cap (F8), solid and interior cells around the fold (C9), test re-records with both values (W1), per-phase sweep tables and ceilings.
+Filled as tasks run:
+
+- pre-change failures: F1, S2, C1, C6
+- pre-change counts and keys: F3, F7, F9
+- exterior cells with and without the cap: F8
+- solid and interior cells around the fold: C9
+- test re-records and collapsed-tier reads, each with both values: W1
+- golden re-pins, with provenance
+- the pilot map table
+- per-phase sweep tables against their ceilings

@@ -1,6 +1,6 @@
 //! The ray-grid visibility guard: every cell a ray from the eye reaches is in
 //! the walk's reach, and no pose trips the step cap; plus per-pose walk,
-//! draw and residency counts.
+//! draw and residency counts, and the uncapped walk's work and drawn surface.
 //! See: context/lib/rendering_pipeline.md §2
 
 use std::collections::HashSet;
@@ -17,6 +17,8 @@ use postretro_visibility::{
 use super::super::modes::{Projection, render_camera};
 use super::is_interior;
 use super::poses::{WorldPose, format_pose, parse_pose};
+use super::samples::SurfaceSamples;
+use super::uncapped;
 
 const MAGIC: &str = "postretro-world-pose-sweep 1";
 pub(super) const DEFAULT_RAYS: (u32, u32) = (160, 90);
@@ -121,6 +123,9 @@ pub(super) struct SweepRecord {
     pub(super) bake: String,
     /// Ray grid and camera: a pair must match it.
     pub(super) camera: String,
+    /// The surface sample file's label (`SurfaceSamples::label`), when the
+    /// run read one: a pair must read the same count.
+    pub(super) samples: Option<String>,
     pub(super) rows: Vec<PoseRow>,
 }
 
@@ -140,10 +145,11 @@ struct Level<'w> {
     sh_cluster: Option<Vec<u32>>,
     /// Every portal's cell pair, lower id first.
     portal_pairs: HashSet<(u32, u32)>,
+    samples: Option<&'w SurfaceSamples>,
 }
 
 impl<'w> Level<'w> {
-    fn new(world: &'w LevelWorld) -> Self {
+    fn new(world: &'w LevelWorld, samples: Option<&'w SurfaceSamples>) -> Self {
         let mut lightmap = vec![(0u32, 0u64); world.cells.len()];
         if let Some(index) = world.lightmap.as_ref() {
             for record in &index.records {
@@ -179,6 +185,7 @@ impl<'w> Level<'w> {
             lightmap,
             sh_cluster,
             portal_pairs,
+            samples,
         }
     }
 }
@@ -189,9 +196,10 @@ pub(super) fn sweep(
     bake: &str,
     poses: &[WorldPose],
     rays: (u32, u32),
+    samples: Option<&SurfaceSamples>,
 ) -> SweepRecord {
     let started = std::time::Instant::now();
-    let level = Level::new(world);
+    let level = Level::new(world, samples);
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(poses.len().max(1));
@@ -225,6 +233,7 @@ pub(super) fn sweep(
     SweepRecord {
         bake: bake.to_string(),
         camera: camera_label(rays),
+        samples: samples.map(SurfaceSamples::label),
         rows: rows.into_iter().map(|row| row.expect("swept")).collect(),
     }
 }
@@ -344,6 +353,14 @@ fn sweep_pose(
     put("culled_misses", counts.culled_misses.to_string());
     put("faceless_misses", counts.faceless_misses.to_string());
     put("faceless_cells", counts.faceless_cells.to_string());
+    // Last: the walk reuses the scratch the runtime path walked with.
+    fields.extend(uncapped::fields(
+        world,
+        level.samples,
+        pose.eye,
+        camera.view_projection,
+        scratch,
+    ));
     PoseRow {
         pose: pose.clone(),
         fields,
@@ -515,6 +532,9 @@ pub(super) fn format_record(record: &SweepRecord) -> String {
     writeln!(text, "{MAGIC}").expect("string write");
     writeln!(text, "bake {}", record.bake).expect("string write");
     writeln!(text, "camera {}", record.camera).expect("string write");
+    if let Some(samples) = &record.samples {
+        writeln!(text, "samples {samples}").expect("string write");
+    }
     for row in &record.rows {
         write!(text, "pose {}", format_pose(&row.pose)).expect("string write");
         for (key, value) in &row.fields {
@@ -552,10 +572,16 @@ pub(super) fn parse_record(text: &str) -> Result<SweepRecord, String> {
     };
     let bake = field(lines.next(), "bake")?;
     let camera = field(lines.next(), "camera")?;
+    let mut samples = None;
     let mut rows: Vec<PoseRow> = Vec::new();
     for line in lines {
         let bad = || format!("bad line {line:?}");
-        if let Some(rest) = line.strip_prefix("pose ") {
+        if let Some(rest) = line.strip_prefix("samples ") {
+            if !rows.is_empty() || samples.is_some() {
+                return Err(bad());
+            }
+            samples = Some(rest.to_string());
+        } else if let Some(rest) = line.strip_prefix("pose ") {
             let mut parts = rest.split_ascii_whitespace();
             let pose = parse_pose(&mut parts).ok_or_else(bad)?;
             let fields = parts
@@ -592,7 +618,12 @@ pub(super) fn parse_record(text: &str) -> Result<SweepRecord, String> {
             return Err(bad());
         }
     }
-    Ok(SweepRecord { bake, camera, rows })
+    Ok(SweepRecord {
+        bake,
+        camera,
+        samples,
+        rows,
+    })
 }
 
 pub(super) fn write_record(path: &str, record: &SweepRecord) -> std::io::Result<()> {
@@ -664,11 +695,38 @@ pub(super) fn print_summary(name: &str, record: &SweepRecord) {
         "culled_misses",
         "hit_solid",
         "hit_exterior",
+        "uncapped_considered",
+        "uncapped_accepted",
+        "uncapped_reach",
+        "drawn_surface",
     ] {
         if let Some((mean, p95, max)) = spread(rows, key) {
-            println!("{key:<18} {mean:>12.1} {p95:>12.0} {max:>12.0}");
+            println!("{key:<19} {mean:>12.1} {p95:>12.0} {max:>12.0}");
         }
     }
+    let walked = rows
+        .iter()
+        .filter(|row| row.field("uncapped") == Some("walk"))
+        .count();
+    let sum = |key| rows.iter().filter_map(|row| row.number(key)).sum::<f64>();
+    println!(
+        "uncapped walk: {walked} poses walked, {} skipped; sums: portal tests {:.0}, \
+         accepted {:.0}, drawn surface {:.0}",
+        rows.len() - walked,
+        sum("uncapped_considered"),
+        sum("uncapped_accepted"),
+        sum("drawn_surface"),
+    );
+    if let Some(samples) = &record.samples {
+        println!("surface samples: {samples}");
+    }
+}
+
+/// `count=<n>` from a record's `samples` label.
+fn sample_count(label: &str) -> Option<&str> {
+    label
+        .split_ascii_whitespace()
+        .find_map(|part| part.strip_prefix("count="))
 }
 
 #[derive(Debug, Default)]
@@ -730,6 +788,12 @@ pub(super) fn verdict(before: Option<&SweepRecord>, this: &SweepRecord) -> Sweep
                 "cameras differ: before {:?}, this {:?}",
                 before.camera, this.camera
             ));
+            return out;
+        }
+        if let (Some(a), Some(b)) = (&before.samples, &this.samples)
+            && sample_count(a) != sample_count(b)
+        {
+            out.invalid = Some(format!("surface samples differ: before {a:?}, this {b:?}"));
             return out;
         }
         if before.rows.len() != this.rows.len() {

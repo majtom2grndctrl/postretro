@@ -185,11 +185,81 @@ fn tombstone_for_a_hidden_entity_despawns_it_and_forgets_its_gate() {
     assert!(!client.presentation_gate.is_hidden(NetworkId(2)));
 }
 
-// Research O7: the render tick is already past the first sample when the
-// entity maps (a snap, a hitch, a late first sample). With one sample buffered
-// it emerges held there and moves when the next arrives.
+// AC 18 (owner ruling, research O7 restated): the render tick is already past
+// the first sample when the entity maps (a snap, a hitch, a late first sample).
+// With only that sample buffered and no newer snapshot omitting it, it would
+// emerge into a hold, so it stays hidden until a second sample arrives, then
+// emerges at its pose sampled at the render tick and moves on every frame.
 #[test]
-fn late_first_sample_emerges_held_then_moves_on_next_sample() {
+fn late_first_sample_stays_hidden_until_a_second_sample_then_moves() {
+    let (mut registry, mut client) = past_window();
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(3, vec![entity(2, 3.0)]),
+        &mut NoPresentationBindings,
+    );
+    for render_tick in [30.0, 40.0, 41.0] {
+        client.sample_into_registry(&mut registry, render_tick, 0.0);
+        assert!(
+            !draws(&registry, &client, 2),
+            "hidden at {render_tick} on its one sample"
+        );
+    }
+    assert!(client.presentation_gate.is_hidden(NetworkId(2)));
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(5, vec![entity(2, 5.0)]),
+        &mut NoPresentationBindings,
+    );
+    let mut previous = None;
+    for render_tick in [42.0, 43.0, 44.0] {
+        client.sample_into_registry(&mut registry, render_tick, 0.0);
+        assert!(draws(&registry, &client, 2));
+        let x = x_of(&registry, &client, 2);
+        let sampled = 3.0 + (render_tick as f32 - 30.0) * 0.1;
+        assert!(
+            (x - sampled).abs() < 1.0e-5,
+            "at {render_tick}: drawn {x}, sampled {sampled}"
+        );
+        assert!(
+            previous.is_none_or(|previous| x > previous),
+            "moves every frame"
+        );
+        previous = Some(x);
+    }
+    assert!(!client.presentation_gate.is_hidden(NetworkId(2)));
+}
+
+// With one sample past the render tick, a second sample the render tick already
+// passed still emerges it: extrapolated from the pair, not held.
+#[test]
+fn late_first_sample_emerges_extrapolated_once_a_pair_exists() {
+    let (mut registry, mut client) = past_window();
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(3, vec![entity(2, 3.0)]),
+        &mut NoPresentationBindings,
+    );
+    client.sample_into_registry(&mut registry, 39.0, 0.0);
+    assert!(!draws(&registry, &client, 2));
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(4, vec![entity(2, 4.0)]),
+        &mut NoPresentationBindings,
+    );
+    client.sample_into_registry(&mut registry, 42.0, 0.0);
+    assert!(draws(&registry, &client, 2));
+    assert!((x_of(&registry, &client, 2) - 4.2).abs() < 1.0e-4);
+}
+
+// A newer snapshot that omits the entity says it is unchanged: still. Holding it
+// is truthful, so it emerges held.
+#[test]
+fn late_first_sample_omitted_by_a_newer_snapshot_emerges_held() {
     let (mut registry, mut client) = past_window();
     receive(
         &mut client,
@@ -198,26 +268,22 @@ fn late_first_sample_emerges_held_then_moves_on_next_sample() {
         &mut NoPresentationBindings,
     );
     client.sample_into_registry(&mut registry, 40.0, 0.0);
-    assert!(
-        draws(&registry, &client, 2),
-        "emerges on the first frame past it"
-    );
-    assert!(
-        (x_of(&registry, &client, 2) - 3.0).abs() < 1.0e-5,
-        "held at its one sample"
-    );
+    assert!(!draws(&registry, &client, 2));
     receive(
         &mut client,
         &mut registry,
-        &packet(5, vec![entity(2, 5.0)]),
+        &packet(4, vec![entity(1, 1.0)]),
         &mut NoPresentationBindings,
     );
-    client.sample_into_registry(&mut registry, 41.0, 0.0);
-    let moved = x_of(&registry, &client, 2);
-    assert!(
-        moved > 3.0 && moved < 5.0,
-        "moves once a second sample arrives: {moved}"
-    );
+    for render_tick in [41.0, 42.0] {
+        let stats = client.sample_into_registry(&mut registry, render_tick, 0.0);
+        assert!(
+            draws(&registry, &client, 2),
+            "emerges held at {render_tick}"
+        );
+        assert!((x_of(&registry, &client, 2) - 3.0).abs() < 1.0e-5);
+        assert_eq!(stats.starvation_feedback, 0, "an omitted hold is expected");
+    }
 }
 
 // A remote pawn first mapped mid-session (a second client joining) is gated
@@ -248,7 +314,17 @@ fn remote_pawn_mapped_after_window_is_hidden_until_its_first_sample() {
     assert!(!draws(&registry, &client, 7));
     client.sample_into_registry(&mut registry, 29.0, 0.0);
     assert!(!draws(&registry, &client, 7));
+    // At its one sample while fresher data may come: it would hold there.
     client.sample_into_registry(&mut registry, 30.0, 0.0);
+    assert!(!draws(&registry, &client, 7));
+    // Omitted by the next snapshot: standing still, so it emerges held.
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(4, vec![entity(1, 1.0)]),
+        &mut NoPresentationBindings,
+    );
+    client.sample_into_registry(&mut registry, 30.5, 0.0);
     assert!(draws(&registry, &client, 7));
 }
 

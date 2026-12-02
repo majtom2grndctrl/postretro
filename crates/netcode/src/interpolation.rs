@@ -787,16 +787,38 @@ impl EntityBuffer {
         }
     }
 
+    /// Whether a fresher sample may still come: no accepted snapshot newer than
+    /// the newest sample omitted this entity. Delta omits an unchanged entity, so
+    /// one a newer snapshot omitted is still and holding it is truthful.
+    fn fresher_sample_may_come(&self, latest_accepted_server_tick: u32) -> bool {
+        self.samples
+            .back()
+            .is_some_and(|newest| newest.server_tick >= latest_accepted_server_tick)
+    }
+
+    /// Whether presenting at `target_tick` holds a starved buffer: the target is
+    /// at or past the newest sample, which neither extrapolates nor cuts, while a
+    /// fresher sample may still come. A pose held on a one-sample buffer exactly
+    /// at its tick counts, since the next frame holds it.
+    fn starved_at(&self, target_tick: f64, latest_accepted_server_tick: u32) -> bool {
+        let Some(newest) = self.samples.back() else {
+            return false;
+        };
+        target_tick >= f64::from(newest.server_tick)
+            && self.fresher_sample_may_come(latest_accepted_server_tick)
+            && self.extrapolate_or_hold(newest, target_tick).source == PoseSource::HeldNewest
+    }
+
     /// Whether a held-newest pose means the buffer likely missed fresher samples.
     /// Stationary omitted-by-delta entities are expected to hold their last pose and
     /// must not raise the shared delay for every remote.
     fn held_newest_needs_feedback(&self, latest_accepted_server_tick: u32) -> bool {
+        if !self.fresher_sample_may_come(latest_accepted_server_tick) {
+            return false;
+        }
         let Some(newest) = self.samples.back() else {
             return false;
         };
-        if newest.server_tick < latest_accepted_server_tick {
-            return false;
-        }
         if let Some(velocity) = newest.intrinsic_velocity {
             return velocity.length_squared() > STARVATION_VELOCITY_EPSILON_SQ;
         }
@@ -1104,6 +1126,21 @@ impl RemoteInterpolationBuffer {
             .back()
             .map(|sample| sample.aim_pitch)
             .filter(|pitch| pitch.is_finite())
+    }
+
+    /// True when presenting `network_id` at `target_tick` would hold its starved
+    /// buffer: no interpolating pair, no extrapolation and no teleport cut, while
+    /// no newer accepted snapshot omitted it. A gated entity does not emerge into
+    /// one.
+    pub(crate) fn starved_at(
+        &self,
+        network_id: NetworkId,
+        target_tick: f64,
+        latest_accepted_server_tick: u32,
+    ) -> bool {
+        self.buffers
+            .get(&network_id)
+            .is_some_and(|buffer| buffer.starved_at(target_tick, latest_accepted_server_tick))
     }
 
     /// True when this entity's held-newest pose should feed adaptive delay.
@@ -2517,6 +2554,29 @@ mod tests {
         let pose = buf.presented_pose(id, 205.0).expect("starved");
         assert_eq!(pose.source, PoseSource::HeldNewest);
         assert!((pose.transform.position.x - 7.0).abs() < POS_EPS);
+    }
+
+    // AC 18 (owner ruling): a pose that would hold a buffer that may still get a
+    // fresher sample is a starvation hold; one a newer snapshot omitted, one
+    // that interpolates and one that extrapolates are not.
+    #[test]
+    fn starved_at_names_a_hold_that_fresher_data_may_still_end() {
+        let mut buf = RemoteInterpolationBuffer::new();
+        let id = NetworkId(1);
+        buf.record(id, sample(30, 3.0));
+        assert!(!buf.starved_at(id, 29.0, 30), "before its one sample");
+        assert!(buf.starved_at(id, 30.0, 30), "at its one sample");
+        assert!(buf.starved_at(id, 34.0, 30), "past its one sample");
+        assert!(!buf.starved_at(id, 34.0, 32), "a newer snapshot omitted it");
+        buf.record(id, sample(32, 3.2));
+        assert!(!buf.starved_at(id, 31.0, 32), "interpolates");
+        assert!(!buf.starved_at(id, 33.0, 32), "extrapolates");
+        let cutoff_ticks = MAX_EXTRAPOLATION_MICROS / DEFAULT_MICROS_PER_TICK as f64;
+        assert!(
+            buf.starved_at(id, 32.0 + cutoff_ticks + 0.1, 32),
+            "held past the extrapolation window"
+        );
+        assert!(!buf.starved_at(NetworkId(2), 40.0, 0), "no buffer");
     }
 
     #[test]

@@ -543,3 +543,34 @@ fn tombstoned_matched_flight_ends_at_contact_without_a_contact_sample() {
     assert_eq!((presented.len(), flashes), (1, 1));
     assert_eq!(observer.drawn_x(), None);
 }
+
+// AC 18 with O5/O18: a projectile whose one sample the render tick passed
+// stays hidden rather than emerging into a hold. Its contact tombstone is the
+// newer snapshot that ends the wait: it retires at the contact on that frame
+// with flash, burst and sound once, never drawn, and every store empties.
+#[test]
+fn starved_hidden_projectile_retires_at_its_contact_without_drawing() {
+    let mut observer = Observer::new();
+    observer.receive(&flight_packet(30, 3.0));
+    observer.cue(impact(P, 5, WALL_TICK, 6.0, None));
+    for render in [35.0, 45.0] {
+        assert_eq!(observer.frame(render), (Vec::new(), 0));
+        assert_eq!(observer.drawn_x(), None, "deferred at {render}");
+    }
+    let entity = observer.entity().unwrap();
+    let mut raw = packet(7, vec![]);
+    let mut contact = tombstone(P);
+    contact.reason = crate::netcode::PROJECTILE_CONTACT_DESPAWN_REASON;
+    raw.records.push(contact);
+    observer.receive(&raw);
+    let (presented, flashes) = observer.frame(46.0);
+    assert_eq!((presented.len(), flashes), (1, 1));
+    assert!(
+        !observer.registry.presentation().draws(entity),
+        "never drawn away from its contact"
+    );
+    assert_eq!(observer.frame(46.5), (Vec::new(), 0), "no second flash");
+    assert!(!observer.registry.exists(entity));
+    assert_eq!(observer.client.retirement.len(), (0, 0));
+    assert_eq!(observer.client.presentation_gate.hidden_len(), 0);
+}

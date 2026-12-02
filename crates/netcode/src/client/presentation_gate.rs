@@ -31,8 +31,10 @@ enum OpeningWindow {
 /// Emergence state for interpolated remote entities.
 ///
 /// A gated entity is mapped and materialized but undrawn until the render tick
-/// reaches its first sample's tick. Bounded by the mapped remote entities: an
-/// entry leaves on emergence or when its identity clears.
+/// reaches its first sample's tick and its pose there is not a starvation hold.
+/// Bounded by the mapped remote entities: an entry leaves on emergence or when
+/// its identity clears. One whose fresher samples never come stays hidden, as
+/// any starved remote holds.
 #[derive(Debug, Default)]
 pub(crate) struct PresentationGate {
     window: OpeningWindow,
@@ -45,10 +47,15 @@ pub(crate) struct PresentationGate {
 pub(crate) enum GateVerdict {
     /// Not gated: present as before.
     Present,
-    /// Gated and the render tick reached its first sample: draw from this frame.
+    /// Gated, the render tick reached its first sample and its pose there moves
+    /// or truthfully holds: draw from this frame.
     Emerge,
     /// Gated and still ahead of the render tick: draw nothing.
     Hidden,
+    /// Gated and the render tick reached its first sample, but its pose there
+    /// would hold a starved buffer: draw nothing until a fresher sample arrives
+    /// or a newer snapshot omits it.
+    Deferred,
 }
 
 impl PresentationGate {
@@ -91,22 +98,27 @@ impl PresentationGate {
         true
     }
 
-    /// The verdict for `network_id` at `render_server_tick`. An `Emerge` verdict
+    /// The verdict for `network_id` at `render_server_tick`. `starved` asks
+    /// whether its pose at the render tick would hold a starved buffer; it runs
+    /// only for a gated entity the render tick has reached. An `Emerge` verdict
     /// drops the entry, so the entity is ordinary from then on.
     pub(crate) fn verdict(
         &mut self,
         network_id: NetworkId,
         render_server_tick: f64,
+        starved: impl FnOnce() -> bool,
     ) -> GateVerdict {
         let Some(&first_sample_tick) = self.hidden.get(&network_id) else {
             return GateVerdict::Present;
         };
-        if render_server_tick >= f64::from(first_sample_tick) {
-            self.hidden.remove(&network_id);
-            GateVerdict::Emerge
-        } else {
-            GateVerdict::Hidden
+        if render_server_tick < f64::from(first_sample_tick) {
+            return GateVerdict::Hidden;
         }
+        if starved() {
+            return GateVerdict::Deferred;
+        }
+        self.hidden.remove(&network_id);
+        GateVerdict::Emerge
     }
 
     /// Whether `network_id` is still gated.
@@ -115,7 +127,7 @@ impl PresentationGate {
         self.hidden.contains_key(&network_id)
     }
 
-    /// A gated entity's first sample tick: when it emerges.
+    /// A gated entity's first sample tick: the earliest it emerges.
     pub(crate) fn hidden_until(&self, network_id: NetworkId) -> Option<u32> {
         self.hidden.get(&network_id).copied()
     }
@@ -155,11 +167,23 @@ mod tests {
             gate.map_entity(NetworkId(3), 104),
             "window closed at its first tick"
         );
-        assert_eq!(gate.verdict(NetworkId(2), 100.0), GateVerdict::Present);
-        assert_eq!(gate.verdict(NetworkId(3), 103.9), GateVerdict::Hidden);
+        assert_eq!(
+            gate.verdict(NetworkId(2), 100.0, || true),
+            GateVerdict::Present
+        );
+        assert_eq!(
+            gate.verdict(NetworkId(3), 103.9, || true),
+            GateVerdict::Hidden
+        );
         assert!(gate.is_hidden(NetworkId(3)));
-        assert_eq!(gate.verdict(NetworkId(3), 104.0), GateVerdict::Emerge);
-        assert_eq!(gate.verdict(NetworkId(3), 104.1), GateVerdict::Present);
+        assert_eq!(
+            gate.verdict(NetworkId(3), 104.0, || false),
+            GateVerdict::Emerge
+        );
+        assert_eq!(
+            gate.verdict(NetworkId(3), 104.1, || true),
+            GateVerdict::Present
+        );
         assert_eq!(gate.hidden_len(), 0);
     }
 
@@ -188,6 +212,36 @@ mod tests {
         assert!(gate.map_entity(NetworkId(4), 62));
     }
 
+    // AC 18 (owner ruling): reaching the first sample is not enough while the
+    // pose there would hold a starved buffer; the entry stays until it would not.
+    #[test]
+    fn starved_pose_defers_emergence_and_keeps_the_entry() {
+        let mut gate = PresentationGate::default();
+        gate.accept_snapshot(1);
+        gate.observe_render_tick(1.0);
+        assert!(gate.map_entity(NetworkId(5), 10));
+        assert_eq!(
+            gate.verdict(NetworkId(5), 9.0, || panic!(
+                "not asked before the first sample"
+            )),
+            GateVerdict::Hidden
+        );
+        assert_eq!(
+            gate.verdict(NetworkId(5), 10.0, || true),
+            GateVerdict::Deferred
+        );
+        assert_eq!(
+            gate.verdict(NetworkId(5), 12.0, || true),
+            GateVerdict::Deferred
+        );
+        assert!(gate.is_hidden(NetworkId(5)));
+        assert_eq!(
+            gate.verdict(NetworkId(5), 13.0, || false),
+            GateVerdict::Emerge
+        );
+        assert_eq!(gate.hidden_len(), 0);
+    }
+
     #[test]
     fn forget_drops_a_gated_identity() {
         let mut gate = PresentationGate::default();
@@ -195,7 +249,10 @@ mod tests {
         gate.observe_render_tick(1.0);
         assert!(gate.map_entity(NetworkId(9), 5));
         gate.forget(NetworkId(9));
-        assert_eq!(gate.verdict(NetworkId(9), 0.0), GateVerdict::Present);
+        assert_eq!(
+            gate.verdict(NetworkId(9), 0.0, || false),
+            GateVerdict::Present
+        );
         assert_eq!(gate.hidden_len(), 0);
     }
 }

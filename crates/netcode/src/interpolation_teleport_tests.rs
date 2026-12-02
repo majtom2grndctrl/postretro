@@ -76,6 +76,18 @@ fn teleport_observer_generation_wrap_starves_at_arrival_then_resumes_local_motio
     assert!(resumed.horizontal_velocity.x > 0.0);
 }
 
+// AC 18 (owner ruling): a cut onto a teleport arrival holds the newest sample
+// but is not a starvation hold, so a gated entity emerges at it.
+#[test]
+fn teleport_cut_at_arrival_is_not_a_starvation_hold() {
+    let mut buffer = RemoteInterpolationBuffer::default();
+    let network = NetworkId(7);
+    buffer.record(network, sample(10, Vec3::ZERO, 0, u16::MAX));
+    buffer.record(network, sample(12, Vec3::X * 100.0, 2, 1));
+    assert!(buffer.presented_pose(network, 20.0).unwrap().holds_newest);
+    assert!(!buffer.starved_at(network, 20.0, 12));
+}
+
 #[test]
 fn teleport_observer_cues_are_silent_first_per_change_and_independent_of_delayed_pose() {
     let mut registry = EntityRegistry::new();

@@ -242,7 +242,8 @@ fn enemy_tombstone_while_death_queued_keeps_it_drawn_until_tombstone_tick() {
 
 // AC 20 clip half, research O45: a gated enemy's first state starts its clip
 // on its emergence frame, so a spawn windup plays whole; inside the opening
-// window it applies on the mapping frame.
+// window it applies on the mapping frame. An emergence deferred past its first
+// sample (AC 18) applies nothing until it emerges.
 #[test]
 fn gated_enemy_first_state_waits_for_emergence_and_window_enemy_applies_at_once() {
     let mut observer = Observer::new(true);
@@ -289,6 +290,17 @@ fn gated_enemy_first_state_waits_for_emergence_and_window_enemy_applies_at_once(
     observer
         .client
         .sample_into_registry(&mut observer.registry, 30.0, 0.0);
+    assert!(
+        !observer.registry.presentation().draws(late_id),
+        "its one sample would hold: deferred"
+    );
+    assert_eq!(state(&observer), "idle", "deferred: no clip yet");
+    let mut moved = entity(LATE, 4.0);
+    moved.entity_class = None;
+    observer.receive(&packet(4, vec![moved]));
+    observer
+        .client
+        .sample_into_registry(&mut observer.registry, 31.0, 0.0);
     assert!(observer.registry.presentation().draws(late_id));
     assert_eq!(state(&observer), "windup", "starts on its emergence frame");
 }

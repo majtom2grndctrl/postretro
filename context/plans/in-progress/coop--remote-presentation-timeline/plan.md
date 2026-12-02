@@ -1,7 +1,7 @@
 # coop--remote-presentation-timeline — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 33060f52
 
 Brief read at 545ac7ad. No file under `crates/net`, `crates/netcode`, `crates/entities` or the cited `crates/postretro` seams changed between 545ac7ad and 33060f52. Every symbol cited by Decisions and Path was re-opened at 33060f52 and exists with the cited behaviour: the in-flight skip (`encode.rs` `encode_for_client_with_sequence`), the one-path `entity_record`, sequence-gated flight closing (`ServerReplication::apply_ack`), in-place mapped `apply_full_baseline`, on-receipt `apply_mesh_animation_state` for non-avatar meshes in `apply_components_to`, the avatar `queue_correction` precedent, `sample_into_registry` with no hide state, `set_presentation_transform` / `interpolated_transform` in `postretro-entities`, `WeaponCue` without a tick, and `HostProjectilePresentations::advance` gating on `endpoint_ready`.

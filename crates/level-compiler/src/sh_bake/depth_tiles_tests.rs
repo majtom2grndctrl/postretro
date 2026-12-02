@@ -9,12 +9,14 @@ use postretro_level_format::probe_depth_tiles::{
 use rayon::prelude::*;
 
 use super::*;
+use crate::sh_bake::ProbeLattice;
 use crate::sh_bake::probe::probe_gather_directions;
 
 /// A one-row lattice of `count` valid probes at 1 m spacing.
 fn row_layout(count: u32) -> ProbeGridLayout {
     ProbeGridLayout {
-        world_min: DVec3::ZERO,
+        origin: DVec3::ZERO,
+        lattice_min: [0; 3],
         dims: [count, 1, 1],
         cell_size: [1.0; 3],
         far_sentinel: 4.0 * 3f32.sqrt(),
@@ -27,10 +29,10 @@ fn row_layout(count: u32) -> ProbeGridLayout {
 
 /// A candidate whose every texel carries its probe index, so a tile can be
 /// traced back to the probe that offered it.
-fn candidate(probe: u32, score: f32) -> Candidate {
+fn candidate(layout: &ProbeGridLayout, probe: u32, score: f32) -> Candidate {
     Candidate {
         score,
-        probe,
+        coord: layout.lattice_coord(probe as usize),
         tile: [[probe as u16, 0]; PROBE_DEPTH_TILE_TEXELS],
     }
 }
@@ -40,9 +42,25 @@ fn candidate(probe: u32, score: f32) -> Candidate {
 fn select(layout: &ProbeGridLayout, cap: u32, offers: &[(u32, f32)]) -> ProbeDepthTiles {
     let selector = DepthTileSelector::new(layout, &probe_gather_directions(), cap);
     for &(probe, score) in offers {
-        selector.offer(candidate(probe, score));
+        selector.offer(candidate(layout, probe, score));
     }
     selector.finish()
+}
+
+/// A `dims` lattice of valid probes at 1 m spacing whose first probe sits
+/// at lattice coordinate `lattice_min`.
+fn lattice_layout(lattice_min: [i32; 3], dims: [u32; 3]) -> ProbeGridLayout {
+    let lattice = ProbeLattice::span(lattice_min, dims, 1.0);
+    let total = lattice.probe_count();
+    ProbeGridLayout {
+        origin: lattice.origin(),
+        lattice_min,
+        dims,
+        cell_size: [1.0; 3],
+        far_sentinel: 4.0 * 3f32.sqrt(),
+        probe_positions: (0..total).map(|probe| lattice.position(probe)).collect(),
+        validity: vec![1; total],
+    }
 }
 
 // Candidates with equal changes straddle the cap. The cap keeps the highest
@@ -86,9 +104,60 @@ fn a_lowered_cap_keeps_the_highest_change_first_and_the_lower_index_on_a_tie() {
         let selector = DepthTileSelector::new(&layout, &probe_gather_directions(), 3);
         offers
             .par_iter()
-            .for_each(|&(probe, score)| selector.offer(candidate(probe, score)));
+            .for_each(|&(probe, score)| selector.offer(candidate(&layout, probe, score)));
         assert_eq!(selector.finish(), forward);
     }
+}
+
+// A bounds change renumbers every probe: growing the min side shifts each
+// index, and growing x changes the row stride. Ties still break by lattice
+// coordinate, so the same probes win and store in the same order.
+#[test]
+fn ties_break_by_lattice_coordinate_whatever_the_bounds_renumber() {
+    let small = lattice_layout([0, 0, 0], [4, 4, 1]);
+    let grown = lattice_layout([-4, 0, -4], [12, 5, 5]);
+    // Coordinates, all offered at one tied score but two, in an order unlike
+    // either grid's index order: (3,0) and (0,1) sit one index apart in the
+    // small grid and nine apart in the grown one.
+    let offers: [([i32; 3], f32); 7] = [
+        ([2, 3, 0], 0.5),
+        ([0, 1, 0], 0.5),
+        ([3, 0, 0], 0.5),
+        ([1, 2, 0], 0.9),
+        ([3, 3, 0], 0.5),
+        ([0, 0, 0], 0.2),
+        ([1, 1, 0], 0.5),
+    ];
+    let kept = |layout: &ProbeGridLayout| -> Vec<ProbeLatticeCoord> {
+        let probe = |coord: [i32; 3]| {
+            layout
+                .probe_of(ProbeLatticeCoord(coord))
+                .expect("a shared probe") as u32
+        };
+        let indexed: Vec<(u32, f32)> = offers.iter().map(|&(c, s)| (probe(c), s)).collect();
+        let tiles = select(layout, 4, &indexed);
+        assert_eq!(tiles.dropped, 3);
+        let mut reversed = indexed.clone();
+        reversed.reverse();
+        assert_eq!(
+            select(layout, 4, &reversed),
+            tiles,
+            "offer order never decides"
+        );
+        let coords: Vec<ProbeLatticeCoord> = tiles
+            .section
+            .probe_indices
+            .iter()
+            .map(|&probe| layout.lattice_coord(probe as usize))
+            .collect();
+        assert!(coords.windows(2).all(|w| w[0] < w[1]), "stored ascending");
+        coords
+    };
+    let expected: Vec<ProbeLatticeCoord> = [[3, 0, 0], [0, 1, 0], [1, 1, 0], [1, 2, 0]]
+        .map(ProbeLatticeCoord)
+        .to_vec();
+    assert_eq!(kept(&small), expected);
+    assert_eq!(kept(&grown), expected);
 }
 
 #[test]
@@ -113,7 +182,7 @@ fn the_kept_heap_is_reserved_at_the_cap_not_the_probe_count() {
     assert!(reserved >= 3 * size_of::<Candidate>() as u64);
     assert!(reserved < 64 * size_of::<Candidate>() as u64);
     for probe in 0..64 {
-        selector.offer(candidate(probe, 0.5 + probe as f32 / 128.0));
+        selector.offer(candidate(&layout, probe, 0.5 + probe as f32 / 128.0));
     }
     assert_eq!(selector.reserved_bytes(), reserved, "the heap never grows");
     let tiles = selector.finish();

@@ -17,6 +17,7 @@ fn make_box_faces(min: DVec3, max: DVec3) -> Vec<Face> {
             texture: texture.clone(),
             tex_projection: Default::default(),
             brush_index: 0,
+            source_side: Default::default(),
         },
         Face {
             vertices: vec![
@@ -30,6 +31,7 @@ fn make_box_faces(min: DVec3, max: DVec3) -> Vec<Face> {
             texture: texture.clone(),
             tex_projection: Default::default(),
             brush_index: 0,
+            source_side: Default::default(),
         },
         Face {
             vertices: vec![
@@ -43,6 +45,7 @@ fn make_box_faces(min: DVec3, max: DVec3) -> Vec<Face> {
             texture: texture.clone(),
             tex_projection: Default::default(),
             brush_index: 0,
+            source_side: Default::default(),
         },
         Face {
             vertices: vec![
@@ -56,6 +59,7 @@ fn make_box_faces(min: DVec3, max: DVec3) -> Vec<Face> {
             texture: texture.clone(),
             tex_projection: Default::default(),
             brush_index: 0,
+            source_side: Default::default(),
         },
         Face {
             vertices: vec![
@@ -69,6 +73,7 @@ fn make_box_faces(min: DVec3, max: DVec3) -> Vec<Face> {
             texture: texture.clone(),
             tex_projection: Default::default(),
             brush_index: 0,
+            source_side: Default::default(),
         },
         Face {
             vertices: vec![
@@ -82,6 +87,7 @@ fn make_box_faces(min: DVec3, max: DVec3) -> Vec<Face> {
             texture: texture.clone(),
             tex_projection: Default::default(),
             brush_index: 0,
+            source_side: Default::default(),
         },
     ]
 }

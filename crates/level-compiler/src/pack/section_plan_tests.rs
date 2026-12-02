@@ -113,6 +113,7 @@ fn geometry_with_a_triangle_less_face() -> GeometryResult {
                 index_count: 0,
             },
         ],
+        face_ids: Vec::new(),
     }
 }
 

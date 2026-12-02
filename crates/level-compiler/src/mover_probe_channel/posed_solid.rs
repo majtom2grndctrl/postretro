@@ -12,10 +12,13 @@ use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use postretro_level_format::mover_probe_channel::{Knot, effective_knots};
 use postretro_level_format::texture_names::TextureNamesSection;
 
-use crate::geometry::{FaceIndexRange, GeometryResult};
+use crate::geometry::{
+    FaceIdAssigner, FaceIndexRange, GeometryResult, SourceSideDigest, canonical_rotation,
+    face_content_digest, narrow,
+};
 use crate::lightmap_bake::RAY_EPSILON;
 use crate::map_data::MapKinematicMover;
-use crate::mover_light_gate::{BOX_SLACK_M, MoverPoses, Pose};
+use crate::mover_light_gate::{BOX_SLACK_M, MoverPoses, Pose, fold_pose_brushes};
 use crate::mover_pose::PosedBrush;
 use crate::partition::Aabb;
 use crate::ray_traversal::{ShadowSegment, TraceRay, triangle_points};
@@ -74,6 +77,8 @@ impl PosedSolid {
             faces: Vec::new(),
         };
         let mut face_index_ranges = Vec::new();
+        let mut face_ids = Vec::new();
+        let mut assigner = FaceIdAssigner::default();
         for (index, (brush, posed)) in authored.iter().zip(&pose.brushes).enumerate() {
             let offset = posed.bounds.min - brush.aabb.min;
             for side in &brush.sides {
@@ -82,7 +87,9 @@ impl PosedSolid {
                 }
                 // The parts of the side no other brush of the mover covers,
                 // as a static brush's faces are cut where brushes meet.
-                let mut pieces = vec![side.vertices.iter().map(|v| *v + offset).collect()];
+                let posed_side: Vec<DVec3> = side.vertices.iter().map(|v| *v + offset).collect();
+                let source_side = SourceSideDigest::of_polygon(&posed_side);
+                let mut pieces = vec![posed_side];
                 for (other, covering) in pose.brushes.iter().enumerate() {
                     if other != index {
                         pieces = pieces
@@ -91,19 +98,25 @@ impl PosedSolid {
                             .collect();
                     }
                 }
-                push_side(
+                let corners = push_side(
                     &mut section,
                     &mut face_index_ranges,
                     &pieces,
                     side.normal,
                     texture_index(texture_names, &side.texture),
                 );
+                face_ids.push(assigner.assign(face_content_digest(
+                    source_side,
+                    &corners,
+                    &side.texture,
+                )));
             }
         }
         let geometry = GeometryResult {
             geometry: section,
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
+            face_ids,
         };
         let faces = face_bounds(&geometry);
         Self {
@@ -180,6 +193,13 @@ impl PosedSolid {
     /// `RAY_EPSILON`. A lifted origin inside a posed brush hits at distance 0
     /// and reads black: the inside-brush rule. A posed face flush with a
     /// static one ties and leaves the static hit.
+    ///
+    /// Of posed hits at exactly the same `f32` distance, the smaller stable
+    /// triangle id wins, as in the static tracer, so the answer depends on
+    /// neither face nor side order. Once a hit is kept, face boxes and
+    /// triangles are tested up to the next `f32` past its distance, not to
+    /// the distance itself: a tie can cross in `f64` just past the kept
+    /// distance and still round to it.
     pub(crate) fn nearest_hit(&self, origin: Vec3, dir: Vec3, nearest: f32) -> Option<PosedHit> {
         let lifted = origin + dir * RAY_EPSILON;
         let (o, d) = (lifted.as_dvec3(), dir.as_dvec3());
@@ -196,19 +216,28 @@ impl PosedSolid {
         }
         let ray = TraceRay::new(lifted, dir);
         let mut best: Option<(f32, u32)> = None;
+        // Every crossing that rounds to the kept distance or nearer lies
+        // before the next `f32` up; never past `nearest`, which stays strict.
+        let bound = |best: Option<(f32, u32)>| best.map_or(nearest, |(kept, _)| kept.next_up());
         for face in &self.faces {
-            let bound = best.map_or(nearest, |(distance, _)| distance);
-            if !ray_may_touch_box(o, d, f64::from(bound), &face.bounds) {
+            if !ray_may_touch_box(o, d, f64::from(bound(best)), &face.bounds) {
                 continue;
             }
             for triangle in (face.first..face.end).step_by(3) {
-                let bound = best.map_or(nearest, |(distance, _)| distance);
                 let points = triangle_points(&self.geometry, triangle as usize);
-                if let Some(hit) = ray.hit(points, RAY_EPSILON, bound) {
-                    let distance = hit.t as f32;
-                    if distance < bound {
-                        best = Some((distance, triangle));
-                    }
+                let Some(hit) = ray.hit(points, RAY_EPSILON, bound(best)) else {
+                    continue;
+                };
+                let distance = hit.t as f32;
+                let keeps = distance < nearest
+                    && best.is_none_or(|(kept, holder)| {
+                        distance < kept
+                            || (distance == kept
+                                && self.geometry.triangle_id(triangle)
+                                    < self.geometry.triangle_id(holder))
+                    });
+                if keeps {
+                    best = Some((distance, triangle));
                 }
             }
         }
@@ -250,35 +279,44 @@ impl PosedSolid {
     /// Fold what the pose occludes with: its bounds, each brush's bounds and
     /// planes (the inside test), and its sides' triangles (the hit test).
     /// Texture indices are not folded: they shade, never occlude.
+    ///
+    /// Order-free: the brushes fold as sets ([`fold_pose_brushes`]), since
+    /// the inside test reads a brush's planes and the pose's brushes as
+    /// sets; each side folds its stable id with its
+    /// triangles' corners, in stable-id order ([`Self::faces_in_stable_order`]),
+    /// since every posed hit breaks its ties by stable id. So writing a
+    /// mover's sides or brushes in another order keeps the key wherever it
+    /// keeps the posed geometry. Brushes that overlap cut each other's sides
+    /// in brush order; the cut pieces fold as they are, so a reorder that
+    /// moves a cut re-keys.
     pub(crate) fn fold_key(&self, hasher: &mut blake3::Hasher) {
-        fold_aabb(hasher, &self.pose.bounds);
-        hasher.update(&(self.pose.brushes.len() as u32).to_le_bytes());
-        for brush in &self.pose.brushes {
-            fold_aabb(hasher, &brush.bounds);
-            hasher.update(&(brush.planes.len() as u32).to_le_bytes());
-            for &(normal, distance) in &brush.planes {
-                for component in normal.to_array() {
+        fold_pose_brushes(hasher, &self.pose);
+        let geometry = &self.geometry;
+        let faces = self.faces_in_stable_order();
+        hasher.update(&(faces.len() as u64).to_le_bytes());
+        for face in faces {
+            let id = geometry.face_id(face);
+            hasher.update(&id.geometry.to_le_bytes());
+            hasher.update(&id.variant.to_le_bytes());
+            let range = geometry.face_index_ranges[face];
+            hasher.update(&range.index_count.to_le_bytes());
+            let first = range.index_offset as usize;
+            for &index in &geometry.geometry.indices[first..first + range.index_count as usize] {
+                for component in geometry.geometry.vertices[index as usize].position {
                     hasher.update(&component.to_bits().to_le_bytes());
                 }
-                hasher.update(&distance.to_bits().to_le_bytes());
             }
         }
-        let geometry = &self.geometry.geometry;
-        hasher.update(&(geometry.vertices.len() as u64).to_le_bytes());
-        for vertex in &geometry.vertices {
-            for component in vertex.position {
-                hasher.update(&component.to_bits().to_le_bytes());
-            }
-        }
-        hasher.update(&(geometry.indices.len() as u64).to_le_bytes());
-        for index in &geometry.indices {
-            hasher.update(&index.to_le_bytes());
-        }
-        hasher.update(&(self.geometry.face_index_ranges.len() as u64).to_le_bytes());
-        for range in &self.geometry.face_index_ranges {
-            hasher.update(&range.index_offset.to_le_bytes());
-            hasher.update(&range.index_count.to_le_bytes());
-        }
+    }
+
+    /// The posed sides' face indices in stable-id order: the order every
+    /// key over the pose's sides folds them in. Ids are distinct within one
+    /// solid ([`FaceIdAssigner`] numbers equal content apart).
+    pub(crate) fn faces_in_stable_order(&self) -> Vec<usize> {
+        let geometry = &self.geometry;
+        let mut faces: Vec<usize> = (0..geometry.face_index_ranges.len()).collect();
+        faces.sort_unstable_by_key(|&face| geometry.face_id(face));
+        faces
     }
 
     /// Heap bytes the solid's geometry and face bounds hold.
@@ -392,17 +430,6 @@ pub(crate) fn enclosure_inset(probe: Vec3) -> f64 {
     lift + 3.0_f64.sqrt() * magnitude * f64::from(f32::EPSILON)
 }
 
-fn fold_aabb(hasher: &mut blake3::Hasher, bounds: &Aabb) {
-    for component in bounds
-        .min
-        .to_array()
-        .into_iter()
-        .chain(bounds.max.to_array())
-    {
-        hasher.update(&component.to_bits().to_le_bytes());
-    }
-}
-
 /// Each posed side's triangle range, bounds and brush, in face order.
 fn face_bounds(geometry: &GeometryResult) -> Vec<PosedFace> {
     geometry
@@ -495,14 +522,18 @@ fn subtract_brush(polygon: Vec<DVec3>, normal: DVec3, brush: &PosedBrush) -> Vec
 /// Append one posed side's surviving pieces as one face of fans, each wound
 /// so its Newell normal is the side's outward normal: a ray from outside
 /// reads the patch's front. A side every other brush covers has no
-/// triangles, so no patch.
+/// triangles, so no patch. Each piece's corners are emitted at `f32` in
+/// canonical order and fanned from the first. Returns the face's corners as
+/// its stable identity reads them: those emitted corners, pieces in
+/// emission order.
 fn push_side(
     section: &mut GeometrySection,
     ranges: &mut Vec<FaceIndexRange>,
     pieces: &[Vec<DVec3>],
     outward: DVec3,
     texture_index: u32,
-) {
+) -> Vec<[f32; 3]> {
+    let mut identity_corners = Vec::new();
     let index_offset = section.indices.len() as u32;
     let normal = outward.as_vec3().to_array();
     for piece in pieces {
@@ -513,10 +544,19 @@ fn push_side(
         if newell.dot(outward) < 0.0 {
             points.reverse();
         }
+        let narrowed: Vec<[f32; 3]> = points.iter().copied().map(narrow).collect();
+        let start = canonical_rotation(&narrowed);
+        let canonical: Vec<[f32; 3]> = (0..narrowed.len())
+            .map(|k| narrowed[(start + k) % narrowed.len()])
+            .collect();
+        identity_corners.extend_from_slice(&canonical);
+        // Fanned from the canonical first corner, as extraction fans a
+        // static face, so a fan ordinal names the same triangle whatever the
+        // side's corner order.
         let base = section.vertices.len() as u32;
-        for point in &points {
+        for &position in &canonical {
             section.vertices.push(Vertex::new(
-                point.as_vec3().to_array(),
+                position,
                 [0.0, 0.0],
                 normal,
                 [1.0, 0.0, 0.0],
@@ -537,6 +577,7 @@ fn push_side(
         leaf_index: 0,
         texture_index,
     });
+    identity_corners
 }
 
 /// A convex brush bounded by `planes` (outward normal, distance), with the

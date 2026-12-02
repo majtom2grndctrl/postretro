@@ -12,6 +12,7 @@ use super::compare::{RingPolicy, compare_dumps};
 use super::format::{ChartKey, ChartMeta, DumpWriter, Placement, PlaneKind};
 use super::reader::DumpReader;
 use super::{Category, ChartDumpConfig, DumpKind, prepare_dir};
+use crate::cache::StageCache;
 use crate::coloured_bounce_test_fixtures::{Appearance, room_map, without_fluid, write_textures};
 
 // ---- synthetic records ----
@@ -182,7 +183,7 @@ fn comparing_nothing_fails() {
 }
 
 #[test]
-fn dump_flags_require_an_uncached_bake_and_name_one_directory() {
+fn dump_flags_name_one_directory_on_a_cached_or_uncached_bake() {
     let parse = |flags: &[&str]| {
         crate::parse_args_from(
             ["input.map"]
@@ -191,10 +192,13 @@ fn dump_flags_require_an_uncached_bake_and_name_one_directory() {
                 .map(|flag| (*flag).to_owned()),
         )
     };
-    let error = parse(&["--dump-chart-texels", "out"])
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("--no-cache or --release"), "{error}");
+    assert_eq!(
+        parse(&["--dump-chart-texels", "out"]).unwrap().chart_dump,
+        Some(ChartDumpConfig {
+            dir: PathBuf::from("out"),
+            texels: true,
+        })
+    );
     for mode in ["--no-cache", "--release"] {
         let args = parse(&["--dump-chart-hashes", "out", mode]).unwrap();
         assert_eq!(
@@ -223,6 +227,17 @@ fn dump_flags_require_an_uncached_bake_and_name_one_directory() {
 /// Compile the coloured-bounce room (one static light that owns masks, one
 /// animated light) on `workers` workers, dumping to `dump` when given.
 fn bake_room(root: &Path, name: &str, workers: usize, dump: Option<&Path>) -> Vec<u8> {
+    bake_room_cached(root, name, workers, dump, None)
+}
+
+/// [`bake_room`] warm from `cache` when given, else uncached.
+fn bake_room_cached(
+    root: &Path,
+    name: &str,
+    workers: usize,
+    dump: Option<&Path>,
+    cache: Option<&StageCache>,
+) -> Vec<u8> {
     let map = root.join("maps/room.map");
     if !map.exists() {
         write_textures(root);
@@ -241,12 +256,14 @@ fn bake_room(root: &Path, name: &str, workers: usize, dump: Option<&Path>) -> Ve
         path(&output),
         "--baked-root".to_owned(),
         path(&root.join("baked")),
-        "--no-cache".to_owned(),
         "--sh-probe-spacing".to_owned(),
         "4".to_owned(),
         "--lightmap-density".to_owned(),
         "0.125".to_owned(),
     ];
+    if cache.is_none() {
+        argv.push("--no-cache".to_owned());
+    }
     if let Some(dir) = dump {
         argv.extend(["--dump-chart-texels".to_owned(), path(dir)]);
     }
@@ -260,13 +277,17 @@ fn bake_room(root: &Path, name: &str, workers: usize, dump: Option<&Path>) -> Ve
             let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
                 crate::reporter::PlainReporter::new(started, crate::logger::LogSink::default()),
             );
-            crate::pipeline::run(
-                &args,
-                None,
-                started,
-                reporter,
-                Arc::new(crate::governor::Governor::new(workers, false)),
-            )
+            // Tests run reach verify mode, which reads no layer; a cached
+            // bake turns it off so the layers serve, as a warm build's do.
+            crate::pipeline::lightmap_stage::with_reach_verify(cache.is_none(), || {
+                crate::pipeline::run(
+                    &args,
+                    cache.cloned(),
+                    started,
+                    reporter,
+                    Arc::new(crate::governor::Governor::new(workers, false)),
+                )
+            })
             .expect("room compiles");
         });
     std::fs::read(&output).unwrap()
@@ -386,6 +407,48 @@ fn bake_dump_is_deterministic_leaves_the_prl_unchanged_and_catches_a_perturbed_t
         grid.examples[0].1
     );
     assert!(!comparison.failures(RingPolicy::Fail).is_empty());
+}
+
+// A warm build's dump reads the cached per-light layers' composition, not
+// the section memos, and equals the cold build's dump file for file; the
+// warm PRL is the cold one. This is the pre-encode capture a warm-equals-
+// cold check falls back to where whole PRLs differ.
+#[test]
+fn a_warm_build_dumps_the_cold_build_s_charts_from_its_cached_layers() {
+    let root = tempfile::tempdir().unwrap();
+    let (cold_dump, warm_dump) = (root.path().join("dump-cold"), root.path().join("dump-warm"));
+    let cold = bake_room(root.path(), "cold", 2, Some(&cold_dump));
+    let cache = StageCache::new(root.path().join("cache")).unwrap();
+    let filled = bake_room_cached(root.path(), "fill", 2, None, Some(&cache));
+    cache.clear_test_accesses();
+    let warm = bake_room_cached(root.path(), "warm", 2, Some(&warm_dump), Some(&cache));
+    assert!(
+        filled == cold && warm == cold,
+        "a cached build changed the PRL"
+    );
+
+    assert!(
+        cache.test_access("lightmap_layer").read_hits > 0,
+        "the warm dump folds cached layers"
+    );
+    for memo in ["lightmap_section", "shadowmask_atlas"] {
+        assert_eq!(
+            cache.test_access(memo).read_attempts,
+            0,
+            "a dumping build replays no {memo} memo"
+        );
+    }
+    let comparison = compare_dumps(&cold_dump, &warm_dump).unwrap();
+    assert_eq!(
+        comparison.failures(RingPolicy::Fail),
+        Vec::<String>::new(),
+        "{}",
+        comparison.render()
+    );
+    assert!(
+        dump_files(&cold_dump) == dump_files(&warm_dump),
+        "the warm dump's files differ from the cold dump's"
+    );
 }
 
 // ---- the A/B comparison ----

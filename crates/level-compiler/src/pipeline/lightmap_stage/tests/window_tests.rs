@@ -6,7 +6,6 @@
 //! Governing context: `context/lib/build_pipeline.md` §Build Cache and §Progress reporting, controls, and logging.
 
 use super::*;
-use crate::ray_traversal::TRACER_EPOCH;
 use crate::texel_footprint::PENUMBRA_FLOOR_DEFAULT;
 use std::sync::mpsc;
 use std::sync::{Condvar, Mutex};
@@ -17,6 +16,30 @@ const QUIET: Duration = Duration::from_millis(100);
 
 /// Four quads in one bake layer, so each light bakes four governed charts.
 const WINDOW_QUADS: usize = 4;
+
+/// Progress units one (light, chart) pair of the window fixture counts: its
+/// chart's shaft-cull tiles. The fixture's quads are alike, so every pair
+/// counts the same.
+fn window_tiles_per_pair() -> usize {
+    let mut geometry = quads_in_one_cell(WINDOW_QUADS);
+    let prepared = lightmap_bake::prepare_atlas(
+        &mut geometry,
+        &StaticBakedLights::from_lights(&window_lights(1)),
+        config(false).lightmap_density,
+        &[],
+    )
+    .expect("window fixture atlas");
+    let tiles: Vec<usize> = prepared
+        .charts
+        .iter()
+        .map(crate::lightmap_layer::chart_tile_count)
+        .collect();
+    assert!(
+        tiles.iter().all(|&count| count == tiles[0]) && tiles[0] > 0,
+        "{tiles:?}"
+    );
+    tiles[0]
+}
 
 fn window_lights(count: usize) -> Vec<MapLight> {
     (0..count)
@@ -261,6 +284,7 @@ fn lightmap_window_resident_partitions_reach_and_never_exceed_window() {
 fn lightmap_window_throttle_and_pause_admit_one_item_and_keep_bytes() {
     let lights = window_lights(5);
     let baseline = unthrottled(&lights);
+    let tiles_per_pair = window_tiles_per_pair();
 
     let at_one = bake_window(
         &lights,
@@ -321,21 +345,23 @@ fn lightmap_window_throttle_and_pause_admit_one_item_and_keep_bytes() {
         governor.set_permits(1);
         release.open();
 
-        // Admitted items drain, and pause admits nothing new.
+        // Admitted items drain, and pause admits nothing new. Resume
+        // before asserting: a failed assertion while paused would leave the
+        // bake parked and the scope joining it forever.
+        let in_flight = 4 * tiles_per_pair;
         let deadline = std::time::Instant::now() + TIMEOUT;
-        while progress.completed() < 4 && std::time::Instant::now() < deadline {
+        while progress.completed() < in_flight && std::time::Instant::now() < deadline {
             thread::yield_now();
         }
-        assert_eq!(progress.completed(), 4, "in-flight items must finish");
-        assert!(
-            matches!(
-                admitted_rx.recv_timeout(QUIET),
-                Err(mpsc::RecvTimeoutError::Timeout)
-            ),
-            "a paused window admitted a new item"
+        let drained = progress.completed();
+        let quiet = matches!(
+            admitted_rx.recv_timeout(QUIET),
+            Err(mpsc::RecvTimeoutError::Timeout)
         );
-
         governor.set_paused(false);
+        assert_eq!(drained, in_flight, "in-flight items must finish");
+        assert!(quiet, "a paused window admitted a new item");
+
         let bytes = done_rx
             .recv_timeout(TIMEOUT)
             .expect("throttled bake stalled");
@@ -430,7 +456,7 @@ fn cull_bake(
     let static_lights = StaticBakedLights::from_lights(lights);
     let alpha_lights = AlphaLightsNs::from_lights(lights);
     let control = BakeControl::new(Arc::new(Governor::new(4, false)), &progress);
-    let (placements, output) = ThreadPoolBuilder::new()
+    let (chart_tiles, output) = ThreadPoolBuilder::new()
         .num_threads(4)
         .build()
         .expect("cull fixture pool")
@@ -442,7 +468,12 @@ fn cull_bake(
                 &[],
             )
             .expect("cull fixture atlas");
-            let placements = prepared.placements.len();
+            let chart_tiles: usize = prepared
+                .charts
+                .iter()
+                .take(prepared.placements.len())
+                .map(crate::lightmap_layer::chart_tile_count)
+                .sum();
             let output = bake_fused_windowed(
                 &args,
                 cache,
@@ -462,10 +493,11 @@ fn cull_bake(
                 &window,
             )
             .expect("cull fixture bake");
-            (placements, output)
+            (chart_tiles, output)
         });
+    // One unit per shaft-cull tile of each (light, chart) pair.
     let published = progress.total().expect("lightmap total is published");
-    assert_eq!(published, placements * lights.len());
+    assert_eq!(published, chart_tiles * lights.len());
     assert_eq!(progress.completed(), published);
     let mut baked = baked.lock().unwrap().clone();
     baked.sort_unstable();
@@ -525,20 +557,16 @@ fn cull_bake_matches_unculled(
     let mut lit_texels = vec![0; lights.len()];
     for (index, light) in lights.iter().enumerate() {
         for layer in 0..prepared.layer_count {
-            let key = CacheKey::new(
-                "lightmap_layer",
-                lightmap_layer::LAYER_FORMAT_VERSION,
-                &lightmap_layer::layer_input_hash(
-                    light,
-                    &shared,
-                    &primitives,
-                    &geometry,
-                    config.lightmap_density,
-                    args.soft_shadow_samples,
-                    config.penumbra_floor,
-                    TRACER_EPOCH,
-                    layer,
-                ),
+            let stored = lightmap_layer::test_stored_layer(
+                &cache,
+                light,
+                &shared,
+                &primitives,
+                &geometry,
+                config.lightmap_density,
+                args.soft_shadow_samples,
+                config.penumbra_floor,
+                layer,
             );
             let unculled = lightmap_layer::bake_light_layer_controlled(
                 light,
@@ -554,8 +582,8 @@ fn cull_bake_matches_unculled(
             );
             lit_texels[index] += unculled.texels.len();
             assert_eq!(
-                cache.get(&key),
-                Some(unculled.to_bytes()),
+                stored,
+                Some(unculled),
                 "light {index} layer {layer}: culled partition differs from the unculled bake"
             );
         }
@@ -1368,29 +1396,24 @@ fn lightmap_window_paused_warm_hits_advance_no_progress_until_resume() {
         {
             thread::yield_now();
         }
-        assert_eq!(
-            cache.test_access("lightmap_section").read_attempts,
-            1,
-            "the bake never reached the section memo"
-        );
-        assert!(governor.is_paused(), "the pause lands before the window");
+        // Read everything while paused, then resume before asserting: a
+        // failed assertion while paused would leave the bake parked and the
+        // scope joining it forever.
+        let section_reads = cache.test_access("lightmap_section").read_attempts;
+        let still_paused = governor.is_paused();
         let while_paused = done_rx.recv_timeout(QUIET);
+        let paused_progress = progress.completed();
+        let paused_gets = gets.load(Ordering::SeqCst);
+        governor.set_paused(false);
+        assert_eq!(section_reads, 1, "the bake never reached the section memo");
+        assert!(still_paused, "the pause lands before the window");
         assert!(
             matches!(while_paused, Err(mpsc::RecvTimeoutError::Timeout)),
             "a paused bake finished"
         );
-        assert_eq!(
-            progress.completed(),
-            0,
-            "paused cache hits advanced progress"
-        );
-        assert_eq!(
-            gets.load(Ordering::SeqCst),
-            0,
-            "a paused window read a partition"
-        );
+        assert_eq!(paused_progress, 0, "paused cache hits advanced progress");
+        assert_eq!(paused_gets, 0, "a paused window read a partition");
 
-        governor.set_paused(false);
         let bytes = done_rx.recv_timeout(TIMEOUT).expect("resumed bake stalled");
         assert_eq!(bytes, baseline, "resumed bytes");
     });

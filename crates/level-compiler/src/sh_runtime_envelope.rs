@@ -24,11 +24,12 @@ use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
 use crate::delta_sections::{
     EmittedDeltaSectionRef, PostBakeDeltaSections, compact_direct_valid_probes,
 };
+use crate::governor::Governor;
 use crate::sh_analyze::{
     AnalyzeInputs, DeltaView, MagnitudeStats, build_brick_tiles, classifier_darkness_floor,
     tile_magnitude,
 };
-use crate::sh_coarsen::{CoarsenParams, DeltaSectionsRef};
+use crate::sh_coarsen::{BRICK_BAND, CoarsenParams, DeltaSectionsRef};
 
 const AF: usize = AFFINITY_FACTOR as usize;
 
@@ -75,6 +76,7 @@ pub(crate) fn apply_runtime_safe_envelope(
     sections: &mut PostBakeDeltaSections,
     mutable: &ScriptMutableDescriptorSlots,
     params: &CoarsenParams,
+    governor: &Governor,
 ) -> anyhow::Result<RuntimeEnvelopeReport> {
     let valid_masks = base_valid_probe_masks(base)?;
     let indirect_mutable_cost = sections.indirect.as_ref().map_or_else(
@@ -92,7 +94,7 @@ pub(crate) fn apply_runtime_safe_envelope(
         |section| mutable_animated_direct_cost(section, &valid_masks),
     );
 
-    let magnitudes = dense_reference_magnitudes(base, base_direct, sections.refs())?;
+    let magnitudes = dense_reference_magnitudes(base, base_direct, sections.refs(), governor)?;
     let participating_magnitudes: Vec<f32> = magnitudes
         .iter()
         .zip(&valid_masks)
@@ -124,7 +126,7 @@ pub(crate) fn apply_runtime_safe_envelope(
 
     let original_levels = direct.cell_levels.clone();
     let before_bytes = payload_bytes_for_levels(direct, &valid_masks, &original_levels);
-    let before = score_dense_levels(direct, &valid_masks, &original_levels)?;
+    let before = score_dense_levels(direct, &valid_masks, &original_levels, governor)?;
     let failures_before = before
         .iter()
         .enumerate()
@@ -136,7 +138,7 @@ pub(crate) fn apply_runtime_safe_envelope(
     let mut selected_restore = vec![false; direct.cell_levels.len()];
     let mut smoothing_refined = vec![false; direct.cell_levels.len()];
     loop {
-        let scores = score_dense_levels(direct, &valid_masks, &direct.cell_levels)?;
+        let scores = score_dense_levels(direct, &valid_masks, &direct.cell_levels, governor)?;
         let mut changed = false;
         for cell in 0..direct.cell_levels.len() {
             if valid_masks[cell] == 0
@@ -164,7 +166,7 @@ pub(crate) fn apply_runtime_safe_envelope(
     }
 
     let final_compacted = compact_direct_valid_probes(direct, base)?;
-    let final_scores = score_emitted(direct, &final_compacted)?;
+    let final_scores = score_emitted(direct, &final_compacted, governor)?;
     let failures_after = final_scores
         .iter()
         .enumerate()
@@ -303,6 +305,7 @@ fn dense_reference_magnitudes(
     base: &OctahedralShVolumeSection,
     base_direct: Option<&DirectShVolumeSection>,
     deltas: DeltaSectionsRef<'_>,
+    governor: &Governor,
 ) -> anyhow::Result<Vec<MagnitudeStats>> {
     let dims = base.grid_dimensions;
     let (nx, ny, nz) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
@@ -363,34 +366,29 @@ fn dense_reference_magnitudes(
             rank += 1;
         }
     }
-    let mut output = Vec::with_capacity(ax * ay * az);
-    for cz in 0..az {
-        for cy in 0..ay {
-            for cx in 0..ax {
-                let cell = cx + cy * ax + cz * ax * ay;
-                let tiles = build_brick_tiles(
-                    &inputs,
-                    base,
-                    tile_dim,
-                    interior,
-                    border,
-                    &valid_rank,
-                    dims,
-                    cell,
-                    cx,
-                    cy,
-                    cz,
-                    ax,
-                    ay,
-                    &indirect,
-                    &direct,
-                    &animated,
-                );
-                output.push(tile_magnitude(&tiles.composed, texels));
-            }
-        }
-    }
-    Ok(output)
+    // Bricks compose independently, in parallel, returned in brick order.
+    Ok(governor.ordered_map(0..ax * ay * az, BRICK_BAND, |cell| {
+        let (cx, cy, cz) = (cell % ax, (cell / ax) % ay, cell / (ax * ay));
+        let tiles = build_brick_tiles(
+            &inputs,
+            base,
+            tile_dim,
+            interior,
+            border,
+            &valid_rank,
+            dims,
+            cell,
+            cx,
+            cy,
+            cz,
+            ax,
+            ay,
+            &indirect,
+            &direct,
+            &animated,
+        );
+        tile_magnitude(&tiles.composed, texels)
+    }))
 }
 
 fn base_valid_probe_masks(base: &OctahedralShVolumeSection) -> anyhow::Result<Vec<u64>> {

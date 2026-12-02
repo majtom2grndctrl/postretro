@@ -187,6 +187,44 @@ fn material_stage_stats_match_reused_sidecars_and_preserve_sidecar_bytes() {
     }
 }
 
+// Progress counts one unit per name: a cold bake bakes each sourced name
+// fresh, a name with no source is proven to need no work, and a warm bake
+// serves every sourced name from its stored sidecar.
+#[test]
+fn material_stage_counts_each_texture_cached_when_its_sidecar_serves_it() {
+    let fixture = Fixture::new();
+    fixture.png("stone/a", 4, 4, |_, _| [200, 100, 50, 255]);
+    fixture.png("stone/b", 4, 4, |_, _| [20, 100, 150, 255]);
+    let names = ["stone/a", "stone/b", "stone/absent"].map(str::to_owned);
+    let units = |fixture: &Fixture| {
+        bake_materials_into(
+            &names,
+            &fixture.textures,
+            &fixture.cache,
+            &mut StageTextureBytes::new(),
+            true,
+        )
+        .unwrap()
+        .units
+    };
+    assert_eq!(
+        units(&fixture),
+        TextureUnits {
+            served: 1,
+            baked: 2
+        },
+        "cold"
+    );
+    assert_eq!(
+        units(&fixture),
+        TextureUnits {
+            served: 3,
+            baked: 0
+        },
+        "warm"
+    );
+}
+
 // Aliases resolve one source bundle, and the glow test reads that bundle's
 // `_e` slot, never the name: every alias, backslashed or not, takes one mean.
 #[test]

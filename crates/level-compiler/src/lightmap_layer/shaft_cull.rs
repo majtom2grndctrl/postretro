@@ -258,24 +258,16 @@ impl<'a> ShaftCull<'a> {
     /// within the query growth of the hull's box is separated from the hull
     /// by its own margin. `false` costs only speed.
     pub(crate) fn tile_clear(&self, tile_x: i32, tile_y: i32) -> bool {
-        if !self.contained {
-            return false;
-        }
-        let hull = self.tile_hull(tile_x, tile_y);
-        let bounds = HullBounds::new(hull);
-        let Some(growth) = self.scene.query_growth(&bounds) else {
+        let Some(TileQuery {
+            hull,
+            bounds,
+            lo,
+            hi,
+            query,
+        }) = self.query_of(tile_x, tile_y)
+        else {
             return false;
         };
-        let (lo, hi) = (bounds.lo - growth, bounds.hi + growth);
-        if !(lo.is_finite() && hi.is_finite()) {
-            return false;
-        }
-        // Rounded outward, so the box query cannot miss a triangle whose box
-        // the `f64` box reaches.
-        let query = Aabb::with_bounds(
-            Point3::new(f32_below(lo.x), f32_below(lo.y), f32_below(lo.z)),
-            Point3::new(f32_above(hi.x), f32_above(hi.y), f32_above(hi.z)),
-        );
         // The emitter plane exempts its own triangles only when the whole
         // slab lies at least a target's lift in front of it.
         let lift = target_lift_meters();
@@ -328,6 +320,40 @@ impl<'a> ShaftCull<'a> {
             }
         }
         true
+    }
+
+    /// The box query tile `(tile_x, tile_y)`'s test runs: every triangle
+    /// whose box meets it is a candidate the verdict reads, and no other
+    /// triangle can move the verdict. `None` when the tile tests blocked
+    /// without a query (an uncontained frame, or no finite growth).
+    pub(crate) fn tile_query(&self, tile_x: i32, tile_y: i32) -> Option<Aabb<f32, 3>> {
+        self.query_of(tile_x, tile_y).map(|tile| tile.query)
+    }
+
+    fn query_of(&self, tile_x: i32, tile_y: i32) -> Option<TileQuery> {
+        if !self.contained {
+            return None;
+        }
+        let hull = self.tile_hull(tile_x, tile_y);
+        let bounds = HullBounds::new(hull);
+        let growth = self.scene.query_growth(&bounds)?;
+        let (lo, hi) = (bounds.lo - growth, bounds.hi + growth);
+        if !(lo.is_finite() && hi.is_finite()) {
+            return None;
+        }
+        // Rounded outward, so the box query cannot miss a triangle whose box
+        // the `f64` box reaches.
+        let query = Aabb::with_bounds(
+            Point3::new(f32_below(lo.x), f32_below(lo.y), f32_below(lo.z)),
+            Point3::new(f32_above(hi.x), f32_above(hi.y), f32_above(hi.z)),
+        );
+        Some(TileQuery {
+            hull,
+            bounds,
+            lo,
+            hi,
+            query,
+        })
     }
 
     /// The hull of tile `(tile_x, tile_y)`: its first and last texel centres
@@ -437,6 +463,16 @@ impl<'a> ShaftCull<'a> {
         self.scene
             .query_growth(&HullBounds::new(self.tile_hull(tile.0, tile.1)))
     }
+}
+
+/// One tile's hull, its bounds, the `f64` query box and that box rounded
+/// outward to `f32`.
+struct TileQuery {
+    hull: Hull,
+    bounds: HullBounds,
+    lo: DVec3,
+    hi: DVec3,
+    query: Aabb<f32, 3>,
 }
 
 /// Axes [`ShaftCull::hull_axes`] builds per tile: the receiver normal, then

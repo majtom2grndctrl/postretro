@@ -65,7 +65,7 @@ impl Scene {
             &[&light.baked],
             &[light.seed_axis],
             &[light.early_out],
-            probe as u64,
+            self.layout.probe_seed(probe),
             None,
         )
     }

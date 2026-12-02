@@ -26,7 +26,8 @@ mod tests;
 
 pub(crate) use animated::{AnimatedScene, gate_animated};
 pub(crate) use cache::{
-    ANIMATED_MEMO, GateMemo, PROBE_MEMO, TEXEL_MEMO, fold_gate_light, gate_key_hasher,
+    ANIMATED_MEMO, GateMemo, PROBE_MEMO, TEXEL_MEMO, fold_gate_light, fold_pose_brushes,
+    gate_key_hasher,
 };
 #[cfg(test)]
 pub(crate) use layer_bands::poses_in_band;
@@ -38,7 +39,7 @@ pub(crate) use placement::{KnotCounts, MAX_POSES};
 #[cfg(test)]
 pub(crate) use pose::Terminus;
 pub(crate) use pose::{AnalysedMover, MoverPoses, Pose};
-pub(crate) use probes::{ProbeScene, gate_probes};
+pub(crate) use probes::{ProbeScene, gate_probes, reached_probes};
 pub(crate) use report::{log_mid_pose_only, log_rows, log_side_counts};
 pub(crate) use rows::MoverTexels;
 pub(crate) use segment::{BOX_SLACK_M, boxes_may_touch, segment_may_touch_box, sphere_touches_box};

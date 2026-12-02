@@ -257,6 +257,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "set",
     "update",
     "when",
+    "updateState",
     "assist",
 ];
 
@@ -265,9 +266,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
 /// rest are system-reaction body constructors that pair with `defineReaction` to
 /// emit `playSound` / `rumble` / `flashScreen` / `vignette` / `screenShake`,
 /// the UI-stack (`showDialog` /
-/// `openMenu` / `closeDialog`) primitives, the `updateState` slot write (Goal F),
-/// live directional faction-sentiment writes (`setSentiment` /
-/// `adjustSentiment`),
+/// `openMenu` / `closeDialog`) primitives, live directional
+/// faction-sentiment writes (`setSentiment` / `adjustSentiment`),
 /// the text-entry helpers (`openTextEntry` wraps `showDialog` for the engine
 /// keyboard; `KEYBOARD_TREE` is its registry name constant), reserved button
 /// actions (`CLOSE_DIALOG_ACTION`, `EXIT_TO_DESKTOP_ACTION`,
@@ -310,7 +310,6 @@ pub(super) const UI_REACTIONS_FIELDS: &[&str] = &[
     "checkpoint",
     "setSentiment",
     "adjustSentiment",
-    "updateState",
     "appendText",
     "backspaceText",
     "clearText",
@@ -446,7 +445,6 @@ pub const POSTRETRO_UI_MODULE_EXPORTS: &[&str] = &[
     "checkpoint",
     "setSentiment",
     "adjustSentiment",
-    "updateState",
     "appendText",
     "backspaceText",
     "clearText",
@@ -497,6 +495,7 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "set",
     "update",
     "when",
+    "updateState",
     "assist",
     "brain",
     "candidate",
@@ -688,9 +687,10 @@ pub fn evaluate_prelude(
 
     // Step 6b: evaluate `ui/reactions.luau` for the `postretro/ui` virtual
     // module. Do not lift its fields to globals: the UI SDK exposes no
-    // author-visible Luau UI bare globals. `updateState` captures the
-    // expression-ref bridge to lower fluent values, so the bridge is hidden
-    // only afterwards.
+    // author-visible Luau UI bare globals. `onStateCrossing` captures the
+    // expression-ref bridge to lower fluent predicates, so the bridge is
+    // hidden only afterwards. (`data_script.luau`, evaluated above, captures it
+    // for `updateState` and the impact builders.)
     let ui_reactions_sdk: Table = lua
         .load(UI_REACTIONS_LUAU_SRC)
         .set_name("postretro/sdk/ui/reactions.luau")

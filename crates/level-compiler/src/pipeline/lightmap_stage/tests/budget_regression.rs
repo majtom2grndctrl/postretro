@@ -12,43 +12,51 @@ use super::*;
 // every plane stored, and again for `SMB9`'s per-block mask layout with every
 // id 22 digest, owner table and drop report unchanged; the mask copy's byte
 // identity is pinned by `assert_masks_are_translations` and the chart-dump
-// comparator.
+// comparator. Every id 22 digest, and the id 42 digest of each row whose
+// shadow mask has an owner, follow canonical corner order: a chart's frame
+// (origin, u-axis) no longer starts at the parser's first corner, and the
+// chart texel seed folds the frame. The rows with no mask owner keep their
+// id 42. The id 22 and id 42 digests of gate-heavily-lit, soft_shadow_test
+// and test_animated_weight_maps_mixed, and area-light-panel's id 22, follow
+// the BSP splitter breaking score ties on the canonical plane, never brush or
+// side order, which moved these fixtures' splits and the faces and charts cut
+// from them.
 fn expected_sections(name: &str) -> (&'static str, &'static str) {
     match name {
         "gate-heavily-lit" => (
-            "9e5b6e23b38dcfa82468762518706e2a80976f759e9357d42869c5cf5c30a644",
-            "9f79911a555d0943fda8f4767203a74261c43ce8e5822a18ca9b84ae6ac73469",
+            "7d392ee89df879d66545d001af5d67e2b354b7e8db7ca63cba71f908c00262fe",
+            "5dd8bcfea1f373a55c28907137a717407db05d058114542f72ba5506accad82a",
         ),
         "soft_shadow_test" => (
-            "045753ebd02fff2c71287156b9549275888fcdae4e7074358868225b01724acb",
-            "16a5df65d37aae78af50c63414154bbf72c78de67c7b40d9c6c1992728ae72a0",
+            "861c4ebac2caf090a6d4154586e7463a6e79b037d2b7d15002926b68c911d99a",
+            "a3c1c9764a5e07d6613a0598838dc4388bfcc1e53b7c7504ad553d41dba75764",
         ),
         "test_animated_weight_maps_cap" => (
-            "fe87dcb8396cfeee8452cce791c76eb38bec190c3741746950c7fb629c8a114d",
+            "5419d7fa998d7497a99a3f49f7ec248a47b6b5eb1e417e2240298b3b1b71def0",
             "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
         ),
         "test_animated_weight_maps_mixed" => (
-            "97c932ecf437223b7a636298e9b98f9e6c3c9fa16184fe8cc0faa51c81b884ed",
-            "c18b17ee0158e3285d000be3e2746f23402eb0d9f51992e402d6ab6d41e92ca0",
+            "2c7d2e14338bd6cda905cbf2b3511787f9cc169a0b26a76d7ec767c0d95f67c7",
+            "3e667fcc41852d9fd3c7edd91a915a16cb2e5a4149b0b69507e64119a675accb",
         ),
         "test_animated_weight_maps_occluded" => (
-            "fe87dcb8396cfeee8452cce791c76eb38bec190c3741746950c7fb629c8a114d",
+            "5419d7fa998d7497a99a3f49f7ec248a47b6b5eb1e417e2240298b3b1b71def0",
             "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
         ),
         "test_animated_weight_maps_single" => (
-            "fe87dcb8396cfeee8452cce791c76eb38bec190c3741746950c7fb629c8a114d",
+            "5419d7fa998d7497a99a3f49f7ec248a47b6b5eb1e417e2240298b3b1b71def0",
             "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
         ),
         // Captured cold on the area-lights branch when the fixture joined
         // `GATE_FIXTURES`. An area light owns no shadowmask channel, so its
         // id 42 matches the animated fixtures', which have no owner either.
         "area-light-panel" => (
-            "1bb40221e4b08a979107ff622724382bb004e83eae947d7b98cd0c97b0d93633",
+            "ca1efba7f7f977ae9e0f78c65cf1fd961b5a38c9a767fe5034b77821427cf967",
             "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
         ),
         "four-layer-cut" => (
-            "a6faca302b8c39846d56eddc3924eadbc5fc082b55fbddb976ddd25d9c510b12",
-            "ec9dc8314d83445d9d2426b5476a72061c4b4da0f57887d214642da0cb4dadb1",
+            "09d3e88b985b9a257cec080ae59d38e6ba2271bb5db3e1554342f9a8583a5fc3",
+            "cd7e1c7fb0ae072a87368b4bb30a8b17897157cf9a844cb92dddd6fe3a6153c6",
         ),
         _ => panic!("missing pre-change section baseline: {name}"),
     }
@@ -61,7 +69,7 @@ fn digest(bytes: &[u8]) -> String {
 fn entries(dir: &std::path::Path) -> Vec<Vec<u8>> {
     std::fs::read_dir(dir)
         .unwrap()
-        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .filter_map(|entry| crate::cache::decode_entry_file_for_test(&entry.unwrap().path()))
         .collect()
 }
 
@@ -77,6 +85,14 @@ fn assert_cache_contains(dir: &std::path::Path, section: &[u8]) {
 #[ignore = "cold gate-fixture baseline; run explicitly"]
 fn layer_budget_sections_match_pre_change_cold_and_warm() {
     use crate::fixture_pipeline::{GATE_FIXTURES, load_fixture};
+    // Every pin is checked before the test fails, so one run names each
+    // moved row.
+    let mut moved: Vec<String> = Vec::new();
+    let mut check = |what: String, actual: String, expected: &str| {
+        if actual != expected {
+            moved.push(format!("{what}: {actual} (pinned {expected})"));
+        }
+    };
     for &name in GATE_FIXTURES {
         let fx = load_fixture(name);
         let dir = fresh_cache_dir(name);
@@ -107,8 +123,8 @@ fn layer_budget_sections_match_pre_change_cold_and_warm() {
             .as_ref()
             .map_or_else(Vec::new, ShadowmaskAtlasSection::to_bytes);
         let expected = expected_sections(name);
-        assert_eq!(digest(&id22), expected.0, "{name}: cold id 22");
-        assert_eq!(digest(&id42), expected.1, "{name}: cold id 42");
+        check(format!("{name}: cold id 22"), digest(&id22), expected.0);
+        check(format!("{name}: cold id 42"), digest(&id42), expected.1);
         println!(
             "BASELINE {name} layers={} id22={} id42={}",
             cold.lightmap.layer_count,
@@ -179,13 +195,13 @@ fn layer_budget_sections_match_pre_change_cold_and_warm() {
     let id22 = out.lightmap.section.to_bytes();
     let section = out.shadowmask.unwrap();
     let id42 = section.to_bytes();
-    // The cache's PRC2 header is 44 bytes, followed by the report prefix.
+    // The decoded memo payload is the report prefix, then the section.
     let memo = entries(&dir)
         .into_iter()
         .find(|entry| entry.ends_with(&id42))
         .unwrap();
     let prefix_len = memo.len() - id42.len() - 1;
-    let report = &memo[44..prefix_len];
+    let report = &memo[..prefix_len];
     println!(
         "BASELINE four-layer-cut layers=4 id22={} id42={} owners={:?} report={:?} report_digest={}",
         digest(&id22),
@@ -195,8 +211,16 @@ fn layer_budget_sections_match_pre_change_cold_and_warm() {
         digest(report)
     );
     let expected = expected_sections("four-layer-cut");
-    assert_eq!(digest(&id22), expected.0, "four-layer cut: cold id 22");
-    assert_eq!(digest(&id42), expected.1, "four-layer cut: cold id 42");
+    check(
+        "four-layer cut: cold id 22".to_owned(),
+        digest(&id22),
+        expected.0,
+    );
+    check(
+        "four-layer cut: cold id 42".to_owned(),
+        digest(&id42),
+        expected.1,
+    );
     assert_eq!(section.owners, vec![[0, 1, 2, 3]; 4]);
     assert_eq!(
         report,
@@ -208,4 +232,9 @@ fn layer_budget_sections_match_pre_change_cold_and_warm() {
     assert_cache_contains(&dir, &id22);
     drop(cache);
     std::fs::remove_dir_all(dir).unwrap();
+    assert!(
+        moved.is_empty(),
+        "pinned sections moved:\n{}",
+        moved.join("\n")
+    );
 }

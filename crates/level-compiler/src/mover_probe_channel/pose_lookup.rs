@@ -5,9 +5,9 @@
 
 use super::bake::{MoverBounceJob, MoverBounceRequest, MoverSlot, PoseSlot};
 use super::pose_memo::{PoseKind, PoseMemo};
-use crate::sh_bake::ProbeGridLayout;
+use crate::geometry::GeometryResult;
 use crate::surface_materials::stats::BounceMaterials;
-use crate::surface_radiance::PatchSet;
+use crate::surface_radiance::{PatchIdentity, PatchSet, patch_identity};
 
 /// How one mover's poses resolved, for the Build Summary: per pose, in
 /// path order, the posed bounces its state holds, served from the memo or
@@ -43,30 +43,23 @@ pub(crate) struct PoseLookup<'r, 'c> {
 
 impl<'r, 'c> PoseLookup<'r, 'c> {
     /// Key every pose of every job of `request` under `memo`, a mid pose
-    /// over its domain's probes in `layout` and static patches in
-    /// `patches`. With `read`, read each pose: first its entry at the job's
-    /// `high_bounces`, so the cache serves the best fidelity it holds, then,
-    /// where the build bakes fewer, its entry at the job's `bounces`. A
-    /// `high` build reads only `high`. Each read decodes, so a corrupt
-    /// entry is a miss here, and drops: the lookup keeps only which poses
-    /// hit and at what count, and every mover reads its hits again at its
-    /// slot ([`super::bake_mover_bounce`]), so no raw or reduced state is
-    /// held across movers. The stage cache cannot tell an entry is whole
-    /// without reading it. Without `read` (an id-34 volume miss: id 34
-    /// itself is baking, so no state to reduce against exists yet), no pose
-    /// entry is read and every pose bakes at the job's `bounces`. Poses are
-    /// written inside the mover bake, before the volume entry, so poses
-    /// under this key may exist: a build killed or failed after writing
-    /// them, or a volume entry evicted alone. Re-baking them costs time
-    /// only; the bytes are the same. Logs one `[cache]` line and one line
-    /// per mover.
+    /// over its domain's probes and its static patches in `patches`, each
+    /// patch by its identity in `geometry`. Read each pose: first its entry
+    /// at the job's `high_bounces`, so the cache serves the best fidelity it
+    /// holds, then, where the build bakes fewer, its entry at the job's
+    /// `bounces`. A `high` build reads only `high`. Each read decodes, so a
+    /// corrupt entry is a miss here, and drops: the lookup keeps only which
+    /// poses hit and at what count, and every mover reads its hits again at
+    /// its slot ([`super::bake_mover_bounce`]), after id 34 is whole, so no
+    /// raw or reduced state is held across movers. The stage cache cannot
+    /// tell an entry is whole without reading it. Logs one `[cache]` line
+    /// and one line per mover.
     pub(crate) fn new(
         request: &'r MoverBounceRequest,
         memo: Option<PoseMemo<'c>>,
         materials: Option<&BounceMaterials>,
-        layout: &ProbeGridLayout,
+        geometry: &GeometryResult,
         patches: &PatchSet,
-        read: bool,
     ) -> Self {
         let memo = memo.filter(|_| !request.keep_poses);
         let mut lookup = Self {
@@ -100,7 +93,7 @@ impl<'r, 'c> PoseLookup<'r, 'c> {
             };
             let count = job.scenes.len();
             let domain_patches = if job.has_mid_poses() {
-                job.domain.static_patches(patches)
+                domain_patch_identities(&job.domain.static_patches(patches), patches, geometry)
             } else {
                 Vec::new()
             };
@@ -111,24 +104,16 @@ impl<'r, 'c> PoseLookup<'r, 'c> {
                 // Read whole and dropped: the slot reads it again.
                 let read_at = |bounces: u32| {
                     let key = memo.key(job, pose, bounces, materials, &domain_patches);
-                    let held = memo.get(&key, kind, layout, &job.domain_probes).is_some();
+                    let held = memo.get(&key, kind, &job.domain_probes).is_some();
                     (key, bounces, held)
                 };
                 // Best fidelity first: a `low` build serves a cached `high`
                 // pose before its own count, and bakes at its own on a miss.
-                let (key, bounces, held) = if read {
-                    let high = read_at(job.high_bounces);
-                    if high.2 || job.bounces == job.high_bounces {
-                        high
-                    } else {
-                        read_at(job.bounces)
-                    }
+                let high = read_at(job.high_bounces);
+                let (key, bounces, held) = if high.2 || job.bounces == job.high_bounces {
+                    high
                 } else {
-                    (
-                        memo.key(job, pose, job.bounces, materials, &domain_patches),
-                        job.bounces,
-                        false,
-                    )
+                    read_at(job.bounces)
                 };
                 slots.push(PoseSlot {
                     key: Some(key),
@@ -207,6 +192,22 @@ impl<'r, 'c> PoseLookup<'r, 'c> {
             .map(|(job, poses)| units(job, poses))
             .sum()
     }
+}
+
+/// The identities of `domain`'s static patches (indices into `patches`),
+/// sorted: what a mid pose's key folds, kept by any renumbering.
+fn domain_patch_identities(
+    domain: &[u32],
+    patches: &PatchSet,
+    geometry: &GeometryResult,
+) -> Vec<PatchIdentity> {
+    let all = patches.patches();
+    let mut identities: Vec<PatchIdentity> = domain
+        .iter()
+        .map(|&patch| patch_identity(geometry, &all[patch as usize]))
+        .collect();
+    identities.sort_unstable();
+    identities
 }
 
 /// One line per mover: `hit` when every pose hit, else the poses that

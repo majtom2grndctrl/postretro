@@ -292,7 +292,7 @@ fn a_bare_stem_alias_packs_its_bundles_materials_toml_strength() {
     );
     let logs = LogCapture::start();
     let mut stage = bake_world_materials_at(&names, &textures, &prm_root, toml, 1.0).unwrap();
-    let emissive = bake_remaining_textures(
+    let (emissive, _) = bake_remaining_textures(
         &root.path().join("maps/bar.map"),
         &names,
         &[],

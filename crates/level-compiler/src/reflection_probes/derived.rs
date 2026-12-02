@@ -13,6 +13,7 @@ use super::placement::{
     CAPTURE_LIFT_M, PlacedProbe, PlacementScene, ReflectorFace, ReflectorSource,
     WORLD_SOURCE_ENTITY, plane_heights, plane_of,
 };
+use super::placement_log::placement_warn;
 
 /// Two faces' fitted boxes match when each of their six bounds agrees within
 /// this distance. A face's box is its room's shell, which the per-azimuth
@@ -159,12 +160,14 @@ fn group_probe(
         Ok(point) => point,
         Err((point, fault)) => {
             match members[0].world_face() {
-                None => log::warn!(
+                None => placement_warn!(
+                    scene.log,
                     "[ReflectionProbes] derived probe of fluid entity {source_entity}: capture \
                      point {:?} is {fault}; dropped, its faces reflect nothing",
                     point.to_array(),
                 ),
-                Some(face) => log::warn!(
+                Some(face) => placement_warn!(
+                    scene.log,
                     "[ReflectionProbes] derived probe of glossy world face {face} and {} more: \
                      capture point {:?} is {fault}; dropped, its faces reflect nothing",
                     members.len() - 1,
@@ -192,7 +195,7 @@ fn group_probe(
         Some(face) => format!("derived probe of glossy world face {face}"),
         None => format!("derived probe of fluid entity {source_entity}"),
     };
-    served(probe, &members, &label)
+    served(probe, &members, &label, scene.log)
 }
 
 /// Connected components of the box-match relation (every bound within

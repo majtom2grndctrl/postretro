@@ -12,7 +12,8 @@ use super::section_units::SectionUnits;
 use super::shadow_prism::ShadowPrism;
 use super::{
     IMBALANCE_PENALTY, REGION_CLASSIFICATION_EPSILON, SPLIT_PENALTY, SplitTier, build_recursive,
-    build_tree, count_partition, leaf_bounds, planes_equivalent, split_region,
+    build_tree, canonical_plane, count_partition, leaf_bounds, plane_order, planes_equivalent,
+    split_region,
 };
 use crate::map_data::BrushVolume;
 use crate::partition::door_recognition::DoorSplitter;
@@ -481,14 +482,12 @@ fn best_plane_exp(
     space: Option<&crate::partition::occluder_classify::OpenSpace<'_>>,
 ) -> Option<(DVec3, f64)> {
     // Coplanar members share planes; score each plane once. The first of a
-    // run of equivalent planes in exact order stands for it.
-    planes.sort_by(|a, b| {
-        a.0.x
-            .total_cmp(&b.0.x)
-            .then(a.0.y.total_cmp(&b.0.y))
-            .then(a.0.z.total_cmp(&b.0.z))
-            .then(a.1.total_cmp(&b.1))
-    });
+    // run of equivalent planes in exact order stands for it, and score ties
+    // keep the first in that order, so brush and side order pick nothing.
+    for plane in &mut planes {
+        *plane = canonical_plane(*plane);
+    }
+    planes.sort_by(|&a, &b| plane_order(a, b));
     planes.dedup_by(|later, earlier| planes_equivalent(*later, *earlier));
 
     // (plane, spanning and balance score, cross-section area), gathered

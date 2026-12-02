@@ -17,10 +17,10 @@ use crate::ray_traversal::TRACER_TOLERANCE_METERS;
 
 /// R6's ray: across the block's front 1.1 mm over the platform, 0.3 mm
 /// inside the block's bottom edge, descending 0.008 map z per map x.
-const R6_RAY: (f64, f64) = (0.0011, 0.008);
+pub(super) const R6_RAY: (f64, f64) = (0.0011, 0.008);
 
 /// How far N's top stands over the platform, in metres.
-const N_TOP_M: f64 = 0.0005;
+pub(super) const N_TOP_M: f64 = 0.0005;
 
 /// The map x where the ray of [`over_the_platform`]`(over, slope)` lies
 /// `above` metres over the platform's top.
@@ -230,7 +230,14 @@ fn kept_depth_carried_from_one_hull_bounds_the_re_trace_past_a_later_hull() {
         let RayOutcome::Hit(front) = unmasked else {
             panic!("the block's front faces the ray, not {unmasked:?}");
         };
-        assert_eq!(room.face_brush(front.face), Some(block), "{front:?}");
+        // The block's front and N1's are coplanar, and the ray meets their
+        // shared edge within τ: either reads, by the probe tracer's
+        // triangle-order tie. Both are excluded below.
+        assert!(
+            [Some(block), Some(first)].contains(&room.face_brush(front.face)),
+            "{front:?}"
+        );
+        assert!((front.distance - 1.0).abs() < 1e-3, "{front:?}");
         let filter = exclusion(scene, &probe, &[block, first, second]);
         let slot = |brush: u32| filter.excluded().binary_search(&brush).unwrap();
         let (kept_of_block, excluded_of_block) = filter.contacts_of(slot(block));

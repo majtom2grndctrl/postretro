@@ -1,7 +1,10 @@
 // One animated face's light-independent setup, and one light's weight-map texels and texel-step scan on it.
 // See: context/lib/build_pipeline.md §Compiler pipeline (step 12)
 
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+
+use glam::Vec3;
 
 use postretro_level_format::animated_light_chunks::AnimatedLightChunk;
 use postretro_level_format::animated_light_weight_maps::{
@@ -84,15 +87,48 @@ impl ChunkLayout<'_> {
 /// in the order it was given them, the lights they list that bake here, and
 /// the light-independent clip pre-pass.
 pub(super) struct FaceSetup<'a> {
-    face: usize,
-    chart: &'a Chart,
+    pub(super) face: usize,
+    pub(super) chart: &'a Chart,
     chunks: Vec<ChunkLayout<'a>>,
     /// Distinct non-`sdf` lights the face's chunks list, ascending.
     pub(super) lights: Vec<u32>,
     frame: TexelFrame,
     band: ClipBand,
-    /// `None` with the floor off or on a degenerate chart.
-    clip_reach: Option<ClipReach>,
+    /// Whether the clip pre-pass runs: the floor is on, the chart is usable
+    /// and some light bakes here.
+    wants_clip_reach: bool,
+    /// The pre-pass, run by the first light that traces on the face, so a
+    /// face every light's entry serves never runs it.
+    clip_reach: OnceLock<Option<ClipReach>>,
+}
+
+/// One light's weights on one face before placement: every texel it
+/// weights, in chart-interior coordinates, and its texel-step scan. Chart
+/// texels and the scan never read where the chart is placed, so a weight-map
+/// entry stores this and a placement shift elsewhere costs no re-trace.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct LightTexels {
+    /// Ascending by `(y, x)`, each texel once.
+    pub(super) texels: Vec<TexelWeight>,
+    pub(super) steps: Option<StepScan>,
+}
+
+/// One weighted texel in chart-interior coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct TexelWeight {
+    pub(super) x: u32,
+    pub(super) y: u32,
+    pub(super) weight: f32,
+    pub(super) direction_oct: [u16; 2],
+}
+
+/// [`ChartSteps`] without its face index, which placement supplies.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct StepScan {
+    pub(super) pairs: u64,
+    pub(super) worst_difference: f32,
+    pub(super) first: [u32; 2],
+    pub(super) position: Vec3,
 }
 
 /// One light's bake on one face.
@@ -190,29 +226,51 @@ impl<'a> FaceSetup<'a> {
         lights.sort_unstable();
         lights.dedup();
 
-        // Light-independent, so one pre-pass serves every light on the face.
-        let clip_reach = (inputs.penumbra_floor && chart_usable && !lights.is_empty())
-            .then(|| ClipReach::rasterized(chart, inputs.bvh, inputs.primitives, inputs.geometry));
         Self {
             face,
             chart,
             chunks: layouts,
+            wants_clip_reach: inputs.penumbra_floor && chart_usable && !lights.is_empty(),
             lights,
             frame: TexelFrame::for_chart(chart),
             band: ClipBand::for_chart(chart),
-            clip_reach,
+            clip_reach: OnceLock::new(),
         }
     }
 
+    /// The face's clip pre-pass, light-independent, so one serves every
+    /// light that traces here. Another light's task on this face waits for
+    /// the first; the pre-pass runs no parallel work, so it never waits on
+    /// a worker that is waiting on it.
+    fn clip_reach(&self, inputs: &WeightMapInputs<'_>) -> Option<&ClipReach> {
+        self.clip_reach
+            .get_or_init(|| {
+                self.wants_clip_reach.then(|| {
+                    ClipReach::rasterized(
+                        self.chart,
+                        inputs.bvh,
+                        inputs.primitives,
+                        inputs.geometry,
+                    )
+                })
+            })
+            .as_ref()
+    }
+
+    /// The chart-interior spans `[x0, x1, y0, y1]` (ends exclusive) of the
+    /// non-empty chunks that list `light_index`, in chunk order: the texels
+    /// the light's bake here covers.
+    pub(super) fn light_spans(&self, light_index: u32) -> impl Iterator<Item = [i32; 4]> + '_ {
+        self.chunks
+            .iter()
+            .filter(move |chunk| chunk.holds(light_index) && !chunk.is_empty())
+            .map(|chunk| chunk.span)
+    }
+
     /// Bake `light_index` over every chunk of the face that lists it, then
-    /// scan its visibility for texel steps. `early_out` is the light's
-    /// footprint early-out, from its embedded-emitter flag in production.
-    ///
-    /// The grid holds the light's raw visibility before weighting over the
-    /// texels those chunks cover, absent where it contributes no weight. The
-    /// weight stores visibility times the weight and drops texels below the
-    /// weight epsilon, so no such grid survives the bake; this task's is the
-    /// only one it holds, dropped on return.
+    /// scan its visibility for texel steps, and place the result in the
+    /// chunks' rects. `early_out` is the light's footprint early-out, from
+    /// its embedded-emitter flag in production.
     pub(super) fn bake_light(
         &self,
         inputs: &WeightMapInputs<'_>,
@@ -220,15 +278,34 @@ impl<'a> FaceSetup<'a> {
         light_index: u32,
         early_out: ProbeEarlyOut,
     ) -> LightBake {
+        let (texels, detector) = self.trace_light(inputs, sites, light_index, early_out);
+        let mut bake = self.place_light(light_index, &texels);
+        bake.detector = detector;
+        bake
+    }
+
+    /// The texels `light_index` weights over every chunk of the face that
+    /// lists it, and its texel-step scan, with the detector's time.
+    ///
+    /// The grid holds the light's raw visibility before weighting over the
+    /// texels those chunks cover, absent where it contributes no weight. The
+    /// weight stores visibility times the weight and drops texels below the
+    /// weight epsilon, so no such grid survives the bake; this task's is the
+    /// only one it holds, dropped on return. A texel two chunks share is
+    /// traced once: its value reads the texel alone.
+    pub(super) fn trace_light(
+        &self,
+        inputs: &WeightMapInputs<'_>,
+        sites: &CutSites<'_>,
+        light_index: u32,
+        early_out: ProbeEarlyOut,
+    ) -> (LightTexels, Duration) {
         let chart = self.chart;
         let light = &inputs.lights[light_index as usize];
         let mut detector = Duration::ZERO;
         // The grid spans the texels of the chunks that list this light.
         let Some(region) = self
-            .chunks
-            .iter()
-            .filter(|chunk| chunk.holds(light_index) && !chunk.is_empty())
-            .map(|chunk| chunk.span)
+            .light_spans(light_index)
             .reduce(|a, b| {
                 [
                     a[0].min(b[0]),
@@ -245,11 +322,11 @@ impl<'a> FaceSetup<'a> {
             })
         else {
             // Every chunk listing the light is empty; its slots stay empty.
-            return LightBake {
-                entries: Vec::new(),
+            let texels = LightTexels {
+                texels: Vec::new(),
                 steps: None,
-                detector,
             };
+            return (texels, detector);
         };
         let clear =
             |from, to| segment_clear(inputs.bvh, inputs.primitives, inputs.geometry, from, to);
@@ -263,10 +340,12 @@ impl<'a> FaceSetup<'a> {
                 to,
             )
         };
+        let clip_reach = self.clip_reach(inputs);
 
         let started = Instant::now();
         let mut grid = vec![f32::NAN; (region.width * region.height) as usize];
         detector += started.elapsed();
+        let mut visited = vec![false; grid.len()];
 
         let sampler = TexelSampler::with_early_out(
             light,
@@ -274,15 +353,15 @@ impl<'a> FaceSetup<'a> {
             inputs.penumbra_floor,
             early_out,
         );
-        let mut entries = Vec::new();
-        for (position, chunk) in self.chunks.iter().enumerate() {
-            let Some(slot) = chunk.lights.iter().position(|&l| l == light_index) else {
-                continue;
-            };
-            let mut chunk_entries = Vec::new();
-            let [x0, x1, y0, y1] = chunk.span;
+        let mut texels = Vec::new();
+        for [x0, x1, y0, y1] in self.light_spans(light_index) {
             for ty in y0..y1 {
                 for tx in x0..x1 {
+                    let cell =
+                        ((ty as u32 - region.y) * region.width + (tx as u32 - region.x)) as usize;
+                    if std::mem::replace(&mut visited[cell], true) {
+                        continue;
+                    }
                     let world_p = chart_texel_world_position(chart, tx, ty);
                     let (contribution, dir) =
                         light_contribution_and_direction(light, world_p, chart.normal);
@@ -300,14 +379,10 @@ impl<'a> FaceSetup<'a> {
                         normal: chart.normal,
                         seed: chart_texel_seed(chart, tx, ty),
                         frame: self.frame,
-                        may_clip: self
-                            .clip_reach
-                            .as_ref()
-                            .is_none_or(|reach| reach.may_clip(tx, ty)),
+                        may_clip: clip_reach.is_none_or(|reach| reach.may_clip(tx, ty)),
                     };
                     let visibility = sampler.visibility(light, &site, clear, clear, lead_in);
-                    let cell = (ty as u32 - region.y) * region.width + (tx as u32 - region.x);
-                    grid[cell as usize] = visibility;
+                    grid[cell] = visibility;
                     // The visibility fraction scales the weight, so a
                     // penumbra texel carries a fraction and the shadow's
                     // shape holds as the light's intensity animates; a fully
@@ -319,30 +394,18 @@ impl<'a> FaceSetup<'a> {
                     // light's per-frame radiance to fuse a runtime
                     // dominant-direction atlas. `weight > EPSILON` already
                     // gated out the degenerate zero-distance case.
-                    let entry = TexelLight {
-                        light_index,
+                    texels.push(TexelWeight {
+                        x: tx as u32,
+                        y: ty as u32,
                         weight: weight * visibility,
                         direction_oct: postretro_level_format::octahedral::encode(
                             dir.x, dir.y, dir.z,
                         ),
-                    };
-                    // The texel's slot in the placed rect, row-major there.
-                    let local = (tx - chunk.interior_origin[0], ty - chunk.interior_origin[1]);
-                    let (rect_x, rect_y) = if chunk.transposed {
-                        (local.1, local.0)
-                    } else {
-                        local
-                    };
-                    let at = rect_y as u32 * chunk.rect.width + rect_x as u32;
-                    chunk_entries.push((at, entry));
+                    });
                 }
             }
-            // Walked in chart order; stored in placed-rect order.
-            if chunk.transposed {
-                chunk_entries.sort_unstable_by_key(|&(at, _)| at);
-            }
-            entries.push((position, slot, chunk_entries));
         }
+        texels.sort_unstable_by_key(|texel| (texel.y, texel.x));
 
         let started = Instant::now();
         let steps = scan_chart(
@@ -361,12 +424,72 @@ impl<'a> FaceSetup<'a> {
             },
             clear,
             inputs.step_threshold,
-        );
+        )
+        .map(|steps| StepScan {
+            pairs: steps.pairs as u64,
+            worst_difference: steps.worst_difference,
+            first: steps.first,
+            position: steps.position,
+        });
         detector += started.elapsed();
+        (LightTexels { texels, steps }, detector)
+    }
+
+    /// `texels`, `light_index`'s weights on this face, placed into the
+    /// rect of every chunk that lists the light, in each rect's row-major
+    /// order, with the scan named by this face.
+    pub(super) fn place_light(&self, light_index: u32, texels: &LightTexels) -> LightBake {
+        let mut entries = Vec::new();
+        for (position, chunk) in self.chunks.iter().enumerate() {
+            let Some(slot) = chunk.lights.iter().position(|&l| l == light_index) else {
+                continue;
+            };
+            let mut chunk_entries = Vec::new();
+            let [x0, x1, y0, y1] = chunk.span;
+            for ty in y0..y1 {
+                // This row's weighted texels, ascending by x.
+                let row_start = texels
+                    .texels
+                    .partition_point(|t| (t.y, t.x) < (ty as u32, x0 as u32));
+                for texel in texels.texels[row_start..]
+                    .iter()
+                    .take_while(|t| t.y == ty as u32 && t.x < x1 as u32)
+                {
+                    let entry = TexelLight {
+                        light_index,
+                        weight: texel.weight,
+                        direction_oct: texel.direction_oct,
+                    };
+                    // The texel's slot in the placed rect, row-major there.
+                    let local = (
+                        texel.x as i32 - chunk.interior_origin[0],
+                        ty - chunk.interior_origin[1],
+                    );
+                    let (rect_x, rect_y) = if chunk.transposed {
+                        (local.1, local.0)
+                    } else {
+                        local
+                    };
+                    let at = rect_y as u32 * chunk.rect.width + rect_x as u32;
+                    chunk_entries.push((at, entry));
+                }
+            }
+            // Walked in chart order; stored in placed-rect order.
+            if chunk.transposed {
+                chunk_entries.sort_unstable_by_key(|&(at, _)| at);
+            }
+            entries.push((position, slot, chunk_entries));
+        }
         LightBake {
             entries,
-            steps,
-            detector,
+            steps: texels.steps.map(|scan| ChartSteps {
+                chart: self.face,
+                pairs: scan.pairs as usize,
+                worst_difference: scan.worst_difference,
+                first: scan.first,
+                position: scan.position,
+            }),
+            detector: Duration::ZERO,
         }
     }
 

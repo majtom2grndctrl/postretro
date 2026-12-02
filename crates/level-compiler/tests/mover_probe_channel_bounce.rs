@@ -17,7 +17,7 @@ use mover_bounce_support::{
 };
 use postretro_level_format::SectionId;
 use postretro_level_format::kinematic_geometry::KinematicGeometrySection;
-use postretro_level_format::probe_depth_tiles::PROBE_DEPTH_TILE_TEXELS;
+use postretro_level_format::probe_depth_tiles::{PROBE_DEPTH_TILE_TEXELS, sample_tile_moments};
 use prl_build_support::BuildDir;
 
 /// The builds `Volume::read` decodes: uncompressed, and id 34 kept whole.
@@ -82,7 +82,7 @@ fn closet() -> &'static Closet {
 
 /// A probe past the door's closet face, inside the closet's walls.
 fn in_closet(quake: [f64; 3]) -> bool {
-    (160.0..480.0).contains(&quake[0]) && quake[1] > 504.0 && quake[1] < 760.0 && quake[2] < 128.0
+    (160.0..480.0).contains(&quake[0]) && quake[1] > 472.0 && quake[1] < 760.0 && quake[2] < 128.0
 }
 
 // With the door closed, the composed base at every closet probe
@@ -164,11 +164,111 @@ fn closed_door_closet_bounce_matches_the_static_door_reference() {
     );
 }
 
-// Every probe the static-door reference tiles either carries a
-// closed-pose tile equal to the reference's id-59 tile within f16 rounding
-// (its gather rays meet the closed door), or keeps today's id-59 tile, equal
-// to the reference's (they never meet it). Every depth record is the door's,
-// at a valid probe.
+/// `mover-closet.README.md` §Door: the door's brush at its closed pose,
+/// map units.
+const DOOR_BOX: ([f64; 3], [f64; 3]) = ([272.0, 456.0, 0.0], [368.0, 472.0, 112.0]);
+
+/// Whether the segment `from`–`to` passes through `[min, max]`.
+fn crosses((min, max): ([f64; 3], [f64; 3]), from: [f64; 3], to: [f64; 3]) -> bool {
+    let (mut enter, mut exit) = (0.0f64, 1.0f64);
+    for axis in 0..3 {
+        let d = to[axis] - from[axis];
+        if d.abs() < 1.0e-9 {
+            if from[axis] < min[axis] || from[axis] > max[axis] {
+                return false;
+            }
+            continue;
+        }
+        let (t0, t1) = ((min[axis] - from[axis]) / d, (max[axis] - from[axis]) / d);
+        enter = enter.max(t0.min(t1));
+        exit = exit.min(t0.max(t1));
+    }
+    enter <= exit
+}
+
+/// `sh_sample.wgsl`'s Chebyshev visibility for a valid probe, mirrored as
+/// the compiler mirrors it (`sh_bake::depth_tiles`).
+fn chebyshev([mean, mean_sq]: [f32; 2], distance: f32, bias: f32) -> f32 {
+    let variance = (mean_sq - mean * mean).max(1.0e-4);
+    let delta = (distance - mean - bias).max(0.0);
+    let visibility = if delta > 0.0 {
+        variance / (variance + delta * delta)
+    } else {
+        1.0
+    };
+    visibility.clamp(0.03, 1.0)
+}
+
+/// Valid probe `probe`'s valid in-grid lattice neighbours: each one's index
+/// and offset in meters.
+fn valid_neighbours(volume: &Volume, probe: usize) -> Vec<(usize, [f32; 3])> {
+    let dims = volume.section.grid_dimensions.map(|dim| dim as i64);
+    let cell = volume.section.cell_size;
+    let at = [
+        probe as i64 % dims[0],
+        probe as i64 / dims[0] % dims[1],
+        probe as i64 / (dims[0] * dims[1]),
+    ];
+    let mut out = Vec::new();
+    for oz in -1i64..=1 {
+        for oy in -1i64..=1 {
+            for ox in -1i64..=1 {
+                let offset = [ox, oy, oz];
+                let n: [i64; 3] = std::array::from_fn(|axis| at[axis] + offset[axis]);
+                if offset == [0; 3] || (0..3).any(|axis| !(0..dims[axis]).contains(&n[axis])) {
+                    continue;
+                }
+                let neighbour = (n[0] + n[1] * dims[0] + n[2] * dims[0] * dims[1]) as usize;
+                if volume.is_valid(neighbour) {
+                    out.push((
+                        neighbour,
+                        std::array::from_fn(|axis| offset[axis] as f32 * cell[axis]),
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The largest change between tiles `a` and `b` in `probe`'s visibility
+/// toward a valid lattice neighbour, each at its own distance: id 59's
+/// selection score and the channel's significance score, which is all the
+/// runtime reads a tile for.
+fn neighbour_visibility_change(
+    volume: &Volume,
+    probe: usize,
+    a: &[[u16; 2]],
+    b: &[[u16; 2]],
+) -> f32 {
+    let bias = volume
+        .section
+        .cell_size
+        .into_iter()
+        .fold(f32::MAX, f32::min)
+        * 0.05;
+    valid_neighbours(volume, probe)
+        .into_iter()
+        .map(|(_, offset)| {
+            let distance = offset.iter().map(|o| o * o).sum::<f32>().sqrt();
+            (chebyshev(sample_tile_moments(a, offset), distance, bias)
+                - chebyshev(sample_tile_moments(b, offset), distance, bias))
+            .abs()
+        })
+        .fold(0.0, f32::max)
+}
+
+/// `mover_probe_channel::depth::DEPTH_SIGNIFICANCE_FLOOR`.
+const DEPTH_SIGNIFICANCE_FLOOR: f32 = 0.05;
+
+// Every probe with a valid lattice neighbour across the closed door carries
+// a closed-pose tile equal to the static-door reference's id-59 tile within
+// f16 rounding. Every other probe the reference tiles carries such a tile
+// too, or keeps today's id-59 tile, which reads the same visibility toward
+// every valid neighbour as the reference's within the significance floor:
+// a probe tiled for another surface can see the door far off, past every
+// neighbour, where its texels differ and its visibility does not. Every
+// depth record is the door's, at a valid probe.
 #[test]
 fn closed_door_depth_tiles_match_the_static_door_references_tiles() {
     let closet = closet();
@@ -176,13 +276,29 @@ fn closed_door_depth_tiles_match_the_static_door_references_tiles() {
     let channel = channel(&closet.channel.prl).expect("the closed door changes the closet");
     let reference = depth_tiles(&closet.reference.prl);
     let today = depth_tiles(&closet.channel.prl);
-    let mut met = 0;
+    let volume = Volume::read(&closet.reference.prl);
+    let across_door = |probe: usize| {
+        let from = volume.quake_position(probe);
+        valid_neighbours(&volume, probe)
+            .into_iter()
+            .any(|(n, _)| crosses(DOOR_BOX, from, volume.quake_position(n)))
+    };
+    let (mut met, mut at_door, mut far_seen) = (0, 0, 0);
     for (index, &probe) in reference.probe_indices.iter().enumerate() {
         let expected = reference.tile(index);
         let record = channel
             .depth_record_views()
             .find(|view| view.record.mover_id == door && view.record.probe_index == probe);
-        let actual = match record.and_then(|view| view.pose_tile(0)) {
+        let closed = record.and_then(|view| view.pose_tile(0));
+        if across_door(probe as usize) {
+            at_door += 1;
+            assert!(
+                closed.is_some(),
+                "probe {probe} at {:?}, across the door from a valid neighbour, carries no closed-pose depth",
+                volume.quake_position(probe as usize)
+            );
+        }
+        let actual = match closed {
             Some(closed) => {
                 met += 1;
                 closed
@@ -191,7 +307,25 @@ fn closed_door_depth_tiles_match_the_static_door_references_tiles() {
                 let tile = today.tile_of_probe(probe).unwrap_or_else(|| {
                     panic!("reference-tiled probe {probe} carries neither mover depth nor id 59")
                 });
-                today.tile(usize::from(tile))
+                let today = today.tile(usize::from(tile));
+                let alike = today
+                    .iter()
+                    .zip(expected)
+                    .all(|(a, b)| f16_close(a[0], b[0]) && f16_close(a[1], b[1]));
+                if !alike {
+                    let change =
+                        neighbour_visibility_change(&volume, probe as usize, today, expected);
+                    eprintln!(
+                        "probe {probe} at {:?}: today's tile differs from the reference's, visibility change {change}",
+                        volume.quake_position(probe as usize)
+                    );
+                    assert!(
+                        change < DEPTH_SIGNIFICANCE_FLOOR,
+                        "probe {probe}: today's tile changes visibility toward a neighbour by {change} against the reference's"
+                    );
+                    far_seen += 1;
+                }
+                continue;
             }
         };
         assert_eq!(actual.len(), PROBE_DEPTH_TILE_TEXELS);
@@ -205,10 +339,12 @@ fn closed_door_depth_tiles_match_the_static_door_references_tiles() {
         }
     }
     eprintln!(
-        "B4: {} reference tiles, {met} carried as closed-pose depth, {} id-57 depth records",
+        "B4: {} reference tiles, {met} carried as closed-pose depth ({at_door} across the door), \
+         {far_seen} kept today's differing tile, {} id-57 depth records",
         reference.tile_count(),
         channel.depth_records.len()
     );
+    assert!(at_door > 0, "some valid probe pair straddles the door");
     assert!(met > 0, "the closed door's probes carry closed-pose depth");
     assert!(
         channel

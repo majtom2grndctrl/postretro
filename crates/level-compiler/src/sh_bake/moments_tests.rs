@@ -101,21 +101,25 @@ fn open_probe_mean_distance_exceeds_cornered_probe() {
     };
     let section = bake_sh_volume(&inputs, &ShConfig { probe_spacing: 1.0 });
 
-    // Fixture grid: 5×4×5 probes at 1 m spacing over the [0,4] box, origin
-    // at (0,0,0). Walls sit at x=0, x=4, z=4; the z=0 face and the top are
-    // open. Flat index is z-major then y then x (see `probe_index_to_xyz`).
-    let dims = section.grid_dimensions;
-    assert_eq!(dims, [5, 4, 5], "fixture grid changed; revisit probe picks");
-    let nx = dims[0] as usize;
-    let ny = dims[1] as usize;
-    let flat = |x: usize, y: usize, z: usize| z * nx * ny + y * nx + x;
+    // Probes named by world-lattice coordinate at 1 m spacing, so the
+    // lattice's phase decides where each stands. Walls sit at x=0, x=4, z=4;
+    // the z=0 face and the top are open.
+    let layout = probe_grid_layout(&inputs, &ShConfig { probe_spacing: 1.0 });
+    let probe = |coord: [i32; 3]| {
+        let index = layout
+            .probe_of(ProbeLatticeCoord(coord))
+            .expect("the grid holds the probe");
+        &section.probes[index]
+    };
 
-    // Open probe: x-center (x=2) on the open z=0 face, on the floor — its
-    // rays escape through the open side and open top, so it sees far.
-    let open = &section.probes[flat(2, 0, 0)];
-    // Cornered probe: tucked against the x=0 and z=4 walls, one step off the
-    // floor — three nearby occluders pull its mean ray distance down.
-    let corner = &section.probes[flat(1, 1, 3)];
+    // Open probe: mid-x just outside the open z=0 face, low beside the
+    // floor — its rays escape through the open side and
+    // open top, so it sees far.
+    let open = probe([2, 0, -1]);
+    // Cornered probe: tucked against the x=0 and z=4 walls, just off the
+    // floor — three nearby occluders pull its mean
+    // ray distance down.
+    let corner = probe([0, 0, 3]);
 
     assert_eq!(
         open.validity, 1,
@@ -129,7 +133,7 @@ fn open_probe_mean_distance_exceeds_cornered_probe() {
     let open_mean = f16_bits_to_f32(open.mean_distance);
     let corner_mean = f16_bits_to_f32(corner.mean_distance);
 
-    // Observed gap is ~2.5 m (open ≈6.4 m vs corner ≈3.9 m); require ≥1.5 m
+    // Observed gap is ~3.0 m (open ≈6.0 m vs corner ≈3.0 m); require ≥1.5 m
     // so the assertion is non-vacuous yet has ample headroom against f16
     // rounding and any minor sampler tweak.
     assert!(

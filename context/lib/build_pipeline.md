@@ -50,7 +50,7 @@ The rule is not "avoid Quake artifacts." Quake-shaped authoring is fine and expe
 | Texture projection dialects (Standard, Valve 220) | Resolved UV axes |
 | Classnames and FGD property names | Canonical archetypes and typed fields |
 | FGD point-entity boxes (`player_spawn`'s origin sits 24 units above its box bottom) | The canonical point: a `player_spawn` origin is the feet (`format/quake_map/entity_origin.rs`) |
-| Editor-only containers and keys (`func_group`, `_tb_*`) | Flattened into the world or dropped, before shared logic |
+| Editor-only containers and keys (`func_group`, `_tb_*`, `label`) | Flattened into the world or dropped, before shared logic |
 | Text-format quoting and escaping quirks | Decoded values |
 
 **The line test:** would a different input format need a different answer? Yes — adapter. No — shared stage.
@@ -118,6 +118,16 @@ One object, keys in this order. On failure it holds `file` and `error` only.
 | `error.kind` | `refused` (exit status 1) or `input` (exit status 2). |
 | `error.message` | The stderr message without prefix or path. |
 
+### Read surface
+
+Decided, not yet built (`plans/ready/E26--map-cli-read-surface`): read verbs let agents list, find, show, measure, diff and draw a map. None writes it.
+
+- **Descriptors are the address.** TrenchBroom renumbers entities and brushes on every save, so no verb takes a position. Every result prints a descriptor that selects exactly that object again. Identity forms (label, region or scripting name, group or layer `_tb_id`) come before geometric forms (classname plus origin or bounds). A brush descriptor omits its owning entity, since regrouping changes the owner but not the brush.
+- **`~N` is not identity.** Objects that share a geometric descriptor carry a file-order suffix. A save can reassign it, so mutating verbs decide whether to accept one.
+- **Region membership is a query rule.** An object is in a region when its solid overlaps a region brush with positive volume. Worldspawn, groups and layers are never in one; their members are. The lock test for mutating verbs is a separate decision.
+- **No disk index.** Each run parses the map and builds what it reads. A persisted cache waits for a measured parse cost.
+- **Images follow the editor.** `render` reads the `transparent` brush tags from the SDK's game config, embedded at build time, so a volume draws see-through as it does in TrenchBroom (§Custom FGD).
+
 ---
 
 ## PNG Texture Pipeline
@@ -149,6 +159,8 @@ A material name with a space (e.g. a collection dir `Level Eleven Games Sci-Fi T
 Project deliverable alongside the engine. Defines Postretro-specific entities for TrenchBroom. TrenchBroom's FGD parser has no backslash escapes, so a description never contains `\"`; quote examples inside it with single quotes. `sdk/TrenchBroom/GameConfig.cfg` hides surface-map files from the texture browser through `materials.excludes`; it lists every surface-map suffix the compiler recognizes (`_n`, `_s`, `_e`, `_h`, `_p`, `_t`), so adding a suffix there means adding it to the exclude list too. A repository gate fails when a pinned sibling suffix is missing from the excludes.
 
 **See-through volumes.** The FGD cannot change how a brush entity draws; the game config can. Each `tags.brush` entry matches brush entities by classname pattern with the `transparent` attribute, so TrenchBroom draws them see-through and lists the tag as a View-menu toggle. Every brush class that is a region of effect, not ordinary solid world brushwork, matches exactly one tag; no solid class matches any. One class under two tags gets two toggles, so a broad pattern such as `*_region` is out. The repository gate `crates/xtask/src/editor_tag_gates.rs` holds the class lists and enforces the rule; a new brush class goes into one of them. A project that ships its own game config carries the same tags.
+
+**Tooling label.** Decided, not yet built (`plans/ready/E26--map-cli-read-surface`): every class but `worldspawn` inherits one FGD base declaring `label`, a name for map tooling separate from the scripting `name`. The compiler drops it with the editor keys, so it reaches no PRL section and no build-cache identity. A mod's own classes inherit the same base.
 
 **Editor models.** TrenchBroom mounts the `assets/` folder beside the game config as its file-system root, so a `model()` path in the FGD resolves under `sdk/TrenchBroom/assets/`, not beside the FGD.
 

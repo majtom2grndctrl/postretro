@@ -198,6 +198,18 @@ Tried as the discriminator (`PR_EXP_CAP_FIRST_CLEAR=1`): a grid line splits firs
 
 The lake sides with the galleries: grid first helps, the width limit costs (the hall is under four caps wide, so three lines qualify; at 2 caps it is 171 tests a pose, −62%), and crosses-none is weakest. Of the vista-scale maps, only `stress-street` loses to grid first. The street's open space is lanes between rows of buildings; the lake's and the galleries' is one room with objects standing in it.
 
+### `tint_study`
+
+The owner's latest copy, swept 2026-12-02 on the merged build (`experiments/summary-tint_study.tsv`; not committed in the first-game project). A room-scale level, 55 × 42 m (2.1 × 1.6 caps), 222 brushes, its ceiling and walls tiled. Under the width limit grid first never acts, so the chosen combination equals section counting alone:
+
+| Variant | Interior cells | Tests per pose | Whole-cell residency | Drawn surface |
+|---|---|---|---|---|
+| Baseline | 40 | 95.6 | — | — |
+| Section counting, with or without grid first and the collapse | 64 | 104.1 (+8.9%) | −6.4% | 0.0% |
+| Grid first alone, the collapse alone | 40 | 95.6 | 0.0% | 0.0% |
+
+Attempt 1's rise stands and the collapse undoes none of it: the extra splits bound rooms wider than the cap's bound on a merge. The cost is eight portal tests a pose; the finer cells cut whole-cell residency demand. No ray-guard miss either way.
+
 ## Substrate
 
 Thirteen maps, real bakes, baseline → chosen combination.
@@ -237,7 +249,7 @@ Thirteen maps, real bakes, baseline → chosen combination.
 - Doors closed. Every sweep ran with doors open, as the world-pose harness does.
 - The collapse's brush-order independence, and the five test rows its hook left unjudged.
 - Why `stress-warren-showcase` rises, what separates the street from a hall (§By map class), and the one new ray-miss pose.
-- `tint_study`, the other level that failed attempt 1: uncommitted in the first-game project, not in the set. Under the width limit grid first never acts, so its attempt-1 rise (+8.9%) may stand.
+- `tint_study` swept on the partition-only harness only (§`tint_study`); no full bake.
 - τ other than 0.9 on the chosen combination; limits between 1 and 3 caps with the 0.9 guard measured only at 2, 3 and 4.
 - The harness's line-of-sight tests trace the cell locator, not the collision mesh.
 

@@ -254,6 +254,7 @@ pub(super) fn with_inputs<R>(
         area_glow: extras.area_glow.as_ref(),
         prm_root: room.prm_dir.path(),
         glossy_reflections: extras.glossy_reflections,
+        probe_cap: MAX_REFLECTION_PROBES,
     })
 }
 
@@ -262,7 +263,9 @@ pub(super) fn bake(
     environment: &EnvironmentVolumesSection,
 ) -> Option<ReflectionProbesSection> {
     with_inputs(room, environment, |inputs| {
-        bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted()).unwrap()
+        bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted())
+            .unwrap()
+            .section
     })
 }
 
@@ -624,6 +627,7 @@ fn stage_key_under(
                 bounds: &bounds,
                 classifier: &classifier,
                 governor: control.governor(),
+                log: &super::placement_log::PlacementLog::default(),
             },
             MAX_REFLECTION_PROBES,
         )
@@ -881,9 +885,13 @@ fn unchanged_inputs_hit_the_stage_cache_with_the_same_section() {
     let control = BakeControl::unrestricted();
     let logs = LogCapture::start();
     let (cold, warm) = with_inputs(&room, &environment, |inputs| {
-        let cold = bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
+        let cold = bake_or_load_reflection_probes(inputs, Some(&cache), &control)
+            .unwrap()
+            .section;
         let cold_logs = logs.records().len();
-        let warm = bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
+        let warm = bake_or_load_reflection_probes(inputs, Some(&cache), &control)
+            .unwrap()
+            .section;
         assert!(logs.records().len() > cold_logs);
         (cold, warm)
     });

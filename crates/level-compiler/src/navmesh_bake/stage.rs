@@ -9,15 +9,15 @@ use crate::cache::{CacheKey, StageCache};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
 
-/// The navmesh for these inputs, from the cache when its key hits. `None` when
-/// no walkable region survives.
+/// The navmesh for these inputs, and whether the cache served it (its key
+/// hit) rather than a bake. `None` when no walkable region survives.
 pub fn bake_or_load_navmesh(
     geo: &GeometryResult,
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
     stage_cache: Option<&StageCache>,
-) -> Option<NavMeshSection> {
+) -> (Option<NavMeshSection>, bool) {
     let key = stage_key(geo, params, movers, waypoints);
 
     // Cache stores the section's `to_bytes()`; an empty payload is the sentinel
@@ -25,12 +25,12 @@ pub fn bake_or_load_navmesh(
     match stage_cache.and_then(|cache| cache.get(&key)) {
         Some(bytes) if bytes.is_empty() => {
             log::info!("[cache] navmesh hit (no walkable region)");
-            return None;
+            return (None, true);
         }
         Some(bytes) => match NavMeshSection::from_bytes(&bytes) {
             Ok(section) => {
                 log::info!("[cache] navmesh hit");
-                return Some(section);
+                return (Some(section), true);
             }
             Err(e) => log::warn!("[cache] corrupt navmesh entry, re-baking: {e}"),
         },
@@ -44,7 +44,7 @@ pub fn bake_or_load_navmesh(
             &section.as_ref().map(|s| s.to_bytes()).unwrap_or_default(),
         );
     }
-    section
+    (section, false)
 }
 
 /// The stage key over every bake input: geometry, nav parameters, each mover's

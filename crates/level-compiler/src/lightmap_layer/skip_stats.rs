@@ -3,7 +3,7 @@
 // See: context/lib/build_pipeline.md §Compiler pipeline (step 12)
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use crate::ray_traversal::Occluder;
 
@@ -18,7 +18,7 @@ pub(crate) struct SkipStats {
     verified_texels: AtomicUsize,
     charts: Mutex<Vec<ChartTally>>,
     /// The stage's lightmap progress, read at each reach note.
-    progress: OnceLock<Arc<AtomicUsize>>,
+    progress: OnceLock<crate::reporter::StageProgress>,
     reach_notes: Mutex<Vec<ReachNote>>,
 }
 
@@ -135,10 +135,10 @@ impl SkipStats {
         self.charts.lock().unwrap().push(chart);
     }
 
-    /// Read the stage progress behind `completed` at every reach note.
-    pub(crate) fn watch_progress(&self, completed: Arc<AtomicUsize>) {
+    /// Read the stage's completed units at every reach note.
+    pub(crate) fn watch_progress(&self, progress: crate::reporter::StageProgress) {
         assert!(
-            self.progress.set(completed).is_ok(),
+            self.progress.set(progress).is_ok(),
             "one progress per tally"
         );
     }
@@ -151,7 +151,7 @@ impl SkipStats {
             progress: self
                 .progress
                 .get()
-                .map(|completed| completed.load(Ordering::SeqCst)),
+                .map(crate::reporter::StageProgress::completed),
         };
         self.reach_notes.lock().unwrap().push(note);
     }

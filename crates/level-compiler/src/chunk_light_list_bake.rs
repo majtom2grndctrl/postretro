@@ -19,6 +19,7 @@ use crate::map_data::{LightType, MapLight, ShadowType};
 use crate::partition::{BspChild, BspTree, find_leaf_for_point};
 use crate::portals::Portal;
 use crate::ray_traversal::TraceRay;
+use crate::reporter::UnitKind;
 
 /// Default chunk edge length in meters. Small enough that per-chunk buckets
 /// stay sparse; large enough that the grid does not explode on larger maps.
@@ -232,8 +233,21 @@ pub fn bake_chunk_light_list_cached(
     per_chunk_cap: u32,
     cache: Option<&StageCache>,
 ) -> Result<ChunkLightListSection, ChunkLightListError> {
+    bake_chunk_light_list_counted(inputs, cell_size_meters, per_chunk_cap, cache)
+        .map(|(section, _)| section)
+}
+
+/// [`bake_chunk_light_list_cached`] with how the stage's one progress unit
+/// was produced: cached on a memo hit, fresh when baked.
+pub fn bake_chunk_light_list_counted(
+    inputs: &ChunkLightListInputs<'_>,
+    cell_size_meters: f32,
+    per_chunk_cap: u32,
+    cache: Option<&StageCache>,
+) -> Result<(ChunkLightListSection, UnitKind), ChunkLightListError> {
     let Some(cache) = cache else {
-        return bake_chunk_light_list(inputs, cell_size_meters, per_chunk_cap);
+        return bake_chunk_light_list(inputs, cell_size_meters, per_chunk_cap)
+            .map(|section| (section, UnitKind::Fresh));
     };
 
     let key = chunk_light_list_cache_key(inputs, cell_size_meters, per_chunk_cap);
@@ -247,7 +261,7 @@ pub fn bake_chunk_light_list_cached(
             ) {
                 Ok(()) => {
                     log::info!("[cache] chunk_light_list hit");
-                    return Ok(section);
+                    return Ok((section, UnitKind::Cached));
                 }
                 Err(reason) => {
                     log::warn!("[cache] corrupt chunk_light_list entry, re-baking: {reason}");
@@ -264,7 +278,7 @@ pub fn bake_chunk_light_list_cached(
     // remains a compiler error and is never written as a soft cache result.
     let section = bake_chunk_light_list(inputs, cell_size_meters, per_chunk_cap)?;
     cache.put(&key, &section.to_bytes());
-    Ok(section)
+    Ok((section, UnitKind::Fresh))
 }
 
 /// Check decoded cache bytes against the bake context that produced their key.
@@ -1311,6 +1325,7 @@ mod tests {
                 index_offset: 0,
                 index_count: 6,
             }],
+            face_ids: Vec::new(),
         }
     }
 
@@ -1404,6 +1419,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: ranges,
+            face_ids: Vec::new(),
         }
     }
 
@@ -1446,6 +1462,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
+            face_ids: Vec::new(),
         }
     }
 
@@ -1473,6 +1490,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
+            face_ids: Vec::new(),
         };
         let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
         let lights = vec![point_light(DVec3::ZERO, 10.0)];

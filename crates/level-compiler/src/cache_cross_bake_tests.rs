@@ -122,6 +122,7 @@ fn cube_geometry_with_extent(extent: f32) -> GeometryResult {
             index_offset: 0,
             index_count: 3,
         }],
+        face_ids: Vec::new(),
     }
 }
 
@@ -222,9 +223,9 @@ struct DeltaSnapshot {
     indirect: DeltaShVolumesSection,
     direct: DirectShDeltaVolumesSection,
     animated_direct: AnimatedDirectShDeltaVolumesSection,
-    indirect_tally: crate::delta_sh_cache::DeltaShCacheTally,
-    direct_tally: crate::delta_sh_cache::DeltaShCacheTally,
-    animated_direct_tally: crate::delta_sh_cache::DeltaShCacheTally,
+    indirect_tally: crate::delta_sh_cache::ProbeEntryTally,
+    direct_tally: crate::delta_sh_cache::ProbeEntryTally,
+    animated_direct_tally: crate::delta_sh_cache::ProbeEntryTally,
     direct_stats: crate::direct_sh_bake::DirectDeltaBakeStats,
 }
 
@@ -344,9 +345,9 @@ fn bake_animated_delta_pair(
     cache: Option<&StageCache>,
 ) -> (
     DeltaShVolumesSection,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
     AnimatedDirectShDeltaVolumesSection,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
 ) {
     let (bvh, primitives, _) = build_bvh(geometry).expect("build paired delta test BVH");
     let tree = empty_tree();
@@ -408,7 +409,7 @@ fn bake_direct_delta_only(
         DirectShDeltaVolumesSection,
         crate::direct_sh_bake::DirectDeltaBakeStats,
     )>,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
 ) {
     let geometry = cube_geometry();
     let (bvh, primitives, _) = build_bvh(&geometry).expect("build direct-delta test BVH");
@@ -682,12 +683,12 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
             "fresh {stage_id} cache unexpectedly hit"
         );
     }
-    assert_real_lightmap_section_miss(&cache, "baseline");
+    assert_real_lightmap_section_miss(&cache, "baseline", true);
 
     cache.clear_test_accesses();
     run_pre_atlas_and_fused_cache_fixture(&cache, 0.25, &[]);
     assert_pre_atlas_memos_hit_without_rewrite(&cache, "density edit");
-    assert_real_lightmap_section_miss(&cache, "density edit");
+    assert_real_lightmap_section_miss(&cache, "density edit", true);
 
     let region = MapLightmapScaleRegion {
         min: [-10.0; 3],
@@ -698,7 +699,10 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
     cache.clear_test_accesses();
     run_pre_atlas_and_fused_cache_fixture(&cache, 0.5, &[region]);
     assert_pre_atlas_memos_hit_without_rewrite(&cache, "scale-region edit");
-    assert_real_lightmap_section_miss(&cache, "scale-region edit");
+    // A partition keys its own charts' frames, not the density or the
+    // atlas layout: one whose charts the region leaves unscaled keeps its
+    // key and hits, while the section, which reads the layout, misses.
+    assert_real_lightmap_section_miss(&cache, "scale-region edit", false);
 
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -736,7 +740,9 @@ fn assert_pre_atlas_memos_hit_without_rewrite(cache: &StageCache, edit: &str) {
     }
 }
 
-fn assert_real_lightmap_section_miss(cache: &StageCache, build: &str) {
+/// With `every_layer`, no lightmap partition may hit; otherwise any may.
+/// Either way each miss is rewritten.
+fn assert_real_lightmap_section_miss(cache: &StageCache, build: &str, every_layer: bool) {
     let section = cache.test_access("lightmap_section");
     assert_eq!(
         section.read_attempts, 1,
@@ -753,9 +759,12 @@ fn assert_real_lightmap_section_miss(cache: &StageCache, build: &str) {
         layers.read_attempts > 0,
         "{build} must traverse real layer callers"
     );
-    assert_eq!(layers.read_hits, 0, "{build} layer inputs must be re-keyed");
+    if every_layer {
+        assert_eq!(layers.read_hits, 0, "{build} layer inputs must be re-keyed");
+    }
     assert_eq!(
-        layers.writes, layers.read_attempts,
+        layers.writes,
+        layers.read_attempts - layers.read_hits,
         "{build} must replace every re-keyed layer partition"
     );
 }
@@ -1118,7 +1127,7 @@ fn bake_deltas_empty_animated(
     cache: Option<&StageCache>,
 ) -> (
     Option<DeltaShVolumesSection>,
-    crate::delta_sh_cache::DeltaShCacheTally,
+    crate::delta_sh_cache::ProbeEntryTally,
 ) {
     let geometry = cube_geometry();
     let (bvh, primitives, _) = build_bvh(&geometry).expect("empty animated BVH");
@@ -1387,11 +1396,15 @@ fn p11_direct_stats_observe_raw_zero_entries_before_selection_retention_drop() {
     capture.assert_logged_once(Level::Info, "DirectShDeltaVolumes:");
 }
 
+// A light written ahead of the others shifts every source index but seeds
+// no other light: each light seeds on its content
+// ([`crate::light_seed_axis::light_seed_axis`]), so every old light's direct
+// and animated-direct entry is served, and the warm bake equals the cold.
 #[test]
-fn source_index_shift_reseeds_direct_and_animated_direct() {
+fn source_index_shift_keeps_direct_and_animated_direct_entries() {
     let lights = delta_lights();
     let (dir, cache) = fresh_cache("animated_direct_source_index");
-    bake_deltas(&lights, Some(&cache));
+    let base = bake_deltas(&lights, Some(&cache));
     let mut shifted = lights.clone();
     shifted.insert(0, light(DVec3::new(20.0, 0.0, 0.0), false));
     let shifted_result = bake_deltas(&shifted, Some(&cache));
@@ -1405,20 +1418,27 @@ fn source_index_shift_reseeds_direct_and_animated_direct() {
             .animated_direct
             .try_to_bytes()
             .expect("shifted cold animated-direct codec"),
-        "P13 a source-index shift re-seeds animated-direct entries"
+        "P13 a source-index shift keeps animated-direct bytes"
     );
     assert_eq!(
         shifted_result.direct.to_bytes(),
         shifted_cold.direct.to_bytes(),
-        "a static-index shift re-seeds direct-delta entries"
+        "a static-index shift keeps direct-delta bytes"
     );
+    assert!(base.animated_direct_tally.misses > 0 && base.direct_tally.misses > 0);
     assert_eq!(
-        shifted_result.animated_direct_tally.hits, 0,
-        "every animated seed moved, so no animated entry may be served"
+        shifted_result.animated_direct_tally.hits, base.animated_direct_tally.misses,
+        "every animated light's seed held, so every animated entry is served"
     );
+    // Only the new light's entries miss; every old light's entry the
+    // selection still holds is served (under index seeds none was).
     assert_eq!(
-        shifted_result.direct_tally.hits, 0,
-        "every static seed moved, so no direct entry may be served"
+        (
+            shifted_result.direct_tally.hits,
+            shifted_result.direct_tally.misses
+        ),
+        (8, 4),
+        "every old light's seed held, so its direct entries are served"
     );
     let repeat = bake_deltas(&lights, Some(&cache));
     assert_eq!(repeat.indirect_tally.misses, 0);
@@ -1429,10 +1449,15 @@ fn source_index_shift_reseeds_direct_and_animated_direct() {
 
 #[test]
 fn p15_seed_zero_indirect_and_animated_direct_do_not_cross_serve_one_shared_cache() {
-    let lights = vec![light(DVec3::ZERO, true)];
+    // Centred inside one world-lattice affinity cell, [0, 4) m on every axis
+    // at 1 m spacing; a cube about the origin would straddle eight.
+    let lights = vec![light(DVec3::splat(2.0), true)];
     let animated = AnimatedBakedLights::from_lights(&lights);
     assert_eq!(animated.entries()[0].source_index, 0);
-    let geometry = cube_geometry_with_extent(0.25);
+    let mut geometry = cube_geometry_with_extent(0.25);
+    for vertex in &mut geometry.geometry.vertices {
+        vertex.position = vertex.position.map(|c| c + 2.0);
+    }
     let (cold_indirect, _, cold_animated, _) = bake_animated_delta_pair(&lights, &geometry, None);
 
     assert_eq!(cold_indirect.affinity_dims, [1, 1, 1]);
@@ -1515,29 +1540,23 @@ fn five_stage_version_bumps_miss_then_hit() {
     let delta_keys = [(INDIRECT_DELTA_SH_STAGE_ID, INDIRECT_DELTA_SH_STAGE_VERSION)];
     for (stage_id, version) in delta_keys {
         let previous = delta_sh_entry_cache_key(&DeltaShEntryKeyInputs {
-            bounce_hash: None,
             stage_id,
             stage_version: version - 1,
-            geometry_hash: &[9; 32],
-            affinity_dims: [1, 1, 1],
-            cell: 0,
+            cell: [0; 3],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: 0,
             light: &key_light,
+            reach: &[9; 32],
             tracer_epoch: 0,
         });
         let current = delta_sh_entry_cache_key(&DeltaShEntryKeyInputs {
-            bounce_hash: None,
             stage_id,
             stage_version: version,
-            geometry_hash: &[9; 32],
-            affinity_dims: [1, 1, 1],
-            cell: 0,
+            cell: [0; 3],
             probe_spacing: 1.0,
             valid_probe_mask: u64::MAX,
-            seed_axis: 0,
             light: &key_light,
+            reach: &[9; 32],
             tracer_epoch: 0,
         });
         cache.put(&previous, b"previous-format payload");
@@ -1598,14 +1617,14 @@ fn five_stage_version_bumps_miss_then_hit() {
 
 #[test]
 fn lighting_scale_cache_versions_pin_current_epochs() {
-    assert_eq!(DIRECT_SH_STAGE_VERSION, 6);
-    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 2);
-    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 2);
-    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 4);
-    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 3);
-    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 5);
-    assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 2);
-    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 3);
+    assert_eq!(DIRECT_SH_STAGE_VERSION, 9);
+    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 5);
+    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 5);
+    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 7);
+    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
+    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
+    assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
+    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 7);
 
     let (dir, cache) = fresh_cache("cone_reach_billboard_epoch");
     let current = CacheKey::new(

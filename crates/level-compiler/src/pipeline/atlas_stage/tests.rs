@@ -55,6 +55,7 @@ fn three_leaf_fixture() -> (GeometryResult, BspLeavesSection) {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
+        face_ids: Vec::new(),
     };
     push_quad(&mut geometry, 0.0, 1.0, 1);
     push_quad(&mut geometry, 2.0, 9.0, 1);
@@ -726,6 +727,7 @@ fn floor_face(x: f64, size: f64, texture: &str) -> crate::map_data::Face {
             scale_v: 1.0,
         },
         brush_index: 0,
+        source_side: Default::default(),
     }
 }
 

@@ -4,18 +4,22 @@
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::bake_time::BakeTimeRecord;
-use super::bounce::{add_later_bounces_keeping, later_bounce_layers, later_bounce_progress_units};
+use super::bounce::{add_later_bounces_keeping, later_bounce_progress_units};
 use super::gather::{PatchGather, PatchLookup};
-use super::layer::LayerKeys;
-use super::layer_set::{LayerCache, LayerPlan, resolve_layers};
+use super::layer::{LayerKeys, layer_cache_key};
+use super::layer_diff::{LayerLocality, PatchDirectLocality};
+use super::layer_set::{LayerCache, LayerPlan, ResolvedLayers, resolve_layers};
 use super::patches::PatchSet;
+use super::ray_record::{
+    RayRecordLocality, StageRecords, gather_recorded_probes, mark_listed_manifest,
+};
 use super::sum::PatchRadiance;
 use super::volume::{VolumeCache, volume_key};
 use super::working_set::ShBaseHandoff;
+use super::world_key::{WorldKeyInputs, mover_world_key};
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::light_namespaces::StaticBakedLights;
-use crate::map_data::MapLight;
 #[cfg(test)]
 use crate::mover_probe_channel::MoverBounceStates;
 #[cfg(test)]
@@ -28,9 +32,13 @@ use crate::mover_probe_channel::{
 };
 use crate::sh_bake::{
     GatheredVolume, ProbeDepthTiles, RadianceSource, ShBakeCtx, ShConfig, animation_tables,
-    bake_sh_volume_over, probe_grid_layout, static_light_refs,
+    bake_sh_volume_over, gather_volume_with, probe_grid_layout, static_light_refs,
 };
 use crate::texel_footprint::EmbeddedEmitters;
+
+mod hit_radiance;
+
+use hit_radiance::HitRadiance;
 
 /// The bake-only cache one SH base bake builds: the gate's patches and
 /// the radiance the probe gather reads over them, every static light's
@@ -75,6 +83,16 @@ pub(crate) struct MoverBounceOutcome {
     /// Id 34's bake time: this build's own when it baked id 34, else the
     /// time recorded under its volume key, else `None`.
     pub(crate) sh_base_bake_time: Option<std::time::Duration>,
+    /// Id 34's patch-direct layers: per layer, hit, diffed or shaded whole,
+    /// with the patches and samples it traced and copied. A volume hit
+    /// reports every layer hit. The stage logs it; the build's progress
+    /// and the Build Summary's cost causes read it.
+    pub(crate) patch_direct: PatchDirectLocality,
+    /// Id 34's later-bounce and gather rays against their records: re-traced
+    /// by reason, re-evaluated, chunks written and carried. A volume hit
+    /// traces none. The stage logs it; the Build Summary's cost causes read
+    /// it.
+    pub(crate) ray_records: RayRecordLocality,
     /// Each pose's re-bake, when the request keeps them: the full re-bake.
     #[cfg(test)]
     pub(crate) poses: Vec<PosedBounce>,
@@ -117,8 +135,12 @@ fn outcome(
     movers: &MoverBounceRequest,
     baked: MoverBounceBake,
     sh_base_bake_time: Option<std::time::Duration>,
+    patch_direct: PatchDirectLocality,
+    ray_records: RayRecordLocality,
 ) -> MoverBounceOutcome {
     MoverBounceOutcome {
+        patch_direct,
+        ray_records,
         blocks: baked.blocks,
         skips: baked.skips,
         refused: baked.refused,
@@ -170,16 +192,18 @@ fn hold_absent(absent: Option<&AbsentLaterBounces>) -> Option<crate::live_bytes:
 /// depth reserves its share of the range.
 ///
 /// Then the mover probe channel's bounce and depth bake runs for every pose
-/// of the movers `movers` names whose memo, keyed on this volume's key,
-/// misses ([`PoseLookup`]): over the same patches while they live, before
-/// the patch cache drops, so a cold build drops it once, after the mover
-/// bake. Only a volume hit reads pose memos: every pose key folds the
-/// volume's, so on a volume miss every pose bakes and is written. Each
-/// mover reduces once all its poses resolve. On a volume miss it
-/// reads the bounce one this bake summed, kept before the later bounces add
-/// to it, and, when a mover reads them ([`AbsentLaterBounces::needed_by`]),
-/// every later bounce this bake gathered, kept apart and memoized under the
-/// volume's key ([`AbsentBounceMemo`]). On a hit no patch cache exists, so
+/// of the movers `movers` names whose memo misses ([`PoseLookup`]): over the
+/// same patches while they live, before the patch cache drops, so a cold
+/// build drops it once, after the mover bake. A pose memo keys on the
+/// whole world by stable content ([`mover_world_key`]), not on this
+/// volume's key, so a volume miss reads them too: a renumbering (a brush or
+/// side reorder) misses the volume and holds every pose, and any edit to
+/// geometry, a material or a light misses every pose. Each mover reduces
+/// once all its poses resolve. On a volume miss it reads the bounce one
+/// this bake summed, kept before the later bounces add to it, and, when a
+/// mover reads them ([`AbsentLaterBounces::needed_by`]), every later bounce
+/// this bake gathered, kept apart and memoized under the whole-world key
+/// ([`AbsentBounceMemo`]). On a hit no patch cache exists, so
 /// it sums the cached layers over the gate's patch set and reads those
 /// later bounces from their memo, gathering them afresh only on its miss. A
 /// mover at `light_bounces` 0 needs neither. An empty request keeps nothing
@@ -205,6 +229,7 @@ pub(crate) fn bake_sh_base_with_movers(
         patches,
         light_reach,
         bounce_fill,
+        ray_records: ray_record_verdict,
     } = handoff;
     let lights = static_light_refs(ctx);
     let plan = LayerPlan::new(&lights, &light_reach, embedded);
@@ -226,7 +251,8 @@ pub(crate) fn bake_sh_base_with_movers(
     let slot_units = |job: &MoverBounceJob, poses: &[_]| {
         poses_progress_units(job, poses, valid_probes, &patches, bounce_fill, |_| true)
     };
-    control.publish_total(volume_units + movers.jobs.iter().map(job_units).sum::<usize>());
+    let mut miss_total = volume_units + movers.jobs.iter().map(job_units).sum::<usize>();
+    control.publish_total(miss_total);
 
     // An empty grid gathers nothing, so it caches nothing either.
     let caches = cache.filter(|_| !layout.is_empty()).map(|cache| {
@@ -243,17 +269,38 @@ pub(crate) fn bake_sh_base_with_movers(
                 tracer_epoch,
                 tile_cap,
             ),
+            world: mover_world_key(&WorldKeyInputs {
+                geometry: ctx.geometry,
+                materials: ctx.bounce_materials,
+                layer_keys: &keys,
+                plan: &plan,
+                layout: &layout,
+                probe_spacing: config.probe_spacing,
+                bounce_fill,
+                tile_cap,
+            }),
         };
         (LayerCache { cache, keys }, volume)
     });
     if let Some((layers, volume)) = &caches
-        && let Some((mut section, depth_tiles)) = volume.load(&layout)
+        && let Some((mut section, depth_tiles, inputs, manifest)) =
+            volume.load(&layout, plan.layers.len())
     {
-        for planned in &plan.layers {
-            layers
-                .cache
-                .mark_used(&layers.keys.key(planned.digest, planned.embedded));
+        let ray_records = mark_listed_manifest(volume.cache, manifest);
+        for (planned, input) in plan.layers.iter().zip(&inputs) {
+            layers.cache.mark_used_identified(
+                &layer_cache_key(input),
+                &layers.keys.identity(planned.digest),
+            );
         }
+        drop(inputs);
+        let patch_direct = PatchDirectLocality {
+            layers: plan
+                .layers
+                .iter()
+                .map(|planned| LayerLocality::hit(planned.light, planned.reach))
+                .collect(),
+        };
         (section.animation_descriptors, section.slot_for_map_light) = animation_tables(ctx);
         #[cfg(test)]
         let _section = [
@@ -269,20 +316,21 @@ pub(crate) fn bake_sh_base_with_movers(
             movers,
             Some(PoseMemo::new(
                 volume.cache,
-                &volume.key,
+                &volume.world,
                 movers.uncompressed,
+                &layout,
+                &ctx.geometry.texture_names.names,
             )),
             ctx.bounce_materials,
-            &layout,
+            ctx.geometry,
             &patches,
-            true,
         );
         // The mover-absent later bounces are read only when a pending job
         // re-bakes radiance and needs them, or a slot whose read-back fails
         // does. Where some job reads them but none is pending, their memo is
         // still marked used, so eviction spares it for the next mover edit.
         let absent_memo = AbsentLaterBounces::needed_by(&movers.jobs, bounce_fill)
-            .then(|| AbsentBounceMemo::new(volume.cache, &volume.key));
+            .then(|| AbsentBounceMemo::new(volume.cache, &volume.world));
         let reads_absent = lookup.needs_radiance()
             && AbsentLaterBounces::needed_by(lookup.pending.iter().copied(), bounce_fill);
         if let Some(memo) = absent_memo.as_ref().filter(|_| !reads_absent) {
@@ -301,7 +349,9 @@ pub(crate) fn bake_sh_base_with_movers(
         // bakes: the total counts each pose at the count it resolves at.
         let total = volume_units + lookup.total_units(movers, slot_units);
         control.publish_total(total);
-        control.advance(volume_units - rerun);
+        // Served whole by the volume entry; what the movers re-run
+        // advances as it runs.
+        control.advance_cached(volume_units - rerun);
         let mut source = HitRadiance {
             ctx,
             patches: &patches,
@@ -348,7 +398,7 @@ pub(crate) fn bake_sh_base_with_movers(
             crate::live_bytes::phase("mover bake");
         }
         let recorded = BakeTimeRecord::new(volume.cache, &volume.key).get();
-        let outcome = outcome(&lookup, movers, baked, recorded);
+        let outcome = outcome(&lookup, movers, baked, recorded, patch_direct, ray_records);
         return (
             ShBase {
                 section,
@@ -361,7 +411,11 @@ pub(crate) fn bake_sh_base_with_movers(
     // Id 34's own bake, from its layers to its gather, without the movers':
     // the time a mover's `--release` bounce bake is projected from.
     let id34_started = std::time::Instant::now();
-    let layers = resolve_layers(
+    let ResolvedLayers {
+        layers,
+        inputs: layer_inputs,
+        locality: patch_direct,
+    } = resolve_layers(
         &ctx.ray_ctx(),
         &patches,
         &lights,
@@ -369,6 +423,9 @@ pub(crate) fn bake_sh_base_with_movers(
         caches.as_ref().map(|(layers, _)| layers),
         control,
     );
+    if caches.is_some() {
+        patch_direct.log(|static_light| ctx.static_lights.entries()[static_light].source_index);
+    }
     #[cfg(test)]
     crate::live_bytes::phase("layers");
     let mut radiance = PatchRadiance::sum(patches.len(), &plan, &layers);
@@ -378,26 +435,57 @@ pub(crate) fn bake_sh_base_with_movers(
     // The pose lookup and the movers' copy of bounce one are mover work:
     // id 34's recorded time leaves them out.
     let id34_before_movers = id34_started.elapsed();
+    // A volume miss still reads the pose memos: they key on the whole world
+    // by stable content, so a renumbering that misses the volume (a brush
+    // or side reorder) holds every pose. A held pose reads back at its slot
+    // against the id 34 this bake gathers.
     let lookup = PoseLookup::new(
         movers,
-        caches
-            .as_ref()
-            .map(|(_, volume)| PoseMemo::new(volume.cache, &volume.key, movers.uncompressed)),
+        caches.as_ref().map(|(_, volume)| {
+            PoseMemo::new(
+                volume.cache,
+                &volume.world,
+                movers.uncompressed,
+                &layout,
+                &ctx.geometry.texture_names.names,
+            )
+        }),
         ctx.bounce_materials,
-        &layout,
+        ctx.geometry,
         &patches,
-        false,
     );
-    let bounce_one = lookup.needs_radiance().then(|| radiance.clone());
-    let keeps_absent = lookup.needs_radiance()
-        && AbsentLaterBounces::needed_by(lookup.pending.iter().copied(), bounce_fill);
+    let lookup_total = volume_units + lookup.total_units(movers, slot_units);
+    if lookup_total != miss_total {
+        miss_total = lookup_total;
+        control.publish_total(miss_total);
+    }
+    // Bounce one and the later bounces are kept as for every job, held or
+    // not, so a slot whose read-back fails bakes from them: no slot builds
+    // more.
+    let needs_radiance = movers.jobs.iter().any(|job| job.bounces > 0);
+    let bounce_one = needs_radiance.then(|| radiance.clone());
+    let keeps_absent =
+        needs_radiance && AbsentLaterBounces::needed_by(movers.jobs.iter(), bounce_fill);
     let id34_resumed = std::time::Instant::now();
+    // The later bounces and the gather read and keep ray records when the
+    // gate priced them under the ceiling; the later bounces trace only when
+    // bounce one carries light and the fill keeps them.
+    let records = StageRecords::open(
+        caches.as_ref().map(|(_, volume)| volume.cache),
+        ray_record_verdict,
+        &ctx.ray_ctx(),
+        &patches,
+        &layout,
+        config.probe_spacing,
+        bounce_fill != 0.0 && !radiance.is_zero(),
+    );
     let kept = add_later_bounces_keeping(
         &ctx.ray_ctx(),
         &patches,
         &mut radiance,
         bounce_fill,
         keeps_absent.then_some(0),
+        records.session(),
         control,
     );
     let absent = keeps_absent.then_some(AbsentLaterBounces { layers: kept });
@@ -423,14 +511,20 @@ pub(crate) fn bake_sh_base_with_movers(
             &patch_cache.radiance,
             PatchLookup::PRODUCTION,
         );
-        bake_sh_volume_over(
-            ctx,
-            &layout,
-            control,
-            RadianceSource::Patches(&gather),
-            tile_cap,
-        )
+        match records.session() {
+            Some(session) => gather_volume_with(ctx, &layout, tile_cap, |probes| {
+                gather_recorded_probes(session, &ctx.ray_ctx(), &layout, probes, &gather, control)
+            }),
+            None => bake_sh_volume_over(
+                ctx,
+                &layout,
+                control,
+                RadianceSource::Patches(&gather),
+                tile_cap,
+            ),
+        }
     };
+    let (ray_records, manifest) = records.finish(&ctx.ray_ctx(), &layout, config.probe_spacing);
     #[cfg(test)]
     let _section = [
         crate::live_bytes::hold(
@@ -443,13 +537,17 @@ pub(crate) fn bake_sh_base_with_movers(
     if let Some((_, volume)) = &caches {
         BakeTimeRecord::new(volume.cache, &volume.key).put(id34_time);
         if let Some(absent) = &absent {
-            AbsentBounceMemo::new(volume.cache, &volume.key).put(absent, patch_cache.patches.len());
+            AbsentBounceMemo::new(volume.cache, &volume.world).put(
+                absent,
+                &patch_cache.patches,
+                ctx.geometry,
+            );
         }
     }
     #[cfg(test)]
     crate::live_bytes::phase("probe gather");
-    // On a volume miss every pose bakes, so the stage built all the posed
-    // bakes read, from id 34's own bake: no slot builds more.
+    // The stage built all the posed bakes read, from id 34's own bake: no
+    // slot builds more.
     let baked = bake_mover_bounce(
         ctx,
         &StaticBounce {
@@ -478,9 +576,17 @@ pub(crate) fn bake_sh_base_with_movers(
     drop(bounce_one);
     drop(patch_cache);
     if let Some((_, volume)) = &caches {
-        volume.store(&mut section, &depth_tiles);
+        volume.store(&mut section, &depth_tiles, &layer_inputs, manifest);
     }
-    let outcome = outcome(&lookup, movers, baked, Some(id34_time));
+    drop(layer_inputs);
+    let outcome = outcome(
+        &lookup,
+        movers,
+        baked,
+        Some(id34_time),
+        patch_direct,
+        ray_records,
+    );
     #[cfg(test)]
     crate::live_bytes::phase("volume store");
     (
@@ -490,83 +596,6 @@ pub(crate) fn bake_sh_base_with_movers(
         },
         outcome,
     )
-}
-
-/// What an id-34 volume hit builds for the movers' posed bakes: the cached
-/// layers summed into bounce one, and id 34's later bounces from their memo,
-/// else gathered afresh and written back. Built before the mover bake when
-/// a pending job needs them, else by the first slot whose read-back fails
-/// and needs them, which adds their progress units to the total then.
-struct HitRadiance<'a, 'c> {
-    ctx: &'a ShBakeCtx<'c>,
-    patches: &'a PatchSet,
-    lights: &'a [&'a MapLight],
-    plan: &'a LayerPlan,
-    layers: Option<&'a LayerCache<'a>>,
-    absent_memo: Option<&'a AbsentBounceMemo<'a>>,
-    bounce_fill: f32,
-    control: &'a BakeControl,
-    /// The published progress total.
-    total: usize,
-    /// Whether the published total already counts what is built.
-    planned: bool,
-    shading_units: usize,
-    bounce_units: usize,
-}
-
-impl HitRadiance<'_, '_> {
-    fn add_units(&mut self, units: usize) {
-        if !self.planned {
-            self.total += units;
-            self.control.publish_total(self.total);
-        }
-    }
-}
-
-impl PosedRadianceSource for HitRadiance<'_, '_> {
-    fn bounce_one(&mut self) -> PatchRadiance {
-        self.add_units(self.shading_units);
-        let resolved = resolve_layers(
-            &self.ctx.ray_ctx(),
-            self.patches,
-            self.lights,
-            self.plan,
-            self.layers,
-            self.control,
-        );
-        PatchRadiance::sum(self.patches.len(), self.plan, &resolved)
-    }
-
-    fn absent(&mut self, bounce_one: &PatchRadiance) -> AbsentLaterBounces {
-        self.add_units(self.bounce_units);
-        let memo = self
-            .absent_memo
-            .expect("a job reading id 34's later bounces has their memo");
-        if let Some(cached) = memo.get(self.patches.len()) {
-            self.control.advance(self.bounce_units);
-            return cached;
-        }
-        let started = std::time::Instant::now();
-        let absent = AbsentLaterBounces {
-            layers: later_bounce_layers(
-                &self.ctx.ray_ctx(),
-                self.patches,
-                bounce_one,
-                self.bounce_fill,
-                0,
-                self.control,
-            ),
-        };
-        log::info!(
-            "[MoverLight] probe channel: id 34's {} later bounce(s) over {} static patch(es) \
-             re-traced for the movers, {:.1} s",
-            absent.layers.len(),
-            self.patches.len(),
-            started.elapsed().as_secs_f64()
-        );
-        memo.put(&absent, self.patches.len());
-        absent
-    }
 }
 
 /// Warn once for each static light only the bounce family's test flags:

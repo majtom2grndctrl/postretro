@@ -20,8 +20,8 @@ use crate::map_data::{LightType, MapLight, ShadowType};
 /// Changing this, or the segment's `RAY_EPSILON` lead, changes the verdict,
 /// which the lightmap layer and weight-map keys do not hold: bump
 /// `LAYER_FORMAT_VERSION` and the weight-map `STAGE_VERSION`. The cached
-/// probe-point stages (direct SH, both billboard scatters) key the flagged
-/// set ([`EmbeddedEmitters::hash_keys`]), so they re-key on their own.
+/// probe-point stages (direct SH, its deltas, both billboard scatters) key
+/// each light's early-out, which reads its flag, so they re-key on their own.
 pub(crate) const EMBEDDED_EMITTER_DIRECTIONS: u32 = 512;
 
 /// Embedded directions a light needs before it is flagged: 8 of
@@ -270,9 +270,9 @@ impl EmbeddedEmitters {
         }
     }
 
-    /// Fold the flagged keys, ascending, into a stage cache key: for a stage
-    /// whose flags are tested only with the penumbra floor on, so the keyed
-    /// lights and geometry alone do not fix them.
+    /// Fold the flagged keys, ascending: the set's identity, which two
+    /// classifications of the same lights must share.
+    #[cfg(test)]
     pub(crate) fn hash_keys(&self, hasher: &mut blake3::Hasher) {
         hasher.update(&(self.embedded.len() as u64).to_le_bytes());
         for &(key, _) in &self.embedded {

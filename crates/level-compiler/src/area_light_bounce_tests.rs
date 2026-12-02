@@ -159,7 +159,7 @@ fn sealed_room_fixture(max: [f64; 3]) -> FixturePipeline {
     load_map(&map)
 }
 
-/// The geometry's engine-space vertex bounds: the SH grid's origin and far corner.
+/// The geometry's engine-space vertex bounds, which the SH grid covers.
 fn geometry_bounds(fixture: &FixturePipeline) -> (DVec3, DVec3) {
     fixture.geometry.geometry.vertices.iter().fold(
         (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
@@ -351,8 +351,18 @@ fn a_reach_3_panel_holds_a_delta_entry_for_every_cell_within_3_m_of_it() {
     let (lo, hi) = geometry_bounds(&fixture);
     let spacing = crate::sh_bake::DEFAULT_PROBE_SPACING;
     let cell_m = f64::from(spacing) * f64::from(AFFINITY_FACTOR);
-    // The first cell along x ends 3.6 m short of the centroid.
-    let centroid_x = lo.x + cell_m + 3.6;
+    // The grid snaps to the world lattice, below the room's minimum. The
+    // cell holding the room's westmost probe column ends 3.6 m short of the
+    // centroid.
+    let origin = crate::sh_bake::probe_lattice(&fixture.geometry, spacing)
+        .expect("the room has geometry")
+        .origin();
+    let west_column = (0..)
+        .map(|i| origin.x + f64::from(i) * f64::from(spacing))
+        .find(|&x| x > lo.x)
+        .expect("a probe column inside the room");
+    let west_cell = origin.x + cell_m * ((west_column - origin.x) / cell_m).floor();
+    let centroid_x = west_cell + cell_m + 3.6;
     let centre_z = (lo.z + hi.z) * 0.5;
     assert!(centroid_x + 2.0 < hi.x, "the panel fits the room");
     let static_light = flush_panel(centroid_x, centre_z, hi.y, 1.0, Some(3.0));
@@ -369,7 +379,7 @@ fn a_reach_3_panel_holds_a_delta_entry_for_every_cell_within_3_m_of_it() {
     let mut beyond_centroid_box = 0;
     for cell in 0..nx * ny * nz {
         let corner = [cell % nx, (cell / nx) % ny, cell / (nx * ny)];
-        let cell_min = lo + DVec3::from(corner.map(f64::from)) * cell_m;
+        let cell_min = origin + DVec3::from(corner.map(f64::from)) * cell_m;
         let entries = delta.affinity_offsets[cell as usize] as usize
             ..delta.affinity_offsets[cell as usize + 1] as usize;
         let entry = entries.into_iter().find(|&e| delta.affinity_lights[e] == 0);

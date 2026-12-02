@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use glam::Vec3;
 use log::Level;
 use postretro_level_format::probe_depth_tiles::{MAX_PROBE_DEPTH_TILES, f16_bits_to_f32};
 use postretro_test_log_capture::LogCapture;
@@ -16,9 +17,41 @@ use crate::cache::StageCache;
 
 const STATIC_DOOR: &str = "mover-closet-static-door";
 
-/// Valid probes with a valid in-grid lattice neighbour that the segment
-/// between their bake positions cannot reach: geometry blocks it.
-fn probes_with_a_blocked_valid_neighbour(
+/// The static door's brush in engine meters: map x 272–368, y 456–472,
+/// z 0–112 (mover-closet.README.md §Door), as engine x = −map y, y = map z,
+/// z = −map x.
+fn door_box() -> (Vec3, Vec3) {
+    let unit = 0.0254;
+    (
+        Vec3::new(-472.0, 0.0, -368.0) * unit,
+        Vec3::new(-456.0, 112.0, -272.0) * unit,
+    )
+}
+
+/// Whether segment `from`–`to` passes through the box `[min, max]`.
+fn crosses((min, max): (Vec3, Vec3), from: Vec3, to: Vec3) -> bool {
+    let d = to - from;
+    let (mut enter, mut exit) = (0.0f32, 1.0f32);
+    for a in 0..3 {
+        if d[a].abs() < 1.0e-9 {
+            if from[a] < min[a] || from[a] > max[a] {
+                return false;
+            }
+            continue;
+        }
+        let (t0, t1) = ((min[a] - from[a]) / d[a], (max[a] - from[a]) / d[a]);
+        enter = enter.max(t0.min(t1));
+        exit = exit.min(t0.max(t1));
+    }
+    enter <= exit
+}
+
+/// Valid probes with a valid in-grid lattice neighbour across the door: the
+/// segment between their bake positions crosses the door's brush and
+/// geometry blocks it. The segment stops 1 mm short of each end, so a probe
+/// the world lattice puts exactly on a face is not blocked by the face it
+/// sits on.
+fn probes_with_a_valid_neighbour_across_the_door(
     fixture: &DepthTileFixture,
     layout: &ProbeGridLayout,
 ) -> BTreeSet<u32> {
@@ -44,12 +77,11 @@ fn probes_with_a_blocked_valid_neighbour(
                             let neighbour = n[0] as usize
                                 + n[1] as usize * dims[0] as usize
                                 + n[2] as usize * dims[0] as usize * dims[1] as usize;
+                            let to = vec3_from(layout.probe_positions[neighbour]);
+                            let inset = (to - from).normalize() * 1.0e-3;
                             layout.validity[neighbour] != 0
-                                && !segment_clear(
-                                    &ray,
-                                    from,
-                                    vec3_from(layout.probe_positions[neighbour]),
-                                )
+                                && crosses(door_box(), from, to)
+                                && !segment_clear(&ray, from + inset, to - inset)
                         })
                     })
                 })
@@ -61,12 +93,15 @@ fn probes_with_a_blocked_valid_neighbour(
 
 // Every probe beside the static door, the only thin thing between the
 // closet and the bright room, has a valid lattice neighbour across it; each
-// of those probes gets a tile.
+// of those probes gets a tile. Only segments through the door count: a
+// segment the pit's rim blocks halfway, where the tile's texel straddles the
+// rim's depth edge, can leave the tile reading its neighbour as visible, and
+// the selector rightly keeps no tile that changes nothing.
 #[test]
-fn the_static_door_closet_tiles_every_probe_with_a_blocked_valid_neighbour() {
+fn the_static_door_closet_tiles_every_probe_with_a_valid_neighbour_across_the_door() {
     let fixture = DepthTileFixture::load(STATIC_DOOR);
     let layout = fixture.layout();
-    let blocked = probes_with_a_blocked_valid_neighbour(&fixture, &layout);
+    let blocked = probes_with_a_valid_neighbour_across_the_door(&fixture, &layout);
     let base = fixture.bake(MAX_PROBE_DEPTH_TILES, None);
     let tiled: BTreeSet<u32> = base
         .depth_tiles
@@ -77,7 +112,7 @@ fn the_static_door_closet_tiles_every_probe_with_a_blocked_valid_neighbour() {
         .collect();
     let valid = layout.validity.iter().filter(|&&v| v != 0).count();
     eprintln!(
-        "{STATIC_DOOR}: {valid} valid probes, {} with a blocked valid neighbour, {} tiled, {} dropped",
+        "{STATIC_DOOR}: {valid} valid probes, {} with a valid neighbour across the door, {} tiled, {} dropped",
         blocked.len(),
         tiled.len(),
         base.depth_tiles.dropped,

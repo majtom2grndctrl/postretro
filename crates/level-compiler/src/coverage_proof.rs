@@ -74,7 +74,7 @@ const ROUNDING_EPSILONS: f64 = 256.0;
 /// maps (hallway, hallway-mini and movement-feel, post-cut) all read zero
 /// unproven spans; they read zero at 100 µm too (`gate_map_tests`
 /// re-checks them). At most τ/4.
-const WELD_RADIUS_METERS: f64 = 100e-6;
+pub(crate) const WELD_RADIUS_METERS: f64 = 100e-6;
 
 /// Parallel work items (clusters, or edges to link) run under one governor
 /// permit: enough to amortise the gate's lock over items that take

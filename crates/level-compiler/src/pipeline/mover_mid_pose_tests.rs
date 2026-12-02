@@ -402,8 +402,8 @@ fn mid_pose_against_its_reference(
     std::fs::write(&path, staticize_at(&text, mover, quake_offset(offset))).expect("write");
     let reference = Scene::of(load_map(Path::new(&path)));
     assert_eq!(
-        (today.layout.dims, today.layout.world_min),
-        (reference.layout.dims, reference.layout.world_min),
+        (today.layout.dims, today.layout.origin),
+        (reference.layout.dims, reference.layout.origin),
         "{map}: both builds lay one probe grid"
     );
     let both_valid =

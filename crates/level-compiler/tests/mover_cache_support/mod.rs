@@ -68,7 +68,7 @@ pub struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Self {
-            plate_last: [0, 192, 104],
+            plate_last: [0, 192, PLATE_Z],
             lit_color: "255 255 255",
             floor_top_scale: 1,
             floor_top: TEXTURE,
@@ -112,17 +112,28 @@ pub fn waypoint(name: &str, next: &str, origin: [i32; 3]) -> String {
     )
 }
 
+/// The shutter's poses: three even (t 0, 0.5, 1) and eight geometry knots.
+/// Its slab holds the probe plane at x 137.8 and, rising 72 u, stops
+/// enclosing the planes at z 19.7 and 59.1 and starts enclosing 177.2 and
+/// 216.5: a knot just inside and one just outside each of those four ends.
+pub const SHUTTER_POSES: usize = 11;
+
+/// The plate's centre height. The world lattice lays probe planes at
+/// 19.685 u × an odd number (39.37 u at the 1 m default spacing): its 16 u
+/// slab at 104–120 lies between the planes at 98.4 and 137.8, so it encloses
+/// no probe anywhere along its path and places no geometry knot.
+pub const PLATE_Z: i32 = 112;
+
 /// A light 96 u from the plate's first pose and at least 143 u from every
 /// other pose, the plate's last one moved or not; its range is 128 u.
-pub const FIRST_POSE_LIGHT: [i32; 3] = [0, -160, 104];
+pub const FIRST_POSE_LIGHT: [i32; 3] = [0, -160, PLATE_Z];
 
 /// A sealed 512 u room, interior z 0 to 256: three static lights, one of
 /// them coloured by the scene, an animated one and a bake-only one; a plate
 /// sliding under the lights and a shutter rising beside them. One static
 /// light reaches only the plate's first pose. Automatic placement gives the
-/// plate six even poses and no geometry knot, and the shutter three even
-/// poses and six geometry knots, where its slab starts or stops enclosing
-/// probes: nine.
+/// plate six even poses and no geometry knot, and the shutter
+/// [`SHUTTER_POSES`].
 pub fn map(scene: &Scene) -> String {
     let world = [
         box_brush_textured(
@@ -167,9 +178,9 @@ pub fn map(scene: &Scene) -> String {
                 "plate",
                 "plate_a",
                 &plate_keys,
-                box_brush([-64, -64, 96], [64, 64, 112], 1),
+                box_brush([-64, -64, PLATE_Z - 8], [64, 64, PLATE_Z + 8], 1),
             ),
-            waypoint("plate_a", "plate_b", [0, 0, 104]),
+            waypoint("plate_a", "plate_b", [0, 0, PLATE_Z]),
             waypoint("plate_b", "", scene.plate_last),
             mover_with(
                 "shutter",

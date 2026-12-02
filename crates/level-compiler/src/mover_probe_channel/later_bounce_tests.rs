@@ -67,6 +67,7 @@ impl Closet {
                 &mut id34,
                 FILL,
                 Some(0),
+                None,
                 &BakeControl::unrestricted(),
             )
         };

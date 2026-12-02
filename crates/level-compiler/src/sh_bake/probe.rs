@@ -128,60 +128,81 @@ pub(crate) fn bake_probe_direct_rgb_posed(
     debug_assert_eq!(lights.len(), early_outs.len());
     let mut acc = [0f32; 27];
     for (light_index, light) in lights.iter().enumerate() {
-        let global_index = light_global_indices[light_index];
-        // No per-ray axis here (direct is a single shadow query per light, not a
-        // sphere of rays), so the ray-index seed axis is fixed at 0.
-        let seed = soft_visibility_seed(probe_index, 0, global_index);
-        // No single direction carries a polygon's light: it projects over
-        // the polygons instead.
-        if light.light_type == LightType::Area {
-            accumulate_area_direct(
-                &mut acc,
-                ctx,
-                probe_pos,
-                light,
-                seed,
-                early_outs[light_index],
-                posed,
-            );
-            continue;
-        }
-        let Some((radiance, l)) = incident_radiance_at_point(light, probe_pos) else {
-            continue;
-        };
-        let mut v = soft_visibility_early_out(
+        let term = probe_direct_light_term(
+            ctx,
             probe_pos,
-            l,
             light,
-            seed,
-            crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT,
+            light_global_indices[light_index],
             early_outs[light_index],
-            |from, to| segment_clear(ctx, from, to),
+            probe_index,
+            posed,
         );
-        if let Some(occluder) = posed
-            && v > 0.0
-            && occluder.may_meet(probe_pos, light)
-        {
-            let joint = probe_direct_joint_visibility(
-                ctx,
-                probe_pos,
-                l,
-                light,
-                seed,
-                early_outs[light_index],
-                occluder,
-            );
-            if joint.meets_mover() {
-                v *= f32::from(joint.surviving_byte()) / 255.0;
-            }
+        for (sum, value) in acc.iter_mut().zip(term) {
+            *sum += value;
         }
-        if v <= 0.0 {
-            continue;
-        }
-        accumulate_sh_rgb(&mut acc, l, radiance * v, 1.0);
     }
     apply_cosine_lobe_rgb(&mut acc);
     acc
+}
+
+/// One light's raw direct term at a probe, before the cosine lobe: what
+/// [`bake_probe_direct_rgb_posed`] adds to its sum for that light. Each
+/// coefficient takes a single add from zero, so summing lights' terms in
+/// order reproduces the multi-light sum bit for bit; the direct SH volume
+/// caches terms per light and sums them ([`probe_direct_sh`]).
+pub(crate) fn probe_direct_light_term(
+    ctx: &RaytracingCtx<'_>,
+    probe_pos: Vec3,
+    light: &MapLight,
+    global_index: u64,
+    early_out: ProbeEarlyOut,
+    probe_index: u64,
+    posed: Option<&PosedOccluder>,
+) -> [f32; 27] {
+    let mut acc = [0f32; 27];
+    // No per-ray axis here (direct is a single shadow query per light, not a
+    // sphere of rays), so the ray-index seed axis is fixed at 0.
+    let seed = soft_visibility_seed(probe_index, 0, global_index);
+    // No single direction carries a polygon's light: it projects over
+    // the polygons instead.
+    if light.light_type == LightType::Area {
+        accumulate_area_direct(&mut acc, ctx, probe_pos, light, seed, early_out, posed);
+        return acc;
+    }
+    let Some((radiance, l)) = incident_radiance_at_point(light, probe_pos) else {
+        return acc;
+    };
+    let mut v = soft_visibility_early_out(
+        probe_pos,
+        l,
+        light,
+        seed,
+        crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT,
+        early_out,
+        |from, to| segment_clear(ctx, from, to),
+    );
+    if let Some(occluder) = posed
+        && v > 0.0
+        && occluder.may_meet(probe_pos, light)
+    {
+        let joint =
+            probe_direct_joint_visibility(ctx, probe_pos, l, light, seed, early_out, occluder);
+        if joint.meets_mover() {
+            v *= f32::from(joint.surviving_byte()) / 255.0;
+        }
+    }
+    if v <= 0.0 {
+        return acc;
+    }
+    accumulate_sh_rgb(&mut acc, l, radiance * v, 1.0);
+    acc
+}
+
+/// A probe's direct SH from the sum of its lights' raw terms
+/// ([`probe_direct_light_term`]): the cosine lobe applied once.
+pub(crate) fn probe_direct_sh(mut sum: [f32; 27]) -> [f32; 27] {
+    apply_cosine_lobe_rgb(&mut sum);
+    sum
 }
 
 /// The joint static / posed soft visibility of `light` at a direct-SH probe,
@@ -291,6 +312,9 @@ fn bake_probe_rgb_along(
                 visibility,
             ),
             RadianceSource::Patches(patches) => patches.sample(&ctx, probe_pos, *dir, far_sentinel),
+            RadianceSource::Recorded { gather, hits } => {
+                gather.sample_hit(hits[ray_index].as_ref(), *dir, far_sentinel)
+            }
             RadianceSource::Posed(posed) => posed.sample(&ctx, probe_pos, *dir, far_sentinel),
         };
         accumulate_sh_rgb(&mut acc, *dir, radiance, mc_weight);

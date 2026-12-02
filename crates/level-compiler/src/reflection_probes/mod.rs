@@ -28,6 +28,8 @@ mod glossy_placement;
 mod hit;
 mod lightmap_sample;
 pub(crate) mod placement;
+mod placement_log;
+mod placement_memo;
 mod plane_basis;
 mod prefilter;
 mod probe_capture;
@@ -79,9 +81,15 @@ mod glossy_placement_tests;
 #[cfg(test)]
 mod placement_cap_tests;
 #[cfg(test)]
+mod placement_memo_tests;
+#[cfg(test)]
 pub(crate) mod placement_test_fixtures;
 #[cfg(test)]
 mod placement_tests;
+#[cfg(test)]
+mod probe_cap_warm_tests;
+#[cfg(test)]
+mod progress_tests;
 #[cfg(test)]
 mod reflection_probes_test_fixtures;
 #[cfg(test)]
@@ -101,7 +109,9 @@ use postretro_level_format::emissive::{EmissiveTexture, EmissiveVolumeRecord};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::lightmap::LightmapSection;
 use postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection;
-use postretro_level_format::reflection_probes::{MAX_REFLECTION_PROBES, ReflectionProbesSection};
+#[cfg(test)]
+use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use crate::bake_control::BakeControl;
@@ -110,6 +120,7 @@ use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapReflectionVolume, ReflectionCapture};
 use crate::partition::BspTree;
+use crate::reporter::UnitKind;
 
 use crate::surface_materials::SurfaceMaterials;
 use animated_direct::AnimatedDirectSampler;
@@ -126,9 +137,13 @@ use lightmap_sample::LightmapSampler;
 #[cfg(test)]
 use placement::fluid_bindings;
 use placement::{PlacedProbe, PlacementScene, place_probes, up_facing_faces};
-use probe_capture::capture_probes;
+#[cfg(test)]
+use placement_log::PlacementLog;
+pub(crate) use placement_memo::MemoUse;
+use placement_memo::{place_or_replay, placement_key};
 #[cfg(test)]
 use probe_capture::capture_section;
+use probe_capture::{capture_probes, capture_units};
 use probe_log::log_probes;
 use roster::{check_roster, references};
 use sdf_lights::SdfLights;
@@ -136,7 +151,11 @@ use self_transparency::transparent_faces;
 use sh_sample::{PRODUCTION_PROBE_OCCLUSION, ShVolumeSampler};
 use shading::CaptureScene;
 use share::log_negative_references;
-use stage_key::{cache_key, cache_payload, parse_cache_payload};
+#[cfg(test)]
+use stage_key::cache_key;
+use stage_key::{
+    cache_key_from, cache_payload, parse_cache_payload, placement_prefix, world_prefix,
+};
 
 /// Cache stage identity for the whole id-54 section.
 const STAGE_ID: &str = "reflection_probes";
@@ -173,7 +192,9 @@ const STAGE_ID: &str = "reflection_probes";
 /// mip count (1), and a world binding list. Glossy placement added no
 /// version: the key gained the gate, each probe's world faces and its
 /// transparent faces, so no earlier entry can hit.
-const STAGE_VERSION: u32 = 16;
+/// 17: capture exclusion crosses every excluded hull tied at a skipped hit
+/// within τ, not only the one the tracer's triangle-order tie names.
+const STAGE_VERSION: u32 = 17;
 
 /// What the stage reads. Everything here enters its cache key.
 pub(crate) struct ReflectionProbeInputs<'a> {
@@ -237,6 +258,9 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// derived or authored. Off, every map bakes as it did before glossy
     /// placement, its glossy materials included.
     pub glossy_reflections: bool,
+    /// The most probes placement keeps: `MAX_REFLECTION_PROBES`, which the
+    /// id-54 format and the runtime's texture array bound; tests lower it.
+    pub probe_cap: usize,
 }
 
 /// The bindings placement gives `environment` over a compiled static world,
@@ -263,6 +287,7 @@ pub(crate) fn placed_bindings(
             bounds: &bounds,
             classifier: &classifier,
             governor: control.governor(),
+            log: &PlacementLog::default(),
         },
         MAX_REFLECTION_PROBES,
     )
@@ -270,13 +295,26 @@ pub(crate) fn placed_bindings(
     fluid_bindings(&probes)
 }
 
-/// Id 54 for the level, from the cache when its key hits; `None` when no
-/// probe is kept, so the section is omitted.
+/// What one run of the stage produced and how its two memos served it.
+#[derive(Debug, Default)]
+pub(crate) struct ReflectionProbeOutcome {
+    /// Id 54, or `None` when no probe is kept, so the section is omitted.
+    pub(crate) section: Option<ReflectionProbesSection>,
+    /// The placement memo: hit on a no-op or a light-only edit. Read by tests
+    /// only.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) placement: MemoUse,
+    /// The whole-stage capture entry. Read by tests only.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) capture: MemoUse,
+}
+
+/// Id 54 for the level, from the cache when its key hits.
 pub(crate) fn bake_or_load_reflection_probes(
     inputs: &ReflectionProbeInputs<'_>,
     stage_cache: Option<&StageCache>,
     control: &BakeControl,
-) -> anyhow::Result<Option<ReflectionProbesSection>> {
+) -> anyhow::Result<ReflectionProbeOutcome> {
     bake_or_load_with(
         inputs,
         stage_cache,
@@ -294,7 +332,7 @@ pub(crate) fn bake_or_load_under(
     stage_cache: Option<&StageCache>,
     control: &BakeControl,
     constants: &ExclusionConstants,
-) -> anyhow::Result<Option<ReflectionProbesSection>> {
+) -> anyhow::Result<ReflectionProbeOutcome> {
     bake_or_load_with(
         inputs,
         stage_cache,
@@ -312,7 +350,7 @@ pub(crate) fn bake_or_load_unfiltered(
     inputs: &ReflectionProbeInputs<'_>,
     stage_cache: Option<&StageCache>,
     control: &BakeControl,
-) -> anyhow::Result<Option<ReflectionProbesSection>> {
+) -> anyhow::Result<ReflectionProbeOutcome> {
     bake_or_load_with(
         inputs,
         stage_cache,
@@ -330,7 +368,7 @@ pub(crate) fn bake_or_load_unfiltered(
 pub(crate) fn bake_or_load_with_reflectors(
     inputs: &ReflectionProbeInputs<'_>,
     reflectors: Reflectors,
-) -> anyhow::Result<Option<ReflectionProbesSection>> {
+) -> anyhow::Result<ReflectionProbeOutcome> {
     bake_or_load_with(
         inputs,
         None,
@@ -363,14 +401,16 @@ fn bake_or_load_with(
     constants: &ExclusionConstants,
     classify: impl FnOnce(&ExclusionScene<'_>, &[PlacedProbe], &ExclusionConstants) -> Vec<Vec<u32>>,
     reflectors: Reflectors,
-) -> anyhow::Result<Option<ReflectionProbesSection>> {
+) -> anyhow::Result<ReflectionProbeOutcome> {
     // Under the gate alone: without it no sidecar is read and no census logs.
     let world_faces = glossy_placement::glossy_world_faces(inputs, control.governor());
     if inputs.reflection_volumes.is_empty()
         && up_facing_faces(inputs.environment_volumes).is_empty()
         && world_faces.is_empty()
     {
-        return Ok(None);
+        // Nothing asks for a probe: no unit of work.
+        control.publish_total(0);
+        return Ok(ReflectionProbeOutcome::default());
     }
     let Some(bounds) = WorldBounds::from_positions(
         inputs
@@ -381,30 +421,65 @@ fn bake_or_load_with(
             .map(|v| &v.position),
     ) else {
         log::warn!("[ReflectionProbes] the level has no static world to reflect; no probes");
-        return Ok(None);
+        control.publish_total(0);
+        return Ok(ReflectionProbeOutcome::default());
     };
     let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
-    // Placement runs on every build, warm included, so its drop warnings
-    // always reach the mapper; its output keys the capture.
+    // Placement's output keys the capture. Its memo keys on what it reads, so
+    // a no-op or light-only edit places nothing and replays its drop
+    // warnings. Only a build with a cache hashes the world: placement the
+    // geometry it reads, the capture all of it.
     let classifier = PointClassifier::new(
         inputs.tree,
         inputs.exterior_leaves,
         inputs.environment_volumes,
     );
-    let probes = place_probes(
-        inputs.environment_volumes,
-        inputs.reflection_volumes,
-        &world_faces,
-        &PlacementScene {
-            tracer: &tracer,
-            bounds: &bounds,
-            classifier: &classifier,
-            governor: control.governor(),
+    let world = stage_cache.map(|_| world_prefix(inputs));
+    let placement_memo = stage_cache.map(|cache| {
+        let key = placement_key(
+            &placement_prefix(inputs),
+            inputs.reflection_volumes,
+            &world_faces,
+            inputs.tree,
+            inputs.exterior_leaves,
+            inputs.probe_cap,
+        );
+        (cache, key)
+    });
+    let (probes, placement) = place_or_replay(
+        placement_memo.as_ref().map(|(cache, key)| (*cache, key)),
+        |log| {
+            place_probes(
+                inputs.environment_volumes,
+                inputs.reflection_volumes,
+                &world_faces,
+                &PlacementScene {
+                    tracer: &tracer,
+                    bounds: &bounds,
+                    classifier: &classifier,
+                    governor: control.governor(),
+                    log,
+                },
+                inputs.probe_cap,
+            )
         },
-        MAX_REFLECTION_PROBES,
     )?;
+    // One unit for placement, then each probe's capture rows and prefilter.
+    control.publish_total(1 + capture_units(probes.len()));
+    control.advance(
+        if placement == MemoUse::Hit {
+            UnitKind::Cached
+        } else {
+            UnitKind::Fresh
+        },
+        1,
+    );
     if probes.is_empty() {
-        return Ok(None);
+        return Ok(ReflectionProbeOutcome {
+            section: None,
+            placement,
+            capture: MemoUse::NotRun,
+        });
     }
 
     // References are a cheap function of the keyed descriptors; computed
@@ -475,8 +550,10 @@ fn bake_or_load_with(
     // The key serializes every input, id 22 included, so only a build with a
     // cache computes it.
     let keyed = stage_cache
-        .map(|cache| {
-            cache_key(
+        .zip(world)
+        .map(|(cache, world)| {
+            cache_key_from(
+                world,
                 inputs,
                 &probes,
                 &exclusions,
@@ -496,13 +573,21 @@ fn bake_or_load_with(
         })
     {
         log::info!("[cache] reflection_probes hit");
+        control.advance_cached(capture_units(probes.len()));
         log_probes(&section, &reports);
         warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
-        return Ok(Some(section));
+        return Ok(ReflectionProbeOutcome {
+            section: Some(section),
+            placement,
+            capture: MemoUse::Hit,
+        });
     }
-    if keyed.is_some() {
+    let capture = if keyed.is_some() {
         log::info!("[cache] reflection_probes miss");
-    }
+        MemoUse::Miss
+    } else {
+        MemoUse::Uncached
+    };
 
     check_roster(inputs, references.len())?;
     let sh = ShVolumeSampler::new(inputs.sh_volume, PRODUCTION_PROBE_OCCLUSION)?
@@ -552,5 +637,9 @@ fn bake_or_load_with(
     }
     log_probes(&section, &reports);
     warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
-    Ok(Some(section))
+    Ok(ReflectionProbeOutcome {
+        section: Some(section),
+        placement,
+        capture,
+    })
 }

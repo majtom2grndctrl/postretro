@@ -76,6 +76,7 @@ fn read_level(path: &Path) -> Result<CompiledLevel, String> {
             geometry,
             texture_names: names,
             face_index_ranges,
+            face_ids: Vec::new(),
         },
         texture_keys,
         water_probes,

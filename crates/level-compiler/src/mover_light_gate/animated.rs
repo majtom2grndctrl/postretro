@@ -37,7 +37,8 @@ pub(crate) struct LightTexels {
 }
 
 /// Gate every animated baked light over its id-25 weights, one governed
-/// work item per light. A texel is lit when its weight is above zero, and
+/// work item and one progress unit per light slot: fresh when it gates a
+/// candidate mover, cached when a memo served it or nothing could be gated. A texel is lit when its weight is above zero, and
 /// is tested from the chart texel centre the weight bake anchored on,
 /// lifted as that bake lifts it: the static walk's anchor and lift. Output
 /// follows the namespace's order, which is source order, and holds only
@@ -51,6 +52,7 @@ pub(crate) fn gate_animated(
     control: &BakeControl,
 ) -> Vec<LightTexels> {
     if poses.analysed.is_empty() || scene.weight_maps.chunk_rects.is_empty() {
+        control.advance_cached(lights.len());
         return Vec::new();
     }
     assert_eq!(
@@ -76,13 +78,16 @@ pub(crate) fn gate_animated(
         .enumerate()
         .filter_map(|(slot, (entry, chunks))| {
             if !wanted[slot] || entry.light.shadow_type == ShadowType::Sdf || chunks.is_empty() {
+                control.advance_cached(1);
                 return None;
             }
             let _permit = control.governor().enter();
             let candidates = light_candidates(entry.light, poses);
             if candidates.is_empty() {
+                control.advance_cached(1);
                 return None;
             }
+            control.advance_fresh(1);
             let mut gate = TexelGate::new(poses, entry.light, &candidates);
             for chunk in chunks {
                 gate_chunk(&mut gate, scene, chunk, slot as u32);

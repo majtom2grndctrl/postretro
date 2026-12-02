@@ -529,8 +529,8 @@ fn project(point: [f32; 3], pose: Pose, fov_deg: f32, resolution: [u32; 2]) -> O
 
 /// The kinematic receiver's slab box in map units,
 /// mover-closet.README.md §Reference variants.
-const RECEIVER_SLAB_MIN: [f32; 3] = [296.0, 505.0, 0.0];
-const RECEIVER_SLAB_MAX: [f32; 3] = [344.0, 521.0, 8.0];
+const RECEIVER_SLAB_MIN: [f32; 3] = [296.0, 473.0, 0.0];
+const RECEIVER_SLAB_MAX: [f32; 3] = [344.0, 489.0, 8.0];
 
 /// Screen bounding box of the receiver slab's projected corners at a pose.
 struct SlabScreenBox {

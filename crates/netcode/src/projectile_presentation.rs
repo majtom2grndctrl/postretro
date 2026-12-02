@@ -2067,7 +2067,21 @@ mod tests {
             2
         );
         let retired = observer_replication.apply_snapshot(&mut observer_registry, &tombstones);
-        assert!(retired.retired_projectile_presentations.is_empty());
+        assert_eq!(
+            retired
+                .ack
+                .expect("tombstones are acked on receipt")
+                .despawn_tombstones
+                .len(),
+            2
+        );
+        // The tombstone confirms the end: each body draws to its newest sample,
+        // the retained end pose, and retires there unflashed (no contact).
+        for (_, entity) in client_entities.values() {
+            assert!(observer_registry.exists(*entity), "still flying to its end");
+        }
+        observer_replication.sample_into_registry(&mut observer_registry, 1.0e6, 0.0);
+        assert!(observer_replication.take_projectile_flashes().is_empty());
         for (network_id, entity) in client_entities.values() {
             assert!(!observer_registry.exists(*entity));
             assert_eq!(observer_replication.sample_count(*network_id), 0);
@@ -2531,35 +2545,44 @@ mod tests {
         );
         let observer_despawn_outcome =
             observer_replication.apply_snapshot(&mut observer_registry, &observer_despawn);
-        let retired = &observer_despawn_outcome.retired_projectile_presentations;
-        let [retired] = retired.as_slice() else {
-            panic!("contact despawn surfaces one retired projectile presentation");
-        };
-        assert_eq!(retired.entity_class, "test_remote_projectile");
         assert!(
-            retired
-                .transform
-                .position
-                .distance(Vec3::new(1.0, 2.0, 3.0 - 4.0 / 60.0))
-                <= 1.0e-6
+            observer_registry.exists(observer_visual),
+            "the tombstone confirms; the body flies on to its newest sample"
         );
+        // With no matched cue, the body retires at its newest sample, the end
+        // pose the host retained, and the contact tombstone flashes there.
+        observer_replication.sample_into_registry(&mut observer_registry, 1.0e6, 0.0);
         let mut descriptor = projectile_visual_descriptor();
         descriptor
             .weapon
             .as_mut()
             .expect("test descriptor carries a weapon")
             .projectile = Some(projectile.clone());
-        super::super::spawn_retired_projectile_presentation_flashes(
+        super::super::spawn_projectile_contact_flashes(
             &mut observer_registry,
             &[descriptor],
-            &observer_despawn_outcome.retired_projectile_presentations,
+            &mut observer_replication,
+        );
+        let flash = observer_registry
+            .iter_with_kind(ComponentKind::Light)
+            .map(|(id, _)| id)
+            .next()
+            .expect("the contact tombstone flashes once");
+        assert!(
+            observer_registry
+                .get_component::<Transform>(flash)
+                .unwrap()
+                .position
+                .distance(Vec3::new(1.0, 2.0, 3.0 - 4.0 / 60.0))
+                <= 1.0e-6,
+            "the flash lands at the drawn end"
         );
         assert_eq!(
             observer_registry
                 .iter_with_kind(ComponentKind::Light)
                 .count(),
             1,
-            "observer client spawns its impact flash locally from the contact tombstone"
+            "observer client spawns its impact flash locally at the drawn end"
         );
         assert!(
             !observer_registry.exists(observer_visual),

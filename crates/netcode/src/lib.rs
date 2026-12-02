@@ -1095,11 +1095,6 @@ pub fn client_receive_and_apply(
                 rebuild_movement_tuning,
                 life_state_tables,
             );
-        spawn_retired_projectile_presentation_flashes(
-            registry,
-            descriptors,
-            &outcome.retired_projectile_presentations,
-        );
         // M15 Phase 3 Task 5: reconcile the local predicted pawn against the
         // authoritative record this snapshot delivered — merge the movement subset,
         // restore the transform, prune through the host ack, replay the unacked tail,
@@ -1203,12 +1198,15 @@ pub fn client_receive_and_apply(
     frame_outcome
 }
 
-fn spawn_retired_projectile_presentation_flashes(
+/// Flash each remote projectile that reached its drawn contact this frame,
+/// once, at the contact. Runs after remote sampling, which retires them.
+/// See: context/lib/networking.md §Wire/codec invariants.
+pub fn spawn_projectile_contact_flashes(
     registry: &mut EntityRegistry,
     descriptors: &[EntityTypeDescriptor],
-    retired: &[client::RetiredProjectilePresentation],
+    replication: &mut ClientReplication,
 ) {
-    for retired in retired {
+    for retired in replication.take_projectile_flashes() {
         let Some(config) = descriptors
             .iter()
             .find(|descriptor| descriptor.canonical_name.as_deref() == Some(&retired.entity_class))

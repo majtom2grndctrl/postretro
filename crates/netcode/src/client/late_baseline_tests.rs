@@ -783,3 +783,6 @@ mod baseline_resend;
 
 #[path = "presentation_gate_tests.rs"]
 mod presentation_gate;
+
+#[path = "projectile_retirement_tests.rs"]
+mod projectile_retirement;

@@ -112,6 +112,16 @@ impl HeldCues {
         }
     }
 
+    /// Take the held impact cue naming `projectile`, if any: its projectile
+    /// just mapped, so the cue now waits on that flight instead.
+    pub(crate) fn take_projectile(&mut self, projectile: NetworkId) -> Option<WeaponCue> {
+        let index = self
+            .held
+            .iter()
+            .position(|held| held.cue.projectile == Some(projectile))?;
+        Some(self.held.remove(index).cue)
+    }
+
     /// Drop every held cue unfired: level unload and demotion.
     pub(crate) fn clear(&mut self) {
         self.held.clear();

@@ -1042,6 +1042,40 @@ impl RemoteInterpolationBuffer {
             .map(|sample| sample.transform)
     }
 
+    /// The newest buffered sample's server tick and transform: a retiring
+    /// projectile's end pose once its tombstone has landed.
+    pub(crate) fn newest_sample(&self, network_id: NetworkId) -> Option<(u32, Transform)> {
+        self.buffers
+            .get(&network_id)?
+            .samples
+            .back()
+            .map(|sample| (sample.server_tick, sample.transform))
+    }
+
+    /// The oldest buffered position: the far end of a flight's direction.
+    pub(crate) fn oldest_position(&self, network_id: NetworkId) -> Option<glam::Vec3> {
+        self.buffers
+            .get(&network_id)?
+            .samples
+            .front()
+            .map(|sample| sample.transform.position)
+    }
+
+    /// The tick of the first received sample at or after `tick`, if one has
+    /// arrived: the first state that carries an event stamped `tick`.
+    pub(crate) fn first_sample_tick_at_or_after(
+        &self,
+        network_id: NetworkId,
+        tick: u32,
+    ) -> Option<u32> {
+        self.buffers
+            .get(&network_id)?
+            .samples
+            .iter()
+            .map(|sample| sample.server_tick)
+            .find(|&sample_tick| sample_tick >= tick)
+    }
+
     /// The newest buffered stance, for a pre-time-sync held presentation.
     pub(crate) fn newest_stance(&self, network_id: NetworkId) -> LocomotionStance {
         self.buffers

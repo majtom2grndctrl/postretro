@@ -657,13 +657,25 @@ fn plugged_doorway() -> MapText {
 
 #[test]
 fn no_runtime_portal_leads_into_solid_or_joins_interior_to_exterior() {
-    // Pins R3 and R22.
+    // Pins R3 and R22. R3's case, an occluder-tier region wholly filled, is
+    // the partition's, so it is read on the tier before the collapse, which
+    // folds the solid region into its open neighbour (owner, 2026-12-02).
+    // The guards read the shipped cells.
     let slot = Cells::of(&filled_slot());
     let slot_leaf = slot.leaf_at([300.0, 238.0, 100.0]);
-    let slot_tier_leaf = slot.tier.leaf_tier_leaf[slot_leaf];
+    let tree = &slot.partition.result.tree;
+    let (_, full_tree_portal_count) = super::full_exterior_flood(tree);
+    let pre_pass = RuntimeCells::build(
+        tree,
+        &slot.partition.tier,
+        &slot.full_exterior,
+        full_tree_portal_count,
+        slot.partition.pitch_m,
+    );
+    let slot_tier_leaf = slot.partition.tier.leaf_tier_leaf[slot_leaf];
     assert!(slot.cell_tree().leaves[slot.cell_at([300.0, 238.0, 100.0])].is_solid);
     assert!(
-        slot.runtime.cells.tier_leaf_cells[slot_tier_leaf].is_empty(),
+        pre_pass.cells.tier_leaf_cells[slot_tier_leaf].is_empty(),
         "the filled region gets no interior cell"
     );
     for map in [filled_slot(), plugged_window(), plugged_doorway()] {

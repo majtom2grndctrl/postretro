@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod impact_particle_tests;
 mod inventory_ownership;
+mod presentation_surface;
+pub use presentation_surface::PresentationSurface;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -925,6 +927,15 @@ pub struct EntityRegistry {
     /// stamps it from the local shared-content clock and the billboard collector
     /// reads it while packing the visual-only projectile body.
     projectile_presentation_ages: Vec<Option<ProjectilePresentationAge>>,
+    /// Per-slot undrawn flag, set by connected-client netcode to hide a remote
+    /// entity before it emerges or after its drawn end. Read only through
+    /// [`PresentationSurface`]; no accessor exists outside it, so every draw
+    /// path inherits hiding by reading there. Cleared on spawn and despawn.
+    /// See: context/lib/entity_model.md §5.
+    undrawn: Vec<bool>,
+    /// Bumped on every drawn-flag change, so stateful draw bridges (lights)
+    /// re-pack on a flip without scanning every frame.
+    drawn_generation: u64,
     /// Changes only when Light-component membership changes, not when an existing
     /// light's fields mutate. Render-side enrollment uses it to avoid scanning the
     /// full light column on frames that cannot contain a new runtime light.
@@ -1018,6 +1029,8 @@ impl EntityRegistry {
             components: std::array::from_fn(|_| Vec::new()),
             previous_transforms: Vec::new(),
             projectile_presentation_ages: Vec::new(),
+            undrawn: Vec::new(),
+            drawn_generation: 0,
             light_membership_generation: 0,
             tags: Vec::new(),
             kvp_table: HashMap::new(),
@@ -1327,6 +1340,7 @@ impl EntityRegistry {
             }
             self.previous_transforms.push(None);
             self.projectile_presentation_ages.push(None);
+            self.undrawn.push(false);
             self.tags.push(vec![]);
             i
         };
@@ -1405,6 +1419,9 @@ impl EntityRegistry {
         }
         self.previous_transforms[index] = None;
         self.projectile_presentation_ages[index] = None;
+        if std::mem::take(&mut self.undrawn[index]) {
+            self.drawn_generation = self.drawn_generation.wrapping_add(1);
+        }
         self.tags[index].clear();
         self.kvp_table.remove(&id);
         // Seat ownership is a property of a live pawn. Clearing it here is also
@@ -1428,6 +1445,26 @@ impl EntityRegistry {
             self.free_list.push(id.index());
         }
         Ok(())
+    }
+
+    /// Hide (`false`) or show (`true`) a live entity on every draw path. The
+    /// entity stays live, mapped and readable by simulation and non-draw
+    /// readers; only [`PresentationSurface`] skips it.
+    pub fn set_drawn(&mut self, id: EntityId, drawn: bool) -> Result<(), RegistryError> {
+        let index = self.validate(id)?;
+        if self.undrawn[index] == drawn {
+            self.undrawn[index] = !drawn;
+            self.drawn_generation = self.drawn_generation.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    /// The one surface every draw path reads entities through. It skips
+    /// undrawn entities and keeps each reader's pose: the blended
+    /// [`Self::interpolated_transform`] or the raw `Transform`.
+    /// See: context/lib/entity_model.md §5.
+    pub fn presentation(&self) -> PresentationSurface<'_> {
+        PresentationSurface::new(self)
     }
 
     pub fn exists(&self, id: EntityId) -> bool {

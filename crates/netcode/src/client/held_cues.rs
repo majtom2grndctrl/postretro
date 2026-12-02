@@ -3,7 +3,7 @@
 // See: context/lib/networking.md §Presentation events vs. replicated state
 // (Observer cues present on the render tick)
 
-use postretro_net::wire::{NetworkId, WeaponCue, WeaponCueAnchor};
+use postretro_net::wire::{NetworkId, WeaponCue, WeaponCueAnchor, WeaponCueKind};
 
 /// Unmatched cues one client holds at once. A cue waits at most one
 /// interpolation delay plus the render clock's snap bound (≈ 45 ticks); this
@@ -68,9 +68,21 @@ impl HeldCues {
             }
             presented.push(self.held.remove(0).cue);
         }
-        let at = self
+        let mut at = self
             .held
             .partition_point(|held| held.key() <= arriving.key());
+        // A shot's activate precedes its impact even when the host sent the
+        // impact first: a client hitscan's HIT can be ingested on its FIRE's
+        // admission tick, before that tick's activate cue publishes.
+        if arriving.cue.kind == WeaponCueKind::Activate
+            && let Some(impact) = self.held.iter().position(|held| {
+                held.cue.kind == WeaponCueKind::Impact
+                    && held.cue.shot_id == arriving.cue.shot_id
+                    && held.cue.tick == arriving.cue.tick
+            })
+        {
+            at = at.min(impact);
+        }
         self.held.insert(at, arriving);
         self.stats.peak = self.stats.peak.max(self.held.len());
     }
@@ -110,6 +122,11 @@ impl HeldCues {
                 index += 1;
             }
         }
+    }
+
+    /// Put back a cue taken out of the store, keeping its original order.
+    pub(crate) fn restore(&mut self, cue: WeaponCue, presented: &mut Vec<WeaponCue>) {
+        self.receive(cue, presented);
     }
 
     /// Take the held impact cue naming `projectile`, if any: its projectile

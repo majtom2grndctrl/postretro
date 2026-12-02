@@ -38,8 +38,11 @@
 //     ack.
 //   - Delta, no held baseline or no live mapping: request refresh, leave state
 //     untouched, and do not ack the entity baseline.
-//   - Despawn: retire the network identity and ack its tombstone. Despawn a
-//     replication-created copy; only unbind an authored presentation entity.
+//   - Despawn: ack the tombstone on receipt and retire the network identity.
+//     Despawn a replication-created copy; only unbind an authored presentation
+//     entity. A host AI enemy stays drawn until the render tick reaches its
+//     tombstone (`client/enemy_presentation.rs`), and a remote projectile until
+//     its drawn body reaches its end (`client/projectile_retirement.rs`).
 //   - Older snapshot: only a first baseline for an unseen identity may apply.
 //     Duplicate snapshots and other older records are ignored; clocks stay newest.
 
@@ -727,11 +730,12 @@ pub(crate) struct LocalWeaponAttachmentUpdate {
     pub(crate) active_weapon_archetype: Option<String>,
 }
 
-/// A projectile-presentation entity retired by a contact despawn tombstone. The
-/// descriptor-aware caller resolves the retained class and spawns local cosmetic
-/// impact work after snapshot apply.
+/// A remote projectile whose drawn body reached its end this frame with a
+/// contact: its impact flash is due at `transform`. Produced while sampling and
+/// drained after it (`spawn_projectile_contact_flashes`), where descriptors
+/// resolve the retained class.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RetiredProjectilePresentation {
+pub(crate) struct RetiredProjectilePresentation {
     pub(crate) entity_class: String,
     pub(crate) transform: Transform,
 }
@@ -1006,6 +1010,11 @@ impl ClientReplication {
         }
         self.early_cues = released;
         presented.append(&mut self.retirement.cues);
+        // Early releases (the store's bound, a late cue for a flight that
+        // already ended) join the due cues in tick order; the sort is stable,
+        // so arrival order and a shot's activate-before-impact hold within a
+        // tick.
+        presented.sort_by_key(|cue| cue.tick);
     }
 
     /// Held-cue occupancy and early releases, for the load measurement.
@@ -1470,11 +1479,12 @@ impl ClientReplication {
                         *reason,
                         snapshot.server_tick,
                     );
-                    // A despawn always acks its tombstone after retiring the network
-                    // identity. The mapped registry entity may have been despawned
-                    // (replication-created copy) or preserved and unbound (authored
-                    // presentation entity); an unknown identity is already retired.
-                    // Acking stops the server resending the tombstone.
+                    // A despawn always acks its tombstone on receipt. Most identities
+                    // retire now: the mapped entity is despawned (replication-created
+                    // copy) or preserved and unbound (authored presentation entity);
+                    // an unknown identity is already retired. A host enemy or a
+                    // flying projectile stays mapped until its drawn end. Acking
+                    // stops the server resending the tombstone.
                     acked_tombstones.push((*network_id, *tombstone_id));
                 }
             }
@@ -1999,6 +2009,10 @@ impl ClientReplication {
         // prediction-driven, not remote-interpolated. Drop any interp samples already
         // buffered for it (a record applied before the arming snapshot seeded one).
         self.local_pawn = Some(network_id);
+        // A record that mapped gated (non-local) and arms later is the local
+        // pawn: prediction draws it, so it is never held undrawn.
+        self.presentation_gate.forget(network_id);
+        let _ = registry.set_drawn(entity_id, true);
         if entity_class.is_some() || self.local_pawn_entity_class.is_none() {
             self.local_pawn_entity_class = entity_class.clone();
         }
@@ -2066,9 +2080,10 @@ impl ClientReplication {
         });
     }
 
-    /// Retire a mapped network identity and drop its mapping + baseline. Despawn its
-    /// replication-created entity, or only unbind an authored presentation entity.
-    /// Idempotent: an unknown or already-retired `NetworkId` is a no-op.
+    /// Route a tombstone: a host AI enemy or a flying projectile presentation
+    /// defers its removal to its drawn end; anything else retires now through
+    /// [`Self::apply_despawn_now`]. Idempotent: an unknown or already-retired
+    /// `NetworkId` is a no-op.
     fn apply_despawn(
         &mut self,
         registry: &mut EntityRegistry,
@@ -2598,7 +2613,10 @@ impl ClientReplication {
     /// at any frame alpha (the sim sub-tick fraction is an unrelated time base and must
     /// not re-blend an already-resolved pose — see
     /// `EntityRegistry::set_presentation_transform`). An entity with no buffered
-    /// samples yet is left at its last-applied pose. Returns presentation stats for
+    /// samples yet is left at its last-applied pose. A gated entity draws nothing
+    /// until the render tick reaches its first sample, a remote projectile clamps
+    /// at and retires on its drawn end, and host enemy states and removals apply
+    /// when the render tick reaches them. Returns presentation stats for
     /// diagnostics and adaptive delay feedback.
     pub(crate) fn sample_into_registry(
         &mut self,
@@ -2615,6 +2633,7 @@ impl ClientReplication {
         self.presented_state_ticks.clear();
         self.presentation_gate
             .observe_render_tick(render_server_tick);
+        self.sweep_retired_tombstoned(registry);
         self.remove_due_enemies(registry, render_server_tick);
         // Collect (network_id, entity_id) first to avoid borrowing `self.map` while
         // writing back through the registry.

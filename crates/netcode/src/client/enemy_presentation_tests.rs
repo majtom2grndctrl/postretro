@@ -292,3 +292,18 @@ fn gated_enemy_first_state_waits_for_emergence_and_window_enemy_applies_at_once(
     assert!(observer.registry.presentation().draws(late_id));
     assert_eq!(state(&observer), "windup", "starts on its emergence frame");
 }
+
+// Before the render clock names a tick, a tombstoned enemy leaves at once, as
+// its states apply on arrival.
+#[test]
+fn tombstoned_enemy_leaves_at_once_before_the_render_clock_names_a_tick() {
+    let mut observer = Observer::new(true);
+    let mut raw = packet(5, vec![]);
+    raw.records.push(tombstone(ENEMY));
+    observer.receive(&raw);
+    let id = observer.id();
+    observer
+        .client
+        .end_pending_presentation_without_clock(&mut observer.registry);
+    assert!(!observer.registry.exists(id));
+}

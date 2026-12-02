@@ -400,7 +400,8 @@ impl LightBridge {
     ///
     /// `current_time` matches `LightBridge::update`'s clock — seconds since
     /// level load — so animated brightness is sampled the same way the GPU
-    /// path samples it.
+    /// path samples it. Lights on undrawn entities are omitted, as the GPU
+    /// path packs them zeroed.
     pub(crate) fn collect_all_as_map_lights(
         &self,
         registry: &EntityRegistry,

@@ -217,7 +217,15 @@ fn tombstone_before_drawn_contact_is_acked_and_body_flies_to_the_contact() {
     assert!(observer.drawn_x().is_some_and(|x| x < 6.0), "keeps flying");
     let (presented, flashes) = observer.frame(60.0);
     assert_eq!((presented.len(), flashes), (1, 1));
-    assert!(!observer.registry.exists(entity), "leaves at its contact");
+    assert!(
+        !observer.registry.presentation().draws(entity),
+        "undrawn at its contact; every draw path sees it undrawn before it goes"
+    );
+    observer.frame(60.5);
+    assert!(
+        !observer.registry.exists(entity),
+        "leaves after its contact frame"
+    );
     assert_eq!(observer.client.retirement.len(), (0, 0));
 }
 
@@ -298,6 +306,7 @@ fn cue_after_tombstone_matches_the_retiring_body() {
     observer.frame(50.0);
     let (presented, flashes) = observer.frame(60.0);
     assert_eq!((presented.len(), flashes), (1, 1));
+    observer.frame(60.5);
     assert_eq!(observer.entity(), None);
 }
 
@@ -321,6 +330,8 @@ fn tombstone_without_cue_ends_at_newest_sample_and_flashes_only_on_contact() {
         let (presented, flashes) = observer.frame(75.0);
         assert!(presented.is_empty());
         assert_eq!(flashes, usize::from(reason != 0), "reason {reason}");
+        assert_eq!(observer.drawn_x(), None);
+        observer.frame(75.5);
         assert_eq!(
             observer.entity(),
             None,
@@ -458,4 +469,77 @@ fn presented_impact_record_stays_under_its_bound() {
         observer.client.retirement.len().1,
         super::super::projectile_retirement::MAX_PRESENTED_IMPACTS
     );
+}
+
+// Before the render clock names a tick remotes present at once: a matched
+// flight retires at its contact with flash and cue, and a tombstoned flight with
+// no cue retires at its newest sample, then leaves.
+#[test]
+fn flights_end_at_once_before_the_render_clock_names_a_tick() {
+    let mut observer = Observer::new();
+    fly_whole_flight(&mut observer);
+    observer.cue(impact(P, 5, WALL_TICK, 6.0, None));
+    let entity = observer.entity().unwrap();
+    observer
+        .client
+        .end_pending_presentation_without_clock(&mut observer.registry);
+    let mut presented = Vec::new();
+    observer
+        .client
+        .release_observer_weapon_cues(&mut observer.registry, None, &mut presented);
+    assert_eq!(presented.len(), 1);
+    assert_eq!(observer.client.take_projectile_flashes().len(), 1);
+    assert!(!observer.registry.presentation().draws(entity));
+    observer.tombstone(8);
+    assert!(!observer.registry.exists(entity));
+
+    let mut observer = Observer::new();
+    fly_whole_flight(&mut observer);
+    let entity = observer.entity().unwrap();
+    observer.tombstone(7);
+    observer
+        .client
+        .end_pending_presentation_without_clock(&mut observer.registry);
+    assert!(!observer.registry.presentation().draws(entity));
+    observer
+        .client
+        .end_pending_presentation_without_clock(&mut observer.registry);
+    assert!(!observer.registry.exists(entity), "leaves on the next pass");
+    assert_eq!(observer.client.retirement.len(), (0, 0));
+}
+
+// A cue that lands after its projectile fully retired (tombstone applied, body
+// gone) presents its burst and sound and leaves no presented-impact entry.
+#[test]
+fn late_cue_after_full_retirement_leaves_no_presented_impact_entry() {
+    let mut observer = Observer::new();
+    fly_whole_flight(&mut observer);
+    observer.frame(45.0);
+    observer.tombstone(7);
+    observer.frame(75.0);
+    observer.frame(76.0);
+    assert_eq!(observer.entity(), None);
+    observer.cue(impact(P, 5, WALL_TICK, 6.0, None));
+    let (presented, flashes) = observer.frame(77.0);
+    assert_eq!((presented.len(), flashes), (1, 0));
+    assert_eq!(observer.client.retirement.len(), (0, 0));
+}
+
+// A matched flight whose tombstone landed ends at its contact once the render
+// tick reaches its newest sample, even when no sample at or after the cue's tick
+// ever arrives and the body never crosses the plane.
+#[test]
+fn tombstoned_matched_flight_ends_at_contact_without_a_contact_sample() {
+    let mut observer = Observer::new();
+    for tick in [30, 40] {
+        observer.receive(&flight_packet(tick, tick as f32 / 10.0));
+    }
+    observer.cue(impact(P, 5, WALL_TICK, 6.0, None));
+    observer.frame(35.0);
+    observer.tombstone(5);
+    observer.frame(39.0);
+    assert!(observer.drawn_x().is_some());
+    let (presented, flashes) = observer.frame(40.0);
+    assert_eq!((presented.len(), flashes), (1, 1));
+    assert_eq!(observer.drawn_x(), None);
 }

@@ -73,6 +73,29 @@ fn held_cues_release_in_tick_then_arrival_order_when_render_tick_reaches_them() 
     assert_eq!(store.len(), 0);
 }
 
+// A client hitscan's HIT can be ingested on its FIRE's admission tick, so the
+// host sends the impact cue before the activate; both share tick and shot. The
+// activate still presents first.
+#[test]
+fn same_tick_activate_arriving_after_its_impact_presents_first() {
+    let mut store = HeldCues::default();
+    let mut out = Vec::new();
+    store.receive(activate(shot(9, 0), 20), &mut out);
+    store.receive(impact(shot(1, 0), 20, None), &mut out);
+    store.receive(activate(shot(1, 0), 20), &mut out);
+    store.release_due(Some(20.0), None, &mut out);
+    assert_eq!(
+        out.iter()
+            .map(|cue| (cue.shot_id, cue.kind))
+            .collect::<Vec<_>>(),
+        [
+            (shot(9, 0), WeaponCueKind::Activate),
+            (shot(1, 0), WeaponCueKind::Activate),
+            (shot(1, 0), WeaponCueKind::Impact),
+        ]
+    );
+}
+
 // Research O27, O28, O30: a cue whose tick has passed presents on its arrival
 // frame, once; before the clock names a tick every cue presents on arrival; a
 // held render tick (starvation) releases nothing early.

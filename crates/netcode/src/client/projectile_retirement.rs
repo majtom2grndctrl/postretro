@@ -147,7 +147,10 @@ impl ClientReplication {
             direction,
             tick: cue.tick,
         });
-        flight.cue = Some(cue);
+        // A second impact cue for one flight never drops the first unfired.
+        if let Some(displaced) = flight.cue.replace(cue) {
+            self.retirement.cues.push(displaced);
+        }
     }
 
     /// Route an arriving cue. A cue naming a flying projectile matches it and
@@ -176,7 +179,7 @@ impl ClientReplication {
     }
 
     /// Route a cue the held store released this frame. A cue whose projectile
-    /// mapped while it waited matches it (O15); a hit on the local pawn retires
+    /// mapped while it waited matches it; a hit on the local pawn retires
     /// its projectile now, hidden or not; an impact whose projectile is not
     /// mapped presents without a flash and keeps that projectile undrawn.
     pub(super) fn route_released_cue(
@@ -194,7 +197,7 @@ impl ClientReplication {
                 let flight = self.retirement.flights.entry(projectile).or_default();
                 flight.cue = None;
                 self.retire(registry, projectile, point, true);
-            } else {
+            } else if !self.late_baselines.knows(projectile) {
                 self.retirement.remember_presented_impact(projectile);
             }
             return CueRoute::Present(cue);
@@ -203,21 +206,24 @@ impl ClientReplication {
             self.match_cue(projectile, cue);
             return CueRoute::Matched;
         }
-        if !mapped {
+        // An identity already mapped once has been retired: its tombstone has
+        // applied, so no record can map it again and nothing needs guarding.
+        if !mapped && !self.late_baselines.knows(projectile) {
             self.retirement.remember_presented_impact(projectile);
         }
         CueRoute::Present(cue)
     }
 
     /// A projectile just mapped: an impact cue for it that arrived before its
-    /// first record stops waiting on its tick and waits on the flight (O15).
+    /// first record stops waiting on its tick and waits on the flight.
     /// A hit on the local pawn keeps its arrival-frame route.
     pub(super) fn adopt_held_cue(&mut self, network_id: NetworkId) {
         let Some(cue) = self.held_cues.take_projectile(network_id) else {
             return;
         };
         if self.hits_local_pawn(&cue) {
-            self.early_cues.push(cue);
+            // Back into the store, so it releases with its shot's held cues.
+            self.held_cues.restore(cue, &mut self.early_cues);
         } else {
             self.match_cue(network_id, cue);
         }
@@ -275,7 +281,7 @@ impl ClientReplication {
     /// Before the presentation gate: a flight whose contact the render tick
     /// reached (the first received sample at or after the cue's tick) retires
     /// on this frame, hidden or not, so a body that never emerged never draws
-    /// away from its contact (O18). Returns whether it retired.
+    /// away from its contact. Returns whether it retired.
     pub(super) fn retire_if_contact_due(
         &mut self,
         registry: &mut EntityRegistry,
@@ -316,7 +322,17 @@ impl ClientReplication {
             return Some(pose);
         };
         if let Some(contact) = flight.contact {
-            if (pose.position - contact.point).dot(contact.direction) >= 0.0 {
+            // A tombstoned flight whose newest sample the render tick reached
+            // has nothing left to draw toward: end it at the contact even if
+            // no later sample ever carried the end pose.
+            let tombstoned_and_drained = flight.tombstone.is_some()
+                && self
+                    .interp
+                    .newest_sample(network_id)
+                    .is_some_and(|(tick, _)| render_server_tick >= f64::from(tick));
+            if tombstoned_and_drained
+                || (pose.position - contact.point).dot(contact.direction) >= 0.0
+            {
                 self.retire(registry, network_id, contact.point, true);
                 return None;
             }
@@ -334,8 +350,10 @@ impl ClientReplication {
     }
 
     /// End a flight at `point`: undrawn from this frame, its one flash and its
-    /// matched cue due now. A flight whose tombstone already applied leaves the
-    /// registry; otherwise it stays mapped and undrawn until its tombstone.
+    /// matched cue due now. It stays mapped and undrawn until its tombstone; one
+    /// whose tombstone already applied leaves the registry on the next sweep,
+    /// so every draw path (ghost membership included) first sees it undrawn
+    /// rather than gone.
     fn retire(
         &mut self,
         registry: &mut EntityRegistry,
@@ -352,7 +370,6 @@ impl ClientReplication {
         }
         flight.retired = true;
         let cue = flight.cue.take();
-        let tombstoned = flight.tombstone.is_some();
         let flash_now = flash && !std::mem::replace(&mut flight.flashed, true);
         if flash_now
             && let Ok(provenance) = registry.get_component::<DescriptorProvenance>(entity_id)
@@ -384,13 +401,51 @@ impl ClientReplication {
             },
         );
         let _ = registry.set_drawn(entity_id, false);
-        if tombstoned {
+    }
+
+    /// Remove every retired flight whose tombstone has applied. Runs at the
+    /// start of each sampling pass, a frame after the retirement it follows.
+    pub(super) fn sweep_retired_tombstoned(&mut self, registry: &mut EntityRegistry) {
+        let done: Vec<NetworkId> = self
+            .retirement
+            .flights
+            .iter()
+            .filter(|(_, flight)| flight.retired && flight.tombstone.is_some())
+            .map(|(network_id, _)| *network_id)
+            .collect();
+        for network_id in done {
             self.retirement.flights.remove(&network_id);
-            if let Some(id) = self.clear_identity_state(network_id) {
-                let _ = registry.despawn(id);
-            }
-            self.pending_repairs.remove(&network_id);
+            self.apply_despawn_now(registry, network_id);
         }
+    }
+
+    /// Before the render clock names a tick, remotes present at once: every
+    /// flight with a known end retires there now (its contact, or after its
+    /// tombstone its newest sample), and every retiring enemy leaves.
+    pub(crate) fn end_pending_presentation_without_clock(&mut self, registry: &mut EntityRegistry) {
+        self.sweep_retired_tombstoned(registry);
+        let ends: Vec<(NetworkId, Vec3, bool)> = self
+            .retirement
+            .flights
+            .iter()
+            .filter(|(_, flight)| !flight.retired)
+            .filter_map(|(network_id, flight)| {
+                if let Some(contact) = flight.contact {
+                    return Some((*network_id, contact.point, true));
+                }
+                let reason = flight.tombstone?;
+                let (_, newest) = self.interp.newest_sample(*network_id)?;
+                Some((
+                    *network_id,
+                    newest.position,
+                    reason == super::super::PROJECTILE_CONTACT_DESPAWN_REASON,
+                ))
+            })
+            .collect();
+        for (network_id, point, flash) in ends {
+            self.retire(registry, network_id, point, flash);
+        }
+        self.remove_due_enemies(registry, f64::INFINITY);
     }
 
     /// Forget a cleared identity's flight. A presented-impact entry stays until
@@ -400,7 +455,7 @@ impl ClientReplication {
     }
 
     /// Drain this frame's contact flashes.
-    pub fn take_projectile_flashes(&mut self) -> Vec<RetiredProjectilePresentation> {
+    pub(crate) fn take_projectile_flashes(&mut self) -> Vec<RetiredProjectilePresentation> {
         std::mem::take(&mut self.retirement.flashes)
     }
 }

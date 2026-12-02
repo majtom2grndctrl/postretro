@@ -111,3 +111,30 @@ Automated rows are numbered in brief order. Test names are proposed and may be r
 | 9 | Host seat: `HostProjectilePresentations` stops drawing a client shot at its contact while `endpoint_ready` gates the tombstone; no-contact flight runs to nominal end before endpoint publication; client splash flashes once at blast. ACs 52 (host half), 56, 57 | delegated worker, integrated by executor | 3 | done: `HostProjectilePresentations::advance` hides a client shot (`set_drawn(false)`) on its contact frame while `endpoint_ready` still gates the tombstone; no-contact endpoint waits for `path_finished`; marched flights publish on release, flash once at the blast, contact reason only when ending at the blast (`MarchRelease::flight_end` → `FlightEnd`). Proof: `projectile_presentation::host_seat_tests::*` 9 pass (AC 56; AC 57 early empty declaration and late FIRE; AC 52 host and observer end to end, march before bind, past blast, refused shot), 7 of 9 fail under mutation; netcode lib 1203 pass; postretro `host_activations projectile splash` 206 and `observ march weapon remote frame_loop` 120 pass |
 | 10 | Load run and resource bounds: `#[ignore]` 45/60/5 horde measurement, store bound tests, demotion despawn. ACs 55, 58 | integrating executor | 6, 7, 8 | done: `remote_presentation_harness_test::projectile_horde_under_dev_profile_stays_within_transport_allowance` (`--ignored`): 120 live projectiles, two cues each, peak per-client snapshot ≤ 7 200 B (6 slices × 1 200 B bound; slices carry no logged payload) of 60 000 B; held cues peak 48 of 256, 0 early releases, 830 cues presented. Store bounds: held cues, presented impacts, enemy queues, gate (tests in Tasks 4, 6–8) |
 | 11 | Preflight, review panel and fix loop; report results | integrating executor | 1–10 | |
+
+## Review loop
+
+Round 1: `/review-panel` with 11 read-only reviewers over three slices (host side, client timeline, draw surface) plus a seam pass. Verdict before fixes: request changes (one 🔴).
+
+Fixed:
+- 🔴 A client hitscan's HIT ingested on its FIRE's admission tick sent the impact cue before the same-tick activate. `HeldCues::receive` now places an activate ahead of a held same-tick impact of its shot (`same_tick_activate_arriving_after_its_impact_presents_first`).
+- Before the render clock names a tick, matched and tombstoned projectiles and tombstoned enemies now end at once (`ClientReplication::end_pending_presentation_without_clock` in the pre-clock branch of `client_sample_interpolation`), as states and cues already did.
+- A body retired after its tombstone leaves the registry on the next sampling pass (`sweep_retired_tombstoned`) through `apply_despawn_now`, so ghost membership sees it undrawn and drops it without a fade, as it does when the contact comes first.
+- A tombstoned matched flight ends at its contact once the render tick reaches its newest sample, so a missing contact sample or a degenerate clamp direction cannot hold it forever.
+- A cue for a projectile that already mapped and retired never enters the presented-impact record (`LateBaselineHistory::knows`), so stale entries cannot evict a live guard.
+- A record gated as a remote that later arms as the local pawn is ungated and drawn.
+- A local-pawn impact adopted when its projectile maps goes back into the held store, so its shot's activate still presents first; a second impact cue for one flight presents the displaced one; released cues sort by tick (stable).
+- The 64-cue intake cap in `TimeSync::retain_weapon_cues` is gone: the held store is the bound, and mid-session no cue is dropped unfired.
+- A late enemy materialization no longer reapplies a state already queued at its tick; pre-clock walk playback runs after the state it rates.
+- The relay harness holds cues where the engine does, right after snapshot apply.
+- The horde measurement gained a non-ignored variant (40 projectiles) asserting the allowance and no early release.
+- Comment drift: replication resend docs, `apply_ack`, client despawn docs and file header, `RetiredProjectilePresentation`, `sample_into_registry`, cue file headers, frame-loop burst comment, emitter-bridge and mesh-render docs, registry flag doc, light-bridge map-light doc; research-pin ids removed from production comments.
+
+Deliberately left (reason):
+- Client direct shot steps ≈ 2 ticks at its contact (pre-existing): the host ingests a client's HIT as soon as it arrives while its presentation flight still trails by the input buffer, so the flight jumps to the wall. Fixing it means holding the HIT to its command tick or letting the host flight finish at flight speed, either of which changes host-seat flash timing that AC 56 keeps "as today". Owner decision.
+- A retiring enemy's status emitters re-anchor from its hitbox offset to its origin when its tombstone removes the client hit volume (only while host statuses outlive death). Keeping the hitbox while excluding the enemy from client hit queries is a larger change than this brief's mechanism; follow-up.
+- An authored light with a baked animated descriptor would not restore its baked contribution after a hide and re-show. No such light is ever hidden today; follow-up if a later hider appears.
+- The mover render collector reads through the surface with no hide test: movers are never gated.
+- Status tick sounds and finite light animation clocks run from materialization, not emergence, by design (sound is not a draw path); owner may revisit.
+- A moving entity the client never acks (a broken mover or teleporter binding) is resent outside the join budget each change, where it used to re-pend through it; traffic is similar. To note in `networking.md` §Join baseline budget at landing.
+- Docs still saying "decided, not yet built" (`networking.md`, `entity_model.md` §5, `audio.md`, `index.md`) flip at landing, with the per-producer tick rules and the reason-0 past-blast end.

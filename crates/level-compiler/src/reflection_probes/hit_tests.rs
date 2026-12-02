@@ -145,6 +145,7 @@ fn triangle_faces(triangles: &[[Vec3; 3]]) -> GeometryResult {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
+        face_ids: Vec::new(),
     }
 }
 

@@ -732,10 +732,10 @@ fn fat_door(text: String) -> String {
     let start = text.find("// brush door_slab").expect("the door slab");
     let end = start + text[start..].find("\n}\n").expect("its end");
     let slab = text[start..end]
-        .replace(" 504 ", " 552 ")
-        .replace(" 488 ", " 440 ");
+        .replace(" 472 ", " 520 ")
+        .replace(" 456 ", " 408 ");
     format!("{}{slab}{}", &text[..start], &text[end..])
-        .replace("\"origin\" \"320 496 168\"", "\"origin\" \"320 496 80\"")
+        .replace("\"origin\" \"320 464 168\"", "\"origin\" \"320 464 80\"")
         .replace(
             "\"name\" \"closet_door\"",
             "\"name\" \"closet_door\"\n\"light_poses\" \"4\"",

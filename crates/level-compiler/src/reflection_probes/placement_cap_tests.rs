@@ -55,6 +55,7 @@ fn place(
             bounds: &bounds,
             classifier: &classifier,
             governor: control.governor(),
+            log: &super::placement_log::PlacementLog::default(),
         },
         cap,
     )

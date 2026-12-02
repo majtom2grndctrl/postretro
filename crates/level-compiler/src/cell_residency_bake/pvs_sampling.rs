@@ -29,7 +29,12 @@ use postretro_visibility::{
 };
 use rayon::prelude::*;
 
+use postretro_level_format::cells::CellsSection;
+use postretro_level_format::portals::PortalsSection;
+
+use super::walk_memo::{WalkMemo, walk_dependencies};
 use crate::bake_control::BakeControl;
+use crate::reporter::UnitKind;
 
 /// Eye-point lattice per axis, as fractions of the cell AABB. Inset from the
 /// faces so a point on a shared boundary doesn't locate into the neighbour.
@@ -49,8 +54,8 @@ pub(crate) const CUBE_FACE_FOV_DEGREES: f32 = 94.0;
 pub(crate) const RUNTIME_MAX_FOV_DEGREES: f32 = 130.0;
 /// Must match `NEAR` / `FAR` in `crates/postretro/src/camera.rs`: the engine
 /// has no draw distance past the far plane.
-const NEAR: f32 = 0.1;
-const FAR: f32 = 4096.0;
+pub(crate) const NEAR: f32 = 0.1;
+pub(crate) const FAR: f32 = 4096.0;
 
 /// View direction and up vector of each cube face; +Y is world up.
 const CUBE_FACES: [(Vec3, Vec3); 6] = [
@@ -130,13 +135,14 @@ impl SamplingStats {
     }
 }
 
-/// Sampled PVS of every camera cell at both densities.
+/// Sampled PVS of every camera cell at both densities: the test-only dry
+/// run's sets. The bake samples through [`sample_dense_memoized`].
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SampledPvs {
     /// Indexed by cell id; ascending drawable cells plus the cell itself.
-    /// Empty for cells that are not camera cells. Only tests read the sparse
-    /// sets (the dry run's density convergence check); the bake reads `dense`.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Empty for cells that are not camera cells. The sparse sets feed the
+    /// dry run's density convergence check.
     pub sparse: Vec<Vec<u32>>,
     pub dense: Vec<Vec<u32>>,
     pub stats: SamplingStats,
@@ -144,6 +150,7 @@ pub(crate) struct SampledPvs {
 
 /// Sample every camera cell in parallel, one governor permit and one progress
 /// unit per camera cell.
+#[cfg(test)]
 pub(crate) fn sample_pvs(
     world: &LevelWorld,
     camera_cells: &[u32],
@@ -154,7 +161,7 @@ pub(crate) fn sample_pvs(
         .map_init(PortalWalkScratch::new, |scratch, &cell| {
             let _permit = control.governor().enter();
             let sample = sample_cell(world, cell, scratch);
-            control.advance(1);
+            control.advance_fresh(1);
             sample
         })
         .collect();
@@ -171,22 +178,189 @@ pub(crate) fn sample_pvs(
     result
 }
 
+/// The bake's sampled sets, with how many camera cells the walk memo
+/// served.
+pub(crate) struct MemoizedPvs {
+    /// Indexed by cell id: per camera cell, its ascending drawable sampled
+    /// cells plus itself; empty for other cells.
+    pub dense: Vec<Vec<u32>>,
+    pub stats: SamplingStats,
+    /// Camera cells whose walk entry served: they walked nothing.
+    pub served: usize,
+    /// The cells each camera cell's walks read, summed over camera cells:
+    /// how wide a typical walk's dependency set is. Zero without a memo.
+    pub dependency_cells: usize,
+    /// Each camera cell's walk entry key input, served or filed, in camera
+    /// order; empty without a memo.
+    pub entry_keys: Vec<[u8; 32]>,
+}
+
+/// Every camera cell's dense sampled set, each camera cell first offered to `memo`:
+/// a cell its memo serves walks nothing, and every other cell walks and
+/// files its entry with the cells its walks read. One governor permit and
+/// one progress unit per camera cell either way. Eye points are located
+/// every build: they read the locator, which no entry keys.
+pub(crate) fn sample_dense_memoized(
+    world: &LevelWorld,
+    sections: (&CellsSection, &PortalsSection),
+    camera_cells: &[u32],
+    memo: Option<&WalkMemo<'_>>,
+    control: &BakeControl,
+) -> MemoizedPvs {
+    let (cells, portals) = sections;
+    let samples: Vec<CameraSample> = camera_cells
+        .par_iter()
+        .map_init(PortalWalkScratch::new, |scratch, &cell| {
+            let _permit = control.governor().enter();
+            let mut stats = SamplingStats::default();
+            let eyes = eye_points(world, cell, &mut stats);
+            let served = memo.and_then(|memo| memo.lookup(cell, &eyes));
+            let sample = match served {
+                Some(served) => {
+                    stats.cells_without_eye = usize::from(eyes.is_empty());
+                    stats.walks += eyes.len() * CUBE_FACES.len();
+                    stats.step_limit_walks += served.step_limit_walks as usize;
+                    stats.frustum_all_walks += served.frustum_all_walks as usize;
+                    (
+                        served.visible,
+                        stats,
+                        true,
+                        served.dependency_cells,
+                        Some(served.key_input),
+                    )
+                }
+                None => {
+                    let mut reached = memo.map(|_| vec![false; world.cell_count()]);
+                    let sample =
+                        walk_cell(world, cell, &eyes, stats, scratch, reached.as_deref_mut());
+                    let (mut dependency_cells, mut key_input) = (0, None);
+                    if let (Some(memo), Some(reached)) = (memo, reached) {
+                        let reached: Vec<u32> = reached
+                            .iter()
+                            .enumerate()
+                            .filter(|&(_, &hit)| hit)
+                            .map(|(index, _)| index as u32)
+                            .collect();
+                        let deps = walk_dependencies(cells, portals, cell, &reached);
+                        dependency_cells = deps.len();
+                        key_input = memo.store(
+                            cell,
+                            &eyes,
+                            &deps,
+                            &sample.dense,
+                            sample.stats.step_limit_walks as u32,
+                            sample.stats.frustum_all_walks as u32,
+                        );
+                    }
+                    (
+                        sample.dense,
+                        sample.stats,
+                        false,
+                        dependency_cells,
+                        key_input,
+                    )
+                }
+            };
+            // A served camera cell walked nothing.
+            let kind = if sample.2 {
+                UnitKind::Cached
+            } else {
+                UnitKind::Fresh
+            };
+            control.advance(kind, 1);
+            sample
+        })
+        .collect();
+    let mut result = MemoizedPvs {
+        dense: vec![Vec::new(); world.cell_count()],
+        stats: SamplingStats::default(),
+        served: 0,
+        dependency_cells: 0,
+        entry_keys: Vec::new(),
+    };
+    for (&cell, (dense, stats, served, dependency_cells, key_input)) in
+        camera_cells.iter().zip(samples)
+    {
+        result.stats.add(&stats);
+        result.dense[cell as usize] = dense;
+        result.served += usize::from(served);
+        result.dependency_cells += dependency_cells;
+        result.entry_keys.extend(key_input);
+    }
+    result
+}
+
+/// The cells `camera`'s sampled walks read ([`walk_dependencies`]), walked
+/// afresh: the oracle the walk memo's tests hold its entries against.
+#[cfg(test)]
+pub(crate) fn camera_dependencies(
+    world: &LevelWorld,
+    sections: (&CellsSection, &PortalsSection),
+    camera: u32,
+) -> Vec<u32> {
+    let mut stats = SamplingStats::default();
+    let eyes = eye_points(world, camera, &mut stats);
+    let mut reached = vec![false; world.cell_count()];
+    walk_cell(
+        world,
+        camera,
+        &eyes,
+        stats,
+        &mut PortalWalkScratch::new(),
+        Some(&mut reached),
+    );
+    let reached: Vec<u32> = (0..reached.len() as u32)
+        .filter(|&cell| reached[cell as usize])
+        .collect();
+    walk_dependencies(sections.0, sections.1, camera, &reached)
+}
+
+/// Per camera cell: its dense set, its stats, whether its entry served, how
+/// many cells its walks read, and its entry's key input.
+type CameraSample = (Vec<u32>, SamplingStats, bool, usize, Option<[u8; 32]>);
+
 struct CellSample {
+    /// Only the test-only [`sample_pvs`] reads it.
+    #[cfg_attr(not(test), allow(dead_code))]
     sparse: Vec<u32>,
     dense: Vec<u32>,
     stats: SamplingStats,
 }
 
+#[cfg(test)]
 fn sample_cell(world: &LevelWorld, cell: u32, scratch: &mut PortalWalkScratch) -> CellSample {
     let mut stats = SamplingStats::default();
+    let eyes = eye_points(world, cell, &mut stats);
+    walk_cell(world, cell, &eyes, stats, scratch, None)
+}
+
+/// Sample `cell` from its accepted eye points `eyes`, adding to `stats`
+/// (which already counts how the eye points landed). `reached`, when given,
+/// gathers every cell any walk reached, drawable or not.
+fn walk_cell(
+    world: &LevelWorld,
+    cell: u32,
+    eyes: &[([usize; 3], Vec3)],
+    mut stats: SamplingStats,
+    scratch: &mut PortalWalkScratch,
+    mut reached: Option<&mut [bool]>,
+) -> CellSample {
     let mut sparse = vec![false; world.cell_count()];
     let mut dense = vec![false; world.cell_count()];
     let mut point_visible = vec![false; world.cell_count()];
     let mut walked_any = false;
-    for (lattice, eye) in eye_points(world, cell, &mut stats) {
+    for &(lattice, eye) in eyes {
         walked_any = true;
         point_visible.fill(false);
-        walk_cube_faces(world, cell, eye, scratch, &mut point_visible, &mut stats);
+        walk_cube_faces(
+            world,
+            cell,
+            eye,
+            scratch,
+            &mut point_visible,
+            reached.as_deref_mut(),
+            &mut stats,
+        );
         for (index, &seen) in point_visible.iter().enumerate() {
             if seen {
                 dense[index] = true;
@@ -272,6 +446,7 @@ fn walk_cube_faces(
     eye: Vec3,
     scratch: &mut PortalWalkScratch,
     visible: &mut [bool],
+    mut reached: Option<&mut [bool]>,
     stats: &mut SamplingStats,
 ) {
     let projection = glam::camera::rh::proj::directx::perspective(
@@ -293,6 +468,13 @@ fn walk_cube_faces(
                         visible[visible_cell as usize] = true;
                     }
                 }
+                // Every cell the walk reached, the drawable ones above
+                // among them.
+                if let Some(reached) = reached.as_deref_mut() {
+                    for &reached_cell in &result.fog_reachable {
+                        reached[reached_cell as usize] = true;
+                    }
+                }
             }
             VisibilityPath::PortalStepLimitFallback { .. } => {
                 stats.step_limit_walks += 1;
@@ -304,9 +486,12 @@ fn walk_cube_faces(
                 // locator agrees), so this capped reach is a prefix of that
                 // same walk.
                 let walk = portal_traverse(eye, view_proj, cell as usize, world, scratch);
-                for &reached in walk.reached {
-                    if world.cells[reached as usize].is_drawable {
-                        visible[reached as usize] = true;
+                for &reached_cell in walk.reached {
+                    if world.cells[reached_cell as usize].is_drawable {
+                        visible[reached_cell as usize] = true;
+                    }
+                    if let Some(reached) = reached.as_deref_mut() {
+                        reached[reached_cell as usize] = true;
                     }
                 }
             }

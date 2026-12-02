@@ -45,7 +45,10 @@ impl ProbeExclusion<'_> {
     /// reflector plane that reaches the plane inside or past an excluded
     /// brush reads behind it instead, the excluded brushes absent and no fill
     /// or leak guard applying ([`Self::behind_from`]). Every distance is
-    /// from `origin`.
+    /// from `origin`. A skipped hit names one hull; every excluded hull the
+    /// ray meets there within τ is crossed with it, so the tracer's tie
+    /// between coplanar excluded faces decides nothing
+    /// ([`Self::cross_tied`]).
     pub(crate) fn trace(
         &self,
         tracer: &SceneTracer<'_>,
@@ -163,14 +166,16 @@ impl ProbeExclusion<'_> {
             let Some(slot) = slot else {
                 return RayOutcome::LeakGuard(first);
             };
-            match self.cross(
+            // Every excluded hull tied at this hit is crossed: the tracer's
+            // tie names only one of them.
+            let tied = self.tied_slots(
                 tracer,
-                slot,
-                origin64,
-                direction64,
-                f64::from(skipped.distance),
-                &mut held,
-            ) {
+                (origin, direction),
+                (min_distance, max_distance),
+                &ignored,
+                (slot, skipped),
+            );
+            match self.cross_tied(tracer, &tied, origin64, direction64, &mut held) {
                 // Outside the box the ray can only end outside it too, as
                 // the box is convex and holds the capture point: the leak
                 // guard's case. It reads `first`, the surface the kept brush
@@ -184,17 +189,19 @@ impl ProbeExclusion<'_> {
                     return RayOutcome::LeakGuard(first);
                 }
                 // No hull entered, no fill and nothing solid past the hit:
-                // drop the brush and trace again from the same bound.
+                // drop the brushes and trace again from the same bound.
                 // Stepping past the tolerance hit's distance instead would
                 // step over another brush's real entry at that same `f32`
                 // distance.
                 Crossing::Beside(None) => {
-                    let brush = self.excluded[slot];
-                    debug_assert!(
-                        !beside.contains(&brush),
-                        "an ignored brush's faces are never skipped"
-                    );
-                    beside.push(brush);
+                    for &(slot, _) in &tied {
+                        let brush = self.excluded[slot];
+                        debug_assert!(
+                            !beside.contains(&brush),
+                            "an ignored brush's faces are never skipped"
+                        );
+                        beside.push(brush);
+                    }
                     let passed = beside
                         .iter()
                         .flat_map(|&b| brush_faces.of(b).iter().copied());
@@ -287,7 +294,7 @@ impl ProbeExclusion<'_> {
         }
     }
 
-    fn slot_of_face(&self, face: u32) -> Option<usize> {
+    pub(super) fn slot_of_face(&self, face: u32) -> Option<usize> {
         let brush = self
             .brushes
             .face_brushes

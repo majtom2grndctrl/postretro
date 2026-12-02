@@ -281,7 +281,7 @@ fn evict_layers(fx: &FixturePipeline, dir: &std::path::Path) -> usize {
     let mut evicted = 0;
     for entry in static_lights.entries() {
         for layer in 0..prepared.layer_count {
-            let hash = lightmap_layer::layer_input_hash(
+            let Some(key) = lightmap_layer::test_partition_key(
                 entry.light,
                 &shared,
                 &primitives,
@@ -289,14 +289,10 @@ fn evict_layers(fx: &FixturePipeline, dir: &std::path::Path) -> usize {
                 config.lightmap_density,
                 test_args().soft_shadow_samples,
                 config.penumbra_floor,
-                crate::ray_traversal::TRACER_EPOCH,
                 layer,
-            );
-            let key = CacheKey::new(
-                "lightmap_layer",
-                lightmap_layer::LAYER_FORMAT_VERSION,
-                &hash,
-            );
+            ) else {
+                continue;
+            };
             if std::fs::remove_file(dir.join(key.as_filename())).is_ok() {
                 evicted += 1;
             }

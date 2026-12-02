@@ -411,6 +411,7 @@ impl CaptureFixture {
             area_glow: None,
             prm_root: self.prm_dir.path(),
             glossy_reflections: self.glossy_reflections,
+            probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
         })
     }
 

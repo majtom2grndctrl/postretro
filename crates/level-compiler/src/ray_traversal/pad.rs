@@ -54,6 +54,14 @@ pub(crate) fn box_pad(extent: f32) -> f32 {
     }
 }
 
+/// The box `[min, max]` grown by `pad` as [`pad_bake_tree`] grows a bake
+/// tree's boxes, each coordinate stepped one `f32` further out: a box that
+/// holds every point the hit test accepts on what `[min, max]` bounds. The
+/// ray-record re-trace test pads a changed triangle's box with it.
+pub(crate) fn pad_box(min: [f32; 3], max: [f32; 3], pad: f32) -> ([f32; 3], [f32; 3]) {
+    (min.map(|c| grow_down(c, pad)), max.map(|c| grow_up(c, pad)))
+}
+
 /// The largest coordinate magnitude of the primitives' boxes.
 fn extent(primitives: &[BvhPrimitive]) -> f32 {
     primitives

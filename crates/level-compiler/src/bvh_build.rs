@@ -434,6 +434,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
+            face_ids: Vec::new(),
         }
     }
 
@@ -602,6 +603,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
+            face_ids: Vec::new(),
         };
         let (_, prims, section) = build_bvh(&geo).unwrap();
         assert!(prims.is_empty());

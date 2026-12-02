@@ -9,10 +9,10 @@
 // Layout, TrenchBroom units, 1 unit = 0.0254 m, floor top at z 0.
 // Bright room: x 0 to 640, y 0 to 448, ceiling z 320.
 // Divider: y 448 to 512, 1.6 m thick, with a doorway at x 272 to 368, z 0 to 112.
-// Door: y 488 to 504, 16 units thick, 0.41 m against a 1 m probe spacing.
+// Door: y 456 to 472, 16 units thick, 0.41 m against a 1 m probe spacing, 8 units back from the bright room face.
 // Closet: x 160 to 480, y 512 to 760, ceiling z 128, no lights.
 // Pool: pit x 224 to 416, y 544 to 688, bottom z -24, surface z -8.
-// The north wall sets the probe lattice: planes fall at y 484.4 and 523.8, either side of the door.
+// The world-fixed probe lattice puts planes at y 452.8 and 492.1, either side of the door. Keep the door there.
 // Every brush is an axis-aligned box. Keep comments free of braces and quotes.
 // entity 0
 {

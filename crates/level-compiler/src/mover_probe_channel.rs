@@ -42,6 +42,8 @@ pub(crate) mod fixture_scene;
 #[cfg(test)]
 mod later_bounce_tests;
 #[cfg(test)]
+mod posed_locality_tests;
+#[cfg(test)]
 mod raised_room_tests;
 #[cfg(test)]
 pub(crate) mod reference_maps;

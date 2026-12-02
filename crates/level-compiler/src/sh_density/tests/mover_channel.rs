@@ -93,8 +93,15 @@ fn base_levels_move_only_under_channel_cells_and_where_smoothing_refines_beside_
     let capped = [21usize, 61, 42];
     let section = channel(affinity, &capped[..2], &capped[2..]);
     let params = CoarsenParams::default();
-    let without =
-        classify_base_levels(&base, None, DeltaSectionsRef::default(), &[], &params).unwrap();
+    let without = classify_base_levels(
+        &base,
+        None,
+        DeltaSectionsRef::default(),
+        &[],
+        &params,
+        &crate::governor::Governor::new(1, false),
+    )
+    .unwrap();
     let with = classify_base_levels(
         &base,
         None,
@@ -104,6 +111,7 @@ fn base_levels_move_only_under_channel_cells_and_where_smoothing_refines_beside_
         },
         &[],
         &params,
+        &crate::governor::Governor::new(1, false),
     )
     .unwrap();
     assert!(
@@ -160,4 +168,38 @@ fn base_levels_move_only_under_channel_cells_and_where_smoothing_refines_beside_
         "a capped cell must have coarsened without the channel"
     );
     assert_eq!(with.delta_pins[3], pinned);
+}
+
+// Bricks score in parallel and land in brick order: the classification is
+// the same at one worker and at many, across several bands of bricks.
+#[test]
+fn base_levels_are_identical_at_one_worker_and_at_many() {
+    let dimensions = [32, 32, 16];
+    let base = raw_indirect(dimensions, |probe| probe % 37 != 0);
+    let protect = [[20.0, 0.0, 0.0, 40.0, 12.0, 12.0]];
+    let params = CoarsenParams::default();
+    let classify = |workers: usize| {
+        let governor = crate::governor::Governor::new(workers, false);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap();
+        pool.install(|| {
+            classify_base_levels(
+                &base,
+                None,
+                DeltaSectionsRef::default(),
+                &protect,
+                &params,
+                &governor,
+            )
+        })
+        .unwrap()
+    };
+    let serial = classify(1);
+    assert!(
+        serial.levels.iter().any(|&level| level != Level::L0),
+        "the fixture must coarsen somewhere"
+    );
+    assert_eq!(classify(6), serial);
 }

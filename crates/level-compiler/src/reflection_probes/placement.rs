@@ -16,6 +16,7 @@ use super::capture_point::PointClassifier;
 use super::derived::derive_probes;
 use super::facing::Facing;
 use super::hit::SceneTracer;
+use super::placement_log::PlacementLog;
 use cap::{
     apply_probe_cap, binds_water, refuse_authored_water_past_cap, retain, world_probes_kept,
 };
@@ -263,6 +264,8 @@ pub(crate) struct PlacementScene<'a> {
     pub classifier: &'a PointClassifier<'a>,
     /// Bounds the derived box fits' parallelism, as the capture's.
     pub governor: &'a Governor,
+    /// Where every placement warning goes, kept for a placement memo.
+    pub log: &'a PlacementLog,
 }
 
 /// Every kept probe: authored probes in map entity order (one per facing of
@@ -287,7 +290,7 @@ pub(crate) fn place_probes(
     let fluid_count = faces.len();
     faces.extend(world_faces.iter().cloned());
     let volumes_authored = authored;
-    let authored = place_authored(&faces, authored, scene.classifier)?;
+    let authored = place_authored(&faces, authored, scene.classifier, scene.log)?;
     refuse_authored_water_past_cap(&authored.probes, volumes_authored, cap)?;
     let unclaimed = |range: std::ops::Range<usize>| -> Vec<&ReflectorFace> {
         faces[range.clone()]
@@ -298,7 +301,7 @@ pub(crate) fn place_probes(
     };
     let authored_water = authored.probes.iter().filter(|p| binds_water(p)).count();
     let derived = derive_probes(&unclaimed(0..fluid_count), volumes, scene);
-    let derived = apply_probe_cap(derived, cap - authored_water, cap);
+    let derived = apply_probe_cap(derived, cap - authored_water, cap, scene.log);
     let world = unclaimed(fluid_count..faces.len());
     let derived_world = derive_probes(&world, volumes, scene);
     // Authored probes binding world faces alone, then derived world probes:
@@ -314,6 +317,7 @@ pub(crate) fn place_probes(
         volumes_authored,
         cap - authored_water - derived.len(),
         cap,
+        scene.log,
     );
     let (authored_world_keep, derived_world_keep) = keep.split_at(pool.len() - derived_world.len());
     let mut authored_world_keep = authored_world_keep.iter().copied();

@@ -4,7 +4,7 @@
 
 use glam::DVec3;
 
-use super::pose::{MoverPoses, Terminus};
+use super::pose::{MoverPoses, Pose, Terminus};
 use super::tally::RowTally;
 use super::texels::CandidateMover;
 use crate::cache::{CacheKey, StageCache};
@@ -14,7 +14,9 @@ use crate::partition::Aabb;
 /// Folded into every gate memo key. Bump on any change to the test all three
 /// tiers share: posing, the segment and point tests and their tolerances,
 /// the influence prefilter, or the hard-ray target a segment ends on.
-pub(crate) const GATE_EPOCH: u32 = 2;
+///
+/// 3: poses fold their brushes and planes as sets ([`fold_pose_brushes`]).
+pub(crate) const GATE_EPOCH: u32 = 3;
 
 /// One gate memo's cache stage. Bump `version` when its payload or its
 /// tier's own gate changes; [`GATE_EPOCH`] covers what the tiers share.
@@ -33,9 +35,12 @@ pub(crate) const TEXEL_MEMO: MemoStage = MemoStage {
 /// borrows the SH bakes' `sh_bake::light_reaches_point` and
 /// `spot_cone_parameters`, which no key names: a change to either that can
 /// move a reached probe must bump this version.
+///
+/// 2: keyed on the light's reach and its reached probes by world-lattice
+/// identity, never the whole world's geometry or the grid's layout.
 pub(crate) const PROBE_MEMO: MemoStage = MemoStage {
     id: "mover_light_probes",
-    version: 1,
+    version: 2,
 };
 /// Animated texel tallies, per animated light, after the weight maps.
 pub(crate) const ANIMATED_MEMO: MemoStage = MemoStage {
@@ -85,18 +90,49 @@ pub(crate) fn fold_gate_light(
             if inside.is_none() {
                 continue;
             }
-            let pose = mover.pose(terminus);
-            fold_aabb(hasher, &pose.bounds);
-            hasher.update(&(pose.brushes.len() as u32).to_le_bytes());
-            for brush in &pose.brushes {
-                fold_aabb(hasher, &brush.bounds);
-                hasher.update(&(brush.planes.len() as u32).to_le_bytes());
-                for &(normal, distance) in &brush.planes {
-                    fold_dvec3(hasher, normal);
-                    hasher.update(&distance.to_bits().to_le_bytes());
+            fold_pose_brushes(hasher, mover.pose(terminus));
+        }
+    }
+}
+
+/// A pose's bounds and brushes as the gate's tests read them: each brush's
+/// bounds and half-spaces, as sets. Planes sort by their bits and brushes by
+/// what they fold, so writing a mover's sides or brushes in another order
+/// keeps the key.
+pub(crate) fn fold_pose_brushes(hasher: &mut blake3::Hasher, pose: &Pose) {
+    fold_aabb(hasher, &pose.bounds);
+    let mut brushes: Vec<Vec<u8>> = pose
+        .brushes
+        .iter()
+        .map(|brush| {
+            let mut planes: Vec<[u64; 4]> = brush
+                .planes
+                .iter()
+                .map(|&(normal, distance)| {
+                    let [x, y, z] = normal.to_array().map(f64::to_bits);
+                    [x, y, z, distance.to_bits()]
+                })
+                .collect();
+            planes.sort_unstable();
+            let mut bytes = Vec::with_capacity(6 * 8 + 4 + planes.len() * 32);
+            for v in [brush.bounds.min, brush.bounds.max] {
+                for component in v.to_array() {
+                    bytes.extend_from_slice(&component.to_bits().to_le_bytes());
                 }
             }
-        }
+            bytes.extend_from_slice(&(planes.len() as u32).to_le_bytes());
+            for plane in planes {
+                for bits in plane {
+                    bytes.extend_from_slice(&bits.to_le_bytes());
+                }
+            }
+            bytes
+        })
+        .collect();
+    brushes.sort_unstable();
+    hasher.update(&(brushes.len() as u32).to_le_bytes());
+    for brush in &brushes {
+        hasher.update(brush);
     }
 }
 

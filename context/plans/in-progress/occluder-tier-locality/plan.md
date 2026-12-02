@@ -1,7 +1,7 @@
 # occluder-tier-locality — plan of record
 
 mode: resumable
-status: approved
+status: blocked
 read at: 4cc6d6ac8
 branch: `occluder-tier-locality`
 
@@ -36,6 +36,31 @@ branch: `occluder-tier-locality`
   The predecessor re-pinned them when cells regrouped. Each phase that moves cells runs them, and re-pins with a provenance comment where cells moved them. These are goldens, not Acceptance rows; *Evidence* lists every re-pin.
 - **Hinted fixture.** `hinted_doorway_compiler_format_loader_round_trip_is_deterministic` pins the bytes of `content/dev/maps/test-fixtures/sh-streaming-hinted-door.prl`. Grid first and section counting move those bytes (`research.md` §Grid first, `build-attempt.md` Corrections). The PRL is regenerated per its README in each phase that moves it.
 - **Open question 1 reading.** The brief says "diagnose in the first phase". Phase 1 (cell grid) moves no map, so `stress-warren-showcase`'s rise is diagnosed in phase 2, the first phase that moves it.
+
+## Block (2026-12-02)
+
+S2 needs the owner. Phase 3's measurement waits on this ruling. The S2 row reads: "A hall over the width limit whose floor is tiles and whose outer walls are cut into pieces compiles to no more interior cells with sections counted than without. The plan of record shows it failing on attempt 1's build."
+
+**Evidence.** Synthetic tiled halls: a floor of 6.5 m tiles, outer walls cut into 6.5 m pieces, one ceiling slab, and free-standing 20.5 m walls at seeded random places. Interior cells with sections counted against without, at the Quake pitch:
+
+| Hall (tiles, height) | Specimens | Cap last (attempt 1's order) | Grid first (this build) |
+|---|---|---|---|
+| 18 × 8, 12 m, 4 seeds | 10 | 466/569, 292/463, 390/502, 357/475 | 270/264, 208/197, 287/286, 262/301 |
+| 18 × 8, 30 m, 4 seeds | 10 | 355/539, 307/448, 263/579, 265/385 | 238/245, 220/221, 197/275, 240/261 |
+| 40 × 20, 40 m, 4 seeds | 56 | 3,999/4,445, 2,259/5,797, 2,022/2,707, 2,014/2,981 | 1,752/1,956, 1,572/1,844, 1,719/1,574, 1,532/1,917 |
+| 40 × 20, 15 m, 4 seeds | 56 | 2,661/3,234, 2,784/3,358, 2,743/3,178, 2,154/2,659 | 2,148/1,891, 1,876/2,073, 1,955/1,960, 1,747/1,884 |
+
+- **Cap last.** Section counting cuts cells in all 16 halls. None reproduces attempt 1's `kit_gallery_mid` rise, so no synthetic fixture yet "fails on attempt 1's build".
+- **Grid first.** Section counting adds cells in 5 of 16 halls, by up to 14% (2,148 against 1,891).
+- **What does not move.** The fixed-layout tiled hall committed as `section_scoring_tests::a_tiled_hall_over_the_width_limit_has_no_more_cells_with_sections_counted` gives 26 = 26 with grid first and 36 = 36 without.
+- **Reading.** The row's premise rests on `kit_gallery_mid`, which reverses: +28% under section counting alone, −63% with grid first and the collapse (`research.md` §Section counting under grid first). At fixture level that reversal does not generalise. Cell count is a proxy; walk work on the real maps is what the brief gates.
+
+**Options:**
+1. **(Recommended)** Restate S2 onto the real maps, read in phase 3's sweeps: "kit_gallery_low and kit_gallery_mid have no more interior cells, and test no more portals per pose, with sections counted than with grid first alone." Keep the synthetic finding as a reported figure. The committed fixture row stays a regression pin.
+2. Keep a fixture row, pinned to a layout where it holds. That is cherry-picking: the table shows the opposite on 5 of 16 random halls.
+3. Take section counting out of scope. Research credits it as the lever on play levels (showcase −42% → −63%, kit_brutalist +15% → −13%).
+
+A clarification also awaits the owner's confirmation, F2 ("no interior cell is wider than the cap"). A free-standing wall's end plane a little short of a grid line leaves a cell up to 1.25 pitches wide, before grid first as after, because the cap's own sliver guard (a quarter pitch) refuses the line. The hall fixture shows it: a 28.85 m cell. `grid_first_tests` reads the row as "no interior cell is wider than the pitch unless the cap's guards refuse every grid line through it". The predecessor's own cap rows assert at most 1.25 caps.
 
 ## Delegated answers
 
@@ -208,8 +233,8 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 | 3a | **Baseline bakes.** The full and walk sets with `prl-build-main` at the pinned flags; the pilot fills in the map table. Counts-set runtime-cells lines from `prl-build-main`. Study-harness re-runs into `$R/harness`: `base` on the six swept maps (for M5), and `cf90s3` and `cf90s3_sec` on the lake | integrating executor | 1 | done: see *Evidence*, Tasks 2–3 |
 | 3b | **Baseline sweeps.** Record poses and samples, run every sweep into `rec/base`, and prove M5 on the six swept maps | integrating executor | 2, 3a | done: M5 passes on all six; see *Evidence*, Tasks 2–3 |
 | 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | done: G1–G4 pass; see *Evidence*, Task 4 |
-| 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | |
-| 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | |
+| 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | done: d0220ff43; all rows and guards pass; see *Evidence*, Task 5 |
+| 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | code in (ccf00d2dd); S1 passes; **blocked**: S2 needs restatement, see *Block* |
 | 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | |
 | 8 | **Whole change.** W1–W3, M6. Re-measure `docs/level_design.md` §Merging Brushes's cell and portal figures on the generated level, and record them for landing | integrating executor | 7 | |
 
@@ -313,4 +338,55 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   - kit_gallery_low trips the step cap on 405 poses. 6.91% of its line-of-sight pairs lie outside the lead-0 set, the study's 6.92%.
   - kit_brutalist has one pose with a drawn-cell ray miss before any change (attempt 1 saw it too), so its unpaired ray sweep reads FAIL. Paired sweeps judge only new misses.
   - Bake gap: 0 deferred texels on every full-set map.
+
+### Task 5: phase 2, grid first (2026-12-02)
+
+- **Rows.** `grid_first_tests` (10), F1–F9, all pass. The predecessor suite (occluder, runtime_cells, brush_bsp, cell_cap, door, portals, hint filters: 242) passes. One row was rewritten under W1's allowance: `cell_size_cap_adds_no_exterior_cell_in_the_void_around_the_world` → `cell_size_cap_lines_through_the_void_around_the_world_carry_no_runtime_portal`. The long-hall fixture has 34 exterior cells with grid first against 26 uncapped; before grid first it had 26 capped.
+- **Pre-change failures and figures** (grid first switched off at 7d189758b's ordering):
+
+  | Row | Before grid first | With grid first |
+  |---|---|---|
+  | F1 | the two points in the empty block part | they share a cell |
+  | F8, hall fixture exterior cells | 26 | 39 |
+  | P17, root node | the dividing wall's plane | a grid line |
+  | F3, a hair over three pitches | 28 cells, 63 portals, `ca32cbb9f866ae7a` | 21, 50, `92c00769f821c8b2` |
+  | F3 exactly at, F7, F9 room scale | equal to pre-change | |
+  | F9 closed slices | 4, 3, `e70cf1b6565a4f24` | equal (re-recorded after section counting as 4, 3, `70adc8fe6b0aa4b0`, again equal with grid first off) |
+- **Goldens** (`layer_budget_sections_match_pre_change_cold_and_warm`, `gate_map_tests`, `census_tests`, `--test reflection_probe_exclusion_compile`) pass unchanged. The hinted fixture's bytes do not move.
+- **Counts set** (`prl-build-p2`, d0220ff43): M6 matches on all 22 maps.
+
+  | Map | Interior cells | Portals |
+  |---|---|---|
+  | occlusion-test | 119 → 119 | 270 → 270 |
+  | campaign-test | 136 → 132 | 306 → 315 |
+  | stress-warren-showcase | 522 → 536 | 823 → 915 |
+  | stress-warren-crates | 741 → 788 | 1,115 → 1,249 |
+  | stress-env-volumes | 3,245 → 3,188 | 5,203 → 5,054 |
+  | stress-warren-hallway-inspection | 1,857 → 1,872 | 2,924 → 2,949 |
+  | mechanisms | 1,032 → 998 | 2,254 → 2,198 |
+  | tint_study | 40 → 40 | 100 → 100 |
+  | kit_gallery_tall | 573 → 199 | 1,600 → 545 |
+  | kit_gallery_doors | 672 → 613 | 1,565 → 1,474 |
+  | kit_gallery_mech | 96 → 57 | 255 → 134 |
+  | kit_gallery_sky | 45 → 47 | 123 → 124 |
+
+  mover-setpiece, e24, signal_trial and shine_study are unchanged.
+- **Sweeps** (`phase_report.py report --phase p2`). Every guard passes: ray guard (no new miss), bake gap (0 deferred texels everywhere), id-51 share, and both ceilings on every map.
+
+  | Map | Tests per pose (uncapped) | Ceiling | Drawn surface | Drawn ceiling | Cells / portals | id-51 line-of-sight share |
+  |---|---|---|---|---|---|---|
+  | showcase | 1,075.9 → 692.0 (−35.7%) | 774.8 | +2.8% | +5% | 5,226 / 13,628 → 3,352 / 8,637 | 0.046% → 0.076% |
+  | kit_brutalist | 834.3 → 834.3 (0%) | 1,189.9 | 0% | +5% | unchanged | 0.017% → 0.017% |
+  | lake | 447.5 → 203.7 (−54.5%) | 254.6 | +2.9% | +5% | 183 / 496 → 88 / 235 | 0 → 0 |
+  | stress-street | 1,289.7 → 1,390.6 (+7.8%) | 1,746.9 | +6.1% | +7.7% | 1,648 / 3,885 → 1,540 / 3,599 | 0 → 0 |
+  | kit_gallery_low | 6,583.7 → 570.4 (−91.3%) | 719.1 | +5.0% | +6.2% | 4,202 / 11,906 → 378 / 953 | 6.91% → 0 |
+  | kit_gallery_mid | 3,248.9 → 1,732.7 (−46.7%) | 2,081.6 | +0.5% | +5% | 1,748 / 4,784 → 858 / 2,459 | 7.38% → 0 |
+
+  - **Step-cap trips:** 405 → 0 on kit_gallery_low, 0 elsewhere.
+  - **Runtime path:** drawn lightmap texels showcase +9.4%, stress-street +4.6%, lake −1.1%, kit_gallery_low −3.4%; SH clusters −12.6% to −63.6%, except stress-street (+11.7%).
+- **kit_brutalist.** No grid line passes the open-space width and the 0.9 share, so it compiles as before. The study read width on region bounds, cut it, and rose 15%.
+- **Open question 1, `stress-warren-showcase`.** Study harness, `base` against `cf90s3`: 522 → 594 cells and 38.6 → 52.9 tests per pose.
+  - **Rank counts:** 78 grid-first nodes, occluder rank 912 → 1,058, last-rank cap 144 → 80.
+  - **Cause:** the map is far wider than three pitches, and a grid slice through a warren of thin-walled rooms crosses most walls edge-on, so it reads over 0.9 open. Grid lines then cut rooms the occluder planes alone bounded, and a wall crossing a grid line has its planes split once in each block.
+  - **Scope:** this is the "wide and open at the line" limit the street non-goal names. On this build the map is 522 → 536 cells, and it is a counts-set map, so it has no sweep.
 

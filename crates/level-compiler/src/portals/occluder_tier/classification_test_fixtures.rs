@@ -16,7 +16,7 @@ use crate::partition::occluder_classify::{
     OccluderClassification, OccluderVerdict, OpenSpace, classify_occluders,
 };
 use crate::partition::{
-    BspTree, CellTree, OccluderTier, TierRole, build_bsp_from_brushes,
+    BspTree, CellSizeCap, CellTree, OccluderTier, TierRole, build_bsp_from_brushes,
     build_bsp_with_occluder_tier, find_leaf_for_point,
 };
 use crate::portals::occluder_tier::{generate_runtime_portals, interior_pockets};
@@ -64,7 +64,34 @@ pub(crate) struct TierBuild {
 
 impl TierBuild {
     pub(crate) fn new(brushes: &[BrushVolume], roles: &[TierRole], sections: &[&[usize]]) -> Self {
-        let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], None)
+        Self::with_cap(brushes, roles, sections, None)
+    }
+
+    /// The two tiers on `classification`'s roles and the given `sections`,
+    /// with the cell-size cap at `pitch` read against the brushes' own first
+    /// pass, so grid first acts where a region is wide enough.
+    pub(crate) fn capped(
+        brushes: &[BrushVolume],
+        classification: &OccluderClassification,
+        sections: &[&[usize]],
+        pitch: f64,
+    ) -> Self {
+        let first_pass = FirstPass::of(brushes);
+        let cap = CellSizeCap::new(
+            pitch,
+            OpenSpace::new(&first_pass.tree, &first_pass.exterior),
+            classification,
+        );
+        Self::with_cap(brushes, &classification.tier_roles(), sections, Some(&cap))
+    }
+
+    fn with_cap(
+        brushes: &[BrushVolume],
+        roles: &[TierRole],
+        sections: &[&[usize]],
+        cap: Option<&CellSizeCap<'_>>,
+    ) -> Self {
+        let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], cap)
             .expect("two-tier tree builds");
         let portals = generate_portals(&tree);
         let exterior = find_exterior_leaves(&tree, &portals);

@@ -208,12 +208,16 @@ impl Cells {
         Self::of_map_data(map.parse())
     }
 
+    /// The map's cells at the pitch its `cell_grid_pitch_m` resolves to, as
+    /// the pipeline resolves it: the Quake pitch for a parsed `.map`.
     pub(super) fn of_map_data(map_data: MapData) -> Self {
+        let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
+            .expect("cell-grid pitch resolves");
         let ShippedCells {
             partition,
             full_exterior,
             runtime,
-        } = ShippedCells::build(&map_data.brush_volumes, &map_data.kinematic_movers)
+        } = ShippedCells::build_at(&map_data.brush_volumes, &map_data.kinematic_movers, pitch_m)
             .expect("occluder partition builds");
         Self {
             map_data,

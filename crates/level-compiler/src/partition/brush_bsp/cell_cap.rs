@@ -1,8 +1,10 @@
 // Cell-size cap of the occluder tier: world-grid splitters that divide an
 // occluder-tier leaf wider than the cap, ranked after occluder, wall free-end
-// and door planes.
-// See: context/plans/done/occluder-first-partition/index.md §Decisions
+// and door planes. The cap is the map's cell-grid pitch, which its front end
+// resolves under the engine's cell ceiling.
+// See: context/lib/build_pipeline.md §Compiler pipeline, §Source-format neutrality
 
+use anyhow::{Result, bail};
 use glam::DVec3;
 
 use super::{REGION_CLASSIFICATION_EPSILON, planes_equivalent};
@@ -11,15 +13,32 @@ use crate::partition::occluder_classify::{BrushFrame, OccluderClassification, Op
 use crate::partition::region_polytope::RegionPolytope;
 use crate::partition::types::Aabb;
 
-/// Widest horizontal extent an occluder-tier leaf keeps before the cap splits
-/// it. Without a cap, one interior cell holds everything exempt brushes used
-/// to cut apart, so it draws whole and its residency cannot divide. 1024
-/// authoring units at the 0.0254 m unit scale, q3map's blocksize, so grid
-/// lines fall on the coarse authoring grid where walls and floors already
-/// meet. Of the swept 512, 768 and 1024 units it walks least on every map.
-/// The portal-walk step-cap backstop (`rendering_pipeline.md` §2) was sized at
-/// this cap; resize it if this changes.
-pub const CELL_SIZE_CAP_M: f64 = 26.0096;
+/// Widest a capped cell may be, in metres. Without a cap, one interior cell
+/// holds everything exempt brushes used to cut apart, so it draws whole and
+/// its residency cannot divide. Each front end supplies its cell-grid pitch,
+/// the largest step of its own authoring grid at or under this ceiling, so
+/// grid lines fall where walls and floors already meet; the pitch rounds
+/// down, never up, since the ceiling is what lets residency divide. Quake
+/// maps resolve 1024 units, 26.0096 m: q3map's blocksize, and of the swept
+/// 512, 768 and 1024 units the one that walks least on every map. 32 m sits
+/// clear of the Quake steps either side. The portal-walk step-cap backstop
+/// (`rendering_pipeline.md` §2) was sized at the Quake pitch; resize it if
+/// that changes.
+pub const CELL_CEILING_M: f64 = 32.0;
+
+/// The cell-grid pitch the tier reads: the front end's, or the ceiling when
+/// the map supplies none. A pitch over the ceiling, or not a positive finite
+/// number, fails the build by name.
+pub fn resolve_cell_pitch(pitch_m: Option<f64>) -> Result<f64> {
+    match pitch_m {
+        None => Ok(CELL_CEILING_M),
+        Some(pitch) if pitch.is_finite() && pitch > 0.0 && pitch <= CELL_CEILING_M => Ok(pitch),
+        Some(pitch) => bail!(
+            "cell-grid pitch {pitch} m is not a positive number at or under the \
+             {CELL_CEILING_M} m cell ceiling"
+        ),
+    }
+}
 
 /// A cap line must leave each piece at least this share of the cap along the
 /// split axis, so the cap never cuts a sliver cell off a region's edge, such
@@ -63,9 +82,11 @@ const SLAB_ALONG_MIN_COS: f64 = 0.866_025_403_784_438_6;
 /// The horizontal world axes the cap splits on; it never splits along up.
 const CAP_AXES: [usize; 2] = [0, 2];
 
-/// What the cap reads besides region geometry: the first pass's open space,
-/// for the open-slice guard, and the slabs of occluding cluster sections.
+/// What the cap reads besides region geometry: the cell-grid pitch, the
+/// first pass's open space, for the open-slice guard, and the slabs of
+/// occluding cluster sections.
 pub struct CellSizeCap<'a> {
+    pitch: f64,
     space: OpenSpace<'a>,
     slabs: Vec<Slab>,
 }
@@ -111,7 +132,8 @@ impl Slab {
 }
 
 impl<'a> CellSizeCap<'a> {
-    pub fn new(space: OpenSpace<'a>, classification: &OccluderClassification) -> Self {
+    /// `pitch` is the resolved cell-grid pitch ([`resolve_cell_pitch`]).
+    pub fn new(pitch: f64, space: OpenSpace<'a>, classification: &OccluderClassification) -> Self {
         let slabs = classification
             .clusters
             .iter()
@@ -119,14 +141,18 @@ impl<'a> CellSizeCap<'a> {
             .filter(|section| section.occludes)
             .map(|section| Slab::of(&section.frame))
             .collect();
-        Self { space, slabs }
+        Self {
+            pitch,
+            space,
+            slabs,
+        }
     }
 
     /// The cap splitter for a region no occluder, wall free-end or door plane
     /// spans, or `None` when the region fits the cap or no line passes the
     /// guards.
     /// Axes go widest first, ties in axis order; on each axis, world-grid
-    /// lines at multiples of the cap go nearest the region's middle first,
+    /// lines at multiples of the pitch go nearest the region's middle first,
     /// ties to the lower line. The choice reads only the region, the first
     /// pass and the classification, so it does not depend on brush order.
     pub(super) fn splitter(
@@ -141,7 +167,7 @@ impl<'a> CellSizeCap<'a> {
         let extent = |axis: usize| bounds.max[axis] - bounds.min[axis];
         let mut axes: Vec<usize> = CAP_AXES
             .into_iter()
-            .filter(|&axis| extent(axis) > CELL_SIZE_CAP_M + REGION_CLASSIFICATION_EPSILON)
+            .filter(|&axis| extent(axis) > self.pitch + REGION_CLASSIFICATION_EPSILON)
             .collect();
         if axes.is_empty() {
             return None;
@@ -153,7 +179,7 @@ impl<'a> CellSizeCap<'a> {
         }
 
         axes.into_iter().find_map(|axis| {
-            grid_lines(bounds.min[axis], bounds.max[axis])
+            grid_lines(bounds.min[axis], bounds.max[axis], self.pitch)
                 .into_iter()
                 .map(|line| {
                     let mut normal = DVec3::ZERO;
@@ -173,7 +199,7 @@ impl<'a> CellSizeCap<'a> {
         open: &Aabb,
         ancestor_planes: &[(DVec3, f64)],
     ) -> bool {
-        let least_piece = CAP_MIN_PIECE_FRACTION * CELL_SIZE_CAP_M;
+        let least_piece = CAP_MIN_PIECE_FRACTION * self.pitch;
         if line - bounds.min[axis] < least_piece || bounds.max[axis] - line < least_piece {
             return false;
         }
@@ -281,21 +307,18 @@ impl CellSizeCap<'_> {
     }
 }
 
-/// The world-grid lines at multiples of the cap between `min` and `max`,
+/// The world-grid lines at multiples of `pitch` between `min` and `max`,
 /// nearest their middle first, ties to the lower line.
-fn grid_lines(min: f64, max: f64) -> Vec<f64> {
-    let first = (min / CELL_SIZE_CAP_M).ceil() as i64;
-    let last = (max / CELL_SIZE_CAP_M).floor() as i64;
+fn grid_lines(min: f64, max: f64, pitch: f64) -> Vec<f64> {
+    let first = (min / pitch).ceil() as i64;
+    let last = (max / pitch).floor() as i64;
     let middle = 0.5 * (min + max);
     let mut lines: Vec<i64> = (first..=last).collect();
     lines.sort_by(|&a, &b| {
-        let off = |k: i64| (k as f64 * CELL_SIZE_CAP_M - middle).abs();
+        let off = |k: i64| (k as f64 * pitch - middle).abs();
         off(a).total_cmp(&off(b)).then(a.cmp(&b))
     });
-    lines
-        .into_iter()
-        .map(|k| k as f64 * CELL_SIZE_CAP_M)
-        .collect()
+    lines.into_iter().map(|k| k as f64 * pitch).collect()
 }
 
 /// World bounds of an own-frame box.

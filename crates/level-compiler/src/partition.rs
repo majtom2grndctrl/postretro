@@ -17,10 +17,11 @@ pub(crate) mod region_polytope;
 mod types;
 
 pub use brush_bsp::{
-    CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M, CellSizeCap,
+    CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M, CellSizeCap,
     FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
     FREE_END_PROBE_OFFSET_M, OccluderTier, SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, TierLeaf,
-    TierRole, build_bsp_from_brushes, build_bsp_with_occluder_tier, shadow_prisms,
+    TierRole, build_bsp_from_brushes, build_bsp_with_occluder_tier, resolve_cell_pitch,
+    shadow_prisms,
 };
 pub use bsp::find_leaf_for_point;
 pub use cell_hull::{CellHull, HullPiece};

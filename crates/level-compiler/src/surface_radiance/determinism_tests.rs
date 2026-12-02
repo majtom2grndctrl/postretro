@@ -10,7 +10,7 @@ use std::time::Duration;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::LATER_BOUNCE_COUNT;
-use super::bounce::later_bounce_progress_units;
+use super::bounce::later_bounce_work_items;
 use super::layer_set::LayerPlan;
 use super::patches::PatchSet;
 use super::test_scene::{Scene, point, room_lights};
@@ -101,9 +101,9 @@ fn paused_cold_bake(scene: &Scene, lights: &[MapLight], fill: f32) -> (Vec<u8>, 
     // per patch chunk of each later bounce, then per probe.
     let reach = scene.reach(lights);
     let shading = scene.with_ctx(lights, |ctx| {
-        LayerPlan::new(&static_light_refs(ctx), &reach, &NO_EMBEDDED_EMITTERS).progress_units()
+        LayerPlan::new(&static_light_refs(ctx), &reach, &NO_EMBEDDED_EMITTERS).work_items()
     });
-    let bounces = later_bounce_progress_units(PatchSet::build(&scene.geometry).len(), fill);
+    let bounces = later_bounce_work_items(PatchSet::build(&scene.geometry).len(), fill);
     assert!(shading > 0 && bounces > 0, "both phases run");
     let pause_at = BTreeMap::from([
         (1, Phase::PatchShading),
@@ -342,9 +342,10 @@ fn no_gather_direction_source_reads_cache_radiance() {
         calls(&sh_bake, "probe_gather_directions("),
         ["let directions = probe_gather_directions();"]
     );
+    // The traced later bounce and the recorded one each make the set.
     assert_eq!(
         calls(&bounce, "cosine_directions("),
-        ["let directions = cosine_directions(BOUNCE_RAYS_PER_PATCH);"]
+        ["let directions = cosine_directions(BOUNCE_RAYS_PER_PATCH);"; 2]
     );
     assert_eq!(
         calls(&bounce, "patch_frame("),

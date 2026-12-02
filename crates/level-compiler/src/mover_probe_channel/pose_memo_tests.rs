@@ -1,27 +1,59 @@
 // The per-pose memo's key: what each pose kind bakes from, and nothing
 // else, so a `light_poses` edit keeps the termini and a domain change keeps
-// them too while re-keying every mid pose.
+// them too while re-keying every mid pose; and the domain by identity, so a
+// renumbering keeps every pose.
 
 use std::sync::Arc;
 
 use postretro_level_format::mover_probe_channel::effective_knots;
 
+use glam::DVec3;
+
 use super::*;
 use crate::fixture_pipeline::{fixture_path, load_map};
+use crate::geometry::StableFaceId;
 use crate::mover_probe_channel::posed_solid::PosedMovers;
 use crate::mover_probe_channel::{NearFieldDomain, PosedScene};
+use crate::surface_radiance::PatchIdentity;
+
+/// The static patch with stable face `face`, at cell `(face, 0)`.
+const fn patch(face: u128) -> PatchIdentity {
+    (
+        StableFaceId {
+            geometry: face,
+            variant: 0,
+        },
+        [face as i32, 0],
+    )
+}
 
 /// The static patches every key below reads as the domain's.
-const PATCHES: [u32; 3] = [4, 5, 6];
+const PATCHES: [PatchIdentity; 3] = [patch(4), patch(5), patch(6)];
 
-// On the closet, the door's poses keyed under one id-34 volume key. A
+/// A row of 16 valid probes at x = `first`..`first + 16` on the world
+/// lattice.
+fn row(first: i32) -> ProbeGridLayout {
+    ProbeGridLayout {
+        origin: DVec3::new(f64::from(first), 0.0, 0.0),
+        lattice_min: [first, 0, 0],
+        dims: [16, 1, 1],
+        cell_size: [1.0; 3],
+        far_sentinel: 100.0,
+        probe_positions: vec![DVec3::ZERO; 16],
+        validity: vec![1; 16],
+    }
+}
+
+// On the closet, the door's poses keyed under one whole-world key. A
 // terminus key ignores the near-field domain, the pose count, the pose's
 // index and the mover id, so the door's termini key alike as its only two
 // poses, under other domain probes or patches and under another id. A mid
 // pose's key folds the domain's probes and, re-baking a later bounce posed,
 // its static patches, so another list re-keys every one; at one posed
 // bounce or none it traces no later bounce, and another patch list keeps it. Every pose re-keys under
-// another bounce count, round-trip bar or id-34 volume key.
+// another bounce count, round-trip bar or whole-world key. The domain
+// probes fold by lattice coordinate, so a grid that renumbers them keeps
+// every key.
 #[test]
 fn a_pose_key_folds_what_its_kind_bakes_from_and_nothing_else() {
     let fixture = load_map(&fixture_path("mover-closet"));
@@ -61,11 +93,13 @@ fn a_pose_key_folds_what_its_kind_bakes_from_and_nothing_else() {
     let every: Vec<usize> = (0..count).collect();
     let cache_dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(cache_dir.path()).expect("cache");
-    let volume = CacheKey::new("sh_base_volume", 1, b"volume");
-    let memo = PoseMemo::new(&cache, &volume, false);
-    let key_over = |memo: &PoseMemo<'_>, job: &MoverBounceJob, pose, bounces, patches: &[u32]| {
-        memo.key(job, pose, bounces, None, patches).as_filename()
-    };
+    let world = [1u8; 32];
+    let layout = row(0);
+    let memo = PoseMemo::new(&cache, &world, false, &layout, &[]);
+    let key_over =
+        |memo: &PoseMemo<'_>, job: &MoverBounceJob, pose, bounces, patches: &[PatchIdentity]| {
+            memo.key(job, pose, bounces, None, patches).as_filename()
+        };
     let key = |job: &MoverBounceJob, pose, bounces| key_over(&memo, job, pose, bounces, &PATCHES);
 
     let full = job(7, &[10, 11], &every);
@@ -80,24 +114,30 @@ fn a_pose_key_folds_what_its_kind_bakes_from_and_nothing_else() {
         );
         assert_eq!(key(&wider, pose, 5), key(&full, pose, 5), "domain probes");
         assert_eq!(
-            key_over(&memo, &full, pose, 5, &[4, 5]),
+            key_over(&memo, &full, pose, 5, &PATCHES[..2]),
             key(&full, pose, 5),
             "domain patches"
         );
     }
-    let other_volume = PoseMemo::new(
-        &cache,
-        &CacheKey::new("sh_base_volume", 1, b"another volume"),
-        false,
-    );
-    let exact_bar = PoseMemo::new(&cache, &volume, true);
+    let other_world = PoseMemo::new(&cache, &[2u8; 32], false, &layout, &[]);
+    let exact_bar = PoseMemo::new(&cache, &world, true, &layout, &[]);
+    // The same probes, numbered from 3 further along the row: lattice x 10
+    // and 11 are probes 7 and 8 there.
+    let shifted = row(3);
+    let renumbered = PoseMemo::new(&cache, &world, false, &shifted, &[]);
+    let moved = job(7, &[7, 8], &every);
     for pose in 0..count {
         assert_eq!(key(&other_id, pose, 5), key(&full, pose, 5), "mover id");
         assert_ne!(key(&full, pose, 2), key(&full, pose, 5), "bounce count");
         assert_ne!(
-            key_over(&other_volume, &full, pose, 5, &PATCHES),
+            key_over(&other_world, &full, pose, 5, &PATCHES),
             key(&full, pose, 5),
-            "volume key"
+            "whole-world key"
+        );
+        assert_eq!(
+            key_over(&renumbered, &moved, pose, 5, &PATCHES),
+            key(&full, pose, 5),
+            "domain probes renumbered"
         );
         assert_ne!(
             key_over(&exact_bar, &full, pose, 5, &PATCHES),
@@ -112,22 +152,22 @@ fn a_pose_key_folds_what_its_kind_bakes_from_and_nothing_else() {
             "a mid pose's probes"
         );
         assert_ne!(
-            key_over(&memo, &full, pose, 5, &[4, 5]),
+            key_over(&memo, &full, pose, 5, &PATCHES[..2]),
             key(&full, pose, 5),
             "a mid pose's patches"
         );
         assert_ne!(
-            key_over(&memo, &full, pose, 2, &[4, 5]),
+            key_over(&memo, &full, pose, 2, &PATCHES[..2]),
             key(&full, pose, 2),
             "a mid pose tracing one later bounce posed reads its patches"
         );
         assert_eq!(
-            key_over(&memo, &full, pose, 1, &[4, 5]),
+            key_over(&memo, &full, pose, 1, &PATCHES[..2]),
             key(&full, pose, 1),
             "a mid pose re-baking bounce one alone traces no patch"
         );
         assert_eq!(
-            key_over(&memo, &full, pose, 0, &[4, 5]),
+            key_over(&memo, &full, pose, 0, &PATCHES[..2]),
             key(&full, pose, 0),
             "a depth-only mid pose traces no patch"
         );

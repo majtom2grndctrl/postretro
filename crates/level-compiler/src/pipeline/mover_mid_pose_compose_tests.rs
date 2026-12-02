@@ -445,11 +445,8 @@ fn swept_face_against_reference(
         );
         let reference = Reference::bake(&reference_path);
         assert_eq!(
-            (posed.scene.layout.dims, posed.scene.layout.world_min),
-            (
-                reference.scene.layout.dims,
-                reference.scene.layout.world_min
-            ),
+            (posed.scene.layout.dims, posed.scene.layout.origin),
+            (reference.scene.layout.dims, reference.scene.layout.origin),
             "{map}: both builds lay one probe grid"
         );
         let corners = [

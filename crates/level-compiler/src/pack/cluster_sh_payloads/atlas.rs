@@ -47,8 +47,18 @@ impl DenseAtlasGeometry {
     }
 }
 
-impl EncodedBlock {
-    pub(super) fn isolated_atlas(
+/// One isolated atlas gathered from its source but not yet encoded: the
+/// RGBA16F tiles its encode reads, so their bytes key the chunk memo.
+pub(super) struct PendingAtlas {
+    pub(super) section_id: u32,
+    format: u32,
+    slot_count: u32,
+    layout: IrradianceAtlasArrayLayout,
+    rgba: Vec<u8>,
+}
+
+impl PendingAtlas {
+    pub(super) fn gather(
         section_id: u32,
         format: u32,
         slot_count: u32,
@@ -59,20 +69,69 @@ impl EncodedBlock {
         let layout = cluster_sh_isolated_atlas_array_layout(slot_count)
             .ok_or_else(|| anyhow::anyhow!("id-50 isolated atlas layout exceeds format cap"))?;
         let rgba = isolated_rgba16f_atlas(source_atlas, source_geometry, nodes, &layout)?;
-        let payload = encode_isolated_atlas_payload(&rgba, &layout, format)?;
-        let mut body = Vec::with_capacity(ISOLATED_ATLAS_HEADER_BYTES + payload.len());
-        push_u32(&mut body, format);
-        push_u32(&mut body, slot_count);
-        push_u32(&mut body, layout.atlas_width);
-        push_u32(&mut body, layout.atlas_height);
-        push_u32(&mut body, layout.layer_count);
-        body.extend_from_slice(&payload);
         Ok(Self {
             section_id,
+            format,
+            slot_count,
+            layout,
+            rgba,
+        })
+    }
+
+    /// Everything [`Self::encode`] reads: the header it writes and the tiles.
+    pub(super) fn fold_into(&self, hasher: &mut blake3::Hasher) {
+        for word in self.header() {
+            hasher.update(&word.to_le_bytes());
+        }
+        hasher.update(&(self.rgba.len() as u64).to_le_bytes());
+        hasher.update(&self.rgba);
+    }
+
+    fn header(&self) -> [u32; 5] {
+        [
+            self.format,
+            self.slot_count,
+            self.layout.atlas_width,
+            self.layout.atlas_height,
+            self.layout.layer_count,
+        ]
+    }
+
+    pub(super) fn encode(self) -> anyhow::Result<EncodedBlock> {
+        let payload = encode_isolated_atlas_payload(&self.rgba, &self.layout, self.format)?;
+        let mut body = Vec::with_capacity(ISOLATED_ATLAS_HEADER_BYTES + payload.len());
+        for word in self.header() {
+            push_u32(&mut body, word);
+        }
+        body.extend_from_slice(&payload);
+        Ok(EncodedBlock {
+            section_id: self.section_id,
             kind: BLOCK_KIND_ISOLATED_ATLAS,
-            element_count: slot_count,
+            element_count: self.slot_count,
             body,
         })
+    }
+}
+
+impl EncodedBlock {
+    #[cfg(test)]
+    pub(super) fn isolated_atlas(
+        section_id: u32,
+        format: u32,
+        slot_count: u32,
+        source_atlas: &[u8],
+        source_geometry: DenseAtlasGeometry,
+        nodes: &[DenseNode],
+    ) -> anyhow::Result<Self> {
+        PendingAtlas::gather(
+            section_id,
+            format,
+            slot_count,
+            source_atlas,
+            source_geometry,
+            nodes,
+        )?
+        .encode()
     }
 
     /// Feed `node`'s tiles, as this encoded atlas stores them, to `hasher`.

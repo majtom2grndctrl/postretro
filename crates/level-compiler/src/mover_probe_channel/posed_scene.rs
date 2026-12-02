@@ -8,12 +8,12 @@ use std::sync::Arc;
 use glam::{DVec3, Vec3};
 
 use super::posed_solid::{PosedHit, PosedSolid};
-use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{RAY_EPSILON, emitter_radius, hard_ray_target};
 use crate::lightmap_layer::EMITTER_SLACK;
 use crate::map_data::{LightType, MapLight};
 use crate::mover_light_gate::{BOX_SLACK_M, segment_may_touch_box};
 use crate::partition::Aabb;
+use crate::surface_materials::stats::BounceMaterials;
 use crate::surface_radiance::{PatchCountExceeded, PatchSet};
 
 /// The posed mover for the SH base: its solid, which every posed ray and
@@ -35,11 +35,6 @@ impl PosedScene {
             solid,
             patches,
         })
-    }
-
-    /// The posed sides as geometry, which the patches cover.
-    pub(crate) fn geometry(&self) -> &GeometryResult {
-        self.solid.geometry()
     }
 
     /// Whether the shadow segment touches a posed brush: the posed half of
@@ -129,14 +124,48 @@ impl PosedScene {
     }
 
     /// Fold what the pose bakes from: its solid (the inside test, the
-    /// posed trace and the shadow segments) and each side's texture index
-    /// (the patches' albedo lookup).
-    pub(crate) fn fold_key(&self, hasher: &mut blake3::Hasher) {
+    /// posed trace and the shadow segments) and, per side in stable-id
+    /// order, its texture's name in `names` (the build's texture names) and,
+    /// with `materials`, that texture's resolved albedo (the patches'
+    /// albedo lookup). Never a texture index, which a brush reorder that
+    /// changes texture first-use order renumbers.
+    pub(crate) fn fold_key(
+        &self,
+        hasher: &mut blake3::Hasher,
+        names: &[String],
+        materials: Option<&BounceMaterials>,
+    ) {
         self.solid.fold_key(hasher);
+        match materials {
+            Some(materials) => {
+                hasher.update(&[1]);
+                hasher.update(&materials.saturation().to_bits().to_le_bytes());
+            }
+            None => {
+                hasher.update(&[0]);
+            }
+        }
         let faces = &self.solid.geometry().geometry.faces;
-        hasher.update(&(faces.len() as u64).to_le_bytes());
-        for face in faces {
-            hasher.update(&face.texture_index.to_le_bytes());
+        let order = self.solid.faces_in_stable_order();
+        hasher.update(&(order.len() as u64).to_le_bytes());
+        for face in order {
+            let texture = faces[face].texture_index;
+            let name = names.get(texture as usize).map_or("", String::as_str);
+            hasher.update(&(name.len() as u64).to_le_bytes());
+            hasher.update(name.as_bytes());
+            if let Some(materials) = materials {
+                match materials.resolved_albedo(texture) {
+                    Some(albedo) => {
+                        hasher.update(&[1]);
+                        for c in albedo.to_array() {
+                            hasher.update(&c.to_bits().to_le_bytes());
+                        }
+                    }
+                    None => {
+                        hasher.update(&[0]);
+                    }
+                }
+            }
         }
     }
 

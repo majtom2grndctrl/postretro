@@ -173,7 +173,8 @@ pub(crate) fn rgba16f_tiles(section: &OctahedralShVolumeSection) -> Tiles {
 
 /// The full-set section's tiles after a BC6H round trip.
 fn bc6h_round_trip_tiles(section: &OctahedralShVolumeSection) -> Tiles {
-    let encoded = encode_sh_volume_section_bc6h(section, false);
+    let encoded =
+        encode_sh_volume_section_bc6h(section, false, &crate::governor::Governor::new(1, false));
     let (width, height) = (section.atlas_dimensions[0], section.atlas_dimensions[1]);
     let (padded_width, padded_height) = (width.div_ceil(4) * 4, height.div_ceil(4) * 4);
     let layer_len = (padded_width / 4) as usize * (padded_height / 4) as usize * 16;

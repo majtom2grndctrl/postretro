@@ -13,6 +13,7 @@ use crate::animated_direct_sh_bake::animated_direct_reach_policies;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
 use crate::direct_sh_bake::static_direct_lights;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights};
+use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::ShadowType;
 use crate::sh_bake::{ShBakeCtx, static_light_refs};
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
@@ -31,9 +32,10 @@ pub(crate) struct ChannelLightSources<'a> {
 
 /// The gated lights, in id 35's then id 45's order. A static light with an
 /// AlphaLights record is named by that index (namespace 0); one without, a
-/// `_bake_only` light, by its static-baked index, id 35's seed axis
-/// (namespace 2), which section assembly ranks into the section's bake-only
-/// roster. So no light has two names.
+/// `_bake_only` light, by its static-baked index (namespace 2), which section
+/// assembly ranks into the section's bake-only roster. So no light has two
+/// names. Each seeds on its content ([`light_seed_axis`]), as its section
+/// does, so q and the term it gates trace one sample set.
 pub(crate) fn channel_lights<'a>(sources: &ChannelLightSources<'a>) -> Vec<ChannelLight<'a>> {
     let static_refs = static_light_refs(sources.sh_ctx);
     let (direct_lights, global_indices) = static_direct_lights(&static_refs);
@@ -61,7 +63,7 @@ pub(crate) fn channel_lights<'a>(sources: &ChannelLightSources<'a>) -> Vec<Chann
             baked: (*light).clone(),
             authored: light,
             source_index: source,
-            seed_axis: global,
+            seed_axis: light_seed_axis(light),
             early_out: ProbeEarlyOut::for_probe_point(
                 sources.static_embedded.is_embedded(global as usize),
             ),
@@ -86,7 +88,7 @@ pub(crate) fn channel_lights<'a>(sources: &ChannelLightSources<'a>) -> Vec<Chann
             baked,
             authored: entry.light,
             source_index: entry.source_index,
-            seed_axis: entry.source_index as u64,
+            seed_axis: light_seed_axis(entry.light),
             early_out: ProbeEarlyOut::for_probe_point(
                 sources.animated_embedded.is_embedded(roster),
             ),

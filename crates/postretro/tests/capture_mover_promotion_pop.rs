@@ -280,7 +280,7 @@ fn setpiece_case(
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_mover_promotion_pop -- --ignored`"]
 fn k3_promotion_pops_no_more_at_a_forced_terminus_than_the_ungated_arms() {
     let run = Run::new();
-    let closet_slab = ([296.0, 505.0, 0.0], [344.0, 521.0, 8.0]);
+    let closet_slab = ([296.0, 473.0, 0.0], [344.0, 489.0, 8.0]);
     let closet = PopCase {
         name: "closet",
         source: with_entity(

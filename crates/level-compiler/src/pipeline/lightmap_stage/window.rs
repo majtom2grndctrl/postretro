@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use rayon::ScopeFifo;
 
 use crate::governor::Governor;
-use crate::lightmap_layer::{LayerTexel, LightmapLayer};
+use crate::lightmap_layer::{ChartRecords, LightmapLayer};
 
 /// Lights whose partitions may be in flight or awaiting consumption at once.
 /// Bounds resident partitions; see `lightmap_stage::predicted_peak`.
@@ -24,12 +24,12 @@ pub(super) trait PartitionSource: Sync {
     /// the source skips count as complete progress here.
     fn plan_charts(&self, item: usize) -> Vec<usize>;
     /// One governed (light, chart) work unit: enters the governor exactly once.
-    fn bake_chart(&self, item: usize, chart: usize) -> Vec<LayerTexel>;
-    /// Assemble the concatenated chart texels into a partition and write it to
-    /// the cache, outside any permit. Texel-step detection follows the cache
-    /// write and takes a permit; on this path the window has already marked the
-    /// partition resident.
-    fn finish(&self, item: usize, texels: Vec<LayerTexel>) -> LightmapLayer;
+    fn bake_chart(&self, item: usize, chart: usize) -> ChartRecords;
+    /// Assemble the planned charts' records, in plan order, into a partition
+    /// and write it to the cache, outside any permit. Texel-step detection
+    /// follows the cache write and takes a permit; on this path the window has
+    /// already marked the partition resident.
+    fn finish(&self, item: usize, charts: Vec<(usize, ChartRecords)>) -> LightmapLayer;
 }
 
 /// Test instrumentation: holds and observers at the window's orderings.
@@ -67,7 +67,7 @@ impl WindowProbe {
 }
 
 struct InFlight {
-    slots: Mutex<Vec<Option<Vec<LayerTexel>>>>,
+    slots: Mutex<Vec<Option<(usize, ChartRecords)>>>,
     remaining: AtomicUsize,
 }
 
@@ -170,22 +170,16 @@ where
         for (ordinal, chart) in charts.into_iter().enumerate() {
             let in_flight = Arc::clone(&in_flight);
             scope.spawn_fifo(move |scope| {
-                let texels = self.source.bake_chart(item, chart);
-                lock(&in_flight.slots)[ordinal] = Some(texels);
+                let records = self.source.bake_chart(item, chart);
+                lock(&in_flight.slots)[ordinal] = Some((chart, records));
                 if in_flight.remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
                     let slots = std::mem::take(&mut *lock(&in_flight.slots));
-                    // Exact capacity: a parked partition keeps its slack, and
-                    // `predicted_peak` charges 2x per texel, not more.
-                    let total: usize = slots
-                        .iter()
-                        .map(|slot| slot.as_ref().expect("every chart slot is filled").len())
-                        .sum();
-                    let mut texels: Vec<LayerTexel> = Vec::with_capacity(total);
-                    for slot in slots {
-                        texels.extend(slot.expect("every chart slot is filled"));
-                    }
+                    let charts: Vec<(usize, ChartRecords)> = slots
+                        .into_iter()
+                        .map(|slot| slot.expect("every chart slot is filled"))
+                        .collect();
                     self.mark_resident(item);
-                    let partition = self.source.finish(item, texels);
+                    let partition = self.source.finish(item, charts);
                     self.ready_marked(scope, item, partition);
                 }
             });

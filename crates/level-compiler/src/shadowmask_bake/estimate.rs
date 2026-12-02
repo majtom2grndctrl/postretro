@@ -35,7 +35,7 @@ pub(crate) const ESTIMATE_STRIDE: u32 = LIT_TEXEL_FLOOR.isqrt();
 /// texel, whatever its caches hold. A thin own segment with no lattice
 /// coordinate is sampled at its centre; the tag names that placement so a
 /// build without it never shares a memo entry.
-const ESTIMATE_MODE: &[u8] = b"walk-area-samples;thin-segment-centres";
+pub(super) const ESTIMATE_MODE: &[u8] = b"walk-area-samples;thin-segment-centres";
 
 /// The estimate's inputs that can change id 42 while every partition stays
 /// the same: stride, sampling mode, and the cut map. Folded into the memo key.
@@ -116,7 +116,7 @@ pub(super) fn sample_points(cut: &CutParent, shared: &SharedAtlas<'_>) -> Vec<(u
 }
 
 /// World bounds of every sub-face's chart interior.
-fn parent_bounds(cut: &CutParent, shared: &SharedAtlas<'_>) -> (Vec3, Vec3) {
+pub(super) fn parent_bounds(cut: &CutParent, shared: &SharedAtlas<'_>) -> (Vec3, Vec3) {
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
     for face in cut.faces.clone() {

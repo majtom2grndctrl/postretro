@@ -116,6 +116,59 @@ impl FaceChannels {
         self.candidates
     }
 
+    /// The channels and demand as cache bytes: the candidate count, then
+    /// per channel a presence byte and, when held, its owner's spec index,
+    /// lit texels, contribution bits and id-40 membership. Little-endian.
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(4 + SHADOWMASK_OWNER_CHANNELS * 16);
+        out.extend_from_slice(&self.candidates.to_le_bytes());
+        for channel in &self.channels {
+            match channel {
+                None => out.push(0),
+                Some(owner) => {
+                    out.push(1);
+                    out.extend_from_slice(&owner.spec_index.to_le_bytes());
+                    out.extend_from_slice(&owner.lit_texels.to_le_bytes());
+                    out.extend_from_slice(&owner.contribution.to_bits().to_le_bytes());
+                    out.push(u8::from(owner.promoted));
+                }
+            }
+        }
+        out
+    }
+
+    /// [`Self::to_bytes`] back, or `None` when `bytes` is malformed.
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let mut at = 0usize;
+        let mut take = |len: usize| -> Option<&[u8]> {
+            let slice = bytes.get(at..at + len)?;
+            at += len;
+            Some(slice)
+        };
+        let candidates = u32::from_le_bytes(take(4)?.try_into().ok()?);
+        let mut channels = [None; SHADOWMASK_OWNER_CHANNELS];
+        for channel in &mut channels {
+            *channel = match take(1)?[0] {
+                0 => None,
+                1 => Some(Candidate {
+                    spec_index: u16::from_le_bytes(take(2)?.try_into().ok()?),
+                    lit_texels: u32::from_le_bytes(take(4)?.try_into().ok()?),
+                    contribution: f64::from_bits(u64::from_le_bytes(take(8)?.try_into().ok()?)),
+                    promoted: match take(1)?[0] {
+                        0 => false,
+                        1 => true,
+                        _ => return None,
+                    },
+                }),
+                _ => return None,
+            };
+        }
+        (at == bytes.len()).then_some(Self {
+            channels,
+            candidates,
+        })
+    }
+
     /// The owner entry in ascending spec index, empties trailing, and for each
     /// entry position the channel its mask values sit in now.
     pub(crate) fn ascending_order(

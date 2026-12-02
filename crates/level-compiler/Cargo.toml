@@ -26,6 +26,8 @@ nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 png.workspace = true
 image.workspace = true
 blake3 = "1"
+# Cache entry payloads are stored zstd-coded (cache/entry_file.rs).
+zstd.workspace = true
 bytemuck = { workspace = true }
 postcard = { version = "1", features = ["alloc"] }
 serde.workspace = true

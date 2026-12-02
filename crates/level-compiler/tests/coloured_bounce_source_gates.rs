@@ -91,12 +91,14 @@ fn contains_word(text: &str, word: &str) -> bool {
 
 /// Calls whose arguments reach a file or a stage-cache entry: direct and
 /// atomic writes, streamed writers, cache puts and writer serializers.
-const PERSIST_SINKS: [&str; 7] = [
+const PERSIST_SINKS: [&str; 9] = [
     "fs::write",
     "atomic_write",
     "write_all",
     ".put",
     ".put_streamed",
+    ".put_identified",
+    ".put_streamed_identified",
     "to_writer",
     "to_io",
 ];
@@ -201,7 +203,7 @@ fn no_compiler_write_or_cache_put_takes_a_material_stat() {
     // The material stage's own sidecar write and the SH caches are in scope.
     for (path, sink) in [
         ("texture_mips/world.rs", "atomic_write"),
-        ("surface_radiance/layer_set.rs", ".put_streamed"),
+        ("surface_radiance/layer_set.rs", ".put_streamed_identified"),
         ("surface_radiance/volume.rs", ".put_streamed"),
         ("delta_sh_cache.rs", ".put"),
     ] {

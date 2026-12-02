@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use super::{RAY_EPSILON, RaytracingCtx};
 use crate::bvh_build::BvhPrimitive;
-use crate::ray_traversal::{TraceRay, primitive_triangles, triangle_points};
+use crate::ray_traversal::{TraceRay, TriangleHit, primitive_triangles, triangle_points};
 
 /// Fibonacci-sphere directions: evenly-spaced, no RNG, identical input → identical output.
 pub(super) fn sphere_directions(count: u32, seed: u64) -> Vec<Vec3> {
@@ -24,6 +24,7 @@ pub(super) fn sphere_directions(count: u32, seed: u64) -> Vec<Vec3> {
     out
 }
 
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Hit {
     pub(crate) texture_index: u32,
     pub(crate) point: Vec3,
@@ -31,13 +32,16 @@ pub(crate) struct Hit {
     pub(crate) normal: Vec3,
     pub(crate) distance: f32,
     /// Index-buffer offset of the hit triangle's first index: names the
-    /// pre-cut face through `GeometryResult::face_index_ranges`.
+    /// pre-cut face through `GeometryResult::face_index_ranges`, and its
+    /// stable identity through `GeometryResult::triangle_id`.
     pub(crate) triangle: u32,
 }
 
 /// Test one leaf's triangles against the ray; keeps the nearest hit in
-/// `best`, with a later equal-distance hit never replacing an earlier one.
-/// Returns whether `best` changed.
+/// `best`. Of hits at exactly the same `f32` distance, the one with the
+/// smaller stable triangle id wins ([`wins_tie`]), so the answer depends on
+/// neither BVH visit order nor the primitive sort key. Returns whether
+/// `best` changed.
 fn closest_hit_in_leaf(
     ctx: &RaytracingCtx<'_>,
     prim: &BvhPrimitive,
@@ -52,18 +56,65 @@ fn closest_hit_in_leaf(
             continue;
         };
         let dist = hit.t as f32;
-        if best.as_ref().is_none_or(|b| dist < b.distance) {
-            *best = Some(Hit {
-                texture_index: prim.material_bucket_id,
-                point: ray.origin() + ray.direction() * dist,
-                normal: facing_normal(points, hit.front),
-                distance: dist,
-                triangle: tri as u32,
-            });
+        let keeps = match best.as_ref() {
+            None => true,
+            Some(b) => {
+                dist < b.distance || (dist == b.distance && wins_tie(ctx, tri as u32, b.triangle))
+            }
+        };
+        if keeps {
+            *best = Some(kept_hit(
+                prim.material_bucket_id,
+                ray,
+                points,
+                hit,
+                tri as u32,
+            ));
             changed = true;
         }
     }
     changed
+}
+
+/// The [`Hit`] a closest-hit loop keeps for `triangle`'s accepted crossing
+/// `hit` along `ray`: its texture, the point at the `f32` distance, and the
+/// normal flipped toward the ray. Every loop and the ray-record re-evaluation
+/// ([`rehit`]) build their hit here, so the two agree bit for bit.
+#[inline]
+fn kept_hit(
+    texture_index: u32,
+    ray: &TraceRay,
+    points: [Vec3; 3],
+    hit: TriangleHit,
+    triangle: u32,
+) -> Hit {
+    let dist = hit.t as f32;
+    Hit {
+        texture_index,
+        point: ray.origin() + ray.direction() * dist,
+        normal: facing_normal(points, hit.front),
+        distance: dist,
+        triangle,
+    }
+}
+
+/// Whether triangle `challenger` beats `holder` at an equal hit distance:
+/// the smaller stable triangle id wins. Looked up only on a tie. The prune
+/// never drops a tied candidate: its padded box enters no later than the
+/// kept distance, and `BoundedRay` keeps every box entering within the
+/// bound plus its slack.
+fn wins_tie(ctx: &RaytracingCtx<'_>, challenger: u32, holder: u32) -> bool {
+    ctx.geometry.triangle_id(challenger) < ctx.geometry.triangle_id(holder)
+}
+
+/// Whether `challenger` is kept over `holder` for one ray: nearer, or at the
+/// same `f32` distance with the smaller stable triangle id, as every
+/// closest-hit loop keeps its hit. A ray record resolving to several
+/// candidate triangles keeps the nearest by this rule.
+pub(crate) fn kept_over(ctx: &RaytracingCtx<'_>, challenger: &Hit, holder: &Hit) -> bool {
+    challenger.distance < holder.distance
+        || (challenger.distance == holder.distance
+            && wins_tie(ctx, challenger.triangle, holder.triangle))
 }
 
 /// The triangle's geometric normal, flipped toward a ray that meets its
@@ -81,7 +132,7 @@ fn facing_normal([a, b, c]: [Vec3; 3], front: bool) -> Vec3 {
 pub(crate) fn gather_hit(ctx: &RaytracingCtx<'_>, origin: Vec3, dir: Vec3) -> Option<Hit> {
     #[cfg(test)]
     crate::bake_counters::bump(|counts| counts.gather_rays += 1);
-    closest_hit(ctx, origin + dir * RAY_EPSILON, dir, f32::INFINITY)
+    closest_hit(ctx, lifted_origin(origin, dir), dir, f32::INFINITY)
 }
 
 /// A later-bounce gather ray's hit (`surface_radiance::bounce`): the nearest
@@ -92,7 +143,36 @@ pub(crate) fn gather_hit(ctx: &RaytracingCtx<'_>, origin: Vec3, dir: Vec3) -> Op
 pub(crate) fn bounce_hit(ctx: &RaytracingCtx<'_>, origin: Vec3, dir: Vec3) -> Option<Hit> {
     #[cfg(test)]
     crate::bake_counters::bump(|counts| counts.bounce_rays += 1);
-    closest_hit(ctx, origin + dir * RAY_EPSILON, dir, f32::INFINITY)
+    closest_hit(ctx, lifted_origin(origin, dir), dir, f32::INFINITY)
+}
+
+/// The origin a gather or later-bounce ray is traced from: `origin` stepped
+/// `RAY_EPSILON` along `dir`, clear of the surface or probe it leaves.
+#[inline]
+pub(crate) fn lifted_origin(origin: Vec3, dir: Vec3) -> Vec3 {
+    origin + dir * RAY_EPSILON
+}
+
+/// The hit [`gather_hit`] or [`bounce_hit`] reports from `origin` along `dir`
+/// when the triangle at index offset `triangle` is the nearest: the shipped
+/// hit test on that one triangle, from the same lifted origin, kept as
+/// [`closest_hit`] keeps it. `None` when the ray does not meet it. A ray
+/// record re-evaluates through this, so a record never carries a distance.
+pub(crate) fn rehit(
+    ctx: &RaytracingCtx<'_>,
+    origin: Vec3,
+    dir: Vec3,
+    triangle: u32,
+) -> Option<Hit> {
+    let ray = TraceRay::new(lifted_origin(origin, dir), dir);
+    let points = triangle_points(ctx.geometry, triangle as usize);
+    let hit = ray.hit(points, RAY_EPSILON, f32::INFINITY)?;
+    // The BVH primitive's material bucket is its face's texture index
+    // (`bvh_build::collect_primitives`), so the face names it here.
+    let face = ctx.geometry.face_of_triangle(triangle);
+    let texture_index = ctx.geometry.geometry.faces[face].texture_index;
+    Some(kept_hit(texture_index, &ray, points, hit, triangle))
+        .filter(|h| h.distance < f32::INFINITY)
 }
 
 pub(super) fn closest_hit(
@@ -125,8 +205,9 @@ pub(crate) fn segment_clear(ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3) -> bo
 }
 
 /// The brute-force reference: [`closest_hit`]'s answer with every triangle
-/// tested by the shipped hit test, no BVH and no box test. On a distance tie
-/// it may name another triangle than the traversal.
+/// tested by the shipped hit test, no BVH and no box test. It breaks
+/// distance ties by stable triangle id as the traversal does, so the two
+/// name the same triangle.
 #[cfg(test)]
 pub(super) fn closest_hit_brute_force(
     ctx: &RaytracingCtx<'_>,

@@ -17,11 +17,13 @@ use postretro_level_format::sh_volume::{
 };
 
 use super::super::sh_mandatory_bound::{ClusterLists, ClusterStorageDemand, SparseFamilyDemand};
-use super::atlas::DenseAtlasGeometry;
+use super::atlas::{DenseAtlasGeometry, PendingAtlas};
+use super::gathered::{ChunkCounts, GatheredChunk, PendingBlock};
 use super::mover_rows::MoverRows;
+#[cfg(test)]
 use super::shared_bytes::SharedBytesCheck;
 use super::sparse::{SparseSources, affinity_indices, encode_sparse_block};
-use super::{BLOCK_KIND_PROBE_PATCHES, EncodedBlock, EncodedSparse, encode_chunk_wire, push_u32};
+use super::{BLOCK_KIND_PROBE_PATCHES, EncodedBlock, push_u32};
 
 pub(super) const PROBE_INDIRECTION_LEVEL_MASK: u32 = 0x0000_0003;
 const PROBE_INDIRECTION_VALID_BIT: u32 = 0x0000_0004;
@@ -34,15 +36,6 @@ pub(super) struct DenseNode {
     pub(super) global_base: u32,
     pub(super) local_base: u32,
     pub(super) stored_tile_count: u32,
-}
-
-pub(super) struct EncodedChunk {
-    pub(super) bytes: Vec<u8>,
-    pub(super) decoded_bytes: u64,
-    pub(super) requested_resident_bytes: u64,
-    pub(super) stored_tile_count: u32,
-    pub(super) dense_patch_count: u32,
-    pub(super) affinity_patch_count: u32,
 }
 
 pub(super) struct ChunkPlan<'a> {
@@ -94,13 +87,14 @@ impl<'a> ChunkPlan<'a> {
         })
     }
 
-    pub(super) fn encode_chunk(
+    /// Cluster `cluster_id`'s chunk, gathered from the sources but with its
+    /// atlases not yet encoded: what the chunk memo keys and a miss encodes.
+    pub(super) fn gather_chunk(
         &self,
         cluster_id: u32,
         indirect_source: &OctahedralShVolumeSection,
         direct_source: Option<&DirectShVolumeSection>,
-        shared_bytes: &mut SharedBytesCheck,
-    ) -> anyhow::Result<EncodedChunk> {
+    ) -> anyhow::Result<GatheredChunk> {
         let dense_indices = dense_indices(self.inputs.directory, cluster_id)?
             .into_iter()
             .filter(|index| self.inputs.base.probes[*index as usize].validity != 0)
@@ -121,9 +115,7 @@ impl<'a> ChunkPlan<'a> {
         for source in self.sparse_sources.iter() {
             let rows = affinity_indices(self.inputs.directory, cluster_id, source.section_id)?;
             if !rows.is_empty() {
-                let sparse = encode_sparse_block(source, &rows)?;
-                shared_bytes.record_rows(cluster_id, &sparse)?;
-                sparse_chunks.push(sparse);
+                sparse_chunks.push(encode_sparse_block(source, &rows)?);
             }
         }
         let affinity_patch_count = sparse_chunks.iter().try_fold(0u32, |total, sparse| {
@@ -134,36 +126,40 @@ impl<'a> ChunkPlan<'a> {
 
         let mut blocks = Vec::new();
         if !dense_nodes.is_empty() {
-            blocks.push(EncodedBlock::probe_patches(
+            blocks.push(PendingBlock::Ready(EncodedBlock::probe_patches(
                 &dense_indices,
                 self.inputs.base.probes,
                 self.inputs.base.grid_dimensions,
                 self.affinity_dimensions,
                 &dense_nodes,
-            )?);
-            blocks.push(EncodedBlock::isolated_atlas(
+            )?));
+            blocks.push(PendingBlock::Atlas(PendingAtlas::gather(
                 SectionId::OctahedralShVolume as u32,
                 self.inputs.base.irradiance_format,
                 stored_tile_count,
                 indirect_source.compact_atlas.as_slice(),
                 DenseAtlasGeometry::from_octahedral(indirect_source),
                 &dense_nodes,
-            )?);
+            )?));
             if let Some(direct_source) = direct_source {
                 let direct_format =
                     dense_format(self.inputs.sources, SectionId::DirectShVolume as u32)?;
-                blocks.push(EncodedBlock::isolated_atlas(
+                blocks.push(PendingBlock::Atlas(PendingAtlas::gather(
                     SectionId::DirectShVolume as u32,
                     direct_format,
                     stored_tile_count,
                     direct_source.atlas.as_slice(),
                     DenseAtlasGeometry::from_direct(direct_source),
                     &dense_nodes,
-                )?);
+                )?));
             }
-            shared_bytes.record_nodes(cluster_id, &dense_nodes, &blocks)?;
         }
-        blocks.extend(sparse_chunks.into_iter().map(EncodedSparse::into_block));
+        let mut sparse_rows = Vec::with_capacity(sparse_chunks.len());
+        for sparse in sparse_chunks {
+            let (block, rows) = sparse.split();
+            blocks.push(PendingBlock::Ready(block));
+            sparse_rows.push(rows);
+        }
         let mover_block = match &self.mover_rows {
             Some(rows) => rows.block(self.inputs.directory, cluster_id)?,
             None => None,
@@ -171,26 +167,42 @@ impl<'a> ChunkPlan<'a> {
         let mover_bytes = mover_block
             .as_ref()
             .map_or(0, |block| block.body.len() as u64);
-        blocks.extend(mover_block);
-        blocks.sort_by_key(|block| (block.section_id, block.kind));
-        let decoded_bytes = blocks.iter().try_fold(0u64, |total, block| {
-            total
-                .checked_add(u64::try_from(block.body.len())?)
-                .ok_or_else(|| anyhow::anyhow!("id-50 decoded block byte count overflow"))
-        })?;
+        blocks.extend(mover_block.map(PendingBlock::Ready));
+        blocks.sort_by_key(PendingBlock::order);
         let requested_resident_bytes = self
             .requested_resident_bytes(cluster_id, nodes)?
             .checked_add(mover_bytes)
             .ok_or_else(|| anyhow::anyhow!("id-50 resident bytes overflow"))?;
-        let bytes = encode_chunk_wire(cluster_id, &blocks)?;
-        Ok(EncodedChunk {
-            bytes,
-            decoded_bytes,
-            requested_resident_bytes,
-            stored_tile_count,
-            dense_patch_count,
-            affinity_patch_count,
+        Ok(GatheredChunk {
+            cluster_id,
+            blocks,
+            dense_nodes,
+            sparse_rows,
+            counts: ChunkCounts {
+                requested_resident_bytes,
+                stored_tile_count,
+                dense_patch_count,
+                affinity_patch_count,
+            },
         })
+    }
+
+    /// [`Self::gather_chunk`], encoded, its shared storage checked as the
+    /// spool checks it.
+    #[cfg(test)]
+    pub(super) fn encode_chunk(
+        &self,
+        cluster_id: u32,
+        indirect_source: &OctahedralShVolumeSection,
+        direct_source: Option<&DirectShVolumeSection>,
+        shared_bytes: &mut SharedBytesCheck,
+    ) -> anyhow::Result<()> {
+        let gathered = self.gather_chunk(cluster_id, indirect_source, direct_source)?;
+        for rows in &gathered.sparse_rows {
+            shared_bytes.record_rows(cluster_id, rows)?;
+        }
+        let encoded = gathered.encode()?;
+        shared_bytes.record_nodes(cluster_id, &encoded.node_hashes)
     }
 
     /// What each cluster stores, for the mandatory bound. These are the same

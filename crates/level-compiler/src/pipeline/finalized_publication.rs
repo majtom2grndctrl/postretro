@@ -191,6 +191,9 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     /// `--whole-load-sh`: also write the bodies of ids 27/34/35/41/45.
     pub(super) whole_load_sh: bool,
     pub(super) metadata: FinalizedClusterMetadata<'a>,
+    /// The id-50 chunk memo's cache and the governor pack's parallel parts
+    /// run on.
+    pub(super) work: pack::PackWork<'a>,
 }
 
 /// Publish a final PRL using the previously baked metadata and exact SH view;
@@ -246,6 +249,7 @@ pub(super) fn write_finalized_prl(
         billboard_direct_scatter_volume,
         animated_billboard_direct_scatter_delta_volumes,
         whole_load_sh,
+        work,
         metadata:
             FinalizedClusterMetadata {
                 portals,
@@ -304,5 +308,6 @@ pub(super) fn write_finalized_prl(
         Some((sh_pack, &cluster_directory)),
         section_codec,
         whole_load_sh,
+        &work,
     )
 }

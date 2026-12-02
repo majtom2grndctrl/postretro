@@ -81,6 +81,7 @@ fn bake(
         bake_or_load_under(inputs, cache, &BakeControl::unrestricted(), constants)
     })
     .unwrap()
+    .section
     .expect("the room keeps a probe")
 }
 
@@ -113,6 +114,7 @@ fn place(inputs: &ReflectionProbeInputs<'_>) -> (Vec<PlacedProbe>, Vec<Reflector
             bounds: &bounds,
             classifier: &classifier,
             governor: control.governor(),
+            log: &super::placement_log::PlacementLog::default(),
         },
         MAX_REFLECTION_PROBES,
     )

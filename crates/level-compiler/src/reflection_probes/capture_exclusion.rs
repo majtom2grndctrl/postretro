@@ -16,6 +16,8 @@ use super::capture_brushes::CaptureBrushes;
 // they are children.
 #[path = "capture_exclusion_crossing.rs"]
 mod crossing;
+#[path = "capture_exclusion_ties.rs"]
+mod ties;
 #[path = "capture_exclusion_trace.rs"]
 mod trace;
 

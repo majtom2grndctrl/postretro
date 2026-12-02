@@ -113,6 +113,7 @@ impl GeometryBuilder {
                 names: texture_names,
             },
             face_index_ranges: self.ranges,
+            face_ids: Vec::new(),
         }
     }
 }

@@ -22,14 +22,17 @@ pub enum StageId {
     AnimatedDirectShBake,
     EntityShadowLights,
     DirectShDeltaBake,
+    MoverPoseLight,
     BillboardDirectScatterBake,
     ChunkLightList,
+    MoverProbeShadows,
     AtlasPreparation,
     CellResidencySet,
     LightmapBake,
     ShadowmaskAtlas,
     AnimatedLightChunks,
     AnimatedWeightMaps,
+    MoverAnimatedShadows,
     SdfAtlasBake,
     TextureMips,
     ReflectionProbes,
@@ -64,14 +67,17 @@ impl StageId {
             Self::AnimatedDirectShBake => "Animated Direct SH Bake",
             Self::EntityShadowLights => "EntityShadowLights",
             Self::DirectShDeltaBake => "Direct SH Delta Bake",
+            Self::MoverPoseLight => "Mover Pose Light",
             Self::BillboardDirectScatterBake => "Billboard Direct Scatter Bake",
             Self::ChunkLightList => "ChunkLightList",
+            Self::MoverProbeShadows => "Mover Probe Shadows",
             Self::AtlasPreparation => "Atlas Preparation",
             Self::CellResidencySet => "Cell Residency Set",
             Self::LightmapBake => "Lightmap Bake",
             Self::ShadowmaskAtlas => "ShadowmaskAtlas",
             Self::AnimatedLightChunks => "AnimLightChunks",
             Self::AnimatedWeightMaps => "AnimWeightMaps",
+            Self::MoverAnimatedShadows => "Mover Anim Shadows",
             Self::SdfAtlasBake => "SDF Atlas Bake",
             Self::TextureMips => "TextureMips",
             Self::ReflectionProbes => "Reflection Probes",
@@ -98,14 +104,17 @@ impl StageId {
             Self::AnimatedDirectShBake => "Animated direct SH delta bake...",
             Self::EntityShadowLights => "Entity shadow light selection...",
             Self::DirectShDeltaBake => "Direct SH delta volume bake...",
+            Self::MoverPoseLight => "Mover pose lighting bake...",
             Self::BillboardDirectScatterBake => "Billboard direct scatter bake...",
             Self::ChunkLightList => "Chunk light list bake...",
+            Self::MoverProbeShadows => "Mover probe shadows...",
             Self::AtlasPreparation => "Atlas preparation...",
             Self::CellResidencySet => "Cell residency set bake...",
             Self::LightmapBake => "Lightmap bake...",
             Self::ShadowmaskAtlas => "Shadowmask atlas bake...",
             Self::AnimatedLightChunks => "Animated light chunks...",
             Self::AnimatedWeightMaps => "Animated light weight maps...",
+            Self::MoverAnimatedShadows => "Mover animated light shadows...",
             Self::SdfAtlasBake => "SDF atlas bake...",
             Self::TextureMips => "Texture mip bake...",
             Self::ReflectionProbes => "Reflection probe capture...",
@@ -118,7 +127,7 @@ impl StageId {
 /// Execution order. Partitioning precedes DataScript because buried-light
 /// classification needs the BSP, and the data script's light table must
 /// already omit buried lights.
-pub(crate) const ORDERED_STAGES: [StageId; 29] = [
+pub(crate) const ORDERED_STAGES: [StageId; 32] = [
     StageId::Parsing,
     StageId::Partitioning,
     StageId::DataScript,
@@ -135,14 +144,17 @@ pub(crate) const ORDERED_STAGES: [StageId; 29] = [
     StageId::AnimatedDirectShBake,
     StageId::EntityShadowLights,
     StageId::DirectShDeltaBake,
+    StageId::MoverPoseLight,
     StageId::BillboardDirectScatterBake,
     StageId::ChunkLightList,
+    StageId::MoverProbeShadows,
     StageId::AtlasPreparation,
     StageId::CellResidencySet,
     StageId::LightmapBake,
     StageId::ShadowmaskAtlas,
     StageId::AnimatedLightChunks,
     StageId::AnimatedWeightMaps,
+    StageId::MoverAnimatedShadows,
     StageId::SdfAtlasBake,
     StageId::TextureMips,
     StageId::ReflectionProbes,
@@ -150,22 +162,36 @@ pub(crate) const ORDERED_STAGES: [StageId; 29] = [
     StageId::Packing,
 ];
 
+impl StageId {
+    /// The mover stages, which run only on a map with movers.
+    pub(crate) const fn is_mover_stage(self) -> bool {
+        matches!(
+            self,
+            Self::MoverPoseLight | Self::MoverProbeShadows | Self::MoverAnimatedShadows
+        )
+    }
+}
+
 /// Return the ordered stage descriptors predicted for parsed map content.
 ///
 /// Prediction is side-effect free and can run before the bake worker starts.
-/// SDF presence intentionally uses the same content predicate as execution.
-pub fn planned_stages(lights: &[map_data::MapLight]) -> Vec<StageDescriptor> {
-    planned_stages_for_sdf(map_needs_sdf_atlas(lights))
+/// SDF and mover presence use the same content predicates as execution.
+pub fn planned_stages(map: &map_data::MapData) -> Vec<StageDescriptor> {
+    planned_stages_for(
+        map_needs_sdf_atlas(&map.lights),
+        !map.kinematic_movers.is_empty(),
+    )
 }
 
-pub(super) fn planned_stages_for_sdf(needs_sdf: bool) -> Vec<StageDescriptor> {
+pub(super) fn planned_stages_for(needs_sdf: bool, has_movers: bool) -> Vec<StageDescriptor> {
     ORDERED_STAGES
         .iter()
         .copied()
         .map(|id| StageDescriptor {
             id,
             label: id.label(),
-            predicted_present: id != StageId::SdfAtlasBake || needs_sdf,
+            predicted_present: (id != StageId::SdfAtlasBake || needs_sdf)
+                && (!id.is_mover_stage() || has_movers),
         })
         .collect()
 }

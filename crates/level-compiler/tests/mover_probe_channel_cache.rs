@@ -88,7 +88,7 @@ fn a_map_without_movers_packs_no_section() {
 #[test]
 fn moving_a_movers_last_waypoint_rebakes_only_the_lights_reaching_its_poses() {
     let warm = warm_equals_cold(&Scene {
-        plate_last: [0, 128, 104],
+        plate_last: [0, 128, PLATE_Z],
         ..Scene::default()
     });
     assert_logged(&warm, "[cache] sh_base_volume hit");
@@ -166,21 +166,26 @@ fn retexturing_a_static_surface_rebakes_no_direct_entry() {
     }
 }
 
-// Direct half: duplicating a static light, appended so no
-// other light's seed shifts, re-bakes only the duplicate's entries, in id 57
-// and id 41.
+// Direct half: duplicating a static light, appended after every other
+// entity. Lights seed on their content, so the duplicate's direct entries
+// are the original's: id 57 and id 41 serve it from the original's entry and
+// re-bake nothing, while every mover's bounce re-bakes (id 34 sums the
+// duplicate's layer once more).
 #[test]
-fn duplicating_a_static_light_rebakes_only_the_duplicate() {
+fn duplicating_a_static_light_rebakes_no_direct_entry() {
     let warm = warm_equals_cold(&Scene {
         appended_light: true,
         ..Scene::default()
     });
-    assert_eq!(miss_share(&warm), (1, base_probed() + 1), "{warm}");
-    assert_eq!(
-        memo_miss_share(&warm, ENTITY_SHADOW_DIRECT),
-        (1, base_probed_by(ENTITY_SHADOW_DIRECT) + 1),
-        "{warm}"
-    );
+    for stage in [MOVER_DIRECT, ENTITY_SHADOW_DIRECT] {
+        assert_logged(
+            &warm,
+            &format!(
+                "[cache] {stage} hit ({} light(s))",
+                base_probed_by(stage) + 1
+            ),
+        );
+    }
     assert_all_hit(&warm, ANIMATED_DIRECT);
     assert_eq!(
         bounce_share(&warm),
@@ -249,7 +254,7 @@ fn edits_and_their_revert_over_one_cache_build_warm_equal_to_cold() {
     let cache = tempfile::tempdir().expect("create edit-order cache");
     copy_dir(&base().0, cache.path());
     let moved = Scene {
-        plate_last: [0, 128, 104],
+        plate_last: [0, 128, PLATE_Z],
         ..Scene::default()
     };
     let warm = warm_over(&moved, cache.path());
@@ -299,7 +304,7 @@ fn a_streamed_channel_builds_warm_equal_to_cold() {
         );
     }
     let moved = Scene {
-        plate_last: [0, 128, 104],
+        plate_last: [0, 128, PLATE_Z],
         ..Scene::default()
     };
     let warm = warm_over_with(&moved, cache.path(), STREAM_BOTH);

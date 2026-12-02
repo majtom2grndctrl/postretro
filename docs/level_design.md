@@ -46,12 +46,68 @@ bin/prl-build <content-root>/maps/input.map \
 | `--sh-probe-spacing <METERS>` | `1.0` | How dense the indirect lighting probes are. `2.0` is fine for large open areas. |
 | `--bake-fidelity <low\|high>` | `low` | How fully movers re-bake their bounced light in an everyday build. `low` is fast and re-bakes one bounce per pose; `high` re-bakes each mover's `light_bounces`, as a shipped map does. Not allowed beside `--release`, which always bakes `high`. See Movers: Lighting. |
 | `--mover-payload-max-size <SIZE>` | `256MiB` | The most memory the compiler may hold for the movers' baked indirect lighting blocks, counted as it works. Past it the build stops with an error naming the movers; it never drops or coarsens their lighting. The Build Summary reports how much of it the blocks hold. The memory check before baking charges the full cap, three times over while the lighting is assembled, so raising it can make that check refuse instead. Accepts a byte count or a size such as `512MiB`. See Compilation Errors. |
-| `--release` | off | Build the map to ship: every stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. `bin/postretro-tool dist` passes it for you. |
+| `--cache-max-size <SIZE>` | `4GiB` | How much disk the build cache may keep. See [The build cache](#the-build-cache). Accepts a byte count or a size such as `8GiB`. |
+| `--no-cache` | off | Build cold: neither read nor write the cache. See [The build cache](#the-build-cache). |
+| `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro-tool dist` passes it for you. |
 | `-v`, `--verbose` | off | Prints each compilation step — useful when something goes wrong |
 
 **`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro-tool run` points the engine at the right directory for you, and `bin/postretro-tool dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
 
 **Unit scale:** 1 map unit = 0.0254 m (one inch). A standard player-height room is roughly 72–80 units tall.
+
+**Overlapping brushes** are ordinary. Where two coplanar faces overlap, which texture shows follows the faces' content, not their order in the file, so moving one brush can flip the winner. When the two textures differ, the compiler warns and names the mismatch; give both faces the same texture to settle it.
+
+#### Reading a build
+
+An everyday build reuses what the last build baked and re-bakes only the lighting your edit can reach. The result matches a build from scratch byte for byte; only the time differs. (One exception: a `low` build can reuse a mover's cached `high` lighting; see Movers: Lighting.) In a terminal `prl-build` shows a live view with a progress bar; piped or redirected, it prints progress lines instead. Both end with the same **Build Summary**.
+
+**The progress bar** has three segments, left to right:
+
+| Segment | Glyph | Means |
+|---------|-------|-------|
+| Cached | `▓` | Reused from the cache, or proven to need no work |
+| Fresh | `█` | Computed by this build: what your edit cost |
+| Pending | `░` | Not done yet |
+
+The segments differ by shape as well as colour, so the bar still reads with colour off (`NO_COLOR`) or pasted into a message, and even one fresh unit in a million gets a cell. The counts beside it read cached, fresh and total in SI: `999` is exact, `12.3k` is about 12,300, `1.20M` about 1.2 million. The time estimate follows fresh work alone and reads `--` until some lands. In the step list, a step that was entirely cached shows `▓` where a finished step shows `✓`. A narrow terminal drops the labels first, then the counts, then the percentage.
+
+**The Build Summary after an edit.** A stage row adds how much of its work was cached and how much was fresh:
+
+```
+  Lightmap Bake     4.00s   97% cached      3 fresh of 100
+```
+
+The spacing in these examples is illustrative; real rows are padded to the widest name. The Lightmap Bake row counts shadow-test tiles, while its cost line under **Re-traced because of** counts texels, so the two units differ.
+
+Below the total, **Fresh compute** is the time spent in stages that computed anything, and **Fully cached** names the stages that computed nothing (up to five; past that it gives a count). Then, when Lightmap Bake or SH Bake re-traced light, **Re-traced because of:** says what the edit cost and why:
+
+```
+Re-traced because of:
+  Lightmap Bake: 1.05k texels re-traced
+    changed brush: entity 0 'worldspawn' brush 7
+  SH Bake: 12 samples and 41.2k rays re-traced
+    changed light: entity 3 'light' at origin "0 0 0"
+    changed brush: entity 0 'worldspawn' brush 7
+    re-partition: 14 faces re-cut (in 7 unedited brushes)
+      re-cut brush: entity 0 'worldspawn' brush 0
+      ...
+      and 2 more
+```
+
+A `changed light` or `changed brush` is one you added, moved or edited, named by its entity's position in the `.map` (worldspawn is `0`) and the brush's position within that entity. A `re-partition` line means your edit moved one of the lines the compiler divides the map along, so faces of brushes you never touched were cut differently and re-baked; the `re-cut brush` lines name up to five of them. A `baked whole` line means an edit changed so much of what one light sees that re-checking it piece by piece would cost more than baking that light from scratch, so the compiler baked it fresh. The result is identical either way; only the time differs. You'll see it after moving a large block, after a re-save whose brushes split differently, or after editing the fixture a light sits in. A `baked whole` line that says the light's embedded-emitter flag flipped means your edit changed whether the light sits inside a brush; it names the brushes that did it. The last lines of the summary report the cache: what this build used against its budget, and how much lighting re-traced because the cache had to delete this map's records to stay within it.
+
+**Which edits cost the most:**
+
+- **An edit inside many lights' reach.** Every light whose `_falloff_range` reaches the edit re-traces the light passing near it. Moving a brush in a room full of lamps costs more than in a dim corridor.
+- **An edit that moves a dividing line.** The summary's `re-partition` line: faces in brushes you didn't touch are re-cut and re-baked. Moving a large wall that divides rooms is the usual cause; a re-save that writes a brush's sides in another order can do it too.
+- **Re-tinting or dimming a light** re-bakes only that light, and reuses its lightmap shadows.
+- **An edit that moves or adds many lights at once, or moves the sun.** A moved or added light re-bakes in full, and the sun lights the whole map. Editing a linked group changes every copy, so it costs its lights and brushes once per copy.
+- **Re-saving rotated linked group copies.** TrenchBroom can rewrite the origin of a light inside a rotated copy at slightly lower precision. A light that moves re-bakes, and the summary names it under `changed light`.
+- **Any brush, texture or light edit on a map with movers** re-bakes every mover's bounced light, because a mover's bounce reads the whole level's. `--bake-fidelity low`, the default, keeps that to one bounce per pose; `light_bounces` sets it per mover (see Movers: Lighting).
+
+#### The build cache
+
+The cache lives in the directory `--cache-dir` names: `.build-caches/prl-cache` in a project. It is disposable: delete it whenever you like, and the next build starts cold. It may keep 4 GiB by default; `--cache-max-size` changes that. When it passes its budget, a build deletes what no map's last build used, oldest first, then, only if it must, the oldest lighting records, which costs that map one full re-bake of its indirect lighting on its next build. A map whose lighting records cannot fit in the budget re-bakes its indirect lighting in full on every build and warns, naming the map and suggesting you raise `--cache-max-size`. `--no-cache` builds cold without touching the cache, and `--release` always does.
 
 ### Entity facing
 
@@ -679,7 +735,7 @@ A path that would need more than 16 even poses bakes 16, spread over the whole t
 - `high` re-bakes each mover's `light_bounces`, exactly as the shipped map will. Build with it before judging a mover's bounce lighting.
 - `--release` always bakes `high`. Naming `--bake-fidelity` beside `--release` stops the build with an error, so a shipped map never bakes `low`.
 
-A `low` build reuses a mover's `high` bake from the cache when that mover and the level around it have not changed. After one `high` build, everyday `low` builds show `high` lighting on every mover you have not touched, and preview only the ones you edit. When `prl-build` opens its setup screen, its **Mover bounce fidelity** field sets the same thing, and the **Production** build mode always bakes `high`.
+A `low` build reuses a mover's `high` bake from the cache while the level has not changed since it: no brush, texture or light edit anywhere, since a mover's bounce reads the whole level's lighting. After one `high` build, `low` rebuilds of an unchanged level keep `high` lighting on every mover; the first edit re-bakes every mover at `low`. When `prl-build` opens its setup screen, its **Mover bounce fidelity** field sets the same thing, and the **Production** build mode always bakes `high`.
 
 **`light_bounces`.** Pick it per mover:
 

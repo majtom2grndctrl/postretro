@@ -5,7 +5,7 @@ Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map ed
 **Sequence:** first stride after map markers (#713). Stride order is recorded in design doc §7 (owner, 2026-12-02).
 
 ## Problem
-Owner-requested capability, Epic 26. Agents are a primary user of `postretro-tool map`, and today they cannot read a map through it. The only verb is `merge-brushes`. No grammar names an object, so no later verb has a way to say what it acts on. TrenchBroom renumbers entities and brushes on every save, so position is no address. When done, an agent lists, finds, shows and reads any object in a map or a directory of maps. It names each object by a descriptor that survives the author's next save. It sees regions, notes and their contents, draws an orthographic image of any part of a map, and reads what the author changed since a git revision. Every verb has stable `--json`. Nothing in this stride writes a map.
+Owner-requested capability, Epic 26. Agents are a primary user of `postretro-tool map`, and today they cannot read a map through it. The only verb is `merge-brushes`. No grammar names an object, so no later verb has a way to say what it acts on. TrenchBroom renumbers entities and brushes on every save, so position is no address. When done, an agent lists, finds, shows and reads any object in a map or a directory of maps. It names each object by a descriptor that survives the author's next save, a tie between identical objects aside. It sees regions, notes and their contents, draws an orthographic image of any part of a map, and reads what the author changed since a git revision. Every verb has stable `--json`. Nothing in this stride writes a map.
 
 ## Decisions
 - **Verbs.** `ls`, `show`, `get`, `find`, `textures`, `stats`, `measure`, `diff`, `changes`, `render`, `refs` and `notes`, plus `postretro-tool map --agent-guide`. All are read-only. `render` writes only the image file it is told to write.
@@ -97,6 +97,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] A label or name unique in the file prints as `label:` or `name:`, and label wins over name. A `map_region` with a unique name prints `region:<n>`. A `label` key on a group or layer is not printed. A default-layer object's layer prints `layer#default`.
 - [ ] A brush whose planes bound no solid prints the bounds of its face points and selects itself.
 - [ ] `group#<id>/class:light` on an unlinked group lists only that group's lights. `link:<id>` lists the members of every instance of the link.
+- [ ] A 45° slope on a wedge prints its outward normal as `(0.7071,0,0.7071)`, and typed `:(0.70711,0,0.70711)` selects it.
 - [ ] Pins R-7, R-11, R-13, R-15, R-16 and R-24 hold.
 
 **Selectors**
@@ -106,6 +107,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] `measure a -- b` reports both operands; an operand matching two objects is refused.
 - [ ] Faces appear only under a face descriptor or `kind:face`.
 - [ ] `find class:ligth` exits 0 with an empty result and suggests `light`. Unknown texture, region, label and name terms suggest close matches.
+- [ ] `key:_color` lists the entities holding `_color`; `key:'_color=255 *'` lists those whose value matches the glob.
 - [ ] Pin R-27 holds.
 
 **Regions**
@@ -114,7 +116,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] `in:<r> kind:face` lists the faces of the brushes in the region. A brush with no solid is in no region.
 - [ ] An unnamed `map_region` counts for membership, prints its geometric form, and `ls` flags it.
 - [ ] A region with `locked "1"` reports locked in `show` and `ls`; one without reports unlocked.
-- [ ] Pins R-8 and R-21 hold.
+- [ ] Pins R-8, R-21 and R-36 hold.
 
 **Label key**
 - [ ] A map compiles to identical PRL bytes with and without `label` keys on point and brush entities, one of them a point entity whose keys reach the map-entity section, mirroring the marker compile test.
@@ -126,19 +128,21 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] An unlabelled light whose colour changed reports keys changed. A brush unique in both files whose face was retextured or realigned reports faces retextured.
 - [ ] A brush moved with texture lock, its offsets shifted, reports moved only.
 - [ ] A unique translated copy reports as moved. Two identical copies both moved report as removed plus added.
-- [ ] Pins R-1, R-2, R-3, R-14, R-17, R-18, R-19, R-20 and R-25 hold.
+- [ ] Pins R-1, R-2, R-3, R-14, R-17, R-18, R-19, R-20, R-25 and R-38 hold.
 - [ ] `changes` with no `--since` compares against `HEAD`. A map untracked at the revision reports everything added.
 - [ ] An unknown revision exits 2; a file outside a git work tree exits 2.
 - [ ] Removed objects group by the old file's regions and others by the new file's. An object in two regions lists under both; one moved between regions lists under its old and new region.
-- [ ] Pin R-4 holds.
+- [ ] Pins R-4 and R-37 hold.
 
 **Render**
 - [ ] A plan cut through a brush fills it; a brush wholly below the cut draws as an outline; a brush wholly above it, or with no solid, does not draw.
 - [ ] `--section x=<n>` through a brush fills it, and a brush wholly on the near side does not draw. `--elevation +x` cuts nothing and draws every brush with a solid as an outline.
 - [ ] A cut `fog_volume` or `trigger_teleport` draws as an outline; a cut `func_door` fills.
-- [ ] Each brush the SVG fills has its fill colour at that fill's centre pixel in the PNG of the same request. With `--descriptors`, every drawn object's descriptor appears in the SVG text.
+- [ ] Each brush the SVG fills, in a request without `--descriptors` whose fills do not overlap, has its fill colour at that fill's centre pixel in the PNG of the same request. With `--descriptors`, every drawn object's descriptor appears in the SVG text.
 - [ ] Rerunning a render writes identical bytes.
 - [ ] Two textures of one collection fill in different colours. A render whose selection holds many objects draws their bounds' window and is not refused.
+- [ ] A cut brush whose two large faces are concrete and whose four small faces are metal fills in the colour of a brush that is concrete alone.
+- [ ] A cut named `map_region` draws as an outline with its name; an unnamed one draws as an outline alone.
 - [ ] Pin R-26 holds.
 
 **Other verbs**

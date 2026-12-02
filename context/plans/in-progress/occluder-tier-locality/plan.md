@@ -103,12 +103,12 @@ So a new session can resume without this conversation.
 
 | Map | Set | Source | Class | Flags beyond the always-on | Bake time | PRL size |
 |---|---|---|---|---|---|---|
-| showcase | full | first-game `content/base/maps/` | play level | `--sh-probe-spacing 4.0` (authored 0.1) | | |
-| kit_brutalist | full | first-game | play level | `--sh-probe-spacing 4.0` (authored 0.1) | | |
-| reflection-lake-test | full | `content/dev/maps/` | vista | `--sh-probe-spacing 4.0` (authored 0.125) | | |
-| stress-street | full | `content/dev/maps/` | stress | `--sh-probe-spacing 4.0` (default 0.025; fallback 0.25 per `stress-street.README.md`) | | |
-| kit_gallery_low | walk | first-game | vista | `--lightmap-density 0.25 --sh-probe-spacing 10.0` | | |
-| kit_gallery_mid | walk | first-game | vista | `--lightmap-density 0.25 --sh-probe-spacing 10.0` | | |
+| showcase | full | first-game `content/base/maps/` | play level | `--sh-probe-spacing 4.0` (authored 0.1) | 429 s | 83.4 MB |
+| kit_brutalist | full | first-game | play level | `--sh-probe-spacing 4.0` (authored 0.1) | 164 s | 31.3 MB |
+| reflection-lake-test | full | `content/dev/maps/` | vista | `--sh-probe-spacing 4.0` (authored 0.125) | 17 s | 3.3 MB |
+| stress-street | full | `content/dev/maps/` | stress | `--sh-probe-spacing 4.0` (default 0.025; fallback 0.25 per `stress-street.README.md`) | 174 s | 74.1 MB |
+| kit_gallery_low | walk | first-game | vista | `--lightmap-density 0.25 --sh-probe-spacing 10.0` | 372 s | 18.9 MB |
+| kit_gallery_mid | walk | first-game | vista | `--lightmap-density 0.25 --sh-probe-spacing 10.0` | 113 s | 13.5 MB |
 | every other map in `research.md` §Maps, and `tint_study` | counts | both | — | partition only, stopped at the runtime-cells line | — | — |
 
 - **Disk.** Keep poses, samples, records and logs. Delete a phase's PRLs once its sweeps and report are written; keep `base` PRLs to the end. Counts-set runs write no PRL worth keeping. Check free space after every task, and clear caches under 15 GB (build-brief §Disk space).
@@ -204,9 +204,9 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | **Riskiest premise first.** Grid first through a full bake. Build `prl-build-main` and `prl-build-study`. Bake the showcase level with each, the study binary under `PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_CAP_FIRST_SPAN=3`. Record poses on the main bake, then run the ray sweep and the bake-gap replay. No bake ran in the study, and whole-cell residency demand rose 13% there. Report the bake gap, deferred texels, SH clusters and drawn lightmap texels. A failed guard stops for the owner before any phase code lands | integrating executor | — | done: premise holds, no stop. See *Evidence*, Task 1 |
-| 2 | **Measurement tooling.** The world-pose sweep gains: per-pose portal tests and drawn surface on `portal_traverse_uncapped`; the study's surface samples; a line-of-sight reader against the lead-0 id-51 set at fixed positions; the id-46 graded-pair share; a per-map and per-class report against the ceilings. The samples are written once per map from its pre-change build. First check the sample generator's triangle order against the harness (`exp_sweep.rs` draws over the compiler's `GeometryResult` order). If a PRL-side port cannot match it, the sweep imports the harness's sample file instead | worker, `crates/postretro/.../world_poses/` and the one `crates/visibility` seam | 1 | |
-| 3a | **Baseline bakes.** The full and walk sets with `prl-build-main` at the pinned flags; the pilot fills in the map table. Counts-set runtime-cells lines from `prl-build-main`. Study-harness re-runs into `$R/harness`: `base` on the six swept maps (for M5), and `cf90s3` and `cf90s3_sec` on the lake | integrating executor | 1 | in progress: harness re-runs done; counts-set base lines in *Evidence*, Task 4; showcase baked in Task 1 |
-| 3b | **Baseline sweeps.** Record poses and samples, run every sweep into `rec/base`, and prove M5 on the six swept maps | integrating executor | 2, 3a | |
+| 2 | **Measurement tooling.** The world-pose sweep gains: per-pose portal tests and drawn surface on `portal_traverse_uncapped`; the study's surface samples; a line-of-sight reader against the lead-0 id-51 set at fixed positions; the id-46 graded-pair share; a per-map and per-class report against the ceilings. The samples are written once per map from its pre-change build. First check the sample generator's triangle order against the harness (`exp_sweep.rs` draws over the compiler's `GeometryResult` order). If a PRL-side port cannot match it, the sweep imports the harness's sample file instead | worker, `crates/postretro/.../world_poses/` and the one `crates/visibility` seam | 1 | done: 7cd267195; samples imported from the harness (no PRL holds its triangles); see *Evidence*, Tasks 2–3 |
+| 3a | **Baseline bakes.** The full and walk sets with `prl-build-main` at the pinned flags; the pilot fills in the map table. Counts-set runtime-cells lines from `prl-build-main`. Study-harness re-runs into `$R/harness`: `base` on the six swept maps (for M5), and `cf90s3` and `cf90s3_sec` on the lake | integrating executor | 1 | done: see *Evidence*, Tasks 2–3 |
+| 3b | **Baseline sweeps.** Record poses and samples, run every sweep into `rec/base`, and prove M5 on the six swept maps | integrating executor | 2, 3a | done: M5 passes on all six; see *Evidence*, Tasks 2–3 |
 | 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | done: G1–G4 pass; see *Evidence*, Task 4 |
 | 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | |
 | 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | |
@@ -291,4 +291,26 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   | kit_gallery_mid | 3,248.7 |
 
   The lake under `cf90s3` and `cf90s3_sec` gives 203.7 tests per pose and 88 interior cells for both: none of its occluding sections moves the order there.
+
+### Tasks 2–3: tooling and baselines (2026-12-01)
+
+- **Tooling (7cd267195).** The world-pose sweep reads portal tests and drawn surface on the uncapped `portal_traverse_uncapped` (`test-seams`), and `world_poses_substrate` reads the id-51 lead-0 line-of-sight share, lead set sizes and id-46 graded reach. `experiments/phase_report.py` prints `m5` and per-phase reports. Commands: `context/plans/done/occluder-first-partition/measurement/world-poses/README.md` steps 6–7, wrapped in `$R/scripts/sweep2.sh <phase> <maps>`.
+  - **Samples are imported, not regenerated.** The harness draws them over the compiler's pre-cut `GeometryResult` triangles, which no PRL stores, so the sweep reads `$R/harness/samples/<map>.samples`.
+- **Bakes (3a).** All six finish far under the 45-minute pilot limit at the pinned flags, with no fallback (map table above). Counts-set base lines: *Evidence*, Task 4.
+- **M5 (3b): PASS on all six.** Samples equal the harness's on every map. Drawn surface and portal tests are summed over the uncapped walk:
+
+  | Map | Poses | Drawn, sweep vs harness | Tests, sweep vs harness |
+  |---|---|---|---|
+  | showcase | 1,752 | −0.0039% | −0.0047% |
+  | kit_brutalist | 2,104 | 0.0000% | −0.0002% |
+  | lake | 2,340 | −0.0001% | −0.0068% |
+  | stress-street | 2,960 | −0.0005% | −0.0033% |
+  | kit_gallery_low | 2,316 | +0.0000% | +0.0003% |
+  | kit_gallery_mid | 2,304 | −0.0002% | +0.0079% |
+
+  The harness's own pose generator finds one more floor on kit_brutalist (527 against 526; 2,108 poses), so it was re-run on the sweep's 2,104 poses, converted to its format (`$R/harness-m5`). Against the harness's own poses the sum is −0.13% and the per-pose mean +0.06%.
+- **Base guards and figures.**
+  - kit_gallery_low trips the step cap on 405 poses. 6.91% of its line-of-sight pairs lie outside the lead-0 set, the study's 6.92%.
+  - kit_brutalist has one pose with a drawn-cell ray miss before any change (attempt 1 saw it too), so its unpaired ray sweep reads FAIL. Paired sweeps judge only new misses.
+  - Bake gap: 0 deferred texels on every full-set map.
 

@@ -334,3 +334,56 @@ fn status_emitter_spawns_nothing_for_an_entity_despawned_before_render() {
     assert_eq!(pool.live_count(despawned), 0);
     assert!(pool.live_count(kept) > 0, "a live entity still emits");
 }
+
+// AC 16 (coop--remote-presentation-timeline): an undrawn afflicted entity
+// attaches no status emitter, so the bridge spawns none of its particles, while
+// its track and tick sounds run on; shown again its emitter attaches.
+#[test]
+fn status_presentation_attaches_no_emitter_for_undrawn_entity_and_keeps_its_ticks() {
+    let mut registry = EntityRegistry::new();
+    registry.set_defense_vocabulary(vocabulary());
+    let hidden = spawn(&mut registry, 0.0);
+    let shown = spawn(&mut registry, 5.0);
+    ignite(&mut registry, &[hidden, shown], 1);
+    registry.set_drawn(hidden, false).unwrap();
+    let mut presentation = StatusPresentation::default();
+
+    let sounds = frames(&mut presentation, &registry, None, 6);
+    let attached: Vec<EntityId> = presentation.attached().iter().map(|a| a.entity).collect();
+    assert_eq!(attached, [shown], "the undrawn entity attaches no emitter");
+    let keys: Vec<u64> = sounds[5].iter().map(anchored_to).collect();
+    assert_eq!(
+        keys,
+        [
+            crate::sound_events::entity_key(hidden),
+            crate::sound_events::entity_key(shown)
+        ],
+        "tick sounds are not a draw path: the hidden entity's still play"
+    );
+
+    let mut collector = ParticleRenderCollector::new();
+    collector.register_sprite(&derive_collection_id(
+        "ember",
+        Some(0.6),
+        None,
+        0.0,
+        None,
+        None,
+    ));
+    let mut pool = ParticlePool::new();
+    let mut bridge = EmitterBridge::new();
+    bridge.update_attached(
+        &registry,
+        &presentation,
+        FRAME_MS / 1000.0,
+        0.0,
+        &mut pool,
+        &mut collector,
+    );
+    assert_eq!(pool.live_count(hidden), 0, "no status particle while hidden");
+    assert!(pool.live_count(shown) > 0);
+
+    registry.set_drawn(hidden, true).unwrap();
+    frames(&mut presentation, &registry, None, 1);
+    assert_eq!(presentation.attached().len(), 2, "shown, its emitter attaches");
+}

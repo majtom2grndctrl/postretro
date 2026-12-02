@@ -1059,3 +1059,33 @@ fn a_white_black_tint_strobe_is_limited_on_its_tint_luminance() {
         }
     }
 }
+
+// AC 16 (coop--remote-presentation-timeline): a member whose entity turns
+// undrawn drops out of membership on that frame, with no fade at its cached
+// pose, and the ghost collector draws nothing for it on any hidden frame;
+// shown again it ghosts anew.
+#[test]
+fn ghost_membership_drops_undrawn_member_without_fade_and_draws_nothing() {
+    let mut linked = opaque_link_app(GhostMembers::all());
+    let wraith = linked.entity("wraith", SOURCE);
+    let ghosted = |linked: &LinkedApp| linked.members().iter().any(|m| m.entity == wraith);
+    for _ in 0..30 {
+        linked.tick_and_frame();
+    }
+    assert!(ghosted(&linked), "a drawn member inside the volume ghosts");
+
+    linked.ctx.registry.borrow_mut().set_drawn(wraith, false).unwrap();
+    let mut fixture = Fixture::new();
+    for _ in 0..10 {
+        linked.tick_and_frame();
+        assert!(!ghosted(&linked), "an undrawn member never ghosts, not even fading");
+        let members = linked.members().to_vec();
+        let registry = linked.ctx.registry.borrow();
+        fixture.collect(&registry, &members);
+        assert!(fixture.collector.instances().is_empty());
+    }
+
+    linked.ctx.registry.borrow_mut().set_drawn(wraith, true).unwrap();
+    linked.tick_and_frame();
+    assert!(ghosted(&linked), "shown again, it ghosts");
+}

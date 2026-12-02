@@ -330,8 +330,12 @@ impl MeshRenderCollector {
         self.last_state_scratch.clear();
         self.resample_count = 0;
         let frame_index = self.frame_index;
+        // Every read goes through the presentation surface, so an undrawn
+        // entity draws no body, shadow or mirror copy, and its attachments
+        // (emitted after their holder) are skipped with it.
+        let surface = registry.presentation();
 
-        for (id, value) in registry.iter_with_kind(ComponentKind::Mesh) {
+        for (id, value) in surface.iter_with_kind(ComponentKind::Mesh) {
             let ComponentValue::Mesh(mesh) = value else {
                 continue;
             };
@@ -341,7 +345,7 @@ impl MeshRenderCollector {
             // include the same MeshComponent origin offset applied to the emitted
             // instance transform so visibility classifies the model downstream
             // forward/shadow consumers draw.
-            let Ok(current) = registry.get_component::<Transform>(id) else {
+            let Ok(current) = surface.get_component::<Transform>(id) else {
                 continue;
             };
             let current_model_position = current.position + mesh.origin_offset;
@@ -374,7 +378,7 @@ impl MeshRenderCollector {
             // Draw at the interpolated transform (smooth between ticks). Fall
             // back to the current transform if the interpolated read fails (a
             // stale id is not expected mid-iteration, but never fail the frame).
-            let transform = registry
+            let transform = surface
                 .interpolated_transform(id, alpha)
                 .unwrap_or(*current);
 
@@ -2643,6 +2647,84 @@ mod tests {
         assert_ne!(
             instances[0].palette_cache_key, instances[1].palette_cache_key,
             "rigid attachment must not alias its holder's palette-cache entry",
+        );
+    }
+
+    // AC 16 (coop--remote-presentation-timeline): an undrawn holder emits no
+    // body and no attachment in any view; a drawn one still draws at its
+    // blended pose.
+    #[test]
+    fn mesh_collect_skips_undrawn_holder_and_its_attachments() {
+        use glam::Vec3;
+
+        let mut registry = EntityRegistry::new();
+        let mut collector = MeshRenderCollector::new();
+        let world = single_cell_world();
+        let spawn_holder = |registry: &mut EntityRegistry, model: &str| {
+            let id = registry.spawn(Transform::default());
+            let mut mesh = MeshComponent::stateless(model.to_string());
+            mesh.attachments.push(attachment(
+                AttachmentBinding::Rigid(glam::Mat4::from_translation(Vec3::X)),
+                "prop",
+            ));
+            registry.set_component(id, mesh).unwrap();
+            id
+        };
+        let hidden = spawn_holder(&mut registry, "hidden-holder");
+        let shown = spawn_holder(&mut registry, "shown-holder");
+        registry.snapshot_transforms();
+        for id in [hidden, shown] {
+            registry
+                .set_component(
+                    id,
+                    Transform {
+                        position: Vec3::new(10.0, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+        }
+        registry.set_drawn(hidden, false).unwrap();
+
+        collector.collect(
+            &registry,
+            &world,
+            &VisibleCells::DrawAll,
+            0.5,
+            0.0,
+            &MeshClipTables::new(),
+            Vec3::ZERO,
+        );
+
+        let models: Vec<&str> = collector
+            .instances()
+            .iter()
+            .map(|instance| instance.model.as_str())
+            .collect();
+        assert_eq!(
+            models,
+            ["shown-holder", "prop"],
+            "the undrawn holder emits neither its body nor its attachment"
+        );
+        assert!(
+            (collector.instances()[0].transform.w_axis.x - 5.0).abs() < 1.0e-4,
+            "the drawn holder keeps its interpolated pose at alpha 0.5"
+        );
+
+        registry.set_drawn(hidden, true).unwrap();
+        collector.collect(
+            &registry,
+            &world,
+            &VisibleCells::DrawAll,
+            0.5,
+            0.0,
+            &MeshClipTables::new(),
+            Vec3::ZERO,
+        );
+        assert_eq!(
+            collector.instances().len(),
+            4,
+            "shown again, the holder and its attachment draw"
         );
     }
 

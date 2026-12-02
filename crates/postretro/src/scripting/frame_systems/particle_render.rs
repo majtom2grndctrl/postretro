@@ -312,12 +312,16 @@ impl ParticleRenderCollector {
         }
 
         let reflect = mirror_cull.is_some();
+        // Bodies read through the presentation surface, so an undrawn entity
+        // packs no billboard. The raw `Transform` is the unblended pose
+        // billboards draw at on purpose.
+        let surface = registry.presentation();
         // Gameplay projectiles remain individually addressed registry entities.
-        for (id, value) in registry.iter_with_kind(ComponentKind::Projectile) {
+        for (id, value) in surface.iter_with_kind(ComponentKind::Projectile) {
             let ComponentValue::Projectile(projectile) = value else {
                 continue;
             };
-            let Ok(transform) = registry.get_component::<Transform>(id) else {
+            let Ok(transform) = surface.get_component::<Transform>(id) else {
                 continue;
             };
             let Ok(visual) = registry.get_component::<SpriteVisual>(id) else {
@@ -333,7 +337,7 @@ impl ParticleRenderCollector {
         }
 
         // Provenance restricts this to replicated projectile display copies.
-        for (id, value) in registry.iter_with_kind(ComponentKind::DescriptorProvenance) {
+        for (id, value) in surface.iter_with_kind(ComponentKind::DescriptorProvenance) {
             let ComponentValue::DescriptorProvenance(provenance) = value else {
                 continue;
             };
@@ -344,7 +348,7 @@ impl ParticleRenderCollector {
             {
                 continue;
             }
-            let Ok(transform) = registry.get_component::<Transform>(id) else {
+            let Ok(transform) = surface.get_component::<Transform>(id) else {
                 continue;
             };
             let Ok(visual) = registry.get_component::<SpriteVisual>(id) else {
@@ -1056,6 +1060,89 @@ mod tests {
                 "all three vantage paths must produce the same flipbook frame clock"
             );
         }
+    }
+
+    /// A replicated projectile display copy (presentation provenance, no
+    /// gameplay state) at `position`.
+    fn spawn_display_copy(registry: &mut EntityRegistry, position: Vec3, sprite: &str) -> EntityId {
+        let id = registry.spawn(Transform {
+            position,
+            ..Transform::default()
+        });
+        registry
+            .set_component(
+                id,
+                postretro_entities::provenance::DescriptorProvenance {
+                    canonical_name: "reference_plasma_bolt".to_string(),
+                    owned_components: Default::default(),
+                    map_overrides: Default::default(),
+                    spawn_path: DescriptorSpawnPath::ProjectilePresentation,
+                },
+            )
+            .unwrap();
+        registry
+            .set_component(
+                id,
+                SpriteVisual {
+                    collection: sprite.to_string(),
+                    size: 0.4,
+                    opacity: 1.0,
+                    rotation: 0.0,
+                    tint: [1.0; 3],
+                },
+            )
+            .unwrap();
+        id
+    }
+
+    // AC 16 (coop--remote-presentation-timeline): an undrawn gameplay
+    // projectile or display copy packs no billboard; a drawn one packs at its
+    // raw current transform, never the blend (previous differs from current).
+    #[test]
+    fn projectile_bodies_skip_undrawn_and_draw_drawn_at_unblended_pose() {
+        const SPRITE: &str = "sprites/plasma.png";
+        let mut registry = EntityRegistry::new();
+        let particles = ParticlePool::new();
+        let mut collector = ParticleRenderCollector::new();
+        collector.register_sprite(SPRITE);
+        let gameplay = spawn_projectile_sprite(&mut registry, Vec3::ZERO, SPRITE);
+        let copy = spawn_display_copy(&mut registry, Vec3::ZERO, SPRITE);
+        registry.snapshot_transforms();
+        for (id, x) in [(gameplay, 4.0), (copy, 8.0)] {
+            registry
+                .set_component(
+                    id,
+                    Transform {
+                        position: Vec3::new(x, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+        }
+        let packed_xs = |collector: &ParticleRenderCollector| -> Vec<f32> {
+            collector
+                .iter_collections()
+                .flat_map(|(_, bytes)| bytes.as_chunks::<SPRITE_INSTANCE_SIZE>().0.to_vec())
+                .map(|instance| f32::from_ne_bytes(instance[0..4].try_into().unwrap()))
+                .collect()
+        };
+
+        registry.set_drawn(gameplay, false).unwrap();
+        registry.set_drawn(copy, false).unwrap();
+        collector.collect_at_tick(&registry, &particles, None, &VisibleCells::DrawAll, 0.0, None);
+        assert!(
+            packed_xs(&collector).is_empty(),
+            "undrawn bodies pack no billboard"
+        );
+
+        registry.set_drawn(gameplay, true).unwrap();
+        registry.set_drawn(copy, true).unwrap();
+        collector.collect_at_tick(&registry, &particles, None, &VisibleCells::DrawAll, 0.0, None);
+        assert_eq!(
+            packed_xs(&collector),
+            [4.0, 8.0],
+            "drawn bodies pack at their raw current transform, not the blend from 0"
+        );
     }
 
     #[test]

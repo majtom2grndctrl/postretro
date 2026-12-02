@@ -17,7 +17,9 @@ use postretro_renderer::{PROMOTE_SECONDS, RUNTIME_DYNAMIC_LIGHT_RESERVE};
 use postretro_entities::Transform;
 use postretro_entities::components::light::LightAnimation;
 use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
-use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry};
+use postretro_entities::components::mesh::MeshComponent;
+use postretro_entities::components::sprite_visual::SpriteVisual;
+use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, PresentationSurface};
 
 /// Snapshot of a map light's component state as last observed by the bridge.
 /// Dirty detection compares the live registry component against this value.
@@ -162,6 +164,10 @@ pub(crate) struct LightBridge {
     /// mutations do not change it, so render frames with no spawn
     /// or removal skip the registry-wide discovery scan.
     observed_light_membership_generation: u64,
+    /// Last registry drawn generation the packed buffers reflect. A light on
+    /// an undrawn entity packs as a zeroed record while it keeps its slot, so
+    /// any flip forces one repack (`entity_model.md` §5).
+    observed_drawn_generation: u64,
     #[cfg(test)]
     enrollment_scan_count: usize,
 }
@@ -224,6 +230,7 @@ impl LightBridge {
             staged_compose_descriptor_writes: Vec::new(),
             runtime_capacity_warned: false,
             observed_light_membership_generation: u64::MAX,
+            observed_drawn_generation: u64::MAX,
             #[cfg(test)]
             enrollment_scan_count: 0,
         }
@@ -255,6 +262,7 @@ impl LightBridge {
         self.staged_compose_descriptor_writes.clear();
         self.runtime_capacity_warned = false;
         self.observed_light_membership_generation = u64::MAX;
+        self.observed_drawn_generation = u64::MAX;
         #[cfg(test)]
         {
             self.enrollment_scan_count = 0;
@@ -398,11 +406,14 @@ impl LightBridge {
         registry: &EntityRegistry,
         current_time: f32,
     ) -> Vec<(MapLight, f32)> {
+        // An undrawn entity's light is not presented, so it is skipped here as
+        // its zeroed GPU record is.
+        let surface = registry.presentation();
         self.entity_ids
             .iter()
             .enumerate()
             .filter_map(|(map_idx, &id)| {
-                let component = registry
+                let component = surface
                     .get_component::<postretro_entities::components::light::LightComponent>(id)
                     .ok()?;
                 let brightness =
@@ -696,6 +707,12 @@ impl LightBridge {
         if self.entity_ids.is_empty() {
             return None;
         }
+        // Lights on undrawn entities pack zeroed; a flip anywhere repacks once.
+        let drawn_generation = registry.presentation().drawn_generation();
+        if drawn_generation != self.observed_drawn_generation {
+            self.observed_drawn_generation = drawn_generation;
+            self.dirty = true;
+        }
 
         // Walk stable tracked slots rather than the registry's full iterator.
         // The authored prefix never moves; runtime lights may reuse tombstones
@@ -718,7 +735,15 @@ impl LightBridge {
                 continue;
             };
 
-            let followed_position = follow_transform_position(registry, id, current, alpha);
+            // A hidden light's follow pose is not presented: it neither moves
+            // the cache nor dirties the buffers, so a hidden body in flight
+            // costs no repack. Its animation clock below keeps running.
+            let surface = registry.presentation();
+            let followed_position = if surface.draws(id) {
+                follow_transform_position(surface, id, current, alpha)
+            } else {
+                self.cached_follow_positions[map_idx]
+            };
             if self.cached_follow_positions[map_idx] != followed_position {
                 self.cached_follow_positions[map_idx] = followed_position;
                 self.dirty = true;
@@ -853,12 +878,15 @@ impl LightBridge {
         // check must track the same curve every frame so shadow slots are gained
         // and lost promptly. Previously frozen at the dirty frame, which locked
         // shadow slot assignment to the state at levelLoad animation time.
+        // Read through the presentation surface: a hidden light reports 0 so
+        // it wins no shadow slot.
+        let surface = registry.presentation();
         self.staged_effective_brightness.clear();
         for (&id, shape) in self.entity_ids.iter().zip(&self.shape) {
             if !shape.is_dynamic {
                 continue;
             }
-            let brightness = registry
+            let brightness = surface
                 .get_component::<LightComponent>(id)
                 .map(|component| {
                     eval_shadow_eligibility_brightness(
@@ -881,7 +909,7 @@ impl LightBridge {
             let brightness = map_index
                 .and_then(|map_index| self.entity_ids.get(map_index))
                 .and_then(|id| {
-                    registry
+                    surface
                         .get_component::<LightComponent>(*id)
                         .ok()
                         .map(|component| {
@@ -935,7 +963,9 @@ impl LightBridge {
         self.scripted_sample_buf.fill(0.0);
 
         for (map_idx, &id) in self.entity_ids.iter().enumerate() {
-            let Ok(component) = registry.get_component::<LightComponent>(id) else {
+            // A light on an undrawn entity packs as a missing one does, but
+            // keeps its slot: it packs normally again once shown.
+            let Ok(component) = surface.get_component::<LightComponent>(id) else {
                 // A missing dynamic entity still occupies its compact forward
                 // slot. A missing slot-bearing static entity similarly needs
                 // an explicit compose tombstone or its last baked delta stays
@@ -1245,13 +1275,13 @@ fn component_to_map_light(
 /// unrepresentable carrier composition returns `None`, retaining the authored
 /// finite position instead of packing a non-finite GPU position.
 fn follow_transform_position(
-    registry: &EntityRegistry,
+    surface: PresentationSurface<'_>,
     id: EntityId,
     component: &LightComponent,
     alpha: f32,
 ) -> Option<glam::Vec3> {
     if let Some(carrier) = component.carrier.as_ref() {
-        return registry
+        return surface
             .interpolated_transform(carrier.mover_entity, alpha)
             .ok()
             .and_then(|transform| {
@@ -1279,18 +1309,14 @@ fn follow_transform_position(
     if !component.follow_transform {
         return None;
     }
-    if registry
-        .has_component_kind(id, ComponentKind::SpriteVisual)
-        .ok()
-        == Some(true)
-    {
-        return registry
+    if surface.get_component::<SpriteVisual>(id).is_ok() {
+        return surface
             .get_component::<Transform>(id)
             .ok()
             .map(|transform| transform.position);
     }
-    if registry.has_component_kind(id, ComponentKind::Mesh).ok() == Some(true) {
-        return registry
+    if surface.get_component::<MeshComponent>(id).is_ok() {
+        return surface
             .interpolated_transform(id, alpha)
             .ok()
             .map(|transform| transform.position);
@@ -1298,7 +1324,7 @@ fn follow_transform_position(
     // A follow light is expected to accompany one of the two projectile body
     // components above. If presentation is mid-transition, still use the
     // entity's current live pose rather than the spawn-origin cache.
-    registry
+    surface
         .get_component::<Transform>(id)
         .ok()
         .map(|transform| transform.position)
@@ -4254,6 +4280,126 @@ mod tests {
                 .unwrap()
                 .has_dirty_data
         );
+    }
+
+    /// A sprite-bodied entity carrying a follow light, previous pose at the
+    /// origin and current pose at `current`.
+    fn spawn_sprite_follow_light(registry: &mut EntityRegistry, current: glam::Vec3) -> EntityId {
+        let id = registry.spawn(Transform::default());
+        registry
+            .set_component(
+                id,
+                postretro_entities::components::sprite_visual::SpriteVisual {
+                    collection: "sprites/projectiles/bolt.png".to_string(),
+                    size: 0.4,
+                    opacity: 1.0,
+                    rotation: 0.0,
+                    tint: [1.0; 3],
+                },
+            )
+            .unwrap();
+        registry.snapshot_transform(id);
+        registry
+            .set_component(
+                id,
+                Transform {
+                    position: current,
+                    ..Transform::default()
+                },
+            )
+            .unwrap();
+        let mut light = runtime_component([-10.0, 0.0, 0.0], 5.0, None);
+        light.follow_transform = true;
+        registry.set_component(id, light).unwrap();
+        id
+    }
+
+    // AC 16 (coop--remote-presentation-timeline): a light on an undrawn entity
+    // packs a zeroed record in its kept slot, ranks for no shadow slot and is
+    // absent from the map-light view; a hidden body in flight costs no repack;
+    // shown again it packs at its body's raw sprite pose.
+    #[test]
+    fn light_bridge_packs_undrawn_follow_light_zeroed_and_keeps_its_slot() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[], &mut registry, 0);
+        let hidden = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(7.0, 0.0, 0.0));
+        let shown = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(9.0, 0.0, 0.0));
+        registry.set_drawn(hidden, false).unwrap();
+
+        bridge.absorb_dynamic_lights(&registry);
+        let update = bridge.update(&mut registry, 0.0, 0.25).unwrap();
+        assert!(update.has_dirty_data);
+        assert_eq!(update.lights_bytes.len(), 2 * GPU_LIGHT_SIZE);
+        assert_eq!(
+            &update.lights_bytes[..GPU_LIGHT_SIZE],
+            &[0u8; GPU_LIGHT_SIZE][..],
+            "the hidden light packs a zeroed record"
+        );
+        assert!(
+            packed_dynamic_position(&update.lights_bytes[GPU_LIGHT_SIZE..])
+                .distance(glam::Vec3::new(9.0, 0.0, 0.0))
+                <= 1.0e-6,
+            "the drawn light keeps its body's raw sprite pose, not the blend"
+        );
+        assert_eq!(update.effective_brightness[0], 0.0, "no shadow ranking");
+        assert!(update.effective_brightness[1] > 0.0);
+        assert_eq!(live_runtime_count(&bridge), 2, "the hidden light keeps its slot");
+        assert_eq!(bridge.map_index_for_entity(hidden), Some(0));
+        assert_eq!(bridge.map_index_for_entity(shown), Some(1));
+        assert_eq!(bridge.collect_all_as_map_lights(&registry, 0.0).len(), 1);
+
+        // The hidden body moves: nothing presented changed, so no repack.
+        registry
+            .set_component(
+                hidden,
+                Transform {
+                    position: glam::Vec3::new(8.0, 0.0, 0.0),
+                    ..Transform::default()
+                },
+            )
+            .unwrap();
+        assert!(!bridge.update(&mut registry, 0.1, 0.25).unwrap().has_dirty_data);
+
+        registry.set_drawn(hidden, true).unwrap();
+        let update = bridge.update(&mut registry, 0.2, 0.25).unwrap();
+        assert!(update.has_dirty_data, "emergence repacks");
+        assert!(
+            packed_dynamic_position(&update.lights_bytes[..GPU_LIGHT_SIZE])
+                .distance(glam::Vec3::new(8.0, 0.0, 0.0))
+                <= 1.0e-6,
+            "shown again, the light packs at its body's current raw pose"
+        );
+        assert!(update.effective_brightness[0] > 0.0);
+        assert_eq!(bridge.collect_all_as_map_lights(&registry, 0.2).len(), 2);
+    }
+
+    // AC 16: a light that never follows its entity (an enemy descriptor light)
+    // has no pose change to dirty the bridge, so hiding its entity repacks on
+    // the drawn generation alone.
+    #[test]
+    fn light_bridge_repacks_static_light_zeroed_when_its_entity_hides() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[], &mut registry, 0);
+        let id = spawn_runtime_light(&mut registry, runtime_component([1.0, 2.0, 3.0], 5.0, None));
+        bridge.absorb_dynamic_lights(&registry);
+        let lit = bridge.update(&mut registry, 0.0, 0.0).unwrap();
+        assert_ne!(lit.lights_bytes, vec![0; GPU_LIGHT_SIZE]);
+        let lit = lit.lights_bytes.to_vec();
+        assert!(!bridge.update(&mut registry, 0.1, 0.0).unwrap().has_dirty_data);
+
+        registry.set_drawn(id, false).unwrap();
+        let hidden = bridge.update(&mut registry, 0.2, 0.0).unwrap();
+        assert!(hidden.has_dirty_data, "the drawn generation forces a repack");
+        assert_eq!(hidden.lights_bytes, vec![0; GPU_LIGHT_SIZE]);
+        assert_eq!(hidden.effective_brightness, vec![0.0]);
+        assert!(!bridge.update(&mut registry, 0.3, 0.0).unwrap().has_dirty_data);
+
+        registry.set_drawn(id, true).unwrap();
+        let shown = bridge.update(&mut registry, 0.4, 0.0).unwrap();
+        assert!(shown.has_dirty_data);
+        assert_eq!(shown.lights_bytes, lit, "shown again it packs as before");
     }
 
     // Regression: connected clients skip authoritative simulate_tick, so their

@@ -11,8 +11,9 @@
 //
 // Delta granularity is **per entity**: an unacked or lost packet only affects that
 // entity. A dirty entity with an acked baseline emits a `Delta`; one needing a
-// `FullBaseline` waits for the pending-byte budget, then stays in flight until a
-// qualifying snapshot ack. An entity whose acked baseline matches the current one
+// `FullBaseline` waits for the pending-byte budget, then stays in flight until an
+// ack covers one of its sends; while in flight a moved entity is resent as a
+// `FullBaseline` outside the budget and an unchanged one is not. An entity whose acked baseline matches the current one
 // is omitted, except an owner's movement pawn whose resolved cursor advanced: the
 // owner gets it again at the held baseline, to reconcile a still pawn. Despawn tombstones resend until acked. Acks advance per-client state
 // monotonically: newer baseline ids advance, older ones are ignored, and omitted
@@ -535,8 +536,9 @@ impl ServerReplication {
         }
 
         // Any acked send of the entity, first or resend, closes its flight. An
-        // ack reaching its latest send uncovered closes it too, since every send
-        // was lost. Preserve additive older baseline progress: it can support a
+        // ack reaching its latest send uncovered closes it too: no send has been
+        // acked yet (all lost, or a late first baseline whose ack trails), so
+        // the entity re-pends. Preserve additive older baseline progress: it can support a
         // delta; otherwise the newest state becomes a pending full.
         state.in_flight_baselines.retain(|network_id, flight| {
             let covered = state.acked_baselines.get(network_id).copied().unwrap_or(0)
@@ -597,9 +599,11 @@ impl ServerReplication {
     /// past the last one stamped for it (then resend at the held baseline); emit a `FullBaseline` if the client holds no acked baseline (or a refresh
     /// was requested for it); otherwise emit a `Delta` from the client's acked
     /// baseline to the current one. Active despawn tombstones the client has not
-    /// acked go first as `Despawn` records and resend until acked. Pending full
-    /// baselines follow held updates in stable priority order, within the byte
-    /// budget, and remain in flight until a qualifying snapshot acknowledgement.
+    /// acked go first as `Despawn` records and resend until acked. An in-flight
+    /// entity whose baseline id moved since its last send is resent next as a
+    /// `FullBaseline`, outside the byte budget. Pending full baselines follow
+    /// held updates in stable priority order, within the byte budget, and stay
+    /// in flight until any of their sends is acknowledged (see `BaselineFlight`).
     ///
     /// Returns the raw envelope ready for `wire::encode`. The same `sequence` should
     /// be shared across all clients in one 20 Hz batch by allocating it once via the

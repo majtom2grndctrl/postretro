@@ -149,6 +149,9 @@ mod predict_reconcile_relay_test_fixtures;
 // across a demotion, upstream bytes, a lost tuning datagram on join.
 #[cfg(test)]
 mod relay_latency_cost_test;
+// Remote presentation timeline over the relay: emergence at the render tick,
+// retirement at the drawn contact, and the projectile-horde load measurement.
+#[cfg(test)]
 mod remote_presentation_harness_test;
 // Time sync over the relay: the min-RTT gate under loss, a lost probe, an outage.
 #[cfg(test)]
@@ -1200,7 +1203,8 @@ pub fn client_receive_and_apply(
 
 /// Flash each remote projectile that reached its drawn contact this frame,
 /// once, at the contact. Runs after remote sampling, which retires them.
-/// See: context/lib/networking.md §Wire/codec invariants.
+/// See: context/lib/networking.md §Wire/codec invariants · §Presentation events
+/// vs. replicated state.
 pub fn spawn_projectile_contact_flashes(
     registry: &mut EntityRegistry,
     descriptors: &[EntityTypeDescriptor],
@@ -1614,8 +1618,9 @@ pub fn client_sample_interpolation(
     // No estimate yet: retain the last-applied pose until the clock initializes,
     // while deriving walk playback from that held (zero-speed) presentation.
     let Some(estimated_tick) = time_sync.estimated_server_tick() else {
-        replication.apply_held_remote_enemy_walk_playback_rates(registry, frame_anim_time);
         replication.apply_all_enemy_states(registry);
+        replication.end_pending_presentation_without_clock(registry);
+        replication.apply_held_remote_enemy_walk_playback_rates(registry, frame_anim_time);
         replication.apply_held_remote_player_presentation(registry, frame_anim_time);
         return replication.presented_player_inputs().clone();
     };

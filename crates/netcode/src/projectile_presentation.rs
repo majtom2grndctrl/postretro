@@ -1,5 +1,6 @@
 // Host-owned replicated projectile-flight presentation and descriptor materialization.
-// See: context/lib/networking.md §Game-logic-owned apply invariant, §Phase boundaries
+// See: context/lib/networking.md §Game-logic-owned apply invariant, §Phase boundaries,
+// §Presentation events vs. replicated state
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -2115,6 +2116,8 @@ mod tests {
             assert!(observer_registry.exists(*entity), "still flying to its end");
         }
         observer_replication.sample_into_registry(&mut observer_registry, 1.0e6, 0.0);
+        // Retired bodies leave the registry on the next sampling pass.
+        observer_replication.sample_into_registry(&mut observer_registry, 1.0e6 + 1.0, 0.0);
         assert!(observer_replication.take_projectile_flashes().is_empty());
         for (network_id, entity) in client_entities.values() {
             assert!(!observer_registry.exists(*entity));
@@ -2586,6 +2589,8 @@ mod tests {
         // With no matched cue, the body retires at its newest sample, the end
         // pose the host retained, and the contact tombstone flashes there.
         observer_replication.sample_into_registry(&mut observer_registry, 1.0e6, 0.0);
+        // Retired bodies leave the registry on the next sampling pass.
+        observer_replication.sample_into_registry(&mut observer_registry, 1.0e6 + 1.0, 0.0);
         let mut descriptor = projectile_visual_descriptor();
         descriptor
             .weapon

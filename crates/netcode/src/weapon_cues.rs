@@ -1,5 +1,7 @@
-// Frozen observer weapon cue records and the impact bursts spawned from them.
-// See: context/lib/networking.md · context/lib/audio.md · context/lib/scripting.md §12
+// Observer weapon cue records: host-tick publication, freezing, and the impact
+// bursts spawned from them.
+// See: context/lib/networking.md §Presentation events vs. replicated state ·
+// context/lib/audio.md · context/lib/scripting.md §12
 
 use glam::Vec3;
 use postretro_entities::reactions::emitter::{ContactHit, Emitter, ImpactContact};

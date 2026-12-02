@@ -773,7 +773,6 @@ impl RelayHarness {
             self.frame as f64 / 60.0,
         );
         self.render_ticks.push(presented.render_server_tick);
-        replication.hold_observer_weapon_cues(time_sync.drain_weapon_cues());
         let mut released = Vec::new();
         replication.release_observer_weapon_cues(
             &mut self.client_registry,
@@ -932,6 +931,11 @@ impl RelayHarness {
             time_sync.rtt_micros(),
             life_state_tables,
         );
+        // Cues are held on arrival, after snapshot apply, as the engine's
+        // `net_poll_and_apply` holds them; they release after sampling.
+        if self.sample_remotes {
+            replication.hold_observer_weapon_cues(time_sync.drain_weapon_cues());
+        }
         if let Some(armed) = &outcome.armed_local_pawn {
             self.client_pawn = Some(armed.entity_id);
             if tuning

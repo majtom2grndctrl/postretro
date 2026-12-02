@@ -521,7 +521,8 @@ fn allocation_test_volume(
 }
 
 // AC 16 (coop--remote-presentation-timeline): an undrawn emitter spawns no
-// particle and banks no rate backlog or burst, yet keeps its state entry; shown
+// particle and banks no rate backlog or burst, and an entry it already holds is
+// kept while hidden; shown
 // again it fires its held burst once and emits at its rate from there, at its
 // raw (unblended) Transform.
 #[test]
@@ -565,7 +566,7 @@ fn emitter_bridge_emits_nothing_for_undrawn_emitter_and_resumes_when_shown() {
         harness
             .pool
             .iter()
-            .all(|particle| particle.position.x == 4.0),
+            .all(|particle| (particle.position.x - 4.0).abs() < 1.0e-6),
         "particles spawn at the raw current Transform, not the blend"
     );
 

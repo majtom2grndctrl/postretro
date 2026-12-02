@@ -18,8 +18,9 @@ use crate::weapon::spread::sample_cone_direction as sample_shared_cone_direction
 
 use super::eval_curve;
 
-/// Per-emitter transient state held bridge-side. Insert on first-seen; remove
-/// when the emitter is despawned or loses its `BillboardEmitterComponent`.
+/// Per-emitter transient state held bridge-side. Insert when first seen drawn;
+/// kept while undrawn; remove when the emitter is despawned or loses its
+/// `BillboardEmitterComponent`.
 /// Authoritative component fields stay on the component itself — the bridge
 /// only owns simulation-derived state that the script surface should not see.
 #[derive(Debug, Clone, PartialEq)]
@@ -279,7 +280,7 @@ impl EmitterBridge {
         self.states.len()
     }
 
-    /// Walk every entity with a `BillboardEmitterComponent`, fire bursts +
+    /// Walk every drawn entity with a `BillboardEmitterComponent`, fire bursts +
     /// rate-based emission + spin animation, and spawn anonymous pool particles.
     ///
     /// `delta` advances emission; `spin_delta` is this frame's script-clock
@@ -490,7 +491,8 @@ impl EmitterBridge {
         self.purge_stale(registry);
     }
 
-    /// Standalone version of the cleanup pass used on no-op early returns.
+    /// The cleanup pass: run at the end of every update and on no-op early
+    /// returns.
     fn purge_stale(&mut self, registry: &mut EntityRegistry) {
         self.states.retain(|id, _| {
             registry

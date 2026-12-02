@@ -1328,8 +1328,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     if app.is_connected_client() {
         app.observe_client_weapon_edges(&mut client_sounds);
     }
-    // Observed impact cues burst here, once, in the frame they arrived: the
-    // cue list is rebuilt every frame in `net_poll_and_apply`. Only a connected
+    // Observed impact cues burst here, once, in the frame they present: the
+    // cue list is cleared every frame in `net_poll_and_apply` and filled by
+    // `release_observer_weapon_cues` after remote sampling. Only a connected
     // client receives cues, so other roles skip the registry borrow.
     if app.is_connected_client() {
         app.spawn_observer_impact_bursts(&mut script_ctx.registry.borrow_mut());

@@ -4,8 +4,6 @@
 // See: context/lib/networking.md §Time sync (Remote entities live on the render
 // tick) · §Join baseline budget · context/lib/testing_guide.md
 
-#![cfg(test)]
-
 use glam::Vec3;
 use postretro_entities::Transform;
 use postretro_net::harness::{RenetDatagram, participation_frame_payload};
@@ -292,10 +290,18 @@ fn hidden_entity_acks_on_apply_frame_and_flight_closes_after_one_round_trip() {
     );
 }
 
-/// Projectiles alive at once in the horde run.
-const HORDE: usize = 120;
-/// Frames the horde runs for: each projectile lives 60 frames.
-const HORDE_FRAMES: u64 = 240;
+/// The transport's per-tick byte allowance (`ConnectionConfig::available_bytes_per_tick`).
+const ALLOWANCE: usize = 60_000;
+
+/// One horde run's figures.
+struct HordeRun {
+    peak_snapshot: usize,
+    peak_slices: u64,
+    held_peak: usize,
+    early_releases: u64,
+    held_now: usize,
+    presented: usize,
+}
 
 // AC 58 / Task 10 measurement: a horde of projectiles spawned mid-session under
 // the dev lag preset (45 ms + 60 ms jitter + 5% loss each way). Every encoded
@@ -303,15 +309,14 @@ const HORDE_FRAMES: u64 = 240;
 // reports the peak beside it and the held-cue store's peak occupancy and early
 // releases against its bound. Two observer cues per projectile (fire and
 // impact) ride the reliable lane as the host sends them.
-#[test]
-#[ignore = "measurement: run with --ignored --nocapture to report the figures"]
-fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
+// The projectiles carry no projectile facts, so their impact cues take the
+// unmatched path: the held-cue figures describe unmatched cues only.
+fn horde_run(horde: usize, frames: u64) -> HordeRun {
     use super::predict_reconcile_relay_link_test_fixtures::dev_links;
     use postretro_net::wire::{
         WeaponCue, WeaponCueAnchor, WeaponCueContact, WeaponCueKind, WireShotId,
     };
 
-    const ALLOWANCE: usize = 60_000;
     let (to_server, to_client) = dev_links(0x2200);
     let mut h = RelayHarness::new(to_server, to_client);
     h.log_datagrams = true;
@@ -324,10 +329,10 @@ fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
     let mut live: Vec<(postretro_entities::EntityId, NetworkId, u32, u8)> = Vec::new();
     let mut ordinal = 0u8;
     let mut peak_snapshot = 0usize;
-    for frame in 0..HORDE_FRAMES {
+    for _ in 0..frames {
         // Keep HORDE projectiles alive: two spawn each frame, each lives 60.
         let tick = h.host_tick;
-        if live.len() < HORDE {
+        if live.len() < horde {
             for _ in 0..2 {
                 let (entity, network_id) = h.spawn_replicated_host_entity(Transform::default());
                 ordinal = ordinal.wrapping_add(1) % 16;
@@ -399,7 +404,6 @@ fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
             let (entity, ..) = live.remove(index);
             h.host_registry.despawn(entity).unwrap();
         }
-        let _ = frame;
         h.frame(&idle_command());
     }
     for _ in 0..60 {
@@ -429,13 +433,50 @@ fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
         unreachable!("the relay endpoint is a client");
     };
     let (held_now, held_peak, early_releases) = replication.held_cue_stats();
-    eprintln!(
-        "[horde 45/60/5] {HORDE} live projectiles: peak per-client snapshot {peak_snapshot} B \
-         (sliced: {peak_slices} slices) of {ALLOWANCE} B allowance; held cues peak {held_peak} of 256, early releases \
-         {early_releases}, held at end {held_now}; cues presented {}",
-        h.presented_cues.len()
+    HordeRun {
+        peak_snapshot,
+        peak_slices,
+        held_peak,
+        early_releases,
+        held_now,
+        presented: h.presented_cues.len(),
+    }
+}
+
+// AC 58: a projectile horde spawned mid-session under the dev lag preset (45 ms
+// + 60 ms jitter + 5% loss each way): no per-client snapshot exceeds the
+// transport's per-tick allowance, and the held-cue store never releases early.
+#[test]
+fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
+    let run = horde_run(40, 120);
+    assert!(
+        run.peak_snapshot <= ALLOWANCE,
+        "peak {} B",
+        run.peak_snapshot
     );
-    assert!(peak_snapshot <= ALLOWANCE);
+    assert_eq!(run.early_releases, 0);
+    assert!(run.presented > 0);
+}
+
+// AC 58 measurement: the full horde, reported beside the allowance and the
+// held-cue bound.
+#[test]
+#[ignore = "measurement: run with --ignored --nocapture to report the figures"]
+fn projectile_horde_measurement_reports_peak_snapshot_and_held_cues() {
+    const HORDE: usize = 120;
+    let run = horde_run(HORDE, 240);
+    eprintln!(
+        "[horde 45/60/5] {HORDE} live projectiles: peak per-client snapshot {} B \
+         (sliced: {} slices) of {ALLOWANCE} B allowance; held cues peak {} of 256, \
+         early releases {}, held at end {}; cues presented {}",
+        run.peak_snapshot,
+        run.peak_slices,
+        run.held_peak,
+        run.early_releases,
+        run.held_now,
+        run.presented,
+    );
+    assert!(run.peak_snapshot <= ALLOWANCE);
 }
 
 /// One end-of-life run: a host projectile flies into a wall at x = 6 and its

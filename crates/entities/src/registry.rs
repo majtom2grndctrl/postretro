@@ -930,7 +930,8 @@ pub struct EntityRegistry {
     /// Per-slot undrawn flag, set by connected-client netcode to hide a remote
     /// entity before it emerges or after its drawn end. Read only through
     /// [`PresentationSurface`]; no accessor exists outside it, so every draw
-    /// path inherits hiding by reading there. Cleared on spawn and despawn.
+    /// path inherits hiding by reading there. New slots start drawn; despawn
+    /// clears it, so a recycled slot does too.
     /// See: context/lib/entity_model.md §5.
     undrawn: Vec<bool>,
     /// Bumped on every drawn-flag change, so stateful draw bridges (lights)

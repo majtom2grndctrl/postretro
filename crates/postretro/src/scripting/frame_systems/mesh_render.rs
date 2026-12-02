@@ -81,7 +81,7 @@ pub(super) fn should_resample(distance: f32, frame_index: u64, seed: u32, force:
 /// mirrors `ParticleRenderCollector`'s ownership split.
 ///
 /// Runs in the render-frame collection sub-stage (NOT the game-logic tick): it
-/// reads the registry + the world + this frame's visible-cell set, applies the
+/// reads the registry's presentation surface + the world + this frame's visible-cell set, applies the
 /// pure `mesh_pass` cell cull, and emits per-instance draw inputs
 /// (model handle + interpolated world transform). Forward visibility, dynamic
 /// shadow eligibility, and promoted-static relevance remain distinct. Explicit

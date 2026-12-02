@@ -142,6 +142,11 @@ impl ClientReplication {
     /// window it applies on the mapping frame; a gated enemy's waits for its
     /// emergence. Returns `true` when it was queued rather than applied.
     pub(crate) fn defer_initial_enemy_state(&mut self, network_id: NetworkId, state: &str) -> bool {
+        // A late materialization (a retry after the descriptor table arrived)
+        // carries the current record's state, already queued at its own tick.
+        if self.enemy_presentation.queues.contains_key(&network_id) {
+            return true;
+        }
         let Some(first_sample_tick) = self.presentation_gate.hidden_until(network_id) else {
             return false;
         };

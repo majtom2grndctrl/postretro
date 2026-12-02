@@ -251,3 +251,39 @@ fn remote_pawn_mapped_after_window_is_hidden_until_its_first_sample() {
     client.sample_into_registry(&mut registry, 30.0, 0.0);
     assert!(draws(&registry, &client, 7));
 }
+
+// A record that mapped gated as a remote and later arms as the local pawn is
+// drawn from its arming: prediction draws it, never the gate.
+#[test]
+fn gated_entity_armed_as_local_pawn_is_drawn() {
+    let (mut registry, mut client) = past_window();
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(3, vec![entity(6, 3.0)]),
+        &mut NoPresentationBindings,
+    );
+    assert!(!draws(&registry, &client, 6));
+    let mut own = EntitySnapshot::unowned(
+        6,
+        vec![
+            ComponentPayload::Transform(WireTransform {
+                position: [3.0, 0.0, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            }),
+            super::super::tests::movement_payload(),
+        ],
+    );
+    own.owner_client_id = Some(CLIENT);
+    own.last_processed_client_tick = Some(1);
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(4, vec![own]),
+        &mut NoPresentationBindings,
+    );
+    assert!(draws(&registry, &client, 6));
+    client.sample_into_registry(&mut registry, 35.0, 0.0);
+    assert!(draws(&registry, &client, 6));
+}

@@ -1,5 +1,7 @@
-// Per-shot observer weapon cue publication, delivery, and observer impact bursts.
-// See: context/lib/networking.md §Combat authority · context/lib/audio.md §4
+// Observer weapon cues in the frame: the host's per-tick publish, the client's
+// release of due held cues, and observer impact bursts.
+// See: context/lib/networking.md §Presentation events vs. replicated state ·
+// context/lib/audio.md §4
 use crate::{App, netcode};
 
 impl App {
@@ -25,8 +27,8 @@ impl App {
                 render_server_tick,
                 &mut released,
             );
-            // Projectiles that reached their drawn contact flash there, once,
-            // on the frame their matched cue presents.
+            // Projectiles that reached their drawn end with a contact flash
+            // there, once, on that frame (matched cue or contact tombstone).
             netcode::spawn_projectile_contact_flashes(
                 &mut registry,
                 &session.scripting.script_ctx.data_registry.borrow().entities,
@@ -43,7 +45,7 @@ impl App {
             }));
     }
 
-    /// Burst this frame's received impact cues, once per contact. Only a
+    /// Burst the impact cues presenting this frame, once per contact. Only a
     /// connected client receives cues; the host and single player burst from
     /// their own simulation and HIT ingestion, so this route never doubles them.
     pub(crate) fn spawn_observer_impact_bursts(

@@ -2,30 +2,19 @@
 // and the cap reading that pitch for its grid lines, least piece and width.
 // See: context/lib/build_pipeline.md §Source-format neutrality, §Compiler pipeline
 
+use super::grid_first_tests::{hall_fixture_of_length, within_the_cap};
 use super::quake_pitch_m;
-use super::test_fixtures::{Cells, MapText};
+use super::test_fixtures::{
+    Cells, MapText, P, a_grid_line_inside, interior_cell_bounds, key, on_grid,
+};
 use crate::format::quake_map::{cell_grid_pitch_m, largest_doubling_step_at_or_under};
 use crate::map_format::MapFormat;
 use crate::partition::{Aabb, CELL_CEILING_M, resolve_cell_pitch};
-
-/// Interior cell bounds, engine space.
-fn interior_cell_bounds(cells: &Cells) -> Vec<Aabb> {
-    (0..cells.cell_tree().leaves.len())
-        .filter(|&cell| cells.is_interior_cell(cell))
-        .map(|cell| cells.cell_tree().leaves[cell].bounds.clone())
-        .collect()
-}
 
 /// Widest horizontal extent of a cell, metres.
 fn horizontal_width(bounds: &Aabb) -> f64 {
     let size = bounds.max - bounds.min;
     size.x.max(size.z)
-}
-
-/// True when `value` lies on a whole multiple of `pitch`.
-fn on_grid(value: f64, pitch: f64) -> bool {
-    let lines = value / pitch;
-    (lines - lines.round()).abs() < 1e-9
 }
 
 /// Each runtime portal's plane coordinate, asserting it stands on a vertical
@@ -46,8 +35,9 @@ fn portal_planes_along_z(cells: &Cells) -> Vec<f64> {
         .collect()
 }
 
-/// A sealed hall along Quake x of `length` units, under `pitch_m` wide and
-/// over it tall, parsed with its cell-grid pitch replaced by `pitch`.
+/// A sealed hall `length_q` × `width_q` × `height_q` Quake units inside, its
+/// length along Quake x, parsed with its cell-grid pitch replaced by `pitch`:
+/// metres, or `None` for a front end that names no pitch.
 fn hall_cells(length_q: f64, width_q: f64, height_q: f64, pitch: Option<f64>) -> Cells {
     let mut map = MapText::new();
     map.hall([length_q, width_q, height_q]);
@@ -87,7 +77,11 @@ fn a_grid_step_exactly_at_the_ceiling_is_taken() {
 fn a_grid_step_just_over_the_ceiling_gives_way_to_the_step_below() {
     let unit = CELL_CEILING_M / 1024.0 * (1.0 + 1e-9);
     let step = largest_doubling_step_at_or_under(unit, CELL_CEILING_M).expect("a step fits");
-    assert_eq!(step, unit * 512.0, "rounds down, never up");
+    let below = unit * 512.0;
+    assert!(
+        (step - below).abs() <= 1e-9 * below,
+        "rounds down, never up: {step} against {below}"
+    );
     assert!(step < CELL_CEILING_M);
 }
 
@@ -152,6 +146,30 @@ fn a_canonical_map_with_no_pitch_splits_on_whole_multiples_of_the_ceiling() {
 }
 
 #[test]
+fn a_canonical_map_whose_pitch_equals_the_ceiling_compiles_as_one_with_no_pitch() {
+    // G3: a pitch exactly at the ceiling is in range, so the partition
+    // builds the cells it builds when the front end names no pitch.
+    let ceiling_q = CELL_CEILING_M / MapFormat::IdTech2.units_to_meters();
+    let (length_q, width_q, height_q) = (5.33 * ceiling_q, 0.75 * ceiling_q, 1.5 * ceiling_q);
+    let at_ceiling = hall_cells(length_q, width_q, height_q, Some(CELL_CEILING_M));
+    assert_eq!(
+        at_ceiling.partition.pitch_m.to_bits(),
+        CELL_CEILING_M.to_bits(),
+        "the partition reads the pitch it was given"
+    );
+    assert_eq!(
+        portal_planes_along_z(&at_ceiling).len(),
+        5,
+        "a line at each whole ceiling"
+    );
+    assert_eq!(
+        key(&at_ceiling),
+        key(&hall_cells(length_q, width_q, height_q, None)),
+        "the same cells and portals as the map with no pitch"
+    );
+}
+
+#[test]
 fn a_hall_built_at_half_the_pitch_divides_at_half_the_spacing_and_cuts_off_its_end_piece() {
     // P11: four half pitches and a third of one more. At half the pitch the
     // end piece, a third of a half pitch, passes the least-piece guard's
@@ -186,6 +204,45 @@ fn a_hall_built_at_half_the_pitch_divides_at_half_the_spacing_and_cuts_off_its_e
         assert!(
             horizontal_width(bounds) <= half + 1e-6,
             "no interior cell is wider than the pitch: {bounds:?}"
+        );
+    }
+
+    // The grid-first hall fixture, lengthened the same third of a half pitch
+    // along Quake x: grid first takes half-pitch lines inside it, the end
+    // piece is still cut off, and every interior cell keeps to the cap. The
+    // grid-line reads take the hall's floor plan; its height is not read.
+    let hall_size = [4.0 * P + half_q / 3.0, 4.0 * P, 0.0];
+    let mut map_data = hall_fixture_of_length(hall_size[0]).parse();
+    map_data.cell_grid_pitch_m = Some(half);
+    let cells = Cells::of_map_data(map_data);
+    let half_line_inside =
+        |normal, distance| a_grid_line_inside(normal, distance, half, [0.0; 3], hall_size);
+    let root = &cells.full_tree().nodes[0];
+    assert!(
+        half_line_inside(root.plane_normal, root.plane_distance),
+        "the root splits on a half-pitch grid line inside the hall: {:?} {}",
+        root.plane_normal,
+        root.plane_distance
+    );
+    assert!(
+        cells.full_tree().nodes.iter().any(|node| {
+            half_line_inside(node.plane_normal, node.plane_distance)
+                && !on_grid(node.plane_distance, quake_pitch_m())
+        }),
+        "a line between the full pitch's lines: the grid is at half the spacing"
+    );
+    let interior = interior_cell_bounds(&cells);
+    assert!(
+        interior
+            .iter()
+            .any(|bounds| (bounds.max.z - bounds.min.z - end_width).abs() < 1e-3),
+        "the end piece is a cell of its own: {interior:#?}"
+    );
+    for bounds in &interior {
+        assert!(
+            within_the_cap(bounds, half),
+            "no interior cell is wider than half the pitch unless the cap's guards refuse \
+             every grid line through it: {bounds:?}"
         );
     }
 }

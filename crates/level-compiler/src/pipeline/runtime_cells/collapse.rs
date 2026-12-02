@@ -24,10 +24,12 @@ pub(crate) const COLLAPSE_SAMPLES_PER_LEAF: usize = 12;
 pub(crate) const COLLAPSE_SAMPLE_TRIES: usize = 400;
 
 /// Share of the open space's bounds, on each side of each axis, the sampler
-/// keeps clear of.
+/// keeps clear of, so a sample does not sit on the faces that bound the open
+/// space, where its leaf is decided by plane order.
 pub(crate) const COLLAPSE_SAMPLE_INSET: f64 = 0.02;
 
-/// Samples a merged leaf keeps of its two sides' union.
+/// Samples a merged leaf keeps of its two sides' union, so a leaf merged up a
+/// deep run of splits carries a bounded set rather than every descendant's.
 pub(crate) const COLLAPSE_MERGED_SAMPLES: usize = 48;
 
 /// Point pairs a split's test draws, with replacement, one point from each
@@ -190,10 +192,13 @@ pub(crate) fn collapse_recorded(
     (collapsed, record)
 }
 
+/// The kept counts cover judged splits only: a split with a kept split
+/// beneath it has a side that is not a whole tier leaf, so the pass never
+/// judges it and no verdict counts it, a door-plane split among them.
 fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usize) {
     log::info!(
         "[Compiler] Collapse: {} occluder-tier splits undone ({} folding in a side with no open \
-         space); kept {} door planes, {} wider than the pitch, {} seen in under \
+         space); of the judged splits, kept {} on door planes, {} wider than the pitch, {} seen in under \
          {COLLAPSE_MIN_SEEN_SHARE} of {COLLAPSE_PAIRS} sampled pairs; occluder-tier leaves {} -> \
          {}; {COLLAPSE_SAMPLES_PER_LEAF} samples a leaf from {COLLAPSE_SAMPLE_TRIES} tries, inset \
          {COLLAPSE_SAMPLE_INSET} ({} leaves sampled at sub-leaf centroids), \

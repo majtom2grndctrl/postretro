@@ -6,7 +6,7 @@
 use glam::{DQuat, DVec3};
 
 use super::FirstPass;
-use super::test_fixtures::{Cells, MapText, engine};
+use super::test_fixtures::{Cells, MapText, engine, interior_cell_bounds};
 use super::{classify, partition_with_occluders, quake_pitch_m};
 use crate::map_data::BrushVolume;
 use crate::map_format::MapFormat;
@@ -45,14 +45,6 @@ fn hall_between(map: &mut MapText, min: [f64; 3], max: [f64; 3]) -> &mut MapText
         .solid([x1, y0 - t, z0], [x1 + t, y1 + t, z1])
         .solid([x0, y0 - t, z0], [x1, y0, z1])
         .solid([x0, y1, z0], [x1, y1 + t, z1])
-}
-
-/// Interior cell bounds, engine space.
-fn interior_cell_bounds(cells: &Cells) -> Vec<Aabb> {
-    (0..cells.cell_tree().leaves.len())
-        .filter(|&cell| cells.is_interior_cell(cell))
-        .map(|cell| cells.cell_tree().leaves[cell].bounds.clone())
-        .collect()
 }
 
 #[test]
@@ -259,10 +251,9 @@ fn cell_size_cap_cuts_a_corridor_several_caps_long_whose_tier_leaf_also_holds_so
 #[test]
 fn cell_size_cap_lines_through_the_void_around_the_world_carry_no_runtime_portal() {
     // The slack shell around the world is exterior void. Grid first may cut
-    // it into exterior cells (occluder-tier-locality, P9; this row replaced
-    // the predecessor's "no exterior cell added", 26 cells capped and
-    // uncapped before grid first; 34 and 26 with it). Exterior cells carry no runtime portal, so
-    // nothing walks or bakes from them.
+    // it into exterior cells, so this hall has 34 capped against 26 uncapped,
+    // and the cap no longer adds none. What holds is that no runtime portal
+    // touches an exterior cell, so nothing walks or bakes from one.
     let mut map = MapText::new();
     map.hall(long_hall());
     let cells = Cells::of(&map);

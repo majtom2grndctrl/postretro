@@ -1,7 +1,7 @@
 // The occluder partition and the runtime cells it yields: classification on a
 // first-pass tree of every brush, the two-tier build, and the cell view and
 // cell-id portal set every runtime-cell reader takes.
-// See: context/plans/done/occluder-first-partition/plan.md §Approach notes
+// See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::collections::HashSet;
 
@@ -16,8 +16,8 @@ use crate::partition::occluder_classify::{
 };
 use crate::partition::occluder_cluster::OCCLUDER_COVERAGE_FRACTION;
 use crate::partition::{
-    self, Aabb, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CellSizeCap,
-    CellTree, DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M,
+    self, Aabb, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M,
+    CellSizeCap, CellTree, DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M,
     FREE_END_PROBE_FRACTIONS, FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION,
     GRID_FIRST_MIN_WIDTH_PITCHES, OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR,
     ShadowPrism, build_bsp_from_brushes, recognize_doors, shadow_prisms,
@@ -325,8 +325,8 @@ impl RuntimeCells {
         log::info!(
             "[Compiler] Runtime cells: {} occluder-tier leaves ({} holding several interior \
              pockets); {} cells ({} interior, {} solid, {} exterior); {} runtime portals; full \
-             tree {} leaves, {} portals; cell-grid pitch {pitch_m} m, least piece \
-             {CAP_MIN_PIECE_FRACTION}, open slice over {CAP_MIN_OPEN_SLICE_FRACTION}; grid first past \
+             tree {} leaves, {} portals; cell-grid pitch {pitch_m} m under the \
+             {CELL_CEILING_M} m ceiling, least piece {CAP_MIN_PIECE_FRACTION}, open slice over {CAP_MIN_OPEN_SLICE_FRACTION}; grid first past \
              {GRID_FIRST_MIN_WIDTH_PITCHES} pitches of open space, open slice over \
              {GRID_FIRST_MIN_OPEN_SLICE_FRACTION}",
             tier.leaves.len(),

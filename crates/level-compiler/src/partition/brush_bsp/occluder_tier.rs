@@ -170,12 +170,12 @@ pub(super) struct TierPlanes<'a> {
 
 /// Build a two-tier BSP tree. `roles[i]` says how brush `i`'s planes split
 /// inside the tier, and `sections` lists each occluding cluster section's
-/// members, which the occluder rank's score counts as one unit per section;
-/// a `SectionMember` brush in no listed section is not counted. With `cap`, a region whose open space is wider than the
-/// grid-first limit takes the cap's grid line first; otherwise occluder-rank
-/// planes split first, then the free end
-/// planes of each prism in `prisms` inside the regions it overlaps, then the
-/// planes of each door in `doors` inside the region holding it, then, with
+/// members, which the occluder rank's score counts as one unit per section; a
+/// `SectionMember` brush in no listed section is not counted. With `cap`, a
+/// region whose open space is wider than the grid-first limit takes the cap's
+/// grid line first; otherwise occluder-rank planes split first, then the free
+/// end planes of each prism in `prisms` inside the regions it overlaps, then
+/// the planes of each door in `doors` inside the region holding it, then, with
 /// `cap`, the cell-size cap's grid lines in any region still wider than the
 /// cap; each region none of them spans becomes an occluder-tier leaf, and
 /// every brush's planes split beneath it with `build_bsp_from_brushes`'
@@ -372,20 +372,20 @@ impl TierRecorder {
 /// wider than the grid-first limit, the cap's grid line at grid first's open
 /// share (`CellSizeCap::grid_first_splitter`): each occluder's planes then
 /// split only the blocks it touches, so an occluder in a large open space
-/// bounds cells only near itself. Otherwise, among the occluder-rank planes of the
-/// candidates (occluders' planes, and section members' flagged planes)
+/// bounds cells only near itself. Otherwise, among the occluder-rank planes of
+/// the candidates (occluders' planes, and section members' flagged planes)
 /// scored by the full tree's `SPLIT_PENALTY` and `IMBALANCE_PENALTY` terms
 /// over the occluder candidates and the occluding sections with a member
 /// among them, one unit each (`SectionUnits`), so a wall built from many
 /// brushes weighs what it weighs built from one; exempt brushes are never
-/// counted there, so they leave a room's cells as without them. Failing those, among the free end planes of
-/// the shadow prisms the region overlaps, scored over every candidate;
-/// failing those, among the planes of the doors the region holds, broad-face
-/// planes before edge planes, scored over every candidate. Each of those ranks takes a credit
-/// for the plane's slice through the region. Failing all three, the cap's
-/// grid line, chosen by its own rule and never scored, since the slice
-/// credit would fight its nearest-the-middle choice. `None` makes the region
-/// an occluder-tier leaf.
+/// counted there, so they leave a room's cells as without them. Failing
+/// those, among the free end planes of the shadow prisms the region overlaps,
+/// scored over every candidate; failing those, among the planes of the doors
+/// the region holds, broad-face planes before edge planes, scored over every
+/// candidate. Each of those ranks takes a credit for the plane's slice through
+/// the region. Failing all three, the cap's grid line, chosen by its own rule
+/// and never scored, since the slice credit would fight its
+/// nearest-the-middle choice. `None` makes the region an occluder-tier leaf.
 ///
 /// Grid first ranks ahead of everything because ranking every occluder plane
 /// first lets each one cross a whole hall before the cap cuts each slab: in
@@ -404,9 +404,9 @@ impl TierRecorder {
 /// Door planes rank after occluder and prism planes, so a door splits only
 /// what would otherwise be the occluder-tier leaf holding its doorway, and
 /// adds no boundary to any region it does not reach. Below the grid-first
-/// limit, cap lines rank last, so they split only what would otherwise be an occluder-tier leaf,
-/// and a cap line through a doorway cuts the door's portals into pieces the
-/// closed door still covers.
+/// limit, cap lines rank last, so they split only what would otherwise be an
+/// occluder-tier leaf, and a cap line through a doorway cuts the door's
+/// portals into pieces the closed door still covers.
 fn select_occluder_splitter(
     brushes: &[BrushVolume],
     candidates: &[usize],

@@ -1,7 +1,7 @@
 // Collapse rows: after the exterior flood, a tier split between two whole
 // tier leaves whose open spaces see each other is undone, never a door plane
-// and never past the pitch, with the same cells under any brush or side
-// order.
+// and never into a cell wider than the pitch that was not already one, with
+// the same cells under any brush or side order.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::collections::{BTreeSet, HashMap};
@@ -13,13 +13,10 @@ use super::collapse::{
     sees_enough, tier_leaf_samples,
 };
 use super::grid_first_tests::{hall_fixture, within_the_cap};
-use super::test_fixtures::{Cells, MapText, engine, walk_blocked};
+use super::test_fixtures::{Cells, MapText, P, engine, key, walk_blocked};
 use super::{RuntimeCells, doors, quake_pitch_m};
 use crate::partition::brush_bsp::planes_equivalent;
 use crate::partition::{Aabb, BspChild, BspTree, OccluderTier, find_leaf_for_point};
-
-/// One pitch in Quake units: 1024.
-const P: f64 = 1024.0;
 
 const EAST: [f64; 3] = [1.0, 0.0, 0.0];
 
@@ -52,21 +49,6 @@ fn record_of(cells: &Cells) -> CollapseRecord {
         cells.partition.pitch_m,
     )
     .1
-}
-
-/// Interior cells, runtime portals, and a digest of the encoded cells,
-/// portals and locator: what a row compares across builds of one map.
-fn key(cells: &Cells) -> (usize, usize, String) {
-    let (cells_section, portals, locator) = cells.sections();
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(&cells_section.to_bytes());
-    hasher.update(&portals.to_bytes());
-    hasher.update(&locator.to_bytes());
-    (
-        cells.runtime.cells.interior_cell_count(),
-        cells.runtime.portals.len(),
-        hasher.finalize().to_hex()[..16].to_owned(),
-    )
 }
 
 fn round(v: DVec3) -> String {
@@ -487,12 +469,12 @@ fn collapse_leaves_no_cell_wider_than_the_pitch_unless_it_was() {
 fn collapse_undoes_a_split_inside_one_grid_square_and_keeps_one_spanning_just_over_a_pitch() {
     // C5, P3: the prism split's two sides' open space together runs from
     // the hall's west face to its east face. At exactly one pitch, grid line
-    // to grid line, it is undone; 0.1 u (2.54 mm) wider, past the bound's
-    // millimetre, it is kept.
+    // to grid line, it is undone; 0.04 u (1.016 mm) wider, just past the
+    // bound's millimetre (0.03937 u), it is kept.
     let square = Cells::of(&attached_wall(P));
     assert_eq!(square.cell_at(BEHIND_WEST), square.cell_at(BEHIND_EAST));
 
-    let wider = Cells::of(&attached_wall(P + 0.1));
+    let wider = Cells::of(&attached_wall(P + 0.04));
     let before = before_pass(&wider);
     assert_ne!(
         cell_in(&before, BEHIND_WEST),
@@ -796,18 +778,43 @@ fn collapse_gives_the_same_cells_with_a_brush_added_elsewhere_reordered_or_compi
         "room 2's cells and portals are unchanged by the pillar"
     );
 
-    // Brushes, and every brush's sides, reversed.
-    let mut map_data = two_rooms(true).parse();
-    map_data.brush_volumes.reverse();
-    for brush in &mut map_data.brush_volumes {
-        brush.planes.reverse();
-        brush.sides.reverse();
+    // Brushes reversed, and separately every brush's sides reversed, so a
+    // dependence on either order shows on its own. Ids may renumber, so the
+    // rows compare counts and geometry rather than digests.
+    let counts = |cells: &Cells| {
+        (
+            cells.runtime.cells.interior_cell_count(),
+            cells.runtime.portals.len(),
+        )
+    };
+    let brushes_reversed = {
+        let mut map_data = two_rooms(true).parse();
+        map_data.brush_volumes.reverse();
+        Cells::of_map_data(map_data)
+    };
+    let sides_reversed = {
+        let mut map_data = two_rooms(true).parse();
+        for brush in &mut map_data.brush_volumes {
+            brush.planes.reverse();
+            brush.sides.reverse();
+        }
+        Cells::of_map_data(map_data)
+    };
+    for (order, reordered) in [
+        ("brushes reversed", &brushes_reversed),
+        ("sides reversed", &sides_reversed),
+    ] {
+        assert_eq!(
+            counts(reordered),
+            counts(&with),
+            "{order}: the same interior cell and portal counts"
+        );
+        assert_eq!(
+            shape(reordered),
+            shape(&with),
+            "{order}: the same cells and portals"
+        );
     }
-    assert_eq!(
-        shape(&Cells::of_map_data(map_data)),
-        shape(&with),
-        "reversed brushes and sides give the same cells and portals"
-    );
 
     // Compiled twice.
     assert_eq!(key(&Cells::of(&two_rooms(true))), key(&with));

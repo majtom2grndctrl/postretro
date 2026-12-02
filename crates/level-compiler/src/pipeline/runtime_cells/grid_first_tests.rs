@@ -4,47 +4,20 @@
 // the rank order.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
-use glam::DVec3;
-
-use super::test_fixtures::{Cells, MapText, engine};
+use super::test_fixtures::{
+    Cells, MapText, P, a_grid_line_inside, engine, interior_cell_bounds, key, on_a_grid_line,
+};
 use super::{FirstPass, classify, quake_pitch_m};
 use crate::map_data::BrushVolume;
 use crate::partition::occluder_classify::OccluderVerdict;
 use crate::partition::region_polytope::RegionPolytope;
 use crate::partition::{Aabb, CellSizeCap};
 
-/// One pitch in Quake units: 1024.
-const P: f64 = 1024.0;
-
 /// Hall height, Quake units: 640, about 16 m.
 const HALL_HEIGHT_Q: f64 = 640.0;
 
 /// A free-standing wall's top, Quake units: 384, about 9.75 m.
 const WALL_TOP_Q: f64 = 384.0;
-
-/// Interior cells, runtime portals, and a digest of the encoded cells,
-/// portals and locator: what a row compares across builds.
-fn key(cells: &Cells) -> (usize, usize, String) {
-    let (cells_section, portals, locator) = cells.sections();
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(&cells_section.to_bytes());
-    hasher.update(&portals.to_bytes());
-    hasher.update(&locator.to_bytes());
-    let digest = hasher.finalize().to_hex()[..16].to_owned();
-    (
-        cells.runtime.cells.interior_cell_count(),
-        cells.runtime.portals.len(),
-        digest,
-    )
-}
-
-/// Interior cell bounds, engine space.
-fn interior_cell_bounds(cells: &Cells) -> Vec<Aabb> {
-    (0..cells.cell_tree().leaves.len())
-        .filter(|&cell| cells.is_interior_cell(cell))
-        .map(|cell| cells.cell_tree().leaves[cell].bounds.clone())
-        .collect()
-}
 
 /// A free-standing wall along Quake x, `x0..x1` at y `y`, 32 units thick and
 /// `WALL_TOP_Q` tall: 800 units is 20.3 m, past the occluder rule's 20 m.
@@ -58,8 +31,14 @@ fn wall_along_x(map: &mut MapText, x0: f64, x1: f64, y: f64) {
 /// grid square; the block diagonally across holds nothing, and the wall's
 /// shadow, which runs along y within the wall's x span, never reaches it.
 pub(super) fn hall_fixture() -> MapText {
+    hall_fixture_of_length(4.0 * P)
+}
+
+/// The hall fixture with its length along Quake x set to `length_q`; the
+/// wall and the other three inner faces stay where they are.
+pub(super) fn hall_fixture_of_length(length_q: f64) -> MapText {
     let mut map = MapText::new();
-    map.hall([4.0 * P, 4.0 * P, HALL_HEIGHT_Q]);
+    map.hall([length_q, 4.0 * P, HALL_HEIGHT_Q]);
     wall_along_x(&mut map, 112.0, 912.0, 1488.0);
     map
 }
@@ -140,7 +119,7 @@ pub(super) fn within_the_cap(bounds: &Aabb, pitch: f64) -> bool {
 
 #[test]
 fn no_runtime_portal_touches_an_exterior_cell_when_grid_first_cuts_the_void() {
-    // P9: grid lines may cut the slack around the world into exterior cells,
+    // Grid lines may cut the slack around the world into exterior cells,
     // which carry no runtime portal.
     let cells = Cells::of(&hall_fixture());
     let exterior = &cells.runtime.cells.exterior_cells;
@@ -155,12 +134,12 @@ fn no_runtime_portal_touches_an_exterior_cell_when_grid_first_cuts_the_void() {
     assert_eq!(
         exterior.len(),
         HALL_FIXTURE_EXTERIOR_CELLS,
-        "exterior cells as recorded in the plan of record"
+        "exterior cells as recorded with grid first"
     );
 }
 
-/// The hall fixture's exterior cells with grid first; 26 before it, as the
-/// plan of record lists.
+/// The hall fixture's exterior cells with grid first, recorded from this
+/// row's own build; the build before grid first gave 26.
 const HALL_FIXTURE_EXTERIOR_CELLS: usize = 39;
 
 /// A sealed hall `width_q` square inside, under the hall height, holding the
@@ -183,21 +162,34 @@ fn a_hall_exactly_three_pitches_wide_inside_takes_no_grid_first_line() {
 
 #[test]
 fn a_hall_a_hair_over_three_pitches_wide_inside_takes_a_grid_first_line() {
-    // 0.1 unit is 2.54 mm: more than the millimetre the width test allows.
-    let map = square_hall_with_wall(3.0 * P + 0.1);
-    let cells = Cells::of(&map);
-    assert_ne!(
-        key(&cells),
-        pre_change(THREE_PITCHES_AND_A_HAIR),
-        "its cells differ from its own pre-change build's"
-    );
-    let root = &cells.full_tree().nodes[0];
-    assert!(
-        on_a_grid_line(root.plane_normal, root.plane_distance, quake_pitch_m()),
-        "the root splits on a grid line: {:?} {}",
-        root.plane_normal,
-        root.plane_distance
-    );
+    // The width test allows a millimetre, 0.03937 unit at 0.0254 m a unit.
+    // 0.04 unit, 1.016 mm, is the hair just past it; 0.1 unit, 2.54 mm, is
+    // the hair whose pre-change build was recorded, so it alone checks the
+    // cells against that build.
+    for (hair_q, recorded) in [(0.04, None), (0.1, Some(THREE_PITCHES_AND_A_HAIR))] {
+        let width_q = 3.0 * P + hair_q;
+        let cells = Cells::of(&square_hall_with_wall(width_q));
+        let root = &cells.full_tree().nodes[0];
+        assert!(
+            a_grid_line_inside(
+                root.plane_normal,
+                root.plane_distance,
+                quake_pitch_m(),
+                [0.0; 3],
+                [width_q, width_q, HALL_HEIGHT_Q],
+            ),
+            "{hair_q} unit over: the root splits on a grid line inside the hall: {:?} {}",
+            root.plane_normal,
+            root.plane_distance
+        );
+        if let Some(recorded) = recorded {
+            assert_ne!(
+                key(&cells),
+                pre_change(recorded),
+                "its cells differ from its own pre-change build's"
+            );
+        }
+    }
 }
 
 #[test]
@@ -332,13 +324,41 @@ fn grid_first_reads_its_width_limit_in_the_resolved_pitch() {
         !acts(2.0 * P, quake_pitch_m()),
         "two full pitches: it does not"
     );
+
+    // The hall fixture, eight half pitches square inside, built at half the
+    // pitch: grid first takes the root's line on that pitch's grid.
+    let mut map_data = hall_fixture().parse();
+    map_data.cell_grid_pitch_m = Some(half);
+    let cells = Cells::of_map_data(map_data);
+    let root = &cells.full_tree().nodes[0];
+    assert!(
+        a_grid_line_inside(
+            root.plane_normal,
+            root.plane_distance,
+            half,
+            [0.0; 3],
+            [4.0 * P, 4.0 * P, HALL_HEIGHT_Q],
+        ),
+        "the root splits on a half-pitch grid line inside the hall: {:?} {}",
+        root.plane_normal,
+        root.plane_distance
+    );
 }
 
 // ---- pre-change figures ----
 
-/// A fixture's interior cells, runtime portals and partition digest on the
-/// build without grid first (phase 1, 7d189758b, unless noted), recorded in the plan of
-/// record's Evidence.
+/// A fixture's `key` on the build without grid first: interior cells,
+/// runtime portals, and the first 16 hex digits of the blake3 digest over its
+/// encoded Cells, Portals and CellLocator sections. Unless noted, that build
+/// is the cell-grid pitch change alone, before section counting.
+///
+/// Recorded by switching grid first off in a scratch copy of that build (the
+/// grid-first splitter returning no line), running each fixture through
+/// `Cells::of`, and printing `key`. To re-record, do the same: switch grid
+/// first off, print `key` for the fixture, and paste the three values. Never
+/// record with grid first on; these figures are what grid first is compared
+/// against. A change to how the sections encode moves every digest and
+/// re-records them all.
 struct PreChange(usize, usize, &'static str);
 
 fn pre_change(PreChange(cells, portals, digest): PreChange) -> (usize, usize, String) {
@@ -353,11 +373,3 @@ const ROOM_SCALE: PreChange = PreChange(28, 63, "9f3c330e17fa7f9c");
 /// it; recorded on the section-counting build with grid first switched off
 /// (4, 3, "e70cf1b6565a4f24" before section counting).
 const CLOSED_SLICES: PreChange = PreChange(4, 3, "70adc8fe6b0aa4b0");
-
-/// True when the plane is a vertical world-grid plane on a whole multiple of
-/// `pitch`.
-fn on_a_grid_line(normal: DVec3, distance: f64, pitch: f64) -> bool {
-    let axis_aligned = (normal.x.abs() == 1.0 || normal.z.abs() == 1.0) && normal.y == 0.0;
-    let lines = distance / pitch;
-    axis_aligned && (lines - lines.round()).abs() < 1e-9
-}

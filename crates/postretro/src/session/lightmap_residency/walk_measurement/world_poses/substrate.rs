@@ -73,8 +73,9 @@ pub(super) fn segment_clear(world: &LevelWorld, a: Vec3, b: Vec3) -> bool {
 }
 
 /// Line of sight between every pair of placed positions, row-major `n × n`,
-/// spread over the machine's cores.
-fn line_of_sight(world: &LevelWorld, eyes: &[Vec3], at: &[Option<usize>]) -> Vec<bool> {
+/// spread over the machine's cores. Named apart from the combat line-of-sight
+/// query, whose call sites an xtask source scan confines to host hit validation.
+fn clear_pairs(world: &LevelWorld, eyes: &[Vec3], at: &[Option<usize>]) -> Vec<bool> {
     let n = eyes.len();
     let workers = std::thread::available_parallelism()
         .map_or(1, |w| w.get())
@@ -257,7 +258,7 @@ pub(super) fn read(
         .iter()
         .map(|&eye| Some(world.locate_cell(eye)).filter(|&cell| is_interior(world, cell)))
         .collect();
-    let los = line_of_sight(world, &eyes, &at);
+    let los = clear_pairs(world, &eyes, &at);
     let graded: Option<HashSet<(usize, usize)>> = world.cell_visibility.as_ref().map(|vis| {
         vis.coupled_pairs()
             .map(|p| (p.cell_a.min(p.cell_b), p.cell_a.max(p.cell_b)))
@@ -398,7 +399,7 @@ impl SubstrateVerdict {
             return;
         }
         match self.shares {
-            None => println!("no id-51 set: does not apply"),
+            None => println!("this record has no line-of-sight pairs: guard skipped"),
             Some((before, this)) => println!(
                 "share outside lead 0: {}{:.4}%",
                 before.map_or(String::new(), |b| format!("before {:.4}%, now ", b * 100.0)),

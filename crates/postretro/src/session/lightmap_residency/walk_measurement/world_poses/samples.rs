@@ -1,6 +1,6 @@
 //! Fixed surface samples for drawn surface: the study harness's sample file,
 //! imported and bucketed by this build's cells.
-//! See: context/plans/in-progress/occluder-tier-locality/plan.md (Task 2)
+//! See: context/plans/done/occluder-first-partition/measurement/world-poses/README.md
 
 use glam::Vec3;
 use postretro_level_loader::LevelWorld;

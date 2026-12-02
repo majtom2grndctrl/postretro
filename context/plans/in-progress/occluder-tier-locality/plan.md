@@ -76,7 +76,7 @@ One predecessor assertion fails under the fold rule. In `no_runtime_portal_leads
 - The row's other checks pass on the shipped cells (a probe was run and then reverted): the slot point is a solid cell, no portal touches solid or exterior, the view classifies like the full tree, and every portal joins interior cells.
 - The failing line is a fixture premise ("an occluder-tier region wholly filled"), not the guard the predecessor's Acceptance row states. The fold dissolves that region by design.
 
-**Owner ruling (2026-12-02): option 1.** The row protects what ships: the walk never enters solid, and no portal joins interior to exterior. R3's case, an occluder-tier region wholly filled, arises in the partition. So the premise is read on the pre-pass tier and its pre-pass cells, and the guards on the shipped cells. The assertion text is unchanged.
+**Resolved (2026-12-02): option 1, by the executor under the owner's delegation ("if a clear path emerges, proceed").** The row protects what ships: the walk never enters solid, and no portal joins interior to exterior. R3's case, an occluder-tier region wholly filled, arises in the partition. So the premise is read on the pre-pass tier and its pre-pass cells, and the guards on the shipped cells. The assertion text is unchanged.
 
 Options were:
 1. **(Recommended)** Check the premise on the partition before the pass, where the slot is still its own tier leaf with its pre-pass cells. The guards keep running on the shipped, collapsed cells. The assertion text is unchanged, and W1's list records the switch.
@@ -467,7 +467,7 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
 ### Task 7: phase 4, collapse (2026-12-02, in progress)
 
 - **Code.** `pipeline/runtime_cells/collapse.rs`, wired after `full_exterior_flood` and in `of_partition`, which returns the collapsed tier. The collapse log line sits beside the runtime-cells line.
-- **Rows.** C1–C12 pass (13 tests in `collapse_tests.rs`). The predecessor suite: 379 pass. The R3/R22 premise reads the pre-pass tier (owner ruling, *Block, phase 4*). No count or byte pin was re-recorded. The goldens pass unchanged, and the hinted PRL's bytes do not move.
+- **Rows.** C1–C12 pass (13 tests in `collapse_tests.rs`). The predecessor suite: 379 pass. The R3/R22 premise reads the pre-pass tier (owner-delegated, *Block, phase 4*). No count or byte pin was re-recorded. The goldens pass unchanged, and the hinted PRL's bytes do not move.
 - **W1 collapsed-tier reads:** `pocket_tests.rs` (`one_cell_per_tier_leaf`, `pockets_a_solid_parts_in_one_tier_leaf_are_separate_cells_with_no_portal_between`, the crack row), and in `tests.rs` `cell_tree_groups_each_interior_pocket_of_a_tier_leaf_into_one_cell`, the R3/R22 row and `merge_one_tier_subtree`.
 - **Pre-pass figures:**
   - **C1**, attached-wall hall: interior/solid/portals 6/11/9 → 3/11/3; tier leaves 43 → 8. The points behind the wall are parted before the pass.

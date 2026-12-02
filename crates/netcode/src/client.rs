@@ -2614,10 +2614,10 @@ impl ClientReplication {
     /// not re-blend an already-resolved pose — see
     /// `EntityRegistry::set_presentation_transform`). An entity with no buffered
     /// samples yet is left at its last-applied pose. A gated entity draws nothing
-    /// until the render tick reaches its first sample, a remote projectile clamps
-    /// at and retires on its drawn end, and host enemy states and removals apply
-    /// when the render tick reaches them. Returns presentation stats for
-    /// diagnostics and adaptive delay feedback.
+    /// until the render tick reaches its first sample and its pose there is not a
+    /// starvation hold, a remote projectile clamps at and retires on its drawn end,
+    /// and host enemy states and removals apply when the render tick reaches them.
+    /// Returns presentation stats for diagnostics and adaptive delay feedback.
     pub(crate) fn sample_into_registry(
         &mut self,
         registry: &mut EntityRegistry,
@@ -2658,11 +2658,21 @@ impl ClientReplication {
             {
                 continue;
             }
+            let starved = || {
+                self.interp
+                    .starved_at(network_id, render_server_tick, self.acked_server_tick)
+            };
             match self
                 .presentation_gate
-                .verdict(network_id, render_server_tick)
+                .verdict(network_id, render_server_tick, starved)
             {
                 GateVerdict::Hidden => continue,
+                GateVerdict::Deferred => {
+                    log::trace!(
+                        "[Net] remote {network_id:?} emergence deferred (interp buffer starved)"
+                    );
+                    continue;
+                }
                 GateVerdict::Emerge => {
                     let _ = registry.set_drawn(entity_id, true);
                 }

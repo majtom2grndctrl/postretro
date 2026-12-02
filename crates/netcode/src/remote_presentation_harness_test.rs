@@ -262,6 +262,84 @@ fn dropped_first_baseline_emerges_from_resend_without_second_stall() {
     assert_hidden_then_continuous(&run);
 }
 
+/// A plasma bolt's flight: 40 m/s at 60 Hz.
+const PLASMA_STEP_PER_TICK: f32 = 40.0 / 60.0;
+
+/// A host projectile fired on a tick of `fire_parity`, held at its launch point
+/// on its fire tick and then flying, with the three snapshots after its first
+/// record lost, so the render tick reaches its first sample while that sample
+/// is all it has. Returns its drawn x per frame, `None` while undrawn.
+fn starved_emergence_run(fire_parity: u32) -> Vec<Option<f32>> {
+    let mut h = RelayHarness::new(fixed_delay_link(0x2400), fixed_delay_link(0x2401));
+    h.sample_remotes = true;
+    h.join();
+    for _ in 0..120 {
+        h.frame(&idle_command());
+    }
+    if h.host_tick % 2 != fire_parity {
+        h.frame(&idle_command());
+    }
+    let fire_tick = h.host_tick;
+    let (entity, network_id) = h.spawn_replicated_host_entity(Transform::default());
+    h.post_movement = Some(Box::new(move |registry, _pawn, tick| {
+        let transform = Transform {
+            position: Vec3::X * (PLASMA_STEP_PER_TICK * tick.wrapping_sub(fire_tick) as f32),
+            ..Transform::default()
+        };
+        registry.set_component(entity, transform).unwrap();
+    }));
+    let mut records_sent = 0usize;
+    h.down_drop = Some(Box::new(move |datagram| {
+        let carries = snapshots(datagram).iter().any(|snapshot| {
+            snapshot
+                .records
+                .iter()
+                .any(|record| record.network_id == network_id.0)
+        });
+        if !carries {
+            return false;
+        }
+        records_sent += 1;
+        (2..=4).contains(&records_sent)
+    }));
+    (0..60)
+        .map(|_| {
+            h.frame(&idle_command());
+            client_view(&h, network_id).1
+        })
+        .collect()
+}
+
+// AC 18 (owner ruling): snapshots lost right after a projectile's first record
+// leave the render tick at its one sample. It stays hidden rather than emerging
+// into a hold, then moves on every frame from its emergence, never repeating
+// its previous drawn position and never jumping.
+#[test]
+fn starved_first_sample_never_emerges_into_a_hold() {
+    for fire_parity in [0, 1] {
+        let drawn = starved_emergence_run(fire_parity);
+        let emerged_at = drawn
+            .iter()
+            .position(Option::is_some)
+            .expect("the projectile emerged");
+        let flight: Vec<f32> = drawn[emerged_at..]
+            .iter()
+            .map(|x| x.expect("drawn on every frame from its emergence"))
+            .collect();
+        let steps: Vec<f32> = flight.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        let mut sorted = steps.clone();
+        sorted.sort_by(f32::total_cmp);
+        let median = sorted[sorted.len() / 2];
+        for (frame, step) in steps.iter().enumerate() {
+            assert!(
+                *step > 1.0e-4 && *step <= 2.0 * median,
+                "parity {fire_parity}: step {frame} after emergence is {step} against \
+                 median {median}: {flight:?}"
+            );
+        }
+    }
+}
+
 // The hidden projectile is acked on its apply frame, so the host's flight closes
 // one round trip after the first send, not one interpolation delay later.
 #[test]

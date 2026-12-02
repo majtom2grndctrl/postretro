@@ -1,7 +1,7 @@
 # occluder-tier-locality — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 4cc6d6ac8
 branch: `occluder-tier-locality`
 

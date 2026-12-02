@@ -396,6 +396,7 @@ fn run_after_parsing(
     }
 
     let mut vis_result = visibility::encode_vis(&runtime.cells.tree, &runtime.cells.exterior_cells);
+    runtime.log_digest(&vis_result.leaves_section)?;
     stage_units::whole_stage(reporter.as_ref(), StageId::Visibility, UnitKind::Fresh);
     finish_stage(
         &mut timings,

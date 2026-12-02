@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 
 use anyhow::Result;
+use postretro_level_format::bsp::BspLeavesSection;
 
 use crate::map_data::{BrushVolume, MapKinematicMover};
 use crate::partition::occluder_classify::{
@@ -20,6 +21,7 @@ use crate::partition::{
     SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, build_bsp_from_brushes, recognize_doors,
     shadow_prisms,
 };
+use crate::pack;
 use crate::portals::{self, Portal};
 use crate::visibility;
 
@@ -265,7 +267,30 @@ impl RuntimeCells {
         );
         Self { cells, portals }
     }
+
+    /// At debug on [`PARTITION_DIGEST_TARGET`], one blake3 digest of the
+    /// encoded cell leaves, runtime portals and cell locator, so two compiler
+    /// builds can show a change moved no cell without running a bake. Encodes
+    /// nothing unless that target is enabled.
+    pub(crate) fn log_digest(&self, leaves: &BspLeavesSection) -> Result<()> {
+        if !log::log_enabled!(target: PARTITION_DIGEST_TARGET, log::Level::Debug) {
+            return Ok(());
+        }
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&leaves.to_bytes());
+        hasher.update(&pack::encode_portals(&self.portals)?.to_bytes());
+        hasher.update(&pack::encode_cell_locator(&self.cells.tree)?.to_bytes());
+        log::debug!(
+            target: PARTITION_DIGEST_TARGET,
+            "[Compiler] Partition digest: {}",
+            hasher.finalize().to_hex()
+        );
+        Ok(())
+    }
 }
+
+/// Log target of [`RuntimeCells::log_digest`]: `RUST_LOG=info,partition_digest=debug`.
+pub(crate) const PARTITION_DIGEST_TARGET: &str = "partition_digest";
 
 /// The full tree's exterior leaves, flooded over its own portals, and their
 /// portal count for the runtime-cells log; the portals feed only the flood.

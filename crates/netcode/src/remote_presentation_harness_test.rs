@@ -1,0 +1,294 @@
+// Presentation from spawn over the relay: a host projectile spawned mid-session,
+// observed through the production render clock on a fixed ~90 ms round trip with
+// acknowledgements riding the link.
+// See: context/lib/networking.md §Time sync (Remote entities live on the render
+// tick) · §Join baseline budget · context/lib/testing_guide.md
+
+#![cfg(test)]
+
+use glam::Vec3;
+use postretro_entities::Transform;
+use postretro_net::harness::{RenetDatagram, participation_frame_payload};
+use postretro_net::transport::Channel;
+use postretro_net::wire::{
+    self, ClientMessage, NetworkId, RECORD_KIND_DELTA, RECORD_KIND_FULL_BASELINE,
+    RawSnapshotMessage,
+};
+
+use super::endpoint::NetEndpoint;
+use super::predict_reconcile_harness_test_fixtures::idle_command;
+use super::predict_reconcile_relay_link_test_fixtures::{LoggedDatagram, fixed_delay_link};
+use super::predict_reconcile_relay_test_fixtures::RelayHarness;
+
+/// Projectile speed in metres per host tick.
+const SPEED_PER_TICK: f32 = 0.5;
+/// Frames the run follows the projectile for.
+const RUN_FRAMES: u64 = 90;
+
+fn snapshots(datagram: &LoggedDatagram) -> Vec<RawSnapshotMessage> {
+    match &datagram.contents {
+        Some(RenetDatagram::Unreliable { messages, .. })
+            if datagram.channel == Some(Channel::Snapshot) =>
+        {
+            messages
+                .iter()
+                .filter_map(|message| participation_frame_payload(message))
+                .filter_map(|payload| wire::decode::<RawSnapshotMessage>(&payload).ok())
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn carries_full_baseline(datagram: &LoggedDatagram, network_id: NetworkId) -> bool {
+    snapshots(datagram).iter().any(|snapshot| {
+        snapshot.records.iter().any(|record| {
+            record.network_id == network_id.0 && record.record_kind == RECORD_KIND_FULL_BASELINE
+        })
+    })
+}
+
+/// One client frame's view of the projectile.
+#[derive(Debug, Clone, Copy)]
+struct Observed {
+    frame: u64,
+    render_tick: Option<f64>,
+    mapped: bool,
+    /// The drawn pose's x, `None` while undrawn.
+    drawn_x: Option<f32>,
+}
+
+struct Run {
+    frames: Vec<Observed>,
+    /// The first sample the client received: its server tick and x.
+    first_sample: (u32, f32),
+    /// Frame whose poll flushed the client's first ack of the projectile.
+    ack_flush_frame: u64,
+    /// Frames between the first FullBaseline's flush and the first Delta's.
+    baseline_to_first_delta_frames: u64,
+}
+
+fn client_view(h: &RelayHarness, network_id: NetworkId) -> (bool, Option<f32>) {
+    let NetEndpoint::Client { replication, .. } = &h.endpoint else {
+        unreachable!("the relay endpoint is a client");
+    };
+    match replication.entity_for_network_id(network_id) {
+        Some(id) => (
+            true,
+            h.client_registry
+                .presentation()
+                .get_component::<Transform>(id)
+                .ok()
+                .map(|transform| transform.position.x),
+        ),
+        None => (false, None),
+    }
+}
+
+/// Spawn a constant-velocity host projectile once the client predicts and its
+/// opening window has closed, and observe it every frame. With
+/// `drop_first_baseline`, the snapshot datagram carrying its first FullBaseline
+/// is lost once.
+fn projectile_run(drop_first_baseline: bool) -> Run {
+    let mut h = RelayHarness::new(fixed_delay_link(0x2100), fixed_delay_link(0x2101));
+    h.log_datagrams = true;
+    h.sample_remotes = true;
+    h.join();
+    for _ in 0..60 {
+        h.frame(&idle_command());
+    }
+    // Spawn on an odd tick so the tick that moves it first is a snapshot tick.
+    if h.host_tick % 2 == 0 {
+        h.frame(&idle_command());
+    }
+    let spawn_tick = h.host_tick;
+    let (entity, network_id) = h.spawn_replicated_host_entity(Transform::default());
+    h.post_movement = Some(Box::new(move |registry, _pawn, tick| {
+        let transform = Transform {
+            position: Vec3::X * (SPEED_PER_TICK * tick.wrapping_sub(spawn_tick) as f32),
+            ..Transform::default()
+        };
+        registry.set_component(entity, transform).unwrap();
+    }));
+    if drop_first_baseline {
+        let mut dropped = false;
+        h.down_drop = Some(Box::new(move |datagram| {
+            if !dropped && carries_full_baseline(datagram, network_id) {
+                dropped = true;
+                return true;
+            }
+            false
+        }));
+    }
+    let log_start = h.down_log.len();
+    let up_start = h.up_log.len();
+    let mut frames = Vec::new();
+    for _ in 0..RUN_FRAMES {
+        h.frame(&idle_command());
+        let (mapped, drawn_x) = client_view(&h, network_id);
+        frames.push(Observed {
+            frame: h.frame,
+            render_tick: *h.render_ticks.last().unwrap(),
+            mapped,
+            drawn_x,
+        });
+    }
+
+    // The first snapshot that reached the client with a record for it.
+    let mut first_sample = None;
+    let mut first_baseline_frame = None;
+    let mut first_delta_frame = None;
+    for datagram in &h.down_log[log_start..] {
+        for snapshot in snapshots(datagram) {
+            let Some(record) = snapshot
+                .records
+                .iter()
+                .find(|record| record.network_id == network_id.0)
+            else {
+                continue;
+            };
+            if record.record_kind == RECORD_KIND_FULL_BASELINE {
+                first_baseline_frame.get_or_insert(datagram.frame);
+            }
+            if record.record_kind == RECORD_KIND_DELTA {
+                first_delta_frame.get_or_insert(datagram.frame);
+            }
+            let arrived = datagram.index.is_some_and(|index| {
+                h.to_client
+                    .channel_datagram(Channel::Snapshot, index)
+                    .and_then(|fate| fate.arrives_at)
+                    .is_some()
+            });
+            if arrived && first_sample.is_none() {
+                let x = record
+                    .components
+                    .iter()
+                    .find_map(|component| component.transform)
+                    .expect("a Transform")
+                    .position[0];
+                first_sample = Some((snapshot.server_tick, x));
+            }
+        }
+    }
+    let ack_flush_frame = h.up_log[up_start..]
+        .iter()
+        .find(|datagram| {
+            datagram.channel == Some(Channel::Input)
+                && datagram.index.is_some_and(|index| {
+                    h.uplink_input(index).iter().any(|message| {
+                        matches!(message, ClientMessage::Ack(ack)
+                            if ack.entity_baselines.iter().any(|&(id, _)| id == network_id.0))
+                    })
+                })
+        })
+        .expect("the client acked the projectile")
+        .frame;
+    Run {
+        frames,
+        first_sample: first_sample.expect("a record for the projectile arrived"),
+        ack_flush_frame,
+        baseline_to_first_delta_frames: first_delta_frame.expect("a Delta was sent")
+            - first_baseline_frame.expect("a FullBaseline was sent"),
+    }
+}
+
+/// Assert the presentation-from-spawn rows on one run.
+fn assert_hidden_then_continuous(run: &Run) {
+    let (first_tick, first_x) = run.first_sample;
+    let first_tick = f64::from(first_tick);
+    let mapped_at = run
+        .frames
+        .iter()
+        .position(|frame| frame.mapped)
+        .expect("the projectile mapped");
+    let emerged_at = run
+        .frames
+        .iter()
+        .position(|frame| frame.drawn_x.is_some())
+        .expect("the projectile emerged");
+    // Nothing drawn while the render tick precedes its first sample's tick.
+    for frame in &run.frames {
+        if frame.render_tick.is_some_and(|tick| tick < first_tick) {
+            assert!(frame.drawn_x.is_none(), "drawn early at frame {}", frame.frame);
+        }
+    }
+    assert!(
+        emerged_at > mapped_at,
+        "mapped while the render tick still preceded its first sample"
+    );
+    // Emerges within one frame of travel of its first sample's pose.
+    let frame_travel = SPEED_PER_TICK; // one 60 Hz frame is one host tick
+    let emerged_x = run.frames[emerged_at].drawn_x.unwrap();
+    assert!(
+        (emerged_x - first_x).abs() <= frame_travel + 1.0e-4,
+        "emerged at {emerged_x}, first sample at {first_x}"
+    );
+    // Continuous after: advances every frame, no step past twice the median.
+    let steps: Vec<f32> = run.frames[emerged_at..]
+        .windows(2)
+        .map(|pair| pair[1].drawn_x.unwrap() - pair[0].drawn_x.unwrap())
+        .collect();
+    let mut sorted = steps.clone();
+    sorted.sort_by(f32::total_cmp);
+    let median = sorted[sorted.len() / 2];
+    assert!(median > 0.0);
+    for (index, step) in steps.iter().enumerate() {
+        assert!(
+            *step > 0.0 && *step <= 2.0 * median,
+            "step {index} after emergence is {step} against median {median}"
+        );
+    }
+}
+
+#[test]
+fn spawned_projectile_draws_nothing_before_first_sample_then_moves_continuously() {
+    let run = projectile_run(false);
+    // The first sample lies within one server tick of travel of the spawn pose.
+    assert!(run.first_sample.1 <= SPEED_PER_TICK + 1.0e-4);
+    assert_hidden_then_continuous(&run);
+}
+
+// Research O4: the first-baseline snapshot is lost; the next resend maps it,
+// and it emerges from that resend with no second stall.
+#[test]
+fn dropped_first_baseline_emerges_from_resend_without_second_stall() {
+    let run = projectile_run(true);
+    assert!(
+        run.first_sample.1 > 0.0,
+        "the first received sample is the resend, further along"
+    );
+    assert_hidden_then_continuous(&run);
+}
+
+// The hidden projectile is acked on its apply frame, so the host's flight closes
+// one round trip after the first send, not one interpolation delay later.
+#[test]
+fn hidden_entity_acks_on_apply_frame_and_flight_closes_after_one_round_trip() {
+    let run = projectile_run(false);
+    let mapped_frame = run
+        .frames
+        .iter()
+        .find(|frame| frame.mapped)
+        .unwrap()
+        .frame;
+    assert_eq!(
+        run.ack_flush_frame,
+        mapped_frame + 1,
+        "the ack leaves at the poll after the apply frame"
+    );
+    let hidden_at_ack = run
+        .frames
+        .iter()
+        .find(|frame| frame.frame == mapped_frame)
+        .unwrap()
+        .drawn_x
+        .is_none();
+    assert!(hidden_at_ack, "acked while still hidden");
+    // 45 ms each way is under three frames; flush, apply, ack flush and the next
+    // snapshot tick add at most four more.
+    assert!(
+        run.baseline_to_first_delta_frames <= 10,
+        "first Delta {} frames after the first FullBaseline",
+        run.baseline_to_first_delta_frames
+    );
+}

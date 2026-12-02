@@ -371,7 +371,7 @@ Today's stack, finished, plus grafts and bake-only artefacts from the RTX-lite e
 
 Cell partition and portal-walk cost, outside a numbered epic. The occluder-first partition is done: `context/plans/done/occluder-first-partition/`.
 
-- [ ] **Occluder-tier locality** — the walk's cost is cells in view, and in large open spaces the partition's occluder tier makes too many: each occluder's planes cut the whole region, then the cell-size cap, ranked last, cuts every piece. The redraft takes the cap's grid lines first in wide open regions, counts each wall built from many brushes once (build attempt 1, shelved 2026-11-29 on a tiled-shell level), and undoes splits whose two sides see each other. A study across in-repo and first-game maps measured 62% fewer portal tests with cells still capped and the nearby relations (ids 46 and 51) intact or better. Draft: `drafts/occluder-tier-locality/`.
+- [ ] **Occluder-tier locality** — the walk's cost is cells in view, and in large open spaces the partition's occluder tier makes too many: each occluder's planes cut the whole region, then the cell-size cap, ranked last, cuts every piece. The brief sets the cap as a front-end pitch under an engine ceiling, takes its grid lines first in wide open regions, counts each wall built from many brushes once (build attempt 1, shelved 2026-11-29 on a tiled-shell level), and undoes splits whose two sides see each other. A study across in-repo and first-game maps measured 62% fewer portal tests with cells still capped and the nearby relations (ids 46 and 51) intact or better. Brief: `plans/ready/occluder-tier-locality/`.
 
 ---
 

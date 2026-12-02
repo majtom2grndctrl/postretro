@@ -780,3 +780,6 @@ fn late_baseline_receive_keeps_newer_slots_factions_and_presentation_clock() {
 
 #[path = "baseline_resend_tests.rs"]
 mod baseline_resend;
+
+#[path = "presentation_gate_tests.rs"]
+mod presentation_gate;

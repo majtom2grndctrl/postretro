@@ -82,6 +82,7 @@ mod ghost_links;
 #[cfg(test)]
 mod late_baseline_tests;
 mod late_baselines;
+mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
 mod replay_poses;
@@ -93,6 +94,7 @@ pub use assist_retention::{AssistPairEntry, AssistProgressSample, RemoteAssistFa
 use bindings::{ClientBindings, RegionBinding, is_presentation_payload};
 pub use ghost_links::GhostLinkUpdate;
 use late_baselines::LateBaselineHistory;
+use presentation_gate::{GateVerdict, PresentationGate};
 use postretro_entities::presentation_binding::PresentationBindingResolver;
 use postretro_entities::presentation_binding::{PresentationBindingKey, PresentationBindingKind};
 
@@ -526,6 +528,11 @@ pub struct ClientReplication {
     /// Per remote, the host tick whose state this frame's presented pose shows
     /// ([`Self::presented_state_tick`]). Rebuilt each sample pass.
     presented_state_ticks: HashMap<NetworkId, f64>,
+    /// When each interpolated remote entity first draws: the participation
+    /// epoch's opening window, and the gate holding entities mapped after it
+    /// undrawn until the render tick reaches their first sample. Re-armed by
+    /// both replication resets.
+    presentation_gate: PresentationGate,
     /// Authoritative mover samples from host snapshots, keyed by stable PRL
     /// `mover_id`. This is distinct from the live per-tick side-table. Reconcile
     /// replay reads per-tick poses from it through `resolve_replay_tick` and
@@ -882,6 +889,7 @@ impl ClientReplication {
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
+        self.presentation_gate.reset();
 
         let mut requests = Vec::with_capacity(known.len());
         for (network_id, missing_baseline_ref) in known {
@@ -935,6 +943,7 @@ impl ClientReplication {
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
+        self.presentation_gate.reset();
     }
 
     /// Read-only view of the current `NetworkId -> EntityId` map. Test-only; the
@@ -1142,6 +1151,7 @@ impl ClientReplication {
         if accepted_newest_snapshot {
             self.latest_sequence = Some(snapshot.sequence);
             self.acked_server_tick = snapshot.server_tick;
+            self.presentation_gate.accept_snapshot(snapshot.server_tick);
             self.bindings
                 .accept_presentation_clock(snapshot.server_script_time, local_script_time);
             self.bindings
@@ -1636,6 +1646,12 @@ impl ClientReplication {
                     self.baselines.remove(&network_id);
                     return false;
                 }
+                // Mapped after the opening window: materialized and mapped, so
+                // records and tombstones apply, but undrawn until the render tick
+                // reaches this first sample. The local pawn is never gated.
+                if !local_player && self.presentation_gate.map_entity(network_id, server_tick) {
+                    let _ = registry.set_drawn(id, false);
+                }
                 // E10 Task 6: a non-local baseline carrying a descriptor class is a
                 // remote entity. Surface a presentation-materialization request for the
                 // caller (descriptor tables are not in scope here). Later mapped
@@ -2016,6 +2032,7 @@ impl ClientReplication {
     /// ordinary despawn and stale-map repair so a later mapping starts clean.
     fn clear_identity_state(&mut self, network_id: NetworkId) -> Option<EntityId> {
         let entity_id = self.remove_mapping(network_id);
+        self.presentation_gate.forget(network_id);
         self.baselines.remove(&network_id);
         self.interp.forget(network_id);
         self.remote_enemy_walk_playback.remove(&network_id);
@@ -2512,6 +2529,7 @@ impl ClientReplication {
         self.presented_player_inputs.aim_pitches.clear();
         self.presented_player_inputs.heading_yaws.clear();
         self.presented_state_ticks.clear();
+        self.presentation_gate.observe_render_tick(render_server_tick);
         // Collect (network_id, entity_id) first to avoid borrowing `self.map` while
         // writing back through the registry.
         let mapped: Vec<(NetworkId, EntityId)> = self.map.iter().map(|(&n, &e)| (n, e)).collect();
@@ -2529,6 +2547,16 @@ impl ClientReplication {
                 || self.bindings.is_presentation_bound(network_id)
             {
                 continue;
+            }
+            match self
+                .presentation_gate
+                .verdict(network_id, render_server_tick)
+            {
+                GateVerdict::Hidden => continue,
+                GateVerdict::Emerge => {
+                    let _ = registry.set_drawn(entity_id, true);
+                }
+                GateVerdict::Present => {}
             }
             let Some(pose) = self.interp.presented_pose(network_id, render_server_tick) else {
                 continue; // no samples buffered yet

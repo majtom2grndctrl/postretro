@@ -659,7 +659,7 @@ fn plugged_doorway() -> MapText {
 fn no_runtime_portal_leads_into_solid_or_joins_interior_to_exterior() {
     // Pins R3 and R22. R3's case, an occluder-tier region wholly filled, is
     // the partition's, so it is read on the tier before the collapse, which
-    // folds the solid region into its open neighbour (2026-12-02, owner-delegated).
+    // folds the solid region into its open neighbour.
     // The guards read the shipped cells.
     let slot = Cells::of(&filled_slot());
     let slot_leaf = slot.leaf_at([300.0, 238.0, 100.0]);

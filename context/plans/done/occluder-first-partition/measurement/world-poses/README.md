@@ -4,7 +4,7 @@ Durable tooling behind Measured rows M1, M2 and M5–M7: world-space pose record
 
 ## Why ignored tests in the `postretro` bin
 
-The bake-gap read must drive the real lightmap session, pool mirror and completed-reads gate. Those are `walk_measurement` internals, test-only code in the `postretro` binary. The other rows share its PRL load, walk camera and record conventions, so all five entries live beside it as `#[ignore]` tests, as `lightmap_residency_walks_from_prl` and `candidate_cull_probes` do. Nothing outside `#[cfg(test)]` changed, and nothing in `crates/visibility`, `crates/level-format` or `crates/renderer` (F3). The shared harness gained two things: `FrameOutcome` now reports deferred and left-behind texel area, and its session setup is factored into `Rig`, so the walks and the replay build their runs the same way.
+The bake-gap read must drive the real lightmap session, pool mirror and completed-reads gate. Those are `walk_measurement` internals, test-only code in the `postretro` binary. The other rows share its PRL load, walk camera and record conventions, so all six entries (record, ray sweep, bake gap, substrate, diff, structure) live beside it as `#[ignore]` tests, as `lightmap_residency_walks_from_prl` and `candidate_cull_probes` do. Nothing outside `#[cfg(test)]` changed, and nothing in `crates/level-format` or `crates/renderer` (F3). `crates/visibility` gained one entry, `portal_traverse_uncapped`, behind the `test-seams` feature (and `cfg(test)`), so no normal build carries it. The shared harness gained two things: `FrameOutcome` now reports deferred and left-behind texel area, and its session setup is factored into `Rig`, so the walks and the replay build their runs the same way.
 
 ## The five maps
 
@@ -65,7 +65,7 @@ POSTRETRO_WORLD_POSES_OUT=$R/$M.after.bakegap \
 
 A level that does not stream its lightmap prints that the guard does not apply, and passes.
 
-**4. Diff two records offline.** This takes either two sweep records or two bake-gap records, and loads no PRL:
+**4. Diff two records offline.** This takes two sweep records, two bake-gap records or two substrate records (`substrate.rs`), and loads no PRL:
 
 ```bash
 POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.sweep POSTRETRO_WORLD_POSES_AFTER=$R/$M.after.sweep \

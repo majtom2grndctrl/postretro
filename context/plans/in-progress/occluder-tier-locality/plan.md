@@ -201,48 +201,48 @@ So a new session can resume without this conversation.
 
 Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*, *Runs and ceilings*). Poses and surface samples come from each map's pre-change build and are replayed by world position in every phase. "Pre-change counts and keys" below means interior cells, runtime portals and the `stage_keys` digest of cell bounds and portal polygons, recorded as literals from the pre-change build.
 
-| AC | Proof | Status |
-|---|---|---|
-| G1 guard: Quake 1024 u; this phase moves no map | `cell_grid_tests::quake_maps_resolve_a_1024_unit_pitch` asserts `to_bits` equal to 26.0096's. On every map, the digest line's value from the pitch build matches `prl-build-digest`'s. That line is a blake3 digest of the encoded cells, portals and locator, logged at debug in `pipeline.rs` after `encode_vis`, behind `log_enabled!(Debug)`, read with a target-scoped `RUST_LOG`. The build is stopped once the line prints, so no bake round runs | achievable as stated |
-| G2 rounding at, just over and well under the ceiling | `cell_grid_tests` on the adapter's step function | achievable as stated |
-| G3 no pitch → ceiling; pitch = ceiling compiles; bad pitch fails by name | `cell_grid_tests` on a canonical `MapData` through the partition | achievable as stated |
-| G4 half-pitch hall, lengthened end piece (P11) | `cell_grid_tests` on the hall fixture | achievable as stated |
-| F1 untouched grid square shares a cell (P10) | `grid_first_tests`; the pre-change failure in *Evidence* | achievable as stated |
-| F2 occluding walls part points; no interior cell wider than the cap (clarified, owner 2026-12-02: unless the cap's guards refuse every grid line through it) | `grid_first_tests` | clarified |
-| F3 exactly 3 pitches inside = pre-change; +1 mm and more takes a line, cells differ (P1, P13) | `grid_first_tests` against pre-change counts and keys | achievable as stated |
-| F4 open share exact vs a hair over (P2) | `grid_first_tests` on the cap's guard seam with a built slice | achievable as stated |
-| F5 half-pitch hall takes lines past 3 of that pitch, none at exactly 3 (P1, P11) | `grid_first_tests` | achievable as stated |
-| F6 two rooms, each under, together over (P17) | `grid_first_tests` | achievable as stated |
-| F7 under inside, over with walls and slack = pre-change (P16) | `grid_first_tests` against pre-change counts and keys | achievable as stated |
-| F8 guard: no runtime portal touches an exterior cell; exterior cells listed (P9) | `grid_first_tests`; both counts in *Evidence* | achievable as stated |
-| F9 guard: grid first alone leaves room-scale and closed-slice fixtures as pre-change | `grid_first_tests` against pre-change counts and keys | achievable as stated |
-| S1 attempt 1's A1–A7 | `section_scoring_tests`, ported from the study branch | achievable as stated |
-| S2 (restated, owner 2026-12-02) tiled-shell kit halls: no more interior cells or tests per pose with sections counted than grid first alone | p3 against p2 on `kit_gallery_low` and `kit_gallery_mid`, runtime-cells line and `phase_report.py`; attempt 1's +28% from `research.md`; synthetic figures and the fixed tiled-hall pin in *Block* | restated |
-| C1 split through open floor undone; parted before the pass | `collapse_tests`; pre-pass counts in *Evidence* | achievable as stated |
-| C2 wall, doorway wall, too-tall wall keep cells apart | `collapse_tests` | achievable as stated |
-| C3 closed door seals; removing a door leaves a third room unchanged | `collapse_tests` and the predecessor door rows, with the pass wired into `of_partition` | achievable as stated |
-| C4 no cell wider than the cap unless it was | `collapse_tests` over every collapse fixture | achievable as stated |
-| C5 one grid square, line to line; kept just over a pitch (P3) | `collapse_tests` | achievable as stated |
-| C6 every door plane survives, solid jamb included (P4) | `collapse_tests`; the study's collapse undoing it in *Evidence* | achievable as stated |
-| C7 stacked splits both undone (P5) | `collapse_tests` | achievable as stated |
-| C8 exact share undone, one pair fewer kept (P6) | `collapse_tests` on the pass's verdict seam, at a pair count the share divides | achievable as stated |
-| C9 zero-pair side follows the fold rule (P14) | `collapse_tests`, with a thin-open-sliver sub-case; solid and interior cells in *Evidence* | achievable as stated |
-| C10 half-pitch hall: no cell wider than that pitch after the pass (P11) | `collapse_tests` | achievable as stated |
-| C11 added brush elsewhere, reorder, compile twice (P7, P15) | `collapse_tests` against counts and keys | achievable as stated |
-| C12 two compiles on two threads (P8) | `collapse_tests`: two scoped threads compile a door fixture and a doorless one, each asserting counts and keys equal to its single-thread compile. Order is not the contract, so the test asserts final state (`testing_guide.md` §Concurrent order). A source scan asserts no `static` or `thread_local!` in the pass, `cell_cap.rs` or `occluder_tier.rs` | achievable as stated |
-| W1 guard: predecessor Automated rows | `cargo test -p postretro-level-compiler --bin prl-build` on the occluder, runtime_cells, brush_bsp, cell_cap, door and portals filters, in every phase; every re-record listed with both values | achievable as stated |
-| W2 guard: `local-edit-warm-builds` rows, RW-22 | that brief's tests unedited, including `tests/warm_equals_cold_heavy.rs::l18_reversed_resave_of_the_{water,glossy}_map_equals_cold` with `--ignored` | achievable as stated |
-| W3 guard: source gate | `git diff 5a16b088 --` the paths in *Runs and ceilings*, read at preflight; grep for map keys and `std::env` | achievable as stated |
-| M1 guard: ray grid; no step-cap trip after the last phase | `world_poses_ray_sweep` per full- and walk-set map per phase, gated per *Runs and ceilings* | achievable as restated (owner ruling) |
-| M2 guard: bake gap | `world_poses_bake_gap` replay per full-set map per phase | achievable as restated (owner ruling) |
-| M3 guard: id-51 line-of-sight share; no tripped id-51 walk | Task 2's line-of-sight reader plus the id-51 bake's trip count, on full- and walk-set maps | achievable as restated (owner ruling) |
-| M4 guard: kit galleries low and mid under 0.1% | M3's reader, at p4 | achievable as stated |
-| M5 guard: ported samples match the study's harness; drawn within 0.1% | each full- and walk-set map's pre-change build in Task 3b, against a harness `base` run on the same source | achievable as restated (owner ruling) |
-| M6 guard: classification and prism log lines match | prl-build logs per map per phase, all three sets | achievable as stated |
-| M7 reported per phase, against ceilings | full and walk sets: sweep records → per-map and per-class report, with the walk set's texel and SH rows omitted; counts set: interior cells and runtime portals | measure, stop on ceiling |
-| M8 reported after the last phase | full and walk sets: runtime-cells line, sweep records, M3 reader, id-51 bake log, and lightmap texel area in cells wider than the cap with its share of the map (owner 2026-12-02; id-22 cell blocks against cell bounds); counts set: runtime-cells line | measured |
-| Man1 owner camera routes with CPU and GPU timing | owner, in-engine. The showcase and lake routes fly the full-set bakes. The `kit_gallery_low` route flies the walk-set bakes, so its GPU figures are at coarse density, labelled as such, unless the owner bakes that map at production density for the route | manual |
-| Man2 owner walks for late surfaces | owner, in-engine | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| G1 guard: Quake 1024 u; this phase moves no map | `cell_grid_tests::quake_maps_resolve_a_1024_unit_pitch` asserts `to_bits` equal to 26.0096's. On every map, the digest line's value from the pitch build matches `prl-build-digest`'s. That line is a blake3 digest of the encoded cells, portals and locator, logged at debug in `pipeline.rs` after `encode_vis`, behind `log_enabled!(Debug)`, read with a target-scoped `RUST_LOG`. The build is stopped once the line prints, so no bake round runs | achievable as stated | pass: 22 of 22 maps print the same partition digest (*Task 4*) |
+| G2 rounding at, just over and well under the ceiling | `cell_grid_tests` on the adapter's step function | achievable as stated | pass (`cell_grid_tests`) |
+| G3 no pitch → ceiling; pitch = ceiling compiles; bad pitch fails by name | `cell_grid_tests` on a canonical `MapData` through the partition | achievable as stated | pass; review added the pitch-equals-ceiling compile through `Cells::of_map_data` (*Review*) |
+| G4 half-pitch hall, lengthened end piece (P11) | `cell_grid_tests` on the hall fixture | achievable as stated | pass; review moved it onto the hall fixture, lengthened by a third of a half pitch (*Review*) |
+| F1 untouched grid square shares a cell (P10) | `grid_first_tests`; the pre-change failure in *Evidence* | achievable as stated | pass; pre-change failure in *Task 5* |
+| F2 occluding walls part points; no interior cell wider than the cap (clarified, owner 2026-12-02: unless the cap's guards refuse every grid line through it) | `grid_first_tests` | clarified | pass (clarified) |
+| F3 exactly 3 pitches inside = pre-change; +1 mm and more takes a line, cells differ (P1, P13) | `grid_first_tests` against pre-change counts and keys | achievable as stated | pass; counts and keys in *Task 5* |
+| F4 open share exact vs a hair over (P2) | `grid_first_tests` on the cap's guard seam with a built slice | achievable as stated | pass |
+| F5 half-pitch hall takes lines past 3 of that pitch, none at exactly 3 (P1, P11) | `grid_first_tests` | achievable as stated | pass; review added the assertion that a half-pitch grid line is taken (*Review*) |
+| F6 two rooms, each under, together over (P17) | `grid_first_tests` | achievable as stated | pass |
+| F7 under inside, over with walls and slack = pre-change (P16) | `grid_first_tests` against pre-change counts and keys | achievable as stated | pass, equal to pre-change |
+| F8 guard: no runtime portal touches an exterior cell; exterior cells listed (P9) | `grid_first_tests`; both counts in *Evidence* | achievable as stated | pass; hall fixture 26 exterior cells before grid first, 39 with (*Task 5*). Its uncapped count was not recorded |
+| F9 guard: grid first alone leaves room-scale and closed-slice fixtures as pre-change | `grid_first_tests` against pre-change counts and keys | achievable as stated | pass against `70adc8fe6b0aa4b0`, which was re-recorded on the section-counting build with grid first off. The first pre-change record was `e70cf1b6565a4f24`. Owner: restate the row, or restore the original basis in the fixture (*Review*) |
+| S1 attempt 1's A1–A7 | `section_scoring_tests`, ported from the study branch | achievable as stated | pass |
+| S2 (restated, owner 2026-12-02) tiled-shell kit halls: no more interior cells or tests per pose with sections counted than grid first alone | p3 against p2 on `kit_gallery_low` and `kit_gallery_mid`, runtime-cells line and `phase_report.py`; attempt 1's +28% from `research.md`; synthetic figures and the fixed tiled-hall pin in *Block* | restated | restated; fails on `kit_gallery_low` at p3 (378 to 382 cells), accepted by the owner; after p4, 362 cells and 542.2 tests per pose, under both p2 figures |
+| C1 split through open floor undone; parted before the pass | `collapse_tests`; pre-pass counts in *Evidence* | achievable as stated | pass; pre-pass counts in *Task 7* |
+| C2 wall, doorway wall, too-tall wall keep cells apart | `collapse_tests` | achievable as stated | pass |
+| C3 closed door seals; removing a door leaves a third room unchanged | `collapse_tests` and the predecessor door rows, with the pass wired into `of_partition` | achievable as stated | pass |
+| C4 no cell wider than the cap unless it was | `collapse_tests` over every collapse fixture | achievable as stated | pass |
+| C5 one grid square, line to line; kept just over a pitch (P3) | `collapse_tests` | achievable as stated | pass; review tightened the hair to 0.04 u, about 1.02 mm against the 1 mm bound |
+| C6 every door plane survives, solid jamb included (P4) | `collapse_tests`; the study's collapse undoing it in *Evidence* | achievable as stated | pass; study order undoes it (*Task 7*) |
+| C7 stacked splits both undone (P5) | `collapse_tests` | achievable as stated | pass |
+| C8 exact share undone, one pair fewer kept (P6) | `collapse_tests` on the pass's verdict seam, at a pair count the share divides | achievable as stated | pass |
+| C9 zero-pair side follows the fold rule (P14) | `collapse_tests`, with a thin-open-sliver sub-case; solid and interior cells in *Evidence* | achievable as stated | pass; figures in *Task 7* |
+| C10 half-pitch hall: no cell wider than that pitch after the pass (P11) | `collapse_tests` | achievable as stated | pass (clarified by F2) |
+| C11 added brush elsewhere, reorder, compile twice (P7, P15) | `collapse_tests` against counts and keys | achievable as stated | pass for brushes inside the world bounds, reordered brushes, reordered sides and a second compile. Fails for a brush that grows the world bounds: the probe in *Review* changes another room's shipped cells with that room's pre-pass cells unchanged. Owner decision (*Review*) |
+| C12 two compiles on two threads (P8) | `collapse_tests`: two scoped threads compile a door fixture and a doorless one, each asserting counts and keys equal to its single-thread compile. Order is not the contract, so the test asserts final state (`testing_guide.md` §Concurrent order). A source scan asserts no `static` or `thread_local!` in the pass, `cell_cap.rs` or `occluder_tier.rs` | achievable as stated | pass |
+| W1 guard: predecessor Automated rows | `cargo test -p postretro-level-compiler --bin prl-build` on the occluder, runtime_cells, brush_bsp, cell_cap, door and portals filters, in every phase; every re-record listed with both values | achievable as stated | pass, 380 of 380 after review (379 plus the new G3 row). Re-records: F9 closed slices and the void row (*Task 5*). Predecessor fixture edits are listed in *Review* |
+| W2 guard: `local-edit-warm-builds` rows, RW-22 | that brief's tests unedited, including `tests/warm_equals_cold_heavy.rs::l18_reversed_resave_of_the_{water,glossy}_map_equals_cold` with `--ignored` | achievable as stated | pass; the `l3b` timing row fails only when contended (*Task 8*) |
+| W3 guard: source gate | `git diff 5a16b088 --` the paths in *Runs and ceilings*, read at preflight; grep for map keys and `std::env` | achievable as stated | pass (*Task 8*) |
+| M1 guard: ray grid; no step-cap trip after the last phase | `world_poses_ray_sweep` per full- and walk-set map per phase, gated per *Runs and ceilings* | achievable as restated (owner ruling) | pass at every phase; no step-cap trip at p4 |
+| M2 guard: bake gap | `world_poses_bake_gap` replay per full-set map per phase | achievable as restated (owner ruling) | pass; 0 deferred texels everywhere |
+| M3 guard: id-51 line-of-sight share; no tripped id-51 walk | Task 2's line-of-sight reader plus the id-51 bake's trip count, on full- and walk-set maps | achievable as restated (owner ruling) | pass; no id-51 bake walk trips at p4 |
+| M4 guard: kit galleries low and mid under 0.1% | M3's reader, at p4 | achievable as stated | pass; 0 on both, from 6.91% and 7.38% |
+| M5 guard: ported samples match the study's harness; drawn within 0.1% | each full- and walk-set map's pre-change build in Task 3b, against a harness `base` run on the same source | achievable as restated (owner ruling) | pass on all six (*Tasks 2–3*) |
+| M6 guard: classification and prism log lines match | prl-build logs per map per phase, all three sets | achievable as stated | pass on all 22 maps in every phase |
+| M7 reported per phase, against ceilings | full and walk sets: sweep records → per-map and per-class report, with the walk set's texel and SH rows omitted; counts set: interior cells and runtime portals | measure, stop on ceiling | every swept map under both ceilings in every phase |
+| M8 reported after the last phase | full and walk sets: runtime-cells line, sweep records, M3 reader, id-51 bake log, and lightmap texel area in cells wider than the cap with its share of the map (owner 2026-12-02; id-22 cell blocks against cell bounds); counts set: runtime-cells line | measured | reported (*Phase 4 measurement*); the id-46 column counts a same-cell pair as held |
+| Man1 owner camera routes with CPU and GPU timing | owner, in-engine. The showcase and lake routes fly the full-set bakes. The `kit_gallery_low` route flies the walk-set bakes, so its GPU figures are at coarse density, labelled as such, unless the owner bakes that map at production density for the route | manual | open: owner, in-engine. The Mac pass is still to come |
+| Man2 owner walks for late surfaces | owner, in-engine | manual | open: owner, in-engine |
 
 ## Tasks
 
@@ -525,7 +525,7 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
 - **S2 after the last phase** (reported, owner 2026-12-02): `kit_gallery_low` 362 interior cells and 542.2 tests per pose, below both p2 figures (378, 570.4).
 - **M8, per map, base → p4.**
 
-  | Map | Interior cells / portals | id-51 entries, bake time | Lead-0 / lead-16 set, mean cells | Pairs within 30 m with a graded id-46 record |
+  | Map | Interior cells / portals | id-51 entries, bake time | Lead-0 / lead-16 set, mean cells | Pairs within 30 m in one cell or with a graded id-46 record |
   |---|---|---|---|---|
   | showcase | 5,226 / 13,628 → 1,691 / 4,441 | 6,823,937, 63.5 s → 661,489, 10.7 s | 961.7 / 1,039.7 → 307.1 / 322.7 | 34.0% → 64.6% |
   | kit_brutalist | 1,847 / 4,832 → 1,056 / 2,723 | 1,803,665, 20.9 s → 613,310, 6.9 s | 769.6 / 860.4 → 531.9 / 571.9 | 17.9% → 25.4% |
@@ -533,6 +533,8 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   | stress-street | 1,648 / 3,885 → 1,156 / 2,991 | 2,646,756, 13.0 s → 1,299,371, 7.5 s | 1,050.1 / 1,386.9 → 922.7 / 1,075.0 | 27.9% → 31.9% |
   | kit_gallery_low | 4,202 / 11,906 → 362 / 905 | 13,729,103, 225.5 s → 126,172, 1.06 s | 2,946.0 / 3,100.2 → 353.6 / 353.6 | 52.6% → 99.0% |
   | kit_gallery_mid | 1,748 / 4,784 → 587 / 1,687 | 2,562,153, 28.0 s → 248,093, 3.26 s | 1,581.2 / 1,583.5 → 498.0 / 498.0 | 67.8% → 85.3% |
+
+  The last column counts a pair whose two poses share a cell as held (`substrate.rs`), so it rises as cells grow: most of `kit_gallery_low`'s 52.6% → 99.0% is cell growth, not graded reach. Splitting same-cell pairs out needs a substrate-only rerun.
 
   Cell sizes are spread in each map's `structure` log (`$R/logs/p4/<map>.structure.log`).
 
@@ -577,4 +579,42 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   - **`cargo test`:** 7,972 passed and 2 failed, both in `mover_bounded_bake_goldens`, a whole-PRL golden the plan's golden list missed.
 - **Fix.** The closet's cells regroup: 9 → 6 interior cells, 8 → 5 portals, 62 tier splits undone. A section A/B at low against main's compiler moved only cell-keyed sections (ids 15, 17, 18, 19, 22, 31, 37, 38, 39, 42, 43, 46, 49, 51, 54, 58). The SH and light sections kept their bytes. The five rows were re-pinned with a provenance comment, and both tests pass.
 - **Resume point (paused by the owner).** Run the full `cargo test` once more, then `/review-panel` → `/fix-review-findings`, then the results column on AC-to-proof. The owner's manual rows (camera flights, the visual walk) remain open.
+
+### Review (2026-12-02, Windows)
+
+- **Full `cargo test` at c41c33e6f.** 18,695 passed, 4 failed. `mover_bounded_bake_goldens` passes after the re-pin.
+  - **One failure from this branch, fixed.** `xtask` `static_line_of_sight_remains_only_in_host_hit_validation` matched the measurement helper `substrate.rs::line_of_sight`, which walks its own `segment_clear`, not the combat query. It is renamed `clear_pairs`.
+  - **Three failures from main, all Windows-only.** `no_prl_writer_reads_ray_records` and both `mover_shot_gates` source scans build paths with `Path::display`, so their forward-slash allow-lists miss backslashed paths. `world_specular_test::smooth_specular_matches_the_frozen_pre_change_function` differs in the last float digits. This branch touches none of these files.
+- **Gate after the fixes.** `cargo fmt --check` passes. `cargo clippy --workspace --all-targets -D warnings` (rustc 1.100) passes apart from main's `xtask/src/sdk_check/verify.rs` `needless_return`. A `needless_range_loop` in `section_scoring_tests.rs` was fixed. The W1 suite passes, 380 of 380. The output pins pass unchanged: `layer_budget_sections_match_pre_change_cold_and_warm`, `gate_map_tests` and `census_tests` with `--include-ignored`, `reflection_probe_exclusion_compile`, `mover_bounded_bake_goldens`, and the hinted round trip. Measurement: `walk_measurement`, 66 pass.
+- **Panel.** Ten reviewers over four slices. No ordering, index or lifecycle bug was found. The collapsed tier is renumbered consistently, both call sites match, the door guard holds, and the uncapped walk is gated and matches the capped one.
+- **Fixed in review. None of these changes compiler output.**
+  - **Tests:**
+    - G3 adds the pitch-equals-ceiling compile.
+    - G4 runs on the lengthened hall fixture.
+    - F5 asserts that a half-pitch grid line is taken.
+    - C11 splits brush and side reversal and compares counts.
+    - The hair cases use 0.04 u.
+    - The tiled-hall pair is pinned at 26 = 26.
+    - Shared helpers moved to `test_fixtures.rs`.
+    - `fixture_pipeline::load_map` resolves the map's pitch. For IdTech2 this is the same value as before.
+  - **Comments and logs:**
+    - The `SplitTier::Occluder` and `partition_with_occluder_tier` docs state the grid-first rank.
+    - Plan pointers in code now point at `context/lib`.
+    - The runtime-cells line logs the ceiling.
+    - The collapse's door-plane count is labelled as counting judged splits only. A door-plane split with a kept split beneath it is never judged.
+  - **Measurement code:** a sweep pair with samples on one side only is invalid. The measurement README names the `crates/visibility` entry and six entries.
+- **W1 predecessor fixture edits** (no assertion edited):
+  - Calls gained the pitch argument (`quake_pitch_m()`) and the `sections` argument. Where they pass `&[]`, the order is unchanged; the classified ones pass `occluding_sections()`.
+  - The window-split row in `portals/occluder_tier/tests.rs` passes its four walls as one section.
+  - `merge_one_tier_subtree` clones the tier's `regions`.
+  - Reads of `cells.partition.tier` became `cells.tier`, the collapsed tier.
+- **`mover_bounded_bake_goldens` re-pin** (c41c33e6f, whole-PRL blake3), main → this build:
+  - closet low `dc27aa2c…7789f92` → `9dc5b56c…2eee440`
+  - closet high `118393fd…52a5596a` → `72df02c9…6109a0ce0b`
+  - the three other rows: `185e0efe…8e0e3` → `9b377b4e…5ab6eb8`, `08a75a1a…f948fb39` → `066ee685…34358d77`, `99066ef3…bcc9b80a1` → `992039b3…e7fe6a35`
+- **Owner decisions raised:**
+  - **C11 and the world bounds.** Region keys hash every vertex of a region, and a region on the edge of the world includes the world box. A brush that grows the world bounds therefore reseeds distant splits. In the probe (two rooms plus a hall, room 1 moved 700 u west), room 2's pre-pass cells are equal and its shipped cells differ. Moving room 1 south flips a near-share verdict from `Seen(58)` to `Hidden(57)`. Keying regions without the world-box faces changes compiler output, so the measurements would go stale. The alternative is narrowing C11 to brushes inside the world bounds.
+  - **`stream_split_volume` against the collapse.** The collapse removes free-end, grid and open-floor portals, so a hint placed on one now fails the build by name. Door and doorway portals stay. `docs/level_design.md`'s portal list ("past the free ends of walls, and on its cell-size grid") needs rewriting at landing.
+  - **F9's basis:** see its result.
+  - **Possible later rules:** a lower bound on the pitch, since a tiny pitch explodes `grid_lines`. A front end whose grid has no step under the ceiling gets 32 m silently.
 

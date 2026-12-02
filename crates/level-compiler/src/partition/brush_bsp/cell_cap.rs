@@ -41,11 +41,11 @@ pub fn resolve_cell_pitch(pitch_m: Option<f64>) -> Result<f64> {
     }
 }
 
-/// A cap line must leave each piece at least this share of the cap along the
+/// A cap line must leave each piece at least this share of the pitch along the
 /// split axis, so the cap never cuts a sliver cell off a region's edge, such
 /// as a section's slab, which bounds the region it lies in. Only a region
-/// under one and a half caps can stay whole on this guard alone: wider, the
-/// line nearest its middle leaves both pieces at least a quarter cap.
+/// under one and a half pitches can stay whole on this guard alone: wider, the
+/// line nearest its middle leaves both pieces at least a quarter pitch.
 pub const CAP_MIN_PIECE_FRACTION: f64 = 0.25;
 
 /// A cap line's slice through its region, within the bounds of the region's
@@ -67,8 +67,10 @@ pub const CAP_MIN_OPEN_SLICE_FRACTION: f64 = 0.5;
 /// sealed pockets included, not its bounds with walls and the slack around
 /// the world: authors build on a doubling grid, so a hall exactly three
 /// pitches wide inside its walls is common, and takes no grid-first line.
-/// Chosen by scale, not fitted to fixtures (occluder-tier-locality research,
-/// §Grid first).
+/// Chosen by scale, not fitted to fixtures. The rank exists because ranking
+/// every occluder plane first lets each one cross a whole vista-scale region
+/// before the cap cuts it into slabs, so the split score picks over blocks
+/// larger than the room-scale ones it was tuned on.
 pub const GRID_FIRST_MIN_WIDTH_PITCHES: f64 = 3.0;
 
 /// Grid first's open-slice share: strictly more than this share of a grid

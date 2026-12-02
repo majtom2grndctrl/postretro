@@ -59,7 +59,11 @@ pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
 /// brush `i` splits inside the occluder tier, each of `prisms` splits the
 /// tier regions it overlaps on its free end planes, each of `doors` splits the
 /// tier leaf holding its doorway, and `cap` divides tier leaves wider than
-/// the cell-size cap), then extract world faces as `partition` does.
+/// the cell-size cap, with the cell pitch also ranking its grid line ahead of
+/// every other plane in a region wider than three pitches; `sections` lists
+/// each occluding cluster section's members, which the occluder rank's score
+/// counts as one unit per section), then extract world faces as `partition`
+/// does.
 /// Solidity and faces read the returned tree exactly as they read
 /// `partition`'s; the tier record groups its leaves into cells.
 pub fn partition_with_occluder_tier(

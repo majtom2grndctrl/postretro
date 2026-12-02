@@ -673,7 +673,7 @@ pub(super) fn print_summary(name: &str, record: &SweepRecord) {
         record.bake
     );
     println!(
-        "{:<18} {:>12} {:>12} {:>12}",
+        "{:<19} {:>12} {:>12} {:>12}",
         "per pose", "mean", "p95", "max"
     );
     for key in [
@@ -787,6 +787,13 @@ pub(super) fn verdict(before: Option<&SweepRecord>, this: &SweepRecord) -> Sweep
             out.invalid = Some(format!(
                 "cameras differ: before {:?}, this {:?}",
                 before.camera, this.camera
+            ));
+            return out;
+        }
+        if before.samples.is_some() != this.samples.is_some() {
+            out.invalid = Some(format!(
+                "surface samples differ: before {:?}, this {:?}",
+                before.samples, this.samples
             ));
             return out;
         }

@@ -73,10 +73,14 @@ pub fn build_bsp_from_brushes(brushes: &[BrushVolume]) -> Result<BspTree> {
 /// How `build_recursive` picks a region's splitter.
 #[derive(Clone, Copy)]
 enum SplitTier<'a> {
-    /// Occluder-tier planes only, ranked by each brush's role, then shadow
-    /// prism planes, then door splitters, then the cell-size cap's grid
-    /// lines; a region none spans becomes an occluder-tier leaf and
-    /// continues as `Full`.
+    /// Occluder-tier planes only. The rank order is grid-first (the cap's
+    /// grid line, only in a region whose open space is wider than three
+    /// pitches on a horizontal axis and only where strictly more than the
+    /// grid-first share of the line's slice is open on each side), then
+    /// occluder planes by each brush's role, then shadow prism planes, then
+    /// door splitters, then the cap's grid lines at the plain open share; a
+    /// region none spans becomes an occluder-tier leaf and continues as
+    /// `Full`.
     Occluder(TierPlanes<'a>),
     /// Every candidate brush's planes, scored by `select_splitter`.
     Full,

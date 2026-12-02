@@ -1,6 +1,6 @@
 // Occluder-tier score over occluding sections: a wall built from many brushes
 // shapes cells as the same wall built from one.
-// See: context/plans/in-progress/occluder-tier-locality/build-attempt.md §AC-to-proof (A1–A7)
+// See: context/lib/build_pipeline.md §Compiler pipeline
 
 use glam::DVec3;
 
@@ -534,9 +534,15 @@ fn exempt_pillars_across_the_crossing_plane_leave_cells_and_portals_as_without_t
     let (without, _) = all_alone(false);
     let (with, _) = all_alone(true);
     let classified = classification(&with);
-    for pillar in without.len()..with.len() {
+    for (pillar, verdict) in classified
+        .verdicts
+        .iter()
+        .enumerate()
+        .take(with.len())
+        .skip(without.len())
+    {
         assert_ne!(
-            classified.verdicts[pillar],
+            *verdict,
             OccluderVerdict::Occludes,
             "pillar {pillar} occludes alone"
         );
@@ -624,8 +630,8 @@ fn tiled_hall() -> Vec<BrushVolume> {
 
 #[test]
 fn a_tiled_hall_over_the_width_limit_has_no_more_cells_with_sections_counted() {
-    // Attempt 1 counted the tiled shell's sections with the cap last, and a
-    // prefab hall gained cells; under grid first the shell no longer
+    // Counting the tiled shell's sections with the cap applied last gave a
+    // prefab hall more cells; with the grid applied first the shell no longer
     // reorders the hall.
     let brushes = tiled_hall();
     let classification = classification(&brushes);
@@ -646,5 +652,10 @@ fn a_tiled_hall_over_the_width_limit_has_no_more_cells_with_sections_counted() {
     assert!(
         with <= without,
         "{with} interior cells with sections counted against {without} without"
+    );
+    assert_eq!(
+        (with, without),
+        (26, 26),
+        "tiled hall interior cells (with sections counted, without) moved from the pin"
     );
 }

@@ -619,6 +619,56 @@ fn host_stops_drawing_a_client_shot_on_its_contact_frame_and_replicates_it_until
     assert_eq!(rig.host_flashes().len(), 1, "no second host flash");
 }
 
+// A contact a whole number of steps ahead, where measuring the distance again
+// each tick could round onto either side of a step boundary: the flight
+// arrives on exactly the tick its impact cue names (intake plus
+// `arrival_ticks`), never one early or late, and no step exceeds one tick of
+// travel.
+#[test]
+fn contact_a_whole_number_of_steps_ahead_arrives_on_the_tick_its_cue_names() {
+    let mut rig = HostSeatRig::straight();
+    for _ in 0..10 {
+        rig.tick();
+    }
+    let contact = rig.position() + Vec3::NEG_Z * (2.0 * STRAIGHT_STEP);
+    let presentation = rig
+        .presentations
+        .note_contact(&rig.registry, rig.shot_id, contact, TICK_DT)
+        .expect("the HIT names the flight");
+    assert!(
+        (1..=2).contains(&presentation.arrival_ticks),
+        "one or two ticks short of the contact: {}",
+        presentation.arrival_ticks
+    );
+    rig.open_shots.retire(rig.shot_id);
+    let intake_tick = rig.tick + 1;
+    let mut previous = rig.position();
+    let mut arrived_on = None;
+    for _ in 0..=presentation.arrival_ticks + 2 {
+        rig.tick();
+        if !rig.registry.exists(rig.visual) {
+            break;
+        }
+        let position = rig.position();
+        assert!(
+            previous.distance(position) <= STRAIGHT_STEP + EPSILON,
+            "at most one tick of travel: {previous} -> {position}"
+        );
+        if arrived_on.is_none() && rig.end_reason().is_some() {
+            arrived_on = Some(rig.tick);
+            assert!(near(position, contact), "it arrives at the contact");
+            assert!(!rig.draws());
+        }
+        previous = position;
+    }
+    assert_eq!(
+        arrived_on,
+        Some(intake_tick + presentation.arrival_ticks),
+        "the arrival tick is the one the cue names"
+    );
+    assert_eq!(rig.host_flashes().len(), 1, "one host flash");
+}
+
 // A HIT reaching the host after its flight flew past the contact (a lost and
 // resent HIT) ends the flight on the intake tick, stepped back to the contact,
 // flashed there once.

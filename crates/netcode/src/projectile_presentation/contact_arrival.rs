@@ -49,11 +49,12 @@ pub(super) struct ArrivalImpact {
 }
 
 impl PresentationFlight {
-    /// Host ticks after this one until a straight-line flight reaches its
-    /// noted contact: 0 when this tick's advance arrives there. Each advance
-    /// short of it flies one ordinary step (speed × `dt`); a flight already
-    /// past the contact, at the end of its path, or whose path ends within the
-    /// step arrives at once. `None` with no contact pending.
+    /// Host ticks after this one until a straight-line flight at its current
+    /// pose reaches its noted contact: 0 when this tick's advance arrives
+    /// there. Each advance short of it flies one ordinary step (speed × `dt`);
+    /// a flight already past the contact, at the end of its path, or whose
+    /// path ends within the step arrives at once. `None` with no contact
+    /// pending. Measured once, at intake.
     pub(super) fn ticks_to_contact(
         &self,
         registry: &EntityRegistry,
@@ -119,6 +120,14 @@ impl HostProjectilePresentations {
                 let network_id = *network_id;
                 *contact_point = Some(point);
                 let arrival_ticks = flight.ticks_to_contact(registry, id, dt).unwrap_or(0);
+                // `advance` counts this down rather than measuring again, so
+                // the arrival lands on the tick the cue names.
+                if let PresentationFlight::StraightLine {
+                    contact_ticks_left, ..
+                } = flight
+                {
+                    *contact_ticks_left = arrival_ticks;
+                }
                 if !self
                     .arrival_impacts
                     .iter()

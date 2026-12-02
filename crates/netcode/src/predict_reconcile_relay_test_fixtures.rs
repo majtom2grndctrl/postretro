@@ -161,6 +161,13 @@ pub(crate) struct RelayHarness {
     /// Frames run so far.
     pub(crate) frame: u64,
     frame_dt: Duration,
+    /// Sample remote entities through the production render clock
+    /// (`client_sample_interpolation`) after every client receive. Off by
+    /// default: the movement harness family never draws remotes.
+    pub(crate) sample_remotes: bool,
+    /// The render tick each sampling frame presented at, `None` before time
+    /// sync names one. One entry per frame while `sample_remotes` is on.
+    pub(crate) render_ticks: Vec<Option<f64>>,
 }
 
 impl RelayHarness {
@@ -265,6 +272,8 @@ impl RelayHarness {
             client_clock_us,
             frame: 0,
             frame_dt: Duration::ZERO,
+            sample_remotes: false,
+            render_ticks: Vec::new(),
         }
     }
 
@@ -691,7 +700,33 @@ impl RelayHarness {
     /// and sends `command` and decays the presentation offset once.
     fn client_frame(&mut self, command: &SimCommand) {
         self.client_poll_and_receive();
+        if self.sample_remotes {
+            self.client_sample_remotes();
+        }
         self.client_fixed_tick(command);
+    }
+
+    /// The engine's `net_sample_remote_interpolation`: present every remote at
+    /// the render tick time sync and the interpolation delay name this frame.
+    fn client_sample_remotes(&mut self) {
+        let NetEndpoint::Client {
+            replication,
+            time_sync,
+            interpolation_delay,
+            ..
+        } = &mut self.endpoint
+        else {
+            unreachable!("the relay endpoint is a client");
+        };
+        let presented = super::client_sample_interpolation(
+            &mut self.client_registry,
+            replication,
+            time_sync,
+            interpolation_delay,
+            self.frame_dt.as_secs_f64(),
+            self.frame as f64 / 60.0,
+        );
+        self.render_ticks.push(presented.render_server_tick);
     }
 
     /// The part of a client frame every render frame runs, fixed tick due or

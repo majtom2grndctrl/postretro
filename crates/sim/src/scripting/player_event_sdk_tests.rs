@@ -296,9 +296,8 @@ fn update_state_reading_by_player_on_player_writes_the_event_players_value_in_bo
 #[test]
 fn update_state_reads_an_engine_slot_by_player_and_writes_literals_unchanged_in_both_runtimes() {
     const TS: &str = r#"
-import { players, becomes, read, defineReaction, defineStore, getGameState } from "postretro";
+import { players, becomes, read, defineReaction, defineStore, getGameState, updateState } from "postretro";
 import type { PlayerEventParams } from "postretro";
-import { updateState } from "postretro/ui";
 const s = defineStore("leveling", { lastLevelUpXp: { type: "number", default: 0, network: "shared" } });
 const hp = getGameState().player.health;
 const record = defineReaction("record", (on: PlayerEventParams) =>
@@ -316,13 +315,12 @@ export function setupLevel() {
 "#;
     const LUAU: &str = r#"
 local Postretro = require("postretro")
-local UI = require("postretro/ui")
 local s = Postretro.defineStore("leveling", { lastLevelUpXp = { type = "number", default = 0, network = "shared" } })
 local hp = Postretro.getGameState().player.health
 local record = Postretro.defineReaction("record", function(on)
-  return UI.updateState(s.lastLevelUpXp, Postretro.read(hp:byPlayer(on.player)):plus(1))
+  return Postretro.updateState(s.lastLevelUpXp, Postretro.read(hp:byPlayer(on.player)):plus(1))
 end)
-local literal = Postretro.defineReaction("literal", UI.updateState(s.lastLevelUpXp, 7))
+local literal = Postretro.defineReaction("literal", Postretro.updateState(s.lastLevelUpXp, 7))
 function setupLevel(_ctx)
   return {
     reactions = { record, literal },
@@ -418,9 +416,8 @@ end
 fn update_state_on_a_by_player_ref_throws_in_both_runtimes() {
     const MESSAGE: &str = "updateState: a byPlayer ref cannot be written; write a per-owner slot with on.player.addSlot";
     const TS: &str = r#"
-import { players, becomes, read, defineReaction, defineStore, getGameState } from "postretro";
+import { players, becomes, read, defineReaction, defineStore, getGameState, updateState } from "postretro";
 import type { PlayerEventParams } from "postretro";
-import { updateState } from "postretro/ui";
 const s = defineStore("leveling", { level: { type: "number", default: 1, perOwner: true, network: "ownerPrivate" } });
 const hp = getGameState().player.health;
 const bad = defineReaction("bad", (on: PlayerEventParams) => updateState(s.level.byPlayer(on.player), 1));
@@ -433,11 +430,10 @@ export function setupLevel() {
 "#;
     const LUAU: &str = r#"
 local Postretro = require("postretro")
-local UI = require("postretro/ui")
 local s = Postretro.defineStore("leveling", { level = { type = "number", default = 1, perOwner = true, network = "ownerPrivate" } })
 local hp = Postretro.getGameState().player.health
 local bad = Postretro.defineReaction("bad", function(on)
-  return UI.updateState(s.level:byPlayer(on.player), 1)
+  return Postretro.updateState(s.level:byPlayer(on.player), 1)
 end)
 function setupLevel(_ctx)
   return {

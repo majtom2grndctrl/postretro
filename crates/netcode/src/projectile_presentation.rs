@@ -58,6 +58,10 @@ enum PresentationFlight {
         path_finished: bool,
         pose_dirty: bool,
         contact_point: Option<Vec3>,
+        /// Advances left before the flight reaches `contact_point`, fixed when
+        /// the contact is noted so the arrival lands on the tick its impact
+        /// cue names; 0 arrives on the next advance.
+        contact_ticks_left: u32,
         endpoint: Option<EndpointPublication>,
         impact_light: Option<ProjectileImpactLight>,
         /// A client splash shot's flight follows its host march instead of
@@ -237,6 +241,7 @@ impl HostProjectilePresentations {
                 path_finished: false,
                 pose_dirty: true,
                 contact_point: None,
+                contact_ticks_left: 0,
                 endpoint: None,
                 impact_light: launch.projectile.visual.impact_light.clone(),
                 marched: false,
@@ -413,7 +418,6 @@ impl HostProjectilePresentations {
                 despawn.push((id, 0));
                 continue;
             };
-            let arrives_at_contact = flight.ticks_to_contact(registry, id, dt) == Some(0);
             let retire_reason = match flight {
                 PresentationFlight::FollowGameplay {
                     source,
@@ -463,6 +467,7 @@ impl HostProjectilePresentations {
                     path_finished,
                     pose_dirty,
                     contact_point,
+                    contact_ticks_left,
                     endpoint,
                     impact_light,
                     marched,
@@ -541,7 +546,11 @@ impl HostProjectilePresentations {
                         // A noted contact ends the flight only once it flies
                         // there: the HIT can reach the host ahead of the
                         // flight, which trails the client by its input buffer.
-                        if arrives_at_contact && let Some(point) = contact_point.take() {
+                        // Each advance short of it takes one ordinary step.
+                        let pending = endpoint.is_none() && contact_point.is_some();
+                        if pending && *contact_ticks_left > 0 {
+                            *contact_ticks_left -= 1;
+                        } else if pending && let Some(point) = contact_point.take() {
                             let changed = set_presentation_endpoint(registry, id, point);
                             *pose_dirty |= changed;
                             *path_finished = true;

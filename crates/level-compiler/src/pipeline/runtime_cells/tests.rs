@@ -124,7 +124,7 @@ fn cell_tree_groups_each_interior_pocket_of_a_tier_leaf_into_one_cell() {
     assert_portals_join_interior_cells(&cells);
 
     let view = &cells.runtime.cells;
-    let tier = &cells.partition.tier;
+    let tier = &cells.tier;
     for (leaf, entry) in cells.full_tree().leaves.iter().enumerate() {
         let cell = view.leaf_cell[leaf];
         if entry.is_solid || cells.full_exterior.contains(&leaf) {
@@ -660,7 +660,7 @@ fn no_runtime_portal_leads_into_solid_or_joins_interior_to_exterior() {
     // Pins R3 and R22.
     let slot = Cells::of(&filled_slot());
     let slot_leaf = slot.leaf_at([300.0, 238.0, 100.0]);
-    let slot_tier_leaf = slot.partition.tier.leaf_tier_leaf[slot_leaf];
+    let slot_tier_leaf = slot.tier.leaf_tier_leaf[slot_leaf];
     assert!(slot.cell_tree().leaves[slot.cell_at([300.0, 238.0, 100.0])].is_solid);
     assert!(
         slot.runtime.cells.tier_leaf_cells[slot_tier_leaf].is_empty(),
@@ -1047,7 +1047,7 @@ fn oversize_face_in_a_multi_leaf_cell_keeps_every_piece_in_that_cell() {
 /// ordinary nodes. The full tree and its leaves are untouched.
 fn merge_one_tier_subtree(cells: &Cells) -> OccluderTier {
     let tree = cells.full_tree();
-    let tier = &cells.partition.tier;
+    let tier = &cells.tier;
     // Tier leaves under a tier node, depth-first.
     fn tier_leaves_under(
         tree: &crate::partition::BspTree,
@@ -1146,6 +1146,7 @@ fn merge_one_tier_subtree(cells: &Cells) -> OccluderTier {
         node_is_tier,
         leaves,
         leaf_tier_leaf: tier.leaf_tier_leaf.iter().map(|&t| renumber[t]).collect(),
+        regions: tier.regions.clone(),
     }
 }
 

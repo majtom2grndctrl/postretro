@@ -85,6 +85,75 @@ pub struct OccluderTier {
     pub leaves: Vec<TierLeaf>,
     /// Per full-tree leaf: index into `leaves` of the tier leaf holding it.
     pub leaf_tier_leaf: Vec<usize>,
+    /// The regions the build passed through, keyed by the full tree, so a
+    /// coarser tier over the same tree reads them unchanged.
+    pub regions: TierRegions,
+}
+
+/// Grid a region key quantises vertex coordinates to, in metres.
+const REGION_KEY_QUANTUM_M: f64 = 1e-6;
+
+/// A convex region's key: the blake3 digest of its vertex set, each
+/// coordinate quantised to `REGION_KEY_QUANTUM_M` with signed zeros folded,
+/// sorted and deduplicated after quantising. It reads the region alone, not
+/// the planes that clipped it or their order, so an added brush that
+/// re-chooses an ancestor without moving the region keeps its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RegionKey(pub [u8; 32]);
+
+impl RegionKey {
+    fn of(polytope: &RegionPolytope) -> Self {
+        let mut hasher = blake3::Hasher::new();
+        for vertex in quantised_vertices(polytope) {
+            for coordinate in vertex {
+                hasher.update(&coordinate.to_le_bytes());
+            }
+        }
+        Self(*hasher.finalize().as_bytes())
+    }
+}
+
+/// A polytope's vertices on the region-key grid, sorted and deduplicated.
+/// Rounding to an integer folds signed zeros.
+fn quantised_vertices(polytope: &RegionPolytope) -> Vec<[i64; 3]> {
+    let quantise = |value: f64| (value / REGION_KEY_QUANTUM_M).round() as i64;
+    let mut vertices: Vec<[i64; 3]> = polytope
+        .vertices()
+        .map(|v| [quantise(v.x), quantise(v.y), quantise(v.z)])
+        .collect();
+    vertices.sort_unstable();
+    vertices.dedup();
+    vertices
+}
+
+/// What the tier build recorded of the regions it passed through, indexed by
+/// the full tree, for the collapse pass: nothing re-clips a region afterward.
+#[derive(Debug, Clone, Default)]
+pub struct TierRegions {
+    /// Per full-tree node: the region key of a tier node, or of the node
+    /// rooting a tier leaf's sub-tree.
+    node_keys: Vec<Option<RegionKey>>,
+    /// Per full-tree leaf: the region key when the leaf is a tier leaf's
+    /// whole sub-tree.
+    leaf_keys: Vec<Option<RegionKey>>,
+    /// Per full-tree leaf: its region's vertex centroid, which lies inside
+    /// the convex leaf.
+    leaf_centroids: Vec<DVec3>,
+}
+
+impl TierRegions {
+    /// The region key of a tier node or of a tier leaf's sub-tree root.
+    pub fn key(&self, child: &BspChild) -> Option<RegionKey> {
+        match child {
+            BspChild::Node(node) => self.node_keys.get(*node).copied().flatten(),
+            BspChild::Leaf(leaf) => self.leaf_keys.get(*leaf).copied().flatten(),
+        }
+    }
+
+    /// The vertex centroid of full-tree leaf `leaf`.
+    pub fn centroid(&self, leaf: usize) -> DVec3 {
+        self.leaf_centroids[leaf]
+    }
 }
 
 /// What splits inside the occluder tier, in rank order: each brush's role,
@@ -195,6 +264,9 @@ pub(super) fn build_tier_region(
             parent,
             depth,
         )?;
+        recorder
+            .region_keys
+            .push((subtree.clone(), RegionKey::of(region_polytope)));
         recorder.leaves.push(TierLeaf {
             subtree: subtree.clone(),
             leaf_range: first_leaf..tree.leaves.len(),
@@ -219,18 +291,61 @@ pub(super) fn build_tier_region(
     )
 }
 
-/// Builder-side record of the tier as recursion produces it.
+/// Builder-side record of the tier as recursion produces it, with the
+/// regions it passed through: each tier node's and tier leaf's region key,
+/// and each full-tree leaf's vertex centroid, taken from the polytope in
+/// hand when it is built.
 #[derive(Debug, Default)]
 pub(super) struct TierRecorder {
     pub(super) tier_nodes: Vec<usize>,
     pub(super) leaves: Vec<TierLeaf>,
+    region_keys: Vec<(BspChild, RegionKey)>,
+    leaf_centroids: Vec<DVec3>,
 }
 
 impl TierRecorder {
+    /// Record tier node `node`, split from `region_polytope`.
+    pub(super) fn record_tier_node(&mut self, node: usize, region_polytope: &RegionPolytope) {
+        self.tier_nodes.push(node);
+        self.region_keys
+            .push((BspChild::Node(node), RegionKey::of(region_polytope)));
+    }
+
+    /// Record the vertex centroid of the full-tree leaf about to be pushed,
+    /// or `fallback` when its polytope has no vertex.
+    pub(super) fn record_leaf(&mut self, region_polytope: &RegionPolytope, fallback: DVec3) {
+        let vertices = quantised_vertices(region_polytope);
+        let centroid = if vertices.is_empty() {
+            fallback
+        } else {
+            let sum = vertices.iter().fold(DVec3::ZERO, |sum, v| {
+                sum + DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64)
+            });
+            sum / vertices.len() as f64 * REGION_KEY_QUANTUM_M
+        };
+        self.leaf_centroids.push(centroid);
+    }
+
     pub(super) fn finish(self, tree: &BspTree) -> OccluderTier {
         let mut node_is_tier = vec![false; tree.nodes.len()];
         for node in self.tier_nodes {
             node_is_tier[node] = true;
+        }
+        debug_assert_eq!(
+            self.leaf_centroids.len(),
+            tree.leaves.len(),
+            "one centroid per full-tree leaf"
+        );
+        let mut regions = TierRegions {
+            node_keys: vec![None; tree.nodes.len()],
+            leaf_keys: vec![None; tree.leaves.len()],
+            leaf_centroids: self.leaf_centroids,
+        };
+        for (child, key) in self.region_keys {
+            match child {
+                BspChild::Node(node) => regions.node_keys[node] = Some(key),
+                BspChild::Leaf(leaf) => regions.leaf_keys[leaf] = Some(key),
+            }
         }
         let mut leaf_tier_leaf = vec![usize::MAX; tree.leaves.len()];
         for (tier_leaf, leaf) in self.leaves.iter().enumerate() {
@@ -248,6 +363,7 @@ impl TierRecorder {
             node_is_tier,
             leaves: self.leaves,
             leaf_tier_leaf,
+            regions,
         }
     }
 }

@@ -16,10 +16,12 @@ use super::region_polytope::RegionPolytope;
 use super::types::*;
 use crate::map_data::BrushVolume;
 pub use cell_cap::{
-    CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M, CellSizeCap,
+    CAP_AXES, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M, CellSizeCap,
     GRID_FIRST_MIN_OPEN_SLICE_FRACTION, GRID_FIRST_MIN_WIDTH_PITCHES, resolve_cell_pitch,
 };
-pub use occluder_tier::{OccluderTier, TierLeaf, TierRole, build_bsp_with_occluder_tier};
+pub use occluder_tier::{
+    OccluderTier, RegionKey, TierLeaf, TierRegions, TierRole, build_bsp_with_occluder_tier,
+};
 use occluder_tier::{TierPlanes, TierRecorder, build_tier_region};
 pub use shadow_prism::{
     FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
@@ -300,7 +302,7 @@ const ANCESTOR_PLANE_DISTANCE_EPSILON: f64 = 1e-4;
 /// True when two (normal, distance) pairs describe the same oriented plane.
 /// Used to prevent the recursive descent from selecting the same splitter twice
 /// on a root-to-leaf path, which would prevent termination.
-fn planes_equivalent(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
+pub(crate) fn planes_equivalent(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
     (a.0 - b.0).length_squared() < ANCESTOR_PLANE_NORMAL_EPSILON_SQ
         && (a.1 - b.1).abs() < ANCESTOR_PLANE_DISTANCE_EPSILON
 }
@@ -482,12 +484,26 @@ fn build_recursive(
 
     // No candidates: region is outside all brushes — empty.
     if candidates.is_empty() {
-        return Ok(make_leaf(tree, region, region_polytope, false, leaf_planes));
+        return Ok(make_leaf(
+            tree,
+            recorder,
+            region,
+            region_polytope,
+            false,
+            leaf_planes,
+        ));
     }
 
     // Any brush containing the exact region makes that region solid.
     if !inside.is_empty() {
-        return Ok(make_leaf(tree, region, region_polytope, true, leaf_planes));
+        return Ok(make_leaf(
+            tree,
+            recorder,
+            region,
+            region_polytope,
+            true,
+            leaf_planes,
+        ));
     }
 
     // Mixed candidates, no qualifying splitter: cannot separate solid from air.
@@ -499,7 +515,14 @@ fn build_recursive(
         region_polytope,
         ancestor_planes,
     ) else {
-        return Ok(make_leaf(tree, region, region_polytope, false, leaf_planes));
+        return Ok(make_leaf(
+            tree,
+            recorder,
+            region,
+            region_polytope,
+            false,
+            leaf_planes,
+        ));
     };
 
     split_region(
@@ -566,7 +589,7 @@ fn split_region(
         parent,
     });
     if let SplitTier::Occluder(_) = tier {
-        recorder.tier_nodes.push(node_idx);
+        recorder.record_tier_node(node_idx, region_polytope);
     }
 
     let front_child = build_recursive(
@@ -606,15 +629,18 @@ fn split_region(
 
 fn make_leaf(
     tree: &mut BspTree,
+    recorder: &mut TierRecorder,
     region: &Aabb,
     region_polytope: &RegionPolytope,
     is_solid: bool,
     leaf_planes: &[(DVec3, f64)],
 ) -> BspChild {
     let leaf_idx = tree.leaves.len();
+    let bounds = leaf_bounds(region, region_polytope);
+    recorder.record_leaf(region_polytope, bounds.centroid());
     tree.leaves.push(BspLeaf {
         face_indices: Vec::new(),
-        bounds: leaf_bounds(region, region_polytope),
+        bounds,
         is_solid,
         defining_planes: leaf_planes.to_vec(),
     });

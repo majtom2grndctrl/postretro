@@ -20,7 +20,7 @@ use postretro_visibility::{VisibilityPath, VisibleCells};
 use super::{OccluderPartition, RuntimeCells, ShippedCells};
 use crate::map_data::MapData;
 use crate::map_format::MapFormat;
-use crate::partition::{self, BspTree, find_leaf_for_point};
+use crate::partition::{self, BspTree, OccluderTier, find_leaf_for_point};
 use crate::portals::{self, Portal};
 use crate::{pack, visibility};
 
@@ -198,7 +198,10 @@ fn write_map(dir: &Path, map: &MapText) -> PathBuf {
 /// the cell view with its portals.
 pub(super) struct Cells {
     pub(super) map_data: MapData,
+    /// The partition before the collapse.
     pub(super) partition: OccluderPartition,
+    /// The collapsed tier the runtime cells group by.
+    pub(super) tier: OccluderTier,
     pub(super) full_exterior: HashSet<usize>,
     pub(super) runtime: RuntimeCells,
 }
@@ -215,6 +218,7 @@ impl Cells {
             .expect("cell-grid pitch resolves");
         let ShippedCells {
             partition,
+            tier,
             full_exterior,
             runtime,
         } = ShippedCells::build_at(&map_data.brush_volumes, &map_data.kinematic_movers, pitch_m)
@@ -222,6 +226,7 @@ impl Cells {
         Self {
             map_data,
             partition,
+            tier,
             full_exterior,
             runtime,
         }

@@ -17,12 +17,13 @@ Read at a478322a. Derivation behind the brief's Decisions.
 - **Owner omitted from brush descriptors.** The design doc proposed `brush@world[...]`. Grouping, ungrouping or moving a brush to another layer in TrenchBroom changes its owning `func_group` without moving it. Bounds change only when the brush itself changes. Ties are not rare: co-located volume brushes and diagonal wedge pairs share bounds (Source notes). The `~N` tiebreak covers them, at the cost that `~N` follows file order.
 - **Every tie gets a suffix.** If the first duplicate were left bare, adding a second copy would silently retarget the bare descriptor. Suffixing all copies makes the bare form ambiguous, so it is refused, as any ambiguous selection is.
 - **`~N` is not identity.** A TrenchBroom save reorders, so a held `~2` can name its twin after the author's save. Harmless while nothing writes. The entity-edit stride decides whether mutating verbs refuse a `~N` selection.
-- **Precedence.** Label, then `name` (printed `region:` on a `map_region`), then `_tb_id`, then geometry. Labels exist only for tooling, so they win. `name` is the scripting identity (`scripting.md` §12) and is usually unique, but nothing checks it yet (`check` is step 4), so uniqueness is tested per file.
+- **Precedence.** Label, then `name` (printed `region:` on a `map_region`), then `_tb_id`, then geometry. Names and labels are the bridge to data scripts (`refs`), so they fall through only where the grammar cannot hold them. Labels exist only for tooling, so they win. `name` is the scripting identity (`scripting.md` §12) and is usually unique, but nothing checks it yet (`check` is step 4), so uniqueness is tested per file.
 - **Largest reference level** (design doc §6.8): 6,741 brushes, 1,160 entities, 640 unnamed lights. Lights get `light@x,y,z`. Two lights at one origin are the tie case.
 
 ## Region membership
 - Bounds overlap alone misplaces diagonal brushes, so the test uses each solid: separating-axis on two convex polytopes, with face normals and edge-cross axes. Both are small.
 - Positive volume excludes walls that only touch a region drawn as the room's air. An author who wants the walls inside draws the region around them.
+- An unnamed region still protects: an author who sets `locked` and forgets the name still means the room is theirs, so it stays a region for membership and, next stride, locks.
 - The design doc's lock test (§4.10) is looser: it refuses any object whose bounds intersect a locked region, so the walls around a region drawn as the room's air stay protected. The entity-edit stride decides the lock test; it does not inherit this one.
 
 ## In-memory index
@@ -57,7 +58,24 @@ Read at a478322a. Derivation behind the brief's Decisions.
 | R-19 | Author groups point entities, then moves one to a layer | Save 1: three unlabelled lights; save 2: the three in a new group; save 3: one light moved to a new layer | 1→2: one group added, no light changed, moved, added or removed; 2→3: one layer added and that light's layer change, no key change |
 | R-22 | `refs` over a directory of one project | dir holds a.map and b.map in one project, sharing one data script under the mod root | Each script match prints once; each map's key matches print with their file |
 | R-23 | Fog count at and past the cap | Map 1: 16 fog entities, mixing `fog_volume`, `fog_lamp` and `fog_tube`; map 2: the same plus one `fog_tube` | Map 1 reports 16 and is not flagged; map 2 reports 17 and is flagged |
+| R-16 | Label and name values that hold descriptor syntax | Entities labelled `lamp~2`, `hall/east`, `east door` and `a:b`, a light labelled `lamp`, and a `func_door` named `x@y` | Each entity's printed descriptor selects exactly that entity; `lamp~2` and `hall/east` print their geometric form; `east door` prints shell-quoted; nothing selects the light labelled `lamp` but its own descriptor |
+| R-17 | A name repeated in both files | a holds two entities named `door`, at A (red) and B (blue); b lists them in reverse order with A recoloured green | A reports keys changed; B is unchanged; nothing moved, added or removed |
+| R-18 | One of many identical objects moved | a holds five identical lights and five identical pillar brushes; b moves one light and one pillar by t | Four lights and four pillars unchanged; one light and one pillar moved; nothing added or removed |
+| R-20 | The level grows | b adds one world brush past a's world bounds | One brush added; worldspawn neither removed nor added |
+| R-21 | Containers and a region | A region drawn around a room's walls in a larger map; a world pillar inside it; a group of two lights inside it | `find in:<r>` lists the walls, the pillar and the lights, not worldspawn or the group; `render in:<r>` windows on those objects, not the whole map |
+| R-24 | Region names that collide | A `map_region` and a `func_door` both named `hall`; two `map_region` entities named `yard` | `region:hall` and `name:hall` each select one entity; `region:yard` selects the one region both entities form; each `yard` entity also prints its geometric form, which selects it |
+| R-25 | Reshape within the bounds | b bevels one edge of a box unique in both files, keeping its bounds | `diff` reports the brush reshaped, with its bounds; never unchanged or only retextured |
+| R-26 | Fill of a two-texture brush | A brush with a concrete top and metal sides, cut by a plan; then the same map with its face lines reversed | Both renders write identical bytes |
+| R-27 | `bounds:` at its faces | Box 0..64 on each axis; a brush 64..128 on x; a light at x 64 | The brush is not matched; the light is |
 
 ## Source notes
 - `MAX_FOG_VOLUMES` counts `fog_volume`, `fog_lamp` and `fog_tube` together (`parse.rs`, fog collection). `stats` counts all three against the cap.
 - Dev content (review probe, 2026-12-02): 26 of 5,495 brushes share bounds with another brush, from co-located volumes and a diagonal wedge pair. No dev map holds a region, note or label yet; fixtures must.
+
+## Diff pairing order
+- Each step pairs only what earlier steps left, so moving one of many identical objects pairs as moved: the unmoved copies pair as unchanged first, leaving one old and one new copy (R-18). Two copies moved leave two of each, and nothing guesses (R-2).
+- Identity keys pair only when unique in both files. Labels repeat across linked instances by construction, and `name` repeats in 6 dev maps (review probe), so a key held twice falls through to content pairing rather than guessing (R-17).
+- An author dragging a wall changes the brush's bounds and so its descriptor, so most brush edits read as removed plus added. `changes` groups by region, which keeps that readable.
+
+## Render classification
+- The SDK's `GameConfig.cfg` tags volume classes `transparent` (#713), and authors see those see-through in TrenchBroom. Reading the same patterns keeps the image matching the editor and stays game-neutral: doors fill, volumes outline, and a class list never lives in tool code.

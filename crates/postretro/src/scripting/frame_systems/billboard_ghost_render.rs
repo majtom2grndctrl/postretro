@@ -29,7 +29,8 @@ pub(crate) struct BillboardGhostFrame<'a> {
 /// The pose a ghost member presents at, the one its real draw uses: a
 /// sprite-bodied projectile's current transform, since the billboard pass
 /// draws billboards uninterpolated, and every other member's interpolated
-/// transform, as the real mesh and mover draws present. Membership tests and
+/// transform, as the real mesh and mover draws present; either includes the
+/// entity's emergence offset, as its real draw does. Membership tests and
 /// ghost draws both read it, so a billboard ghost enters, leaves and draws at
 /// the mapping of where its billboard is drawn. `None` without a transform,
 /// and for an entity the registry's presentation surface does not draw, so an

@@ -40,6 +40,15 @@ impl HostEmergence {
     }
 }
 
+/// The flight a blend converges onto: its direction and speed, the plane its
+/// path ends at, and a contact noted before the seed.
+struct Course {
+    direction: Vec3,
+    speed: f32,
+    path_end: Option<Vec3>,
+    contact: Option<Vec3>,
+}
+
 /// Where the shooter is drawn on the host seat this frame.
 struct DrawnShooter<'a> {
     buffer: &'a RemoteInterpolationBuffer,
@@ -71,6 +80,8 @@ impl HostProjectilePresentations {
                 shot_id,
                 direction,
                 speed,
+                path_end,
+                path_finished,
                 contact_point,
                 marched,
                 emergence,
@@ -83,19 +94,27 @@ impl HostProjectilePresentations {
             // no drawn frame has a known contact to collapse toward.
             let contact = contact_point.filter(|_| !*marched);
             *emergence = match *emergence {
+                // A flight already standing at its end has no travel left to
+                // converge over.
+                HostEmergence::Unseeded { .. } if *path_finished => HostEmergence::Done,
                 HostEmergence::Unseeded { fire_tick } => drawn
                     .seed(
                         registry,
                         id,
                         NetworkId(shot_id.pawn),
                         fire_tick,
-                        *direction,
-                        *speed,
-                        contact,
+                        Course {
+                            direction: *direction,
+                            speed: *speed,
+                            path_end: *path_end,
+                            contact,
+                        },
                         launch_point,
                     )
                     .map_or(HostEmergence::Done, HostEmergence::Active),
-                HostEmergence::Active(mut blend) => advance(registry, id, &mut blend, contact),
+                HostEmergence::Active(mut blend) => {
+                    advance(registry, id, &mut blend, contact, *path_finished)
+                }
                 HostEmergence::Done => continue,
             };
         }
@@ -103,18 +122,21 @@ impl HostProjectilePresentations {
 }
 
 impl DrawnShooter<'_> {
-    #[allow(clippy::too_many_arguments)]
     fn seed(
         &self,
         registry: &mut EntityRegistry,
         id: EntityId,
         shooter_id: NetworkId,
         fire_tick: u32,
-        direction: Vec3,
-        speed: f32,
-        contact: Option<Vec3>,
+        course: Course,
         launch_point: &mut dyn FnMut(&EntityRegistry, LaunchShooter) -> Option<Vec3>,
     ) -> Option<EmergenceBlend> {
+        let Course {
+            direction,
+            speed,
+            path_end,
+            contact,
+        } = course;
         if !registry.presentation().draws(id) {
             return None;
         }
@@ -142,6 +164,12 @@ impl DrawnShooter<'_> {
             },
         )?;
         let mut blend = EmergenceBlend::plan(launch, s0, direction, speed)?;
+        // The flight stays drawn at its path end while its shot is retained,
+        // so the offset reaches zero there, as at a contact known before the
+        // seed (O62).
+        if let Some(end) = path_end {
+            blend.collapse_onto_path_end(blend.plane_travel(end, direction));
+        }
         let plane = contact.map(|point| blend.plane_travel(point, direction));
         blend.advance(s0, plane)?;
         emergence_blend::seed(registry, id, &blend);
@@ -151,19 +179,23 @@ impl DrawnShooter<'_> {
 
 /// One frame of a running blend, read from the flight's raw pose. On
 /// convergence the current offset zeroes and the previous one keeps what the
-/// tick shifted in, so a blended body finishes its last tick smoothly.
+/// tick shifted in, so a blended body finishes its last tick smoothly. A
+/// finished path converges too: its travel has stopped, and a flight frozen
+/// short of its path end (a refused or dropped march) would otherwise hold its
+/// offset while it stays drawn awaiting acknowledgement.
 fn advance(
     registry: &mut EntityRegistry,
     id: EntityId,
     blend: &mut EmergenceBlend,
     contact: Option<Vec3>,
+    path_finished: bool,
 ) -> HostEmergence {
     let Ok(pose) = registry.get_component::<Transform>(id) else {
         return HostEmergence::Done;
     };
     let pose = pose.position;
     let plane = contact.map(|point| blend.plane_travel(point, blend.direction()));
-    match blend.advance(pose, plane) {
+    match blend.advance(pose, plane).filter(|_| !path_finished) {
         Some(offset) => {
             emergence_blend::write(registry, id, OffsetSeat::Host, offset);
             HostEmergence::Active(*blend)

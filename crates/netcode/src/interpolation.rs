@@ -1106,19 +1106,27 @@ impl RemoteInterpolationBuffer {
             .map(|sample| sample.transform.position)
     }
 
-    /// The two newest distinct-tick buffered samples, older first, as
-    /// `(server_tick, position)`: a projectile's flight direction and speed on
-    /// its emergence frame. `None` with fewer than two samples.
-    pub(crate) fn newest_two_positions(
+    /// The first two buffered samples at or after `tick`, older first, as
+    /// `(server_tick, position)`: the segment a projectile emerging on its
+    /// first sample at `tick` is drawn on, so its flight direction and speed.
+    /// Never the newest pair, which a host snap-back onto a late contact can
+    /// reverse. `None` with fewer than two such samples.
+    pub(crate) fn first_two_positions_from(
         &self,
         network_id: NetworkId,
+        tick: u32,
     ) -> Option<((u32, Vec3), (u32, Vec3))> {
-        let mut newest = self.buffers.get(&network_id)?.samples.iter().rev();
-        let last = newest.next()?;
-        let previous = newest.next()?;
+        let mut from = self
+            .buffers
+            .get(&network_id)?
+            .samples
+            .iter()
+            .filter(|sample| sample.server_tick >= tick);
+        let first = from.next()?;
+        let second = from.next()?;
         Some((
-            (previous.server_tick, previous.transform.position),
-            (last.server_tick, last.transform.position),
+            (first.server_tick, first.transform.position),
+            (second.server_tick, second.transform.position),
         ))
     }
 

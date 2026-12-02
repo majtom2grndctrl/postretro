@@ -2636,8 +2636,10 @@ pub const REMOTE_CAPSULE_HALF_HEIGHT: f32 = 0.8;
 /// point, which `launch_point` resolves from the shooter's drawn pose, eye
 /// height and aim, and converges onto its flight by travel. Call once per
 /// render frame after `host_present_client_pawns` and the client's avatar
-/// pose-input pass, and before ghost links and every draw collector. `alpha` is
-/// the host's render sub-tick fraction; the client's poses are alpha-free.
+/// pose-input pass, and before ghost links and every draw collector. The client
+/// overlay anchor pass reads the surface earlier: its anchors are damaged
+/// enemies, which never carry an offset. `alpha` is the host's render sub-tick
+/// fraction; the client's poses are alpha-free.
 pub fn seed_emergence_offsets(
     endpoint: &mut NetEndpoint,
     registry: &mut EntityRegistry,

@@ -55,6 +55,10 @@ enum PresentationFlight {
         speed: f32,
         remaining_range: f32,
         remaining_lifetime: f32,
+        /// Where range or lifetime stops the flight, fixed at launch; a
+        /// marched flight's march stops at the same point. `None` when not
+        /// finite.
+        path_end: Option<Vec3>,
         path_finished: bool,
         pose_dirty: bool,
         contact_point: Option<Vec3>,
@@ -71,7 +75,8 @@ enum PresentationFlight {
         /// How the march ended, from its release until the flight reads it.
         march_release: Option<MarchRelease>,
         /// The blend from its shooter's drawn launch point, seeded by the frame
-        /// pass on its first drawn frame and ended when it stops drawing.
+        /// pass on its first drawn frame and ended when it stops drawing or
+        /// its path finishes.
         emergence: emergence::HostEmergence,
     },
 }
@@ -241,6 +246,7 @@ impl HostProjectilePresentations {
                 speed: launch.projectile.speed,
                 remaining_range: launch.range,
                 remaining_lifetime: launch.projectile.lifetime_ms / 1_000.0,
+                path_end: nominal_path_end(launch),
                 path_finished: false,
                 pose_dirty: true,
                 contact_point: None,
@@ -468,6 +474,7 @@ impl HostProjectilePresentations {
                     speed,
                     remaining_range,
                     remaining_lifetime,
+                    path_end: _,
                     path_finished,
                     pose_dirty,
                     contact_point,
@@ -716,6 +723,18 @@ fn gameplay_projectile_transform(
         .get_component::<Transform>(projectile_id)
         .ok()
         .copied()
+}
+
+/// The point a straight-line flight's range or lifetime stops it at: the sum
+/// of [`advance_straight_line_visual`]'s steps, and the host march's reach.
+fn nominal_path_end(launch: &RemoteProjectilePresentationLaunch) -> Option<Vec3> {
+    let lifetime = launch.projectile.lifetime_ms / 1_000.0;
+    let reach = launch
+        .range
+        .min(launch.projectile.speed * lifetime)
+        .max(0.0);
+    let end = launch.origin + launch.direction * reach;
+    end.is_finite().then_some(end)
 }
 
 fn advance_straight_line_visual(

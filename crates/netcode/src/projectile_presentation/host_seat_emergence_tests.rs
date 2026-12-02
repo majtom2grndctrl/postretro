@@ -48,6 +48,12 @@ struct Setup {
     teleport_on_fire: bool,
     /// The HIT's contact on the flight's path, noted on the fire tick.
     contact_x: Option<f32>,
+    /// The shot's range: its nominal path end on +X.
+    range: f32,
+    /// A splash shot: its flight follows a host march the rig never steps.
+    marched: bool,
+    /// Whether the observer acknowledges what it receives.
+    acking: bool,
 }
 
 impl Setup {
@@ -58,6 +64,9 @@ impl Setup {
             shooter_at: SHOOTER_AT,
             teleport_on_fire: false,
             contact_x: None,
+            range: 50.0,
+            marched: false,
+            acking: true,
         }
     }
 }
@@ -77,6 +86,8 @@ struct Frame {
 
 /// A named exclusion: its setup and the change applied to the rig.
 type HostCase = (&'static str, Setup, fn(&mut HostRig));
+/// A named change applied to the rig.
+type HostChange = (&'static str, fn(&mut HostRig));
 
 struct HostRig {
     setup: Setup,
@@ -200,8 +211,12 @@ impl HostRig {
         ));
         self.presentations.mark_current_poses_ingested();
         if let Some((_, network_id)) = self.flight {
-            self.observer
-                .receive(&mut self.replication, self.tick, network_id, true);
+            self.observer.receive(
+                &mut self.replication,
+                self.tick,
+                network_id,
+                self.setup.acking,
+            );
         }
         self.tick += 1;
     }
@@ -217,7 +232,16 @@ impl HostRig {
         let mut projectile = descriptor();
         projectile.speed = SPEED;
         projectile.lifetime_ms = 10_000.0;
-        let mut authorized = shot(self.shot_id, 50.0, None);
+        let splash = self
+            .setup
+            .marched
+            .then_some(postretro_foundation::SplashDescriptor {
+                knockback: None,
+                radius: 2.0,
+                min_fraction: 0.0,
+                self_damage: true,
+            });
+        let mut authorized = shot(self.shot_id, self.setup.range, splash);
         authorized.pawn = self.shooter;
         self.open_shots.record(authorized, FIRING_CLIENT);
         self.presentations.spawn_remote(
@@ -232,7 +256,7 @@ impl HostRig {
                 shot_id: self.shot_id,
                 origin: Vec3::ZERO,
                 direction: Vec3::X,
-                range: 50.0,
+                range: self.setup.range,
                 descriptor_class: "test_remote_projectile".to_string(),
                 projectile,
             },
@@ -773,4 +797,124 @@ fn host_marched_flight_ends_the_offset_where_it_stops_drawing() {
         }
     }
     assert!(resolved, "the march stopped drawing at the wall");
+}
+
+// The flight's path ends inside the blend: about 4 m of offset over 2.5 m of
+// remaining range. It stays drawn at its end while its shot is retained, so
+// the offset collapses onto the path end and is zero there, its weight never
+// rising and no frame stepping backward.
+#[test]
+fn host_flight_ending_its_path_inside_the_blend_converges_at_its_end() {
+    let end = 3.0;
+    let mut rig = HostRig::new(Setup {
+        shooter_at: Vec3::new(-3.0, 0.0, 1.0),
+        range: end,
+        ..Setup::eligible()
+    });
+    let frames = rig.run(1, 0, 14);
+    let s0 = frames[0].raw;
+    let o = rig.launch() - s0;
+    assert!((3.5..4.5).contains(&o.length()), "|o| {}", o.length());
+    assert!(
+        end - s0.x < (1.1 * o.length()).max(SPEED * 0.120),
+        "the path ends inside the blend"
+    );
+    let last = frames.last().unwrap();
+    assert!(
+        (last.raw.x - end).abs() < EPSILON,
+        "stopped at its path end"
+    );
+    assert!(
+        last.sprite.is_some(),
+        "still drawn while its shot is retained"
+    );
+    for pair in frames.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        let (from_sprite, to_sprite) = (from.sprite.unwrap(), to.sprite.unwrap());
+        assert!(
+            to_sprite.x >= from_sprite.x - EPSILON,
+            "sprite stepped backward"
+        );
+        assert!(
+            to.model.unwrap().x >= from.model.unwrap().x - EPSILON,
+            "model stepped backward"
+        );
+        // The raw offset is the weight times o.
+        assert!(
+            (to_sprite - to.raw).length() <= (from_sprite - from.raw).length() + EPSILON,
+            "the weight rose"
+        );
+    }
+    let plane = end - s0.x;
+    for frame in &frames {
+        let travel = frame.raw.x - s0.x;
+        let bound = o.length() * (plane - travel).max(0.0) / plane;
+        assert!(
+            (frame.sprite.unwrap() - frame.raw).length() <= bound + EPSILON,
+            "collapses with the remaining travel to its end"
+        );
+        if frame.raw.x >= end - EPSILON {
+            assert!(
+                frame.sprite.unwrap().distance(frame.raw) < EPSILON,
+                "sprite at its end"
+            );
+        }
+        if frame.blended.x >= end - EPSILON {
+            assert!(
+                frame.model.unwrap().distance(frame.blended) < EPSILON,
+                "model at its end"
+            );
+        }
+    }
+}
+
+// A marched flight frozen short of its path end and still drawn, by a refused
+// release or a march dropped with none, holds no offset while it awaits its
+// end's acknowledgement.
+#[test]
+fn host_marched_flight_frozen_short_of_its_end_drops_its_offset() {
+    let cases: [HostChange; 2] = [
+        ("refused release", |rig| {
+            rig.presentations.note_march_release(
+                rig.shot_id,
+                crate::splash_march::MarchRelease {
+                    cursor: Vec3::ZERO,
+                    blast: None,
+                },
+            );
+        }),
+        ("march dropped", |rig| {
+            rig.open_shots.drop_march(rig.shot_id)
+        }),
+    ];
+    for (name, freeze) in cases {
+        let mut rig = HostRig::new(Setup {
+            marched: true,
+            acking: false,
+            ..Setup::eligible()
+        });
+        rig.fixed_tick(true);
+        for _ in 0..3 {
+            rig.frame(0.0);
+            rig.fixed_tick(false);
+        }
+        assert!(rig.offset().length() > 0.5, "{name}: seeded and held");
+        freeze(&mut rig);
+        rig.fixed_tick(false);
+        rig.frame(0.0);
+        let (flight, _) = rig.flight.unwrap();
+        assert!(rig.registry.presentation().draws(flight), "{name}: drawn");
+        assert_eq!(
+            rig.registry
+                .presentation()
+                .transform(flight)
+                .unwrap()
+                .position,
+            rig.registry
+                .get_component::<Transform>(flight)
+                .unwrap()
+                .position,
+            "{name}: no offset"
+        );
+    }
 }

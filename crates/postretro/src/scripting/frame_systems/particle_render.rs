@@ -313,8 +313,8 @@ impl ParticleRenderCollector {
 
         let reflect = mirror_cull.is_some();
         // Bodies read through the presentation surface, so an undrawn entity
-        // packs no billboard. The raw `Transform` is the unblended pose
-        // billboards draw at on purpose.
+        // packs no billboard. Billboards draw at `surface.transform`, the
+        // unblended pose plus the emergence offset, on purpose.
         let surface = registry.presentation();
         // Gameplay projectiles remain individually addressed registry entities.
         for (id, value) in surface.iter_with_kind(ComponentKind::Projectile) {

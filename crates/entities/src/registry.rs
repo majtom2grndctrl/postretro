@@ -943,7 +943,10 @@ pub struct EntityRegistry {
     /// launch point onto its flight. Applied only by [`PresentationSurface`];
     /// simulation, replication and every non-draw reader keep the raw
     /// `Transform`. Zeroed at spawn and despawn; its previous value shifts with
-    /// the previous transform. One setter, [`Self::set_emergence_offset`].
+    /// the tick snapshot ([`Self::snapshot_transforms`] and its single-entity
+    /// counterpart), not with [`Self::set_presentation_transform`], so the
+    /// client's writer passes its previous explicitly. One setter,
+    /// [`Self::set_emergence_offset`].
     /// See: context/lib/entity_model.md §5.
     emergence_offsets: Vec<EmergenceOffset>,
     /// Changes only when Light-component membership changes, not when an existing

@@ -111,6 +111,42 @@ fn launch_point_is_the_drawn_eye_plus_the_held_gun_offset_in_the_drawn_aim_frame
     );
 }
 
+// Regression: a shooter aiming straight up or down put the held gun's right
+// offset on world +X whichever way it faced, since the vertical aim alone
+// carries no yaw.
+#[test]
+fn vertical_aim_keeps_the_held_gun_on_the_shooters_own_right() {
+    let mut registry = EntityRegistry::new();
+    // (yaw, the shooter's right): facing +X, then facing -Z.
+    let facings = [(-std::f32::consts::FRAC_PI_2, Vec3::Z), (0.0, Vec3::X)];
+    for pitch in [std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2] {
+        for (yaw, right) in facings {
+            let inputs = PoseInputs {
+                aim_pitch: pitch,
+                ..PoseInputs::default()
+            };
+            let id = shooter(&mut registry, Vec3::ZERO, yaw, Some(inputs));
+            let point = drawn_launch_point(
+                &registry,
+                LaunchShooter {
+                    entity: id,
+                    eye_height: 1.6,
+                },
+            )
+            .unwrap();
+            let from_eye = point - Vec3::Y * 1.6;
+            assert!(
+                (from_eye.dot(right) - 0.25).abs() < 1.0e-2,
+                "yaw {yaw}, pitch {pitch}: {from_eye:?} off the shooter's right {right:?}"
+            );
+            assert!(
+                (from_eye.y - 0.5 * pitch.signum()).abs() < 1.0e-2,
+                "forward along the vertical aim"
+            );
+        }
+    }
+}
+
 // AC 17e (O57): the seed pass runs once a frame, after the host presents its
 // clients' pawns and the client writes its avatars' pose inputs, and before
 // ghosts link, so it reads this frame's drawn shooter and ghosts read its

@@ -210,6 +210,40 @@ fn contact_collapses_the_offset_with_remaining_travel_to_its_plane() {
     assert_eq!(zero_normal.advance(s0, Some(travel)), None);
 }
 
+// A path end inside the blend collapses the offset onto it from the seed, and
+// a contact known later collapses from that frame's weight: the weight is the
+// smallest of the three, never rises, and is zero at the nearer plane.
+#[test]
+fn path_end_and_contact_collapses_take_the_smaller_weight_and_never_rise() {
+    let s0 = Vec3::ZERO;
+    let launch = behind(s0);
+    let o_length = (launch - s0).length();
+    for contact in [None, Some(1.2), Some(2.5)] {
+        let mut blend = EmergenceBlend::plan(launch, s0, Vec3::X, SPEED).unwrap();
+        blend.collapse_onto_path_end(blend.plane_travel(Vec3::X * 2.0, Vec3::X));
+        let mut previous = o_length;
+        let mut converged_at = None;
+        for step in 0..=40 {
+            let travel = 0.1 * step as f32;
+            let known = contact.filter(|_| travel >= 0.6);
+            let offset = blend
+                .advance(Vec3::X * travel, known)
+                .map_or(0.0, |offset| offset.length());
+            assert!(offset <= previous + 1.0e-5, "{contact:?}: rose at {travel}");
+            if offset == 0.0 && converged_at.is_none() {
+                converged_at = Some(travel);
+            }
+            previous = offset;
+        }
+        let plane = contact.map_or(2.0, |contact: f32| contact.min(2.0));
+        let converged_at = converged_at.expect("converged");
+        assert!(
+            (converged_at - plane).abs() < 0.1 + 1.0e-4,
+            "{contact:?}: zero at {converged_at}, nearer plane {plane}"
+        );
+    }
+}
+
 /// The offset a surface read adds, at `alpha`.
 fn surface_offset(registry: &EntityRegistry, id: postretro_entities::EntityId, alpha: f32) -> Vec3 {
     registry

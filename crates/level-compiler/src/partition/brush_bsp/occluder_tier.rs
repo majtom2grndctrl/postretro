@@ -97,7 +97,9 @@ pub(super) struct TierPlanes<'a> {
 }
 
 /// Build a two-tier BSP tree. `roles[i]` says how brush `i`'s planes split
-/// inside the tier: occluder-rank planes split first, then the free end
+/// inside the tier. With `cap`, a region whose open space is wider than the
+/// grid-first limit takes the cap's grid line first; otherwise occluder-rank
+/// planes split first, then the free end
 /// planes of each prism in `prisms` inside the regions it overlaps, then the
 /// planes of each door in `doors` inside the region holding it, then, with
 /// `cap`, the cell-size cap's grid lines in any region still wider than the
@@ -235,7 +237,11 @@ impl TierRecorder {
     }
 }
 
-/// Pick the occluder-tier splitter: among the occluder-rank planes of the
+/// Pick the occluder-tier splitter. First, in a region whose open space is
+/// wider than the grid-first limit, the cap's grid line at grid first's open
+/// share (`CellSizeCap::grid_first_splitter`): each occluder's planes then
+/// split only the blocks it touches, so an occluder in a large open space
+/// bounds cells only near itself. Otherwise, among the occluder-rank planes of the
 /// candidates (occluders' planes, and section members' flagged planes)
 /// scored by the full tree's `SPLIT_PENALTY` and `IMBALANCE_PENALTY` terms
 /// over the occluder candidates; failing those, among the free end planes of
@@ -247,6 +253,12 @@ impl TierRecorder {
 /// credit would fight its nearest-the-middle choice. `None` makes the region
 /// an occluder-tier leaf.
 ///
+/// Grid first ranks ahead of everything because ranking every occluder plane
+/// first lets each one cross a whole hall before the cap cuts each slab: in
+/// a vista-scale region the score then picks over room-scale blocks, where it
+/// was tuned. Narrower regions keep the order below, so room-scale occlusion
+/// is unchanged.
+///
 /// Prism planes rank after occluder planes, so an occluder's own planes
 /// still split first wherever they reach (a wall's top carries across the
 /// hall before anything else cuts it), and the prisms then bound whatever
@@ -257,8 +269,8 @@ impl TierRecorder {
 ///
 /// Door planes rank after occluder and prism planes, so a door splits only
 /// what would otherwise be the occluder-tier leaf holding its doorway, and
-/// adds no boundary to any region it does not reach. Cap lines rank
-/// last, so they split only what would otherwise be an occluder-tier leaf,
+/// adds no boundary to any region it does not reach. Below the grid-first
+/// limit, cap lines rank last, so they split only what would otherwise be an occluder-tier leaf,
 /// and a cap line through a doorway cuts the door's portals into pieces the
 /// closed door still covers.
 fn select_occluder_splitter(
@@ -273,6 +285,9 @@ fn select_occluder_splitter(
     region_polytope: &RegionPolytope,
     ancestor_planes: &[(DVec3, f64)],
 ) -> Option<(DVec3, f64)> {
+    if let Some(plane) = select_grid_first_splitter(cap, region_polytope, ancestor_planes) {
+        return Some(plane);
+    }
     let occluders: Vec<usize> = candidates
         .iter()
         .copied()
@@ -308,6 +323,15 @@ fn select_occluder_splitter(
     })
     .or_else(|| select_door_splitter(brushes, candidates, doors, region_polytope, ancestor_planes))
     .or_else(|| cap.and_then(|cap| cap.splitter(region_polytope, ancestor_planes)))
+}
+
+/// The grid-first rank, ahead of every other: see `select_occluder_splitter`.
+fn select_grid_first_splitter(
+    cap: Option<&CellSizeCap<'_>>,
+    region_polytope: &RegionPolytope,
+    ancestor_planes: &[(DVec3, f64)],
+) -> Option<(DVec3, f64)> {
+    cap.and_then(|cap| cap.grid_first_splitter(region_polytope, ancestor_planes))
 }
 
 /// The best prism plane for a region no occluder plane spans: a free end

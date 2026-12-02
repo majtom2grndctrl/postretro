@@ -1,0 +1,360 @@
+// Grid-first rows: in a region whose open space spans more than three
+// pitches, the cap's grid line at a 0.9 open share splits before any occluder
+// plane, so an occluder bounds cells only near itself; narrower regions keep
+// the rank order.
+// See: context/lib/build_pipeline.md §Compiler pipeline
+
+use glam::DVec3;
+
+use super::test_fixtures::{Cells, MapText, engine};
+use super::{FirstPass, classify, quake_pitch_m};
+use crate::map_data::BrushVolume;
+use crate::partition::occluder_classify::OccluderVerdict;
+use crate::partition::region_polytope::RegionPolytope;
+use crate::partition::{Aabb, CellSizeCap};
+
+/// One pitch in Quake units: 1024.
+const P: f64 = 1024.0;
+
+/// Hall height, Quake units: 640, about 16 m.
+const HALL_HEIGHT_Q: f64 = 640.0;
+
+/// A free-standing wall's top, Quake units: 384, about 9.75 m.
+const WALL_TOP_Q: f64 = 384.0;
+
+/// Interior cells, runtime portals, and a digest of the encoded cells,
+/// portals and locator: what a row compares across builds.
+fn key(cells: &Cells) -> (usize, usize, String) {
+    let (cells_section, portals, locator) = cells.sections();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&cells_section.to_bytes());
+    hasher.update(&portals.to_bytes());
+    hasher.update(&locator.to_bytes());
+    let digest = hasher.finalize().to_hex()[..16].to_owned();
+    (
+        cells.runtime.cells.interior_cell_count(),
+        cells.runtime.portals.len(),
+        digest,
+    )
+}
+
+/// Interior cell bounds, engine space.
+fn interior_cell_bounds(cells: &Cells) -> Vec<Aabb> {
+    (0..cells.cell_tree().leaves.len())
+        .filter(|&cell| cells.is_interior_cell(cell))
+        .map(|cell| cells.cell_tree().leaves[cell].bounds.clone())
+        .collect()
+}
+
+/// A free-standing wall along Quake x, `x0..x1` at y `y`, 32 units thick and
+/// `WALL_TOP_Q` tall: 800 units is 20.3 m, past the occluder rule's 20 m.
+fn wall_along_x(map: &mut MapText, x0: f64, x1: f64, y: f64) {
+    map.solid([x0, y, 0.0], [x1, y + 32.0, WALL_TOP_Q]);
+}
+
+/// The hall fixture: a sealed hall four pitches square inside, its inner
+/// faces on grid lines. Grid first leaves four two-pitch blocks. The block at
+/// the origin holds a free-standing wall clear of the grid lines, inside one
+/// grid square; the block diagonally across holds nothing, and the wall's
+/// shadow, which runs along y within the wall's x span, never reaches it.
+fn hall_fixture() -> MapText {
+    let mut map = MapText::new();
+    map.hall([4.0 * P, 4.0 * P, HALL_HEIGHT_Q]);
+    wall_along_x(&mut map, 112.0, 912.0, 1488.0);
+    map
+}
+
+/// The hall's wall classifies as an occluder: every row below leans on it.
+fn assert_wall_occludes(map: &MapText) {
+    let brushes = map.parse().brush_volumes;
+    let classification = classify(&brushes).expect("classifies");
+    let occluders = classification
+        .verdicts
+        .iter()
+        .filter(|verdict| **verdict == OccluderVerdict::Occludes)
+        .count();
+    assert!(
+        occluders >= 1,
+        "the fixture's free-standing wall occludes: {:?}",
+        classification.verdicts
+    );
+}
+
+#[test]
+fn grid_first_keeps_a_grid_square_of_a_block_nothing_reaches_whole() {
+    // P10. Before grid first, the wall's top crossed the whole hall and cut
+    // this empty square at wall height.
+    let map = hall_fixture();
+    assert_wall_occludes(&map);
+    let cells = Cells::of(&map);
+    let (low, high) = ([3500.0, 3500.0, 100.0], [3500.0, 3500.0, 560.0]);
+    assert_eq!(
+        cells.cell_at(low),
+        cells.cell_at(high),
+        "below and above the wall's height in the empty block share a cell"
+    );
+    assert_eq!(
+        cells.cell_at([3200.0, 3200.0, 100.0]),
+        cells.cell_at([3900.0, 3900.0, 500.0]),
+        "across the grid square too"
+    );
+}
+
+#[test]
+fn grid_first_still_parts_points_either_side_of_the_wall_and_caps_every_cell() {
+    let map = hall_fixture();
+    let cells = Cells::of(&map);
+    assert_ne!(
+        cells.cell_at([500.0, 1300.0, 100.0]),
+        cells.cell_at([500.0, 1700.0, 100.0]),
+        "points either side of the occluding wall lie in different cells"
+    );
+    for bounds in interior_cell_bounds(&cells) {
+        assert!(
+            within_the_cap(&bounds, quake_pitch_m()),
+            "no interior cell is wider than the cap allows: {bounds:?}"
+        );
+    }
+}
+
+/// True when the cell is no wider than the pitch on either horizontal axis,
+/// or, where it is, the cap's own sliver guard refuses every grid line
+/// through it: each leaves a piece under a quarter pitch. A free-standing
+/// wall's end plane a little short of a grid line leaves exactly such a
+/// cell, before grid first as after.
+fn within_the_cap(bounds: &Aabb, pitch: f64) -> bool {
+    [0, 2].into_iter().all(|axis| {
+        let (min, max) = (bounds.min[axis], bounds.max[axis]);
+        if max - min <= pitch + 1e-6 {
+            return true;
+        }
+        let least = crate::partition::CAP_MIN_PIECE_FRACTION * pitch;
+        let first = (min / pitch).ceil() as i64;
+        let last = (max / pitch).floor() as i64;
+        (first..=last)
+            .map(|k| k as f64 * pitch)
+            .filter(|&line| line > min + 1e-6 && line < max - 1e-6)
+            .all(|line| line - min < least || max - line < least)
+    })
+}
+
+#[test]
+fn no_runtime_portal_touches_an_exterior_cell_when_grid_first_cuts_the_void() {
+    // P9: grid lines may cut the slack around the world into exterior cells,
+    // which carry no runtime portal.
+    let cells = Cells::of(&hall_fixture());
+    let exterior = &cells.runtime.cells.exterior_cells;
+    for portal in &cells.runtime.portals {
+        assert!(
+            !exterior.contains(&portal.front_leaf) && !exterior.contains(&portal.back_leaf),
+            "portal between cells {} and {} touches an exterior cell",
+            portal.front_leaf,
+            portal.back_leaf
+        );
+    }
+    assert_eq!(
+        exterior.len(),
+        HALL_FIXTURE_EXTERIOR_CELLS,
+        "exterior cells as recorded in the plan of record"
+    );
+}
+
+/// The hall fixture's exterior cells with grid first; 26 before it, as the
+/// plan of record lists.
+const HALL_FIXTURE_EXTERIOR_CELLS: usize = 39;
+
+/// A sealed hall `width_q` square inside, under the hall height, holding the
+/// fixture's wall in its first grid square.
+fn square_hall_with_wall(width_q: f64) -> MapText {
+    let mut map = MapText::new();
+    map.hall([width_q, width_q, HALL_HEIGHT_Q]);
+    wall_along_x(&mut map, 112.0, 912.0, 488.0);
+    map
+}
+
+#[test]
+fn a_hall_exactly_three_pitches_wide_inside_takes_no_grid_first_line() {
+    // P1, P13: the width test is strict and reads the open space inside the
+    // walls, so a hall built exactly three pitches wide keeps the rank order.
+    let map = square_hall_with_wall(3.0 * P);
+    assert_wall_occludes(&map);
+    assert_eq!(key(&Cells::of(&map)), pre_change(THREE_PITCHES));
+}
+
+#[test]
+fn a_hall_a_hair_over_three_pitches_wide_inside_takes_a_grid_first_line() {
+    // 0.1 unit is 2.54 mm: more than the millimetre the width test allows.
+    let map = square_hall_with_wall(3.0 * P + 0.1);
+    let cells = Cells::of(&map);
+    assert_ne!(
+        key(&cells),
+        pre_change(THREE_PITCHES_AND_A_HAIR),
+        "its cells differ from its own pre-change build's"
+    );
+    let root = &cells.full_tree().nodes[0];
+    assert!(
+        on_a_grid_line(root.plane_normal, root.plane_distance, quake_pitch_m()),
+        "the root splits on a grid line: {:?} {}",
+        root.plane_normal,
+        root.plane_distance
+    );
+}
+
+#[test]
+fn a_hall_under_three_pitches_inside_but_over_with_its_walls_keeps_its_cells() {
+    // P16: 3,056 units inside, 3,088 with its 16-unit walls.
+    let map = square_hall_with_wall(3.0 * P - 16.0);
+    assert_eq!(key(&Cells::of(&map)), pre_change(UNDER_INSIDE_OVER_OUTSIDE));
+}
+
+#[test]
+fn rooms_each_under_three_pitches_but_over_together_take_a_grid_first_line() {
+    // P17: the width test reads all the region's open space together, sealed
+    // pockets included. One wall, full height and across the hall, divides
+    // a hall five pitches long into two rooms two and a half pitches long.
+    let mut map = MapText::new();
+    map.hall([5.0 * P, P, HALL_HEIGHT_Q]);
+    map.solid(
+        [2.5 * P - 16.0, 0.0, 0.0],
+        [2.5 * P + 16.0, P, HALL_HEIGHT_Q],
+    );
+    let cells = Cells::of(&map);
+    let root = &cells.full_tree().nodes[0];
+    assert!(
+        on_a_grid_line(root.plane_normal, root.plane_distance, quake_pitch_m()),
+        "a grid line through a room splits ahead of the dividing wall: {:?} {}",
+        root.plane_normal,
+        root.plane_distance
+    );
+}
+
+#[test]
+fn grid_first_leaves_a_room_scale_hall_and_one_with_closed_grid_slices_as_before() {
+    // Under the limit: two and a half pitches square, with the wall.
+    let room = square_hall_with_wall(2.5 * P);
+    assert_eq!(key(&Cells::of(&room)), pre_change(ROOM_SCALE));
+
+    // Over the limit, but a partition with one doorway stands on every grid
+    // line across it, so each line's slice is mostly solid and none splits
+    // first.
+    let mut map = MapText::new();
+    map.hall([4.0 * P, P, HALL_HEIGHT_Q]);
+    for k in 1..4 {
+        let x = k as f64 * P;
+        map.solid([x - 16.0, 0.0, 0.0], [x + 16.0, 448.0, HALL_HEIGHT_Q])
+            .solid([x - 16.0, 576.0, 0.0], [x + 16.0, P, HALL_HEIGHT_Q])
+            .solid([x - 16.0, 448.0, 256.0], [x + 16.0, 576.0, HALL_HEIGHT_Q]);
+    }
+    assert_eq!(key(&Cells::of(&map)), pre_change(CLOSED_SLICES));
+}
+
+// ---- guards read directly ----
+
+/// The cap over `brushes` at `pitch`, as the partition builds it.
+fn cap_reading<R>(brushes: &[BrushVolume], pitch: f64, read: impl FnOnce(&CellSizeCap) -> R) -> R {
+    let classification = classify(brushes).expect("classifies");
+    let first_pass = FirstPass::build(brushes)
+        .expect("first pass builds")
+        .expect("brushes");
+    read(&CellSizeCap::new(
+        pitch,
+        first_pass.space(),
+        &classification,
+    ))
+}
+
+/// The engine-space box between two Quake-unit corners.
+fn region_between(a: [f64; 3], b: [f64; 3]) -> RegionPolytope {
+    let (a, b) = (engine(a), engine(b));
+    RegionPolytope::from_aabb(&Aabb {
+        min: a.min(b),
+        max: a.max(b),
+    })
+}
+
+#[test]
+fn a_grid_line_exactly_nine_tenths_open_does_not_split_first_and_a_hair_over_does() {
+    // P2. A hall four pitches long, one wide; an exempt pillar stands across
+    // the grid line at two pitches, blocking a share of its slice.
+    let slice_open = |block_q: f64| {
+        let mut map = MapText::new();
+        map.hall([4.0 * P, P, HALL_HEIGHT_Q]);
+        map.solid(
+            [2.0 * P - 48.0, 0.0, 0.0],
+            [2.0 * P + 48.0, block_q, HALL_HEIGHT_Q],
+        );
+        let brushes = map.parse().brush_volumes;
+        let region = region_between([0.0, 0.0, 0.0], [4.0 * P, P, HALL_HEIGHT_Q]);
+        let line = engine([2.0 * P, 0.0, 0.0]).z;
+        cap_reading(&brushes, quake_pitch_m(), |cap| {
+            assert!(
+                cap.grid_first_acts_in(&region),
+                "the hall is over the limit"
+            );
+            cap.accepts_grid_first_line(2, line, &region)
+        })
+    };
+    assert!(
+        !slice_open(0.1 * P),
+        "a slice exactly nine tenths open does not split first"
+    );
+    assert!(
+        slice_open(0.1 * P - 0.1),
+        "a slice a hair over nine tenths open splits first"
+    );
+}
+
+#[test]
+fn grid_first_reads_its_width_limit_in_the_resolved_pitch() {
+    // P1, P11: at half the pitch, a hall two pitches long is four of that
+    // pitch wide and grid first acts; one exactly three half pitches long
+    // takes none. At the full pitch neither would.
+    let half = quake_pitch_m() / 2.0;
+    let acts = |length_q: f64, pitch: f64| {
+        let mut map = MapText::new();
+        map.hall([length_q, 0.4 * P, HALL_HEIGHT_Q]);
+        let brushes = map.parse().brush_volumes;
+        let region = region_between(
+            [-16.0, -16.0, -16.0],
+            [length_q + 16.0, 0.4 * P + 16.0, HALL_HEIGHT_Q + 16.0],
+        );
+        cap_reading(&brushes, pitch, |cap| cap.grid_first_acts_in(&region))
+    };
+    assert!(
+        acts(2.0 * P, half),
+        "four half pitches wide: grid first acts"
+    );
+    assert!(
+        !acts(1.5 * P, half),
+        "exactly three half pitches: it does not"
+    );
+    assert!(
+        !acts(2.0 * P, quake_pitch_m()),
+        "two full pitches: it does not"
+    );
+}
+
+// ---- pre-change figures ----
+
+/// A fixture's interior cells, runtime portals and partition digest on the
+/// build before grid first (phase 1, 7d189758b), recorded in the plan of
+/// record's Evidence.
+struct PreChange(usize, usize, &'static str);
+
+fn pre_change(PreChange(cells, portals, digest): PreChange) -> (usize, usize, String) {
+    (cells, portals, digest.to_owned())
+}
+
+const THREE_PITCHES: PreChange = PreChange(28, 63, "d4485e995080d855");
+const THREE_PITCHES_AND_A_HAIR: PreChange = PreChange(28, 63, "ca32cbb9f866ae7a");
+const UNDER_INSIDE_OVER_OUTSIDE: PreChange = PreChange(28, 63, "461c27e79d676851");
+const ROOM_SCALE: PreChange = PreChange(28, 63, "9f3c330e17fa7f9c");
+const CLOSED_SLICES: PreChange = PreChange(4, 3, "e70cf1b6565a4f24");
+
+/// True when the plane is a vertical world-grid plane on a whole multiple of
+/// `pitch`.
+fn on_a_grid_line(normal: DVec3, distance: f64, pitch: f64) -> bool {
+    let axis_aligned = (normal.x.abs() == 1.0 || normal.z.abs() == 1.0) && normal.y == 0.0;
+    let lines = distance / pitch;
+    axis_aligned && (lines - lines.round()).abs() < 1e-9
+}

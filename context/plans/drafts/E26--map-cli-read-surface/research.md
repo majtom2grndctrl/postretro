@@ -14,7 +14,7 @@ Read at a478322a. Derivation behind the brief's Decisions.
 - TrenchBroom 2026.2 checks (design doc §10): an undeclared `label` survives a save. A key changed in one linked instance changes in every instance, which is why labels in linked groups resolve within one instance. It is untested whether protection stops that.
 
 ## Descriptors
-- **Owner omitted from brush descriptors.** The design doc proposed `brush@world[...]`. Grouping, ungrouping or moving a brush to another layer in TrenchBroom changes its owning `func_group` without moving it. Bounds change only when the brush itself changes. A brush that exactly duplicates another's bounds is rare; the `~N` tiebreak covers it.
+- **Owner omitted from brush descriptors.** The design doc proposed `brush@world[...]`. Grouping, ungrouping or moving a brush to another layer in TrenchBroom changes its owning `func_group` without moving it. Bounds change only when the brush itself changes. Ties are not rare: co-located volume brushes and diagonal wedge pairs share bounds (Source notes). The `~N` tiebreak covers them, at the cost that `~N` follows file order.
 - **Every tie gets a suffix.** If the first duplicate were left bare, adding a second copy would silently retarget the bare descriptor. Suffixing all copies makes the bare form ambiguous, so it is refused, as any ambiguous selection is.
 - **`~N` is not identity.** A TrenchBroom save reorders, so a held `~2` can name its twin after the author's save. Harmless while nothing writes. The entity-edit stride decides whether mutating verbs refuse a `~N` selection.
 - **Precedence.** Label, then `name`, then region name, then `_tb_id`, then geometry. Labels exist only for tooling, so they win. `name` is the scripting identity (`scripting.md` §12) and is usually unique, but nothing checks it yet (`check` is step 4), so uniqueness is tested per file.
@@ -34,3 +34,24 @@ Read at a478322a. Derivation behind the brief's Decisions.
 
 ## refs
 - The worldspawn `data_script` key resolves relative to the map's directory (`level-compiler/src/main.rs` `resolve_data_script_source`), with extensions `.ts`, `.js` or `.luau`. The mod root comes from `project::Project::mod_root`.
+
+## Pins
+
+| Id | Scenario | Input | Expected outcome |
+|---|---|---|---|
+| R-1 | A map rewritten without an object change | Face-point numbers respelled (`64.0` → `64`, `-0` → `0`), keys reordered within an entity, face lines reordered within a brush, CRLF working copy against an LF blob | No descriptor changes; `diff` and `changes` report nothing |
+| R-2 | One light, then two translated copies of it | a holds light A at p; b holds X at p+t and Y at p+s; run `diff a b` and `diff b a` | `diff a b`: A removed, X and Y added; `diff b a` is its mirror; nothing pairs as moved |
+| R-3 | Identical objects in unequal numbers | a holds three identical lights at p, b holds two; then 0 against 1 and 1 against 0 | Two unchanged and one removed, nothing added or moved; 0→1 one added; 1→0 one removed |
+| R-4 | `changes` on one tracked map from four places | Map at `<repo>/content/dev/maps/x.map`. Run from the repo root with a relative path; from `content/dev` with `maps/x.map`; with an absolute path from outside the repo; from another repository's work tree | Each compares against the same blob in the repository that holds the map; none reports every object added. `git show <rev>:<path>` reads the path from the repository root unless it starts with `./` |
+| R-5 | One label in two maps of a walk | dir holds a.map and b.map, each with one `label:lamp`; run `show dir label:lamp`, `find dir label:lamp`, `show dir/a.map label:lamp` | `show` over dir exits 1 listing both, each with its file; `find` lists both and exits 0; `show` on a.map selects one |
+| R-6 | Walk meets a link to its own parent | `dir/loop` → `dir` | The walk finishes and lists each map once |
+| R-7 | A brush with a plane that carries no face | `combat-demo.map` `ammo_pickup_volume`; `kinematic-platform.map` `west-hip-roof`. `geometry::Solid::from_planes` refuses both today | The brush prints the bounds of the solid its other planes bound and selects itself; each face line, the faceless one included, prints a face descriptor that selects that line |
+| R-8 | Partial and edge contact | A two-brush trigger with one brush inside the region and one outside; a brush meeting the region along one edge; one meeting it at one vertex | The trigger is in the region, its outside brush is not; the edge and vertex brushes are not |
+| R-9 | Data script under the mod root | `refs` on a `content/dev` map whose `data_script` resolves under `content/dev/scripts` | Each script match prints once |
+| R-10 | Map and working directory in different projects | Map in project A; run `refs` from inside project B | Scans A's mod root only |
+| R-11 | Spellings of one descriptor | Vertex at -0.0004, vertex at 16.5; typed `light@1024.0,512,304.0004`; typed `:(0,0,1)` and `:(0.00004,0,1)` on a box's top face | Prints `0` and `16.5`; each typed form selects what `light@1024,512,304` and `:+z` select; a normal that rounds to an axis prints as the axis |
+| R-12 | Two boxes, then two overlapping brushes of one entity | Boxes 0..64 on each axis and 96..160 on x, 0..64 on y and z; a brush entity of two 64-unit cubes overlapping by 32 on x | Distance 96; gaps x 32, y -64, z -64; the entity's volume is 524,288, both brushes summed |
+
+## Source notes
+- `MAX_FOG_VOLUMES` counts `fog_volume`, `fog_lamp` and `fog_tube` together (`parse.rs`, fog collection). `stats` counts all three against the cap.
+- Dev content (review probe, 2026-12-02): 26 of 5,495 brushes share bounds with another brush, from co-located volumes and a diagonal wedge pair. No dev map holds a region, note or label yet; fixtures must.

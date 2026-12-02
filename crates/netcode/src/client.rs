@@ -56,7 +56,6 @@ use postretro_entities::components::brain::TravelVariant;
 use postretro_entities::components::mesh::{
     LocomotionDirection, MeshAnimation, MeshComponent, SwitchResult, switch_animation_state,
 };
-use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, KinematicMoverComponent,
     KinematicMoverMode, Transform,
@@ -86,6 +85,7 @@ mod late_baselines;
 mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
+mod projectile_retirement;
 mod replay_poses;
 #[cfg(test)]
 mod teleporter_tests;
@@ -539,6 +539,9 @@ pub struct ClientReplication {
     /// Cues the held store released early at its bound, presented with the
     /// frame's next release.
     early_cues: Vec<postretro_net::wire::WeaponCue>,
+    /// Remote projectile end-of-flight state: matched contacts, deferred
+    /// tombstones, retired bodies and impacts presented before their projectile.
+    retirement: projectile_retirement::ProjectileRetirement,
     /// Authoritative mover samples from host snapshots, keyed by stable PRL
     /// `mover_id`. This is distinct from the live per-tick side-table. Reconcile
     /// replay reads per-tick poses from it through `resolve_replay_tick` and
@@ -725,7 +728,7 @@ pub(crate) struct LocalWeaponAttachmentUpdate {
 /// descriptor-aware caller resolves the retained class and spawns local cosmetic
 /// impact work after snapshot apply.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct RetiredProjectilePresentation {
+pub struct RetiredProjectilePresentation {
     pub(crate) entity_class: String,
     pub(crate) transform: Transform,
 }
@@ -796,8 +799,6 @@ pub(crate) struct ApplyOutcome {
     /// corresponding [`remote_entities`](Self::remote_entities) entry so descriptor
     /// mesh materialization and attachment replacement remain ordered together.
     pub(crate) local_weapon_attachments: Vec<LocalWeaponAttachmentUpdate>,
-    /// Contact retirements for descriptor-backed projectile presentations.
-    pub(crate) retired_projectile_presentations: Vec<RetiredProjectilePresentation>,
     /// Per-snapshot mover correction magnitudes in metres, surfaced so harnesses
     /// can assert corrections stay bounded and non-accumulating.
     pub(crate) mover_corrections: Vec<MoverCorrection>,
@@ -898,6 +899,7 @@ impl ClientReplication {
         self.presentation_gate.reset();
         self.held_cues.clear();
         self.early_cues.clear();
+        self.retirement.clear();
 
         let mut requests = Vec::with_capacity(known.len());
         for (network_id, missing_baseline_ref) in known {
@@ -919,7 +921,7 @@ impl ClientReplication {
     pub(crate) fn despawn_all_mapped(&mut self, registry: &mut EntityRegistry) {
         let network_ids: Vec<NetworkId> = self.map.keys().copied().collect();
         for network_id in network_ids {
-            let _ = self.apply_despawn(registry, network_id, 0);
+            self.apply_despawn_now(registry, network_id);
         }
     }
 
@@ -954,6 +956,7 @@ impl ClientReplication {
         self.presentation_gate.reset();
         self.held_cues.clear();
         self.early_cues.clear();
+        self.retirement.clear();
     }
 
     /// Hold received observer weapon cues until their presentation frame
@@ -964,7 +967,13 @@ impl ClientReplication {
         cues: impl IntoIterator<Item = postretro_net::wire::WeaponCue>,
     ) {
         for cue in cues {
-            self.held_cues.receive(cue, &mut self.early_cues);
+            match self.route_arriving_cue(cue) {
+                projectile_retirement::CueRoute::Hold(cue) => {
+                    self.held_cues.receive(cue, &mut self.early_cues);
+                }
+                projectile_retirement::CueRoute::Present(cue) => self.early_cues.push(cue),
+                projectile_retirement::CueRoute::Matched => {}
+            }
         }
     }
 
@@ -972,14 +981,26 @@ impl ClientReplication {
     /// those the render tick reached, every cue before the clock names a tick,
     /// and a hit on the local pawn with its shot's held cues. Call after remote
     /// sampling, so each cue's anchor resolves on the frame it presents.
+    /// A matched projectile cue presents with its projectile's retirement this
+    /// frame, after the due cues.
     pub fn release_observer_weapon_cues(
         &mut self,
+        registry: &mut EntityRegistry,
         render_server_tick: Option<f64>,
         presented: &mut Vec<postretro_net::wire::WeaponCue>,
     ) {
-        presented.append(&mut self.early_cues);
+        let mut released = std::mem::take(&mut self.early_cues);
         self.held_cues
-            .release_due(render_server_tick, self.local_pawn, presented);
+            .release_due(render_server_tick, self.local_pawn, &mut released);
+        for cue in released.drain(..) {
+            if let projectile_retirement::CueRoute::Present(cue) =
+                self.route_released_cue(registry, cue)
+            {
+                presented.push(cue);
+            }
+        }
+        self.early_cues = released;
+        presented.append(&mut self.retirement.cues);
     }
 
     /// Held-cue occupancy and early releases, for the load measurement.
@@ -1438,11 +1459,7 @@ impl ClientReplication {
                     reason,
                     ..
                 } => {
-                    if let Some(retired) =
-                        self.apply_despawn(registry, NetworkId(*network_id), *reason)
-                    {
-                        outcome.retired_projectile_presentations.push(retired);
-                    }
+                    self.apply_despawn(registry, NetworkId(*network_id), *reason);
                     // A despawn always acks its tombstone after retiring the network
                     // identity. The mapped registry entity may have been despawned
                     // (replication-created copy) or preserved and unbound (authored
@@ -1692,10 +1709,15 @@ impl ClientReplication {
                 }
                 // Mapped after the opening window: materialized and mapped, so
                 // records and tombstones apply, but undrawn until the render tick
-                // reaches this first sample. The local pawn is never gated.
-                if !local_player && self.presentation_gate.map_entity(network_id, server_tick) {
+                // reaches this first sample. The local pawn is never gated. A
+                // projectile whose impact already presented is never drawn.
+                if !self.map_after_presented_impact(registry, network_id, id)
+                    && !local_player
+                    && self.presentation_gate.map_entity(network_id, server_tick)
+                {
                     let _ = registry.set_drawn(id, false);
                 }
+                self.adopt_held_cue(network_id);
                 // E10 Task 6: a non-local baseline carrying a descriptor class is a
                 // remote entity. Surface a presentation-materialization request for the
                 // caller (descriptor tables are not in scope here). Later mapped
@@ -2037,26 +2059,17 @@ impl ClientReplication {
     /// Retire a mapped network identity and drop its mapping + baseline. Despawn its
     /// replication-created entity, or only unbind an authored presentation entity.
     /// Idempotent: an unknown or already-retired `NetworkId` is a no-op.
-    fn apply_despawn(
-        &mut self,
-        registry: &mut EntityRegistry,
-        network_id: NetworkId,
-        reason: u8,
-    ) -> Option<RetiredProjectilePresentation> {
-        let retired_projectile = self.map.get(&network_id).and_then(|&id| {
-            if reason != super::PROJECTILE_CONTACT_DESPAWN_REASON {
-                return None;
-            }
-            let provenance = registry.get_component::<DescriptorProvenance>(id).ok()?;
-            if provenance.spawn_path != DescriptorSpawnPath::ProjectilePresentation {
-                return None;
-            }
-            let transform = *registry.get_component::<Transform>(id).ok()?;
-            Some(RetiredProjectilePresentation {
-                entity_class: provenance.canonical_name.clone(),
-                transform,
-            })
-        });
+    fn apply_despawn(&mut self, registry: &mut EntityRegistry, network_id: NetworkId, reason: u8) {
+        // A projectile presentation's tombstone confirms its end: the body keeps
+        // flying to its drawn end and leaves the registry there.
+        if self.tombstone_projectile(network_id, reason) {
+            self.apply_despawn_now(registry, network_id);
+        }
+    }
+
+    /// Retire `network_id` from the registry and every cache now. Demotion uses
+    /// it directly, so a retiring body never outlives its epoch.
+    fn apply_despawn_now(&mut self, registry: &mut EntityRegistry, network_id: NetworkId) {
         let bound = self.bindings.is_presentation_bound(network_id)
             || self.bindings.region_network_ids.contains_key(&network_id);
         if let Some(id) = self.clear_identity_state(network_id)
@@ -2069,7 +2082,6 @@ impl ClientReplication {
         // Retiring this identity also clears its pending repair; a later baseline can
         // establish a fresh mapping if the identity returns.
         self.pending_repairs.remove(&network_id);
-        retired_projectile
     }
 
     /// Drop every registry-backed cache owned by one network identity. Used by both
@@ -2077,6 +2089,7 @@ impl ClientReplication {
     fn clear_identity_state(&mut self, network_id: NetworkId) -> Option<EntityId> {
         let entity_id = self.remove_mapping(network_id);
         self.presentation_gate.forget(network_id);
+        self.forget_flight(network_id);
         self.baselines.remove(&network_id);
         self.interp.forget(network_id);
         self.remote_enemy_walk_playback.remove(&network_id);
@@ -2593,6 +2606,11 @@ impl ClientReplication {
             {
                 continue;
             }
+            if self.projectile_retired(network_id)
+                || self.retire_if_contact_due(registry, network_id, render_server_tick)
+            {
+                continue;
+            }
             match self
                 .presentation_gate
                 .verdict(network_id, render_server_tick)
@@ -2614,6 +2632,11 @@ impl ClientReplication {
             {
                 transform.scale = Vec3::splat(facts.model_scale);
             }
+            let Some(transform) =
+                self.clamp_flight_end(registry, network_id, render_server_tick, transform)
+            else {
+                continue;
+            };
             let _ = registry.set_presentation_transform(entity_id, transform);
             self.present_remote_player_capsule(
                 registry,

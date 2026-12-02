@@ -18,7 +18,21 @@ impl App {
             return;
         };
         let mut released = Vec::new();
-        replication.release_observer_weapon_cues(render_server_tick, &mut released);
+        {
+            let mut registry = registry.borrow_mut();
+            replication.release_observer_weapon_cues(
+                &mut registry,
+                render_server_tick,
+                &mut released,
+            );
+            // Projectiles that reached their drawn contact flash there, once,
+            // on the frame their matched cue presents.
+            netcode::spawn_projectile_contact_flashes(
+                &mut registry,
+                &session.scripting.script_ctx.data_registry.borrow().entities,
+                replication,
+            );
+        }
         if released.is_empty() {
             return;
         }

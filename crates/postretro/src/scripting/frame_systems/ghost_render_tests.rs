@@ -1074,18 +1074,31 @@ fn ghost_membership_drops_undrawn_member_without_fade_and_draws_nothing() {
     }
     assert!(ghosted(&linked), "a drawn member inside the volume ghosts");
 
-    linked.ctx.registry.borrow_mut().set_drawn(wraith, false).unwrap();
+    linked
+        .ctx
+        .registry
+        .borrow_mut()
+        .set_drawn(wraith, false)
+        .unwrap();
     let mut fixture = Fixture::new();
     for _ in 0..10 {
         linked.tick_and_frame();
-        assert!(!ghosted(&linked), "an undrawn member never ghosts, not even fading");
+        assert!(
+            !ghosted(&linked),
+            "an undrawn member never ghosts, not even fading"
+        );
         let members = linked.members().to_vec();
         let registry = linked.ctx.registry.borrow();
         fixture.collect(&registry, &members);
         assert!(fixture.collector.instances().is_empty());
     }
 
-    linked.ctx.registry.borrow_mut().set_drawn(wraith, true).unwrap();
+    linked
+        .ctx
+        .registry
+        .borrow_mut()
+        .set_drawn(wraith, true)
+        .unwrap();
     linked.tick_and_frame();
     assert!(ghosted(&linked), "shown again, it ghosts");
 }

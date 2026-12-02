@@ -548,7 +548,11 @@ fn emitter_bridge_emits_nothing_for_undrawn_emitter_and_resumes_when_shown() {
         harness.update(0.5, frame as f32 * 0.5);
     }
     assert_eq!(harness.pool.live_count(id), 0, "hidden: nothing emitted");
-    assert_eq!(harness.bridge.tracked_count(), 0, "no state minted while hidden");
+    assert_eq!(
+        harness.bridge.tracked_count(),
+        0,
+        "no state minted while hidden"
+    );
 
     harness.registry.set_drawn(id, true).unwrap();
     harness.update(0.1, 3.0);

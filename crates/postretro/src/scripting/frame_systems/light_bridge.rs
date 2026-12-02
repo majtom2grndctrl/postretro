@@ -4344,9 +4344,13 @@ mod tests {
         );
         assert_eq!(update.effective_brightness[0], 0.0, "no shadow ranking");
         assert!(update.effective_brightness[1] > 0.0);
-        assert_eq!(live_runtime_count(&bridge), 2, "the hidden light keeps its slot");
-        assert_eq!(bridge.map_index_for_entity(hidden), Some(0));
-        assert_eq!(bridge.map_index_for_entity(shown), Some(1));
+        assert_eq!(
+            live_runtime_count(&bridge),
+            2,
+            "the hidden light keeps its slot"
+        );
+        assert_eq!(bridge.entity_ids, [hidden, shown]);
+        assert!(!bridge.shape[0].reclaimed && bridge.free_slots.is_empty());
         assert_eq!(bridge.collect_all_as_map_lights(&registry, 0.0).len(), 1);
 
         // The hidden body moves: nothing presented changed, so no repack.
@@ -4359,7 +4363,12 @@ mod tests {
                 },
             )
             .unwrap();
-        assert!(!bridge.update(&mut registry, 0.1, 0.25).unwrap().has_dirty_data);
+        assert!(
+            !bridge
+                .update(&mut registry, 0.1, 0.25)
+                .unwrap()
+                .has_dirty_data
+        );
 
         registry.set_drawn(hidden, true).unwrap();
         let update = bridge.update(&mut registry, 0.2, 0.25).unwrap();
@@ -4387,14 +4396,27 @@ mod tests {
         let lit = bridge.update(&mut registry, 0.0, 0.0).unwrap();
         assert_ne!(lit.lights_bytes, vec![0; GPU_LIGHT_SIZE]);
         let lit = lit.lights_bytes.to_vec();
-        assert!(!bridge.update(&mut registry, 0.1, 0.0).unwrap().has_dirty_data);
+        assert!(
+            !bridge
+                .update(&mut registry, 0.1, 0.0)
+                .unwrap()
+                .has_dirty_data
+        );
 
         registry.set_drawn(id, false).unwrap();
         let hidden = bridge.update(&mut registry, 0.2, 0.0).unwrap();
-        assert!(hidden.has_dirty_data, "the drawn generation forces a repack");
+        assert!(
+            hidden.has_dirty_data,
+            "the drawn generation forces a repack"
+        );
         assert_eq!(hidden.lights_bytes, vec![0; GPU_LIGHT_SIZE]);
         assert_eq!(hidden.effective_brightness, vec![0.0]);
-        assert!(!bridge.update(&mut registry, 0.3, 0.0).unwrap().has_dirty_data);
+        assert!(
+            !bridge
+                .update(&mut registry, 0.3, 0.0)
+                .unwrap()
+                .has_dirty_data
+        );
 
         registry.set_drawn(id, true).unwrap();
         let shown = bridge.update(&mut registry, 0.4, 0.0).unwrap();

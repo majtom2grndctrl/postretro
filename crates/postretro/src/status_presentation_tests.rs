@@ -380,10 +380,18 @@ fn status_presentation_attaches_no_emitter_for_undrawn_entity_and_keeps_its_tick
         &mut pool,
         &mut collector,
     );
-    assert_eq!(pool.live_count(hidden), 0, "no status particle while hidden");
+    assert_eq!(
+        pool.live_count(hidden),
+        0,
+        "no status particle while hidden"
+    );
     assert!(pool.live_count(shown) > 0);
 
     registry.set_drawn(hidden, true).unwrap();
     frames(&mut presentation, &registry, None, 1);
-    assert_eq!(presentation.attached().len(), 2, "shown, its emitter attaches");
+    assert_eq!(
+        presentation.attached().len(),
+        2,
+        "shown, its emitter attaches"
+    );
 }

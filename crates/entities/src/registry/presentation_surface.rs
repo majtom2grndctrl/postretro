@@ -41,14 +41,16 @@ impl<'a> PresentationSurface<'a> {
         id: EntityId,
         alpha: f32,
     ) -> Result<Transform, RegistryError> {
-        self.drawn_index(id).ok_or(RegistryError::EntityNotFound(id))?;
+        self.drawn_index(id)
+            .ok_or(RegistryError::EntityNotFound(id))?;
         self.registry.interpolated_transform(id, alpha)
     }
 
     /// A drawn entity's component, as [`EntityRegistry::get_component`]. The
     /// raw `Transform` read through here is the unblended pose.
     pub fn get_component<T: Component>(&self, id: EntityId) -> Result<&'a T, RegistryError> {
-        self.drawn_index(id).ok_or(RegistryError::EntityNotFound(id))?;
+        self.drawn_index(id)
+            .ok_or(RegistryError::EntityNotFound(id))?;
         self.registry.get_component::<T>(id)
     }
 
@@ -107,17 +109,106 @@ mod tests {
         assert_eq!(drawn, [shown]);
         // Non-draw readers still see the hidden entity.
         assert!(registry.exists(hidden));
-        assert_eq!(registry.get_component::<Transform>(hidden).unwrap().position.x, 3.0);
+        assert_eq!(
+            registry
+                .get_component::<Transform>(hidden)
+                .unwrap()
+                .position
+                .x,
+            3.0
+        );
 
         // Shown again, each read returns the pose it would without the surface:
         // blended for interpolated readers, raw for the rest.
         registry.set_drawn(hidden, true).unwrap();
         let surface = registry.presentation();
         assert_eq!(
-            surface.interpolated_transform(hidden, 0.5).unwrap().position,
-            registry.interpolated_transform(hidden, 0.5).unwrap().position
+            surface
+                .interpolated_transform(hidden, 0.5)
+                .unwrap()
+                .position,
+            registry
+                .interpolated_transform(hidden, 0.5)
+                .unwrap()
+                .position
         );
-        assert_eq!(surface.get_component::<Transform>(hidden).unwrap().position.x, 3.0);
+        assert_eq!(
+            surface
+                .get_component::<Transform>(hidden)
+                .unwrap()
+                .position
+                .x,
+            3.0
+        );
+    }
+
+    /// `path` relative to `root`, its components joined by `/`.
+    fn relative_slashed(root: &std::path::Path, path: &std::path::Path) -> String {
+        path.strip_prefix(root)
+            .unwrap()
+            .components()
+            .map(|component| component.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    fn collect_rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if entry.file_name() != "target" {
+                    collect_rust_sources(&path, out);
+                }
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Whether `line`, with its `//` comment dropped, reads the registry's
+    /// drawn-flag column as a field (`<expr>.<column>`).
+    fn reads_column(line: &str, column: &str) -> bool {
+        let code = line.split("//").next().unwrap_or("");
+        let field = format!(".{column}");
+        code.match_indices(&field).any(|(at, _)| {
+            !code[at + field.len()..]
+                .chars()
+                .next()
+                .is_some_and(|next| next.is_alphanumeric() || next == '_')
+        })
+    }
+
+    // AC 16 (coop--remote-presentation-timeline): the drawn flag has no
+    // accessor outside the presentation surface. Its column is read only where
+    // the registry sets and clears it and here, so every draw path must hide
+    // through the surface.
+    #[test]
+    fn drawn_flag_column_is_read_only_in_the_registry_and_its_surface() {
+        // Built from parts so this gate's own source does not match.
+        let column = ["un", "drawn"].concat();
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = Vec::new();
+        collect_rust_sources(&crates, &mut files);
+        let mut readers: Vec<String> = files
+            .iter()
+            .filter(|path| {
+                std::fs::read_to_string(path)
+                    .is_ok_and(|source| source.lines().any(|line| reads_column(line, &column)))
+            })
+            .map(|path| relative_slashed(&crates, path))
+            .collect();
+        readers.sort();
+        assert_eq!(
+            readers,
+            [
+                "entities/src/registry.rs",
+                "entities/src/registry/presentation_surface.rs",
+            ],
+            "only the registry and its presentation surface read the drawn flag"
+        );
     }
 
     #[test]

@@ -1129,7 +1129,14 @@ mod tests {
 
         registry.set_drawn(gameplay, false).unwrap();
         registry.set_drawn(copy, false).unwrap();
-        collector.collect_at_tick(&registry, &particles, None, &VisibleCells::DrawAll, 0.0, None);
+        collector.collect_at_tick(
+            &registry,
+            &particles,
+            None,
+            &VisibleCells::DrawAll,
+            0.0,
+            None,
+        );
         assert!(
             packed_xs(&collector).is_empty(),
             "undrawn bodies pack no billboard"
@@ -1137,7 +1144,14 @@ mod tests {
 
         registry.set_drawn(gameplay, true).unwrap();
         registry.set_drawn(copy, true).unwrap();
-        collector.collect_at_tick(&registry, &particles, None, &VisibleCells::DrawAll, 0.0, None);
+        collector.collect_at_tick(
+            &registry,
+            &particles,
+            None,
+            &VisibleCells::DrawAll,
+            0.0,
+            None,
+        );
         assert_eq!(
             packed_xs(&collector),
             [4.0, 8.0],

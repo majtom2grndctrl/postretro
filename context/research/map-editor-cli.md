@@ -653,7 +653,8 @@ Run in TrenchBroom 2026.2 on a scratch game config and the showcase map,
 | The editor warns before its save overwrites a file changed on disk | Fails: it overwrites silently |
 | Hiding a tag in the View menu lets clicks reach objects inside | Passes |
 | A key changed on an entity in one linked-group instance | Changes in every instance |
-| A protected `label` survives a save and reopen | Passes. Whether protection stops a linked instance taking the change is untested |
+| A protected `label` survives a save and reopen | Passes |
+| A protected key changed in a linked group (owner, 2026-12-02) | One-way: a change on the root instance pushes to every other instance; a change on another instance stays there and never reaches the root |
 | The showcase after `merge-brushes --linked-groups` loads, keeps its linked groups linked, and shows no unlink notice | Passes, on one prefab's instances |
 | Saving a merged map leaves its brushes as written | Fails on order only: the first save reorders faces inside merged brushes; every face line survives unchanged |
 

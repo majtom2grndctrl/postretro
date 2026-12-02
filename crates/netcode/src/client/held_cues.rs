@@ -127,10 +127,12 @@ impl HeldCues {
         self.held.clear();
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn len(&self) -> usize {
         self.held.len()
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn stats(&self) -> HeldCueStats {
         self.stats
     }

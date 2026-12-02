@@ -307,7 +307,9 @@ const HORDE_FRAMES: u64 = 240;
 #[ignore = "measurement: run with --ignored --nocapture to report the figures"]
 fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
     use super::predict_reconcile_relay_link_test_fixtures::dev_links;
-    use postretro_net::wire::{WeaponCue, WeaponCueAnchor, WeaponCueContact, WeaponCueKind, WireShotId};
+    use postretro_net::wire::{
+        WeaponCue, WeaponCueAnchor, WeaponCueContact, WeaponCueKind, WireShotId,
+    };
 
     const ALLOWANCE: usize = 60_000;
     let (to_server, to_client) = dev_links(0x2200);
@@ -403,18 +405,33 @@ fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
     for _ in 0..60 {
         h.frame(&idle_command());
     }
+    // A snapshot past renet's 1200-byte slice size goes out sliced, and the log
+    // keeps no slice payload: bound it by its slice count.
+    const SLICE_BYTES: usize = 1200;
+    let mut peak_slices = 0u64;
     for datagram in &h.down_log[log_start..] {
         for snapshot in snapshots(datagram) {
             peak_snapshot = peak_snapshot.max(wire::encode(&snapshot).len());
         }
+        if let Some(RenetDatagram::Slice {
+            reliable: false,
+            num_slices,
+            ..
+        }) = datagram.contents
+            && datagram.channel == Some(Channel::Snapshot)
+        {
+            peak_slices = peak_slices.max(num_slices);
+        }
     }
+    let sliced_bound = peak_slices as usize * SLICE_BYTES;
+    let peak_snapshot = peak_snapshot.max(sliced_bound);
     let NetEndpoint::Client { replication, .. } = &h.endpoint else {
         unreachable!("the relay endpoint is a client");
     };
     let (held_now, held_peak, early_releases) = replication.held_cue_stats();
     eprintln!(
         "[horde 45/60/5] {HORDE} live projectiles: peak per-client snapshot {peak_snapshot} B \
-         of {ALLOWANCE} B allowance; held cues peak {held_peak} of 256, early releases \
+         (sliced: {peak_slices} slices) of {ALLOWANCE} B allowance; held cues peak {held_peak} of 256, early releases \
          {early_releases}, held at end {held_now}; cues presented {}",
         h.presented_cues.len()
     );

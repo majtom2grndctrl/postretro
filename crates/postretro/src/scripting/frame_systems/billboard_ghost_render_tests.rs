@@ -395,6 +395,48 @@ fn ghost_presented_transform_is_none_for_undrawn_entity_and_keeps_each_pose_when
     );
 }
 
+// AC 17d (coop--remote-presentation-timeline, research O55): a ghost's pose
+// carries the emergence offset, current for a billboard body and blended by
+// alpha for a mesh body.
+#[test]
+fn ghost_presented_transform_carries_the_emergence_offset() {
+    let mut registry = EntityRegistry::new();
+    let previous = Vec3::new(10.0, 1.0, 2.0);
+    let shot = spawn_projectile_copy(&mut registry, previous);
+    let pawn = registry.spawn(Transform {
+        position: previous,
+        ..Default::default()
+    });
+    registry
+        .set_component(pawn, MeshComponent::stateless("models/pawn.glb".into()))
+        .unwrap();
+    let (offset_previous, offset_current) = (Vec3::new(-2.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
+    for id in [shot, pawn] {
+        registry
+            .set_component(
+                id,
+                Transform {
+                    position: SOURCE,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        registry
+            .set_emergence_offset(id, Some(offset_previous), offset_current)
+            .unwrap();
+    }
+    let alpha = 0.5;
+    let billboard = ghost_presented_transform(&registry, shot, alpha).unwrap();
+    assert!(
+        billboard
+            .position
+            .abs_diff_eq(SOURCE + offset_current, 1e-6)
+    );
+    let mesh = ghost_presented_transform(&registry, pawn, alpha).unwrap();
+    let blended = previous.lerp(SOURCE, alpha) + offset_previous.lerp(offset_current, alpha);
+    assert!(mesh.position.abs_diff_eq(blended, 1e-5));
+}
+
 fn limiter(dt: f32, enabled: bool) -> LimiterFrameUniform {
     pack_limiter_frame(
         LimiterFrameInput {

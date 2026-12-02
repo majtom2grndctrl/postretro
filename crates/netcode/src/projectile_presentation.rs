@@ -70,6 +70,9 @@ enum PresentationFlight {
         marched: bool,
         /// How the march ended, from its release until the flight reads it.
         march_release: Option<MarchRelease>,
+        /// The blend from its shooter's drawn launch point, seeded by the frame
+        /// pass on its first drawn frame and ended when it stops drawing.
+        emergence: emergence::HostEmergence,
     },
 }
 
@@ -246,6 +249,7 @@ impl HostProjectilePresentations {
                 impact_light: launch.projectile.visual.impact_light.clone(),
                 marched: false,
                 march_release: None,
+                emergence: emergence::HostEmergence::spawned(spawn_tick),
             },
         );
     }
@@ -472,6 +476,7 @@ impl HostProjectilePresentations {
                     impact_light,
                     marched,
                     march_release,
+                    emergence,
                 } => {
                     let march = open_shots.march(*shot_id);
                     // A march can release on the first tick this flight is
@@ -495,6 +500,7 @@ impl HostProjectilePresentations {
                                         host_flashes.push((blast, config));
                                     }
                                     let _ = registry.set_drawn(id, false);
+                                    emergence.end(registry, id);
                                 }
                                 // Observers flash from the contact reason at
                                 // the end pose, so only an end at the blast
@@ -524,6 +530,7 @@ impl HostProjectilePresentations {
                                     *path_finished = march.resolved();
                                     if march.contact.is_some() {
                                         let _ = registry.set_drawn(id, false);
+                                        emergence.end(registry, id);
                                     }
                                 }
                                 // One gone without a release ends it where it
@@ -561,6 +568,7 @@ impl HostProjectilePresentations {
                             // contact frame; the entity keeps replicating its
                             // end pose until every recipient acknowledges it.
                             let _ = registry.set_drawn(id, false);
+                            emergence.end(registry, id);
                             *endpoint = Some(begin_endpoint_publication(
                                 replication,
                                 network_id,
@@ -906,6 +914,7 @@ pub(super) fn attach_projectile_visual_components(
 
 mod contact_arrival;
 pub use contact_arrival::ProjectileContactPresentation;
+mod emergence;
 
 #[cfg(test)]
 mod host_seat_tests;

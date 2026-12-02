@@ -101,6 +101,7 @@ pub(crate) use postretro_sim::{
 };
 
 mod ghost_links;
+mod projectile_emergence;
 mod render;
 mod render_preparation;
 mod runtime_movers;
@@ -5595,6 +5596,26 @@ impl App {
             &self.kinematic_mover_tick_states,
             &session.hit_zone_store,
             anim_time,
+        );
+    }
+
+    /// Seed and advance each observed player projectile's emergence offset, after
+    /// every avatar writer (`host_present_client_pawns`, the client's remote
+    /// sampling and pose-input pass) and before ghost links and the draw
+    /// collectors, so its launch point reads the shooter as drawn this frame.
+    fn seed_emergence_offsets(&mut self, alpha: f32) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let Some(endpoint) = session.net_endpoint.as_mut() else {
+            return;
+        };
+        let mut registry = session.scripting.script_ctx.registry.borrow_mut();
+        netcode::seed_emergence_offsets(
+            endpoint,
+            &mut registry,
+            alpha,
+            projectile_emergence::drawn_launch_point,
         );
     }
 

@@ -139,7 +139,7 @@ impl Observer {
     fn drawn_x(&self) -> Option<f32> {
         self.registry
             .presentation()
-            .get_component::<Transform>(self.entity()?)
+            .transform(self.entity()?)
             .ok()
             .map(|transform| transform.position.x)
     }

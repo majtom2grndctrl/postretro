@@ -75,7 +75,7 @@ fn client_view(h: &RelayHarness, network_id: NetworkId) -> (bool, Option<f32>) {
             true,
             h.client_registry
                 .presentation()
-                .get_component::<Transform>(id)
+                .transform(id)
                 .ok()
                 .map(|transform| transform.position.x),
         ),

@@ -43,6 +43,8 @@ mod descriptor_class;
 pub use descriptor_class::{ReplicatedDescriptorClass, is_host_replicated_descriptor_entity};
 mod presentation_state;
 pub use presentation_state::validate_presentation_override;
+mod emergence_blend;
+pub use emergence_blend::LaunchShooter;
 mod endpoint;
 mod ghost_audio_wire;
 pub use ghost_audio_wire::{ghost_audio_from_wire, ghost_audio_to_wire};
@@ -153,6 +155,9 @@ mod relay_latency_cost_test;
 // retirement at the drawn contact, and the projectile-horde load measurement.
 #[cfg(test)]
 mod remote_presentation_harness_test;
+// A player's projectile emerging at its shooter's launch point on the client seat.
+#[cfg(test)]
+mod remote_presentation_emergence_test;
 // Time sync over the relay: the min-RTT gate under loss, a lost probe, an outage.
 #[cfg(test)]
 mod time_sync_relay_test;
@@ -2625,6 +2630,41 @@ pub const REMOTE_CAPSULE_RADIUS: f32 = 0.4;
 #[cfg(feature = "dev-tools")]
 pub const REMOTE_CAPSULE_HALF_HEIGHT: f32 = 0.8;
 
+/// Seed and advance the emergence offset of every player's projectile this
+/// seat draws: on a client, the host's and other clients' shots; on the host,
+/// clients' shots. Each starts its first drawn frame at its shooter's launch
+/// point, which `launch_point` resolves from the shooter's drawn pose, eye
+/// height and aim, and converges onto its flight by travel. Call once per
+/// render frame after `host_present_client_pawns` and the client's avatar
+/// pose-input pass, and before ghost links and every draw collector. `alpha` is
+/// the host's render sub-tick fraction; the client's poses are alpha-free.
+pub fn seed_emergence_offsets(
+    endpoint: &mut NetEndpoint,
+    registry: &mut EntityRegistry,
+    alpha: f32,
+    mut launch_point: impl FnMut(&EntityRegistry, LaunchShooter) -> Option<Vec3>,
+) {
+    match endpoint {
+        NetEndpoint::Client { replication, .. } => {
+            replication.seed_emergence_offsets(registry, &mut launch_point);
+        }
+        NetEndpoint::Host {
+            projectile_presentations,
+            allocator,
+            client_pawn_presentation,
+            tick,
+            ..
+        } => projectile_presentations.seed_emergence_offsets(
+            registry,
+            allocator,
+            client_pawn_presentation,
+            *tick,
+            alpha,
+            &mut launch_point,
+        ),
+    }
+}
+
 /// Collect world-space positions for meshless replicated-entity debug wireframes.
 /// On the CLIENT, checks each non-local `NetworkId -> EntityId` mapping. On the HOST,
 /// checks the authoritative `ReplicableSet`. Entities with a `MeshComponent` already
@@ -2661,7 +2701,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
                 .then(|| {
                     registry
                         .presentation()
-                        .get_component::<Transform>(id)
+                        .transform(id)
                         .ok()
                         .map(|t| t.position)
                 })
@@ -2682,7 +2722,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
                 .then(|| {
                     registry
                         .presentation()
-                        .get_component::<Transform>(id)
+                        .transform(id)
                         .ok()
                         .map(|t| t.position)
                 })

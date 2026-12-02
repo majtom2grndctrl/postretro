@@ -78,6 +78,7 @@ mod assist_retention;
 #[cfg(test)]
 mod assist_retention_tests;
 mod bindings;
+mod emergence;
 mod enemy_presentation;
 #[cfg(test)]
 mod ghost_link_tests;
@@ -465,7 +466,11 @@ pub struct ClientReplication {
     /// anchoring uses the local descriptor's authored hitbox when a model socket
     /// or derived skeletal bound is unavailable; no combat component is created.
     remote_entity_classes: HashMap<NetworkId, String>,
-    projectile_presentations: HashMap<NetworkId, postretro_net::wire::WireProjectilePresentation>,
+    /// Each mapped projectile's frozen visual facts and emergence blend.
+    projectile_presentations: HashMap<NetworkId, emergence::ProjectilePresentationState>,
+    /// Entities whose blend state was dropped mid-blend: their offsets zero at
+    /// the next flush, before any draw.
+    ended_emergence: Vec<EntityId>,
     /// Entities awaiting a full-baseline refresh, keyed by `NetworkId`. An entry here
     /// resends a `BaselineRefreshRequest` on the 5 Hz cadence; the matching
     /// `FullBaseline` apply clears it.
@@ -533,6 +538,9 @@ pub struct ClientReplication {
     /// Per remote, the host tick whose state this frame's presented pose shows
     /// ([`Self::presented_state_tick`]). Rebuilt each sample pass.
     presented_state_ticks: HashMap<NetworkId, f64>,
+    /// Per remote, the eye height its presented pose carries this frame, for a
+    /// projectile's launch point. Rebuilt each sample pass.
+    presented_eye_heights: HashMap<NetworkId, f32>,
     /// When each interpolated remote entity first draws: the participation
     /// epoch's opening window, and the gate holding entities mapped after it
     /// undrawn until the render tick reaches their first sample. Re-armed by
@@ -903,6 +911,8 @@ impl ClientReplication {
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
+        self.presented_eye_heights.clear();
+        self.ended_emergence.clear();
         self.presentation_gate.reset();
         self.held_cues.clear();
         self.early_cues.clear();
@@ -961,6 +971,8 @@ impl ClientReplication {
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
+        self.presented_eye_heights.clear();
+        self.ended_emergence.clear();
         self.presentation_gate.reset();
         self.held_cues.clear();
         self.early_cues.clear();
@@ -1094,7 +1106,9 @@ impl ClientReplication {
         &self,
         network_id: NetworkId,
     ) -> Option<postretro_net::wire::WireProjectilePresentation> {
-        self.projectile_presentations.get(&network_id).copied()
+        self.projectile_presentations
+            .get(&network_id)
+            .map(|state| state.facts)
     }
 
     fn retain_projectile_presentation(
@@ -1104,14 +1118,15 @@ impl ClientReplication {
         facts: Option<postretro_net::wire::WireProjectilePresentation>,
     ) {
         if let Some(facts) = facts {
-            self.projectile_presentations.insert(network_id, facts);
+            self.retain_projectile_facts(network_id, facts);
             if let Some(id) = self.entity_for_network_id(network_id) {
                 super::projectile_presentation::apply_projectile_presentation_facts(
                     registry, id, facts,
                 );
             }
         } else {
-            self.projectile_presentations.remove(&network_id);
+            self.drop_projectile_presentation(network_id);
+            self.flush_ended_emergence(registry);
         }
     }
 
@@ -1213,6 +1228,29 @@ impl ClientReplication {
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_snapshot_with_presentation(
+        &mut self,
+        registry: &mut EntityRegistry,
+        snapshot: &SnapshotMessage,
+        mover_target_tick: u32,
+        mover_tick_dt: f32,
+        resolver: &mut dyn PresentationBindingResolver,
+        local_script_time: f64,
+    ) -> ApplyOutcome {
+        let outcome = self.apply_snapshot_records(
+            registry,
+            snapshot,
+            mover_target_tick,
+            mover_tick_dt,
+            resolver,
+            local_script_time,
+        );
+        // A projectile whose identity this apply cleared ends its blend here.
+        self.flush_ended_emergence(registry);
+        outcome
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_snapshot_records(
         &mut self,
         registry: &mut EntityRegistry,
         snapshot: &SnapshotMessage,
@@ -2139,7 +2177,7 @@ impl ClientReplication {
             .remove(&network_id);
         self.active_weapon_archetypes.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
-        self.projectile_presentations.remove(&network_id);
+        self.drop_projectile_presentation(network_id);
         self.bindings.mover_network_ids.remove(&network_id);
         self.bindings.region_network_ids.remove(&network_id);
         if self.local_pawn == Some(network_id) {
@@ -2169,7 +2207,7 @@ impl ClientReplication {
             self.remote_presentation_complete.remove(&previous_network);
             self.active_weapon_archetypes.remove(&previous_network);
             self.remote_entity_classes.remove(&previous_network);
-            self.projectile_presentations.remove(&previous_network);
+            self.drop_projectile_presentation(previous_network);
         }
     }
 
@@ -2181,7 +2219,7 @@ impl ClientReplication {
         self.reverse_map.remove(&entity_id);
         self.active_weapon_archetypes.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
-        self.projectile_presentations.remove(&network_id);
+        self.drop_projectile_presentation(network_id);
         Some(entity_id)
     }
 
@@ -2221,6 +2259,7 @@ impl ClientReplication {
         let record_aim_pitch = record_movement.map_or(0.0, |movement| movement.aim_pitch);
         let record_capsule_half_height =
             record_movement.map(|movement| movement.capsule_half_height);
+        let record_eye_height = record_movement.map(|movement| movement.capsule_eye_height);
         let record_teleport = record_movement.map(|movement| TeleportSample {
             generation: movement.teleport.generation,
             last_teleporter: movement.teleport.last_teleporter,
@@ -2366,6 +2405,7 @@ impl ClientReplication {
                                 intrinsic_velocity: record_intrinsic_velocity,
                                 stance: record_stance,
                                 capsule_half_height: record_capsule_half_height,
+                                eye_height: record_eye_height,
                                 aim_pitch: record_aim_pitch,
                             },
                         );
@@ -2472,6 +2512,7 @@ impl ClientReplication {
             && let Some(intrinsic_velocity) = record_intrinsic_velocity
             && let Some(stance) = record_stance
             && let Some(capsule_half_height) = record_capsule_half_height
+            && let Some(eye_height) = record_eye_height
             && !is_local
             && mover_apply.is_none()
             && !invalid_bound_mover_payload
@@ -2484,6 +2525,7 @@ impl ClientReplication {
                     intrinsic_velocity,
                     stance,
                     capsule_half_height,
+                    eye_height,
                     aim_pitch: record_aim_pitch,
                     teleport: record_teleport,
                 },
@@ -2631,6 +2673,9 @@ impl ClientReplication {
         self.presented_player_inputs.aim_pitches.clear();
         self.presented_player_inputs.heading_yaws.clear();
         self.presented_state_ticks.clear();
+        self.presented_eye_heights.clear();
+        self.expire_unseeded_emergence();
+        self.flush_ended_emergence(registry);
         self.presentation_gate
             .observe_render_tick(render_server_tick);
         self.sweep_retired_tombstoned(registry);
@@ -2662,10 +2707,12 @@ impl ClientReplication {
                 self.interp
                     .starved_at(network_id, render_server_tick, self.acked_server_tick)
             };
-            match self
+            let first_sample_tick = self.presentation_gate.hidden_until(network_id);
+            let verdict = self
                 .presentation_gate
-                .verdict(network_id, render_server_tick, starved)
-            {
+                .verdict(network_id, render_server_tick, starved);
+            self.note_emergence_verdict(network_id, verdict, first_sample_tick);
+            match verdict {
                 GateVerdict::Hidden => continue,
                 GateVerdict::Deferred => {
                     log::trace!(
@@ -2683,11 +2730,14 @@ impl ClientReplication {
             };
             self.presented_state_ticks
                 .insert(network_id, pose.state_tick);
+            if let Some(eye_height) = pose.eye_height.filter(|height| height.is_finite()) {
+                self.presented_eye_heights.insert(network_id, eye_height);
+            }
             let mut transform = pose.transform;
-            if let Some(facts) = self.projectile_presentations.get(&network_id)
-                && facts.sprite_size.is_none()
+            if let Some(state) = self.projectile_presentations.get(&network_id)
+                && state.facts.sprite_size.is_none()
             {
-                transform.scale = Vec3::splat(facts.model_scale);
+                transform.scale = Vec3::splat(state.facts.model_scale);
             }
             let Some(transform) =
                 self.clamp_flight_end(registry, network_id, render_server_tick, transform)

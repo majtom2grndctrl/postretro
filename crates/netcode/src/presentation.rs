@@ -181,9 +181,7 @@ fn client_overlay_anchor(
         return Some(socket + offset);
     }
 
-    let transform = surface
-        .get_component::<postretro_entities::Transform>(entity)
-        .ok()?;
+    let transform = surface.transform(entity).ok()?;
     if !transform.position.is_finite() {
         return None;
     }
@@ -200,7 +198,7 @@ fn client_overlay_anchor(
         .get_component::<postretro_entities::components::mesh::MeshComponent>(entity)
         .ok()?;
     let bound = hit_zones.get_by_name(&mesh.model)?.derived_bound?;
-    let model_to_world = model_matrix(transform, mesh.origin_offset, mesh.body_frame)?;
+    let model_to_world = model_matrix(&transform, mesh.origin_offset, mesh.body_frame)?;
     let local_top = Vec3::new(
         (bound.min.x + bound.max.x) * 0.5,
         bound.max.y,

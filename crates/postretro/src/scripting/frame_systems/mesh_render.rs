@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use super::attachments::{self, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
-use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry, Transform};
+use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_level_loader::LevelWorld;
 use postretro_model::ModelHandle;
 use postretro_model::sample_params::MeshSampleParams;
@@ -345,7 +345,7 @@ impl MeshRenderCollector {
             // include the same MeshComponent origin offset applied to the emitted
             // instance transform so visibility classifies the model downstream
             // forward/shadow consumers draw.
-            let Ok(current) = surface.get_component::<Transform>(id) else {
+            let Ok(current) = surface.transform(id) else {
                 continue;
             };
             let current_model_position = current.position + mesh.origin_offset;
@@ -378,9 +378,7 @@ impl MeshRenderCollector {
             // Draw at the interpolated transform (smooth between ticks). Fall
             // back to the current transform if the interpolated read fails (a
             // stale id is not expected mid-iteration, but never fail the frame).
-            let transform = surface
-                .interpolated_transform(id, alpha)
-                .unwrap_or(*current);
+            let transform = surface.interpolated_transform(id, alpha).unwrap_or(current);
 
             let seed = id.to_raw();
             let (sample, capture) =
@@ -646,6 +644,7 @@ mod tests {
     use glam::Vec3;
     use postretro_entities::components::mesh::MeshComponent;
     use postretro_entities::registry::EntityRegistry;
+    use postretro_entities::registry::Transform;
     use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
     use postretro_level_loader::{CellData, CellLocatorChild, CellLocatorNodeData, LevelWorld};
     use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
@@ -779,6 +778,66 @@ mod tests {
             back: CellLocatorChild::Cell(1),
         }];
         world
+    }
+
+    // AC 17d (coop--remote-presentation-timeline, research O55, O56): a mesh
+    // body draws its blended pose plus its blended emergence offset, and culls
+    // on its current pose plus the current offset: behind the split the offset
+    // carries it to, a body whose raw pose is culled draws.
+    #[test]
+    fn mesh_body_and_its_cull_pose_carry_the_emergence_offset() {
+        let world = two_cell_world_split_at_x_zero();
+        let behind_the_split = VisibleCells::Culled(vec![1]);
+        let collect = |offset: bool| {
+            let mut registry = EntityRegistry::new();
+            let id = registry.spawn(Transform {
+                position: Vec3::new(4.0, 0.0, 0.0),
+                ..Transform::default()
+            });
+            registry
+                .set_component(id, MeshComponent::stateless("bolt".into()))
+                .unwrap();
+            registry.snapshot_transforms();
+            registry
+                .set_component(
+                    id,
+                    Transform {
+                        position: Vec3::new(6.0, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+            if offset {
+                registry
+                    .set_emergence_offset(
+                        id,
+                        Some(Vec3::new(-10.0, 1.0, 0.0)),
+                        Vec3::new(-12.0, 0.0, 0.0),
+                    )
+                    .unwrap();
+            }
+            let mut collector = MeshRenderCollector::new();
+            collector.collect(
+                &registry,
+                &world,
+                &behind_the_split,
+                0.5,
+                0.0,
+                &MeshClipTables::new(),
+                Vec3::ZERO,
+            );
+            collector
+                .instances()
+                .iter()
+                .find(|instance| instance.forward_visible)
+                .map(|instance| instance.transform.w_axis.truncate())
+        };
+        assert_eq!(collect(false), None, "the raw pose culls");
+        let body = collect(true).expect("the offset pose draws");
+        assert!(
+            body.distance(Vec3::new(-6.0, 0.5, 0.0)) < 1.0e-4,
+            "the blended pose plus the blended offset at alpha 0.5: {body:?}"
+        );
     }
 
     fn single_cell_world_with_covering_shadow_light() -> LevelWorld {

@@ -1797,6 +1797,10 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // pose varies smoothly per render frame instead of stepping at 60 Hz.
     app.host_present_client_pawns(frame_result.alpha, frame_anim_time);
     app.anchor_host_revive_markers(frame_anim_time);
+    // Every avatar is drawn where it stands this frame: a player's projectile
+    // observed from another seat seeds its launch point from it, ahead of ghost
+    // membership and every collector.
+    app.seed_emergence_offsets(frame_result.alpha);
     // Every presented pose is written: ghost membership reads them, ahead of the
     // render collectors.
     app.update_ghost_links(frame_result.alpha, now);

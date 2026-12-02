@@ -43,7 +43,7 @@ pub(crate) fn ghost_presented_transform(
     // The flipbook age is unused here; any presentation tick answers whether
     // the entity is a billboard body.
     if projectile_sprite_body(registry, entity, 0.0).is_some() {
-        return surface.get_component::<Transform>(entity).ok().copied();
+        return surface.transform(entity).ok();
     }
     surface.interpolated_transform(entity, alpha).ok()
 }

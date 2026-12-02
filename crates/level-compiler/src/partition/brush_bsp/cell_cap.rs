@@ -1,6 +1,7 @@
 // Cell-size cap of the occluder tier: world-grid splitters that divide an
 // occluder-tier leaf wider than the cap, ranked after occluder, wall free-end
-// and door planes. The cap is the map's cell-grid pitch, which its front end
+// and door planes, and ahead of all of them in a region wider than the
+// grid-first limit. The cap is the map's cell-grid pitch, which its front end
 // resolves under the engine's cell ceiling.
 // See: context/lib/build_pipeline.md §Compiler pipeline, §Source-format neutrality
 
@@ -57,6 +58,25 @@ pub const CAP_MIN_PIECE_FRACTION: f64 = 0.25;
 /// region, is not judged: no open space lies across it to divide.
 pub const CAP_MIN_OPEN_SLICE_FRACTION: f64 = 0.5;
 
+/// Grid first: a region whose open space spans strictly more than this many
+/// pitches on a horizontal axis takes a grid line before any occluder plane,
+/// so each occluder's planes split only the blocks it touches and the score
+/// runs on room-scale regions. Three pitches, about 78 m on Quake maps, is a
+/// vista's scale, past the genre's arenas and rooms, which keep the rank
+/// order below. Width is the extent of all the region's open space together,
+/// sealed pockets included, not its bounds with walls and the slack around
+/// the world: authors build on a doubling grid, so a hall exactly three
+/// pitches wide inside its walls is common, and takes no grid-first line.
+/// Chosen by scale, not fitted to fixtures (occluder-tier-locality research,
+/// §Grid first).
+pub const GRID_FIRST_MIN_WIDTH_PITCHES: f64 = 3.0;
+
+/// Grid first's open-slice share: strictly more than this share of a grid
+/// line's slice must be open, on each side, for it to split ahead of the
+/// occluder planes. Stricter than the cap's own half keeps grid-first lines
+/// out of walls and rooms; 0.97 measured no better.
+pub const GRID_FIRST_MIN_OPEN_SLICE_FRACTION: f64 = 0.9;
+
 /// Clipping tolerance for a cap line's slice against the bounds of its
 /// region's open space, as region clipping uses.
 const SLICE_CLIP_EPSILON_M: f64 = 1e-6;
@@ -67,10 +87,10 @@ const SLICE_CLIP_EPSILON_M: f64 = 1e-6;
 /// puts in front; just off the line, each reading is exact.
 const SLICE_SIDE_OFFSET_M: f64 = REGION_CLASSIFICATION_EPSILON;
 
-/// Share of a slice's area by which its open area must clear
-/// `CAP_MIN_OPEN_SLICE_FRACTION`, so a slice exactly half open on the
-/// authoring grid, such as a corridor under exempt mass as tall again, reads
-/// half open whatever the rounding of its summed pieces.
+/// Share of a slice's area by which its open area must clear the open-slice
+/// share, so a slice exactly half open on the authoring grid, such as a
+/// corridor under exempt mass as tall again, reads half open whatever the
+/// rounding of its summed pieces.
 const SLICE_AREA_TOLERANCE: f64 = 1e-9;
 
 /// A section whose slab normal lies within 30° of a cap axis runs along that
@@ -160,6 +180,50 @@ impl<'a> CellSizeCap<'a> {
         region: &RegionPolytope,
         ancestor_planes: &[(DVec3, f64)],
     ) -> Option<(DVec3, f64)> {
+        self.splitter_with_share(region, ancestor_planes, CAP_MIN_OPEN_SLICE_FRACTION)
+    }
+
+    /// The grid-first splitter: in a region whose open space spans strictly
+    /// more than `GRID_FIRST_MIN_WIDTH_PITCHES` pitches on a horizontal axis,
+    /// the cap's line by its own rule and guards, but with the stricter
+    /// `GRID_FIRST_MIN_OPEN_SLICE_FRACTION` open share. `None` leaves the
+    /// region to the occluder, prism, door and cap ranks.
+    pub(super) fn grid_first_splitter(
+        &self,
+        region: &RegionPolytope,
+        ancestor_planes: &[(DVec3, f64)],
+    ) -> Option<(DVec3, f64)> {
+        if !self.wider_than_grid_first_limit(region) {
+            return None;
+        }
+        self.splitter_with_share(region, ancestor_planes, GRID_FIRST_MIN_OPEN_SLICE_FRACTION)
+    }
+
+    /// True when the region's open space, all of it together, spans strictly
+    /// more than the grid-first limit on a horizontal axis.
+    fn wider_than_grid_first_limit(&self, region: &RegionPolytope) -> bool {
+        let bounds = region.vertex_aabb();
+        if !bounds.is_valid() {
+            return false;
+        }
+        let open = self.space.open_bounds_within(&bounds);
+        if !open.is_valid() {
+            return false;
+        }
+        let limit = GRID_FIRST_MIN_WIDTH_PITCHES * self.pitch + REGION_CLASSIFICATION_EPSILON;
+        CAP_AXES
+            .into_iter()
+            .any(|axis| open.max[axis] - open.min[axis] > limit)
+    }
+
+    /// The cap splitter, demanding strictly more than `min_open` of each
+    /// side of a line's slice open.
+    fn splitter_with_share(
+        &self,
+        region: &RegionPolytope,
+        ancestor_planes: &[(DVec3, f64)],
+        min_open: f64,
+    ) -> Option<(DVec3, f64)> {
         let bounds = region.vertex_aabb();
         if !bounds.is_valid() {
             return None;
@@ -186,10 +250,21 @@ impl<'a> CellSizeCap<'a> {
                     normal[axis] = 1.0;
                     (normal, line)
                 })
-                .find(|&plane| self.accepts(axis, plane, region, &bounds, &open, ancestor_planes))
+                .find(|&plane| {
+                    self.accepts(
+                        axis,
+                        plane,
+                        region,
+                        &bounds,
+                        &open,
+                        ancestor_planes,
+                        min_open,
+                    )
+                })
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn accepts(
         &self,
         axis: usize,
@@ -198,6 +273,7 @@ impl<'a> CellSizeCap<'a> {
         bounds: &Aabb,
         open: &Aabb,
         ancestor_planes: &[(DVec3, f64)],
+        min_open: f64,
     ) -> bool {
         let least_piece = CAP_MIN_PIECE_FRACTION * self.pitch;
         if line - bounds.min[axis] < least_piece || bounds.max[axis] - line < least_piece {
@@ -211,7 +287,7 @@ impl<'a> CellSizeCap<'a> {
         }
         region.plane_spans(normal, line, REGION_CLASSIFICATION_EPSILON)
             && !self.inside_a_slab(axis, (normal, line), region, bounds)
-            && self.slice_mostly_open(axis, (normal, line), region, open)
+            && self.slice_mostly_open(axis, (normal, line), region, open, min_open)
     }
 
     /// True when the line runs through the slab of an occluding section that
@@ -234,7 +310,7 @@ impl<'a> CellSizeCap<'a> {
     }
 
     /// True when, just to each side of the line, strictly more than
-    /// `CAP_MIN_OPEN_SLICE_FRACTION` of the slice through `region`, clipped
+    /// `min_open` of the slice through `region`, clipped
     /// to `open`, the bounds of the region's open space, lies in open space,
     /// by area. Each side is read on its own, so a line passes only where
     /// each side's slice is mostly open, not where the two sides together
@@ -246,10 +322,11 @@ impl<'a> CellSizeCap<'a> {
         (normal, line): (DVec3, f64),
         region: &RegionPolytope,
         open: &Aabb,
+        min_open: f64,
     ) -> bool {
         [-SLICE_SIDE_OFFSET_M, SLICE_SIDE_OFFSET_M]
             .into_iter()
-            .all(|offset| self.slice_open_at(axis, (normal, line + offset), region, open))
+            .all(|offset| self.slice_open_at(axis, (normal, line + offset), region, open, min_open))
     }
 
     /// The open-slice test on the slice of `region` along the plane
@@ -260,6 +337,7 @@ impl<'a> CellSizeCap<'a> {
         (normal, line): (DVec3, f64),
         region: &RegionPolytope,
         open: &Aabb,
+        min_open: f64,
     ) -> bool {
         let Some(slice) = region.slice(normal, line) else {
             return false;
@@ -276,7 +354,7 @@ impl<'a> CellSizeCap<'a> {
             return false;
         };
         let area = polygon_area(&slice);
-        let least_open = (CAP_MIN_OPEN_SLICE_FRACTION + SLICE_AREA_TOLERANCE) * area;
+        let least_open = (min_open + SLICE_AREA_TOLERANCE) * area;
         area > 0.0 && self.space.open_area(&slice) > least_open
     }
 }
@@ -289,11 +367,37 @@ impl CellSizeCap<'_> {
     /// Whether the cap takes the grid line at `line` on world `axis` in
     /// `region`, with no ancestor planes.
     pub(crate) fn accepts_line(&self, axis: usize, line: f64, region: &RegionPolytope) -> bool {
+        self.accepts_line_with_share(axis, line, region, CAP_MIN_OPEN_SLICE_FRACTION)
+    }
+
+    /// [`Self::accepts_line`] at grid first's open share.
+    pub(crate) fn accepts_grid_first_line(
+        &self,
+        axis: usize,
+        line: f64,
+        region: &RegionPolytope,
+    ) -> bool {
+        self.accepts_line_with_share(axis, line, region, GRID_FIRST_MIN_OPEN_SLICE_FRACTION)
+    }
+
+    fn accepts_line_with_share(
+        &self,
+        axis: usize,
+        line: f64,
+        region: &RegionPolytope,
+        min_open: f64,
+    ) -> bool {
         let mut normal = DVec3::ZERO;
         normal[axis] = 1.0;
         let bounds = region.vertex_aabb();
         let open = self.space.open_bounds_within(&bounds);
-        self.accepts(axis, (normal, line), region, &bounds, &open, &[])
+        self.accepts(axis, (normal, line), region, &bounds, &open, &[], min_open)
+    }
+
+    /// Whether grid first acts in `region`: its open space is wider than
+    /// the limit.
+    pub(crate) fn grid_first_acts_in(&self, region: &RegionPolytope) -> bool {
+        self.wider_than_grid_first_limit(region)
     }
 
     /// Whether the line runs through any occluding section's slab within

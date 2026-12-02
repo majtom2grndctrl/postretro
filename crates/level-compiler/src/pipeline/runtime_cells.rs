@@ -18,8 +18,9 @@ use crate::partition::occluder_cluster::OCCLUDER_COVERAGE_FRACTION;
 use crate::partition::{
     self, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CellSizeCap, CellTree,
     DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
-    FREE_END_PROBE_OFFSET_M, OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR,
-    ShadowPrism, build_bsp_from_brushes, recognize_doors, shadow_prisms,
+    FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION, GRID_FIRST_MIN_WIDTH_PITCHES,
+    OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, build_bsp_from_brushes,
+    recognize_doors, shadow_prisms,
 };
 use crate::portals::{self, Portal};
 use crate::visibility;
@@ -285,7 +286,9 @@ impl RuntimeCells {
             "[Compiler] Runtime cells: {} occluder-tier leaves ({} holding several interior \
              pockets); {} cells ({} interior, {} solid, {} exterior); {} runtime portals; full \
              tree {} leaves, {} portals; cell-grid pitch {pitch_m} m, least piece \
-             {CAP_MIN_PIECE_FRACTION}, open slice over {CAP_MIN_OPEN_SLICE_FRACTION}",
+             {CAP_MIN_PIECE_FRACTION}, open slice over {CAP_MIN_OPEN_SLICE_FRACTION}; grid first past \
+             {GRID_FIRST_MIN_WIDTH_PITCHES} pitches of open space, open slice over \
+             {GRID_FIRST_MIN_OPEN_SLICE_FRACTION}",
             tier.leaves.len(),
             cells.split_tier_leaf_count(),
             cells.tree.leaves.len(),
@@ -350,6 +353,9 @@ mod cap_tests;
 
 #[cfg(test)]
 mod cell_grid_tests;
+
+#[cfg(test)]
+mod grid_first_tests;
 
 #[cfg(test)]
 mod leak_tests;

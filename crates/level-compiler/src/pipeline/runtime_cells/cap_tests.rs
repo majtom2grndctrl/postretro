@@ -257,38 +257,22 @@ fn cell_size_cap_cuts_a_corridor_several_caps_long_whose_tier_leaf_also_holds_so
 }
 
 #[test]
-fn cell_size_cap_adds_no_exterior_cell_in_the_void_around_the_world() {
-    // The slack shell around the world is exterior void; the cap never cuts
-    // it into a grid of void cells.
+fn cell_size_cap_lines_through_the_void_around_the_world_carry_no_runtime_portal() {
+    // The slack shell around the world is exterior void. Grid first may cut
+    // it into exterior cells (occluder-tier-locality, P9; this row replaced
+    // the predecessor's "no exterior cell added", 26 cells capped and
+    // uncapped before grid first; 34 and 26 with it). Exterior cells carry no runtime portal, so
+    // nothing walks or bakes from them.
     let mut map = MapText::new();
     map.hall(long_hall());
     let cells = Cells::of(&map);
-    assert_eq!(
-        cells.runtime.cells.exterior_cells.len(),
-        exterior_cells_uncapped(&map),
-        "the cap adds no exterior cell"
-    );
-}
-
-/// Exterior cells of `map` built with no cap, for comparison.
-fn exterior_cells_uncapped(map: &MapText) -> usize {
-    let map_data = map.parse();
-    let brushes = &map_data.brush_volumes;
-    let classification = classify(brushes).expect("classifies");
-    let (result, tier) = crate::partition::partition_with_occluder_tier(
-        brushes,
-        &classification.tier_roles(),
-        &[],
-        &[],
-        None,
-    )
-    .expect("partition builds");
-    let portals = crate::portals::generate_portals(&result.tree);
-    let exterior = crate::visibility::find_exterior_leaves(&result.tree, &portals);
-    let pockets = crate::portals::interior_pockets(&result.tree, &tier, &exterior);
-    crate::partition::CellTree::build(&result.tree, &tier, &exterior, &pockets)
-        .exterior_cells
-        .len()
+    let exterior = &cells.runtime.cells.exterior_cells;
+    for portal in &cells.runtime.portals {
+        assert!(
+            !exterior.contains(&portal.front_leaf) && !exterior.contains(&portal.back_leaf),
+            "a runtime portal touches an exterior cell"
+        );
+    }
 }
 
 #[test]

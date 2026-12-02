@@ -1,7 +1,7 @@
 # occluder-tier-locality — plan of record
 
 mode: resumable
-status: blocked
+status: approved
 read at: 4cc6d6ac8
 branch: `occluder-tier-locality`
 
@@ -64,6 +64,7 @@ A clarification also awaits the owner's confirmation, F2 ("no interior cell is w
 
 **Owner rulings (2026-12-02).**
 - **S2, restated (option 1).** "On `kit_gallery_low` and `kit_gallery_mid`, the hall maps built from tiled floors and cut walls, the section-counting build has no more interior cells and tests no more portals per pose than grid first alone. Attempt 1's build raised `kit_gallery_mid`'s cells 28% (`research.md`). The plan of record reports the synthetic tiled-hall figures beside it and keeps the fixed tiled hall as a regression pin." Why: the row protects kit authors, whose cost is walk work on tile-built maps; random synthetic halls are no author's content and move both ways.
+- **S2 on `kit_gallery_low`, accepted as recorded (after phase 3).** 378 → 382 cells (+1.1%) and 570.4 → 573.6 tests per pose (+0.6%). The row stays failed with this ruling beside it. Phase 4 reports the map again. Why: the row guards against attempt 1's +28% tiled-shell rise, which does not recur; `kit_gallery_mid` falls 18%.
 - **F2, clarification accepted.** "No interior cell wider than the cap" means no cell wider than the pitch unless the cap's own guards refuse every grid line through it. The sliver guard's overshoot (up to 1.25 pitches) predates this brief, and the collapse and measured rows already presume it.
 - **Texels in wide cells, added to M8 (reported).** Lightmaps stream whole cells, so a cell's width bounds its texel bill. Report each map's lightmap texel area in cells wider than the cap and its share of the map's total. At landing, `build_pipeline.md` states the 1.25-pitch bound, so the 32 m ceiling is not read as a cap on cell width; at the ceiling, 1.25 pitches is 40 m, a question for the residency follow-up.
 
@@ -239,7 +240,7 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 | 3b | **Baseline sweeps.** Record poses and samples, run every sweep into `rec/base`, and prove M5 on the six swept maps | integrating executor | 2, 3a | done: M5 passes on all six; see *Evidence*, Tasks 2–3 |
 | 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | done: G1–G4 pass; see *Evidence*, Task 4 |
 | 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | done: d0220ff43; all rows and guards pass; see *Evidence*, Task 5 |
-| 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | code in (ccf00d2dd); S1 passes; measured; every guard and ceiling passes; **blocked**: restated S2 fails on `kit_gallery_low` by 4 cells, see *Evidence*, Task 6 |
+| 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | code in (ccf00d2dd); S1 passes; done: 90912f742; every guard and ceiling passes; S2 fails on `kit_gallery_low` by 4 cells, accepted by the owner as recorded (2026-12-02) |
 | 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | |
 | 8 | **Whole change.** W1–W3, M6. Re-measure `docs/level_design.md` §Merging Brushes's cell and portal figures on the generated level, and record them for landing | integrating executor | 7 | |
 

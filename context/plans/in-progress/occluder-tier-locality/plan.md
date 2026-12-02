@@ -261,8 +261,8 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 | 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | done: G1–G4 pass; see *Evidence*, Task 4 |
 | 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | done: d0220ff43; all rows and guards pass; see *Evidence*, Task 5 |
 | 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | code in (ccf00d2dd); S1 passes; done: 90912f742; every guard and ceiling passes; S2 fails on `kit_gallery_low` by 4 cells, accepted by the owner as recorded (2026-12-02) |
-| 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | code in; C1–C12 pass; predecessor suite 379/379 after the owner's R3/R22 ruling; goldens pass, hinted PRL unmoved; measurement next |
-| 8 | **Whole change.** W1–W3, M6. Re-measure `docs/level_design.md` §Merging Brushes's cell and portal figures on the generated level, and record them for landing | integrating executor | 7 | |
+| 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | done: 504c1951f, f42586194; every guard and ceiling passes; see *Evidence*, Task 7 |
+| 8 | **Whole change.** W1–W3, M6. Re-measure `docs/level_design.md` §Merging Brushes's cell and portal figures on the generated level, and record them for landing | integrating executor | 7 | done: W1 379/379, W2 pass, W3 clean, M6 22/22; §Merging Brushes re-measured; see *Evidence*, Task 8 |
 
 The owner sees each phase's rows and sweep before the next phase begins (Decision, *Phases*). A ceiling breach or a failed gate stops the build for the owner. At landing, `research.md` §Review record gains the owner's 2026-12-01 measured-set and density rulings, and `docs/level_design.md` gains which grid cells divide on and the re-measured §Merging Brushes figures, beside the context updates the brief's Path lists.
 
@@ -475,4 +475,98 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   - **C9**, wall beside open floor: interior/solid (6, 11) → (3, 11); the wall–gap split folds. The sliver sub-case samples at centroids, is judged `Hidden(0)` and kept; the study's rule folds it.
   - **C11**: the near-share split is `Seen(58)` of 64, unchanged with the pillar added.
   - **C4 fixtures, tier leaves before → after:** free wall 46 → 10, doorway 26 → 7, three rooms 51 → 13, sliver 27 → 8, two rooms 189 → 28, grid-first hall 87 → 48, attached wall at 1024.1 u 43 → 18.
+
+#### Phase 4 measurement (2026-12-02)
+
+- **Build.** `prl-build-p4` at f42586194.
+- **Counts set.** M6 matches on all 22 maps. Interior cells and portals, p3 → p4, with splits undone by the collapse:
+
+  | Map | Interior cells | Portals | Undone |
+  |---|---|---|---|
+  | showcase | 1,952 → 1,691 | 5,154 → 4,441 | 2,919 |
+  | kit_brutalist | 1,135 → 1,056 | 2,893 → 2,723 | 1,282 |
+  | stress-street | 1,212 → 1,156 | 3,132 → 2,991 | 477 |
+  | lake | 88 → 86 | 235 → 232 | 88 |
+  | kit_gallery_low | 382 → 362 | 963 → 905 | 312 |
+  | kit_gallery_mid | 702 → 587 | 2,021 → 1,687 | 215 |
+  | mechanisms | 867 → 839 | 1,897 → 1,846 | 441 |
+  | stress-warren-showcase | 536 → 460 | 915 → 796 | 638 |
+  | stress-warren-crates | 788 → 662 | 1,249 → 1,058 | 1,031 |
+  | stress-env-volumes | 3,171 → 2,716 | 5,024 → 4,324 | 5,623 |
+  | stress-warren-hallway-inspection | 1,860 → 1,585 | 2,942 → 2,513 | 3,187 |
+  | occlusion-test | 119 → 110 | 270 → 255 | 170 |
+  | campaign-test | 86 → 72 | 175 → 145 | 274 |
+  | tint_study | 64 → 64 | 136 → 136 | 28 |
+  | kit_gallery_tall | 217 → 217 | 601 → 601 | 61 |
+  | kit_gallery_doors | 245 → 242 | 596 → 589 | 154 |
+
+  The other six maps move by at most one cell. On the showcase, 2,658 of the 2,919 undone splits fold in a solid side; 304 merges are refused as wider than the pitch and 204 as seen in under 9/10 of the pairs. No door plane is undone anywhere.
+- **Sweeps** (`phase_report.py report --phase p4`, against base). Ceilings come from `summary-5a16b088.tsv`, the study re-measured after the order-free splitter.
+  - **Guards:** M1 ray guard, no new miss on any map. M2 bake gap, 0 deferred texels. M3 id-51 share, no higher than before or under 0.1%.
+  - **M4:** the share on `kit_gallery_low` and `kit_gallery_mid` is 0 (from 6.91% and 7.38%).
+  - **Step cap:** no swept pose trips it, and no id-51 bake walk does (`kit_gallery_low`: 68,301 step-limited bake walks → 0).
+
+  | Map | Tests per pose | Ceiling | Drawn surface | Drawn ceiling | Drawn cells | Drawn lightmap texels | SH clusters | id-51 line-of-sight share |
+  |---|---|---|---|---|---|---|---|---|
+  | showcase | 1,075.9 → 413.7 (−61.5%) | 452.9 | +6.5% | +8.2% | −64.2% | +17.9% | −27.4% | 0.046% → 0.031% |
+  | kit_brutalist | 834.3 → 610.3 (−26.8%) | 823.5 | +5.1% | +7.0% | −24.2% | +7.4% | −7.0% | 0.017% → 0.007% |
+  | lake | 447.5 → 202.0 (−54.9%) | 252.5 | +2.9% | +5% | −47.3% | −1.0% | −17.1% | 0 → 0 |
+  | stress-street | 1,289.7 → 1,428.1 (+10.7%) | 1,781.9 | +14.6% | +18.3% | −17.5% | +9.5% | +15.5% | 0 → 0 |
+  | kit_gallery_low | 6,583.7 → 542.2 (−91.8%) | 666.6 | +5.0% | +6.3% | −84.8% | −3.3% | −63.9% | 6.91% → 0 |
+  | kit_gallery_mid | 3,248.9 → 1,341.1 (−58.7%) | 1,498.9 | +0.3% | +5% | −61.5% | +2.1% | −43.1% | 7.38% → 0 |
+
+  **By class (tests per pose, drawn surface):**
+  - Play level: −44.8%, +5.7%.
+  - Vista: −79.7%, +2.7%.
+  - Stress: +10.7%, +14.6% (reported, not gated).
+
+  **Drawn cells outside id-51** (reported): showcase 0 → 12 (19 at p3); 0 elsewhere after.
+
+- **S2 after the last phase** (reported, owner 2026-12-02): `kit_gallery_low` 362 interior cells and 542.2 tests per pose, below both p2 figures (378, 570.4).
+- **M8, per map, base → p4.**
+
+  | Map | Interior cells / portals | id-51 entries, bake time | Lead-0 / lead-16 set, mean cells | Pairs within 30 m with a graded id-46 record |
+  |---|---|---|---|---|
+  | showcase | 5,226 / 13,628 → 1,691 / 4,441 | 6,823,937, 63.5 s → 661,489, 10.7 s | 961.7 / 1,039.7 → 307.1 / 322.7 | 34.0% → 64.6% |
+  | kit_brutalist | 1,847 / 4,832 → 1,056 / 2,723 | 1,803,665, 20.9 s → 613,310, 6.9 s | 769.6 / 860.4 → 531.9 / 571.9 | 17.9% → 25.4% |
+  | lake | 183 / 496 → 86 / 232 | 33,479, 0.53 s → 7,396, 0.12 s | 180.6 / 182.8 → 85.4 / 85.9 | 75.8% → 91.3% |
+  | stress-street | 1,648 / 3,885 → 1,156 / 2,991 | 2,646,756, 13.0 s → 1,299,371, 7.5 s | 1,050.1 / 1,386.9 → 922.7 / 1,075.0 | 27.9% → 31.9% |
+  | kit_gallery_low | 4,202 / 11,906 → 362 / 905 | 13,729,103, 225.5 s → 126,172, 1.06 s | 2,946.0 / 3,100.2 → 353.6 / 353.6 | 52.6% → 99.0% |
+  | kit_gallery_mid | 1,748 / 4,784 → 587 / 1,687 | 2,562,153, 28.0 s → 248,093, 3.26 s | 1,581.2 / 1,583.5 → 498.0 / 498.0 | 67.8% → 85.3% |
+
+  Cell sizes are spread in each map's `structure` log (`$R/logs/p4/<map>.structure.log`).
+
+  **Cells wider than the pitch** (horizontal AABB; the bound reads open space, so the AABB can only over-count). Lightmap texel share held by those cells, base → p3 → p4 (owner 2026-12-02):
+
+  | Map | Base | p3 | p4 | Widest |
+  |---|---|---|---|---|
+  | showcase | 84, 8.59% | 47, 13.59% | 47, 13.62% | 3.00 pitches before and after |
+  | kit_brutalist | 33, 4.19% | 21, 5.46% | 21, 5.46% | 1.75 → 1.69 |
+  | lake | 14, 12.24% | 9, 22.93% | 9, 22.93% | 1.25 → 1.20 |
+  | stress-street | 36, 15.32% | 6, 1.68% | 6, 1.68% | 1.23 → 1.15 |
+  | kit_gallery_low | 15, 0.46% | 19, 3.78% | 19, 3.78% | 2.00 before and after |
+  | kit_gallery_mid | 50, 10.59% | 21, 12.19% | 21, 12.21% | 2.00 → 1.50 |
+
+  - The collapse adds no wide cell on any swept map: p3 and p4 counts are equal (C4).
+  - Every widest cell exists before the change.
+  - **Open question 3, `kit_gallery_low`.** It goes 15 → 19 wide cells, all under 2 pitches, and the rise arrives with grid first and section counting, not the collapse. Their texel share rises from 0.46% to 3.78% while the map's total texels fall 9%. These are cells where the cap's guards refuse every grid line, as F2's fixture shows. The guards are a quarter-pitch sliver and a slice under half open. Not traced cell by cell on the map.
+- **Open question 2, the ray-guard pose.** No pose gains a miss on this build. `kit_brutalist`'s one miss (pose g12.20.0@0) is already present on the pre-change build and classifies as an unreached drawable cell, not an opening under the portal-area cull. The after builds add none.
+- **Constants as built.** Ceiling 32 m. Every measured map resolves the Quake pitch, 26.0096 m. Grid first past 3 pitches of open space, open slice over 0.9. Collapse 9/10 of 64 pairs, 12 samples a leaf from 400 tries, inset 0.02, 48 merged samples.
+
+### Task 8: whole change (2026-12-02)
+
+- **W1.** Predecessor suite 379/379 (*Task 7*). No pin was re-recorded across all four phases except F9 closed slices (*Task 5*) and the void row's replacement (*Task 5*). Collapsed-tier reads are listed in *Task 7*.
+- **W2.** `warm_equals_cold_heavy` with `--include-ignored`: `l18_reversed_resave_of_the_{water,glossy}_map_equals_cold` (RW-22) pass, as do the two edit rows.
+  - `l3b_a_dense_repartition_bakes_whole_no_slower_than_cold` failed when run beside the other heavy rows (warm 41.0 s, cold 29.8 s) and passed alone (warm 25.1 s, cold 28.7 s). It is a timing row, contended.
+- **W3.** `git diff 5a16b088` is clean on the gated paths:
+  - `crates/visibility/src`: only `entries.rs`'s `test-seams` entry, its re-exports and its test.
+  - `crates/level-format`, `crates/level-loader`: unchanged.
+  - `occluder_classify.rs`: only `occluding_sections`.
+  - `occluder_cluster/`, `door_recognition.rs`, `shadow_prism.rs`, `cell_residency_bake/` and `cell_visibility_bake.rs`: unchanged.
+  - No `std::env` read in `partition/` or `pipeline/runtime_cells/`, apart from the pre-existing test-only `leak_tests.rs` sweep switch and `collapse_tests.rs`'s own source scan. No map-key read there.
+- **M6.** All 22 maps match in every phase.
+- **§Merging Brushes re-measured.** The doc's generated level is the first-game project's showcase: 6,582 brushes today, 3,902 after `map merge-brushes`, against the doc's 6,741 → 3,931. Unmerged against merged (runtime-cells line):
+  - **Main:** interior cells 5,226 → 2,695 (−48%), portals 13,628 → 7,006 (−49%), all cells 31,559 → 17,455 (−45%).
+  - **This build (p4):** interior 1,691 → 1,617 (−4%), portals 4,441 → 4,268 (−4%), all cells 17,708 → 13,262 (−25%).
+  - Merging now barely moves interior cells or portals, since a wall cut into many brushes shapes cells as one brush does. At landing the doc's "roughly 40% fewer portals and cells" sentence is rewritten to this. Faces were not re-measured.
 

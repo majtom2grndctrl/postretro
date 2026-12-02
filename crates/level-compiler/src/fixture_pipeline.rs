@@ -148,6 +148,7 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         partition: OccluderPartition { result, .. },
         full_exterior,
         runtime,
+        ..
     } = ShippedCells::build(&map_data.brush_volumes, &map_data.kinematic_movers)
         .unwrap_or_else(|e| panic!("partition {name}: {e}"));
     if !map_data.area_lights.is_empty() {

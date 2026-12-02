@@ -1,7 +1,7 @@
 # occluder-tier-locality — plan of record
 
 mode: resumable
-status: approved
+status: blocked
 read at: 4cc6d6ac8
 branch: `occluder-tier-locality`
 
@@ -67,6 +67,24 @@ A clarification also awaits the owner's confirmation, F2 ("no interior cell is w
 - **S2 on `kit_gallery_low`, accepted as recorded (after phase 3).** 378 → 382 cells (+1.1%) and 570.4 → 573.6 tests per pose (+0.6%). The row stays failed with this ruling beside it. Phase 4 reports the map again. Why: the row guards against attempt 1's +28% tiled-shell rise, which does not recur; `kit_gallery_mid` falls 18%.
 - **F2, clarification accepted.** "No interior cell wider than the cap" means no cell wider than the pitch unless the cap's own guards refuse every grid line through it. The sliver guard's overshoot (up to 1.25 pitches) predates this brief, and the collapse and measured rows already presume it.
 - **Texels in wide cells, added to M8 (reported).** Lightmaps stream whole cells, so a cell's width bounds its texel bill. Report each map's lightmap texel area in cells wider than the cap and its share of the map's total. At landing, `build_pipeline.md` states the 1.25-pitch bound, so the 32 m ceiling is not read as a cap on cell width; at the ceiling, 1.25 pitches is 40 m, a question for the residency follow-up.
+
+## Block, phase 4 (2026-12-02)
+
+One predecessor assertion fails under the fold rule. In `no_runtime_portal_leads_into_solid_or_joins_interior_to_exterior` (R3/R22), the line `tier_leaf_cells[slot_tier_leaf].is_empty()`, "the filled region gets no interior cell", fails.
+- The filled slot's tier leaf is wholly solid, so the pass folds it into its open neighbour. That merged tier leaf holds interior cell 24, and the fixture's tier leaves go 42 → 7.
+- On the uncollapsed tier the line indexes past the collapsed cells, so it cannot pass unedited under either tier.
+- The row's other checks pass on the shipped cells (a probe was run and then reverted): the slot point is a solid cell, no portal touches solid or exterior, the view classifies like the full tree, and every portal joins interior cells.
+- The failing line is a fixture premise ("an occluder-tier region wholly filled"), not the guard the predecessor's Acceptance row states. The fold dissolves that region by design.
+
+Options:
+1. **(Recommended)** Check the premise on the partition before the pass, where the slot is still its own tier leaf with its pre-pass cells. The guards keep running on the shipped, collapsed cells. The assertion text is unchanged, and W1's list records the switch.
+2. Restate the line in the solid-volume form: no interior cell holds a point of the filled region.
+3. Exempt wholly solid tier leaves from folding. This undoes the fold rule's purpose: a pillar's or wall's solid leaf blocks every merge above it.
+
+Phase 4 corrections found while building (recorded here for landing; none changes a Decision):
+- **Door guard scope.** A split counts as a door plane only when its plane equals one of a door's planes and its region overlaps the door's closed bounds (the 1 mm AABB pre-test door recognition uses). With plane equality alone, a jamb end plane in a third room coincides with the door's edge plane, so that room's cells depend on the door (C3). `OccluderPartition` carries `doors: Vec<DoorPlanes { planes, bounds }>`.
+- **Folds add no solid cells.** Measured 11 → 11. Each solid sub-leaf is already its own cell, so `research.md` §Collapse's "one solid cell per sub-leaf" cost does not arise, and *Delegated answers*' "Cost: more solid cells" is void. In the fixtures, the study's C3 failure came from the global door guard, not from tree-order sampling.
+- **Seeds.** Region keys are stored as blake3 digests of the quantised vertex sets. Seeds use `new_derive_key` with the "leaf", "merge" and "pair" contexts, each driving its own SplitMix64 stream.
 
 ## Delegated answers
 
@@ -241,7 +259,7 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 | 4 | **Phase 1, cell grid.** First commit: the debug digest line alone, with no pitch change. Copy that binary aside as `prl-build-digest` and take every map's before digest from it. Then: ceiling and pitch through `MapData` and the Quake adapter; validation; `CellSizeCap` and `OccluderPartition` read the pitch. G1–G4. Report the phase. Code may proceed during Task 1; a Task 1 stop pauses it | integrating executor | — | done: G1–G4 pass; see *Evidence*, Task 4 |
 | 5 | **Phase 2, grid first.** First rank in `select_occluder_splitter`; width on open-space extent; the open-share guard as an argument. The hall fixture and F1–F9; predecessor suite, listing re-records; goldens; hinted PRL. Runtime-cells counts on every map. Diagnose `stress-warren-showcase`'s rise (open question 1). It gets no bake, so the diagnosis uses the study harness's partition-only sweep (`prl-build-study`, `base` against `cf90s3`, seconds a run, where the rise reproduces) to find the poses, then compares phase 2's cells and tier splits there against base. Bakes and sweeps on the full and walk sets; M1–M7 against ceilings. Report the phase | integrating executor | 3b, 4 | done: d0220ff43; all rows and guards pass; see *Evidence*, Task 5 |
 | 6 | **Phase 3, section counting.** Classifier accessor and `section_units.rs`, rebuilt without env reads. S1; S2 with attempt 1's failure recorded; predecessor suite, goldens and hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M7. Report the phase | integrating executor | 5 | code in (ccf00d2dd); S1 passes; done: 90912f742; every guard and ceiling passes; S2 fails on `kit_gallery_low` by 4 cells, accepted by the owner as recorded (2026-12-02) |
-| 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | |
+| 7 | **Phase 4, collapse.** `pipeline/runtime_cells/collapse.rs`, wired in `pipeline.rs` and `of_partition` (which returns the collapsed tier); geometric seeds; door planes and pitch by argument; the fold rule. C1–C12; W1 re-records and collapsed-tier reads listed; goldens; hinted PRL. Counts-set runtime-cells lines and M6. Bakes and sweeps on the full and walk sets; M1–M8. Classify the ray-guard pose. Report `kit_gallery_low`'s cells wider than the cap with the size spread | integrating executor | 6 | code in; C1–C12 pass; **blocked**: one W1 assertion conflicts with the fold rule, see *Block, phase 4* |
 | 8 | **Whole change.** W1–W3, M6. Re-measure `docs/level_design.md` §Merging Brushes's cell and portal figures on the generated level, and record them for landing | integrating executor | 7 | |
 
 The owner sees each phase's rows and sweep before the next phase begins (Decision, *Phases*). A ceiling breach or a failed gate stops the build for the owner. At landing, `research.md` §Review record gains the owner's 2026-12-01 measured-set and density rulings, and `docs/level_design.md` gains which grid cells divide on and the re-measured §Merging Brushes figures, beside the context updates the brief's Path lists.
@@ -443,4 +461,16 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   - **Step-cap trips:** 0 everywhere.
   - **Drawn cells outside id-51:** showcase 0 → 19. These are poses whose drawn set holds a cell outside their lead-0 set. The line-of-sight share stays under 0.1%; phase 4 reports it again.
   - **By class:** play levels −41.2% tests per pose, +5.0% drawn surface, +11.5% lightmap texels.
+
+### Task 7: phase 4, collapse (2026-12-02, in progress)
+
+- **Code.** `pipeline/runtime_cells/collapse.rs`, wired after `full_exterior_flood` and in `of_partition`, which returns the collapsed tier. The collapse log line sits beside the runtime-cells line.
+- **Rows.** C1–C12 pass (13 tests in `collapse_tests.rs`). The predecessor suite: 378 passed, 1 failed (see *Block, phase 4*). No count or byte pin was re-recorded.
+- **W1 collapsed-tier reads:** `pocket_tests.rs` (`one_cell_per_tier_leaf`, `pockets_a_solid_parts_in_one_tier_leaf_are_separate_cells_with_no_portal_between`, the crack row), and in `tests.rs` `cell_tree_groups_each_interior_pocket_of_a_tier_leaf_into_one_cell`, the R3/R22 row and `merge_one_tier_subtree`.
+- **Pre-pass figures:**
+  - **C1**, attached-wall hall: interior/solid/portals 6/11/9 → 3/11/3; tier leaves 43 → 8. The points behind the wall are parted before the pass.
+  - **C6**: with the study's judge order (fold before the door guard), a door plane with a solid jamb is undone.
+  - **C9**, wall beside open floor: interior/solid (6, 11) → (3, 11); the wall–gap split folds. The sliver sub-case samples at centroids, is judged `Hidden(0)` and kept; the study's rule folds it.
+  - **C11**: the near-share split is `Seen(58)` of 64, unchanged with the pillar added.
+  - **C4 fixtures, tier leaves before → after:** free wall 46 → 10, doorway 26 → 7, three rooms 51 → 13, sliver 27 → 8, two rooms 189 → 28, grid-first hall 87 → 48, attached wall at 1024.1 u 43 → 18.
 

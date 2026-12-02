@@ -100,7 +100,7 @@ const SLICE_AREA_TOLERANCE: f64 = 1e-9;
 const SLAB_ALONG_MIN_COS: f64 = 0.866_025_403_784_438_6;
 
 /// The horizontal world axes the cap splits on; it never splits along up.
-const CAP_AXES: [usize; 2] = [0, 2];
+pub const CAP_AXES: [usize; 2] = [0, 2];
 
 /// What the cap reads besides region geometry: the cell-grid pitch, the
 /// first pass's open space, for the open-slice guard, and the slabs of

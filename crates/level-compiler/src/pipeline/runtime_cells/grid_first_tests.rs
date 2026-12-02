@@ -57,7 +57,7 @@ fn wall_along_x(map: &mut MapText, x0: f64, x1: f64, y: f64) {
 /// the origin holds a free-standing wall clear of the grid lines, inside one
 /// grid square; the block diagonally across holds nothing, and the wall's
 /// shadow, which runs along y within the wall's x span, never reaches it.
-fn hall_fixture() -> MapText {
+pub(super) fn hall_fixture() -> MapText {
     let mut map = MapText::new();
     map.hall([4.0 * P, 4.0 * P, HALL_HEIGHT_Q]);
     wall_along_x(&mut map, 112.0, 912.0, 1488.0);
@@ -122,7 +122,7 @@ fn grid_first_still_parts_points_either_side_of_the_wall_and_caps_every_cell() {
 /// through it: each leaves a piece under a quarter pitch. A free-standing
 /// wall's end plane a little short of a grid line leaves exactly such a
 /// cell, before grid first as after.
-fn within_the_cap(bounds: &Aabb, pitch: f64) -> bool {
+pub(super) fn within_the_cap(bounds: &Aabb, pitch: f64) -> bool {
     [0, 2].into_iter().all(|axis| {
         let (min, max) = (bounds.min[axis], bounds.max[axis]);
         if max - min <= pitch + 1e-6 {

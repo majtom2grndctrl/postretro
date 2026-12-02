@@ -16,21 +16,25 @@ use crate::partition::occluder_classify::{
 };
 use crate::partition::occluder_cluster::OCCLUDER_COVERAGE_FRACTION;
 use crate::partition::{
-    self, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CellSizeCap, CellTree,
-    DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
-    FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION, GRID_FIRST_MIN_WIDTH_PITCHES,
-    OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, build_bsp_from_brushes,
-    recognize_doors, shadow_prisms,
+    self, Aabb, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CellSizeCap,
+    CellTree, DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M,
+    FREE_END_PROBE_FRACTIONS, FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION,
+    GRID_FIRST_MIN_WIDTH_PITCHES, OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR,
+    ShadowPrism, build_bsp_from_brushes, recognize_doors, shadow_prisms,
 };
 use crate::portals::{self, Portal};
 use crate::visibility;
 
 /// The two-tier partition: the full tree with its faces, the record of
-/// which of its leaves each occluder-tier leaf holds, and the cell-grid pitch
-/// it was capped at.
+/// which of its leaves each occluder-tier leaf holds, and what the collapse
+/// pass reads beside them: the doors' planes and the cell-grid pitch the tier
+/// was capped at.
 pub(crate) struct OccluderPartition {
     pub(crate) result: PartitionResult,
     pub(crate) tier: OccluderTier,
+    /// Each recognised door's planes, which the collapse never undoes where
+    /// they split a region holding the door.
+    pub(crate) doors: Vec<collapse::DoorPlanes>,
     pub(crate) pitch_m: f64,
 }
 
@@ -73,9 +77,28 @@ pub(crate) fn partition_with_occluders(
         &doors,
         cap.as_ref(),
     )?;
+    let doors = doors
+        .iter()
+        .map(|door| collapse::DoorPlanes {
+            planes: door
+                .broad_planes
+                .iter()
+                .chain(&door.edge_planes)
+                .copied()
+                .collect(),
+            bounds: movers[door.mover_index].brush_volumes.iter().fold(
+                Aabb::empty(),
+                |mut bounds, brush| {
+                    bounds.expand_aabb(&brush.aabb);
+                    bounds
+                },
+            ),
+        })
+        .collect();
     Ok(OccluderPartition {
         result,
         tier,
+        doors,
         pitch_m,
     })
 }
@@ -94,7 +117,10 @@ pub(crate) fn classify(brushes: &[BrushVolume]) -> Result<OccluderClassification
 /// partition and visibility stages, for tests that must exercise what ships.
 #[cfg(test)]
 pub(crate) struct ShippedCells {
+    /// The partition as the tier build left it, before the collapse.
     pub(crate) partition: OccluderPartition,
+    /// The collapsed tier the runtime cells group by.
+    pub(crate) tier: OccluderTier,
     /// The full tree's exterior flood over its own portals.
     pub(crate) full_exterior: HashSet<usize>,
     pub(crate) runtime: RuntimeCells,
@@ -114,10 +140,10 @@ impl ShippedCells {
         pitch_m: f64,
     ) -> Result<Self> {
         let partition = partition_with_occluders(brushes, movers, pitch_m)?;
-        let (runtime, full_exterior) =
-            RuntimeCells::of_partition(&partition.result.tree, &partition.tier, partition.pitch_m);
+        let (runtime, tier, full_exterior) = RuntimeCells::of_partition(&partition);
         Ok(Self {
             partition,
+            tier,
             full_exterior,
             runtime,
         })
@@ -248,18 +274,31 @@ pub(crate) struct RuntimeCells {
 
 impl RuntimeCells {
     /// The runtime cells of a two-tier partition as the pipeline ships them,
-    /// and the full tree's exterior flood over its own portals, which the
-    /// readers of exact sub-leaf solidity take: [`full_exterior_flood`] then
-    /// [`Self::build`], in one call. The pipeline makes the two calls apart.
+    /// the collapsed tier they group by, and the full tree's exterior flood
+    /// over its own portals, which the readers of exact sub-leaf solidity
+    /// take: [`full_exterior_flood`], then [`collapse::collapse`], then
+    /// [`Self::build`], in one call. The pipeline makes the calls apart.
     #[cfg(test)]
     pub(crate) fn of_partition(
-        tree: &BspTree,
-        tier: &OccluderTier,
-        pitch_m: f64,
-    ) -> (Self, HashSet<usize>) {
+        partition: &OccluderPartition,
+    ) -> (Self, OccluderTier, HashSet<usize>) {
+        let tree = &partition.result.tree;
         let (full_exterior, full_tree_portal_count) = full_exterior_flood(tree);
-        let runtime = Self::build(tree, tier, &full_exterior, full_tree_portal_count, pitch_m);
-        (runtime, full_exterior)
+        let tier = collapse::collapse(
+            tree,
+            partition.tier.clone(),
+            &full_exterior,
+            &partition.doors,
+            partition.pitch_m,
+        );
+        let runtime = Self::build(
+            tree,
+            &tier,
+            &full_exterior,
+            full_tree_portal_count,
+            partition.pitch_m,
+        );
+        (runtime, tier, full_exterior)
     }
 
     /// Group `tree`'s leaves into cells, one per connected interior pocket
@@ -337,6 +376,8 @@ pub(crate) fn full_exterior_flood(tree: &BspTree) -> (HashSet<usize>, usize) {
     (full_exterior, full_tree_portals.len())
 }
 
+pub(crate) mod collapse;
+
 #[cfg(test)]
 mod test_fixtures;
 
@@ -366,3 +407,6 @@ mod prism_tests;
 
 #[cfg(test)]
 mod pocket_tests;
+
+#[cfg(test)]
+mod collapse_tests;

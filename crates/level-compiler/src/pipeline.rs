@@ -220,6 +220,7 @@ fn run_after_parsing(
     let runtime_cells::OccluderPartition {
         result,
         tier,
+        doors,
         pitch_m,
     } = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
@@ -386,7 +387,15 @@ fn run_after_parsing(
     // view of the tree, its exterior cells, and the portals between
     // occluder-tier cells. The exterior set lets the cell encoder emit
     // `face_count = 0` for outside-the-map cells in lockstep with the
-    // geometry section.
+    // geometry section. The collapse undoes the tier splits that hide
+    // nothing first, so the cells group by the collapsed tier.
+    let tier = runtime_cells::collapse::collapse(
+        &result.tree,
+        tier,
+        &full_exterior_leaves,
+        &doors,
+        pitch_m,
+    );
     let runtime = runtime_cells::RuntimeCells::build(
         &result.tree,
         &tier,

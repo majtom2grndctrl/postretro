@@ -42,16 +42,13 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
     let mut map_data = crate::parse::parse_map_file(&args.input, args.format).expect("map parses");
     let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
         .expect("cell-grid pitch resolves");
-    let runtime_cells::OccluderPartition {
-        result,
-        tier,
-        pitch_m,
-    } = runtime_cells::partition_with_occluders(
+    let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
         &map_data.kinematic_movers,
         pitch_m,
     )
     .expect("map partitions");
+    let result = &partition.result;
     let buried_lights = BuriedLights::classify(&result.tree, &map_data.lights);
     // Membership can turn static lights animated, and a map with no static
     // light cuts nothing, so the manifest applies before the namespace forms.
@@ -76,7 +73,7 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
         .expect("membership applies");
     }
     let static_lights = StaticBakedLights::from_lights_excluding(&map_data.lights, &buried_lights);
-    let (runtime, _) = runtime_cells::RuntimeCells::of_partition(&result.tree, &tier, pitch_m);
+    let (runtime, _, _) = runtime_cells::RuntimeCells::of_partition(&partition);
     let (mut post_cut, pre_cut_brushes) = crate::geometry::extract_geometry_with_brushes(
         &result.faces,
         &runtime.cells.tree,

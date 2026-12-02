@@ -105,7 +105,7 @@ Observer cues and projectile end of life (same harness, the projectile flies int
 - [ ] The presentation gate, the retiring set, every held cue and the record of impacts presented before their projectile mapped, and the retiring-enemy set each hold no entry past its end: a held cue until it presents, a matched cue until its projectile retires (across its tombstone, O13, O20), a presented-impact entry until its projectile's tombstone, a retiring enemy until the render tick reaches its tombstone. Every store stays under its bound. Level unload and demotion drop held cues unfired and clear every store, and a demotion despawns every retiring body from the registry rather than only dropping its entry (testing_guide.md §Resource bounds, research O19, O24).
 
 Host seat (host watching a connected client's shot):
-- [ ] The host stops drawing the shot's body and trail on the frame it reaches its contact, while the entity still replicates until every client acks; flash, burst and sound fire there as today.
+- [ ] The host draws the shot flying at its own speed until it reaches its contact, never jumping to it when the HIT is ingested, and stops drawing its body and trail on that frame, while the entity still replicates until every client acks; flash, burst, impact sound and named events fire together on that frame at the contact, and the impact cue's tick names that frame's host tick.
 - [ ] A shot retired with no contact advances to its nominal end before its endpoint publishes, with an early empty declaration and with a late-admitted FIRE alike.
 
 Load:

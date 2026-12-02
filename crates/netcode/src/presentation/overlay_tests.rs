@@ -1699,3 +1699,60 @@ fn client_overlay_hide_at_full_counts_shield_pair() {
     );
     assert!(!hidden_at_full(false, 1.0, 1.0, true), "hideAtFull off");
 }
+
+// AC 16 (coop--remote-presentation-timeline): a damaged enemy whose entity is
+// undrawn keeps its overlay entry and expiry but suppresses its anchor; shown
+// again the overlay anchors at its raw Transform.
+#[test]
+fn client_overlay_suppresses_undrawn_enemy_anchor_and_keeps_its_entry() {
+    let mut host = Host::new(1, 2_000);
+    let mut peer = Peer::connect(&mut host, 41);
+    let target = host.target(false);
+    let id = host.id(target);
+    host.hit(target, None, 1.0, 30.0);
+    host.frame(1.0);
+    let config = host.runtime.client_overlay_config().unwrap();
+    peer.deliver(host.packets(&peer));
+    assert_eq!(peer.intake(&config, 10.0, Some(0.0)), 1);
+    host.snapshot(&mut peer, 1, 1.0, 10.0);
+    peer.project(&config, 10.0, Some(0.0));
+    let entity = peer.replication.entity_for_network_id(id).unwrap();
+    assert_eq!(
+        peer.pool
+            .overlay_is_suppressed(OverlayKind::DamagedEnemies, entity),
+        Some(false)
+    );
+    let expires_at = peer.state.roster.as_ref().unwrap().entries[0].expires_at;
+
+    peer.registry.set_drawn(entity, false).unwrap();
+    peer.project(&config, 10.2, Some(0.0));
+    assert_eq!(peer.ids(), [id], "the entry is kept while hidden");
+    assert_eq!(
+        peer.pool
+            .overlay_is_suppressed(OverlayKind::DamagedEnemies, entity),
+        Some(true),
+        "an undrawn enemy's overlay is suppressed"
+    );
+    let retained = peer.state.roster.as_ref().unwrap().entries[0];
+    assert!((retained.expires_at - expires_at).abs() < 1.0e-9);
+
+    let mut displayed = *peer.registry.get_component::<Transform>(entity).unwrap();
+    displayed.position = Vec3::new(3.0, 4.0, 5.0);
+    peer.registry
+        .set_presentation_transform(entity, displayed)
+        .unwrap();
+    peer.registry.set_drawn(entity, true).unwrap();
+    peer.project(&config, 10.4, Some(0.0));
+    assert_eq!(
+        peer.pool
+            .overlay_is_suppressed(OverlayKind::DamagedEnemies, entity),
+        Some(false)
+    );
+    let anchor = peer
+        .pool
+        .overlay_anchor(OverlayKind::DamagedEnemies, entity)
+        .unwrap();
+    approx(anchor.x, 3.0);
+    approx(anchor.y, 6.0);
+    approx(anchor.z, 5.0);
+}

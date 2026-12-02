@@ -2612,6 +2612,9 @@ pub const REMOTE_CAPSULE_HALF_HEIGHT: f32 = 0.8;
 /// the pawn `Transform.position` convention (the collision capsule is symmetric
 /// about it; see `movement/substrate.rs`).
 ///
+/// Positions read through the registry's presentation surface, so an undrawn
+/// entity gets no capsule (`entity_model.md` §5).
+///
 /// The overlay can cover AI enemies, pawns, movers, and other networked gameplay
 /// objects. It uses standing-player dimensions only for its meshless fallback, so
 /// an unresolved non-player entity gets an approximate marker rather than no aid.
@@ -2632,6 +2635,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
                     .unwrap_or(false))
                 .then(|| {
                     registry
+                        .presentation()
                         .get_component::<Transform>(id)
                         .ok()
                         .map(|t| t.position)
@@ -2652,6 +2656,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
                     .unwrap_or(false))
                 .then(|| {
                     registry
+                        .presentation()
                         .get_component::<Transform>(id)
                         .ok()
                         .map(|t| t.position)
@@ -8205,6 +8210,19 @@ mod tests {
             netcode_remote_positions(&client, &registry),
             vec![Vec3::new(9.0, 0.0, 0.0)],
             "client remote overlay excludes the local predicted pawn"
+        );
+
+        // AC 16 (coop--remote-presentation-timeline): an undrawn remote gets
+        // no capsule marker; shown again it gets one at its raw pose.
+        registry.set_drawn(remote, false).unwrap();
+        assert!(
+            netcode_remote_positions(&client, &registry).is_empty(),
+            "an undrawn remote has no capsule marker"
+        );
+        registry.set_drawn(remote, true).unwrap();
+        assert_eq!(
+            netcode_remote_positions(&client, &registry),
+            vec![Vec3::new(9.0, 0.0, 0.0)]
         );
 
         registry

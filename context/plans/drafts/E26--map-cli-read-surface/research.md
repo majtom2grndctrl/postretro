@@ -16,6 +16,7 @@ Read at a478322a. Derivation behind the brief's Decisions.
 ## Descriptors
 - **Owner omitted from brush descriptors.** The design doc proposed `brush@world[...]`. Grouping, ungrouping or moving a brush to another layer in TrenchBroom changes its owning `func_group` without moving it. Bounds change only when the brush itself changes. Ties are not rare: co-located volume brushes and diagonal wedge pairs share bounds (Source notes). The `~N` tiebreak covers them, at the cost that `~N` follows file order.
 - **Every tie gets a suffix.** If the first duplicate were left bare, adding a second copy would silently retarget the bare descriptor. Suffixing all copies makes the bare form ambiguous, so it is refused, as any ambiguous selection is.
+- **Worldspawn** is unique by definition, so it prints `worldspawn` and always pairs with itself in `diff`; otherwise a grown level would report it removed plus added (R-32).
 - **`~N` is not identity.** A TrenchBroom save reorders, so a held `~2` can name its twin after the author's save. Harmless while nothing writes. The entity-edit stride decides whether mutating verbs refuse a `~N` selection.
 - **Precedence.** Label, then `name` (printed `region:` on a `map_region`), then `_tb_id`, then geometry. Names and labels are the bridge to data scripts (`refs`), so they fall through only where the grammar cannot hold them. Labels exist only for tooling, so they win. `name` is the scripting identity (`scripting.md` §12) and is usually unique, but nothing checks it yet (`check` is step 4), so uniqueness is tested per file.
 - **Largest reference level** (design doc §6.8): 6,741 brushes, 1,160 entities, 640 unnamed lights. Lights get `light@x,y,z`. Two lights at one origin are the tie case.
@@ -29,9 +30,6 @@ Read at a478322a. Derivation behind the brief's Decisions.
 ## In-memory index
 - The largest `content/dev` map is about 2.9 MB; the reference level is 5 MB and 72,800 lines. A line-oriented parse in Rust is expected in the tens of milliseconds, and descriptors and a bounds index are linear. At ten times that size, a cold query stays well under a few seconds. That is an estimate; the measure row confirms it.
 - A persisted index needs a serialization format, a staleness rule (size, mtime, content hash) and a location for maps outside a project. None of that changes a result, only speed. Deferred until the measurement or a `serve` mode asks for it.
-
-## Diff pairing
-- Identity keys pair objects across any change. Content-identical objects pair as unchanged, whatever their order. A moved geometric object has no identity, so a translated copy pairs only when it is unique. Otherwise "removed plus added" is the honest answer, as the design doc's §4.1 says.
 
 ## refs
 - The worldspawn `data_script` key resolves relative to the map's directory (`level-compiler/src/main.rs` `resolve_data_script_source`), with extensions `.ts`, `.js` or `.luau`. The mod root comes from `project::Project::mod_root`.
@@ -67,18 +65,28 @@ Read at a478322a. Derivation behind the brief's Decisions.
 | R-25 | Reshape within the bounds | b bevels one edge of a box unique in both files, keeping its bounds | `diff` reports the brush reshaped, with its bounds; never unchanged or only retextured |
 | R-26 | Fill of a two-texture brush | A brush with a concrete top and metal sides, cut by a plan; then the same map with its face lines reversed | Both renders write identical bytes |
 | R-27 | `bounds:` at its faces | Box 0..64 on each axis; a brush 64..128 on x; a light at x 64 | The brush is not matched; the light is |
+| R-28 | Containers and twins near a note | A note inside a group, in a custom layer, in a map whose worldspawn holds it; 16 units from a `func_door` of one brush, 32 from a light, 48 from a world crate brush, 64 from a second light | The note lists the door, the light and the crate, in that order; never worldspawn, a group, a layer, a face or the door's brush |
+| R-29 | Region in a map of spanning brushes | A region around one room; the room's floor is one world brush spanning the whole map | `render in:<r> --plan <z>` windows on the region's bounds plus the margin, not on the floor's |
+| R-30 | Render from a checkout and from a bundle | One map holding a cut `fog_volume`; `render` with the same flags from a checkout build with no `--install-root`, then from an SDK bundle | Both exit 0 and write identical bytes; the `fog_volume` draws as an outline in both |
+| R-31 | Brush moved between brush entities | a: `func_door` named `door_a` with two brushes; b: one of them moved, unchanged, into worldspawn; c: a world brush tied to a new unnamed `func_door` | a→b: that brush reports an owner change from `name:door_a` to `worldspawn`; nothing added, removed or moved. b→c: one `func_door` added and that brush's owner change |
+| R-32 | The level grows and its world keys change | b adds one world brush past a's world bounds and changes worldspawn `data_script` | `worldspawn` reports `data_script` changed; one brush added; `worldspawn` neither removed nor added |
+| R-33 | A recoloured light in a tie | a: two lights at p, red then blue; b: the same with the red one green | The blue light is unchanged; the red one reports keys changed; nothing added, removed or moved |
+| R-34 | Regions a name cannot reach | An unnamed locked `map_region` around a light; a `map_region` named `hall/east` around a crate | `in:` with each region's printed descriptor lists that light and that crate; `in:hall/east` is not read as a scope |
+| R-35 | Pasting printed descriptors | Entities labelled `it's`, `lamp*` and `$x`; a box brush and its top face; run from a directory holding a file each glob would match | Each descriptor, pasted from text output as one word into `sh -c`, selects its object; the same descriptors in `--json` are unquoted |
 | R-36 | Containers that own brushes | A region around a room in a larger map; the room's walls sit in a custom layer that also holds walls outside the region; a group holds two world brushes inside the room | `find in:<r>` lists the walls inside and both grouped brushes, not the layer, the group, `layer#default` or worldspawn |
 | R-37 | Unnamed region in `changes` | Old: a lamp inside an unnamed region U. New: the lamp moved out of every region; a chair added inside U | The chair lists under U's geometric descriptor; the lamp lists under U and under the no-region group; U's group and the no-region group are distinct |
 | R-38 | One plane spelled by other points | b rewrites every face line of one brush with three other points on the same plane, surface fields unchanged; once in Standard, once in Valve 220 | No descriptor changes; `diff` reports nothing |
+| R-39 | Empty label and name values | A light with `"label" ""`, a `func_door` with `"name" ""` and a `map_region` with `"name" ""`, each the only such key in its map | Each prints its geometric form, which selects it; no descriptor ends in `label:` or `name:`; the region counts as unnamed and `ls` flags it |
 
 ## Source notes
 - `MAX_FOG_VOLUMES` counts `fog_volume`, `fog_lamp` and `fog_tube` together (`parse.rs`, fog collection). `stats` counts all three against the cap.
 - Dev content (review probe, 2026-12-02): 26 of 5,495 brushes share bounds with another brush, from co-located volumes and a diagonal wedge pair. No dev map holds a region, note or label yet; fixtures must.
 
-## Diff pairing order
-- Each step pairs only what earlier steps left, so moving one of many identical objects pairs as moved: the unmoved copies pair as unchanged first, leaving one old and one new copy (R-18). Two copies moved leave two of each, and nothing guesses (R-2).
+## Diff pairing
+- Identity keys pair objects across any change; content-identical objects pair whatever their order.
+- Each step pairs only what earlier steps left, and uniqueness counts among the unpaired, so moving one of many identical objects pairs as moved: the unmoved copies pair as unchanged first, leaving one old and one new copy (R-18). Two copies moved leave two of each, and nothing guesses (R-2).
 - Identity keys pair only when unique in both files. Labels repeat across linked instances by construction, and `name` repeats in 6 dev maps (review probe), so a key held twice falls through to content pairing rather than guessing (R-17).
 - An author dragging a wall changes the brush's bounds and so its descriptor, so most brush edits read as removed plus added. `changes` groups by region, which keeps that readable.
 
 ## Render classification
-- The SDK's `GameConfig.cfg` tags volume classes `transparent` (#713), and authors see those see-through in TrenchBroom. Reading the same patterns keeps the image matching the editor and stays game-neutral: doors fill, volumes outline, and a class list never lives in tool code.
+- The SDK's `GameConfig.cfg` tags volume classes `transparent` (#713), and authors see those see-through in TrenchBroom. Reading the same patterns keeps the image matching the editor and stays game-neutral: doors fill, volumes outline, and a class list never lives in tool code. The tool embeds the file at build time: map verbs take no install root, and a checkout build has no `sdk/` beside it (R-30).

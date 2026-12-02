@@ -93,7 +93,11 @@ impl PresentationGate {
 
     /// The verdict for `network_id` at `render_server_tick`. An `Emerge` verdict
     /// drops the entry, so the entity is ordinary from then on.
-    pub(crate) fn verdict(&mut self, network_id: NetworkId, render_server_tick: f64) -> GateVerdict {
+    pub(crate) fn verdict(
+        &mut self,
+        network_id: NetworkId,
+        render_server_tick: f64,
+    ) -> GateVerdict {
         let Some(&first_sample_tick) = self.hidden.get(&network_id) else {
             return GateVerdict::Present;
         };
@@ -137,9 +141,15 @@ mod tests {
         gate.accept_snapshot(100);
         gate.accept_snapshot(102);
         gate.observe_render_tick(99.5);
-        assert!(!gate.map_entity(NetworkId(2), 102), "still inside the window");
+        assert!(
+            !gate.map_entity(NetworkId(2), 102),
+            "still inside the window"
+        );
         gate.observe_render_tick(100.0);
-        assert!(gate.map_entity(NetworkId(3), 104), "window closed at its first tick");
+        assert!(
+            gate.map_entity(NetworkId(3), 104),
+            "window closed at its first tick"
+        );
         assert_eq!(gate.verdict(NetworkId(2), 100.0), GateVerdict::Present);
         assert_eq!(gate.verdict(NetworkId(3), 103.9), GateVerdict::Hidden);
         assert!(gate.is_hidden(NetworkId(3)));
@@ -159,10 +169,16 @@ mod tests {
         gate.reset();
         assert!(!gate.is_hidden(NetworkId(1)));
         gate.observe_render_tick(40.0);
-        assert!(!gate.map_entity(NetworkId(2), 50), "re-armed before the epoch's first snapshot");
+        assert!(
+            !gate.map_entity(NetworkId(2), 50),
+            "re-armed before the epoch's first snapshot"
+        );
         gate.accept_snapshot(60);
         gate.observe_render_tick(41.0);
-        assert!(!gate.map_entity(NetworkId(3), 60), "open until the render tick reaches 60");
+        assert!(
+            !gate.map_entity(NetworkId(3), 60),
+            "open until the render tick reaches 60"
+        );
         gate.observe_render_tick(60.0);
         assert!(gate.map_entity(NetworkId(4), 62));
     }

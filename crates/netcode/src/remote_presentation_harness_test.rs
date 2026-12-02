@@ -98,7 +98,7 @@ fn projectile_run(drop_first_baseline: bool) -> Run {
         h.frame(&idle_command());
     }
     // Spawn on an odd tick so the tick that moves it first is a snapshot tick.
-    if h.host_tick % 2 == 0 {
+    if h.host_tick.is_multiple_of(2) {
         h.frame(&idle_command());
     }
     let spawn_tick = h.host_tick;
@@ -209,7 +209,11 @@ fn assert_hidden_then_continuous(run: &Run) {
     // Nothing drawn while the render tick precedes its first sample's tick.
     for frame in &run.frames {
         if frame.render_tick.is_some_and(|tick| tick < first_tick) {
-            assert!(frame.drawn_x.is_none(), "drawn early at frame {}", frame.frame);
+            assert!(
+                frame.drawn_x.is_none(),
+                "drawn early at frame {}",
+                frame.frame
+            );
         }
     }
     assert!(
@@ -265,12 +269,7 @@ fn dropped_first_baseline_emerges_from_resend_without_second_stall() {
 #[test]
 fn hidden_entity_acks_on_apply_frame_and_flight_closes_after_one_round_trip() {
     let run = projectile_run(false);
-    let mapped_frame = run
-        .frames
-        .iter()
-        .find(|frame| frame.mapped)
-        .unwrap()
-        .frame;
+    let mapped_frame = run.frames.iter().find(|frame| frame.mapped).unwrap().frame;
     assert_eq!(
         run.ack_flush_frame,
         mapped_frame + 1,

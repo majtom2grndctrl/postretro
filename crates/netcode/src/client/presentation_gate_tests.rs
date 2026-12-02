@@ -53,7 +53,10 @@ fn entity_mapped_after_window_draws_nothing_until_render_tick_reaches_first_samp
     );
     client.sample_into_registry(&mut registry, 29.9, 0.0);
     assert!(!draws(&registry, &client, 2));
-    assert!(draws(&registry, &client, 1), "an ordinary remote keeps drawing");
+    assert!(
+        draws(&registry, &client, 1),
+        "an ordinary remote keeps drawing"
+    );
     // Emerges at its pose sampled at the render tick, not a back-filled one.
     client.sample_into_registry(&mut registry, 35.0, 0.0);
     assert!(draws(&registry, &client, 2));
@@ -101,7 +104,10 @@ fn entities_mapped_inside_opening_window_draw_on_their_mapping_frame() {
             &packet(7, vec![entity(3, 7.0)]),
             &mut NoPresentationBindings,
         );
-        assert!(draws(&registry, &client, 3), "re-armed window (demotion: {demotion})");
+        assert!(
+            draws(&registry, &client, 3),
+            "re-armed window (demotion: {demotion})"
+        );
         client.sample_into_registry(&mut registry, 70.0, 0.0);
         receive(
             &mut client,
@@ -109,7 +115,10 @@ fn entities_mapped_inside_opening_window_draw_on_their_mapping_frame() {
             &packet(8, vec![entity(4, 8.0)]),
             &mut NoPresentationBindings,
         );
-        assert!(!draws(&registry, &client, 4), "gated once the window closes");
+        assert!(
+            !draws(&registry, &client, 4),
+            "gated once the window closes"
+        );
     }
 }
 
@@ -123,9 +132,7 @@ fn gate_never_hides_mover_bound_record_or_local_pawn() {
     };
     let authored = super::super::tests::spawn_loaded_mover(&mut registry, 3);
     let mut mover = entity(5, 0.0);
-    mover
-        .components
-        .push(super::super::tests::mover_payload(3));
+    mover.components.push(super::super::tests::mover_payload(3));
     let mut own = EntitySnapshot::unowned(
         6,
         vec![
@@ -167,7 +174,12 @@ fn tombstone_for_a_hidden_entity_despawns_it_and_forgets_its_gate() {
     let hidden = client.entity_for_network_id(NetworkId(2)).unwrap();
     let mut gone = packet(4, vec![]);
     gone.records.push(tombstone(2));
-    let outcome = receive(&mut client, &mut registry, &gone, &mut NoPresentationBindings);
+    let outcome = receive(
+        &mut client,
+        &mut registry,
+        &gone,
+        &mut NoPresentationBindings,
+    );
     assert_eq!(outcome.ack.unwrap().despawn_tombstones.len(), 1);
     assert!(!registry.exists(hidden));
     assert!(!client.presentation_gate.is_hidden(NetworkId(2)));
@@ -186,8 +198,14 @@ fn late_first_sample_emerges_held_then_moves_on_next_sample() {
         &mut NoPresentationBindings,
     );
     client.sample_into_registry(&mut registry, 40.0, 0.0);
-    assert!(draws(&registry, &client, 2), "emerges on the first frame past it");
-    assert!((x_of(&registry, &client, 2) - 3.0).abs() < 1.0e-5, "held at its one sample");
+    assert!(
+        draws(&registry, &client, 2),
+        "emerges on the first frame past it"
+    );
+    assert!(
+        (x_of(&registry, &client, 2) - 3.0).abs() < 1.0e-5,
+        "held at its one sample"
+    );
     receive(
         &mut client,
         &mut registry,
@@ -196,7 +214,10 @@ fn late_first_sample_emerges_held_then_moves_on_next_sample() {
     );
     client.sample_into_registry(&mut registry, 41.0, 0.0);
     let moved = x_of(&registry, &client, 2);
-    assert!(moved > 3.0 && moved < 5.0, "moves once a second sample arrives: {moved}");
+    assert!(
+        moved > 3.0 && moved < 5.0,
+        "moves once a second sample arrives: {moved}"
+    );
 }
 
 // A remote pawn first mapped mid-session (a second client joining) is gated

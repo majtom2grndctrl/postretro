@@ -13,8 +13,7 @@ impl App {
             return;
         };
         let registry = session.scripting.script_ctx.registry.clone();
-        let Some(netcode::NetEndpoint::Client { replication, .. }) =
-            session.net_endpoint.as_mut()
+        let Some(netcode::NetEndpoint::Client { replication, .. }) = session.net_endpoint.as_mut()
         else {
             return;
         };
@@ -26,11 +25,7 @@ impl App {
         let registry = registry.borrow();
         self.observer_weapon_cues
             .extend(released.into_iter().filter_map(|cue| {
-                netcode::weapon_cues::materialize_observer_weapon_cue(
-                    cue,
-                    replication,
-                    &registry,
-                )
+                netcode::weapon_cues::materialize_observer_weapon_cue(cue, replication, &registry)
             }));
     }
 

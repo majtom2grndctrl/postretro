@@ -79,9 +79,9 @@ mod bindings;
 #[cfg(test)]
 mod ghost_link_tests;
 mod ghost_links;
+mod held_cues;
 #[cfg(test)]
 mod late_baseline_tests;
-mod held_cues;
 mod late_baselines;
 mod presentation_gate;
 #[cfg(test)]
@@ -95,9 +95,9 @@ pub use assist_retention::{AssistPairEntry, AssistProgressSample, RemoteAssistFa
 use bindings::{ClientBindings, RegionBinding, is_presentation_payload};
 pub use ghost_links::GhostLinkUpdate;
 use late_baselines::LateBaselineHistory;
-use presentation_gate::{GateVerdict, PresentationGate};
 use postretro_entities::presentation_binding::PresentationBindingResolver;
 use postretro_entities::presentation_binding::{PresentationBindingKey, PresentationBindingKind};
+use presentation_gate::{GateVerdict, PresentationGate};
 
 #[cfg(test)]
 pub(crate) struct NoPresentationBindings;
@@ -2573,7 +2573,8 @@ impl ClientReplication {
         self.presented_player_inputs.aim_pitches.clear();
         self.presented_player_inputs.heading_yaws.clear();
         self.presented_state_ticks.clear();
-        self.presentation_gate.observe_render_tick(render_server_tick);
+        self.presentation_gate
+            .observe_render_tick(render_server_tick);
         // Collect (network_id, entity_id) first to avoid borrowing `self.map` while
         // writing back through the registry.
         let mapped: Vec<(NetworkId, EntityId)> = self.map.iter().map(|(&n, &e)| (n, e)).collect();

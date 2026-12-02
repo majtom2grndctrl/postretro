@@ -133,7 +133,11 @@ fn cue_naming_local_pawn_presents_on_arrival_with_its_shot_activate_first() {
             (shot(3, 0), WeaponCueKind::Impact)
         ]
     );
-    assert_eq!(store.len(), 2, "the teammate's shot stays on the render tick");
+    assert_eq!(
+        store.len(),
+        2,
+        "the teammate's shot stays on the render tick"
+    );
 
     // A splash that damaged the local pawn from a world contact (O43).
     out.clear();

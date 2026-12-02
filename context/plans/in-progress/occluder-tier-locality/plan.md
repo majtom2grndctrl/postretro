@@ -570,3 +570,11 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   - **This build (p4):** interior 1,691 → 1,617 (−4%), portals 4,441 → 4,268 (−4%), all cells 17,708 → 13,262 (−25%).
   - Merging now barely moves interior cells or portals, since a wall cut into many brushes shapes cells as one brush does. At landing the doc's "roughly 40% fewer portals and cells" sentence is rewritten to this. Faces were not re-measured.
 
+### Preflight (2026-12-02)
+
+- **Results:**
+  - **Pass:** `cargo fmt --check`; `cargo clippy --all-targets -D warnings`, after a fix for the phase-1 `neg_cmp_op_on_partial_ord` (f601e8d51); `cargo check --release`; `crate-graph --check`; both reducer unittests.
+  - **`cargo test`:** 7,972 passed and 2 failed, both in `mover_bounded_bake_goldens`, a whole-PRL golden the plan's golden list missed.
+- **Fix.** The closet's cells regroup: 9 → 6 interior cells, 8 → 5 portals, 62 tier splits undone. A section A/B at low against main's compiler moved only cell-keyed sections (ids 15, 17, 18, 19, 22, 31, 37, 38, 39, 42, 43, 46, 49, 51, 54, 58). The SH and light sections kept their bytes. The five rows were re-pinned with a provenance comment, and both tests pass.
+- **Resume point (paused by the owner).** Run the full `cargo test` once more, then `/review-panel` → `/fix-review-findings`, then the results column on AC-to-proof. The owner's manual rows (camera flights, the visual walk) remain open.
+

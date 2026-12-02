@@ -84,18 +84,26 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// every bit, yet every row moved: with face extraction at the parent
 /// (7e27dd119) and the rest of Task 18 applied, all five rows passed; with
 /// only the quantum tie-break reverted, they still moved.
+/// Recaptured on `occluder-tier-locality` for the occluder tier's grid
+/// first, section counting and collapse: the closet's cells regroup (9
+/// interior cells and 8 runtime portals at main, 6 and 5 after, 62 tier
+/// splits undone). A section A/B of the closet at low against main's
+/// compiler moved ids 15, 17, 18, 19, 22, 31, 37, 38, 39, 42, 43, 46, 49,
+/// 51, 54 and 58, all keyed on cells or their face order; the SH and light
+/// sections (ids 16, 21, 23, 29, 30, 32, 34, 35, 36, 40, 41, 47, 50, 52, 57,
+/// 59, 60) kept their bytes.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "dc27aa2ce0fddb1b79f055b12a96a02b7a6803f45b329756a30013dbe7789f92",
-        ("closet", "high") => "118393fdab11fdf8f5287aef15068b8004cd934990850dab68229c0652a5596a",
+        ("closet", "low") => "9dc5b56ca8470f7668660f99bd7959cc50f0524ac40db54233588bfe92eee440",
+        ("closet", "high") => "72df02c933d256ec2b57c0a96cf8fb2779ccb0d03febe536c229386109a0ce0b",
         ("closet-two-doors", "low") => {
-            "185e0efeca3dbdbb81d9b575bae69fce518e0f4f59f4f4c46a7ef18975e8e0e3"
+            "9b377b4e92defcb7afe2a9f2517cf666c42d3b0583c29d8ef7d9566c25ab6eb8"
         }
         ("closet-two-doors", "high") => {
-            "08a75a1a3f6a6cfca0a8d8907ac5c00d70766cb3eb611a8971e80b56f948fb39"
+            "066ee6857578cba303ead249af245bc3b2e0ed4e3179346ab3121ef734358d77"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "99066ef3fae53baec1cd2ea62194c3ad9373767bf039ed3ed76987abcc9b80a1"
+            "992039b3c47896bf6c3f24b65ef0e5665c09e5581d6a0bfffeba039de7fe6a35"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

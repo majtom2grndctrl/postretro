@@ -90,3 +90,14 @@ Read at a478322a. Derivation behind the brief's Decisions.
 
 ## Render classification
 - The SDK's `GameConfig.cfg` tags volume classes `transparent` (#713), and authors see those see-through in TrenchBroom. Reading the same patterns keeps the image matching the editor and stays game-neutral: doors fill, volumes outline, and a class list never lives in tool code. The tool embeds the file at build time: map verbs take no install root, and a checkout build has no `sdk/` beside it (R-30).
+
+## Group and layer ids in TrenchBroom
+Read from TrenchBroom's source (`lib/TbMdlLib/`, v2026.2 and main at dcdf4ad), 2026-12-02. Confidence high unless noted.
+- **Round trip.** `MapReader::createGroupNode` and `createLayerNode` set the persistent id from `_tb_id`; `WorldNode::doDescendantWasAdded` assigns a new id only to a node without one; `NodeSerializer` writes the stored id. Nothing renumbers on save.
+- **Other edits.** Grouping, ungrouping, merging and moving to a layer reparent the same nodes (`ReparentNodesCommand`), so untouched groups and layers keep their ids. Renaming and layer reordering (`_tb_layer_sort_index`) leave the id alone.
+- **New ids.** `GroupNode::doClone` drops the id, so a duplicate or linked duplicate gets new ids for itself and every nested group. Copy-paste reassigns an id only when it collides (`fixRedundantPersistentIds`): a paste in the same map gets a new id; cut-paste or a paste into another map keeps it.
+- **Nested groups in linked copies.** `updateLinkedGroups` rebuilds the children of every other copy (`cloneAndTransformRecursive`), keeping names but not ids. A group nested inside a linked copy takes a new `_tb_id` whenever a sibling copy is edited. Outer linked groups keep theirs.
+- **Duplicate ids on load.** `validateDuplicateLayersAndGroups` keeps the first group or layer with an id in file order and drops later ones; members naming the id join the first, and the dropped container's own brushes fall to the default layer.
+- **Reuse (medium-high).** The id counter restarts at max+1 on load, so a deleted highest id can name a new group in a later session.
+- **Default layer.** Written as worldspawn with no `_tb_id`; its members carry no `_tb_layer`.
+

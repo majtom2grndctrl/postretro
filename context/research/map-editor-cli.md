@@ -655,6 +655,7 @@ Run in TrenchBroom 2026.2 on a scratch game config and the showcase map,
 | A key changed on an entity in one linked-group instance | Changes in every instance |
 | A protected `label` survives a save and reopen | Passes |
 | A protected key changed in a linked group (owner, 2026-12-02) | One-way: a change on the root instance pushes to every other instance; a change on another instance stays there and never reaches the root |
+| A group's or layer's `_tb_id` across saves and edits (TrenchBroom source, v2026.2, 2026-12-02) | Read and written back unchanged; survives regrouping, moving or deleting other objects, renaming and layer reordering. New ids: duplicates, linked duplicates, copy-paste within one map, and every group nested inside a linked copy each time a sibling copy syncs. A file holding one id twice loses the later group or layer on load; its members join the first. After delete and reload the highest id can be reused |
 | The showcase after `merge-brushes --linked-groups` loads, keeps its linked groups linked, and shows no unlink notice | Passes, on one prefab's instances |
 | Saving a merged map leaves its brushes as written | Fails on order only: the first save reorders faces inside merged brushes; every face line survives unchanged |
 

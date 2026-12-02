@@ -26,7 +26,7 @@ use crate::lightmap_layer::{
     chart_frame_digest, chart_texel_bounds, geometry_world_aabb, influence_box_f32, outward_f32_box,
 };
 use crate::map_data::LightType;
-use crate::reach_geometry::{TriangleBox, primitive_boxes, reach_digest, stable_face_id};
+use crate::reach_geometry::{TriangleBox, primitive_boxes, reach_digest};
 use crate::reporter::UnitKind;
 use crate::texel_footprint::{ClipReach, ProbeEarlyOut, TexelFrame};
 use crate::texel_step_detector::CutSites;
@@ -168,7 +168,7 @@ impl<'a> EntryMemo<'a> {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&self.prefix);
         hasher.update(&self.lights[light as usize]);
-        let id = stable_face_id(inputs.geometry, setup.face);
+        let id = inputs.geometry.face_id(setup.face);
         hasher.update(&id.geometry.to_le_bytes());
         hasher.update(&id.variant.to_le_bytes());
         hasher.update(&chart_frame_digest(chart).to_le_bytes());

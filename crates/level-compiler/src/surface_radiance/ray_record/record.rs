@@ -11,7 +11,6 @@ use super::super::bounce::{
 use super::super::patches::{PATCH_SIZE_M, Patch};
 use super::buckets::{PATCH_BUCKET_M, PROBE_BRICK};
 use crate::geometry::{GeometryResult, StableTriangleId};
-use crate::reach_geometry::{stable_face_id, stable_triangle_id};
 use crate::sh_bake::{Hit, ProbeGridLayout, ProbeLatticeCoord, probe_gather_directions, vec3_from};
 
 /// One fixed ray's answer: the hit triangle's [`StableTriangleId`] folded to
@@ -31,7 +30,7 @@ impl RayRecord {
 
     /// The record of a traced answer over `geometry`.
     pub(crate) fn of_hit(geometry: &GeometryResult, hit: Option<&Hit>) -> Self {
-        Self::of(hit.map(|hit| stable_triangle_id(geometry, hit.triangle)))
+        Self::of(hit.map(|hit| geometry.triangle_id(hit.triangle)))
     }
 
     pub(crate) fn is_miss(self) -> bool {
@@ -79,7 +78,7 @@ pub(crate) const PATCH_KEY_BYTES: usize = 16 + 8 + 8;
 impl PatchSampleKey {
     pub(crate) fn of(geometry: &GeometryResult, patch: &Patch) -> Self {
         Self {
-            face_geometry: stable_face_id(geometry, patch.face as usize).geometry,
+            face_geometry: geometry.face_id(patch.face as usize).geometry,
             cell: patch.cell,
             seed: patch.seed_id(),
         }

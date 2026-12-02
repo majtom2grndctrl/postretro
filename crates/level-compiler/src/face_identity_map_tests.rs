@@ -312,3 +312,218 @@ fn face_ids_change_with_geometry_and_with_texture() {
         ids_with_texture(&before, "crate")
     );
 }
+
+/// A side through `a`, `b` and `c`, its points wound so the plane faces
+/// away from `inside`.
+fn side_facing_out([a, b, c]: [[i32; 3]; 3], inside: [i32; 3], texture: &str) -> Side {
+    let sub = |p: [i32; 3], q: [i32; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let (u, v) = (sub(c, a), sub(b, a));
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let w = sub(inside, a);
+    let points = if n[0] * w[0] + n[1] * w[1] + n[2] * w[2] < 0 {
+        [a, b, c]
+    } else {
+        [a, c, b]
+    };
+    Side {
+        points,
+        texture: texture.to_string(),
+    }
+}
+
+/// A pyramid on the room floor over `base` (four corners, wound either
+/// way), apex `apex`: four planes meet at the apex.
+fn pyramid(base: [[i32; 2]; 4], apex: [i32; 3]) -> Vec<Side> {
+    let corner = |[x, y]: [i32; 2]| [x, y, 0];
+    let inside = [
+        (base.iter().map(|p| p[0]).sum::<i32>() + apex[0]) / 5,
+        (base.iter().map(|p| p[1]).sum::<i32>() + apex[1]) / 5,
+        apex[2] / 5,
+    ];
+    let mut sides = vec![side_facing_out(
+        [corner(base[0]), corner(base[1]), corner(base[2])],
+        inside,
+        "pyramid",
+    )];
+    for i in 0..4 {
+        sides.push(side_facing_out(
+            [corner(base[i]), corner(base[(i + 1) % 4]), apex],
+            inside,
+            "pyramid",
+        ));
+    }
+    sides
+}
+
+/// An eight-sided cone on the room floor about `(cx, cy)`, radius about
+/// 40 u, apex at height `h`: eight planes meet at the apex.
+fn cone(cx: i32, cy: i32, h: i32) -> Vec<Side> {
+    let rim: Vec<[i32; 3]> = [
+        (40, 0),
+        (28, 28),
+        (0, 40),
+        (-28, 28),
+        (-40, 0),
+        (-28, -28),
+        (0, -40),
+        (28, -28),
+    ]
+    .iter()
+    .map(|&(x, y)| [cx + x, cy + y, 0])
+    .collect();
+    let inside = [cx, cy, h / 4];
+    let mut sides = vec![side_facing_out([rim[0], rim[2], rim[4]], inside, "cone")];
+    for i in 0..8 {
+        sides.push(side_facing_out(
+            [rim[i], rim[(i + 1) % 8], [cx, cy, h]],
+            inside,
+            "cone",
+        ));
+    }
+    sides
+}
+
+/// A hip roof on the room floor over x `x0..x1`, y `y0..y1`, its ridge at
+/// height `h` from `x0 + inset` to `x1 - inset` along the middle of y.
+fn hip_roof([x0, y0]: [i32; 2], [x1, y1]: [i32; 2], inset: i32, h: i32) -> Vec<Side> {
+    let ym = (y0 + y1) / 2;
+    let (r0, r1) = ([x0 + inset, ym, h], [x1 - inset, ym, h]);
+    let b = [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]];
+    let inside = [(x0 + x1) / 2, ym, h / 4];
+    vec![
+        side_facing_out([b[0], b[1], b[2]], inside, "roof"),
+        side_facing_out([b[0], b[1], r1], inside, "roof"),
+        side_facing_out([b[2], b[3], r0], inside, "roof"),
+        side_facing_out([b[1], b[2], r1], inside, "roof"),
+        side_facing_out([b[3], b[0], r0], inside, "roof"),
+    ]
+}
+
+/// A box on the room floor at `origin`, turned about z so its edges run
+/// along (29, 17) and (-17, 29): every side non-axial but top and bottom,
+/// every corner meeting three planes.
+fn turned_box(origin: [i32; 2], h: i32) -> Vec<Side> {
+    let [ox, oy] = origin;
+    let at = |s: i32, t: i32, z: i32| [ox + 29 * s - 17 * t, oy + 17 * s + 29 * t, z];
+    let inside = [ox + 6, oy + 23, h / 2];
+    let texture = "turned";
+    vec![
+        side_facing_out([at(0, 0, 0), at(0, 1, 0), at(0, 0, 1)], inside, texture),
+        side_facing_out([at(1, 0, 0), at(1, 1, 0), at(1, 0, 1)], inside, texture),
+        side_facing_out([at(0, 0, 0), at(1, 0, 0), at(0, 0, 1)], inside, texture),
+        side_facing_out([at(0, 1, 0), at(1, 1, 0), at(0, 1, 1)], inside, texture),
+        side_facing_out([[0, 0, 0], [1, 0, 0], [0, 1, 0]], inside, texture),
+        side_facing_out([[0, 0, h], [1, 0, h], [0, 1, h]], inside, texture),
+    ]
+}
+
+/// The sealed room with a pyramid, a cone, a hip roof and a turned box on
+/// its floor, clear of the pillar and the crate. Off-centre, uneven
+/// coordinates put the apexes' parser corners off the `f32` grid.
+fn room_with_slopes() -> Vec<Vec<Side>> {
+    let mut brushes = room();
+    brushes.push(pyramid(
+        [[-101, -99], [-53, -101], [-51, -52], [-99, -51]],
+        [-73, -77, 71],
+    ));
+    brushes.push(cone(71, -69, 97));
+    brushes.push(hip_roof([-111, 41], [-31, 89], 21, 33));
+    brushes.push(turned_box([61, -9], 41));
+    brushes
+}
+
+fn sides_reversed(brushes: &[Vec<Side>]) -> Vec<Vec<Side>> {
+    brushes
+        .iter()
+        .map(|sides| sides.iter().rev().cloned().collect())
+        .collect()
+}
+
+fn plane_points_rotated(brushes: &[Vec<Side>]) -> Vec<Vec<Side>> {
+    brushes
+        .iter()
+        .map(|sides| sides.iter().map(Side::rotated).collect())
+        .collect()
+}
+
+/// Every brush's side polygons as identity reads them, each brush's as a
+/// sorted set, in brush order.
+fn side_digests(brushes: &[Vec<Side>]) -> Vec<Vec<u128>> {
+    parse(brushes)
+        .brush_volumes
+        .iter()
+        .map(|brush| {
+            let mut digests: Vec<u128> = brush
+                .sides
+                .iter()
+                .map(|side| crate::geometry::SourceSideDigest::of_polygon(&side.vertices).0)
+                .collect();
+            digests.sort_unstable();
+            digests
+        })
+        .collect()
+}
+
+// L6 for sloped brushes: a pyramid and a cone, whose apexes meet four and
+// eight planes, and a hip roof and a turned box, whose sides are
+// non-axial. A re-save writing their sides in reverse, rotating their plane
+// points, or both, keeps every side polygon's digest, every split bit for
+// bit, and every face's id and corners.
+#[test]
+fn sloped_brushes_keep_their_side_polygons_splits_and_faces_across_resaves() {
+    let original = room_with_slopes();
+    let digests = side_digests(&original);
+    let (before, before_splits) = extract_with_splits(&original);
+    let before = faces_by_id(&before);
+    for (case, resaved) in [
+        ("sides reversed", sides_reversed(&original)),
+        ("plane points rotated", plane_points_rotated(&original)),
+        ("both", plane_points_rotated(&sides_reversed(&original))),
+        (
+            "points rotated twice",
+            plane_points_rotated(&plane_points_rotated(&original)),
+        ),
+    ] {
+        assert_eq!(
+            side_digests(&resaved),
+            digests,
+            "{case}: every side polygon kept"
+        );
+        let (after, after_splits) = extract_with_splits(&resaved);
+        assert_eq!(after_splits, before_splits, "{case}: every split kept");
+        assert_eq!(faces_by_id(&after), before, "{case}: every face kept");
+    }
+}
+
+// The parser emits an apex where n planes meet once per pair of the other
+// planes. After the weld each apex is one corner: every slope of the
+// pyramid and the cone is a triangle.
+#[test]
+fn an_apex_where_many_planes_meet_is_one_corner_of_each_side() {
+    let map = parse(&room_with_slopes());
+    let corner_counts = |first_side_texture: &str| -> Vec<usize> {
+        map.brush_volumes
+            .iter()
+            .find(|brush| {
+                brush
+                    .sides
+                    .iter()
+                    .all(|side| side.texture == first_side_texture)
+            })
+            .unwrap_or_else(|| panic!("a {first_side_texture} brush"))
+            .sides
+            .iter()
+            .map(|side| side.vertices.len())
+            .collect()
+    };
+    let mut pyramid = corner_counts("pyramid");
+    pyramid.sort_unstable();
+    assert_eq!(pyramid, [3, 3, 3, 3, 4]);
+    let mut cone = corner_counts("cone");
+    cone.sort_unstable();
+    assert_eq!(cone, [3, 3, 3, 3, 3, 3, 3, 3, 8]);
+}

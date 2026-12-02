@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use super::lightmap_stage::LightmapLocality;
 use crate::geometry::{GeometryResult, StableFaceId};
 use crate::light_namespaces::StaticBakedLights;
-use crate::reach_geometry::{ChangedShare, stable_face_id};
+use crate::reach_geometry::ChangedShare;
 use crate::reporter::{BakedWhole, BakedWholeReason, StageCost};
 use crate::surface_radiance::{
     LayerOutcome, PatchDirectLocality, RayRecordLocality, RecordOutcome, WholeReason,
@@ -62,7 +62,7 @@ impl CostNames<'_> {
             return BrushCauses::default();
         }
         let by_id: HashMap<StableFaceId, usize> = (0..self.geometry.face_index_ranges.len())
-            .map(|face| (stable_face_id(self.geometry, face), face))
+            .map(|face| (self.geometry.face_id(face), face))
             .collect();
         let brush_of = |id: &StableFaceId| {
             by_id

@@ -195,7 +195,7 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 
 ## Tasks
 
-- **Machine sharing.** Heavy runs hold the lock (`~/.cache/postretro-heavy/run-heavy.sh`) with a timeout: 2,400 s for a suite, and per-bake timeouts from the pilot.
+- **Machine sharing.** Heavy runs hold the lock (`~/.cache/postretro-heavy/run-heavy.sh`) with a timeout through `~/.cache/postretro-heavy/with-timeout.sh <secs>`, since this Mac has no `timeout`: 2,400 s for a suite, and per-bake timeouts from the pilot.
 - **Throttle.** While the owner works, cargo and prl-build run at most 6 jobs under `nice`.
 - **Pilots.** Each measurement batch pilots one map per configuration and aborts on the first invalid run.
 - **First-game bakes** run the DataScript stage, which the study harness skipped. Task 1 surfaces any scripts-build setup they need.
@@ -203,7 +203,7 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **Riskiest premise first.** Grid first through a full bake. Build `prl-build-main` and `prl-build-study`. Bake the showcase level with each, the study binary under `PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_CAP_FIRST_SPAN=3`. Record poses on the main bake, then run the ray sweep and the bake-gap replay. No bake ran in the study, and whole-cell residency demand rose 13% there. Report the bake gap, deferred texels, SH clusters and drawn lightmap texels. A failed guard stops for the owner before any phase code lands | integrating executor | — | |
+| 1 | **Riskiest premise first.** Grid first through a full bake. Build `prl-build-main` and `prl-build-study`. Bake the showcase level with each, the study binary under `PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_CAP_FIRST_SPAN=3`. Record poses on the main bake, then run the ray sweep and the bake-gap replay. No bake ran in the study, and whole-cell residency demand rose 13% there. Report the bake gap, deferred texels, SH clusters and drawn lightmap texels. A failed guard stops for the owner before any phase code lands | integrating executor | — | done: premise holds, no stop. See *Evidence*, Task 1 |
 | 2 | **Measurement tooling.** The world-pose sweep gains: per-pose portal tests and drawn surface on `portal_traverse_uncapped`; the study's surface samples; a line-of-sight reader against the lead-0 id-51 set at fixed positions; the id-46 graded-pair share; a per-map and per-class report against the ceilings. The samples are written once per map from its pre-change build. First check the sample generator's triangle order against the harness (`exp_sweep.rs` draws over the compiler's `GeometryResult` order). If a PRL-side port cannot match it, the sweep imports the harness's sample file instead | worker, `crates/postretro/.../world_poses/` and the one `crates/visibility` seam | 1 | |
 | 3a | **Baseline bakes.** The full and walk sets with `prl-build-main` at the pinned flags; the pilot fills in the map table. Counts-set runtime-cells lines from `prl-build-main`. Study-harness re-runs into `$R/harness`: `base` on the six swept maps (for M5), and `cf90s3` and `cf90s3_sec` on the lake | integrating executor | 1 | |
 | 3b | **Baseline sweeps.** Record poses and samples, run every sweep into `rec/base`, and prove M5 on the six swept maps | integrating executor | 2, 3a | |
@@ -227,3 +227,24 @@ Filled as tasks run:
 - golden re-pins, with provenance
 - the pilot map table
 - per-phase sweep tables against their ceilings
+
+### Task 1: grid first through a full bake (showcase, 2026-12-01)
+
+Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-study` from a5fcde297, with `PR_EXP_CAP_FIRST=1 PR_EXP_CAP_FIRST_OPEN=0.9 PR_EXP_CAP_FIRST_SPAN=3`. Flags: `--no-cache --no-tui -j 6 --sh-probe-spacing 4.0 --baked-root $R/baked`, authored density 0.1. Bakes took 429 s (main) and 314 s (spike). 1,752 poses were recorded on the main bake.
+
+| Measure (per pose: mean / p95 / max) | Main | Grid first (study) | Change |
+|---|---|---|---|
+| Interior cells / runtime portals | 5,226 / 13,628 | 3,148 / 7,917 | −40% / −42% |
+| Portal tests (capped walk) | 1,075.9 / 3,902 / 7,141 | 622.6 / 2,339 / 3,993 | −42% mean |
+| Drawn cells | 143.1 / 506 / 856 | 87.7 / 313 / 460 | −39% |
+| Drawn faces | 1,218.8 | 1,171.4 | −3.9% |
+| Frustum-kept triangles | 1,749.7 | 1,578.9 | −9.8% |
+| Drawn lightmap texels | 1,283,644 | 1,407,905 | +9.7% |
+| SH clusters | 28.2 | 24.4 | −13.5% |
+| Lightmap pool, first generation | 13 layers | 12 layers | −1 |
+
+- **Ray guard:** PASS on both, with 0 step-cap trips. The one culled-opening pose (`g5.22.0@0`) is the base's own, and no new ray misses there.
+- **Bake gap:** PASS. Deferred texels were 0 before and after in all three sequences: random walk, far-point tour and pose tour.
+  - Left-behind texels are reported, not gated. Random walk: 0 → 5,134,944. Pose tour: 462,883,312 → 378,882,624.
+- **Against the study.** Its partition-only `cf90s3` gave 3,143 cells and 619.8 tests per pose, so the full bake reproduces it. Its whole-cell residency proxy rose 13.2%; the bake's drawn lightmap texels rise 9.7%, and the pool still sizes one layer smaller.
+

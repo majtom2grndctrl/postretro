@@ -9,6 +9,7 @@ use anyhow::Result;
 use postretro_level_format::bsp::BspLeavesSection;
 
 use crate::map_data::{BrushVolume, MapKinematicMover};
+use crate::pack;
 use crate::partition::occluder_classify::{
     OCCLUDER_ABSOLUTE_LENGTH_M, OCCLUDER_FLOOR_M, OCCLUDER_SEE_OVER_M, OCCLUDER_SPAN_FRACTION,
     OccluderClassification, OccluderVerdict, OpenSpace, classify_occluders,
@@ -21,7 +22,6 @@ use crate::partition::{
     SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, build_bsp_from_brushes, recognize_doors,
     shadow_prisms,
 };
-use crate::pack;
 use crate::portals::{self, Portal};
 use crate::visibility;
 

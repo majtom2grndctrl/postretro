@@ -172,7 +172,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 
 ### Manual
 - [x] In TrenchBroom 2026.2, `label` shows in the inspector on a point and a brush entity and survives a save. On a protected `label` in one linked instance, record whether the other instances take a change to it. Owner, 2026-12-02: keys survive saves; protection is one-way, root to other instances only (`research.md` §Label key).
-- [ ] In TrenchBroom 2026.2, a group's and a layer's `_tb_id` survive a save, and survive regrouping other objects.
+- [x] In TrenchBroom 2026.2, a group's and a layer's `_tb_id` survive a save, and survive regrouping other objects. Answered from TrenchBroom's source, 2026-12-02: yes, with exceptions for copies, groups nested in linked copies, duplicate ids and id reuse (`research.md` §Group and layer ids in TrenchBroom).
 - [ ] A fresh agent session, given only `--help` and `--agent-guide`, finds the lights in a named region, reads their colours, renders the region's plan, and names three objects from the image by descriptor.
 
 ## Path

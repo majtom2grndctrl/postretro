@@ -59,8 +59,8 @@ enum PresentationFlight {
         endpoint: Option<EndpointPublication>,
         impact_light: Option<ProjectileImpactLight>,
         /// A client splash shot's flight follows its host march instead of
-        /// flying free (`splash_march`). It ends without a contact flash; the
-        /// blast's burst shows the impact.
+        /// flying free (`splash_march`). Its blast flashes once at the blast
+        /// point; its end publishes on the march's release.
         marched: bool,
         /// How the march ended, from its release until the flight reads it.
         march_release: Option<MarchRelease>,
@@ -399,8 +399,10 @@ impl HostProjectilePresentations {
     }
 
     /// Advance independent remote-fire visuals and host-local mirrors. Nominal path
-    /// completion holds while shot authorization remains open. A marched flight
-    /// instead stands at its march's cursor and ends where the march does. Every
+    /// completion holds while shot authorization remains open, and a shot retired
+    /// with no contact still flies to its nominal end. A marched flight instead
+    /// stands at its march's cursor and ends where the march releases. A remote
+    /// flight stops drawing on the host on the frame it reaches its contact. Every
     /// terminal pose then remains replicated until all intended recipients
     /// acknowledge its current baseline; only the following tombstone may retire it.
     pub fn advance(
@@ -487,41 +489,60 @@ impl HostProjectilePresentations {
                             .ok()
                             .map(|transform| transform.position);
                         if let Some(release) = march_release.take() {
-                            let end = release.flight_end(pose, *direction);
-                            // One that already ended at the march's contact
-                            // before the declaration arrived keeps that end.
                             if endpoint.is_none() {
-                                *pose_dirty |= set_presentation_endpoint(registry, id, end);
+                                let end = release.flight_end(pose, *direction);
+                                *pose_dirty |= set_presentation_endpoint(registry, id, end.point);
                                 *path_finished = true;
+                                // The blast presents on its release: the host
+                                // flashes it once at the blast point and stops
+                                // drawing the flight there.
+                                if let Some(blast) = release.blast {
+                                    if let Some(config) = impact_light.clone() {
+                                        host_flashes.push((blast, config));
+                                    }
+                                    let _ = registry.set_drawn(id, false);
+                                }
+                                // Observers flash from the contact reason at
+                                // the end pose, so only an end at the blast
+                                // carries it; one standing past the blast
+                                // flashes at the blast through its matched
+                                // impact cue instead.
                                 *endpoint = Some(begin_endpoint_publication(
                                     replication,
                                     network_id,
-                                    0,
+                                    if end.at_blast {
+                                        PROJECTILE_CONTACT_DESPAWN_REASON
+                                    } else {
+                                        0
+                                    },
                                     *pose_dirty,
                                 ));
                             }
                         } else if endpoint.is_none() {
-                            // Stand at the cursor. A march that found its
-                            // contact or ran out ends the flight there,
-                            // unflashed.
-                            // One gone without a release ends it where it
-                            // stands.
-                            let end = match march {
+                            match march {
+                                // Stand at the cursor. A march that found its
+                                // contact stops drawing there; the flight's end
+                                // publishes on the release, which settles
+                                // whether and where the blast lands.
                                 Some(march) => {
                                     let cursor = march.cursor();
                                     *pose_dirty |= set_presentation_endpoint(registry, id, cursor);
-                                    march.resolved().then_some(cursor)
+                                    *path_finished = march.resolved();
+                                    if march.contact.is_some() {
+                                        let _ = registry.set_drawn(id, false);
+                                    }
                                 }
-                                None => pose,
-                            };
-                            if end.is_some() {
-                                *path_finished = true;
-                                *endpoint = Some(begin_endpoint_publication(
-                                    replication,
-                                    network_id,
-                                    0,
-                                    *pose_dirty,
-                                ));
+                                // One gone without a release ends it where it
+                                // stands, unflashed.
+                                None => {
+                                    *path_finished = true;
+                                    *endpoint = Some(begin_endpoint_publication(
+                                        replication,
+                                        network_id,
+                                        0,
+                                        *pose_dirty,
+                                    ));
+                                }
                             }
                         }
                         endpoint
@@ -537,6 +558,10 @@ impl HostProjectilePresentations {
                             if let Some(config) = impact_light.clone() {
                                 host_flashes.push((point, config));
                             }
+                            // The body, trail and light stop drawing on the
+                            // contact frame; the entity keeps replicating its
+                            // end pose until every recipient acknowledges it.
+                            let _ = registry.set_drawn(id, false);
                             *endpoint = Some(begin_endpoint_publication(
                                 replication,
                                 network_id,
@@ -568,8 +593,13 @@ impl HostProjectilePresentations {
 
                         // A finished path remains live while its authorized shot is
                         // retained. A later valid contact may still replace this nominal
-                        // endpoint and must not lose its observer flash.
-                        if endpoint.is_none() && open_shots.get(*shot_id).is_none() {
+                        // endpoint and must not lose its observer flash. A shot retired
+                        // with no contact (an early empty declaration, a late-admitted
+                        // FIRE) still flies to its nominal end before that end publishes.
+                        if endpoint.is_none()
+                            && *path_finished
+                            && open_shots.get(*shot_id).is_none()
+                        {
                             *endpoint = Some(begin_endpoint_publication(
                                 replication,
                                 network_id,

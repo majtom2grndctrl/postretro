@@ -11,13 +11,17 @@ Owner-requested capability, Epic 26. Agents are a primary user of `postretro-too
 - **Verbs.** `ls`, `show`, `get`, `find`, `textures`, `stats`, `measure`, `diff`, `changes`, `render`, `refs` and `notes`, plus `postretro-tool map --agent-guide`. All are read-only. `render` writes only the image file it is told to write.
 - **`label` names an entity for tooling.** A `label` key, declared through one FGD base class on every class but `worldspawn`. It is not the scripting `name`. The compiler strips it wherever it filters editor keys, so it reaches neither the PRL nor any build-cache identity. It is editor vocabulary, like `_tb_*` (`build_pipeline.md` §Source-format neutrality). `docs/level_design.md`, where TrenchBroom setup lives, tells mod authors to inherit the base on their own classes. Owner decision 3 in the design doc.
 - **Descriptors.** Every result prints a descriptor that selects exactly that object again.
-  - The printed form is the first unique one of: label, scoped to its linked instance when repeated across a link (below); `region:` for a `map_region`'s `name`, `name:` for any other class's, each unique within its own form; group or layer `_tb_id`, the default layer printing `layer#default`; then the geometric form. `worldspawn` is its own descriptor. Labels print for entities only, never groups or layers. An empty `label` or `name` counts as absent.
-  - Geometric forms are an entity's classname plus its origin (point) or bounds (brush); a brush's bounds; a face's brush plus outward normal, spelled `brush[…]~N:+z` on a tied brush. A brush whose planes bound no solid takes the bounds of its face points.
+  - The printed form is the first unique one of: label, scoped to its linked instance when repeated across a link (below); `region:` for a `map_region`'s `name`, `name:` for any other class's, each unique within its own form; group or layer address (below), the default layer printing `layer#default`; then the geometric form. `worldspawn` is its own descriptor. Labels print for entities only, never groups or layers. An empty `label` or `name` counts as absent.
+  - Geometric forms are an entity's classname plus its origin (point) or bounds (brush); a group's members' bounds, `group[…]`; a brush's bounds; a face's brush plus outward normal, spelled `brush[…]~N:+z` on a tied brush. A brush whose planes bound no solid takes the bounds of its face points.
   - A label or `name` falls through to the next form when it is not unique, contains `/`, or ends in `~` and digits.
   - Text output quotes any descriptor holding a shell-special character, brush and face forms included, so a pasted descriptor is one shell word. `--json` prints it unquoted.
   - Diverges from the design doc: a brush descriptor omits its owning entity, because regrouping in TrenchBroom changes the owner but not the bounds (`research.md`).
 - **Ties and numbers.** Objects that share a geometric descriptor all print `~1`…`~k`, in file order. The bare form then matches several and is refused. `~N` is file order, so it does not survive a TrenchBroom save; the agent guide says so. Coordinates print rounded to 1/1000 unit, trailing zeros trimmed, `-0` as `0`. Face normals print to 4 decimals, or as `±x`/`±y`/`±z` when axial. A descriptor matches by its canonical text, so the input is canonicalized the same way.
-- **Linked groups.** A label or `name` repeated across the instances of one link resolves within one instance, the innermost when links nest: `group#<instance _tb_id>/label:<l>`. The bare form is refused and the refusal lists the scoped descriptors (owner). The `/` scope takes any term and works on any group.
+- **Group addresses follow what TrenchBroom keeps.** TrenchBroom keeps a group's or layer's `_tb_id` through saves and edits to other objects, but gives every group nested inside a linked instance a new id whenever another instance of that link is edited; it keeps their names (`research.md` §Group and layer ids in TrenchBroom).
+  - A group with no linked ancestor prints `group#<_tb_id>`. A group inside a linked instance prints a path from its outermost linked instance by group names: `group#<outer _tb_id>/group:<name>/…`. Where a name repeats within its step, the group prints `group[…]`.
+  - In a scope step, `group:<name>` names the one group of that name directly inside the previous step, and refuses when there are several. As a filter term it keeps the meaning under *Selections*.
+  - A label or `name` repeated across the instances of one link resolves within one instance, scoped by that path: `group#<outer _tb_id>/label:<l>`, or `group#<outer _tb_id>/group:<name>/label:<l>` when links nest. Where the path does not make it unique, it prints its geometric form. The bare form is refused and the refusal lists the scoped descriptors (owner). The `/` scope takes any term and works on any group.
+  - A file holding one `_tb_id` on two groups or layers reads as TrenchBroom loads it: the later one is no container, objects naming the id join the first, and the later one's own brushes fall to the default layer. `ls`, `show` and `changes` warn that TrenchBroom drops the later one on its next save.
 - **Selections.**
   - A selection is one or more terms, each one shell word, all of which must match. Grammar is under *Agent surface*. `measure` takes a second selection after `--`.
   - `show`, `get` and each `measure` operand need exactly one object. Given more, they refuse with exit 1 and list the candidates' descriptors, unless given `--all`. `get --all` prints the values it finds and exits 1 naming the objects that lack the key.
@@ -31,7 +35,7 @@ Owner-requested capability, Epic 26. Agents are a primary user of `postretro-too
 - **The index lives in memory.** Each run parses the file and builds descriptors and region membership. Nothing is cached on disk. Diverges from design doc §4.10: that index is speed-only. Persisting it waits for a measured cost or a `serve` mode (`research.md`).
 - **Object diff.** Each step pairs only objects the earlier steps left unpaired.
   - "Unique" counts among the objects still unpaired, and names count per form, as descriptors do. `worldspawn` always pairs with itself.
-  - Steps: identity (label, `name`, `_tb_id`), where the key is unique on both sides, scoped by instance within a link. Then identical content pairs as unchanged. Then an object whose geometric descriptor is unique on both sides pairs as changed. Then a geometric object and its translated copy pair as moved when each is the other's only translated copy. Everything else is removed plus added.
+  - Steps: identity (label, `name`, group address), where the key is unique on both sides, scoped by instance within a link. A `group#<_tb_id>` pairs only when the group's name also matches, since TrenchBroom can reuse a deleted id after a reload. Then identical content pairs as unchanged. Then an object whose geometric descriptor is unique on both sides pairs as changed. Then a geometric object and its translated copy pair as moved when each is the other's only translated copy. Everything else is removed plus added.
   - An entity's content is its keys, without `_tb_*`; its brushes pair as objects of their own. A brush's content includes its owning entity, unless that owner is worldspawn, a group or a layer: moving a brush out of a door reports an owner change, while grouping, ungrouping or relayering reports a group or layer change only.
   - A paired object reports keys changed, faces retextured (texture or alignment), reshaped (with its bounds), owner changed, group or layer changed, or moved (old and new descriptor). A move whose texture offsets shifted with it, as texture lock does, reports moved only. Entity or brush order alone is no change.
 - **`changes`.** Diffs the working file against its version at `<rev>` in the repository that holds the map, wherever the tool runs from. The default `<rev>` is `HEAD`. Results are grouped by region: new and changed objects by the new file's regions, removed ones by the old file's, a moved object under its old and new regions, and objects in no region under one unnamed group. A map with no version at `<rev>` reports every object added. An unresolvable revision, or a file outside a git work tree, exits 2.
@@ -50,7 +54,7 @@ Owner-requested capability, Epic 26. Agents are a primary user of `postretro-too
   - `diff`, `changes`, `measure` and `render` take one map; a directory exits 2.
   - Other verbs accept a directory and walk `*.map` files recursively, skipping TrenchBroom's `autosave/` folders. Results order by path, then file order, and each carries its `file`. A directory with no map gives an empty result.
   - A map in the walk that cannot be read as an editable map exits 2, names it, and prints no partial result.
-- **The agent guide is a `docs/` file.** `--agent-guide` prints it, embedded at build time, so the bundle and the binary carry one text. Every command in it runs from an SDK bundle alone (`CLAUDE.md`, Content tooling). It tells agents that an author's reshaped brush usually reads as removed plus added.
+- **The agent guide is a `docs/` file.** `--agent-guide` prints it, embedded at build time, so the bundle and the binary carry one text. Every command in it runs from an SDK bundle alone (`CLAUDE.md`, Content tooling). It tells agents that an author's reshaped brush usually reads as removed plus added, and that a group TrenchBroom gave a reused id can pair with the group that held it when both share a name.
 - **Non-goals.**
   - Every mutating verb, the lock test, the lost-write record and the design doc's friction-report template ship with the entity-edit stride.
   - `check`, spatial and play-space queries (shape clearance among them), and the compile bridge are design-doc step 4.
@@ -81,7 +85,7 @@ postretro-tool map --agent-guide
 | Descriptor (printed and selectable) | Filter term (selectable only) |
 |---|---|
 | `label:<l>` · `name:<n>` · `region:<n>` · `worldspawn` | `class:<glob>` · `kind:<entity\|brush\|face\|group\|layer>` |
-| `group#<id>` · `layer#<id>` · `layer#default` | `key:<k>` · `key:<k>=<glob>` · `texture:<glob>` · `link:<id>` |
+| `group#<id>` · `group#<id>/group:<name>` · `group[…]` · `layer#<id>` · `layer#default` | `key:<k>` · `key:<k>=<glob>` · `texture:<glob>` · `link:<id>` |
 | `<class>@x,y,z` · `<class>[x,y,z..x,y,z]` | `in:<region name or descriptor>` · `group:<name glob>` · `layer:<name glob>` |
 | `brush[x,y,z..x,y,z]` · `<brush>:+z` · `<brush>:(nx,ny,nz)` · `<any>~N` | `bounds:x,y,z..x,y,z` · `<group descriptor>/<term>` (scope) |
 
@@ -98,9 +102,10 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] A label repeated across a link's instances prints instance-scoped descriptors. Bare `label:` is refused, listing them; each scoped form selects one entity. A `name` repeated outside any link prints the geometric form.
 - [ ] A label or name unique in the file prints as `label:` or `name:`, and label wins over name. A `map_region` with a unique name prints `region:<n>`. A `label` key on a group or layer is not printed. A default-layer object's layer prints `layer#default`.
 - [ ] A brush whose planes bound no solid prints the bounds of its face points and selects itself.
+- [ ] Every group with no linked ancestor prints `group#<id>`; a group inside a linked instance prints its name path from the outermost instance, and each selects that group alone.
 - [ ] `group#<id>/class:light` on an unlinked group lists only that group's lights. `link:<id>` lists the members of every instance of the link.
 - [ ] A 45° slope on a wedge prints its outward normal as `(0.7071,0,0.7071)`, and typed `:(0.70711,0,0.70711)` selects it.
-- [ ] Pins R-7, R-11, R-13, R-15, R-16, R-24, R-35 and R-39 hold.
+- [ ] Pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40 and R-41 hold.
 
 **Selectors**
 - [ ] Ambiguous `show` and `get` exit 1 with the candidates; the same selection with `--all` succeeds.
@@ -132,7 +137,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] An unlabelled light whose colour changed reports keys changed. A brush unique in both files whose face was retextured or realigned reports faces retextured.
 - [ ] A brush moved with texture lock, its offsets shifted, reports moved only.
 - [ ] A unique translated copy reports as moved. Two identical copies both moved report as removed plus added.
-- [ ] Pins R-1, R-2, R-3, R-14, R-17, R-18, R-19, R-20, R-25, R-31, R-32, R-33 and R-38 hold.
+- [ ] Pins R-1, R-2, R-3, R-14, R-17, R-18, R-19, R-20, R-25, R-31, R-32, R-33, R-38, R-40 and R-42 hold.
 - [ ] `changes` with no `--since` compares against `HEAD`. A map untracked at the revision reports everything added.
 - [ ] An unknown revision exits 2; a file outside a git work tree exits 2.
 - [ ] Removed objects group by the old file's regions and others by the new file's. An object in two regions lists under both; one moved between regions lists under its old and new region.
@@ -179,7 +184,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - **Reuse.**
   - `document::Document`, `Entity`, `Brush` and `Face` are the lossless parse; read verbs add no parser.
   - `geometry::Solid::from_planes` builds brush solids in `f64`; it refuses a brush with a faceless plane, which dev content holds (R-7).
-  - `selection::Selection` and `Scope::Tangled` hold link-set and group resolution, today shaped for merging.
+  - `selection::Selection` and `Scope::Tangled` hold link-set and group resolution, today shaped for merging. Merging leaves a group with a duplicate id alone; read verbs model TrenchBroom's load instead, and the two should share one resolution of which group survives.
   - `merge::linked` holds the instance-copy proof.
   - `output::Output` and `Failure` are the JSON envelope.
   - `project::Project::discover` finds the project.

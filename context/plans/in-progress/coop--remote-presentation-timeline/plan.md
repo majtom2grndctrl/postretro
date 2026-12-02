@@ -31,70 +31,70 @@ Brief read at 545ac7ad. No file under `crates/net`, `crates/netcode`, `crates/en
 
 Automated rows are numbered in brief order. Test names are proposed and may be refined at implementation; the row's assertion is fixed.
 
-| AC | Proof | Status |
-|---|---|---|
-| 1 moved in-flight entity resent next snapshot; still one sends nothing | `net` unit: `in_flight_entity_that_moves_is_resent_as_full_baseline_and_still_one_is_not` | achievable as stated |
-| 2 lost first baseline, moving entity spawns from next resend | netcode client apply unit: `lost_first_baseline_spawns_from_next_resend` | achievable as stated |
-| 3 any ack closes flight (O2); overtaking resend spawns and closes (O3) | `net` unit `first_send_ack_after_resends_closes_flight_and_sends_delta`; relay test `resend_overtaking_original_spawns_and_closes_flight` | achievable as stated |
-| 4 no frozen snapshot under one lost ack, nor reordered baseline + split ack | `relay_latency_cost_test`: rework `lost_ack_delays_…` and un-ignore `reordered_baseline_with_a_lost_ack_…` as no-freeze assertions; reordered run asserts arrival order | achievable as stated |
-| 5 resends do not draw the join budget | `net` unit: `resends_do_not_count_against_join_budget` | achievable as stated |
-| 6 resend payload equals post-ack delta but for kind and ids | `net` unit: `resend_record_matches_post_ack_delta_except_kind_and_ids` | achievable as stated |
-| 7 regression guard: `coop--networked-by-default` AC 13 | existing bound-presentation budget test kept green | achievable as stated |
-| 8 bound presentation record and mover resend in place | netcode unit: `bound_record_and_mover_take_in_flight_resend_in_place` | achievable as stated |
-| 9 change once then still: one resend only (O9) | `net` unit: `in_flight_entity_changing_once_is_resent_once` | achievable as stated |
-| 10 after ack, one delta per change, no duplicate record | `net` unit: `acked_entity_returns_to_one_delta_per_change` | achievable as stated |
-| 11 own pawn resends reconcile in place, no re-arm/cut/ring clear | netcode relay: `own_pawn_resends_reconcile_without_rearm_or_cut` | achievable as stated |
-| 12 `SNAPSHOT_VERSION` unchanged, no record field; `WIRE_VERSION` +1, old peer refused | `net` handshake/wire tests: `snapshot_version_unchanged_by_cue_tick`, `pre_cue_tick_wire_version_peer_is_refused` | achievable as stated |
-| 13 impact cue names projectile id iff projectile, lists damaged pawns; activate carries neither | netcode/postretro producer tests at `finish_hit_declaration` and `publish_observer_weapon_cues` | achievable as stated |
-| 14 cue tick round-trip and per-producer tick rules (O17, O35) | `net` round-trip; producer tests for client/host/enemy/trap projectile on even, odd, multi-tick-frame first tick; splash march; hitscan; late client HIT; first sample ≥ cue tick never pre-contact | achievable as stated |
-| 15 nothing drawn before first sample's tick | presentation harness (fixed ~100 ms RTT, delayed acks, production render clock): `observer_draws_nothing_before_first_sample_tick` | achievable as stated |
-| 16 hidden: no body, trail, light, ghost, capsule, status; via surface only; sprites unblended | harness + per-reader unit tests through the surface; source-scan test that no drawn-flag accessor exists outside the surface | achievable as stated |
-| 17 first drawn frame within one frame of travel; first sample within one tick of host spawn pose | harness: `projectile_emerges_at_sampled_pose_near_first_sample` | achievable as stated |
-| 18 render tick past first sample by > a frame: sampled or held emergence (O7) | harness/unit: `late_first_sample_emerges_sampled_or_held` | achievable as stated |
-| 19 first baseline dropped: hidden until resend tick, then continuous (O4) | harness with scripted drop: `dropped_first_baseline_emerges_from_resend_without_second_stall` | achievable as stated |
-| 20 mid-session enemy: hidden-then-continuous, clip starts on emergence | harness; extend `conditioned_link_delivers_and_materializes_enemy_before_spawn_windup_expires` | achievable as stated |
-| 21 second client's pawn: hidden-then-continuous, capsule/locomotion on emergence | harness with two clients | achievable as stated |
-| 22 hidden entity acked on its apply frame; host flight closes one RTT after send | harness: `hidden_entity_acks_on_apply_frame` | achievable as stated |
-| 23 opening-window entities draw at once: first join (pre-clock), relevel, re-promotion, overtaken first snapshot (O1, O8) | netcode/postretro tests across both resets; production sampling and `client_sample_interpolation_at` read one marker | achievable as stated |
-| 24 mover, bound record, local pawn never gated | netcode unit: `gate_never_hides_mover_bound_record_or_local_pawn` | achievable as stated |
-| 25 activate cue at fire tick; hitscan impact at hit tick | end-of-life harness (100 ms and 0 ms runs) | achievable as stated |
-| 26 tick-then-arrival order; activate before impact; snap release keeps all (O29) | held-cue store unit + named-drain test | achievable as stated |
-| 27 passed-tick and pre-clock cues present on arrival once (O27, O28) | held-cue store unit | achievable as stated |
-| 28 starvation: no early release; snap releases once (O30) | held-cue store unit driven by `InterpolationDelayState` | achievable as stated |
-| 29 anchor resolves on presentation frame (O31) | frame-loop test: shooter maps, despawns, or stays hidden between arrival and tick | achievable as stated |
-| 30 local-pawn contact presents on arrival with held activate first; incoming projectile retires that frame; teammate contact on render tick (O32, O37) | end-of-life harness | achievable as stated |
-| 31 enemy splash damaging local pawn presents on arrival (O43) | harness or producer + store unit | achievable as stated |
-| 32 local-pawn hit with hidden or unmapped projectile (O36) | store/retirement unit | achievable as stated |
-| 33 pellet cue touching local pawn presents whole, one named event (O38) | store unit + named-drain test | achievable as stated |
-| 34 firing client's own effects predicted, flash once, no own cue/record | extend existing client-weapon predicted-contact tests | achievable as stated |
-| 35 enemy states at render tick; pain+death due together → death; pre-clock on arrival; reset/despawn clears (O33, O34) | netcode unit on enemy animation queue | achievable as stated |
-| 36 local pawn, mover, non-AI mesh take state on receipt | netcode unit | achievable as stated |
-| 37 enemy attack state and fire cue on one frame or state ≤ one snapshot later (O40) | lossless relay test | achievable as stated |
-| 38 enemy mapped in opening window shows first state on mapping frame (O45) | netcode unit across relevel and re-promotion | achievable as stated |
-| 39 enemy tombstone while death queued: drawn until tombstone tick, no hit/interaction/AI read (O39) | netcode unit + reader test | achievable as stated |
-| 40 drawn body advances each frame, never past plane, retires on reaching it; step ≤ 2× median | end-of-life harness, both runs | achievable as stated |
-| 41 flash, burst, sound, named events on retirement frame at contact, one flash (O12) | end-of-life harness + frame-loop drains | achievable as stated |
-| 42 tombstone before drawn contact acked on receipt, body flies on (O13) | 0 ms harness run | achievable as stated |
-| 43 contact before tombstone: hidden, mapped, resends spawn nothing, tombstone no flash (O14) | 100 ms harness run + unit for resend/repair while retired | achievable as stated |
-| 44 cue before first record: nothing on arrival, flies and retires together (O15) | retirement unit | achievable as stated |
-| 45 projectile unmapped at cue tick: burst+sound, no flash; later record never drawn (O19) | retirement unit | achievable as stated |
-| 46 contact cue while hidden emerges and flies (O5); contact tick ≤ first sample tick retires on that frame at contact (O18) | retirement unit, three O18 shapes | achievable as stated |
-| 47 cue after tombstone matches retiring body (O20) | retirement unit | achievable as stated |
-| 48 contact tombstone without cue flies to newest sample and flashes; later cue adds burst+sound, no second flash (O21) | retirement unit | achievable as stated |
-| 49 dropped client HIT: retires at cue tick or plane, never past plane after cue (O22) | relay harness with scripted HIT drop | achievable as stated |
-| 50 range expiry: to last pose, unflashed, never short, no extrapolation after tombstone (O16) | retirement unit; rework `same_tick_enemy_projectile_events_…` reason-0 assertion | achievable as stated |
-| 51 client/host/enemy/trap shots match by whole shot id; no cross-match | retirement unit over `WireShotId` index | achievable as stated |
-| 52 client splash flashes once at blast, observers and host (O23) | host-seat + observer tests | achievable as stated |
-| 53 zero-normal contact clamps and retires (O26) | retirement unit | achievable as stated |
-| 54 full store: earliest-tick presents; none dropped; activate never after impact; matched never early (O25, O41, O44) | held-cue store unit | achievable as stated |
-| 55 every store holds no entry past its end, stays bounded; unload/demotion clear, demotion despawns retiring bodies (O19, O24) | resource-bound unit per store + demotion test | achievable as stated |
-| 56 host stops drawing client shot body and trail at contact; replication retains; flash/burst/sound as today | `projectile_presentation` host-seat unit | achievable as stated |
-| 57 no-contact retirement reaches nominal end, early empty declaration and late FIRE | `projectile_presentation` host-seat unit | achievable as stated |
-| 58 load: 45/60/5 horde, envelope ≤ `available_bytes_per_tick`; report peak, held-cue peak and early releases | `#[ignore]` measurement harness; figure recorded here | achievable as stated (measure and report beside the pass condition) |
-| 59 client seat manual at 100 ms, 45/60/5, Off | owner, in-engine | manual |
-| 60 host seat watching client shot | owner, in-engine | manual |
-| 61 joining mid-fight under 45/60/5 | owner, in-engine | manual |
-| 62 measure and report per-client snapshot bytes before/after | owner, in-engine; row 58's harness figure offered as supporting data | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| 1 moved in-flight entity resent next snapshot; still one sends nothing | `net` unit: `in_flight_entity_that_moves_is_resent_as_full_baseline_and_still_one_is_not` | achievable as stated | pass |
+| 2 lost first baseline, moving entity spawns from next resend | netcode client apply unit: `lost_first_baseline_spawns_from_next_resend` | achievable as stated | pass |
+| 3 any ack closes flight (O2); overtaking resend spawns and closes (O3) | `net` unit `first_send_ack_after_resends_closes_flight_and_sends_delta`; relay test `resend_overtaking_original_spawns_and_closes_flight` | achievable as stated | pass (net unit O2; client unit O3) |
+| 4 no frozen snapshot under one lost ack, nor reordered baseline + split ack | `relay_latency_cost_test`: rework `lost_ack_delays_…` and un-ignore `reordered_baseline_with_a_lost_ack_…` as no-freeze assertions; reordered run asserts arrival order | achievable as stated | pass (no frozen snapshot both runs; reordered run asserts overtake) |
+| 5 resends do not draw the join budget | `net` unit: `resends_do_not_count_against_join_budget` | achievable as stated | pass |
+| 6 resend payload equals post-ack delta but for kind and ids | `net` unit: `resend_record_matches_post_ack_delta_except_kind_and_ids` | achievable as stated | pass |
+| 7 regression guard: `coop--networked-by-default` AC 13 | existing bound-presentation budget test kept green | achievable as stated | pass (existing budget tests unchanged) |
+| 8 bound presentation record and mover resend in place | netcode unit: `bound_record_and_mover_take_in_flight_resend_in_place` | achievable as stated | pass |
+| 9 change once then still: one resend only (O9) | `net` unit: `in_flight_entity_changing_once_is_resent_once` | achievable as stated | pass |
+| 10 after ack, one delta per change, no duplicate record | `net` unit: `acked_entity_returns_to_one_delta_per_change` | achievable as stated | pass |
+| 11 own pawn resends reconcile in place, no re-arm/cut/ring clear | netcode relay: `own_pawn_resends_reconcile_without_rearm_or_cut` | achievable as stated | pass |
+| 12 `SNAPSHOT_VERSION` unchanged, no record field; `WIRE_VERSION` +1, old peer refused | `net` handshake/wire tests: `snapshot_version_unchanged_by_cue_tick`, `pre_cue_tick_wire_version_peer_is_refused` | achievable as stated | pass (WIRE_VERSION 44, SNAPSHOT_VERSION 27, wire-43 refused) |
+| 13 impact cue names projectile id iff projectile, lists damaged pawns; activate carries neither | netcode/postretro producer tests at `finish_hit_declaration` and `publish_observer_weapon_cues` | achievable as stated | pass |
+| 14 cue tick round-trip and per-producer tick rules (O17, O35) | `net` round-trip; producer tests for client/host/enemy/trap projectile on even, odd, multi-tick-frame first tick; splash march; hitscan; late client HIT; first sample ≥ cue tick never pre-contact | achievable as stated | pass (8 producer tests) |
+| 15 nothing drawn before first sample's tick | presentation harness (fixed ~100 ms RTT, delayed acks, production render clock): `observer_draws_nothing_before_first_sample_tick` | achievable as stated | pass (relay; fails with gate disabled) |
+| 16 hidden: no body, trail, light, ghost, capsule, status; via surface only; sprites unblended | harness + per-reader unit tests through the surface; source-scan test that no drawn-flag accessor exists outside the surface | achievable as stated | pass (reader tests + source scan) |
+| 17 first drawn frame within one frame of travel; first sample within one tick of host spawn pose | harness: `projectile_emerges_at_sampled_pose_near_first_sample` | achievable as stated | pass (relay) |
+| 18 render tick past first sample by > a frame: sampled or held emergence (O7) | harness/unit: `late_first_sample_emerges_sampled_or_held` | achievable as stated | pass (unit) |
+| 19 first baseline dropped: hidden until resend tick, then continuous (O4) | harness with scripted drop: `dropped_first_baseline_emerges_from_resend_without_second_stall` | achievable as stated | pass (relay) |
+| 20 mid-session enemy: hidden-then-continuous, clip starts on emergence | harness; extend `conditioned_link_delivers_and_materializes_enemy_before_spawn_windup_expires` | achievable as stated | partial: unit (clip on emergence, hidden-then-drawn); no relay enemy variant |
+| 21 second client's pawn: hidden-then-continuous, capsule/locomotion on emergence | harness with two clients | achievable as stated | partial: unit (the relay harness carries one client) |
+| 22 hidden entity acked on its apply frame; host flight closes one RTT after send | harness: `hidden_entity_acks_on_apply_frame` | achievable as stated | pass (relay) |
+| 23 opening-window entities draw at once: first join (pre-clock), relevel, re-promotion, overtaken first snapshot (O1, O8) | netcode/postretro tests across both resets; production sampling and `client_sample_interpolation_at` read one marker | achievable as stated | pass (unit, both resets, first join, newer snapshot) |
+| 24 mover, bound record, local pawn never gated | netcode unit: `gate_never_hides_mover_bound_record_or_local_pawn` | achievable as stated | pass |
+| 25 activate cue at fire tick; hitscan impact at hit tick | end-of-life harness (100 ms and 0 ms runs) | achievable as stated | partial: store + engine wiring (release after sampling feeds bursts, sounds, named drains); no App-level frame test |
+| 26 tick-then-arrival order; activate before impact; snap release keeps all (O29) | held-cue store unit + named-drain test | achievable as stated | pass (store, incl. same-tick activate after impact) |
+| 27 passed-tick and pre-clock cues present on arrival once (O27, O28) | held-cue store unit | achievable as stated | pass |
+| 28 starvation: no early release; snap releases once (O30) | held-cue store unit driven by `InterpolationDelayState` | achievable as stated | pass |
+| 29 anchor resolves on presentation frame (O31) | frame-loop test: shooter maps, despawns, or stays hidden between arrival and tick | achievable as stated | not separately tested: anchors resolve at release by construction (`materialize_observer_weapon_cue` runs on the release frame) |
+| 30 local-pawn contact presents on arrival with held activate first; incoming projectile retires that frame; teammate contact on render tick (O32, O37) | end-of-life harness | achievable as stated | pass (unit) |
+| 31 enemy splash damaging local pawn presents on arrival (O43) | harness or producer + store unit | achievable as stated | pass (store: damaged_pawns names local pawn) |
+| 32 local-pawn hit with hidden or unmapped projectile (O36) | store/retirement unit | achievable as stated | pass (unit) |
+| 33 pellet cue touching local pawn presents whole, one named event (O38) | store unit + named-drain test | achievable as stated | partial: whole cue presents on arrival (store); named-event-once not asserted |
+| 34 firing client's own effects predicted, flash once, no own cue/record | extend existing client-weapon predicted-contact tests | achievable as stated | pass (existing predicted-contact tests unchanged) |
+| 35 enemy states at render tick; pain+death due together → death; pre-clock on arrival; reset/despawn clears (O33, O34) | netcode unit on enemy animation queue | achievable as stated | pass |
+| 36 local pawn, mover, non-AI mesh take state on receipt | netcode unit | achievable as stated | pass |
+| 37 enemy attack state and fire cue on one frame or state ≤ one snapshot later (O40) | lossless relay test | achievable as stated | open: no lossless relay test of enemy state vs fire cue |
+| 38 enemy mapped in opening window shows first state on mapping frame (O45) | netcode unit across relevel and re-promotion | achievable as stated | pass |
+| 39 enemy tombstone while death queued: drawn until tombstone tick, no hit/interaction/AI read (O39) | netcode unit + reader test | achievable as stated | pass (hit volume removed; status anchor shift left, see Review loop) |
+| 40 drawn body advances each frame, never past plane, retires on reaching it; step ≤ 2× median | end-of-life harness, both runs | achievable as stated | pass (relay, 90 ms and 0 ms) |
+| 41 flash, burst, sound, named events on retirement frame at contact, one flash (O12) | end-of-life harness + frame-loop drains | achievable as stated | pass (relay + unit) |
+| 42 tombstone before drawn contact acked on receipt, body flies on (O13) | 0 ms harness run | achievable as stated | pass |
+| 43 contact before tombstone: hidden, mapped, resends spawn nothing, tombstone no flash (O14) | 100 ms harness run + unit for resend/repair while retired | achievable as stated | pass |
+| 44 cue before first record: nothing on arrival, flies and retires together (O15) | retirement unit | achievable as stated | pass |
+| 45 projectile unmapped at cue tick: burst+sound, no flash; later record never drawn (O19) | retirement unit | achievable as stated | pass |
+| 46 contact cue while hidden emerges and flies (O5); contact tick ≤ first sample tick retires on that frame at contact (O18) | retirement unit, three O18 shapes | achievable as stated | pass |
+| 47 cue after tombstone matches retiring body (O20) | retirement unit | achievable as stated | pass |
+| 48 contact tombstone without cue flies to newest sample and flashes; later cue adds burst+sound, no second flash (O21) | retirement unit | achievable as stated | pass |
+| 49 dropped client HIT: retires at cue tick or plane, never past plane after cue (O22) | relay harness with scripted HIT drop | achievable as stated | open: dropped client HIT over the relay not built (unit O22 overshoot-then-cue passes) |
+| 50 range expiry: to last pose, unflashed, never short, no extrapolation after tombstone (O16) | retirement unit; rework `same_tick_enemy_projectile_events_…` reason-0 assertion | achievable as stated | pass |
+| 51 client/host/enemy/trap shots match by whole shot id; no cross-match | retirement unit over `WireShotId` index | achievable as stated | pass |
+| 52 client splash flashes once at blast, observers and host (O23) | host-seat + observer tests | achievable as stated | pass (host + observer end to end) |
+| 53 zero-normal contact clamps and retires (O26) | retirement unit | achievable as stated | pass |
+| 54 full store: earliest-tick presents; none dropped; activate never after impact; matched never early (O25, O41, O44) | held-cue store unit | achievable as stated | pass |
+| 55 every store holds no entry past its end, stays bounded; unload/demotion clear, demotion despawns retiring bodies (O19, O24) | resource-bound unit per store + demotion test | achievable as stated | pass (every store bounded and cleared; demotion despawns retiring bodies) |
+| 56 host stops drawing client shot body and trail at contact; replication retains; flash/burst/sound as today | `projectile_presentation` host-seat unit | achievable as stated | pass |
+| 57 no-contact retirement reaches nominal end, early empty declaration and late FIRE | `projectile_presentation` host-seat unit | achievable as stated | pass |
+| 58 load: 45/60/5 horde, envelope ≤ `available_bytes_per_tick`; report peak, held-cue peak and early releases | `#[ignore]` measurement harness; figure recorded here | achievable as stated (measure and report beside the pass condition) | pass: peak ≤ 7 200 B of 60 000 B (120 projectiles, 45/60/5); held cues peak 48 of 256, 0 early releases; non-ignored 40-projectile variant asserts the bound |
+| 59 client seat manual at 100 ms, 45/60/5, Off | owner, in-engine | manual | outstanding: owner, in-engine |
+| 60 host seat watching client shot | owner, in-engine | manual | outstanding: owner, in-engine |
+| 61 joining mid-fight under 45/60/5 | owner, in-engine | manual | outstanding: owner, in-engine |
+| 62 measure and report per-client snapshot bytes before/after | owner, in-engine; row 58's harness figure offered as supporting data | manual | outstanding: owner, in-engine (harness figure in row 58) |
 
 ## Tasks
 
@@ -110,7 +110,7 @@ Automated rows are numbered in brief order. Test names are proposed and may be r
 | 8 | Host enemy animation queue at render tick and enemy removal at tombstone tick (presentation only, no hit/interaction/AI read); first state on emergence or mapping frame. ACs 20 (clip half), 35–39 | integrating executor | 4, 7 | done: `client/enemy_presentation.rs` (AI enemy = materialized from a behavior-bearing descriptor, `cache_remote_ai_enemy` in `snapshot_apply`; per-enemy state queue at the snapshot's server tick, newest due wins, bound 16; pre-clock applies all; a gated enemy's first state queues at its first sample tick; tombstone acked on receipt, hit volume removed, removal when the render tick reaches the tombstone's tick; both resets and despawn clear). Proof: `client::late_baseline_tests::enemy_presentation::*` 6 pass (AC 35, O33 + pre-clock, AC 36, O34, O39/AC 39, AC 20 clip half/O45). Open: AC 37 lossless relay (attack state and fire cue on one frame); AC 20 relay variant |
 | 9 | Host seat: `HostProjectilePresentations` stops drawing a client shot at its contact while `endpoint_ready` gates the tombstone; no-contact flight runs to nominal end before endpoint publication; client splash flashes once at blast. ACs 52 (host half), 56, 57 | delegated worker, integrated by executor | 3 | done: `HostProjectilePresentations::advance` hides a client shot (`set_drawn(false)`) on its contact frame while `endpoint_ready` still gates the tombstone; no-contact endpoint waits for `path_finished`; marched flights publish on release, flash once at the blast, contact reason only when ending at the blast (`MarchRelease::flight_end` → `FlightEnd`). Proof: `projectile_presentation::host_seat_tests::*` 9 pass (AC 56; AC 57 early empty declaration and late FIRE; AC 52 host and observer end to end, march before bind, past blast, refused shot), 7 of 9 fail under mutation; netcode lib 1203 pass; postretro `host_activations projectile splash` 206 and `observ march weapon remote frame_loop` 120 pass |
 | 10 | Load run and resource bounds: `#[ignore]` 45/60/5 horde measurement, store bound tests, demotion despawn. ACs 55, 58 | integrating executor | 6, 7, 8 | done: `remote_presentation_harness_test::projectile_horde_under_dev_profile_stays_within_transport_allowance` (`--ignored`): 120 live projectiles, two cues each, peak per-client snapshot ≤ 7 200 B (6 slices × 1 200 B bound; slices carry no logged payload) of 60 000 B; held cues peak 48 of 256, 0 early releases, 830 cues presented. Store bounds: held cues, presented impacts, enemy queues, gate (tests in Tasks 4, 6–8) |
-| 11 | Preflight, review panel and fix loop; report results | integrating executor | 1–10 | |
+| 11 | Preflight, review panel and fix loop; report results | integrating executor | 1–10 | review panel round 1 done and fixed (see Review loop); gate: `postretro-net` 355, `postretro-entities` 355, `postretro-sim` 2266, `postretro-netcode --features dev-tools` 1212, `postretro --features dev-tools` 3234 + integration, all pass; clippy clean on net, netcode, entities. `/preflight` is owner-invoked: awaiting the owner |
 
 ## Review loop
 

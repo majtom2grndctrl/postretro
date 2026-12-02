@@ -5,8 +5,9 @@
 //! entries and hits the other room's (L9); writing a light ahead of the others keeps every
 //! other light's id 35, 41 and 47 entry. The pose and absent-bounce memos read the whole
 //! multi-bounce field: a brush and side reorder hits every pose, an evicted id-34 volume
-//! entry still serves every pose, and the far room misses every pose. Every warm PRL equals
-//! the edited map's cold PRL.
+//! entry still serves every pose, and the far room misses every pose. A side reorder of a
+//! two-brush mover moves its posed cuts and re-keys every pose. Every warm PRL equals the
+//! edited map's cold PRL.
 //! See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 mod mover_cache_support;
@@ -37,6 +38,12 @@ struct Edit {
     /// Room B's brushes written ahead of room A's, and every room brush's
     /// sides in reverse: a renumbering that moves no geometry.
     reordered: bool,
+    /// Each plate carries a knob: a second brush sunk into the middle of
+    /// its top, so the top's posed side is the plate's top less the knob.
+    knobbed: bool,
+    /// Every mover brush's sides in reverse: a re-save that moves no
+    /// geometry.
+    mover_sides_reversed: bool,
 }
 
 /// A sealed 512 u room at x offset `ox`: floor, ceiling and four walls.
@@ -60,14 +67,24 @@ const FAR_ROOM: i32 = -1024;
 /// in the mover cache fixture.
 const PLATE_Z: i32 = 112;
 
-fn plate(name: &str, ox: i32) -> Vec<String> {
+fn plate(name: &str, ox: i32, edit: Edit) -> Vec<String> {
+    let mut brushes = vec![box_brush(
+        [ox - 64, -64, PLATE_Z - 8],
+        [ox + 64, 64, PLATE_Z + 8],
+        1,
+    )];
+    if edit.knobbed {
+        brushes.push(box_brush(
+            [ox - 16, -16, PLATE_Z],
+            [ox + 16, 16, PLATE_Z + 16],
+            1,
+        ));
+    }
+    if edit.mover_sides_reversed {
+        brushes = brushes.iter().map(|brush| sides_reversed(brush)).collect();
+    }
     vec![
-        mover_with(
-            name,
-            &format!("{name}_a"),
-            "",
-            box_brush([ox - 64, -64, PLATE_Z - 8], [ox + 64, 64, PLATE_Z + 8], 1),
-        ),
+        mover_with(name, &format!("{name}_a"), "", brushes.join("\n")),
         waypoint(&format!("{name}_a"), &format!("{name}_b"), [ox, 0, PLATE_Z]),
         waypoint(&format!("{name}_b"), "", [ox, 192, PLATE_Z]),
     ]
@@ -114,8 +131,8 @@ fn map(edit: Edit) -> String {
         light([0, 0, 224], 288, ""),
         light([ROOM_B, 0, 224], 288, ""),
     ]);
-    entities.extend(plate("plate_a", 0));
-    entities.extend(plate("plate_b", ROOM_B));
+    entities.extend(plate("plate_a", 0, edit));
+    entities.extend(plate("plate_b", ROOM_B, edit));
     entities.join("\n") + "\n"
 }
 
@@ -169,8 +186,13 @@ fn build(edit: Edit, cache: Option<&Path>) -> Built {
 
 /// The base map built into a fresh cache; the cache directory.
 fn base_cache() -> tempfile::TempDir {
+    base_cache_of(Edit::default())
+}
+
+/// `base` built into a fresh cache; the cache directory.
+fn base_cache_of(base: Edit) -> tempfile::TempDir {
     let cache = tempfile::tempdir().expect("cache dir");
-    build(Edit::default(), Some(cache.path()));
+    build(base, Some(cache.path()));
     cache
 }
 
@@ -247,6 +269,32 @@ fn a_brush_and_side_reorder_hits_every_pose_memo() {
     assert_logged(
         &logs,
         "[cache] mover_probe_bounce hit (12 pose(s) of 2 mover(s))",
+    );
+}
+
+// Posed solids: each plate is two brushes, a knob sunk into the middle of
+// its top, so each pose cuts the plate's top side by the knob's planes,
+// in the knob's side order. Writing every mover brush's sides in reverse
+// moves those cuts, and the pose memo folds the cut pieces as they are: the
+// key changes, every pose re-bakes, and the warm PRL equals the cold one. A
+// reorder never serves another order's pieces.
+#[test]
+fn a_mover_side_reorder_that_moves_a_posed_cut_rekeys_its_poses_and_equals_cold() {
+    let knobbed = Edit {
+        knobbed: true,
+        ..Edit::default()
+    };
+    let cache = base_cache_of(knobbed);
+    let logs = warm_equals_cold(
+        Edit {
+            mover_sides_reversed: true,
+            ..knobbed
+        },
+        cache.path(),
+    );
+    assert_logged(
+        &logs,
+        "[cache] mover_probe_bounce miss (12 of 12 pose(s) re-bake, over 2 of 2 mover(s))",
     );
 }
 

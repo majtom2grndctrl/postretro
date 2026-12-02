@@ -51,14 +51,21 @@ pub struct StableFaceId {
 }
 
 impl StableFaceId {
-    /// The id of sub-face `sub_index` (in window order among the pieces the
-    /// cut emitted) of this face, after the oversize-face cut. Its geometry
-    /// part names the piece; its variant stays the parent's.
-    pub fn sub_face(self, sub_index: u32) -> Self {
+    /// The id of a sub-face the oversize-face cut emitted from this face,
+    /// whose corners are `corners` in emission (fan) order. Its geometry
+    /// part names the parent and the piece's own corners, so a re-cut that
+    /// moves a piece gives it a new id and an id names its triangles'
+    /// corners, as a whole face's does; −0.0 folds as 0.0, as [`narrow`]
+    /// writes it. Its variant stays the parent's.
+    pub fn sub_face(self, corners: &[[f32; 3]]) -> Self {
         let mut hasher = blake3::Hasher::new();
-        hasher.update(b"postretro stable identity: cut sub-face v1\0");
+        hasher.update(b"postretro stable identity: cut sub-face v2\0");
         hasher.update(&self.geometry.to_le_bytes());
-        hasher.update(&sub_index.to_le_bytes());
+        let corners: Vec<[f32; 3]> = corners
+            .iter()
+            .map(|corner| corner.map(|axis| if axis == 0.0 { 0.0 } else { axis }))
+            .collect();
+        fold_corners(&mut hasher, &corners);
         Self {
             geometry: truncate(&hasher),
             variant: self.variant,
@@ -66,13 +73,25 @@ impl StableFaceId {
     }
 
     /// The id a face of hand-built geometry takes when the geometry carries
-    /// no identity table: its face index, which is stable within that one
-    /// geometry and nowhere else. Extraction, the cut and every production
-    /// geometry fill the table, so no bake output reads this.
-    pub fn of_face_index(face: usize) -> Self {
+    /// no identity table: a digest of its triangles' corners, with its face
+    /// index as the variant. A corner edit is then a change, as it is to a
+    /// stable id, and faces of equal corners tie-break by index.
+    /// Extraction, the cut and every production geometry fill the table, so
+    /// no bake output reads this.
+    fn of_hand_built_face(geometry: &super::GeometryResult, face: usize) -> Self {
+        let range = geometry.face_index_ranges[face];
+        let section = &geometry.geometry;
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"postretro hand-built face content\0");
+        let first = range.index_offset as usize;
+        for &index in &section.indices[first..first + range.index_count as usize] {
+            for axis in section.vertices[index as usize].position {
+                hasher.update(&axis.to_le_bytes());
+            }
+        }
         Self {
-            geometry: face as u128,
-            variant: 0,
+            geometry: truncate(&hasher),
+            variant: face as u64,
         }
     }
 
@@ -214,11 +233,11 @@ fn truncate(hasher: &blake3::Hasher) -> u128 {
 
 impl super::GeometryResult {
     /// Face `face`'s stable identity. Geometry built without an identity
-    /// table (hand-built test geometry) answers its face index
-    /// ([`StableFaceId::of_face_index`]).
+    /// table (hand-built test geometry) answers a digest of its corners
+    /// ([`StableFaceId::of_hand_built_face`]).
     pub fn face_id(&self, face: usize) -> StableFaceId {
         if self.face_ids.is_empty() {
-            StableFaceId::of_face_index(face)
+            StableFaceId::of_hand_built_face(self, face)
         } else {
             self.face_ids[face]
         }

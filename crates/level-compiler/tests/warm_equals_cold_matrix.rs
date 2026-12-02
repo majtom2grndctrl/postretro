@@ -12,9 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use prl_build_support::fixture_dir;
+use warm_matrix_support::props::slopes;
 use warm_matrix_support::{
     Brush, Built, Cache, Light, ROOM_B, Scene, WALL, assert_costs_no_more_than_a_no_op, build,
-    copied, warm_equals_cold,
+    copied, seeded, warm_equals_cold,
 };
 
 /// The base map built into a cache, once per test process.
@@ -238,6 +239,36 @@ fn w11_a_lightmap_scale_change_on_one_brush() {
     assert!(total > 0, "the crate's charts re-trace: {costs:?}");
 }
 
+// W11b: an oversize cut follows the chart pitch. A skirting board 480 u
+// long under a `lightmap_scale_region` cuts in two at scale 85 and in three
+// at scale 200, so the scale edit moves its cut lines: the moved pieces take
+// new ids, as an id names its corners, and the warm build equals cold.
+#[test]
+fn w11b_a_lightmap_scale_change_that_moves_an_oversize_cut() {
+    let region = |scale| ([-244, 236, -4], [244, 260, 20], scale);
+    let base = Scene {
+        ahead: vec![Brush::cuboid([-240, 240, 0], [240, 256, 16], WALL)],
+        scale_regions: vec![region("85")],
+        ..Scene::default()
+    };
+    let state = seeded(&base);
+    let edited = Scene {
+        scale_regions: vec![region("200")],
+        ..base.clone()
+    };
+    let warm = warm_equals_cold(
+        "W11b skirting at scale 200",
+        &edited,
+        state.path(),
+        Some(state.path()),
+    );
+    assert!(
+        !warm.logged("oversize lightmap face(s) into").is_empty(),
+        "the skirting cuts:\n{}",
+        warm.stderr
+    );
+}
+
 // W13 (RW-12): every static light dimmed to zero, then a brush edit, then
 // one light restored.
 #[test]
@@ -320,5 +351,48 @@ fn l6_resaves_with_no_geometric_change_hit_every_entry() {
                     .all(|line| line.ends_with(" 0 re-baked")),
             "{case}: every probe-point entry hits: {probe_points:?}"
         );
+    }
+}
+
+// L6 for sloped brushes: a pyramid and a cone, whose apexes meet four and
+// eight planes, and a hip roof and a turned box, whose sides are non-axial.
+// Re-saves writing their sides in reverse, rotating their plane points, or
+// both, change no geometry: each builds cold to the base's PRL byte for
+// byte, builds warm to the same bytes, and computes nothing fresh a no-op
+// build does not, outside the exempt stages.
+#[test]
+fn l6_resaves_of_sloped_brushes_equal_the_base_byte_for_byte() {
+    let base_scene = Scene {
+        ahead: slopes(),
+        ..Scene::default()
+    };
+    let state = tempfile::tempdir().expect("build state");
+    let base = build(&base_scene, Cache::Warm(state.path()), &[]);
+    let base_prl = std::fs::read(&base.prl).expect("base PRL");
+    let no_op = {
+        let copy = copied(state.path());
+        build(&base_scene, Cache::Warm(copy.path()), &[])
+    };
+    let sides_reversed =
+        |brushes: Vec<Brush>| -> Vec<Brush> { brushes.iter().map(Brush::sides_reversed).collect() };
+    let points_rotated = |brushes: Vec<Brush>| -> Vec<Brush> {
+        brushes.iter().map(Brush::plane_points_rotated).collect()
+    };
+    for (case, ahead) in [
+        ("L6 slopes, sides reversed", sides_reversed(slopes())),
+        ("L6 slopes, plane points rotated", points_rotated(slopes())),
+        ("L6 slopes, both", points_rotated(sides_reversed(slopes()))),
+    ] {
+        let scene = Scene {
+            ahead,
+            ..Scene::default()
+        };
+        let copy = copied(state.path());
+        let warm = warm_equals_cold(case, &scene, copy.path(), Some(state.path()));
+        assert!(
+            std::fs::read(&warm.prl).expect("warm PRL") == base_prl,
+            "{case}: the re-save builds to the base's bytes"
+        );
+        assert_costs_no_more_than_a_no_op(case, &warm, &no_op);
     }
 }

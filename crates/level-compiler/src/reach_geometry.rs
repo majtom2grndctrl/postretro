@@ -31,7 +31,7 @@ pub(crate) fn triangle_boxes(geometry: &GeometryResult) -> Vec<TriangleBox> {
     let section = &geometry.geometry;
     let mut out = Vec::with_capacity(section.indices.len() / 3);
     for (face, range) in geometry.face_index_ranges.iter().enumerate() {
-        let id = stable_face_id(geometry, face);
+        let id = geometry.face_id(face);
         for (ordinal, tri) in (range.index_offset..range.index_offset + range.index_count)
             .step_by(3)
             .enumerate()
@@ -103,7 +103,7 @@ pub(crate) fn primitive_boxes<'g>(
 ) -> impl Iterator<Item = TriangleBox> + 'g {
     let face = geometry.face_of_triangle(prim.index_offset);
     let range = geometry.face_index_ranges[face];
-    let id = stable_face_id(geometry, face);
+    let id = geometry.face_id(face);
     crate::ray_traversal::primitive_triangles(prim).map(move |tri| {
         let corners = crate::ray_traversal::triangle_points(geometry, tri);
         TriangleBox {
@@ -116,51 +116,6 @@ pub(crate) fn primitive_boxes<'g>(
             max: corners[0].max(corners[1]).max(corners[2]).to_array(),
         }
     })
-}
-
-/// Face `face`'s identity as every warm diff reads it: its stable id, or,
-/// on hand-built geometry with no identity table, [`content_face_id`].
-pub(crate) fn stable_face_id(geometry: &GeometryResult, face: usize) -> StableFaceId {
-    if geometry.face_ids.is_empty() {
-        content_face_id(geometry, face)
-    } else {
-        geometry.face_id(face)
-    }
-}
-
-/// The identity of the triangle at index-buffer offset `triangle`, as every
-/// warm diff reads it: its face's [`stable_face_id`] and its fan ordinal.
-pub(crate) fn stable_triangle_id(geometry: &GeometryResult, triangle: u32) -> StableTriangleId {
-    let face = geometry.face_of_triangle(triangle);
-    let range = geometry.face_index_ranges[face];
-    StableTriangleId {
-        face: stable_face_id(geometry, face),
-        ordinal: (triangle - range.index_offset) / 3,
-    }
-}
-
-/// A hand-built geometry's face carries no identity table, so its reach
-/// geometry names each face by its stored corners and its index instead:
-/// any corner edit is then a change, as a stable id's would be.
-fn content_face_id(geometry: &GeometryResult, face: usize) -> StableFaceId {
-    let range = geometry.face_index_ranges[face];
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"postretro hand-built face content\0");
-    for tri in (range.index_offset..range.index_offset + range.index_count).step_by(3) {
-        for corner in crate::ray_traversal::triangle_points(geometry, tri as usize) {
-            for c in corner.to_array() {
-                hasher.update(&c.to_le_bytes());
-            }
-        }
-    }
-    StableFaceId {
-        geometry: u128::from_le_bytes(
-            hasher.finalize().as_bytes()[..16]
-                .try_into()
-                .expect("16 bytes"),
-        ),
-        variant: face as u64,
-    }
 }
 
 /// blake3 over a sorted triangle set's ids: what a reach geometry's

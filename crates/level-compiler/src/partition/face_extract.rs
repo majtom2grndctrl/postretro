@@ -567,11 +567,21 @@ fn hull_union_into(hull: &mut Vec<DVec3>, fragment: &[DVec3], side_normal: DVec3
     let v = n.cross(u).normalize();
 
     // Local origin keeps 2D coordinates near zero for numerical stability.
-    let origin = if hull.is_empty() {
-        fragment[0]
-    } else {
-        hull[0]
+    // The least point, never a start corner (which follows the file's plane
+    // points): the output and the quantized decisions round about it.
+    let least = |a: &DVec3, b: &DVec3| -> Ordering {
+        a.to_array()
+            .iter()
+            .zip(b.to_array())
+            .map(|(x, y)| x.total_cmp(&y))
+            .fold(Ordering::Equal, Ordering::then)
     };
+    let origin = hull
+        .iter()
+        .chain(fragment)
+        .copied()
+        .min_by(least)
+        .expect("corners");
 
     let mut points_2d: Vec<(f64, f64)> = Vec::with_capacity(hull.len() + fragment.len());
     for &p in hull.iter() {
@@ -615,6 +625,7 @@ fn monotone_chain_hull(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
     // (quantized key, original point). Decisions read `.0`; output emits `.1`.
     let mut pts: Vec<((f64, f64), (f64, f64))> =
         points.iter().map(|&p| ((q(p.0), q(p.1)), p)).collect();
+    // Equal keys keep the least original point, never the first one input.
     pts.sort_by(|a, b| {
         a.0.0
             .partial_cmp(&b.0.0)
@@ -624,6 +635,8 @@ fn monotone_chain_hull(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
                     .partial_cmp(&b.0.1)
                     .unwrap_or(std::cmp::Ordering::Equal),
             )
+            .then(a.1.0.total_cmp(&b.1.0))
+            .then(a.1.1.total_cmp(&b.1.1))
     });
     pts.dedup_by(|a, b| a.0 == b.0);
 

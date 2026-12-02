@@ -77,18 +77,25 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// closet's splits moved, so every row moved; all five passed at the parent
 /// (81429ffb2). The corrupt-high row no longer equals the two-door `high`
 /// row: the new keys name another first `high` pose.
+/// Recaptured on `local-edit-warm-builds` (Task 18) for face extraction's
+/// visible-hull origin: the least corner (`total_cmp`), never the
+/// fragment's start corner, which followed the file's plane points. The
+/// closet's brushes are axial and their parsed planes and corners kept
+/// every bit, yet every row moved: with face extraction at the parent
+/// (7e27dd119) and the rest of Task 18 applied, all five rows passed; with
+/// only the quantum tie-break reverted, they still moved.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "8be96e3f4911534e76ac11067713c41f5d439b1d8704f8a4f542913f97fab627",
-        ("closet", "high") => "90fd4bac09505d3241440a37be19e6913bff25e64e65f86ad5a361e0994000a2",
+        ("closet", "low") => "dc27aa2ce0fddb1b79f055b12a96a02b7a6803f45b329756a30013dbe7789f92",
+        ("closet", "high") => "118393fdab11fdf8f5287aef15068b8004cd934990850dab68229c0652a5596a",
         ("closet-two-doors", "low") => {
-            "84b4d334c27be0fee00ee11f67a359817ac3b3ff2e5e9e9c3409c4f874aac8f6"
+            "185e0efeca3dbdbb81d9b575bae69fce518e0f4f59f4f4c46a7ef18975e8e0e3"
         }
         ("closet-two-doors", "high") => {
-            "d41549c2afea3c6ddb7f512929da5c2506f97df1f37887be6467bb0281e1d8bc"
+            "08a75a1a3f6a6cfca0a8d8907ac5c00d70766cb3eb611a8971e80b56f948fb39"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "6cd6d6adcfc69e2242f5d44088d9aed6deec19202dd3d8bdbe9281e50fd6bd86"
+            "99066ef3fae53baec1cd2ea62194c3ad9373767bf039ed3ed76987abcc9b80a1"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

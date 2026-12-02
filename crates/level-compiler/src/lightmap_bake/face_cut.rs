@@ -197,7 +197,8 @@ pub(crate) fn cut_map_key_bytes(cut_parents: &[CutParent]) -> Vec<u8> {
 /// Replace each cut face in `geometry` and `charts` with its sub-faces, at
 /// its own slot, in window order. Every face owns its vertices afterwards;
 /// uncut faces keep their triangles, attributes and stable id, and each
-/// sub-face takes its parent's id with its rank ([`crate::geometry::StableFaceId::sub_face`]).
+/// sub-face takes an id from its parent's and its own corners
+/// ([`crate::geometry::StableFaceId::sub_face`]).
 /// A no-op without cuts.
 pub(crate) fn apply_face_cuts(
     geometry: &mut GeometryResult,
@@ -267,9 +268,11 @@ pub(crate) fn apply_face_cuts(
                     if clipped.len() < 3 {
                         continue;
                     }
-                    // A sub-face is named by its parent and its rank among
-                    // the pieces emitted, so it needs no index of its own.
-                    face_ids.push(geometry.face_id(face).sub_face(own.len() as u32));
+                    // A sub-face is named by its parent and its own corners
+                    // in fan order, so it needs no index of its own.
+                    let corners: Vec<[f32; 3]> =
+                        clipped.iter().map(|vertex| vertex.position).collect();
+                    face_ids.push(geometry.face_id(face).sub_face(&corners));
                     own.push([
                         cut.u_lines[piece[0]]..cut.u_lines[piece[0] + 1],
                         cut.v_lines[piece[1]]..cut.v_lines[piece[1] + 1],

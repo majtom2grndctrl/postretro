@@ -9,6 +9,7 @@
 
 #![allow(dead_code)] // Each suite uses a different subset.
 
+pub mod props;
 mod scene;
 
 pub use scene::*;

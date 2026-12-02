@@ -295,6 +295,9 @@ pub struct Scene {
     pub sun_brightness: u32,
     /// A `lightmap_scale_region` around the crate at this scale.
     pub crate_scale: Option<&'static str>,
+    /// Further `lightmap_scale_region`s: each box's low and high corners
+    /// and its scale.
+    pub scale_regions: Vec<([i64; 3], [i64; 3], &'static str)>,
 }
 
 impl Default for Scene {
@@ -389,6 +392,7 @@ impl Default for Scene {
             sun: Some("-75 200 0"),
             sun_brightness: 120,
             crate_scale: None,
+            scale_regions: Vec::new(),
         }
     }
 }
@@ -478,6 +482,12 @@ impl Scene {
             entities.push(format!(
                 "{{\n\"classname\" \"lightmap_scale_region\"\n\"_lightmap_scale\" \"{scale}\"\n{}\n}}",
                 region.text()
+            ));
+        }
+        for &(min, max, scale) in &self.scale_regions {
+            entities.push(format!(
+                "{{\n\"classname\" \"lightmap_scale_region\"\n\"_lightmap_scale\" \"{scale}\"\n{}\n}}",
+                Brush::cuboid(min, max, WALL).text()
             ));
         }
         entities.join("\n") + "\n"

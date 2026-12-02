@@ -275,13 +275,10 @@ fn with_far_face_ahead(geometry: &GeometryResult) -> GeometryResult {
         },
     );
     // Every face keeps the identity the reach reads: hand-built geometry
-    // names faces by content ([`crate::reach_geometry::stable_face_id`]).
-    let far_face = crate::reach_geometry::stable_face_id(&edited, 0);
+    // names faces by content ([`GeometryResult::face_id`]).
+    let far_face = edited.face_id(0);
     edited.face_ids = std::iter::once(far_face)
-        .chain(
-            (0..geometry.face_index_ranges.len())
-                .map(|face| crate::reach_geometry::stable_face_id(geometry, face)),
-        )
+        .chain((0..geometry.face_index_ranges.len()).map(|face| geometry.face_id(face)))
         .collect();
     edited
 }

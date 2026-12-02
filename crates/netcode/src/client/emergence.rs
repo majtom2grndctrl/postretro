@@ -130,8 +130,19 @@ impl ClientReplication {
         launch_point: &mut dyn FnMut(&EntityRegistry, LaunchShooter) -> Option<Vec3>,
     ) {
         self.flush_ended_emergence(registry);
-        let network_ids: Vec<NetworkId> = self.projectile_presentations.keys().copied().collect();
-        for network_id in network_ids {
+        let mut pending = std::mem::take(&mut self.emergence_pending);
+        pending.extend(
+            self.projectile_presentations
+                .iter()
+                .filter(|(_, state)| {
+                    matches!(
+                        state.emergence,
+                        ClientEmergence::Emerging { .. } | ClientEmergence::Active { .. }
+                    )
+                })
+                .map(|(&network_id, _)| network_id),
+        );
+        for network_id in pending.drain(..) {
             let Some(state) = self.projectile_presentations.get(&network_id).copied() else {
                 continue;
             };
@@ -154,6 +165,7 @@ impl ClientReplication {
                 state.emergence = next;
             }
         }
+        self.emergence_pending = pending;
     }
 
     fn seed_emergence(
@@ -197,8 +209,9 @@ impl ClientReplication {
         if drawn_generation != fire_generation {
             return None;
         }
-        let ((older_tick, older), (newer_tick, newer)) =
-            self.interp.newest_two_positions(network_id)?;
+        let ((older_tick, older), (newer_tick, newer)) = self
+            .interp
+            .first_two_positions_from(network_id, first_sample_tick)?;
         let seconds = newer_tick.wrapping_sub(older_tick) as f32 * crate::SERVER_TICK_MICROS as f32
             / 1_000_000.0;
         let travel = newer - older;

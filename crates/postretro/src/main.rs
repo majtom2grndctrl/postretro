@@ -5603,6 +5603,8 @@ impl App {
     /// every avatar writer (`host_present_client_pawns`, the client's remote
     /// sampling and pose-input pass) and before ghost links and the draw
     /// collectors, so its launch point reads the shooter as drawn this frame.
+    /// `update_client_overlay_anchors` reads the surface earlier; its anchors
+    /// are damaged enemies, which never carry an offset.
     fn seed_emergence_offsets(&mut self, alpha: f32) {
         let Some(session) = self.session.as_mut() else {
             return;

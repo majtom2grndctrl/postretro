@@ -471,6 +471,9 @@ pub struct ClientReplication {
     /// Entities whose blend state was dropped mid-blend: their offsets zero at
     /// the next flush, before any draw.
     ended_emergence: Vec<EntityId>,
+    /// Scratch for the per-frame emergence pass: the shots with a blend to seed
+    /// or advance, reused so the pass allocates nothing per frame.
+    emergence_pending: Vec<NetworkId>,
     /// Entities awaiting a full-baseline refresh, keyed by `NetworkId`. An entry here
     /// resends a `BaselineRefreshRequest` on the 5 Hz cadence; the matching
     /// `FullBaseline` apply clears it.

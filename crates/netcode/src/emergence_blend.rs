@@ -30,13 +30,23 @@ pub struct LaunchShooter {
     pub eye_height: f32,
 }
 
-/// The collapse a contact known inside the blend adds: the weight falls with
-/// the flight's remaining travel to the contact plane.
+/// A collapse onto a plane ahead of the flight, a known contact's or its path
+/// end's: the weight falls with the flight's remaining travel to the plane.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Collapse {
     plane_travel: f32,
     from_travel: f32,
     from_weight: f32,
+}
+
+impl Collapse {
+    fn weight(&self, travel: f32) -> f32 {
+        let span = self.plane_travel - self.from_travel;
+        if span <= 0.0 || travel >= self.plane_travel {
+            return 0.0;
+        }
+        self.from_weight * (self.plane_travel - travel) / span
+    }
 }
 
 /// One shot's blend, fixed at its seed: the offset never re-reads its shooter.
@@ -52,7 +62,10 @@ pub(crate) struct EmergenceBlend {
     length: f32,
     /// Furthest travel along `direction` seen so far.
     travel: f32,
-    collapse: Option<Collapse>,
+    /// The flight's nominal path end, known at the seed (host only).
+    path_end: Option<Collapse>,
+    /// The first contact known inside the blend.
+    contact: Option<Collapse>,
 }
 
 impl EmergenceBlend {
@@ -86,7 +99,8 @@ impl EmergenceBlend {
             offset,
             length: convergence,
             travel: 0.0,
-            collapse: None,
+            path_end: None,
+            contact: None,
         })
     }
 
@@ -120,19 +134,28 @@ impl EmergenceBlend {
         1.0 - travel / self.length
     }
 
+    /// The smallest of the uncollapsed weight and each collapse's: every term
+    /// falls with travel, so the weight never rises.
     fn weight(&self, travel: f32) -> f32 {
-        let weight = self.uncollapsed_weight(travel);
-        match self.collapse {
-            None => weight,
-            Some(collapse) => {
-                let span = collapse.plane_travel - collapse.from_travel;
-                if span <= 0.0 || travel >= collapse.plane_travel {
-                    return 0.0;
-                }
-                let collapsed = collapse.from_weight * (collapse.plane_travel - travel) / span;
-                weight.min(collapsed)
-            }
-        }
+        [self.path_end, self.contact]
+            .into_iter()
+            .flatten()
+            .fold(self.uncollapsed_weight(travel), |weight, collapse| {
+                weight.min(collapse.weight(travel))
+            })
+    }
+
+    /// Collapse onto the flight's nominal path end, the plane at
+    /// `plane_travel`, from the current travel and weight: a flight that stops
+    /// short of convergence and stays drawn reaches it with no offset. A path
+    /// longer than the convergence travel changes nothing, since the
+    /// uncollapsed weight is already the smaller.
+    pub(crate) fn collapse_onto_path_end(&mut self, plane_travel: f32) {
+        self.path_end = Some(Collapse {
+            plane_travel,
+            from_travel: self.travel,
+            from_weight: self.weight(self.travel),
+        });
     }
 
     /// Advance with this frame's raw flight pose `s` and, once a contact is
@@ -144,13 +167,15 @@ impl EmergenceBlend {
         if along.is_finite() {
             self.travel = self.travel.max(along);
         }
-        if self.collapse.is_none()
+        if self.contact.is_none()
             && let Some(plane_travel) = contact_plane_travel
         {
-            self.collapse = Some(Collapse {
+            // From this frame's weight, path-end collapse included, so the
+            // offset falls in proportion to the remaining travel to the plane.
+            self.contact = Some(Collapse {
                 plane_travel,
                 from_travel: self.travel,
-                from_weight: self.uncollapsed_weight(self.travel),
+                from_weight: self.weight(self.travel),
             });
         }
         let weight = self.weight(self.travel);
@@ -198,8 +223,11 @@ pub(crate) fn write(
     let _ = registry.set_emergence_offset(entity, previous, offset);
 }
 
-/// End `entity`'s offset: both values zero. Every end of a shot's blend before
-/// it converges calls this; a despawned entity's offset is already zero.
+/// End `entity`'s offset: both values zero. Every early end of a shot's blend
+/// calls this, and so does the client's convergence; the host's convergence
+/// zeroes only the current value through [`write`], keeping the previous its
+/// last tick shifted in, and the host calls this when the flight stops
+/// drawing. A despawned entity's offset is already zero.
 pub(crate) fn end(registry: &mut EntityRegistry, entity: EntityId) {
     if registry.exists(entity) {
         let _ = registry.set_emergence_offset(entity, Some(Vec3::ZERO), Vec3::ZERO);

@@ -369,10 +369,95 @@ mod tests {
         source.chars().filter(|c| !c.is_whitespace()).collect()
     }
 
-    /// The production part of a squeezed source: everything before its first
-    /// inline `#[cfg(test)] mod <name> {` block.
-    fn production_part(squeezed: &str) -> &str {
+    /// `source` with comments and the contents of string and char literals
+    /// removed (line breaks kept), so neither prose nor a literal reads as
+    /// code and a brace inside one never counts.
+    fn code_only(source: &str) -> String {
+        let chars: Vec<char> = source.chars().collect();
+        let is_ident = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
+        let mut out = String::with_capacity(source.len());
+        let mut index = 0;
+        while index < chars.len() {
+            let c = chars[index];
+            let next = chars.get(index + 1).copied();
+            // A raw string's hash count: `r"`, `r#"`, `br##"`, ...
+            let raw_hashes = (c == 'r'
+                && (!is_ident(index.checked_sub(1).and_then(|at| chars.get(at)))
+                    || (chars[index - 1] == 'b'
+                        && !is_ident(index.checked_sub(2).and_then(|at| chars.get(at))))))
+            .then(|| {
+                let hashes = chars[index + 1..].iter().take_while(|&&c| c == '#').count();
+                (chars.get(index + 1 + hashes) == Some(&'"')).then_some(hashes)
+            })
+            .flatten();
+            let skip_to = if c == '/' && next == Some('/') {
+                chars[index..]
+                    .iter()
+                    .position(|&c| c == '\n')
+                    .map_or(chars.len(), |end| index + end)
+            } else if c == '/' && next == Some('*') {
+                let mut depth = 0;
+                let mut at = index;
+                while at < chars.len() {
+                    match (chars[at], chars.get(at + 1).copied()) {
+                        ('/', Some('*')) => {
+                            depth += 1;
+                            at += 2;
+                        }
+                        ('*', Some('/')) => {
+                            depth -= 1;
+                            at += 2;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => at += 1,
+                    }
+                }
+                at
+            } else if let Some(hashes) = raw_hashes {
+                let close: Vec<char> = std::iter::once('"')
+                    .chain(std::iter::repeat_n('#', hashes))
+                    .collect();
+                let body = index + 2 + hashes;
+                out.push('"');
+                (body..chars.len())
+                    .find(|&at| chars[at..].starts_with(&close))
+                    .map_or(chars.len(), |at| at + close.len())
+            } else if c == '"' {
+                let mut at = index + 1;
+                while at < chars.len() && chars[at] != '"' {
+                    at += if chars[at] == '\\' { 2 } else { 1 };
+                }
+                out.push('"');
+                (at + 1).min(chars.len())
+            } else if c == '\'' && next == Some('\\') {
+                // An escaped char literal: its closing quote follows the
+                // escaped character.
+                chars[(index + 3).min(chars.len())..]
+                    .iter()
+                    .position(|&c| c == '\'')
+                    .map_or(chars.len(), |end| index + 3 + end + 1)
+            } else if c == '\'' && chars.get(index + 2) == Some(&'\'') {
+                index + 3
+            } else {
+                out.push(c);
+                index += 1;
+                continue;
+            };
+            out.extend(chars[index..skip_to].iter().filter(|&&c| c == '\n'));
+            index = skip_to;
+        }
+        out
+    }
+
+    /// `code` with every inline `#[cfg(test)] mod <name> { ... }` body
+    /// removed, so only production code remains. `code` is [`code_only`]
+    /// output, so its braces balance.
+    fn production_part(code: &str) -> String {
+        let squeezed = squeezed(code);
         let marker = "#[cfg(test)]mod";
+        let mut production = String::with_capacity(squeezed.len());
         let mut from = 0;
         while let Some(at) = squeezed[from..].find(marker) {
             let start = from + at;
@@ -380,17 +465,84 @@ mod tests {
             let name_len = rest
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(rest.len());
-            if rest[name_len..].starts_with('{') {
-                return &squeezed[..start];
+            if !rest[name_len..].starts_with('{') {
+                production.push_str(&squeezed[from..start + marker.len()]);
+                from = start + marker.len();
+                continue;
             }
-            from = start + marker.len();
+            production.push_str(&squeezed[from..start]);
+            let body = start + marker.len() + name_len;
+            let mut depth = 0usize;
+            let mut end = squeezed.len();
+            for (offset, c) in squeezed[body..].char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = body + offset + 1;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            from = end;
         }
-        squeezed
+        production.push_str(&squeezed[from..]);
+        production
+    }
+
+    /// The names a squeezed source binds a presentation surface to:
+    /// `let <name> = <expr>.presentation();` and a `<name>: PresentationSurface`
+    /// parameter or field, borrowed or not.
+    fn surface_bindings(squeezed: &str) -> Vec<String> {
+        let is_ident =
+            |name: &str| !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let mut names = Vec::new();
+        for (at, _) in squeezed.match_indices(".presentation();") {
+            let before = &squeezed[..at];
+            let statement = &before[before.rfind([';', '{', '}']).map_or(0, |i| i + 1)..];
+            let Some(binding) = statement.strip_prefix("let") else {
+                continue;
+            };
+            let Some(name) = binding.split(['=', ':']).next() else {
+                continue;
+            };
+            // Squeezed, `let mut x` reads `letmutx`: keep both readings.
+            for name in [Some(name), name.strip_prefix("mut")].into_iter().flatten() {
+                if is_ident(name) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        for (at, _) in squeezed.match_indices("PresentationSurface") {
+            // Back over a lifetime and a borrow: `name:&'aPresentationSurface`.
+            let mut before = &squeezed[..at];
+            if let Some(tick) = before.rfind('\'')
+                && is_ident(&before[tick + 1..])
+            {
+                before = &before[..tick];
+            }
+            let before = before.strip_suffix('&').unwrap_or(before);
+            // A type path (`registry::PresentationSurface`) binds nothing.
+            let Some(before) = before.strip_suffix(':').filter(|b| !b.ends_with(':')) else {
+                continue;
+            };
+            let start = before
+                .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .map_or(0, |index| index + 1);
+            if is_ident(&before[start..]) {
+                names.push(before[start..].to_string());
+            }
+        }
+        names
     }
 
     /// Whether the receiver squeezed just before `at` is a presentation
-    /// surface: a binding whose name mentions it, or a `presentation()` call.
-    fn receiver_is_surface(squeezed: &str, at: usize) -> bool {
+    /// surface: a `presentation()` call, a binding whose name mentions it, or
+    /// one of the source's `bindings`.
+    fn receiver_is_surface(squeezed: &str, at: usize, bindings: &[String]) -> bool {
         let before = &squeezed[..at];
         if before.ends_with("presentation()") {
             return true;
@@ -398,7 +550,113 @@ mod tests {
         let ident_start = before
             .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
             .map_or(0, |index| index + 1);
-        before[ident_start..].contains("surface")
+        let receiver = &before[ident_start..];
+        receiver.contains("surface") || bindings.iter().any(|name| name == receiver)
+    }
+
+    /// Whether `relative`, slash-joined, is a test-only source: a test file,
+    /// fixture or harness, or one under a `tests` or `*_tests` directory.
+    fn is_test_source(relative: &str) -> bool {
+        let mut components: Vec<&str> = relative.split('/').collect();
+        let file = components.pop().unwrap_or("");
+        let stem = file.strip_suffix(".rs").unwrap_or(file);
+        components
+            .iter()
+            .any(|dir| *dir == "tests" || *dir == "benches" || dir.ends_with("_tests"))
+            || stem == "tests"
+            || stem.ends_with("_test")
+            || stem.ends_with("_tests")
+            || ["test_fixture", "test_support", "test_harness"]
+                .iter()
+                .any(|part| stem.contains(part))
+    }
+
+    /// How many times `code` ([`code_only`] output) reads `Transform` through
+    /// a presentation surface's generic component read or kind iterator.
+    fn surface_transform_reads(code: &str) -> usize {
+        let generic_read = ".get_component::<";
+        let kind_iter = ".iter_with_kind(";
+        let squeezed = squeezed(code);
+        let bindings = surface_bindings(&squeezed);
+        let names_transform = |path: &str, end: char| {
+            path[..path.find(end).unwrap_or(path.len())]
+                .rsplit("::")
+                .next()
+                == Some("Transform")
+        };
+        let generic = squeezed.match_indices(generic_read).filter(|&(at, _)| {
+            names_transform(&squeezed[at + generic_read.len()..], '>')
+                && receiver_is_surface(&squeezed, at, &bindings)
+        });
+        let kind = squeezed.match_indices(kind_iter).filter(|&(at, _)| {
+            names_transform(&squeezed[at + kind_iter.len()..], ')')
+                && receiver_is_surface(&squeezed, at, &bindings)
+        });
+        generic.count() + kind.count()
+    }
+
+    // The gate below reads source text: a fully qualified kind, a surface bound
+    // under any name, a production function after an inline test module, and
+    // a non-test crate whose name mentions tests are each read as code; prose,
+    // literals and plain registry reads are not.
+    #[test]
+    fn surface_source_scan_reads_code_not_names_or_prose() {
+        let reads = |source: &str| surface_transform_reads(&code_only(source));
+        assert_eq!(
+            reads(
+                r#"let surface = registry.presentation();
+                for (id, pose) in surface.iter_with_kind(postretro_entities::ComponentKind::Transform) {}"#
+            ),
+            1,
+            "a fully qualified kind"
+        );
+        assert_eq!(
+            reads(
+                r#"let view = registry.presentation();
+                let raw = registry.get_component::<Transform>(id);
+                let drawn = view.get_component::<postretro_entities::Transform>(id);"#
+            ),
+            1,
+            "a surface bound under another name, beside a registry read"
+        );
+        assert_eq!(
+            reads(
+                r#"fn draw(drawn: &'a PresentationSurface<'a>, registry: &EntityRegistry) {
+                    drawn.iter_with_kind(ComponentKind::Transform);
+                    registry.iter_with_kind(ComponentKind::Transform);
+                }"#
+            ),
+            1,
+            "a surface parameter"
+        );
+        assert_eq!(
+            reads(
+                r#"// surface.get_component::<Transform>(id)
+                let note = "surface.get_component::<Transform>(id)";"#
+            ),
+            0,
+            "prose and literals"
+        );
+        let production = production_part(&code_only(
+            r#"#[cfg(test)]
+            mod tests {
+                fn inside() { let brace = '{'; let text = "}"; }
+            }
+            fn after() {}"#,
+        ));
+        assert!(production.contains("fnafter()"), "{production}");
+        assert!(!production.contains("fninside()"), "{production}");
+        assert!(!is_test_source("test-log-capture/src/lib.rs"));
+        for test in [
+            "netcode/src/client/emergence_tests.rs",
+            "netcode/src/remote_presentation_emergence_test.rs",
+            "netcode/src/predict_reconcile_relay_test_fixtures.rs",
+            "postretro/src/level_load/test_support.rs",
+            "postretro/src/host_activations/conditioned_tests/late_join.rs",
+            "postretro/tests/smoke.rs",
+        ] {
+            assert!(is_test_source(test), "{test}");
+        }
     }
 
     // AC 17d (coop--remote-presentation-timeline, research O50, O55): every
@@ -408,10 +666,7 @@ mod tests {
     // production only from the shared emergence blend's seed, write and end.
     #[test]
     fn surface_pose_reads_and_the_emergence_offset_setter_stay_on_their_seams() {
-        // Built from parts so this gate's own source does not match.
-        let generic_read = [".get_component::", "<"].concat();
-        let kind_iter = [".iter_with_kind(", "ComponentKind::", "Transform)"].concat();
-        let setter_call = ["set_emergence", "_offset("].concat();
+        let setter_call = "set_emergence_offset(";
         let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
         collect_rust_sources(&crates, &mut files);
@@ -422,25 +677,15 @@ mod tests {
                 continue;
             };
             let relative = relative_slashed(&crates, path);
-            let squeezed = squeezed(&source);
-            for (at, _) in squeezed.match_indices(&generic_read) {
-                let ty = &squeezed[at + generic_read.len()..];
-                let ty = &ty[..ty.find('>').unwrap_or(ty.len())];
-                if ty.rsplit("::").next() == Some("Transform") && receiver_is_surface(&squeezed, at)
-                {
-                    transform_reads.push(relative.clone());
-                }
+            let code = code_only(&source);
+            if surface_transform_reads(&code) > 0 {
+                transform_reads.push(relative.clone());
             }
-            for (at, _) in squeezed.match_indices(&kind_iter) {
-                if receiver_is_surface(&squeezed, at) {
-                    transform_reads.push(relative.clone());
-                }
-            }
-            if relative.contains("test") {
+            if is_test_source(&relative) {
                 continue;
             }
-            let production = production_part(&squeezed);
-            for (at, _) in production.match_indices(&setter_call) {
+            let production = production_part(&code);
+            for (at, _) in production.match_indices(setter_call) {
                 let before = &production[..at];
                 if before.ends_with("fn") {
                     continue; // the definition

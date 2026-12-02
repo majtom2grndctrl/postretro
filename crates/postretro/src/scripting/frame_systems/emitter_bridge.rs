@@ -319,7 +319,8 @@ impl EmitterBridge {
         // Emitters read through the presentation surface: an undrawn entity
         // emits nothing and advances no accumulator, burst or tween, while its
         // state entry stays (pass 3) so emission resumes cleanly once shown.
-        // The raw `Transform` is the unblended pose particles spawn from.
+        // Particles spawn from `surface.transform`: the unblended pose plus the
+        // emergence offset, so a trail starts beside its drawn shooter.
         let mut plans: Vec<Plan> = Vec::new();
         let surface = registry.presentation();
         for (id, value) in surface.iter_with_kind(ComponentKind::BillboardEmitter) {

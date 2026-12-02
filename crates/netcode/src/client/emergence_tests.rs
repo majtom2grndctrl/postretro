@@ -348,6 +348,31 @@ fn one_sample_emergence_seeds_nothing() {
     }
 }
 
+// Regression: the seed read its flight direction from the two newest buffered
+// samples, so a host snap-back onto a late contact buffered ahead of the
+// emergence frame reversed it and the shot lost its offset.
+#[test]
+fn seed_direction_reads_the_drawn_segment_not_a_reversing_newest_pair() {
+    let mut rig = Rig::new();
+    rig.fire();
+    rig.fly_to(106);
+    // The flight passed its contact and the host put it back next tick.
+    let snapped = rig.shot_record(shot_x(106, 102) - 0.6, SHOOTER);
+    rig.apply(108, vec![snapped]);
+    rig.frame(102.0);
+    let launch = SHOOTER_AT + Vec3::Y * EYE + HELD_GUN;
+    let drawn = rig.drawn().expect("emerged");
+    assert!(
+        drawn.distance(launch) < 1.0e-5,
+        "seeded along the drawn segment: drew {drawn:?}"
+    );
+    rig.frame(103.0);
+    assert!(
+        rig.drawn().unwrap().x <= rig.sampled().x + 1.0e-6,
+        "never ahead of the sampled flight"
+    );
+}
+
 // AC 17c (O58): a shooter drawn across a teleport from where it stood at the
 // shot's first sample seeds nothing; the same run without the generation
 // change seeds.

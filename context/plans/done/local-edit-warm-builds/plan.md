@@ -1,7 +1,7 @@
 # local-edit-warm-builds — plan of record
 
 mode: resumable
-status: approved
+status: done
 read at: 3ccd7dc43
 
 ## Corrections

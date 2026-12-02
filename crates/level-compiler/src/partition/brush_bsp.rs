@@ -9,6 +9,8 @@ mod occluder_tier;
 mod section_units;
 mod shadow_prism;
 
+use std::cmp::Ordering;
+
 use anyhow::{Result, bail};
 use glam::DVec3;
 
@@ -304,6 +306,27 @@ fn planes_equivalent(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
         && (a.1 - b.1).abs() < ANCESTOR_PLANE_DISTANCE_EPSILON
 }
 
+/// A plane with its signed zeros folded to +0. A zero component's sign
+/// follows which of a side's three plane points the parser crossed from, so
+/// a re-save that rotates them can flip it; folded, one plane is one key.
+/// Splitters return planes in this form, so a node's plane is a function of
+/// the brush set's geometry, never of the brush or side that offered it.
+pub(super) fn canonical_plane((normal, distance): (DVec3, f64)) -> (DVec3, f64) {
+    (normal + DVec3::ZERO, distance + 0.0)
+}
+
+/// An exact total order on canonical planes: normal x, y, z, then distance,
+/// each by `f64::total_cmp`. Splitters break score ties by it, so
+/// equal-scoring planes resolve by geometry alone; brush and side order
+/// never pick a split.
+pub(super) fn plane_order(a: (DVec3, f64), b: (DVec3, f64)) -> Ordering {
+    a.0.x
+        .total_cmp(&b.0.x)
+        .then(a.0.y.total_cmp(&b.0.y))
+        .then(a.0.z.total_cmp(&b.0.z))
+        .then(a.1.total_cmp(&b.1))
+}
+
 /// Pick the best splitting plane from the candidate brushes' bounding planes.
 ///
 /// Considers every plane bounding a candidate brush — no visible-face filter.
@@ -314,6 +337,11 @@ fn planes_equivalent(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
 /// A plane qualifies iff:
 /// 1. Not already on the ancestor path — dedup is what guarantees termination.
 /// 2. Spans the current region — ensures both child regions are strictly smaller.
+///
+/// The lowest score wins; equal scores resolve by `plane_order` on the
+/// canonical plane, so the choice is a function of the candidates' planes as
+/// a set, whatever order the brushes and their sides arrive in. Identical
+/// planes from different brushes are one split, so they may stay tied.
 ///
 /// Returns `None` when no qualifying plane exists.
 fn select_splitter(
@@ -327,7 +355,7 @@ fn select_splitter(
 
     for &idx in candidates {
         for plane in &brushes[idx].planes {
-            let key = (plane.normal, plane.distance);
+            let key = canonical_plane((plane.normal, plane.distance));
 
             if ancestor_planes
                 .iter()
@@ -336,25 +364,23 @@ fn select_splitter(
                 continue;
             }
 
-            if !region_polytope.plane_spans(
-                plane.normal,
-                plane.distance,
-                REGION_CLASSIFICATION_EPSILON,
-            ) {
+            if !region_polytope.plane_spans(key.0, key.1, REGION_CLASSIFICATION_EPSILON) {
                 continue;
             }
 
-            let (front, back, spanning) =
-                count_partition(brushes, candidates, plane.normal, plane.distance);
+            let (front, back, spanning) = count_partition(brushes, candidates, key.0, key.1);
 
             let score = spanning * SPLIT_PENALTY + (front - back).abs() * IMBALANCE_PENALTY;
 
-            match best {
-                None => best = Some((key, score)),
-                Some((_, best_score)) if score < best_score => {
-                    best = Some((key, score));
+            let better = match best {
+                None => true,
+                Some((best_key, best_score)) => {
+                    score < best_score
+                        || (score == best_score && plane_order(key, best_key) == Ordering::Less)
                 }
-                _ => {}
+            };
+            if better {
+                best = Some((key, score));
             }
         }
     }

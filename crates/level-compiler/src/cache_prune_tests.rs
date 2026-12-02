@@ -624,9 +624,47 @@ fn promote_keeps_running_earlier_journal_and_deletes_stopped_one() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// The plain reporter, keeping the Build Summary's detail lines.
+struct SummaryDetails {
+    plain: crate::reporter::PlainReporter,
+    details: std::sync::Mutex<Vec<String>>,
+}
+
+impl crate::reporter::Reporter for SummaryDetails {
+    fn begin_stage(&self, id: crate::pipeline::StageId) {
+        self.plain.begin_stage(id);
+    }
+    fn declare_progress(
+        &self,
+        id: crate::pipeline::StageId,
+        progress: crate::reporter::StageProgress,
+    ) {
+        self.plain.declare_progress(id, progress);
+    }
+    fn finish_stage(&self, id: crate::pipeline::StageId) {
+        self.plain.finish_stage(id);
+    }
+    fn skip_stage(&self, id: crate::pipeline::StageId) {
+        self.plain.skip_stage(id);
+    }
+    fn finalize(&self, summary: crate::reporter::BuildSummary) {
+        *self.details.lock().unwrap() = summary.details.clone();
+        self.plain.finalize(summary);
+    }
+    fn finalize_failure(&self) {
+        self.plain.finalize_failure();
+    }
+}
+
 /// A warm build of `map` through the full pipeline, its cache opened as
-/// prl-build opens it. Returns the cache handle the build used.
-fn bake(map: &Path, cache_dir: &Path, baked_root: &Path, output: &Path) -> StageCache {
+/// prl-build opens it. Returns the cache handle the build used and its
+/// Build Summary's detail lines.
+fn bake(
+    map: &Path,
+    cache_dir: &Path,
+    baked_root: &Path,
+    output: &Path,
+) -> (StageCache, Vec<String>) {
     let args = crate::parse_args_from(
         [
             map.to_string_lossy().into_owned(),
@@ -642,9 +680,10 @@ fn bake(map: &Path, cache_dir: &Path, baked_root: &Path, output: &Path) -> Stage
     .expect("warm bake arguments parse");
     let cache = crate::construct_stage_cache(&args).expect("cache is enabled");
     let started = Instant::now();
-    let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
-        crate::reporter::PlainReporter::new(started, crate::logger::LogSink::default()),
-    );
+    let reporter = Arc::new(SummaryDetails {
+        plain: crate::reporter::PlainReporter::new(started, crate::logger::LogSink::default()),
+        details: std::sync::Mutex::new(Vec::new()),
+    });
     // These tests count cache reads and writes, which need production's
     // walk: reach verify mode bypasses the lightmap caches' reads.
     crate::pipeline::lightmap_stage::with_reach_verify(false, || {
@@ -652,12 +691,42 @@ fn bake(map: &Path, cache_dir: &Path, baked_root: &Path, output: &Path) -> Stage
             &args,
             Some(cache.clone()),
             started,
-            reporter,
+            Arc::clone(&reporter) as Arc<dyn crate::reporter::Reporter>,
             Arc::new(crate::governor::Governor::new(1, false)),
         )
     })
     .expect("fixture compiles");
-    cache
+    let details = reporter.details.lock().unwrap().clone();
+    (cache, details)
+}
+
+// F1: a cached build's Build Summary carries the cache block: the footprint
+// with its ray records, and the ray-record ceiling, through the same detail
+// lines every frontend prints.
+#[test]
+fn cached_build_summary_reports_cache_footprint_and_ray_record_ceiling() {
+    let root = temp_dir("summary");
+    fs::create_dir_all(&root).expect("create test root");
+    let map = crate::fixture_pipeline::fixture_path("test_animated_weight_maps_mixed");
+    let (_, details) = bake(
+        &map,
+        &root.join("cache"),
+        &root.join("baked"),
+        &root.join("out.prl"),
+    );
+    assert!(
+        details
+            .iter()
+            .any(|line| line.starts_with("Build cache: ") && line.contains("of ray records in")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|line| line.starts_with("  ray records: ") && line.contains("ceiling")),
+        "{details:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
 }
 
 // A warm all-hit bake emits the all-miss bake's bytes with zero misses, and
@@ -679,7 +748,7 @@ fn warm_all_hit_covers_all_miss_writes_with_zero_misses() {
     let written = entries(&cache);
     assert!(!written.is_empty(), "the all-miss bake must write entries");
 
-    let all_hit = bake(&map, &cache, &baked, &hit_prl);
+    let (all_hit, _) = bake(&map, &cache, &baked, &hit_prl);
     assert!(
         fs::read(&miss_prl).expect("read all-miss output")
             == fs::read(&hit_prl).expect("read all-hit output"),

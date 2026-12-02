@@ -54,6 +54,7 @@ fn floor_faces(polygons: &[&[[f32; 2]]]) -> GeometryResult {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
+        face_ids: Vec::new(),
     }
 }
 
@@ -995,3 +996,6 @@ fn encoded_cut_seam(floor: bool) -> EncodedCutSeam {
         noise,
     }
 }
+
+#[path = "sub_face_id_tests.rs"]
+mod sub_face_id_tests;

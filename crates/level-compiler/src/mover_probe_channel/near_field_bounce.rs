@@ -10,6 +10,7 @@ use rayon::prelude::*;
 use super::bounce::{PATCHES_PER_CHUNK, Source, gather_patch};
 use super::posed_scene::PosedScene;
 use crate::bake_control::BakeControl;
+use crate::reporter::UnitKind;
 use crate::sh_bake::RaytracingCtx;
 use crate::surface_radiance::PatchSet;
 
@@ -71,7 +72,15 @@ pub(super) fn gather_near_field(
                     }
                 })
                 .collect();
-            control.advance(1);
+            // An untraced (black) bounce is proven without work.
+            control.advance(
+                if traced {
+                    UnitKind::Fresh
+                } else {
+                    UnitKind::Cached
+                },
+                1,
+            );
             values
         })
         .collect();

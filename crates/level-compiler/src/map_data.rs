@@ -65,6 +65,10 @@ pub struct Face {
     /// in the same leaf, the lower index wins. Also feeds the reflection-probe
     /// face-to-brush table (`geometry::extract_geometry_with_brushes`).
     pub brush_index: usize,
+    /// The source brush side's polygon as stable identity reads it: every
+    /// fragment of one side carries the same digest, whatever brush or side
+    /// index it came from (`geometry::StableFaceId`).
+    pub source_side: crate::geometry::SourceSideDigest,
 }
 
 /// A convex brush volume defined by its bounding half-planes.
@@ -771,6 +775,8 @@ pub struct MapData {
     pub(crate) assemblies: Vec<MapAssembly>,
     /// One entry per retained [`Self::brush_volumes`] item. An entry names the
     /// assembly which supplied the brush, or is `None` for ungrouped geometry.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_assembly: Vec<Option<usize>>,
     /// One entry per retained [`Self::brush_volumes`] item: the brush's
@@ -780,6 +786,21 @@ pub struct MapData {
     // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_capture_override: Vec<ReflectionCapture>,
+    /// One entry per retained [`Self::brush_volumes`] item: how an author
+    /// finds the brush in the source map, its entity and its position among
+    /// that entity's brushes. Read by the Build Summary's cost lines.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) brush_source_labels: Vec<String>,
+    /// One entry per retained [`Self::brush_volumes`] item: a digest of its
+    /// owning entity's classname and brush-affecting keys. Read by the Build
+    /// Summary's re-partition line, which tells an edited brush from a
+    /// re-cut one.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) brush_owner_digests: Vec<u128>,
     /// Brush count per non-worldspawn entity. Diagnostic only; editor-group
     /// brushes are flattened into static brush volumes, while semantic brush
     /// entities are resolved by their owning subsystems.

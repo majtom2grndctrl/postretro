@@ -48,6 +48,8 @@ const SUMMARY_LABELS: &[&str] = &[
     "Reflection Probes",
     "ClusterDirectory",
     "Packing",
+    "SH bound",
+    "Lightmap bound",
     "Total",
 ];
 
@@ -437,8 +439,11 @@ fn forced_hierarchy_output_round_trips_through_production_loader() {
         .arg("--uncompressed-irradiance")
         // The node-scale check decodes id 34 whole, so keep its body.
         .arg("--whole-load-sh")
+        // Scale-1 nodes start at even bricks from the grid's snapped origin.
+        // At 1 m the room's L1 bricks fill no aligned 2×2×2 block on the
+        // world lattice; at 0.5 m they fill dozens.
         .arg("--sh-probe-spacing")
-        .arg("1")
+        .arg("0.5")
         .arg("--lightmap-density")
         .arg("0.25")
         .arg("--sh-density-force-level")
@@ -659,44 +664,61 @@ fn successful_plain_cache_budget_warning_precedes_exact_final_tally() {
     }
 }
 
+/// The Build Summary's row labels through `Total`, each row checked
+/// against its format: the label padded to the widest label (at least 15),
+/// the duration in hundredths, then, on a stage row with counts, its cached
+/// share and SI counts.
 fn summary_labels(stdout: &str) -> Vec<&str> {
-    let mut lines = stdout
+    let lines = stdout
         .lines()
         .skip_while(|line| *line != "Build Summary:")
         .skip(1);
     let mut labels = Vec::new();
+    let mut rows = Vec::new();
 
-    for line in &mut lines {
-        if !line.starts_with("  ") {
-            break;
-        }
+    for line in lines {
+        assert!(line.starts_with("  "), "summary row: {line:?}");
         let duration = line
             .split_ascii_whitespace()
-            .next_back()
-            .expect("summary row must contain a duration");
+            .find(|token| {
+                token
+                    .strip_suffix('s')
+                    .and_then(|seconds| seconds.split_once('.'))
+                    .is_some_and(|(whole, fraction)| {
+                        fraction.len() == 2
+                            && whole.chars().all(|c| c.is_ascii_digit())
+                            && fraction.chars().all(|c| c.is_ascii_digit())
+                    })
+            })
+            .unwrap_or_else(|| panic!("summary row must contain a duration: {line:?}"));
         let duration_start = line
-            .rfind(duration)
+            .find(&format!(" {duration}"))
             .expect("duration token must occur in its summary row");
         let label = line[2..duration_start].trim_end();
-
-        let seconds = duration
+        let seconds: f32 = duration
             .strip_suffix('s')
-            .expect("summary duration must end in 's'");
-        let (_, fractional) = seconds
-            .split_once('.')
-            .expect("summary duration must contain a decimal point");
-        assert_eq!(
-            fractional.len(),
-            2,
-            "summary duration must retain two decimal places: {line:?}",
-        );
-        let seconds: f32 = seconds.parse().expect("summary duration must be numeric");
-        assert_eq!(
-            line,
-            format!("  {label:<15} {seconds:>6.2}s"),
-            "Build Summary row formatting drifted",
-        );
+            .and_then(|seconds| seconds.parse().ok())
+            .expect("summary duration must be numeric");
         labels.push(label);
+        rows.push((line, label, seconds));
+        if label == "Total" {
+            break;
+        }
+    }
+
+    let column = labels
+        .iter()
+        .map(|label| label.chars().count())
+        .fold(15, usize::max);
+    for (line, label, seconds) in rows {
+        let row = format!("  {label:<column$} {seconds:>6.2}s");
+        let counts = line
+            .strip_prefix(&row)
+            .unwrap_or_else(|| panic!("Build Summary row formatting drifted: {line:?}"));
+        assert!(
+            counts.is_empty() || (counts.contains("% cached") && counts.contains(" fresh of ")),
+            "Build Summary row counts drifted: {line:?}",
+        );
     }
 
     labels

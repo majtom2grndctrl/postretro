@@ -1055,6 +1055,8 @@
   export function update(ref: Ref<number> | OwnerAddressedRef<number>, build: (cur: NumberRef) => NumberValue): Effect;
   /** Build a deferred impact-effect group guarded by a Bool expression. */
   export function when(cond: BoolRef, effects: readonly Effect[]): GatedEffect;
+  /** Write a literal, fluent or runtime value to a writable state ref at game-logic time; returns a `setState` system reaction. Literals use the normal readonly-gated coercion and range path. A fluent value (`read(…)` and its operators, `byPlayer(on.player)` reads in a player-event reaction included) or a raw runtime value binds once at level install: known Number and Boolean slots, including readonly slots, project as inputs; only a writable Number/Boolean output target is accepted. Unknown/nonprojectable inputs and readonly targets reject. A `byPlayer` ref throws: write a per-owner slot with `on.player.addSlot`. */
+  export function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep;
   const assistSideBrand: unique symbol;
   /** One side of an assist pair expression, evaluated on the host for each helper and target. */
   export interface AssistSide {

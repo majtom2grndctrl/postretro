@@ -8,7 +8,7 @@ use crate::lightmap_bake::{
 };
 use crate::lightmap_layer::{LAYER_AABB_PADDING_METERS, LayerTexel, LightmapLayer};
 use crate::map_data::{DEFAULT_LIGHT_SIZE, MapLightmapScaleRegion};
-use crate::ray_traversal::{TRACER_EPOCH, segment_clear_remembering};
+use crate::ray_traversal::segment_clear_remembering;
 use crate::texel_footprint::TexelFrame;
 
 /// (lightmap bytes, shadowmask bytes, layer count) of one fused bake.
@@ -166,20 +166,37 @@ impl Prepared {
 
     /// The stage's cache key for `light`'s partition on `layer`.
     fn layer_key(&self, light: &MapLight, config: &LightmapConfig, layer: u32) -> CacheKey {
-        CacheKey::new(
-            "lightmap_layer",
-            lightmap_layer::LAYER_FORMAT_VERSION,
-            &lightmap_layer::layer_input_hash(
-                light,
-                &self.shared(),
-                &self.primitives,
-                &self.geometry,
-                config.lightmap_density,
-                test_args().soft_shadow_samples,
-                config.penumbra_floor,
-                TRACER_EPOCH,
-                layer,
-            ),
+        lightmap_layer::test_partition_key(
+            light,
+            &self.shared(),
+            &self.primitives,
+            &self.geometry,
+            config.lightmap_density,
+            test_args().soft_shadow_samples,
+            config.penumbra_floor,
+            layer,
+        )
+        .expect("the light reaches a chart on the layer")
+    }
+
+    /// `light`'s partition on `layer` as the stage folds it, from `cache`.
+    fn stored_layer(
+        &self,
+        cache: &StageCache,
+        light: &MapLight,
+        config: &LightmapConfig,
+        layer: u32,
+    ) -> Option<LightmapLayer> {
+        lightmap_layer::test_stored_layer(
+            cache,
+            light,
+            &self.shared(),
+            &self.primitives,
+            &self.geometry,
+            config.lightmap_density,
+            test_args().soft_shadow_samples,
+            config.penumbra_floor,
+            layer,
         )
     }
 
@@ -380,12 +397,9 @@ fn assert_layers_store_centre_point_visibility(cache: &StageCache, lights: &[Map
                 });
             }
             expected.sort_unstable_by_key(|texel| texel.idx);
-            let stored = LightmapLayer::from_bytes(
-                &cache
-                    .get(&prepared.layer_key(light, &config, layer))
-                    .expect("the floor-off build cached every partition"),
-            )
-            .expect("cached partition decodes");
+            let stored = prepared
+                .stored_layer(cache, light, &config, layer)
+                .expect("the floor-off build cached every partition");
             assert_eq!(
                 bytemuck::cast_slice::<_, u8>(&stored.texels),
                 bytemuck::cast_slice::<_, u8>(&expected),

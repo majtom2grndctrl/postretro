@@ -5,15 +5,22 @@ use std::fmt;
 
 use thiserror::Error;
 
-use super::bounce::later_bounce_buffer_bytes;
+use super::bounce::{BOUNCE_RAYS_PER_PATCH, later_bounce_buffer_bytes, recorded_bounce_bytes};
 use super::layer::{layer_bytes, layer_transient_bytes};
+use super::layer_diff::LayerLocality;
 use super::layer_set::{LAYERS_IN_FLIGHT, PlannedLayer};
+use super::light_reach::{
+    PATCH_KEY_BUILD_BYTES_PER_FACE, PATCH_KEY_BYTES_PER_PATCH, REACH_BOUND_BYTES_PER_FACE,
+    reach_triangle_bounds,
+};
 use super::patches::{PatchCountExceeded, PatchSet, Side};
+use super::ray_record::{RecordCounts, gathered_bytes, largest_patch_bucket, session_bytes};
 use super::reach::{PatchReachIndex, REACH_INDEX_BYTES_PER_PATCH};
+use crate::cache::{RayRecordPrice, RayRecordVerdict};
 use crate::geometry::GeometryResult;
 use crate::map_data::MapLight;
 use crate::mover_probe_channel::MoverChannelCost;
-use crate::sh_bake::{depth_tile_bytes, probe_grid_dims, sh_volume_bytes};
+use crate::sh_bake::{RAYS_PER_PROBE, depth_tile_bytes, probe_grid_dims, sh_volume_bytes};
 
 /// The SH base stage's predicted host working set: the peak of each phase
 /// and the terms they sum. Every term is priced from the patch set, the
@@ -37,6 +44,13 @@ pub(crate) struct ShBaseWorkingSetProjection {
     /// Buffers later bounces hold beside the sum: zero at fill 0, which
     /// allocates none.
     pub(crate) bounce_buffer_bytes: u64,
+    /// The ray-record session the later bounces and the gather hold: this
+    /// build's triangles and resolver, the baseline manifest decoded and
+    /// diffed, both bucket plans, and one chunk read and one built per
+    /// worker ([`session_bytes`]). Priced whether or not a cache keeps
+    /// records, so the bound is the same cold and warm (a budget a cold build
+    /// admits, a warm one admits) and conservative past the ceiling.
+    pub(crate) ray_record_bytes: u64,
     /// The gate: the patch set's build, then the reach index that counts
     /// each light's patches.
     pub(crate) gate_phase_bytes: u64,
@@ -354,6 +368,25 @@ pub(crate) struct ShBaseHandoff {
     pub(crate) light_reach: Vec<u64>,
     /// The map's resolved `_bounce_fill`, in [0, 1].
     pub(crate) bounce_fill: f32,
+    /// Whether a cached bake keeps SH ray records: the ray-record
+    /// footprint's verdict at the gate ([`ray_record_price`]). The gate
+    /// alone leaves it [`RayRecordVerdict::Fits`]; past the ceiling SH
+    /// traces whole and keeps none.
+    pub(crate) ray_records: RayRecordVerdict,
+}
+
+/// The ray records a bake of `handoff` would keep, before compression:
+/// every later-bounce patch ray (none at fill 0) and every gather ray of
+/// the `valid_probes` valid probes. What the footprint check prices.
+pub(crate) fn ray_record_price(handoff: &ShBaseHandoff, valid_probes: u64) -> RayRecordPrice {
+    RayRecordPrice {
+        patch_rays: if handoff.bounce_fill == 0.0 {
+            0
+        } else {
+            (handoff.patches.len() as u64).saturating_mul(u64::from(BOUNCE_RAYS_PER_PATCH))
+        },
+        probe_rays: valid_probes.saturating_mul(u64::from(RAYS_PER_PROBE)),
+    }
 }
 
 /// Build the patch set over `geometry` (pre-cut static world faces after
@@ -379,14 +412,29 @@ pub(crate) fn plan_sh_base(
     );
     let patches = PatchSet::try_build(geometry)?;
     let light_reach = PatchReachIndex::new(patches.patches()).counts_in_reach(static_lights);
+    let light_reach_triangles = reach_triangle_bounds(geometry, static_lights);
+    let probe_dims = probe_grid_dims(geometry, probe_spacing);
+    let (largest_patch_bucket, patch_buckets) = largest_patch_bucket(&patches);
+    let records = RecordCounts {
+        triangles: (geometry.geometry.indices.len() / 3) as u64,
+        faces: geometry.face_index_ranges.len() as u64,
+        patches: patches.len() as u64,
+        patch_buckets,
+        largest_patch_bucket,
+        probes: probe_dims.iter().map(|&d| u64::from(d)).product(),
+        probe_bricks: RecordCounts::bricks_spanning(probe_dims),
+        workers: rayon::current_num_threads() as u64,
+    };
     let projection = project(
         ProjectionInputs {
             patches: &patches,
             patch_build_bytes: patches.build_peak_bytes(geometry),
             light_reach: &light_reach,
+            light_reach_triangles: &light_reach_triangles,
             animation_table_bytes,
-            probe_dims: probe_grid_dims(geometry, probe_spacing),
+            probe_dims,
             bounce_fill,
+            records,
         },
         budget_bytes,
     )?;
@@ -397,6 +445,7 @@ pub(crate) fn plan_sh_base(
             patches,
             light_reach,
             bounce_fill,
+            ray_records: RayRecordVerdict::Fits,
         },
         projection,
     ))
@@ -420,9 +469,13 @@ struct ProjectionInputs<'a> {
     /// [`PatchSet::build_peak_bytes`]; `None` on overflow.
     patch_build_bytes: Option<u64>,
     light_reach: &'a [u64],
+    /// Index-parallel to `light_reach`: each light's reach-triangle bound.
+    light_reach_triangles: &'a [u64],
     animation_table_bytes: u64,
     probe_dims: [u32; 3],
     bounce_fill: f32,
+    /// What the ray-record session is priced from.
+    records: RecordCounts,
 }
 
 /// Sum `terms`, or name `calculation` on overflow.
@@ -445,15 +498,31 @@ fn project(
 
     let mut layer_total = 0u64;
     let mut transients = Vec::with_capacity(inputs.light_reach.len());
-    for &reach in inputs.light_reach {
+    assert_eq!(
+        inputs.light_reach.len(),
+        inputs.light_reach_triangles.len(),
+        "one triangle bound per static light"
+    );
+    for (&reach, &triangles) in inputs.light_reach.iter().zip(inputs.light_reach_triangles) {
         layer_total = layer_bytes(reach)
             .and_then(|bytes| layer_total.checked_add(bytes))
             .ok_or_else(|| overflow("patch layer projection"))?;
         transients.push(
-            layer_transient_bytes(reach)
+            layer_transient_bytes(reach, triangles)
                 .ok_or_else(|| overflow("patch layer scratch projection"))?,
         );
     }
+    // A cached bake keys its layers by patch digest and stable rank, built
+    // once beside the faces in stable order.
+    let faces = patches.face_count() as u64;
+    let patch_keys = patch_count
+        .checked_mul(PATCH_KEY_BYTES_PER_PATCH)
+        .and_then(|keys| keys.checked_add(faces.checked_mul(PATCH_KEY_BUILD_BYTES_PER_FACE)?))
+        .ok_or_else(|| overflow("patch key projection"))?;
+    // The gate's reach-triangle bound holds one box and count per face.
+    let reach_bounds = faces
+        .checked_mul(REACH_BOUND_BYTES_PER_FACE)
+        .ok_or_else(|| overflow("reach triangle bound projection"))?;
     let layer_transient_total = in_flight_scratch(transients, LAYERS_IN_FLIGHT)
         .ok_or_else(|| overflow("patch layer scratch projection"))?;
     let sum_bytes = patch_count
@@ -479,9 +548,19 @@ fn project(
     // Per static light: its reference in the stage's and the gather's light
     // lists, its reach count, and its plan entry with the plan's build
     // scratch.
+    // Also its reach-triangle bound and, once its layer resolves, its key
+    // input (listed in the volume's entry) and its locality row.
     let metadata = light_count
-        .checked_mul((3 * size_of::<u64>() + 2 * size_of::<PlannedLayer>()) as u64)
+        .checked_mul(
+            (4 * size_of::<u64>()
+                + 2 * size_of::<PlannedLayer>()
+                + size_of::<[u8; 32]>()
+                + size_of::<LayerLocality>()) as u64,
+        )
         .ok_or_else(|| overflow("per-light metadata projection"))?;
+    let layer_list = light_count
+        .checked_mul(size_of::<[u8; 32]>() as u64)
+        .ok_or_else(|| overflow("volume layer list projection"))?;
     let tables = inputs.animation_table_bytes;
     // Resident from the plan to the end of the stage.
     let resident = sum("SH base resident projection", &[metadata, volume.layout])?;
@@ -490,9 +569,17 @@ fn project(
         &[patch_set_bytes, resident],
     )?;
 
+    // The gate's bucket plan, held while it finds the largest bucket.
+    let bucket_plan =
+        super::ray_record::plan_bytes(inputs.records.patches, inputs.records.patch_buckets)
+            .ok_or_else(|| overflow("patch bucket projection"))?;
     let gate_phase_bytes = sum(
         "SH base gate projection",
-        &[patch_set_bytes, reach_index, metadata],
+        &[
+            patch_set_bytes,
+            reach_index.max(reach_bounds).max(bucket_plan),
+            metadata,
+        ],
     )?
     .max(
         inputs
@@ -501,15 +588,35 @@ fn project(
     );
     let layer_phase_bytes = sum(
         "SH base layer phase projection",
-        &[patch_cache, reach_index, layer_total, layer_transient_total],
+        &[
+            patch_cache,
+            reach_index,
+            patch_keys,
+            layer_total,
+            layer_transient_total,
+        ],
     )?;
     let sum_phase_bytes = sum(
         "SH base sum phase projection",
         &[patch_cache, layer_total, sum_bytes],
     )?;
+    // The session stands through the later bounces and the gather, which
+    // each collect their results by bucket.
+    let ray_record_bytes =
+        session_bytes(inputs.records).ok_or_else(|| overflow("ray-record session projection"))?;
+    let recorded_bounce = recorded_bounce_bytes(patch_count)
+        .ok_or_else(|| overflow("recorded later-bounce projection"))?;
+    let recorded_gather = gathered_bytes(inputs.records.probes)
+        .ok_or_else(|| overflow("recorded gather projection"))?;
     let bounce_phase_bytes = sum(
         "SH base later-bounce phase projection",
-        &[patch_cache, sum_bytes, bounce_buffer_bytes],
+        &[
+            patch_cache,
+            sum_bytes,
+            bounce_buffer_bytes,
+            ray_record_bytes,
+            recorded_bounce,
+        ],
     )?;
     let gather_phase_bytes = sum(
         "SH base probe gather projection",
@@ -521,6 +628,8 @@ fn project(
             volume.atlas,
             tables,
             tiles,
+            ray_record_bytes,
+            recorded_gather,
         ],
     )?;
     // A miss writes the section serialized whole: the serializer reserves
@@ -533,11 +642,25 @@ fn project(
         .ok_or_else(|| overflow("SH volume entry projection"))?;
     let volume_entry_phase_bytes = sum(
         "SH volume entry write projection",
-        &[resident, volume.section, tables, encoded_buffer, tiles],
+        &[
+            resident,
+            volume.section,
+            tables,
+            encoded_buffer,
+            tiles,
+            layer_list,
+        ],
     )?
     .max(sum(
         "SH volume entry read projection",
-        &[patch_cache, volume.section, tables, volume.encoded, tiles],
+        &[
+            patch_cache,
+            volume.section,
+            tables,
+            volume.encoded,
+            tiles,
+            layer_list,
+        ],
     )?);
 
     let estimated_peak_bytes = [
@@ -558,6 +681,7 @@ fn project(
         layer_bytes: layer_total,
         sum_bytes,
         bounce_buffer_bytes,
+        ray_record_bytes,
         gate_phase_bytes,
         layer_phase_bytes,
         sum_phase_bytes,
@@ -581,237 +705,4 @@ fn project(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-    use crate::geometry::extract_geometry;
-    use crate::mover_probe_channel::MoverChannelCost;
-    use crate::partition::BspTree;
-
-    fn no_patches() -> PatchSet {
-        let tree = BspTree {
-            nodes: Vec::new(),
-            leaves: Vec::new(),
-        };
-        PatchSet::build(&extract_geometry(&[], &tree, &HashSet::new()))
-    }
-
-    fn at(
-        patches: &PatchSet,
-        light_reach: &[u64],
-        probe_dims: [u32; 3],
-        bounce_fill: f32,
-        budget_bytes: u64,
-    ) -> ShBaseWorkingSetProjection {
-        project(
-            ProjectionInputs {
-                patches,
-                patch_build_bytes: Some(0),
-                light_reach,
-                animation_table_bytes: 0,
-                probe_dims,
-                bounce_fill,
-            },
-            budget_bytes,
-        )
-        .expect("priced")
-    }
-
-    // A map with no static light prices no layer, and with no patch its
-    // peak is the probe gather's: the dense volume beside the compact
-    // section, both copies of the compact atlas, and two representations of
-    // a depth tile per probe (the cap is far above 24 probes).
-    #[test]
-    fn no_static_lights_price_no_layer() {
-        let patches = no_patches();
-        let projection = at(&patches, &[], [4, 3, 2], 0.0, u64::MAX);
-        let volume = sh_volume_bytes([4, 3, 2]).unwrap();
-        assert_eq!(projection.layer_bytes, 0);
-        assert_eq!(projection.bounce_buffer_bytes, 0);
-        assert_eq!(
-            projection.gather_phase_bytes,
-            patches.heap_bytes()
-                + volume.layout
-                + volume.dense
-                + volume.section
-                + volume.atlas
-                + 2 * depth_tile_bytes(24)
-        );
-        assert_eq!(
-            projection.estimated_peak_bytes,
-            projection.gather_phase_bytes
-        );
-    }
-
-    #[test]
-    fn layers_price_both_sides_of_every_patch_in_each_lights_range() {
-        let patches = no_patches();
-        let projection = at(&patches, &[10, 0, 7], [0, 0, 0], 0.0, u64::MAX);
-        assert_eq!(
-            projection.layer_bytes,
-            17 * 2 * size_of::<super::super::layer::LayerEntry>() as u64
-        );
-        // Each layer resolves beside at least its own size of scratch.
-        assert!(projection.layer_phase_bytes >= 2 * projection.layer_bytes);
-        assert_eq!(
-            projection.estimated_peak_bytes,
-            projection.layer_phase_bytes
-        );
-    }
-
-    // Fill 0 allocates no later-bounce buffer, so it prices none; any other
-    // fill prices the previous, next and running front sides of every patch
-    // and the shared direction set, whatever the fill.
-    #[test]
-    fn later_bounce_buffers_price_three_front_sides_per_patch_above_fill_zero() {
-        let geometry = super::super::tests::polygon_geometry(&[vec![
-            glam::Vec3::new(0.0, 0.0, 0.0),
-            glam::Vec3::new(0.0, 0.0, 2.0),
-            glam::Vec3::new(2.0, 0.0, 2.0),
-            glam::Vec3::new(2.0, 0.0, 0.0),
-        ]]);
-        let patches = PatchSet::build(&geometry);
-        assert_eq!(patches.len(), 16);
-        let at = |fill| at(&patches, &[], [0, 0, 0], fill, u64::MAX);
-        assert_eq!(at(0.0).bounce_buffer_bytes, 0);
-        let expected = 3 * 16 * 12 + u64::from(super::super::bounce::BOUNCE_RAYS_PER_PATCH) * 12;
-        assert_eq!(at(0.25).bounce_buffer_bytes, expected);
-        assert_eq!(at(1.0).bounce_buffer_bytes, expected);
-        assert_eq!(
-            at(1.0).bounce_phase_bytes - at(0.0).bounce_phase_bytes,
-            expected
-        );
-    }
-
-    // A patch set past its cap refuses through the gate by name, before any
-    // projection: past `u32::MAX` a patch index would truncate. The quad
-    // holds 16 patches, so a cap of 15 stands in for the real one.
-    #[test]
-    fn a_patch_set_past_its_cap_refuses_through_the_gate_by_name() {
-        let geometry = super::super::tests::polygon_geometry(&[vec![
-            glam::Vec3::new(0.0, 0.0, 0.0),
-            glam::Vec3::new(0.0, 0.0, 2.0),
-            glam::Vec3::new(2.0, 0.0, 2.0),
-            glam::Vec3::new(2.0, 0.0, 0.0),
-        ]]);
-        let size = super::super::patches::PATCH_SIZE_M;
-        assert_eq!(
-            PatchSet::build_capped(&geometry, size, 16)
-                .expect("16 patches fit a cap of 16")
-                .len(),
-            16
-        );
-        let refused: ShBaseWorkingSetGateError = PatchSet::build_capped(&geometry, size, 15)
-            .err()
-            .expect("16 patches exceed a cap of 15")
-            .into();
-        assert_eq!(
-            refused.to_string(),
-            "SH base working-set gate refused before patch shading: the surface radiance cache \
-             needs more than 15 patches; a patch index is a u32"
-        );
-    }
-
-    /// A one-mover channel cost: a two-pose mover over `valid` probes,
-    /// re-baking radiance or not.
-    fn one_mover(radiance: bool, payload_cap: u64) -> MoverChannelCost {
-        MoverChannelCost {
-            movers: 1,
-            radiance_movers: u64::from(radiance),
-            scene_bytes: 1,
-            valid_probes: 10,
-            total_probes: 10,
-            depth_cap: 32_768,
-            payload_cap,
-            ..MoverChannelCost::default()
-        }
-    }
-
-    // Movers at `light_bounces` 0 re-bake no radiance, so the price holds no
-    // copy of bounce one: the sum phase gains only the posed scenes.
-    #[test]
-    fn movers_at_light_bounces_0_price_no_bounce_one_copy() {
-        let patches = no_patches();
-        let base = at(&patches, &[3], [2, 2, 2], 1.0, u64::MAX);
-        let mut depth_only = base.clone();
-        depth_only
-            .price_movers(&one_mover(false, 0), &DirectWindow::default())
-            .expect("priced");
-        let mut radiance = base.clone();
-        radiance
-            .price_movers(&one_mover(true, 0), &DirectWindow::default())
-            .expect("priced");
-        assert_eq!(depth_only.sum_phase_bytes, base.sum_phase_bytes + 1);
-        assert_eq!(
-            radiance.sum_phase_bytes,
-            base.sum_phase_bytes + 1 + base.sum_bytes
-        );
-    }
-
-    // A payload cap too large to price refuses by the gate's overflow error,
-    // never wrapping into a small price or panicking. On a quad's patches,
-    // caps swept across the top of the range reach every sum the cap feeds
-    // in the order the gate takes them: each refuses by its own name
-    // somewhere in the sweep, the mover bake's terms included.
-    #[test]
-    fn a_payload_cap_too_large_to_price_refuses_by_name() {
-        let geometry = super::super::tests::polygon_geometry(&[vec![
-            glam::Vec3::new(0.0, 0.0, 0.0),
-            glam::Vec3::new(0.0, 0.0, 2.0),
-            glam::Vec3::new(2.0, 0.0, 2.0),
-            glam::Vec3::new(2.0, 0.0, 0.0),
-        ]]);
-        let patches = PatchSet::build(&geometry);
-        let base = at(&patches, &[16], [2, 2, 2], 1.0, u64::MAX);
-        assert!(base.sum_bytes > 0, "the quad's patches carry a sum");
-        let mut refused = std::collections::BTreeSet::new();
-        // Under the top by up to 4 MiB, in steps finer than the sum the
-        // cold term adds, so no term's overflow window is stepped over.
-        let step = (base.sum_bytes / 2).max(1);
-        let mut below = 0;
-        while below <= 4 << 20 {
-            let mut projection = base.clone();
-            match projection
-                .price_movers(&one_mover(true, u64::MAX - below), &DirectWindow::default())
-            {
-                Err(ShBaseWorkingSetGateError::ArithmeticOverflow { calculation }) => {
-                    refused.insert(calculation);
-                }
-                other => panic!("cap {below} under the top: {other:?}"),
-            }
-            below += step;
-        }
-        // `resident`'s fixed terms are smaller than the id-34 entry's, which
-        // the gate takes first, so the entry refuses in its place.
-        for calculation in [
-            "mover id-34 entry projection",
-            "mover pose projection",
-            "mover cold projection",
-            "mover direct blocks projection",
-        ] {
-            assert!(
-                refused.contains(calculation),
-                "{calculation} never refused: {refused:?}"
-            );
-        }
-        assert!(base.carried_bytes(&one_mover(true, u64::MAX)).is_err());
-    }
-
-    #[test]
-    fn a_budget_one_byte_under_the_prediction_refuses_by_name() {
-        let patches = no_patches();
-        let peak = at(&patches, &[3], [2, 2, 2], 1.0, 0).estimated_peak_bytes;
-        assert!(at(&patches, &[3], [2, 2, 2], 1.0, peak).admit().is_ok());
-        let refused = at(&patches, &[3], [2, 2, 2], 1.0, peak - 1);
-        let message = refused.admit().unwrap_err().to_string();
-        assert!(
-            message.starts_with(&format!(
-                "SH base working-set gate refused before patch shading: estimated peak {peak} \
-                 bytes exceeds budget {} bytes",
-                peak - 1
-            )),
-            "{message}"
-        );
-    }
-}
+mod tests;

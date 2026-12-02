@@ -692,6 +692,7 @@ mod tests {
             geometry,
             texture_names,
             face_index_ranges,
+            face_ids: Vec::new(),
         };
 
         // Minimal BSP: root node splitting on the YZ plane (normal = +X).
@@ -738,6 +739,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: vec![] },
             face_index_ranges: vec![],
+            face_ids: Vec::new(),
         };
         let tree = BspTree {
             nodes: vec![],
@@ -1073,6 +1075,7 @@ mod tests {
             geometry,
             texture_names,
             face_index_ranges,
+            face_ids: Vec::new(),
         };
 
         // Minimal BSP: split on the XZ plane (normal = +Y). y >= 0 → empty,

@@ -31,7 +31,7 @@ TrenchBroom units (1 unit = 0.0254 m, z up). Floor top is z 0.
   so the door is the only thin thing between the two rooms: away from the doorway
   no probe cell can straddle them.
 - **Closet (north):** x 160–480, y 512–760, ceiling z 128 (8.1 × 6.3 × 3.25 m).
-  It holds no light. Its north wall sets the probe lattice; see below.
+  It holds no light.
 - **Pool:** a shallow pit in the closet floor at x 224–416, y 544–688. Its bottom
   is z −24 and the `fluid_volume` `water` surface is z −8 (0.41 m deep). The pit
   starts 0.8 m inside the doorway, so any glow there reaches the water.
@@ -42,27 +42,29 @@ TrenchBroom units (1 unit = 0.0254 m, z up). Floor top is z 0.
 
 | Mover | Brushes | Waypoint 0 | Waypoint 1 | Travel | Speed | `wait_ms` | Mode |
 |---|---|---|---|---|---|---|---|
-| `closet_door` | 1, x 272–368, y 488–504, z 0–112 | `closet_door_closed` (320, 496, 56) | `closet_door_open` (320, 496, 168) | +z 112 (2.8 m) | 1 m/s | 3000 | `ping_pong`, `start_on_spawn 1` |
+| `closet_door` | 1, x 272–368, y 456–472, z 0–112 | `closet_door_closed` (320, 464, 56) | `closet_door_open` (320, 464, 168) | +z 112 (2.8 m) | 1 m/s | 3000 | `ping_pong`, `start_on_spawn 1` |
 
 The door is 16 units thick (0.41 m), thinner than the probe spacing. It sits 8
-units back from the closet's wall face, so it never lies coplanar with the
-divider as it slides up into the lintel. One cycle (open, wait, close, wait)
+units back from the bright room's wall face, so it never lies coplanar with the
+divider as it slides up into the lintel. The probe lattice sets where in the
+doorway it sits; see below. One cycle (open, wait, close, wait)
 takes about 12 s.
 
 ## Probe lattice
 
-Keep the closet's north wall at y 760. The probe grid starts at the geometry's
-minimum corner, and in map axes that corner is this wall, so moving it moves
-every probe plane along y. At y 760 the planes fall at y 484.4 and y 523.8: a
-valid probe 3.6 units from the door's bright face shares a cell with the closet.
-That is the worst case for the sampler.
+Keep the door at y 456–472. Probe planes are world-fixed: at the 1 m default
+spacing, a plane along map y falls half a meter off every whole meter, at y =
+19.685 × an odd number (map y is engine −x). Moving a wall moves no plane, but
+moving the door moves it against them. Here planes fall at y 452.8 and y 492.1,
+both in the doorway: a valid probe 3.2 units from the door's bright face shares
+a cell with the doorway's closet side. That is the worst case for the sampler.
 
 A door is exposed only when a valid plane falls within one spacing of its far
-face and still short of its near face. At y 768 a plane falls inside the door
-instead, so the plane is invalid in a static-door build, and the reference reads
-perfectly black for no good reason. A comparison at that phase proves nothing.
-For a door this thick, about 59% of placements are exposed:
-(39.37 − 16) ÷ 39.37.
+face and still short of its near face. With the door at y 488–504, the old
+place, the plane at y 492.1 falls inside it instead, so the plane is invalid in
+a static-door build, and the reference reads perfectly black for no good
+reason. A comparison at that phase proves nothing. For a door this thick, about
+59% of placements are exposed: (39.37 − 16) ÷ 39.37.
 
 ## Lights
 
@@ -102,19 +104,19 @@ probe lattice, and differ from it only as below. They are checked in and
 hand-maintained: the static-door and no-door variants were generated once from
 this map's layout, the kinematic-receiver map is hand-edited from the
 static-door one, and the no-door kinematic-receiver map from the no-door one. An
-edit to the layout, lights, pool, fog, stations or the north wall at y 760
-belongs in all five maps.
+edit to the layout, lights, pool, fog, stations or the door's place belongs in
+all five maps.
 
 - **`mover-closet-static-door.map`** (`--static-door`): the `kinematic_mover` and
   its two waypoints are gone, and the door's brush sits in worldspawn at the
   same place. A glow behind it is the sampler's, and exists for every thin
-  static wall. Direction-aware probe visibility tiles every closet probe with a
-  blocked lattice neighbour here.
+  static wall. Direction-aware probe visibility tiles every probe with a
+  valid lattice neighbour across the door here.
 - **`mover-closet-no-door.map`** (`--no-door`): the doorway stays open. The
   open-doorway baseline: per-direction depth must leave it reading as before.
 - **`mover-closet-kinematic-receiver.map`**: the static-door reference plus a
   dynamic receiver in station 3's view: a `kinematic_mover` slab (x 296–344,
-  y 505–521, z 0–8) resting at its first waypoint on the closet floor just
+  y 473–489, z 0–8) resting at its first waypoint on the doorway floor just
   behind the door, where the averaged moments glow. Hand-edited from the
   static-door map, not generated. Its centre light (320, 392, 288) carries the
   tag `centre_light` and is otherwise unchanged. The slab promotes the

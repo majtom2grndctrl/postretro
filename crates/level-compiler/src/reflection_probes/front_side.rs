@@ -2,6 +2,7 @@
 // See: context/lib/resource_management.md §5.4 (Placement)
 
 use super::placement::{CAPTURE_LIFT_M, PlacedProbe, ReflectorFace, ReflectorSource};
+use super::placement_log::{PlacementLog, placement_warn};
 
 /// A capture point serves a face when it lies at least this far in front of
 /// the face's plane, along the face's own normal: half the lift, so a point
@@ -32,18 +33,21 @@ pub(crate) fn unserved_faces(
 }
 
 /// `probe` without the faces among `members` its capture point does not
-/// serve, each named in one warning under `label`; `None` when none is left.
+/// serve, each named in one warning under `label` to `log`; `None` when none
+/// is left.
 pub(crate) fn served(
     mut probe: PlacedProbe,
     members: &[&ReflectorFace],
     label: &str,
+    log: &PlacementLog,
 ) -> Option<PlacedProbe> {
     let unserved = unserved_faces(&probe, members);
     if unserved.is_empty() {
         return Some(probe);
     }
     let named: Vec<String> = unserved.iter().map(describe).collect();
-    log::warn!(
+    placement_warn!(
+        log,
         "[ReflectionProbes] {label}: capture point {:?} is not in front of {}; they bind \
          nothing",
         probe.capture_point,
@@ -57,7 +61,10 @@ pub(crate) fn served(
     probe.fluid_faces = kept.iter().filter_map(|face| face.fluid_face()).collect();
     probe.world_faces = kept.iter().filter_map(|face| face.world_face()).collect();
     if kept.is_empty() {
-        log::warn!("[ReflectionProbes] {label} serves no face it binds; dropped");
+        placement_warn!(
+            log,
+            "[ReflectionProbes] {label} serves no face it binds; dropped"
+        );
         return None;
     }
     Some(probe)

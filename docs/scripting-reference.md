@@ -1813,8 +1813,7 @@ reference. The engine evaluates the expression when that reaction writes, so
 sequential writes in one frame observe the preceding write.
 
 ```typescript
-import { defineStore, runtime } from "postretro";
-import { updateState } from "postretro/ui";
+import { defineStore, runtime, updateState } from "postretro";
 
 const puzzle = defineStore({
   charge: { type: "number", default: 0, range: [0, 3] },
@@ -4491,7 +4490,7 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | `setSentiment(from, to, value)` | `{ primitive: "setSentiment", args: { from, to, value } }` | Sets the live directional `from` → `to` relationship. Negative values degrade it; positive values bond it. |
 | `setGhostAudio({ volume?, highPassHz?, lowPassHz?, drive?, periodMs? })` | `{ primitive: "setGhostAudio", args: { volume?, highPassHz?, lowPassHz?, drive?, periodMs? } }` | Changes the mod-wide Ghost bus mix. Import it from `postretro/audio` (`require("postretro/audio")` in Luau), not from the root module. Names no target: a whole body or a step. Each named field ramps on its own over `periodMs` (default 0); at least one of `volume`, `highPassHz`, `lowPassHz` or `drive` is required. See [ghost-links.md](ghost-links.md). |
 | `adjustSentiment(from, to, delta)` | `{ primitive: "adjustSentiment", args: { from, to, delta } }` | Adds `delta` to the live directional `from` → `to` relationship, starting from the authored baseline when unchanged. Negative deltas degrade it; positive deltas bond it. |
-| `updateState(ref, value)` | `{ primitive: "setState", args: { slot: ref.slot, value } }` | Writes a global slot at the game-logic stage. Per-owner slots reject this legacy path. Literals use the normal readonly-gated coercion and range path. A `RuntimeValue` can read known projectable Number/Boolean slots, including readonly slots; its Number/Boolean output target must be writable. Unknown/nonprojectable inputs, readonly targets, and type-mismatched IR reject before firing. |
+| `updateState(ref, value)` | `{ primitive: "setState", args: { slot: ref.slot, value } }` | Writes a global slot at the game-logic stage. Import it from the root `postretro` module (`require("postretro")` or the bare global in Luau), not from `postretro/ui`. Per-owner slots reject this legacy path. Literals use the normal readonly-gated coercion and range path. A `RuntimeValue` can read known projectable Number/Boolean slots, including readonly slots; its Number/Boolean output target must be writable. Unknown/nonprojectable inputs, readonly targets, and type-mismatched IR reject before firing. |
 | `appendText(ref, text)` | `{ primitive: "appendText", args: { slot: ref.slot, text } }` | Appends `text` to the current string value of a writable String state reference. |
 | `backspaceText(ref)` | `{ primitive: "backspaceText", args: { slot: ref.slot } }` | Removes the last character (one Unicode scalar value — never splits a UTF-8 sequence, but does not segment grapheme clusters). Empty is a silent no-op. |
 | `clearText(ref)` | `{ primitive: "clearText", args: { slot: ref.slot } }` | Empties a writable String state reference. |
@@ -5078,7 +5077,6 @@ lifeStates: {
     alive: {},
     down: {
       movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-      switchWeapon: false,
       use: false,
       touch: false,
       occupancy: false,
@@ -5110,6 +5108,16 @@ Every omitted capability permits its action. Omitted movement values mean
 | `touch` | Allows new Touch entries, pickups and teleporter entry. Refusal keeps existing physical volume membership and emits no artificial Exit. |
 | `occupancy` | Includes the pawn in trigger occupant counts. |
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
+
+In co-op, a client learns its life state from the host, a moment after the
+change. `look`, `fire`, `switchWeapon`, `reload`, the `movement` keys, `touch`
+(teleporter entry) and `use` (holding `assist`) are also applied on the
+player's own machine, so each one that differs between two states can briefly
+misjudge input around a change: a weapon switch pressed just as a player goes
+down plays and then snaps back, and one pressed just after a revive is ignored.
+Only `occupancy` and `damageable` are judged by the host alone. Make a state
+differ in the others only where the difference is the point, such as a downed
+crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the
@@ -5215,7 +5223,7 @@ reactions you author.
 ```typescript
 down: {
   movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-  switchWeapon: false, use: false, touch: false, occupancy: false,
+  use: false, touch: false, occupancy: false,
   assistable: {},                       // 1.5 m reach, 3000 ms hold
 },
 ```
@@ -6250,7 +6258,10 @@ VStack({ scroll: { maxHeight: 320 }, focus: { policy: "linear" } }, levelButtons
 ### `updateState`
 
 `updateState(ref, value)` is a pure SDK helper that emits the existing `setState`
-system reaction body for a **writable** state reference. It is **readonly-gated**
+system reaction body for a **writable** state reference. It writes game state, so
+it lives in the core `postretro` module, not `postretro/ui`: import it from
+`postretro` in TypeScript, and in Luau call `require("postretro").updateState` or
+the bare global `updateState`. It is **readonly-gated**
 at runtime: a write to a readonly slot (e.g. the
 engine-owned `player.health`, `input.mode`) logs a warning and no-ops; an
 engine-owned but writable slot, or any mod-declared writable slot, is a valid
@@ -6261,8 +6272,7 @@ applies. This is the path a `slider`'s nav-capture step takes to publish its new
 value.
 
 ```typescript
-import { defineMod, defineReaction, defineStore } from "postretro";
-import { updateState } from "postretro/ui";
+import { defineMod, defineReaction, defineStore, updateState } from "postretro";
 
 const options = defineStore({
   master: { type: "number", default: 1, range: [0, 1] },

@@ -41,11 +41,18 @@ pub(super) fn capture_section(
     capture_probes(scene, probes, &exclusions, references, control)
 }
 
+/// Progress units capturing `probes` probes advances: one per tile row,
+/// plus one per probe's colour-mip prefilter.
+pub(super) fn capture_units(probes: usize) -> usize {
+    probes * (TILE_INTERIOR as usize + 1)
+}
+
 /// Capture every probe's colour and distance tiles and light share, each
 /// probe's primary rays under its exclusion (one per probe). Work items are
 /// tile rows, so one probe spreads across workers; rows land in item order
 /// and each probe's share sums merge in row order, so the bytes never depend
-/// on the worker count.
+/// on the worker count. Advances [`capture_units`] progress units, all
+/// fresh; the stage publishes the total.
 pub(super) fn capture_probes(
     scene: &CaptureScene<'_>,
     probes: &[PlacedProbe],
@@ -63,7 +70,6 @@ pub(super) fn capture_probes(
     let items: Vec<(usize, u32)> = (0..probes.len())
         .flat_map(|probe| (0..TILE_INTERIOR).map(move |row| (probe, row)))
         .collect();
-    control.publish_total(items.len());
     let rows = items
         .par_iter()
         .map(|&(probe, row)| {
@@ -76,7 +82,7 @@ pub(super) fn capture_probes(
                 row,
                 references,
             );
-            control.advance(1);
+            control.advance_fresh(1);
             captured
         })
         .collect::<anyhow::Result<Vec<RowCapture>>>()?;
@@ -87,7 +93,10 @@ pub(super) fn capture_probes(
         .map(|(rows, probe)| {
             let _permit = control.governor().enter();
             let texels: Vec<&[glam::Vec3]> = rows.iter().map(|r| r.texels.as_slice()).collect();
-            encode_colour_chain(&texels, mip_count, ShareHemisphere::of(&probe.facing))
+            let tile = encode_colour_chain(&texels, mip_count, ShareHemisphere::of(&probe.facing));
+            // The colour-mip prefilter and encode: one unit per probe.
+            control.advance_fresh(1);
+            tile
         })
         .collect();
     let distances: Vec<u8> = rows

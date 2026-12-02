@@ -15,7 +15,10 @@ use postretro_level_format::lightmap_pool::{PackScratch, PoolDemand};
 use postretro_level_format::lightmap_pool_bound::LightmapPoolBoundSection;
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
 
+use rayon::prelude::*;
+
 use crate::cell_residency_bake::camera_cells;
+use crate::governor::Governor;
 
 mod cell_input;
 mod demand;
@@ -42,6 +45,8 @@ pub(super) struct LightmapPoolBoundInputs<'a> {
     pub(super) directory: &'a ClusterDirectorySection,
     /// `None` when no id 51 was emitted: the level cannot stream.
     pub(super) residency: Option<&'a CellResidencySetSection>,
+    /// Bounds the parallel set packing to `-j`.
+    pub(super) governor: &'a Governor,
 }
 
 /// Compute, price and report a level's bound. Runs on every build, cache hits
@@ -55,6 +60,7 @@ pub(super) fn resolve_lightmap_pool_bound(
         cells,
         directory,
         residency,
+        governor,
     } = inputs;
     if lightmap.blocks.is_empty() {
         return Ok(LightmapPoolBound {
@@ -75,6 +81,7 @@ pub(super) fn resolve_lightmap_pool_bound(
                 &CellBlocks::new(lightmap, cells.cells.len())?,
                 &demand,
                 prices,
+                governor,
             )?;
             Some((input.lead(), worst))
         }
@@ -174,30 +181,49 @@ impl WorstDemand {
 
 /// Pack every camera cell's set and keep the worst. `cell_set` is the bound's
 /// one cell input. Neighbouring cells often hold the same set, so each distinct
-/// block set packs once.
+/// block set packs once. Distinct sets pack in parallel on `governor`, each
+/// alone; the worst is then taken in camera-cell order, so the answer never
+/// depends on the worker count.
 fn worst_cell_demand(
     camera_cells: &[u32],
     mut cell_set: impl FnMut(u32, &mut Vec<u32>),
     cell_blocks: &CellBlocks,
     demand: &PoolDemand,
     prices: LayerPrices,
+    governor: &Governor,
 ) -> anyhow::Result<WorstDemand> {
-    let mut packed: HashMap<Box<[u32]>, PoolLayers> = HashMap::new();
+    let mut distinct: HashMap<Box<[u32]>, usize> = HashMap::new();
+    let mut sets: Vec<Box<[u32]>> = Vec::new();
+    let mut set_of_cell = Vec::with_capacity(camera_cells.len());
     let mut set = Vec::new();
     let mut blocks = Vec::with_capacity(demand.block_count());
-    let mut scratch = PackScratch::default();
-    let mut worst = WorstDemand::default();
     for &cell in camera_cells {
         set.clear();
         cell_set(cell, &mut set);
         cell_blocks.collect(&set, &mut blocks)?;
-        let layers = match packed.get(blocks.as_slice()) {
-            Some(&layers) => layers,
+        let index = match distinct.get(blocks.as_slice()) {
+            Some(&index) => index,
             None => {
-                let layers = layers_of(demand, &blocks, &mut scratch)?;
-                packed.insert(blocks.as_slice().into(), layers);
-                layers
+                let key: Box<[u32]> = blocks.as_slice().into();
+                distinct.insert(key.clone(), sets.len());
+                sets.push(key);
+                sets.len() - 1
             }
+        };
+        set_of_cell.push(index);
+    }
+    let packed: Vec<anyhow::Result<PoolLayers>> = sets
+        .par_iter()
+        .map_init(PackScratch::default, |scratch, blocks| {
+            let _permit = governor.enter();
+            layers_of(demand, blocks, scratch)
+        })
+        .collect();
+    let mut worst = WorstDemand::default();
+    for (&cell, &index) in camera_cells.iter().zip(&set_of_cell) {
+        let layers = match &packed[index] {
+            Ok(layers) => *layers,
+            Err(error) => anyhow::bail!("{error:#}"),
         };
         worst.offer(cell, layers, prices);
     }

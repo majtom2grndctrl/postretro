@@ -62,14 +62,36 @@ This discriminant equality is a load-bearing contract across the crate boundary:
 **Snapshot envelope:** server tick metadata plus bitcode length-prefixed record lists. Entity records are per-client replication records: `FullBaseline`, `Delta`, or `Despawn`. `FullBaseline` establishes or refreshes the client's per-entity baseline; `Delta` carries the full component set and applies when its new baseline id is newer than the one the client holds, whatever baseline it names, so deltas the host keeps naming against its last acked baseline while acks are in flight all land; `Despawn` is a tombstone and carries no components. State-slot records follow the same baseline/delta repair model for non-entity replicated state. Empty record lists are valid.
 
 `Despawn.reason == 1` is reserved for presentation-only projectile contact.
-It does not change gameplay authority or damage. A client that already mapped the
-descriptor-backed projectile retires it and materializes that descriptor's impact
-flash at the last applied Transform. Default reason 0 remains ordinary retirement,
-including travel/range expiry, and produces no flash. The server retains a terminal
+It does not change gameplay authority or damage. Default reason 0 remains ordinary
+retirement, including travel/range expiry. The server retains a terminal
 projectile Transform until every intended recipient acknowledges its current
 baseline, then sends the durable tombstone. Attempting one unreliable endpoint
 snapshot is not delivery. Excluded recipients never mapped the visual and do not
 hold this acknowledgment gate open.
+
+**A remote projectile retires where it is drawn (decided, not yet built).** Its
+tombstone confirms the end and is acked on receipt, but no longer retires the
+body; the body draws until it retires:
+
+- **Matched impact cue.** A cue naming the projectile's network id
+  (§Presentation events vs. replicated state) retires the body on the frame it
+  reaches the contact, never drawing past it, and no later than the render tick
+  reaching its first received sample at or after the cue's tick. Flash, burst,
+  impact sound and named events fire there together, one flash per contact. A
+  hidden projectile whose contact is known still emerges and flies to it, unless
+  the contact is a hit on the local pawn.
+- **No matched cue.** After its tombstone the body draws to its newest sample,
+  the retained end pose, and retires there; it never extrapolates past it. A
+  contact tombstone flashes there, and a cue matched later adds burst and sound on
+  arrival. A range or lifetime expiry ends unflashed.
+- **Contact before tombstone.** The body hides but stays mapped until its
+  tombstone, so a resend or repair cannot spawn it again.
+
+Every projectile contact flashes its descriptor's impact light on every seat that
+maps the projectile, whoever fired it. On the host seat, a client's shot stops
+drawing, trail included, on the frame it reaches its contact, while replication
+retains it until every recipient acks. One retired with no contact advances to
+its nominal end before its end pose publishes.
 
 Clients acknowledge replication progress over the reliable Input channel. Acks are monotonic and additive: omitted entities or state slots leave prior server-side ack state intact. Deltas apply only from the newest accepted snapshot. One at the held baseline id is a resend: the host refreshes authority metadata (resolved command tick, ownership, class) every tick without bumping an unchanged baseline, and resends a still pawn to its owner whenever its resolved command tick moved past the last one stamped for that owner, so the client re-reads that metadata, reconciles against the newly acked tick, and neither re-applies nor acks. Without that resend a pawn at rest would carry no new acked tick, and a misprediction made standing still would never be corrected. Other recipients do not reconcile that pawn, so they keep the omission. The resend is metadata-only to the client but carries the full record, as a moving pawn's delta does. One older than the held id breaks the newest-wins invariant (a namespace regression, or a gap past half the id range); the client requests a full baseline refresh rather than skip it, since a skip would leave the host resending forever. A client that receives a delta while holding no baseline does not guess; it requests a full baseline refresh and waits for repair. The faction-sentiment overlay has no refresh request; each of its records is the complete set, so a regressed one is adopted and acked.
 
@@ -214,7 +236,7 @@ Within a type the digest does reach, the recipe is a **denylist**: bind every fi
 
 Two values answering two questions. **Identity** says *which map* — the catalog id, falling back to a normalized content-root-relative path for an uncatalogued level. **The content digest** says *is the content the same*.
 
-The digest's membership rule is one line: **a deterministic input to client prediction belongs in the hash.** That rule is what put mover identity, path, motion, carry policy, and mover collision geometry in it, and what later added the static world collision the client builds its own trimesh from — the same fail-open recurring on a second surface, because movement prediction and client-authoritative hit declaration both run against that trimesh. Environment volumes joined by the same rule (`FINGERPRINT_EPOCH` 3): every record field — source entity, priority, gravity, push, fluid name, brush planes and bounds — in map order, since order breaks overlap ties. A push volume's `force` rides a sibling section the record recipe cannot see, so it is hashed explicitly after the records: only forces other than 1, each keyed by its record index. A map whose every force is 1 hashes as it did before `force` existed, with or without the section, so the epoch stays 3. The digest names three skips: fluid surface faces, which are presentation, the level default gravity, which the tuning payload sends, and the worldspawn `ai_wake_lead`, which only the host's AI tiers read. Fluid declarations stay out of the mod compatibility digest for the same reason. Teleporters joined by the same rule (`FINGERPRINT_EPOCH` 4): each record's source entity, mode, brush leaves, destination pose and, for seamless, landmark pose, in map order. They skip `arrival_sound`, which is presentation, `on_teleport`, which only the host dispatches, and `enabled_on_spawn`, since armed state replicates. Anything a client *simulates against* and the host cannot send is a candidate; presentation is not.
+The digest's membership rule is one line: **a deterministic input to client prediction belongs in the hash.** That rule is what put mover identity, path, motion, carry policy, and mover collision geometry in it, and what later added the static world collision the client builds its own trimesh from — the same fail-open recurring on a second surface, because movement prediction and client-authoritative hit declaration both run against that trimesh. Environment volumes joined by the same rule (`FINGERPRINT_EPOCH` 3): every record field — source entity, priority, gravity, push, fluid name, brush planes and bounds — in map order, since order breaks overlap ties. A push volume's `force` rides a sibling section the record recipe cannot see, so it is hashed explicitly after the records: only forces other than 1, each keyed by its record index. A map whose every force is 1 hashes as it did before `force` existed, with or without the section, so the epoch stays 3. The digest names three skips: fluid surface faces, which are presentation, the level default gravity, which the tuning payload sends, and the worldspawn `ai_wake_lead`, which only the host's AI tiers read. Fluid declarations stay out of the mod compatibility digest for the same reason. Decided, not yet built: worldspawn `corpse_budget` is a fourth skip, since only the host's corpse budget reads it. Teleporters joined by the same rule (`FINGERPRINT_EPOCH` 4): each record's source entity, mode, brush leaves, destination pose and, for seamless, landmark pose, in map order. They skip `arrival_sound`, which is presentation, `on_teleport`, which only the host dispatches, and `enabled_on_spawn`, since armed state replicates. Anything a client *simulates against* and the host cannot send is a candidate; presentation is not.
 
 They stay separate rather than folded together because same-map-different-content is a different diagnosis from wrong-map, and a player can act on the difference. Identity alone cannot discriminate: a catalog id is **mod-scoped**, so two mods may each declare the same id over different files. Admission closes that case, not identity.
 
@@ -224,7 +246,14 @@ The digest is deliberately not a hash of the compiled level bytes. That would tu
 
 Combat feedback is presentation, not gameplay replication. Floating damage-number spawns are disposable events: the host offers each once to the listen host and every participating client, even if local rendering skips intake, including for enemy-on-enemy hits and impacts without a source. Loss or reordering may omit or reorder a number; held/demoted clients receive none, and late joiners get no replay. Personal damage-number display preferences are deferred. Damaged-enemy health and shield bars use bounded, recoverable shared expiring state, as below. XP/reward ownership and player-event audiences retain their existing contracts. Enemy health and state stay host-only; clients display host-sampled bar facts without simulating them, so these cosmetics do not enter a digest or block a join.
 
-**Impact bursts follow the same rule: one per contact on every peer, spawned locally.** The built-in spark burst never crosses the wire. The firing peer's own simulation spawns it: the host's local fire, or the client's predicted hitscan and projectile contact, gated like its `impact` event, so a dry or silent pull shows none and a later rejection does not retract it. Every other client spawns it from the reliable observer impact cue's contacts, using each contact's normal, and the host spawns it for a client's shot at HIT ingestion from the validated contacts. One route per peer is the invariant: splash sends no Presentation-channel burst, since it would double the cue's. An impact that publishes no cue (no `shot_id`, or more contacts than a cue carries) shows no burst to observers.
+**Impact bursts follow the same rule: one per contact on every peer, spawned locally.** The built-in spark burst never crosses the wire. The firing peer's own simulation spawns it: the host's local fire, or the client's predicted hitscan and projectile contact, gated like its `impact` event, so a dry or silent pull shows none and a later rejection does not retract it. Every other client spawns it from the reliable observer impact cue's contacts when that cue presents (below), using each contact's normal, and the host spawns it for a client's shot at HIT ingestion from the validated contacts. One route per peer is the invariant: splash sends no Presentation-channel burst, since it would double the cue's. An impact that publishes no cue (no `shot_id`, or more contacts than a cue carries) shows no burst to observers.
+
+**Observer cues present on the render tick (decided, not yet built).** Each observer weapon cue carries the host tick of its event: the fire for an activate cue, the contact for an impact cue. A client holds the cue until its render tick reaches that tick, so the fire sound, burst, impact sound and named events (`activate`, `impact`, aliases) land with the drawn shot. Held cues present in tick order, then arrival order, so a shot's activate precedes its impact. A cue whose tick has passed, or that arrives before the render clock names a tick, presents on arrival. Each cue resolves its anchor on the frame it presents. Mid-session no cue is dropped unfired: the held store's bound counts unmatched cues, and at it the earliest-tick cue among the held and the arriving one presents. Level unload and demotion drop held cues with their world.
+
+- **Stated identity.** An impact cue names its projectile's network id when the shot was a projectile, and the player pawns its contact or blast damaged. Hitscan and projectile impacts are told apart by these fields, never inferred.
+- **Projectile contact.** A cue matched to a projectile in flight never presents before that projectile's drawn contact (§Snapshot envelope), even past its tick, for every projectile weapon. A cue whose projectile is not mapped when its tick arrives presents then without a flash, since the flash needs the projectile's descriptor; a projectile that first maps after its impact presented is never drawn and never flashes.
+- **Hit on the local pawn.** A cue naming the local pawn, as contact target or among the damaged, presents on its arrival frame, as the damage the host applied reaches the client. Its shot's held cues present first, and an incoming projectile retires that frame, hidden or not. A hit on a teammate stays on the render tick.
+- **The shooter's own shot stays predicted.** The firing client presents its own effects at its predicted contact and never receives its own cues. Render-tick timing applies only to other players' and the host world's actions.
 
 Damaged-enemy overlays use one host-selected roster for the host and every
 participating client. Any qualifying source enrolls a live, unheld replicated
@@ -300,7 +329,7 @@ The roster publishes no lower than admitted. Admission checks the build constant
 The transport crate emits typed snapshots and **never mutates the registry.** All registry-touching replication lives in `postretro-netcode`, which owns the two halves of the data path:
 
 - **Host serialize:** walk the authoritative replicable set, stamp each `EntityId` to its stable `NetworkId`, convert to wire mirrors, and build per-client baseline/delta/despawn records. Borrows the registry **immutably**.
-- **Client apply:** apply `FullBaseline`, `Delta`, and `Despawn` through the mapped `NetworkId→EntityId` state machine. Full baselines materialize or refresh entities; deltas mutate only a mapped, live entity whose held baseline they supersede, and a delta at the held id refreshes only its metadata; despawns remove mapped entities idempotently and drop their mappings.
+- **Client apply:** apply `FullBaseline`, `Delta`, and `Despawn` through the mapped `NetworkId→EntityId` state machine. Full baselines materialize or refresh entities; deltas mutate only a mapped, live entity whose held baseline they supersede, and a delta at the held id refreshes only its metadata; despawns remove mapped entities idempotently and drop their mappings. Decided, not yet built: a remote projectile presentation or host enemy acks its despawn on receipt and leaves the registry at its tombstone or its drawn retirement, whichever is later (§Snapshot envelope, §Time sync).
 
 `NetworkId` is the network-stable identity assigned by the host; the host owns an `EntityId→NetworkId` allocator (monotonic, never recycled, stable for an entity's lifetime) and the client owns the inverse `NetworkId→EntityId` map. Stable ids keep the client's mapping coherent across snapshots. This is the network projection of the entity-model ownership rule (`entity_model.md` §6): game logic owns entities; replication is just another reader (host) and a controlled writer (client).
 
@@ -329,12 +358,13 @@ A teleport-record mismatch — a post-replay generation, accumulated yaw or last
 
 **Joiner gate.** A client predicts nothing for its pawn until that pawn's first record merges. A record that arrives before the host tuning installs cannot merge, and an idle pawn's later records arrive only while its resolved command tick advances, so while tuning gives the pawn a movement component the client requests a full baseline (refresh reason 3, unmerged local pawn): once immediately, then paced by the 200 ms repair resend cadence, because a forced refresh bypasses the join baseline budget. The merged first record snaps the camera to the pawn's eye through a hold, with no cue, view turn or carry change. A command sampled before that merge carries a zero yaw stamp. Once predicting, the client reads each teleporter's installed armed state, seeded from `enabled_on_spawn`, until that teleporter's payload arrives; a mispredict reconciles like any other.
 
-Three distinct metadata validity gates apply:
+These metadata validity gates apply:
 
 - **Movement-authority metadata** (`local_player`, `last_processed_client_tick`): valid only on records carrying `PlayerMovementState`. No other record type may carry these fields.
 - **Active-weapon metadata** (`active_weapon_archetype`): valid only on records carrying `PlayerMovementState`. `None` means no weapon is equipped.
 - **Assist facts** (`has_assist_facts` and the pair table and received required ticks it gates): valid only on a `local_player` record, empty or zero when the pawn is unflagged, and never on a despawn. Each pair radius lies in [0, 16] and each required tick count is at most 3600. The pair table is strictly ascending by network id, so no pawn has two entries; an unsorted or duplicate table fails validation.
 - **Descriptor `entity_class`**: valid on any non-despawn entity record (`FullBaseline` or `Delta`) that carries at least one finite `Transform` payload — it no longer requires `PlayerMovementState`. On despawn records, `entity_class` (and all metadata) remains invalid.
+- **Rays-pass bit** (decided, not yet built): valid on any non-despawn entity record, and true only for a corpse whose state lets shots pass (§Combat authority). It changes only when a body enters or leaves such a state or a reload changes its rule, so an unchanged corpse sends no delta, and a late joiner's baseline carries it.
 
 Despawn records carry tombstone metadata only, never component payloads.
 
@@ -413,6 +443,14 @@ Press **Off** on the Network tab to compare against the unimpaired link mid-sess
 ## Time sync
 
 A client clock-sync exchange (`postretro-net` `timesync` module) keeps the client's estimate of the server tick. The client periodically sends a probe on the reliable Input channel; the server echoes its current tick. The client measures round-trip against **its own** monotonic clock — the server's echoed time is telemetry, never compared cross-clock, because the two origins are unrelated. A pure estimator smooths a server-tick offset, RTT, and a link-jitter estimate behind an injected clock, so tests drive it on the harness's virtual clock. Because probes ride a reliable-ordered channel, a probe stuck behind a lost packet waits for the next poll's resend in one direction only (one tick at Input's resend, longer across an outage), inflating its RTT and biasing its midpoint; so every echo enters a short window of recent RTTs, but only a sample near the window minimum folds into the estimate. At Input's sub-tick resend the gate mostly filters jitter. It filters an outage's lengthened probes only while some pre-outage sample stays in the 16-sample window (about 3 s at the 200 ms probe period); a longer outage can fold lengthened burst probes. The window rolls, so a sustained latency increase is adopted within one window. A fast ramp degrades this: the estimate holds at the old minimum until the ramp flattens and that minimum rolls out, while the measured-lag law below covers remotes. A sample that sets the window minimum more than one gate tolerance below the smoothed RTT reseeds offset and RTT outright and zeroes jitter, so a stalled first probe does not linger behind the slow smoothing. A reseed's offset shift biases the snapshot lags folded before it; a raised lag lifts the peak at once, while a lowered one leaves the old peak to decay at its half-life, holding remotes later than needed meanwhile (accepted). The interpolation buffer reads the offset to find the server's current tick, then renders remote pawns behind it by the larger of two delays. The time-sync delay is half the smoothed RTT (snapshot transit) plus a jitter-sized buffer. The measured delay is a decaying peak of each newly accepted snapshot's arrival lag — how far the estimated server tick has run past the snapshot's tick — plus one snapshot interval. Snapshots ride an unreliable channel and see no resend stalls, so their lag shows the arrival spread the min-RTT gate filters out, and any offset error cancels because the render target reads the same estimate. Only a snapshot accepted after a level unload folds; the pre-unload one would read the load time as lag. On a LAN the delay reduces to the 50 ms floor. The delay moves in whole ticks, so the render target slews toward its new value at 0.75–1.25× real-time playback rather than freezing remotes on a raise or jumping them on a drop. Playback runs on frame wall-clock time, not the estimate's advance, so a forward estimate jump such as a reseed slews too. A target already at or past the newest snapshot may hold rather than keep slewing while the delay rises, so a lasting latency rise starves remotes about as long as the rise. The target never rewinds, and snaps only on the first frame or across a gap of half a second. Registry-blind and scalar-only, like the rest of the net crate. Only its RTT reaches the host-timeline reading for a client's `levelLoad` `wait` tails, which re-anchors on every snapshot's host level tick and does not use the offset estimate (*Presentation state*, below).
+
+**Remote entities live on the render tick (decided, not yet built).** The render target times when remote entities appear and leave, not only how they move:
+
+- **Emergence.** An interpolated remote entity first mapped after its participation epoch's opening window materializes and stays mapped, so records and tombstones apply, but draws nothing until the render tick reaches its first sample's tick. It emerges at its pose sampled at the render tick from what the client received, never a back-filled spawn pose. A projectile thus leaves the delayed shooter's muzzle. Hiding uses the registry's drawn flag (`entity_model.md` §5).
+- **Opening window.** The window lasts until the render tick reaches the tick of the epoch's first accepted snapshot, and covers frames before the render clock names a tick. An entity mapped inside it draws its held baseline pose at once: first join, relevel and re-promotion alike. Time sync survives a level change, so a window keyed to a level's first frame would pop its placements in after the swap.
+- **Scope.** Emergence covers every mid-session spawn: projectiles, enemies, remote pawns. The local pawn, movers and bound presentation entities sit outside it and draw on their mapping frame. Departure at the render tick covers remote projectiles (§Snapshot envelope) and host enemies; pickups and departing pawns still leave on receipt, about one interpolation delay early.
+- **Enemy animation.** A host enemy's animation states queue with their server tick and apply when the render tick reaches that tick, as remote avatars' do (§Host-side remote-pawn presentation), so an attack clip, its fire cue and its projectile share one timeline, and a pain or death clip starts with the pose it describes. An enemy's first state starts its clip on its emergence frame, or on its mapping frame inside the opening window.
+- **Enemy removal.** A host enemy's tombstone is acked on receipt. The enemy stays drawn, presentation only, until the render tick reaches the tombstone's tick, so its death clip plays and a removal effect lands when it visibly dies. Authors decide how and when an enemy dies (`entity_model.md` §7c); the engine only presents the removal when drawn.
 
 ## Host input command queue — gap policy and bounded playout
 
@@ -1048,14 +1086,25 @@ the impact it saw without choosing where the blast lands off that path.
 - **Release.** With the declaration in hand, the blast lands before AI on the first tick
   the march reaches its deciding point.
 - **Observers.** A client splash rocket's display flight steps with the march and
-  vanishes at the deciding point without a contact flash. It never moves backward: a
-  declared point behind it leaves it where it stands, and a refusal ends it where the
-  march stopped. Like every observed projectile, its end pose stays published until
-  peers acknowledge it, about one round trip. The burst shows with the blast.
+  ends at the deciding point. It never moves backward: a declared point behind it
+  leaves it where it stands, and a refusal ends it where the march stopped. Like
+  every observed projectile, its end pose stays published until peers acknowledge
+  it, about one round trip. The burst shows with the blast. Decided, not yet built:
+  the flight flashes its impact light once at the blast, on the host seat and every
+  observing client, as host, enemy and trap splash shots do (§Snapshot envelope).
 
 Entities never cut the host path short, so a direct hit the host's flight passes by
 still detonates. The client selects only which point on the host's path counts. One
 authoritative blast still reaches every peer.
+
+Decided, not yet built: **corpses that pass shots.** The host
+resolves one bit per entity, true only for an NPC corpse whose life state lets shots pass
+(`entity_model.md` §7c, Life states and corpses), and carries it on the entity's
+replicated record. A client's cast passes those bodies, as a host ray does, and declares
+the enemy behind. The host refuses a record naming a body that passes shots when the
+record applies, with no damage or policy. A record naming an enemy behind a body that has
+just begun to stop shots lands, since validation checks no entity occlusion
+(§World-LOS-only validation). Splash needs no bit: the host picks splash receivers.
 
 ### `shot_id`: the security spine
 
@@ -1169,6 +1218,11 @@ predicted poses differ by up to a round trip of travel.
   Queues clear on demotion, level changes, and world-less polling. Explicit projectile
   sprite size/model scale and shot identity survive snapshot seeds, deltas, and late
   joins; local projectile assets keep the established local-resolution policy.
+  Decided, not yet built: every cue also carries its event's host tick, in the
+  snapshot server tick's unit. An impact cue adds its projectile's network id, set
+  only for a projectile shot, and the player pawns it damaged, bounded by the
+  session's seat count and rejected past it. Clients present cues on the render
+  tick (§Presentation events vs. replicated state).
 
 ### Version gates
 
@@ -1305,6 +1359,10 @@ Statuses advance `WIRE_VERSION` to 42, `SNAPSHOT_VERSION` to 26 and the tuning e
 
 Emissive volumes advance `WIRE_VERSION` to 43 and `SNAPSHOT_VERSION` to 27: component payloads gain the emissive presentation record (component kind 31: the written brightness, colour, brightness curve and its host start), and presentation bindings gain the emissive-volume kind 3, bound by emissive record index. Peers at 42 are refused at handshake.
 
+Decided, not yet built: the observer cue's tick, projectile and damaged-pawn fields (§Message family) advance `WIRE_VERSION` once and refuse a peer at the old version at handshake. `SNAPSHOT_VERSION` holds, since cues ride the Input channel and no snapshot record changes.
+
+Decided, not yet built: the entity record's rays-pass bit, appended after its existing metadata, advances `WIRE_VERSION`, and `SNAPSHOT_VERSION` with it, since the change lands on the snapshot record. A peer at the old version is refused at handshake.
+
 ## Current contract
 
 Authoritative client-server co-op provides entity baseline, delta, and despawn replication; state-slot replication; snapshot interpolation; client input streaming; prediction; and reconciliation.
@@ -1337,7 +1395,9 @@ Projectile traps (`entity_model.md` §Components) fire only on the host, and tra
 
 **Presentation state.** A light, fog volume, emissive volume or emitter write replicates as state in two cases: the host makes it under a host-only origin, or it lands on a networked entity's light or emitter, under any origin. Origin is set where each reaction drain is called, by where that drain's input is produced. Trigger residuals, player events, teleport events, AI cue, death, and mover events are host-only. levelLoad, crossings, UI presses, movement and weapon events, and observer cues run on every machine. A `wait` landing keeps the origin of the fire that parked it. A host-only fire records its writes as host-only overrides, and so does a host-only, host-mirrored or `levelLoad` `wait` landing on the host; an own-state landing records only a networked target. A client lands only machine-local steps (`scripting.md` §12, Steps after a `wait`). Classifying by source kind gets this wrong: an AI shot activation runs on every client through its observer cue. A client-local target registers on its first such write and binds to each peer's own copy by stable map identity (authored light index, fog record index, map-entity ordinal). The client checks index, kind and origin within 1 cm, warning once per mismatched binding, and drops a mismatched update; it never writes another entity. Payloads carry the written state, never bridge-sampled values, so they stay constant between writes. Animations rebase from the latest accepted snapshot's host `script_time` plus half measured RTT to the receiving clock, never ticks, so a late joiner sees a finite animation end when the host's does. A client's `levelLoad` `wait` tail instead counts the host's fixed ticks: every snapshot carries the host scheduler's level tick, the ticks it has run since this level installed, stamped after that frame's ticks and landings. The client anchors the newest accepted snapshot's level tick to its own level clock at acceptance and reads the host's tick as that level tick plus local time since, plus half the measured RTT, in ticks. The local term is capped at three snapshot intervals (6 ticks), so when snapshots stop on a live slot — a host stall, lost snapshots — the reading holds instead of running ahead. A host level change or a held slot demotes the client, which clears the anchor: there is no reading until the next snapshot. Each snapshot re-anchors the reading to the host's true count, so no error accumulates. It never reads the time-sync offset, which a host's load or stall biases for seconds. In steady play a client lands a host-timeline beat on the host's landing tick, off by about the error of its half-RTT transit estimate; during a host stall its reading runs at most the cap past the host's stamped tick plus that transit. Script time keeps a stalled frame's unclamped time while the host's tick accumulator clamps it, so only the tick count matches where the host lands its own tail. State received before clock synchronization waits for that clock. Untouched client-local ambient loops retain local phase; this contract synchronizes replicated overrides. Replication never despawns a bound entity: demotion unbinds it and leaves the client's own level content in place. An emissive volume's brightness, animation and colour replicate as a fog volume's do, bound as kind 3 by emissive record index at its brushes' union-AABB centre. A brightness write clears the animation on every peer. A clear followed by an identical install in one drain is a new run on every peer, restarting from its first sample; fog keeps the running start there. A captured record inherits a stored animation start only when the stored record describes the same run as the component, so a run replaced by an uncaptured every-machine install hands out no stale start (fog and emissive alike); an emissive re-install on a finished run's last frame captures a fresh start. Accepted edge: an every-machine curve re-installed host-only on exactly its last frame carries no start, so a client whose own run has not settled settles instead of replaying.
 
-**Join baseline budget.** A 16 KiB per-snapshot budget covers pending first baselines after one exempt first record, which guarantees progress even for an oversized baseline. This is not a total snapshot-byte cap. Despawns, deltas, and forced refreshes never wait on it. A sent baseline stays in flight until acknowledged, so a backlog advances without re-sending the same window. The joiner's own pawn goes first and bound presentation records last.
+**Join baseline budget.** A 16 KiB per-snapshot budget covers pending first baselines after one exempt first record, which guarantees progress even for an oversized baseline. This is not a total snapshot-byte cap. Despawns, deltas, and forced refreshes never wait on it. A sent baseline whose entity has not changed stays in flight until acknowledged and is never resent, so a backlog advances without re-sending the same window. The joiner's own pawn goes first and bound presentation records last.
+
+Decided, not yet built: an in-flight entity whose baseline id moves is resent as a `FullBaseline` carrying its current state in the next snapshot, and not again until its baseline id moves again. Resends skip the budget, as deltas do, and carry the same payload as the delta the entity sends once acked. A full baseline updates a mapped entity in place and spawns an unmapped one, so a resend also heals a lost first record, and a moving new entity never freezes awaiting acknowledgement. Any acknowledged send of the entity ends its flight.
 
 ## Not netcode: the live introspection channel
 

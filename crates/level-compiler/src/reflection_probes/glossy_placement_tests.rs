@@ -144,7 +144,9 @@ fn no_water() -> EnvironmentVolumesSection {
 
 fn bake_under(room: &LitFloorRoom, reflectors: Reflectors) -> ReflectionProbesSection {
     with_inputs(room, &no_water(), |inputs| {
-        bake_or_load_with_reflectors(inputs, reflectors).unwrap()
+        bake_or_load_with_reflectors(inputs, reflectors)
+            .unwrap()
+            .section
     })
     .expect("the glossy floor keeps a probe")
 }
@@ -217,7 +219,9 @@ fn without_the_gate_a_glossy_floor_bakes_id_54_as_a_matte_one_and_binds_no_world
     let bake = |glossy_material: bool| {
         let room = room(&[([-3.0, -3.0, 3.0, 3.0], GLOSSY)], glossy_material, false);
         with_inputs(&room, &water, |inputs| {
-            bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted()).unwrap()
+            bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted())
+                .unwrap()
+                .section
         })
         .expect("the pool keeps its probe")
     };
@@ -229,7 +233,9 @@ fn without_the_gate_a_glossy_floor_bakes_id_54_as_a_matte_one_and_binds_no_world
     // A glossy floor with no water and no gate keeps no probe at all.
     let dry = glossy_floor(false);
     let section = with_inputs(&dry, &no_water(), |inputs| {
-        bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted()).unwrap()
+        bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted())
+            .unwrap()
+            .section
     });
     assert_eq!(section, None);
 }
@@ -379,7 +385,9 @@ fn toggling_the_glossy_gate_misses_the_stage_cache_and_an_unchanged_gate_hits() 
     let bake = |gate: bool| {
         let room = room(&[([-3.0, -3.0, 3.0, 3.0], MATTE)], true, gate);
         with_inputs(&room, &water, |inputs| {
-            bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap()
+            bake_or_load_reflection_probes(inputs, Some(&cache), &control)
+                .unwrap()
+                .section
         })
     };
     let off = bake(false);
@@ -418,6 +426,7 @@ fn a_glossy_world_probe_never_takes_a_water_probe_slot_at_the_cap() {
                     bounds: &bounds,
                     classifier: &classifier,
                     governor: control.governor(),
+                    log: &super::placement_log::PlacementLog::default(),
                 },
                 cap,
             )

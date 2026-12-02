@@ -172,3 +172,61 @@ fn tombstone_for_a_hidden_entity_despawns_it_and_forgets_its_gate() {
     assert!(!registry.exists(hidden));
     assert!(!client.presentation_gate.is_hidden(NetworkId(2)));
 }
+
+// Research O7: the render tick is already past the first sample when the
+// entity maps (a snap, a hitch, a late first sample). With one sample buffered
+// it emerges held there and moves when the next arrives.
+#[test]
+fn late_first_sample_emerges_held_then_moves_on_next_sample() {
+    let (mut registry, mut client) = past_window();
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(3, vec![entity(2, 3.0)]),
+        &mut NoPresentationBindings,
+    );
+    client.sample_into_registry(&mut registry, 40.0, 0.0);
+    assert!(draws(&registry, &client, 2), "emerges on the first frame past it");
+    assert!((x_of(&registry, &client, 2) - 3.0).abs() < 1.0e-5, "held at its one sample");
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(5, vec![entity(2, 5.0)]),
+        &mut NoPresentationBindings,
+    );
+    client.sample_into_registry(&mut registry, 41.0, 0.0);
+    let moved = x_of(&registry, &client, 2);
+    assert!(moved > 3.0 && moved < 5.0, "moves once a second sample arrives: {moved}");
+}
+
+// A remote pawn first mapped mid-session (a second client joining) is gated
+// like any interpolated remote.
+#[test]
+fn remote_pawn_mapped_after_window_is_hidden_until_its_first_sample() {
+    let (mut registry, mut client) = past_window();
+    let mut pawn = EntitySnapshot::unowned(
+        7,
+        vec![
+            ComponentPayload::Transform(WireTransform {
+                position: [3.0, 0.0, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            }),
+            super::super::tests::movement_payload(),
+        ],
+    );
+    pawn.owner_client_id = Some(CLIENT + 1);
+    pawn.last_processed_client_tick = Some(1);
+    pawn.entity_class = Some("pawn:player".to_string());
+    receive(
+        &mut client,
+        &mut registry,
+        &packet(3, vec![pawn]),
+        &mut NoPresentationBindings,
+    );
+    assert!(!draws(&registry, &client, 7));
+    client.sample_into_registry(&mut registry, 29.0, 0.0);
+    assert!(!draws(&registry, &client, 7));
+    client.sample_into_registry(&mut registry, 30.0, 0.0);
+    assert!(draws(&registry, &client, 7));
+}

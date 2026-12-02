@@ -368,19 +368,38 @@ pub struct MarchRelease {
 /// between the cursor and the blast point.
 const FLIGHT_END_EPSILON: f32 = 1.0e-4;
 
+/// Where a marched flight ends at its release, and whether that end is the
+/// blast point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FlightEnd {
+    pub(crate) point: Vec3,
+    /// The flight ends at the blast, so its end pose may flash. One standing
+    /// past the blast, or a refusal's, never flashes there.
+    pub(crate) at_blast: bool,
+}
+
 impl MarchRelease {
     /// Where the observer flight standing at `pose` ends. A blast it has not
     /// passed ends it there; a blast behind it never pulls it back, so it ends
-    /// where it stands; a refusal ends it at the march's last cursor. It never
-    /// ends with a contact flash: the blast's own burst shows the impact
-    /// (brief Decision "Observers never see…").
-    pub(crate) fn flight_end(&self, pose: Option<Vec3>, direction: Vec3) -> Vec3 {
+    /// where it stands; a refusal ends it at the march's last cursor. The
+    /// blast flashes once at its own point, never at an end pose apart from
+    /// it (`networking.md` §Combat authority, Observers).
+    pub(crate) fn flight_end(&self, pose: Option<Vec3>, direction: Vec3) -> FlightEnd {
         match (self.blast, pose) {
-            (None, _) => self.cursor,
+            (None, _) => FlightEnd {
+                point: self.cursor,
+                at_blast: false,
+            },
             (Some(blast), Some(pose)) if (blast - pose).dot(direction) < -FLIGHT_END_EPSILON => {
-                pose
+                FlightEnd {
+                    point: pose,
+                    at_blast: false,
+                }
             }
-            (Some(blast), _) => blast,
+            (Some(blast), _) => FlightEnd {
+                point: blast,
+                at_blast: true,
+            },
         }
     }
 }

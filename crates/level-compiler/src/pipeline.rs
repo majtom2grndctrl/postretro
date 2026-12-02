@@ -91,7 +91,7 @@ pub(crate) fn watertight_open_edge_provenance(
         .is_some();
 
     Some(if name_collides {
-        format!("{} ({})", assembly.provenance, assembly.group_id)
+        format!("{} ({})", assembly.provenance, assembly.address.join("/"))
     } else {
         assembly.provenance.clone()
     })

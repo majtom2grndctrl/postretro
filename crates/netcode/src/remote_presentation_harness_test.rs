@@ -437,3 +437,194 @@ fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
     );
     assert!(peak_snapshot <= ALLOWANCE);
 }
+
+/// One end-of-life run: a host projectile flies into a wall at x = 6 and its
+/// impact cue names it; the host despawns it with the contact reason
+/// `tombstone_after_ticks` after the contact, standing in for its retained end
+/// pose awaiting acknowledgement.
+struct WallRun {
+    /// Per frame: drawn x, `None` while undrawn.
+    drawn: Vec<(u64, Option<f32>)>,
+    flash_frames: Vec<u64>,
+    impact_frames: Vec<u64>,
+    entity_left: bool,
+}
+
+fn wall_run(link: postretro_net::harness::LinkConfig, tombstone_after_ticks: u32) -> WallRun {
+    use postretro_net::wire::{
+        WeaponCue, WeaponCueAnchor, WeaponCueContact, WeaponCueKind, WireShotId,
+    };
+
+    const WALL_X: f32 = 6.0;
+    let mut h = RelayHarness::new(link, link);
+    h.sample_remotes = true;
+    h.join();
+    for _ in 0..60 {
+        h.frame(&idle_command());
+    }
+    if h.host_tick.is_multiple_of(2) {
+        h.frame(&idle_command());
+    }
+    let spawn_tick = h.host_tick;
+    let (entity, network_id) = h.spawn_replicated_host_projectile(Transform::default(), spawn_tick);
+    let contact_tick = spawn_tick + (WALL_X / SPEED_PER_TICK) as u32;
+    let mut drawn = Vec::new();
+    let mut entity_present = true;
+    for _ in 0..120 {
+        let tick = h.host_tick;
+        if entity_present {
+            let x = (SPEED_PER_TICK * tick.wrapping_sub(spawn_tick) as f32).min(WALL_X);
+            h.host_registry
+                .set_component(
+                    entity,
+                    Transform {
+                        position: Vec3::X * x,
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+        }
+        if tick == contact_tick {
+            let cue = WeaponCue {
+                shot_id: WireShotId {
+                    pawn: 1,
+                    start_tick: spawn_tick,
+                    lane: 0,
+                    ordinal: 0,
+                },
+                kind: WeaponCueKind::Impact,
+                sound: Some("impact".into()),
+                additional_sound: None,
+                alias: None,
+                anchor: WeaponCueAnchor::Contacts(vec![WeaponCueContact {
+                    point: [WALL_X, 0.0, 0.0],
+                    normal: [-1.0, 0.0, 0.0],
+                    target: None,
+                }]),
+                tick: super::observer_cue_tick(tick),
+                projectile: Some(network_id),
+                damaged_pawns: Vec::new(),
+            };
+            h.server.send_weapon_cues(CLIENT_ID, vec![cue]);
+        }
+        if entity_present && tick == contact_tick + tombstone_after_ticks {
+            h.server_replication.set_next_despawn_reason(
+                network_id.0,
+                crate::netcode::PROJECTILE_CONTACT_DESPAWN_REASON,
+            );
+            h.host_registry.despawn(entity).unwrap();
+            entity_present = false;
+        }
+        h.frame(&idle_command());
+        give_client_copy_projectile_provenance(&mut h, network_id);
+        drawn.push((h.frame, client_view(&h, network_id).1));
+    }
+    let impact_frames = h
+        .presented_cues
+        .iter()
+        .filter(|(_, cue)| cue.projectile == Some(network_id))
+        .map(|(frame, _)| *frame)
+        .collect();
+    let NetEndpoint::Client { replication, .. } = &h.endpoint else {
+        unreachable!("the relay endpoint is a client");
+    };
+    WallRun {
+        drawn,
+        flash_frames: h.flash_frames.clone(),
+        impact_frames,
+        entity_left: replication.entity_for_network_id(network_id).is_none(),
+    }
+}
+
+/// The relay client carries no projectile descriptor table, so it cannot
+/// materialize the display copy; stamp the provenance that materialization
+/// would, so the contact flash resolves its descriptor class.
+fn give_client_copy_projectile_provenance(h: &mut RelayHarness, network_id: NetworkId) {
+    use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+    let NetEndpoint::Client { replication, .. } = &h.endpoint else {
+        unreachable!("the relay endpoint is a client");
+    };
+    if let Some(id) = replication.entity_for_network_id(network_id)
+        && h.client_registry
+            .get_component::<DescriptorProvenance>(id)
+            .is_err()
+    {
+        h.client_registry
+            .set_component(
+                id,
+                DescriptorProvenance {
+                    canonical_name: "bolt".into(),
+                    owned_components: Default::default(),
+                    map_overrides: Default::default(),
+                    spawn_path: DescriptorSpawnPath::ProjectilePresentation,
+                },
+            )
+            .unwrap();
+    }
+}
+
+fn assert_retires_at_drawn_contact(run: &WallRun) {
+    let emerged = run
+        .drawn
+        .iter()
+        .position(|(_, x)| x.is_some())
+        .expect("the projectile emerged");
+    let retired = emerged
+        + run.drawn[emerged..]
+            .iter()
+            .position(|(_, x)| x.is_none())
+            .expect("the projectile retired");
+    let flight: Vec<f32> = run.drawn[emerged..retired]
+        .iter()
+        .map(|(_, x)| x.unwrap())
+        .collect();
+    assert!(
+        flight.iter().all(|x| *x <= 6.0 + 1.0e-4),
+        "never past the contact plane"
+    );
+    let steps: Vec<f32> = flight.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let mut sorted = steps.clone();
+    sorted.sort_by(f32::total_cmp);
+    let median = sorted[sorted.len() / 2];
+    assert!(
+        steps
+            .iter()
+            .all(|step| *step > 0.0 && *step <= 2.0 * median),
+        "advances every frame, no step past twice the median: {steps:?}"
+    );
+    let retire_frame = run.drawn[retired].0;
+    assert_eq!(
+        run.flash_frames,
+        [retire_frame],
+        "one flash, on the retirement frame"
+    );
+    assert_eq!(
+        run.impact_frames,
+        [retire_frame],
+        "burst, sound and named events with the flash"
+    );
+    assert!(
+        run.drawn[retired..].iter().all(|(_, x)| x.is_none()),
+        "no body after retirement"
+    );
+    assert!(run.entity_left, "the tombstone clears it");
+}
+
+// AC 40–43 at ~90 ms round trip: the tombstone lands after the drawn contact.
+#[test]
+fn projectile_retires_at_drawn_contact_over_a_ninety_ms_link() {
+    assert_retires_at_drawn_contact(&wall_run(fixed_delay_link(0x2300), 8));
+}
+
+// AC 40–42 at zero latency: the tombstone lands before the drawn contact, is
+// acked, and the body still flies to the contact.
+#[test]
+fn projectile_retires_at_drawn_contact_with_tombstone_first_at_zero_latency() {
+    let link = postretro_net::harness::LinkConfig {
+        delay: 0,
+        jitter: 0,
+        loss_probability: 0.0,
+        seed: 0x2310,
+    };
+    assert_retires_at_drawn_contact(&wall_run(link, 1));
+}

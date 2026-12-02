@@ -104,7 +104,7 @@ pub(crate) struct RelayHarness {
     weapon_owners: WeaponOwners,
     replicable: ReplicableSet,
     allocator: NetworkIdAllocator,
-    server_replication: ServerReplication,
+    pub(crate) server_replication: ServerReplication,
     server_state: HostStateReplication,
     pending_hit_declarations: PendingHitDeclarations,
     open_shots: OpenAuthorizedShots,
@@ -172,6 +172,8 @@ pub(crate) struct RelayHarness {
     /// `sample_remotes` is on: held from arrival and released after sampling,
     /// as the engine's `release_observer_weapon_cues` does.
     pub(crate) presented_cues: Vec<(u64, postretro_net::wire::WeaponCue)>,
+    /// Frames on which a remote projectile's contact flash fired, once per flash.
+    pub(crate) flash_frames: Vec<u64>,
 }
 
 impl RelayHarness {
@@ -279,6 +281,7 @@ impl RelayHarness {
             sample_remotes: false,
             render_ticks: Vec::new(),
             presented_cues: Vec::new(),
+            flash_frames: Vec::new(),
         }
     }
 
@@ -318,6 +321,44 @@ impl RelayHarness {
     ) -> (EntityId, super::NetworkId) {
         let entity = self.host_registry.spawn(transform);
         self.replicable.register(entity);
+        let network_id = self.allocator.stamp(entity);
+        (entity, network_id)
+    }
+
+    /// Spawn a host projectile presentation (`projectile:bolt`, shot by pawn 1
+    /// at `start_tick`) and register it for replication, as the host mirrors a
+    /// gameplay projectile. Returns it with its network id.
+    pub(crate) fn spawn_replicated_host_projectile(
+        &mut self,
+        transform: Transform,
+        start_tick: u32,
+    ) -> (EntityId, super::NetworkId) {
+        use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+        let entity = self.host_registry.spawn(transform);
+        self.host_registry
+            .set_component(
+                entity,
+                DescriptorProvenance {
+                    canonical_name: "bolt".into(),
+                    owned_components: Default::default(),
+                    map_overrides: Default::default(),
+                    spawn_path: DescriptorSpawnPath::ProjectilePresentation,
+                },
+            )
+            .unwrap();
+        self.replicable.register_projectile_presentation(
+            entity,
+            postretro_net::wire::WireProjectilePresentation {
+                sprite_size: None,
+                model_scale: 1.0,
+                shot_id: Some(postretro_net::wire::WireShotId {
+                    pawn: 1,
+                    start_tick,
+                    lane: 0,
+                    ordinal: 0,
+                }),
+            },
+        );
         let network_id = self.allocator.stamp(entity);
         (entity, network_id)
     }
@@ -739,8 +780,10 @@ impl RelayHarness {
             presented.render_server_tick,
             &mut released,
         );
-        let _ = replication.take_projectile_flashes();
         let frame = self.frame;
+        let flashes = replication.take_projectile_flashes().len();
+        self.flash_frames
+            .extend(std::iter::repeat_n(frame, flashes));
         self.presented_cues
             .extend(released.into_iter().map(|cue| (frame, cue)));
     }

@@ -3,6 +3,37 @@
 use crate::{App, netcode};
 
 impl App {
+    /// Present this frame's due observer cues: held since arrival until the
+    /// render tick reached their host tick, then materialized here, after
+    /// remote sampling, so each anchor resolves on its presentation frame.
+    /// See: context/lib/networking.md §Presentation events vs. replicated state.
+    pub(crate) fn release_observer_weapon_cues(&mut self) {
+        let render_server_tick = self.remote_player_presentation.render_server_tick;
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let registry = session.scripting.script_ctx.registry.clone();
+        let Some(netcode::NetEndpoint::Client { replication, .. }) =
+            session.net_endpoint.as_mut()
+        else {
+            return;
+        };
+        let mut released = Vec::new();
+        replication.release_observer_weapon_cues(render_server_tick, &mut released);
+        if released.is_empty() {
+            return;
+        }
+        let registry = registry.borrow();
+        self.observer_weapon_cues
+            .extend(released.into_iter().filter_map(|cue| {
+                netcode::weapon_cues::materialize_observer_weapon_cue(
+                    cue,
+                    replication,
+                    &registry,
+                )
+            }));
+    }
+
     /// Burst this frame's received impact cues, once per contact. Only a
     /// connected client receives cues; the host and single player burst from
     /// their own simulation and HIT ingestion, so this route never doubles them.

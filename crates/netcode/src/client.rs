@@ -81,6 +81,7 @@ mod ghost_link_tests;
 mod ghost_links;
 #[cfg(test)]
 mod late_baseline_tests;
+mod held_cues;
 mod late_baselines;
 mod presentation_gate;
 #[cfg(test)]
@@ -533,6 +534,11 @@ pub struct ClientReplication {
     /// undrawn until the render tick reaches their first sample. Re-armed by
     /// both replication resets.
     presentation_gate: PresentationGate,
+    /// Observer weapon cues awaiting their presentation frame.
+    held_cues: held_cues::HeldCues,
+    /// Cues the held store released early at its bound, presented with the
+    /// frame's next release.
+    early_cues: Vec<postretro_net::wire::WeaponCue>,
     /// Authoritative mover samples from host snapshots, keyed by stable PRL
     /// `mover_id`. This is distinct from the live per-tick side-table. Reconcile
     /// replay reads per-tick poses from it through `resolve_replay_tick` and
@@ -890,6 +896,8 @@ impl ClientReplication {
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
         self.presentation_gate.reset();
+        self.held_cues.clear();
+        self.early_cues.clear();
 
         let mut requests = Vec::with_capacity(known.len());
         for (network_id, missing_baseline_ref) in known {
@@ -944,6 +952,42 @@ impl ClientReplication {
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
         self.presentation_gate.reset();
+        self.held_cues.clear();
+        self.early_cues.clear();
+    }
+
+    /// Hold received observer weapon cues until their presentation frame
+    /// ([`Self::release_observer_weapon_cues`]).
+    /// See: context/lib/networking.md §Presentation events vs. replicated state.
+    pub fn hold_observer_weapon_cues(
+        &mut self,
+        cues: impl IntoIterator<Item = postretro_net::wire::WeaponCue>,
+    ) {
+        for cue in cues {
+            self.held_cues.receive(cue, &mut self.early_cues);
+        }
+    }
+
+    /// The cues that present this frame, in tick order then arrival order:
+    /// those the render tick reached, every cue before the clock names a tick,
+    /// and a hit on the local pawn with its shot's held cues. Call after remote
+    /// sampling, so each cue's anchor resolves on the frame it presents.
+    pub fn release_observer_weapon_cues(
+        &mut self,
+        render_server_tick: Option<f64>,
+        presented: &mut Vec<postretro_net::wire::WeaponCue>,
+    ) {
+        presented.append(&mut self.early_cues);
+        self.held_cues
+            .release_due(render_server_tick, self.local_pawn, presented);
+    }
+
+    /// Held-cue occupancy and early releases, for the load measurement.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn held_cue_stats(&self) -> (usize, usize, u64) {
+        let stats = self.held_cues.stats();
+        (self.held_cues.len(), stats.peak, stats.early_releases)
     }
 
     /// Read-only view of the current `NetworkId -> EntityId` map. Test-only; the

@@ -168,6 +168,10 @@ pub(crate) struct RelayHarness {
     /// The render tick each sampling frame presented at, `None` before time
     /// sync names one. One entry per frame while `sample_remotes` is on.
     pub(crate) render_ticks: Vec<Option<f64>>,
+    /// Observer cues the client presented, each with its frame, while
+    /// `sample_remotes` is on: held from arrival and released after sampling,
+    /// as the engine's `release_observer_weapon_cues` does.
+    pub(crate) presented_cues: Vec<(u64, postretro_net::wire::WeaponCue)>,
 }
 
 impl RelayHarness {
@@ -274,6 +278,7 @@ impl RelayHarness {
             frame_dt: Duration::ZERO,
             sample_remotes: false,
             render_ticks: Vec::new(),
+            presented_cues: Vec::new(),
         }
     }
 
@@ -727,6 +732,17 @@ impl RelayHarness {
             self.frame as f64 / 60.0,
         );
         self.render_ticks.push(presented.render_server_tick);
+        replication.hold_observer_weapon_cues(time_sync.drain_weapon_cues());
+        let mut released = Vec::new();
+        replication.release_observer_weapon_cues(
+            &mut self.client_registry,
+            presented.render_server_tick,
+            &mut released,
+        );
+        let _ = replication.take_projectile_flashes();
+        let frame = self.frame;
+        self.presented_cues
+            .extend(released.into_iter().map(|cue| (frame, cue)));
     }
 
     /// The part of a client frame every render frame runs, fixed tick due or

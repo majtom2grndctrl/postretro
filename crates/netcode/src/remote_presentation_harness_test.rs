@@ -16,7 +16,7 @@ use postretro_net::wire::{
 };
 
 use super::endpoint::NetEndpoint;
-use super::predict_reconcile_harness_test_fixtures::idle_command;
+use super::predict_reconcile_harness_test_fixtures::{CLIENT_ID, idle_command};
 use super::predict_reconcile_relay_link_test_fixtures::{LoggedDatagram, fixed_delay_link};
 use super::predict_reconcile_relay_test_fixtures::RelayHarness;
 
@@ -290,4 +290,133 @@ fn hidden_entity_acks_on_apply_frame_and_flight_closes_after_one_round_trip() {
         "first Delta {} frames after the first FullBaseline",
         run.baseline_to_first_delta_frames
     );
+}
+
+/// Projectiles alive at once in the horde run.
+const HORDE: usize = 120;
+/// Frames the horde runs for: each projectile lives 60 frames.
+const HORDE_FRAMES: u64 = 240;
+
+// AC 58 / Task 10 measurement: a horde of projectiles spawned mid-session under
+// the dev lag preset (45 ms + 60 ms jitter + 5% loss each way). Every encoded
+// per-client snapshot stays within the transport's per-tick allowance; the run
+// reports the peak beside it and the held-cue store's peak occupancy and early
+// releases against its bound. Two observer cues per projectile (fire and
+// impact) ride the reliable lane as the host sends them.
+#[test]
+#[ignore = "measurement: run with --ignored --nocapture to report the figures"]
+fn projectile_horde_under_dev_profile_stays_within_transport_allowance() {
+    use super::predict_reconcile_relay_link_test_fixtures::dev_links;
+    use postretro_net::wire::{WeaponCue, WeaponCueAnchor, WeaponCueContact, WeaponCueKind, WireShotId};
+
+    const ALLOWANCE: usize = 60_000;
+    let (to_server, to_client) = dev_links(0x2200);
+    let mut h = RelayHarness::new(to_server, to_client);
+    h.log_datagrams = true;
+    h.sample_remotes = true;
+    h.join();
+    for _ in 0..60 {
+        h.frame(&idle_command());
+    }
+    let log_start = h.down_log.len();
+    let mut live: Vec<(postretro_entities::EntityId, NetworkId, u32, u8)> = Vec::new();
+    let mut ordinal = 0u8;
+    let mut peak_snapshot = 0usize;
+    for frame in 0..HORDE_FRAMES {
+        // Keep HORDE projectiles alive: two spawn each frame, each lives 60.
+        let tick = h.host_tick;
+        if live.len() < HORDE {
+            for _ in 0..2 {
+                let (entity, network_id) = h.spawn_replicated_host_entity(Transform::default());
+                ordinal = ordinal.wrapping_add(1) % 16;
+                live.push((entity, network_id, tick, ordinal));
+                let fire = WeaponCue {
+                    shot_id: WireShotId {
+                        pawn: 1,
+                        start_tick: tick,
+                        lane: 0,
+                        ordinal,
+                    },
+                    kind: WeaponCueKind::Activate,
+                    sound: Some("fire".into()),
+                    additional_sound: None,
+                    alias: None,
+                    anchor: WeaponCueAnchor::Contacts(vec![WeaponCueContact {
+                        point: [0.0; 3],
+                        normal: [0.0; 3],
+                        target: None,
+                    }]),
+                    tick: tick + 2,
+                    projectile: None,
+                    damaged_pawns: Vec::new(),
+                };
+                h.server.send_weapon_cues(CLIENT_ID, vec![fire]);
+            }
+        }
+        // Move every live projectile; retire the oldest after 60 ticks with an
+        // impact cue naming it.
+        let mut retired = Vec::new();
+        for (index, (entity, network_id, born, ordinal)) in live.iter().enumerate() {
+            let age = tick.wrapping_sub(*born) as f32;
+            let lane = (index % 7) as f32;
+            h.host_registry
+                .set_component(
+                    *entity,
+                    Transform {
+                        position: Vec3::new(age * 0.5, lane, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+            if tick.wrapping_sub(*born) >= 60 {
+                retired.push(index);
+                let impact = WeaponCue {
+                    shot_id: WireShotId {
+                        pawn: 1,
+                        start_tick: *born,
+                        lane: 0,
+                        ordinal: *ordinal,
+                    },
+                    kind: WeaponCueKind::Impact,
+                    sound: Some("impact".into()),
+                    additional_sound: None,
+                    alias: None,
+                    anchor: WeaponCueAnchor::Contacts(vec![WeaponCueContact {
+                        point: [age * 0.5, lane, 0.0],
+                        normal: [-1.0, 0.0, 0.0],
+                        target: None,
+                    }]),
+                    tick: tick + 2,
+                    projectile: Some(*network_id),
+                    damaged_pawns: Vec::new(),
+                };
+                h.server.send_weapon_cues(CLIENT_ID, vec![impact]);
+            }
+        }
+        for index in retired.into_iter().rev() {
+            let (entity, ..) = live.remove(index);
+            h.host_registry.despawn(entity).unwrap();
+        }
+        let _ = frame;
+        h.frame(&idle_command());
+    }
+    for _ in 0..60 {
+        h.frame(&idle_command());
+    }
+    for datagram in &h.down_log[log_start..] {
+        for snapshot in snapshots(datagram) {
+            peak_snapshot = peak_snapshot.max(wire::encode(&snapshot).len());
+        }
+    }
+    let NetEndpoint::Client { replication, .. } = &h.endpoint else {
+        unreachable!("the relay endpoint is a client");
+    };
+    let (held_now, held_peak, early_releases) = replication.held_cue_stats();
+    eprintln!(
+        "[horde 45/60/5] {HORDE} live projectiles: peak per-client snapshot {peak_snapshot} B \
+         of {ALLOWANCE} B allowance; held cues peak {held_peak} of 256, early releases \
+         {early_releases}, held at end {held_now}; cues presented {}",
+        h.presented_cues.len()
+    );
+    assert!(peak_snapshot <= ALLOWANCE);
 }

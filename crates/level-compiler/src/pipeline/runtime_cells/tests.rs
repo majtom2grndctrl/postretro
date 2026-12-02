@@ -9,7 +9,7 @@ use postretro_level_format::{SectionId, read_container};
 use postretro_visibility::VisibilityPath;
 
 use super::test_fixtures::{Cells, MapText, Untiered, compile, engine, load, quake_triple, walk};
-use super::{RuntimeCells, classify};
+use super::{RuntimeCells, classify, quake_pitch_m};
 use crate::affinity_grid::{light_portal_reach, portal_adjacency};
 use crate::cell_residency_bake::teleport_routes::{TeleportResidencyInput, build_routes};
 use crate::map_data::MapLight;
@@ -1285,7 +1285,13 @@ fn cell_and_portal_stage_keys_miss_on_regrouped_cells_or_classification_only() {
 
     // Same BSP leaves, cells grouped differently.
     let coarse = merge_one_tier_subtree(&first);
-    let regrouped = RuntimeCells::build(first.full_tree(), &coarse, &first.full_exterior, 0);
+    let regrouped = RuntimeCells::build(
+        first.full_tree(),
+        &coarse,
+        &first.full_exterior,
+        0,
+        quake_pitch_m(),
+    );
     assert!(regrouped.cells.tree.leaves.len() < first.cell_tree().leaves.len());
     let keys = stage_keys(&first, &regrouped.cells, &regrouped.portals);
     assert_ne!(keys.cell_visibility, unchanged.cell_visibility);

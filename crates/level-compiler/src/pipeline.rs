@@ -216,11 +216,16 @@ fn run_after_parsing(
     }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::Partitioning);
-    let runtime_cells::OccluderPartition { result, tier } =
-        runtime_cells::partition_with_occluders(
-            &map_data.brush_volumes,
-            &map_data.kinematic_movers,
-        )?;
+    let cell_pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
+    let runtime_cells::OccluderPartition {
+        result,
+        tier,
+        pitch_m,
+    } = runtime_cells::partition_with_occluders(
+        &map_data.brush_volumes,
+        &map_data.kinematic_movers,
+        cell_pitch_m,
+    )?;
     // The full tree's exterior flood over its own portals. It runs here, not
     // with the runtime cells it also feeds (Visibility), because area-light
     // exposure below drops the faces only exterior leaves hold.
@@ -387,6 +392,7 @@ fn run_after_parsing(
         &tier,
         &full_exterior_leaves,
         full_tree_portal_count,
+        pitch_m,
     );
     let portal_count = runtime.portals.len();
     if portal_count == 0 {

@@ -16,29 +16,32 @@ use crate::partition::occluder_classify::{
 };
 use crate::partition::occluder_cluster::OCCLUDER_COVERAGE_FRACTION;
 use crate::partition::{
-    self, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M,
-    CellSizeCap, CellTree, DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M,
-    FREE_END_PROBE_FRACTIONS, FREE_END_PROBE_OFFSET_M, OccluderTier, PartitionResult,
-    SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, build_bsp_from_brushes, recognize_doors,
-    shadow_prisms,
+    self, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CellSizeCap, CellTree,
+    DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
+    FREE_END_PROBE_OFFSET_M, OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR,
+    ShadowPrism, build_bsp_from_brushes, recognize_doors, shadow_prisms,
 };
 use crate::portals::{self, Portal};
 use crate::visibility;
 
-/// The two-tier partition: the full tree with its faces, and the record of
-/// which of its leaves each occluder-tier leaf holds.
+/// The two-tier partition: the full tree with its faces, the record of
+/// which of its leaves each occluder-tier leaf holds, and the cell-grid pitch
+/// it was capped at.
 pub(crate) struct OccluderPartition {
     pub(crate) result: PartitionResult,
     pub(crate) tier: OccluderTier,
+    pub(crate) pitch_m: f64,
 }
 
 /// Classify every static brush and recognise the doors among `movers`, then
 /// build the two-tier tree on the verdicts, the shadow prisms of the
 /// occluding wall faces, the door splitters and the cell-size cap, and extract
 /// world faces. Classification, prisms and doors are logged at info.
+/// `pitch_m` is the resolved cell-grid pitch (`partition::resolve_cell_pitch`).
 pub(crate) fn partition_with_occluders(
     brushes: &[BrushVolume],
     movers: &[MapKinematicMover],
+    pitch_m: f64,
 ) -> Result<OccluderPartition> {
     let first_pass = FirstPass::build(brushes)?;
     let (classification, doors) = match &first_pass {
@@ -55,7 +58,7 @@ pub(crate) fn partition_with_occluders(
     log_doors(&doors, movers);
     let cap = first_pass
         .as_ref()
-        .map(|first_pass| CellSizeCap::new(first_pass.space(), &classification));
+        .map(|first_pass| CellSizeCap::new(pitch_m, first_pass.space(), &classification));
     let prisms = first_pass
         .as_ref()
         .map(|first_pass| shadow_prisms(brushes, &classification, &first_pass.space()))
@@ -68,7 +71,11 @@ pub(crate) fn partition_with_occluders(
         &doors,
         cap.as_ref(),
     )?;
-    Ok(OccluderPartition { result, tier })
+    Ok(OccluderPartition {
+        result,
+        tier,
+        pitch_m,
+    })
 }
 
 /// Classify every brush against a first pass: the single-tier tree of every
@@ -93,16 +100,34 @@ pub(crate) struct ShippedCells {
 
 #[cfg(test)]
 impl ShippedCells {
+    /// The fixtures are Quake-shaped, so they partition at the Quake pitch.
     pub(crate) fn build(brushes: &[BrushVolume], movers: &[MapKinematicMover]) -> Result<Self> {
-        let partition = partition_with_occluders(brushes, movers)?;
+        Self::build_at(brushes, movers, quake_pitch_m())
+    }
+
+    /// [`Self::build`] at a resolved cell-grid pitch.
+    pub(crate) fn build_at(
+        brushes: &[BrushVolume],
+        movers: &[MapKinematicMover],
+        pitch_m: f64,
+    ) -> Result<Self> {
+        let partition = partition_with_occluders(brushes, movers, pitch_m)?;
         let (runtime, full_exterior) =
-            RuntimeCells::of_partition(&partition.result.tree, &partition.tier);
+            RuntimeCells::of_partition(&partition.result.tree, &partition.tier, partition.pitch_m);
         Ok(Self {
             partition,
             full_exterior,
             runtime,
         })
     }
+}
+
+/// The Quake cell-grid pitch, 1024 units, which the runtime-cells fixtures
+/// are built against.
+#[cfg(test)]
+pub(crate) fn quake_pitch_m() -> f64 {
+    crate::format::quake_map::cell_grid_pitch_m(crate::map_format::MapFormat::IdTech2)
+        .expect("Quake maps resolve a cell-grid pitch")
 }
 
 /// The doors among `movers`, recognised against the first pass as
@@ -225,21 +250,27 @@ impl RuntimeCells {
     /// readers of exact sub-leaf solidity take: [`full_exterior_flood`] then
     /// [`Self::build`], in one call. The pipeline makes the two calls apart.
     #[cfg(test)]
-    pub(crate) fn of_partition(tree: &BspTree, tier: &OccluderTier) -> (Self, HashSet<usize>) {
+    pub(crate) fn of_partition(
+        tree: &BspTree,
+        tier: &OccluderTier,
+        pitch_m: f64,
+    ) -> (Self, HashSet<usize>) {
         let (full_exterior, full_tree_portal_count) = full_exterior_flood(tree);
-        let runtime = Self::build(tree, tier, &full_exterior, full_tree_portal_count);
+        let runtime = Self::build(tree, tier, &full_exterior, full_tree_portal_count, pitch_m);
         (runtime, full_exterior)
     }
 
     /// Group `tree`'s leaves into cells, one per connected interior pocket
     /// of each of `tier`'s leaves, and generate the runtime portals at the
     /// tier's nodes. `exterior_leaves` is the full tree's flood over its own
-    /// portals, `full_tree_portal_count` their number, for the log.
+    /// portals, `full_tree_portal_count` their number and `pitch_m` the
+    /// cell-grid pitch the tier was capped at, for the log.
     pub(crate) fn build(
         tree: &BspTree,
         tier: &OccluderTier,
         exterior_leaves: &HashSet<usize>,
         full_tree_portal_count: usize,
+        pitch_m: f64,
     ) -> Self {
         let pockets = portals::interior_pockets(tree, tier, exterior_leaves);
         let cells = CellTree::build(tree, tier, exterior_leaves, &pockets);
@@ -253,7 +284,7 @@ impl RuntimeCells {
         log::info!(
             "[Compiler] Runtime cells: {} occluder-tier leaves ({} holding several interior \
              pockets); {} cells ({} interior, {} solid, {} exterior); {} runtime portals; full \
-             tree {} leaves, {} portals; cell-size cap {CELL_SIZE_CAP_M} m, least piece \
+             tree {} leaves, {} portals; cell-grid pitch {pitch_m} m, least piece \
              {CAP_MIN_PIECE_FRACTION}, open slice over {CAP_MIN_OPEN_SLICE_FRACTION}",
             tier.leaves.len(),
             cells.split_tier_leaf_count(),
@@ -316,6 +347,9 @@ mod hint_tests;
 
 #[cfg(test)]
 mod cap_tests;
+
+#[cfg(test)]
+mod cell_grid_tests;
 
 #[cfg(test)]
 mod leak_tests;

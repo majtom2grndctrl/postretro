@@ -15,7 +15,8 @@ use super::region_polytope::RegionPolytope;
 use super::types::*;
 use crate::map_data::BrushVolume;
 pub use cell_cap::{
-    CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M, CellSizeCap,
+    CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M, CellSizeCap,
+    resolve_cell_pitch,
 };
 pub use occluder_tier::{OccluderTier, TierLeaf, TierRole, build_bsp_with_occluder_tier};
 use occluder_tier::{TierPlanes, TierRecorder, build_tier_region};

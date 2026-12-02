@@ -1,5 +1,6 @@
-// Host seat watching a connected client's shot: the flight stops drawing on its
-// contact frame and replicates until acknowledged, a shot retired with no
+// Host seat watching a connected client's shot: the flight flies on to a
+// contact its HIT named early, stops drawing there, presents its impact on
+// that frame and replicates until acknowledged, a shot retired with no
 // contact flies to its nominal end, and a client splash flashes once at its
 // blast on the host and on observers.
 // See: context/lib/networking.md §Wire/codec invariants (A remote projectile
@@ -24,6 +25,7 @@ use super::PresentationFlight;
 use super::tests::{FIRING_CLIENT, OBSERVING_CLIENT, descriptor};
 use crate::collision::CollisionWorld;
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::emission::{Emitter, ImpactContact, WeaponEmission};
 use crate::netcode::replication::produce_owned_snapshots;
 use crate::netcode::{ClientReplication, HostCommandQueues, MovementOwners};
 use crate::sim::RemoteProjectilePresentationLaunch;
@@ -33,6 +35,8 @@ use crate::{
 };
 
 const TICK_DT: f32 = 1.0 / 60.0;
+/// One host tick of the straight-line bolt's travel: 4 m/s.
+const STRAIGHT_STEP: f32 = 4.0 * TICK_DT;
 const FIRE_TICK: u32 = 1;
 const EPSILON: f32 = 1.0e-3;
 
@@ -499,11 +503,13 @@ fn near(a: Vec3, b: Vec3) -> bool {
     a.distance(b) <= EPSILON
 }
 
-// AC 56: the host stops drawing a client's shot (body, trail and follow light,
-// read through the presentation surface) on the frame it reaches its contact,
-// flashing there once, while the entity keeps replicating its contact pose
-// until the observer acknowledges it; only then does its contact tombstone
-// publish.
+// AC 56: a client's HIT reaches the host ahead of the shot's flight, which
+// trails the client by the input buffer. The host draws the flight flying on
+// at its speed, never jumping to the contact, and stops drawing it (body,
+// trail and follow light, read through the presentation surface) on the frame
+// it reaches the contact, flashing there once, while the entity keeps
+// replicating its contact pose until the observer acknowledges it; only then
+// does its contact tombstone publish.
 #[test]
 fn host_stops_drawing_a_client_shot_on_its_contact_frame_and_replicates_it_until_acked() {
     let mut rig = HostSeatRig::straight();
@@ -523,15 +529,47 @@ fn host_stops_drawing_a_client_shot_on_its_contact_frame_and_replicates_it_until
         );
     }
 
-    let contact = rig.position() + Vec3::NEG_Z * 0.05;
+    // The HIT reaches the host while its flight trails the contact by about
+    // the input buffer: two and a half ticks of travel.
+    let contact = rig.position() + Vec3::NEG_Z * (2.5 * STRAIGHT_STEP);
     rig.acking = false;
-    rig.presentations.note_contact(rig.shot_id, contact);
+    let presentation = rig
+        .presentations
+        .note_contact(&rig.registry, rig.shot_id, contact, TICK_DT)
+        .expect("the HIT names the flight");
+    assert_eq!(presentation.network_id, NetworkId(rig.network_id));
+    assert_eq!(presentation.arrival_ticks, 2, "two ticks of flight to go");
+    assert!(presentation.presents_on_arrival);
     rig.open_shots.retire(rig.shot_id);
+
+    // It flies on at its speed, drawn and unflashed, never jumping.
+    let mut previous = rig.position();
+    for _ in 0..presentation.arrival_ticks {
+        rig.tick();
+        let position = rig.position();
+        assert!(
+            (previous.z - position.z - STRAIGHT_STEP).abs() <= EPSILON,
+            "one ordinary step: {previous} -> {position}"
+        );
+        assert!(rig.draws(), "drawn short of the contact");
+        assert!(
+            rig.host_flashes().is_empty(),
+            "no flash short of the contact"
+        );
+        assert_eq!(rig.end_reason(), None, "no end short of the contact");
+        previous = position;
+    }
     rig.tick();
 
-    // The contact frame: undrawn on every draw path, flashed once there.
+    // The arrival frame: at the contact within one step, undrawn on every
+    // draw path, flashed once there.
     assert!(rig.registry.exists(rig.visual), "still live and replicated");
     assert!(near(rig.position(), contact), "its end pose is the contact");
+    assert!(
+        previous.distance(contact) <= STRAIGHT_STEP + EPSILON,
+        "the last step is at most one tick of travel"
+    );
+    assert_eq!(rig.end_reason(), Some(PROJECTILE_CONTACT_DESPAWN_REASON));
     let surface = rig.registry.presentation();
     assert!(!surface.draws(rig.visual));
     for kind in [
@@ -579,6 +617,119 @@ fn host_stops_drawing_a_client_shot_on_its_contact_frame_and_replicates_it_until
     assert!(!rig.registry.exists(rig.visual));
     assert_eq!(rig.tombstone, Some(PROJECTILE_CONTACT_DESPAWN_REASON));
     assert_eq!(rig.host_flashes().len(), 1, "no second host flash");
+}
+
+// A HIT reaching the host after its flight flew past the contact (a lost and
+// resent HIT) ends the flight on the intake tick, stepped back to the contact,
+// flashed there once.
+#[test]
+fn late_hit_behind_its_flight_ends_it_at_the_contact_on_the_intake_tick_once() {
+    let mut rig = HostSeatRig::straight();
+    for _ in 0..10 {
+        rig.tick();
+    }
+    let contact = rig.position() + Vec3::Z * (1.5 * STRAIGHT_STEP);
+    let presentation = rig
+        .presentations
+        .note_contact(&rig.registry, rig.shot_id, contact, TICK_DT)
+        .expect("the HIT names the flight");
+    assert_eq!(
+        presentation.arrival_ticks, 0,
+        "it arrives on the intake tick"
+    );
+    rig.open_shots.retire(rig.shot_id);
+    rig.tick();
+
+    assert!(near(rig.position(), contact), "stepped back to the contact");
+    assert!(!rig.draws());
+    assert_eq!(rig.end_reason(), Some(PROJECTILE_CONTACT_DESPAWN_REASON));
+    let flashes = rig.host_flashes();
+    assert_eq!(flashes.len(), 1, "one host flash");
+    assert!(near(flashes[0], contact), "flashed at the contact");
+    for _ in 0..4 {
+        rig.tick();
+    }
+    assert!(
+        !rig.registry.exists(rig.visual),
+        "retired once acknowledged"
+    );
+    assert_eq!(rig.tombstone, Some(PROJECTILE_CONTACT_DESPAWN_REASON));
+    assert_eq!(rig.host_flashes().len(), 1, "no second host flash");
+}
+
+/// A client direct shot's `impact` emission on `contact`, as HIT ingestion
+/// hands it to the frame.
+fn impact_emission(shot_id: ShotId, contact: Vec3) -> WeaponEmission {
+    WeaponEmission {
+        sounds: None,
+        action: None,
+        shot_id: Some(shot_id),
+        address: "impact",
+        emitter: Emitter::Contacts(vec![ImpactContact::new(contact, Vec3::Z, None)]),
+        weapon: None,
+    }
+}
+
+// AC 56: the host's burst, impact sound and named events (its `impact`
+// emission) present with the flash on the frame the flight reaches the
+// contact, never at HIT intake; an impact with no flight to wait on (a
+// hitscan's) passes through on its own frame.
+#[test]
+fn host_holds_a_client_shot_impact_until_its_flight_reaches_the_contact() {
+    let mut rig = HostSeatRig::straight();
+    for _ in 0..10 {
+        rig.tick();
+    }
+    let contact = rig.position() + Vec3::NEG_Z * (2.5 * STRAIGHT_STEP);
+    let presentation = rig
+        .presentations
+        .note_contact(&rig.registry, rig.shot_id, contact, TICK_DT)
+        .expect("the HIT names the flight");
+    assert!(presentation.presents_on_arrival);
+    rig.open_shots.retire(rig.shot_id);
+    let hitscan_shot = ShotId::from_parts(5, 43, postretro_foundation::ActivationLane::Primary, 0);
+    let hitscan = impact_emission(hitscan_shot, Vec3::new(9.0, 0.0, 0.0));
+    let mut impacts = vec![impact_emission(rig.shot_id, contact), hitscan.clone()];
+    let mut bursts = Vec::new();
+
+    for tick in 0..=presentation.arrival_ticks + 1 {
+        rig.tick();
+        rig.presentations
+            .present_impacts_on_arrival(&mut rig.registry, &mut impacts);
+        rig.registry
+            .drain_impact_particle_requests_into(&mut bursts);
+        let flashes = rig.host_flashes();
+        match tick {
+            0 => {
+                assert_eq!(
+                    impacts,
+                    std::slice::from_ref(&hitscan),
+                    "only the hitscan presents"
+                );
+                assert!(bursts.is_empty(), "no burst at intake");
+                assert!(flashes.is_empty());
+            }
+            tick if tick < presentation.arrival_ticks => {
+                assert!(impacts.is_empty(), "held short of the contact");
+                assert!(bursts.is_empty());
+                assert!(flashes.is_empty());
+            }
+            tick if tick == presentation.arrival_ticks => {
+                assert_eq!(impacts, [impact_emission(rig.shot_id, contact)]);
+                let [burst] = bursts.as_slice() else {
+                    panic!("one burst on the arrival frame, got {bursts:?}");
+                };
+                assert!(near(burst.point, contact), "burst at the contact");
+                assert_eq!(flashes.len(), 1, "flashed on the same frame");
+                assert!(!rig.draws());
+            }
+            _ => {
+                assert!(impacts.is_empty(), "released once");
+                assert!(bursts.is_empty(), "burst once");
+            }
+        }
+        impacts.clear();
+    }
 }
 
 /// AC 57: a shot retired with no contact after `retire_after` ticks of flight

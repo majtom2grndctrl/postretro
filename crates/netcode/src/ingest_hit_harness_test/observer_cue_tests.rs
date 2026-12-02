@@ -19,6 +19,7 @@ use postretro_net::wire::{
 
 use super::{CLIENT_ID, HostSimulation, TICK_DT, health, movement};
 use crate::collision::CollisionWorld;
+use crate::emission::WeaponEmission;
 use crate::sim::{EnemyProjectilePresentationSpawn, RemoteProjectilePresentationLaunch};
 use crate::{
     ClientReplication, HostCommandQueues, HostProjectilePresentations, MovementOwners, NetClient,
@@ -229,8 +230,14 @@ impl ClientShotHost {
         }
     }
 
-    /// Ingest `declaration` on the host tick whose counter reads `tick`.
-    fn ingest_at(&mut self, server: &mut NetServer, declaration: HitDeclaration, tick: u32) {
+    /// Ingest `declaration` on the host tick whose counter reads `tick`; the
+    /// `impact` emissions it hands the frame.
+    fn ingest_at(
+        &mut self,
+        server: &mut NetServer,
+        declaration: HitDeclaration,
+        tick: u32,
+    ) -> Vec<WeaponEmission> {
         let mut pending = PendingHitDeclarations::new();
         assert!(pending.push_at(CLIENT_ID, declaration, tick));
         let ready = crate::host_take_ready_hit_declarations(
@@ -241,6 +248,7 @@ impl ClientShotHost {
         );
         assert_eq!(ready.len(), 1);
         let presentations = &mut self.presentations;
+        let mut impacts = Vec::new();
         crate::host_ingest_ready_hit_declarations(
             server,
             &mut self.registry,
@@ -251,12 +259,54 @@ impl ClientShotHost {
             ready,
             tick,
             |_| {},
-            |shot, point| {
-                presentations.note_contact(shot, point);
-                presentations.presentation_for_shot(shot)
-            },
-            |_| {},
+            |registry, shot, point| presentations.note_contact(registry, shot, point, TICK_DT),
+            |impact| impacts.push(impact),
         );
+        impacts
+    }
+
+    /// The rest of the host tick whose counter reads `tick`, as the frame loop
+    /// runs it: flights advance, `impacts` are held or released by their
+    /// flight's arrival, and the snapshot serialized after the tick (stamped
+    /// [`observer_cue_tick`] of it) goes out.
+    fn finish_tick(
+        &mut self,
+        tick: u32,
+        impacts: &mut Vec<WeaponEmission>,
+    ) -> wire::SnapshotMessage {
+        self.presentations.advance(
+            &mut self.registry,
+            &mut self.allocator,
+            &mut self.replicable,
+            &mut self.replication,
+            &self.open,
+            TICK_DT,
+        );
+        self.presentations
+            .present_impacts_on_arrival(&mut self.registry, impacts);
+        self.replication
+            .ingest_tick(crate::replication::produce_owned_snapshots(
+                &self.registry,
+                &self.replicable,
+                &mut self.allocator,
+                &MovementOwners::new(),
+                &HostCommandQueues::new(),
+            ));
+        self.presentations.mark_current_poses_ingested();
+        let sequence = self.replication.begin_batch();
+        self.replication
+            .encode_in_batch(OBSERVER, observer_cue_tick(tick), sequence)
+            .unwrap()
+            .validate()
+            .unwrap()
+    }
+
+    /// Host impact bursts raised since the last call, at their contact points.
+    fn bursts(&mut self) -> Vec<Vec3> {
+        let mut requests = Vec::new();
+        self.registry
+            .drain_impact_particle_requests_into(&mut requests);
+        requests.into_iter().map(|request| request.point).collect()
     }
 }
 
@@ -320,27 +370,69 @@ fn client_hitscan_cue_names_its_late_hit_ingestion_tick_and_damaged_player() {
     assert_eq!(cue.damaged_pawns, [victim_id]);
 }
 
+// O17 / AC 56: a client direct projectile's HIT reaches the host while its
+// flight still trails the contact by the input buffer. The cue names the
+// flight and the tick the flight reaches the contact, on even and odd intake
+// ticks: snapshots stamped before it carry poses short of the contact, the
+// first stamped at or after it carries the contact pose, and the host's burst
+// and `impact` emission (impact sound, named events) present on that tick,
+// never at intake.
 #[test]
-fn client_projectile_cue_names_its_flight_and_contact_tick_on_even_and_odd_ticks() {
-    for contact_tick in [30, 31] {
+fn client_projectile_cue_names_its_flight_and_arrival_tick_on_even_and_odd_ticks() {
+    for intake_tick in [30, 31] {
         let (mut server, mut observer) = observed_server();
         let mut host = ClientShotHost::new(24, true, None);
         let flight = host.spawn_flight(24);
-        let declaration =
-            host.declaration(Vec3::new(4.0, 0.0, 0.0), crate::PRESENTATION_CONTACT_TARGET);
+        // The flight stands at the origin and flies 1 m a tick along +X: it
+        // reaches x = 3.5 on the fourth advance, three ticks after intake.
+        let contact = Vec3::new(3.5, 0.0, 0.0);
+        let arrival_tick = intake_tick + 3;
+        let declaration = host.declaration(contact, crate::PRESENTATION_CONTACT_TARGET);
 
-        host.ingest_at(&mut server, declaration, contact_tick);
+        let mut impacts = host.ingest_at(&mut server, declaration, intake_tick);
 
         let [cue] = received_cues(&mut server, &mut observer)
             .try_into()
             .unwrap();
         assert_eq!(cue.kind, WeaponCueKind::Impact);
-        assert_eq!(cue.tick, observer_cue_tick(contact_tick));
+        assert_eq!(
+            cue.tick,
+            observer_cue_tick(arrival_tick),
+            "the arrival tick"
+        );
         assert_eq!(cue.projectile, Some(flight));
         assert!(
             cue.damaged_pawns.is_empty(),
             "a wall contact damages no pawn"
         );
+        assert_eq!(impacts.len(), 1, "the HIT's one impact");
+        assert!(host.bursts().is_empty(), "no host burst at intake");
+
+        let mut observer_registry = EntityRegistry::new();
+        let mut observer_replication = ClientReplication::new();
+        for tick in intake_tick..=arrival_tick {
+            let snapshot = host.finish_tick(tick, &mut impacts);
+            observer_replication.apply_snapshot(&mut observer_registry, &snapshot);
+            let entity = observer_replication.entity_for_network_id(flight).unwrap();
+            let pose = observer_registry
+                .get_component::<Transform>(entity)
+                .unwrap()
+                .position;
+            let bursts = host.bursts();
+            if tick < arrival_tick {
+                assert!(snapshot.server_tick < cue.tick, "tick {tick}");
+                assert!(pose.x < contact.x - 0.25, "short of the contact: {pose}");
+                assert!(impacts.is_empty(), "the impact waits for the arrival");
+                assert!(bursts.is_empty(), "the burst waits for the arrival");
+            } else {
+                assert_eq!(snapshot.server_tick, cue.tick, "the first at or after it");
+                assert!(pose.distance(contact) < 1.0e-3, "the contact pose: {pose}");
+                assert_eq!(impacts.len(), 1, "the impact presents on the arrival");
+                assert_eq!(impacts[0].shot_id, Some(host.shot_id));
+                assert_eq!(bursts.len(), 1, "one host burst on the arrival");
+                assert!(bursts[0].distance(contact) < 1.0e-3);
+            }
+        }
     }
 }
 

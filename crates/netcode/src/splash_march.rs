@@ -446,8 +446,8 @@ pub fn host_step_splash_marches(
             released.shot_id,
             true,
             released.result,
-            crate::observer_cue_tick(released.deciding_tick),
-            &mut |_, _| projectile,
+            released.deciding_tick,
+            &mut |_, _, _| projectile.map(crate::ProjectileContactPresentation::at_contact),
             &mut on_remote_impact,
         );
     }

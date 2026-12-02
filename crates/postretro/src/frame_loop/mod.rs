@@ -1065,9 +1065,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         std::mem::take(&mut ready_hit_declarations),
                         *tick,
                         |registry| on_impact(registry),
-                        |shot_id, point| {
-                            projectile_presentations.note_contact(shot_id, point);
-                            projectile_presentations.presentation_for_shot(shot_id)
+                        |registry, shot_id, point| {
+                            projectile_presentations.note_contact(registry, shot_id, point, tick_dt)
                         },
                         |impact| remote_impacts.push(impact),
                     );
@@ -1219,7 +1218,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     .light_bridge
                     .absorb_dynamic_lights(&script_ctx.registry.borrow());
             }
-            app.host_advance_projectile_presentations(&script_ctx.registry, tick_dt);
+            app.host_advance_projectile_presentations(
+                &script_ctx.registry,
+                tick_dt,
+                &mut remote_impacts,
+            );
             app.publish_observer_weapon_cues(&tick_events);
             pending_movement_events.extend(tick_events.movement);
             pending_movement_edges.extend(tick_events.movement_edges.into_iter().map(|edge| {

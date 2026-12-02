@@ -1873,7 +1873,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
         &mut h.pending_hits,
         h.tick,
         |registry| policy.evaluate_pending_in_registry(registry),
-        |_, _| None,
+        |_, _, _| None,
         |emission| emissions.push(emission),
     );
     assert!(accepted);

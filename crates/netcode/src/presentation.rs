@@ -830,7 +830,7 @@ mod tests {
                         .current,
                 ));
             },
-            |_, point| {
+            |_, _, point| {
                 projectile_contact = Some(point);
                 None
             },

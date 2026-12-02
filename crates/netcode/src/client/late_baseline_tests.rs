@@ -786,3 +786,6 @@ mod presentation_gate;
 
 #[path = "projectile_retirement_tests.rs"]
 mod projectile_retirement;
+
+#[path = "enemy_presentation_tests.rs"]
+mod enemy_presentation;

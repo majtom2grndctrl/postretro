@@ -75,6 +75,7 @@ mod assist_retention;
 #[cfg(test)]
 mod assist_retention_tests;
 mod bindings;
+mod enemy_presentation;
 #[cfg(test)]
 mod ghost_link_tests;
 mod ghost_links;
@@ -542,6 +543,8 @@ pub struct ClientReplication {
     /// Remote projectile end-of-flight state: matched contacts, deferred
     /// tombstones, retired bodies and impacts presented before their projectile.
     retirement: projectile_retirement::ProjectileRetirement,
+    /// Host AI enemies' queued animation states and deferred removals.
+    enemy_presentation: enemy_presentation::EnemyPresentation,
     /// Authoritative mover samples from host snapshots, keyed by stable PRL
     /// `mover_id`. This is distinct from the live per-tick side-table. Reconcile
     /// replay reads per-tick poses from it through `resolve_replay_tick` and
@@ -900,6 +903,7 @@ impl ClientReplication {
         self.held_cues.clear();
         self.early_cues.clear();
         self.retirement.clear();
+        self.enemy_presentation.clear();
 
         let mut requests = Vec::with_capacity(known.len());
         for (network_id, missing_baseline_ref) in known {
@@ -957,6 +961,7 @@ impl ClientReplication {
         self.held_cues.clear();
         self.early_cues.clear();
         self.retirement.clear();
+        self.enemy_presentation.clear();
     }
 
     /// Hold received observer weapon cues until their presentation frame
@@ -1459,7 +1464,12 @@ impl ClientReplication {
                     reason,
                     ..
                 } => {
-                    self.apply_despawn(registry, NetworkId(*network_id), *reason);
+                    self.apply_despawn(
+                        registry,
+                        NetworkId(*network_id),
+                        *reason,
+                        snapshot.server_tick,
+                    );
                     // A despawn always acks its tombstone after retiring the network
                     // identity. The mapped registry entity may have been despawned
                     // (replication-created copy) or preserved and unbound (authored
@@ -2059,7 +2069,18 @@ impl ClientReplication {
     /// Retire a mapped network identity and drop its mapping + baseline. Despawn its
     /// replication-created entity, or only unbind an authored presentation entity.
     /// Idempotent: an unknown or already-retired `NetworkId` is a no-op.
-    fn apply_despawn(&mut self, registry: &mut EntityRegistry, network_id: NetworkId, reason: u8) {
+    fn apply_despawn(
+        &mut self,
+        registry: &mut EntityRegistry,
+        network_id: NetworkId,
+        reason: u8,
+        server_tick: u32,
+    ) {
+        // A host enemy stays drawn until the render tick reaches its tombstone,
+        // so its death clip plays and its removal lands when it visibly dies.
+        if self.tombstone_enemy(registry, network_id, server_tick) {
+            return;
+        }
         // A projectile presentation's tombstone confirms its end: the body keeps
         // flying to its drawn end and leaves the registry there.
         if self.tombstone_projectile(network_id, reason) {
@@ -2090,6 +2111,7 @@ impl ClientReplication {
         let entity_id = self.remove_mapping(network_id);
         self.presentation_gate.forget(network_id);
         self.forget_flight(network_id);
+        self.forget_enemy(network_id);
         self.baselines.remove(&network_id);
         self.interp.forget(network_id);
         self.remote_enemy_walk_playback.remove(&network_id);
@@ -2366,16 +2388,21 @@ impl ClientReplication {
                     // A remote avatar's state describes the body at `server_tick`,
                     // which the interpolation delay has yet to present; it waits
                     // for the presented pose (`sample_into_registry`).
-                    let remote_player = (!is_local)
+                    let queued_as_avatar = match (!is_local)
                         .then(|| self.remote_player_locomotion.get_mut(&network_id))
-                        .flatten();
-                    let switched = match remote_player {
+                        .flatten()
+                    {
                         Some(locomotion) => {
                             locomotion.queue_correction(server_tick, &wire.current_state);
                             true
                         }
-                        None => apply_mesh_animation_state(registry, id, &wire.current_state, true),
+                        None => false,
                     };
+                    // A host enemy's state waits for the render tick, as a
+                    // remote avatar's does; any other mesh applies now.
+                    let switched = queued_as_avatar
+                        || self.queue_enemy_state(network_id, server_tick, &wire.current_state)
+                        || apply_mesh_animation_state(registry, id, &wire.current_state, true);
                     if !switched {
                         log::trace!(
                             "[Net] deferred mesh animation state `{}` for {network_id:?}",
@@ -2588,6 +2615,7 @@ impl ClientReplication {
         self.presented_state_ticks.clear();
         self.presentation_gate
             .observe_render_tick(render_server_tick);
+        self.remove_due_enemies(registry, render_server_tick);
         // Collect (network_id, entity_id) first to avoid borrowing `self.map` while
         // writing back through the registry.
         let mapped: Vec<(NetworkId, EntityId)> = self.map.iter().map(|(&n, &e)| (n, e)).collect();
@@ -2638,6 +2666,7 @@ impl ClientReplication {
                 continue;
             };
             let _ = registry.set_presentation_transform(entity_id, transform);
+            self.apply_due_enemy_state(registry, network_id, entity_id, Some(render_server_tick));
             self.present_remote_player_capsule(
                 registry,
                 network_id,

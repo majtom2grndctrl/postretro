@@ -1615,6 +1615,7 @@ pub fn client_sample_interpolation(
     // while deriving walk playback from that held (zero-speed) presentation.
     let Some(estimated_tick) = time_sync.estimated_server_tick() else {
         replication.apply_held_remote_enemy_walk_playback_rates(registry, frame_anim_time);
+        replication.apply_all_enemy_states(registry);
         replication.apply_held_remote_player_presentation(registry, frame_anim_time);
         return replication.presented_player_inputs().clone();
     };

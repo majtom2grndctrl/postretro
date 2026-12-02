@@ -115,6 +115,11 @@ impl PresentationGate {
         self.hidden.contains_key(&network_id)
     }
 
+    /// A gated entity's first sample tick: when it emerges.
+    pub(crate) fn hidden_until(&self, network_id: NetworkId) -> Option<u32> {
+        self.hidden.get(&network_id).copied()
+    }
+
     /// The identity cleared: forget its gate.
     pub(crate) fn forget(&mut self, network_id: NetworkId) {
         self.hidden.remove(&network_id);

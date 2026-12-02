@@ -14,7 +14,7 @@ use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::{ProjectileBodyVisual, ProjectileDescriptor, ProjectileImpactLight};
 use postretro_net::replication::ServerReplication;
-use postretro_net::wire::WireProjectilePresentation;
+use postretro_net::wire::{NetworkId, WireProjectilePresentation};
 
 use crate::sim::{
     EnemyProjectilePresentationSpawn, RemoteProjectilePresentationLaunch,
@@ -33,6 +33,9 @@ enum PresentationFlight {
     /// The listen host already owns the gameplay projectile. Its hidden replica
     /// copies that source exactly so remote peers see the host's real trajectory.
     FollowGameplay {
+        network_id: NetworkId,
+        /// The source's normalized shot id, when it carries one.
+        shot_id: Option<ShotId>,
         source: EntityId,
         pose_dirty: bool,
         contact_point: Option<Vec3>,
@@ -44,6 +47,7 @@ enum PresentationFlight {
     /// pawn aim, until the path ends or its shot retires. A `marched` flight,
     /// a client splash shot's, stands at its host march's cursor instead.
     StraightLine {
+        network_id: NetworkId,
         shot_id: ShotId,
         direction: Vec3,
         speed: f32,
@@ -63,6 +67,24 @@ enum PresentationFlight {
     },
 }
 
+impl PresentationFlight {
+    /// The shot this flight presents and its replicated id, when it has a shot.
+    fn shot(&self) -> Option<(ShotId, NetworkId)> {
+        match self {
+            Self::FollowGameplay {
+                network_id,
+                shot_id,
+                ..
+            } => shot_id.map(|shot_id| (shot_id, *network_id)),
+            Self::StraightLine {
+                network_id,
+                shot_id,
+                ..
+            } => Some((*shot_id, *network_id)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct EndpointPublication {
     reason: u8,
@@ -77,6 +99,11 @@ struct EndpointPublication {
 #[derive(Debug, Default)]
 pub struct HostProjectilePresentations {
     flights: HashMap<EntityId, PresentationFlight>,
+    /// Shots whose flight retired, so an impact cue published after the
+    /// retirement still names its projectile: kept through the tick it retired
+    /// on, and while its shot's authorization or march stays open, so a late
+    /// HIT or a march released after its flight ended still finds it.
+    retired_shots: Vec<(ShotId, NetworkId)>,
 }
 
 /// Host-local source facts for one gameplay projectile mirror. The source's class
@@ -94,6 +121,19 @@ impl HostProjectilePresentations {
         for (id, _) in self.flights.drain() {
             let _ = registry.despawn(id);
         }
+        self.retired_shots.clear();
+    }
+
+    /// The network id of the projectile presentation flying `shot_id`, the
+    /// shot's whole normalized id, also once that flight retired (see
+    /// `retired_shots`). `None` for a shot with no presentation: hitscan, or a
+    /// mirror never made because no client was registered.
+    pub fn presentation_for_shot(&self, shot_id: ShotId) -> Option<NetworkId> {
+        self.flights
+            .values()
+            .filter_map(PresentationFlight::shot)
+            .chain(self.retired_shots.iter().copied())
+            .find_map(|(shot, network_id)| (shot == shot_id).then_some(network_id))
     }
 
     /// Retain a validated contact endpoint on the matching remote-fire visual.
@@ -194,12 +234,13 @@ impl HostProjectilePresentations {
         ) else {
             return;
         };
-        let network_id = allocator.stamp(id).0;
+        let network_id = allocator.stamp(id);
         replicable.register_projectile_presentation(id, facts);
-        replication.exclude_entity_for_client(launch.owner_client_id, network_id);
+        replication.exclude_entity_for_client(launch.owner_client_id, network_id.0);
         self.flights.insert(
             id,
             PresentationFlight::StraightLine {
+                network_id,
                 shot_id: launch.shot_id,
                 direction: launch.direction,
                 speed: launch.projectile.speed,
@@ -302,11 +343,13 @@ impl HostProjectilePresentations {
         ) else {
             return;
         };
-        allocator.stamp(id);
+        let network_id = allocator.stamp(id);
         replicable.register_projectile_presentation(id, facts);
         self.flights.insert(
             id,
             PresentationFlight::FollowGameplay {
+                network_id,
+                shot_id: projectile.source_shot,
                 source: source.projectile_id,
                 pose_dirty: true,
                 contact_point: None,
@@ -371,6 +414,9 @@ impl HostProjectilePresentations {
     ) {
         let mut despawn = Vec::new();
         let mut host_flashes = Vec::new();
+        self.retired_shots.retain(|(shot, _)| {
+            open_shots.get(*shot).is_some() || open_shots.march(*shot).is_some()
+        });
 
         for (&id, flight) in &mut self.flights {
             let Some(network_id) = allocator.network_id_for_entity(id).map(|id| id.0) else {
@@ -417,6 +463,7 @@ impl HostProjectilePresentations {
                         .and_then(|endpoint| endpoint_ready(replication, network_id, endpoint))
                 }
                 PresentationFlight::StraightLine {
+                    network_id: _,
                     shot_id,
                     direction,
                     speed,
@@ -545,7 +592,9 @@ impl HostProjectilePresentations {
             weapon::spawn_projectile_impact_light(registry, point, &config);
         }
         for (id, despawn_reason) in despawn {
-            self.flights.remove(&id);
+            if let Some(shot) = self.flights.remove(&id).and_then(|flight| flight.shot()) {
+                self.retired_shots.push(shot);
+            }
             if despawn_reason != 0
                 && let Some(network_id) = allocator.network_id_for_entity(id)
             {

@@ -229,7 +229,7 @@ pub use host::{
     DemoMoverState, SERVER_TICK_MICROS, complete_host_fixed_tick, end_host_session,
     host_drive_demo_mover, host_handle_accept, host_handle_accept_descriptor_at_placement,
     host_handle_lifecycle, host_handle_transport_disconnect, host_register_own_pawn,
-    host_replicate, host_unregister_own_pawn,
+    host_replicate, host_unregister_own_pawn, observer_cue_tick,
 };
 #[cfg(test)]
 pub(crate) use host_input::host_handle_client_message_inner;
@@ -1942,6 +1942,9 @@ struct HitDeclarationResult {
     /// A splash declaration bound to its shot's march: the verdict and the
     /// blast wait for the march's release (`splash_march`).
     deferred: bool,
+    /// Player pawns the health chokepoint took this shot's contacts or blast
+    /// as damage on, in dispatch order; its observer impact cue names them.
+    damaged_pawns: Vec<EntityId>,
 }
 
 /// How far short of a declared world contact the line-of-sight probe stops, so
@@ -1996,7 +1999,7 @@ pub fn host_flush_pending_hit_declarations(
     pending_hit_declarations: &mut PendingHitDeclarations,
     current_tick: u32,
     mut on_impact: impl FnMut(&mut EntityRegistry),
-    mut on_projectile_contact: impl FnMut(ShotId, Vec3),
+    mut on_projectile_contact: impl FnMut(ShotId, Vec3) -> Option<NetworkId>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let ready = host_take_ready_hit_declarations(
@@ -2013,6 +2016,7 @@ pub fn host_flush_pending_hit_declarations(
         owners,
         open_shots,
         ready,
+        current_tick,
         &mut on_impact,
         &mut on_projectile_contact,
         &mut on_remote_impact,
@@ -2021,6 +2025,9 @@ pub fn host_flush_pending_hit_declarations(
 
 /// Send one settled declaration's verdict and present its contacts: the
 /// host's own bursts, the observer impact cue, and the `impact` emission.
+/// `cue_tick` stamps the cue ([`observer_cue_tick`] of its contact's tick).
+/// `on_projectile_contact` hears a projectile's contact and names the shot's
+/// projectile presentation, which the cue then carries; a hitscan names none.
 #[allow(clippy::too_many_arguments)]
 fn finish_hit_declaration(
     server: &mut NetServer,
@@ -2030,7 +2037,8 @@ fn finish_hit_declaration(
     shot_id: ShotId,
     fire_authorized: bool,
     result: HitDeclarationResult,
-    on_projectile_contact: &mut impl FnMut(ShotId, Vec3),
+    cue_tick: u32,
+    on_projectile_contact: &mut impl FnMut(ShotId, Vec3) -> Option<NetworkId>,
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let hit_accepted = result.hit_accepted;
@@ -2041,9 +2049,9 @@ fn finish_hit_declaration(
         fire_authorized || result.fire_accepted,
         result.hit_accepted,
     );
-    if let Some(point) = result.projectile_contact {
-        on_projectile_contact(shot_id, point);
-    }
+    let projectile = result
+        .projectile_contact
+        .and_then(|point| on_projectile_contact(shot_id, point));
     // A remote shot's validated contacts are its one `impact`, as a local shot's are.
     // The host's own screen bursts once per contact here, splash included; every
     // other peer bursts from the cue below.
@@ -2062,6 +2070,9 @@ fn finish_hit_declaration(
             None,
             &emitter,
             allocator,
+            cue_tick,
+            projectile,
+            weapon_cues::damaged_pawn_ids(result.damaged_pawns, allocator),
         ) {
             weapon_cues::send_observer_weapon_cue_to_server(server, Some(client_id), cue);
         }
@@ -2096,10 +2107,14 @@ pub fn host_ingest_ready_hit_declarations(
     owners: &MovementOwners,
     open_shots: &mut OpenAuthorizedShots,
     ready: Vec<PendingHitDeclaration>,
+    current_tick: u32,
     mut on_impact: impl FnMut(&mut EntityRegistry),
-    mut on_projectile_contact: impl FnMut(ShotId, Vec3),
+    mut on_projectile_contact: impl FnMut(ShotId, Vec3) -> Option<NetworkId>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
+    // A HIT's contact is known to the host on the tick it is ingested, late or
+    // not: its cue names that tick (a late client hitscan presents late).
+    let cue_tick = observer_cue_tick(current_tick);
     let mut accepted_any_hit = false;
     for pending in ready {
         let shot_id = crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id);
@@ -2139,6 +2154,7 @@ pub fn host_ingest_ready_hit_declarations(
             crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id),
             pending.fire_authorized,
             result,
+            cue_tick,
             &mut on_projectile_contact,
             &mut on_remote_impact,
         );
@@ -2191,6 +2207,7 @@ fn ingest_hit_declaration(
             contacts: Vec::new(),
             weapon,
             deferred: false,
+            damaged_pawns: Vec::new(),
         };
     }
 
@@ -2209,6 +2226,7 @@ fn ingest_hit_declaration(
             contacts: Vec::new(),
             weapon,
             deferred: bound,
+            damaged_pawns: Vec::new(),
         };
     }
 
@@ -2235,6 +2253,7 @@ fn ingest_hit_declaration(
     }
 
     let mut hit_accepted = false;
+    let mut damaged_pawns = Vec::new();
     for record in declaration.records.iter().take(pellet_count) {
         let accepted = apply_valid_hit_record(
             context.registry,
@@ -2242,6 +2261,7 @@ fn ingest_hit_declaration(
             context.allocator,
             &open.shot,
             record,
+            &mut damaged_pawns,
         );
         if accepted {
             // One remote pellet is one impact fire. Its policy effects must
@@ -2284,6 +2304,7 @@ fn ingest_hit_declaration(
         contacts,
         weapon,
         deferred: false,
+        damaged_pawns,
     }
 }
 
@@ -2355,6 +2376,8 @@ pub(crate) fn ingest_hit_declaration_for_test(
     (true, false)
 }
 
+/// Validate and apply one declared record. A record the health chokepoint took
+/// as damage on a player pawn adds that pawn to `damaged_pawns`.
 #[allow(clippy::too_many_arguments)]
 fn apply_valid_hit_record(
     registry: &mut EntityRegistry,
@@ -2362,6 +2385,7 @@ fn apply_valid_hit_record(
     allocator: &NetworkIdAllocator,
     shot: &AuthorizedShot,
     record: &wire::HitRecord,
+    damaged_pawns: &mut Vec<EntityId>,
 ) -> bool {
     let Some(target) = allocator.entity_for_network_id(NetworkId(record.target)) else {
         return false;
@@ -2435,7 +2459,7 @@ fn apply_valid_hit_record(
             damage_type: shot.damage_type,
         }),
     };
-    crate::sim::apply_authorized_shot_impact_damage(
+    if crate::sim::apply_authorized_shot_impact_damage(
         registry,
         shot.weapon,
         Some(shot.pawn),
@@ -2443,7 +2467,10 @@ fn apply_valid_hit_record(
         &impact,
         shot.credit_source.clone(),
         shot.damage,
-    );
+    ) && crate::sim::player_life::is_player_pawn(registry, target)
+    {
+        damaged_pawns.push(target);
+    }
     true
 }
 
@@ -4145,8 +4172,12 @@ mod tests {
             &fixture.owners,
             &mut fixture.open_shots,
             ready,
+            tick,
             |_| {},
-            |_, point| projectile_contacts.push(point),
+            |_, point| {
+                projectile_contacts.push(point);
+                None
+            },
             |emission| impacts.push(emission),
         );
         let world = crate::collision::moving::CombinedCollisionWorld::new(
@@ -4163,7 +4194,10 @@ mod tests {
             &mut fixture.open_shots,
             tick,
             |_| {},
-            |_, release| projectile_contacts.extend(release.blast),
+            |_, release| {
+                projectile_contacts.extend(release.blast);
+                None
+            },
             |emission| impacts.push(emission),
         );
         weapon::drain_impact_particle_requests(
@@ -4218,6 +4252,9 @@ mod tests {
             None,
             &impact.emitter,
             &fixture.allocator,
+            0,
+            None,
+            Vec::new(),
         )
         .expect("an impact with contacts freezes a cue");
         let wire::WeaponCueAnchor::Contacts(contacts) = cue.anchor else {
@@ -5092,6 +5129,7 @@ mod tests {
             &fixture.owners,
             &mut fixture.open_shots,
             ready,
+            tick,
             |_| panic!("a retired HIT cannot apply damage again"),
             |_, _| panic!("a retired HIT cannot dispatch projectile contact"),
             |_| panic!("a retired HIT cannot dispatch impact presentation"),
@@ -5484,6 +5522,7 @@ mod tests {
             &fixture.owners,
             &mut fixture.open_shots,
             ready,
+            220,
             |_| panic!("expired undecided HIT cannot dispatch damage"),
             |_, _| panic!("expired undecided HIT cannot dispatch projectile contact"),
             |_| panic!("expired undecided HIT cannot dispatch impact presentation"),
@@ -6211,6 +6250,9 @@ mod tests {
             None,
             &emission::Emitter::Contacts(result.contacts.clone()),
             &fixture.allocator,
+            0,
+            None,
+            Vec::new(),
         )
         .unwrap();
         assert_eq!(cue.sound.as_deref(), Some("frozen_common_impact"));

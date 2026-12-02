@@ -55,6 +55,8 @@ pub(in crate::sim) struct LocalWeaponCommandResult {
     pub(in crate::sim) fluid_splashes: Vec<crate::weapon::FluidSplashFact>,
     pub(in crate::sim) repointed_pawn: Option<EntityId>,
     pub(in crate::sim) projectile_spawns: Vec<EntityId>,
+    /// Player pawns the shot's hitscan contacts damaged.
+    pub(in crate::sim) shot_damaged_pawns: Vec<super::super::ShotDamagedPawn>,
     #[cfg(test)]
     pub(in crate::sim) weapon_impact_points: Vec<Vec3>,
 }

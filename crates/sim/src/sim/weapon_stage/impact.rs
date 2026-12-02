@@ -64,7 +64,7 @@ pub fn apply_authorized_weapon_impact_damage(
         impact,
         credit_source,
         damage_amount,
-    );
+    )
 }
 
 /// [`apply_authorized_weapon_impact_damage`] for a shot landing after its fire

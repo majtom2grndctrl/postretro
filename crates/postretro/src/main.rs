@@ -4895,14 +4895,10 @@ impl App {
                     &slot_table,
                     &mut session.gameplay_input_latch.activation,
                 );
-                self.observer_weapon_cues
-                    .extend(time_sync.drain_weapon_cues().filter_map(|cue| {
-                        netcode::weapon_cues::materialize_observer_weapon_cue(
-                            cue,
-                            replication,
-                            &registry,
-                        )
-                    }));
+                // Cues present when the render tick reaches their host tick;
+                // `release_observer_weapon_cues` materializes them after remote
+                // sampling, so each anchor resolves on its presentation frame.
+                replication.hold_observer_weapon_cues(time_sync.drain_weapon_cues());
                 let (presentation_commands, presentation_messages) =
                     netcode::presentation_commands::split_presentation_commands(
                         presentation_messages,

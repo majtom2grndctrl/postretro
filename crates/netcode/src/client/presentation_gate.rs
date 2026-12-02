@@ -106,6 +106,7 @@ impl PresentationGate {
     }
 
     /// Whether `network_id` is still gated.
+    #[cfg(test)]
     pub(crate) fn is_hidden(&self, network_id: NetworkId) -> bool {
         self.hidden.contains_key(&network_id)
     }

@@ -1044,6 +1044,9 @@ mod tests {
                 entity: NetworkId(7),
                 origin: [0.0; 3],
             },
+            tick: 0,
+            projectile: None,
+            damaged_pawns: Vec::new(),
         };
         let NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
             unreachable!();

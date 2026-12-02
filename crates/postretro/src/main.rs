@@ -5961,6 +5961,7 @@ impl App {
             owners,
             open_shots,
             ready,
+            *tick,
             |registry| {
                 scripting.evaluate_pending_in_tick_impacts_with_overlay_sink(
                     registry,
@@ -5977,7 +5978,10 @@ impl App {
                     },
                 );
             },
-            |shot_id, point| projectile_presentations.note_contact(shot_id, point),
+            |shot_id, point| {
+                projectile_presentations.note_contact(shot_id, point);
+                projectile_presentations.presentation_for_shot(shot_id)
+            },
             |impact| remote_impacts.push(impact),
         );
         registry.set_status_applications_immediate(false);

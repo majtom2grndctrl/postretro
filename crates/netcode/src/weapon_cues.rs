@@ -3,11 +3,14 @@
 
 use glam::Vec3;
 use postretro_entities::reactions::emitter::{ContactHit, Emitter, ImpactContact};
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{AiCue, EntityId, EntityRegistry};
 use postretro_foundation::{ShotId, WeaponActivationDescriptor};
 use postretro_net::wire::{self, NetworkId, WeaponCue, WeaponCueAnchor, WeaponCueContact};
 
-use super::{ClientReplication, NetEndpoint, NetServer, NetworkIdAllocator};
+use super::{
+    ClientReplication, HostProjectilePresentations, MovementOwners, NetEndpoint, NetServer,
+    NetworkIdAllocator,
+};
 pub use postretro_net::wire::WeaponCueKind;
 
 /// Normalize an explicitly identified producer pawn once at publication. Callers
@@ -21,9 +24,29 @@ pub fn observer_shot_id(
     shot_id
 }
 
+/// The player pawns an impact damaged, as its cue names them: network ids in
+/// ascending order, each once, at most the seat count. A pawn with no network
+/// id never replicated, so no observer could resolve it.
+pub fn damaged_pawn_ids(
+    pawns: impl IntoIterator<Item = EntityId>,
+    allocator: &NetworkIdAllocator,
+) -> Vec<NetworkId> {
+    let mut ids: Vec<NetworkId> = pawns
+        .into_iter()
+        .filter_map(|pawn| allocator.network_id_for_entity(pawn))
+        .collect();
+    ids.sort_unstable_by_key(|id| id.0);
+    ids.dedup();
+    ids.truncate(wire::MAX_WEAPON_CUE_DAMAGED_PAWNS);
+    ids
+}
+
 /// Freeze the exact keys/alias and captured anchor while the originating action
 /// is available. `shot_pawn` is the producer's retained network identity, including
 /// on impacts whose firing entity has already despawned. Owner routing is separate.
+/// `tick` comes from [`crate::observer_cue_tick`] for the event's fixed tick.
+/// `projectile` and `damaged_pawns` are stated by the producer, never inferred
+/// here; an activate cue carrying either is refused.
 #[allow(clippy::too_many_arguments)]
 pub fn freeze_observer_weapon_cue(
     shot_id: ShotId,
@@ -34,6 +57,9 @@ pub fn freeze_observer_weapon_cue(
     additional_sound: Option<&str>,
     emitter: &Emitter,
     allocator: &NetworkIdAllocator,
+    tick: u32,
+    projectile: Option<NetworkId>,
+    damaged_pawns: Vec<NetworkId>,
 ) -> Option<WeaponCue> {
     let action_sound =
         action
@@ -88,8 +114,142 @@ pub fn freeze_observer_weapon_cue(
         additional_sound: additional_sound.map(str::to_owned),
         alias: alias.map(str::to_owned),
         anchor,
+        tick,
+        projectile,
+        damaged_pawns,
     };
     cue.is_valid().then_some(cue)
+}
+
+/// Publish one host fixed tick's activate and impact cues, before producer
+/// ownership or identity can retire. `in_tick_counter` is the host tick
+/// counter while that tick runs. Remote HIT contacts were published at host
+/// ingestion and are not in `events`.
+pub fn publish_host_tick_cues(
+    server: &mut NetServer,
+    allocator: &mut NetworkIdAllocator,
+    owners: &MovementOwners,
+    presentations: &HostProjectilePresentations,
+    in_tick_counter: u32,
+    events: &crate::sim::TickEvents,
+) {
+    for (cue, owner) in host_tick_cues(allocator, owners, presentations, in_tick_counter, events) {
+        send_observer_weapon_cue_to_server(server, owner, cue);
+    }
+}
+
+/// One host fixed tick's cues, each with its firing owner, in publication
+/// order. Every cue carries [`crate::observer_cue_tick`] of `in_tick_counter`.
+/// An impact names its shot's projectile presentation exactly when it came
+/// from projectile contacts, and the player pawns the shot damaged.
+pub(crate) fn host_tick_cues(
+    allocator: &mut NetworkIdAllocator,
+    owners: &MovementOwners,
+    presentations: &HostProjectilePresentations,
+    in_tick_counter: u32,
+    events: &crate::sim::TickEvents,
+) -> Vec<(WeaponCue, Option<u64>)> {
+    let tick = crate::observer_cue_tick(in_tick_counter);
+    let mut cues = Vec::new();
+    let mut produced = Vec::<(ShotId, ShotId, Option<u64>)>::new();
+    for emission in events.weapon.iter().filter(|e| e.address == "activate") {
+        let (Some(raw), Emitter::Entity { id: pawn, .. }) = (emission.shot_id, &emission.emitter)
+        else {
+            continue;
+        };
+        let shot = observer_shot_id(allocator, *pawn, raw);
+        let owner = owners.owner_of(*pawn);
+        produced.push((raw, shot, owner));
+        if let Some(cue) = freeze_observer_weapon_cue(
+            shot,
+            NetworkId(shot.pawn),
+            WeaponCueKind::Activate,
+            emission.action.as_deref(),
+            emission.sounds.as_ref().and_then(|s| s.fire.as_deref()),
+            None,
+            &emission.emitter,
+            allocator,
+            tick,
+            None,
+            Vec::new(),
+        ) {
+            cues.push((cue, owner));
+        }
+    }
+    for emission in &events.ai {
+        let (Some(raw), Emitter::Entity { id: pawn, .. }) = (emission.shot_id, &emission.emitter)
+        else {
+            continue;
+        };
+        let shot = observer_shot_id(allocator, *pawn, raw);
+        let owner = owners.owner_of(*pawn);
+        produced.push((raw, shot, owner));
+        let extra = match &emission.cue {
+            AiCue::Attack { graph, attack } => {
+                graph.attacks.get(attack).and_then(|a| a.sound.as_deref())
+            }
+            _ => None,
+        };
+        if let Some(cue) = freeze_observer_weapon_cue(
+            shot,
+            NetworkId(shot.pawn),
+            WeaponCueKind::Activate,
+            emission.action.as_deref(),
+            emission.sounds.as_ref().and_then(|s| s.fire.as_deref()),
+            extra,
+            &emission.emitter,
+            allocator,
+            tick,
+            None,
+            Vec::new(),
+        ) {
+            cues.push((cue, owner));
+        }
+    }
+    for emission in events.weapon.iter().filter(|e| e.address == "impact") {
+        let Some(raw) = emission.shot_id else {
+            continue;
+        };
+        // Same-tick hitscan uses the explicitly identified producer above.
+        // Later gameplay flights were normalized at mirror registration;
+        // they are local/AI authoritative flights (remote flights use HIT).
+        let (shot, owner) = produced
+            .iter()
+            .find(|(id, _, _)| *id == raw)
+            .map(|(_, shot, owner)| (*shot, *owner))
+            .unwrap_or((raw, None));
+        let from_projectile = events
+            .local_projectile_contacts
+            .iter()
+            .any(|contact| contact.source_shot == Some(raw));
+        let projectile = from_projectile
+            .then(|| presentations.presentation_for_shot(shot))
+            .flatten();
+        let damaged_pawns = damaged_pawn_ids(
+            events
+                .shot_damaged_pawns
+                .iter()
+                .filter(|damaged| damaged.shot == raw)
+                .map(|damaged| damaged.pawn),
+            allocator,
+        );
+        if let Some(cue) = freeze_observer_weapon_cue(
+            shot,
+            NetworkId(shot.pawn),
+            WeaponCueKind::Impact,
+            emission.action.as_deref(),
+            emission.sounds.as_ref().and_then(|s| s.impact.as_deref()),
+            None,
+            &emission.emitter,
+            allocator,
+            tick,
+            projectile,
+            damaged_pawns,
+        ) {
+            cues.push((cue, owner));
+        }
+    }
+    cues
 }
 
 /// Send immediately for every accepted shot/contact, independently of snapshot
@@ -207,13 +367,14 @@ pub fn spawn_observer_impact_bursts(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use postretro_foundation::{
         ActivationEmits, ActivationLane, ActivationSounds, ActivationTrigger,
     };
 
-    fn connect_observer(
+    /// A participating client of `server`, for observer cue tests.
+    pub(crate) fn connect_observer(
         server: &mut NetServer,
         addr: std::net::SocketAddr,
         client_id: u64,
@@ -291,6 +452,9 @@ mod tests {
                 Some(&key),
                 &Emitter::Contacts(vec![ImpactContact::new(Vec3::ZERO, Vec3::Z, None)]),
                 &allocator,
+                0,
+                None,
+                Vec::new(),
             );
             assert_eq!(cue.is_some(), length == 256);
         }
@@ -327,6 +491,9 @@ mod tests {
                             entity: NetworkId(pawn),
                             origin: [1.0, 2.0, 3.0],
                         },
+                        tick: 22,
+                        projectile: None,
+                        damaged_pawns: Vec::new(),
                     };
                     assert_eq!(
                         send_observer_weapon_cue_to_server(&mut server, firing_owner, cue.clone()),
@@ -395,6 +562,9 @@ mod tests {
                 Some(pawn),
             )]),
             &allocator,
+            0,
+            None,
+            Vec::new(),
         )
         .unwrap();
         action.sounds.as_mut().unwrap().impact = Some("new_impact".into());
@@ -430,7 +600,10 @@ mod tests {
                 None,
                 None,
                 &Emitter::Contacts(vec![ImpactContact::new(Vec3::ZERO, Vec3::Y, None)]),
-                &allocator
+                &allocator,
+                0,
+                None,
+                Vec::new(),
             )
             .is_none()
         );
@@ -444,7 +617,10 @@ mod tests {
                 None,
                 None,
                 &Emitter::Contacts(vec![ImpactContact::new(Vec3::ZERO, Vec3::Y, None)]),
-                &allocator
+                &allocator,
+                0,
+                None,
+                Vec::new(),
             )
             .is_none()
         );
@@ -460,7 +636,10 @@ mod tests {
                     ImpactContact::new(Vec3::ZERO, Vec3::Y, None);
                     wire::MAX_WEAPON_CUE_CONTACTS + 1
                 ]),
-                &allocator
+                &allocator,
+                0,
+                None,
+                Vec::new(),
             )
             .is_none()
         );
@@ -488,6 +667,9 @@ mod tests {
             None,
             emitter,
             &allocator,
+            0,
+            None,
+            Vec::new(),
         )
         .expect("valid cue");
         materialize_observer_weapon_cue(cue, &ClientReplication::new(), &EntityRegistry::new())

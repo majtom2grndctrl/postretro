@@ -811,6 +811,7 @@ mod tests {
             &owners,
             &mut open_shots,
             ready,
+            intake_tick,
             |registry| {
                 health_at_impact_drain = Some((
                     registry
@@ -823,7 +824,10 @@ mod tests {
                         .current,
                 ));
             },
-            |_, point| projectile_contact = Some(point),
+            |_, point| {
+                projectile_contact = Some(point);
+                None
+            },
             |impact| remote_impacts.push(impact),
         );
         let world = crate::collision::moving::CombinedCollisionWorld::static_only(&collision_world);
@@ -847,7 +851,10 @@ mod tests {
                         .current,
                 ));
             },
-            |_, release| projectile_contact = release.blast,
+            |_, release| {
+                projectile_contact = release.blast;
+                None
+            },
             |impact| remote_impacts.push(impact),
         );
         assert!(!ingested && released, "the march releases the blast");

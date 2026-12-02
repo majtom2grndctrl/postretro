@@ -31,6 +31,11 @@ pub struct SplashMarch {
     pub(crate) exhausted: bool,
     /// The bound declaration, from the tick it arrives.
     pub(crate) declaration: Option<BoundDeclaration>,
+    /// The host tick (in-tick counter) the march first stepped on. Its travel
+    /// is uniform from there, so it names the tick the cursor reached any point.
+    pub(crate) first_step_tick: Option<u32>,
+    /// The host tick its contact was found on.
+    pub(crate) contact_tick: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,6 +85,8 @@ impl SplashMarch {
             contact: None,
             exhausted,
             declaration: None,
+            first_step_tick: None,
+            contact_tick: None,
         })
     }
 
@@ -106,6 +113,47 @@ impl SplashMarch {
         if self.resolved() || current_tick == self.shot.fire_tick {
             return;
         }
+        self.first_step_tick.get_or_insert(current_tick);
+        self.advance_cursor(world);
+        if self.contact.is_some() {
+            self.contact_tick = Some(current_tick);
+        }
+    }
+
+    /// The host tick the march reached `outcome`'s deciding point: its
+    /// contact's tick, or the tick its cursor first stood at or past the
+    /// declared point. An observer cue names it even when the declaration binds
+    /// later, since the flight ended there (`release_tick` otherwise).
+    pub(crate) fn deciding_tick(&self, outcome: &MarchOutcome, release_tick: u32) -> u32 {
+        let reached = match (outcome, &self.declaration) {
+            (MarchOutcome::HostContact(_), _) => self.contact_tick,
+            (MarchOutcome::Declared(_), Some(BoundDeclaration::OnPath { distance, .. })) => {
+                self.tick_reaching(*distance)
+            }
+            _ => None,
+        };
+        reached.unwrap_or(release_tick)
+    }
+
+    /// Replay the march's per-tick travel from its first step to the tick it
+    /// first covered `distance`: each stepped tick adds one step, clamped at
+    /// the reach, exactly as [`Self::step`] accumulates it.
+    fn tick_reaching(&self, distance: f32) -> Option<u32> {
+        let mut tick = self.first_step_tick?;
+        let flight = Flight::of(&self.shot)?;
+        let mut travelled = 0.0;
+        loop {
+            let segment = flight.step.min((flight.reach - travelled).max(0.0));
+            travelled += segment;
+            if travelled >= distance || segment <= 0.0 {
+                return Some(self.contact_tick.map_or(tick, |contact| tick.min(contact)));
+            }
+            tick = tick.wrapping_add(1);
+        }
+    }
+
+    /// One tick's cursor travel and contact search.
+    fn advance_cursor(&mut self, world: &CombinedCollisionWorld<'_>) {
         let Some(flight) = Flight::of(&self.shot) else {
             self.exhausted = true;
             return;
@@ -293,6 +341,9 @@ pub(crate) struct Released {
     pub(crate) shot_id: postretro_combat_model::ShotId,
     /// Where the march's cursor stood when it released.
     pub(crate) cursor: Vec3,
+    /// The host tick the march reached its deciding point, at or before the
+    /// release tick ([`SplashMarch::deciding_tick`]).
+    pub(crate) deciding_tick: u32,
     pub(crate) result: crate::HitDeclarationResult,
 }
 
@@ -339,7 +390,8 @@ impl MarchRelease {
 /// hand: the authoritative blast, then its verdict and presentation. Runs in
 /// the Projectiles stage, before host projectiles advance and before AI.
 /// `on_march_release` hears every release, refusals included, so the
-/// observer flight can end where the march did.
+/// observer flight can end where the march did, and names the shot's
+/// projectile presentation for its impact cue.
 #[allow(clippy::too_many_arguments)]
 pub fn host_step_splash_marches(
     server: &mut crate::NetServer,
@@ -350,7 +402,10 @@ pub fn host_step_splash_marches(
     open_shots: &mut crate::OpenAuthorizedShots,
     current_tick: u32,
     mut on_impact: impl FnMut(&mut postretro_entities::EntityRegistry),
-    mut on_march_release: impl FnMut(postretro_combat_model::ShotId, MarchRelease),
+    mut on_march_release: impl FnMut(
+        postretro_combat_model::ShotId,
+        MarchRelease,
+    ) -> Option<postretro_net::wire::NetworkId>,
     mut on_remote_impact: impl FnMut(crate::emission::WeaponEmission),
 ) -> bool {
     let mut accepted_any_hit = false;
@@ -363,7 +418,7 @@ pub fn host_step_splash_marches(
         current_tick,
         &mut on_impact,
     ) {
-        on_march_release(released.shot_id, released.march_release());
+        let projectile = on_march_release(released.shot_id, released.march_release());
         accepted_any_hit |= crate::finish_hit_declaration(
             server,
             registry,
@@ -372,7 +427,8 @@ pub fn host_step_splash_marches(
             released.shot_id,
             true,
             released.result,
-            &mut |_, _| {},
+            crate::observer_cue_tick(released.deciding_tick),
+            &mut |_, _| projectile,
             &mut on_remote_impact,
         );
     }
@@ -422,6 +478,7 @@ pub(crate) fn step_and_release(
             continue;
         };
         let cursor = march.cursor();
+        let deciding_tick = march.deciding_tick(&outcome, current_tick);
         let result = release(
             registry,
             world,
@@ -435,6 +492,7 @@ pub(crate) fn step_and_release(
             client_id: march.owner_client_id,
             shot_id: id,
             cursor,
+            deciding_tick,
             result,
         });
     }
@@ -467,6 +525,7 @@ fn release(
             .clone()
             .or_else(|| crate::emission::descriptor_name(registry, shot.weapon)),
         deferred: false,
+        damaged_pawns: Vec::new(),
     };
     let Some(splash) = shot.splash.as_ref() else {
         return refused;
@@ -529,6 +588,7 @@ fn release(
             0.0,
         );
     }
+    let mut damaged_pawns = Vec::new();
     let hit_accepted = crate::sim::splash::emit_shot_splash_damage(
         registry,
         hit_zone_store,
@@ -549,9 +609,15 @@ fn release(
         shot.credit_source.clone(),
         shot.damage_type,
         on_impact,
+        &mut |registry, target| {
+            if crate::sim::player_life::is_player_pawn(registry, target) {
+                damaged_pawns.push(target);
+            }
+        },
     );
     crate::HitDeclarationResult {
         hit_accepted,
+        damaged_pawns,
         projectile_contact: Some(impact.point),
         contacts: vec![crate::emission::ImpactContact::new(
             impact.point,

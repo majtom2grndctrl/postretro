@@ -1063,8 +1063,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         owners,
                         open_shots,
                         std::mem::take(&mut ready_hit_declarations),
+                        *tick,
                         |registry| on_impact(registry),
-                        |shot_id, point| projectile_presentations.note_contact(shot_id, point),
+                        |shot_id, point| {
+                            projectile_presentations.note_contact(shot_id, point);
+                            projectile_presentations.presentation_for_shot(shot_id)
+                        },
                         |impact| remote_impacts.push(impact),
                     );
                     // Client splash shots march here, against this tick's
@@ -1079,7 +1083,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         *tick,
                         |registry| on_impact(registry),
                         |shot_id, release| {
-                            projectile_presentations.note_march_release(shot_id, release)
+                            projectile_presentations.note_march_release(shot_id, release);
+                            projectile_presentations.presentation_for_shot(shot_id)
                         },
                         |impact| remote_impacts.push(impact),
                     );
@@ -1215,6 +1220,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     .absorb_dynamic_lights(&script_ctx.registry.borrow());
             }
             app.host_advance_projectile_presentations(&script_ctx.registry, tick_dt);
+            app.publish_observer_weapon_cues(&tick_events);
             pending_movement_events.extend(tick_events.movement);
             pending_movement_edges.extend(tick_events.movement_edges.into_iter().map(|edge| {
                 view_feel::TimedMovementEdge {
@@ -1222,7 +1228,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     age: (ticks - tick_index - 1) as f32 * tick_dt,
                 }
             }));
-            app.publish_observer_weapon_cues(&tick_events.weapon, &tick_events.ai);
             pending_ai_events.extend(tick_events.ai);
             append_tick_weapon_script_events(
                 &mut pending_weapon_script_events,

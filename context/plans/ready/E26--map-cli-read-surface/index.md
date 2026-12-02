@@ -171,7 +171,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] Cold `find` and `show` wall time on a stress fixture of ten times the largest reference level (about 67,000 brushes), built by tiling a named dev map and not committed, split into parse, index and query: median of five fresh processes, release build, one thread, machine class recorded. Reported, not gated; it decides whether a persisted index is next.
 
 ### Manual
-- [ ] In TrenchBroom 2026.2, `label` shows in the inspector on a point and a brush entity and survives a save. On a protected `label` in one linked instance, record whether the other instances take a change to it.
+- [x] In TrenchBroom 2026.2, `label` shows in the inspector on a point and a brush entity and survives a save. On a protected `label` in one linked instance, record whether the other instances take a change to it. Owner, 2026-12-02: keys survive saves; protection is one-way, root to other instances only (`research.md` §Label key).
 - [ ] In TrenchBroom 2026.2, a group's and a layer's `_tb_id` survive a save, and survive regrouping other objects.
 - [ ] A fresh agent session, given only `--help` and `--agent-guide`, finds the lights in a named region, reads their colours, renders the region's plan, and names three objects from the image by descriptor.
 

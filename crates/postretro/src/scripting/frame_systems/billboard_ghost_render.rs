@@ -31,18 +31,21 @@ pub(crate) struct BillboardGhostFrame<'a> {
 /// draws billboards uninterpolated, and every other member's interpolated
 /// transform, as the real mesh and mover draws present. Membership tests and
 /// ghost draws both read it, so a billboard ghost enters, leaves and draws at
-/// the mapping of where its billboard is drawn. `None` without a transform.
+/// the mapping of where its billboard is drawn. `None` without a transform,
+/// and for an entity the registry's presentation surface does not draw, so an
+/// undrawn entity never becomes a ghost.
 pub(crate) fn ghost_presented_transform(
     registry: &EntityRegistry,
     entity: EntityId,
     alpha: f32,
 ) -> Option<Transform> {
+    let surface = registry.presentation();
     // The flipbook age is unused here; any presentation tick answers whether
     // the entity is a billboard body.
     if projectile_sprite_body(registry, entity, 0.0).is_some() {
-        return registry.get_component::<Transform>(entity).ok().copied();
+        return surface.get_component::<Transform>(entity).ok().copied();
     }
-    registry.interpolated_transform(entity, alpha).ok()
+    surface.interpolated_transform(entity, alpha).ok()
 }
 
 /// The sprite a ghost last drew: a fading ghost redraws it unchanged, since its

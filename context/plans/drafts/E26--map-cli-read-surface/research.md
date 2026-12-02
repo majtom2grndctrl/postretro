@@ -17,7 +17,7 @@ Read at a478322a. Derivation behind the brief's Decisions.
 - **Owner omitted from brush descriptors.** The design doc proposed `brush@world[...]`. Grouping, ungrouping or moving a brush to another layer in TrenchBroom changes its owning `func_group` without moving it. Bounds change only when the brush itself changes. Ties are not rare: co-located volume brushes and diagonal wedge pairs share bounds (Source notes). The `~N` tiebreak covers them, at the cost that `~N` follows file order.
 - **Every tie gets a suffix.** If the first duplicate were left bare, adding a second copy would silently retarget the bare descriptor. Suffixing all copies makes the bare form ambiguous, so it is refused, as any ambiguous selection is.
 - **`~N` is not identity.** A TrenchBroom save reorders, so a held `~2` can name its twin after the author's save. Harmless while nothing writes. The entity-edit stride decides whether mutating verbs refuse a `~N` selection.
-- **Precedence.** Label, then `name`, then region name, then `_tb_id`, then geometry. Labels exist only for tooling, so they win. `name` is the scripting identity (`scripting.md` §12) and is usually unique, but nothing checks it yet (`check` is step 4), so uniqueness is tested per file.
+- **Precedence.** Label, then `name` (printed `region:` on a `map_region`), then `_tb_id`, then geometry. Labels exist only for tooling, so they win. `name` is the scripting identity (`scripting.md` §12) and is usually unique, but nothing checks it yet (`check` is step 4), so uniqueness is tested per file.
 - **Largest reference level** (design doc §6.8): 6,741 brushes, 1,160 entities, 640 unnamed lights. Lights get `light@x,y,z`. Two lights at one origin are the tie case.
 
 ## Region membership
@@ -51,6 +51,8 @@ Read at a478322a. Derivation behind the brief's Decisions.
 | R-10 | Map and working directory in different projects | Map in project A; run `refs` from inside project B | Scans A's mod root only |
 | R-11 | Spellings of one descriptor | Vertex at -0.0004, vertex at 16.5; typed `light@1024.0,512,304.0004`; typed `:(0,0,1)` and `:(0.00004,0,1)` on a box's top face | Prints `0` and `16.5`; each typed form selects what `light@1024,512,304` and `:+z` select; a normal that rounds to an axis prints as the axis |
 | R-12 | Two boxes, then two overlapping brushes of one entity | Boxes 0..64 on each axis and 96..160 on x, 0..64 on y and z; a brush entity of two 64-unit cubes overlapping by 32 on x | Distance 96; gaps x 32, y -64, z -64; the entity's volume is 524,288, both brushes summed |
+| R-13 | Labels under nested links | A labelled light in link L2, whose instances sit inside both instances of link L1; separately, one label on two entities of one instance | The light prints `group#<innermost instance _tb_id>/label:<l>` and each such form selects one entity; the in-instance repeat prints the geometric form |
+| R-14 | Author groups world brushes, then ungroups them | Save 1: three worldspawn brushes; save 2: the same brushes inside a new `func_group` group; save 3: ungrouped | 1→2: one group added, no brush changed or moved, brush descriptors unchanged; 2→3: one group removed, likewise |
 
 ## Source notes
 - `MAX_FOG_VOLUMES` counts `fog_volume`, `fog_lamp` and `fog_tube` together (`parse.rs`, fog collection). `stats` counts all three against the cap.

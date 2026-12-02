@@ -585,7 +585,9 @@ not read: the view computes vertices lazily.
 | 6 | Brush geometry verbs | New rooms without a generator |
 | 7 | Prefabs per the draft plan | Prefab code retires |
 
-Steps 3 and 4 can swap. Step 7 is independent of 5 and 6 and can come
+Order as built (owner, 2026-12-02): step 2 first, read-only; step 1's edit
+model and Style module ship with step 3, their first composing consumer;
+exact geometry ships with step 6. Steps 3 and 4 can swap. Step 7 is independent of 5 and 6 and can come
 earlier if prefab drift hurts more than geometry.
 
 ## 8. Non-goals
@@ -603,18 +605,18 @@ earlier if prefab drift hurts more than geometry.
 
 ## 9. Owner decisions
 
-Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9. The rest are
-open.
+Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9; 3 on
+2026-12-02. The rest are open.
 
 1. **Geometry verbs in scope.** Settled: in scope. The draft plan excludes
    edits below the whole brush; this doc overrides it with construction,
    `push`, `clip`, `carve` and `cut`. Without them generators stay.
 2. **Edit model.** Settled: move from byte-range splices to dirty-node
    serialising before the second mutating verb.
-3. **Label key on entities.** One non-semantic key, declared for every class
-   in the FGD, distinct from the scripting `name`. To verify in TrenchBroom:
-   it survives a save on point and brush entities, and inside linked groups
-   it needs protecting or every instance shares one label.
+3. **Label key on entities.** Settled 2026-12-02: `label`, declared for
+   every class but `worldspawn` through one FGD base, distinct from the
+   scripting `name`, and stripped by the compiler's adapter. A label shared
+   across a link's instances resolves within one instance.
 4. **Recipes over generators.** Settled: project procedure moves to scripts
    that emit recipes for one region. No whole-map generator owns a map.
 5. **Project rule data in `postretro.toml`**, or in a separate rules file.

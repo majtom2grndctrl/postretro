@@ -204,6 +204,11 @@ impl BounceMaterials {
     }
 
     /// Absence keeps the estimator's original scalar grey multiply unchanged.
+    /// The saturation every resolved albedo was taken at.
+    pub fn saturation(&self) -> f32 {
+        self.saturation
+    }
+
     pub fn resolved_albedo(&self, index: u32) -> Option<Vec3> {
         self.albedo.get(index as usize).copied().flatten()
     }
@@ -553,6 +558,7 @@ mod tests {
                 ],
             },
             face_index_ranges: Vec::new(),
+            face_ids: Vec::new(),
         }
     }
 

@@ -132,6 +132,7 @@ impl Scene {
                     index_count: 3,
                 })
                 .collect(),
+            face_ids: Vec::new(),
         };
         let (bvh, primitives, _) = build_bvh(&geometry).expect("fixture BVH");
         World {
@@ -234,6 +235,7 @@ fn patch_at(centroid: Vec3, normal: Vec3) -> Patch {
         normal,
         area: 0.25,
         texture_index: 0,
+        seed: 0,
     }
 }
 

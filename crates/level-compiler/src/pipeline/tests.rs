@@ -428,12 +428,26 @@ fn direct_delta_stats_fixture() -> direct_sh_bake::DirectDeltaBakeStats {
 }
 
 #[test]
-fn planned_stage_contract_pins_order_labels_and_sdf_prediction() {
-    let without_sdf = planned_stages_for_sdf(false);
-    let with_sdf = planned_stages_for_sdf(true);
+fn planned_stage_contract_pins_order_labels_and_sdf_and_mover_prediction() {
+    let without_sdf = planned_stages_for(false, true);
+    let with_sdf = planned_stages_for(true, true);
+    let without_movers = planned_stages_for(false, false);
 
-    assert_eq!(without_sdf.len(), 29);
-    assert_eq!(with_sdf.len(), 29);
+    assert_eq!(without_sdf.len(), 32);
+    assert_eq!(with_sdf.len(), 32);
+    assert_eq!(
+        without_movers
+            .iter()
+            .filter(|stage| !stage.predicted_present)
+            .map(|stage| stage.id)
+            .collect::<Vec<_>>(),
+        [
+            StageId::MoverPoseLight,
+            StageId::MoverProbeShadows,
+            StageId::MoverAnimatedShadows,
+            StageId::SdfAtlasBake,
+        ]
+    );
     assert_eq!(
         without_sdf
             .iter()
@@ -456,17 +470,20 @@ fn planned_stage_contract_pins_order_labels_and_sdf_prediction() {
             (StageId::AnimatedDirectShBake, "Animated Direct SH Bake"),
             (StageId::EntityShadowLights, "EntityShadowLights"),
             (StageId::DirectShDeltaBake, "Direct SH Delta Bake"),
+            (StageId::MoverPoseLight, "Mover Pose Light"),
             (
                 StageId::BillboardDirectScatterBake,
                 "Billboard Direct Scatter Bake",
             ),
             (StageId::ChunkLightList, "ChunkLightList"),
+            (StageId::MoverProbeShadows, "Mover Probe Shadows"),
             (StageId::AtlasPreparation, "Atlas Preparation"),
             (StageId::CellResidencySet, "Cell Residency Set"),
             (StageId::LightmapBake, "Lightmap Bake"),
             (StageId::ShadowmaskAtlas, "ShadowmaskAtlas"),
             (StageId::AnimatedLightChunks, "AnimLightChunks"),
             (StageId::AnimatedWeightMaps, "AnimWeightMaps"),
+            (StageId::MoverAnimatedShadows, "Mover Anim Shadows"),
             (StageId::SdfAtlasBake, "SDF Atlas Bake"),
             (StageId::TextureMips, "TextureMips"),
             (StageId::ReflectionProbes, "Reflection Probes"),

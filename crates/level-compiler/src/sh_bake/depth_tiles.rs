@@ -18,11 +18,12 @@ use postretro_level_format::probe_depth_tiles::{
 use postretro_level_format::sh_volume::OctahedralShProbe;
 
 use super::grid::{ProbeGridLayout, probe_index_to_xyz};
+use super::lattice::ProbeLatticeCoord;
 
 /// A valid probe gets a tile when its tile moves its visibility toward some
 /// valid lattice neighbour by more than this. At 8×8 tiles, 0.1 flagged 1.40%
-/// of the hallway's valid probes and every closet probe with a blocked valid
-/// neighbour.
+/// of the hallway's valid probes and every closet probe with a valid
+/// neighbour across the door.
 pub(crate) const TILE_SELECTION_THRESHOLD: f32 = 0.1;
 
 /// Largest finite f16. A tile moment past it would encode +inf, and a
@@ -219,19 +220,21 @@ impl TileRayTable {
 struct Candidate {
     /// The largest absolute visibility change toward a valid neighbour.
     score: f32,
-    probe: u32,
+    /// The probe's identity, which breaks score ties.
+    coord: ProbeLatticeCoord,
     tile: [[u16; 2]; PROBE_DEPTH_TILE_TEXELS],
 }
 
 impl Candidate {
-    /// Rank: higher score first, then lower probe index. Probe indices are
-    /// unique, so the order is total and the kept set never depends on the
-    /// order threads offer candidates.
+    /// Rank: higher score first, then lower lattice coordinate. Coordinates
+    /// are unique, so the order is total and the kept set never depends on
+    /// the order threads offer candidates; a bounds change that renumbers
+    /// every probe keeps every tie.
     fn rank(&self, other: &Self) -> Ordering {
         other
             .score
             .total_cmp(&self.score)
-            .then(self.probe.cmp(&other.probe))
+            .then(self.coord.cmp(&other.coord))
     }
 }
 
@@ -359,7 +362,7 @@ impl<'a> DepthTileSelector<'a> {
         if score > TILE_SELECTION_THRESHOLD {
             self.offer(Candidate {
                 score,
-                probe: probe as u32,
+                coord: self.layout.lattice_coord(probe),
                 tile: tile
                     .try_into()
                     .expect("a bordered tile has PROBE_DEPTH_TILE_TEXELS texels"),
@@ -404,7 +407,9 @@ impl<'a> DepthTileSelector<'a> {
         }
     }
 
-    /// The kept tiles in ascending probe order, as id 59 stores them.
+    /// The kept tiles in ascending probe order, as id 59 stores them: the
+    /// lattice-coordinate order ([`ProbeLatticeCoord`]'s `Ord` is the
+    /// linear order).
     pub(super) fn finish(self) -> ProbeDepthTiles {
         let candidates = self.candidates.into_inner();
         let mut kept = self
@@ -412,14 +417,20 @@ impl<'a> DepthTileSelector<'a> {
             .into_inner()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .into_vec();
-        kept.sort_unstable_by_key(|candidate| candidate.probe);
+        kept.sort_unstable_by_key(|candidate| candidate.coord);
         let mut texels = Vec::with_capacity(kept.len() * PROBE_DEPTH_TILE_TEXELS);
         for candidate in &kept {
             texels.extend_from_slice(&candidate.tile);
         }
         ProbeDepthTiles {
             section: ProbeDepthTilesSection {
-                probe_indices: kept.iter().map(|candidate| candidate.probe).collect(),
+                probe_indices: kept
+                    .iter()
+                    .map(|candidate| {
+                        let probe = self.layout.probe_of(candidate.coord);
+                        probe.expect("a kept tile's probe is in its own grid") as u32
+                    })
+                    .collect(),
                 texels,
             },
             dropped: candidates - kept.len() as u64,

@@ -223,6 +223,7 @@ mod tests {
             texture: "test".to_string(),
             tex_projection: TextureProjection::default(),
             brush_index,
+            source_side: Default::default(),
         }
     }
 

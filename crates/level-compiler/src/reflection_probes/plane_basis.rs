@@ -51,6 +51,17 @@ impl PlaneBasis {
     pub(super) fn axes(&self) -> [DVec3; 2] {
         [self.u, self.v]
     }
+
+    /// The frame as stored: normal, then the two axes. [`Self::new`] would
+    /// renormalize a stored normal, so a memo round-trips the frame through
+    /// these and [`Self::from_frame`], bit for bit.
+    pub(super) fn frame(&self) -> [DVec3; 3] {
+        [self.normal, self.u, self.v]
+    }
+
+    pub(super) fn from_frame([normal, u, v]: [DVec3; 3]) -> Self {
+        Self { normal, u, v }
+    }
 }
 
 #[cfg(test)]

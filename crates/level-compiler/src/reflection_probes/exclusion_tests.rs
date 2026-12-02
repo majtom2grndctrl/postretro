@@ -83,6 +83,7 @@ impl ExclusionFixture {
                     bounds: &bounds,
                     classifier: &classifier,
                     governor: control.governor(),
+                    log: &super::placement_log::PlacementLog::default(),
                 },
                 MAX_REFLECTION_PROBES,
             )

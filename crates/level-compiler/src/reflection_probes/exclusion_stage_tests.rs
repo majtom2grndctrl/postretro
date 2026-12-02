@@ -49,6 +49,7 @@ fn bake(
         }
     })
     .unwrap()
+    .section
     .expect("the pool keeps its probe")
 }
 
@@ -447,6 +448,7 @@ fn a_perturbed_rule_constant_moves_a_brush_near_the_threshold_and_misses_the_cap
     let bake_under = |constants: &ExclusionConstants| {
         room.with_inputs(|inputs| bake_or_load_under(inputs, Some(&cache), &control, constants))
             .unwrap()
+            .section
             .expect("the pool keeps its probe")
             .to_bytes()
     };
@@ -482,10 +484,22 @@ fn a_perturbed_rule_constant_moves_a_brush_near_the_threshold_and_misses_the_cap
 #[test]
 fn flush_and_sunk_excluded_pillars_key_the_capture_differently() {
     let flush = pillar_room(ROOM_MAX[2]);
+    // Every triangle's corners, as a set: faces are emitted in content
+    // order, and a sunk pillar's sides are other polygons, so the same
+    // surfaces can come in another order.
     let surfaces = |room: &CaptureFixture| {
         let geometry = &room.world.geometry.geometry;
-        let positions: Vec<[f32; 3]> = geometry.vertices.iter().map(|v| v.position).collect();
-        (positions, geometry.indices.clone())
+        let mut triangles: Vec<[[u32; 3]; 3]> = geometry
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|tri| {
+                tri.map(|index| geometry.vertices[index as usize].position.map(f32::to_bits))
+            })
+            .collect();
+        triangles.sort();
+        triangles
     };
     // Sunk half a metre, CSG hides every sunk point; half a millimetre, f32
     // rounding of the clipped sides may tell them apart, and the key must
@@ -574,7 +588,20 @@ fn moving_an_excluded_hull_plane_or_a_contact_side_misses_the_capture() {
 
 /// A full prl-build pipeline run of `map_text` at `map` with a stage cache in
 /// `root`, as prl-build runs it. Returns the cache handle the build used.
-fn pipeline_build(root: &Path, map: &Path, map_text: &str) -> StageCache {
+pub(super) fn pipeline_build(root: &Path, map: &Path, map_text: &str) -> StageCache {
+    let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
+        crate::reporter::PlainReporter::new(Instant::now(), crate::logger::LogSink::default()),
+    );
+    pipeline_build_reporting(root, map, map_text, reporter)
+}
+
+/// [`pipeline_build`] through `reporter`.
+pub(super) fn pipeline_build_reporting(
+    root: &Path,
+    map: &Path,
+    map_text: &str,
+    reporter: Arc<dyn crate::reporter::Reporter>,
+) -> StageCache {
     std::fs::write(map, map_text).unwrap();
     let path = |name: &str| root.join(name).to_string_lossy().into_owned();
     let args = crate::parse_args_from(
@@ -592,9 +619,6 @@ fn pipeline_build(root: &Path, map: &Path, map_text: &str) -> StageCache {
     .expect("bake arguments parse");
     let cache = crate::construct_stage_cache(&args).expect("cache is enabled");
     let started = Instant::now();
-    let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
-        crate::reporter::PlainReporter::new(started, crate::logger::LogSink::default()),
-    );
     // These tests count cache reads and writes, which need production's
     // walk: reach verify mode bypasses the lightmap caches' reads.
     crate::pipeline::lightmap_stage::with_reach_verify(false, || {
@@ -647,7 +671,14 @@ fn an_override_only_edit_misses_only_the_capture_stage() {
         accesses.len() > 1,
         "earlier stages are cached: {accesses:?}"
     );
-    for (stage, access) in accesses.iter().filter(|(stage, _)| *stage != STAGE_ID) {
+    // The Build Summary's brush record (`brush_sources`) is no bake: it
+    // follows each brush's owning entity's keys, the override among them, so
+    // it files a new record here by design.
+    let brush_record = "brush_sources";
+    for (stage, access) in accesses
+        .iter()
+        .filter(|(stage, _)| *stage != STAGE_ID && *stage != brush_record)
+    {
         assert_eq!(access.read_hits, access.read_attempts, "{stage} hits");
         assert_eq!(access.writes, 0, "{stage} re-bakes nothing");
     }

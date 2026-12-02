@@ -95,7 +95,7 @@ pub(crate) const MAX_ATLAS_DIMENSION: u32 = 8192;
 pub(crate) use crate::ray_traversal::RAY_EPSILON;
 
 /// Shadow ray length for directional lights (no position, so must exceed the world diagonal).
-const DIRECTIONAL_LIGHT_RAY_LENGTH_METERS: f32 = 10_000.0;
+pub(crate) const DIRECTIONAL_LIGHT_RAY_LENGTH_METERS: f32 = 10_000.0;
 
 /// Rotates the Fibonacci lattice off its axis so axis-aligned light directions
 /// don't land on a degenerate sample, and lets the per-texel `seed` decorrelate
@@ -577,7 +577,8 @@ fn bake_atlas_layer_controlled(
         // while waiting for the lock cannot form a nested-wait deadlock. A
         // degenerate chart's local buffer is all-default and intentionally has
         // no scatter work.
-        if chart.uv_extent[0] > 0.0 && chart.uv_extent[1] > 0.0 {
+        let has_texels = chart.uv_extent[0] > 0.0 && chart.uv_extent[1] > 0.0;
+        if has_texels {
             let mut atlas = atlas
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -587,9 +588,13 @@ fn bake_atlas_layer_controlled(
             };
             scatter_chart_into_atlas(&chart_atlas, &rebased_placement, &mut atlas);
         }
-        // Progress means charts baked. Degenerate charts return an empty local
-        // contribution, still scatter as a no-op, and still advance here.
-        control.advance(1);
+        // Progress means charts baked. A degenerate chart returns an empty
+        // local contribution with no work done, so it advances cached.
+        if has_texels {
+            control.advance_fresh(1);
+        } else {
+            control.advance_cached(1);
+        }
     });
 
     let mut atlas = atlas
@@ -717,6 +722,64 @@ pub(crate) fn light_contribution_and_direction(
             )
         }
     }
+}
+
+/// Whether `light` can have a direct term at a texel for some intensity and
+/// colour: [`light_contribution_and_direction`]'s geometric factors, each
+/// tested where it returns or multiplies in an exact zero. A texel where this
+/// is false has contribution exactly zero (or NaN) at every intensity and
+/// colour, so it is never a covered record; where it is true, the photometric
+/// test (`contribution_covers_shadowmask`) decides. The lightmap partitions
+/// record visibility over this set, so they hold no photometric field, and
+/// apply the photometric test when they meet the light's current colour.
+/// Keep it in step with `light_contribution_and_direction`.
+pub(crate) fn light_texel_reached(
+    light: &MapLight,
+    surface_point: Vec3,
+    surface_normal: Vec3,
+) -> bool {
+    match light.light_type {
+        LightType::Point | LightType::Spot => {
+            let to_light = Vec3::new(
+                light.origin.x as f32 - surface_point.x,
+                light.origin.y as f32 - surface_point.y,
+                light.origin.z as f32 - surface_point.z,
+            );
+            let dist = to_light.length();
+            if dist < 1.0e-4 {
+                return false;
+            }
+            let l = to_light / dist;
+            let ndotl = surface_normal.dot(l).max(0.0);
+            if ndotl <= 0.0 || falloff(light, dist) == 0.0 {
+                return false;
+            }
+            light.light_type == LightType::Point || spot_cone(light, -l) != 0.0
+        }
+        LightType::Directional => {
+            let l = directional_light_direction(light);
+            surface_normal.dot(l).max(0.0) > 0.0
+        }
+        LightType::Area => {
+            let Some(emitter) = light.area.as_ref() else {
+                return false;
+            };
+            let (irradiance, _) = emitter.windowed_irradiance(
+                surface_point.as_dvec3(),
+                surface_normal.as_dvec3(),
+                f64::from(light.falloff_range),
+            );
+            // NaN passes, as it passes the contribution's own `<= 0` exit.
+            irradiance > 0.0 || irradiance.is_nan()
+        }
+    }
+}
+
+/// Whether `light` contributes nothing at any texel whatever its geometry:
+/// zero intensity or black colour. Every contribution is then exactly zero
+/// (or NaN), so the light covers no texel and its partitions are empty.
+pub(crate) fn light_is_dark(light: &MapLight) -> bool {
+    light.intensity == 0.0 || light.color == [0.0; 3]
 }
 
 /// The direct-contribution floor that gates the bake's `None` result in

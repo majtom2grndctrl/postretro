@@ -195,6 +195,7 @@ fn place(room: &LitFloorRoom, water: &EnvironmentVolumesSection) -> Vec<PlacedPr
                 bounds: &bounds,
                 classifier: &classifier,
                 governor: control.governor(),
+                log: &super::placement_log::PlacementLog::default(),
             },
             MAX_REFLECTION_PROBES,
         )
@@ -208,7 +209,9 @@ fn bake_under(
     reflectors: Reflectors,
 ) -> ReflectionProbesSection {
     with_inputs(room, water, |inputs| {
-        bake_or_load_with_reflectors(inputs, reflectors).unwrap()
+        bake_or_load_with_reflectors(inputs, reflectors)
+            .unwrap()
+            .section
     })
     .expect("the level keeps a probe")
 }

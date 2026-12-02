@@ -178,10 +178,13 @@ fn glow_follows_glow_and_colour_and_keys_only_reflection_capture() {
     );
     assert_eq!(light.compose_slot, None, "static");
     // The underside and three sides; the top is flush with the ceiling and
-    // the fourth side meets the frame.
+    // the fourth side meets the frame. One side is two faces: a BSP split
+    // runs through it, moved there by the order-free splitter, which breaks
+    // score ties on the canonical plane (four faces under the file-order
+    // tie-break before it).
     assert_eq!(
         light.faces.len(),
-        4,
+        5,
         "the slab's exposed glass: {:?}",
         light.faces
     );

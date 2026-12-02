@@ -37,18 +37,65 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// (six lobes, colour mip count, split fluid and world bindings): a section
 /// A/B of the closet at low and high against the pre-branch compiler
 /// (8dda8a34a) differed in id 54 alone.
+/// Recaptured on `local-edit-warm-builds` for stable geometry identity: face
+/// corners start at their least corner, closest-hit ties and patch seeds
+/// follow stable ids, so the geometry and every section baked from it move.
+/// Each (fixture, fidelity) still packs one PRL across cache modes and
+/// worker counts. The corrupt-high row now equals the two-door `high` row:
+/// the corrupted entry is the first `high` pose by key name, the new keys
+/// pick another pose, and serving that one pose from `low` moves no byte.
+/// Recaptured for the mover bounce memo's stage version 14 (posed sides fan
+/// from their canonical corner, posed ties break by stable id): the four
+/// build rows kept their digests, so no closet byte moved. The new keys
+/// name another first `high` pose, and serving that one from `low` moves the
+/// corrupt-high row.
+/// Recaptured on `local-edit-warm-builds` for the world-fixed probe lattice
+/// (probes half a step off the world origin's planes) and the closet's door
+/// moved 32 units south to stay exposed against it
+/// (`mover-closet.README.md` §Probe lattice): every probe moved, so every
+/// section baked from probes moved with it.
+/// Recaptured for the SH patch layer's stage version 4 and the id-34 volume
+/// entry's versions 6 and 7, whose key every pose memo key folds: the four
+/// build rows kept their digests, the new keys name another first `high`
+/// pose, and serving that one from `low` moves the corrupt-high row.
+/// Recaptured on `local-edit-warm-builds` for probe soft-visibility seeds
+/// read from the probe's lattice coordinate, never a grid index: a section
+/// A/B of the closet at low and high against the parent (377439e6a) differed
+/// in id 47 (static billboard scatter) and id 50 (the streamed SH bodies,
+/// which hold the seeded id-35/41/45/27 payloads) alone.
+/// Recaptured on `local-edit-warm-builds` for light seed axes read from the
+/// light's content, never its list position (ids 35, 41, 45, 47, 48 and id
+/// 57's direct q; id 27 already seeded so and keeps its bytes), and for the
+/// pose memo keyed on the whole world by stable content. The four build
+/// rows moved; no section A/B against the parent was run, so the seeded
+/// sections are the expected cause, not a measured one. The new pose keys
+/// name another first `high` pose, and serving that one from `low` moves no
+/// byte: the corrupt-high row equals the two-door `high` row again.
+/// Recaptured on `local-edit-warm-builds` (Task 14c) for the order-free BSP
+/// splitter (score ties break on the canonical plane, never brush or side
+/// order), faces emitted in content order, and `TRACER_EPOCH` 6: the
+/// closet's splits moved, so every row moved; all five passed at the parent
+/// (81429ffb2). The corrupt-high row no longer equals the two-door `high`
+/// row: the new keys name another first `high` pose.
+/// Recaptured on `local-edit-warm-builds` (Task 18) for face extraction's
+/// visible-hull origin: the least corner (`total_cmp`), never the
+/// fragment's start corner, which followed the file's plane points. The
+/// closet's brushes are axial and their parsed planes and corners kept
+/// every bit, yet every row moved: with face extraction at the parent
+/// (7e27dd119) and the rest of Task 18 applied, all five rows passed; with
+/// only the quantum tie-break reverted, they still moved.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "16f1ce54df6a918d1f9f75420f3919dc7942040659175ad48c49d55b39d4e5f6",
-        ("closet", "high") => "587b0f180f21a433f740bb2869c43668f36a46069e460b32f02c79662ac07de2",
+        ("closet", "low") => "dc27aa2ce0fddb1b79f055b12a96a02b7a6803f45b329756a30013dbe7789f92",
+        ("closet", "high") => "118393fdab11fdf8f5287aef15068b8004cd934990850dab68229c0652a5596a",
         ("closet-two-doors", "low") => {
-            "c5f4dc815174ea133ac3acc3b1d47dec9025a50e64f158fc98e9dd796087eaf1"
+            "185e0efeca3dbdbb81d9b575bae69fce518e0f4f59f4f4c46a7ef18975e8e0e3"
         }
         ("closet-two-doors", "high") => {
-            "98c7cda853dd1f61948502684f367bc223cee8d11b5efdafc5204ba946bfb86d"
+            "08a75a1a3f6a6cfca0a8d8907ac5c00d70766cb3eb611a8971e80b56f948fb39"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "353f7339f1c6dc4b7db832c50a8c138c868823d4859904dc8b26923a4cb54d04"
+            "99066ef3fae53baec1cd2ea62194c3ad9373767bf039ed3ed76987abcc9b80a1"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

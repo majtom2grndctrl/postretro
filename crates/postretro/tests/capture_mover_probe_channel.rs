@@ -136,8 +136,8 @@ const BAR: f64 = 0.02;
 
 const CLOSET_DOOR: &str = "closet_door";
 /// The closet door's brush at its closed pose, mover-closet.README.md §Door.
-const DOOR_MIN: [f32; 3] = [272.0, 488.0, 0.0];
-const DOOR_MAX: [f32; 3] = [368.0, 504.0, 112.0];
+const DOOR_MIN: [f32; 3] = [272.0, 456.0, 0.0];
+const DOOR_MAX: [f32; 3] = [368.0, 472.0, 112.0];
 
 /// Closet station 2: inside the closet, facing the door.
 const STATION_2: Pose = Pose {

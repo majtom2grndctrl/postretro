@@ -7,10 +7,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use glam::DVec3;
 use shambler::GeoMap;
-use shambler::brush::{BrushId, brush_hulls};
+use shambler::brush::BrushId;
 use shambler::entity::EntityId;
-use shambler::face::face_planes;
-use shambler::face::{FaceWinding, face_centers, face_indices, face_vertices};
 
 use crate::format::quake_map;
 use crate::map_data::{
@@ -31,6 +29,8 @@ use postretro_level_format::kinematic_geometry::KINEMATIC_WAYPOINT_MIN_SEGMENT_L
 mod attack_pools;
 #[path = "parse/authoring_regions.rs"]
 mod authoring_regions;
+#[path = "parse/brush_sources.rs"]
+mod brush_sources;
 #[path = "parse/emissive_volumes.rs"]
 mod emissive_volumes;
 #[cfg(test)]
@@ -61,6 +61,8 @@ mod reflection_volume_tests;
 mod reflection_volumes;
 #[path = "parse/seams.rs"]
 mod seams;
+#[path = "parse/side_polygons.rs"]
+mod side_polygons;
 #[path = "parse/streaming_hint_source.rs"]
 mod streaming_hint_source;
 #[cfg(test)]
@@ -1919,6 +1921,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let brush_assembly = brush_assembly_for_retained_hulls(&world_hulls, &assembly_by_brush_id);
     let area_lights = area_lights_for_retained_hulls(&world_hulls, pending_area_lights);
     let brush_capture_override = reflection_capture_overrides.for_retained_hulls(&world_hulls);
+    let brush_source_labels = brush_sources::brush_source_labels(&geo_map, &world_hulls, &entities);
+    let brush_owner_digests = brush_sources::brush_owner_digests(&geo_map, &world_hulls);
     let brush_volumes: Vec<BrushVolume> =
         world_hulls.into_iter().map(|(_, volume)| volume).collect();
     debug_assert_eq!(brush_volumes.len(), brush_assembly.len());
@@ -1970,6 +1974,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         assemblies,
         brush_assembly,
         brush_capture_override,
+        brush_source_labels,
+        brush_owner_digests,
         entity_brushes: entity_brushes_summary,
         entities,
         lights,
@@ -2235,7 +2241,6 @@ fn build_brush_volumes_with_ids(
     brush_ids: &[BrushId],
     scale: f64,
 ) -> Vec<(BrushId, BrushVolume)> {
-    let geo_planes = face_planes(&geo_map.face_planes);
     let brush_faces: BTreeMap<BrushId, Vec<shambler::face::FaceId>> = brush_ids
         .iter()
         .filter_map(|bid| {
@@ -2245,19 +2250,11 @@ fn build_brush_volumes_with_ids(
                 .map(|faces| (*bid, faces.clone()))
         })
         .collect();
-    let brush_hulls = brush_hulls(&brush_faces, &geo_planes);
-    let (face_verts, _face_vert_planes) = face_vertices(&brush_faces, &geo_planes, &brush_hulls);
-    let face_ctrs = face_centers(&face_verts);
-    let face_idx = face_indices(
-        &geo_map.face_planes,
-        &geo_planes,
-        &face_verts,
-        &face_ctrs,
-        // Shambler's FaceWinding naming is relative to the solid interior of the brush.
-        // FaceWinding::Clockwise produces ascending-angle (CCW-from-front) vertex order,
-        // which is what wgpu FrontFace::Ccw requires.
-        FaceWinding::Clockwise,
-    );
+    let side_polygons::SidePolygons {
+        planes: geo_planes,
+        corners: face_verts,
+        winding: face_idx,
+    } = side_polygons::side_polygons(geo_map, &brush_faces, scale);
 
     let mut brush_volumes = Vec::new();
     for brush_id in brush_ids {

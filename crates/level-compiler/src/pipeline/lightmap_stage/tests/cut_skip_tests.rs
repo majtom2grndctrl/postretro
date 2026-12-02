@@ -6,8 +6,7 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::chart_raster::{CHART_PADDING_TEXELS, chart_interior_dims, chart_texel_world_position};
-use crate::lightmap_layer::{ExactSkips, LightmapLayer, SkipStats};
-use crate::ray_traversal::TRACER_EPOCH;
+use crate::lightmap_layer::{ExactSkips, SkipStats};
 
 /// A sub-chart's face and one of its interior texels.
 type SubTexel = (usize, [i32; 2]);
@@ -128,23 +127,18 @@ impl CutAtlas {
         let mut records = HashMap::new();
         for (index, light) in lights.iter().enumerate() {
             for layer in 0..self.prepared.layer_count {
-                let key = CacheKey::new(
-                    "lightmap_layer",
-                    lightmap_layer::LAYER_FORMAT_VERSION,
-                    &lightmap_layer::layer_input_hash(
-                        light,
-                        &shared,
-                        &self.primitives,
-                        &self.geometry,
-                        config.lightmap_density,
-                        test_args().soft_shadow_samples,
-                        config.penumbra_floor,
-                        TRACER_EPOCH,
-                        layer,
-                    ),
-                );
-                let bytes = cache.get(&key).expect("the stage cached every partition");
-                let partition = LightmapLayer::from_bytes(&bytes).expect("a partition decodes");
+                let partition = lightmap_layer::test_stored_layer(
+                    cache,
+                    light,
+                    &shared,
+                    &self.primitives,
+                    &self.geometry,
+                    config.lightmap_density,
+                    test_args().soft_shadow_samples,
+                    config.penumbra_floor,
+                    layer,
+                )
+                .expect("the stage cached every partition");
                 for texel in partition.texels {
                     records.insert((index, layer, texel.idx), texel.raw_visibility.to_bits());
                 }

@@ -20,6 +20,25 @@ struct FirstSeen {
 }
 
 /// Every shared node and row seen so far, across a level's chunks.
+/// One family's rows in a chunk, each with the hash of its stored bytes.
+pub(super) struct SparseRowHashes {
+    pub(super) section_id: u32,
+    pub(super) rows: Vec<u32>,
+    pub(super) row_hashes: Vec<blake3::Hash>,
+}
+
+impl EncodedSparse {
+    /// The block a chunk carries, and the rows its shared-bytes check reads.
+    pub(super) fn split(self) -> (EncodedBlock, SparseRowHashes) {
+        let rows = SparseRowHashes {
+            section_id: self.section_id,
+            rows: self.rows.clone(),
+            row_hashes: self.row_hashes.clone(),
+        };
+        (self.into_block(), rows)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct SharedBytesCheck {
     nodes: HashMap<usize, FirstSeen>,
@@ -28,29 +47,15 @@ pub(super) struct SharedBytesCheck {
 }
 
 impl SharedBytesCheck {
-    /// Check each of a chunk's dense nodes across every atlas in `blocks`.
+    /// Check each of a chunk's dense nodes by its [`node_hashes`].
     pub(super) fn record_nodes(
         &mut self,
         cluster: u32,
-        nodes: &[DenseNode],
-        blocks: &[EncodedBlock],
+        hashes: &[(usize, blake3::Hash)],
     ) -> anyhow::Result<()> {
-        for node in nodes {
-            let mut hasher = blake3::Hasher::new();
-            for block in blocks
-                .iter()
-                .filter(|block| block.kind == BLOCK_KIND_ISOLATED_ATLAS)
-            {
-                hasher.update(&block.section_id.to_le_bytes());
-                block.hash_node_tiles(node, &mut hasher)?;
-            }
-            let seen = FirstSeen {
-                cluster,
-                hash: hasher.finalize(),
-            };
-            record(&mut self.nodes, node.index, seen, || {
-                format!("dense node {}", node.index)
-            })?;
+        for &(node, hash) in hashes {
+            let seen = FirstSeen { cluster, hash };
+            record(&mut self.nodes, node, seen, || format!("dense node {node}"))?;
         }
         Ok(())
     }
@@ -59,7 +64,7 @@ impl SharedBytesCheck {
     pub(super) fn record_rows(
         &mut self,
         cluster: u32,
-        sparse: &EncodedSparse,
+        sparse: &SparseRowHashes,
     ) -> anyhow::Result<()> {
         for (&row, &hash) in sparse.rows.iter().zip(&sparse.row_hashes) {
             let seen = FirstSeen { cluster, hash };
@@ -91,4 +96,26 @@ fn record<K: std::hash::Hash + Eq>(
             describe(),
         ),
     }
+}
+
+/// Each of a chunk's dense nodes with the hash of its tiles across every
+/// atlas in `blocks`, as that chunk encoded them.
+pub(super) fn node_hashes(
+    nodes: &[DenseNode],
+    blocks: &[EncodedBlock],
+) -> anyhow::Result<Vec<(usize, blake3::Hash)>> {
+    nodes
+        .iter()
+        .map(|node| {
+            let mut hasher = blake3::Hasher::new();
+            for block in blocks
+                .iter()
+                .filter(|block| block.kind == BLOCK_KIND_ISOLATED_ATLAS)
+            {
+                hasher.update(&block.section_id.to_le_bytes());
+                block.hash_node_tiles(node, &mut hasher)?;
+            }
+            Ok((node.index, hasher.finalize()))
+        })
+        .collect()
 }

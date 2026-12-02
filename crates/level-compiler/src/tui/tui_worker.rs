@@ -15,10 +15,11 @@ use ratatui::backend::CrosstermBackend;
 use crate::governor::Governor;
 use crate::logger::LogSink;
 use crate::pipeline::StageDescriptor;
-use crate::reporter::Reporter;
+use crate::reporter::{ProgressCounts, Reporter, SiCount, StageProgress};
 
 use super::tui_render::{TuiPhase, draw};
 use super::tui_terminal::{TerminalSession, TuiSession, panic_message};
+use super::tui_theme::ColourMode;
 use super::{LogScrollAction, TuiReporter};
 
 const TICK: Duration = Duration::from_millis(80);
@@ -120,6 +121,7 @@ where
     // the operator's throttle rather than leaving it at a UI-lowered count.
     let detach_logs = logs.clone();
     let requested_permits = governor.permits();
+    let colour = ColourMode::from_env();
     let reporter = Arc::new(TuiReporter::new(&planned, logs));
     let worker_reporter: Arc<dyn Reporter> = reporter.clone();
     let worker_governor = Arc::clone(&governor);
@@ -143,6 +145,7 @@ where
             &reporter,
             &governor,
             worker.as_ref().expect("worker is available"),
+            colour,
         )
     }));
 
@@ -159,7 +162,13 @@ where
             };
             completed_outcome = Some(outcome);
             std::panic::catch_unwind(AssertUnwindSafe(|| {
-                wait_for_completion_key(&mut terminal_session.terminal, &reporter, &governor, phase)
+                wait_for_completion_key(
+                    &mut terminal_session.terminal,
+                    &reporter,
+                    &governor,
+                    phase,
+                    colour,
+                )
             }))
         }
         other => other.map(|result| result.map(|_| ())),
@@ -288,9 +297,9 @@ fn finish_run(
     }
 }
 
-/// Discrete progress snapshot for detached streaming: stage label, completed
-/// count, and total once published.
-type DetachProgress = (&'static str, usize, Option<usize>);
+/// Discrete progress snapshot for detached streaming: stage label and its
+/// counts.
+type DetachProgress = (&'static str, ProgressCounts);
 
 /// After an operator detach, stream the still-running bake to the restored
 /// cooked screen. Drain the shared log sink and emit occasional discrete
@@ -352,20 +361,27 @@ fn detached_progress(reporter: &TuiReporter) -> Option<DetachProgress> {
     let state = reporter.lock();
     let index = state.active_index()?;
     let step = &state.steps[index];
-    let (completed, total) = match &step.progress {
-        Some(progress) => (progress.completed(), progress.total()),
-        None => (0, None),
-    };
-    Some((step.label, completed, total))
+    let counts = step
+        .progress
+        .as_ref()
+        .map_or_else(ProgressCounts::default, StageProgress::counts);
+    Some((step.label, counts))
 }
 
-/// Format a discrete progress line. `heartbeat` marks an unchanged repeat so a
-/// silent stage still shows life.
+/// Format a discrete progress line, counts in SI as the plain reporter
+/// prints them. `heartbeat` marks an unchanged repeat so a silent stage
+/// still shows life.
 fn detached_progress_line(snapshot: Option<DetachProgress>, heartbeat: bool) -> Option<String> {
-    let (label, completed, total) = snapshot?;
-    let body = match total {
-        Some(total) => format!("  {label}: {completed}/{total}"),
-        None => format!("  {label}: {completed} done"),
+    let (label, counts) = snapshot?;
+    let body = match counts.total {
+        Some(0) => format!("  {label}: nothing to do"),
+        Some(total) => format!(
+            "  {label}: {} cached, {} fresh of {}",
+            SiCount::of(counts.cached),
+            SiCount::of(counts.fresh),
+            SiCount::of(total)
+        ),
+        None => format!("  {label}: {} done", SiCount::of(counts.done())),
     };
     Some(if heartbeat {
         format!("{body}  (still working)")
@@ -379,6 +395,7 @@ fn render_loop(
     reporter: &TuiReporter,
     governor: &Governor,
     worker: &thread::JoinHandle<anyhow::Result<()>>,
+    colour: ColourMode,
 ) -> io::Result<RenderLoopExit> {
     let max_permits = thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
@@ -387,7 +404,16 @@ fn render_loop(
 
     while !worker.is_finished() {
         reporter.drain_logs();
-        terminal.draw(|frame| draw(frame, reporter, governor, max_permits, TuiPhase::Running))?;
+        terminal.draw(|frame| {
+            draw(
+                frame,
+                reporter,
+                governor,
+                max_permits,
+                TuiPhase::Running,
+                colour,
+            )
+        })?;
 
         if event::poll(TICK)? {
             match event::read()? {
@@ -460,6 +486,7 @@ fn wait_for_completion_key(
     reporter: &TuiReporter,
     governor: &Governor,
     phase: TuiPhase,
+    colour: ColourMode,
 ) -> io::Result<()> {
     let max_permits = thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
@@ -467,7 +494,7 @@ fn wait_for_completion_key(
     reporter.drain_logs();
 
     loop {
-        terminal.draw(|frame| draw(frame, reporter, governor, max_permits, phase))?;
+        terminal.draw(|frame| draw(frame, reporter, governor, max_permits, phase, colour))?;
         match completion_input(&event::read()?) {
             CompletionInput::Exit => return Ok(()),
             CompletionInput::Redraw => terminal.clear()?,
@@ -505,7 +532,7 @@ mod tests {
     use super::*;
 
     fn core_capacity_text(permits: usize, max_permits: usize, width: u16) -> String {
-        super::super::tui_render::core_capacity_spans(permits, max_permits, width)
+        super::super::tui_controls::core_capacity_spans(permits, max_permits, width)
             .iter()
             .map(|span| span.content.as_ref())
             .collect()
@@ -562,6 +589,32 @@ mod tests {
         assert_eq!(before.matches('\u{25a0}').count(), 2);
         assert_eq!(after.matches('\u{25a0}').count(), 3);
         assert_ne!(before, after);
+    }
+
+    // The detached stream prints the plain reporter's SI counts.
+    #[test]
+    fn detached_progress_lines_carry_si_counts() {
+        let counts = |cached, fresh, total| ProgressCounts {
+            cached,
+            fresh,
+            total,
+        };
+        assert_eq!(
+            detached_progress_line(
+                Some(("SH Bake", counts(24_422, 13_346, Some(37_768)))),
+                false
+            )
+            .as_deref(),
+            Some("  SH Bake: 24.4k cached, 13.3k fresh of 37.8k")
+        );
+        assert_eq!(
+            detached_progress_line(Some(("NavMesh", counts(0, 0, Some(0)))), true).as_deref(),
+            Some("  NavMesh: nothing to do  (still working)")
+        );
+        assert_eq!(
+            detached_progress_line(Some(("Parsing", counts(1_200, 3, None))), false).as_deref(),
+            Some("  Parsing: 1.20k done")
+        );
     }
 
     #[test]

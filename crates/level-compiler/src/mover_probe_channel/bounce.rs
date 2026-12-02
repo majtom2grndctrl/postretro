@@ -294,8 +294,9 @@ pub(crate) fn add_posed_later_bounces(
         match reach {
             LaterReach::Everywhere => {
                 if zero {
-                    // Zero in, zero out: every posed bounce left is zero too.
-                    control.advance(posed_later_progress_units(
+                    // Zero in, zero out: every posed bounce left is zero
+                    // too, proven without work.
+                    control.advance_cached(posed_later_progress_units(
                         posed_later - bounce,
                         world_count,
                         mover_count,
@@ -334,7 +335,7 @@ pub(crate) fn add_posed_later_bounces(
         }
         if zero {
             next.1.fill([0.0; 3]);
-            control.advance(mover_count.div_ceil(PATCHES_PER_CHUNK));
+            control.advance_cached(mover_count.div_ceil(PATCHES_PER_CHUNK));
         } else {
             gather_set(
                 ctx,
@@ -389,7 +390,7 @@ fn gather_set(
             for (patch, slot) in set[first..].iter().zip(out.iter_mut()) {
                 *slot = gather_patch(ctx, patches, scene, source, directions, patch).to_array();
             }
-            control.advance(1);
+            control.advance_fresh(1);
         });
 }
 

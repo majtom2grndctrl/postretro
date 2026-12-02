@@ -41,7 +41,8 @@ fn lattice(min: DVec3, dims: [u32; 3]) -> ProbeGridLayout {
     }
     let validity = vec![1; probe_positions.len()];
     ProbeGridLayout {
-        world_min: min,
+        origin: min,
+        lattice_min: [0; 3],
         dims,
         cell_size: [SPACING; 3],
         far_sentinel: 4.0 * SPACING * 3.0_f32.sqrt(),

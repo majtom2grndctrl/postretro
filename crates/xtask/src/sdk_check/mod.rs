@@ -202,6 +202,13 @@ mod tests {
         assert!(binaries.contains(&format!(
             "pub(crate) const TOOL_STEM: &str = \"{TOOL_STEM}\";"
         )));
+        assert!(
+            read("crates/tool/src/script_types.rs").contains(&format!(
+                "pub(crate) const TYPES_DIR: &str = \"{}\";",
+                crate::PROJECT_TYPES_DIR
+            )),
+            "xtask run's project types folder must be the one `postretro run` writes"
+        );
     }
 
     #[test]

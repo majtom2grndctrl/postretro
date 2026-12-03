@@ -11,7 +11,8 @@ Install the new bundle as "Install a downloaded bundle" in `docs/modding.md`
 describes. Beyond that, your TrenchBroom setup needs action: the game's editor
 models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
 matches your setup, then step 4. If a script calls `updateState`, also take
-step 5. Everyone takes step 6, and step 7 if you have built a player payload.
+step 5. Everyone takes step 6, step 7 if you have built a player payload, and
+step 8 if you write TypeScript.
 TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
@@ -51,6 +52,11 @@ TrenchBroom's games folder is
    project's `dist/` before running `dist` again. A payload's engine is now
    `postretro-engine[.exe]`, so the new `dist` does not recognize the old
    folder as one it built and refuses to replace it.
+8. **Copy `sdk/templates/tsconfig.json` over each mod root's `tsconfig.json`**,
+   or change its three `paths` entries to
+   `../../.postretro/types/postretro.d.ts`, then run `postretro run` once and
+   restart your editor's TypeScript server. The old entries pointed into the
+   install, and in your own repository you had edited them by hand.
 
 ### Added
 
@@ -71,6 +77,10 @@ TrenchBroom's games folder is
 - The command-line tool is `postretro`, and the engine is `postretro-engine`.
   The SDK bundle keeps every binary in `bin/`, and a player payload's engine
   is `postretro-engine[.exe]`. See steps 6 and 7 under Upgrading.
+- `postretro run` copies the install's script type declarations into your
+  project's `.postretro/types/` on every launch, and the `tsconfig.json`
+  template points there. The same template works in the bundle and in your own
+  repository, with no paths to edit. See step 8 under Upgrading.
 - `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
   it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider

@@ -317,7 +317,9 @@ Type-definition files are generated from the primitive registry via `cargo run -
 - `sdk/types/postretro.d.ts` — TypeScript declarations
 - `sdk/types/postretro.d.luau` — Luau type annotations
 
-`cargo run -p xtask -- run` regenerates both before it launches the engine, so an editor sees the surface the running engine registers. No engine writes them. A debug engine ships in every SDK bundle, and a path it could write would be baked in at compile time, naming the build machine's checkout (`build_pipeline.md` §SDK bundle). A committed-types test fails when the files drift from the registry.
+`cargo run -p xtask -- run` regenerates both before it launches the engine, so an editor sees the surface the running engine registers. No engine writes them.
+
+**Editors read a project copy.** Every mod root's `tsconfig.json`, the template's and `content/dev`'s alike, maps each module ID to `../../.postretro/types/postretro.d.ts`. `postretro run` refreshes `<project>/.postretro/types/` from the install's `sdk/types/` on every launch, writing only changed files and a self-ignoring `.gitignore`; `xtask run` does the same in the checkout after regenerating. One template therefore resolves in a bundle, the checkout and an external project with no hand-edited paths. The declarations describe the engine, so every project on one install gets the same files. A debug engine ships in every SDK bundle, and a path it could write would be baked in at compile time, naming the build machine's checkout (`build_pipeline.md` §SDK bundle). A committed-types test fails when the files drift from the registry.
 
 The TypeScript declaration file declares both SDK module IDs:
 `"postretro"` for non-UI authoring APIs and `"postretro/ui"` for UI factories,

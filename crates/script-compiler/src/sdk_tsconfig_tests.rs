@@ -11,8 +11,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Declarations every SDK module id resolves to, relative to a mod root
-/// (`content/<mod>/`) inside the engine checkout or an SDK bundle.
-const DECLARATIONS_FROM_MOD_ROOT: &str = "../../sdk/types/postretro.d.ts";
+/// (`content/<mod>/`): the project's copy, which `postretro run` refreshes
+/// from the install's `sdk/types/` (`crates/tool/src/script_types.rs`). The
+/// same path holds in the engine checkout, an SDK bundle and an external
+/// project.
+const DECLARATIONS_FROM_MOD_ROOT: &str = "../../.postretro/types/postretro.d.ts";
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -58,10 +61,12 @@ fn template_tsconfig_covers_the_start_script_and_maps_every_sdk_module() {
             "template must map SDK module `{id}` to the generated declarations"
         );
     }
-    let declarations = root.join("content/dev").join(DECLARATIONS_FROM_MOD_ROOT);
+    // The copy is generated and git-ignored, so a fresh checkout lacks it; its
+    // source must exist.
+    let source = root.join("sdk/types/postretro.d.ts");
     assert!(
-        declarations.is_file(),
-        "{} must resolve from a mod root",
-        declarations.display()
+        source.is_file(),
+        "{} is the source the project copy is refreshed from",
+        source.display()
     );
 }

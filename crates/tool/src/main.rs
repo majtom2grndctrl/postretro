@@ -22,6 +22,7 @@ mod mount;
 mod prl_sections;
 mod project;
 mod run;
+mod script_types;
 mod sdk_dist;
 
 fn main() {

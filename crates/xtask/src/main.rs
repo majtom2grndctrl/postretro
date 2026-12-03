@@ -27,6 +27,8 @@ mod sdk_check;
 #[cfg(test)]
 mod seam_gates;
 #[cfg(test)]
+mod shipped_paths;
+#[cfg(test)]
 mod stance_gates;
 #[cfg(test)]
 mod surface_gates;
@@ -92,6 +94,7 @@ fn run_postretro(engine_args: Vec<OsString>) -> Result<i32, String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
 
     build_scripts_sidecar(&cargo, &workspace_root, &sidecar_cargo_args)?;
+    regenerate_script_types(&cargo, &workspace_root, &sidecar_cargo_args)?;
 
     let mut command = Command::new(&cargo);
     command
@@ -134,6 +137,33 @@ fn build_scripts_sidecar(
         .args(sidecar_cargo_args);
 
     run_checked(&mut sidecar_build, "build scripts-build")
+}
+
+/// Rewrite the checkout's `sdk/types/postretro.d.{ts,luau}` from the current
+/// primitive registry, so an editor sees the surface the engine about to launch
+/// registers. The engine itself never writes them: a debug engine shipped in an
+/// SDK bundle would otherwise rewrite its build machine's checkout
+/// (`context/lib/scripting.md` §7). Shares the sidecar's profile flags so a
+/// `--release` run reuses the release build of `postretro-sim`.
+fn regenerate_script_types(
+    cargo: &OsStr,
+    workspace_root: &Path,
+    sidecar_cargo_args: &[OsString],
+) -> Result<(), String> {
+    let mut generate = Command::new(cargo);
+    generate
+        .current_dir(workspace_root)
+        .arg("run")
+        .arg("-p")
+        .arg("postretro-sim")
+        .arg("--bin")
+        .arg("gen-script-types")
+        .args(sidecar_cargo_args)
+        .arg("--")
+        .arg("--out")
+        .arg(workspace_root.join("sdk").join("types"));
+
+    run_checked(&mut generate, "regenerate SDK script types")
 }
 
 /// `observe <runspec.json>`: build the scripts sidecar, then run the engine
@@ -395,7 +425,8 @@ fn print_help() {
            cargo run -p xtask -- sdk-dist [--manifest <path>] [--out <dir>]\n\
            cargo run -p xtask -- sdk-check\n\n\
          COMMANDS:\n\
-           run                  Build scripts-build, then run the postretro engine\n\
+           run                  Build scripts-build, regenerate sdk/types from the\n\
+                                engine's primitives, then run the engine\n\
            observe              Build scripts-build, then run the engine headless\n\
                                 (--features observability --headless), forwarding\n\
                                 the JSON document on stdout untouched\n\

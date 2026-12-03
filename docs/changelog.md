@@ -86,6 +86,15 @@ TrenchBroom's games folder is
 
 ### Fixed
 
+- `prl-build` compiles a map whose `data_script` is TypeScript or JavaScript.
+  In 0.1.0, `scripts-build` looked for the SDK's `sdk/lib/prelude.ts` at a
+  path on the machine that built the bundle, so these maps failed with
+  `failed to locate prelude entry`. It now reads the `sdk/lib/` in your
+  bundle. Luau data scripts were not affected.
+- The authoring engine no longer logs `failed to emit SDK type definitions`
+  at every launch. In 0.1.0 it tried to write `sdk/types/` at a path on the
+  machine that built the bundle. Your bundle's `sdk/types/` already matches
+  its engine.
 - `dist` no longer fails when it cannot finish deleting the payload it
   replaces. It warns and leaves the old tree beside the new payload as
   `.<package>.deleting-<number>`; the next run removes it. See

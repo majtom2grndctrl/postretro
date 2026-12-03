@@ -129,6 +129,7 @@ Decided, not yet built (`plans/ready/E26--map-cli-read-surface`): read verbs let
 - **Diff pairs by data.** `diff` pairs objects across two saves by ids, link ids, keys and planes, never by printed descriptors, which only report. A nested group in a linked instance pairs on `_tb_linked_group_id`, which TrenchBroom's sync keeps while it renews `_tb_id`.
 - **No disk index.** Each run parses the map and builds what it reads. A persisted cache waits for a measured parse cost.
 - **Images follow the editor.** `render` reads the `transparent` brush tags from the SDK's game config, embedded at build time, so a volume draws see-through as it does in TrenchBroom (§Custom FGD).
+- **Texture sizes follow the editor.** The texture offsets `diff` compares are the ones TrenchBroom wrote, so it sizes a face's texture by TrenchBroom's lookup: the exact name under the content root's `textures/`, size 1 when missing. It never uses the compiler's lookup, whose aliases TrenchBroom does not share.
 
 ---
 

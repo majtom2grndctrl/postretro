@@ -131,7 +131,7 @@ def parse_arm(text):
             raise SystemExit(f"variant {variant} needs {BINARY_VARIANTS[variant]}")
         binary = Path(os.environ[BINARY_VARIANTS[variant]])
     else:
-        binary = Path(os.environ.get("CELL_BIN", kit.ROOT / "target/release/postretro"))
+        binary = Path(os.environ.get("CELL_BIN", kit.ROOT / "target/release/postretro-engine"))
     return {"name": name, "config": config, "pose": pose, "resolution": res, "mode": variant,
             "ratio_one": False, "mask": mask, "wgsl": str(wgsl) if wgsl else None,
             "binary": str(binary), "quality": quality, "specular": specular}

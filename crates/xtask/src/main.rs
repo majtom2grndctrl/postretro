@@ -4,7 +4,7 @@
 // through `cargo run`, analysing the workspace crate graph, building the
 // binaries the SDK bundle ships, and checking that bundle from outside the
 // repository. The content tooling a bundle's recipient needs — `dist`, `run`,
-// the asset bakes, the mount solver — lives in `postretro-tool`, which ships
+// the asset bakes, the mount solver — lives in `postretro`, which ships
 // inside the SDK bundle and resolves nothing at compile time.
 //
 // See: context/lib/development_guide.md
@@ -98,9 +98,9 @@ fn run_postretro(engine_args: Vec<OsString>) -> Result<i32, String> {
         .current_dir(&workspace_root)
         .arg("run")
         .arg("-p")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--bin")
-        .arg("postretro")
+        .arg("postretro-engine")
         .args(run_args.cargo_run_args)
         .arg("--")
         .args(run_args.engine_args)
@@ -159,9 +159,9 @@ fn observe_headless(args: Vec<OsString>) -> Result<i32, String> {
         .current_dir(&workspace_root)
         .arg("run")
         .arg("-p")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--bin")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--features")
         .arg("observability")
         .arg("--")
@@ -256,9 +256,9 @@ fn capture_frame(args: Vec<OsString>) -> Result<i32, String> {
         .current_dir(&workspace_root)
         .arg("run")
         .arg("-p")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--bin")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--features")
         .arg("capture")
         .arg("--")
@@ -405,26 +405,26 @@ fn print_help() {
                                 --write the committed snapshot, --check its freshness,\n\
                                 --mermaid the diagram, or query --rdeps / --deps of a crate\n\
            sdk-dist             Build the authoring and release binaries, then assemble the\n\
-                                host-native SDK bundle through postretro-tool: the\n\
+                                host-native SDK bundle through postretro: the\n\
                                 authoring engine (debug + dev-tools), the release engine,\n\
-                                the compilers, postretro-tool itself, sdk/docs/tools/core,\n\
+                                the compilers, postretro itself, sdk/docs/tools/core,\n\
                                 and an empty starter mod. It ships no game content;\n\
                                 content/dev ships in no bundle\n\
            sdk-check            Build the SDK bundle as sdk-dist does, copy it outside the\n\
                                 repository, create an external project from its starter\n\
                                 with one fixture level, and run the bundle's own\n\
-                                `bin/postretro-tool dist` there, then verify the payload.\n\
+                                `bin/postretro dist` there, then verify the payload.\n\
                                 Slow (debug and release engine builds); keeps its temp\n\
                                 directory on failure\n\n\
          CONTENT TOOLING:\n\
            Authoring runs, asset bakes, the weapon-mount solver and player payloads\n\
-           live in `postretro-tool`, which needs no cargo and ships inside the SDK\n\
+           live in `postretro`, which needs no cargo and ships inside the SDK\n\
            bundle:\n\
-             cargo run -p postretro-tool -- run --install-root . maps/campaign-test.prl\n\
-             cargo run -p postretro-tool -- bake-model-textures <scene.gltf>\n\
-             cargo run -p postretro-tool -- solve-weapon-mount <skeleton.gltf> ...\n\
-             cargo run -p postretro-tool -- mint-identity dev\n\
-           Run `cargo run -p postretro-tool -- --help` for its own usage. Two notes:\n\
+             cargo run -p postretro-cli -- run --install-root . maps/campaign-test.prl\n\
+             cargo run -p postretro-cli -- bake-model-textures <scene.gltf>\n\
+             cargo run -p postretro-cli -- solve-weapon-mount <skeleton.gltf> ...\n\
+             cargo run -p postretro-cli -- mint-identity dev\n\
+           Run `cargo run -p postretro-cli -- --help` for its own usage. Two notes:\n\
            it runs helper binaries rather than building them, so build what it needs\n\
            first (for example `cargo build -p postretro-sim --bin mint-identity`); and\n\
            its engine-owned trees (core/, sdk/, docs/, tools/) resolve under the install\n\

@@ -11,7 +11,8 @@ Install the new bundle as "Install a downloaded bundle" in `docs/modding.md`
 describes. Beyond that, your TrenchBroom setup needs action: the game's editor
 models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
 matches your setup, then step 4. If a script calls `updateState`, also take
-step 5. TrenchBroom's games folder is
+step 5. Everyone takes step 6, and step 7 if you have built a player payload.
+TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
 
@@ -39,10 +40,20 @@ step 5. TrenchBroom's games folder is
    `require("postretro").updateState` or the bare global `updateState`; the
    old name is now nil and fails when called. A TypeScript import from
    `postretro/ui` still runs but fails `tsc`.
+6. **The command-line tool is now `bin/postretro`** (`bin\postretro.exe` on
+   Windows), formerly `bin/postretro-tool`. Every subcommand and flag is
+   unchanged. The authoring engine moved from the bundle root to
+   `bin/postretro-engine`, and the optimized engine is now
+   `bin/postretro-engine-release`. Update any script, shortcut, editor
+   setting or agent instructions that name the old paths.
+7. **Delete each payload folder an earlier bundle built** under your
+   project's `dist/` before running `dist` again. A payload's engine is now
+   `postretro-engine[.exe]`, so the new `dist` does not recognize the old
+   folder as one it built and refuses to replace it.
 
 ### Added
 
-- `postretro-tool map merge-brushes <map>` joins brushes into fewer convex
+- `postretro map merge-brushes <map>` joins brushes into fewer convex
   brushes in the `.map` file without changing how the level looks; fewer
   brushes compile to fewer cells and portals. See "Merging Brushes" in
   `docs/level_design.md`.
@@ -56,6 +67,9 @@ step 5. TrenchBroom's games folder is
 
 ### Changed
 
+- The command-line tool is `postretro`, and the engine is `postretro-engine`.
+  The SDK bundle keeps every binary in `bin/`, and a player payload's engine
+  is `postretro-engine[.exe]`. See steps 6 and 7 under Upgrading.
 - `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
   it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider

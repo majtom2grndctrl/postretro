@@ -275,7 +275,7 @@ Players walk from one map into the next as if into the next room. A seam is a st
 
 ## Epic 26: Map Editor CLI
 
-`postretro-tool map`: verbs that let agents build maps an author then edits in TrenchBroom, and edit them again without losing the author's work. The `.map` stays the level's only source; no generator owns a map after hand-off. Design, covering verbs, regions and notes, locked regions, compile feedback, play-space queries and build order: `context/research/map-editor-cli.md`, which lands with branch `map-cli-merge-brushes`. In-place edit and `.prefab.map` requirements: `context/plans/drafts/map-cli--prefab-map/`.
+`postretro map`: verbs that let agents build maps an author then edits in TrenchBroom, and edit them again without losing the author's work. The `.map` stays the level's only source; no generator owns a map after hand-off. Design, covering verbs, regions and notes, locked regions, compile feedback, play-space queries and build order: `context/research/map-editor-cli.md`, which lands with branch `map-cli-merge-brushes`. In-place edit and `.prefab.map` requirements: `context/plans/drafts/map-cli--prefab-map/`.
 
 - [x] **`map merge-brushes`** — lossless merge of brushes into fewer convex brushes. On the showcase map: portals 13,693 → 7,890, cells 5,244 → 2,933, CPU frame work 7.32 → 6.15 ms. `--linked-groups` merges inside linked groups; TrenchBroom keeps them linked. Done (#714).
 - [x] **Map markers** — a `map_region` brush entity names a room or zone, and its `locked` key reserves the region for the author; a `map_note` point entity carries an author's instruction to an agent. The compiler drops both. TrenchBroom tags draw every volume brush class see-through. Done (#713).

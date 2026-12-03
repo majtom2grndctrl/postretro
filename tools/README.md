@@ -97,7 +97,7 @@ blender --background --python tools/blender_model_rebake.py -- \
 Then bake the atlas into the runtime `.prm` cache:
 
 ```sh
-postretro-tool bake-model-textures <out.gltf>
+postretro bake-model-textures <out.gltf>
 ```
 
 ### `mixamo_to_gltf.py`

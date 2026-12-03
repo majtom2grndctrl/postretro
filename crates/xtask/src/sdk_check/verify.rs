@@ -45,7 +45,7 @@ pub(super) fn verify_payload(
     }
 
     require_executable(
-        &payload_root.join(binary_name("postretro")),
+        &payload_root.join(binary_name("postretro-engine")),
         "engine binary",
         &mut problems,
     );
@@ -158,7 +158,7 @@ mod tests {
             ));
             let _ = fs::remove_dir_all(&root);
             let tree = Self(root);
-            tree.executable(&binary_name("postretro"));
+            tree.executable(&binary_name("postretro-engine"));
             tree.executable(&host_launcher_name("my-game"));
             tree.file("core/ui/menu.json", b"{}");
             tree.file("content/base/maps/room.prl", b"PRL");
@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn a_missing_engine_binary_fails() {
         let tree = FakeTree::complete();
-        tree.remove(&binary_name("postretro"));
+        tree.remove(&binary_name("postretro-engine"));
         assert_one_problem(&tree, "engine binary");
     }
 
@@ -313,7 +313,7 @@ mod tests {
     fn every_problem_is_reported_together() {
         let tree = FakeTree::complete();
         tree.file(MARKER_NAME, b"stage 5\n");
-        tree.remove(&binary_name("postretro"));
+        tree.remove(&binary_name("postretro-engine"));
         tree.remove("baked");
         assert_eq!(tree.problems().len(), 3, "{:?}", tree.problems());
     }

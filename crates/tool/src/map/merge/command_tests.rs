@@ -103,7 +103,7 @@ fn json_reports_bad_input_as_an_object_and_exits_two() {
     // People read the same failure on stderr, the path as typed, one prefix.
     assert_eq!(
         output.stderr,
-        format!("postretro-tool map: {broken}: {message}\n")
+        format!("postretro map: {broken}: {message}\n")
     );
 
     let missing = directory.path().join("absent.map");
@@ -136,7 +136,7 @@ fn without_json_a_failure_prints_nothing_on_stdout() {
     assert_eq!(output.stdout, "");
     assert_eq!(
         output.stderr,
-        format!("postretro-tool map: {empty}: the file holds no entity; not a map\n")
+        format!("postretro map: {empty}: the file holds no entity; not a map\n")
     );
 }
 
@@ -210,7 +210,7 @@ fn a_refusal_exits_one_with_a_json_object_when_asked() {
     assert!(message.ends_with("nothing written"), "{message}");
     assert_eq!(
         output.stderr,
-        format!("postretro-tool map: {path}: {message}\n")
+        format!("postretro map: {path}: {message}\n")
     );
 
     // The map is untouched, and so is the file this run did not create.
@@ -237,7 +237,7 @@ fn a_read_only_map_is_refused_and_left_as_it_was() {
     assert_eq!(output.stdout, "");
     assert_eq!(
         output.stderr,
-        format!("postretro-tool map: {path}: the file is read-only; nothing written\n")
+        format!("postretro map: {path}: the file is read-only; nothing written\n")
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), mergeable());
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;

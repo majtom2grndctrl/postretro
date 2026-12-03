@@ -12,7 +12,7 @@ See [docs/modding.md](modding.md) for what a bundle contains.
 
 | | The install (an SDK bundle) | Your project (your repository) |
 |---|---|---|
-| What it is | Engine binaries, compilers, `postretro-tool`, the SDK, the docs | Your game's content and the marker that names it |
+| What it is | Engine binaries, compilers, the `postretro` command, the SDK, the docs | Your game's content and the marker that names it |
 | Who owns it | PostRetro | You |
 | In version control | No — it is host-native, and you replace it wholesale to upgrade | Yes |
 | How you upgrade it | Unpack a newer bundle | `git pull` |
@@ -23,24 +23,24 @@ starts.
 
 ## Two lookups, two anchors
 
-`postretro-tool` answers two questions independently, and understanding the split
+The `postretro` command answers two questions independently, and understanding the split
 is what makes this workflow obvious rather than fiddly:
 
 - **Which project?** It walks up from the directory you ran the command in,
   looking for `postretro.toml`, the way `cargo` finds `Cargo.toml`. The first one
   it finds wins, so nested projects resolve to the innermost.
 - **Which binaries?** It looks beside its own executable. An install's
-  `bin/postretro-tool` always drives that install's `bin/prl-build` and its
+  `bin/postretro` always drives that install's `bin/prl-build` and its
   engine, whatever directory you invoked it from.
 
 So you run the install's tool from inside your repository, and each half anchors
 where it should:
 
 ```bash
-/opt/postretro-sdk/bin/postretro-tool run
+/opt/postretro-sdk/bin/postretro run
 ```
 
-Put that directory on your `PATH` and the command becomes `postretro-tool run`.
+Put that directory on your `PATH` and the command becomes `postretro run`.
 Nothing about the project changes when you move or replace the install.
 
 ## Laying out the project
@@ -114,7 +114,7 @@ changing the file.
 
 Your repository holds your game and nothing else. `core/` — the built-in UI
 descriptors, the boot splash, the font licences — belongs to the engine, and the
-tool takes it from your install every time: `postretro-tool run` passes the
+tool takes it from your install every time: `postretro run` passes the
 engine `--core-root <install>/core`, and `dist` copies that same tree into
 the payload it builds. Nothing is ever read from a `core/` in your project,
 so upgrading the install upgrades those assets with no step on your side.
@@ -130,13 +130,13 @@ are simply absent, each announced by a warning in the log and nothing else.
 From anywhere inside the project:
 
 ```bash
-postretro-tool run
+postretro run
 ```
 
 That launches the install's authoring engine with the working directory pinned to
 your project root, your content mounted, and the baked materials root already
 pointed at your `baked/`. Anything the tool does not recognize forwards straight
-to the engine, so `postretro-tool run maps/arena.prl` opens that level directly.
+to the engine, so `postretro run maps/arena.prl` opens that level directly.
 A level path is relative to your mod's folder, not the project root, so there is
 no `content/base/` to type. Engine flags you pass yourself win over the tool's
 defaults rather than being shadowed.
@@ -182,7 +182,7 @@ that is exactly why it is worth understanding rather than memorising.
 
 This is the whole reason the tooling exists in the shape it does:
 
-- `postretro-tool run` passes the engine its `--baked-root` for you, so the
+- `postretro run` passes the engine its `--baked-root` for you, so the
   engine reads your project's `baked/`.
 - `dist` passes the compiler `--baked-root` and `--cache-dir`, then copies the
   finished materials tree into the payload, where the engine's own derivation
@@ -206,7 +206,7 @@ for every glTF under your content tree during a distribution run. To prepare one
 model's sidecars on their own:
 
 ```bash
-postretro-tool bake-model-textures content/base/models/rifle/scene.gltf
+postretro bake-model-textures content/base/models/rifle/scene.gltf
 ```
 
 It finds your project the same way everything else does and writes into your
@@ -216,7 +216,7 @@ Persisted and replicated script state needs a durable identity ledger at
 `content/<mod>/identity.json`. After adding a slot:
 
 ```bash
-postretro-tool mint-identity base
+postretro mint-identity base
 ```
 
 Commit the updated file with your content. See `docs/scripting-reference.md`.
@@ -226,7 +226,7 @@ Commit the updated file with your content. See `docs/scripting-reference.md`.
 To see what makes a compiled level large:
 
 ```bash
-postretro-tool prl-sections content/base/maps/arena.prl
+postretro prl-sections content/base/maps/arena.prl
 ```
 
 It lists every section of the level, largest first, with its size and share of
@@ -237,7 +237,7 @@ the file. It reads only the file you name, so it needs no project.
 From the project root, exactly as from a bundle:
 
 ```bash
-postretro-tool dist
+postretro dist
 ```
 
 The payload lands at `dist/<name>/`, carrying your content published at

@@ -1428,7 +1428,7 @@ CPU and GPU windows never align: the GPU window counts completed readbacks. Surf
 
 `dev-tools` only. A run flies the camera along a pose file through the production frame, writes a per-frame record, and exits at the route's end. Flags, defaults and the bundle workflow: `docs/camera-routes.md`.
 
-**Pose files.** World-space eye, with yaw and pitch in engine radians, written exact so a replay is bit-equal; one pose per 60 Hz step. The header carries the bake identity, the projection the poses were made for, and how they were made. Playback reads only files and never generates a route. Generation lives in `postretro-camera-route`, which the lightmap walk harness and `postretro-tool generate-camera-route` share, so a route a bundle generates is the route the harness measures. The engine uses the crate only to read, match and write pose files.
+**Pose files.** World-space eye, with yaw and pitch in engine radians, written exact so a replay is bit-equal; one pose per 60 Hz step. The header carries the bake identity, the projection the poses were made for, and how they were made. Playback reads only files and never generates a route. Generation lives in `postretro-camera-route`, which the lightmap walk harness and `postretro generate-camera-route` share, so a route a bundle generates is the route the harness measures. The engine uses the crate only to read, match and write pose files.
 
 **Recording.** `--record-camera-route` writes a pose file from the first gameplay level's presented world frames: eye and aim before view feel (no bob, roll or FOV kick), resampled to 60 Hz. It cuts wherever the followed pawn's view jumps (teleport, death, respawn, gaining or losing the pawn). It shares playback's stall timeout.
 

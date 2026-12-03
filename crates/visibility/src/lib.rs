@@ -30,6 +30,8 @@ pub use postretro_stage_timing::TimingGate;
 pub use region_walk::{
     PortalTraversal, PortalWalkScratch, SeededWalk, portal_traverse, portal_walk_seeded,
 };
+#[cfg(any(test, feature = "test-seams"))]
+pub use region_walk::{UncappedTraversal, portal_traverse_uncapped};
 pub use visibility::{
     CameraCullVisibility, Frustum, FrustumPlane, VisibilityPath, VisibilityResult, VisibilityStats,
     VisibleCells, determine_visible_cells, extract_frustum_planes,

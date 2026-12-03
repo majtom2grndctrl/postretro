@@ -14,7 +14,8 @@ postretro-stage-timing.workspace = true
 
 [features]
 # Test-only seams for other crates' tests: the mirror entry under a caller's
-# step cap. Only dev-dependencies enable it; normal builds never compile it.
+# step cap, and the camera walk with no step cap for measurement. Only
+# dev-dependencies enable it; normal builds never compile it.
 test-seams = []
 
 [dev-dependencies]

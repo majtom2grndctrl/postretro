@@ -141,8 +141,11 @@ fn assemble_payload(
         &outstanding_outputs(&ordered, 0),
     )?;
 
-    fs::copy(engine, payload_root.join(binary_name(crate::binaries::ENGINE_STEM)))
-        .map_err(|error| format!("stage 5: copy release engine {}: {error}", engine.display()))?;
+    fs::copy(
+        engine,
+        payload_root.join(binary_name(crate::binaries::ENGINE_STEM)),
+    )
+    .map_err(|error| format!("stage 5: copy release engine {}: {error}", engine.display()))?;
     launcher::emit_launcher(payload_root, package_name, project.mod_name())?;
 
     let source_mod_root = project.mod_root();

@@ -39,7 +39,7 @@ Owner confirmed both maps looked unchanged at spawn and during walks: “Yes, bo
 
 ## Reproduction and retained artifacts
 
-Build commands: `CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro -p postretro-script-compiler`, `cargo build -p postretro -p postretro-script-compiler`, and `CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro --features dev-tools`. Plain release was saved before the feature build and its digest verified; it is restored after startup checks.
+Build commands: `CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine -p postretro-script-compiler`, `cargo build -p postretro-engine -p postretro-script-compiler`, and `CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine --features dev-tools`. Plain release was saved before the feature build and its digest verified; it is restored after startup checks.
 
 `foreground.swift` reads/activates only the launched engine PID. Compile it with `xcrun swiftc -module-cache-path /private/tmp/postretro-swift-cache measurements/release-indirect-validation/runtime/foreground.swift -o measurements/release-indirect-validation/runtime/foreground`.
 

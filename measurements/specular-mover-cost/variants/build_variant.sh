@@ -21,9 +21,9 @@ sha=$(git rev-parse --short HEAD)
 echo "$v commit $sha"
 rm -rf $K/spike-regs/$v
 CARGO_INCREMENTAL=0 tools/metal_register_screen/screen_mover.sh $K/spike-regs/$v | tee $K/spike-regs/$v.txt
-CARGO_INCREMENTAL=0 cargo build --release -p postretro --features capture > $K/spike-logs/build-$v.log 2>&1
+CARGO_INCREMENTAL=0 cargo build --release -p postretro-engine --features capture > $K/spike-logs/build-$v.log 2>&1
 mkdir -p $K/spike-bin/$v
-cp target/release/postretro $K/spike-bin/$v/postretro
+cp target/release/postretro-engine $K/spike-bin/$v/postretro
 echo $sha > $K/spike-bin/$v/COMMIT
 echo "$v built $sha"; df -h / | tail -1
 free_kb=$(df -k / | tail -1 | awk '{print $4}')

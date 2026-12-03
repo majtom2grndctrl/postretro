@@ -1,7 +1,7 @@
 # Map editing CLI and `.prefab.map` prefabs
 
 > **Status:** unreviewed draft, ported 2026-11-23 from a requirements doc written in a private game project for the engine owner to review. Not a spec. Items for the owner to confirm are listed once, at the end. Hand-off prompt: `handoff-prompt.md` in this folder.
-> **Read when:** scoping the SDK's in-place `.map` editor (`postretro-tool map`), the `.prefab.map` convention it builds its prefab registry from, and the compiler rules that check prefab instances.
+> **Read when:** scoping the SDK's in-place `.map` editor (`postretro map`), the `.prefab.map` convention it builds its prefab registry from, and the compiler rules that check prefab instances.
 > **Key invariant:** the map belongs to its human author. A tool edit survives the author's next TrenchBroom save, provided the author reopens the map; the author's edits survive the next tool run.
 > **Related:** `context/lib/build_pipeline.md` (TrenchBroom `.map` → prl-build → `.prl`; §Source-format neutrality). Roadmap Epic 22, Kinematic Assemblies & Instanced Groups (`context/plans/drafts/E22--kinematic-assemblies/index.md`). `docs/modding.md` (SDK bundle contents). `context/research/map-editor-cli.md` (full feature set and architecture for the CLI; proposes widening this draft's scope).
 
@@ -22,7 +22,7 @@ Evidence from one game project built on the engine (2026-11):
 
 Three parts, shipped together in the SDK.
 
-- **`postretro-tool map`:** a Rust subcommand that queries, checks and edits `.map` files in place, for people and agents alike. A generator becomes a scaffold run once; after hand-off, every change is a small, reviewable edit to the author's file.
+- **`postretro map`:** a Rust subcommand that queries, checks and edits `.map` files in place, for people and agents alike. A generator becomes a scaffold run once; after hand-off, every change is a small, reviewable edit to the author's file.
 - **`.prefab.map` convention:** a prefab is a TrenchBroom map whose name ends `.prefab.map`. The set of those files is the prefab registry. An instance is a linked group named for its prefab.
 - **Compiler rules:** prl-build refuses an instance that does not resolve to its prefab. Ad-hoc linked groups compile as today; the tool reports them and offers fixes.
 
@@ -172,7 +172,7 @@ TrenchBroom 2026.2 does not reload a map changed on disk (owner, 2026-11-23). It
 
 ### Packaging and scope
 
-- A `map` subcommand of `postretro-tool`, in Rust. Ships in every SDK bundle's `bin/` and needs nothing installed, like the other `bin/` tools.
+- A `map` subcommand of `postretro`, in Rust. Ships in every SDK bundle's `bin/` and needs nothing installed, like the other `bin/` tools.
 - Documented in `docs/` beside the level design guide, with worked examples. `--help` is complete on its own.
 - Agent reference ships with it: commands, selectors, `--json` fields, refusals and what each asks for. Agents are a primary user.
 - Game-neutral. Finds the project through `postretro.toml`; the FGD, texture collections and prefabs through the project's layout. No game names in code or defaults.
@@ -189,7 +189,7 @@ TrenchBroom 2026.2 does not reload a map changed on disk (owner, 2026-11-23). It
 - Each compiler rule fires on a fixture. A renamed prefab re-checks a cached level that uses it.
 - On a fixture with ad-hoc linked groups: every command reports them; `extract` leaves the map with instances only; `unlink` leaves plain groups that TrenchBroom opens as unlinked.
 - `rename-texture` over a directory leaves no old name behind; `check` reports none.
-- From a fresh SDK bundle on Windows and macOS, `postretro-tool map --help` and one edit run with nothing else installed.
+- From a fresh SDK bundle on Windows and macOS, `postretro map --help` and one edit run with nothing else installed.
 
 ## Non-goals
 

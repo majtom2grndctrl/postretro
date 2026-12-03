@@ -45,7 +45,7 @@ fn tracy_is_absent_from_shipped_and_dependency_free_feature_sets() {
         &["dev-tools"][..],
         &["observability", "observe-live", "capture"][..],
     ] {
-        let names = normal_dependency_names("postretro", features);
+        let names = normal_dependency_names("postretro-engine", features);
         assert!(names.iter().any(|name| name == "postretro-stage-timing"));
         let tracy: Vec<_> = names
             .iter()
@@ -57,7 +57,7 @@ fn tracy_is_absent_from_shipped_and_dependency_free_feature_sets() {
 
 #[test]
 fn tracy_feature_is_the_only_way_tracy_enters() {
-    let names = normal_dependency_names("postretro", &["tracy"]);
+    let names = normal_dependency_names("postretro-engine", &["tracy"]);
     assert!(names.iter().any(|name| name == "tracy-client"));
 }
 

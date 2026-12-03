@@ -66,7 +66,7 @@ DRY_RUN_FLAGS = {"env": True, "target_stdout": True, "no_prompt": True}
 
 
 def engine_binary():
-    return Path(os.environ.get(BIN_ENV, ROOT / "target/release/postretro"))
+    return Path(os.environ.get(BIN_ENV, ROOT / "target/release/postretro-engine"))
 
 
 # --- machine state ---------------------------------------------------------

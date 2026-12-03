@@ -42,8 +42,6 @@ It refuses, writing nothing, when:
     (`neon_metal_x` -> `metal_x`), or is still `neon`;
   * the new key normalizes equal to an existing `materials.toml` key, or two
     existing entries name the same old texture;
-  * a map references the new stem bare and the rename would make that bare
-    name ambiguous;
   * `materials.toml` does not parse, or an entry to carry cannot be located in
     its text.
 """
@@ -132,7 +130,6 @@ class Plan:
     added: list  # Texture
     no_entry: list  # Texture
     toml_text: str | None
-    notes: list
 
 
 def collection_dirs(textures_root):
@@ -188,7 +185,8 @@ def scan_textures(textures_root):
             texture.files.append((path, path.with_name(new_name)))
             if lowered == base + "_e":
                 texture.has_emissive = True
-        # A sibling-only bundle's base is a texture name too (alias counts).
+        # A sibling-only bundle's base is a texture name too, and counts
+        # toward a stem's uniqueness across collections.
         stems.update(bases)
         textures.extend(bases[key] for key in sorted(bases))
     return textures, stems_by_collection
@@ -235,9 +233,11 @@ def check_textures(textures, stems_by_collection):
 
 
 def resolve_reference(name, qualified, bare):
-    """The renamed file a map reference resolves to, as prl-build resolves it.
+    """The renamed file a map reference names: by its qualified name, as
+    prl-build resolves it, or by an old map's bare stem unique across
+    collections, which prl-build no longer resolves.
 
-    Returns ((collection, old stem, new stem), via_alias), or None.
+    Returns ((collection, old stem, new stem), via_bare_stem), or None.
     """
     normalized = normalize_texture_name(name)
     if normalized in qualified:
@@ -270,11 +270,9 @@ def plan_maps(maps_root, textures, stems_by_collection):
         for value in qualified.values()
         if stem_count.get(value[1].lower(), 0) == 1
     }
-    new_stems = {value[2].lower() for value in qualified.values()}
 
     rewrites = {}
     unresolved = []
-    bare_new_refs = []
     map_paths = sorted(maps_root.rglob("*.map")) if maps_root.is_dir() else []
     for map_path in map_paths:
         with open(map_path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
@@ -291,15 +289,13 @@ def plan_maps(maps_root, textures, stems_by_collection):
             name = token[1:-1] if quoted else token
             normalized = normalize_texture_name(name)
             bare_segment = normalized.rsplit("/", 1)[-1]
-            if "/" not in normalized and bare_segment in new_stems:
-                bare_new_refs.append((map_path, name))
             resolved = resolve_reference(name, qualified, bare)
             if resolved is None:
                 if bare_segment.startswith(OLD_PREFIX):
                     unresolved.append((map_path, name))
                 continue
-            (collection, old_stem, new_stem), via_alias = resolved
-            if via_alias:
+            (collection, old_stem, new_stem), via_bare_stem = resolved
+            if via_bare_stem:
                 new_name = f"{collection}/{new_stem}"
             else:
                 cut = max(name.rfind("/"), name.rfind("\\")) + 1
@@ -313,16 +309,7 @@ def plan_maps(maps_root, textures, stems_by_collection):
                 "\n".join(lines),
                 [(old, new, count) for (old, new), count in sorted(changes.items())],
             )
-
-    problems = []
-    for map_path, name in bare_new_refs:
-        stem = normalize_texture_name(name)
-        if stem_count.get(stem, 0) >= 1:
-            problems.append(
-                f"{map_path}: references `{name}` bare; renaming a texture to that stem would "
-                f"make it ambiguous"
-            )
-    return rewrites, unresolved, problems
+    return rewrites, unresolved
 
 
 def toml_key_literal_value(literal):
@@ -336,7 +323,7 @@ def quote_key(key):
     return '"' + key.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def plan_materials_toml(toml_path, textures, qualified_alias_stems):
+def plan_materials_toml(toml_path, textures, unique_bare_stems):
     """Carry entries for old names, add 4.0 for the rest, refuse collisions."""
     problems = []
     text = None
@@ -360,7 +347,7 @@ def plan_materials_toml(toml_path, textures, qualified_alias_stems):
     carried_keys = set()
     for texture in textures:
         old_names = {texture.old_key}
-        if texture.old_stem.lower() in qualified_alias_stems:
+        if texture.old_stem.lower() in unique_bare_stems:
             old_names.add(texture.old_stem.lower())
         old_keys = [key for name in sorted(old_names) for key in by_normalized.get(name, [])]
         if len(old_keys) > 1:
@@ -440,28 +427,22 @@ def build_plan(mod_root):
     textures_root = mod_root / "textures"
     textures, stems_by_collection = scan_textures(textures_root)
     problems = check_textures(textures, stems_by_collection)
-    rewrites, unresolved, map_problems = plan_maps(mod_root / "maps", textures, stems_by_collection)
-    problems.extend(map_problems)
+    rewrites, unresolved = plan_maps(mod_root / "maps", textures, stems_by_collection)
 
     stem_count = {}
     for stems in stems_by_collection.values():
         for stem in stems:
             stem_count[stem] = stem_count.get(stem, 0) + 1
-    alias_stems = {t.old_stem.lower() for t in textures if stem_count[t.old_stem.lower()] == 1}
+    unique_bare_stems = {
+        t.old_stem.lower() for t in textures if stem_count[t.old_stem.lower()] == 1
+    }
     toml_text, carried, added, no_entry, toml_problems = plan_materials_toml(
-        mod_root / MATERIALS_TOML, textures, alias_stems
+        mod_root / MATERIALS_TOML, textures, unique_bare_stems
     )
     problems.extend(toml_problems)
     if problems:
         raise Refusal("\n".join(problems))
-    notes = []
-    for texture in textures:
-        if stem_count.get(texture.new_stem.lower(), 0) >= 1:
-            notes.append(
-                f"{texture.new_key}: the stem `{texture.new_stem}` also exists in another "
-                f"collection, so its bare name becomes ambiguous (reference it qualified)"
-            )
-    return Plan(textures, rewrites, unresolved, carried, added, no_entry, toml_text, notes)
+    return Plan(textures, rewrites, unresolved, carried, added, no_entry, toml_text)
 
 
 def describe(plan, mod_root):
@@ -491,8 +472,6 @@ def describe(plan, mod_root):
         out.append(f"{MATERIALS_TOML}: no entry for {texture.new_key} (no `_e` map)")
     for map_path, name in plan.unresolved:
         out.append(f"note: {rel(map_path)} references {name}, which has no texture file; left as is")
-    for note in plan.notes:
-        out.append(f"note: {note}")
     return out
 
 

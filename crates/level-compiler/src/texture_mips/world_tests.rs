@@ -229,11 +229,11 @@ fn material_stage_counts_each_texture_cached_when_its_sidecar_serves_it() {
 // source bundle, and the glow test reads that bundle's `_e` slot, never the
 // name: every spelling takes one mean.
 #[test]
-fn material_stage_aliases_preserve_name_order_and_share_one_glow_mean() {
+fn material_stage_spellings_preserve_name_order_and_share_one_glow_mean() {
     const SLASH: &str = "panels/glow_panel";
-    const SLASH_ALIAS: &str = "textures/PANELS/GLOW_PANEL";
+    const SLASH_SPELLING: &str = "textures/PANELS/GLOW_PANEL";
     const BACKSLASH: &str = "textures/PANELS\\GLOW_PANEL";
-    const BACKSLASH_ALIAS: &str = "PANELS\\glow_panel";
+    const BACKSLASH_SPELLING: &str = "PANELS\\glow_panel";
     const PLAIN: &str = "panels/plain_panel";
     for reversed in [false, true] {
         let fixture = Fixture::new();
@@ -252,7 +252,7 @@ fn material_stage_aliases_preserve_name_order_and_share_one_glow_mean() {
                 [0, 0, 0, 255]
             }
         });
-        let mut names: Vec<_> = [SLASH, SLASH_ALIAS, PLAIN, BACKSLASH, BACKSLASH_ALIAS]
+        let mut names: Vec<_> = [SLASH, SLASH_SPELLING, PLAIN, BACKSLASH, BACKSLASH_SPELLING]
             .into_iter()
             .map(str::to_owned)
             .collect();
@@ -270,8 +270,8 @@ fn material_stage_aliases_preserve_name_order_and_share_one_glow_mean() {
             }
             assert_eq!(fixture.sidecars().len(), 2, "one sidecar per bundle");
             let glow_key = keys[SLASH];
-            for alias in [SLASH_ALIAS, BACKSLASH, BACKSLASH_ALIAS] {
-                assert_eq!(keys[alias], glow_key, "{alias} shares the bundle");
+            for spelling in [SLASH_SPELLING, BACKSLASH, BACKSLASH_SPELLING] {
+                assert_eq!(keys[spelling], glow_key, "{spelling} shares the bundle");
             }
             assert_ne!(keys[PLAIN], glow_key);
             assert_eq!(bytes.summary().material_count(), 2);
@@ -281,7 +281,7 @@ fn material_stage_aliases_preserve_name_order_and_share_one_glow_mean() {
                 .zip(&stats)
                 .map(|(name, stat)| (name.as_str(), stat.snapped_mean()))
                 .collect();
-            for name in [SLASH, SLASH_ALIAS, BACKSLASH, BACKSLASH_ALIAS] {
+            for name in [SLASH, SLASH_SPELLING, BACKSLASH, BACKSLASH_SPELLING] {
                 assert_eq!(
                     means[name],
                     Some([255; 3]),
@@ -298,7 +298,7 @@ fn material_stage_aliases_preserve_name_order_and_share_one_glow_mean() {
                 .zip(fixture.glow(&names))
                 .map(|(name, glow)| (name.as_str(), glow))
                 .collect();
-            for name in [SLASH, SLASH_ALIAS, BACKSLASH, BACKSLASH_ALIAS] {
+            for name in [SLASH, SLASH_SPELLING, BACKSLASH, BACKSLASH_SPELLING] {
                 assert_eq!(
                     glow[name],
                     EmissiveGlow {

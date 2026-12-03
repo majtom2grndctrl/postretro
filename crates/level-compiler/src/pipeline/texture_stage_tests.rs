@@ -370,7 +370,7 @@ fn compile_shared_name_room(root: &Path) -> std::path::PathBuf {
 // Acceptance A1b/A1c: one `materials.toml` strength reaches world faces, a
 // mover and a fluid-only texture, warning nothing; and the bake's capture
 // term, the section the loader carries and the runtime material uniform all
-// read that one number. Pins P46 (an alias key) and P47 (fluid-only).
+// read that one number. Pins P46 (a spelling) and P47 (fluid-only).
 #[test]
 fn materials_toml_strength_reaches_id_60_capture_and_runtime_uniform_alike() {
     use crate::surface_materials::SurfaceMaterials;

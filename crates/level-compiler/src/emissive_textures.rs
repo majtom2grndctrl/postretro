@@ -130,8 +130,8 @@ mod tests {
 
     // Pin P46: an entry is read only by the map name's normalized spelling;
     // `["signs/bar"]` serves no bare `bar` and no `oldcoll/bar`. Neither of
-    // those resolves any file, so neither has an `_e` map: a stale bare
-    // `["bar"]` key warns and packs 0.
+    // those resolves any file. A stale bare `["bar"]` key warns only that it
+    // is bare, never that `bar` lacks an `_e` map.
     #[test]
     fn an_entry_is_read_only_by_the_names_own_normalized_spelling() {
         let capture = LogCapture::start();
@@ -144,9 +144,9 @@ mod tests {
         assert_eq!(table[1..], [EmissiveTexture::DARK; 3]);
         capture.assert_logged_once(
             Level::Warn,
-            "mod/materials.toml:4: [\"bar\"] sets emissive, but texture 'bar' has no _e map; it \
-             packs 0",
+            "mod/materials.toml:4: [\"bar\"] is a bare name, and bare names match no texture",
         );
+        capture.assert_not_logged(Level::Warn, "sets emissive");
         capture.assert_not_logged(Level::Warn, "signs/bar");
         capture.assert_not_logged(Level::Warn, "oldcoll/bar");
     }

@@ -2562,6 +2562,99 @@ fn func_group_normalizes_braced_and_bare_linked_group_ids() {
     );
 }
 
+/// An empty TrenchBroom group marker with `keys`.
+fn tb_group_marker(keys: &[(&str, &str)]) -> String {
+    let keys: String = keys
+        .iter()
+        .map(|(key, value)| format!("\"{key}\" \"{value}\"\n"))
+        .collect();
+    format!("{{\n\"classname\" \"func_group\"\n\"_tb_type\" \"_tb_group\"\n{keys}}}\n")
+}
+
+// A group's address survives a linked-group sync: its own id with no linked
+// group in its chain, else the outermost linked instance's id and the names
+// below it. A link nested in a link starts from the outer one; a linked group
+// inside a plain group is its own outermost instance; a missing or
+// duplicated parent id ends the chain; a loop falls back to the group's id.
+#[test]
+fn assembly_addresses_follow_the_outermost_linked_instance() {
+    let markers = [
+        vec![("_tb_name", "room"), ("_tb_id", "1")],
+        vec![
+            ("_tb_name", "booth"),
+            ("_tb_id", "2"),
+            ("_tb_group", "1"),
+            ("_tb_linked_group_id", "{outer}"),
+        ],
+        vec![("_tb_name", "shelf"), ("_tb_id", "3"), ("_tb_group", "2")],
+        vec![
+            ("_tb_name", "lamp"),
+            ("_tb_id", "4"),
+            ("_tb_group", "3"),
+            ("_tb_linked_group_id", "{inner}"),
+        ],
+        vec![("_tb_name", "bulb"), ("_tb_id", "5"), ("_tb_group", "4")],
+        vec![
+            ("_tb_name", "lamp"),
+            ("_tb_id", "6"),
+            ("_tb_linked_group_id", "{inner}"),
+        ],
+        vec![("_tb_name", "bulb"), ("_tb_id", "7"), ("_tb_group", "6")],
+        vec![("_tb_name", "orphan"), ("_tb_id", "8"), ("_tb_group", "99")],
+        vec![
+            ("_tb_name", "twin"),
+            ("_tb_id", "9"),
+            ("_tb_linked_group_id", "{twin}"),
+        ],
+        vec![
+            ("_tb_name", "twin"),
+            ("_tb_id", "9"),
+            ("_tb_linked_group_id", "{twin}"),
+        ],
+        vec![("_tb_name", "stray"), ("_tb_id", "10"), ("_tb_group", "9")],
+        vec![
+            ("_tb_name", "x"),
+            ("_tb_id", "11"),
+            ("_tb_group", "12"),
+            ("_tb_linked_group_id", "{loop}"),
+        ],
+        vec![("_tb_name", "y"), ("_tb_id", "12"), ("_tb_group", "11")],
+    ];
+    let map_text = format!(
+        "{}{}",
+        grouped_brush_test_map().replacen("\"_tb_id\" \"1\"", "\"_tb_id\" \"100\"", 1),
+        markers
+            .iter()
+            .map(|keys| tb_group_marker(keys))
+            .collect::<String>()
+    );
+    let map_data = parse_inline_map(&map_text).expect("group tree should parse");
+    let address = |id: &str| {
+        map_data
+            .assemblies
+            .iter()
+            .find(|assembly| assembly.group_id == id)
+            .map(|assembly| assembly.address.join("/"))
+            .expect("the group")
+    };
+    for (id, expected) in [
+        ("100", "100"),
+        ("1", "1"),
+        ("2", "2"),
+        ("3", "2/shelf"),
+        ("4", "2/shelf/lamp"),
+        ("5", "2/shelf/lamp/bulb"),
+        ("6", "6"),
+        ("7", "6/bulb"),
+        ("8", "8"),
+        ("10", "10"),
+        ("11", "11"),
+        ("12", "12"),
+    ] {
+        assert_eq!(address(id), expected, "group {id}");
+    }
+}
+
 #[test]
 fn unnamed_func_group_uses_its_stable_id_as_provenance() {
     let map_text = grouped_brush_test_map().replacen(

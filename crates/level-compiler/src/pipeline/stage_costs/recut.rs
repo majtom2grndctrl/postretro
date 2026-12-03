@@ -18,14 +18,16 @@ use crate::map_data::{MapData, TextureProjection};
 
 /// The record's stage id. It reads no tracer, so it files under epoch 0.
 pub(crate) const BRUSH_SOURCES_STAGE: &str = "brush_sources";
-/// Version of the record and of the digest it holds.
-pub(crate) const BRUSH_SOURCES_VERSION: u32 = 1;
+/// Version of the record and of the digest it holds. 2: the editor group
+/// folds its sync-stable address, not its raw id.
+pub(crate) const BRUSH_SOURCES_VERSION: u32 = 2;
 
 const RECORD_MAGIC: &[u8; 4] = b"PRB1";
 
 /// Per world brush (`MapData::brush_volumes` order), whether the baseline
-/// build lacked it: new, or edited in geometry, texture, projection or an
-/// owning entity's brush-affecting key.
+/// build lacked it: new, or edited in geometry, texture, projection, an
+/// owning entity's brush-affecting key, its editor group or its capture
+/// override.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BrushEdits {
     edited: Vec<bool>,
@@ -42,8 +44,9 @@ impl BrushEdits {
 /// Each world brush's content digest, in brush order: its sides as a set
 /// (each side's polygon in canonical corner order, as stable identity reads
 /// it, with its texture and projection), its owning entity's digest, its
-/// editor group and its capture override. Side order, plane-point order and
-/// brush order move none of it.
+/// editor group (its sync-stable address and link id) and its capture
+/// override. Side order, plane-point order, brush order and a linked-group
+/// sync's renumbering of nested groups move none of it.
 pub(crate) fn brush_digests(map: &MapData) -> Vec<u128> {
     map.brush_volumes
         .iter()
@@ -78,8 +81,14 @@ pub(crate) fn brush_digests(map: &MapData) -> Vec<u128> {
                 .and_then(|assembly| map.assemblies.get(assembly))
             {
                 Some(assembly) => {
+                    // The sync-stable address, never the raw group id: a
+                    // linked-group sync renumbers groups nested in an
+                    // instance without regrouping anything.
                     hasher.update(&[1]);
-                    fold_text(&mut hasher, &assembly.group_id);
+                    hasher.update(&(assembly.address.len() as u64).to_le_bytes());
+                    for part in &assembly.address {
+                        fold_text(&mut hasher, part);
+                    }
                     fold_text(
                         &mut hasher,
                         assembly.linked_group_id.as_deref().unwrap_or(""),

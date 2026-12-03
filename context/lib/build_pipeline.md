@@ -126,6 +126,7 @@ Decided, not yet built (`plans/ready/E26--map-cli-read-surface`): read verbs let
 - **Group addresses follow what TrenchBroom keeps.** A group's or layer's `_tb_id` survives saves and edits to other objects. A group nested inside a linked instance (a group whose link id another group shares) takes a new id whenever another instance of the link is edited, but keeps its name, so it is addressed by a name path from its outermost linked instance.
 - **`~N` is not identity.** Objects that share a geometric descriptor carry a file-order suffix. A save can reassign it, so mutating verbs decide whether to accept one.
 - **Region membership is a query rule.** An object is in a region when its solid overlaps a region brush with positive volume. Worldspawn, groups and layers are never in one; their members are. The lock test for mutating verbs is a separate decision.
+- **Diff pairs by data.** `diff` pairs objects across two saves by ids, link ids, keys and planes, never by printed descriptors, which only report. A nested group in a linked instance pairs on `_tb_linked_group_id`, which TrenchBroom's sync keeps while it renews `_tb_id`.
 - **No disk index.** Each run parses the map and builds what it reads. A persisted cache waits for a measured parse cost.
 - **Images follow the editor.** `render` reads the `transparent` brush tags from the SDK's game config, embedded at build time, so a volume draws see-through as it does in TrenchBroom (§Custom FGD).
 

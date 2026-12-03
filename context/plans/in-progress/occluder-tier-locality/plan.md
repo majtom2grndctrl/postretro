@@ -678,5 +678,9 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
     - `no_prl_writer_reads_ray_records`;
     - both `mover_shot_gates` scans. The line-of-sight scan now trips on main's backslashed `crates/netcode/src\lib.rs` path, not on this branch's helper;
     - `smooth_specular_matches_the_frozen_pre_change_function`.
+- **After merging main** (897a394de, 2026-12-02; it touched `parse.rs`, `map_data.rs` and `pipeline.rs`, with no conflict):
+  - fmt and clippy pass, apart from main's xtask `needless_return`.
+  - The output pins pass unchanged.
+  - Full `cargo test --workspace --no-fail-fast`: 18,703 passed, 4 failed. The four are main's Windows-only failures listed above.
 - **Compiler output.** The new seeds change which samples and pairs the collapse draws, so shipped cells can move on maps whose verdicts sit near the share. The hint guard changes only maps with split hints. The Mac measurements of p4 are stale until it is re-measured.
 

@@ -124,4 +124,29 @@ Guard: `done/local-edit-warm-builds/index.md` IP guard — a record is a memoise
 - Resolve-once: an in-memory per-ray resolved triangle and distance for the stage, never a patch or sample index. Reads as a memoised ray cast held one build.
 - Chunk memo: stores summed per-patch and per-probe outputs, keyed on summed-radiance digests recomputed each build; never a hit list. Reads as the id-34 volume memo's shape ("hold no record or per-light layer").
 
-Both readings are engineering's, not counsel's.
+Owner ruling: the chunk memo sits inside the guard. Resolve-once is engineering's reading; the same fences cover it. Fences for the build: no hit list or per-sample hit array is stored; no per-light value is cached; digests are recomputed each build; nothing reaches PRL.
+
+## Pin table
+
+Orderings the Acceptance rows cite.
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| P1 | Light dark through a brush edit in its reach (or from the first cached build), then brightened | Verdict read from stored records before the dark filter; a dark light with no records under its current partition key records no verdict | Every layer the light then sees misses; warm equals cold |
+| P2 | Light moved within its reach from hidden to visible on a layer | Verdict filed under the full partition key, never the light's identity | That layer misses; warm equals cold |
+| P3 | Brush removed that hid a light from a layer | Partition key re-keys through reach geometry; old verdict never read | That layer misses; warm equals cold |
+| P4 | First build into an empty cache, then an inert light re-tinted, deleted or reordered (shadowmask: owner indices kept) | Probe with missing verdicts counts the light live; the layer entry is written under the key rebuilt from this build's verdicts | The edit hits that layer |
+| P5 | Inert light deleted or reordered; layer hits | Replayed steps map to lights through the live list the key folds | Replayed texel-step warnings name the same lights as cold |
+| P6 | Two lights live on one layer swap file order | Key folds live lights in global light order | Layer misses; warm equals cold |
+| P7 | No-op (section and volume hits), cache sweep, then an inert-light edit or a light edit | A section hit marks layer and block entries under verdict-built keys and the verdicts; a volume hit marks ray-chunk memo entries | Inert edit hits every layer; light edit re-evaluates only changed chunks |
+| P8 | Byte-budget window with one partition larger than the budget ahead of small ones | Admission stays in fold order; the large partition is admitted alone, the window refills after it | Stage completes; resident bytes ≤ budget except while the lone over-budget partition is resident, which reports its overrun naming the light; bytes equal the fixed window |
+| P9 | Non-dynamic inert light deleted ahead of a light owning shadowmask channels | Spec indices shift before any shadowmask key is built | Lightmap layers hit; shadowmask layers holding a shifted owner miss; warm equals cold |
+| P10 | One permit, several layers, pipelined close | Consumer never joins a close while holding a permit; close encode bands take permits | No deadlock; next fold proceeds while a close is held; pause parks the close |
+| P11 | Coverage-only or direction-only change inside a block; chart dump on | Block key folds coverage and direction with irradiance; dump captured before the block memo short-circuits | Block misses; dump equals cold |
+| P12 | Edit then revert, with SH analysis and volume memos serving sections | Downstream keys fold a digest of the same bytes whether served or fresh | Revert hits every downstream stage |
+| P13 | Same-room edit flips a tier split's collapse verdict | Faces cut against pre-collapse pockets, computed after the exterior flood and before collapse | No face of an unedited brush re-cut |
+| P14 | Detail-brush edit joins or splits two pockets of one tier leaf | Pocket membership changes only listing, not the side's subtraction | Warm equals cold; re-cuts only touched or buried brushes |
+| P15 | Seal → leak → seal | Pockets read the exterior flood; leaked leaves emit no faces | Each step equals cold; reseal re-cuts no face the first seal held |
+| P16 | Build stopped after writing a new entry kind, before its stage ends; re-run | Each entry keyed on its full content; verdicts written with or after their partition | Re-run equals cold |
+| P17 | One light turns inert and another live on one layer; or a light edit plus a brush edit in one build | Verdicts of this build key the write; misses compose per layer | Layer misses, next no-op hits; union of single-edit misses |
+| P18 | Edit then revert | Every new memo keyed on content; revert finds the base entries | Revert equals cold, costs no more than a no-op |

@@ -18,9 +18,10 @@ Owner-requested capability, Epic 26. Agents are a primary user of `postretro-too
   - Diverges from the design doc: a brush descriptor omits its owning entity, because regrouping in TrenchBroom changes the owner but not the bounds (`research.md`).
 - **Ties and numbers.** Objects that share a geometric descriptor all print `~1`…`~k`, in file order. The bare form then matches several and is refused. `~N` is file order, so it does not survive a TrenchBroom save; the agent guide says so. Coordinates print rounded to 1/1000 unit, trailing zeros trimmed, `-0` as `0`. Face normals print to 4 decimals, or as `±x`/`±y`/`±z` when axial. A descriptor matches by its canonical text, so the input is canonicalized the same way.
 - **Group addresses follow what TrenchBroom keeps.** TrenchBroom keeps a group's or layer's `_tb_id` through saves and edits to other objects, but gives every group nested inside a linked instance a new id whenever another instance of that link is edited; it keeps their names (`research.md` §Group and layer ids in TrenchBroom).
-  - A group with no linked ancestor prints `group#<_tb_id>`. A group inside a linked instance prints a path from its outermost linked instance by group names: `group#<outer _tb_id>/group:<name>/…`. Where a name repeats within its step, the group prints `group[…]`.
-  - In a scope step, `group:<name>` names the one group of that name directly inside the previous step, and refuses when there are several. As a filter term it keeps the meaning under *Selections*.
-  - A label or `name` repeated across the instances of one link resolves within one instance, scoped by that path: `group#<outer _tb_id>/label:<l>`, or `group#<outer _tb_id>/group:<name>/label:<l>` when links nest. Where the path does not make it unique, it prints its geometric form. The bare form is refused and the refusal lists the scoped descriptors (owner). The `/` scope takes any term and works on any group.
+  - A group with no linked ancestor prints `group#<_tb_id>`. A group inside a linked instance prints a path of group names from its outermost linked instance: `group#<outer _tb_id>/<name>/…`.
+  - After `/`, a segment without a `prefix:` is a path step: the one group directly inside the previous step whose name is exactly that text. It refuses when there are several. A segment with a prefix is a term: `group#212/fixture` selects the group named `fixture` in 212, while `group#212/group:fixture` selects the members of matching groups inside 212 (*Selections*).
+  - A name prints as a step only when it is unique within its step, not empty, without leading or trailing spaces, and free of `/ : # @ [ ~`; otherwise the group prints `group[…]`. No step holds `:`, so no prefix added later can change how a printed path parses.
+  - A label or `name` repeated across the instances of one link resolves within one instance, scoped by that path: `group#<outer _tb_id>/label:<l>`, or `group#<outer _tb_id>/<name>/label:<l>` when links nest. Where the path does not make it unique, it prints its geometric form. The bare form is refused and the refusal lists the scoped descriptors (owner). The `/` scope takes any term and works on any group.
   - A file holding one `_tb_id` on two groups or layers reads as TrenchBroom loads it: the later one is no container, objects naming the id join the first, and the later one's own brushes fall to the default layer. `ls`, `show` and `changes` warn that TrenchBroom drops the later one on its next save.
 - **Selections.**
   - A selection is one or more terms, each one shell word, all of which must match. Grammar is under *Agent surface*. `measure` takes a second selection after `--`.
@@ -85,7 +86,7 @@ postretro-tool map --agent-guide
 | Descriptor (printed and selectable) | Filter term (selectable only) |
 |---|---|
 | `label:<l>` · `name:<n>` · `region:<n>` · `worldspawn` | `class:<glob>` · `kind:<entity\|brush\|face\|group\|layer>` |
-| `group#<id>` · `group#<id>/group:<name>` · `group[…]` · `layer#<id>` · `layer#default` | `key:<k>` · `key:<k>=<glob>` · `texture:<glob>` · `link:<id>` |
+| `group#<id>` · `group#<id>/<name>` · `group[…]` · `layer#<id>` · `layer#default` | `key:<k>` · `key:<k>=<glob>` · `texture:<glob>` · `link:<id>` |
 | `<class>@x,y,z` · `<class>[x,y,z..x,y,z]` | `in:<region name or descriptor>` · `group:<name glob>` · `layer:<name glob>` |
 | `brush[x,y,z..x,y,z]` · `<brush>:+z` · `<brush>:(nx,ny,nz)` · `<any>~N` | `bounds:x,y,z..x,y,z` · `<group descriptor>/<term>` (scope) |
 
@@ -102,10 +103,10 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] A label repeated across a link's instances prints instance-scoped descriptors. Bare `label:` is refused, listing them; each scoped form selects one entity. A `name` repeated outside any link prints the geometric form.
 - [ ] A label or name unique in the file prints as `label:` or `name:`, and label wins over name. A `map_region` with a unique name prints `region:<n>`. A `label` key on a group or layer is not printed. A default-layer object's layer prints `layer#default`.
 - [ ] A brush whose planes bound no solid prints the bounds of its face points and selects itself.
-- [ ] Every group with no linked ancestor prints `group#<id>`; a group inside a linked instance prints its name path from the outermost instance, and each selects that group alone.
+- [ ] Every group with no linked ancestor prints `group#<id>`; a group inside a linked instance prints its name path from the outermost instance, and each selects that group alone. A group whose name holds `:` prints `group[…]`.
 - [ ] `group#<id>/class:light` on an unlinked group lists only that group's lights. `link:<id>` lists the members of every instance of the link.
 - [ ] A 45° slope on a wedge prints its outward normal as `(0.7071,0,0.7071)`, and typed `:(0.70711,0,0.70711)` selects it.
-- [ ] Pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40 and R-41 hold.
+- [ ] Pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40, R-41 and R-43 hold.
 
 **Selectors**
 - [ ] Ambiguous `show` and `get` exit 1 with the candidates; the same selection with `--all` succeeds.
@@ -115,7 +116,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] Faces appear only under a face descriptor or `kind:face`.
 - [ ] `find class:ligth` exits 0 with an empty result and suggests `light`. Unknown texture, region, label and name terms suggest close matches.
 - [ ] `key:_color` lists the entities holding `_color`; `key:'_color=255 *'` lists those whose value matches the glob.
-- [ ] `group:<glob>` lists the members of matching groups, nested ones included, and not the groups. `layer:'Default Layer'` lists objects in no custom layer.
+- [ ] `group:<glob>` lists the members of matching groups, nested ones included, and not the groups. Inside a scope it lists only matching groups within it, while a bare step selects the group. `layer:'Default Layer'` lists objects in no custom layer.
 - [ ] Pins R-27 and R-34 hold.
 
 **Regions**

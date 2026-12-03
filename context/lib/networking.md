@@ -451,7 +451,7 @@ A client clock-sync exchange (`postretro-net` `timesync` module) keeps the clien
 **Remote entities live on the render tick.** The render target times when remote entities appear and leave, not only how they move:
 
 - **Emergence.** An interpolated remote entity first mapped after its participation epoch's opening window materializes and stays mapped, so records and tombstones apply, but draws nothing until the render tick reaches its first sample's tick. It emerges at its pose sampled at the render tick from what the client received, never a back-filled spawn pose. Nothing emerges into a hold: while its pose at the render tick would hold on its newest sample and no newer snapshot omitted it as unchanged, it stays hidden until fresher data arrives; one a newer snapshot omitted is still and emerges held. Hiding uses the registry's drawn flag (`entity_model.md` §5).
-- **Emergence offset.** On both seats, a remote player's projectile first draws at its shooter's launch point: the drawn eye plus one engine-wide held-gun offset in the drawn aim frame. Aim yaw comes from the presented rotation, never the lower-body heading. The launch point is resolved once, on the shot's first drawn frame; the offset then shrinks with the flight's travel and never grows back. A shot with no drawn remote-player shooter or no plausible launch point draws at its flight's own pose; enemy and trap shots always do, and so does a shot drawn from its mapping frame inside the opening window. A known contact, and on the host the path end, collapses the offset so the body ends with none. A client knows no range, so a shot whose path ends before its offset converges keeps that offset until it retires. The offset is presentation only (`entity_model.md` §5): retirement at the contact, hit tests and the host's serialized pose read the flight's own pose, and the authoritative origin stays the first-person muzzle (§Weapon placement is content). Each frame the offset updates after every avatar writer and before ghost links and every draw collector.
+- **Emergence offset.** On both seats, a remote player's projectile first draws at its shooter's launch point: the drawn eye plus one engine-wide held-gun offset in the drawn aim frame. Aim yaw comes from the presented rotation, never the lower-body heading. The launch point is resolved once, on the shot's first drawn frame; the offset then shrinks with the flight's travel and never grows back. A shot with no drawn remote-player shooter or no plausible launch point draws at its flight's own pose; enemy and trap shots always do, and so does a shot drawn from its mapping frame inside the opening window. A known contact, and on the host the path end, collapses the offset so the body ends with none. A client knows no range, so a shot whose path ends before its offset converges keeps that offset until it retires. The offset is presentation only (`entity_model.md` §5): retirement at the contact, hit tests and the host's serialized pose read the flight's own pose, and the authoritative origin stays the shooter's fire origin (§Weapon placement is content). Each frame the offset updates after every avatar writer and before ghost links and every draw collector.
 - **Opening window.** The window lasts until the render tick reaches the tick of the epoch's first accepted snapshot, and covers frames before the render clock names a tick. An entity mapped inside it draws its held baseline pose at once: first join, relevel and re-promotion alike. Time sync survives a level change, so a window keyed to a level's first frame would pop its placements in after the swap.
 - **Scope.** Emergence covers every mid-session spawn: projectiles, enemies, remote pawns. The local pawn, movers and bound presentation entities sit outside it and draw on their mapping frame. Departure at the render tick covers remote projectiles (§Snapshot envelope) and host enemies; pickups and departing pawns still leave on receipt, about one interpolation delay early.
 - **Enemy animation.** A host enemy's animation states queue with their server tick and apply when the render tick reaches that tick, as remote avatars' do (§Host-side remote-pawn presentation), so an attack clip, its fire cue and its projectile share one timeline, and a pain or death clip starts with the pose it describes. An enemy's first state starts its clip on its emergence frame, or on its mapping frame inside the opening window.
@@ -646,9 +646,9 @@ live, so feet on a fast mover plant on its live surface. Decided, not yet built
 (`plans/ready/E17--mover-relative-rider-presentation`): every rider's feet, on every seat,
 probe each frame against the mover's presented pose, the pose the rider is placed on.
 
-A client's projectile flies from the live pawn's muzzle, so it leads the delayed avatar.
-It first draws at that avatar's launch point and converges onto its flight (§Time sync,
-Emergence offset); only the converged flight keeps the lead.
+A client's projectile flies from the live pawn's fire origin, so it leads the delayed
+avatar. It first draws at that avatar's launch point and converges onto its flight
+(§Time sync, Emergence offset); only the converged flight keeps the lead.
 
 ## Weapon placement is content, not client-local
 
@@ -1101,12 +1101,13 @@ the impact it saw without choosing where the blast lands off that path.
   leaves it where it stands, and a refusal ends it where the march stopped. Like
   every observed projectile, its end pose stays published until peers acknowledge
   it, about one round trip. The burst shows with the blast. The flight flashes its
-  impact light once at the blast, on the host seat and every observing client, as
-  host, enemy and trap splash shots do (§Snapshot envelope). Only a flight ending at
-  its blast carries the contact despawn reason. One standing past the blast ends
-  with reason 0, so no client flashes at its end pose. Observers flash at the
-  blast through the matched impact cue, which names the projectile on every march
-  path. A cue landing only after that body retired adds burst and sound, unflashed.
+  impact light once at the blast on the host seat, as host, enemy and trap splash
+  shots do (§Snapshot envelope). An observing client flashes it through the matched
+  impact cue, which names the projectile on every march path, or, with no matched
+  cue, through the contact despawn reason. Only a flight ending at its blast carries
+  that reason. One standing past the blast ends with reason 0, so no client flashes
+  at its end pose, and a cue landing only after that body retired adds burst and
+  sound, unflashed.
 
 Entities never cut the host path short, so a direct hit the host's flight passes by
 still detonates. The client selects only which point on the host's path counts. One

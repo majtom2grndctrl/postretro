@@ -75,6 +75,8 @@ when its tombstone or a matched impact cue arrives (§Time sync, Before the cloc
 Once the clock names a tick, the body draws on and retires by the first rule that
 applies:
 
+- **Hit on the local pawn.** A cue naming the local pawn retires the body on its
+  arrival frame, drawn or hidden (§Presentation events vs. replicated state).
 - **Matched impact cue.** A cue naming the projectile's network id
   (§Presentation events vs. replicated state) retires the body on the frame it
   reaches the contact, never drawing past it, and no later than the render tick

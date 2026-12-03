@@ -47,7 +47,8 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
         &map_data.kinematic_movers,
         pitch_m,
     )
-    .expect("map partitions");
+    .expect("map partitions")
+    .with_split_hints(&map_data.streaming_split_regions);
     let result = &partition.result;
     let buried_lights = BuriedLights::classify(&result.tree, &map_data.lights);
     // Membership can turn static lights animated, and a map with no static

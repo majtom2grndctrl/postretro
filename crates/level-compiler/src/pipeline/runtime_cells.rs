@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use anyhow::Result;
 use postretro_level_format::bsp::BspLeavesSection;
 
-use crate::map_data::{BrushVolume, MapKinematicMover};
+use crate::map_data::{BrushVolume, MapKinematicMover, MapStreamingHintRegion};
 use crate::pack;
 use crate::partition::occluder_classify::{
     OCCLUDER_ABSOLUTE_LENGTH_M, OCCLUDER_FLOOR_M, OCCLUDER_SEE_OVER_M, OCCLUDER_SPAN_FRACTION,
@@ -27,15 +27,28 @@ use crate::visibility;
 
 /// The two-tier partition: the full tree with its faces, the record of
 /// which of its leaves each occluder-tier leaf holds, and what the collapse
-/// pass reads beside them: the doors' planes and the cell-grid pitch the tier
-/// was capped at.
+/// pass reads beside them: the doors' planes, the authored split hints and
+/// the cell-grid pitch the tier was capped at.
 pub(crate) struct OccluderPartition {
     pub(crate) result: PartitionResult,
     pub(crate) tier: OccluderTier,
     /// Each recognised door's planes, which the collapse never undoes where
     /// they split a region holding the door.
     pub(crate) doors: Vec<collapse::DoorPlanes>,
+    /// The map's `stream_split_volume` regions, whose matched splits the
+    /// collapse never undoes. Empty unless [`Self::with_split_hints`] set
+    /// them: hints never shape the tier itself.
+    pub(crate) split_hints: Vec<MapStreamingHintRegion>,
     pub(crate) pitch_m: f64,
+}
+
+impl OccluderPartition {
+    /// This partition with the map's `stream_split_volume` regions for the
+    /// collapse to keep.
+    pub(crate) fn with_split_hints(mut self, split_hints: &[MapStreamingHintRegion]) -> Self {
+        self.split_hints = split_hints.to_vec();
+        self
+    }
 }
 
 /// Classify every static brush and recognise the doors among `movers`, then
@@ -99,6 +112,7 @@ pub(crate) fn partition_with_occluders(
         result,
         tier,
         doors,
+        split_hints: Vec::new(),
         pitch_m,
     })
 }
@@ -139,7 +153,19 @@ impl ShippedCells {
         movers: &[MapKinematicMover],
         pitch_m: f64,
     ) -> Result<Self> {
-        let partition = partition_with_occluders(brushes, movers, pitch_m)?;
+        Self::of_partition(partition_with_occluders(brushes, movers, pitch_m)?)
+    }
+
+    /// The cells of `map_data` as the pipeline ships them: its brushes and
+    /// movers at `pitch_m`, with its split hints kept through the collapse.
+    pub(crate) fn of_map(map_data: &crate::map_data::MapData, pitch_m: f64) -> Result<Self> {
+        Self::of_partition(
+            partition_with_occluders(&map_data.brush_volumes, &map_data.kinematic_movers, pitch_m)?
+                .with_split_hints(&map_data.streaming_split_regions),
+        )
+    }
+
+    fn of_partition(partition: OccluderPartition) -> Result<Self> {
         let (runtime, tier, full_exterior) = RuntimeCells::of_partition(&partition);
         Ok(Self {
             partition,
@@ -289,6 +315,7 @@ impl RuntimeCells {
             partition.tier.clone(),
             &full_exterior,
             &partition.doors,
+            &partition.split_hints,
             partition.pitch_m,
         );
         let runtime = Self::build(

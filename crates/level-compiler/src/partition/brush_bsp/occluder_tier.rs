@@ -98,13 +98,20 @@ const REGION_KEY_QUANTUM_M: f64 = 1e-6;
 /// sorted and deduplicated after quantising. It reads the region alone, not
 /// the planes that clipped it or their order, so an added brush that
 /// re-chooses an ancestor without moving the region keeps its key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// The collapse keys a tier leaf by its open full-tree leaves' keys, never by
+/// the tier leaf's own region: an occluder-tier region runs on through the
+/// void to whatever plane bounds it, often another room's wall or the world
+/// box, while an open leaf lies inside its own room's walls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RegionKey(pub [u8; 32]);
 
 impl RegionKey {
-    fn of(polytope: &RegionPolytope) -> Self {
+    /// The key of the region whose vertices are `vertices`, as
+    /// [`quantised_vertices`] gives them.
+    fn of_vertices(vertices: &[[i64; 3]]) -> Self {
         let mut hasher = blake3::Hasher::new();
-        for vertex in quantised_vertices(polytope) {
+        for vertex in vertices {
             for coordinate in vertex {
                 hasher.update(&coordinate.to_le_bytes());
             }
@@ -126,28 +133,21 @@ fn quantised_vertices(polytope: &RegionPolytope) -> Vec<[i64; 3]> {
     vertices
 }
 
-/// What the tier build recorded of the regions it passed through, indexed by
-/// the full tree, for the collapse pass: nothing re-clips a region afterward.
+/// What the tier build recorded of the full tree's leaf regions, for the
+/// collapse pass: nothing re-clips a region afterward.
 #[derive(Debug, Clone, Default)]
 pub struct TierRegions {
-    /// Per full-tree node: the region key of a tier node, or of the node
-    /// rooting a tier leaf's sub-tree.
-    node_keys: Vec<Option<RegionKey>>,
-    /// Per full-tree leaf: the region key when the leaf is a tier leaf's
-    /// whole sub-tree.
-    leaf_keys: Vec<Option<RegionKey>>,
+    /// Per full-tree leaf: its region's key.
+    leaf_keys: Vec<RegionKey>,
     /// Per full-tree leaf: its region's vertex centroid, which lies inside
     /// the convex leaf.
     leaf_centroids: Vec<DVec3>,
 }
 
 impl TierRegions {
-    /// The region key of a tier node or of a tier leaf's sub-tree root.
-    pub fn key(&self, child: &BspChild) -> Option<RegionKey> {
-        match child {
-            BspChild::Node(node) => self.node_keys.get(*node).copied().flatten(),
-            BspChild::Leaf(leaf) => self.leaf_keys.get(*leaf).copied().flatten(),
-        }
+    /// The region key of full-tree leaf `leaf`.
+    pub fn key(&self, leaf: usize) -> RegionKey {
+        self.leaf_keys[leaf]
     }
 
     /// The vertex centroid of full-tree leaf `leaf`.
@@ -264,9 +264,6 @@ pub(super) fn build_tier_region(
             parent,
             depth,
         )?;
-        recorder
-            .region_keys
-            .push((subtree.clone(), RegionKey::of(region_polytope)));
         recorder.leaves.push(TierLeaf {
             subtree: subtree.clone(),
             leaf_range: first_leaf..tree.leaves.len(),
@@ -291,30 +288,29 @@ pub(super) fn build_tier_region(
     )
 }
 
-/// Builder-side record of the tier as recursion produces it, with the
-/// regions it passed through: each tier node's and tier leaf's region key,
-/// and each full-tree leaf's vertex centroid, taken from the polytope in
-/// hand when it is built.
+/// Builder-side record of the tier as recursion produces it, with each
+/// full-tree leaf's region key and vertex centroid, taken from the polytope
+/// in hand when it is built.
 #[derive(Debug, Default)]
 pub(super) struct TierRecorder {
     pub(super) tier_nodes: Vec<usize>,
     pub(super) leaves: Vec<TierLeaf>,
-    region_keys: Vec<(BspChild, RegionKey)>,
+    leaf_keys: Vec<RegionKey>,
     leaf_centroids: Vec<DVec3>,
 }
 
 impl TierRecorder {
-    /// Record tier node `node`, split from `region_polytope`.
-    pub(super) fn record_tier_node(&mut self, node: usize, region_polytope: &RegionPolytope) {
+    /// Record tier node `node`.
+    pub(super) fn record_tier_node(&mut self, node: usize) {
         self.tier_nodes.push(node);
-        self.region_keys
-            .push((BspChild::Node(node), RegionKey::of(region_polytope)));
     }
 
-    /// Record the vertex centroid of the full-tree leaf about to be pushed,
-    /// or `fallback` when its polytope has no vertex.
+    /// Record the region key and vertex centroid of the full-tree leaf about
+    /// to be pushed; the centroid is `fallback` when its polytope has no
+    /// vertex.
     pub(super) fn record_leaf(&mut self, region_polytope: &RegionPolytope, fallback: DVec3) {
         let vertices = quantised_vertices(region_polytope);
+        self.leaf_keys.push(RegionKey::of_vertices(&vertices));
         let centroid = if vertices.is_empty() {
             fallback
         } else {
@@ -334,19 +330,12 @@ impl TierRecorder {
         debug_assert_eq!(
             self.leaf_centroids.len(),
             tree.leaves.len(),
-            "one centroid per full-tree leaf"
+            "one key and centroid per full-tree leaf"
         );
-        let mut regions = TierRegions {
-            node_keys: vec![None; tree.nodes.len()],
-            leaf_keys: vec![None; tree.leaves.len()],
+        let regions = TierRegions {
+            leaf_keys: self.leaf_keys,
             leaf_centroids: self.leaf_centroids,
         };
-        for (child, key) in self.region_keys {
-            match child {
-                BspChild::Node(node) => regions.node_keys[node] = Some(key),
-                BspChild::Leaf(leaf) => regions.leaf_keys[leaf] = Some(key),
-            }
-        }
         let mut leaf_tier_leaf = vec![usize::MAX; tree.leaves.len()];
         for (tier_leaf, leaf) in self.leaves.iter().enumerate() {
             for full_leaf in leaf.leaf_range.clone() {

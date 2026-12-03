@@ -221,12 +221,14 @@ fn run_after_parsing(
         result,
         tier,
         doors,
+        split_hints,
         pitch_m,
     } = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
         &map_data.kinematic_movers,
         cell_pitch_m,
-    )?;
+    )?
+    .with_split_hints(&map_data.streaming_split_regions);
     // The full tree's exterior flood over its own portals. It runs here, not
     // with the runtime cells it also feeds (Visibility), because area-light
     // exposure below drops the faces only exterior leaves hold.
@@ -394,6 +396,7 @@ fn run_after_parsing(
         tier,
         &full_exterior_leaves,
         &doors,
+        &split_hints,
         pitch_m,
     );
     let runtime = runtime_cells::RuntimeCells::build(

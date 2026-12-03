@@ -38,6 +38,7 @@ Sources: `../../done/glossy-world-reflections/plan.md` (Block, Corrections, Foll
 
 ## Rivals
 - **Whole-resident, several tiles per layer.** Pack 2×2 or 4×4 tiles per 256² or 512² layer and replace the uniform table with a texture or a bigger binding. That lifts the cap with no residency machinery and was proportionate at the record size when drafted (≈4–31 MiB up to 2 000 probes); with the distance tile and colour chain it is ≈104 MiB at 2 000. But VRAM grows with probe count times record size, and the fluid fragment stage has no free storage binding for a bigger table. The streamed pool cannot usefully yield either, so what separates the two is bounded versus growing VRAM, not reclaimable memory. Rejected by the owner on that growth, reaffirmed 2026-12-03: streaming is the runtime half of raising the count. Packing *inside* the streamed pool, a world-face slot class at a smaller tile, is chosen in the brief's Decisions (owner, 2026-12-03).
+- **Fewer world-face probes.** Placement could group glossy faces more coarsely, one box-projected probe per room rather than one per facing, plane height and fitted box. It cannot replace streaming, but it is the first lever if the world-face census overfills its pool (brief, Capacity checkpoint).
 - **Cross-entity grouping.** Suspected of inflating the stress map's count; it does not. Every generated fluid draws its own top height, so merging across entities at one height saves at most a few percent; merging across heights per room would fit the old cap, at a parallax cost on higher planes (`reflection-probe-seams` `research.md` §Grouping evidence). Not a substitute for streaming; real stress content will still outgrow one array.
 - **All-resident below the pool.** Streaming only levels over the pool would spare ordinary maps reads, settle waits and fades. Rejected by the owner: every streamed map runs the full path, eviction included, so it stays exercised (`development_guide.md` §1.3).
 - **Pool sized by device tier.** Needs the tier planner, which is unbuilt; its Auto heuristic is open (wgpu 29 has no portable VRAM query). Waiting on it buys nothing at 4 MiB.
@@ -94,7 +95,7 @@ Read at d9375f63f, after glossy-world-reflections (11-25) and local-edit-warm-bu
 - **Byte meter.** `ReflectionProbeResidencyReport` exists and the capture report reads it; the load line and the Performance tab do not. The 11-25 "capture report gap" is closed.
 - **Lightmap mode precedent.** Lightmap all-resident does not warn and stream: the compiler refuses a non-streamable level whose all-resident pool passes the device floor. The probe rule (warn, stream) is this brief's own; probes always stream when id 51 is usable.
 - **Drain.** Byte budgets unchanged (8 MiB play, 32 MiB settling). `streaming-drain-time-budget` (draft) would charge per-resource µs; probes would need coefficients.
-- **Cells.** `occluder-tier-locality` (built, landing pending) regroups runtime cells and so every id-51 list. Fit-set figures read before it lands are stale.
+- **Cells.** `occluder-tier-locality` (landed 2026-12-03, #721) regrouped runtime cells and so every id-51 list. Fit-set figures from before it are stale.
 
 ### Fit-set risk
 The fit set is a camera cell's whole id-51 list at maximum lead, which includes each listed cell's sampled visible set. On open content that is most of the map. Mean cells per camera cell at lead 0 / 16 after `occluder-tier-locality` (its plan, M8):
@@ -109,3 +110,10 @@ On a vista map nearly every cell is in every camera cell's set, so the per-cell 
 
 ### Third resource
 `StreamResource` (`COUNT` = 2), `ReadRoutes` and the shared drain index by resource. Named two-resource seams: `LevelReadIssuer::spawn` (named routes, summed queue capacities), `SettleReport`, `SettleSetSize`, `DrainAdmission`, `prepare_drains` (explicit SH then lightmap), `DrainRank` constructors and the fixed SH-first tie-break, `StreamingRetirement`, and the settle timeout message. Tests build `SettleReport { sh, lightmap }` literally (settle, settling, lifecycle and seam fixtures). One decode pool and one issuer thread serve every resource; teardown order is fixed (SH workers, lightmap session, issuer last).
+
+### Limits the pools accept
+- **Probe size costs slots.** Both pools are fixed and never grow, so a larger tile costs probe count directly: 256² water captures would cut the water pool from 256 slots to 64.
+- **Variable-size payloads.** Per-probe extras of varying size, such as glow delta tiles (`drafts/dynamic-reflection-layer`) or two-pose mover captures (`drafts/mover-aware-reflection-captures.md`), would need their own allocator; one probe, one fixed unit holds only while records are fixed-size.
+- **Drops are level-wide.** A probe dropped by one over-full cell is gone from the whole level.
+- **The sums pass.** It measures under 0.04 ms today (`rendering_pipeline.md` §7.3a). Streaming bounding it is the owner's ruling for counts an order of magnitude larger, not a measured hot path now.
+- **Water on open maps.** Water has one 256-slot pool and no reflection distance, so on vista maps its per-cell fit falls back to the level cap. The only evidence of water pressure is the generated stress map.

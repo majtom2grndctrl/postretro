@@ -1,6 +1,6 @@
 # reflection-probe-streaming — research
 
-Derivations behind the brief's decisions. Read at 949a79411, on top of `feature/reflection-probes` (tasks 1–8 built; 8b, 9, 10 open). Byte figures and §Findings from glossy-world-reflections re-read at e33d3c44c.
+Derivations behind the brief's decisions. First read at 949a79411; glossy findings at e33d3c44c; re-anchored at d9375f63f (2026-12-03), §Re-anchor.
 
 ## Why stream
 Today a water probe is a 128² BC6H colour tile (16 KiB) plus an R16F distance tile (32 KiB). At the 256 cap the arrays cost 12 MiB, the table 61 456 B and the sums 24 576 B, plus 4 B of probe index per vertex (`resource_management.md` §5.3); the stress map fills the cap. On bytes alone streaming is not worth it, which is why `reflection-probes` ruled it out. Two other limits are what actually bind:
@@ -8,7 +8,7 @@ Today a water probe is a 128² BC6H colour tile (16 KiB) plus an R16F distance t
 | Limit | Where | Effect today |
 |---|---|---|
 | Portable array layers (256) | `PORTABLE_MAX_TEXTURE_ARRAY_LAYERS`, one array, layer = probe | Level probe count ≤ 256 |
-| One uniform binding (64 KiB) | `FLUID_PROBE_TABLE_BYTES` = 16 + N × 240 B, indexed by level probe id; the sums, N × 96 B, the same | Level probe count ≤ ~272 even with more layers |
+| One uniform binding (64 KiB) | `FLUID_PROBE_TABLE_BYTES` = 16 + N × 240 B, indexed by level probe id; the sums, N × 96 B, read as a uniform by fragments | Level probe count ≤ ~272 even with more layers |
 
 `stress-env-volumes.map` keeps 256 probes and drops 460 derived past the cap (plus 262 inside-another-fluid drops, which are correct and stay). Lifting both limits means indexing the array and the table by something bounded that is not the level probe id. That is a pool slot, and once state is slot-indexed, what fills the slots is a residency policy. Streaming is that policy.
 
@@ -37,7 +37,7 @@ Sources: `../../done/glossy-world-reflections/plan.md` (Block, Corrections, Foll
 - **Gate.** Glossy placement stays behind `prl-build --glossy-reflections` until this brief, and its prerequisites, land (Block resolution; `resource_management.md` §5.4 Gate).
 
 ## Rivals
-- **Whole-resident, several tiles per layer.** Pack 2×2 or 4×4 tiles per 256² or 512² layer and replace the uniform table with a texture or a bigger binding. That lifts the cap with no residency machinery and was proportionate at the record size when drafted (≈4–31 MiB up to 2 000 probes); with the distance tile and colour chain it is ≈104 MiB at 2 000. But VRAM grows with probe count times record size, and the fluid fragment stage has no free storage binding for a bigger table. The streamed pool cannot usefully yield either, so what separates the two is bounded versus growing VRAM, not reclaimable memory. Rejected by the owner on that growth.
+- **Whole-resident, several tiles per layer.** Pack 2×2 or 4×4 tiles per 256² or 512² layer and replace the uniform table with a texture or a bigger binding. That lifts the cap with no residency machinery and was proportionate at the record size when drafted (≈4–31 MiB up to 2 000 probes); with the distance tile and colour chain it is ≈104 MiB at 2 000. But VRAM grows with probe count times record size, and the fluid fragment stage has no free storage binding for a bigger table. The streamed pool cannot usefully yield either, so what separates the two is bounded versus growing VRAM, not reclaimable memory. Rejected by the owner on that growth, reaffirmed 2026-12-03: streaming is the runtime half of raising the count. Packing *inside* the streamed pool, a world-face slot class at a smaller tile, is a different question (brief, Open questions).
 - **Cross-entity grouping.** Suspected of inflating the stress map's count; it does not. Every generated fluid draws its own top height, so merging across entities at one height saves at most a few percent; merging across heights per room would fit the old cap, at a parallax cost on higher planes (`reflection-probe-seams` `research.md` §Grouping evidence). Not a substitute for streaming; real stress content will still outgrow one array.
 - **All-resident below the pool.** Streaming only levels over the pool would spare ordinary maps reads, settle waits and fades. Rejected by the owner: every streamed map runs the full path, eviction included, so it stays exercised (`development_guide.md` §1.3).
 - **Pool sized by device tier.** Needs the tier planner, which is unbuilt; its Auto heuristic is open (wgpu 29 has no portable VRAM query). Waiting on it buys nothing at 4 MiB.
@@ -52,7 +52,7 @@ Face-to-cell relation: the fluid collector draws whole volumes when a volume's s
 
 ## Miss policy
 On interior maps a miss should be rare: the per-cell fit plus settle means a miss needs travel outside the lead in one step (teleport, spawn, level script), a read slower than walking a lead's worth of distance, or a settle timeout. Three options were weighed:
-- **Unbound look plus fade (chosen).** It reuses the existing "bound to no probe" path, which is pixel-pinned by the reflection-probes acceptance rows, and needs one per-slot install time and a scene clock in the shader. The SSR draft (`fluid-ssr-reflections`) already fades an off-screen miss to the probe term and an unbound face to nothing, so a non-resident probe reads as unbound there too, with no new state.
+- **Unbound look plus fade (chosen).** It reuses the existing "bound to no probe" path, which is pixel-pinned by the reflection-probes acceptance rows, and needs one per-slot install time and a scene clock in the shader. The landed SSR layers (fluid and glossy floor) and planar's probe fill share the probe gate (`fluid_reflection_gate` returns false on the no-probe sentinel; the overlay returns early on it), so a non-resident probe already reads as unbound across the stack. The fade must therefore scale the whole stack, not the probe term alone, or SSR and planar pop on install.
 - **Hard pop.** Visible on big water at grazing angles, which is where Fresnel makes the reflection strongest.
 - **SH in the reflected direction.** Blurry, can itself miss (SH streams), and adds the SH read the reflection-probes light-share design removed (`reflection-probes` `research.md` §Light share). It remains a candidate fill for faces whose probes are *dropped*, keyed by binding (`reflection-probes` `index.md` §Path); that is separate work.
 
@@ -83,3 +83,29 @@ unload:    pool, table, map, index buffer released; issuer route dropped with th
 | S7 | Pre-relation section | Level built before this brief | Installs all-resident, draws as before, settle answers not streamed |
 | S8 | Runtime overflow | Mandatory probes exceed slots (corrupt or hand-built section) | Excess refused as misses, one log line, no crash, no eviction of a mandatory probe |
 | S9 | Level change mid-read | A probe read in flight when the level unloads | Delivery dropped; no write into level B's pool |
+
+## Re-anchor (2026-12-03)
+Read at d9375f63f, after glossy-world-reflections (11-25) and local-edit-warm-builds (12-01) landed. Changes from the 11-25 draft:
+
+- **Seams retired** (owner, 2026-11-22). Nearby-probe demand, blend and the seams fit-set term are gone. No probe fills another's miss.
+- **Three readers.** Fluid group 4 (arrays, table, sums), the glossy overlay's group 2 (the same, all fragment, no storage bindings) and the fluid reflection pass, which reads the table through its own group alone. Glossy placement stays gated behind `--glossy-reflections` until this lands (`resource_management.md` §5.4 Gate).
+- **Class ranking.** `placement_cap.rs`: probes binding water keep slots first; derived water keeps largest bound area; world-only probes, authored or derived, share the rest by the same rule; only authored water past the cap refuses. The per-cell fit applies this per cell.
+- **Sums.** The pass dispatches installed probes only, every frame a probe term draws; the no-amortisation fence (WO claim 14) holds per resident slot.
+- **Byte meter.** `ReflectionProbeResidencyReport` exists and the capture report reads it; the load line and the Performance tab do not. The 11-25 "capture report gap" is closed.
+- **Lightmap mode precedent.** Lightmap all-resident does not warn and stream: the compiler refuses a non-streamable level whose all-resident pool passes the device floor. The probe rule (warn, stream) is this brief's own; probes always stream when id 51 is usable.
+- **Drain.** Byte budgets unchanged (8 MiB play, 32 MiB settling). `streaming-drain-time-budget` (draft) would charge per-resource µs; probes would need coefficients.
+- **Cells.** `occluder-tier-locality` (built, landing pending) regroups runtime cells and so every id-51 list. Fit-set figures read before it lands are stale.
+
+### Fit-set risk
+The fit set is a camera cell's whole id-51 list at maximum lead, which includes each listed cell's sampled visible set. On open content that is most of the map. Mean cells per camera cell at lead 0 / 16 after `occluder-tier-locality` (its plan, M8):
+
+| Map | Interior cells | Lead 0 / lead 16 set |
+|---|---|---|
+| first-game showcase | 1 708 | ≈307 / ≈323 |
+| kit_gallery_low (vista) | 363 | ≈354 / ≈354 |
+| kit_gallery_mid | 611 | ≈498 / ≈498 |
+
+On a vista map nearly every cell is in every camera cell's set, so the per-cell fit degenerates to the level cap. On the showcase, about a fifth of the map is in each set; a map with the census's larger estimates (1 745 and 2 229 probes) spread evenly would put about 350–450 in each set, past 256. Unmeasured: probes are not spread evenly, and these cell figures predate the relation. The census is the first slice for that reason.
+
+### Third resource
+`StreamResource` (`COUNT` = 2), `ReadRoutes` and the shared drain index by resource. Named two-resource seams: `LevelReadIssuer::spawn` (named routes, summed queue capacities), `SettleReport`, `SettleSetSize`, `DrainAdmission`, `prepare_drains` (explicit SH then lightmap), `DrainRank` constructors and the fixed SH-first tie-break, `StreamingRetirement`, and the settle timeout message. Tests build `SettleReport { sh, lightmap }` literally (settle, settling, lifecycle and seam fixtures). One decode pool and one issuer thread serve every resource; teardown order is fixed (SH workers, lightmap session, issuer last).

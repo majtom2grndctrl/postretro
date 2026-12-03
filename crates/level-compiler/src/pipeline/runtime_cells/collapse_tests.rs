@@ -1,7 +1,9 @@
 // Collapse rows: after the exterior flood, a tier split between two whole
 // tier leaves whose open spaces see each other is undone, never a door plane
-// and never into a cell wider than the pitch that was not already one, with
-// the same cells under any brush or side order.
+// or a split a hint crosses, and never into a cell wider than the pitch that
+// was not already one; a split with the same sides gets the same verdict and
+// samples as the world grows, and the cells are the same under any brush or
+// side order.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::collections::{BTreeSet, HashMap};
@@ -9,14 +11,18 @@ use std::collections::{BTreeSet, HashMap};
 use glam::DVec3;
 
 use super::collapse::{
-    COLLAPSE_MERGED_SAMPLES, COLLAPSE_MIN_SEEN_SHARE, COLLAPSE_PAIRS, CollapseRecord, Verdict,
-    collapse_recorded, merged_samples, sees_enough, tier_leaf_samples,
+    COLLAPSE_MERGED_SAMPLES, COLLAPSE_MIN_SEEN_SHARE, COLLAPSE_PAIRS, CollapseRecord, Sample,
+    Verdict, collapse_recorded, merged_samples, sees_enough, tier_leaf_samples,
 };
 use super::grid_first_tests::{hall_fixture, within_the_cap};
 use super::test_fixtures::{Cells, MapText, P, engine, key, try_compile, walk_blocked};
 use super::{RuntimeCells, doors, quake_pitch_m};
 use crate::partition::brush_bsp::planes_equivalent;
-use crate::partition::{Aabb, BspChild, BspTree, OccluderTier, RegionKey, find_leaf_for_point};
+use crate::partition::{
+    Aabb, BspChild, BspTree, CellTree, OccluderTier, RegionKey, find_leaf_for_point,
+};
+use crate::portals;
+use crate::streaming_hints::CheckedSplitRegion;
 
 const EAST: [f64; 3] = [1.0, 0.0, 0.0];
 
@@ -676,9 +682,9 @@ fn collapse_folds_a_side_with_no_open_space_and_judges_a_thin_open_sliver_by_sig
         "a fold changes no solid cell: each solid sub-leaf stays its own cell"
     );
 
-    // A side whose only open space is two 2 u slivers: the draws keep no
-    // sample, so it takes its open sub-leaves' centroids and is judged by
-    // sight against the room beyond its wall, which it cannot see.
+    // A side whose only open space is two 2 u slivers: each sliver draws in
+    // its own box, so the side's samples lie in the slivers, and it is
+    // judged by sight against the room beyond its wall, which it cannot see.
     let cells = Cells::of(&sliver_room());
     let tier = &cells.partition.tier;
     let sliver_tier_leaf = tier.leaf_tier_leaf[cells.leaf_at(SLIVER_LOW)];
@@ -693,9 +699,21 @@ fn collapse_folds_a_side_with_no_open_space_and_judges_a_thin_open_sliver_by_sig
         &cells.full_exterior,
         sliver_tier_leaf,
     );
-    assert!(
-        samples.from_centroids && !samples.points.is_empty(),
-        "the draws keep none, so the sliver side samples its sub-leaves' centroids"
+    assert!(!samples.samples.is_empty(), "the sliver side has samples");
+    for sample in &samples.samples {
+        let at = find_leaf_for_point(cells.full_tree(), sample.point);
+        assert!(
+            tier.leaf_tier_leaf[at] == sliver_tier_leaf
+                && !cells.full_tree().leaves[at].is_solid
+                && !cells.full_exterior.contains(&at),
+            "every sample lies in an open sub-leaf of the sliver side: {:?}",
+            sample.point
+        );
+    }
+    println!(
+        "C9 slivers: {} samples, {} open leaves sampled at their centroids",
+        samples.samples.len(),
+        samples.at_centroids
     );
     let record = record_of(&cells);
     assert!(
@@ -890,23 +908,30 @@ fn box_bits(b: &Aabb) -> [u64; 6] {
 /// merged side's open bounds and samples, as bits.
 type JudgedOutcome = (Verdict, Option<([u64; 6], Vec<[u64; 3]>)>);
 
+/// Each judged split's outcome by its sides. Two splits in one build can
+/// share sides, such as two with no open space on one plane; they must
+/// share an outcome too, so a collision is asserted rather than dropped.
 fn judged_by_sides(record: &CollapseRecord) -> HashMap<SplitSides, JudgedOutcome> {
-    record
-        .judged
-        .iter()
-        .map(|split| {
-            (
-                (split.plane, split.front.clone(), split.back.clone()),
-                (
-                    split.verdict,
-                    split
-                        .merged
-                        .as_ref()
-                        .map(|(open, samples)| (box_bits(open), bits(samples))),
-                ),
-            )
-        })
-        .collect()
+    let mut judged: HashMap<SplitSides, JudgedOutcome> = HashMap::new();
+    for split in &record.judged {
+        let sides = (split.plane, split.front.clone(), split.back.clone());
+        let outcome = (
+            split.verdict,
+            split
+                .merged
+                .as_ref()
+                .map(|(open, samples)| (box_bits(open), bits(samples))),
+        );
+        if let Some(earlier) = judged.get(&sides) {
+            assert_eq!(
+                earlier, &outcome,
+                "two splits in one build with the same sides get the same outcome"
+            );
+        } else {
+            judged.insert(sides, outcome);
+        }
+    }
+    judged
 }
 
 #[test]
@@ -989,35 +1014,58 @@ fn collapse_gives_a_split_with_the_same_sides_the_same_verdict_and_samples_as_th
 #[test]
 fn collapse_merges_three_sides_to_the_same_samples_in_either_order() {
     // C11, P7: a merged side's samples depend on which sides merged, not the
-    // order the tree merged them in.
-    let side = |offset: f64, n: usize| -> Vec<DVec3> {
+    // order the tree merged them in, whatever the draws' weights.
+    let side = |offset: f64, n: usize, weight: f64| -> Vec<Sample> {
         (0..n)
             .map(|i| {
-                DVec3::new(
+                let point = DVec3::new(
                     offset + i as f64 * 0.37,
                     (i * i) as f64 * 0.11,
                     offset * 0.5,
-                )
+                );
+                Sample::new(point, weight * (1.0 + (i % 3) as f64))
             })
             .collect()
     };
-    let (a, b, c) = (side(1.0, 30), side(50.0, 30), side(-20.0, 30));
+    let points = |samples: &[Sample]| samples.iter().map(|s| s.point).collect::<Vec<_>>();
+    let (a, b, c) = (
+        side(1.0, 30, 1.0),
+        side(50.0, 30, 40.0),
+        side(-20.0, 30, 0.0),
+    );
     let left = merged_samples(merged_samples(a.clone(), b.clone()), c.clone());
-    let right = merged_samples(a, merged_samples(b, c));
+    let right = merged_samples(a.clone(), merged_samples(b.clone(), c.clone()));
+    let at_once = merged_samples(merged_samples(a, c), b);
     assert_eq!(left.len(), COLLAPSE_MERGED_SAMPLES);
     assert_eq!(
-        bits(&left),
-        bits(&right),
+        bits(&points(&left)),
+        bits(&points(&right)),
         "(A ∪ B) ∪ C keeps what A ∪ (B ∪ C) keeps"
     );
+    assert_eq!(
+        bits(&points(&left)),
+        bits(&points(&at_once)),
+        "(A ∪ C) ∪ B keeps the same"
+    );
+    // Weight leads the rank: B's draws, forty times A's weight, take most
+    // of the kept set, and C's, weightless, take none while others remain.
+    let from = |samples: &[Sample], offset: f64| {
+        samples.iter().filter(|s| s.point.z == offset * 0.5).count()
+    };
+    assert!(
+        from(&left, 50.0) > from(&left, 1.0),
+        "the heavier side keeps more samples"
+    );
+    assert_eq!(from(&left, -20.0), 0, "a weightless side keeps none");
 }
 
 #[test]
 fn collapse_reads_no_door_in_another_room_on_a_room_two_split_as_the_world_grows() {
     // C11, C3: a door in room 1 on room 2's wall planes is no door to room
-    // 2's splits on those planes, before or after the world grows. The door
-    // guard reads each side's own geometry, never the void-spanning region
-    // that reaches the door across the world.
+    // 2's splits on those planes, before or after the world grows, and with
+    // solid in the void between. The door guard reads each side's own open
+    // leaves one at a time, never the void-spanning region that reaches the
+    // door across the world, nor a box over the side's solid leaves.
     let in_room_two = |cells: &Cells, node: usize| {
         let tree = cells.full_tree();
         let (lo, hi) = (engine([0.0, 0.0, 0.0]), engine([P, P, 512.0]));
@@ -1038,13 +1086,20 @@ fn collapse_reads_no_door_in_another_room_on_a_room_two_split_as_the_world_grows
             })
     };
     // Room 1 must span y 496–528 to hold the door, so it grows west and
-    // taller, never south.
-    for (name, room1) in [
-        ("as placed", ROOM_ONE),
-        ROOM_ONE_GROWN[0],
-        ROOM_ONE_GROWN[2],
+    // taller, never south. The last variant adds a solid brush in the void
+    // below room 1, across the door's planes: a box over a side's solid
+    // leaves as well as its open ones would run from room 2 over the door.
+    for (name, room1, void_brush) in [
+        ("as placed", ROOM_ONE, false),
+        (ROOM_ONE_GROWN[0].0, ROOM_ONE_GROWN[0].1, false),
+        (ROOM_ONE_GROWN[2].0, ROOM_ONE_GROWN[2].1, false),
+        ("solid in the void", ROOM_ONE, true),
     ] {
-        let cells = Cells::of(&room_two_beside(room1, true));
+        let mut map = room_two_beside(room1, true);
+        if void_brush {
+            map.solid([-400.0, 400.0, -200.0], [-40.0, 620.0, -100.0]);
+        }
+        let cells = Cells::of(&map);
         let door = cells
             .partition
             .doors
@@ -1082,10 +1137,33 @@ fn collapse_reads_no_door_in_another_room_on_a_room_two_split_as_the_world_grows
                 )
             })
             .count();
+        // What the guard read before it read open leaves alone: the grid
+        // boxes of every full-tree leaf under the split but the exterior,
+        // solid ones included.
+        let tier = &cells.partition.tier;
+        let solid_reading = room_two_on_door_planes
+            .iter()
+            .filter(|&&(node, _)| {
+                let entry = &tree.nodes[node];
+                let mut leaves = Vec::new();
+                collect_leaves(tree, &BspChild::Node(node), &mut leaves);
+                let mut geometry = Aabb::empty();
+                for leaf in leaves
+                    .into_iter()
+                    .filter(|l| !cells.full_exterior.contains(l))
+                {
+                    let bounds = tier.regions.quantised_bounds(leaf);
+                    if bounds.is_valid() {
+                        geometry.expand_aabb(bounds);
+                    }
+                }
+                door.splits((entry.plane_normal, entry.plane_distance), &geometry)
+            })
+            .count();
         println!(
             "C11 door elsewhere, {name}: room-2 splits on door planes {room_two_on_door_planes:?}, \
-             {void_reading} of them doors when read through the void; {doors_kept} splits kept as \
-             door planes"
+             {void_reading} of them doors when read through the void, {solid_reading} when read \
+             over solid leaves; {doors_kept} splits kept as door planes"
         );
         assert!(
             !room_two_on_door_planes.is_empty(),
@@ -1234,6 +1312,46 @@ fn a_split_hint_keeps_a_split_the_pass_would_undo_and_the_hinted_map_builds() {
         "one split is kept for the hint"
     );
     try_compile(&hinted).expect("the hinted map builds: its seam matches the kept split's portal");
+}
+
+#[test]
+fn a_split_hint_keeps_every_split_it_crosses_and_the_map_builds() {
+    // H1, hint scope (owner ruling, 2026-12-02, by delegation): a hint keeps
+    // every split whose pre-pass portal it matches, as it seams every portal
+    // it matches, not only the one its author meant. This hint runs the hall's
+    // depth along the attached wall's prism plane, across the wall's own
+    // planes.
+    let mut map = attached_wall(P);
+    map.brush_entity(
+        "stream_split_volume",
+        &[],
+        &[([584.0, 8.0, 8.0], [616.0, P - 8.0, 200.0])],
+    );
+    let cells = Cells::of(&map);
+    let tree = cells.full_tree();
+    let tier = &cells.partition.tier;
+    let hint = CheckedSplitRegion::check(&cells.map_data.streaming_split_regions[0])
+        .expect("the hint validates");
+    let pockets = portals::interior_pockets(tree, tier, &cells.full_exterior);
+    let pre_pass = CellTree::build(tree, tier, &cells.full_exterior, &pockets);
+    let crossed: BTreeSet<usize> =
+        portals::generate_runtime_portals_at_nodes(tree, tier, &pre_pass)
+            .into_iter()
+            .filter(|(_, portal)| hint.matches(portal))
+            .map(|(node, _)| node)
+            .collect();
+    println!("hint scope: the hint crosses the pre-pass splits at nodes {crossed:?}");
+    assert!(
+        crossed.len() >= 2,
+        "precondition: the hint crosses more than one split before the pass"
+    );
+    for node in &crossed {
+        assert!(
+            cells.tier.node_is_tier[*node],
+            "the split at node {node}, which the hint crosses, stays a tier split"
+        );
+    }
+    try_compile(&map).expect("the hinted map builds: its seams match the kept splits' portals");
 }
 
 /// True when `code` names `static` other than as the `'static` lifetime.

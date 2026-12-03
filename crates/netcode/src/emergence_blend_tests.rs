@@ -1,5 +1,5 @@
 // The emergence blend's pure math and its registry writes.
-// See: context/plans/in-progress/coop--remote-presentation-timeline/research.md
+// See: context/plans/done/coop--remote-presentation-timeline/research.md
 // §Emergence offset (O46, O47, O49, O51, O54, O62, O63)
 
 use glam::Vec3;

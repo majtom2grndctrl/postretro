@@ -1,7 +1,7 @@
 # coop--remote-presentation-timeline — plan of record
 
 mode: resumable
-status: approved
+status: landed
 read at: 33060f52
 
 Brief read at 545ac7ad. No file under `crates/net`, `crates/netcode`, `crates/entities` or the cited `crates/postretro` seams changed between 545ac7ad and 33060f52. Every symbol cited by Decisions and Path was re-opened at 33060f52 and exists with the cited behaviour: the in-flight skip (`encode.rs` `encode_for_client_with_sequence`), the one-path `entity_record`, sequence-gated flight closing (`ServerReplication::apply_ack`), in-place mapped `apply_full_baseline`, on-receipt `apply_mesh_animation_state` for non-avatar meshes in `apply_components_to`, the avatar `queue_correction` precedent, `sample_into_registry` with no hide state, `set_presentation_transform` / `interpolated_transform` in `postretro-entities`, `WeaponCue` without a tick, and `HostProjectilePresentations::advance` gating on `endpoint_ready`.
@@ -147,5 +147,27 @@ Deliberately left (reason):
 - An authored light with a baked animated descriptor would not restore its baked contribution after a hide and re-show. No such light is ever hidden today; follow-up if a later hider appears.
 - The mover render collector reads through the surface with no hide test: movers are never gated.
 - Status tick sounds and finite light animation clocks run from materialization, not emergence, by design (sound is not a draw path); owner may revisit.
-- A moving entity the client never acks (a broken mover or teleporter binding) is resent outside the join budget each change, where it used to re-pend through it; traffic is similar. To note in `networking.md` §Join baseline budget at landing.
-- Docs still saying "decided, not yet built" (`networking.md`, `entity_model.md` §5, `audio.md`, `index.md`) flip at landing, with the per-producer tick rules and the reason-0 past-blast end.
+- ~~A moving entity the client never acks is resent outside the join budget each change~~ — not landed in `networking.md`: a client that rejects one record still acks the snapshot, so the entity re-pends through the budget by the uncovered-ack rule the doc states.
+- ~~Docs still saying "decided, not yet built"~~ — flipped at landing (see Landing).
+
+Round 2 (emergence offset amendment): `/review-panel` with five read-only reviewers (client tracer, host tracer, surface contract verifier, adversarial tester, hygiene and drift). No 🔴 or 🟡.
+
+Fixed:
+- Client seed direction reads the first two samples at or after the shot's first-sample tick, so a buffered host snap-back cannot reverse it.
+- A straight-up or straight-down aim keeps the shooter's yaw (pitch clamped 1 mrad inside vertical).
+- Host flights collapse onto their nominal path end from the seed; a finished path (range, lifetime, refused or dropped march) converges the offset.
+- Surface source scans read code only (comments and literals stripped), catch fully qualified kinds and surfaces bound under any name, and drop only inline test module bodies.
+- Comment drift in emitter bridge, particle render, billboard ghosts, registry column, blend `end`, seed-pass ordering (overlay anchor exception); per-frame key allocation in the client seed pass removed.
+
+Deliberately left (reason):
+- A client-seen shot whose path ends inside its blend without a matched cue keeps its remaining offset until retirement: the client knows no range. No authored player projectile flies under 96 m.
+- Host ticks with no render frame pair a stale previous offset with a later transform; the offset stays monotone and never steps backward, so only the model body's alpha-0 pose lags.
+- At the held-cue bound, an early release can present a same-tick impact before its activate; the bound is 256 unmatched cues.
+- Generic `Transform` reads on the presentation surface are refused rather than offset (owner-accepted).
+
+## Landing
+
+- Merged `origin/main` at d9375f63 (engine package renamed `postretro-engine`); merge clean.
+- Gate after merge: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo check --release`, `crate-graph --check` pass. `cargo test --no-fail-fast`: 18 817 pass, 168 ignored, 1 fail — `postretro-cli` `map::merge::command_tests::a_read_only_map_is_refused_and_left_as_it_was`, which the session's root user can write through; the tool crate is unchanged from main.
+- Context updated: `networking.md` (Snapshot envelope retirement and host-seat arrival, impact bursts, observer cues on the render tick, client apply, Time sync emergence, emergence offset and before-the-clock, host-seat projectile lead, weapon placement, Combat authority observers, Message family cue ticks, Version gates 44/27, Join baseline budget resends, Non-goals third-person muzzle), `entity_model.md` §2 fire origin, §5 drawn flag, presentation surface and emergence offset, §7c fire origin, ghost drop on undraw, `audio.md` observer cue timing, `rendering_pipeline.md` follow-light pose, `index.md` routing.
+- Manual ACs 59–62 remain with the owner.

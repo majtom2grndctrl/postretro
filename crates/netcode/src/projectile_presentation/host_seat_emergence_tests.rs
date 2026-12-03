@@ -1,7 +1,7 @@
 // Host seat watching a connected client's shot leave the client's drawn
 // avatar: the flight's emergence offset through the production tick and frame
 // order (restore, fixed ticks, delayed avatar present, emergence pass).
-// See: context/plans/in-progress/coop--remote-presentation-timeline/research.md
+// See: context/plans/done/coop--remote-presentation-timeline/research.md
 // §Emergence offset (O46, O47, O48, O49, O52, O54, O56, O57, O58, O64)
 
 use glam::{Quat, Vec3};

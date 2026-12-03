@@ -1,6 +1,6 @@
 // The client seat's emergence blend over direct snapshot applies: which shots
 // seed, how the offset presents across frame alphas, and every end.
-// See: context/plans/in-progress/coop--remote-presentation-timeline/research.md
+// See: context/plans/done/coop--remote-presentation-timeline/research.md
 // §Emergence offset (O48, O51, O52, O53, O58, O60, O61, O63)
 
 use glam::{Quat, Vec3};

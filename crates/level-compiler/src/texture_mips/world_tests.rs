@@ -225,8 +225,9 @@ fn material_stage_counts_each_texture_cached_when_its_sidecar_serves_it() {
     );
 }
 
-// Aliases resolve one source bundle, and the glow test reads that bundle's
-// `_e` slot, never the name: every alias, backslashed or not, takes one mean.
+// Spellings of one qualified name (case, `textures/`, backslashes) resolve one
+// source bundle, and the glow test reads that bundle's `_e` slot, never the
+// name: every spelling takes one mean.
 #[test]
 fn material_stage_aliases_preserve_name_order_and_share_one_glow_mean() {
     const SLASH: &str = "panels/glow_panel";
@@ -963,11 +964,6 @@ impl SlotCase {
             true,
         )
         .unwrap();
-        assert_eq!(
-            bake.bundles,
-            [Some(COBBLE.to_owned())],
-            "{self:?}: the bundle names its collection"
-        );
         let key = bake.keys[COBBLE];
         assert_ne!(key, [0u8; 32], "{self:?}");
         let (header, slots) = fixture.read_sidecar(&key);

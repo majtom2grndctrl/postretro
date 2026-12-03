@@ -267,7 +267,7 @@ fn occlusion_test_wall_top_bounds_occluder_tier_leaves_beyond_the_wall() {
                 && brushes[i]
                     .sides
                     .iter()
-                    .all(|s| s.texture == "debug_wall_red")
+                    .all(|s| s.texture == "DebugTextures/debug_wall_red")
                 && (footprint.x - 1.016).abs() < 1e-3
                 && (footprint.z - 1.016).abs() < 1e-3
         })

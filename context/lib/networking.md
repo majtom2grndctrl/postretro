@@ -70,9 +70,9 @@ snapshot is not delivery. Excluded recipients never mapped the visual and do not
 hold this acknowledgment gate open.
 
 **A remote projectile retires where it is drawn.** Its tombstone confirms the
-end and is acked on receipt. The body draws on and retires by the first rule that
-applies (before the render clock names a tick, on arrival: §Time sync, Before the
-clock):
+end and is acked on receipt. Before the render clock names a tick, the body ends on
+arrival (§Time sync, Before the clock); after it, the body draws on and retires by
+the first rule that applies:
 
 - **Matched impact cue.** A cue naming the projectile's network id
   (§Presentation events vs. replicated state) retires the body on the frame it
@@ -85,8 +85,9 @@ clock):
   the retained end pose, and retires there; it never extrapolates past it. A
   contact tombstone flashes there, and a cue matched later adds burst and sound on
   arrival. A range or lifetime expiry ends unflashed.
-- **Contact before tombstone.** The body hides but stays mapped until its
-  tombstone, so a resend or repair cannot spawn it again.
+
+A body that reaches its contact before its tombstone hides but stays mapped until
+the tombstone, so a resend or repair cannot spawn it again.
 
 Every projectile contact flashes its descriptor's impact light on every seat that
 maps the projectile, whoever fired it; on a client, a marched splash flight
@@ -1422,7 +1423,7 @@ Projectile traps (`entity_model.md` §Components) fire only on the host, and tra
 
 **Join baseline budget.** A 16 KiB per-snapshot budget covers pending first baselines after one exempt first record, which guarantees progress even for an oversized baseline. This is not a total snapshot-byte cap. Despawns, deltas and forced refreshes never wait on it. A sent baseline whose entity has not changed stays in flight, unresent, so a backlog advances without re-sending the same window. The joiner's own pawn goes first and bound presentation records last.
 
-An in-flight entity whose baseline id moves is resent as a `FullBaseline` carrying its current state in the next snapshot, and not again until its baseline id moves again. Resends skip the budget, as deltas do, and carry the same payload as the delta the entity sends once acked. A full baseline updates a mapped entity in place and spawns an unmapped one, so a resend also heals a lost first record, and a moving new entity never freezes awaiting acknowledgement. Any acknowledged send of the entity ends its flight. An ack for a snapshot at or after the entity's latest send that covers none of its sends re-pends the entity, whether every send was lost or a late send's ack still trails: it becomes a pending first baseline again and waits on the budget. An entity whose records the client rejects and so never acks, such as a mismatched teleporter binding, is resent outside the budget on each change.
+An in-flight entity whose baseline id moves is resent as a `FullBaseline` carrying its current state in the next snapshot, and not again until its baseline id moves again. Resends skip the budget, as deltas do, and carry the same payload as the delta the entity sends once acked. A full baseline updates a mapped entity in place and spawns an unmapped one, so a resend also heals a lost first record, and a moving new entity never freezes awaiting acknowledgement. Any acknowledged send of the entity ends its flight. An ack for a snapshot at or after the entity's latest send that covers none of its sends re-pends the entity, whether every send was lost or a late send's ack still trails: it becomes a pending first baseline again and waits on the budget.
 
 ## Not netcode: the live introspection channel
 

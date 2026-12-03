@@ -252,6 +252,7 @@ Thirteen maps, real bakes, baseline → chosen combination.
 - `tint_study` swept on the partition-only harness only (§`tint_study`); no full bake.
 - τ other than 0.9 on the chosen combination; limits between 1 and 3 caps with the 0.9 guard measured only at 2, 3 and 4.
 - The harness's line-of-sight tests trace the cell locator, not the collision mesh.
+- **Room-level edit locality of the partition (open, 2026-12-02).** A brush that grows the world's bounds can re-order or re-cut another room's occluder-tier splits before the collapse runs. The splitter's counts, slice credit and cap rank all read regions that reach through the void, and any plane that spans a region qualifies for it. So a distant edit can change a room's cells, though the collapse gives any split with the same sides the same verdict (plan C11). Revisit if a warm-build rebake measurement shows cross-room churn on real maps. A fix would separate rooms before planes span regions; local scoring alone does not change which planes qualify. No follow-up brief yet.
 
 ## Attempt 1
 

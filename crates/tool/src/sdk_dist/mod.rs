@@ -137,7 +137,6 @@ const STARTER_ENTRY_EMITTED: &str = "start-script.js";
 /// Where the SDK bundle's own binaries land, relative to the bundle root.
 pub(crate) const BIN_DIR: &str = "bin";
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

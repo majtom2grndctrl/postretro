@@ -596,8 +596,7 @@ mod tests {
             "the tool dispatches the generate verb"
         );
         assert!(
-            read("crates/tool/src/sdk_dist/assemble.rs")
-                .contains("(&binaries.tool, TOOL_STEM)"),
+            read("crates/tool/src/sdk_dist/assemble.rs").contains("(&binaries.tool, TOOL_STEM)"),
             "sdk-dist copies the tool into the bundle's bin/"
         );
     }

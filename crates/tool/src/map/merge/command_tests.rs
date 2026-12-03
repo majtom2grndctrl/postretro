@@ -208,10 +208,7 @@ fn a_refusal_exits_one_with_a_json_object_when_asked() {
     assert_eq!(value["error"]["kind"], "refused");
     let message = value["error"]["message"].as_str().expect("a message");
     assert!(message.ends_with("nothing written"), "{message}");
-    assert_eq!(
-        output.stderr,
-        format!("postretro map: {path}: {message}\n")
-    );
+    assert_eq!(output.stderr, format!("postretro map: {path}: {message}\n"));
 
     // The map is untouched, and so is the file this run did not create.
     assert_eq!(std::fs::read_to_string(&path).unwrap(), mergeable());

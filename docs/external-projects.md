@@ -103,12 +103,12 @@ Copy `sdk/templates/tsconfig.json` from your install into `content/base/`. It
 covers `start-script.ts` and every script below it, which is what gives your
 editor completions, hover docs and type errors inside `defineMod({ ... })`.
 
-Its three `paths` entries point at `../../sdk/types/postretro.d.ts`, which only
-resolves inside an install. In your own repository, change all three to your
-install's copy of that file — `/opt/postretro-sdk/sdk/types/postretro.d.ts`
-for an install at `/opt/postretro-sdk`. Unpacking a newer bundle at that path
-updates the types with no step on your side. Restart your editor's TypeScript server after
-changing the file.
+Its `paths` entries point at `.postretro/types/` in your project root.
+`postretro run` copies the install's type declarations there on every launch,
+so run it once before you open your scripts, and again after installing a newer
+bundle. The folder is the tool's: it carries its own `.gitignore`, so git
+leaves it alone. If your editor reports `Cannot find module 'postretro'`, run
+`postretro run`, then restart its TypeScript server.
 
 ## Engine assets stay in the install
 

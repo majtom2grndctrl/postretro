@@ -585,7 +585,9 @@ not read: the view computes vertices lazily.
 | 6 | Brush geometry verbs | New rooms without a generator |
 | 7 | Prefabs per the draft plan | Prefab code retires |
 
-Steps 3 and 4 can swap. Step 7 is independent of 5 and 6 and can come
+Order as built (owner, 2026-12-02): step 2 first, read-only; step 1's edit
+model and Style module ship with step 3, their first composing consumer;
+exact geometry ships with step 6. Steps 3 and 4 can swap. Step 7 is independent of 5 and 6 and can come
 earlier if prefab drift hurts more than geometry.
 
 ## 8. Non-goals
@@ -603,18 +605,18 @@ earlier if prefab drift hurts more than geometry.
 
 ## 9. Owner decisions
 
-Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9. The rest are
-open.
+Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9; 3 on
+2026-12-02. The rest are open.
 
 1. **Geometry verbs in scope.** Settled: in scope. The draft plan excludes
    edits below the whole brush; this doc overrides it with construction,
    `push`, `clip`, `carve` and `cut`. Without them generators stay.
 2. **Edit model.** Settled: move from byte-range splices to dirty-node
    serialising before the second mutating verb.
-3. **Label key on entities.** One non-semantic key, declared for every class
-   in the FGD, distinct from the scripting `name`. To verify in TrenchBroom:
-   it survives a save on point and brush entities, and inside linked groups
-   it needs protecting or every instance shares one label.
+3. **Label key on entities.** Settled 2026-12-02: `label`, declared for
+   every class but `worldspawn` through one FGD base, distinct from the
+   scripting `name`, and stripped by the compiler's adapter. A label shared
+   across a link's instances resolves within one instance.
 4. **Recipes over generators.** Settled: project procedure moves to scripts
    that emit recipes for one region. No whole-map generator owns a map.
 5. **Project rule data in `postretro.toml`**, or in a separate rules file.
@@ -651,7 +653,9 @@ Run in TrenchBroom 2026.2 on a scratch game config and the showcase map,
 | The editor warns before its save overwrites a file changed on disk | Fails: it overwrites silently |
 | Hiding a tag in the View menu lets clicks reach objects inside | Passes |
 | A key changed on an entity in one linked-group instance | Changes in every instance |
-| A protected `label` survives a save and reopen | Passes. Whether protection stops a linked instance taking the change is untested |
+| A protected `label` survives a save and reopen | Passes |
+| A protected key changed in a linked group (owner, 2026-12-02) | One-way: a change on the root instance pushes to every other instance; a change on another instance stays there and never reaches the root |
+| A group's or layer's `_tb_id` across saves and edits (TrenchBroom source, v2026.2, 2026-12-02) | Read and written back unchanged; survives regrouping, moving or deleting other objects, renaming and layer reordering. New ids: duplicates, linked duplicates, copy-paste within one map, and every group nested inside a linked copy each time a sibling copy syncs. A file holding one id twice loses the later group or layer on load; its members join the first. After delete and reload the highest id can be reused |
 | The showcase after `merge-brushes --linked-groups` loads, keeps its linked groups linked, and shows no unlink notice | Passes, on one prefab's instances |
 | Saving a merged map leaves its brushes as written | Fails on order only: the first save reorders faces inside merged brushes; every face line survives unchanged |
 

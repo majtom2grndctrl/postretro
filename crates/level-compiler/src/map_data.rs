@@ -160,11 +160,24 @@ pub(crate) struct MapAssembly {
     /// Human-readable diagnostic label. Uses the authored group name when it
     /// exists, otherwise a stable label derived from the adapter-local id.
     pub(crate) provenance: String,
-    /// Stable adapter-local identity for sibling member association.
+    /// Adapter-local identity for sibling member association. A linked-group
+    /// sync renumbers groups nested in an instance, so anything that must
+    /// read the same across re-saves uses [`Self::address`] instead.
     pub(crate) group_id: String,
-    /// Captured normalized linked-group identifier. This is only provenance
-    /// for a future consumer; it does not imply an instance relation here.
+    /// Captured normalized linked-group identifier. It decides where
+    /// [`Self::address`] starts and is folded into brush digests; it does not
+    /// imply an instance relation here.
     pub(crate) linked_group_id: Option<String>,
+    /// Identity that survives an editor's linked-group sync, for anything
+    /// that must read the same across re-saves (brush digests, diagnostics).
+    /// Outside any linked group it is `[group_id]`. A group inside a linked
+    /// instance (or that instance itself) is the outermost linked instance's
+    /// `group_id` followed by the group names from below it down to this
+    /// group: a sync renumbers every group nested in an instance but keeps
+    /// names and the outermost instance's id. A parent loop falls back to
+    /// `[group_id]`; a missing or duplicated parent id ends the chain there.
+    /// Diagnostics print it joined by `/`.
+    pub(crate) address: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

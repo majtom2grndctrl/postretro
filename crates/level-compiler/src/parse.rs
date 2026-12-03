@@ -376,8 +376,89 @@ fn map_assembly_from_marker(geo_map: &GeoMap, entity_id: &EntityId) -> MapAssemb
 
     MapAssembly {
         provenance,
+        address: vec![group_id.clone()],
         group_id,
         linked_group_id,
+    }
+}
+
+/// A marker's place in the editor's group tree: the `_tb_id` its own
+/// `_tb_group` names, and its `_tb_name` (empty when absent).
+struct MarkerTreeLink {
+    parent_group_id: Option<String>,
+    name: String,
+}
+
+fn marker_tree_link(geo_map: &GeoMap, entity_id: &EntityId) -> MarkerTreeLink {
+    MarkerTreeLink {
+        parent_group_id: get_property(geo_map, entity_id, "_tb_group")
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty()),
+        name: get_property(geo_map, entity_id, "_tb_name")
+            .map(|value| value.trim().to_owned())
+            .unwrap_or_default(),
+    }
+}
+
+/// Fill each assembly's sync-stable [`MapAssembly::address`].
+///
+/// TrenchBroom keeps a group's `_tb_id` across saves, except that editing one
+/// instance of a linked group rebuilds every other instance's contents: each
+/// group nested inside an instance takes a new `_tb_id`, keeping its name,
+/// while the outermost linked instance keeps its own id. So a group with a
+/// linked ancestor (or itself linked) is addressed from the outermost linked
+/// instance in its chain by name path; any other group by its own id. A
+/// parent the marker table cannot resolve (missing or duplicated id) ends the
+/// chain; a loop leaves the group at its own id.
+fn assign_assembly_addresses(
+    assemblies: &mut [MapAssembly],
+    links: &[MarkerTreeLink],
+    assembly_by_group_id: &HashMap<String, usize>,
+) {
+    debug_assert_eq!(assemblies.len(), links.len());
+    let addresses: Vec<Option<Vec<String>>> = (0..assemblies.len())
+        .map(|index| {
+            // `chain[0]` is this group, the last entry its root.
+            let mut chain = vec![index];
+            let mut visited = HashSet::from([index]);
+            let mut current = index;
+            while let Some(parent) = links[current]
+                .parent_group_id
+                .as_ref()
+                .and_then(|id| assembly_by_group_id.get(id).copied())
+            {
+                if !visited.insert(parent) {
+                    return None;
+                }
+                chain.push(parent);
+                current = parent;
+            }
+            let outermost_linked = chain
+                .iter()
+                .rposition(|&member| assemblies[member].linked_group_id.is_some())?;
+            let mut address = vec![assemblies[chain[outermost_linked]].group_id.clone()];
+            address.extend(
+                chain[..outermost_linked]
+                    .iter()
+                    .rev()
+                    .map(|&member| links[member].name.clone()),
+            );
+            Some(address)
+        })
+        .collect();
+    for (assembly, address) in assemblies.iter_mut().zip(addresses) {
+        if let Some(address) = address {
+            assembly.address = address;
+        }
+    }
+}
+
+/// How a diagnostic names a group after its name: by id when its address is
+/// its id, otherwise by the address, which is a name path, not an id.
+fn assembly_reference(assembly: &MapAssembly) -> String {
+    match assembly.address.as_slice() {
+        [id] => format!("id `{id}`"),
+        address => format!("address `{}`", address.join("/")),
     }
 }
 
@@ -863,6 +944,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     // Only TrenchBroom groups and layers need an id: an authored `func_group`
     // brush entity has none and is not counted.
     let mut empty_marker_count = 0usize;
+    let mut marker_links = Vec::new();
     for entity_id in geo_map.entities.iter() {
         let classname = get_property(&geo_map, entity_id, "classname");
         if classname.as_deref() != Some("func_group") {
@@ -878,6 +960,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             empty_marker_count += 1;
         }
         assemblies.push(assembly);
+        marker_links.push(marker_tree_link(&geo_map, entity_id));
     }
 
     if empty_marker_count > 0 {
@@ -911,6 +994,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             _ => {}
         }
     }
+    assign_assembly_addresses(&mut assemblies, &marker_links, &assembly_by_group_id);
     let mut assembly_members: Vec<AssemblyMembers> = (0..assemblies.len())
         .map(|_| AssemblyMembers::default())
         .collect();
@@ -2071,9 +2155,9 @@ fn synthesize_grouped_light_carriers(
                 if mover.name.is_empty() {
                     if !eligible_light_indices.is_empty() {
                         log::warn!(
-                            "[Compiler] group `{}` (id `{}`) contains an eligible dynamic light but its only kinematic_mover has no name; grouped carry needs a named mover",
+                            "[Compiler] group `{}` ({}) contains an eligible dynamic light but its only kinematic_mover has no name; grouped carry needs a named mover",
                             assembly.provenance,
-                            assembly.group_id,
+                            assembly_reference(assembly),
                         );
                     }
                     continue;
@@ -2090,9 +2174,9 @@ fn synthesize_grouped_light_carriers(
                             .any(|other| other.name == light.carrier);
                     if names_another_mover {
                         log::warn!(
-                            "[Compiler] group `{}` (id `{}`) contains a dynamic light with explicit carrier `{}` instead of its grouped kinematic_mover `{}`; explicit carrier wins",
+                            "[Compiler] group `{}` ({}) contains a dynamic light with explicit carrier `{}` instead of its grouped kinematic_mover `{}`; explicit carrier wins",
                             assembly.provenance,
-                            assembly.group_id,
+                            assembly_reference(assembly),
                             light.carrier,
                             mover.name,
                         );
@@ -2117,9 +2201,9 @@ fn synthesize_grouped_light_carriers(
                     .collect::<Vec<_>>()
                     .join(", ");
                 log::warn!(
-                    "[Compiler] group `{}` (id `{}`) contains eligible dynamic lights but multiple kinematic_movers {movers}; grouped carry is ambiguous",
+                    "[Compiler] group `{}` ({}) contains eligible dynamic lights but multiple kinematic_movers {movers}; grouped carry is ambiguous",
                     assembly.provenance,
-                    assembly.group_id,
+                    assembly_reference(assembly),
                 );
             }
         }

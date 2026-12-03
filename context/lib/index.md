@@ -69,7 +69,7 @@
 - **Captions / subtitles / sound-direction cues / mono audio / bus volume options** → `audio.md` §1 (Mixer bus tree), §5
 - **Damage direction indicator / player damage bearing** → `networking.md` §Presentation events vs. replicated state
 - **Impact burst / spark burst / observer impact cue / which peer spawns the burst / when an observer cue presents** → `networking.md` §Presentation events vs. replicated state
-- **Remote presentation timeline / when a remote entity first draws / opening window / projectile retirement at the drawn contact / host enemy animation and removal timing / in-flight baseline resends** (decided, not yet built) → `networking.md` §Time sync, §Wire/codec invariants (Snapshot envelope), §Current contract (Join baseline budget) · drawn flag: `entity_model.md` §5
+- **Remote presentation timeline / when a remote entity first draws / opening window / emergence offset / where a remote player's projectile first draws / held-gun launch point / projectile retirement at the drawn contact / host enemy animation and removal timing / in-flight baseline resends** → `networking.md` §Time sync, §Wire/codec invariants (Snapshot envelope), §Current contract (Join baseline budget) · observer cue tick per producer: §Message family · drawn flag, presentation surface, offset storage: `entity_model.md` §5
 - **UI layer / HUD / widgets / theming / UI state binding / repeated rows (`forEach`)** → `ui.md`
 - **Engine-owned assets / `core/` tree / built-in UI descriptors / splash image / where engine assets live vs. mod content** → `ui.md` §5 · `build_pipeline.md` §Distribution packaging
 - **Resource management / textures / materials** → `resource_management.md`

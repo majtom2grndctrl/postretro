@@ -137,11 +137,6 @@ const STARTER_ENTRY_EMITTED: &str = "start-script.js";
 /// Where the SDK bundle's own binaries land, relative to the bundle root.
 pub(crate) const BIN_DIR: &str = "bin";
 
-/// The name the bundle's optimized engine ships under, beside the tool that
-/// copies it into a payload. The bundle root's `postretro` is the debug
-/// authoring engine, so the two cannot share a name.
-pub(crate) const RELEASE_ENGINE_STEM: &str = "postretro-release";
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,16 +153,16 @@ mod tests {
     }
 
     /// The tool's default helper search walks from its own directory, so the
-    /// bundle's layout lets `bin/postretro-tool run` and `dist` find every
-    /// helper with no flags: each binary is either beside the tool or one level
-    /// up.
+    /// bundle's layout lets `bin/postretro run` and `dist` find every helper
+    /// with no flags: each binary sits beside the tool in `bin/`.
     #[test]
     fn bundle_layout_puts_every_helper_where_the_default_search_looks() {
         let bundle = PathBuf::from("/bundle");
         assert_eq!(bundle.join(BIN_DIR), PathBuf::from("/bundle/bin"));
         assert_ne!(
-            RELEASE_ENGINE_STEM, "postretro",
-            "the debug authoring engine at the bundle root owns that name"
+            crate::binaries::RELEASE_ENGINE_STEM,
+            crate::binaries::ENGINE_STEM,
+            "the debug authoring engine and the release engine share `bin/`"
         );
     }
 }

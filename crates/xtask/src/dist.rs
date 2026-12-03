@@ -1,12 +1,12 @@
 //! `sdk-dist`: build the SDK bundle's binaries, then hand the assembly over.
 //!
 //! Building binaries needs cargo; assembling a distribution is pure content
-//! work and does not, which is why it lives in `postretro-tool` — a binary that
+//! work and does not, which is why it lives in `postretro` — a binary that
 //! ships inside the SDK bundle and can therefore run on a machine with no
 //! repository and no toolchain. `xtask` owns exactly the half that cannot
 //! travel: it compiles the binaries and tells the tool where they are. A player
 //! payload has no xtask half at all: a game developer runs the bundle's
-//! `bin/postretro-tool dist`, which `sdk-check` scripts.
+//! `bin/postretro dist`, which `sdk-check` scripts.
 //!
 //! See: context/lib/build_pipeline.md §Distribution packaging
 
@@ -87,14 +87,14 @@ impl Build {
 }
 
 const RELEASE_ENGINE: Build = Build {
-    package: "postretro",
-    binary: "postretro",
+    package: "postretro-engine",
+    binary: "postretro-engine",
     flag: "--release-engine",
     profile: Profile::Release,
 };
 const AUTHORING_ENGINE: Build = Build {
-    package: "postretro",
-    binary: "postretro",
+    package: "postretro-engine",
+    binary: "postretro-engine",
     flag: "--engine",
     profile: Profile::DebugDevTools,
 };
@@ -121,13 +121,13 @@ const MINT_IDENTITY: Build = Build {
 };
 /// The tool, which runs the assembly and carries `generate-camera-route`.
 const TOOL: Build = Build {
-    package: "postretro-tool",
-    binary: "postretro-tool",
+    package: "postretro-cli",
+    binary: "postretro",
     flag: "--tool",
     profile: Profile::Release,
 };
 
-/// The SDK bundle's binaries, handed to `postretro-tool sdk-dist`. The bundle
+/// The SDK bundle's binaries, handed to `postretro sdk-dist`. The bundle
 /// ships the tool itself, so it is both what runs the assembly and one of the
 /// binaries being copied; naming it keeps that from resting on the tool
 /// happening to find itself beside itself.
@@ -145,7 +145,7 @@ pub(crate) fn sdk_dist(args: Vec<OsString>) -> Result<i32, String> {
 
     println!(
         "Stage 1: build the debug dev-tools engine, the release engine, the compilers, \
-         mint-identity, and postretro-tool"
+         mint-identity, and postretro"
     );
     let binaries = SDK_DIST_BUILDS
         .iter()
@@ -276,7 +276,7 @@ impl Context {
         status_code(
             command
                 .status()
-                .map_err(|error| format!("launch postretro-tool {subcommand}: {error}")),
+                .map_err(|error| format!("launch postretro {subcommand}: {error}")),
         )
     }
 }
@@ -553,9 +553,9 @@ mod tests {
             [
                 "build",
                 "-p",
-                "postretro",
+                "postretro-engine",
                 "--bin",
-                "postretro",
+                "postretro-engine",
                 "--features",
                 "dev-tools"
             ]
@@ -568,7 +568,7 @@ mod tests {
 
         let release = by_flag("--release-engine");
         assert!(release.contains(&"--release"), "{release:?}");
-        assert!(release.contains(&"postretro"), "{release:?}");
+        assert!(release.contains(&"postretro-engine"), "{release:?}");
         for build in SDK_DIST_BUILDS
             .iter()
             .filter(|build| build.flag != "--engine")
@@ -584,7 +584,7 @@ mod tests {
         }
 
         let tool = by_flag("--tool");
-        assert!(tool.contains(&"postretro-tool"), "{tool:?}");
+        assert!(tool.contains(&"postretro-cli"), "{tool:?}");
         let root = workspace_root().expect("workspace root");
         let read = |path: &str| std::fs::read_to_string(root.join(path)).expect(path);
         // These pin the two call sites by their source text, not their
@@ -596,8 +596,7 @@ mod tests {
             "the tool dispatches the generate verb"
         );
         assert!(
-            read("crates/tool/src/sdk_dist/assemble.rs")
-                .contains("(&binaries.tool, \"postretro-tool\")"),
+            read("crates/tool/src/sdk_dist/assemble.rs").contains("(&binaries.tool, TOOL_STEM)"),
             "sdk-dist copies the tool into the bundle's bin/"
         );
     }

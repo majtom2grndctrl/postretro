@@ -11,7 +11,7 @@ usage: python3 measurements/cell-rate-spike/metal/run.py [options]
                     env CELL_WARMUP / CELL_SAMPLES). The trace records the whole
                     process, so total frames traced = warmup + samples.
 env (optional):
-  CELL_BIN          engine binary (default target/release/postretro)
+  CELL_BIN          engine binary (default target/release/postretro-engine)
   TRACE_DIR         where .trace bundles and exports live while a run is reduced
                     (default $TMPDIR/cell-rate-spike-traces)
   IDLE_GAP          seconds of idle before every launch (default 15)
@@ -36,7 +36,7 @@ engine for 4 s. This batch records a headless `--capture` run with
 `xctrace record --launch` (rendering_pipeline.md section 12), so there is no
 window and no foreground helper.
 
-Every run is one engine process: `target/release/postretro --capture <scene>`
+Every run is one engine process: `target/release/postretro-engine --capture <scene>`
 at the config's resolution, POSTRETRO_SH_STREAMING=sync-proof, RUST_LOG=info. The scene file
 is written to runs/<label>.scene.json. Results: results.json and results.md.
 """
@@ -301,7 +301,7 @@ def run_one(label, arm, round_i, args, trace_dir, flags):
     if flags["env"]:
         for k, v in ENGINE_ENV.items():
             cmd += ["--env", f"{k}={v}"]
-    cmd += ["--launch", "--", str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro"))),
+    cmd += ["--launch", "--", str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro-engine"))),
             "--capture", str(scene_path)]
 
     record = {"label": label, "arm": arm["name"], "round": round_i, "config": arm["config"],
@@ -601,7 +601,7 @@ def smoke(args):
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         write_scene(d / "scene.json", arm, d / "smoke.png", d / "smoke.report.json", 2, 2)
-        r = subprocess.run([str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro"))),
+        r = subprocess.run([str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro-engine"))),
                             "--capture", str(d / "scene.json")],
                            cwd=ROOT, env=engine_env(), capture_output=True, text=True, timeout=600)
         ok = r.returncode == 0 and (d / "smoke.report.json").exists()
@@ -643,7 +643,7 @@ def main():
     trace_dir = Path(os.environ.get("TRACE_DIR", Path(tempfile.gettempdir()) / "cell-rate-spike-traces"))
     trace_dir.mkdir(parents=True, exist_ok=True)
 
-    binary = Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro"))
+    binary = Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro-engine"))
     if args.dry_run:
         for rnd in range(1, args.rounds + 1):
             order = chosen if rnd % 2 else list(reversed(chosen))
@@ -656,11 +656,11 @@ def main():
 
     problems = []
     if not binary.is_file():
-        problems.append(f"engine binary not found: {binary} (cargo build --release -p postretro --features capture,dev-tools)")
+        problems.append(f"engine binary not found: {binary} (cargo build --release -p postretro-engine --features capture,dev-tools)")
     if binary.name != "postretro":
         # gpu_time.py keeps only trace rows whose process is "postretro (pid)";
         # a renamed copy records traces that reduce to nothing.
-        problems.append(f"engine binary must be named postretro, got {binary.name} (copy it into its own directory)")
+        problems.append(f"engine binary must be named postretro, got {binary.name} (copy target/release/postretro-engine to <scratch>/bin/postretro and set CELL_BIN, see README.md)")
     for m in sorted({POSES[a["pose"]]["map"] for a in chosen}):
         if not (ROOT / m).is_file():
             problems.append(f"missing map: {m} (compile it with prl-build, see README.md)")

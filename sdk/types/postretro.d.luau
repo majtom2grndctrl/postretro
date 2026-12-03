@@ -73,7 +73,7 @@ export type MeshDescriptor = {
   locomotion: LocomotionDescriptor?,
 }
 
---- One entry of `MeshDescriptor.mounts`: either the props a character mounts for one weapon, each baked for this character's rig (`postretro-tool solve-weapon-mount`), or the body socket a built-in weapon's NPC shots leave from. Unknown keys are rejected.
+--- One entry of `MeshDescriptor.mounts`: either the props a character mounts for one weapon, each baked for this character's rig (`postretro solve-weapon-mount`), or the body socket a built-in weapon's NPC shots leave from. Unknown keys are rejected.
 export type MountDescriptor = {
   --- The weapon this entry mounts for: the value `defineEntity` returned for a descriptor declaring a weapon block, as in `components.inventory.loadout`. The SDK lowers it to the weapon's canonical name.
   item: WeaponEntityDescriptor,
@@ -3419,7 +3419,7 @@ type StoreRef<T> = Ref<T> & { byPlayer: (self: StoreRef<T>, owner: PlayerOwner) 
 --- `network = "ownerPrivate"`; `network = "shared"` is for global slots. A mod-owned
 --- persisted writable or replicated slot requires a minted
 --- `<mod-root>/identity.json` entry; run
---- `postretro-tool mint-identity <mod>` and keep its durable key
+--- `postretro mint-identity <mod>` and keep its durable key
 --- across renames.
 export type StoreSlotSchema = (
   { type: "number", readonly: boolean?, network: "shared"?, perOwner: false?, persist: (boolean | "run")?, accumulate: nil? }

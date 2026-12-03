@@ -19,7 +19,7 @@ git worktree add ..\pr-branch origin/feat/signed-surface-height
 In **each** worktree, build once and bake the map:
 
 ```powershell
-cargo build --release -p postretro --bin postretro --features capture
+cargo build --release -p postretro-engine --bin postretro-engine --features capture
 cargo build --release -p postretro-script-compiler --bin scripts-build
 cargo run --release -p postretro-level-compiler -- content/dev/maps/campaign-test.map -o content/dev/maps/campaign-test.prl
 ```
@@ -69,7 +69,7 @@ This is the pose the Mac measurements used. Capture mode doesn't read `settings.
 
 ```powershell
 $env:POSTRETRO_GPU_TIMING = "1"
-cargo run --release -p postretro --bin postretro --features capture -- --capture e1.scene.json
+cargo run --release -p postretro-engine --bin postretro-engine --features capture -- --capture e1.scene.json
 ```
 
 Run it 3 times per worktree, alternating between them.

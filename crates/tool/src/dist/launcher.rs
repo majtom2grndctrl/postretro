@@ -96,7 +96,7 @@ fn batch_launcher_contents(app_name: &str, mod_name: &str) -> String {
     // against.
     format!(
         "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0\"\r\n\
-         \"%~dp0postretro.exe\" --mod \"{}\" --app-name \"{}\"\r\n",
+         \"%~dp0postretro-engine.exe\" --mod \"{}\" --app-name \"{}\"\r\n",
         batch_escaped(mod_name),
         batch_escaped(app_name)
     )
@@ -105,7 +105,7 @@ fn batch_launcher_contents(app_name: &str, mod_name: &str) -> String {
 fn posix_launcher_contents(app_name: &str, mod_name: &str) -> String {
     format!(
         "#!/bin/sh\nset -eu\ncd \"$(dirname \"$0\")\"\n\
-         exec ./postretro --mod '{}' --app-name '{}'\n",
+         exec ./postretro-engine --mod '{}' --app-name '{}'\n",
         posix_single_quoted(mod_name),
         posix_single_quoted(app_name)
     )
@@ -167,12 +167,12 @@ mod tests {
     fn the_launcher_names_the_engine_by_path_not_by_bare_name() {
         let batch = LauncherShell::Batch.contents(SAMPLE_PACKAGE_NAME, SAMPLE_MOD_NAME);
         assert!(
-            batch.contains("\"%~dp0postretro.exe\""),
+            batch.contains("\"%~dp0postretro-engine.exe\""),
             "the engine must be named relative to the launcher: {batch}"
         );
         let posix = LauncherShell::Posix.contents(SAMPLE_PACKAGE_NAME, SAMPLE_MOD_NAME);
         assert!(
-            posix.contains("exec ./postretro "),
+            posix.contains("exec ./postretro-engine "),
             "the engine must be named relative to the launcher: {posix}"
         );
     }

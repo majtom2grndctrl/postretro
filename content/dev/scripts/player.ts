@@ -20,7 +20,7 @@ import {
 } from "./coop-presentation-entities";
 
 // exo_red's third-person mounts: each bake is fitted to exo_red's `hand_r`
-// with `postretro-tool solve-weapon-mount`, kept beside its weapon's viewmodel
+// with `postretro solve-weapon-mount`, kept beside its weapon's viewmodel
 // and named for the rig (docs/weapon-mounts.md).
 const exoRedMount = (weaponFolder: string) => ({
   hand_r: `models/cyberpunk_weapons/${weaponFolder}/exo_red.gltf`,

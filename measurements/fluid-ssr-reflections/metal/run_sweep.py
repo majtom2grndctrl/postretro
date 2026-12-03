@@ -337,7 +337,7 @@ def main():
         problems.append(f"engine binary not found: {binary} (set {kit.BIN_ENV}; see README.md)")
     if binary.name != "postretro":
         # gpu_time.py keeps only trace rows whose process is "postretro (pid)".
-        problems.append(f"engine binary must be named postretro, got {binary.name}")
+        problems.append(f"engine binary must be named postretro, got {binary.name} (copy target/release/postretro-engine to <scratch>/bin/postretro and set {kit.BIN_ENV}, see README.md)")
     for m in sorted({a["map"] for a in chosen}):
         if not (kit.ROOT / m).is_file():
             problems.append(f"missing map: {m} (compile it with prl-build, see README.md)")

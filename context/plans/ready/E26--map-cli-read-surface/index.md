@@ -35,13 +35,16 @@ Owner-requested capability, Epic 26. Agents are a primary user of `postretro-too
   - `map_region` entities sharing one name form one region, selected as one object by `region:<n>`. A `map_region` with no `name`, or an empty one, is a region of its own for membership and locks; it prints its geometric form, and `ls` flags the missing name.
   - Locks are reported, not enforced.
 - **The index lives in memory.** Each run parses the file and builds descriptors and region membership. Nothing is cached on disk. Diverges from design doc §4.10: that index is speed-only. Persisting it waits for a measured cost or a `serve` mode (`research.md`).
-- **Object diff.** Each step pairs only objects the earlier steps left unpaired.
-  - `worldspawn` and `layer#default` each pair with themselves.
-  - Identity. An object's identity descriptor is its printed descriptor when that is a label, `name`, region or group or layer address, scoped as it prints; an object printing a geometric form has none. An object in a and one in b pair when either's identity descriptor selects the other alone in the other file, and neither has such a match with any other object. A group or layer pairs at this step or not at all. One that TrenchBroom gave a freed id therefore pairs as a rename of the one that held it (`research.md` §Group and layer ids in TrenchBroom).
-  - The later steps take entities and brushes only, and "unique" counts among the objects still unpaired. Identical content pairs as unchanged. Then an object whose geometric descriptor is unique on both sides pairs as changed. Then a geometric object and its translated copy pair as moved when each is the other's only translated copy. Everything else is removed plus added.
-  - An entity's content is its keys, without `_tb_*`; its brushes pair as objects of their own. A brush's content includes its owning entity, unless that owner is worldspawn, a group or a layer: moving a brush out of a door reports an owner change, while grouping, ungrouping or relayering reports a group or layer change only.
-  - An object's container is the innermost group holding it, or else its layer. A paired object whose two containers do not pair with each other reports group or layer changed, naming both.
-  - A paired object reports keys changed, faces retextured (texture or alignment), reshaped (with its bounds), owner changed, group or layer changed, renamed (a group or layer), or moved (old and new descriptor). A move whose texture offsets shifted with it, as texture lock does, reports moved only. Entity or brush order alone is no change.
+- **Object diff.** Pairing reads the map's data, never printed descriptors, which only report. Containers pair first, then entities, then brushes. Each step pairs only what earlier steps left, and only like kinds (`research.md` §Diff pairing).
+  - `worldspawn` and `layer#default` pair with themselves. A layer pairs on `_tb_id`. A group with no linked ancestor pairs on `_tb_id` with another such group.
+  - Then, top-down inside paired groups that are or sit inside a linked instance in either file, child groups pair on `_tb_linked_group_id` with equal members' bounds, then on the link id alone, then on `_tb_id`. Last, groups still unpaired pair on equal `_tb_id` and link id wherever they sit. A group or layer pairs so or not at all; one given a freed id pairs as the one that held it.
+  - An entity's content is its classname, its keys without `_tb_*`, and its brushes' content. A brush's content is its planes with their texture and alignment. Neither includes owner, group or layer.
+  - Every entity and brush step runs first among objects whose parents pair with each other, then among all unpaired. Two objects pair when each is the other's only match among the unpaired. A parent is a brush's owning brush entity, else the innermost group, else the layer.
+  - Entities, in order: equal content; equal content apart from `label` and `name`; equal `label`, then equal `name`, each only when no other entity under that parent (first run) or in that file (second run) holds it; equal classname and origin or bounds; translated copy; and, for brush entities, equal classname and keys with bounds that overlap with positive volume.
+  - Brushes, in order: equal content; equal bounds; translated copy.
+  - Objects of equal content pair in any number, in file order. Translated copies in equal numbers on both sides pair when one translation carries every one in a onto one in b. No other tie pairs.
+  - Reports come from the pair, not the step. Keys changed. Moved: a changed origin, or planes translated, with old and new geometric form; texture offsets shifted as texture lock shifts them add nothing. Reshaped, with old and new bounds: a brush, or a brush entity whose bounds changed other than by a move. Faces retextured (texture or alignment). Owner changed: a brush's owners do not pair, worldspawn, groups and layers counting as one owner. Group or layer changed: the containers do not pair; a brush entity reports it and its brushes do not. Renamed: a group or layer, which reports nothing else of its own.
+  - Every listed pair carries its old and new printed descriptor. A pair with no other report whose descriptors differ, `~N` aside, is listed as readdressed. Entity or brush order alone is no change. Everything unpaired is removed or added.
 - **`changes`.** Diffs the working file against its version at `<rev>` in the repository that holds the map, wherever the tool runs from. The default `<rev>` is `HEAD`. Results are grouped by region: new and changed objects by the new file's regions, removed ones by the old file's, a moved object under its old and new regions, and objects in no region under one unnamed group. A map with no version at `<rev>` reports every object added. An unresolvable revision, or a file outside a git work tree, exits 2.
 - **`render`.**
   - Views are orthographic and unlit. `--plan <z>` cuts horizontally; `--section x=<n>` or `--section y=<n>` cuts vertically. `--elevation +x=<n>` (or `-x`, `+y`, `-y`) looks from the line at `<n>` along that axis and draws what lies beyond it as outlines, with no fill.
@@ -58,7 +61,7 @@ Owner-requested capability, Epic 26. Agents are a primary user of `postretro-too
   - `diff`, `changes`, `measure` and `render` take one map; a directory exits 2.
   - Other verbs accept a directory and walk `*.map` files recursively, skipping TrenchBroom's `autosave/` folders. Results order by path, then file order, and each carries its `file`. A directory with no map gives an empty result.
   - A map in the walk that cannot be read as an editable map exits 2, names it, and prints no partial result.
-- **The agent guide is a `docs/` file.** `--agent-guide` prints it, embedded at build time, so the bundle and the binary carry one text. Every command in it runs from an SDK bundle alone (`CLAUDE.md`, Content tooling). It tells agents that an author's reshaped brush usually reads as removed plus added, and that a group or layer TrenchBroom gave a reused id reads as a rename of the one that held it.
+- **The agent guide is a `docs/` file.** `--agent-guide` prints it, embedded at build time, so the bundle and the binary carry one text. Every command in it runs from an SDK bundle alone (`CLAUDE.md`, Content tooling). It tells agents what `diff` cannot see: a resized brush reads as removed plus added; a group or layer given a reused id reads as the one that held it, and regrouping makes a new group; an object replaced by another of its class in the same place reads as changed; identical objects moved together read as moved unless their number changed in the same edit; and layer settings are not reported. It says that `readdressed` gives the new descriptor of an object that did not itself change.
 - **Non-goals.**
   - Every mutating verb, the lock test, the lost-write record and the design doc's friction-report template ship with the entity-edit stride.
   - `check`, spatial and play-space queries (shape clearance among them), and the compile bridge are design-doc step 4.
@@ -140,12 +143,12 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] Pure reordering diffs empty. A labelled entity moved and rekeyed reports one moved object with its key changes.
 - [ ] An unlabelled light whose colour changed reports keys changed. A brush unique in both files whose face was retextured or realigned reports faces retextured.
 - [ ] A brush moved with texture lock, its offsets shifted, reports moved only.
-- [ ] A unique translated copy reports as moved. Two identical copies both moved report as removed plus added.
-- [ ] Pins R-1, R-2, R-3, R-14, R-17, R-18, R-19, R-20, R-25, R-31, R-32, R-33, R-38, R-40, R-42, R-44, R-47, R-48, R-51, R-52, R-53, R-57 and R-58 hold.
+- [ ] A unique translated copy reports as moved. Two identical copies moved by different translations report as removed plus added; moved by one translation, both report moved.
+- [ ] Pins R-1, R-2, R-3, R-14, R-17, R-18, R-19, R-20, R-25, R-31, R-32, R-33, R-38, R-40, R-42, R-44, R-47, R-48, R-51, R-52, R-53, R-57, R-58 and R-60 to R-77 hold.
 - [ ] `changes` with no `--since` compares against `HEAD`. A map untracked at the revision reports everything added.
 - [ ] An unknown revision exits 2; a file outside a git work tree exits 2.
 - [ ] Removed objects group by the old file's regions and others by the new file's. An object in two regions lists under both; one moved between regions lists under its old and new region.
-- [ ] Pins R-4 and R-37 hold.
+- [ ] Pins R-4, R-37 and R-78 hold.
 
 **Render**
 - [ ] A plan cut through a brush fills it; a brush wholly below the cut draws as an outline; a brush wholly above it, or with no solid, does not draw.
@@ -173,7 +176,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] A walk skips an `autosave/` folder holding an unreadable map. `find` over a directory with no map gives an empty result and exits 0; `show` over it exits 1.
 - [ ] Run in a project, no verb changes a map's bytes or modification time, or creates or changes any other file under the project root, the map's directory or the working directory, except `render`'s `-o` path.
 - [ ] `--agent-guide` prints the `docs/` file byte for byte. Each command in it, run against a fixture map holding the objects it names, exits with the status the guide states.
-- [ ] The agent guide states that `~N` follows file order and does not survive a save, that a reshaped brush usually reads as removed plus added, that a group or layer given a reused id reads as a rename of the one that held it, which way a section looks, and what a cut on a face plane draws. No command in it invokes `cargo` or names a `content/dev` path.
+- [ ] The agent guide states that `~N` follows file order and does not survive a save, each limitation the *agent guide* Decision lists, what `readdressed` means, which way a section looks, and what a cut on a face plane draws. No command in it invokes `cargo` or names a `content/dev` path.
 - [ ] Pins R-5 and R-6 hold.
 
 **Measure and report**

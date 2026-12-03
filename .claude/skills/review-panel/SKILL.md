@@ -27,6 +27,8 @@ The panel is **lens-based**, not subject-based. A lens is a way of reviewing, no
 
 **Grouping rule.** Depth lenses need sustained attention on one thing; an agent juggling two satisfices and does both shallowly. So: **one agent per depth lens; one agent for the whole breadth cluster.** Never pair a depth lens with anything else.
 
+**Small Rust diffs: one solo agent (owner rule).** Under 2,500 changed Rust lines (`git diff --shortstat -- '*.rs'`, insertions plus deletions), skip the panel: one read-only agent runs two or more lenses, chosen as triage would choose them, one after another, reporting by lens. Above that, the grouping rule holds.
+
 **Global agent budget (hard cap).** The per-slice counts in step 4 are local; left unbounded they scale linearly with diff size (a ~5k-line diff → ~5 slices → ~16 agents; a 10k diff → 30+). Cap the WHOLE invocation at **12 agents total** across all slices plus the seam pass — not 12 per slice. If triage would exceed 12, do not silently fan out: (a) widen slices so there are fewer of them, (b) drop the lowest-value lenses (a slice's second tracer before another slice's sole hygiene agent), or (c) surface the tradeoff and let the user approve a larger fleet before launching. On very large diffs prefer a two-phase pass — depth + seam first, breadth only where depth surfaced risk — over launching everything at once. Reasoning level compounds cost: at high/extra reasoning every agent burns far more, so a large fleet multiplies token spend fast — lean toward the low end of the cap there.
 
 ## Scope detection

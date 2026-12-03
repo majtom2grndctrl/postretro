@@ -1,7 +1,7 @@
 // A player's projectile seen from the client seat over the relay: it draws its
 // first frame at its shooter's launch point and converges onto its sampled
 // flight. A synthetic launch point stands in for the engine's.
-// See: context/plans/in-progress/coop--remote-presentation-timeline/research.md
+// See: context/plans/done/coop--remote-presentation-timeline/research.md
 // §Emergence offset · context/lib/testing_guide.md
 
 use std::cell::RefCell;

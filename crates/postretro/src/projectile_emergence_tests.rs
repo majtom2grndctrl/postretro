@@ -1,6 +1,6 @@
 // The launch point of a remote player's projectile and where its seed pass
 // runs in the frame.
-// See: context/plans/in-progress/coop--remote-presentation-timeline/research.md
+// See: context/plans/done/coop--remote-presentation-timeline/research.md
 // §Emergence offset (O48, O50, O57)
 
 use glam::{Quat, Vec3};

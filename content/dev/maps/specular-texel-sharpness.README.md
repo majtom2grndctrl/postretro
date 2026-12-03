@@ -69,7 +69,7 @@ y 0–512, z 0–256 (19.5 × 13 × 6.5 m), with walls 32 thick. You spawn at
 | South wall | y 0, with a door recess at x 272–400, z 0–144, 16 deep | `test/concrete_carved_gloss`, scale 8 |
 | West wall, ceiling | x 0, z 256 | `50-free-textures/concrete_stone_021`, scale 1 |
 | Shelf | north wall, x 192–448, y 416–512, z 180–188 | `50-free-textures/concrete_stone_021`, scale 1 |
-| Comparison strip | west wall, 8 proud (x 0–8), z 32–160: y 32–160, 160–288, 288–416 | `50-free-textures/default_dirt_011` (Default, 32), `wood_bark_048` (wood, 16), `50-free-textures/concrete_pavement_036` (concrete, 4), scale 1 |
+| Comparison strip | west wall, 8 proud (x 0–8), z 32–160: y 32–160, 160–288, 288–416 | `50-free-textures/default_dirt_011` (Default, 32), `50-free-textures/wood_bark_048` (wood, 16), `50-free-textures/concrete_pavement_036` (concrete, 4), scale 1 |
 | Glass panel | north wall, 8 proud: x 32–96, y 504–512, z 0–128 | `test/glass_gloss_tiles`, scale 8 |
 | Tinted panel | south wall, 8 proud: x 576–640, y 0–8, z 0–128 | `test/concrete_carved_tinted_gloss`, scale 8 |
 

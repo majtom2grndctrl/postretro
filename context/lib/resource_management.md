@@ -177,7 +177,7 @@ and `_color`, never the emissive map or its strength (`build_pipeline.md`
     normalized as the material stage normalizes map texture names. A face's
     entry is read under its map texture name normalized the same way, so
     every spelling of one name shares one strength. A bare-stem key matches
-    no face. Two keys that normalize alike warn once, naming both lines; the
+    no face: it warns, naming file and line, and is dropped. Two keys that normalize alike warn once, naming both lines; the
     later wins.
   - A broken file never stops the compile. A syntax error warns, naming file
     and line, and every texture takes its default; an unknown key warns and is

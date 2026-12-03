@@ -13,7 +13,7 @@ use super::collapse::{
     sees_enough, tier_leaf_samples,
 };
 use super::grid_first_tests::{hall_fixture, within_the_cap};
-use super::test_fixtures::{Cells, MapText, P, engine, key, walk_blocked};
+use super::test_fixtures::{Cells, MapText, P, engine, key, try_compile, walk_blocked};
 use super::{RuntimeCells, doors, quake_pitch_m};
 use crate::partition::brush_bsp::planes_equivalent;
 use crate::partition::{Aabb, BspChild, BspTree, OccluderTier, find_leaf_for_point};
@@ -46,6 +46,7 @@ fn record_of(cells: &Cells) -> CollapseRecord {
         cells.partition.tier.clone(),
         &cells.full_exterior,
         &cells.partition.doors,
+        &cells.partition.split_hints,
         cells.partition.pitch_m,
     )
     .1
@@ -737,16 +738,24 @@ fn collapse_at_half_the_pitch_leaves_no_cell_wider_than_that_pitch() {
 
 #[test]
 fn collapse_gives_the_same_cells_with_a_brush_added_elsewhere_reordered_or_compiled_twice() {
-    // C11, P7, P15. Room 2's split near the share is decided on samples
-    // seeded from its own region, so a pillar in room 1, which sits ahead of
-    // it in the tree, moves none of them.
+    // C11, P7, P15. Room 2's split nearest the share is decided on samples
+    // seeded from its own open leaves, so a pillar in room 1, which sits
+    // ahead of it in the tree, moves none of them.
     let at_share = COLLAPSE_PAIRS * COLLAPSE_MIN_SEEN_SHARE.seen / COLLAPSE_MIN_SEEN_SHARE.of;
     let near_share = |cells: &Cells| {
         let record = record_of(cells);
-        let near = record.verdicts.iter().copied().find(|&(_, verdict)| {
-            matches!(verdict, Verdict::Seen(seen) | Verdict::Hidden(seen)
-                if seen.abs_diff(at_share) <= 2)
-        });
+        let near = record
+            .verdicts
+            .iter()
+            .copied()
+            .filter_map(|(node, verdict)| match verdict {
+                Verdict::Seen(seen) | Verdict::Hidden(seen) => {
+                    Some((seen.abs_diff(at_share), node, verdict))
+                }
+                _ => None,
+            })
+            .min_by_key(|&(distance, node, _)| (distance, node))
+            .map(|(_, node, verdict)| (node, verdict));
         let verdicts: Vec<Verdict> = record.verdicts.iter().map(|&(_, v)| v).collect();
         (near, verdicts)
     };
@@ -757,10 +766,11 @@ fn collapse_gives_the_same_cells_with_a_brush_added_elsewhere_reordered_or_compi
     let (Some((node_without, verdict)), Some((node_with, verdict_with))) =
         (near_without, near_with)
     else {
-        panic!("precondition: room 2 holds a split within two pairs of the share");
+        panic!("precondition: room 2 holds a split judged on sampled pairs");
     };
     println!(
-        "C11 near-share split: {verdict:?} at node {node_without}, {node_with} with the pillar"
+        "C11 split nearest the share ({at_share} of {COLLAPSE_PAIRS}): {verdict:?} at node \
+         {node_without}, {node_with} with the pillar"
     );
     assert!(
         node_with > node_without,
@@ -830,6 +840,7 @@ fn collapse_on_two_threads_gives_each_compile_its_cells_alone() {
         doorless_cells.partition.tier.clone(),
         &doorless_cells.full_exterior,
         &door_cells.partition.doors,
+        &[],
         doorless_cells.partition.pitch_m,
     )
     .0;
@@ -892,6 +903,50 @@ fn collapse_and_the_tier_build_hold_no_static_thread_local_or_environment_state(
             );
         }
     }
+}
+
+#[test]
+fn a_split_hint_keeps_a_split_the_pass_would_undo_and_the_hinted_map_builds() {
+    // H1 (owner ruling, 2026-12-02): as with a door plane, the pass never
+    // undoes a split a `stream_split_volume` matches a runtime portal on, so
+    // a hint that resolves before the pass resolves after it. The hint
+    // straddles the attached wall's prism plane across the open floor, the
+    // split C1 shows the pass undoing.
+    let bare = attached_wall(P);
+    let mut hinted = attached_wall(P);
+    hinted.brush_entity(
+        "stream_split_volume",
+        &[],
+        &[([584.0, 600.0, 8.0], [616.0, 1000.0, 200.0])],
+    );
+    let bare_cells = Cells::of(&bare);
+    assert_eq!(
+        cell_in(&bare_cells.runtime, BEHIND_WEST),
+        cell_in(&bare_cells.runtime, BEHIND_EAST),
+        "precondition: without the hint the pass undoes the split"
+    );
+
+    let cells = Cells::of(&hinted);
+    assert_eq!(
+        cells.map_data.streaming_split_regions.len(),
+        1,
+        "the hint parses"
+    );
+    assert_ne!(
+        cell_in(&cells.runtime, BEHIND_WEST),
+        cell_in(&cells.runtime, BEHIND_EAST),
+        "the hinted split stays"
+    );
+    assert_eq!(
+        record_of(&cells)
+            .verdicts
+            .iter()
+            .filter(|&&(_, verdict)| verdict == Verdict::Hint)
+            .count(),
+        1,
+        "one split is kept for the hint"
+    );
+    try_compile(&hinted).expect("the hinted map builds: its seam matches the kept split's portal");
 }
 
 /// True when `code` names `static` other than as the `'static` lifetime.

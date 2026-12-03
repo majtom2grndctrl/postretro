@@ -62,10 +62,7 @@ pub(crate) fn resolve_streaming_hints(
         let planes = checked_region_planes(region, "stream_split_volume")?;
         let mut matched = false;
         for (portal_index, portal) in generated_portals.iter().enumerate() {
-            let Some(portal_bounds) = valid_portal_bounds(portal) else {
-                continue;
-            };
-            if !bounds.intersects(&portal_bounds) || !seam_matches_portal(portal, &planes) {
+            if !seam_region_matches_portal(&bounds, &planes, portal) {
                 continue;
             }
             seam_portal_ids.insert(u32::try_from(portal_index)?);
@@ -120,6 +117,34 @@ pub(crate) fn resolve_streaming_hints(
         seam_portal_ids: seam_portal_ids.into_iter().collect(),
         pinned_cell_ids: pinned_cell_ids.into_iter().collect(),
         cell_priorities: cell_priorities.into_iter().collect(),
+    })
+}
+
+/// True when the `stream_split_volume` `region` matches `portal` as
+/// [`resolve_streaming_hints`] matches it. A region that fails validation
+/// matches nothing here; resolving it reports why.
+pub(crate) fn split_region_matches_portal(
+    region: &MapStreamingHintRegion,
+    portal: &Portal,
+) -> bool {
+    let (Ok(bounds), Ok(planes)) = (
+        checked_region_bounds(region, "stream_split_volume"),
+        checked_region_planes(region, "stream_split_volume"),
+    ) else {
+        return false;
+    };
+    seam_region_matches_portal(&bounds, &planes, portal)
+}
+
+/// The seam match: the hull's bounds meet the portal's, and the hull overlaps
+/// the portal's opening by positive area with depth on both sides.
+fn seam_region_matches_portal(
+    bounds: &Aabb,
+    hull_planes: &[(DVec3, f64)],
+    portal: &Portal,
+) -> bool {
+    valid_portal_bounds(portal).is_some_and(|portal_bounds| {
+        bounds.intersects(&portal_bounds) && seam_matches_portal(portal, hull_planes)
     })
 }
 

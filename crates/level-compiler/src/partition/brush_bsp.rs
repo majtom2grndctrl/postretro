@@ -593,7 +593,7 @@ fn split_region(
         parent,
     });
     if let SplitTier::Occluder(_) = tier {
-        recorder.record_tier_node(node_idx, region_polytope);
+        recorder.record_tier_node(node_idx);
     }
 
     let front_child = build_recursive(

@@ -84,9 +84,35 @@ Options were:
 3. Exempt wholly solid tier leaves from folding. This undoes the fold rule's purpose: a pillar's or wall's solid leaf blocks every merge above it.
 
 Phase 4 corrections found while building (recorded here for landing; none changes a Decision):
-- **Door guard scope.** A split counts as a door plane only when its plane equals one of a door's planes and its region overlaps the door's closed bounds (the 1 mm AABB pre-test door recognition uses). With plane equality alone, a jamb end plane in a third room coincides with the door's edge plane, so that room's cells depend on the door (C3). `OccluderPartition` carries `doors: Vec<DoorPlanes { planes, bounds }>`.
+- **Door guard scope.** A split counts as a door plane only when its plane equals one of a door's planes and its region overlaps the door's closed bounds (the 1 mm AABB pre-test door recognition uses). With plane equality alone, a jamb end plane in a third room coincides with the door's edge plane, so that room's cells depend on the door (C3). `OccluderPartition` carries `doors: Vec<DoorPlanes { planes, bounds }>`. Extended to hinted splits (*Block, review*).
 - **Folds add no solid cells.** Measured 11 → 11. Each solid sub-leaf is already its own cell, so `research.md` §Collapse's "one solid cell per sub-leaf" cost does not arise, and *Delegated answers*' "Cost: more solid cells" is void. In the fixtures, the study's C3 failure came from the global door guard, not from tree-order sampling.
 - **Seeds.** Region keys are stored as blake3 digests of the quantised vertex sets. Seeds use `new_derive_key` with the "leaf", "merge" and "pair" contexts, each driving its own SplitMix64 stream.
+
+## Block, review, resolved (2026-12-02)
+
+The review raised three owner decisions (*Review*). The owner ruled on all three.
+
+- **Hinted splits kept: Owner ruling, 2026-12-02.** This extends the door-plane Decision (*Block, phase 4*, door guard scope). The collapse never undoes a split that a `stream_split_volume` sits on, as it never undoes a door plane. A hint on such a split is not a build error.
+  - **Judge order:** door, hint, cap bound, fold, seen pairs.
+  - **When a split is hinted.** The pass builds the pre-pass cells and runtime portals once, tagging each portal with the tier node that made it (`generate_runtime_portals_at_nodes`). A split is hinted when one of its own portals passes `streaming_hints::split_region_matches_portal`.
+    - That function holds the test `resolve_streaming_hints` applies to a seam: the hint's bounds and planes validate, the portal's bounds are valid and intersect the hint's, and `seam_matches_portal` holds. The resolver calls the same function, so the guard and validation cannot drift apart.
+    - **Scope.** Only the node whose own portal matches is kept. A hint touching no split pins nothing, and a portal from another split never pins this one.
+  - **Fold rule.** A matched portal joins two interior cells, so both sides of a hinted split have open space and the fold rule can never reach it. The hint check still runs before the fold.
+  - **Unchanged.** A hint that matches no portal still fails the build by name (`hint_tests::seam_across_an_exempt_wall_fails_the_build_by_name`). A map with no split hints skips the guard, so its output is unchanged.
+  - **At landing.** `docs/level_design.md` gets a sentence saying hinted splits are kept.
+- **F9 restated: Owner ruling, 2026-12-02.** Closed slices are compared against the same build with grid first off (`70adc8fe6b0aa4b0`). Room scale stays against pre-change.
+- **C11 fixed, not narrowed: Owner ruling, 2026-12-02.** The ruling: "Key regions without the world-box faces; do not narrow the row." Keep the blake3 contexts "leaf", "merge" and "pair", and the SplitMix64 streams. Proof: C11 cases for a brush that grows the world bounds, one west (room 1 moved 700 u west) and one south (the move that flipped `Seen(58)` to `Hidden(57)`). Room 2's shipped cells and verdicts stay unchanged, and every C row is re-run.
+  - **As built.**
+    - **Keys.** A tier leaf is keyed by the sorted region keys of its open full-tree sub-leaves (not solid, not exterior). Those lie inside their own room and touch no world-box face. `TierRecorder` records a key and a centroid per full-tree leaf, and no longer keys the tier regions themselves.
+    - **Seeds.** A side seeds "leaf" from its key set, and a merge unions its children's sets. The merged trim keeps the 48 samples ranked lowest by a "merge" hash of each point, so the kept set no longer depends on draw history.
+  - **Finding, sent to the owner (open).** The fix keeps room 2's open sub-leaves and its tier groups equal under the west move. The judged pairs still differ, so the shipped cells still differ. Two causes:
+    - **The split order changes.** The order of the tier's splits inside room 2 changes, because the occluder splitter scores planes over regions that reach into other rooms.
+    - **The pre-pass changes first.** Under the south, taller and lower-floor moves, room 1's planes cut room 2's sub-leaves, so cells move before the pass runs.
+
+    Options sent:
+    - **(a), recommended.** C11 holds wherever the split order inside the room is unchanged. Prove "same sides, same verdict", and restate the row.
+    - **(b)** An adjacency-based collapse that ignores split order. This is a Decision change.
+    - **(c)** Local split scoring. This is a partition change, and it makes p2–p4 stale.
 
 ## Delegated answers
 
@@ -98,9 +124,9 @@ Phase 4 corrections found while building (recorded here for landing; none change
   - **Proof.** C9 adds a thin open sliver beside a solid side. *Evidence* lists solid and interior cells before and after for a wall beside open floor.
 - *Samples, repeatable (P7, P15).* Built as measured, made repeatable:
   - **Tier leaf.** 12 kept points from at most 400 tries, uniform over the open space's bounds inset 2% a side. A point is kept when it locates to an open sub-leaf of this leaf.
-  - **Merged leaf.** Keeps the union of its children's samples, trimmed to 48 by seeded draws.
+  - **Merged leaf.** Keeps the union of its children's samples, trimmed to 48 by seeded draws. Superseded under the C11 ruling: the trim keeps the 48 samples ranked lowest by a hash of each point (*Block, review*).
   - **Pair test.** 64 pairs drawn with replacement.
-  - **Seeds.** Each comes from a fixed hash (blake3, already a compiler dependency), with domain tags "leaf", "merge" and "pair".
+  - **Seeds.** Each comes from a fixed hash (blake3, already a compiler dependency), with domain tags "leaf", "merge" and "pair". Under the C11 ruling, the region keys below became the keys of each side's open full-tree sub-leaves (*Block, review*). The sub-bullets record the first build.
     - A tier leaf seeds from its region polytope's vertex set, signed zeros folded, quantised to 1e-6 m, sorted and deduplicated after quantising. The region, not its root-to-leaf plane path: an added brush can re-choose an ancestor without moving the leaf's region.
     - **Where the vertices come from.** Neither `TierLeaf` nor `BspNode` stores a polytope. `TierRecorder` records the quantised vertex set of each tier leaf's and each tier node's region when it is built, from the `region_polytope` already in hand in `build_tier_region` and `split_region`. It records each full-tree sub-leaf's vertex centroid the same way, for the fold rule's fallback. Nothing rebuilds a region by clipping afterwards.
     - A merge seeds from its region's vertex set. A pair test seeds from its split plane (canonical, quantised) and both sides' seeds.
@@ -215,7 +241,7 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 | F6 two rooms, each under, together over (P17) | `grid_first_tests` | achievable as stated | pass |
 | F7 under inside, over with walls and slack = pre-change (P16) | `grid_first_tests` against pre-change counts and keys | achievable as stated | pass, equal to pre-change |
 | F8 guard: no runtime portal touches an exterior cell; exterior cells listed (P9) | `grid_first_tests`; both counts in *Evidence* | achievable as stated | pass; hall fixture 26 exterior cells before grid first, 39 with (*Task 5*). Its uncapped count was not recorded |
-| F9 guard: grid first alone leaves room-scale and closed-slice fixtures as pre-change | `grid_first_tests` against pre-change counts and keys | achievable as stated | pass against `70adc8fe6b0aa4b0`, which was re-recorded on the section-counting build with grid first off. The first pre-change record was `e70cf1b6565a4f24`. Owner: restate the row, or restore the original basis in the fixture (*Review*) |
+| F9 guard (restated, Owner ruling, 2026-12-02): grid first alone leaves the room-scale fixture as pre-change, and the closed-slice fixture as the same build with grid first off | `grid_first_tests`: room scale against pre-change counts and keys; closed slices against `70adc8fe6b0aa4b0`, recorded on the section-counting build with grid first off | restated | pass. Room scale equals pre-change; closed slices equal `70adc8fe6b0aa4b0`. The first pre-change record, before section counting, was `e70cf1b6565a4f24` |
 | S1 attempt 1's A1–A7 | `section_scoring_tests`, ported from the study branch | achievable as stated | pass |
 | S2 (restated, owner 2026-12-02) tiled-shell kit halls: no more interior cells or tests per pose with sections counted than grid first alone | p3 against p2 on `kit_gallery_low` and `kit_gallery_mid`, runtime-cells line and `phase_report.py`; attempt 1's +28% from `research.md`; synthetic figures and the fixed tiled-hall pin in *Block* | restated | restated; fails on `kit_gallery_low` at p3 (378 to 382 cells), accepted by the owner; after p4, 362 cells and 542.2 tests per pose, under both p2 figures |
 | C1 split through open floor undone; parted before the pass | `collapse_tests`; pre-pass counts in *Evidence* | achievable as stated | pass; pre-pass counts in *Task 7* |
@@ -228,8 +254,9 @@ Measured rows read the maps the owner's 2026-12-01 ruling assigns (*Corrections*
 | C8 exact share undone, one pair fewer kept (P6) | `collapse_tests` on the pass's verdict seam, at a pair count the share divides | achievable as stated | pass |
 | C9 zero-pair side follows the fold rule (P14) | `collapse_tests`, with a thin-open-sliver sub-case; solid and interior cells in *Evidence* | achievable as stated | pass; figures in *Task 7* |
 | C10 half-pitch hall: no cell wider than that pitch after the pass (P11) | `collapse_tests` | achievable as stated | pass (clarified by F2) |
-| C11 added brush elsewhere, reorder, compile twice (P7, P15) | `collapse_tests` against counts and keys | achievable as stated | pass for brushes inside the world bounds, reordered brushes, reordered sides and a second compile. Fails for a brush that grows the world bounds: the probe in *Review* changes another room's shipped cells with that room's pre-pass cells unchanged. Owner decision (*Review*) |
+| C11 added brush elsewhere, reorder, compile twice (P7, P15) | `collapse_tests` against counts and keys | achievable as stated | pass for brushes inside the world bounds, reordered brushes, reordered sides and a second compile. Fails for a brush that grows the world bounds: the probe in *Review* changes another room's shipped cells with that room's pre-pass cells unchanged. Owner ruling, 2026-12-02: fix it. The key fix is built, but the world-growth cases still fail on the tier's split order. Back with the owner (*Block, review*) |
 | C12 two compiles on two threads (P8) | `collapse_tests`: two scoped threads compile a door fixture and a doorless one, each asserting counts and keys equal to its single-thread compile. Order is not the contract, so the test asserts final state (`testing_guide.md` §Concurrent order). A source scan asserts no `static` or `thread_local!` in the pass, `cell_cap.rs` or `occluder_tier.rs` | achievable as stated | pass |
+| H1 (Owner ruling, 2026-12-02) a `stream_split_volume` on a split the collapse would undo keeps it, and the map builds; a hint matching no portal still fails by name | `collapse_tests::a_split_hint_keeps_a_split_the_pass_would_undo_and_the_hinted_map_builds`, with the bare map joining the two cells as its precondition; `hint_tests::seam_across_an_exempt_wall_fails_the_build_by_name` unedited | added | pass: one `Hint` verdict, cells kept apart, `try_compile` succeeds; the error row passes |
 | W1 guard: predecessor Automated rows | `cargo test -p postretro-level-compiler --bin prl-build` on the occluder, runtime_cells, brush_bsp, cell_cap, door and portals filters, in every phase; every re-record listed with both values | achievable as stated | pass, 380 of 380 after review (379 plus the new G3 row). Re-records: F9 closed slices and the void row (*Task 5*). Predecessor fixture edits are listed in *Review* |
 | W2 guard: `local-edit-warm-builds` rows, RW-22 | that brief's tests unedited, including `tests/warm_equals_cold_heavy.rs::l18_reversed_resave_of_the_{water,glossy}_map_equals_cold` with `--ignored` | achievable as stated | pass; the `l3b` timing row fails only when contended (*Task 8*) |
 | W3 guard: source gate | `git diff 5a16b088 --` the paths in *Runs and ceilings*, read at preflight; grep for map keys and `std::env` | achievable as stated | pass (*Task 8*) |
@@ -612,9 +639,29 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   - closet low `dc27aa2c…7789f92` → `9dc5b56c…2eee440`
   - closet high `118393fd…52a5596a` → `72df02c9…6109a0ce0b`
   - the three other rows: `185e0efe…8e0e3` → `9b377b4e…5ab6eb8`, `08a75a1a…f948fb39` → `066ee685…34358d77`, `99066ef3…bcc9b80a1` → `992039b3…e7fe6a35`
-- **Owner decisions raised:**
+- **Owner decisions raised.** The owner ruled on the first three on 2026-12-02 (*Block, review*). F9's row is restated, and Review records the ruling there.
   - **C11 and the world bounds.** Region keys hash every vertex of a region, and a region on the edge of the world includes the world box. A brush that grows the world bounds therefore reseeds distant splits. In the probe (two rooms plus a hall, room 1 moved 700 u west), room 2's pre-pass cells are equal and its shipped cells differ. Moving room 1 south flips a near-share verdict from `Seen(58)` to `Hidden(57)`. Keying regions without the world-box faces changes compiler output, so the measurements would go stale. The alternative is narrowing C11 to brushes inside the world bounds.
   - **`stream_split_volume` against the collapse.** The collapse removes free-end, grid and open-floor portals, so a hint placed on one now fails the build by name. Door and doorway portals stay. `docs/level_design.md`'s portal list ("past the free ends of walls, and on its cell-size grid") needs rewriting at landing.
   - **F9's basis:** see its result.
   - **Possible later rules:** a lower bound on the pitch, since a tiny pitch explodes `grid_lines`. A front end whose grid has no step under the ceiling gets 32 m silently.
+
+### Rulings applied (2026-12-02, Windows)
+
+- **Hint guard and H1.** Built as recorded in *Block, review*.
+  - **Header comment.** The predecessor `hint_tests.rs` header said hint volumes "never shape" cells. It now says a hint never adds a split and only keeps one the collapse would otherwise undo. No assertion changed. `hinted_fixtures_cells_and_portals_match_the_maps_without_hints` still passes, because the committed fixtures' hints sit on door portals.
+- **C11 key fix.** Built as recorded in *Block, review*. The world-growth cases are held until the owner rules on the finding.
+- **W1 edits** (no predecessor assertion edited):
+  - `collapse` and `collapse_recorded` take the split hints. The C12 thread row passes `&[]`.
+  - `OccluderPartition` carries `split_hints`. `ShippedCells::of_map` and the gate-map and fixture harnesses pass the map's hints, as `pipeline.rs` does.
+  - `TierRecorder::record_tier_node` no longer takes a polytope. `TierRegions` holds a key and a centroid per full-tree leaf.
+  - **C11's precondition.** Before the fix, the test required a judged Seen or Hidden split within ±2 pairs of the share. Under the new seeds, none falls within ±2. It now takes the judged split nearest the share: `Seen(60)` of 64, nodes 164 and 169 with the pillar.
+- **Suites.**
+  - W1 passes, 381 of 381: the 380 rows plus H1.
+  - Every output pin passes unchanged, so none was re-pinned: `mover_bounded_bake_goldens`, `reflection_probe_exclusion_compile`, `layer_budget_sections_match_pre_change_cold_and_warm`, `gate_map_tests`, `census_tests` and the hinted round trip.
+  - `cargo fmt --check` passes. `cargo clippy --workspace --all-targets -D warnings` passes apart from main's xtask `needless_return`.
+  - Full `cargo test --workspace --no-fail-fast`: 18,696 passed, 4 failed. All four are main's Windows-only failures:
+    - `no_prl_writer_reads_ray_records`;
+    - both `mover_shot_gates` scans. The line-of-sight scan now trips on main's backslashed `crates/netcode/src\lib.rs` path, not on this branch's helper;
+    - `smooth_specular_matches_the_frozen_pre_change_function`.
+- **Compiler output.** The new seeds change which samples and pairs the collapse draws, so shipped cells can move on maps whose verdicts sit near the share. The hint guard changes only maps with split hints. The Mac measurements of p4 are stale until it is re-measured.
 

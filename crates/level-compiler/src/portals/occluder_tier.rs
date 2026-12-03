@@ -56,6 +56,19 @@ pub fn generate_runtime_portals(
     tier: &OccluderTier,
     cells: &CellTree,
 ) -> Vec<Portal> {
+    generate_runtime_portals_at_nodes(tree, tier, cells)
+        .into_iter()
+        .map(|(_, portal)| portal)
+        .collect()
+}
+
+/// [`generate_runtime_portals`], each portal with the full-tree index of the
+/// tier node whose plane it lies on.
+pub fn generate_runtime_portals_at_nodes(
+    tree: &BspTree,
+    tier: &OccluderTier,
+    cells: &CellTree,
+) -> Vec<(usize, Portal)> {
     let mut portals = Vec::new();
     if !tree.nodes.is_empty() && tier.node_is_tier[0] {
         generate_recursive(tree, tier, cells, 0, &[], &mut portals);
@@ -69,7 +82,7 @@ fn generate_recursive(
     cells: &CellTree,
     node_idx: usize,
     ancestor_planes: &[PlaneEntry],
-    portals: &mut Vec<Portal>,
+    portals: &mut Vec<(usize, Portal)>,
 ) {
     let node = &tree.nodes[node_idx];
     let (normal, distance) = (node.plane_normal, node.plane_distance);
@@ -135,11 +148,14 @@ fn generate_recursive(
             );
             for ((front_cell, back_cell), fragments) in pairs {
                 let mut push = |polygon: Vec<DVec3>| {
-                    portals.push(Portal {
-                        polygon,
-                        front_leaf: front_cell,
-                        back_leaf: back_cell,
-                    })
+                    portals.push((
+                        node_idx,
+                        Portal {
+                            polygon,
+                            front_leaf: front_cell,
+                            back_leaf: back_cell,
+                        },
+                    ))
                 };
                 let mut small: Vec<DVec3> = Vec::new();
                 for opening in openings(&fragments) {

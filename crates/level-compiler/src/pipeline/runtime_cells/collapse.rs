@@ -7,10 +7,14 @@ use std::fmt;
 
 use glam::DVec3;
 
+use crate::map_data::MapStreamingHintRegion;
 use crate::partition::brush_bsp::{REGION_CLASSIFICATION_EPSILON, planes_equivalent};
 use crate::partition::{
-    Aabb, BspChild, BspTree, CAP_AXES, OccluderTier, TierLeaf, find_leaf_for_point,
+    Aabb, BspChild, BspTree, CAP_AXES, CellTree, OccluderTier, RegionKey, TierLeaf,
+    find_leaf_for_point,
 };
+use crate::portals;
+use crate::streaming_hints::split_region_matches_portal;
 
 /// A split is undone when at least this share of its sampled point pairs see
 /// each other. Compared in integers, so a share exactly at it is exact.
@@ -28,8 +32,11 @@ pub(crate) const COLLAPSE_SAMPLE_TRIES: usize = 400;
 /// space, where its leaf is decided by plane order.
 pub(crate) const COLLAPSE_SAMPLE_INSET: f64 = 0.02;
 
-/// Samples a merged leaf keeps of its two sides' union, so a leaf merged up a
-/// deep run of splits carries a bounded set rather than every descendant's.
+/// Samples a merged leaf keeps of its tier leaves' samples, so a leaf merged
+/// up a deep run of splits carries a bounded set rather than every
+/// descendant's. It keeps the samples ranking lowest by a hash of the point
+/// alone, so the kept set depends on which tier leaves merged, never on the
+/// order the tree merged them in.
 pub(crate) const COLLAPSE_MERGED_SAMPLES: usize = 48;
 
 /// Point pairs a split's test draws, with replacement, one point from each
@@ -97,6 +104,9 @@ pub(crate) fn sees_enough(seen: u32, pairs: u32) -> bool {
 pub(crate) enum Verdict {
     /// Kept: the split is on a door plane, in a region holding the door.
     Door,
+    /// Kept: a `stream_split_volume` matches a runtime portal on the split
+    /// before the pass.
+    Hint,
     /// Kept: the two sides' open space together is wider than the pitch.
     Wide,
     /// Undone: a side has no open space, so it folds into its sibling.
@@ -130,23 +140,28 @@ impl CollapseRecord {
 /// Undo each occluder-tier split whose two sides are whole tier leaves and
 /// see each other, bottom-up, so a merge makes its parent's sides whole in
 /// turn. A split is kept when it is on one of `doors`' planes in a region
-/// holding that door, or when the two sides' open space together spans more
-/// than `pitch_m` on a horizontal axis. Otherwise a side with no open space
+/// holding that door, when one of `split_hints` matches a runtime portal on
+/// it before the pass (by the match that resolves the hint, so a hint that
+/// matches before the pass still matches after), or when the two sides'
+/// open space together spans more than `pitch_m` on a horizontal axis.
+/// Otherwise a side with no open space
 /// folds into its sibling, and two open sides are undone when at least
 /// `COLLAPSE_MIN_SEEN_SHARE` of sampled point pairs between them see each
 /// other through the full tree. A merged
 /// leaf is the split's own convex region. Samples and pairs are seeded from
-/// the regions' geometry, so a brush elsewhere, brush or side order, or a
-/// second compile changes none. Logs what it undid at info.
+/// the geometry of each side's open leaves, so a brush elsewhere, one that
+/// grows the world's bounds, brush or side order, or a second compile
+/// changes none. Logs what it undid at info.
 pub(crate) fn collapse(
     tree: &BspTree,
     tier: OccluderTier,
     exterior: &HashSet<usize>,
     doors: &[DoorPlanes],
+    split_hints: &[MapStreamingHintRegion],
     pitch_m: f64,
 ) -> OccluderTier {
     let leaves_before = tier.leaves.len();
-    let (tier, record) = collapse_recorded(tree, tier, exterior, doors, pitch_m);
+    let (tier, record) = collapse_recorded(tree, tier, exterior, doors, split_hints, pitch_m);
     log_collapse(&record, leaves_before, tier.leaves.len());
     tier
 }
@@ -157,12 +172,15 @@ pub(crate) fn collapse_recorded(
     tier: OccluderTier,
     exterior: &HashSet<usize>,
     doors: &[DoorPlanes],
+    split_hints: &[MapStreamingHintRegion],
     pitch_m: f64,
 ) -> (OccluderTier, CollapseRecord) {
     if tree.nodes.is_empty() {
         return (tier, CollapseRecord::default());
     }
+    let hinted = hinted_splits(tree, &tier, exterior, split_hints);
     let mut pass = Pass::new(tree, &tier, exterior, doors, pitch_m);
+    pass.hinted = hinted;
     if let Some(whole) = pass.process(&BspChild::Node(0)) {
         pass.out.push(whole.leaf);
     }
@@ -192,13 +210,40 @@ pub(crate) fn collapse_recorded(
     (collapsed, record)
 }
 
+/// The tier nodes a `stream_split_volume` in `split_hints` matches a runtime
+/// portal on, among the portals of `tier` before the pass. Matching reuses
+/// the resolver's test, so the guard keeps exactly the splits whose portals
+/// resolving would find; a node is matched only where its own portal meets
+/// the hint, never elsewhere on its plane. Nothing is built without hints.
+fn hinted_splits(
+    tree: &BspTree,
+    tier: &OccluderTier,
+    exterior: &HashSet<usize>,
+    split_hints: &[MapStreamingHintRegion],
+) -> HashSet<usize> {
+    if split_hints.is_empty() {
+        return HashSet::new();
+    }
+    let pockets = portals::interior_pockets(tree, tier, exterior);
+    let cells = CellTree::build(tree, tier, exterior, &pockets);
+    portals::generate_runtime_portals_at_nodes(tree, tier, &cells)
+        .into_iter()
+        .filter(|(_, portal)| {
+            split_hints
+                .iter()
+                .any(|hint| split_region_matches_portal(hint, portal))
+        })
+        .map(|(node, _)| node)
+        .collect()
+}
+
 /// The kept counts cover judged splits only: a split with a kept split
 /// beneath it has a side that is not a whole tier leaf, so the pass never
 /// judges it and no verdict counts it, a door-plane split among them.
 fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usize) {
     log::info!(
         "[Compiler] Collapse: {} occluder-tier splits undone ({} folding in a side with no open \
-         space); of the judged splits, kept {} on door planes, {} wider than the pitch, {} seen in under \
+         space); of the judged splits, kept {} on door planes, {} under split hints, {} wider than the pitch, {} seen in under \
          {COLLAPSE_MIN_SEEN_SHARE} of {COLLAPSE_PAIRS} sampled pairs; occluder-tier leaves {} -> \
          {}; {COLLAPSE_SAMPLES_PER_LEAF} samples a leaf from {COLLAPSE_SAMPLE_TRIES} tries, inset \
          {COLLAPSE_SAMPLE_INSET} ({} leaves sampled at sub-leaf centroids), \
@@ -206,6 +251,7 @@ fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usi
         record.count(Verdict::undoes),
         record.count(|v| v == Verdict::Fold),
         record.count(|v| v == Verdict::Door),
+        record.count(|v| v == Verdict::Hint),
         record.count(|v| v == Verdict::Wide),
         record.count(|v| matches!(v, Verdict::Hidden(_))),
         leaves_before,
@@ -217,7 +263,8 @@ fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usi
 /// A seed: a blake3 digest under one of the pass's domain tags.
 type Seed = [u8; 32];
 
-/// The seed under `tag` (`"leaf"`, `"merge"` or `"pair"`) of `parts`.
+/// The seed under `tag` of `parts`: `"leaf"` for a side's draws, `"merge"`
+/// for a sample's rank, `"pair"` for a split's pair draws.
 fn seed(tag: &str, parts: &[&[u8]]) -> Seed {
     let mut hasher = blake3::Hasher::new_derive_key(tag);
     for part in parts {
@@ -272,13 +319,46 @@ impl Draws {
 }
 
 /// One side of a split as the pass carries it upward: a whole tier leaf,
-/// original or merged, its seed, its samples, and the bounds of its open
-/// space (invalid when it has none).
+/// original or merged, the sorted region keys of its open full-tree leaves,
+/// its seed, its samples in rank order, and the bounds of its open space
+/// (invalid when it has none). Everything but the leaf is a function of the
+/// side's open leaves alone, so two trees that reach the same side by
+/// different merges carry the same seed and samples.
 struct Side {
     leaf: TierLeaf,
+    open_keys: Vec<RegionKey>,
     seed: Seed,
     samples: Vec<DVec3>,
     open: Aabb,
+}
+
+/// The `"leaf"` seed of a side whose open full-tree leaves have the sorted
+/// region keys `open_keys`. A side's open leaves lie inside its own room's
+/// walls, so a brush in another room, or one that grows the world's bounds,
+/// leaves the seed as it was; the side's own region, which runs on through
+/// the void to another room's planes, would not.
+fn open_seed(open_keys: &[RegionKey]) -> Seed {
+    let parts: Vec<&[u8]> = open_keys.iter().map(|key| key.0.as_slice()).collect();
+    seed("leaf", &parts)
+}
+
+/// `samples` in rank order: by the `"merge"` digest of each point's bits,
+/// then by the bits themselves. Keeping a prefix of the order keeps the same
+/// points whichever order their tier leaves merged in.
+fn rank_order(mut samples: Vec<DVec3>) -> Vec<DVec3> {
+    let bits = |p: &DVec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
+    let rank = |p: &DVec3| {
+        let mut bytes = [0u8; 24];
+        for (slot, value) in bits(p).into_iter().enumerate() {
+            bytes[slot * 8..slot * 8 + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        let digest = seed("merge", &[&bytes]);
+        let mut head = [0u8; 8];
+        head.copy_from_slice(&digest[..8]);
+        u64::from_le_bytes(head)
+    };
+    samples.sort_by_cached_key(|p| (rank(p), bits(p)));
+    samples
 }
 
 impl Side {
@@ -307,6 +387,8 @@ struct Pass<'a> {
     node_roots: Vec<Option<usize>>,
     leaf_roots: Vec<Option<usize>>,
     node_is_tier: Vec<bool>,
+    /// The tier nodes a split hint matches a portal on before the pass.
+    hinted: HashSet<usize>,
     /// Tier leaves final in the collapsed tier, in no order.
     out: Vec<TierLeaf>,
     record: CollapseRecord,
@@ -340,6 +422,7 @@ impl<'a> Pass<'a> {
             node_roots,
             leaf_roots,
             node_is_tier: tier.node_is_tier.clone(),
+            hinted: HashSet::new(),
             out: Vec::new(),
             record: CollapseRecord::default(),
         }
@@ -390,9 +473,12 @@ impl<'a> Pass<'a> {
         }
     }
 
-    /// The door guard, then the pitch bound, then the fold rule, then the
-    /// share of sampled pairs that see each other. Folding reads after both
-    /// guards, so a door edge plane with a solid jamb on one side stays.
+    /// The door guard, then the hint guard, then the pitch bound, then the
+    /// fold rule, then the share of sampled pairs that see each other.
+    /// Folding reads after the guards, so a door edge plane with a solid jamb
+    /// on one side stays. A hinted split never meets the fold rule: its
+    /// matched portal joins two interior cells, so both sides have open
+    /// space.
     fn judge(&self, node: usize, front: &Side, back: &Side) -> Verdict {
         let entry = &self.tree.nodes[node];
         let plane = (entry.plane_normal, entry.plane_distance);
@@ -404,6 +490,9 @@ impl<'a> Pass<'a> {
             .any(|door| door.splits(plane, &region_bounds))
         {
             return Verdict::Door;
+        }
+        if self.hinted.contains(&node) {
+            return Verdict::Hint;
         }
         let mut open = front.open.clone();
         open.expand_aabb(&back.open);
@@ -472,22 +561,31 @@ impl<'a> Pass<'a> {
 
     fn side_of_tier_leaf(&mut self, index: usize) -> Side {
         let leaf = self.tier.leaves[index].clone();
-        let key = self
-            .tier
-            .regions
-            .key(&leaf.subtree)
-            .expect("the tier build records each tier leaf's region");
-        let seed = seed("leaf", &[&key.0]);
+        let open_keys = self.open_keys(index);
+        let seed = open_seed(&open_keys);
         let samples = self.sample(index, &seed);
         if samples.from_centroids {
             self.record.sampled_at_centroids += 1;
         }
         Side {
             leaf,
+            open_keys,
             seed,
-            samples: samples.points,
+            samples: rank_order(samples.points),
             open: samples.open,
         }
+    }
+
+    /// The sorted region keys of tier leaf `index`'s open full-tree leaves.
+    fn open_keys(&self, index: usize) -> Vec<RegionKey> {
+        let mut keys: Vec<RegionKey> = self.tier.leaves[index]
+            .leaf_range
+            .clone()
+            .filter(|&leaf| self.open[leaf])
+            .map(|leaf| self.tier.regions.key(leaf))
+            .collect();
+        keys.sort_unstable();
+        keys
     }
 
     /// Up to `COLLAPSE_SAMPLES_PER_LEAF` points uniform over the bounds of
@@ -545,19 +643,14 @@ impl<'a> Pass<'a> {
     /// are its parent's plus one, and its full-tree leaves run front then
     /// back, so the two ranges join.
     fn merge(&self, node: usize, front: Side, back: Side) -> Side {
-        let key = self
-            .tier
-            .regions
-            .key(&BspChild::Node(node))
-            .expect("the tier build records each tier node's region");
-        let seed = seed("merge", &[&key.0]);
+        let mut open_keys = front.open_keys;
+        open_keys.extend(back.open_keys);
+        open_keys.sort_unstable();
+        let seed = open_seed(&open_keys);
         let mut samples = front.samples;
         samples.extend(back.samples);
-        let mut draws = Draws::new(&seed);
-        while samples.len() > COLLAPSE_MERGED_SAMPLES {
-            let drop = draws.below(samples.len());
-            samples.swap_remove(drop);
-        }
+        let mut samples = rank_order(samples);
+        samples.truncate(COLLAPSE_MERGED_SAMPLES);
         let mut defining_planes = front.leaf.defining_planes;
         defining_planes.pop();
         debug_assert_eq!(
@@ -580,6 +673,7 @@ impl<'a> Pass<'a> {
                 defining_planes,
                 bounds,
             },
+            open_keys,
             seed,
             samples,
             open,
@@ -596,9 +690,5 @@ pub(crate) fn tier_leaf_samples(
     index: usize,
 ) -> LeafSamples {
     let pass = Pass::new(tree, tier, exterior, &[], f64::INFINITY);
-    let key = tier
-        .regions
-        .key(&tier.leaves[index].subtree)
-        .expect("the tier build records each tier leaf's region");
-    pass.sample(index, &seed("leaf", &[&key.0]))
+    pass.sample(index, &open_seed(&pass.open_keys(index)))
 }

@@ -221,8 +221,7 @@ impl Cells {
             tier,
             full_exterior,
             runtime,
-        } = ShippedCells::build_at(&map_data.brush_volumes, &map_data.kinematic_movers, pitch_m)
-            .expect("occluder partition builds");
+        } = ShippedCells::of_map(&map_data, pitch_m).expect("occluder partition builds");
         Self {
             map_data,
             partition,

@@ -70,9 +70,9 @@ snapshot is not delivery. Excluded recipients never mapped the visual and do not
 hold this acknowledgment gate open.
 
 **A remote projectile retires where it is drawn.** Its tombstone confirms the
-end and is acked on receipt. Before the render clock names a tick, the body ends on
-arrival (§Time sync, Before the clock); after it, the body draws on and retires by
-the first rule that applies:
+end and is acked on receipt. Before the render clock names a tick, the body ends
+when its tombstone or a matched impact cue arrives (§Time sync, Before the clock);
+after it, the body draws on and retires by the first rule that applies:
 
 - **Matched impact cue.** A cue naming the projectile's network id
   (§Presentation events vs. replicated state) retires the body on the frame it

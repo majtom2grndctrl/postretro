@@ -170,7 +170,7 @@ mod tests {
             "assets/",
             "prl-build",
             "scripts-build",
-            "bin/postretro",
+            "bin/postretro run",
             "postretro-engine",
             "--baked-root",
             "content/base/maps/<name>.prl",

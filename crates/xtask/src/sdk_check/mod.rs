@@ -30,6 +30,9 @@ use verify::{ExpectedPayload, verify_payload};
 /// The SDK bundle's fixed name under the workspace's `dist/`: the tool's
 /// `SDK_BUNDLE_NAME`, which a test below pins by source text.
 const SDK_BUNDLE_NAME: &str = "postretro-sdk";
+/// The tool's binary in a bundle's `bin/`; the tool's `TOOL_STEM`, pinned by a
+/// test below.
+const TOOL_STEM: &str = "postretro";
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     if let Some(extra) = args.first() {
@@ -82,7 +85,7 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     );
 
     println!("sdk-check 5/6: bin/postretro dist in the project");
-    let tool = installed.join("bin").join(binary_name("postretro"));
+    let tool = installed.join("bin").join(binary_name(TOOL_STEM));
     let mut command = Command::new(&tool);
     command.current_dir(&project_root).arg("dist");
     // A recipient's shell has no cargo in it. Nothing the tool reads should
@@ -190,6 +193,14 @@ mod tests {
         assert!(read("crates/tool/src/dist/payload.rs").contains(&format!(
             "pub(crate) const MARKER_NAME: &str = \"{}\";",
             verify::MARKER_NAME
+        )));
+        let binaries = read("crates/tool/src/binaries.rs");
+        assert!(binaries.contains(&format!(
+            "pub(crate) const ENGINE_STEM: &str = \"{}\";",
+            verify::ENGINE_STEM
+        )));
+        assert!(binaries.contains(&format!(
+            "pub(crate) const TOOL_STEM: &str = \"{TOOL_STEM}\";"
         )));
     }
 

@@ -660,7 +660,7 @@ def main():
     if binary.name != "postretro":
         # gpu_time.py keeps only trace rows whose process is "postretro (pid)";
         # a renamed copy records traces that reduce to nothing.
-        problems.append(f"engine binary must be named postretro, got {binary.name} (copy it into its own directory)")
+        problems.append(f"engine binary must be named postretro, got {binary.name} (copy target/release/postretro-engine to <scratch>/bin/postretro and set CELL_BIN, see README.md)")
     for m in sorted({POSES[a["pose"]]["map"] for a in chosen}):
         if not (ROOT / m).is_file():
             problems.append(f"missing map: {m} (compile it with prl-build, see README.md)")

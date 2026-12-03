@@ -116,8 +116,8 @@ and any absolute path outside the project's `dist/` are refused. A payload run
 deletes and rewrites that folder, so the rule keeps the blast radius inside one
 directory the project owns. On top of containment, the tool refuses to delete a
 non-empty folder that holds neither the `.dist-incomplete` marker nor an engine
-binary at its top level — so a mistyped path under `dist/` cannot destroy a
-directory no distribution run produced.
+binary at its top level or in its `bin/` — so a mistyped path under `dist/`
+cannot destroy a directory no distribution run produced.
 
 The run release-bakes every shipped level. A release bake preserves the exact
 lighting the shipped game uses and is substantially slower than a development

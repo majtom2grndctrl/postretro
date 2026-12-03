@@ -2280,7 +2280,7 @@ mod tests {
     /// layout both MUST land on `<workspace>/baked/materials`; if they diverge,
     /// every world texture silently degrades to a placeholder. This guards that
     /// invariant by reproducing the runtime's two-parent walk inline (its
-    /// function lives in the `postretro` crate and is not importable here).
+    /// function lives in the `postretro-engine` crate and is not importable here).
     #[test]
     fn prm_root_writer_and_reader_agree_in_dev_layout() {
         let workspace = unique_temp_dir("prm-root-agreement");
@@ -2320,7 +2320,7 @@ mod tests {
     /// every-texture-is-a-placeholder defect the flag exists to close.
     ///
     /// The runtime side is reproduced inline — `resolve_prm_root` lives in the
-    /// `postretro` binary crate and is not importable here — exactly as
+    /// `postretro-engine` binary crate and is not importable here — exactly as
     /// `prm_root_writer_and_reader_agree_in_dev_layout` reproduces the default
     /// walk. The matching engine-side assertion is `prm_root_override_agrees_
     /// with_the_compiler_writer` in `crates/postretro/src/startup/worker.rs`.

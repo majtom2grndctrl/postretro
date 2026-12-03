@@ -719,3 +719,38 @@ Binaries: `prl-build-main` from ff31a210e (source equals main) and `prl-build-st
   - Full `cargo test --workspace --no-fail-fast`: 18,704 passed, 4 failed. The four are main's Windows-only failures (*Rulings applied*).
 - **Compiler output.** Sampling and the door guard change the collapse's output in principle; the pinned maps do not move. The Mac's p4b rebuild takes this commit.
 
+
+### Phase 4 re-measure, p4b (2026-12-03, Mac)
+
+- **Build.** `prl-build-p4b` at ed44c6eaf (the panel fixes: samples and door reach per open leaf, the hint guard, the world-box-free seeds). The same rig, flags and poses as *Phase 4 measurement*. A `kit_gallery_low` pilot was validated before the full set. These figures supersede phase 4's for landing; the phase 4 tables above stay as the record of f42586194.
+- **Guards.** All pass on all six maps: M1 ray guard, no new miss (the sweeps' misses and culled misses equal base's or fall below them); M2 bake gap, 0 deferred texels; M3 id-51 share, no higher than before; M4 0 on both kit halls. No swept pose trips the step cap, and no id-51 bake walk is step-limited on any map.
+- **Sweeps** (`phase_report.py report --phase p4`, against base, phase 4's ceilings). Every map within ceilings.
+
+  | Map | Tests per pose (p4 → p4b) | Ceiling | Drawn surface | Drawn cells | Drawn lightmap texels | SH clusters | id-51 line-of-sight share |
+  |---|---|---|---|---|---|---|---|
+  | showcase | 1,075.9 → 422.0 (−60.8%; p4 −61.5%) | 452.9 | +6.4% | −63.8% | +17.6% | −27.2% | 0.046% → 0.031% |
+  | kit_brutalist | 834.3 → 614.7 (−26.3%; p4 −26.8%) | 823.5 | +5.1% | −23.9% | +7.3% | −7.0% | 0.017% → 0.007% |
+  | lake | 447.5 → 202.0 (−54.9%; unchanged) | 252.5 | +2.9% | −47.3% | −1.0% | −17.1% | 0 → 0 |
+  | stress-street | 1,289.7 → 1,428.6 (+10.8%; p4 +10.7%) | 1,781.9 | +14.6% | −17.4% | +9.5% | +14.6% | 0 → 0 |
+  | kit_gallery_low | 6,583.7 → 545.6 (−91.7%; p4 −91.8%) | 666.6 | +5.0% | −84.8% | −3.3% | −63.0% | 6.91% → 0 |
+  | kit_gallery_mid | 3,248.9 → 1,431.4 (−55.9%; p4 −58.7%) | 1,498.9 | +0.3% | −60.2% | +2.0% | −42.3% | 7.38% → 0 |
+
+  **By class (tests per pose, drawn surface):** play level −44.2%, +5.7%; vista −78.8%, +2.7%; stress +10.8%, +14.6% (reported, not gated). **Drawn cells outside id-51:** showcase 0 → 9 (p4 12).
+
+- **Cells, p4 → p4b** (tier leaves, interior cells, runtime portals, splits undone). Every map that moved keeps more splits; none keeps fewer.
+
+  | Map | Tier leaves | Interior | Portals | Undone | Kept as seen under 9/10 |
+  |---|---|---|---|---|---|
+  | showcase | 2,211 → 2,230 | 1,691 → 1,708 | 4,441 → 4,506 | 2,919 → 2,900 | 204 → 218 |
+  | kit_brutalist | 1,248 → 1,252 | 1,056 → 1,060 | 2,723 → 2,736 | 1,282 → 1,278 | |
+  | lake | 149 | 86 | 232 | 88 | unchanged |
+  | stress-street | 720 → 722 | 1,156 → 1,162 | 2,991 → 2,994 | 477 → 475 | |
+  | kit_gallery_low | 502 → 504 | 362 → 363 | 905 → 909 | 312 → 310 | 9 → 10 |
+  | kit_gallery_mid | 572 → 594 | 587 → 611 | 1,687 → 1,786 | 215 → 193 | 15 → 25 |
+
+  Counts set (partition-only), others that moved: `stress-warren-showcase` 460 → 462 interior, `stress-warren-crates` 662 → 674, `stress-env-volumes` 2,716 → 2,735, `stress-warren-hallway-inspection` 1,585 → 1,600, `mechanisms` 839 → 841. The rest are unchanged. M6 matches on every map.
+
+- **Reading.** Per-open-leaf sampling with a volume-weighted keep judges slightly more splits as seen in under 9/10, so the collapse undoes a few fewer. The direction is the same on every map that moved. `kit_gallery_mid` moves most: 22 more splits kept, +24 interior cells, +99 portals, tests per pose −58.7% → −55.9%. Its headroom under the ceiling falls from 10.5% to 4.5%. The id-51 bake walks stay unlimited everywhere.
+- **S2 after the last phase:** `kit_gallery_low` 363 interior cells and 545.6 tests per pose, still below both p2 figures (378, 570.4).
+- **Cells wider than the pitch, p4b** (count of interior, texel share, widest): showcase 47 of 1,708, 13.61%, 3.00 pitches; kit_brutalist 21 of 1,060, 5.46%, 1.69; lake 9 of 86, 22.93%, 1.20; stress-street 6 of 1,162, 1.68%, 1.15; kit_gallery_low 19 of 363, 3.78%, 2.00; kit_gallery_mid 21 of 611, 12.20%, 1.50. Unchanged from p4 within 0.01 points.
+- **Records.** `$R/rec/p4b`, `$R/logs/p4b` (report in `report.txt`, counts in `counts_parsed.tsv`), script `$R/scripts/phase4b.sh`.

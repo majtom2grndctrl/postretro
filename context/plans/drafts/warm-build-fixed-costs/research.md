@@ -124,4 +124,4 @@ Guard: `done/local-edit-warm-builds/index.md` IP guard — a record is a memoise
 - Resolve-once: an in-memory per-ray resolved triangle and distance for the stage, never a patch or sample index. Reads as a memoised ray cast held one build.
 - Chunk memo: stores summed per-patch and per-probe outputs, keyed on summed-radiance digests recomputed each build; never a hit list. Reads as the id-34 volume memo's shape ("hold no record or per-light layer").
 
-Both readings are engineering's, not counsel's.
+Owner ruling: the chunk memo sits inside the guard. Resolve-once is engineering's reading; the same fences cover it. Fences for the build: no hit list or per-sample hit array is stored; no per-light value is cached; digests are recomputed each build; nothing reaches PRL.

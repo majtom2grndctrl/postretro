@@ -1448,10 +1448,10 @@ where
     })
 }
 
-/// True when a source `scripts-build` compiles from is newer than the binary.
-/// Without a checkout, as in a bundle, nothing is stale.
-fn is_compiler_stale(binary_path: &Path) -> bool {
-    let source_dirs = compiler_freshness_roots();
+/// True when a source `scripts-build` compiles from, in `checkout`, is newer
+/// than the binary.
+fn is_compiler_stale(checkout: &Path, binary_path: &Path) -> bool {
+    let source_dirs = compiler_freshness_roots(checkout);
     if source_dirs.iter().all(|source_dir| !source_dir.is_dir()) {
         return false;
     }
@@ -1485,18 +1485,31 @@ fn is_compiler_stale(binary_path: &Path) -> bool {
     }
 }
 
-/// The checkout this binary was built from. A bundle runs where it is absent,
-/// so every use must tolerate a missing path.
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("level compiler lives two directories below the workspace")
-        .to_path_buf()
+/// The checkout whose `target/` this `prl-build` runs from, if any. A bundle's
+/// `bin/prl-build` has none, so it never rebuilds or second-guesses the
+/// `scripts-build` beside it. Found from the running executable: a path baked
+/// at compile time would name the build machine's checkout, which a bundle
+/// still finds when it runs on that machine.
+fn checkout_root() -> Option<PathBuf> {
+    checkout_around(&std::env::current_exe().ok()?)
 }
 
-fn compiler_freshness_roots() -> Vec<PathBuf> {
-    let workspace_root = workspace_root();
+/// [`checkout_root`] for `executable`: the parent of the nearest `target/`
+/// directory above it, when that parent holds a `Cargo.toml`. The depth
+/// varies: `target/<profile>/` for a built binary, deeper for a test binary
+/// under cargo's build directory (`target/<profile>/build/<pkg>/<hash>/out/`).
+fn checkout_around(executable: &Path) -> Option<PathBuf> {
+    let target = executable
+        .ancestors()
+        .skip(1)
+        .find(|ancestor| ancestor.file_name() == Some(std::ffi::OsStr::new("target")))?;
+    let root = target.parent()?;
+    root.join("Cargo.toml")
+        .is_file()
+        .then(|| root.to_path_buf())
+}
+
+fn compiler_freshness_roots(workspace_root: &Path) -> Vec<PathBuf> {
     vec![
         workspace_root.join("crates/script-compiler/src"),
         // scripts-build embeds and evaluates this SDK source during manifest
@@ -1590,25 +1603,25 @@ fn find_scripts_build() -> Option<PathBuf> {
     // newly compiled `prl-build` code. Rebuild in test builds so the
     // subprocess has the CLI contract the test target expects. Normal
     // development and release builds retain the source-mtime freshness check.
+    let checkout = checkout_root();
     let needs_build = cfg!(test)
-        || match &path {
-            None => true,
-            Some(p) => is_compiler_stale(p),
+        || match (&path, &checkout) {
+            (None, _) => true,
+            (Some(p), Some(checkout)) => is_compiler_stale(checkout, p),
+            (Some(_), None) => false,
         };
 
-    let workspace = workspace_root();
-    if needs_build && !workspace.join("Cargo.toml").is_file() {
+    if needs_build && checkout.is_none() {
         log::warn!(
-            "[prl-build] cannot rebuild scripts-build: no checkout at {}",
-            workspace.display()
+            "[prl-build] cannot rebuild scripts-build: prl-build is not running from a checkout's target/"
         );
-    } else if needs_build {
+    } else if needs_build && let Some(workspace) = &checkout {
         log::info!("[prl-build] scripts-build is missing or stale. Rebuilding via cargo...");
         let mut cmd = std::process::Command::new("cargo");
-        // Run from the checkout, not the caller's directory (`postretro-tool`
+        // Run from the checkout, not the caller's directory (`postretro`
         // uses the project root): Cargo finds `.cargo/config.toml`, and rustup
         // `rust-toolchain.toml`, from the working directory, not the manifest.
-        cmd.current_dir(&workspace)
+        cmd.current_dir(workspace)
             .arg("build")
             .arg("-p")
             .arg("postretro-script-compiler")
@@ -1974,7 +1987,7 @@ mod tests {
             .parent()
             .and_then(Path::parent)
             .expect("workspace root");
-        let roots = compiler_freshness_roots();
+        let roots = compiler_freshness_roots(workspace);
         assert!(roots.contains(&workspace.join("crates/script-compiler/src")));
         assert!(
             roots.contains(&workspace.join("sdk/lib")),
@@ -1988,6 +2001,34 @@ mod tests {
             roots.contains(&workspace.join("crates/foundation/src")),
             "the consequential-step validator scripts-build links must participate in production freshness"
         );
+    }
+
+    #[test]
+    fn only_a_checkout_build_has_a_checkout_around_it() {
+        let root = std::env::temp_dir().join(format!(
+            "postretro-prl-build-checkout-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "").unwrap();
+        for executable in [
+            "target/debug/prl-build",
+            "target/debug/deps/prl_build-0123",
+            "target/debug/build/postretro-level-compiler/0123/out/prl_build-0123",
+            "target/x86_64-pc-windows-msvc/release/prl-build.exe",
+        ] {
+            assert_eq!(
+                checkout_around(&root.join(executable)),
+                Some(root.clone()),
+                "{executable}"
+            );
+        }
+        assert_eq!(
+            checkout_around(&root.join("dist/postretro-sdk/bin/prl-build")),
+            None,
+            "a bundle built inside the checkout is not a checkout build"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn png_bytes(width: u32, height: u32) -> Vec<u8> {
@@ -2280,7 +2321,7 @@ mod tests {
     /// layout both MUST land on `<workspace>/baked/materials`; if they diverge,
     /// every world texture silently degrades to a placeholder. This guards that
     /// invariant by reproducing the runtime's two-parent walk inline (its
-    /// function lives in the `postretro` crate and is not importable here).
+    /// function lives in the `postretro-engine` crate and is not importable here).
     #[test]
     fn prm_root_writer_and_reader_agree_in_dev_layout() {
         let workspace = unique_temp_dir("prm-root-agreement");
@@ -2320,7 +2361,7 @@ mod tests {
     /// every-texture-is-a-placeholder defect the flag exists to close.
     ///
     /// The runtime side is reproduced inline — `resolve_prm_root` lives in the
-    /// `postretro` binary crate and is not importable here — exactly as
+    /// `postretro-engine` binary crate and is not importable here — exactly as
     /// `prm_root_writer_and_reader_agree_in_dev_layout` reproduces the default
     /// walk. The matching engine-side assertion is `prm_root_override_agrees_
     /// with_the_compiler_writer` in `crates/postretro/src/startup/worker.rs`.

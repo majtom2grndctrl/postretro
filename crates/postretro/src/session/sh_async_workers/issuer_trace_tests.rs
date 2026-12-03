@@ -12,7 +12,7 @@
 //! with its read index, so the decoded chunk names the read that served it.
 //!
 //! Regenerate only when a behaviour change is intended:
-//! `POSTRETRO_REGEN_SH_TRACE=1 cargo test -p postretro --bin postretro sh_trace`.
+//! `POSTRETRO_REGEN_SH_TRACE=1 cargo test -p postretro-engine --bin postretro-engine sh_trace`.
 //! See: context/lib/rendering_pipeline.md §"Cluster SH residency".
 
 use std::collections::{BTreeMap, BTreeSet};

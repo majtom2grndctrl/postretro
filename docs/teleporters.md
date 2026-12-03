@@ -327,10 +327,10 @@ SDK bundle's starter mod):
 bin/prl-build <mod-root>/maps/<name>.map \
   --baked-root baked --cache-dir .build-caches/prl-cache \
   -o <mod-root>/maps/<name>.prl
-bin/postretro-tool run maps/<name>.prl
+bin/postretro run maps/<name>.prl
 ```
 
-The compiler takes paths from the project root. `postretro-tool run` takes the
+The compiler takes paths from the project root. `postretro run` takes the
 level path relative to the mod's folder, so it drops the `<mod-root>/` prefix.
 `--cache-dir` keeps the compiler's scratch files out of your `maps/` folder; see
 [Compiling Your Map](level_design.md#compiling-your-map) for both flags.

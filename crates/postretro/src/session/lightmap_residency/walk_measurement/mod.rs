@@ -36,7 +36,7 @@
 // Run from the workspace root (debug is fine; the heavy part is the walk):
 //
 //   POSTRETRO_LIGHTMAP_WALK_PRL=$PWD/content/dev/maps/campaign-test.prl \
-//     cargo test -p postretro --bin postretro lightmap_residency_walks_from_prl \
+//     cargo test -p postretro-engine --bin postretro-engine lightmap_residency_walks_from_prl \
 //     -- --ignored --nocapture
 //
 // Optional: `POSTRETRO_LIGHTMAP_WALK_STEPS` (default 2000),

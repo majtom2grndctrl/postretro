@@ -375,6 +375,106 @@ fn manifest_flags_emit_resolved_typescript_membership() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).expect("create copy destination");
+    for entry in fs::read_dir(from).expect("read copy source") {
+        let entry = entry.expect("read copy entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("stat copy entry").is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).expect("copy file");
+        }
+    }
+}
+
+// A downloaded SDK bundle runs on a machine without the checkout it was built
+// from, so a TypeScript data script's prelude must come from the `sdk/lib/`
+// beside the binary (or `--sdk-root`), never from a path baked at build time.
+// The first run is the one that tells: with nothing beside it, a binary that
+// still reads its build checkout would succeed here.
+#[test]
+fn a_relocated_scripts_build_reads_the_prelude_beside_it() {
+    let bundle = unique_tempdir("manifest-cli-relocated");
+    let bin = bundle.join("bin");
+    fs::create_dir_all(&bin).expect("create bin");
+    let binary = bin.join(
+        std::path::Path::new(env!("CARGO_BIN_EXE_scripts-build"))
+            .file_name()
+            .expect("binary has a file name"),
+    );
+    fs::copy(env!("CARGO_BIN_EXE_scripts-build"), &binary).expect("copy scripts-build");
+
+    let project = unique_tempdir("manifest-cli-relocated-project");
+    let entry = project.join("data.ts");
+    let table = project.join("lights.json");
+    fs::write(
+        &entry,
+        r#"
+        import { defineReaction, getMapEntities } from "postretro";
+        export function setupLevel() {
+          const light = getMapEntities("light", { tag: "arena" })[0];
+          return { reactions: [
+            defineReaction("levelLoad", { sequence: light.pulse({ min: 0.2, max: 1.0, periodMs: 500 }) }),
+          ] };
+        }
+        "#,
+    )
+    .expect("write source");
+    write_light_table(&table);
+    let checkout_sdk_lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk/lib");
+
+    let run = |sdk_root: Option<&std::path::Path>| {
+        let mut command = Command::new(&binary);
+        command
+            .arg("--in")
+            .arg(&entry)
+            .arg("--out")
+            .arg(project.join("data.js"))
+            .arg("--light-table")
+            .arg(&table)
+            .arg("--manifest-out")
+            .arg(project.join("membership.json"));
+        if let Some(sdk_root) = sdk_root {
+            command.arg("--sdk-root").arg(sdk_root);
+        }
+        command.output().expect("run relocated scripts-build")
+    };
+
+    let alone = run(None);
+    assert!(
+        !alone.status.success(),
+        "with no sdk/lib beside it, scripts-build must not find a prelude"
+    );
+    assert!(
+        String::from_utf8_lossy(&alone.stderr).contains("--sdk-root"),
+        "stderr={}",
+        String::from_utf8_lossy(&alone.stderr)
+    );
+
+    let named = run(Some(&checkout_sdk_lib));
+    assert!(
+        named.status.success(),
+        "an explicit --sdk-root is read: {}",
+        String::from_utf8_lossy(&named.stderr)
+    );
+
+    copy_tree(&checkout_sdk_lib, &bundle.join("sdk").join("lib"));
+    let bundled = run(None);
+    assert!(
+        bundled.status.success(),
+        "the bundle's own sdk/lib is read: {}",
+        String::from_utf8_lossy(&bundled.stderr)
+    );
+    let sidecar: LightMembershipManifest =
+        serde_json::from_slice(&fs::read(project.join("membership.json")).expect("read manifest"))
+            .expect("parse manifest");
+    assert_eq!(sidecar.lights[0].start_active, Some(true));
+
+    let _ = fs::remove_dir_all(&bundle);
+    let _ = fs::remove_dir_all(&project);
+}
+
 // A level script that indexes trigger and spawner members evaluates through
 // the CLI when the light-table file carries `mapMembers`, and its light
 // records match the light-only script's exactly.

@@ -109,12 +109,23 @@ impl MaterialsToml {
                 );
                 continue;
             };
+            let normalized = normalize_map_texture_name(key_text);
+            // Map names resolve only as `collection/name`, so a bare key could
+            // reach only an unresolved face and point its warnings at the
+            // wrong cause. Dropped here, it reaches nothing.
+            if !normalized.contains('/') {
+                log::warn!(
+                    "[prl-build] {}:{line}: [\"{key_text}\"] is a bare name, and bare names match \
+                     no texture; ignored. Name it collection/name, as TrenchBroom shows it",
+                    parsed.path.display()
+                );
+                continue;
+            }
             let entry = MaterialEntry {
                 key: key_text.to_owned(),
                 line,
                 emissive: parsed.read_table(text, key_text, table),
             };
-            let normalized = normalize_map_texture_name(key_text);
             if let Some(earlier) = parsed.entries.get(&normalized) {
                 log::warn!(
                     "[prl-build] {}: [\"{}\"] (line {}) and [\"{key_text}\"] (line {line}) name \

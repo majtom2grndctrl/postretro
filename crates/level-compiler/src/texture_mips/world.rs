@@ -21,12 +21,6 @@ pub(crate) struct MaterialBake {
     /// Per-name `_e` facts, in name order, always: the Emissive section
     /// covers fluid-only names too.
     pub glow: Vec<EmissiveGlow>,
-    /// Per-name qualified bundle that resolved, in name order, always
-    /// (`TextureBundlePaths::bundle`): the name `materials.toml` is read by,
-    /// so a bare-stem alias reads its bundle's entry. Only the binary's
-    /// material stage reads it; the helper library's test build never does.
-    #[cfg_attr(test, allow(dead_code))]
-    pub bundles: Vec<Option<String>>,
     /// The bake's per-texture units: a name a stored sidecar served, or
     /// with no source to bake, is cached; a name it baked is fresh.
     pub units: TextureUnits,
@@ -97,7 +91,6 @@ pub(crate) fn bake_materials_into(
         0
     });
     let mut glow = Vec::with_capacity(texture_names.len());
-    let mut bundles = Vec::with_capacity(texture_names.len());
     let mut units = TextureUnits::default();
 
     for name in texture_names {
@@ -108,11 +101,9 @@ pub(crate) fn bake_materials_into(
         // the relative keys (`collection/stem`).
         let normalized = normalize_map_texture_name(name);
 
-        // Preserve a requested qualified base when any of its slots exists.
-        // Only an entirely missing qualified bundle may fall back to the
-        // unique bare-stem aliases.
+        // Each slot resolves under exactly this `collection/stem`; a bare
+        // stem or a missing collection resolves nothing.
         let resolved = resolve_texture_bundle_paths(&name_to_path, &normalized);
-        bundles.push(resolved.bundle);
         let diff_path = resolved.diffuse;
         let spec_path = resolved.specular;
         let norm_path = resolved.normal;
@@ -362,7 +353,6 @@ pub(crate) fn bake_materials_into(
         keys: out,
         stats,
         glow,
-        bundles,
         units,
     })
 }

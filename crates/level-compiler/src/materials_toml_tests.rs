@@ -125,86 +125,94 @@ fn a_top_level_value_that_is_not_a_table_warns_and_is_ignored() {
 fn bad_values_are_fixed_and_each_warns_by_key_name() {
     let capture = LogCapture::start();
     let parsed = parse(
-        "[\"a\"]\nemissive = -2\n\
-         [\"b\"]\nemissive = nan\n\
-         [\"c\"]\nemissive = inf\n\
-         [\"d\"]\nemissive = 1000\n\
-         [\"e\"]\nemissive = 64\n\
-         [\"f\"]\nemissive = -0.0\n",
+        "[\"t/a\"]\nemissive = -2\n\
+         [\"t/b\"]\nemissive = nan\n\
+         [\"t/c\"]\nemissive = inf\n\
+         [\"t/d\"]\nemissive = 1000\n\
+         [\"t/e\"]\nemissive = 64\n\
+         [\"t/f\"]\nemissive = -0.0\n",
     );
-    assert_eq!(emissive(&parsed, "a"), Some(0.0), "negative reads 0");
-    assert_eq!(emissive(&parsed, "b"), None, "non-finite reads the default");
-    assert_eq!(emissive(&parsed, "c"), None, "non-finite reads the default");
+    assert_eq!(emissive(&parsed, "t/a"), Some(0.0), "negative reads 0");
     assert_eq!(
-        emissive(&parsed, "d"),
+        emissive(&parsed, "t/b"),
+        None,
+        "non-finite reads the default"
+    );
+    assert_eq!(
+        emissive(&parsed, "t/c"),
+        None,
+        "non-finite reads the default"
+    );
+    assert_eq!(
+        emissive(&parsed, "t/d"),
         Some(EMISSIVE_VALUE_CEILING),
         "past the ceiling reads the ceiling"
     );
     assert_eq!(
-        emissive(&parsed, "e"),
+        emissive(&parsed, "t/e"),
         Some(64.0),
         "the ceiling itself is valid"
     );
     assert_eq!(
-        emissive(&parsed, "f").map(f32::to_bits),
+        emissive(&parsed, "t/f").map(f32::to_bits),
         Some(0.0f32.to_bits()),
         "-0 stores as 0"
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:2: [\"a\"] emissive -2 is negative; reading 0",
+        "mod/materials.toml:2: [\"t/a\"] emissive -2 is negative; reading 0",
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:4: [\"b\"] emissive NaN is not finite",
+        "mod/materials.toml:4: [\"t/b\"] emissive NaN is not finite",
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:6: [\"c\"] emissive inf is not finite",
+        "mod/materials.toml:6: [\"t/c\"] emissive inf is not finite",
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:8: [\"d\"] emissive 1000 is above the ceiling 64; reading 64",
+        "mod/materials.toml:8: [\"t/d\"] emissive 1000 is above the ceiling 64; reading 64",
     );
-    capture.assert_not_logged(Level::Warn, "[\"e\"]");
-    capture.assert_not_logged(Level::Warn, "[\"f\"]");
+    capture.assert_not_logged(Level::Warn, "[\"t/e\"]");
+    capture.assert_not_logged(Level::Warn, "[\"t/f\"]");
 }
 
 #[test]
 fn out_of_range_numbers_read_by_sign_and_inf_keyword_stays_non_finite() {
     let capture = LogCapture::start();
     let parsed = parse(
-        "[\"a\"]\nemissive = 99999999999999999999\n\
-         [\"b\"]\nemissive = -99999999999999999999\n\
-         [\"c\"]\nemissive = 1e400\n\
-         [\"d\"]\nemissive = -1e400\n\
-         [\"e\"]\nemissive = -inf\n",
+        "[\"t/a\"]\nemissive = 99999999999999999999\n\
+         [\"t/b\"]\nemissive = -99999999999999999999\n\
+         [\"t/c\"]\nemissive = 1e400\n\
+         [\"t/d\"]\nemissive = -1e400\n\
+         [\"t/e\"]\nemissive = -inf\n",
     );
-    assert_eq!(emissive(&parsed, "a"), Some(EMISSIVE_VALUE_CEILING));
-    assert_eq!(emissive(&parsed, "b"), Some(0.0));
-    assert_eq!(emissive(&parsed, "c"), Some(EMISSIVE_VALUE_CEILING));
-    assert_eq!(emissive(&parsed, "d"), Some(0.0));
-    assert_eq!(emissive(&parsed, "e"), None);
+    assert_eq!(emissive(&parsed, "t/a"), Some(EMISSIVE_VALUE_CEILING));
+    assert_eq!(emissive(&parsed, "t/b"), Some(0.0));
+    assert_eq!(emissive(&parsed, "t/c"), Some(EMISSIVE_VALUE_CEILING));
+    assert_eq!(emissive(&parsed, "t/d"), Some(0.0));
+    assert_eq!(emissive(&parsed, "t/e"), None);
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:2: [\"a\"] emissive 99999999999999999999 is above the ceiling 64; \
+        "mod/materials.toml:2: [\"t/a\"] emissive 99999999999999999999 is above the ceiling 64; \
          reading 64",
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:4: [\"b\"] emissive -99999999999999999999 is negative; reading 0",
+        "mod/materials.toml:4: [\"t/b\"] emissive -99999999999999999999 is negative; reading 0",
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:6: [\"c\"] emissive 1e400 is above the ceiling 64; reading 64",
+        "mod/materials.toml:6: [\"t/c\"] emissive 1e400 is above the ceiling 64; reading 64",
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:8: [\"d\"] emissive -1e400 is negative; reading 0",
+        "mod/materials.toml:8: [\"t/d\"] emissive -1e400 is negative; reading 0",
     );
     capture.assert_logged_once(
         Level::Warn,
-        "mod/materials.toml:10: [\"e\"] emissive -inf is not finite",
+        "mod/materials.toml:10: [\"t/e\"] emissive -inf is not finite",
     );
     capture.assert_not_logged(Level::Warn, "NaN");
 }
@@ -257,4 +265,31 @@ fn keys_that_normalize_alike_warn_once_naming_both_lines_and_the_later_wins() {
         Level::Warn,
         "[\"textures/signs/bar\"] (line 1) and [\"signs/bar\"] (line 3) name the same texture",
     );
+}
+
+// A map names a texture `collection/name`; a key with no collection once its
+// `textures/` is stripped matches no face. It warns once, naming file and line,
+// and holds no entry, so no later warning blames the texture.
+#[test]
+fn a_bare_key_warns_naming_file_and_line_and_holds_no_entry() {
+    let capture = LogCapture::start();
+    let parsed = parse(
+        "[\"signs/bar\"]\nemissive = 4\n\
+         [\"bar\"]\nemissive = 2\n\
+         [\"textures/Glow\"]\nemissive = \"bright\"\n",
+    );
+    assert_eq!(emissive(&parsed, "signs/bar"), Some(4.0));
+    assert!(parsed.entry("bar").is_none());
+    assert!(parsed.entry("glow").is_none());
+    capture.assert_logged_once(
+        Level::Warn,
+        "mod/materials.toml:3: [\"bar\"] is a bare name, and bare names match no texture; \
+         ignored. Name it collection/name, as TrenchBroom shows it",
+    );
+    capture.assert_logged_once(
+        Level::Warn,
+        "mod/materials.toml:5: [\"textures/Glow\"] is a bare name",
+    );
+    capture.assert_not_logged(Level::Warn, "must be a number");
+    capture.assert_not_logged(Level::Warn, "signs/bar");
 }

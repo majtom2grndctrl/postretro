@@ -1,4 +1,5 @@
-// Public walk entries outside the frame loop: the id-51 bake and the seeded entry.
+// Public walk entries outside the frame loop: the id-51 bake, the seeded entry and
+// the measurement-only uncapped camera walk.
 // See: context/lib/rendering_pipeline.md §2
 
 use glam::{Mat4, Vec3};
@@ -39,6 +40,49 @@ pub fn portal_traverse<'a>(
         MAX_PORTAL_WALK_STEPS,
         scratch,
     )
+}
+
+/// One uncapped camera walk: its portal tests, accepted portals and reach,
+/// the reach borrowed from the scratch until its next walk.
+#[cfg(any(test, feature = "test-seams"))]
+#[derive(Debug, Clone, Copy)]
+pub struct UncappedTraversal<'a> {
+    /// `RegionWalkStats::considered`: what the step cap bounds.
+    pub considered: u32,
+    pub accepted: u32,
+    /// Cells the walk reached, in reach order, the camera cell first.
+    pub reached: &'a [u32],
+}
+
+/// The camera entry with no step cap and no blocked portals, for measurement
+/// that reads every pose's whole walk, including poses the runtime cap
+/// would cut short. `camera_cell` is taken as given; the caller rules out
+/// solid and exterior cells. A cell past the world's cell list walks nothing.
+/// Never in a normal build.
+#[cfg(any(test, feature = "test-seams"))]
+pub fn portal_traverse_uncapped<'a>(
+    eye: Vec3,
+    view_proj: Mat4,
+    camera_cell: usize,
+    world: &LevelWorld,
+    scratch: &'a mut PortalWalkScratch,
+) -> UncappedTraversal<'a> {
+    let stats = if camera_cell < world.cell_count() {
+        let input = WalkWorld {
+            world,
+            blocked_portals: &[],
+        };
+        let view = WalkView::camera(eye, view_proj);
+        walk_from_camera(input, &view, camera_cell, u32::MAX, scratch)
+    } else {
+        scratch.begin(world.cell_count());
+        RegionWalkStats::default()
+    };
+    UncappedTraversal {
+        considered: stats.considered,
+        accepted: stats.accepted,
+        reached: scratch.reached(),
+    }
 }
 
 pub(crate) fn portal_traverse_capped<'a>(

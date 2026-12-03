@@ -9,7 +9,7 @@ use postretro_level_format::{SectionId, read_container};
 use postretro_visibility::VisibilityPath;
 
 use super::test_fixtures::{Cells, MapText, Untiered, compile, engine, load, quake_triple, walk};
-use super::{RuntimeCells, classify};
+use super::{RuntimeCells, classify, quake_pitch_m};
 use crate::affinity_grid::{light_portal_reach, portal_adjacency};
 use crate::cell_residency_bake::teleport_routes::{TeleportResidencyInput, build_routes};
 use crate::map_data::MapLight;
@@ -124,7 +124,7 @@ fn cell_tree_groups_each_interior_pocket_of_a_tier_leaf_into_one_cell() {
     assert_portals_join_interior_cells(&cells);
 
     let view = &cells.runtime.cells;
-    let tier = &cells.partition.tier;
+    let tier = &cells.tier;
     for (leaf, entry) in cells.full_tree().leaves.iter().enumerate() {
         let cell = view.leaf_cell[leaf];
         if entry.is_solid || cells.full_exterior.contains(&leaf) {
@@ -657,13 +657,25 @@ fn plugged_doorway() -> MapText {
 
 #[test]
 fn no_runtime_portal_leads_into_solid_or_joins_interior_to_exterior() {
-    // Pins R3 and R22.
+    // Pins R3 and R22. R3's case, an occluder-tier region wholly filled, is
+    // the partition's, so it is read on the tier before the collapse, which
+    // folds the solid region into its open neighbour.
+    // The guards read the shipped cells.
     let slot = Cells::of(&filled_slot());
     let slot_leaf = slot.leaf_at([300.0, 238.0, 100.0]);
+    let tree = &slot.partition.result.tree;
+    let (_, full_tree_portal_count) = super::full_exterior_flood(tree);
+    let pre_pass = RuntimeCells::build(
+        tree,
+        &slot.partition.tier,
+        &slot.full_exterior,
+        full_tree_portal_count,
+        slot.partition.pitch_m,
+    );
     let slot_tier_leaf = slot.partition.tier.leaf_tier_leaf[slot_leaf];
     assert!(slot.cell_tree().leaves[slot.cell_at([300.0, 238.0, 100.0])].is_solid);
     assert!(
-        slot.runtime.cells.tier_leaf_cells[slot_tier_leaf].is_empty(),
+        pre_pass.cells.tier_leaf_cells[slot_tier_leaf].is_empty(),
         "the filled region gets no interior cell"
     );
     for map in [filled_slot(), plugged_window(), plugged_doorway()] {
@@ -1047,7 +1059,7 @@ fn oversize_face_in_a_multi_leaf_cell_keeps_every_piece_in_that_cell() {
 /// ordinary nodes. The full tree and its leaves are untouched.
 fn merge_one_tier_subtree(cells: &Cells) -> OccluderTier {
     let tree = cells.full_tree();
-    let tier = &cells.partition.tier;
+    let tier = &cells.tier;
     // Tier leaves under a tier node, depth-first.
     fn tier_leaves_under(
         tree: &crate::partition::BspTree,
@@ -1146,6 +1158,7 @@ fn merge_one_tier_subtree(cells: &Cells) -> OccluderTier {
         node_is_tier,
         leaves,
         leaf_tier_leaf: tier.leaf_tier_leaf.iter().map(|&t| renumber[t]).collect(),
+        regions: tier.regions.clone(),
     }
 }
 
@@ -1285,7 +1298,13 @@ fn cell_and_portal_stage_keys_miss_on_regrouped_cells_or_classification_only() {
 
     // Same BSP leaves, cells grouped differently.
     let coarse = merge_one_tier_subtree(&first);
-    let regrouped = RuntimeCells::build(first.full_tree(), &coarse, &first.full_exterior, 0);
+    let regrouped = RuntimeCells::build(
+        first.full_tree(),
+        &coarse,
+        &first.full_exterior,
+        0,
+        quake_pitch_m(),
+    );
     assert!(regrouped.cells.tree.leaves.len() < first.cell_tree().leaves.len());
     let keys = stage_keys(&first, &regrouped.cells, &regrouped.portals);
     assert_ne!(keys.cell_visibility, unchanged.cell_visibility);

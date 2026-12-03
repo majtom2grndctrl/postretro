@@ -192,6 +192,7 @@ pub(super) fn print_structure(world: &LevelWorld) {
         }
         None => println!("lightmap: none"),
     }
+    print_wide_cells(world, &interior);
     println!(
         "lightmap storage: {}",
         if world.lightmap_stream_manifest().is_some() {
@@ -344,4 +345,54 @@ pub(super) fn print_region(world: &LevelWorld, lo: Vec3, hi: Vec3) {
             &ids[..ids.len().min(12)]
         );
     }
+}
+
+/// The Quake front end's cell-grid pitch, 1024 units, which every measured
+/// map resolves; the PRL does not record the pitch.
+const QUAKE_CELL_PITCH_M: f32 = 1024.0 * 0.0254;
+
+/// Interior cells whose AABB is wider than the cell-grid pitch on a
+/// horizontal axis (x or z), and the lightmap texel area their blocks hold:
+/// lightmaps stream whole cells, so a cell's width bounds its texel bill.
+/// The AABB reads the cell's whole extent, open space and solid sub-leaves
+/// alike, so it can only over-count against the compiler's open-space bound.
+fn print_wide_cells(world: &LevelWorld, interior: &[usize]) {
+    let pitch = QUAKE_CELL_PITCH_M;
+    let wide: std::collections::BTreeSet<u32> = interior
+        .iter()
+        .filter(|&&c| {
+            let e = world.cells[c].bounds_max - world.cells[c].bounds_min;
+            e.x.max(e.z) > pitch + 1.0e-3
+        })
+        .map(|&c| c as u32)
+        .collect();
+    let widest = interior
+        .iter()
+        .map(|&c| {
+            let e = world.cells[c].bounds_max - world.cells[c].bounds_min;
+            e.x.max(e.z)
+        })
+        .fold(0.0f32, f32::max);
+    let (wide_texels, total_texels) = world.lightmap.as_ref().map_or((0, 0), |index| {
+        index.records.iter().fold((0u64, 0u64), |(w, t), r| {
+            let area = u64::from(r.width) * u64::from(r.height);
+            (
+                w + if wide.contains(&r.cell_id) { area } else { 0 },
+                t + area,
+            )
+        })
+    });
+    println!(
+        "interior cells wider than the pitch ({pitch:.4} m, horizontal AABB): {} of {}, widest \
+         {widest:.2} m ({:.2} pitches); their lightmap texel area {wide_texels} of {total_texels} \
+         ({:.2}%)",
+        wide.len(),
+        interior.len(),
+        widest / pitch,
+        if total_texels == 0 {
+            0.0
+        } else {
+            100.0 * wide_texels as f64 / total_texels as f64
+        },
+    );
 }

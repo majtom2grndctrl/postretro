@@ -378,7 +378,7 @@ impl PresentationPool {
             .map(|overlay| &overlay.facts)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn overlay_is_suppressed(&self, kind: OverlayKind, entity: EntityId) -> Option<bool> {
         self.overlays
             .map(kind)

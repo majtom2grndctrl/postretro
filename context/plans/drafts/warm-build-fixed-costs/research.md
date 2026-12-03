@@ -116,6 +116,12 @@ Re-grounded by symbol for the brief. Timings above predate HEAD; the build re-me
 - On `occluder-tier-locality` (868e568e): grid-first lines, section counting, and a collapse pass after the flood that leaves the tree unchanged. Tier splits are not local (its P15). Pre-collapse pockets keep collapse flips from re-cutting faces.
 - Remaining re-cuts: burying neighbours, moved occluder-tier splits, pocket connectivity or seal changes, coplanar-overlap winners, rare corner drift.
 
+### Area-light reach
+- An area light without `_falloff_range` takes reach √(256·L·A) from intensity (`area_light/reach.rs::derived_reach`, set in `area_light/exposure.rs::resolve_area_lights`). Point and spot lights require an authored range, so their reach never follows intensity.
+- Reach windows values (`reach_window`, Karis), not only membership. Records hold only local position and raw visibility; `remap_chart` recomputes every contribution from the current light and drops uncovered texels, and every consumer (fold, shadowmask fill, texel steps, mover gate) reads the remapped layer. Tracing to a tier ⊇ exact reach therefore yields the same remapped set: cold equals warm, atlas bytes unchanged; partition payloads grow.
+- Tier light: partition key, light identity (`light_identities` hashes `falloff_range`), planning, chart cull, chart walk reach test, flood radius, texel diff, reach geometry. Current light: remap, fold, inspection for texel steps and the mover gate.
+- Still missing on any intensity edit, by design: the derived layer prefix memos, the shadowmask estimate memo, SH patch layers (they store radiance) and probe SH.
+
 ## IP reading
 
 Guard: `done/local-edit-warm-builds/index.md` IP guard — a record is a memoised ray cast to a hit triangle; no per-sample array of hit samples, no per-sample light list; directions fixed. `done/surface-radiance-cache`: per-light layers sum before any gather and never reach PRL.
@@ -152,3 +158,4 @@ Orderings the Acceptance rows cite.
 | P18 | Edit then revert | Every new memo keyed on content; revert finds the base entries | Revert equals cold, costs no more than a no-op |
 | P19 | Every Direct SH entry hits after the probe grid grows away from every light, or after two lights reaching one probe swap file order | Section key folds the per-light entry keys in light order and the grid's layout and validity; per-light keys alone survive both edits | Section misses; warm equals cold |
 | P20 | Spot turned away from a layer still within its range, then re-tinted | The turn re-keys the partition, which is traced and stored with no reached texel; the verdict reads that stored entry | The turning build misses the layer; the re-tint hits it; warm equals cold |
+| P21 | Area light without a reach override: intensity edit within its tier, then one crossing it | Partitions, identity and directory key the tier; remap, fold and inspection use the exact current reach | Within: partitions and directory hit, warm equals cold. Crossing: re-partitions, warm equals cold |

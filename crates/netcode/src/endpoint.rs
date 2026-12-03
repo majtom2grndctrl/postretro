@@ -388,9 +388,9 @@ impl ClientTimeSync {
             if !cue.is_valid() {
                 continue;
             }
-            if self.weapon_cues.len() == wire::MAX_WEAPON_CUES {
-                break;
-            }
+            // No intake cap: mid-session no cue is dropped unfired. The client
+            // drains this queue every frame into the held-cue store, which is
+            // the bound and presents its earliest cue rather than drop one.
             self.weapon_cues.push_back(cue);
         }
     }
@@ -1020,7 +1020,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn weapon_cues_receive_queue_is_bounded_and_clears_on_level_and_demotion() {
+    fn weapon_cues_receive_queue_keeps_every_cue_and_clears_on_level_and_demotion() {
         let mut endpoint = NetEndpoint::from_role(
             &NetRole::Connect {
                 addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
@@ -1044,13 +1044,20 @@ mod tests {
                 entity: NetworkId(7),
                 origin: [0.0; 3],
             },
+            tick: 0,
+            projectile: None,
+            damaged_pawns: Vec::new(),
         };
         let NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
             unreachable!();
         };
         time_sync.retain_weapon_cues(vec![cue.clone(); wire::MAX_WEAPON_CUES]);
         time_sync.retain_weapon_cues(vec![cue.clone()]);
-        assert_eq!(time_sync.drain_weapon_cues().count(), wire::MAX_WEAPON_CUES);
+        // No intake cap: the held-cue store is the bound, so none drops here.
+        assert_eq!(
+            time_sync.drain_weapon_cues().count(),
+            wire::MAX_WEAPON_CUES + 1
+        );
         time_sync.retain_weapon_cues(vec![cue.clone()]);
         endpoint.reset_level_scoped_client_state(&mut EntityRegistry::new());
         let NetEndpoint::Client { time_sync, .. } = &mut endpoint else {

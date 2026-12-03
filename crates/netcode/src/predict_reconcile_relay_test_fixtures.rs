@@ -104,7 +104,7 @@ pub(crate) struct RelayHarness {
     weapon_owners: WeaponOwners,
     replicable: ReplicableSet,
     allocator: NetworkIdAllocator,
-    server_replication: ServerReplication,
+    pub(crate) server_replication: ServerReplication,
     server_state: HostStateReplication,
     pending_hit_declarations: PendingHitDeclarations,
     open_shots: OpenAuthorizedShots,
@@ -161,7 +161,30 @@ pub(crate) struct RelayHarness {
     /// Frames run so far.
     pub(crate) frame: u64,
     frame_dt: Duration,
+    /// Sample remote entities through the production render clock
+    /// (`client_sample_interpolation`) after every client receive. Off by
+    /// default: the movement harness family never draws remotes.
+    pub(crate) sample_remotes: bool,
+    /// The render tick each sampling frame presented at, `None` before time
+    /// sync names one. One entry per frame while `sample_remotes` is on.
+    pub(crate) render_ticks: Vec<Option<f64>>,
+    /// Observer cues the client presented, each with its frame, while
+    /// `sample_remotes` is on: held from arrival and released after sampling,
+    /// as the engine's `release_observer_weapon_cues` does.
+    pub(crate) presented_cues: Vec<(u64, postretro_net::wire::WeaponCue)>,
+    /// Frames on which a remote projectile's contact flash fired, once per flash.
+    pub(crate) flash_frames: Vec<u64>,
+    /// Each contact flash's frame and point.
+    pub(crate) flash_points: Vec<(u64, glam::Vec3)>,
+    /// The launch point the engine's emergence pass resolves, run after
+    /// sampling and cue release while `sample_remotes` is on. `None` runs no
+    /// emergence pass, as a build without the offset.
+    pub(crate) launch_point: Option<HarnessLaunchPoint>,
 }
+
+/// A synthetic launch point for the relay client's emergence pass.
+pub(crate) type HarnessLaunchPoint =
+    Box<dyn FnMut(&EntityRegistry, super::LaunchShooter) -> Option<glam::Vec3>>;
 
 impl RelayHarness {
     /// A host whose pawn stands at [`START`] on [`floor_world`], and a client
@@ -265,6 +288,12 @@ impl RelayHarness {
             client_clock_us,
             frame: 0,
             frame_dt: Duration::ZERO,
+            sample_remotes: false,
+            render_ticks: Vec::new(),
+            presented_cues: Vec::new(),
+            flash_frames: Vec::new(),
+            flash_points: Vec::new(),
+            launch_point: None,
         }
     }
 
@@ -304,6 +333,77 @@ impl RelayHarness {
     ) -> (EntityId, super::NetworkId) {
         let entity = self.host_registry.spawn(transform);
         self.replicable.register(entity);
+        let network_id = self.allocator.stamp(entity);
+        (entity, network_id)
+    }
+
+    /// Spawn a host projectile presentation (`projectile:bolt`, shot by pawn 1
+    /// at `start_tick`) and register it for replication, as the host mirrors a
+    /// gameplay projectile. Returns it with its network id.
+    pub(crate) fn spawn_replicated_host_projectile(
+        &mut self,
+        transform: Transform,
+        start_tick: u32,
+    ) -> (EntityId, super::NetworkId) {
+        self.spawn_replicated_host_projectile_shot_by(transform, start_tick, 1)
+    }
+
+    /// Spawn a replicated player pawn the client maps as a remote player:
+    /// movement-bearing, on `spawn_path` (`PlayerSpawn` for the host's own pawn,
+    /// `NetworkSlot` for another client's), owned by no client of this harness.
+    pub(crate) fn spawn_replicated_host_shooter(
+        &mut self,
+        transform: Transform,
+        spawn_path: postretro_entities::provenance::DescriptorSpawnPath,
+    ) -> (EntityId, super::NetworkId) {
+        let entity = self.host_registry.spawn(transform);
+        self.host_registry
+            .set_component(entity, component())
+            .unwrap();
+        let mut provenance = net_slot_provenance();
+        provenance.spawn_path = spawn_path;
+        self.host_registry
+            .set_component(entity, provenance)
+            .unwrap();
+        self.replicable.register(entity);
+        let network_id = self.allocator.stamp(entity);
+        (entity, network_id)
+    }
+
+    /// [`Self::spawn_replicated_host_projectile`], shot by the pawn whose
+    /// network id is `pawn`.
+    pub(crate) fn spawn_replicated_host_projectile_shot_by(
+        &mut self,
+        transform: Transform,
+        start_tick: u32,
+        pawn: u32,
+    ) -> (EntityId, super::NetworkId) {
+        use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+        let entity = self.host_registry.spawn(transform);
+        self.host_registry
+            .set_component(
+                entity,
+                DescriptorProvenance {
+                    canonical_name: "bolt".into(),
+                    owned_components: Default::default(),
+                    map_overrides: Default::default(),
+                    spawn_path: DescriptorSpawnPath::ProjectilePresentation,
+                },
+            )
+            .unwrap();
+        self.replicable.register_projectile_presentation(
+            entity,
+            postretro_net::wire::WireProjectilePresentation {
+                sprite_size: None,
+                model_scale: 1.0,
+                shot_id: Some(postretro_net::wire::WireShotId {
+                    pawn,
+                    start_tick,
+                    lane: 0,
+                    ordinal: 0,
+                }),
+            },
+        );
         let network_id = self.allocator.stamp(entity);
         (entity, network_id)
     }
@@ -691,7 +791,59 @@ impl RelayHarness {
     /// and sends `command` and decays the presentation offset once.
     fn client_frame(&mut self, command: &SimCommand) {
         self.client_poll_and_receive();
+        if self.sample_remotes {
+            self.client_sample_remotes();
+        }
         self.client_fixed_tick(command);
+    }
+
+    /// The engine's `net_sample_remote_interpolation`: present every remote at
+    /// the render tick time sync and the interpolation delay name this frame.
+    fn client_sample_remotes(&mut self) {
+        let NetEndpoint::Client {
+            replication,
+            time_sync,
+            interpolation_delay,
+            ..
+        } = &mut self.endpoint
+        else {
+            unreachable!("the relay endpoint is a client");
+        };
+        let presented = super::client_sample_interpolation(
+            &mut self.client_registry,
+            replication,
+            time_sync,
+            interpolation_delay,
+            self.frame_dt.as_secs_f64(),
+            self.frame as f64 / 60.0,
+        );
+        self.render_ticks.push(presented.render_server_tick);
+        let mut released = Vec::new();
+        replication.release_observer_weapon_cues(
+            &mut self.client_registry,
+            presented.render_server_tick,
+            &mut released,
+        );
+        let frame = self.frame;
+        let flashes = replication.take_projectile_flashes();
+        self.flash_frames
+            .extend(std::iter::repeat_n(frame, flashes.len()));
+        self.flash_points.extend(
+            flashes
+                .iter()
+                .map(|flash| (frame, flash.transform.position)),
+        );
+        self.presented_cues
+            .extend(released.into_iter().map(|cue| (frame, cue)));
+        // The engine's emergence pass, after every avatar writer.
+        if let Some(launch_point) = self.launch_point.as_mut() {
+            super::seed_emergence_offsets(
+                &mut self.endpoint,
+                &mut self.client_registry,
+                0.0,
+                |registry, shooter| launch_point(registry, shooter),
+            );
+        }
     }
 
     /// The part of a client frame every render frame runs, fixed tick due or
@@ -838,6 +990,11 @@ impl RelayHarness {
             time_sync.rtt_micros(),
             life_state_tables,
         );
+        // Cues are held on arrival, after snapshot apply, as the engine's
+        // `net_poll_and_apply` holds them; they release after sampling.
+        if self.sample_remotes {
+            replication.hold_observer_weapon_cues(time_sync.drain_weapon_cues());
+        }
         if let Some(armed) = &outcome.armed_local_pawn {
             self.client_pawn = Some(armed.entity_id);
             if tuning

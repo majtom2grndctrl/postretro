@@ -1277,3 +1277,5 @@ fn held_descriptor_ready_and_pending_hits_recheck_ownership_before_sweep() {
         assert!(r.take_impact_dispatches().is_empty());
     }
 }
+
+mod observer_cue_tests;

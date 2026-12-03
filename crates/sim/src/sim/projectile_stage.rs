@@ -79,6 +79,9 @@ pub struct ProjectileContactEvent {
     /// The first projectile of its shot; contacts sharing it on one tick
     /// are one impact.
     pub activation: EntityId,
+    /// Player pawns this contact or its blast damaged, in dispatch order.
+    /// Empty, and unallocated, when it damaged none.
+    pub damaged_pawns: Vec<EntityId>,
 }
 
 /// One `impact` per shot among a tick's projectile contacts, in the order
@@ -169,17 +172,12 @@ pub fn advance(
             else {
                 return;
             };
-            contacts.push(ProjectileContactEvent {
-                projectile,
-                point: impact.point,
-                normal: impact.normal,
-                target: impact.target,
-                source_sounds: component.source_sounds.clone(),
-                source_weapon: component.source_weapon.clone(),
-                source_action: component.source_action.clone(),
-                source_shot: component.source_shot,
-                activation: component.activation.unwrap_or(projectile),
-            });
+            let mut damaged_pawns = Vec::new();
+            let mut note_damaged = |registry: &EntityRegistry, target: EntityId| {
+                if crate::sim::player_life::is_player_pawn(registry, target) {
+                    damaged_pawns.push(target);
+                }
+            };
             weapon::spawn_impact_effect_at(registry, impact.point, impact.normal);
             if let Some(config) = component.impact_light.as_ref() {
                 weapon::spawn_projectile_impact_light(registry, impact.point, config);
@@ -217,6 +215,7 @@ pub fn advance(
                     component.credit_source.clone(),
                     component.damage_type,
                     on_impact,
+                    &mut note_damaged,
                 );
             } else {
                 let target_is_damage_eligible = impact.target.is_none_or(|target| {
@@ -225,7 +224,7 @@ pub fn advance(
                 if target_is_damage_eligible
                     && let ActivationOutcome::Hit(payload) = &impact.outcome
                 {
-                    apply_authorized_shot_impact_damage(
+                    if apply_authorized_shot_impact_damage(
                         registry,
                         component.owner_weapon,
                         credited_attacker(registry, component),
@@ -233,10 +232,25 @@ pub fn advance(
                         impact,
                         component.credit_source.clone(),
                         payload.amount,
-                    );
+                    ) && let Some(target) = impact.target
+                    {
+                        note_damaged(registry, target);
+                    }
                     on_impact(registry);
                 }
             }
+            contacts.push(ProjectileContactEvent {
+                projectile,
+                point: impact.point,
+                normal: impact.normal,
+                target: impact.target,
+                source_sounds: component.source_sounds.clone(),
+                source_weapon: component.source_weapon.clone(),
+                source_action: component.source_action.clone(),
+                source_shot: component.source_shot,
+                activation: component.activation.unwrap_or(projectile),
+                damaged_pawns,
+            });
         },
     );
     contacts
@@ -1582,6 +1596,7 @@ mod tests {
             source_action: None,
             source_shot: None,
             activation: EntityId::from_raw(activation),
+            damaged_pawns: Vec::new(),
         }
     }
 

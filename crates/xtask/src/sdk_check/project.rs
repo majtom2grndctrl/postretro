@@ -69,6 +69,40 @@ pub(super) fn create(bundle: &Path, project_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// After `bin/postretro types`, every module id the mod's `tsconfig.json`
+/// maps must resolve to a declaration file, as an editor resolves it: relative
+/// to the mod root.
+pub(super) fn check_editor_types(project_root: &Path) -> Result<(), String> {
+    let mod_root = project_root.join("content").join(MOD);
+    let tsconfig = mod_root.join("tsconfig.json");
+    let config: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&tsconfig)
+            .map_err(|error| format!("read {}: {error}", tsconfig.display()))?,
+    )
+    .map_err(|error| format!("parse {}: {error}", tsconfig.display()))?;
+    let paths = config["compilerOptions"]["paths"]
+        .as_object()
+        .filter(|paths| !paths.is_empty())
+        .ok_or_else(|| format!("{} maps no module ids", tsconfig.display()))?;
+    for (id, targets) in paths {
+        for target in targets.as_array().into_iter().flatten() {
+            let target = target
+                .as_str()
+                .ok_or_else(|| format!("{}: `{id}` maps a non-string", tsconfig.display()))?;
+            let declarations = mod_root.join(target);
+            if !declarations.is_file() {
+                return Err(format!(
+                    "docs/external-projects.md §Editor setup: after `postretro types`, \
+                     `{id}` in {} names {}, which does not exist",
+                    tsconfig.display(),
+                    declarations.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Add a one-level `maps` catalog to the starter's `defineMod({ ... })`.
 ///
 /// The catalog `path` is a `maps/<name>.prl` literal because the shipped level
@@ -103,6 +137,30 @@ mod tests {
     fn read(relative: &str) -> String {
         let root = workspace_root().expect("workspace root");
         fs::read_to_string(root.join(relative)).expect(relative)
+    }
+
+    /// The real template resolves once the tool's copy is in place, and not
+    /// before.
+    #[test]
+    fn editor_types_resolve_only_once_the_project_copy_exists() {
+        let project = std::env::temp_dir().join(format!(
+            "postretro-sdk-check-editor-types-{}",
+            std::process::id()
+        ));
+        let mod_root = project.join("content").join(MOD);
+        fs::create_dir_all(&mod_root).unwrap();
+        fs::write(
+            mod_root.join("tsconfig.json"),
+            read("sdk/templates/tsconfig.json"),
+        )
+        .unwrap();
+        assert!(check_editor_types(&project).is_err());
+
+        let types = project.join(".postretro/types");
+        fs::create_dir_all(&types).unwrap();
+        fs::write(types.join("postretro.d.ts"), "// declarations").unwrap();
+        assert_eq!(check_editor_types(&project), Ok(()));
+        let _ = fs::remove_dir_all(&project);
     }
 
     /// Drift guard against the real template: the catalog lands inside

@@ -170,13 +170,23 @@ fn regenerate_script_types(
         .arg(workspace_root.join("sdk").join("types"));
 
     run_checked(&mut generate, "regenerate SDK script types")?;
-    refresh_project_script_types(workspace_root)
+    // Only an editor reads the copy, so a failure warns and the engine still
+    // launches, as under `postretro run`.
+    if let Err(error) = refresh_project_script_types(workspace_root) {
+        eprintln!(
+            "xtask: warning: {} not refreshed, so editor completions may be stale: {error}",
+            PROJECT_TYPES_DIR
+        );
+    }
+    Ok(())
 }
 
 /// The checkout's project copy of the declarations, as `postretro run` keeps
 /// one for every project (`crates/tool/src/script_types.rs`, whose `TYPES_DIR`
-/// a test pins this to).
+/// and `DECLARATIONS` a test pins these to). Git ignores it through the
+/// repository's root `.gitignore`.
 const PROJECT_TYPES_DIR: &str = ".postretro/types";
+const PROJECT_DECLARATIONS: [&str; 2] = ["postretro.d.ts", "postretro.d.luau"];
 
 /// Copy `sdk/types/postretro.d.{ts,luau}` into [`PROJECT_TYPES_DIR`], leaving
 /// a file whose contents already match untouched.
@@ -184,7 +194,7 @@ fn refresh_project_script_types(workspace_root: &Path) -> Result<(), String> {
     let destination = workspace_root.join(PROJECT_TYPES_DIR);
     std::fs::create_dir_all(&destination)
         .map_err(|error| format!("create {}: {error}", destination.display()))?;
-    for name in ["postretro.d.ts", "postretro.d.luau"] {
+    for name in PROJECT_DECLARATIONS {
         let from = workspace_root.join("sdk").join("types").join(name);
         let to = destination.join(name);
         let contents =

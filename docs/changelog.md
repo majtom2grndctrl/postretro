@@ -54,9 +54,10 @@ TrenchBroom's games folder is
    folder as one it built and refuses to replace it.
 8. **Copy `sdk/templates/tsconfig.json` over each mod root's `tsconfig.json`**,
    or change its three `paths` entries to
-   `../../.postretro/types/postretro.d.ts`, then run `postretro run` once and
-   restart your editor's TypeScript server. The old entries pointed into the
-   install, and in your own repository you had edited them by hand.
+   `../../.postretro/types/postretro.d.ts`. Then run `bin/postretro types`
+   from your project and restart your editor's TypeScript server. The old
+   entries pointed into the install, and in your own repository you had edited
+   them by hand. A CI job that runs `tsc` runs `bin/postretro types` first.
 
 ### Added
 
@@ -78,9 +79,10 @@ TrenchBroom's games folder is
   The SDK bundle keeps every binary in `bin/`, and a player payload's engine
   is `postretro-engine[.exe]`. See steps 6 and 7 under Upgrading.
 - `postretro run` copies the install's script type declarations into your
-  project's `.postretro/types/` on every launch, and the `tsconfig.json`
+  project's `.postretro/types/` before every launch, and the `tsconfig.json`
   template points there. The same template works in the bundle and in your own
-  repository, with no paths to edit. See step 8 under Upgrading.
+  repository, with no paths to edit. `postretro types` fills the folder without
+  launching, for CI. See step 8 under Upgrading.
 - `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
   it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider

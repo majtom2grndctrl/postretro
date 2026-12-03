@@ -23,7 +23,7 @@ path = "src/main.rs"
 # Narrow swc dep set: parser + TS strip transform + codegen + common + base
 # (for `resolver`) + bundler (to inline relative imports into a single script
 # QuickJS can evaluate in script mode). Nothing else. This sidecar exists so
-# the main `postretro` crate never pulls in any `swc_*` crate — keep the
+# the `postretro-engine` crate never pulls in any `swc_*` crate — keep the
 # surface area here tight so engine build times and final binary size stay
 # bounded.
 #

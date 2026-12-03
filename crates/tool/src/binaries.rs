@@ -94,10 +94,12 @@ impl Helper {
         Self::Tool,
     ];
 
-    /// Paths tried in order, relative to the directory holding the tool.
+    /// Stems tried in order beside the tool, wherever it sits. The release
+    /// engine's plain-stem fallback is added by [`candidate_paths`] only
+    /// outside a bundle.
     fn candidates(self) -> &'static [&'static str] {
         match self {
-            Self::ReleaseEngine => &[RELEASE_ENGINE_STEM, ENGINE_STEM],
+            Self::ReleaseEngine => &[RELEASE_ENGINE_STEM],
             // A bundle's authoring engine sits in `bin/` beside the tool, as a
             // workspace build does.
             //
@@ -121,8 +123,11 @@ impl Helper {
     /// How this helper is produced, for the error a missing one raises.
     fn build_hint(self) -> &'static str {
         match self {
-            Self::ReleaseEngine | Self::AuthoringEngine => {
+            Self::ReleaseEngine => {
                 "cargo build --release -p postretro-engine --bin postretro-engine"
+            }
+            Self::AuthoringEngine => {
+                "cargo build -p postretro-engine --bin postretro-engine --features dev-tools"
             }
             Self::PrlBuild => "cargo build --release -p postretro-level-compiler --bin prl-build",
             Self::ScriptsBuild => {
@@ -255,11 +260,7 @@ impl Overrides {
         }
 
         let directory = tool_directory()?;
-        let candidates: Vec<PathBuf> = helper
-            .candidates()
-            .iter()
-            .map(|candidate| resolve_candidate(&directory, candidate))
-            .collect();
+        let candidates = candidate_paths(helper, &directory);
         candidates
             .iter()
             .find(|candidate| candidate.is_file())
@@ -268,14 +269,22 @@ impl Overrides {
     }
 }
 
-fn resolve_candidate(directory: &Path, candidate: &str) -> PathBuf {
-    match candidate.strip_prefix("../") {
-        Some(stem) => directory
-            .parent()
-            .unwrap_or(directory)
-            .join(binary_name(stem)),
-        None => directory.join(binary_name(candidate)),
-    }
+/// The paths searched for `helper` beside a tool in `directory`.
+///
+/// Outside a bundle, a release engine may also go by the plain engine stem:
+/// `target/release/postretro-engine` is a release build. In a bundle's `bin/`
+/// that name is the debug dev-tools authoring engine, which a player payload
+/// must never carry, so there a missing `postretro-engine-release` is an error.
+fn candidate_paths(helper: Helper, directory: &Path) -> Vec<PathBuf> {
+    let in_bundle = directory.file_name() == Some(std::ffi::OsStr::new(crate::sdk_dist::BIN_DIR));
+    let fallback = (helper == Helper::ReleaseEngine && !in_bundle).then_some(ENGINE_STEM);
+    helper
+        .candidates()
+        .iter()
+        .copied()
+        .chain(fallback)
+        .map(|stem| directory.join(binary_name(stem)))
+        .collect()
 }
 
 fn missing_helper_error(helper: Helper, candidates: &[PathBuf]) -> String {
@@ -326,8 +335,10 @@ pub(crate) const HELPER_USAGE: &str = "  [--engine <path>] [--release-engine <pa
 mod tests {
     use super::*;
 
-    /// The hint a missing helper prints must build a binary the search then
-    /// finds, or the user follows it into a cargo error.
+    /// The hint a missing helper prints must at least name a binary the search
+    /// looks for, or the user follows it into a cargo error. Whether the build
+    /// lands in the tool's own directory depends on the profile, so this pins
+    /// the name only.
     #[test]
     fn every_build_hint_builds_a_binary_the_search_looks_for() {
         for helper in Helper::ALL {
@@ -338,7 +349,9 @@ mod tests {
                 .nth(1)
                 .unwrap_or_else(|| panic!("{hint} names a --bin"));
             assert!(
-                helper.candidates().contains(&bin),
+                candidate_paths(helper, Path::new("/target/release"))
+                    .iter()
+                    .any(|path| path.file_stem() == Some(std::ffi::OsStr::new(bin))),
                 "{helper:?} hint builds `{bin}`, which the search never looks for"
             );
         }
@@ -471,11 +484,7 @@ mod tests {
     #[test]
     fn the_authoring_engine_is_found_beside_the_tool() {
         let bin = Path::new("/bundle/bin");
-        let candidates: Vec<PathBuf> = Helper::AuthoringEngine
-            .candidates()
-            .iter()
-            .map(|candidate| resolve_candidate(bin, candidate))
-            .collect();
+        let candidates = candidate_paths(Helper::AuthoringEngine, bin);
 
         assert_eq!(
             candidates,
@@ -483,7 +492,7 @@ mod tests {
         );
     }
 
-    /// The mirror of `release_engine_prefers_the_bundled_release_name`, and the
+    /// The mirror of `a_bundle_never_falls_back_to_its_authoring_engine_for_a_release_engine`, and the
     /// direction that used to be unguarded. An authoring engine is a debug
     /// `--features dev-tools` build; the release binary links no TypeScript
     /// compiler, so a bundle assembled from it would promise a hot-reload loop
@@ -498,15 +507,24 @@ mod tests {
         );
     }
 
-    /// A payload must carry an optimized engine. The release search order puts
-    /// `postretro-engine-release` — the name an SDK bundle ships it under — first, so a
-    /// bundle's debug authoring engine never becomes a player payload's engine
-    /// while a release build sits beside it.
+    /// A payload must carry an optimized engine. In a bundle's `bin/` the plain
+    /// engine stem is the debug authoring engine, so the release search there
+    /// takes `postretro-engine-release` or nothing. A checkout's
+    /// `target/release/postretro-engine` is a release build and stays a fallback.
     #[test]
-    fn release_engine_prefers_the_bundled_release_name() {
+    fn a_bundle_never_falls_back_to_its_authoring_engine_for_a_release_engine() {
+        let bundle_bin = Path::new("/sdk").join(crate::sdk_dist::BIN_DIR);
         assert_eq!(
-            Helper::ReleaseEngine.candidates(),
-            &["postretro-engine-release", "postretro-engine"]
+            candidate_paths(Helper::ReleaseEngine, &bundle_bin),
+            vec![bundle_bin.join(binary_name(RELEASE_ENGINE_STEM))],
+        );
+        let checkout = Path::new("/checkout/target/release");
+        assert_eq!(
+            candidate_paths(Helper::ReleaseEngine, checkout),
+            vec![
+                checkout.join(binary_name(RELEASE_ENGINE_STEM)),
+                checkout.join(binary_name(ENGINE_STEM)),
+            ],
         );
     }
 

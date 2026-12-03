@@ -13,7 +13,7 @@ The brief is `context/plans/done/sh-compose-row-cost-spike/index.md`, and the fi
 **Build.** Every batch runs from one release binary of the probes branch (`sh-compose-row-cost-spike-probes`), built with:
 
 ```
-CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine -p postretro-script-compiler --features postretro/capture
+CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine -p postretro-script-compiler --features postretro-engine/capture
 ```
 
 - Each build is copied to `scratchpad/bin/probe-<commit>/`, beside its `scripts-build`.

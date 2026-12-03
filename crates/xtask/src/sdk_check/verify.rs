@@ -10,6 +10,9 @@ use crate::dist::binary_name;
 
 /// The completion marker a payload carries while a run is still working in it.
 pub(super) const MARKER_NAME: &str = ".dist-incomplete";
+/// The engine a player payload carries at its root; the tool's `ENGINE_STEM`,
+/// pinned by a test in the parent module.
+pub(super) const ENGINE_STEM: &str = "postretro-engine";
 
 /// What the project that produced the payload declared.
 pub(super) struct ExpectedPayload<'a> {
@@ -45,7 +48,7 @@ pub(super) fn verify_payload(
     }
 
     require_executable(
-        &payload_root.join(binary_name("postretro-engine")),
+        &payload_root.join(binary_name(ENGINE_STEM)),
         "engine binary",
         &mut problems,
     );

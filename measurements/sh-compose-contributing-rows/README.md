@@ -14,7 +14,7 @@ The brief is `context/plans/done/sh-compose-contributing-rows/index.md`. These r
 - The binary was built from a release build of branch `sh-compose-contributing-rows-probes` at `6f326ef9b`, with SHA-256 `a40cf45a41507221…`. Build command:
 
   ```
-  CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine -p postretro-script-compiler --features postretro/capture
+  CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine -p postretro-script-compiler --features postretro-engine/capture
   ```
 - That branch is feature-branch commit `00da7fe6d` plus `probes.patch`. The patch holds the spike's seven probe commits, with the `frame.rs` conflict resolved onto the new commit seam. It also adds one commit:
   - a Pass A (`static-direct`) `RowCountWindow`, counted against id-41;

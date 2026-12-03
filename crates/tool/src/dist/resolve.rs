@@ -242,8 +242,11 @@ impl fmt::Display for GuardRefusal {
             ),
             Self::NoProvenance(path) => write!(
                 formatter,
-                "payload root {} has no dist provenance marker or engine binary",
-                path.display()
+                "payload root {} has no dist provenance marker or engine binary \
+                 (.dist-incomplete, {engine} or bin/{engine}); a folder an older \
+                 release built carries the old engine name, so delete it by hand",
+                path.display(),
+                engine = crate::binaries::binary_name(crate::binaries::ENGINE_STEM)
             ),
         }
     }

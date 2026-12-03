@@ -106,7 +106,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] Every group with no linked ancestor prints `group#<id>`; a group inside a linked instance prints its name path from the outermost instance, and each selects that group alone. A group whose name holds `:` prints `group[…]`.
 - [ ] `group#<id>/class:light` on an unlinked group lists only that group's lights. `link:<id>` lists the members of every instance of the link.
 - [ ] A 45° slope on a wedge prints its outward normal as `(0.7071,0,0.7071)`, and typed `:(0.70711,0,0.70711)` selects it.
-- [ ] Pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40, R-41 and R-43 hold.
+- [ ] Pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40, R-41, R-43, R-45 and R-46 hold.
 
 **Selectors**
 - [ ] Ambiguous `show` and `get` exit 1 with the candidates; the same selection with `--all` succeeds.
@@ -116,7 +116,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] Faces appear only under a face descriptor or `kind:face`.
 - [ ] `find class:ligth` exits 0 with an empty result and suggests `light`. Unknown texture, region, label and name terms suggest close matches.
 - [ ] `key:_color` lists the entities holding `_color`; `key:'_color=255 *'` lists those whose value matches the glob.
-- [ ] `group:<glob>` lists the members of matching groups, nested ones included, and not the groups. Inside a scope it lists only matching groups within it, while a bare step selects the group. `layer:'Default Layer'` lists objects in no custom layer.
+- [ ] `group:<glob>` lists the members of matching groups, nested ones included, and not the groups. Inside a scope it lists only the members of matching groups within the scope, while a bare step selects the group. `layer:'Default Layer'` lists objects in no custom layer.
 - [ ] Pins R-27 and R-34 hold.
 
 **Regions**
@@ -170,7 +170,7 @@ Each row citing pins passes when every cited pin in `research.md` holds as writt
 - [ ] A walk skips an `autosave/` folder holding an unreadable map. `find` over a directory with no map gives an empty result and exits 0; `show` over it exits 1.
 - [ ] Run in a project, no verb changes a map's bytes or modification time, or creates or changes any other file under the project root, the map's directory or the working directory, except `render`'s `-o` path.
 - [ ] `--agent-guide` prints the `docs/` file byte for byte. Each command in it, run against a fixture map holding the objects it names, exits with the status the guide states.
-- [ ] The agent guide states that `~N` follows file order and does not survive a save, that a reshaped brush usually reads as removed plus added, which way a section looks, and what a cut on a face plane draws. No command in it invokes `cargo` or names a `content/dev` path.
+- [ ] The agent guide states that `~N` follows file order and does not survive a save, that a reshaped brush usually reads as removed plus added, that a group given a reused id pairs with the group that held it when both share a name, which way a section looks, and what a cut on a face plane draws. No command in it invokes `cargo` or names a `content/dev` path.
 - [ ] Pins R-5 and R-6 hold.
 
 **Measure and report**

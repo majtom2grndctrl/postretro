@@ -1494,14 +1494,14 @@ fn checkout_root() -> Option<PathBuf> {
     checkout_around(&std::env::current_exe().ok()?)
 }
 
-/// [`checkout_root`] for `executable`: the parent of the `target/` directory
-/// within three levels of it (`target/<profile>/`, `target/<profile>/deps/`,
-/// `target/<triple>/<profile>/`), when that parent holds a `Cargo.toml`.
+/// [`checkout_root`] for `executable`: the parent of the nearest `target/`
+/// directory above it, when that parent holds a `Cargo.toml`. The depth
+/// varies: `target/<profile>/` for a built binary, deeper for a test binary
+/// under cargo's build directory (`target/<profile>/build/<pkg>/<hash>/out/`).
 fn checkout_around(executable: &Path) -> Option<PathBuf> {
     let target = executable
         .ancestors()
         .skip(1)
-        .take(3)
         .find(|ancestor| ancestor.file_name() == Some(std::ffi::OsStr::new("target")))?;
     let root = target.parent()?;
     root.join("Cargo.toml")
@@ -2014,6 +2014,7 @@ mod tests {
         for executable in [
             "target/debug/prl-build",
             "target/debug/deps/prl_build-0123",
+            "target/debug/build/postretro-level-compiler/0123/out/prl_build-0123",
             "target/x86_64-pc-windows-msvc/release/prl-build.exe",
         ] {
             assert_eq!(

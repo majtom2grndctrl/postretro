@@ -1605,7 +1605,7 @@ fn find_scripts_build() -> Option<PathBuf> {
     } else if needs_build {
         log::info!("[prl-build] scripts-build is missing or stale. Rebuilding via cargo...");
         let mut cmd = std::process::Command::new("cargo");
-        // Run from the checkout, not the caller's directory (`postretro-tool`
+        // Run from the checkout, not the caller's directory (`postretro`
         // uses the project root): Cargo finds `.cargo/config.toml`, and rustup
         // `rust-toolchain.toml`, from the working directory, not the manifest.
         cmd.current_dir(&workspace)

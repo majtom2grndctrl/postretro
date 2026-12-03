@@ -276,7 +276,7 @@ fn assert_streamed_capture_matches_all_resident(map_name: &str, poses: &[Pose]) 
 }
 
 #[test]
-#[ignore = "requires a GPU adapter and the baked campaign-test PRL; run with `cargo test -p postretro --features capture --test capture_lightmap_streaming -- --ignored`"]
+#[ignore = "requires a GPU adapter and the baked campaign-test PRL; run with `cargo test -p postretro-engine --features capture --test capture_lightmap_streaming -- --ignored`"]
 fn streamed_lightmap_capture_matches_all_resident_on_campaign_test() {
     // The spawn eye (yaw 270 is lit), and the reverse view.
     let spawn = Pose {
@@ -299,7 +299,7 @@ fn streamed_lightmap_capture_matches_all_resident_on_campaign_test() {
 }
 
 #[test]
-#[ignore = "requires a GPU adapter and the baked stress-warren-hallway-inspection PRL; run with `cargo test -p postretro --features capture --test capture_lightmap_streaming -- --ignored`"]
+#[ignore = "requires a GPU adapter and the baked stress-warren-hallway-inspection PRL; run with `cargo test -p postretro-engine --features capture --test capture_lightmap_streaming -- --ignored`"]
 fn streamed_lightmap_capture_matches_all_resident_on_hallway_inspection() {
     let spawn = Pose {
         position: [42.27, 3.2, 63.40],
@@ -334,7 +334,7 @@ fn streamed_lightmap_capture_matches_all_resident_on_hallway_inspection() {
 /// - on the chosen region, SH indirect is still present: masking it off too
 ///   changes pixels there.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_lightmap_streaming -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_lightmap_streaming -- --ignored`"]
 fn forced_missing_lightmap_block_drops_exactly_its_static_direct_and_specular() {
     let workspace = workspace_root();
     // Beside its source, so capture resolves the receiver's specular

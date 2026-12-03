@@ -5,7 +5,7 @@ Collected 2026-10-04.
 **Builds.**
 - Before = `94cea2ea7` (main with the GPU shadow cone cull).
 - After = `6c7f0a1aa` (CPU shadow world reach).
-- Both are plain release builds with symbols kept and no `dev-tools`: `CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro -p postretro-script-compiler`.
+- Both are plain release builds with symbols kept and no `dev-tools`: `CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine -p postretro-script-compiler`.
 - The capture builds add `--features capture`.
 
 ## Pins

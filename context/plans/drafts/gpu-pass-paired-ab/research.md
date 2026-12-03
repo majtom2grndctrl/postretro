@@ -64,7 +64,7 @@ Rival: compose-only, matching the spike exactly. It is cheaper today, and the ne
 - diagnostic surfaces sit behind cargo features. `observability`, `observe-live` and `capture` add no dependencies, `dev-tools` carries egui, and `tracy` is its own feature;
 - release and dist builds enable none of them.
 
-`build_pipeline.md` §Distribution packaging, stage 1: release binaries "with no non-default features, so a payload carries no dev-tools, observability, or capture surface". xtask `build_release` passes no `--features`. The SDK bundle's authoring engine is debug with `dev-tools` only, and its `postretro-release` follows stage 1.
+`build_pipeline.md` §Distribution packaging, stage 1: release binaries "with no non-default features, so a payload carries no dev-tools, observability, or capture surface". xtask `build_release` passes no `--features`. The SDK bundle's authoring engine is debug with `dev-tools` only, and its `postretro-engine-release` follows stage 1.
 
 Paired A/B substitutes shader source from disk. That makes it a diagnostic surface, not passive instrumentation, so it sits behind a feature like `capture`. It stays dependency-free, and `postretro` forwards it to the renderer.
 
@@ -103,7 +103,7 @@ Dropped: the once-per-frame render-pass list and its fallback. A per-frame figur
 **Location: `tools/`, Python stdlib.** Precedent is `gen_stress_map.py` with `tools/tests/test_gen_stress_map.py`. `tools/` ships in SDK bundles (`build_pipeline.md` §SDK bundle). No runner wires `tools/tests` into preflight today; the preflight skill gains the reducer's unittest.
 
 Rejected locations:
-- a `postretro-tool` subcommand: needs an XML dependency in otherwise content tooling;
+- a `postretro` subcommand: needs an XML dependency in otherwise content tooling;
 - `xtask`: can't ship (`build_pipeline.md` §Why the tool is not xtask);
 - per-study `measurements/` copies: that copying is how the heuristic spread.
 

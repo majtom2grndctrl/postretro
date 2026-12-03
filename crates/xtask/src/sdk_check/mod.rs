@@ -4,7 +4,7 @@
 //! two things an SDK bundle's recipient lacks. This command builds the bundle
 //! exactly as `sdk-dist` does, copies it to a temp directory with no repository
 //! above it, makes an external game project there by following the bundle's own
-//! docs, and runs the bundle's `bin/postretro-tool dist` in it. A pass proves a
+//! docs, and runs the bundle's `bin/postretro dist` in it. A pass proves a
 //! game developer holding only a bundle can ship a level.
 //!
 //! It runs no engine. The bundle's engines carry no headless or capture mode,
@@ -81,8 +81,8 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
          and camera-route playback waits behind a fresh app name's first-launch panel"
     );
 
-    println!("sdk-check 5/6: bin/postretro-tool dist in the project");
-    let tool = installed.join("bin").join(binary_name("postretro-tool"));
+    println!("sdk-check 5/6: bin/postretro dist in the project");
+    let tool = installed.join("bin").join(binary_name("postretro"));
     let mut command = Command::new(&tool);
     command.current_dir(&project_root).arg("dist");
     // A recipient's shell has no cargo in it. Nothing the tool reads should
@@ -92,7 +92,7 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
             command.env_remove(key);
         }
     }
-    run_checked(&mut command, "sdk-check: bundle postretro-tool dist")?;
+    run_checked(&mut command, "sdk-check: bundle postretro dist")?;
 
     println!("sdk-check 6/6: verify the payload");
     let payload = project_root.join("dist").join(project::PACKAGE);

@@ -1,6 +1,6 @@
 # Building a shareable distribution
 
-`postretro-tool dist` makes a self-contained Postretro folder: the release
+`postretro dist` makes a self-contained Postretro folder: the release
 engine, a launcher, your game's content, baked levels, and baked material
 sidecars. You can hand that folder to someone who has no repository, no Rust
 toolchain, and no build tools at all.
@@ -12,7 +12,7 @@ project by looking for a `postretro.toml` marker file, the way `cargo` finds
 
 ## Where the tool is
 
-In an SDK bundle, the tool is `bin/postretro-tool` (`bin\postretro-tool.exe` on
+In an SDK bundle, the tool is `bin/postretro` (`bin\postretro.exe` on
 Windows). Every command below is written from a bundle root, so the paths match
 what you actually have.
 
@@ -22,8 +22,8 @@ separately, and it is worth knowing which is which:
 - **Which project am I building?** Answered by walking up from the directory you
   ran the command in, looking for `postretro.toml`.
 - **Where are the engine and the compilers?** Answered by looking beside the
-  tool's own executable — so a bundle's `bin/postretro-tool` always finds the
-  bundle's own `bin/prl-build` and `bin/postretro-release`, whatever directory
+  tool's own executable — so a bundle's `bin/postretro` always finds the
+  bundle's own `bin/prl-build` and `bin/postretro-engine-release`, whatever directory
   you ran it from.
 
 That split is what lets one installed bundle build a game whose sources live
@@ -82,7 +82,7 @@ game built from it.
 From the project root — in a bundle, the bundle root:
 
 ```bash
-bin/postretro-tool dist
+bin/postretro dist
 ```
 
 The payload lands at `dist/<name>/`. With the manifest above, that is
@@ -91,10 +91,10 @@ The payload lands at `dist/<name>/`. With the manifest above, that is
 Four optional flags:
 
 ```bash
-bin/postretro-tool dist --project path/to/game
-bin/postretro-tool dist --manifest path/to/postretro.toml
-bin/postretro-tool dist --out dist/nightly
-bin/postretro-tool dist --install-root path/to/engine-install
+bin/postretro dist --project path/to/game
+bin/postretro dist --manifest path/to/postretro.toml
+bin/postretro dist --out dist/nightly
+bin/postretro dist --install-root path/to/engine-install
 ```
 
 `--project` names the project directory instead of searching for one, and
@@ -128,7 +128,7 @@ set.
 
 ```
 dist/<name>/
-  postretro[.exe]          the release engine
+  postretro-engine[.exe]   the release engine
   <name>.{bat,sh}          launcher: pins the working directory, mounts the game,
                            names its player-data directory
   core/                    engine-owned assets: UI descriptors, splash, licences
@@ -257,7 +257,7 @@ Windows delivering the redraw that starts boot.
 Each game keeps its players' settings (`settings.toml`, which also holds the
 player's `player_id`) and saved games (one folder per mod) in its own per-user
 directory, named by the manifest's `name`. The launcher passes that name
-to the engine; `bin/postretro-tool run` passes it too, so an authoring run reads
+to the engine; `bin/postretro run` passes it too, so an authoring run reads
 and writes exactly what your players' first launch will. Each platform spells
 the directory its own way:
 

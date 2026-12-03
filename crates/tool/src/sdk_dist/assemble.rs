@@ -13,15 +13,14 @@ use crate::project::MARKER_FILE;
 
 use super::copy::{BundleFilter, copy_bundle_tree, is_tagged_cache_dir};
 use super::readme::{render_bundle_manifest, render_readme};
-use super::{
-    BIN_DIR, RELEASE_ENGINE_STEM, SDK_BUNDLE_NAME, STARTER_MOD, STARTER_TEMPLATE, TSCONFIG_TEMPLATE,
-};
+use super::{BIN_DIR, SDK_BUNDLE_NAME, STARTER_MOD, STARTER_TEMPLATE, TSCONFIG_TEMPLATE};
+use crate::binaries::{ENGINE_STEM, RELEASE_ENGINE_STEM, TOOL_STEM};
 
 /// The binaries a bundle ships. Each is built elsewhere and named by a flag.
 pub(super) struct BundleBinaries {
     /// Debug, `--features dev-tools`: the engine every authoring run launches.
     pub(super) authoring_engine: PathBuf,
-    /// Optimized, default features: the engine `bin/postretro-tool dist` copies
+    /// Optimized, default features: the engine `bin/postretro dist` copies
     /// into every player payload built with this bundle.
     pub(super) release_engine: PathBuf,
     pub(super) prl_build: PathBuf,
@@ -129,25 +128,11 @@ pub(super) fn assemble_bundle(
     Ok(())
 }
 
-/// Copy the bundle's binaries: the authoring engine at the root where a launch
-/// finds it, everything else under `bin/` where the tool's own sibling search
-/// looks.
+/// Copy the bundle's binaries into `bin/`, where the tool's own sibling search
+/// looks. The debug engine's TS auto-compile and hot reload find
+/// `scripts-build` beside the engine's own executable
+/// (`crates/scripting-core/src/watcher.rs`), which `bin/` also satisfies.
 fn install_binaries(bundle_root: &Path, binaries: &BundleBinaries) -> Result<(), String> {
-    copy_binary(
-        &binaries.authoring_engine,
-        &bundle_root.join(binary_name("postretro")),
-    )?;
-    // The debug engine's TS auto-compile and hot reload shell out to
-    // `scripts-build`, which it looks for beside its own executable or on PATH
-    // (`crates/scripting-core/src/watcher.rs`) — not under `bin/`. The README's
-    // authoring steps promise that loop, so the compiler ships at the root too. `bin/`
-    // keeps its copy: that is the path the docs give for a manual compile, and
-    // the one the tool's own sibling search finds.
-    copy_binary(
-        &binaries.scripts_build,
-        &bundle_root.join(binary_name("scripts-build")),
-    )?;
-
     let bin_dir = bundle_root.join(BIN_DIR);
     fs::create_dir_all(&bin_dir).map_err(|error| {
         format!(
@@ -156,11 +141,12 @@ fn install_binaries(bundle_root: &Path, binaries: &BundleBinaries) -> Result<(),
         )
     })?;
     for (source, stem) in [
+        (&binaries.authoring_engine, ENGINE_STEM),
         (&binaries.release_engine, RELEASE_ENGINE_STEM),
         (&binaries.prl_build, "prl-build"),
         (&binaries.scripts_build, "scripts-build"),
         (&binaries.mint_identity, "mint-identity"),
-        (&binaries.tool, "postretro-tool"),
+        (&binaries.tool, TOOL_STEM),
     ] {
         copy_binary(source, &bin_dir.join(binary_name(stem)))?;
     }
@@ -194,15 +180,13 @@ pub(super) fn sweep_sdk_bundle(bundle_root: &Path) -> Result<(), String> {
     let bin_dir = bundle_root.join(BIN_DIR);
 
     let required_files = [
-        bundle_root.join(binary_name("postretro")),
-        // Beside the engine, where its own hot-reload discovery looks.
-        bundle_root.join(binary_name("scripts-build")),
         bundle_root.join(MARKER_FILE),
+        bin_dir.join(binary_name(ENGINE_STEM)),
         bin_dir.join(binary_name(RELEASE_ENGINE_STEM)),
         bin_dir.join(binary_name("prl-build")),
         bin_dir.join(binary_name("scripts-build")),
         bin_dir.join(binary_name("mint-identity")),
-        bin_dir.join(binary_name("postretro-tool")),
+        bin_dir.join(binary_name(TOOL_STEM)),
         // The author edits the `.ts`; the `.js` is the output of the compile
         // check that ran before the bundle shipped.
         mod_dir.join("start-script.ts"),
@@ -333,15 +317,14 @@ mod tests {
         for subtree in ["ui", "textures", "licenses"] {
             fs::create_dir_all(core.join(subtree)).unwrap();
         }
-        fs::write(root.join(binary_name("postretro")), "engine").unwrap();
-        fs::write(root.join(binary_name("scripts-build")), "scripts").unwrap();
         fs::write(root.join(MARKER_FILE), "[package]\n").unwrap();
         for stem in [
+            ENGINE_STEM,
             RELEASE_ENGINE_STEM,
             "prl-build",
             "scripts-build",
             "mint-identity",
-            "postretro-tool",
+            TOOL_STEM,
         ] {
             fs::write(root.join(BIN_DIR).join(binary_name(stem)), stem).unwrap();
         }
@@ -481,7 +464,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// The starter is what lets `bin/postretro-tool run` boot on arrival. The
+    /// The starter is what lets `bin/postretro run` boot on arrival. The
     /// author edits the `.ts` against the `tsconfig.json`; the `.js` is the
     /// output of the compile check that ran before the bundle shipped.
     #[test]
@@ -503,7 +486,8 @@ mod tests {
     fn sweep_requires_everything_the_bundles_own_tool_runs_need() {
         for required in [
             PathBuf::from(MARKER_FILE),
-            PathBuf::from(BIN_DIR).join(binary_name("postretro-tool")),
+            PathBuf::from(BIN_DIR).join(binary_name(TOOL_STEM)),
+            PathBuf::from(BIN_DIR).join(binary_name(ENGINE_STEM)),
             PathBuf::from(BIN_DIR).join(binary_name(RELEASE_ENGINE_STEM)),
             PathBuf::from(BIN_DIR).join(binary_name("prl-build")),
             PathBuf::from(BIN_DIR).join(binary_name("scripts-build")),

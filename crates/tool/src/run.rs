@@ -212,7 +212,7 @@ fn parse_args(args: Vec<OsString>) -> Result<RunArgs, String> {
 
 fn usage(message: &str) -> String {
     format!(
-        "{message}\n\nUsage: postretro-tool run [--project <dir> | --manifest <path>] \
+        "{message}\n\nUsage: postretro run [--project <dir> | --manifest <path>] \
          [{INSTALL_ROOT_FLAG} <dir>] [--engine <path>] [engine args...]"
     )
 }

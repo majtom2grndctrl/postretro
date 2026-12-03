@@ -2,7 +2,7 @@
 // See: context/lib/rendering_pipeline.md §12
 
 // One generator for the residency walk harness, bake-gap materialisation and
-// `postretro-tool generate-camera-route`, so a route an SDK user generates is
+// `postretro generate-camera-route`, so a route an SDK user generates is
 // the route the walk measures. The engine's non-test code reads pose files
 // and the bake identity; it never generates a route.
 

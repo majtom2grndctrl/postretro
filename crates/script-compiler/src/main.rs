@@ -166,7 +166,7 @@ fn run() -> Result<()> {
 /// engine reads `start-script.js` right after this process exits, and a second
 /// `scripts-build` bundling the same entry (a concurrent mod-init, a hot
 /// reload racing a startup scan) would otherwise truncate the file under it.
-/// The scratch name matches the shape `postretro-tool dist` already excludes.
+/// The scratch name matches the shape `postretro dist` already excludes.
 fn atomic_write(target: &std::path::Path, bytes: &[u8]) -> Result<()> {
     let file_name = target
         .file_name()

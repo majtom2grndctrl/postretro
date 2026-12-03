@@ -5,10 +5,10 @@ Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map ed
 **Sequence:** first stride after map markers (#713). Stride order is recorded in design doc §7 (owner, 2026-12-02).
 
 ## Problem
-Owner-requested capability, Epic 26. Agents are a primary user of `postretro-tool map`, and today they cannot read a map through it. The only verb is `merge-brushes`. No grammar names an object, so no later verb has a way to say what it acts on. TrenchBroom renumbers entities and brushes on every save, so position is no address. When done, an agent lists, finds, shows and reads any object in a map or a directory of maps. It names each object by a descriptor that survives the author's next save, a tie between identical objects aside. It sees regions, notes and their contents, draws an orthographic image of any part of a map, and reads what the author changed since a git revision. Every verb has stable `--json`. Nothing in this stride writes a map.
+Owner-requested capability, Epic 26. Agents are a primary user of `postretro map`, and today they cannot read a map through it. The only verb is `merge-brushes`. No grammar names an object, so no later verb has a way to say what it acts on. TrenchBroom renumbers entities and brushes on every save, so position is no address. When done, an agent lists, finds, shows and reads any object in a map or a directory of maps. It names each object by a descriptor that survives the author's next save, a tie between identical objects aside. It sees regions, notes and their contents, draws an orthographic image of any part of a map, and reads what the author changed since a git revision. Every verb has stable `--json`. Nothing in this stride writes a map.
 
 ## Decisions
-- **Verbs.** `ls`, `show`, `get`, `find`, `textures`, `stats`, `measure`, `diff`, `changes`, `render`, `refs` and `notes`, plus `postretro-tool map --agent-guide`. All are read-only. `render` writes only the image file it is told to write.
+- **Verbs.** `ls`, `show`, `get`, `find`, `textures`, `stats`, `measure`, `diff`, `changes`, `render`, `refs` and `notes`, plus `postretro map --agent-guide`. All are read-only. `render` writes only the image file it is told to write.
 - **`label` names an entity for tooling.** A `label` key, declared through one FGD base class on every class but `worldspawn`. It is not the scripting `name`. The compiler strips it wherever it filters editor keys, so it reaches neither the PRL nor any build-cache identity. It is editor vocabulary, like `_tb_*` (`build_pipeline.md` §Source-format neutrality). `docs/level_design.md`, where TrenchBroom setup lives, tells mod authors to inherit the base on their own classes. Owner decision 3 in the design doc.
 - **Descriptors.** Every result prints a descriptor that selects exactly that object again.
   - The printed form is the first unique one of: label, scoped to its linked instance when repeated across a link (below); `region:` for a `map_region`'s `name`, `name:` for any other class's, each unique within its own form; group or layer address (below), the default layer printing `layer#default`; then the geometric form. `worldspawn` is its own descriptor. Labels print for entities only, never groups or layers. An empty `label` or `name` counts as absent.
@@ -66,20 +66,20 @@ Owner-requested capability, Epic 26. Agents are a primary user of `postretro-too
 Normative for verb names, term forms, flag names and the descriptor text. `// Proposed design`.
 
 ```sh
-postretro-tool map ls maps/e1m1.map
-postretro-tool map find maps/ class:light in:arrival_hall --json
-postretro-tool map show maps/e1m1.map label:east_door_lamp
-postretro-tool map get maps/e1m1.map light@1024,512,304 _color        # 255 200 160
-postretro-tool map show maps/e1m1.map 'brush[0,0,0..256,256,16]:+z'
-postretro-tool map find maps/e1m1.map group#212/label:lamp
-postretro-tool map find maps/e1m1.map 'texture:concrete_*' kind:face
-postretro-tool map measure maps/e1m1.map region:arrival_hall -- label:east_door_lamp
-postretro-tool map diff maps/e1m1.map scratch/e1m1-sketch.map
-postretro-tool map changes maps/e1m1.map --since HEAD~3
-postretro-tool map render maps/e1m1.map in:arrival_hall --plan 64 --descriptors -o hall.png
-postretro-tool map refs maps/e1m1.map door_east
-postretro-tool map notes maps/e1m1.map --json
-postretro-tool map --agent-guide
+postretro map ls maps/e1m1.map
+postretro map find maps/ class:light in:arrival_hall --json
+postretro map show maps/e1m1.map label:east_door_lamp
+postretro map get maps/e1m1.map light@1024,512,304 _color        # 255 200 160
+postretro map show maps/e1m1.map 'brush[0,0,0..256,256,16]:+z'
+postretro map find maps/e1m1.map group#212/label:lamp
+postretro map find maps/e1m1.map 'texture:concrete_*' kind:face
+postretro map measure maps/e1m1.map region:arrival_hall -- label:east_door_lamp
+postretro map diff maps/e1m1.map scratch/e1m1-sketch.map
+postretro map changes maps/e1m1.map --since HEAD~3
+postretro map render maps/e1m1.map in:arrival_hall --plan 64 --descriptors -o hall.png
+postretro map refs maps/e1m1.map door_east
+postretro map notes maps/e1m1.map --json
+postretro map --agent-guide
 ```
 
 | Descriptor (printed and selectable) | Filter term (selectable only) |

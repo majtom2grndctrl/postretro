@@ -362,7 +362,7 @@ fn set_once<T>(slot: &mut Option<T>, value: T, option: &str) -> Result<(), Strin
 
 pub(super) fn usage(message: &str) -> String {
     format!(
-        "{message}\n\nUsage: postretro-tool solve-weapon-mount <skeleton.gltf> \\
+        "{message}\n\nUsage: postretro solve-weapon-mount <skeleton.gltf> \\
          --weapon <baked-weapon.gltf> [--check] [--raw-source <raw-source> --out <output.gltf>] \\
          [--mount-joint NAME] [--clip NAME] [--time SECONDS] \\
          [--barrel X Y Z --up X Y Z] [--current-euler X Y Z] \\

@@ -292,11 +292,7 @@ pub(crate) fn guard_payload_root(
         return Ok(());
     }
 
-    let engine_binary = if cfg!(windows) {
-        "postretro.exe"
-    } else {
-        "postretro"
-    };
+    let engine_binary = crate::binaries::binary_name(crate::binaries::ENGINE_STEM);
     if payload_root.join(".dist-incomplete").exists() || payload_root.join(engine_binary).exists() {
         Ok(())
     } else {
@@ -516,11 +512,7 @@ args = ["--lightmap-density", "0.02"]
 
         fs::create_dir_all(&payload).unwrap();
         fs::write(
-            payload.join(if cfg!(windows) {
-                "postretro.exe"
-            } else {
-                "postretro"
-            }),
+            payload.join(crate::binaries::binary_name(crate::binaries::ENGINE_STEM)),
             "engine",
         )
         .unwrap();
@@ -600,11 +592,7 @@ args = ["--lightmap-density", "0.02"]
             }
             if binary {
                 fs::write(
-                    payload.join(if cfg!(windows) {
-                        "postretro.exe"
-                    } else {
-                        "postretro"
-                    }),
+                    payload.join(crate::binaries::binary_name(crate::binaries::ENGINE_STEM)),
                     "engine",
                 )
                 .unwrap();

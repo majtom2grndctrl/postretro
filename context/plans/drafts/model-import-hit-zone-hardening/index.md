@@ -100,10 +100,10 @@ belong in `context/lib/`.
       describe the final hit-zone authority and transform contract.
 - [ ] Focused gates pass:
       `cargo test -p postretro-model gltf_loader --lib`,
-      `cargo test -p postretro hit_zones`,
-      `cargo test -p postretro mesh_render`,
-      `cargo test -p postretro palette_cache`, and
-      `cargo check -p postretro --tests`.
+      `cargo test -p postretro-engine hit_zones`,
+      `cargo test -p postretro-engine mesh_render`,
+      `cargo test -p postretro-engine palette_cache`, and
+      `cargo check -p postretro-engine --tests`.
 - [ ] Final preflight passes: `cargo fmt --check`,
       `cargo clippy -- -D warnings`, and `cargo test`.
 

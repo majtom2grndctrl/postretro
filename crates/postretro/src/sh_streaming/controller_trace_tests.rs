@@ -15,7 +15,7 @@
 //! once they run out, and refuses optional work that does not fit.
 //!
 //! Regenerate only when a behaviour change is intended:
-//! `POSTRETRO_REGEN_SH_TRACE=1 cargo test -p postretro --bin postretro sh_trace`.
+//! `POSTRETRO_REGEN_SH_TRACE=1 cargo test -p postretro-engine --bin postretro-engine sh_trace`.
 //! See: context/lib/rendering_pipeline.md §4
 
 use std::collections::BTreeSet;

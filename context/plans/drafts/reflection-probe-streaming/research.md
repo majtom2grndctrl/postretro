@@ -44,7 +44,7 @@ Sources: `../../done/glossy-world-reflections/plan.md` (Block, Corrections, Foll
 - **Pool growth like SH and lightmaps.** Those pools grow past their caps for mandatory demand, up to the device layer limit. Here the per-cell fit guarantees mandatory demand fits, so growth would only serve a broken compile guarantee. A refusal-as-miss plus one log line covers that case.
 
 ## Fit set
-The runtime's mandatory set is visible ∪ lead ≤ L, where L is runtime-tunable (default `DEFAULT_LEAD_METRES` 16; the dev slider reaches the id-51 bake's `MAX_LEAD_METERS` 32). Id 51 holds, per camera cell, every cell within portal-path lead ≤ 32 m plus each such cell's sampled visible set dilated one hop, the camera cell's own visible set included (lead 0). Checking the fit over a camera cell's whole id-51 list, at the section's maximum lead, covers every L the runtime can use and the visible set. It is conservative: an open stress layout may drop more than a default-L check would. The brief keeps the sound choice and asks for the stress-map figures before the build passes the compiler slice.
+The runtime's mandatory set is visible ∪ lead ≤ L, where L is runtime-tunable (default `DEFAULT_LEAD_METRES` 16; the dev slider reaches the id-51 bake's `MAX_LEAD_METERS` 32). Id 51 holds, per camera cell, every cell within portal-path lead ≤ 32 m plus each such cell's sampled visible set dilated one hop, the camera cell's own visible set included (lead 0). Checking the fit over a camera cell's whole id-51 list, at the section's maximum lead, covers every L the runtime can use and id 51's sampled visible set. Id 51 is a lower bound of what a cell sees (`rendering_pipeline.md` §2), so a visible probe outside it is possible on valid content: it misses and fades in (S8). It is conservative: an open stress layout may drop more than a default-L check would. The brief keeps the sound choice and asks for the stress-map figures before the build passes the compiler slice.
 
 The per-cell drop loop: while any camera cell's fit set exceeds the slot count, drop the smallest-bound-area derived probe among the probes in over-full cells' sets (ties: fluid entity order, then face order), then recompute the affected cells. A cell still over with only authored probes refuses. It is deterministic because ordering is total and independent of `--jobs`. It runs after every other drop (`reflection-probes` Decisions §Drops and cap), replacing the level-wide cap step.
 
@@ -81,7 +81,7 @@ unload:    pool, table, map, index buffer released; issuer route dropped with th
 | S5 | Teleport | Camera jumps to a cell with no resident probes | Faces render unbound; probes install within the drain budget and fade in; never a previous probe's tile |
 | S6 | Light switch during fade | Light off at frame N while probe fades | Reflection darkens by the light's share at N; fade continues independently |
 | S7 | Pre-relation section | Level built before this brief | Installs all-resident, draws as before, settle answers not streamed |
-| S8 | Runtime overflow | Mandatory probes exceed slots (corrupt or hand-built section) | Excess refused as misses, one log line, no crash, no eviction of a mandatory probe |
+| S8 | Runtime overflow | Mandatory probes exceed slots (a visible cell id 51's sampling missed, or a hand-built section) | Excess refused as misses, one log line, no crash, no eviction of a mandatory probe |
 | S9 | Level change mid-read | A probe read in flight when the level unloads | Delivery dropped; no write into level B's pool |
 
 ## Re-anchor (2026-12-03)

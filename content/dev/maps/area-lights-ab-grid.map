@@ -17,192 +17,192 @@
 "_tb_mod" "dev"
 // main floor
 {
-( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 656 0 0 ) ( 656 0 1 ) ( 656 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) concrete_pavement_036 0 0 0 1 1
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 0 0 ) ( 656 0 1 ) ( 656 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // main ceiling
 {
-( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 656 0 0 ) ( 656 0 1 ) ( 656 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) concrete_pavement_036 0 0 0 1 1
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 0 0 ) ( 656 0 1 ) ( 656 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // main west wall
 {
-( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 0 0 1 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 384 0 ) ( 1 384 0 ) ( 0 384 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 384 0 ) ( 1 384 0 ) ( 0 384 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // main east wall
 {
-( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 656 0 0 ) ( 656 0 1 ) ( 656 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 0 0 ) ( 656 0 1 ) ( 656 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // main south wall
 {
-( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // main north wall, west of the doorway
 {
-( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 560 0 0 ) ( 560 0 1 ) ( 560 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 384 0 ) ( 0 384 1 ) ( 1 384 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 0 0 ) ( 560 0 1 ) ( 560 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 384 0 ) ( 0 384 1 ) ( 1 384 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // main north wall, east of the doorway
 {
-( 624 0 0 ) ( 624 1 0 ) ( 624 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 384 0 ) ( 0 384 1 ) ( 1 384 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 624 0 0 ) ( 624 1 0 ) ( 624 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 384 0 ) ( 0 384 1 ) ( 1 384 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // doorway lintel
 {
-( 560 0 0 ) ( 560 1 0 ) ( 560 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 624 0 0 ) ( 624 0 1 ) ( 624 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 384 0 ) ( 0 384 1 ) ( 1 384 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 96 ) ( 1 0 96 ) ( 0 1 96 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 560 0 0 ) ( 560 1 0 ) ( 560 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 624 0 0 ) ( 624 0 1 ) ( 624 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 384 0 ) ( 0 384 1 ) ( 1 384 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 96 ) ( 1 0 96 ) ( 0 1 96 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // dogleg floor
 {
-( 544 0 0 ) ( 544 1 0 ) ( 544 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) concrete_pavement_036 0 0 0 1 1
+( 544 0 0 ) ( 544 1 0 ) ( 544 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // dogleg ceiling
 {
-( 544 0 0 ) ( 544 1 0 ) ( 544 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) concrete_pavement_036 0 0 0 1 1
+( 544 0 0 ) ( 544 1 0 ) ( 544 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // dogleg west wall
 {
-( 544 0 0 ) ( 544 1 0 ) ( 544 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 560 0 0 ) ( 560 0 1 ) ( 560 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 544 0 0 ) ( 544 1 0 ) ( 544 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 0 0 ) ( 560 0 1 ) ( 560 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // dogleg east wall
 {
-( 624 0 0 ) ( 624 1 0 ) ( 624 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 624 0 0 ) ( 624 1 0 ) ( 624 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // corridor floor
 {
-( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // corridor ceiling
 {
-( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // corridor south wall
 {
-( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // corridor north wall
 {
-( 560 0 0 ) ( 560 1 0 ) ( 560 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 592 0 ) ( 0 592 1 ) ( 1 592 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 560 0 0 ) ( 560 1 0 ) ( 560 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 592 0 ) ( 0 592 1 ) ( 1 592 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 608 0 ) ( 1 608 0 ) ( 0 608 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // corridor east wall
 {
-( 1408 0 0 ) ( 1408 1 0 ) ( 1408 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 528 0 ) ( 0 528 1 ) ( 1 528 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 1408 0 0 ) ( 1408 1 0 ) ( 1408 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1424 0 0 ) ( 1424 0 1 ) ( 1424 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 528 0 ) ( 0 528 1 ) ( 1 528 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // skylight frame
 {
-( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 192 0 0 ) ( 192 0 1 ) ( 192 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 96 0 ) ( 0 96 1 ) ( 1 96 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 288 0 ) ( 1 288 0 ) ( 0 288 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 124 ) ( 1 0 124 ) ( 0 1 124 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 192 0 0 ) ( 192 0 1 ) ( 192 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 96 0 ) ( 0 96 1 ) ( 1 96 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 288 0 ) ( 1 288 0 ) ( 0 288 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 124 ) ( 1 0 124 ) ( 0 1 124 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // skylight glass
 {
-( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 176 0 0 ) ( 176 0 1 ) ( 176 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 112 0 ) ( 0 112 1 ) ( 1 112 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 272 0 ) ( 1 272 0 ) ( 0 272 1 ) concrete_pavement_036 0 0 0 1 1
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 176 0 0 ) ( 176 0 1 ) ( 176 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 112 0 ) ( 0 112 1 ) ( 1 112 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 272 0 ) ( 1 272 0 ) ( 0 272 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 ( 0 0 120 ) ( 1 0 120 ) ( 0 1 120 ) neon/glow_panel 0 0 0 1 1
-( 0 0 124 ) ( 0 1 124 ) ( 1 0 124 ) concrete_pavement_036 0 0 0 1 1
+( 0 0 124 ) ( 0 1 124 ) ( 1 0 124 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // corridor panel frame
 {
-( 1336 0 0 ) ( 1336 1 0 ) ( 1336 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 528 0 ) ( 0 528 1 ) ( 1 528 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 124 ) ( 1 0 124 ) ( 0 1 124 ) concrete_pavement_036 0 0 0 1 1
-( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) concrete_pavement_036 0 0 0 1 1
+( 1336 0 0 ) ( 1336 1 0 ) ( 1336 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 528 0 ) ( 0 528 1 ) ( 1 528 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 124 ) ( 1 0 124 ) ( 0 1 124 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 // corridor panel glass
 {
-( 1352 0 0 ) ( 1352 1 0 ) ( 1352 0 1 ) concrete_pavement_036 0 0 0 1 1
-( 1392 0 0 ) ( 1392 0 1 ) ( 1392 1 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 540 0 ) ( 0 540 1 ) ( 1 540 0 ) concrete_pavement_036 0 0 0 1 1
-( 0 580 0 ) ( 1 580 0 ) ( 0 580 1 ) concrete_pavement_036 0 0 0 1 1
+( 1352 0 0 ) ( 1352 1 0 ) ( 1352 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1392 0 0 ) ( 1392 0 1 ) ( 1392 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 540 0 ) ( 0 540 1 ) ( 1 540 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 580 0 ) ( 1 580 0 ) ( 0 580 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 ( 0 0 120 ) ( 1 0 120 ) ( 0 1 120 ) neon/glow_panel 0 0 0 1 1
-( 0 0 124 ) ( 0 1 124 ) ( 1 0 124 ) concrete_pavement_036 0 0 0 1 1
+( 0 0 124 ) ( 0 1 124 ) ( 1 0 124 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 }
 }
 // entity 1

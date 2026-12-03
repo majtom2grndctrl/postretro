@@ -1,12 +1,51 @@
-// Per-shot observer weapon cue publication, delivery, and observer impact bursts.
-// See: context/lib/networking.md §Combat authority · context/lib/audio.md §4
+// Observer weapon cues in the frame: the host's per-tick publish, the client's
+// release of due held cues, and observer impact bursts.
+// See: context/lib/networking.md §Presentation events vs. replicated state ·
+// context/lib/audio.md §4
 use crate::{App, netcode};
-use postretro_entities::{AiCue, AiEmission, Emitter, WeaponEmission};
-use postretro_foundation::ShotId;
-use postretro_net::wire::NetworkId;
 
 impl App {
-    /// Burst this frame's received impact cues, once per contact. Only a
+    /// Present this frame's due observer cues: held since arrival until the
+    /// render tick reached their host tick, then materialized here, after
+    /// remote sampling, so each anchor resolves on its presentation frame.
+    /// See: context/lib/networking.md §Presentation events vs. replicated state.
+    pub(crate) fn release_observer_weapon_cues(&mut self) {
+        let render_server_tick = self.remote_player_presentation.render_server_tick;
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let registry = session.scripting.script_ctx.registry.clone();
+        let Some(netcode::NetEndpoint::Client { replication, .. }) = session.net_endpoint.as_mut()
+        else {
+            return;
+        };
+        let mut released = Vec::new();
+        {
+            let mut registry = registry.borrow_mut();
+            replication.release_observer_weapon_cues(
+                &mut registry,
+                render_server_tick,
+                &mut released,
+            );
+            // Projectiles that reached their drawn end with a contact flash
+            // there, once, on that frame (matched cue or contact tombstone).
+            netcode::spawn_projectile_contact_flashes(
+                &mut registry,
+                &session.scripting.script_ctx.data_registry.borrow().entities,
+                replication,
+            );
+        }
+        if released.is_empty() {
+            return;
+        }
+        let registry = registry.borrow();
+        self.observer_weapon_cues
+            .extend(released.into_iter().filter_map(|cue| {
+                netcode::weapon_cues::materialize_observer_weapon_cue(cue, replication, &registry)
+            }));
+    }
+
+    /// Burst the impact cues presenting this frame, once per contact. Only a
     /// connected client receives cues; the host and single player burst from
     /// their own simulation and HIT ingestion, so this route never doubles them.
     pub(crate) fn spawn_observer_impact_bursts(
@@ -21,98 +60,27 @@ impl App {
         }
     }
 
-    /// Publish every tick before producer ownership/identity can retire. Remote
-    /// HIT contacts have already been published by host ingestion and are not in
-    /// this batch. Gameplay projectile contacts retain the normalized launch id.
-    pub(crate) fn publish_observer_weapon_cues(
-        &mut self,
-        weapons: &[WeaponEmission],
-        ai: &[AiEmission],
-    ) {
+    /// Publish this fixed tick's observer cues before producer ownership or
+    /// identity can retire, stamped from the host's in-tick counter.
+    pub(crate) fn publish_observer_weapon_cues(&mut self, events: &postretro_sim::sim::TickEvents) {
         let Some(netcode::NetEndpoint::Host {
             server,
             allocator,
             owners,
+            projectile_presentations,
+            tick,
             ..
         }) = self.session.as_mut().and_then(|s| s.net_endpoint.as_mut())
         else {
             return;
         };
-        let mut produced = Vec::<(ShotId, ShotId, Option<u64>)>::new();
-        for emission in weapons.iter().filter(|e| e.address == "activate") {
-            let (Some(raw), Emitter::Entity { id: pawn, .. }) =
-                (emission.shot_id, &emission.emitter)
-            else {
-                continue;
-            };
-            let shot = netcode::weapon_cues::observer_shot_id(allocator, *pawn, raw);
-            let owner = owners.owner_of(*pawn);
-            produced.push((raw, shot, owner));
-            if let Some(cue) = netcode::weapon_cues::freeze_observer_weapon_cue(
-                shot,
-                NetworkId(shot.pawn),
-                netcode::weapon_cues::WeaponCueKind::Activate,
-                emission.action.as_deref(),
-                emission.sounds.as_ref().and_then(|s| s.fire.as_deref()),
-                None,
-                &emission.emitter,
-                allocator,
-            ) {
-                netcode::weapon_cues::send_observer_weapon_cue_to_server(server, owner, cue);
-            }
-        }
-        for emission in ai {
-            let (Some(raw), Emitter::Entity { id: pawn, .. }) =
-                (emission.shot_id, &emission.emitter)
-            else {
-                continue;
-            };
-            let shot = netcode::weapon_cues::observer_shot_id(allocator, *pawn, raw);
-            let owner = owners.owner_of(*pawn);
-            produced.push((raw, shot, owner));
-            let extra = match &emission.cue {
-                AiCue::Attack { graph, attack } => {
-                    graph.attacks.get(attack).and_then(|a| a.sound.as_deref())
-                }
-                _ => None,
-            };
-            if let Some(cue) = netcode::weapon_cues::freeze_observer_weapon_cue(
-                shot,
-                NetworkId(shot.pawn),
-                netcode::weapon_cues::WeaponCueKind::Activate,
-                emission.action.as_deref(),
-                emission.sounds.as_ref().and_then(|s| s.fire.as_deref()),
-                extra,
-                &emission.emitter,
-                allocator,
-            ) {
-                netcode::weapon_cues::send_observer_weapon_cue_to_server(server, owner, cue);
-            }
-        }
-        for emission in weapons.iter().filter(|e| e.address == "impact") {
-            let Some(raw) = emission.shot_id else {
-                continue;
-            };
-            // Same-tick hitscan uses the explicitly identified producer above.
-            // Later gameplay flights were normalized at mirror registration;
-            // they are local/AI authoritative flights (remote flights use HIT).
-            let (shot, owner) = produced
-                .iter()
-                .find(|(id, _, _)| *id == raw)
-                .map(|(_, shot, owner)| (*shot, *owner))
-                .unwrap_or((raw, None));
-            if let Some(cue) = netcode::weapon_cues::freeze_observer_weapon_cue(
-                shot,
-                NetworkId(shot.pawn),
-                netcode::weapon_cues::WeaponCueKind::Impact,
-                emission.action.as_deref(),
-                emission.sounds.as_ref().and_then(|s| s.impact.as_deref()),
-                None,
-                &emission.emitter,
-                allocator,
-            ) {
-                netcode::weapon_cues::send_observer_weapon_cue_to_server(server, owner, cue);
-            }
-        }
+        netcode::weapon_cues::publish_host_tick_cues(
+            server,
+            allocator,
+            owners,
+            projectile_presentations,
+            *tick,
+            events,
+        );
     }
 }

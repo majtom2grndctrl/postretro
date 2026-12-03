@@ -777,3 +777,15 @@ fn late_baseline_receive_keeps_newer_slots_factions_and_presentation_clock() {
     assert_eq!(resolver.starts.len(), 1);
     assert!((resolver.starts[0].unwrap() - 96.0).abs() < 1.0e-9);
 }
+
+#[path = "baseline_resend_tests.rs"]
+mod baseline_resend;
+
+#[path = "presentation_gate_tests.rs"]
+mod presentation_gate;
+
+#[path = "projectile_retirement_tests.rs"]
+mod projectile_retirement;
+
+#[path = "enemy_presentation_tests.rs"]
+mod enemy_presentation;

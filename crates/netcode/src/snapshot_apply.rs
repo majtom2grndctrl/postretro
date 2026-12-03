@@ -165,6 +165,10 @@ pub(super) fn materialize_remote_entities(
             let stride_reference = descriptor
                 .and_then(|descriptor| remote_enemy_stride_reference(descriptor, hit_zone_store));
             replication.cache_remote_enemy_walk_playback(remote.network_id, stride_reference);
+            replication.cache_remote_ai_enemy(
+                remote.network_id,
+                descriptor.is_some_and(|descriptor| descriptor.behavior.is_some()),
+            );
             remote_materialize::materialize_armed_remote_enemy(
                 remote,
                 descriptors,
@@ -180,7 +184,10 @@ pub(super) fn materialize_remote_entities(
                 .unwrap_or(false)
         };
         replication.cache_remote_presentation_complete(remote.network_id, complete);
-        if materialized && let Some(state) = remote.initial_animation_state.as_deref() {
+        if materialized
+            && let Some(state) = remote.initial_animation_state.as_deref()
+            && !replication.defer_initial_enemy_state(remote.network_id, state)
+        {
             client::apply_mesh_animation_state(registry, remote.entity_id, state, true);
             replication.seed_remote_player_direction(
                 registry,

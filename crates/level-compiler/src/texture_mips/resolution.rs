@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn normalize_map_texture_name(name: &str) -> String {
@@ -7,13 +7,6 @@ pub(crate) fn normalize_map_texture_name(name: &str) -> String {
         .strip_prefix("textures/")
         .map(str::to_owned)
         .unwrap_or(lowered)
-}
-
-pub(super) fn bare_segment(normalized: &str) -> &str {
-    normalized
-        .rsplit_once('/')
-        .map(|(_, stem)| stem)
-        .unwrap_or(normalized)
 }
 
 pub(super) struct TextureBundlePaths {
@@ -33,82 +26,35 @@ pub(super) struct TextureBundlePaths {
     /// `{name}_t.png` — the authored specular tint map, in the specular
     /// slot's A. Same section.
     pub tint: Option<PathBuf>,
-    /// The qualified `collection/name` whose files resolved: `signs/bar` for
-    /// a map name `bar` or `oldcoll/bar` that fell back to the bare-stem
-    /// alias. Read from the emissive slot's collection directory when it
-    /// resolved, else diffuse, specular, normal, height, smoothness, tint, so
-    /// the strength `materials.toml` keys to it scales the glow the bundle
-    /// actually loads, even when per-slot bare aliases cross collections
-    /// (`a/bar.png` beside `b/bar_e.png`). `None` when no slot resolved.
-    pub bundle: Option<String>,
 }
 
-/// Every sibling suffix a bundle can be spelled with, including the bare
-/// diffuse (`""`). A qualified base stays selected when *any* of these exists,
-/// so a height-only or sibling-only bundle never falls back to the bare stem.
-/// Each non-empty suffix must also appear in `materials.excludes` of
-/// `sdk/TrenchBroom/GameConfig.cfg`, or TrenchBroom lists that sibling as a texture.
-const BUNDLE_SUFFIXES: [&str; 7] = ["", "_s", "_n", "_e", "_h", "_p", "_t"];
-
+/// Every slot of the bundle a map name names: `{normalized}{suffix}` for each
+/// sibling suffix. Keys are `collection/stem` only, so a bare stem, or a
+/// collection that has no such file, resolves nothing: there is no fallback to
+/// another collection. Each non-empty suffix must also appear in
+/// `materials.excludes` of `sdk/TrenchBroom/GameConfig.cfg`, or TrenchBroom
+/// lists that sibling as a texture.
 pub(super) fn resolve_texture_bundle_paths(
     name_to_path: &HashMap<String, PathBuf>,
     normalized: &str,
 ) -> TextureBundlePaths {
-    let qualified_base_exists = BUNDLE_SUFFIXES
-        .iter()
-        .any(|suffix| name_to_path.contains_key(&format!("{normalized}{suffix}")));
-    let resolved_base = if qualified_base_exists {
-        normalized
-    } else {
-        bare_segment(normalized)
-    };
-
-    let diffuse = name_to_path.get(resolved_base).cloned();
-    let specular = name_to_path.get(&format!("{resolved_base}_s")).cloned();
-    let normal = name_to_path.get(&format!("{resolved_base}_n")).cloned();
-    let emissive = name_to_path.get(&format!("{resolved_base}_e")).cloned();
-    let height = name_to_path.get(&format!("{resolved_base}_h")).cloned();
-    let smoothness = name_to_path.get(&format!("{resolved_base}_p")).cloned();
-    let tint = name_to_path.get(&format!("{resolved_base}_t")).cloned();
-    // Every key is `collection/stem` or a bare stem, so a resolved file's
-    // directory names the collection whichever key found it. The glow slot
-    // goes first: strength scales it.
-    let bundle = [
-        &emissive,
-        &diffuse,
-        &specular,
-        &normal,
-        &height,
-        &smoothness,
-        &tint,
-    ]
-    .into_iter()
-    .flatten()
-    .next()
-    .and_then(|path| path.parent()?.file_name()?.to_str())
-    .map(|collection| {
-        format!(
-            "{}/{}",
-            collection.to_lowercase(),
-            bare_segment(resolved_base)
-        )
-    });
+    let slot = |suffix: &str| name_to_path.get(&format!("{normalized}{suffix}")).cloned();
     TextureBundlePaths {
-        diffuse,
-        specular,
-        normal,
-        emissive,
-        height,
-        smoothness,
-        tint,
-        bundle,
+        diffuse: slot(""),
+        specular: slot("_s"),
+        normal: slot("_n"),
+        emissive: slot("_e"),
+        height: slot("_h"),
+        smoothness: slot("_p"),
+        tint: slot("_t"),
     }
 }
 
+/// Index every `{collection}/{stem}.png` under `texture_root` by its
+/// lowercased `collection/stem`, the key TrenchBroom shows. A bare stem is
+/// never a key.
 pub(super) fn build_name_to_path_map(texture_root: &Path) -> HashMap<String, PathBuf> {
     let mut map = HashMap::new();
-    let mut stem_owner: HashMap<String, PathBuf> = HashMap::new();
-    let mut ambiguous_stems = HashSet::new();
     let collections = match std::fs::read_dir(texture_root) {
         Ok(entries) => entries,
         Err(err) => {
@@ -162,27 +108,8 @@ pub(super) fn build_name_to_path_map(texture_root: &Path) -> HashMap<String, Pat
                     file_path.display()
                 );
             } else {
-                map.insert(rel_key, file_path.clone());
+                map.insert(rel_key, file_path);
             }
-            match stem_owner.get(&stem) {
-                Some(first) if !ambiguous_stems.contains(&stem) => {
-                    log::warn!(
-                        "[prl-build] bare texture name '{stem}' exists in multiple collections ({} and {}); the bare-stem alias is disabled — qualify it as 'collection/{stem}' to resolve",
-                        first.display(),
-                        file_path.display()
-                    );
-                    ambiguous_stems.insert(stem.clone());
-                }
-                Some(_) => {}
-                None => {
-                    stem_owner.insert(stem.clone(), file_path.clone());
-                }
-            }
-        }
-    }
-    for (stem, path) in stem_owner {
-        if !ambiguous_stems.contains(&stem) {
-            map.entry(stem).or_insert(path);
         }
     }
     map

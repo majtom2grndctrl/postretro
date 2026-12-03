@@ -11,8 +11,9 @@ Install the new bundle as "Install a downloaded bundle" in `docs/modding.md`
 describes. Beyond that, your TrenchBroom setup needs action: the game's editor
 models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
 matches your setup, then step 4. If a script calls `updateState`, also take
-step 5. Everyone takes step 6, step 7 if you have built a player payload, and
-step 8 if you write TypeScript.
+step 5. Everyone takes step 6, and step 7 if you have built a player payload.
+Take step 8 if a map or `materials.toml` names a texture without its
+collection, and step 9 if you write TypeScript.
 TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
@@ -52,7 +53,18 @@ TrenchBroom's games folder is
    project's `dist/` before running `dist` again. A payload's engine is now
    `postretro-engine[.exe]`, so the new `dist` does not recognize the old
    folder as one it built and refuses to replace it.
-8. **Copy `sdk/templates/tsconfig.json` over each mod root's `tsconfig.json`**,
+8. **Name every texture `collection/name`**, as TrenchBroom's texture browser
+   shows it: `signs/bar_sign`, not `bar_sign`. 0.1.0 accepted a bare name
+   that one collection alone held. The new compiler resolves nothing from it:
+   the map still compiles, but those faces draw a placeholder texture. Open
+   each `.map` in a text editor; a face's texture is the name after its third
+   `)`, and a name with no `/` is bare. Replace each with its qualified name,
+   and check that the collection holds that texture: a name whose collection
+   lacks it no longer falls back to another collection. Rename bare keys in
+   `materials.toml` the same way, `["bar_sign"]` to `["signs/bar_sign"]`. A
+   bare key matches no texture, and the compiler warns, naming the file and
+   line.
+9. **Copy `sdk/templates/tsconfig.json` over each mod root's `tsconfig.json`**,
    or change its three `paths` entries to
    `../../.postretro/types/postretro.d.ts`. Then run `bin/postretro types`
    from your project and restart your editor's TypeScript server. The old
@@ -74,6 +86,12 @@ TrenchBroom's games folder is
 
 ### Changed
 
+- A map names each texture `collection/name`, as TrenchBroom does. 0.1.0
+  also accepted a bare name such as `bar_sign` when one collection alone held
+  it, and let a name whose collection lacked the texture fall back to another
+  collection's. Such names resolve nothing now: those faces draw a placeholder
+  texture. A bare `materials.toml` key reaches no texture and warns, naming the
+  file and line. See step 8 under Upgrading.
 - Most levels with wide open spaces compile to fewer cells, so each view tests
   fewer portals. The compiler cuts wide open space on a 1024-unit grid first,
   cuts at a wall built from many brushes much as it does at one, and undoes
@@ -87,7 +105,7 @@ TrenchBroom's games folder is
   project's `.postretro/types/` before every launch, and the `tsconfig.json`
   template points there. The same template works in the bundle and in your own
   repository, with no paths to edit. `postretro types` fills the folder without
-  launching, for CI. See step 8 under Upgrading.
+  launching, for CI. See step 9 under Upgrading.
 - `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
   it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider

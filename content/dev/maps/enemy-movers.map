@@ -15,12 +15,12 @@
 "_lightmap_density" "0.08"
 // brush 0 ceiling
 {
-( -16 528 320 ) ( -16 -16 336 ) ( -16 -16 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 336 ) ( 2064 -16 320 ) ( -16 -16 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 320 ) ( 2064 528 320 ) ( -16 528 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 528 336 ) ( 2064 -16 336 ) ( -16 -16 336 ) debug_ceiling_grey 0 0 0 1 1
-( 2064 528 336 ) ( -16 528 336 ) ( -16 528 320 ) debug_ceiling_grey 0 0 0 1 1
-( 2064 -16 320 ) ( 2064 528 336 ) ( 2064 528 320 ) debug_ceiling_grey 0 0 0 1 1
+( -16 528 320 ) ( -16 -16 336 ) ( -16 -16 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 336 ) ( 2064 -16 320 ) ( -16 -16 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 320 ) ( 2064 528 320 ) ( -16 528 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 528 336 ) ( 2064 -16 336 ) ( -16 -16 336 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 2064 528 336 ) ( -16 528 336 ) ( -16 528 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 2064 -16 320 ) ( 2064 528 336 ) ( 2064 528 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // brush 1 wall_west
 {

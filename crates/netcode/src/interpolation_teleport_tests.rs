@@ -12,6 +12,7 @@ fn sample(tick: u32, position: Vec3, generation: u8, last_teleporter: u16) -> Tr
         intrinsic_velocity: Some(Vec3::X * 2.0),
         stance: None,
         capsule_half_height: None,
+        eye_height: None,
         aim_pitch: generation as f32 * 0.01,
         teleport: Some(TeleportSample {
             generation,
@@ -74,6 +75,18 @@ fn teleport_observer_generation_wrap_starves_at_arrival_then_resumes_local_motio
     assert_eq!(resumed.source, PoseSource::Interpolated);
     assert!((resumed.transform.position.x - 100.5).abs() < 1.0e-6);
     assert!(resumed.horizontal_velocity.x > 0.0);
+}
+
+// AC 18 (owner ruling): a cut onto a teleport arrival holds the newest sample
+// but is not a starvation hold, so a gated entity emerges at it.
+#[test]
+fn teleport_cut_at_arrival_is_not_a_starvation_hold() {
+    let mut buffer = RemoteInterpolationBuffer::default();
+    let network = NetworkId(7);
+    buffer.record(network, sample(10, Vec3::ZERO, 0, u16::MAX));
+    buffer.record(network, sample(12, Vec3::X * 100.0, 2, 1));
+    assert!(buffer.presented_pose(network, 20.0).unwrap().holds_newest);
+    assert!(!buffer.starved_at(network, 20.0, 12));
 }
 
 #[test]

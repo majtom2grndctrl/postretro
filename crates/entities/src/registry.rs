@@ -928,8 +928,9 @@ pub struct EntityRegistry {
     /// stamps it from the local shared-content clock and the billboard collector
     /// reads it while packing the visual-only projectile body.
     projectile_presentation_ages: Vec<Option<ProjectilePresentationAge>>,
-    /// Per-slot undrawn flag, set by connected-client netcode to hide a remote
-    /// entity before it emerges or after its drawn end. Read only through
+    /// Per-slot undrawn flag, set by netcode: a connected client hides a remote
+    /// entity before it emerges or after its drawn end, and the host seat hides
+    /// a client's shot from its contact. Read only through
     /// [`PresentationSurface`]; no accessor exists outside it, so every draw
     /// path inherits hiding by reading there. New slots start drawn; despawn
     /// clears it, so a recycled slot does too.

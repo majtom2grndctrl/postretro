@@ -6,10 +6,10 @@ use postretro_level_loader::{CellData, LevelWorld, PortalData};
 
 use super::entries::portal_traverse_capped;
 use super::test_fixtures::{camera_view_proj, sample_cameras, stacked_slab_shaft};
-use super::tests::SWEEP_SEED;
+use super::tests::{SWEEP_SEED, fixtures};
 use super::{
-    PortalWalkScratch, RegionWalkStats, WalkTrace, WalkView, WalkWorld, portal_traverse,
-    walk_from_camera, walk_from_camera_traced,
+    MAX_PORTAL_WALK_STEPS, PortalWalkScratch, RegionWalkStats, WalkTrace, WalkView, WalkWorld,
+    portal_traverse, portal_traverse_uncapped, walk_from_camera, walk_from_camera_traced,
 };
 use crate::visibility::extract_frustum_planes;
 
@@ -1054,4 +1054,47 @@ fn portal_traverse_on_a_cap_trip_keeps_only_cells_the_uncapped_walk_reaches() {
         }
     }
     assert!(tripped > 0, "the small cap trips on some slab camera");
+}
+
+#[test]
+fn uncapped_walk_matches_the_capped_walk_where_the_cap_never_nears() {
+    // The measurement seam takes no cap: under the runtime cap it must be the
+    // same walk, reach order and counters alike.
+    let mut walked = 0;
+    for (name, grid) in fixtures() {
+        let world = &grid.world;
+        for pose in sample_cameras(&grid, 60, SWEEP_SEED) {
+            if world.cells[pose.cell].is_solid {
+                continue;
+            }
+            let view_proj = camera_view_proj(pose.eye, pose.yaw, pose.pitch);
+            let mut capped_scratch = PortalWalkScratch::new();
+            let capped = walk_from_camera(
+                WalkWorld {
+                    world,
+                    blocked_portals: &[],
+                },
+                &WalkView::camera(pose.eye, view_proj),
+                pose.cell,
+                MAX_PORTAL_WALK_STEPS,
+                &mut capped_scratch,
+            );
+            assert!(
+                capped.considered < MAX_PORTAL_WALK_STEPS / 2,
+                "{name} {pose:?}: the fixture nears the cap"
+            );
+            let mut scratch = PortalWalkScratch::new();
+            let uncapped =
+                portal_traverse_uncapped(pose.eye, view_proj, pose.cell, world, &mut scratch);
+            assert_eq!(uncapped.considered, capped.considered, "{name} {pose:?}");
+            assert_eq!(uncapped.accepted, capped.accepted, "{name} {pose:?}");
+            assert_eq!(
+                uncapped.reached,
+                capped_scratch.reached(),
+                "{name} {pose:?}"
+            );
+            walked += 1;
+        }
+    }
+    assert!(walked > 0);
 }

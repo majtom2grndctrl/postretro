@@ -20,7 +20,7 @@ use postretro_visibility::{VisibilityPath, VisibleCells};
 use super::{OccluderPartition, RuntimeCells, ShippedCells};
 use crate::map_data::MapData;
 use crate::map_format::MapFormat;
-use crate::partition::{self, BspTree, find_leaf_for_point};
+use crate::partition::{self, Aabb, BspTree, OccluderTier, find_leaf_for_point};
 use crate::portals::{self, Portal};
 use crate::{pack, visibility};
 
@@ -198,7 +198,10 @@ fn write_map(dir: &Path, map: &MapText) -> PathBuf {
 /// the cell view with its portals.
 pub(super) struct Cells {
     pub(super) map_data: MapData,
+    /// The partition before the collapse.
     pub(super) partition: OccluderPartition,
+    /// The collapsed tier the runtime cells group by.
+    pub(super) tier: OccluderTier,
     pub(super) full_exterior: HashSet<usize>,
     pub(super) runtime: RuntimeCells,
 }
@@ -208,16 +211,21 @@ impl Cells {
         Self::of_map_data(map.parse())
     }
 
+    /// The map's cells at the pitch its `cell_grid_pitch_m` resolves to, as
+    /// the pipeline resolves it: the Quake pitch for a parsed `.map`.
     pub(super) fn of_map_data(map_data: MapData) -> Self {
+        let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
+            .expect("cell-grid pitch resolves");
         let ShippedCells {
             partition,
+            tier,
             full_exterior,
             runtime,
-        } = ShippedCells::build(&map_data.brush_volumes, &map_data.kinematic_movers)
-            .expect("occluder partition builds");
+        } = ShippedCells::of_map(&map_data, pitch_m).expect("occluder partition builds");
         Self {
             map_data,
             partition,
+            tier,
             full_exterior,
             runtime,
         }
@@ -289,6 +297,76 @@ impl Cells {
         LevelWorld::visibility_only_from_sections(&cells, &portals, &locator)
             .expect("loader accepts the runtime cells")
     }
+}
+
+// ---- reading cells ----
+
+/// One Quake cell-grid pitch in Quake units: 1024.
+pub(super) const P: f64 = 1024.0;
+
+/// Interior cell bounds, engine space.
+pub(super) fn interior_cell_bounds(cells: &Cells) -> Vec<Aabb> {
+    (0..cells.cell_tree().leaves.len())
+        .filter(|&cell| cells.is_interior_cell(cell))
+        .map(|cell| cells.cell_tree().leaves[cell].bounds.clone())
+        .collect()
+}
+
+/// Interior cells, runtime portals, and the first 16 hex digits of a blake3
+/// digest over the encoded Cells, Portals and CellLocator sections: what a
+/// row compares across builds of one map.
+pub(super) fn key(cells: &Cells) -> (usize, usize, String) {
+    let (cells_section, portals, locator) = cells.sections();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&cells_section.to_bytes());
+    hasher.update(&portals.to_bytes());
+    hasher.update(&locator.to_bytes());
+    (
+        cells.runtime.cells.interior_cell_count(),
+        cells.runtime.portals.len(),
+        hasher.finalize().to_hex()[..16].to_owned(),
+    )
+}
+
+/// True when `value` lies on a whole multiple of `pitch`.
+pub(super) fn on_grid(value: f64, pitch: f64) -> bool {
+    let lines = value / pitch;
+    (lines - lines.round()).abs() < 1e-9
+}
+
+/// True when the plane is a vertical world-grid plane on a whole multiple of
+/// `pitch`. The axis test allows rounding in a normalised normal rather
+/// than demanding an exact unit component.
+pub(super) fn on_a_grid_line(normal: DVec3, distance: f64, pitch: f64) -> bool {
+    const AXIS_TOLERANCE: f64 = 1e-9;
+    let unit = |component: f64| (component.abs() - 1.0).abs() < AXIS_TOLERANCE;
+    let axis_aligned = (unit(normal.x) || unit(normal.z)) && normal.y.abs() < AXIS_TOLERANCE;
+    axis_aligned && on_grid(distance, pitch)
+}
+
+/// True when the plane is a world-grid line at `pitch` strictly inside the
+/// Quake-unit box `min_q..max_q`, not on one of its faces. A hall's inner
+/// faces sit on grid lines too, so a row proving grid first took a line
+/// reads one inside the hall. Only the box's horizontal span is read.
+pub(super) fn a_grid_line_inside(
+    normal: DVec3,
+    distance: f64,
+    pitch: f64,
+    min_q: [f64; 3],
+    max_q: [f64; 3],
+) -> bool {
+    if !on_a_grid_line(normal, distance, pitch) {
+        return false;
+    }
+    let axis = if normal.x.abs() > normal.z.abs() {
+        0
+    } else {
+        2
+    };
+    let coordinate = distance / normal[axis];
+    let (a, b) = (engine(min_q), engine(max_q));
+    let (lo, hi) = (a.min(b)[axis], a.max(b)[axis]);
+    coordinate > lo + 1e-6 && coordinate < hi - 1e-6
 }
 
 /// The pre-change build: today's one-tier tree, each leaf a cell, and its

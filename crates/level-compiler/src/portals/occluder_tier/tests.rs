@@ -78,9 +78,9 @@ struct TieredBuild {
     tier_portals: Vec<Portal>,
 }
 
-fn tiered_build(brushes: &[BrushVolume], roles: &[TierRole]) -> TieredBuild {
-    let (tree, tier) =
-        build_bsp_with_occluder_tier(brushes, roles, &[], &[], None).expect("two-tier tree builds");
+fn tiered_build(brushes: &[BrushVolume], roles: &[TierRole], sections: &[&[usize]]) -> TieredBuild {
+    let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], None)
+        .expect("two-tier tree builds");
     let portals = generate_portals(&tree);
     let exterior = find_exterior_leaves(&tree, &portals);
     let pockets = interior_pockets(&tree, &tier, &exterior);
@@ -149,6 +149,7 @@ fn unclassified_build_keeps_todays_tree() {
         &vec![TierRole::Exempt; brushes.len()],
         &[],
         &[],
+        &[],
         None,
     )
     .expect("tree builds");
@@ -181,8 +182,8 @@ fn exempt_pillar_adds_no_tier_portal_beside_an_occluding_wall() {
     assert_eq!(roles_with[6], TierRole::Occluder, "the wall occludes");
     assert_eq!(roles_with[7], TierRole::Exempt, "the pillar stays exempt");
 
-    let build_without = tiered_build(&without, &roles_without);
-    let build_with = tiered_build(&with, &roles_with);
+    let build_without = tiered_build(&without, &roles_without, &[]);
+    let build_with = tiered_build(&with, &roles_with, &[]);
     build_with.assert_tier_portals_well_formed();
 
     assert_eq!(
@@ -281,7 +282,11 @@ fn occlusion_test_wall_top_bounds_occluder_tier_leaves_beyond_the_wall() {
     }
 
     let flags = pass.classification.occluder_flags();
-    let build = tiered_build(brushes, &pass.classification.tier_roles());
+    let build = tiered_build(
+        brushes,
+        &pass.classification.tier_roles(),
+        &pass.classification.occluding_sections(),
+    );
     build.assert_tier_portals_well_formed();
 
     // Beyond the wall (north, Quake +y), mid-span, just below and just above
@@ -519,7 +524,8 @@ fn window_split_below_the_tier_into_pieces_under_the_cull_keeps_its_portal() {
         *role = TierRole::SectionMember(outline.to_vec());
     }
 
-    let build = tiered_build(&brushes, &roles);
+    let section: Vec<usize> = (walls..walls + 4).collect();
+    let build = tiered_build(&brushes, &roles, &[&section]);
     build.assert_tier_portals_well_formed();
 
     // Strip centres between the posts, on the wall face the posts touch.

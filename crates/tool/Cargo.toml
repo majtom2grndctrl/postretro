@@ -1,5 +1,5 @@
 [package]
-name = "postretro-tool"
+name = "postretro-cli"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,7 +7,7 @@ description = "Shippable Postretro content tooling: distributions, authoring run
 license.workspace = true
 
 [[bin]]
-name = "postretro-tool"
+name = "postretro"
 path = "src/main.rs"
 
 [dependencies]

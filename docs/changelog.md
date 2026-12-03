@@ -11,7 +11,8 @@ Install the new bundle as "Install a downloaded bundle" in `docs/modding.md`
 describes. Beyond that, your TrenchBroom setup needs action: the game's editor
 models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
 matches your setup, then step 4. If a script calls `updateState`, also take
-step 5. TrenchBroom's games folder is
+step 5. Everyone takes step 6, and step 7 if you have built a player payload.
+TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
 
@@ -39,13 +40,23 @@ step 5. TrenchBroom's games folder is
    `require("postretro").updateState` or the bare global `updateState`; the
    old name is now nil and fails when called. A TypeScript import from
    `postretro/ui` still runs but fails `tsc`.
+6. **The command-line tool is now `bin/postretro`** (`bin\postretro.exe` on
+   Windows), formerly `bin/postretro-tool`. Every subcommand and flag is
+   unchanged. The authoring engine moved from the bundle root to
+   `bin/postretro-engine`, and the optimized engine is now
+   `bin/postretro-engine-release`. The bundle root no longer holds a copy of
+   `scripts-build`; use `bin/scripts-build`. Update any script, shortcut, editor
+   setting or agent instructions that name the old paths.
+7. **Delete each payload folder an earlier bundle built** under your
+   project's `dist/` before running `dist` again. A payload's engine is now
+   `postretro-engine[.exe]`, so the new `dist` does not recognize the old
+   folder as one it built and refuses to replace it.
 
 ### Added
 
-- `postretro-tool map merge-brushes <map>` joins brushes into fewer convex
-  brushes in the `.map` file without changing how the level looks; fewer
-  brushes compile to fewer cells and portals. See "Merging Brushes" in
-  `docs/level_design.md`.
+- `postretro map merge-brushes <map>` joins brushes into fewer convex
+  brushes in the `.map` file without changing how the level looks. See
+  "Merging Brushes" in `docs/level_design.md`.
 - `map_region` (a named, optionally locked space) and `map_note` (a text note)
   mark up a map for tools. The compiler ignores both. See "Regions and notes"
   in `docs/level_design.md`.
@@ -56,6 +67,15 @@ step 5. TrenchBroom's games folder is
 
 ### Changed
 
+- Most levels with wide open spaces compile to fewer cells, so each view tests
+  fewer portals. The compiler cuts wide open space on a 1024-unit grid first,
+  cuts at a wall built from many brushes much as it does at one, and undoes
+  cuts whose two sides see each other. A `stream_split_volume` keeps every cut
+  it crosses, so draw it thin across one opening. See "Cells and Portals" in
+  `docs/level_design.md`.
+- The command-line tool is `postretro`, and the engine is `postretro-engine`.
+  The SDK bundle keeps every binary in `bin/`, and a player payload's engine
+  is `postretro-engine[.exe]`. See steps 6 and 7 under Upgrading.
 - `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
   it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider
@@ -71,6 +91,15 @@ step 5. TrenchBroom's games folder is
 
 ### Fixed
 
+- `prl-build` compiles a map whose `data_script` is TypeScript or JavaScript.
+  In 0.1.0, `scripts-build` looked for the SDK's `sdk/lib/prelude.ts` at a
+  path on the machine that built the bundle, so these maps failed with
+  `failed to locate prelude entry`. It now reads the `sdk/lib/` in your
+  bundle. Luau data scripts were not affected.
+- The authoring engine no longer logs `failed to emit SDK type definitions`
+  at every launch. In 0.1.0 it tried to write `sdk/types/` at a path on the
+  machine that built the bundle. Your bundle's `sdk/types/` already matches
+  its engine.
 - `dist` no longer fails when it cannot finish deleting the payload it
   replaces. It warns and leaves the old tree beside the new payload as
   `.<package>.deleting-<number>`; the next run removes it. See

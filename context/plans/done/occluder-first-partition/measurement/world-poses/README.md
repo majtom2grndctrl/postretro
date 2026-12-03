@@ -4,7 +4,7 @@ Durable tooling behind Measured rows M1, M2 and M5–M7: world-space pose record
 
 ## Why ignored tests in the `postretro` bin
 
-The bake-gap read must drive the real lightmap session, pool mirror and completed-reads gate. Those are `walk_measurement` internals, test-only code in the `postretro` binary. The other rows share its PRL load, walk camera and record conventions, so all five entries live beside it as `#[ignore]` tests, as `lightmap_residency_walks_from_prl` and `candidate_cull_probes` do. Nothing outside `#[cfg(test)]` changed, and nothing in `crates/visibility`, `crates/level-format` or `crates/renderer` (F3). The shared harness gained two things: `FrameOutcome` now reports deferred and left-behind texel area, and its session setup is factored into `Rig`, so the walks and the replay build their runs the same way.
+The bake-gap read must drive the real lightmap session, pool mirror and completed-reads gate. Those are `walk_measurement` internals, test-only code in the `postretro` binary. The other rows share its PRL load, walk camera and record conventions, so all six entries (record, ray sweep, bake gap, substrate, diff, structure) live beside it as `#[ignore]` tests, as `lightmap_residency_walks_from_prl` and `candidate_cull_probes` do. Nothing outside `#[cfg(test)]` changed, and nothing in `crates/level-format` or `crates/renderer` (F3). `crates/visibility` gained one entry, `portal_traverse_uncapped`, behind the `test-seams` feature (and `cfg(test)`), so no normal build carries it. The shared harness gained two things: `FrameOutcome` now reports deferred and left-behind texel area, and its session setup is factored into `Rig`, so the walks and the replay build their runs the same way.
 
 ## The five maps
 
@@ -29,7 +29,7 @@ All commands run from the workspace root. `R` is a records directory outside the
 ```bash
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
-  cargo test -p postretro --bin postretro world_poses_record -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_record -- --ignored --nocapture
 ```
 
 For occlusion-test, also add `POSTRETRO_WORLD_POSES_IMPORT=$PWD/context/plans/done/occluder-first-partition/measurement/frame-cost/poses.txt`, which appends the nine live frame-cost poses as `fc:<label>`. Their y is the pawn's capsule centre, so the eye is y + 0.5.
@@ -40,7 +40,7 @@ For occlusion-test, also add `POSTRETRO_WORLD_POSES_IMPORT=$PWD/context/plans/do
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
 POSTRETRO_WORLD_POSES_OUT=$R/$M.before.sweep \
-  cargo test -p postretro --bin postretro world_poses_ray_sweep -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_ray_sweep -- --ignored --nocapture
 ```
 
 In the after build, use the same pose file and add `POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.sweep` and `POSTRETRO_WORLD_POSES_OUT=$R/$M.after.sweep`.
@@ -51,7 +51,7 @@ In the after build, use the same pose file and add `POSTRETRO_WORLD_POSES_BEFORE
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
 POSTRETRO_WORLD_POSES_OUT=$R/$M.before.bakegap \
-  cargo test -p postretro --bin postretro world_poses_bake_gap -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_bake_gap -- --ignored --nocapture
 ```
 
 In the after build, replay the before build's frames. FILE is not read when replaying:
@@ -60,29 +60,44 @@ In the after build, replay the before build's frames. FILE is not read when repl
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.bakegap \
 POSTRETRO_WORLD_POSES_OUT=$R/$M.after.bakegap \
-  cargo test -p postretro --bin postretro world_poses_bake_gap -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_bake_gap -- --ignored --nocapture
 ```
 
 A level that does not stream its lightmap prints that the guard does not apply, and passes.
 
-**4. Diff two records offline.** This takes either two sweep records or two bake-gap records, and loads no PRL:
+**4. Diff two records offline.** This takes two sweep records, two bake-gap records or two substrate records (`substrate.rs`), and loads no PRL:
 
 ```bash
 POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.sweep POSTRETRO_WORLD_POSES_AFTER=$R/$M.after.sweep \
-  cargo test -p postretro --bin postretro world_poses_diff -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_diff -- --ignored --nocapture
 ```
 
 **5. Structure counts, M5, and an arena region, M7.**
 
 ```bash
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
-  cargo test -p postretro --bin postretro world_poses_structure -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_structure -- --ignored --nocapture
 ```
 
 Add `POSTRETRO_WORLD_POSES_REGION=x0,y0,z0,x1,y1,z1`, in engine metres, to list the interior cells and walkable portals inside a box, with portals grouped by plane. On a stair, riser boundaries show as vertical planes 0.7112 m apart (28 u treads) and tread boundaries as horizontal planes 0.3048 m apart (12 u risers). Engine metres from Quake units: x = −y_q · 0.0254, y = z_q · 0.0254, z = −x_q · 0.0254. The regions below come from the committed `stress-warren-showcase.map` brushes:
 
 - Arena interior, inside the walls, floor top to ceiling underside: `-45.5168,1.6256,-61.7728,13.0048,17.8816,61.7728`.
 - Arena staircase, the 32 step brushes: `6.5024,1.6256,35.7632,13.0048,11.3792,58.5216`.
+
+**6. Uncapped walk work and drawn surface** (added for `done/occluder-tier-locality`). Every ray sweep also walks each pose with no step cap (`portal_traverse_uncapped`) and records its portal tests. Add `POSTRETRO_WORLD_POSES_SAMPLES=<harness samples file>` to step 2 for drawn surface: samples in the uncapped reach inside the frustum. The file is the study harness's `PR_EXP_SAMPLES` output from the map's pre-change build, and every later build reads the same file. The sweep imports it because the atlas stage recuts faces after the harness reads geometry, so no PRL holds the harness's triangles.
+
+**7. Nearby relations at fixed positions.** One position per distinct eye in the pose file, thinned to at most 700:
+
+```bash
+POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
+POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
+POSTRETRO_WORLD_POSES_SAMPLES=$R/$M.samples \
+POSTRETRO_WORLD_POSES_OUT=$R/$M.after.los \
+POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.los \
+  cargo test -p postretro-engine --bin postretro-engine world_poses_substrate -- --ignored --nocapture
+```
+
+It reports line-of-sight pairs outside the lead-0 id-51 set, id-51 set sizes at leads 0 and 16 m, and pairs within 30 m holding a graded id-46 record. With BEFORE it fails when the line-of-sight share rises and is not under 0.1%. Omit BEFORE in the before build. `experiments/phase_report.py` in that brief reads the sweep and substrate records against the study's ceilings.
 
 ## What each row reads
 

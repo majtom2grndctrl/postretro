@@ -28,7 +28,7 @@ fn main() {
     let code = match try_main() {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("postretro-tool: {error}");
+            eprintln!("postretro: {error}");
             1
         }
     };
@@ -60,7 +60,7 @@ fn try_main() -> Result<i32, String> {
         "generate-camera-route" => camera_route::run(rest),
         "map" => map::run(rest),
         _ => Err(format!(
-            "unknown command `{}`\n\nRun `postretro-tool --help` for usage.",
+            "unknown command `{}`\n\nRun `postretro --help` for usage.",
             command.to_string_lossy()
         )),
     }
@@ -83,19 +83,19 @@ to this executable's own directory (its parent, from a bundle's bin/). Name it
 with --install-root <dir> when that derivation cannot see it.
 
 USAGE:
-  postretro-tool dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
-  postretro-tool sdk-dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
-  postretro-tool run [--project <dir> | --manifest <path>] [--install-root <dir>] [engine args...]
-  postretro-tool bake-model-textures <scene.gltf> [--project <dir> | --manifest <path>]
-  postretro-tool solve-weapon-mount --read-muzzle-offset <viewmodel.gltf>
-  postretro-tool solve-weapon-mount <skeleton.gltf> --weapon <weapon.gltf> [--check] [options]
-  postretro-tool mint-identity <mod> [--project <dir> | --manifest <path>]
-  postretro-tool prl-sections <level.prl>
-  postretro-tool generate-camera-route <level.prl> --kind far-point|random|smoothed
+  postretro dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
+  postretro sdk-dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
+  postretro run [--project <dir> | --manifest <path>] [--install-root <dir>] [engine args...]
+  postretro bake-model-textures <scene.gltf> [--project <dir> | --manifest <path>]
+  postretro solve-weapon-mount --read-muzzle-offset <viewmodel.gltf>
+  postretro solve-weapon-mount <skeleton.gltf> --weapon <weapon.gltf> [--check] [options]
+  postretro mint-identity <mod> [--project <dir> | --manifest <path>]
+  postretro prl-sections <level.prl>
+  postretro generate-camera-route <level.prl> --kind far-point|random|smoothed
                 [--seed <u64>] [--steps <n>] [--pitch <degrees>] [--hfov <degrees>]
                 [--walk far-point|random] [--speed <m/s>] [--turn-cap <deg/s>]
                 -o|--out <out-file>
-  postretro-tool map merge-brushes <file.map> [--check] [--linked-groups] [--json]
+  postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
 
 COMMANDS:
   dist                 Assemble a runnable player distribution payload
@@ -125,7 +125,7 @@ COMMANDS:
   map                  Edit a TrenchBroom .map in place, changing only the
                        lines an edit must; needs no project. merge-brushes
                        merges adjacent brushes that are one convex brush and
-                       draw the same merged. `postretro-tool map --help`
+                       draw the same merged. `postretro map --help`
                        has the details.
 
 HELPER BINARIES:
@@ -141,7 +141,7 @@ fn print_help() {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    /// `postretro-tool` ships inside distributions, so no path may be resolved
+    /// `postretro` ships inside distributions, so no path may be resolved
     /// at compile time: `env!("CARGO_MANIFEST_DIR")` would bake this build
     /// machine's absolute path into a stranger's binary. That is precisely why
     /// `xtask` cannot be shipped (`ui.md` §5), and the rule is easier to hold by

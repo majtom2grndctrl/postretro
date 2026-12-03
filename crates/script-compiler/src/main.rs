@@ -28,13 +28,16 @@
 //! ```text
 //! scripts-build --in <INPUT.ts> --out <OUTPUT.js>
 //! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --dep-json
-//! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>]
+//! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <DIR>]
 //! scripts-build --prelude --sdk-root <DIR> --out <OUTPUT.js>
 //! ```
 //!
 //! The `--light-table` file is a `LightTable` JSON document. Its optional
 //! `mapMembers` array (omitted when empty) carries mover, trigger-volume and
 //! spawner identity records, which build-side `getMapEntities` answers from.
+//! A TypeScript or JavaScript data script is evaluated after the SDK prelude,
+//! read from `--sdk-root` or else from the `sdk/lib/` the binary sits beside
+//! (`sdk_root_beside`).
 //!
 //! In `--prelude` mode the bundler entry is `<DIR>/prelude.ts` and every named
 //! export is rewritten as a `globalThis.<name> = <name>` assignment so the
@@ -42,7 +45,7 @@
 //! library symbols as globals visible to subsequent user scripts. See
 //! `context/lib/scripting.md §8` for the prelude design.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -73,6 +76,7 @@ fn run() -> Result<()> {
             light_table,
             manifest_out,
             mod_root,
+            sdk_root,
         } => {
             // Canonicalize so swc resolves relative imports against a stable
             // absolute path regardless of the cwd at invocation.
@@ -110,10 +114,15 @@ fn run() -> Result<()> {
                     format!("failed to parse light table `{}`", light_table.display())
                 })?;
                 let default_mod_root = entry.parent().unwrap_or_else(|| std::path::Path::new("."));
+                let sdk_root = match sdk_root {
+                    Some(sdk_root) => sdk_root,
+                    None => sdk_root_beside_current_exe()?,
+                };
                 let manifest = emit_light_membership_manifest(
                     &bundled.js,
                     &entry,
                     mod_root.as_deref().unwrap_or(default_mod_root),
+                    &sdk_root,
                     &table,
                 )
                 .with_context(|| {
@@ -166,7 +175,7 @@ fn run() -> Result<()> {
 /// engine reads `start-script.js` right after this process exits, and a second
 /// `scripts-build` bundling the same entry (a concurrent mod-init, a hot
 /// reload racing a startup scan) would otherwise truncate the file under it.
-/// The scratch name matches the shape `postretro-tool dist` already excludes.
+/// The scratch name matches the shape `postretro dist` already excludes.
 fn atomic_write(target: &std::path::Path, bytes: &[u8]) -> Result<()> {
     let file_name = target
         .file_name()
@@ -197,6 +206,7 @@ enum CliMode {
         light_table: Option<PathBuf>,
         manifest_out: Option<PathBuf>,
         mod_root: Option<PathBuf>,
+        sdk_root: Option<PathBuf>,
     },
     Prelude {
         sdk_root: PathBuf,
@@ -299,12 +309,14 @@ fn parse_args() -> Result<CliMode> {
             sdk_root.ok_or_else(|| anyhow!("`--prelude` requires `--sdk-root <dir>`"))?;
         Ok(CliMode::Prelude { sdk_root, output })
     } else {
-        if sdk_root.is_some() {
-            bail!("`--sdk-root` is only valid with `--prelude`");
-        }
         let input = input.ok_or_else(|| anyhow!("missing `--in <path>`"))?;
         if mod_root.is_some() && light_table.is_none() {
             bail!("`--mod-root` is only valid with `--light-table` and `--manifest-out`");
+        }
+        if sdk_root.is_some() && light_table.is_none() {
+            bail!(
+                "`--sdk-root` is only valid with `--prelude`, or with `--light-table` and `--manifest-out`"
+            );
         }
         Ok(CliMode::Bundle {
             input,
@@ -313,15 +325,45 @@ fn parse_args() -> Result<CliMode> {
             light_table,
             manifest_out,
             mod_root,
+            sdk_root,
         })
     }
+}
+
+/// [`sdk_root_beside`] for this process's own executable.
+fn sdk_root_beside_current_exe() -> Result<PathBuf> {
+    let exe = std::env::current_exe().context("failed to locate the scripts-build executable")?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| anyhow!("scripts-build executable `{}` has no parent", exe.display()))?;
+    sdk_root_beside(exe_dir).ok_or_else(|| {
+        anyhow!(
+            "cannot find the SDK library (`sdk/lib/prelude.ts`) beside scripts-build in `{}`; \
+             pass `--sdk-root <DIR>`",
+            exe_dir.display()
+        )
+    })
+}
+
+/// The `sdk/lib/` directory for a binary in `exe_dir`: an SDK bundle keeps it
+/// one level above `bin/`, and a checkout two levels above `target/<profile>/`
+/// (three for `target/<triple>/<profile>/`). Resolved at run time because a
+/// path baked at compile time names the build machine, which a bundle
+/// downloaded elsewhere does not have.
+fn sdk_root_beside(exe_dir: &Path) -> Option<PathBuf> {
+    exe_dir
+        .ancestors()
+        .skip(1)
+        .take(3)
+        .map(|ancestor| ancestor.join("sdk").join("lib"))
+        .find(|sdk_root| sdk_root.join("prelude.ts").is_file())
 }
 
 fn print_usage() {
     eprintln!(
         "scripts-build — bundle and transpile TypeScript to JavaScript (no type checking).\n\
          \n\
-         USAGE:\n    scripts-build --in <INPUT.ts> --out <OUTPUT.js> [--dep-json] [--light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>]]\n\
+         USAGE:\n    scripts-build --in <INPUT.ts> --out <OUTPUT.js> [--dep-json] [--light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <DIR>]]\n\
          \n    scripts-build --prelude --sdk-root <DIR> --out <OUTPUT.js>\n\
          \n\
          Run `tsc --noEmit` in your editor or CI for type safety."
@@ -332,4 +374,39 @@ fn is_luau_source(path: &std::path::Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("luau"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sdk_library_is_found_above_a_bundle_bin_and_a_checkout_target() {
+        let root = std::env::temp_dir().join(format!(
+            "postretro-scripts-build-sdk-root-{}",
+            std::process::id()
+        ));
+        let sdk_lib = root.join("sdk").join("lib");
+        std::fs::create_dir_all(&sdk_lib).unwrap();
+        std::fs::write(sdk_lib.join("prelude.ts"), "").unwrap();
+
+        for exe_dir in [
+            "bin",
+            "target/debug",
+            "target/x86_64-pc-windows-msvc/release",
+        ] {
+            assert_eq!(
+                sdk_root_beside(&root.join(exe_dir)),
+                Some(sdk_lib.clone()),
+                "{exe_dir}"
+            );
+        }
+        assert_eq!(
+            sdk_root_beside(&root.join("a/b/c/d")),
+            None,
+            "the search stops three levels up"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

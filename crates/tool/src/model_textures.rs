@@ -80,7 +80,7 @@ fn parse_args(args: Vec<OsString>) -> Result<(PathBuf, ProjectLocation), String>
 
 fn usage(message: &str) -> String {
     format!(
-        "{message}\n\nUsage: postretro-tool bake-model-textures <scene.gltf> \
+        "{message}\n\nUsage: postretro bake-model-textures <scene.gltf> \
          [--project <dir> | --manifest <path>]"
     )
 }

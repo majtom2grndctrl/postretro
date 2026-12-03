@@ -10,12 +10,12 @@ From a project containing this dev content, with the SDK tools on `PATH`:
 prl-build content/dev/maps/coop-presentation-test.map \
   --baked-root baked --cache-dir .build-caches/prl-cache \
   -o content/dev/maps/coop-presentation-test.prl
-postretro-tool run maps/coop-presentation-test.prl --host 27015
-postretro-tool run maps/coop-presentation-test.prl --connect 127.0.0.1:27015
+postretro run maps/coop-presentation-test.prl --host 27015
+postretro run maps/coop-presentation-test.prl --connect 127.0.0.1:27015
 ```
 
 For a checkout build, use `target/debug/prl-build` and
-`target/debug/postretro-tool run --install-root .` with the same arguments.
+`target/debug/postretro run --install-root .` with the same arguments.
 Build the authoring engine, compiler and tool first. A remote peer uses the
 host's address in place of `127.0.0.1`. Both peers need the same built content.
 

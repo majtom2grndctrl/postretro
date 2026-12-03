@@ -95,7 +95,7 @@ export const playerEntity = defineEntity({
     mesh: {
       model: "models/exo_red/model.gltf",
       shadowOnly: true,
-      // Each bake fitted to exo_red's hand with `postretro-tool solve-weapon-mount`,
+      // Each bake fitted to exo_red's hand with `postretro solve-weapon-mount`,
       // kept beside its weapon and named for the rig.
       mounts: [
         { item: rifle, attachments: { hand_r: "models/cyberpunk_weapons/rifle/exo_red.gltf" } },

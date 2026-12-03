@@ -8,7 +8,7 @@
 //! Euler into the baked frame, mounts the frame at the holder's sampled socket,
 //! and judges the result against [`MountThresholds`]. Only the Blender basis
 //! change and Euler convention the composition needs live here; Euler
-//! decomposition and bake-command emission stay in `postretro-tool`.
+//! decomposition and bake-command emission stay in `postretro`.
 
 use glam::{Mat3, Mat4, Vec3};
 use thiserror::Error;

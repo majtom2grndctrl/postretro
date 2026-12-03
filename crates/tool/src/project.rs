@@ -1,6 +1,6 @@
 //! Project discovery: the `postretro.toml` marker and every path derived from it.
 //!
-//! `postretro-tool` ships inside distributions, so it can resolve nothing at
+//! `postretro` ships inside distributions, so it can resolve nothing at
 //! compile time — `env!("CARGO_MANIFEST_DIR")` would bake the build machine's
 //! absolute path into a binary a stranger runs (`ui.md` §5). Every path the tool
 //! touches therefore hangs off one runtime anchor: the directory holding the

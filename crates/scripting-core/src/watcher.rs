@@ -133,13 +133,9 @@ impl TsCompilerPath {
     }
 
     pub fn is_stale(&self) -> bool {
-        let source_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("script-compiler")
-            .join("src");
-        if !source_dir.is_dir() {
+        let Some(source_dir) = compiler_source_beside(self.binary_path()) else {
             return false;
-        }
+        };
         let (Some(sidecar_mtime), Some(newest_source_mtime)) = (
             file_mtime(self.binary_path()),
             newest_mtime_under(&source_dir),
@@ -150,16 +146,16 @@ impl TsCompilerPath {
     }
 
     /// Warn if the resolved sidecar predates its own source. `cargo run -p
-    /// postretro` rebuilds the engine but not the `scripts-build` sidecar, so a
+    /// postretro-engine` rebuilds the engine but not the `scripts-build` sidecar, so a
     /// developer editing `crates/script-compiler` launches against a stale
     /// binary — hot reload then breaks silently while the game boots fine.
     ///
-    /// The compiler source dir is found via `CARGO_MANIFEST_DIR` (baked at
-    /// scripting-core compile time); its sibling holds the compiler. That baked
-    /// path only exists on the dev checkout that compiled the engine — exactly
-    /// where the footgun lives. Anything missing or unreadable (e.g. a shipped
-    /// distribution) skips silently: this is a best-effort heuristic, never a
-    /// startup gate.
+    /// The compiler source dir is found relative to the sidecar itself (see
+    /// [`compiler_source_beside`]), so only a sidecar cargo built inside a
+    /// checkout is compared — exactly where the footgun lives. A path baked at
+    /// compile time would instead name the build machine's checkout from inside
+    /// a shipped SDK bundle. Anything missing or unreadable skips silently: this
+    /// is a best-effort heuristic, never a startup gate.
     pub fn warn_if_stale(&self) {
         if self.is_stale() {
             warn!(
@@ -169,6 +165,19 @@ impl TsCompilerPath {
             );
         }
     }
+}
+
+/// The `crates/script-compiler/src` tree of the checkout whose default
+/// `target/<profile>/` holds `binary`, when there is one. A bundle's
+/// `bin/scripts-build` has no such tree three levels up, so it yields `None`.
+fn compiler_source_beside(binary: &Path) -> Option<PathBuf> {
+    let source_dir = binary
+        .ancestors()
+        .nth(3)?
+        .join("crates")
+        .join("script-compiler")
+        .join("src");
+    source_dir.is_dir().then_some(source_dir)
 }
 
 /// Pure staleness comparator. Stale when source was modified after the binary.
@@ -745,6 +754,25 @@ human diagnostic
         assert!(
             sidecar_is_stale(sidecar, newest),
             "source modified after the binary is stale",
+        );
+    }
+
+    #[test]
+    fn compiler_source_is_found_only_beside_a_checkout_build() {
+        let checkout = temp_dir("compiler_source_checkout");
+        let source = checkout.join("crates/script-compiler/src");
+        fs::create_dir_all(&source).unwrap();
+        assert_eq!(
+            compiler_source_beside(&checkout.join("target/debug/scripts-build")),
+            Some(source),
+        );
+
+        let bundle = temp_dir("compiler_source_bundle");
+        fs::create_dir_all(bundle.join("bin")).unwrap();
+        assert_eq!(
+            compiler_source_beside(&bundle.join("bin/scripts-build")),
+            None,
+            "a bundle's sidecar has no compiler source to compare against",
         );
     }
 

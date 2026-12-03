@@ -48,10 +48,10 @@ bin/prl-build <content-root>/maps/input.map \
 | `--mover-payload-max-size <SIZE>` | `256MiB` | The most memory the compiler may hold for the movers' baked indirect lighting blocks, counted as it works. Past it the build stops with an error naming the movers; it never drops or coarsens their lighting. The Build Summary reports how much of it the blocks hold. The memory check before baking charges the full cap, three times over while the lighting is assembled, so raising it can make that check refuse instead. Accepts a byte count or a size such as `512MiB`. See Compilation Errors. |
 | `--cache-max-size <SIZE>` | `4GiB` | How much disk the build cache may keep. See [The build cache](#the-build-cache). Accepts a byte count or a size such as `8GiB`. |
 | `--no-cache` | off | Build cold: neither read nor write the cache. See [The build cache](#the-build-cache). |
-| `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro-tool dist` passes it for you. |
+| `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro dist` passes it for you. |
 | `-v`, `--verbose` | off | Prints each compilation step — useful when something goes wrong |
 
-**`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro-tool run` points the engine at the right directory for you, and `bin/postretro-tool dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
+**`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro run` points the engine at the right directory for you, and `bin/postretro dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
 
 **Unit scale:** 1 map unit = 0.0254 m (one inch). A standard player-height room is roughly 72–80 units tall.
 
@@ -948,22 +948,23 @@ to roughly half a probe cell or more.
 
 These invisible compiler-only brush entities influence how baked SH lighting is
 clustered and kept warm. They do **not** create geometry, collision, triggers,
-runtime entities, door behavior, or portal visibility changes. Each entity
-must own exactly one finite, positive-volume convex brush; invalid brushes or
-regions that match no portal/cell are compiler errors.
+runtime entities or door behavior. Only `stream_split_volume` changes cells, and
+only by keeping a cut the compiler would otherwise undo. Each entity must own
+exactly one finite, positive-volume convex brush; invalid brushes or regions
+that match no portal/cell are compiler errors.
 
 ### `stream_split_volume`
 
 Use this around a doorway or portal where early SH warm-up is useful. The brush
 must pass through positive portal area and have interior on both sides of the
-portal plane. Portals exist only where the compiler divides the level into
-cells: across doorways a door seals, through openings in large walls, past the
-free ends of walls, and on its cell-size grid. Small props and pillars never
-make portals. A split that crosses none of these fails the build, naming the
-volume. The volume never changes cells, portals or what is visible.
-It forces a cluster boundary across the matched portals. When
-the near-side cluster is visible, the runtime planner prefers warming the far
-side even if an opaque door currently blocks render visibility.
+portal plane. It can sit on any cut the compiler makes (see
+[Cells and Portals](#cells-and-portals)), even one the compiler would undo
+without it. The volume keeps that cut and forces a cluster boundary across it.
+It does this for every cut it crosses, so draw it thin, across the one opening
+you mean. A volume that crosses no cut fails the build, naming the volume. The
+volume never adds a cut. When the near-side cluster is visible, the runtime
+planner prefers warming the far side even if an opaque door currently blocks
+render visibility.
 
 This is best-effort lighting preparation, not a door gate: opening a door
 before the asynchronous install and SH compose finish still uses the normal
@@ -1286,7 +1287,7 @@ python3 tools/migrate_neon_prefix.py content/<mod> --apply
 Map compilation bakes texture sidecars for any `prop_mesh` glTF models placed in the map. If you want to prepare a model's textures without compiling a map, run:
 
 ```bash
-bin/postretro-tool bake-model-textures <scene.gltf>
+bin/postretro bake-model-textures <scene.gltf>
 ```
 
 The helper writes `.prm` sidecars under your project's `baked/materials/`. Those files are runtime-required output, but they are regenerable and safe to delete whenever the source model or texture changes.
@@ -1301,17 +1302,39 @@ A **leak** is a gap in your brush hull. If you have a leak, interior rooms can v
 
 ---
 
+## Cells and Portals
+
+The compiler cuts your map's open space into cells: convex pieces joined by portals, the openings where a cut crosses open space. The engine draws what the camera can see through portals, streams baked lighting by cell, and slows enemies in cells no player can see (see [Enemies Out of Sight](#enemies-out-of-sight)). So how your map divides sets how much work each view costs.
+
+The compiler first cuts open space in three places:
+
+- **Large walls.** Along the planes of a wall's faces, which run on through its doorways and windows. Past each free end of a wall, so the space it hides falls in cells of its own. Small props and pillars never cut.
+- **Doors.** Across every doorway a closed door seals.
+- **The grid.** On grid lines every 1024 units, counted from the world origin along X and Y, whatever grid size TrenchBroom shows. Open space wider than one grid square is cut on these lines, so a cell in open space is about a square wide. The compiler skips a line that would leave a piece narrower than a quarter square, run along inside a wall, or cross mostly solid brushwork, so a cell can be wider there. The grid never cuts by height.
+
+In open space more than three squares (3072 units) across, the grid cuts before the walls do, on lines that run almost wholly through open space. A wall standing in such a space then bounds cells only near itself, so some of the space it hides still draws. Rooms and arenas narrower than that are cut at their walls first.
+
+Then the compiler undoes each cut whose two sides see each other almost everywhere, such as where a wall's plane runs on across open floor. A cut stays when:
+
+- a door seals it;
+- a [`stream_split_volume`](#stream_split_volume) crosses it;
+- undoing it would leave a cell whose open space is wider than one grid square.
+
+So portals end up across sealed doorways, where a wall hides most of one side from the other, and on grid lines through open space wider than a square.
+
+---
+
 ## Merging Brushes
 
-A wall built from many small brushes compiles to more cells, portals and faces than the same wall built from one. Maps written by a script are the usual case: a generator that lays a floor as a grid of tiles leaves hundreds of brushes where a handful would do. On one generated level of about 6,700 brushes, merging left about 4,000, and the compiled level had roughly 40% fewer portals and cells and a quarter fewer faces.
+Maps written by a script often build a wall or floor from many small brushes: a generator that lays a floor as a grid of tiles leaves hundreds of brushes where a handful would do. The compiler cuts cells at a wall built from many brushes much as it does at a wall built from one (see [Cells and Portals](#cells-and-portals)), so merging barely changes cells and portals. On one generated level of about 6,600 brushes, merging left about 3,900, and interior cells and portals each fell by about 4%. Merging still leaves far fewer brushes to edit.
 
 `merge-brushes` joins such brushes for you, in the `.map` file itself:
 
 ```bash
-bin/postretro-tool map merge-brushes <content-root>/maps/<name>.map
+bin/postretro map merge-brushes <content-root>/maps/<name>.map
 ```
 
-On Windows, use `bin\postretro-tool.exe`. The command needs only the map file. It prints how many brushes it merged away:
+On Windows, use `bin\postretro.exe`. The command needs only the map file. It prints how many brushes it merged away:
 
 ```
 content/mymod/maps/arena.map: 412 brushes -> 268 (144 merged away)

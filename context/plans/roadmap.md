@@ -275,7 +275,7 @@ Players walk from one map into the next as if into the next room. A seam is a st
 
 ## Epic 26: Map Editor CLI
 
-`postretro-tool map`: verbs that let agents build maps an author then edits in TrenchBroom, and edit them again without losing the author's work. The `.map` stays the level's only source; no generator owns a map after hand-off. Design, covering verbs, regions and notes, locked regions, compile feedback, play-space queries and build order: `context/research/map-editor-cli.md`, which lands with branch `map-cli-merge-brushes`. In-place edit and `.prefab.map` requirements: `context/plans/drafts/map-cli--prefab-map/`.
+`postretro map`: verbs that let agents build maps an author then edits in TrenchBroom, and edit them again without losing the author's work. The `.map` stays the level's only source; no generator owns a map after hand-off. Design, covering verbs, regions and notes, locked regions, compile feedback, play-space queries and build order: `context/research/map-editor-cli.md`, which lands with branch `map-cli-merge-brushes`. In-place edit and `.prefab.map` requirements: `context/plans/drafts/map-cli--prefab-map/`.
 
 - [x] **`map merge-brushes`** — lossless merge of brushes into fewer convex brushes. On the showcase map: portals 13,693 → 7,890, cells 5,244 → 2,933, CPU frame work 7.32 → 6.15 ms. `--linked-groups` merges inside linked groups; TrenchBroom keeps them linked. Done (#714).
 - [x] **Map markers** — a `map_region` brush entity names a room or zone, and its `locked` key reserves the region for the author; a `map_note` point entity carries an author's instruction to an agent. The compiler drops both. TrenchBroom tags draw every volume brush class see-through. Done (#713).
@@ -371,7 +371,7 @@ Today's stack, finished, plus grafts and bake-only artefacts from the RTX-lite e
 
 Cell partition and portal-walk cost, outside a numbered epic. The occluder-first partition is done: `context/plans/done/occluder-first-partition/`.
 
-- [ ] **Occluder-tier locality** — the walk's cost is cells in view, and in large open spaces the partition's occluder tier makes too many: each occluder's planes cut the whole region, then the cell-size cap, ranked last, cuts every piece. The brief sets the cap as a front-end pitch under an engine ceiling, takes its grid lines first in wide open regions, counts each wall built from many brushes once (build attempt 1, shelved 2026-11-29 on a tiled-shell level), and undoes splits whose two sides see each other. A study across in-repo and first-game maps measured 62% fewer portal tests with cells still capped and the nearby relations (ids 46 and 51) intact or better. Brief: `plans/ready/occluder-tier-locality/`.
+- [x] **Occluder-tier locality** — the walk's cost is cells in view, and in large open spaces the partition's occluder tier made too many: each occluder's planes cut the whole region, then the cell-size cap, ranked last, cut every piece. The cap is now a front-end pitch under an engine ceiling, its grid lines come first in wide open regions, a wall built from many brushes counts once, and a collapse pass undoes splits whose two sides see each other. Measured after the last phase: portal tests per pose down 61% on the showcase level and 26–92% on the kit maps, up 11% on the stress street (reported, not gated), with the nearby relations (ids 46 and 51) intact or better. Open after it: owner camera routes and late-surface walks (Man1, Man2), and a splitter brief to cut `kit_gallery_mid`'s cells further. Done (`plans/done/occluder-tier-locality`).
 
 ---
 

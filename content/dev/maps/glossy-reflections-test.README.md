@@ -21,10 +21,10 @@ From the workspace root:
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/glossy-reflections-test.map \
   --glossy-reflections -o content/dev/maps/glossy-reflections-test.prl
-cargo run -p postretro-tool -- run --install-root . maps/glossy-reflections-test.prl
+cargo run -p postretro-cli -- run --install-root . maps/glossy-reflections-test.prl
 ```
 
-`postretro-tool run` passes `--mod`, so its map path is relative to the mod
+`postretro run` passes `--mod`, so its map path is relative to the mod
 folder (`content/dev`). The `.prl` is a local build artifact; do not commit it.
 Under `-v` the build logs the glossy census line, the glossy faces that take
 probes by facing, and each probe's box, capture point and faces.

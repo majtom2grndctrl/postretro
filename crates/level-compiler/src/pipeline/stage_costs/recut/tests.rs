@@ -171,10 +171,15 @@ fn a_content_edit_changes_only_its_own_brush_digest() {
 /// earlier record, then files its own when `succeeds`, as the pipeline does
 /// at build success.
 fn build(root: &std::path::Path, room: &Room, succeeds: bool) -> Option<BrushEdits> {
+    build_text(root, &room.text(), succeeds)
+}
+
+/// [`build`] of a map's text.
+fn build_text(root: &std::path::Path, text: &str, succeeds: bool) -> Option<BrushEdits> {
     let input = root.join("recut.map");
     std::fs::write(&input, b"// map").unwrap();
     let cache = StageCache::open_for_build(root.join("cache"), &input, u64::MAX).unwrap();
-    let sources = brush_sources(Some(&cache), &parse_inline(&room.text()));
+    let sources = brush_sources(Some(&cache), &parse_inline(text));
     if succeeds {
         sources.file(&cache);
     }
@@ -282,4 +287,97 @@ fn a_record_in_an_older_entry_format_is_rewritten() {
     );
     let next = build(root.path(), &room, true).expect("the rewritten record serves");
     assert!((0..8).all(|brush| !next.edited(brush)), "{next:?}");
+}
+
+/// One TrenchBroom group marker holding one box brush.
+fn group(keys: &[(&str, &str)], min: [i32; 3], max: [i32; 3]) -> String {
+    let keys: String = keys
+        .iter()
+        .map(|(key, value)| format!("\"{key}\" \"{value}\"\n"))
+        .collect();
+    format!(
+        "{{\n\"classname\" \"func_group\"\n\"_tb_type\" \"_tb_group\"\n{keys}{}\n}}\n",
+        brush(&box_sides(min, max, "wall", 0))
+    )
+}
+
+/// The base room plus two instances of one linked group, `booth`, each
+/// holding a brush, a nested `fixture` group with a brush, and inside that a
+/// nested group named `lamp_name` with a brush. `a` and `b` are the `_tb_id`s
+/// of the second instance's `fixture` and lamp group, as a sync renumbers
+/// them; every member's `_tb_group` names them.
+fn linked_room(a: &str, b: &str, lamp_name: &str) -> String {
+    let instance = |outer: &str, fixture: &str, lamp: &str, y: i32| {
+        [
+            group(
+                &[
+                    ("_tb_name", "booth"),
+                    ("_tb_id", outer),
+                    ("_tb_linked_group_id", "{link-1}"),
+                ],
+                [0, y, 0],
+                [16, y + 16, 16],
+            ),
+            group(
+                &[
+                    ("_tb_name", "fixture"),
+                    ("_tb_id", fixture),
+                    ("_tb_group", outer),
+                ],
+                [0, y, 32],
+                [16, y + 16, 48],
+            ),
+            group(
+                &[
+                    ("_tb_name", lamp_name),
+                    ("_tb_id", lamp),
+                    ("_tb_group", fixture),
+                ],
+                [0, y, 64],
+                [16, y + 16, 80],
+            ),
+        ]
+        .concat()
+    };
+    format!(
+        "{}{}{}",
+        Room::default().text(),
+        instance("10", "11", "12", -96),
+        instance("20", a, b, 80)
+    )
+}
+
+// Regression: a TrenchBroom linked-group sync made unchanged brushes read as edited.
+// A sync gives every group nested in the other instances a new `_tb_id` and
+// rewrites its members' `_tb_group` to match. Geometry, keys and membership
+// are unchanged, so every brush digest is too, and a build after the sync
+// reads no brush as edited, which is what keeps its brushes off the Build
+// Summary's `changed brush:` lines.
+#[test]
+fn a_linked_group_sync_keeps_every_brush_digest() {
+    let before = linked_room("21", "22", "lamp");
+    let after = linked_room("31", "32", "lamp");
+    let digests = |text: &str| {
+        let mut digests = brush_digests(&parse_inline(text));
+        digests.sort_unstable();
+        digests
+    };
+    assert_eq!(digests(&before).len(), 14, "room, pillar, two instances");
+    assert_eq!(digests(&after), digests(&before));
+
+    let root = tempfile::tempdir().expect("root");
+    assert_eq!(build_text(root.path(), &before, true), None);
+    let synced = build_text(root.path(), &after, true).expect("the earlier build's record");
+    assert!((0..14).all(|brush| !synced.edited(brush)), "{synced:?}");
+}
+
+// The address still holds the real grouping: renaming the nested lamp group
+// (which a link carries to every instance) regroups each instance's lamp
+// brush under another address, so those two brushes alone read as changed.
+#[test]
+fn renaming_a_group_nested_in_a_linked_instance_changes_its_brushes_alone() {
+    let base = brush_digests(&parse_inline(&linked_room("21", "22", "lamp")));
+    let renamed = brush_digests(&parse_inline(&linked_room("21", "22", "bulb")));
+    let kept = renamed.iter().filter(|d| base.contains(d)).count();
+    assert_eq!(kept, base.len() - 2, "one lamp brush per instance");
 }

@@ -69,6 +69,20 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     }
 }
 
+/// The bundle's own tool, run from `project_root` as a recipient would.
+fn bundle_tool(tool: &Path, project_root: &Path, verb: &str) -> Command {
+    let mut command = Command::new(tool);
+    command.current_dir(project_root).arg(verb);
+    // A recipient's shell has no cargo in it. Nothing the tool reads should
+    // come from this process's cargo environment, so none of it is inherited.
+    for (key, _) in std::env::vars_os() {
+        if key.to_str().is_some_and(|key| key.starts_with("CARGO")) {
+            command.env_remove(key);
+        }
+    }
+    command
+}
+
 /// Steps 2 through 6, all inside `scratch`, which the caller keeps on failure.
 fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String> {
     println!("sdk-check 2/6: copy the bundle to {}", scratch.display());
@@ -78,6 +92,12 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     println!("sdk-check 3/6: create an external project from the bundle's starter");
     let project_root = scratch.join(project::PACKAGE);
     project::create(&installed, &project_root)?;
+    let tool = installed.join("bin").join(binary_name(TOOL_STEM));
+    run_checked(
+        &mut bundle_tool(&tool, &project_root, "types"),
+        "sdk-check: bundle postretro types",
+    )?;
+    project::check_editor_types(&project_root)?;
 
     println!(
         "sdk-check 4/6: boot check skipped — the bundle's engines have no headless mode, \
@@ -85,17 +105,10 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     );
 
     println!("sdk-check 5/6: bin/postretro dist in the project");
-    let tool = installed.join("bin").join(binary_name(TOOL_STEM));
-    let mut command = Command::new(&tool);
-    command.current_dir(&project_root).arg("dist");
-    // A recipient's shell has no cargo in it. Nothing the tool reads should
-    // come from this process's cargo environment, so none of it is inherited.
-    for (key, _) in std::env::vars_os() {
-        if key.to_str().is_some_and(|key| key.starts_with("CARGO")) {
-            command.env_remove(key);
-        }
-    }
-    run_checked(&mut command, "sdk-check: bundle postretro dist")?;
+    run_checked(
+        &mut bundle_tool(&tool, &project_root, "dist"),
+        "sdk-check: bundle postretro dist",
+    )?;
 
     println!("sdk-check 6/6: verify the payload");
     let payload = project_root.join("dist").join(project::PACKAGE);
@@ -208,6 +221,13 @@ mod tests {
                 crate::PROJECT_TYPES_DIR
             )),
             "xtask run's project types folder must be the one `postretro run` writes"
+        );
+        assert!(
+            read("crates/tool/src/script_types.rs").contains(&format!(
+                "pub(crate) const DECLARATIONS: [&str; 2] = {:?};",
+                crate::PROJECT_DECLARATIONS
+            )),
+            "xtask run must copy the declaration files `postretro run` copies"
         );
     }
 

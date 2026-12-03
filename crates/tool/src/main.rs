@@ -54,6 +54,7 @@ fn try_main() -> Result<i32, String> {
         "dist" => dist::run(rest),
         "sdk-dist" => sdk_dist::run(rest),
         "run" => run::run(rest),
+        "types" => script_types::run(rest),
         "bake-model-textures" => model_textures::run(rest),
         "solve-weapon-mount" => mount::run(rest),
         "mint-identity" => mint::run(rest),
@@ -87,6 +88,7 @@ USAGE:
   postretro dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
   postretro sdk-dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
   postretro run [--project <dir> | --manifest <path>] [--install-root <dir>] [engine args...]
+  postretro types [--project <dir> | --manifest <path>] [--install-root <dir>]
   postretro bake-model-textures <scene.gltf> [--project <dir> | --manifest <path>]
   postretro solve-weapon-mount --read-muzzle-offset <viewmodel.gltf>
   postretro solve-weapon-mount <skeleton.gltf> --weapon <weapon.gltf> [--check] [options]
@@ -104,7 +106,12 @@ COMMANDS:
                        and an empty starter mod; ships no game content
   run                  Launch the engine against this project, with its mod
                        and baked materials root already correct; a level
-                       path (maps/<name>.prl) is relative to the mod
+                       path (maps/<name>.prl) is relative to the mod;
+                       first refreshes .postretro/types/ as `types` does
+  types                Copy the install's script type declarations into the
+                       project's .postretro/types/, which the mod's
+                       tsconfig.json reads; launches nothing, for CI and
+                       headless tsc
   bake-model-textures  Bake a glTF's base-color sidecars into baked/materials
   solve-weapon-mount   Read a viewmodel muzzle offset, solve a rigid weapon mount
                        and print the Blender bake command, or --check a baked mount

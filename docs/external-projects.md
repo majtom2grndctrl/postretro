@@ -55,6 +55,7 @@ my-game/
     scripts/
     start-script.ts
     tsconfig.json       editor setup: completions and type errors for your scripts
+  .postretro/types/     generated: the engine's script types your editor reads
   baked/materials/      generated: .prm material sidecars
   .build-caches/        generated: disposable compiler scratch
   dist/                 generated: payloads and bundles you build
@@ -104,11 +105,18 @@ covers `start-script.ts` and every script below it, which is what gives your
 editor completions, hover docs and type errors inside `defineMod({ ... })`.
 
 Its `paths` entries point at `.postretro/types/` in your project root.
-`postretro run` copies the install's type declarations there on every launch,
-so run it once before you open your scripts, and again after installing a newer
-bundle. The folder is the tool's: it carries its own `.gitignore`, so git
-leaves it alone. If your editor reports `Cannot find module 'postretro'`, run
-`postretro run`, then restart its TypeScript server.
+`postretro run` copies the install's type declarations there before every
+launch, so the types follow whichever bundle you run. To fill the folder
+without launching the engine, as before your first run or in a CI job that runs
+`tsc --noEmit`, run:
+
+```bash
+postretro types
+```
+
+The folder is the tool's: it carries its own `.gitignore`, so git leaves it
+alone. If your editor reports `Cannot find module 'postretro'`, run
+`postretro types`, then restart its TypeScript server.
 
 ## Engine assets stay in the install
 

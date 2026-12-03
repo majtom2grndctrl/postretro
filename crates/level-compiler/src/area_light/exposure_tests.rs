@@ -21,7 +21,7 @@ use crate::map_format::MapFormat;
 use crate::parse::{parse_map_file, quake_to_engine};
 use crate::partition::{BspTree, find_leaf_for_point};
 use crate::pipeline::runtime_cells::{
-    OccluderPartition, full_exterior_flood, partition_with_occluders,
+    OccluderPartition, full_exterior_flood, partition_with_occluders, quake_pitch_m,
 };
 use crate::texel_footprint::has_emitter_sphere;
 
@@ -113,7 +113,7 @@ fn resolve(map_text: &str) -> anyhow::Result<(MapData, Vec<Face>, BspTree)> {
     let content = content(map_text);
     let mut map = parse_map_file(&content.map, MapFormat::IdTech2)?;
     let OccluderPartition { result, .. } =
-        partition_with_occluders(&map.brush_volumes, &map.kinematic_movers)?;
+        partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())?;
     let lookup =
         crate::texture_mips::emissive_map_lookup(&crate::resolve_texture_root(&content.map));
     let (exterior, _) = full_exterior_flood(&result.tree);
@@ -477,7 +477,8 @@ fn a_light_in_a_leaking_map_fails_saying_its_e_faces_were_culled() {
     let content = content(&leaking_panel_map());
     let mut map = parse_map_file(&content.map, MapFormat::IdTech2).unwrap();
     let OccluderPartition { result, .. } =
-        partition_with_occluders(&map.brush_volumes, &map.kinematic_movers).unwrap();
+        partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())
+            .unwrap();
     let (exterior, _) = full_exterior_flood(&result.tree);
     let area = map.area_lights[0].clone();
     assert!(

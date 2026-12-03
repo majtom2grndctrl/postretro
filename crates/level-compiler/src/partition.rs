@@ -17,10 +17,12 @@ pub(crate) mod region_polytope;
 mod types;
 
 pub use brush_bsp::{
-    CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M, CellSizeCap,
+    CAP_AXES, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M, CellSizeCap,
     FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
-    FREE_END_PROBE_OFFSET_M, OccluderTier, SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, TierLeaf,
-    TierRole, build_bsp_from_brushes, build_bsp_with_occluder_tier, shadow_prisms,
+    FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION, GRID_FIRST_MIN_WIDTH_PITCHES,
+    OccluderTier, RegionKey, SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, TierLeaf, TierRegions,
+    TierRole, build_bsp_from_brushes, build_bsp_with_occluder_tier, resolve_cell_pitch,
+    shadow_prisms,
 };
 pub use bsp::find_leaf_for_point;
 pub use cell_hull::{CellHull, HullPiece};
@@ -57,12 +59,17 @@ pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
 /// brush `i` splits inside the occluder tier, each of `prisms` splits the
 /// tier regions it overlaps on its free end planes, each of `doors` splits the
 /// tier leaf holding its doorway, and `cap` divides tier leaves wider than
-/// the cell-size cap), then extract world faces as `partition` does.
+/// the cell-size cap, with the cell pitch also ranking its grid line ahead of
+/// every other plane in a region wider than three pitches; `sections` lists
+/// each occluding cluster section's members, which the occluder rank's score
+/// counts as one unit per section), then extract world faces as `partition`
+/// does.
 /// Solidity and faces read the returned tree exactly as they read
 /// `partition`'s; the tier record groups its leaves into cells.
 pub fn partition_with_occluder_tier(
     brush_volumes: &[BrushVolume],
     roles: &[TierRole],
+    sections: &[&[usize]],
     prisms: &[ShadowPrism],
     doors: &[DoorSplitter],
     cap: Option<&CellSizeCap<'_>>,
@@ -72,10 +79,12 @@ pub fn partition_with_occluder_tier(
             node_is_tier: Vec::new(),
             leaves: Vec::new(),
             leaf_tier_leaf: Vec::new(),
+            regions: TierRegions::default(),
         };
         return Ok((empty_partition(), tier));
     }
-    let (tree, tier) = build_bsp_with_occluder_tier(brush_volumes, roles, prisms, doors, cap)?;
+    let (tree, tier) =
+        build_bsp_with_occluder_tier(brush_volumes, roles, sections, prisms, doors, cap)?;
     Ok((with_faces(tree, brush_volumes), tier))
 }
 

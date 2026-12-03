@@ -8,7 +8,9 @@ use crate::partition::{BspChild, BspTree};
 
 mod occluder_tier;
 
-pub use occluder_tier::{generate_runtime_portals, interior_pockets};
+pub use occluder_tier::{
+    generate_runtime_portals, generate_runtime_portals_at_nodes, interior_pockets,
+};
 
 /// Tighter than BSP face classification (0.1). Portals are clipped against
 /// many ancestor planes in sequence, so a looser epsilon accumulates too much

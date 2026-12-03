@@ -144,11 +144,14 @@ pub fn load_map(path: &Path) -> FixturePipeline {
     let mut map_data = parse::parse_map_file(path, MapFormat::IdTech2)
         .unwrap_or_else(|e| panic!("parse {name}: {e}"));
 
+    let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
+        .unwrap_or_else(|e| panic!("cell pitch {name}: {e}"));
     let ShippedCells {
         partition: OccluderPartition { result, .. },
         full_exterior,
         runtime,
-    } = ShippedCells::build(&map_data.brush_volumes, &map_data.kinematic_movers)
+        ..
+    } = ShippedCells::of_map(&map_data, pitch_m)
         .unwrap_or_else(|e| panic!("partition {name}: {e}"));
     if !map_data.area_lights.is_empty() {
         let has_emissive_map =

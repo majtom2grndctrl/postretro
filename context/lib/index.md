@@ -25,7 +25,7 @@
 - **PRL format / level compiler / runtime portal vis** → `build_pipeline.md` §PRL Compilation
 - **Portal walk cost bound / bounded-region walk / seeded mirror entry / visible-set superset contract (what consumers may assume)** → `rendering_pipeline.md` §2
 - **Cell→cell coupling relation (id 46) / audio occlusion foundation / per-player id-51 step for AI tick tiers, network relevance and VFX culling / no-PVS rule** → `build_pipeline.md` §PRL section IDs
-- **Brush roles / which brushes participate in the BSP / occluder tier / which brushes shape cells and portals** → `build_pipeline.md` §Compiler pipeline
+- **Brush roles / which brushes participate in the BSP / occluder tier / which brushes shape cells and portals / cell ceiling and cell-grid pitch / grid first / occluder-tier collapse** → `build_pipeline.md` §Compiler pipeline · pitch per source format: §Source-format neutrality
 - **Bake stage ordering / what a compiler stage may depend on / where atlas preparation runs / compile working-set budget / lightmap bake scale** → `build_pipeline.md` §Compiler pipeline
 - **Bake ray tracing / BVH ray queries / watertight hit test and its tolerance τ / occluder cache / tracer epoch** → `build_pipeline.md` §Ray traversal
 - **Lightmap exact skips / reach cull / coverage proof and hole warnings / destructible or openable static geometry versus bake culls** → `build_pipeline.md` §Compiler pipeline step 12 (Exact skips)

@@ -175,13 +175,14 @@ pub const MAP_MEMBER_ID_BASE: u32 = 0x8000_0000;
 /// answer from `light_table.map_members` when the table supplies them (a
 /// lights-only table stubs them); light records do not depend on it.
 /// `sdk_root` is the SDK library directory holding `prelude.ts`, which a
-/// TypeScript or JavaScript script is evaluated after. The caller resolves it at
-/// run time: a path baked at compile time names the build machine.
+/// TypeScript or JavaScript script is evaluated after; a Luau script needs
+/// none. The caller resolves it at run time: a path baked at compile time
+/// names the build machine.
 pub fn emit_light_membership_manifest(
     compiled_source: &str,
     script_path: &Path,
     mod_root: &Path,
-    sdk_root: &Path,
+    sdk_root: Option<&Path>,
     light_table: &LightTable,
 ) -> Result<LightMembershipManifest> {
     light_table.validate_version().map_err(|e| anyhow!(e))?;
@@ -193,7 +194,15 @@ pub fn emit_light_membership_manifest(
         Some(ext) if ext.eq_ignore_ascii_case("luau") => {
             evaluate_luau(compiled_source, script_path, mod_root, world, stubs.clone())?
         }
-        _ => evaluate_quickjs(compiled_source, script_path, sdk_root, world, stubs.clone())?,
+        _ => {
+            let sdk_root = sdk_root.ok_or_else(|| {
+                anyhow!(
+                    "data script `{}` needs the SDK library directory holding `prelude.ts`",
+                    script_path.display()
+                )
+            })?;
+            evaluate_quickjs(compiled_source, script_path, sdk_root, world, stubs.clone())?
+        }
     };
 
     let records = collect_membership(&returned, light_table)?;
@@ -1976,7 +1985,7 @@ mod tests {
             compiled_source,
             script_path,
             mod_root,
-            sdk_root(),
+            Some(sdk_root()),
             light_table,
         )
     }

@@ -167,16 +167,22 @@ impl TsCompilerPath {
     }
 }
 
-/// The `crates/script-compiler/src` tree of the checkout whose default
-/// `target/<profile>/` holds `binary`, when there is one. A bundle's
-/// `bin/scripts-build` has no such tree three levels up, so it yields `None`.
+/// The `crates/script-compiler/src` tree of the checkout whose `target/` holds
+/// `binary`: the parent of the nearest `target/` above it, at any depth
+/// (`target/<profile>/`, `target/<triple>/<profile>/`), when that parent holds
+/// a `Cargo.toml`. A bundle's `bin/scripts-build` has none, so it yields
+/// `None`, even for a bundle built inside the checkout. `prl-build` finds its
+/// checkout the same way (`checkout_around` in `crates/level-compiler`).
 fn compiler_source_beside(binary: &Path) -> Option<PathBuf> {
-    let source_dir = binary
+    let target = binary
         .ancestors()
-        .nth(3)?
-        .join("crates")
-        .join("script-compiler")
-        .join("src");
+        .skip(1)
+        .find(|ancestor| ancestor.file_name() == Some(std::ffi::OsStr::new("target")))?;
+    let checkout = target.parent()?;
+    if !checkout.join("Cargo.toml").is_file() {
+        return None;
+    }
+    let source_dir = checkout.join("crates").join("script-compiler").join("src");
     source_dir.is_dir().then_some(source_dir)
 }
 
@@ -762,18 +768,24 @@ human diagnostic
         let checkout = temp_dir("compiler_source_checkout");
         let source = checkout.join("crates/script-compiler/src");
         fs::create_dir_all(&source).unwrap();
-        assert_eq!(
-            compiler_source_beside(&checkout.join("target/debug/scripts-build")),
-            Some(source),
-        );
-
-        let bundle = temp_dir("compiler_source_bundle");
-        fs::create_dir_all(bundle.join("bin")).unwrap();
-        assert_eq!(
-            compiler_source_beside(&bundle.join("bin/scripts-build")),
-            None,
-            "a bundle's sidecar has no compiler source to compare against",
-        );
+        fs::write(checkout.join("Cargo.toml"), "").unwrap();
+        for binary in [
+            "target/debug/scripts-build",
+            "target/x86_64-unknown-linux-gnu/debug/scripts-build",
+        ] {
+            assert_eq!(
+                compiler_source_beside(&checkout.join(binary)),
+                Some(source.clone()),
+                "{binary}"
+            );
+        }
+        for bundle in ["postretro-sdk", "dist/postretro-sdk"] {
+            assert_eq!(
+                compiler_source_beside(&checkout.join(bundle).join("bin/scripts-build")),
+                None,
+                "a bundle inside the checkout ({bundle}) is not a checkout build",
+            );
+        }
     }
 
     #[test]

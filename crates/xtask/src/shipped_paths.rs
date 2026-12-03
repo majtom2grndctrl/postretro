@@ -1,7 +1,7 @@
 //! No shipped binary resolves a path at compile time.
 //!
 //! `env!("CARGO_MANIFEST_DIR")` bakes the build machine's checkout into the
-//! binary. In a binary an SDK bundle ships, that path names the engine
+//! binary, as do `CARGO_MANIFEST_PATH` and a build script's `OUT_DIR`. In a binary an SDK bundle ships, that path names the engine
 //! developer's checkout, or a CI runner's, on someone else's machine. The
 //! debug engine once wrote `sdk/types/` there at startup, so an engine
 //! developer running an older bundle had their checkout's types rewritten.
@@ -35,9 +35,10 @@ const SHIPPED_BINARIES: &[(&str, &str)] = &[
     ("postretro-script-compiler", "scripts-build"),
 ];
 
-/// The macro the guard looks for. `option_env!` reads the same compile-time
-/// variable.
-const MANIFEST_DIR: &str = "CARGO_MANIFEST_DIR";
+/// The build-time path variables the guard looks for in `env!` and
+/// `option_env!`: the manifest directory and file, and the build script's
+/// output directory, which lives in the build machine's `target/`.
+const BUILD_PATH_VARIABLES: &[&str] = &["CARGO_MANIFEST_DIR", "CARGO_MANIFEST_PATH", "OUT_DIR"];
 
 #[test]
 fn no_shipped_binary_resolves_a_path_at_compile_time() {
@@ -211,7 +212,12 @@ impl ShippedCode<'_> {
                     .to_path_buf()
             };
             let file = base.join(path);
-            let child_directory = file.with_extension("");
+            // rustc treats a `#[path]` file as a `mod.rs`: its own children
+            // are its siblings.
+            let child_directory = file
+                .parent()
+                .expect("a module file has a directory")
+                .to_path_buf();
             return (file, child_directory);
         }
         let flat = self.directory().join(format!("{name}.rs"));
@@ -386,7 +392,8 @@ fn cfg_outside_tests(predicate: &Meta) -> Option<bool> {
     }
 }
 
-/// Whether a macro call keeps `CARGO_MANIFEST_DIR` past the build. Macro
+/// Whether a macro call keeps a build-time path (`BUILD_PATH_VARIABLES`)
+/// past the build. Macro
 /// arguments are unparsed tokens, so nested calls (`concat!(env!(..))`,
 /// `format!("{}", env!(..))`) are found by walking the token tree. An
 /// `include_*!` consumes the path at build time, so its arguments are skipped.
@@ -433,9 +440,14 @@ fn tokens_read_manifest_dir(tokens: &TokenStream) -> bool {
     false
 }
 
+/// Whether an `env!` argument list names a build-time path variable. The
+/// literal is compared by value, so a raw or escaped spelling still matches.
 fn names_manifest_dir(tokens: &TokenStream) -> bool {
     tokens.clone().into_iter().any(|tree| match tree {
-        TokenTree::Literal(literal) => literal.to_string() == format!("\"{MANIFEST_DIR}\""),
+        TokenTree::Literal(literal) => {
+            syn::parse2::<syn::LitStr>(TokenTree::Literal(literal).into())
+                .is_ok_and(|name| BUILD_PATH_VARIABLES.contains(&name.value().as_str()))
+        }
         _ => false,
     })
 }
@@ -485,7 +497,37 @@ impl S {
 }
 #[cfg(test)]
 mod tests { fn helper() -> &'static str { env!("CARGO_MANIFEST_DIR") } }
+const RAW: &str = env!(r"CARGO_MANIFEST_DIR");
+const MANIFEST: &str = env!("CARGO_MANIFEST_PATH");
+const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.js"));
 "#;
-        assert_eq!(offenders_in(source), vec![2, 3, 5, 7, 20]);
+        assert_eq!(offenders_in(source), vec![2, 3, 5, 7, 9, 20, 24, 25]);
+    }
+
+    /// rustc reads a `#[path]` file's own `mod` declarations as its siblings,
+    /// as for a `mod.rs`.
+    #[test]
+    fn a_path_module_keeps_its_children_beside_it() {
+        let root =
+            std::env::temp_dir().join(format!("postretro-shipped-paths-{}", std::process::id()));
+        let sub = root.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(root.join("lib.rs"), "#[path = \"sub/impl_x.rs\"]\nmod x;\n").unwrap();
+        std::fs::write(sub.join("impl_x.rs"), "mod helper;\n").unwrap();
+        std::fs::write(
+            sub.join("helper.rs"),
+            "const P: &str = env!(\"CARGO_MANIFEST_DIR\");\n",
+        )
+        .unwrap();
+
+        let mut scanned = BTreeSet::new();
+        let mut offenders = Vec::new();
+        scan_module_tree(&root.join("lib.rs"), &mut scanned, &mut offenders);
+        assert_eq!(
+            offenders,
+            vec![format!("{}:1", sub.join("helper.rs").display())]
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

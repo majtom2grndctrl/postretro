@@ -91,10 +91,12 @@ TrenchBroom's games folder is
   path on the machine that built the bundle, so these maps failed with
   `failed to locate prelude entry`. It now reads the `sdk/lib/` in your
   bundle. Luau data scripts were not affected.
-- The authoring engine no longer logs `failed to emit SDK type definitions`
-  at every launch. In 0.1.0 it tried to write `sdk/types/` at a path on the
-  machine that built the bundle. Your bundle's `sdk/types/` already matches
-  its engine.
+- The authoring engine no longer writes type definitions at launch. In 0.1.0
+  it tried to write `sdk/types/` at a path on the machine that built the
+  bundle: it logged `failed to emit SDK type definitions` where that path
+  could not be created, and on Windows it could create it, under `D:\a\`.
+  You can delete such a folder. Your bundle's `sdk/types/` already matches its
+  engine.
 - `dist` no longer fails when it cannot finish deleting the payload it
   replaces. It warns and leaves the old tree beside the new payload as
   `.<package>.deleting-<number>`; the next run removes it. See

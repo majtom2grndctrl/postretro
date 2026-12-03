@@ -28,8 +28,8 @@
 //! ```text
 //! scripts-build --in <INPUT.ts> --out <OUTPUT.js>
 //! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --dep-json
-//! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <DIR>]
-//! scripts-build --prelude --sdk-root <DIR> --out <OUTPUT.js>
+//! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <SDK_LIB_DIR>]
+//! scripts-build --prelude --sdk-root <SDK_LIB_DIR> --out <OUTPUT.js>
 //! ```
 //!
 //! The `--light-table` file is a `LightTable` JSON document. Its optional
@@ -39,7 +39,7 @@
 //! read from `--sdk-root` or else from the `sdk/lib/` the binary sits beside
 //! (`sdk_root_beside`).
 //!
-//! In `--prelude` mode the bundler entry is `<DIR>/prelude.ts` and every named
+//! In `--prelude` mode the bundler entry is `<SDK_LIB_DIR>/prelude.ts` and every named
 //! export is rewritten as a `globalThis.<name> = <name>` assignment so the
 //! resulting script, when evaluated in a QuickJS context, installs the SDK
 //! library symbols as globals visible to subsequent user scripts. See
@@ -114,15 +114,18 @@ fn run() -> Result<()> {
                     format!("failed to parse light table `{}`", light_table.display())
                 })?;
                 let default_mod_root = entry.parent().unwrap_or_else(|| std::path::Path::new("."));
+                // Only a TypeScript or JavaScript script runs the prelude, so a
+                // Luau one works wherever this binary sits.
                 let sdk_root = match sdk_root {
-                    Some(sdk_root) => sdk_root,
-                    None => sdk_root_beside_current_exe()?,
+                    Some(sdk_root) => Some(sdk_root),
+                    None if is_luau_source(&entry) => None,
+                    None => Some(sdk_root_beside_current_exe()?),
                 };
                 let manifest = emit_light_membership_manifest(
                     &bundled.js,
                     &entry,
                     mod_root.as_deref().unwrap_or(default_mod_root),
-                    &sdk_root,
+                    sdk_root.as_deref(),
                     &table,
                 )
                 .with_context(|| {
@@ -339,7 +342,7 @@ fn sdk_root_beside_current_exe() -> Result<PathBuf> {
     sdk_root_beside(exe_dir).ok_or_else(|| {
         anyhow!(
             "cannot find the SDK library (`sdk/lib/prelude.ts`) beside scripts-build in `{}`; \
-             pass `--sdk-root <DIR>`",
+             pass `--sdk-root <SDK_LIB_DIR>`, the `sdk/lib` directory holding `prelude.ts`",
             exe_dir.display()
         )
     })
@@ -363,8 +366,8 @@ fn print_usage() {
     eprintln!(
         "scripts-build — bundle and transpile TypeScript to JavaScript (no type checking).\n\
          \n\
-         USAGE:\n    scripts-build --in <INPUT.ts> --out <OUTPUT.js> [--dep-json] [--light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <DIR>]]\n\
-         \n    scripts-build --prelude --sdk-root <DIR> --out <OUTPUT.js>\n\
+         USAGE:\n    scripts-build --in <INPUT.ts> --out <OUTPUT.js> [--dep-json] [--light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <SDK_LIB_DIR>]]\n\
+         \n    scripts-build --prelude --sdk-root <SDK_LIB_DIR> --out <OUTPUT.js>\n\
          \n\
          Run `tsc --noEmit` in your editor or CI for type safety."
     );

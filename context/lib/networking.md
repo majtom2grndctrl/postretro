@@ -71,7 +71,7 @@ hold this acknowledgment gate open.
 
 **A remote projectile retires where it is drawn.** Its tombstone confirms the
 end and is acked on receipt; it never retires the body, which draws until it
-reaches one of these ends:
+retires:
 
 - **Matched impact cue.** A cue naming the projectile's network id
   (§Presentation events vs. replicated state) retires the body on the frame it
@@ -451,7 +451,7 @@ A client clock-sync exchange (`postretro-net` `timesync` module) keeps the clien
 **Remote entities live on the render tick.** The render target times when remote entities appear and leave, not only how they move:
 
 - **Emergence.** An interpolated remote entity first mapped after its participation epoch's opening window materializes and stays mapped, so records and tombstones apply, but draws nothing until the render tick reaches its first sample's tick. It emerges at its pose sampled at the render tick from what the client received, never a back-filled spawn pose. Nothing emerges into a hold: while its pose at the render tick would hold on its newest sample and no newer snapshot omitted it as unchanged, it stays hidden until fresher data arrives; one a newer snapshot omitted is still and emerges held. Hiding uses the registry's drawn flag (`entity_model.md` §5).
-- **Emergence offset.** On both seats, a remote player's projectile first draws at its shooter's launch point: the drawn eye plus one engine-wide held-gun offset in the drawn aim frame. Aim yaw comes from the presented rotation, never the lower-body heading. The launch point is resolved once, on the shot's first drawn frame; the offset then shrinks with the flight's travel and never grows back. A shot with no drawn remote-player shooter or no plausible launch point draws at its flight's own pose; enemy and trap shots always do, and so does a shot drawn from its mapping frame inside the opening window. A matched impact cue's contact, and on the host the path end, collapses the offset so the body ends with none. A client knows no range, and a tombstone alone names no contact plane, so a shot that ends without a matched cue before its offset converges keeps that offset until it retires. The offset is presentation only (`entity_model.md` §5): retirement at the contact, hit tests and the host's serialized pose read the flight's own pose, and the authoritative origin stays the shooter's fire origin (§Weapon placement is content). Each frame the offset updates after every remote avatar's drawn pose and aim are written, and before ghost links and every draw collector.
+- **Emergence offset.** On both seats, a remote player's projectile first draws at its shooter's launch point: the drawn eye plus one engine-wide held-gun offset in the drawn aim frame. Aim yaw comes from the presented rotation, never the lower-body heading. The launch point is resolved once, on the shot's first drawn frame; the offset then shrinks with the flight's travel and never grows back. A shot with no drawn remote-player shooter or no plausible launch point draws at its flight's own pose; enemy and trap shots always do, and so does a shot drawn from its mapping frame inside the opening window. A known contact, a matched impact cue's on a client or the HIT's on the host, collapses the offset so the body ends with none; so does the path end on the host. A client knows no range, and a tombstone alone names no contact plane, so a shot that ends without a matched cue before its offset converges keeps that offset until it retires. The offset is presentation only (`entity_model.md` §5): retirement at the contact, hit tests and the host's serialized pose read the flight's own pose, and the authoritative origin stays the shooter's fire origin (§Weapon placement is content). Each frame the offset updates after every remote avatar's drawn pose and aim are written, and before ghost links and every draw collector.
 - **Opening window.** The window lasts until the render tick reaches the tick of the epoch's first accepted snapshot, and covers frames before the render clock names a tick. An entity mapped inside it draws its held baseline pose at once: first join, relevel and re-promotion alike. Time sync survives a level change, so a window keyed to a level's first frame would pop its placements in after the swap.
 - **Scope.** Emergence covers every mid-session spawn: projectiles, enemies, remote pawns. The local pawn, movers and bound presentation entities sit outside it and draw on their mapping frame. Departure at the render tick covers remote projectiles (§Snapshot envelope) and host enemies; pickups and departing pawns still leave on receipt, about one interpolation delay early.
 - **Enemy animation.** A host enemy's animation states queue with their server tick and apply when the render tick reaches that tick, as remote avatars' do (§Host-side remote-pawn presentation), so an attack clip, its fire cue and its projectile share one timeline, and a pain or death clip starts with the pose it describes. An enemy's first state starts its clip on its emergence frame, or on its mapping frame inside the opening window.
@@ -1237,16 +1237,16 @@ predicted poses differ by up to a round trip of travel.
   Every cue also carries its event's host tick, in the snapshot server tick's unit.
   The tick is the one a snapshot serialized right after the event's fixed tick would
   carry, so the first sample at or after it never shows a pre-event pose. An
-  activate cue names its fire tick. A projectile impact cue names its contact tick,
-  for client, host, enemy and trap shots alike; a client's direct shot names the
-  tick its host flight arrives (§Snapshot envelope). A marched splash shot names the
-  tick its march reached the deciding point, never the later release tick. A hitscan
-  impact names its hit tick; a client's is the tick the host ingests its HIT, so a
-  late HIT presents after the drawn fire by its lateness. An impact cue adds its
-  projectile's network id, set only for a projectile shot, and the player pawns its
-  contact or blast damaged, bounded by the session's seat count and rejected past
-  it. Clients present cues on the render tick (§Presentation events vs. replicated
-  state).
+  activate cue names its fire tick. A projectile impact cue names the tick its
+  flight reaches the contact: the contact tick for host, enemy and trap shots; for a
+  client's direct shot, the tick its host flight arrives (§Snapshot envelope); for a
+  marched splash shot, the tick its march reached the deciding point, never the
+  later release tick. A hitscan impact names its hit tick; a client's is the tick
+  the host ingests its HIT, so a late HIT presents after the drawn fire by its
+  lateness. An impact cue adds its projectile's network id, set only for a
+  projectile shot, and the player pawns its contact or blast damaged, bounded by the
+  session's seat count and rejected past it. Clients present cues on the render tick
+  (§Presentation events vs. replicated state).
 
 ### Version gates
 
@@ -1421,7 +1421,7 @@ Projectile traps (`entity_model.md` §Components) fire only on the host, and tra
 
 **Join baseline budget.** A 16 KiB per-snapshot budget covers pending first baselines after one exempt first record, which guarantees progress even for an oversized baseline. This is not a total snapshot-byte cap. Despawns, deltas and forced refreshes never wait on it. A sent baseline whose entity has not changed stays in flight, unresent, so a backlog advances without re-sending the same window. The joiner's own pawn goes first and bound presentation records last.
 
-An in-flight entity whose baseline id moves is resent as a `FullBaseline` carrying its current state in the next snapshot, and not again until its baseline id moves again. Resends skip the budget, as deltas do, and carry the same payload as the delta the entity sends once acked. A full baseline updates a mapped entity in place and spawns an unmapped one, so a resend also heals a lost first record, and a moving new entity never freezes awaiting acknowledgement. Any acknowledged send of the entity ends its flight. An ack for a snapshot at or after the entity's latest send that acknowledges none of its sends proves them all lost: the entity becomes a pending first baseline again and waits on the budget. A moving entity the client never acks, such as a broken mover or teleporter binding, keeps resending outside the budget on each change.
+An in-flight entity whose baseline id moves is resent as a `FullBaseline` carrying its current state in the next snapshot, and not again until its baseline id moves again. Resends skip the budget, as deltas do, and carry the same payload as the delta the entity sends once acked. A full baseline updates a mapped entity in place and spawns an unmapped one, so a resend also heals a lost first record, and a moving new entity never freezes awaiting acknowledgement. Any acknowledged send of the entity ends its flight. An ack for a snapshot at or after the entity's latest send that covers none of its sends re-pends the entity, whether every send was lost or a late send's ack still trails: it becomes a pending first baseline again and waits on the budget. A moving entity whose records the client rejects and so never acks, such as a mismatched teleporter binding, keeps resending outside the budget on each change.
 
 ## Not netcode: the live introspection channel
 

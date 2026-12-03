@@ -101,6 +101,7 @@ pub(crate) use postretro_sim::{
 };
 
 mod ghost_links;
+mod projectile_emergence;
 mod render;
 mod render_preparation;
 mod runtime_movers;
@@ -4895,14 +4896,10 @@ impl App {
                     &slot_table,
                     &mut session.gameplay_input_latch.activation,
                 );
-                self.observer_weapon_cues
-                    .extend(time_sync.drain_weapon_cues().filter_map(|cue| {
-                        netcode::weapon_cues::materialize_observer_weapon_cue(
-                            cue,
-                            replication,
-                            &registry,
-                        )
-                    }));
+                // Cues present when the render tick reaches their host tick;
+                // `release_observer_weapon_cues` materializes them after remote
+                // sampling, so each anchor resolves on its presentation frame.
+                replication.hold_observer_weapon_cues(time_sync.drain_weapon_cues());
                 let (presentation_commands, presentation_messages) =
                     netcode::presentation_commands::split_presentation_commands(
                         presentation_messages,
@@ -5602,6 +5599,28 @@ impl App {
         );
     }
 
+    /// Seed and advance each observed player projectile's emergence offset, after
+    /// every avatar writer (`host_present_client_pawns`, the client's remote
+    /// sampling and pose-input pass) and before ghost links and the draw
+    /// collectors, so its launch point reads the shooter as drawn this frame.
+    /// `update_client_overlay_anchors` reads the surface earlier; its anchors
+    /// are damaged enemies, which never carry an offset.
+    fn seed_emergence_offsets(&mut self, alpha: f32) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let Some(endpoint) = session.net_endpoint.as_mut() else {
+            return;
+        };
+        let mut registry = session.scripting.script_ctx.registry.borrow_mut();
+        netcode::seed_emergence_offsets(
+            endpoint,
+            &mut registry,
+            alpha,
+            projectile_emergence::drawn_launch_point,
+        );
+    }
+
     /// Host authoritative remote-pawn command resolution. Resolves one full command
     /// per OWNED remote pawn through the deterministic gap policy. Movement consumes
     /// only the movement subset; host FIRE/reload consumes the same resolved command
@@ -5850,10 +5869,15 @@ impl App {
         );
     }
 
+    /// Advance the host's projectile presentations one fixed tick, then hold
+    /// or release this tick's remote impacts by whether their flight reached
+    /// the contact, so a client direct shot's burst, impact sound and named
+    /// events present on its arrival frame.
     fn host_advance_projectile_presentations(
         &mut self,
         registry: &std::rc::Rc<std::cell::RefCell<postretro_entities::EntityRegistry>>,
         tick_dt: f32,
+        remote_impacts: &mut Vec<postretro_sim::emission::WeaponEmission>,
     ) {
         let Some(netcode::NetEndpoint::Host {
             allocator,
@@ -5869,14 +5893,16 @@ impl App {
         else {
             return;
         };
+        let mut registry = registry.borrow_mut();
         projectile_presentations.advance(
-            &mut registry.borrow_mut(),
+            &mut registry,
             allocator,
             replicable,
             replication,
             open_shots,
             tick_dt,
         );
+        projectile_presentations.present_impacts_on_arrival(&mut registry, remote_impacts);
     }
 
     fn host_note_local_projectile_contacts(&mut self, contacts: &[sim::ProjectileContactEvent]) {
@@ -5899,6 +5925,7 @@ impl App {
         &mut self,
         remote_impacts: &mut Vec<postretro_sim::emission::WeaponEmission>,
     ) -> bool {
+        let tick_dt = self.frame_timing.tick_dt();
         let Some(script_ctx) = self
             .session
             .as_ref()
@@ -5961,6 +5988,7 @@ impl App {
             owners,
             open_shots,
             ready,
+            *tick,
             |registry| {
                 scripting.evaluate_pending_in_tick_impacts_with_overlay_sink(
                     registry,
@@ -5977,7 +6005,9 @@ impl App {
                     },
                 );
             },
-            |shot_id, point| projectile_presentations.note_contact(shot_id, point),
+            |registry, shot_id, point| {
+                projectile_presentations.note_contact(registry, shot_id, point, tick_dt)
+            },
             |impact| remote_impacts.push(impact),
         );
         registry.set_status_applications_immediate(false);

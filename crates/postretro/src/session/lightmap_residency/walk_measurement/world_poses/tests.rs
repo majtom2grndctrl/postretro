@@ -1,9 +1,17 @@
-use glam::Vec3;
+use std::collections::HashSet;
+
+use glam::{Mat4, Vec3};
+use postretro_level_format::cell_residency_set::{
+    CellResidencySetSection, DEFAULT_LEAD, ResidencyEntry,
+};
 
 use super::bake_gap::{self, BakeGapRecord, FramePose, FrameResult, Sequence};
 use super::poses::{self, PoseSet, WorldPose};
 use super::ray_sweep::{self, MissKind, PoseRow, RayMiss, SweepRecord};
+use super::samples::{self, SurfaceSamples};
 use super::structure;
+use super::substrate::{self, SubstrateRecord};
+use super::uncapped;
 
 fn pose(label: &str, x: f32) -> WorldPose {
     WorldPose {
@@ -73,6 +81,7 @@ fn sweep(rows: Vec<PoseRow>) -> SweepRecord {
     SweepRecord {
         bake: "id51=none".to_string(),
         camera: "rays 4x2".to_string(),
+        samples: None,
         rows,
     }
 }
@@ -224,4 +233,224 @@ fn bake_gap_pair_is_invalid_when_pool_policy_differs() {
 fn bake_gap_rejects_record_one() {
     let text = "postretro-bake-gap-world-record 1\nbake x\nmodes y\n";
     assert!(bake_gap::parse_record(text).is_err());
+}
+
+#[test]
+fn sweep_record_round_trips_its_surface_sample_label() {
+    let mut record = sweep(vec![row(pose("a", 1.0), "portal", &[])]);
+    record.samples = Some("count=12 interior=11 file=/x/map.samples".to_string());
+    let back = ray_sweep::parse_record(&ray_sweep::format_record(&record)).unwrap();
+    assert_eq!(back, record);
+}
+
+#[test]
+fn paired_sweep_is_invalid_when_surface_sample_counts_differ() {
+    let mut before = sweep(vec![row(pose("a", 1.0), "portal", &[])]);
+    before.samples = Some("count=12 interior=12 file=/a".to_string());
+    let mut same = before.clone();
+    // Another build locates fewer samples interior: still the same file.
+    same.samples = Some("count=12 interior=9 file=/b".to_string());
+    assert!(ray_sweep::verdict(Some(&before), &same).passed());
+    let mut other = before.clone();
+    other.samples = Some("count=13 interior=13 file=/a".to_string());
+    let verdict = ray_sweep::verdict(Some(&before), &other);
+    assert!(verdict.invalid.is_some());
+    assert!(!verdict.passed());
+}
+
+#[test]
+fn harness_sample_file_reads_hex_bit_patterns_exactly() {
+    let points = [
+        Vec3::new(-30.36, 37.26, -203.55),
+        Vec3::new(1.0 / 3.0, 0.0, -0.0),
+    ];
+    let text: String = points
+        .iter()
+        .map(|p| {
+            format!(
+                "{:08x} {:08x} {:08x}\n",
+                p.x.to_bits(),
+                p.y.to_bits(),
+                p.z.to_bits()
+            )
+        })
+        .collect();
+    let back = samples::parse_points(&text).unwrap();
+    assert_eq!(back.len(), 2);
+    for (a, b) in back.iter().zip(&points) {
+        assert_eq!(
+            a.to_array().map(f32::to_bits),
+            b.to_array().map(f32::to_bits)
+        );
+    }
+    assert!(samples::parse_points("3f800000 3f800000\n").is_err());
+    assert!(samples::parse_points("3f800000 3f800000 3f800000 0\n").is_err());
+}
+
+/// Eye at the origin looking down -Z with the walk's projection.
+fn forward_view_proj() -> Mat4 {
+    let view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+    let aspect = 16.0 / 9.0;
+    let vfov = 2.0 * ((100.0f32.to_radians() / 2.0).tan() / aspect).atan();
+    glam::camera::rh::proj::directx::perspective(vfov, aspect, 0.1, 4096.0) * view
+}
+
+#[test]
+fn drawn_surface_counts_samples_in_reached_cells_inside_the_frustum() {
+    let samples = SurfaceSamples {
+        file: "x".to_string(),
+        count: 5,
+        per_cell: vec![
+            // Reached: two ahead, one behind the eye, one far off to the side.
+            vec![
+                Vec3::new(0.0, 0.0, -5.0),
+                Vec3::new(1.0, 0.5, -20.0),
+                Vec3::new(0.0, 0.0, 5.0),
+                Vec3::new(100.0, 0.0, -1.0),
+            ],
+            // Ahead, but its cell is not reached.
+            vec![Vec3::new(0.0, 0.0, -8.0)],
+        ],
+    };
+    assert_eq!(samples.interior(), 5);
+    assert_eq!(
+        uncapped::drawn_surface(&samples, &[0], forward_view_proj()),
+        2
+    );
+    assert_eq!(
+        uncapped::drawn_surface(&samples, &[0, 1], forward_view_proj()),
+        3
+    );
+    assert_eq!(
+        uncapped::drawn_surface(&samples, &[], forward_view_proj()),
+        0
+    );
+}
+
+#[test]
+fn fixed_positions_take_one_eye_per_standing_point_and_thin_by_a_whole_stride() {
+    let mut set = Vec::new();
+    for column in 0..1_500 {
+        for yaw in poses::GRID_YAWS_DEGREES {
+            set.push(WorldPose {
+                label: format!("g{column}@{yaw}"),
+                eye: Vec3::new(column as f32, 1.5, 0.0),
+                yaw_degrees: yaw,
+                pitch_degrees: 0.0,
+            });
+        }
+    }
+    let positions = substrate::fixed_positions(&set);
+    // 1,500 points over a 700 bound: stride 3, 500 kept.
+    assert_eq!(positions.len(), 500);
+    assert_eq!(positions[1], Vec3::new(3.0, 1.5, 0.0));
+    assert_eq!(substrate::fixed_positions(&set[..8]).len(), 2);
+}
+
+fn residency(sets: &[&[(u32, u32)]]) -> CellResidencySetSection {
+    let mut offsets = vec![0];
+    let mut entries = Vec::new();
+    for set in sets {
+        let mut set: Vec<ResidencyEntry> = set
+            .iter()
+            .map(|&(cell_id, lead)| ResidencyEntry { lead, cell_id })
+            .collect();
+        set.sort();
+        entries.extend(set);
+        offsets.push(entries.len() as u32);
+    }
+    CellResidencySetSection {
+        max_lead: DEFAULT_LEAD,
+        offsets,
+        entries,
+    }
+}
+
+fn tallied(fields: &[(String, String)], key: &str) -> u64 {
+    fields
+        .iter()
+        .find(|(k, _)| k == key)
+        .unwrap_or_else(|| panic!("no {key}"))
+        .1
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn substrate_tally_reads_line_of_sight_pairs_against_the_lead_zero_set() {
+    // Positions 0..2 stand in cells 0..2; position 3 is outside the interior.
+    let eyes = [
+        Vec3::ZERO,
+        Vec3::new(10.0, 0.0, 0.0),
+        Vec3::new(100.0, 0.0, 0.0),
+        Vec3::new(5.0, 0.0, 0.0),
+    ];
+    let at = [Some(0), Some(1), Some(2), None];
+    let n = eyes.len();
+    // Every placed pair sees the other.
+    let los: Vec<bool> = (0..n * n)
+        .map(|k| k / n != k % n && at[k / n].is_some() && at[k % n].is_some())
+        .collect();
+    // Cell 0 holds cell 1 only at lead 16 m; cell 1 holds cell 0 at lead 0.
+    let section = residency(&[&[(0, 0), (1, DEFAULT_LEAD)], &[(1, 0), (0, 0)], &[(2, 0)]]);
+    let graded: HashSet<(usize, usize)> = [(0, 1)].into();
+    let surface = [10u64, 20, 40];
+    let fields = substrate::tally(&substrate::Inputs {
+        eyes: &eyes,
+        at: &at,
+        los: &los,
+        cell_count: 3,
+        residency: Some(&section),
+        graded: Some(&graded),
+        samples_per_cell: Some(&surface),
+    });
+    assert_eq!(tallied(&fields, "placed"), 3);
+    // Ordered pairs: only 1 -> 0 lies in the lead-0 set.
+    assert_eq!(tallied(&fields, "los_pairs"), 6);
+    assert_eq!(tallied(&fields, "los_outside_lead0"), 5);
+    assert_eq!(tallied(&fields, "near_positions_lead0"), 1);
+    assert_eq!(tallied(&fields, "near_positions_lead16"), 2);
+    assert_eq!(tallied(&fields, "set_cells_lead0"), 4);
+    assert_eq!(tallied(&fields, "set_cells_lead16"), 5);
+    assert_eq!(tallied(&fields, "set_surface_lead0"), 10 + 20 + 10 + 40);
+    assert_eq!(
+        tallied(&fields, "set_surface_lead16"),
+        10 + 20 + 20 + 10 + 40
+    );
+    // Within 30 m and placed: 0-1 only, which holds a graded record.
+    assert_eq!(tallied(&fields, "pairs_within_30m"), 1);
+    assert_eq!(tallied(&fields, "pairs_within_30m_held"), 1);
+}
+
+fn substrate_record(outside: u64, pairs: u64, digest: &str) -> SubstrateRecord {
+    SubstrateRecord {
+        bake: "id51=abc".to_string(),
+        fields: vec![
+            ("positions_digest".to_string(), digest.to_string()),
+            ("los_pairs".to_string(), pairs.to_string()),
+            ("los_outside_lead0".to_string(), outside.to_string()),
+        ],
+    }
+}
+
+#[test]
+fn substrate_record_round_trips() {
+    let record = substrate_record(3, 1_000, "00ff");
+    let back = substrate::parse_record(&substrate::format_record(&record)).unwrap();
+    assert_eq!(back, record);
+}
+
+#[test]
+fn line_of_sight_guard_passes_a_lower_share_or_one_under_a_tenth_of_a_percent() {
+    let before = substrate_record(70, 1_000, "a");
+    assert!(substrate::verdict(Some(&before), &substrate_record(70, 1_000, "a")).passed());
+    assert!(substrate::verdict(Some(&before), &substrate_record(0, 1_000, "a")).passed());
+    assert!(!substrate::verdict(Some(&before), &substrate_record(71, 1_000, "a")).passed());
+    let clean = substrate_record(0, 10_000, "a");
+    // Rising from zero to under 0.1% passes; to 0.1% fails.
+    assert!(substrate::verdict(Some(&clean), &substrate_record(9, 10_000, "a")).passed());
+    assert!(!substrate::verdict(Some(&clean), &substrate_record(10, 10_000, "a")).passed());
+    let moved = substrate::verdict(Some(&before), &substrate_record(0, 1_000, "b"));
+    assert!(moved.invalid.is_some());
+    assert!(!moved.passed());
 }

@@ -254,7 +254,19 @@ pub enum WeaponCueAnchor {
     Contacts(Vec<WeaponCueContact>),
 }
 
+/// Player pawns one impact cue may name as damaged: the session's seat count,
+/// host included. Netcode asserts it equals `SESSION_PLAYER_CAPACITY`.
+pub const MAX_WEAPON_CUE_DAMAGED_PAWNS: usize = 9;
+
 /// The producer freezes sound keys and aliases before descriptor replacement/despawn.
+///
+/// `tick` is the host server tick of the cue's event, in the unit of
+/// [`RawSnapshotMessage::server_tick`]: the fire for an activate cue, the contact
+/// for an impact cue. A client presents the cue when its render tick reaches it.
+/// `projectile` names an impact's projectile presentation, so a client retires
+/// that projectile at the drawn contact; `damaged_pawns` lists the player pawns
+/// the contact or blast damaged. Both are empty on activate cues.
+/// See: context/lib/networking.md §Presentation events vs. replicated state.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct WeaponCue {
     pub shot_id: WireShotId,
@@ -263,6 +275,9 @@ pub struct WeaponCue {
     pub additional_sound: Option<String>,
     pub alias: Option<String>,
     pub anchor: WeaponCueAnchor,
+    pub tick: u32,
+    pub projectile: Option<NetworkId>,
+    pub damaged_pawns: Vec<NetworkId>,
 }
 
 impl WeaponCue {
@@ -281,6 +296,9 @@ impl WeaponCue {
             && name(&self.additional_sound)
             && name(&self.alias)
             && self.alias.as_deref() != Some(builtin)
+            && self.damaged_pawns.len() <= MAX_WEAPON_CUE_DAMAGED_PAWNS
+            && (self.kind == WeaponCueKind::Impact
+                || (self.projectile.is_none() && self.damaged_pawns.is_empty()))
             && match &self.anchor {
                 WeaponCueAnchor::Entity { origin, .. } => origin.iter().all(|v| v.is_finite()),
                 WeaponCueAnchor::Contacts(contacts) => {
@@ -3876,7 +3894,40 @@ mod tests {
                 normal: [0.0, 1.0, 0.0],
                 target: Some(NetworkId(7)),
             }]),
+            tick: 0x0001_0203,
+            projectile: Some(NetworkId(12)),
+            damaged_pawns: vec![NetworkId(7), NetworkId(3)],
         }
+    }
+
+    #[test]
+    fn weapon_cue_tick_projectile_and_damaged_pawns_round_trip_and_bound() {
+        let message = ServerMessage::WeaponCues(WeaponCuesMessage {
+            participation_epoch: 7,
+            cues: vec![weapon_cue()],
+        });
+        let decoded = decode::<ServerMessage>(&encode(&message)).unwrap();
+        let ServerMessage::WeaponCues(decoded) = decoded else {
+            panic!("decoded another message");
+        };
+        assert_eq!(decoded.cues[0].tick, 0x0001_0203);
+        assert_eq!(decoded.cues[0].projectile, Some(NetworkId(12)));
+        assert_eq!(decoded.cues[0].damaged_pawns, [NetworkId(7), NetworkId(3)]);
+
+        let mut cue = weapon_cue();
+        cue.damaged_pawns = vec![NetworkId(1); MAX_WEAPON_CUE_DAMAGED_PAWNS];
+        assert!(cue.is_valid());
+        cue.damaged_pawns.push(NetworkId(1));
+        assert!(!cue.is_valid(), "past the seat count is rejected");
+
+        // An activate cue names neither a projectile nor damaged pawns.
+        let mut cue = weapon_cue();
+        cue.kind = WeaponCueKind::Activate;
+        assert!(!cue.is_valid());
+        cue.projectile = None;
+        assert!(!cue.is_valid());
+        cue.damaged_pawns.clear();
+        assert!(cue.is_valid());
     }
 
     #[test]

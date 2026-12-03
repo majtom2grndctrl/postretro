@@ -958,9 +958,10 @@
 //
 // A split must pass through runtime portal area with brush interior on both
 // portal-plane sides; a split that matches no runtime portal fails the build.
-// It cuts clustering and asks the runtime planner to warm the far side while
-// the near side is visible; it never changes cells, portals, a door, gameplay,
-// or portal visibility.
+// It keeps every cut it crosses that the compiler would otherwise merge away,
+// so draw it thin across one opening. It cuts clustering and asks the runtime
+// planner to warm the far side while the near side is visible; it never adds
+// a cut, and never changes a door or gameplay.
 @SolidClass = stream_split_volume : "SH streaming split and far-side warm-up (brush)"
 [
 ]

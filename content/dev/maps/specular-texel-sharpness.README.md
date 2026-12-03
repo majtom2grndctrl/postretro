@@ -14,10 +14,10 @@ From the workspace root:
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/specular-texel-sharpness.map -o content/dev/maps/specular-texel-sharpness.prl
-cargo run -p postretro-tool -- run --install-root . maps/specular-texel-sharpness.prl
+cargo run -p postretro-cli -- run --install-root . maps/specular-texel-sharpness.prl
 ```
 
-`postretro-tool run` passes `--mod`, so its map path is relative to the mod
+`postretro run` passes `--mod`, so its map path is relative to the mod
 folder (`content/dev`). The `.prl` is a local build artifact; do not commit it.
 The build takes a few seconds and should end with `Warnings: 0` and
 `EntityShadowLights: selected 2 static light candidate(s)` under `-v`.
@@ -169,7 +169,7 @@ beside its source as above:
 
 ```bash
 mkdir -p target/captures
-POSTRETRO_SH_STREAMING=sync-proof cargo run -p postretro --features capture -- \
+POSTRETRO_SH_STREAMING=sync-proof cargo run -p postretro-engine --features capture -- \
   --capture target/captures/specular-texel-sharpness-pixel.json
 ```
 
@@ -187,7 +187,7 @@ from the workspace root:
 
 ```bash
 SPECULAR_TEXEL_PRL=<absolute path to .prl> POSTRETRO_SH_STREAMING=sync-proof \
-  cargo test -p postretro --bins --features capture -- --ignored specular_frame_tests --test-threads=1
+  cargo test -p postretro-engine --bins --features capture -- --ignored specular_frame_tests --test-threads=1
 ```
 
 `POSTRETRO_REQUIRE_GPU=1` turns a missing adapter into a failure instead of a

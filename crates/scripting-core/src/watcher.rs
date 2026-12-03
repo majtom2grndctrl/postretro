@@ -150,7 +150,7 @@ impl TsCompilerPath {
     }
 
     /// Warn if the resolved sidecar predates its own source. `cargo run -p
-    /// postretro` rebuilds the engine but not the `scripts-build` sidecar, so a
+    /// postretro-engine` rebuilds the engine but not the `scripts-build` sidecar, so a
     /// developer editing `crates/script-compiler` launches against a stale
     /// binary — hot reload then breaks silently while the game boots fine.
     ///

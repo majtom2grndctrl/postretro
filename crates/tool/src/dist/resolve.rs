@@ -259,8 +259,8 @@ impl fmt::Display for GuardRefusal {
 /// gitignored and holds no committed input, but an arbitrary content repository
 /// makes no such promise, so containment alone no longer carries the safety
 /// argument — it bounds the blast radius to one directory the project owns, and
-/// the **provenance** check (a completion marker or an engine binary at the
-/// root's own top level) is what proves a `dist` run produced what is about to
+/// the **provenance** check (a completion marker, or an engine binary at the
+/// root's top level or in its `bin/`) is what proves a `dist` run produced what is about to
 /// be deleted.
 pub(crate) fn guard_payload_root(
     payload_root: &Path,
@@ -292,8 +292,13 @@ pub(crate) fn guard_payload_root(
         return Ok(());
     }
 
+    // A player payload carries its engine at the root; an SDK bundle carries
+    // every binary under `bin/` and nothing at the root.
     let engine_binary = crate::binaries::binary_name(crate::binaries::ENGINE_STEM);
-    if payload_root.join(".dist-incomplete").exists() || payload_root.join(engine_binary).exists() {
+    if payload_root.join(".dist-incomplete").exists()
+        || payload_root.join(&engine_binary).exists()
+        || payload_root.join("bin").join(&engine_binary).exists()
+    {
         Ok(())
     } else {
         Err(GuardRefusal::NoProvenance(payload_root.to_path_buf()))
@@ -580,19 +585,22 @@ args = ["--lightmap-density", "0.02"]
         fs::remove_file(unknown.join("stray")).unwrap();
         assert!(guard_payload_root(&unknown, &project.root).is_ok());
 
-        for (name, marker, binary) in [
-            ("complete", false, true),
-            ("incomplete", true, false),
-            ("both", true, true),
+        for (name, marker, engine_dir) in [
+            ("complete", false, Some("")),
+            ("bundle", false, Some("bin")),
+            ("incomplete", true, None),
+            ("both", true, Some("")),
         ] {
             let payload = project.path(&format!("dist/{name}"));
             fs::create_dir_all(&payload).unwrap();
             if marker {
                 fs::write(payload.join(".dist-incomplete"), "stage 5\n").unwrap();
             }
-            if binary {
+            if let Some(engine_dir) = engine_dir {
+                let dir = payload.join(engine_dir);
+                fs::create_dir_all(&dir).unwrap();
                 fs::write(
-                    payload.join(crate::binaries::binary_name(crate::binaries::ENGINE_STEM)),
+                    dir.join(crate::binaries::binary_name(crate::binaries::ENGINE_STEM)),
                     "engine",
                 )
                 .unwrap();

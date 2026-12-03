@@ -20,7 +20,7 @@ From the workspace root:
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/glossy-reflections-showcase.map \
   --glossy-reflections -o content/dev/maps/glossy-reflections-showcase.prl
-cargo run -p postretro-tool -- run --install-root . maps/glossy-reflections-showcase.prl
+cargo run -p postretro-cli -- run --install-root . maps/glossy-reflections-showcase.prl
 ```
 
 The `.prl` is a local build artifact; do not commit it.

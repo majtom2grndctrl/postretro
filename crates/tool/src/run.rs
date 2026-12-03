@@ -383,7 +383,7 @@ mod tests {
     fn equals_form_tool_flags_are_consumed_and_never_forwarded_to_the_engine() {
         let parsed = parse_args(os_args(&[
             "--project=/projects/game",
-            "--engine=/build/postretro",
+            "--engine=/build/postretro-engine",
             "maps/e1m1.prl",
         ]))
         .expect("the equals form of every tool flag parses");
@@ -470,7 +470,7 @@ mod tests {
             "--manifest",
             "/projects/game/postretro.toml",
             "--engine",
-            "/build/postretro",
+            "/build/postretro-engine",
             "maps/e1m1.prl",
         ]))
         .expect("tool arguments parse");
@@ -486,8 +486,12 @@ mod tests {
     /// is consumed and never forwarded — the flag `run` genuinely uses.
     #[test]
     fn run_accepts_the_authoring_engine_flag_it_drives() {
-        let parsed = parse_args(os_args(&["--engine", "/build/postretro", "maps/e1m1.prl"]))
-            .expect("the one helper run drives is accepted");
+        let parsed = parse_args(os_args(&[
+            "--engine",
+            "/build/postretro-engine",
+            "maps/e1m1.prl",
+        ]))
+        .expect("the one helper run drives is accepted");
         assert_eq!(parsed.engine_args, os_args(&["maps/e1m1.prl"]));
     }
 

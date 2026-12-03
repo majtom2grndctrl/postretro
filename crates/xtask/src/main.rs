@@ -387,8 +387,8 @@ fn print_help() {
     eprintln!(
         "Postretro development tasks\n\n\
          USAGE:\n\
-           cargo run -p xtask -- run [cargo-run flags...] -- [postretro args...]\n\
-           cargo run -p xtask -- run [postretro args...]\n\
+           cargo run -p xtask -- run [cargo-run flags...] -- [engine args...]\n\
+           cargo run -p xtask -- run [engine args...]\n\
            cargo run -p xtask -- observe <runspec.json> [--pool-seed=<u64>]\n\
            cargo run -p xtask -- capture <scene.json>\n\
            cargo run -p xtask -- crate-graph [--write | --check | --mermaid | --rdeps <crate> | --deps <crate>]\n\

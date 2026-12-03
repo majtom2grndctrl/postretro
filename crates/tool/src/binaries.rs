@@ -129,7 +129,7 @@ impl Helper {
                 "cargo build --release -p postretro-script-compiler --bin scripts-build"
             }
             Self::MintIdentity => "cargo build --release -p postretro-sim --bin mint-identity",
-            Self::Tool => "cargo build --release -p postretro-cli --bin postretro-engine",
+            Self::Tool => "cargo build --release -p postretro-cli --bin postretro",
         }
     }
 }
@@ -326,6 +326,24 @@ pub(crate) const HELPER_USAGE: &str = "  [--engine <path>] [--release-engine <pa
 mod tests {
     use super::*;
 
+    /// The hint a missing helper prints must build a binary the search then
+    /// finds, or the user follows it into a cargo error.
+    #[test]
+    fn every_build_hint_builds_a_binary_the_search_looks_for() {
+        for helper in Helper::ALL {
+            let hint = helper.build_hint();
+            let bin = hint
+                .split_whitespace()
+                .skip_while(|word| *word != "--bin")
+                .nth(1)
+                .unwrap_or_else(|| panic!("{hint} names a --bin"));
+            assert!(
+                helper.candidates().contains(&bin),
+                "{helper:?} hint builds `{bin}`, which the search never looks for"
+            );
+        }
+    }
+
     #[test]
     fn absorb_records_each_helper_flag_and_ignores_unrelated_ones() {
         let mut overrides = Overrides::default();
@@ -352,25 +370,25 @@ mod tests {
         let mut overrides = Overrides::default();
         assert!(overrides.absorb("--engine", None).is_err());
 
-        let value = OsString::from("/build/postretro");
+        let value = OsString::from("/build/postretro-engine");
         assert_eq!(overrides.absorb("--engine", Some(&value)), Ok(2));
         assert!(overrides.absorb("--engine", Some(&value)).is_err());
     }
 
     /// Regression: a helper override only ever matched `--flag value`, so
-    /// `--engine=/build/postretro` compared unequal and, for a command like
+    /// `--engine=/build/postretro-engine` compared unequal and, for a command like
     /// `run` that forwards unrecognized tokens, reached the engine untouched.
     #[test]
     fn absorb_accepts_the_equals_form_and_consumes_one_token() {
         let mut overrides = Overrides::default();
         assert_eq!(
-            overrides.absorb("--engine=/build/postretro", None),
+            overrides.absorb("--engine=/build/postretro-engine", None),
             Ok(1),
             "the equals form is recognized and consumes only its own token"
         );
         assert_eq!(
             overrides.get(Helper::AuthoringEngine),
-            Some(Path::new("/build/postretro"))
+            Some(Path::new("/build/postretro-engine"))
         );
     }
 
@@ -378,7 +396,7 @@ mod tests {
     #[test]
     fn absorb_rejects_a_repeat_across_split_and_equals_forms() {
         let mut overrides = Overrides::default();
-        let value = OsString::from("/build/postretro");
+        let value = OsString::from("/build/postretro-engine");
         overrides.absorb("--engine", Some(&value)).unwrap();
         let error = overrides
             .absorb("--engine=/other/postretro", None)

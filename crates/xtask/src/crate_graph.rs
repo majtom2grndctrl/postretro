@@ -170,8 +170,8 @@ fn collect_graph(metadata_json: &str) -> Result<Graph, String> {
 
 // --- Derived views --------------------------------------------------------
 
-/// Strip the `postretro-` prefix for display; the binary (`postretro`) and
-/// `xtask` carry no prefix and pass through unchanged.
+/// Strip the `postretro-` prefix for display: the engine binary shows as
+/// `engine` and the CLI as `cli`; `xtask` carries no prefix and passes through.
 fn short(name: &str) -> &str {
     name.strip_prefix("postretro-").unwrap_or(name)
 }
@@ -498,10 +498,10 @@ mod tests {
         let graph = load_graph(&workspace_root).expect("load live crate graph");
 
         // 1. Nothing depends on the binary — the top of the one-way graph.
-        let binary_dependents = graph.reachable("postretro", Direction::Dependents);
+        let binary_dependents = graph.reachable("postretro-engine", Direction::Dependents);
         assert!(
             binary_dependents.is_empty(),
-            "the `postretro` binary must have no dependents, found: {binary_dependents:?}"
+            "the `postretro-engine` binary must have no dependents, found: {binary_dependents:?}"
         );
 
         // 2. `foundation` is a base leaf — no internal dependencies.
@@ -541,8 +541,8 @@ mod tests {
         let ai_dependents = graph.reachable("postretro-ai", Direction::Dependents);
         assert_eq!(
             ai_dependents,
-            vec!["postretro".to_string()],
-            "only the `postretro` binary may depend on `postretro-ai`"
+            vec!["postretro-engine".to_string()],
+            "only the `postretro-engine` binary may depend on `postretro-ai`"
         );
 
         // 6. Audio is a presentation leaf that owns kira. It learns no engine
@@ -556,8 +556,8 @@ mod tests {
         let audio_dependents = graph.reachable("postretro-audio", Direction::Dependents);
         assert_eq!(
             audio_dependents,
-            vec!["postretro".to_string()],
-            "only the `postretro` binary may depend on `postretro-audio`"
+            vec!["postretro-engine".to_string()],
+            "only the `postretro-engine` binary may depend on `postretro-audio`"
         );
     }
 }

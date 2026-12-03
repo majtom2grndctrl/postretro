@@ -13,8 +13,8 @@ Attributes the reflection-free Fluid Surface Pass's cost on the Radeon Pro 5300M
 
 ```
 git apply measurements/fluid-base-pass-cost/metal/experiment-hook.patch
-CARGO_INCREMENTAL=0 cargo build --release -p postretro --features capture,dev-tools
-mkdir -p <scratch>/bin && cp target/release/postretro <scratch>/bin/postretro
+CARGO_INCREMENTAL=0 cargo build --release -p postretro-engine --features capture,dev-tools
+mkdir -p <scratch>/bin && cp target/release/postretro-engine <scratch>/bin/postretro
 git apply -R measurements/fluid-base-pass-cost/metal/experiment-hook.patch
 python3 measurements/fluid-base-pass-cost/metal/variants.py
 CELL_BIN=<scratch>/bin/postretro python3 measurements/fluid-base-pass-cost/metal/run_ablation.py \

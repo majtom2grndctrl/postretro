@@ -176,22 +176,3 @@ pub fn write_type_definitions(registry: &PrimitiveRegistry, out_dir: &Path) -> i
     fs::write(out_dir.join("postretro.d.luau"), luau)?;
     Ok(())
 }
-
-/// Dev-build convenience: regenerate the SDK type files at engine startup so a
-/// running engine always matches the on-disk type declarations. IO errors are
-/// logged at `warn!` and swallowed — missing SDK directory or denied write
-/// permission must not crash the engine.
-#[cfg(debug_assertions)]
-pub fn emit_sdk_types_in_debug(registry: &PrimitiveRegistry) {
-    // Why: anchor at this crate's manifest dir so the path resolves to the
-    // repo-root `sdk/types/` regardless of the engine's CWD. A relative
-    // "sdk/types" silently writes a stale duplicate under the package dir
-    // when launched from anywhere other than the workspace root.
-    let out = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdk/types"));
-    if let Err(e) = write_type_definitions(registry, out) {
-        log::warn!("failed to emit SDK type definitions to {out:?}: {e}");
-    }
-}
-
-#[cfg(not(debug_assertions))]
-pub fn emit_sdk_types_in_debug(_registry: &PrimitiveRegistry) {}

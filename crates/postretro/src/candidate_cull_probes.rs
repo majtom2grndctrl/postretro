@@ -116,7 +116,7 @@ mod tests {
     /// Heavy / on-demand: load each probe PRL, compiling only missing maps,
     /// then check cull parity and exact visible-span coverage from the camera.
     /// `#[ignore]` because missing maps require expensive bakes. Run with:
-    ///   cargo test -p postretro --bin postretro -- --ignored stress_map_probes
+    ///   cargo test -p postretro-engine --bin postretro-engine -- --ignored stress_map_probes
     ///
     /// Reuses a prebuilt `.prl` alongside the map, or compiles with Cargo if
     /// absent. Set `POSTRETRO_PROBE_MAPS=campaign-test,stress-warren-hallway-inspection`
@@ -231,7 +231,7 @@ mod tests {
     /// portals the walk considered — the cost the gate measures. Reads each
     /// map's already-compiled `.prl` beside its `.map`, skipping any that is
     /// missing or stale. Run with:
-    ///   cargo test -p postretro --bin postretro -- --ignored walk_reach_probe_search --nocapture
+    ///   cargo test -p postretro-engine --bin postretro-engine -- --ignored walk_reach_probe_search --nocapture
     #[test]
     #[ignore = "loads the compiled stress-warren PRL; on-demand only"]
     fn walk_reach_probe_search() {

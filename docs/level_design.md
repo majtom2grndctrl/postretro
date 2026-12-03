@@ -48,10 +48,10 @@ bin/prl-build <content-root>/maps/input.map \
 | `--mover-payload-max-size <SIZE>` | `256MiB` | The most memory the compiler may hold for the movers' baked indirect lighting blocks, counted as it works. Past it the build stops with an error naming the movers; it never drops or coarsens their lighting. The Build Summary reports how much of it the blocks hold. The memory check before baking charges the full cap, three times over while the lighting is assembled, so raising it can make that check refuse instead. Accepts a byte count or a size such as `512MiB`. See Compilation Errors. |
 | `--cache-max-size <SIZE>` | `4GiB` | How much disk the build cache may keep. See [The build cache](#the-build-cache). Accepts a byte count or a size such as `8GiB`. |
 | `--no-cache` | off | Build cold: neither read nor write the cache. See [The build cache](#the-build-cache). |
-| `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro-tool dist` passes it for you. |
+| `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro dist` passes it for you. |
 | `-v`, `--verbose` | off | Prints each compilation step — useful when something goes wrong |
 
-**`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro-tool run` points the engine at the right directory for you, and `bin/postretro-tool dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
+**`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro run` points the engine at the right directory for you, and `bin/postretro dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
 
 **Unit scale:** 1 map unit = 0.0254 m (one inch). A standard player-height room is roughly 72–80 units tall.
 
@@ -1286,7 +1286,7 @@ python3 tools/migrate_neon_prefix.py content/<mod> --apply
 Map compilation bakes texture sidecars for any `prop_mesh` glTF models placed in the map. If you want to prepare a model's textures without compiling a map, run:
 
 ```bash
-bin/postretro-tool bake-model-textures <scene.gltf>
+bin/postretro bake-model-textures <scene.gltf>
 ```
 
 The helper writes `.prm` sidecars under your project's `baked/materials/`. Those files are runtime-required output, but they are regenerable and safe to delete whenever the source model or texture changes.
@@ -1308,10 +1308,10 @@ A wall built from many small brushes compiles to more cells, portals and faces t
 `merge-brushes` joins such brushes for you, in the `.map` file itself:
 
 ```bash
-bin/postretro-tool map merge-brushes <content-root>/maps/<name>.map
+bin/postretro map merge-brushes <content-root>/maps/<name>.map
 ```
 
-On Windows, use `bin\postretro-tool.exe`. The command needs only the map file. It prints how many brushes it merged away:
+On Windows, use `bin\postretro.exe`. The command needs only the map file. It prints how many brushes it merged away:
 
 ```
 content/mymod/maps/arena.map: 412 brushes -> 268 (144 merged away)

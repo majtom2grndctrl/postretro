@@ -34,7 +34,7 @@ Four properties the graph cannot show, because they are rules rather than edges:
 
 ### Layering invariants
 
-Crates form a one-way dependency graph: `foundation` and `entities` at the base, CPU library crates in the middle, the terminal `renderer` crate holding all `wgpu`, the `postretro` binary on top. No crate depends upward — an edge pointing back toward the binary is the mistake this section prevents.
+Crates form a one-way dependency graph: `foundation` and `entities` at the base, CPU library crates in the middle, the terminal `renderer` crate holding all `wgpu`, the `postretro-engine` binary on top. No crate depends upward — an edge pointing back toward the binary is the mistake this section prevents.
 
 **`entities` is a compile chokepoint.** Renderer, render-cpu, UI, lighting, and scripting-core all depend on it. Changing a public type or field there recompiles the whole downstream stack. Keep `entities` to the registry mechanism plus stable component *storage* — the POD structs the registry's closed component vocabulary holds.
 
@@ -48,7 +48,7 @@ Crates form a one-way dependency graph: `foundation` and `entities` at the base,
 
 ### Build and run
 
-`xtask run` builds the `scripts-build` sidecar, then runs the engine: `cargo run -p xtask -- run [cargo flags...] -- [engine args...]`. A bare `cargo run -p postretro` assumes the sidecar is already built.
+`xtask run` builds the `scripts-build` sidecar, then runs the engine: `cargo run -p xtask -- run [cargo flags...] -- [engine args...]`. A bare `cargo run -p postretro-engine` assumes the sidecar is already built.
 
 **Standard configuration: default `dev` profile with `dev-tools`.** Builds, runs, and targeted tests share that one warm artifact set; any other profile or feature set compiles its own. `dev` keeps incremental builds, `debug_assert!`, and line-table debug info (file:line backtraces), with workspace crates optimized enough to play-test. It turns off rustc's implicit thin-local LTO: at opt-level ≥ 1 that pass re-optimizes much of a crate after any codegen edit, and it dominated edit rebuilds of the binary.
 
@@ -75,7 +75,7 @@ Default: sequential tracks on the main checkout's warm `target/`. A worktree is 
 
 ## Stack
 
-### Engine (`postretro`)
+### Engine (`postretro-engine`)
 
 | Concern | Crate |
 |---------|-------|

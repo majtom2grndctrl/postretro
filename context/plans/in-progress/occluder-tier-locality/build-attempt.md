@@ -78,7 +78,7 @@ Run by a temporary score switch in `select_occluder_splitter` (removed before co
 
 ## Runtime-cells counts
 
-From the compiler's runtime-cells log line, stopped once printed; before = release `prl-build` at bdb8991cf, after = this branch; `--no-cache`, default flags (the partition reads no bake flag). Merged = `postretro-tool map merge-brushes` on a copy beside the original (relative script paths). Interior cells / runtime portals:
+From the compiler's runtime-cells log line, stopped once printed; before = release `prl-build` at bdb8991cf, after = this branch; `--no-cache`, default flags (the partition reads no bake flag). Merged = `postretro map merge-brushes` on a copy beside the original (relative script paths). Interior cells / runtime portals:
 
 | Map | Occluding sections (members) | As committed, before → after | Merged, before → after |
 |---|---|---|---|

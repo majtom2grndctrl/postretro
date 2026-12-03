@@ -20,7 +20,7 @@
 // Run from the workspace root, once per PRL:
 //
 //   POSTRETRO_SH_REACH_PRL=$PWD/content/dev/maps/campaign-test.prl \
-//     cargo test -p postretro --bin postretro sh_reach_mandatory_bytes_from_prl \
+//     cargo test -p postretro-engine --bin postretro-engine sh_reach_mandatory_bytes_from_prl \
 //     -- --ignored --nocapture
 //
 // Optional: `POSTRETRO_SH_REACH_LEADS` = comma-separated metres (default

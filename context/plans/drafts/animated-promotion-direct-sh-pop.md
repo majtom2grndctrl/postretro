@@ -39,7 +39,7 @@ The measurement is renderer-only and needs no VM:
 
 1. Compile `content/dev/maps/spawner-test.map` to a PRL under `content/dev/maps/` so capture finds the material tree.
 2. Write two capture scenes using the golden's camera: position `[6.1, 2.2, -2.5]`, yaw 77, pitch −12, fov 90, 640×480. Both use `force_active: [{tag: "alarm_light", radiance: [4, 0, 0]}]`. Add `force_promotion: [{tag: "alarm_light", weight: 0.0}]` to one scene and weight `1.0` to the other.
-3. Run `POSTRETRO_SH_STREAMING=sync-proof target/debug/postretro --capture <scene>` for each scene.
+3. Run `POSTRETRO_SH_STREAMING=sync-proof target/debug/postretro-engine --capture <scene>` for each scene.
 4. Compare the red-channel mean of the door end-face crop `30x150+392+180`, for example with `magick <png> -crop 30x150+392+180 -format "%[fx:mean.r*255]" info:`. A fixed bake should hold the two values close; today they read 145 and 186.
 
 Measurement depends on `6e9e5ba42` (promoted tail weight no longer compounds across frames). Without it, a streamed capture's preload frames decay the runtime arm and hide the pop.

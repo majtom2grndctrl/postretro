@@ -1,6 +1,6 @@
 # Build Pipeline
 
-> **Read this when:** setting up the map authoring toolchain, modifying the asset pipeline, adding custom entities, debugging map compilation issues, editing a `.map` in place with `postretro-tool map` (§Map editing), or packaging a build for someone else's machine (§Distribution packaging).
+> **Read this when:** setting up the map authoring toolchain, modifying the asset pipeline, adding custom entities, debugging map compilation issues, editing a `.map` in place with `postretro map` (§Map editing), or packaging a build for someone else's machine (§Distribution packaging).
 > **Key invariant:** maps are authored in TrenchBroom today; PRL is the sole runtime map format, and source-format vocabulary stops at the compiler's `format/` adapter (§Source-format neutrality). Engine canonical unit: 1 unit = 1 meter.
 > **Related:** [Architecture Index](./index.md) · [Development Guide](./development_guide.md)
 
@@ -68,7 +68,7 @@ Two failure modes this invariant exists to prevent:
 
 > **Key invariant:** the map belongs to its author. An edit rewrites only the lines it must, and never guesses at a file it does not fully read.
 
-`postretro-tool map` edits a `.map` in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. One verb exists: `merge-brushes`.
+`postretro map` edits a `.map` in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. One verb exists: `merge-brushes`.
 
 **Its own parser, not the compiler's.** The compiler's parse discards comments, spelling and order, and reads coordinates as `f32`. The tool keeps the byte range of every item and computes in `f64`. Both read the same grammar: one item per line, quotes with no escapes. A file outside it is bad input, named by line, exit status 2: brush primitives, patches, an escaped quote. So are a file with no entity, a key repeated in one entity, a leading byte-order mark, and bare carriage-return line endings.
 
@@ -82,7 +82,7 @@ Two failure modes this invariant exists to prevent:
 | Verify | Before the save the written text is re-parsed and checked against the plan: same entities and keys; every brush the plan leaves alone byte-identical; every merged brush rebuilt from its written lines and compared with the planned solid by volume, per-face area and face line, tolerance scaled to that brush; linked instances still copies under the motion proved before the edit. A failure is an internal error and writes nothing. |
 | Save | Replace the file atomically: a synced temporary file beside it, renamed over it. Refuse when the file changed on disk since it was read, and when it is read-only. A symlink stays a link; the mode is kept. The replace gives the file a new inode, so hard links and extended attributes do not carry over. |
 | Exit status | 0 done; 1 refused, or `--check` found changes; 2 bad arguments, or a file that cannot be read as an editable map. |
-| Messages | Stderr, one `postretro-tool map:` prefix, the path as typed. `--json` after the verb prints exactly one JSON object on stdout whatever the exit status (below); `--help` prints the help text instead. |
+| Messages | Stderr, one `postretro map:` prefix, the path as typed. `--json` after the verb prints exactly one JSON object on stdout whatever the exit status (below); `--help` prints the help text instead. |
 | Editor | TrenchBroom does not reload a file changed on disk. Authors close the map before a run and reopen it after. |
 
 ### Brush merging
@@ -123,9 +123,10 @@ One object, keys in this order. On failure it holds `file` and `error` only.
 Decided, not yet built (`plans/ready/E26--map-cli-read-surface`): read verbs let agents list, find, show, measure, diff and draw a map. None writes it.
 
 - **Descriptors are the address.** TrenchBroom renumbers entities and brushes on every save, so no verb takes a position. Every result prints a descriptor that selects exactly that object again. Identity forms (label, region or scripting name, group or layer address) come before geometric forms (classname plus origin or bounds). A brush descriptor omits its owning entity, since regrouping changes the owner but not the brush.
-- **Group addresses follow what TrenchBroom keeps.** A group's or layer's `_tb_id` survives saves and edits to other objects. A group nested inside a linked instance takes a new id whenever another instance of the link is edited, but keeps its name, so it is addressed by a name path from its outermost linked instance.
+- **Group addresses follow what TrenchBroom keeps.** A group's or layer's `_tb_id` survives saves and edits to other objects. A group nested inside a linked instance (a group whose link id another group shares) takes a new id whenever an edit in another instance reaches a group that holds it, but keeps its name, so it is addressed by a name path from its outermost linked instance.
 - **`~N` is not identity.** Objects that share a geometric descriptor carry a file-order suffix. A save can reassign it, so mutating verbs decide whether to accept one.
 - **Region membership is a query rule.** An object is in a region when its solid overlaps a region brush with positive volume. Worldspawn, groups and layers are never in one; their members are. The lock test for mutating verbs is a separate decision.
+- **Diff pairs by data.** `diff` pairs objects across two saves by ids, link ids, keys and planes, never by printed descriptors, which only report. A nested group in a linked instance pairs on `_tb_linked_group_id`, which TrenchBroom's sync keeps while it renews `_tb_id`.
 - **No disk index.** Each run parses the map and builds what it reads. A persisted cache waits for a measured parse cost.
 - **Images follow the editor.** `render` reads the `transparent` brush tags from the SDK's game config, embedded at build time, so a volume draws see-through as it does in TrenchBroom (§Custom FGD).
 
@@ -494,7 +495,7 @@ changes.
 
 PRL header `version` is 4. Loading a file with any other version fails.
 
-`postretro-tool prl-sections <level.prl>` prints a level's section table, largest first, with each section's table version, bytes and share of the file.
+`postretro prl-sections <level.prl>` prints a level's section table, largest first, with each section's table version, bytes and share of the file.
 
 | Section | ID | When present |
 |---------|-----|-------------|
@@ -965,7 +966,7 @@ nested deeper or shallower would send the runtime derivation to a directory the
 sidecars are not in, and every world material would degrade to a placeholder
 with a warning rather than a failure. That is why a mod is selected by **name,
 never by path**: the engine's `--mod <name>`, the manifest's `mod = "<name>"`,
-and `postretro-tool mint-identity <name>` all place the mod at
+and `postretro mint-identity <name>` all place the mod at
 `content/<name>` themselves and refuse a value holding a separator, so no
 name can produce another shape. (A bare engine launch with no `--mod` still
 derives its content root from the map path's grandparent — the checkout's dev
@@ -977,7 +978,7 @@ It is also what lets a packaged tree
 The walks stay deliberately distinct — collapsing them into one implementation
 would break shipping layouts, where no `Cargo.toml` exists at all — so the one
 thing that makes them agree outside those two layouts is an explicit override.
-**`--baked-root <dir>` on both `prl-build` and `postretro`** names the directory
+**`--baked-root <dir>` on both `prl-build` and `postretro-engine`** names the directory
 that *contains* `materials/`, and each binary applies it in front of its own
 walk. Absent, both resolve exactly what they resolved before it existed. The
 invariant is cross-binary, not per-binary: given one directory, the path the
@@ -995,7 +996,7 @@ the two never meet.
 > **Value-taking engine flags.** Every one must also join the skip list
 > in `resolve_map_path` (`crates/postretro/src/startup/session.rs`). That scan
 > treats the first non-flag argument as the map path, so a flag it does not know
-> about leaves its *value* exposed — `postretro --baked-root <dir>` with no map
+> about leaves its *value* exposed — `postretro-engine --baked-root <dir>` with no map
 > silently loads `<dir>` as the level.
 
 **Wire format.** `.prm` v3 (`PRM\x02`) has a fixed 45-byte header, followed by
@@ -1107,7 +1108,7 @@ reconstructs Z).
 
 **Runtime.** Level load resolves each `TextureNamesSection` entry's blake3 key from `TextureCacheKeysSection`, opens the corresponding `.prm`, and uploads each slot's mip chain directly. A zero key (`[0u8; 32]`) substitutes per-slot placeholders silently. A corrupt or missing `.prm` substitutes per-slot placeholders and logs a `warn!`; load continues. Sampler `lod_max_clamp` is set to `mip_count - 1` per texture.
 
-**Model textures.** `prop_mesh` model base-color textures bake the same way, content-driven from the model placements in the map — no CLI flag, mirroring how world materials follow from `TextureNames`. prl-build resolves each placed model's glTF base-color PNG(s) and bakes a diffuse-only `.prm`, content-addressed by `blake3(base-color PNG)` — byte-identical to a diffuse-only world sidecar. Richer world bundles use complete-bundle filenames and cannot be replaced by a model bake. Model rendering still consumes only the diffuse slot and substitutes neutral specular and normal placeholders. Unlike world materials, no PRL section carries model keys: the runtime content-hashes the same PNG when it loads the glTF and opens `<key>.prm` directly, so the compiler only has to make the sidecar exist. The glTF base-color path resolver is shared by runtime and compiler through the `gltf-resolve` feature of `postretro-level-format`. Missing or malformed glTF fails the whole model load, so the model is skipped. Only an unresolved, missing, or unreadable base-color PNG or material degrades to the texture placeholder. Compiler resolution and bake failures warn; compilation continues. For standalone model prep, `postretro-tool bake-model-textures <scene.gltf>` runs the same model-texture sidecar bake without compiling a map. Output stays under the project's `baked/materials/`: gitignored, regenerable, runtime-required.
+**Model textures.** `prop_mesh` model base-color textures bake the same way, content-driven from the model placements in the map — no CLI flag, mirroring how world materials follow from `TextureNames`. prl-build resolves each placed model's glTF base-color PNG(s) and bakes a diffuse-only `.prm`, content-addressed by `blake3(base-color PNG)` — byte-identical to a diffuse-only world sidecar. Richer world bundles use complete-bundle filenames and cannot be replaced by a model bake. Model rendering still consumes only the diffuse slot and substitutes neutral specular and normal placeholders. Unlike world materials, no PRL section carries model keys: the runtime content-hashes the same PNG when it loads the glTF and opens `<key>.prm` directly, so the compiler only has to make the sidecar exist. The glTF base-color path resolver is shared by runtime and compiler through the `gltf-resolve` feature of `postretro-level-format`. Missing or malformed glTF fails the whole model load, so the model is skipped. Only an unresolved, missing, or unreadable base-color PNG or material degrades to the texture placeholder. Compiler resolution and bake failures warn; compilation continues. For standalone model prep, `postretro bake-model-textures <scene.gltf>` runs the same model-texture sidecar bake without compiling a map. Output stays under the project's `baked/materials/`: gitignored, regenerable, runtime-required.
 
 ---
 
@@ -1115,7 +1116,7 @@ reconstructs Z).
 
 > **Key invariant:** a payload is a whole tree, not a bag of files. Every content path the engine resolves is joined against the process working directory, and the launcher pins that directory to the payload root.
 
-`postretro-tool dist` assembles a folder that runs on a machine with no repository, no Rust toolchain, and no build tools. Every runtime-required artifact but the committed assets — `.prl` levels, `.prm` material mips, the mod entry script — is a build product, and a release engine produces none of them: TypeScript compilation is debug-only (`scripting.md` §8), levels live in git as `.map` sources, mips come from prl-build. Packaging is the stage that makes them together.
+`postretro dist` assembles a folder that runs on a machine with no repository, no Rust toolchain, and no build tools. Every runtime-required artifact but the committed assets — `.prl` levels, `.prm` material mips, the mod entry script — is a build product, and a release engine produces none of them: TypeScript compilation is debug-only (`scripting.md` §8), levels live in git as `.map` sources, mips come from prl-build. Packaging is the stage that makes them together.
 
 ### The project marker
 
@@ -1125,11 +1126,13 @@ The marker is what lets a content repository be a project in its own right, whic
 
 ### Why the tool is not xtask
 
-`xtask` cannot ship. Its workspace root is `env!("CARGO_MANIFEST_DIR")`, resolved at compile time, so a shipped `xtask` would carry the build machine's absolute path; every command routes through it. `postretro-tool` replaces that with runtime discovery and resolves nothing at compile time — a crate test enforces the absence of compile-time path macros, because the rule is easier to hold by checking than by remembering.
+`xtask` cannot ship. Its workspace root is `env!("CARGO_MANIFEST_DIR")`, resolved at compile time, so a shipped `xtask` would carry the build machine's absolute path; every command routes through it. The `postretro` CLI replaces that with runtime discovery and resolves nothing at compile time — a crate test enforces the absence of compile-time path macros, because the rule is easier to hold by checking than by remembering.
 
-The tool compiles nothing and links no script VM. It locates the engine, `prl-build`, `scripts-build`, `mint-identity`, and a copy of itself by explicit flag, each defaulting to a conventional path beside its own executable — `bin/prl-build` beside `bin/postretro-tool` in a bundle, `target/release/prl-build` beside `target/release/postretro-tool` in a checkout. That default is what makes a bundle's tool work from any working directory: the project comes from the walk, the binaries come from the executable's own directory.
+**Binary names.** The CLI is `postretro` (package `postretro-cli`); the engine is `postretro-engine` (package `postretro-engine`). No cargo package is named bare `postretro`: a `cargo run -p postretro` written before the rename would otherwise start a different program with no error, so it fails loudly instead. The default `--app-name` stays `postretro`, since it names the player-data directory, not a binary.
 
-The seam is stage 1. Building release binaries needs cargo; stages 2 through 7 are pure content work and do not. The binaries are built once, into an SDK bundle: `cargo run -p xtask -- sdk-dist` cargo-builds them and invokes `postretro-tool sdk-dist` with their paths, and a game developer's `bin/postretro-tool dist` copies the bundle's release engine into each payload. The workspace has no xtask command for a player payload; it ships no game. Anywhere else the seam would mean either shipping cargo or splitting a stage. It also keeps `mint-identity` out of the tool's link graph: that binary pulls in the scripting runtime, so linking it would drag rquickjs and mlua into a tool that needs neither. One multicall binary rather than several, because the subcommands share the manifest parser, the containment guard, and the completion-gate machinery.
+The tool compiles nothing and links no script VM. It locates the engine, `prl-build`, `scripts-build`, `mint-identity`, and a copy of itself by explicit flag, each defaulting to a conventional path beside its own executable — `bin/prl-build` beside `bin/postretro` in a bundle, `target/release/prl-build` beside `target/release/postretro` in a checkout. That default is what makes a bundle's tool work from any working directory: the project comes from the walk, the binaries come from the executable's own directory.
+
+The seam is stage 1. Building release binaries needs cargo; stages 2 through 7 are pure content work and do not. The binaries are built once, into an SDK bundle: `cargo run -p xtask -- sdk-dist` cargo-builds them and invokes `postretro sdk-dist` with their paths, and a game developer's `bin/postretro dist` copies the bundle's release engine into each payload. The workspace has no xtask command for a player payload; it ships no game. Anywhere else the seam would mean either shipping cargo or splitting a stage. It also keeps `mint-identity` out of the tool's link graph: that binary pulls in the scripting runtime, so linking it would drag rquickjs and mlua into a tool that needs neither. One multicall binary rather than several, because the subcommands share the manifest parser, the containment guard, and the completion-gate machinery.
 
 **Host builds for host.** A payload targets the machine that produced it; a Windows payload comes from a Windows host. `rquickjs-sys`, `luau0-src`, and `blake3` all compile native C/C++ through `cc`, so cross-compiling is a sysroot-and-untested-target problem rather than something a packaging command owns.
 
@@ -1137,7 +1140,7 @@ The seam is stage 1. Building release binaries needs cargo; stages 2 through 7 a
 
 The stages run in this order, and the order is a contract other tooling reads:
 
-1. **Release binaries.** `postretro`, `prl-build`, and `scripts-build` at `--release`, with no non-default features, so a payload carries no dev-tools, observability, or capture surface. This is the one stage that needs cargo, and the one stage the tool does not own: it receives the resulting paths.
+1. **Release binaries.** `postretro-engine`, `prl-build`, and `scripts-build` at `--release`, with no non-default features, so a payload carries no dev-tools, observability, or capture surface. This is the one stage that needs cargo, and the one stage the tool does not own: it receives the resulting paths.
 2. **Entry-script bundle.** The mod root's `start-script.ts` bundles through `scripts-build` into scratch, or its `start-script.luau` copies into scratch verbatim. Exactly one of the two may be present: `dist` has no rule for picking an entry language and refuses to invent one, which is stricter than the pair the engine itself rejects at init (`scripting.md` §2).
 3. **Level-set resolution.** Reads the shipped set out of the script stage 2 emitted (§Shipped level set).
 4. **Model-texture bake.** Every glTF under the mod's `models/` bakes its base-color sidecars into the project's materials tree. prl-build bakes model textures only for `prop_mesh` placements (§Baked texture mips), so a mod declaring its rigs, viewmodels, and enemies in script reaches a payload with no sidecar for them and renders placeholders without failing. The same walk refuses a skinned model whose `clipLibrary` is missing or resolves outside the mod root (`resource_management.md` §7).
@@ -1155,7 +1158,7 @@ A payload reproduces the tree the engine expects, rooted at the payload director
 
 ```
 <payload>/
-  postretro[.exe]              engine binary
+  postretro-engine[.exe]       engine binary
   <package name>.{bat,sh}      launcher: pins cwd to its own directory, passes --mod <mod> --app-name <package name>
   core/                        engine assets: UI descriptors, splash, font licences
   content/<mod>/               the developer's mod, published under its declared root
@@ -1170,7 +1173,7 @@ Content paths resolve cwd-relative (`ui.md` §5), so the payload is correct only
 
 ### Authoring launch
 
-`postretro-tool run` discovers the project and launches the engine with `--mod`, `--app-name`, `--baked-root`, and `--core-root` already correct, with the working directory pinned to the project root. Flags the caller supplies win outright rather than being shadowed, since the engine reads the first occurrence of each. Because `--mod` is always present, a map argument forwarded to the engine is relative to the mod folder (`postretro-tool run maps/arena.prl`) — the engine's rule, not a rewrite in the tool, which never inspects the arguments it forwards.
+`postretro run` discovers the project and launches the engine with `--mod`, `--app-name`, `--baked-root`, and `--core-root` already correct, with the working directory pinned to the project root. Flags the caller supplies win outright rather than being shadowed, since the engine reads the first occurrence of each. Because `--mod` is always present, a map argument forwarded to the engine is relative to the mod folder (`postretro run maps/arena.prl`) — the engine's rule, not a rewrite in the tool, which never inspects the arguments it forwards.
 
 Content and engine assets are two independent lookups here, exactly as they are for the packaging commands: `--mod` and `--baked-root` come from the project, `--core-root` is the install's `core/`, and neither falls back to the other. `--core-root` is passed absolute, because the engine would otherwise resolve it against the working directory this command pins to the project — the one directory that does not hold `core/`. An install carrying no `core/` refuses the launch rather than starting an engine whose pause menu, frontend menu, on-screen keyboard and splash are all absent behind warnings; `--install-root` names the install when the tool's own location cannot imply it, which is the checkout case (`xtask run` is the checkout's launcher).
 
@@ -1178,7 +1181,7 @@ The engine learns nothing about `postretro.toml` — it keeps plain flags, so ch
 
 ### Player-data directory
 
-The package name is a game's player-data identity. Every launch that knows its project — the payload launcher and `postretro-tool run` — passes `--app-name <package name>`, and the engine resolves its config and data directories from it at boot stage 1 (`boot_sequence.md` §1) through `ProjectDirs::from`, so each platform normalizes the name its own way: macOS turns spaces into `-`, Linux lowercases and drops whitespace, and case-insensitive file systems fold case. A bare engine launch, `cargo run -p xtask -- run` included, uses `postretro`. The flag is the whole interface: the engine still learns nothing about `postretro.toml`. An authoring run writes where the shipped game writes, so an author sees their players' first launch and saves.
+The package name is a game's player-data identity. Every launch that knows its project — the payload launcher and `postretro run` — passes `--app-name <package name>`, and the engine resolves its config and data directories from it at boot stage 1 (`boot_sequence.md` §1) through `ProjectDirs::from`, so each platform normalizes the name its own way: macOS turns spaces into `-`, Linux lowercases and drops whitespace, and case-insensitive file systems fold case. A bare engine launch, `cargo run -p xtask -- run` included, uses `postretro`. The flag is the whole interface: the engine still learns nothing about `postretro.toml`. An authoring run writes where the shipped game writes, so an author sees their players' first launch and saves.
 
 **One resolution, one chokepoint.** Config and data directories resolve together, once, in one engine module — the only `ProjectDirs::from` call in the workspace, held there by a source-scan test. Saves live in the data directory, and an implicit character's id is `settings.toml`'s `player_id` (`player_options.md` §2), so split resolutions would orphan every save. `postretro-sim` receives the data directory and resolves none of its own.
 
@@ -1190,7 +1193,7 @@ Every payload root lies strictly under `<project>/dist/`, the project being the 
 
 - **Containment.** The payload root is not strictly under `<project>/dist/`. Comparison is component-wise over canonicalized paths, never a string prefix, so a sibling named `dist-old` is outside, and a symlink under `dist/` that resolves elsewhere is outside, while a project reached through a symlink keeps its own `dist/` usable. A path that cannot be canonicalized fails here: containment is exactly what the failure leaves unproven.
 - **Directory.** The payload root exists and is not a directory in its own right. Assembly renames, removes, and writes into that path as a directory throughout, so the check reads the root's own metadata rather than following it, and a symlink is refused whatever it resolves to.
-- **Provenance.** The payload root exists, is non-empty, and holds at its top level neither the completion marker nor the engine binary. A mistyped output path under `dist/` therefore cannot delete a directory no `dist` run produced. The states this permits: absent; empty, which is what a kill between the root's creation and the marker's write leaves; marker-bearing, a run stopped mid-payload; binary-bearing, a completed run whose epilogue removed the marker.
+- **Provenance.** The payload root exists, is non-empty, and holds neither the completion marker nor the engine binary, at its top level or in its `bin/`, where an SDK bundle keeps it. A mistyped output path under `dist/` therefore cannot delete a directory no `dist` run produced. The states this permits: absent; empty, which is what a kill between the root's creation and the marker's write leaves; marker-bearing, a run stopped mid-payload; binary-bearing, a completed run whose epilogue removed the marker.
 
 **Provenance, not containment, carries the safety argument.** In the engine's own repository `<project>/dist` is gitignored and holds no committed input, but an arbitrary content repository makes no such promise. Containment now bounds the blast radius to one directory the project owns; the provenance check is what proves a distribution run produced what is about to be deleted.
 
@@ -1232,12 +1235,11 @@ A recipe may not supply the arguments the tool owns. `-o`, `--release`, `--bake-
 
 ### SDK bundle (engine distribution)
 
-Distribution has two outputs under `dist/`: the player payload (`dist`, above) and the SDK bundle (`postretro-tool sdk-dist`). A player payload is a game developer's game, so it carries their mod. The SDK bundle is the engine a game developer builds with, so **it ships no game content**: game developers bring their own. The workspace's `content/dev` is an engine-developer fixture — maps, scripts and models that exercise features — and ships in no bundle or release.
+Distribution has two outputs under `dist/`: the player payload (`dist`, above) and the SDK bundle (`postretro sdk-dist`). A player payload is a game developer's game, so it carries their mod. The SDK bundle is the engine a game developer builds with, so **it ships no game content**: game developers bring their own. The workspace's `content/dev` is an engine-developer fixture — maps, scripts and models that exercise features — and ships in no bundle or release.
 
 The bundle carries:
 
-- the debug authoring engine at the bundle root, with `scripts-build` beside it because the engine's own hot-reload discovery looks there rather than in `bin/`;
-- `bin/` holding `postretro-tool`, `prl-build`, `scripts-build`, `mint-identity`, and a release engine under the distinct name `postretro-release` — the authoring engine at the root owns the plain name, and the payloads its recipient builds must carry an optimized engine;
+- `bin/` holding every binary: the `postretro` CLI, the debug authoring engine `postretro-engine`, a release engine under the distinct name `postretro-engine-release` (the payloads its recipient builds must carry an optimized engine), `prl-build`, `scripts-build` and `mint-identity`. The authoring engine's hot reload finds `scripts-build` beside its own executable, which `bin/` satisfies, so the bundle root holds no binary;
 - `sdk/`, `docs/`, `tools/` and `core/`, copied from the install root — all four are engine-owned, and the project is never consulted for any of them;
 - an empty starter mod at `content/base`, a generated `postretro.toml` naming it, and a generated `README.md` quickstart.
 
@@ -1249,15 +1251,17 @@ The ignore rules are the repository's: its `.gitignore` files and `.git/info/exc
 
 **The SDK engine is a debug build with `--features dev-tools`, never `--release`.** TS startup auto-compile and TS/Luau hot reload are gated on debug builds, not on the `dev-tools` feature — the feature only adds the debug inspector overlay, and a release engine links no TypeScript compiler at all (`scripting.md` §8), so it cannot serve an edit-and-reload authoring loop. The bundle needs both bits set: debug for the compile/hot-reload loop, the feature for the inspector.
 
-**The bundle root is a starter project, so the tool works on arrival.** `bin/postretro-tool run` from the root boots the starter to the engine's fallback menu, which is the install check. The starter's source is `sdk/templates/starter/` — engine-owned, so it also ships under the bundle's `sdk/` for a developer starting a project in their own repository (`docs/external-projects.md`). The bundle compiles the starter's entry script before it ships, which proves the starter builds; the emitted `.js` ships beside the `.ts`.
+**The bundle root is a starter project, so the tool works on arrival.** `bin/postretro run` from the root boots the starter to the engine's fallback menu, which is the install check. The starter's source is `sdk/templates/starter/` — engine-owned, so it also ships under the bundle's `sdk/` for a developer starting a project in their own repository (`docs/external-projects.md`). The bundle compiles the starter's entry script before it ships, which proves the starter builds; the emitted `.js` ships beside the `.ts`.
 
 **The bundle's name is fixed, not derived.** Its root under `dist/`, and the package its marker declares, are both `postretro-sdk`, whatever project runs the command. The project supplies no name and no content; it anchors the output root (§Output-root containment). A developer renames the package before releasing anything built from the starter.
 
 `sdk-dist` reuses the player payload's containment and completion-gate machinery (§Output-root containment, §Completion gate). The same host-builds-for-host native-toolchain constraint applies: a bundle's binaries are as host-specific as the player payload's.
 
-**Acceptance for the shipped tool runs outside any repository.** Every workspace test has a `Cargo.toml` ancestor and a cargo binary, the two things a recipient lacks. `bin/postretro-tool run` on the starter of a relocated bundle is the smallest check; `bin/postretro-tool dist` on an external project is the full one.
+**No shipped binary resolves a path at compile time.** `env!("CARGO_MANIFEST_DIR")` bakes the build machine's checkout into the binary. In a bundle that path names a CI runner, or the engine developer's own checkout when they run a bundle they built. A shipped binary finds what it needs beside its own executable or from an argument: `scripts-build` reads the `sdk/lib/` one level above `bin/`, and `prl-build` and the hot-reload watcher check a `scripts-build` against its sources only when it runs from a checkout's `target/`. Test-only code may anchor on the manifest directory, and `include_str!` may embed a file by it, since the path is gone once the build ends. An xtask test (`crates/xtask/src/shipped_paths.rs`) parses every workspace crate the four shipped binaries link and fails on any compile-time path outside test-only code. `sdk-check` cannot catch this, because it runs on the machine that built the bundle.
 
-`cargo run -p xtask -- sdk-check` scripts the full check. It builds the bundle as `sdk-dist` does, copies it to a temp directory with no `Cargo.toml` or `postretro.toml` above it, and makes a project there by following `docs/external-projects.md`. The starter declares no levels, so the check adds one fixture level it owns: a sealed room with one texture, plus its catalog literal. It then runs the bundle's `bin/postretro-tool dist` from the project, with no `--install-root` and no cargo environment, and checks the payload against §Payload layout. It removes the temp directory on a pass and keeps it on a failure. It boots no engine: the bundle's engines have no headless mode, and camera-route playback, the one run that exits on its own, waits behind the first-launch accessibility panel of an app name that has never launched. It builds a debug and a release engine, so it runs on demand, never under `cargo test`.
+**Acceptance for the shipped tool runs outside any repository.** Every workspace test has a `Cargo.toml` ancestor and a cargo binary, the two things a recipient lacks. `bin/postretro run` on the starter of a relocated bundle is the smallest check; `bin/postretro dist` on an external project is the full one.
+
+`cargo run -p xtask -- sdk-check` scripts the full check. It builds the bundle as `sdk-dist` does, copies it to a temp directory with no `Cargo.toml` or `postretro.toml` above it, and makes a project there by following `docs/external-projects.md`. The starter declares no levels, so the check adds one fixture level it owns: a sealed room with one texture, plus its catalog literal. It then runs the bundle's `bin/postretro dist` from the project, with no `--install-root` and no cargo environment, and checks the payload against §Payload layout. It removes the temp directory on a pass and keeps it on a failure. It boots no engine: the bundle's engines have no headless mode, and camera-route playback, the one run that exits on its own, waits behind the first-launch accessibility panel of an app name that has never launched. It builds a debug and a release engine, so it runs on demand, never under `cargo test`.
 
 **`docs/` is modder-facing only.** `sdk-dist` copies that tree verbatim into every bundle, so every command in it must be runnable by someone holding only a bundle. The engine-developer workflow — `cargo run -p xtask -- …` — lives in `CLAUDE.md`, `AGENTS.md`, and here, never in `docs/`. No command in `docs/` names a `content/dev` path, since no bundle carries one.
 

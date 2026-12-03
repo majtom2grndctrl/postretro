@@ -42,7 +42,7 @@ impl CoreRoot {
 
     /// The directory named by `--core-root <dir>`. It *holds* `ui/` and
     /// `textures/` — it is the `core/` directory itself, not the tree root
-    /// containing it. `postretro-tool run` passes `<install>/core`.
+    /// containing it. `postretro run` passes `<install>/core`.
     pub fn at(dir: impl Into<PathBuf>) -> Self {
         Self(dir.into())
     }

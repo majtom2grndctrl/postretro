@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cargo metadata --no-deps --format-version 1 \
-            | jq -r '[.packages[] | select(.name == "postretro-tool")][0].version')
+            | jq -r '[.packages[] | select(.name == "postretro-cli")][0].version')
           if [[ -z "$version" || "$version" == "null" ]]; then
             echo "::error::could not read the workspace version"; exit 1
           fi

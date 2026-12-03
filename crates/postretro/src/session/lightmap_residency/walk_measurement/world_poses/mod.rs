@@ -13,7 +13,7 @@
 // Run from the workspace root on a fresh bake. Each entry is an ignored test
 // in the `postretro` bin target:
 //
-//   cargo test -p postretro --bin postretro <entry> -- --ignored --nocapture
+//   cargo test -p postretro-engine --bin postretro-engine <entry> -- --ignored --nocapture
 //
 // Entries (`POSTRETRO_WORLD_POSES_*` env vars; PRL is always required except
 // for `world_poses_diff`):

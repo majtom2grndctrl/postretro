@@ -42,14 +42,14 @@ are not represented as savings from billboard scatter.
 
 | check | command | result |
 | --- | --- | --- |
-| allocation fixture | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro --features capture --bin postretro large_map_allocation_fixture_keeps_limited_visible_request_below_whole_load` | pass: 1 passed, 848 filtered |
-| residency controller | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro --features capture --bin postretro sh_streaming --quiet` | pass: 26 passed, 823 filtered |
-| async I/O / teardown | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro --features capture --bin postretro sh_async_workers --quiet` | pass: 2 passed, 847 filtered; covers the nonblocking positional reader and four-worker cancellation/join |
+| allocation fixture | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-engine --features capture --bin postretro-engine large_map_allocation_fixture_keeps_limited_visible_request_below_whole_load` | pass: 1 passed, 848 filtered |
+| residency controller | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-engine --features capture --bin postretro-engine sh_streaming --quiet` | pass: 26 passed, 823 filtered |
+| async I/O / teardown | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-engine --features capture --bin postretro-engine sh_async_workers --quiet` | pass: 2 passed, 847 filtered; covers the nonblocking positional reader and four-worker cancellation/join |
 | verified id-50 loader | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-level-loader --lib sh_stream --quiet` | pass: 13 passed, 194 filtered |
 | cold worker-count determinism | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-level-compiler --bin prl-build cluster_payload_spool_is_deterministic_across_dedicated_rayon_pools --quiet` | pass: 1 passed, 1,258 filtered; compares dedicated one- and four-worker Rayon pools |
 | legacy output preservation | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-level-compiler --bin prl-build cluster_payload_keeps_legacy_bodies_and_excludes_billboard_scatter --quiet` | pass: 1 passed, 1,258 filtered |
 | shader binding budget | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-renderer --lib pipeline_budget --quiet` | pass: 7 passed, 575 filtered |
-| package check | `cargo check -p postretro` | pass; existing dead-code warnings only |
+| package check | `cargo check -p postretro-engine` | pass; existing dead-code warnings only |
 | formatting | `cargo fmt --all --check` after formatting the fixture | pass |
 
 The controller coverage includes target reset, generation/tag/hash rejection, delayed
@@ -70,10 +70,10 @@ evidence; this record does not relabel them as fresh Task 13 GPU proof.
 - GTX 1660 Super large-map release/cold evidence was unavailable: no GTX adapter is
   exposed to this Mac host. It is therefore `not-yet-evaluable`, not a negative result.
 - The permitted Mac campaign command was started with
-  `POSTRETRO_SH_STREAMING=async cargo run -p postretro -- content/dev/maps/campaign-test.prl`.
+  `POSTRETRO_SH_STREAMING=async cargo run -p postretro-engine -- content/dev/maps/campaign-test.prl`.
   It was interrupted after 30 seconds while rebuilding, before engine launch, adapter
   selection, PRL loading, or a sampled level frame. Exit was 130; a subsequent process
-  check found no `postretro` engine or `cargo run -p postretro` process. This attempt is
+  check found no `postretro` engine or `cargo run -p postretro-engine` process. This attempt is
   `not-yet-evaluable`.
 - Consequently no composed-atlas GPU readback, whole-versus-streamed live report,
   timestamp result, leak sample, or seam inspection image exists. No visual continuity,

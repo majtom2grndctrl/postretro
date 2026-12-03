@@ -10,10 +10,10 @@ script. Build and run it:
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/reflection-lake-test.map -o content/dev/maps/reflection-lake-test.prl
-cargo run -p postretro-tool -- run --install-root . maps/reflection-lake-test.prl
+cargo run -p postretro-cli -- run --install-root . maps/reflection-lake-test.prl
 ```
 
-`postretro-tool run` passes `--mod`, so its map path is relative to the mod
+`postretro run` passes `--mod`, so its map path is relative to the mod
 folder (`content/dev`). The `.prl` is a local build artifact; do not commit it.
 Units: 1 map unit = 0.0254 m. The hall is 3840 u (97.5 m) square, and the
 shore runs 832 u (21 m) from each wall to the water. The shore is at z 0, the

@@ -312,7 +312,7 @@ mod tests {
     }
 
     /// The crate root, read at run time. `env!` would bake a build-machine path
-    /// into the shipped binary — the exact thing `postretro-tool` exists to
+    /// into the shipped binary — the exact thing `postretro` exists to
     /// avoid — so even a test reaches for the runtime read cargo already sets.
     fn crate_root() -> PathBuf {
         PathBuf::from(

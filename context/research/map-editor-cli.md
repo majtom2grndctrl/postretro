@@ -2,10 +2,10 @@
 
 **Date investigated:** 2026-11-27
 **Status:** Draft for owner review. Not a spec. Fixes the feature set and the
-architecture seams of `postretro-tool map` so verbs can land one at a time
+architecture seams of `postretro map` so verbs can land one at a time
 without a rewrite. Owner decisions are listed once, in §9.
 
-> **Read this when:** adding any verb to `postretro-tool map`, changing its
+> **Read this when:** adding any verb to `postretro map`, changing its
 > document model, selectors, save path or check rules, or deciding whether a
 > level task belongs in the tool, a prefab, a recipe or a project script.
 > **Key invariant:** the `.map` is the only source of a level. No generator
@@ -319,7 +319,7 @@ beside its executable, and translate what comes back.
 ### 4.9 Agent surface
 
 - `--json` on every verb: deterministic order, stable field names.
-- `postretro-tool map --agent-guide` prints the guide bundled with the binary.
+- `postretro map --agent-guide` prints the guide bundled with the binary.
 - Exit status: 0 done; 1 refused or check errors; 2 bad input.
 - Close-match suggestions on a missing key, class or texture.
 - A friction report template in `docs/` so agents record commands they wanted.

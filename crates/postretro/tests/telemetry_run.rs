@@ -74,7 +74,7 @@ fn events(path: &Path) -> Vec<Envelope> {
 fn an_engine_run_writes_the_sink_and_brackets_its_exit() {
     let dir = tempfile::tempdir().unwrap();
     let output = run_bounded(
-        Command::new(env!("CARGO_BIN_EXE_postretro"))
+        Command::new(env!("CARGO_BIN_EXE_postretro-engine"))
             .current_dir(dir.path())
             // A path that names no map: whether or not a window opens, the
             // run ends on its own with an error.
@@ -129,7 +129,7 @@ fn an_engine_run_writes_the_sink_and_brackets_its_exit() {
 fn without_the_sink_variable_the_engine_writes_no_file() {
     let dir = tempfile::tempdir().unwrap();
     let output = run_bounded(
-        Command::new(env!("CARGO_BIN_EXE_postretro"))
+        Command::new(env!("CARGO_BIN_EXE_postretro-engine"))
             .current_dir(dir.path())
             .arg("no-such-map.prl")
             .env_remove(TELEMETRY_ENV)
@@ -149,7 +149,7 @@ fn without_the_sink_variable_the_engine_writes_no_file() {
 fn a_headless_run_lists_timing_unsupported_and_ends_through_its_exit() {
     let dir = tempfile::tempdir().unwrap();
     let output = run_bounded(
-        Command::new(env!("CARGO_BIN_EXE_postretro"))
+        Command::new(env!("CARGO_BIN_EXE_postretro-engine"))
             .current_dir(dir.path())
             .args(["--headless", "no-such-runspec.json"])
             .env(TELEMETRY_ENV, "t.jsonl")

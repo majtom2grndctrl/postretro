@@ -84,7 +84,7 @@ Add `POSTRETRO_WORLD_POSES_REGION=x0,y0,z0,x1,y1,z1`, in engine metres, to list 
 - Arena interior, inside the walls, floor top to ceiling underside: `-45.5168,1.6256,-61.7728,13.0048,17.8816,61.7728`.
 - Arena staircase, the 32 step brushes: `6.5024,1.6256,35.7632,13.0048,11.3792,58.5216`.
 
-**6. Uncapped walk work and drawn surface** (added for `in-progress/occluder-tier-locality`). Every ray sweep also walks each pose with no step cap (`portal_traverse_uncapped`) and records its portal tests. Add `POSTRETRO_WORLD_POSES_SAMPLES=<harness samples file>` to step 2 for drawn surface: samples in the uncapped reach inside the frustum. The file is the study harness's `PR_EXP_SAMPLES` output from the map's pre-change build, and every later build reads the same file. The sweep imports it because the atlas stage recuts faces after the harness reads geometry, so no PRL holds the harness's triangles.
+**6. Uncapped walk work and drawn surface** (added for `done/occluder-tier-locality`). Every ray sweep also walks each pose with no step cap (`portal_traverse_uncapped`) and records its portal tests. Add `POSTRETRO_WORLD_POSES_SAMPLES=<harness samples file>` to step 2 for drawn surface: samples in the uncapped reach inside the frustum. The file is the study harness's `PR_EXP_SAMPLES` output from the map's pre-change build, and every later build reads the same file. The sweep imports it because the atlas stage recuts faces after the harness reads geometry, so no PRL holds the harness's triangles.
 
 **7. Nearby relations at fixed positions.** One position per distinct eye in the pose file, thinned to at most 700:
 

@@ -317,6 +317,8 @@ Type-definition files are generated from the primitive registry via `cargo run -
 - `sdk/types/postretro.d.ts` — TypeScript declarations
 - `sdk/types/postretro.d.luau` — Luau type annotations
 
+`cargo run -p xtask -- run` regenerates both before it launches the engine, so an editor sees the surface the running engine registers. No engine writes them. A debug engine ships in every SDK bundle, and a path it could write would be baked in at compile time, naming the build machine's checkout (`build_pipeline.md` §SDK bundle). A committed-types test fails when the files drift from the registry.
+
 The TypeScript declaration file declares both SDK module IDs:
 `"postretro"` for non-UI authoring APIs and `"postretro/ui"` for UI factories,
 tree/state helpers, UI reactions, game-state refs used by UI, and theme token

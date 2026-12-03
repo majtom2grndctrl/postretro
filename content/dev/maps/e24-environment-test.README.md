@@ -8,10 +8,10 @@ and run it:
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/e24-environment-test.map -o content/dev/maps/e24-environment-test.prl
-cargo run -p postretro-tool -- run --install-root . maps/e24-environment-test.prl
+cargo run -p postretro-cli -- run --install-root . maps/e24-environment-test.prl
 ```
 
-`postretro-tool run` passes `--mod`, so its map path is relative to the mod
+`postretro run` passes `--mod`, so its map path is relative to the mod
 folder (`content/dev`). The `.prl` is a local build artifact; do not commit it.
 Units: 1 map unit = 0.0254 m. Room floors are at z 0, pits bottom out at
 z −112, every pool's surface sits at z −16, and the lava puddle's sits at z 8.

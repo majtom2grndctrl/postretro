@@ -27,12 +27,12 @@ measurements/surface-radiance-cache/ab/build.sh
 Build the engine and the tool in one profile (the tool finds its helper binaries beside itself), then from the repo root:
 
 ```bash
-cargo build --release -p postretro -p postretro-tool
-target/release/postretro-tool run --install-root . maps/ab-campaign-fill-0.prl
-target/release/postretro-tool run --install-root . maps/ab-campaign-fill-0.5.prl
-target/release/postretro-tool run --install-root . maps/ab-campaign-fill-1.prl
-target/release/postretro-tool run --install-root . maps/ab-whiteroom-fill-0.prl
-target/release/postretro-tool run --install-root . maps/ab-whiteroom-fill-1.prl
+cargo build --release -p postretro-engine -p postretro-cli
+target/release/postretro run --install-root . maps/ab-campaign-fill-0.prl
+target/release/postretro run --install-root . maps/ab-campaign-fill-0.5.prl
+target/release/postretro run --install-root . maps/ab-campaign-fill-1.prl
+target/release/postretro run --install-root . maps/ab-whiteroom-fill-0.prl
+target/release/postretro run --install-root . maps/ab-whiteroom-fill-1.prl
 ```
 
 Map arguments are relative to the mod folder (`content/dev`). Not verified here: launching the windowed engine (this run had no display session). Use the same stations and `--start-pose=x,y,z,yaw,pitch` (as in `content/dev/maps/stress-warren.README.md`) for every variant so the frames compare. The whiteroom maps start a player pawn at their `player_spawn`, so `--start-pose` places that pawn, which falls under gravity, not a free-fly camera.

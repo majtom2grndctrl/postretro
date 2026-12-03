@@ -35,7 +35,7 @@ fn parse_args(args: Vec<OsString>) -> Result<PathBuf, String> {
 }
 
 fn usage(error: &str) -> String {
-    format!("{error}\n\nUsage: postretro-tool prl-sections <level.prl>")
+    format!("{error}\n\nUsage: postretro prl-sections <level.prl>")
 }
 
 /// One entry of the PRL section table.

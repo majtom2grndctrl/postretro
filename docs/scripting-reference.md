@@ -78,7 +78,7 @@ entry in `<mod-root>/identity.json`:
 ```
 
 After adding such a slot, run
-`bin/postretro-tool mint-identity <mod>` — `<mod>` is the mod's name, `base`
+`bin/postretro mint-identity <mod>` — `<mod>` is the mod's name, `base`
 for `content/base` — and ship the updated file with the mod. When renaming a store or slot, rename the dotted key in this file but
 keep its opaque value; that retains saved data and replication identity. Missing
 or invalid durable identity rejects mod initialization. This is stricter than an
@@ -769,7 +769,7 @@ Bar({ bind: shield.current, max: shield.capacity, fill: [0.3, 0.6, 1, 1] }),
 ```
 
 Each new persisted slot needs a durable identity: run
-`bin/postretro-tool mint-identity <mod>` and ship the updated `identity.json`.
+`bin/postretro mint-identity <mod>` and ship the updated `identity.json`.
 Pair shields with a `plasma` type that strips them (`{ shield: 1.5 }`) and
 armor with a `corrosive` one (`{ armor: 2 }`) to give each weapon a job.
 

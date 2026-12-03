@@ -8,7 +8,7 @@ use directories::ProjectDirs;
 use crate::options::SETTINGS_FILENAME;
 
 /// Names the per-user directories. Whoever knows the project — a payload
-/// launcher, `postretro-tool run`, an SDK bundle's launcher — passes its
+/// launcher, `postretro run`, an SDK bundle's launcher — passes its
 /// package name here, as it passes `--mod`; the engine never reads the manifest.
 pub(crate) const APP_NAME_FLAG: &str = "--app-name";
 
@@ -86,7 +86,7 @@ impl AppDirs {
 /// The same values `--mod` refuses, judged after whitespace is removed: Linux
 /// strips all whitespace from the name before naming the directory, so `" "`
 /// becomes an empty name and `". ."` or `" .."` become `..` — the parent of
-/// the config directory. `postretro-tool` mirrors this for package names;
+/// the config directory. `postretro` mirrors this for package names;
 /// `app_name_cases.toml` holds both to one verdict per case.
 pub(crate) fn validate_app_name(name: &str) -> Result<(), String> {
     let stripped: String = name.split_whitespace().collect();
@@ -114,7 +114,7 @@ mod tests {
         rejected: Vec<String>,
     }
 
-    /// The table `postretro-tool`'s package-name check asserts too.
+    /// The table `postretro`'s package-name check asserts too.
     fn app_name_cases() -> AppNameCases {
         toml::from_str(include_str!("app_name_cases.toml")).expect("the shared case table parses")
     }

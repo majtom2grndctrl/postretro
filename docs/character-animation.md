@@ -179,7 +179,7 @@ Weapon mounts are solved against a pose. If you change a clip a mount depends on
 `idle_aiming` by default, check each mounted character:
 
 ```bash
-bin/postretro-tool solve-weapon-mount content/mymod/models/trooper/model.gltf \
+bin/postretro solve-weapon-mount content/mymod/models/trooper/model.gltf \
   --weapon content/mymod/models/rifle/trooper.gltf \
   --mount-joint hand_r \
   --check

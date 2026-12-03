@@ -25,8 +25,9 @@ pub(crate) const BRUSH_SOURCES_VERSION: u32 = 2;
 const RECORD_MAGIC: &[u8; 4] = b"PRB1";
 
 /// Per world brush (`MapData::brush_volumes` order), whether the baseline
-/// build lacked it: new, or edited in geometry, texture, projection or an
-/// owning entity's brush-affecting key.
+/// build lacked it: new, or edited in geometry, texture, projection, an
+/// owning entity's brush-affecting key, its editor group or its capture
+/// override.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BrushEdits {
     edited: Vec<bool>,

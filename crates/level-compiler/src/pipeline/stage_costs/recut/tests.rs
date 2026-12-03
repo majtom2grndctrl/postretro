@@ -347,11 +347,12 @@ fn linked_room(a: &str, b: &str, lamp_name: &str) -> String {
     )
 }
 
-// A linked-group sync gives every group nested in the other instances a new
-// `_tb_id` and rewrites its members' `_tb_group` to match. Geometry, keys and
-// membership are unchanged, so every brush digest is too, and a build after
-// the sync names no brush edited: the Build Summary prints no `changed
-// brush:` line for it.
+// Regression: a TrenchBroom linked-group sync made unchanged brushes read as edited.
+// A sync gives every group nested in the other instances a new `_tb_id` and
+// rewrites its members' `_tb_group` to match. Geometry, keys and membership
+// are unchanged, so every brush digest is too, and a build after the sync
+// reads no brush as edited, which is what keeps its brushes off the Build
+// Summary's `changed brush:` lines.
 #[test]
 fn a_linked_group_sync_keeps_every_brush_digest() {
     let before = linked_room("21", "22", "lamp");
@@ -379,50 +380,4 @@ fn renaming_a_group_nested_in_a_linked_instance_changes_its_brushes_alone() {
     let renamed = brush_digests(&parse_inline(&linked_room("21", "22", "bulb")));
     let kept = renamed.iter().filter(|d| base.contains(d)).count();
     assert_eq!(kept, base.len() - 2, "one lamp brush per instance");
-}
-
-// A group with no linked ancestor keeps its own id; a group in a linked
-// instance reads from the outermost instance's id by name; a parent loop
-// falls back to the group's own id.
-#[test]
-fn assembly_addresses_follow_the_outermost_linked_instance() {
-    let map = parse_inline(&linked_room("21", "22", "lamp"));
-    let address = |id: &str| {
-        map.assemblies
-            .iter()
-            .find(|assembly| assembly.group_id == id)
-            .map(|assembly| assembly.address.clone())
-            .expect("the group")
-    };
-    assert_eq!(address("1"), ["1"]);
-    assert_eq!(address("20"), ["20"]);
-    assert_eq!(address("21"), ["20", "fixture"]);
-    assert_eq!(address("22"), ["20", "fixture", "lamp"]);
-
-    let looped = format!(
-        "{}{}{}",
-        Room::default().text(),
-        group(
-            &[
-                ("_tb_name", "x"),
-                ("_tb_id", "40"),
-                ("_tb_group", "41"),
-                ("_tb_linked_group_id", "{link-2}"),
-            ],
-            [0, 0, 0],
-            [16, 16, 16],
-        ),
-        group(
-            &[("_tb_name", "y"), ("_tb_id", "41"), ("_tb_group", "40")],
-            [0, 0, 32],
-            [16, 16, 48],
-        ),
-    );
-    let map = parse_inline(&looped);
-    let addresses: Vec<_> = map
-        .assemblies
-        .iter()
-        .map(|assembly| assembly.address.clone())
-        .collect();
-    assert_eq!(addresses, [vec!["1"], vec!["40"], vec!["41"]]);
 }

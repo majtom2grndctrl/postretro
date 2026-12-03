@@ -192,7 +192,7 @@ So a new session can resume without this conversation.
   - `prl-build-main`: release, built on this branch before any source edit. Source equals main.
   - `prl-build-study`: built in a throwaway worktree of `origin/claude/trusting-goodall-z0m31v` with its own `target/`, `CARGO_INCREMENTAL=0`, release `prl-build` only. Copied out, then the worktree and its target are deleted (`development_guide.md` §Worktree builds).
   - Each phase's binary is copied aside when the phase's code is final.
-  - Sweeps run `cargo test -p postretro --bin postretro world_poses_* -- --ignored` from this branch. `crates/postretro` changes only in Task 2, so every phase is swept with the same tooling.
+  - Sweeps run `cargo test -p postretro-engine --bin postretro-engine world_poses_* -- --ignored` from this branch. `crates/postretro` changes only in Task 2, so every phase is swept with the same tooling.
 - **Bake flags.** Flags are fixed per map before any phase bakes, and every phase uses the same flags for that map.
   - **Full set, at production density.** The production density is what the residency pool really loads, so the bake-gap guard (Task 1, M2) and the drawn-texel rows mean something there. No `--lightmap-density` flag is passed: the CLI value overrides a map's `_lightmap_density` (`resolve_lightmap_density`). The showcase and `kit_brutalist` author 0.1 and the lake authors 0.125. `stress-street` authors none, so it takes the engine default, 0.025 m, which the owner keeps as the production default (owner, 2026-12-01). Flags: `--sh-probe-spacing 4.0`.
   - **Walk set, coarse.** `--lightmap-density 0.25 --sh-probe-spacing 10.0`. Cells, portals, the walk and id 51 do not depend on either flag.

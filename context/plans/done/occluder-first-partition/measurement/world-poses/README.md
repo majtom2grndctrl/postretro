@@ -29,7 +29,7 @@ All commands run from the workspace root. `R` is a records directory outside the
 ```bash
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
-  cargo test -p postretro --bin postretro world_poses_record -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_record -- --ignored --nocapture
 ```
 
 For occlusion-test, also add `POSTRETRO_WORLD_POSES_IMPORT=$PWD/context/plans/done/occluder-first-partition/measurement/frame-cost/poses.txt`, which appends the nine live frame-cost poses as `fc:<label>`. Their y is the pawn's capsule centre, so the eye is y + 0.5.
@@ -40,7 +40,7 @@ For occlusion-test, also add `POSTRETRO_WORLD_POSES_IMPORT=$PWD/context/plans/do
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
 POSTRETRO_WORLD_POSES_OUT=$R/$M.before.sweep \
-  cargo test -p postretro --bin postretro world_poses_ray_sweep -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_ray_sweep -- --ignored --nocapture
 ```
 
 In the after build, use the same pose file and add `POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.sweep` and `POSTRETRO_WORLD_POSES_OUT=$R/$M.after.sweep`.
@@ -51,7 +51,7 @@ In the after build, use the same pose file and add `POSTRETRO_WORLD_POSES_BEFORE
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
 POSTRETRO_WORLD_POSES_OUT=$R/$M.before.bakegap \
-  cargo test -p postretro --bin postretro world_poses_bake_gap -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_bake_gap -- --ignored --nocapture
 ```
 
 In the after build, replay the before build's frames. FILE is not read when replaying:
@@ -60,7 +60,7 @@ In the after build, replay the before build's frames. FILE is not read when repl
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
 POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.bakegap \
 POSTRETRO_WORLD_POSES_OUT=$R/$M.after.bakegap \
-  cargo test -p postretro --bin postretro world_poses_bake_gap -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_bake_gap -- --ignored --nocapture
 ```
 
 A level that does not stream its lightmap prints that the guard does not apply, and passes.
@@ -69,14 +69,14 @@ A level that does not stream its lightmap prints that the guard does not apply, 
 
 ```bash
 POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.sweep POSTRETRO_WORLD_POSES_AFTER=$R/$M.after.sweep \
-  cargo test -p postretro --bin postretro world_poses_diff -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_diff -- --ignored --nocapture
 ```
 
 **5. Structure counts, M5, and an arena region, M7.**
 
 ```bash
 POSTRETRO_WORLD_POSES_PRL=$PWD/content/dev/maps/$M.prl \
-  cargo test -p postretro --bin postretro world_poses_structure -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_structure -- --ignored --nocapture
 ```
 
 Add `POSTRETRO_WORLD_POSES_REGION=x0,y0,z0,x1,y1,z1`, in engine metres, to list the interior cells and walkable portals inside a box, with portals grouped by plane. On a stair, riser boundaries show as vertical planes 0.7112 m apart (28 u treads) and tread boundaries as horizontal planes 0.3048 m apart (12 u risers). Engine metres from Quake units: x = −y_q · 0.0254, y = z_q · 0.0254, z = −x_q · 0.0254. The regions below come from the committed `stress-warren-showcase.map` brushes:
@@ -94,7 +94,7 @@ POSTRETRO_WORLD_POSES_FILE=$R/$M.poses \
 POSTRETRO_WORLD_POSES_SAMPLES=$R/$M.samples \
 POSTRETRO_WORLD_POSES_OUT=$R/$M.after.los \
 POSTRETRO_WORLD_POSES_BEFORE=$R/$M.before.los \
-  cargo test -p postretro --bin postretro world_poses_substrate -- --ignored --nocapture
+  cargo test -p postretro-engine --bin postretro-engine world_poses_substrate -- --ignored --nocapture
 ```
 
 It reports line-of-sight pairs outside the lead-0 id-51 set, id-51 set sizes at leads 0 and 16 m, and pairs within 30 m holding a graded id-46 record. With BEFORE it fails when the line-of-sight share rises and is not under 0.1%. Omit BEFORE in the before build. `experiments/phase_report.py` in that brief reads the sweep and substrate records against the study's ceilings.

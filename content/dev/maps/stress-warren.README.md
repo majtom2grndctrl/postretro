@@ -250,7 +250,7 @@ All world materials resolve from `content/dev/textures/50-free-textures` at
 only the blake3 *keys*, **not** the pixels. So a `.prl` run on a machine whose
 `baked/materials/` lacks those sidecars shows the missing-texture
 checkerboard — and shows it *partially* if some sidecars happen to be cached from
-other maps (e.g. `concrete_pavement_036` is shared with `campaign-test`). This is
+other maps (e.g. `50-free-textures/concrete_pavement_036` is shared with `campaign-test`). This is
 not a misspelled-name problem; every name above is verified to resolve.
 
 To see real materials, **compile the map locally** (the `TextureMips` stage

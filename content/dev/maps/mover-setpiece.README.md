@@ -150,7 +150,7 @@ wakes at spawn.
   the arch is centred in the opening. Reach it through the hallway mouth in the
   arena's east wall.
 
-**Enemy spot.** A red 64 × 64 × 8 plinth (`debug_floor_red`) at x
+**Enemy spot.** A red 64 × 64 × 8 plinth (`DebugTextures/debug_floor_red`) at x
 336–400, y 1200–1264 in the back room; its centre is 4.1 m behind the closed wall. It
 lies on the line from station 1 through the closed wall's centre. A
 `reference_enemy` (the chaser) stands on it at (368, 1232, 16), facing south.

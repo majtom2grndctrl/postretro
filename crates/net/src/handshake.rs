@@ -66,7 +66,9 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C47; // "PRLG"
 /// Emissive volumes advance it to 43 (`SNAPSHOT_VERSION` 27): component payloads
 /// gained the emissive presentation record (kind 31) and presentation bindings
 /// the emissive-volume kind 3.
-pub const WIRE_VERSION: u32 = 43;
+/// The observer weapon cue's host tick, projectile id and damaged pawns advance
+/// it to 44; `SNAPSHOT_VERSION` holds, since cues ride Input.
+pub const WIRE_VERSION: u32 = 44;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -1355,6 +1357,66 @@ mod switch_tick_epoch_tests {
         );
     }
 
+    /// The observer weapon cue as shipped at wire 43, before its host tick,
+    /// projectile id and damaged pawns.
+    #[derive(Debug, Clone, PartialEq, Encode, Decode)]
+    struct PreTickWeaponCue {
+        shot_id: crate::wire::WireShotId,
+        kind: crate::wire::WeaponCueKind,
+        sound: Option<String>,
+        additional_sound: Option<String>,
+        alias: Option<String>,
+        anchor: crate::wire::WeaponCueAnchor,
+    }
+
+    // A wire-43 peer encodes observer weapon cues without the host tick their
+    // presentation waits on: both gates refuse it, the snapshot version holds,
+    // and the shipped prefix no longer decodes as the current cue.
+    #[test]
+    fn cue_tick_refuses_wire_43_peers_and_keeps_snapshot_version() {
+        const PRE_CUE_TICK_WIRE_VERSION: u32 = 43;
+        const {
+            assert!(WIRE_VERSION == PRE_CUE_TICK_WIRE_VERSION + 1);
+            assert!(crate::wire::SNAPSHOT_VERSION == 27);
+        };
+        let old_peer = ProtocolVersion {
+            app_protocol_id: PROTOCOL_ID,
+            wire_version: PRE_CUE_TICK_WIRE_VERSION,
+        };
+        assert!(matches!(
+            validate_handshake(protocol_version(), old_peer),
+            Err(ClosingCause::Protocol { .. })
+        ));
+        assert!(matches!(
+            validate_handshake(old_peer, protocol_version()),
+            Err(ClosingCause::Protocol { .. })
+        ));
+        assert_ne!(
+            transport_protocol_id(),
+            ((PROTOCOL_ID as u64) << 32) | u64::from(PRE_CUE_TICK_WIRE_VERSION)
+        );
+        let old_cue = PreTickWeaponCue {
+            shot_id: crate::wire::WireShotId {
+                pawn: 3,
+                start_tick: 10,
+                lane: 0,
+                ordinal: 0,
+            },
+            kind: crate::wire::WeaponCueKind::Impact,
+            sound: None,
+            additional_sound: None,
+            alias: None,
+            anchor: crate::wire::WeaponCueAnchor::Contacts(vec![crate::wire::WeaponCueContact {
+                point: [1.0, 2.0, 3.0],
+                normal: [0.0, 0.0, 1.0],
+                target: None,
+            }]),
+        };
+        assert!(
+            crate::wire::decode::<crate::wire::WeaponCue>(&crate::wire::encode(&old_cue)).is_err()
+        );
+    }
+
     /// The roster entry as shipped at wire 39, before its name and status.
     #[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
     struct PreNameRosterEntry {
@@ -1640,7 +1702,7 @@ mod server_vocabulary_tests {
         );
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C47, "PROTOCOL_ID is still \"PRLG\"");
-        assert_eq!(WIRE_VERSION, 43);
+        assert_eq!(WIRE_VERSION, 44);
         assert_eq!(crate::wire::SNAPSHOT_VERSION, 27);
     }
 }

@@ -90,6 +90,7 @@ pub fn record_client_pawn_poses(
                 intrinsic_velocity: movement.map(|movement| movement.velocity),
                 stance: movement.map(crate::sim::LocomotionStance::from_movement),
                 capsule_half_height: movement.map(|movement| movement.capsule.half_height),
+                eye_height: movement.map(|movement| movement.capsule.eye_height),
                 aim_pitch,
             },
         );
@@ -394,6 +395,7 @@ mod tests {
                 intrinsic_velocity: Some(velocity),
                 stance: crate::sim::LocomotionStance::default(),
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             };
             present_avatar_pose_inputs(registry, pawn, &pose);

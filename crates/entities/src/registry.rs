@@ -4,6 +4,9 @@
 #[cfg(test)]
 mod impact_particle_tests;
 mod inventory_ownership;
+mod presentation_surface;
+use presentation_surface::EmergenceOffset;
+pub use presentation_surface::PresentationSurface;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -925,6 +928,28 @@ pub struct EntityRegistry {
     /// stamps it from the local shared-content clock and the billboard collector
     /// reads it while packing the visual-only projectile body.
     projectile_presentation_ages: Vec<Option<ProjectilePresentationAge>>,
+    /// Per-slot undrawn flag, set by netcode: a connected client hides a remote
+    /// entity before it emerges or after its drawn end, and the host seat hides
+    /// a client's shot from its contact. Read only through
+    /// [`PresentationSurface`]; no accessor exists outside it, so every draw
+    /// path inherits hiding by reading there. New slots start drawn; despawn
+    /// clears it, so a recycled slot does too.
+    /// See: context/lib/entity_model.md §5.
+    undrawn: Vec<bool>,
+    /// Bumped on every drawn-flag change, so stateful draw bridges (lights)
+    /// re-pack on a flip without scanning every frame.
+    drawn_generation: u64,
+    /// Per-slot emergence offset: a presentation-only displacement a remote
+    /// player's projectile draws with while it converges from its shooter's
+    /// launch point onto its flight. Applied only by [`PresentationSurface`];
+    /// simulation, replication and every non-draw reader keep the raw
+    /// `Transform`. Zeroed at spawn and despawn; its previous value shifts with
+    /// the tick snapshot ([`Self::snapshot_transforms`] and its single-entity
+    /// counterpart), not with [`Self::set_presentation_transform`], so the
+    /// client's writer passes its previous explicitly. One setter,
+    /// [`Self::set_emergence_offset`].
+    /// See: context/lib/entity_model.md §5.
+    emergence_offsets: Vec<EmergenceOffset>,
     /// Changes only when Light-component membership changes, not when an existing
     /// light's fields mutate. Render-side enrollment uses it to avoid scanning the
     /// full light column on frames that cannot contain a new runtime light.
@@ -1018,6 +1043,9 @@ impl EntityRegistry {
             components: std::array::from_fn(|_| Vec::new()),
             previous_transforms: Vec::new(),
             projectile_presentation_ages: Vec::new(),
+            undrawn: Vec::new(),
+            drawn_generation: 0,
+            emergence_offsets: Vec::new(),
             light_membership_generation: 0,
             tags: Vec::new(),
             kvp_table: HashMap::new(),
@@ -1327,6 +1355,8 @@ impl EntityRegistry {
             }
             self.previous_transforms.push(None);
             self.projectile_presentation_ages.push(None);
+            self.undrawn.push(false);
+            self.emergence_offsets.push(EmergenceOffset::ZERO);
             self.tags.push(vec![]);
             i
         };
@@ -1348,6 +1378,7 @@ impl EntityRegistry {
         // mid-tick (after the tick's snapshot pass already ran) never pops:
         // its first interpolated transform blends from its own spawn pose.
         self.previous_transforms[index as usize] = Some(transform);
+        self.emergence_offsets[index as usize] = EmergenceOffset::ZERO;
         id
     }
 
@@ -1405,6 +1436,10 @@ impl EntityRegistry {
         }
         self.previous_transforms[index] = None;
         self.projectile_presentation_ages[index] = None;
+        if std::mem::take(&mut self.undrawn[index]) {
+            self.drawn_generation = self.drawn_generation.wrapping_add(1);
+        }
+        self.emergence_offsets[index] = EmergenceOffset::ZERO;
         self.tags[index].clear();
         self.kvp_table.remove(&id);
         // Seat ownership is a property of a live pawn. Clearing it here is also
@@ -1428,6 +1463,48 @@ impl EntityRegistry {
             self.free_list.push(id.index());
         }
         Ok(())
+    }
+
+    /// Hide (`false`) or show (`true`) a live entity on every draw path. The
+    /// entity stays live, mapped and readable by simulation and non-draw
+    /// readers; only [`PresentationSurface`] skips it.
+    pub fn set_drawn(&mut self, id: EntityId, drawn: bool) -> Result<(), RegistryError> {
+        let index = self.validate(id)?;
+        if self.undrawn[index] == drawn {
+            self.undrawn[index] = !drawn;
+            self.drawn_generation = self.drawn_generation.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    /// Set a live entity's emergence offset: `current` pairs with its
+    /// `Transform`, `previous` with its previous-tick transform, and the
+    /// presentation surface blends them by the same alpha. `None` keeps the
+    /// previous value, which the tick snapshot shifts. The only writer outside
+    /// the registry's own spawn, despawn and tick shift; netcode's emergence
+    /// blend calls it. See: context/lib/entity_model.md §5.
+    pub fn set_emergence_offset(
+        &mut self,
+        id: EntityId,
+        previous: Option<Vec3>,
+        current: Vec3,
+    ) -> Result<(), RegistryError> {
+        let index = self.validate(id)?;
+        let offset = &mut self.emergence_offsets[index];
+        if let Some(previous) = previous {
+            offset.previous = previous;
+        }
+        offset.current = current;
+        Ok(())
+    }
+
+    /// The one surface every draw path reads entities through. It skips
+    /// undrawn entities and keeps each reader's pose: the blended
+    /// [`Self::interpolated_transform`] or the raw `Transform`, each with the
+    /// entity's emergence offset added.
+    /// See: context/lib/entity_model.md §5.
+    pub fn presentation(&self) -> PresentationSurface<'_> {
+        PresentationSurface::new(self)
     }
 
     pub fn exists(&self, id: EntityId) -> bool {
@@ -1939,6 +2016,7 @@ impl EntityRegistry {
                 transform_column.get(index).and_then(|c| c.as_ref())
             {
                 self.previous_transforms[index] = Some(*current);
+                self.emergence_offsets[index].shift();
             }
         }
     }
@@ -1964,6 +2042,7 @@ impl EntityRegistry {
             .and_then(|c| c.as_ref())
         {
             self.previous_transforms[index] = Some(*current);
+            self.emergence_offsets[index].shift();
         }
     }
 

@@ -146,6 +146,9 @@ struct NewEntityRun {
     ack_datagram: u64,
     /// Whether that datagram arrived.
     ack_arrived: bool,
+    /// Whether the snapshot carrying the entity's first FullBaseline reached the
+    /// client after the snapshot sent next.
+    baseline_overtaken: bool,
 }
 
 /// Spawn a moving entity on the host once the client predicts, and follow it
@@ -206,8 +209,26 @@ fn new_entity_run(to_server: LinkConfig, to_client: LinkConfig, drop_ack: bool) 
         "the datagram carries the ack of the entity's baseline"
     );
 
-    // Every snapshot the host sent from the baseline on, in order.
-    let sent: Vec<RawSnapshotMessage> = h.down_log.iter().flat_map(snapshots).collect();
+    // Every snapshot the host sent from the baseline on, in order, with the
+    // arrival time of the datagram carrying it.
+    let sent_with_arrival: Vec<(RawSnapshotMessage, Option<u64>)> = h
+        .down_log
+        .iter()
+        .flat_map(|datagram| {
+            let arrives_at = datagram.index.and_then(|index| {
+                h.to_client
+                    .channel_datagram(Channel::Snapshot, index)
+                    .and_then(|fate| fate.arrives_at)
+            });
+            snapshots(datagram)
+                .into_iter()
+                .map(move |snapshot| (snapshot, arrives_at))
+        })
+        .collect();
+    let sent: Vec<RawSnapshotMessage> = sent_with_arrival
+        .iter()
+        .map(|(snapshot, _)| snapshot.clone())
+        .collect();
     let record_kind = |snapshot: &RawSnapshotMessage| {
         snapshot
             .records
@@ -235,6 +256,13 @@ fn new_entity_run(to_server: LinkConfig, to_client: LinkConfig, drop_ack: bool) 
             .iter()
             .filter(|snapshot| record_kind(snapshot) == Some(RECORD_KIND_FULL_BASELINE))
             .count(),
+        baseline_overtaken: matches!(
+            (
+                sent_with_arrival[baseline_at].1,
+                sent_with_arrival.get(baseline_at + 1).and_then(|(_, at)| *at),
+            ),
+            (Some(baseline), Some(next)) if baseline > next
+        ),
         ack_datagram,
         ack_arrived: h
             .to_server
@@ -262,59 +290,113 @@ fn lost_ack_cost(to_server: LinkConfig, to_client: LinkConfig) -> (NewEntityRun,
     (clean, lost)
 }
 
-// P15: the client's ack of a new entity's FullBaseline rides Input. Lost once,
-// it rides the next tick's datagram, so the host, which holds the entity until
-// an ack covers its baseline, sends its first Delta at most one snapshot later.
-// A fixed-delay link isolates the loss from jitter.
+// P15, superseded by coop--remote-presentation-timeline: the client's ack of
+// a new entity's FullBaseline rides Input, and the host resends a moving
+// in-flight entity as a FullBaseline every snapshot its state changes. Lost
+// once, the ack delays only the switch to Deltas; no snapshot leaves the
+// entity frozen. A fixed-delay link isolates the loss from jitter.
 #[test]
-fn lost_ack_delays_a_new_entitys_first_delta_by_at_most_one_snapshot() {
+fn lost_ack_leaves_a_moving_new_entity_no_frozen_snapshot() {
     let (clean, lost) = lost_ack_cost(fixed_delay_link(0x1610), fixed_delay_link(0x1611));
     eprintln!(
         "[lost ack, fixed delay] first Delta at sequence {} clean, {} with the ack lost \
-         (baseline {}); frozen snapshots {} clean, {} lost",
+         (baseline {}); frozen snapshots {} clean, {} lost; FullBaselines {} clean, {} lost",
         clean.first_delta_sequence,
         lost.first_delta_sequence,
         clean.baseline_sequence,
         clean.frozen_snapshots,
         lost.frozen_snapshots,
-    );
-    assert!(
-        lost.first_delta_sequence <= clean.first_delta_sequence + 1,
-        "the lost ack froze the entity {} snapshots past the clean run",
-        lost.first_delta_sequence - clean.first_delta_sequence
-    );
-    assert_eq!(
-        (clean.full_baselines, lost.full_baselines),
-        (1, 1),
-        "the late ack repairs nothing: one FullBaseline in each run"
-    );
-}
-
-// Finding, not yet a contract, about the baseline ack window. Under the dev
-// profile the snapshot carrying a new entity's FullBaseline can arrive after
-// the next one. The client then acks the newer sequence without the entity, and
-// only then the late baseline. An ack whose sequence covers the baseline's send
-// but not its id closes the host's in-flight window
-// (`ServerReplication::apply_ack`), so when the two acks reach the host on
-// different polls with a snapshot encode between, the host sends a second
-// FullBaseline and the entity freezes a further round trip. Here the entity
-// ack's datagram is lost while the earlier ack's arrives, splitting them: the
-// first Delta comes 6 snapshots past the clean run. The same split happens with
-// no loss when jitter alone separates the two ack datagrams (2 of 63 clean
-// dev-profile seeds swept).
-#[test]
-#[ignore = "finding: a reordered FullBaseline snapshot plus a split ack re-sends the baseline"]
-fn reordered_baseline_with_a_lost_ack_sends_the_baseline_once() {
-    let (to_server, to_client) = dev_links(0x1720);
-    let (clean, lost) = lost_ack_cost(to_server, to_client);
-    eprintln!(
-        "[lost ack, dev profile 0x1720] first Delta at sequence {} clean, {} lost; FullBaselines {} clean, {} lost",
-        clean.first_delta_sequence,
-        lost.first_delta_sequence,
         clean.full_baselines,
         lost.full_baselines,
     );
-    assert_eq!(lost.full_baselines, 1, "the host re-sent the FullBaseline");
+    assert_eq!(
+        (clean.frozen_snapshots, lost.frozen_snapshots),
+        (0, 0),
+        "every snapshot before the first Delta carries the moving entity"
+    );
+    assert!(
+        lost.first_delta_sequence <= clean.first_delta_sequence + 1,
+        "the lost ack delayed the first Delta {} snapshots past the clean run",
+        lost.first_delta_sequence - clean.first_delta_sequence
+    );
+}
+
+// Regression: under the dev profile the snapshot carrying a new entity's
+// FullBaseline arrived after the next one, the client acked the newer sequence
+// first, and with the entity ack's datagram lost the host closed the flight
+// uncovered and re-sent the baseline: the entity froze a further round trip.
+// The next snapshot now carries the moving entity's resend, so the client maps
+// from it and no snapshot is frozen.
+#[test]
+fn reordered_baseline_with_a_split_ack_leaves_no_frozen_snapshot() {
+    let (to_server, to_client) = dev_links(0x1720);
+    let (clean, lost) = lost_ack_cost(to_server, to_client);
+    eprintln!(
+        "[lost ack, dev profile 0x1720] first Delta at sequence {} clean, {} lost; \
+         frozen snapshots {} clean, {} lost; FullBaselines {} clean, {} lost",
+        clean.first_delta_sequence,
+        lost.first_delta_sequence,
+        clean.frozen_snapshots,
+        lost.frozen_snapshots,
+        clean.full_baselines,
+        lost.full_baselines,
+    );
+    assert!(
+        lost.baseline_overtaken,
+        "precondition: the baseline snapshot arrived after a newer one"
+    );
+    assert_eq!((clean.frozen_snapshots, lost.frozen_snapshots), (0, 0));
+}
+
+// coop--remote-presentation-timeline: a connecting client's own pawn that
+// moves during its first round trip takes in-flight resends. Each reconciles in
+// place: one silent first-record adoption, no second arming, no teleport-class
+// cut, and the same pawn throughout.
+#[test]
+fn own_pawn_resends_reconcile_without_rearm_or_cut() {
+    const NUDGE_TICKS: u32 = 120;
+    let mut h = RelayHarness::new(fixed_delay_link(0x1630), fixed_delay_link(0x1631));
+    h.log_datagrams = true;
+    // The host moves the pawn a little every tick, so its baseline id moves
+    // while its first FullBaseline is in flight.
+    h.post_movement = Some(Box::new(|registry, pawn, tick| {
+        if tick < NUDGE_TICKS {
+            let mut transform = *registry.get_component::<Transform>(pawn).unwrap();
+            transform.position.x += 0.002;
+            registry.set_component(pawn, transform).unwrap();
+        }
+    }));
+    h.join();
+    let pawn = h.client_pawn.expect("the join armed the pawn");
+    for _ in 0..90 {
+        h.frame(&idle_command());
+    }
+    assert_eq!(h.client_pawn, Some(pawn), "the same pawn stays armed");
+
+    let own_baselines: Vec<u32> = h
+        .down_log
+        .iter()
+        .flat_map(snapshots)
+        .flat_map(|snapshot| snapshot.records)
+        .filter(|record| record.local_player && record.record_kind == RECORD_KIND_FULL_BASELINE)
+        .map(|record| record.baseline_id_or_ref)
+        .collect();
+    assert!(
+        own_baselines.len() >= 2,
+        "the moving own pawn took in-flight resends: {own_baselines:?}"
+    );
+    let adoptions = h
+        .corrections
+        .iter()
+        .filter(|correction| correction.sample.first_record_adoption)
+        .count();
+    assert_eq!(adoptions, 1, "one silent first-record adoption, no re-arm");
+    assert!(
+        h.corrections.iter().all(|correction| {
+            correction.sample.class != crate::netcode::prediction::CorrectionClass::Teleport
+        }),
+        "no resend snapped the camera"
+    );
 }
 
 // --- P16: sliced tuning on Control beside Input ---

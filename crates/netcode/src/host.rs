@@ -31,6 +31,16 @@ pub fn complete_host_fixed_tick(tick: &mut u32, snapshot_due: &mut bool) {
     *snapshot_due |= (*tick).is_multiple_of(SNAPSHOT_TICK_INTERVAL);
 }
 
+/// The tick an observer weapon cue carries for an event of the fixed tick that
+/// runs while the host's counter reads `in_tick_counter`: the stamp a snapshot
+/// serialized right after that tick would carry, so the event's state first
+/// rides a snapshot at or after it. [`complete_host_fixed_tick`] advances the
+/// counter once the tick ends, and the binary stamps `host_replicate` with one
+/// past the advanced counter: two in all. Every cue producer stamps through here.
+pub fn observer_cue_tick(in_tick_counter: u32) -> u32 {
+    in_tick_counter.wrapping_add(2)
+}
+
 /// Host-only Phase 2 net-demo fixture state. Activation is a startup decision read
 /// once from the environment; the spawned `EntityId` is filled in lazily on the first
 /// host tick that has a registry to spawn into.

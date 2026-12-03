@@ -388,6 +388,33 @@ fn watertight_open_edge_provenance_disambiguates_same_named_groups() {
     );
 }
 
+// Same-named groups in two linked instances print their sync-stable
+// addresses; same-named siblings inside one instance share an address, so
+// they fall back to their ids to stay distinguishable.
+#[test]
+fn watertight_open_edge_provenance_names_linked_groups_by_address_unless_it_collides() {
+    let edge = partition::OpenEdge {
+        midpoint: DVec3::ZERO,
+        brush_index: 0,
+    };
+    let nested = |group_id: &str, outer: &str| map_data::MapAssembly {
+        provenance: "fixture".to_string(),
+        group_id: group_id.to_string(),
+        linked_group_id: None,
+        address: vec![outer.to_string(), "fixture".to_string()],
+    };
+    let across_instances = vec![nested("11", "10"), nested("21", "20")];
+    assert_eq!(
+        watertight_open_edge_provenance(&edge, &[Some(1)], &across_instances),
+        Some("fixture (20/fixture)".to_string())
+    );
+    let siblings = vec![nested("21", "20"), nested("23", "20")];
+    assert_eq!(
+        watertight_open_edge_provenance(&edge, &[Some(1)], &siblings),
+        Some("fixture (23)".to_string())
+    );
+}
+
 #[test]
 fn uniform_grid_optout_short_circuits_before_classification() {
     let calls = std::cell::Cell::new(0);

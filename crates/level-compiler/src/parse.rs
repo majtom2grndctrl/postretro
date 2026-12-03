@@ -420,13 +420,14 @@ fn assign_assembly_addresses(
         .map(|index| {
             // `chain[0]` is this group, the last entry its root.
             let mut chain = vec![index];
+            let mut visited = HashSet::from([index]);
             let mut current = index;
             while let Some(parent) = links[current]
                 .parent_group_id
                 .as_ref()
                 .and_then(|id| assembly_by_group_id.get(id).copied())
             {
-                if chain.contains(&parent) {
+                if !visited.insert(parent) {
                     return None;
                 }
                 chain.push(parent);
@@ -449,6 +450,15 @@ fn assign_assembly_addresses(
         if let Some(address) = address {
             assembly.address = address;
         }
+    }
+}
+
+/// How a diagnostic names a group after its name: by id when its address is
+/// its id, otherwise by the address, which is a name path, not an id.
+fn assembly_reference(assembly: &MapAssembly) -> String {
+    match assembly.address.as_slice() {
+        [id] => format!("id `{id}`"),
+        address => format!("address `{}`", address.join("/")),
     }
 }
 
@@ -2144,9 +2154,9 @@ fn synthesize_grouped_light_carriers(
                 if mover.name.is_empty() {
                     if !eligible_light_indices.is_empty() {
                         log::warn!(
-                            "[Compiler] group `{}` (id `{}`) contains an eligible dynamic light but its only kinematic_mover has no name; grouped carry needs a named mover",
+                            "[Compiler] group `{}` ({}) contains an eligible dynamic light but its only kinematic_mover has no name; grouped carry needs a named mover",
                             assembly.provenance,
-                            assembly.address.join("/"),
+                            assembly_reference(assembly),
                         );
                     }
                     continue;
@@ -2163,9 +2173,9 @@ fn synthesize_grouped_light_carriers(
                             .any(|other| other.name == light.carrier);
                     if names_another_mover {
                         log::warn!(
-                            "[Compiler] group `{}` (id `{}`) contains a dynamic light with explicit carrier `{}` instead of its grouped kinematic_mover `{}`; explicit carrier wins",
+                            "[Compiler] group `{}` ({}) contains a dynamic light with explicit carrier `{}` instead of its grouped kinematic_mover `{}`; explicit carrier wins",
                             assembly.provenance,
-                            assembly.address.join("/"),
+                            assembly_reference(assembly),
                             light.carrier,
                             mover.name,
                         );
@@ -2190,9 +2200,9 @@ fn synthesize_grouped_light_carriers(
                     .collect::<Vec<_>>()
                     .join(", ");
                 log::warn!(
-                    "[Compiler] group `{}` (id `{}`) contains eligible dynamic lights but multiple kinematic_movers {movers}; grouped carry is ambiguous",
+                    "[Compiler] group `{}` ({}) contains eligible dynamic lights but multiple kinematic_movers {movers}; grouped carry is ambiguous",
                     assembly.provenance,
-                    assembly.address.join("/"),
+                    assembly_reference(assembly),
                 );
             }
         }

@@ -82,3 +82,46 @@ Reviewed order: 1, then 2, then 3, then 4 only if large-map brush edits become a
 - Lever 2's floor: whether recorded rays can be evaluated against only the changed light's layer, or the evaluation itself memoised, within the ray-record IP guard (`local-edit-warm-builds` `research.md` §IP).
 - Option 3's extra working set and off-permit close, and option 2's new stage id.
 - Campaign-test was not profiled; its lever 1 figures are estimates.
+
+## Findings at d9375f63
+
+Re-grounded by symbol for the brief. Timings above predate HEAD; the build re-measures.
+
+### Lever 1
+- Every seed claim holds except one. `layer_encode_keys` folds `partition.input` and `fold_photometric` for every light with a partition on the layer (ae1fe83d added only the codec version). `shadowmask_layer_keys` folds spec index, promoted flag, input, colour and intensity per eligible light; cut-span lights fold no colour.
+- The fold zeroes an invisible light's texel after reading its colour, so bytes stay colour-independent ("before reading colour" is loose wording).
+- Changed: since ae1fe83d the light directory is written in `LightEntries::settle`, after both passes, only when missing; `DIRECTORY_FORMAT` keys directories, not partitions. A directory bit would never refresh on an unchanged key, so the inert bit keeps its own stage id.
+- Padded charts never overlap: `MaxRects::carve`/`split_free` remove each placed footprint; test `cell_block_pack_holds_every_chart_inside_its_cell_block_without_overlap`.
+- `peak.rs` budgets one 58 B/texel plane and omits dilation's three per-pass snapshots (29 B/texel, ~116 MiB at 2048²).
+
+### Lever 2
+- A record is a folded hit-triangle id. Warm builds run `resolve::reevaluate` → `rehit` per ray in the first patch pass, again in each of 4 later passes, and per probe ray in the gather. Hits read the already-summed patch radiance, bilinear over the hit face's patches.
+- Warren: ~80 M patch rays × 5 passes plus ~167 M probe rays; ~943 MiB of raw records read ~5×.
+- No evaluated-result memo exists; `patch_digest` hashes geometry and albedo, not radiance.
+- Dependency spread (brush edit, `done/local-edit-warm-builds` research): warren changed patches 3–31% by bounce and 47% of probes; stress-street 100% of probes. The chunk memo pays on warren, little on stress-street; resolve-once pays everywhere.
+
+### No-op floor and keys
+- Summary rows come only from stage finish calls; Total is wall time. Uncounted: the SH gates (delta planning, working-set projection, SH base gate, embedded-emitter bounce), SH cost accounting and brush sources, the SH analysis pass (zero drop through id-34/35 encode, plus a whole-section serialisation for a length), alpha lights and fog masks, post-Packing.
+- SH analysis is a pure function of keys the build holds. The probe grid is laid out three times; the affinity flood runs twice.
+- Direct SH, fully cached, still lays out the grid, floods reach, digests each light's occluders, reads every entry and re-packs every probe tile.
+- NavMesh and AnimWeightMaps keys hash `postcard(geometry)` every build. AnimWeightMaps' served path still runs emitter tests, per-face setup and a reach digest per (face, light) entry.
+- Reflection-probe key: ~130 ms on campaign-test, ~80% building id-25 bytes (90 MB) to hash; ids 34 and 27 most of the rest. Id 22 streams into the hasher at ~10× less per byte. The probe stage's earlier "0.28 s warm against 0.06 s cold" compared a keyed build to a cache-less one; "128 of 128" are progress units of one probe.
+- Correction to lever 6: "485 of 517" id-50 chunks is stress-street's one-light edit. The chunk key is content-stable; re-encodes are real change.
+
+### Splitter
+- Faces: pass 1 clips each side by the tree; pass 2 cuts the hull at every full-tree node and emits one convex face per open leaf.
+- Cells are interior pockets of tier leaves; one tier leaf can hold several cells. The coarse unit is (side, pocket).
+- A pocket's open area is often non-convex; faces must stay convex (fan triangulation, triangle id = face id + fan ordinal). Brush subtraction in content order at the BSP tolerance keeps pieces convex and canonical; a mismatch shows as holes, which the coverage proof catches.
+- Safe with coarser faces: cell ids, draw index, BVH cell ids, stable face and sub-face ids, SH patches, collision, navmesh, glossy census. Fluid surfaces cut against brushes directly. Moves: shadowmask owners, oversize chart cuts, animated chunk texels, derived probe centroids. Chunk light lists unchecked.
+- On `occluder-tier-locality` (868e568e): grid-first lines, section counting, and a collapse pass after the flood that leaves the tree unchanged. Tier splits are not local (its P15). Pre-collapse pockets keep collapse flips from re-cutting faces.
+- Remaining re-cuts: burying neighbours, moved occluder-tier splits, pocket connectivity or seal changes, coplanar-overlap winners, rare corner drift.
+
+## IP reading
+
+Guard: `done/local-edit-warm-builds/index.md` IP guard — a record is a memoised ray cast to a hit triangle; no per-sample array of hit samples, no per-sample light list; directions fixed. `done/surface-radiance-cache`: per-light layers sum before any gather and never reach PRL.
+
+- Per-light delta: gathers against one light's layer, before the sum. Out.
+- Resolve-once: an in-memory per-ray resolved triangle and distance for the stage, never a patch or sample index. Reads as a memoised ray cast held one build.
+- Chunk memo: stores summed per-patch and per-probe outputs, keyed on summed-radiance digests recomputed each build; never a hit list. Reads as the id-34 volume memo's shape ("hold no record or per-light layer").
+
+Both readings are engineering's, not counsel's.

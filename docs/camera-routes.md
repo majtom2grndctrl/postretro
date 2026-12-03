@@ -158,7 +158,7 @@ When you trace, start `caffeinate -di` in its own terminal before the first run 
    while true; do python3 -c 'import time; print(f"{time.time():.3f}")'; ioreg -r -c IOAccelerator -d 1 | grep -o '"Core Clock(MHz)"=[0-9]*\|"Device Utilization %"=[0-9]*'; sleep 0.5; done > ioreg.log
    ```
 
-2. Play the route with a long hold, for example `--camera-route-hold 900`. Find the engine's process id with `pgrep -x postretro`.
+2. Play the route with a long hold, for example `--camera-route-hold 900`. Find the engine's process id with `pgrep -x postretro-engine`.
 3. Once the level shows, attach a trace during the hold, for 20 seconds or less. Longer traces write gigabytes, and even a 20-second trace takes many minutes to save.
 
    ```bash

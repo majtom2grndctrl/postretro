@@ -44,7 +44,8 @@ TrenchBroom's games folder is
    Windows), formerly `bin/postretro-tool`. Every subcommand and flag is
    unchanged. The authoring engine moved from the bundle root to
    `bin/postretro-engine`, and the optimized engine is now
-   `bin/postretro-engine-release`. Update any script, shortcut, editor
+   `bin/postretro-engine-release`. The bundle root no longer holds a copy of
+   `scripts-build`; use `bin/scripts-build`. Update any script, shortcut, editor
    setting or agent instructions that name the old paths.
 7. **Delete each payload folder an earlier bundle built** under your
    project's `dist/` before running `dist` again. A payload's engine is now

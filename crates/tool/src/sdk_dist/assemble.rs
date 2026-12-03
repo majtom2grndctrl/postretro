@@ -352,6 +352,20 @@ mod tests {
         path
     }
 
+    /// A completed `sdk-dist` removes its completion marker, so the next run
+    /// must still prove the swept bundle is its own before replacing it.
+    #[test]
+    fn a_swept_bundle_without_its_marker_passes_the_payload_guard() {
+        let project = unique_temp_dir();
+        let bundle = project.join("dist").join("postretro-sdk");
+        fs::create_dir_all(&bundle).unwrap();
+        assemble_swept_bundle(&bundle);
+        assert!(sweep_sdk_bundle(&bundle).is_ok());
+        assert!(!bundle.join(".dist-incomplete").exists());
+        assert!(guard_payload_root(&bundle, &project).is_ok());
+        let _ = fs::remove_dir_all(&project);
+    }
+
     #[test]
     fn sweep_accepts_an_install_with_only_the_starter_mod() {
         let root = unique_temp_dir();

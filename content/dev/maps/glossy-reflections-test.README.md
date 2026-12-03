@@ -44,9 +44,9 @@ leads to the side wing.
 | Ceiling underside | z 256 | `test/concrete_carved_gloss`, scale 8 | yes, facing down |
 | Ramp slope | x 0–96, y 352–448, from z 0 at x 96 up to z 96 at the west wall, facing east and up at 45° | `test/glass_gloss_tiles`, scale 8 | yes |
 | Ramp's other sides, other walls | x 0, x 512, y 0 (y 0 with the doorway at x 384–416) | `50-free-textures/concrete_stone_021`, scale 1 | no: `_s` and no `_p` |
-| Pillar | x 384–416, y 352–384, z 0–256 | `concrete_stone_021` | no |
+| Pillar | x 384–416, y 352–384, z 0–256 | `50-free-textures/concrete_stone_021` | no |
 | Monument | plinth x 224–288, y 224–288, z 0–16; column x 240–272, z 16–96; cap x 232–280, z 96–104 | `50-free-textures/concrete_pavement_036`, scale 1 | no |
-| Floor panel | `light_area`, x 96–160, y 160–224, z 0–4; its top `neon/glow_panel` | sides `concrete_pavement_036` | no |
+| Floor panel | `light_area`, x 96–160, y 160–224, z 0–4; its top `neon/glow_panel` | sides `50-free-textures/concrete_pavement_036` | no |
 
 Two static `static_light_map` point lights, white, `_light_size 0`: one at
 (256, 128, 200), `light` 300, range 768; one at (160, 400, 180), `light` 250,
@@ -57,7 +57,7 @@ range 640. The floor panel is an animated `light_area`, `light` 150, pulsing
 
 Four rooms of the same shell, each 256 units square (6.5 m) and 256 tall,
 z 0–256, open off a hall that runs x −608–1120, y −96–−32, z 0–256. The
-hall, its floor and its ceiling are `concrete_stone_021`. Each room's door is
+hall, its floor and its ceiling are `50-free-textures/concrete_stone_021`. Each room's door is
 a 64-unit gap at the middle of its north wall. Each room has three static
 lights: a `static_light_map` point light (white, `light` 200,
 `_falloff_range` 512, `_light_size` 0) at (room centre x, −320, 160), toward

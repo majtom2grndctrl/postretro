@@ -48,7 +48,7 @@ Subjects, all standing on the floor:
 
 | Subject | Where | Texture |
 |---|---|---|
-| Monument | plinth x 148–212, y 196–260, z 0–16; column x 164–196, z 16–112; cap x 156–204, z 112–120 | plinth and cap `concrete_pavement_036`; column Level Eleven hazard stripes, scale 1 |
+| Monument | plinth x 148–212, y 196–260, z 0–16; column x 164–196, z 16–112; cap x 156–204, z 112–120 | plinth and cap `50-free-textures/concrete_pavement_036`; column Level Eleven hazard stripes, scale 1 |
 | Stripe columns (twins) | x 208–240 (sharp) and x 400–432 (rough), y 304–336, z 0–160 | `test/concrete_signal_stripes`, scale 8 |
 | Glowing pillars (twins) | x 264–280 (sharp) and x 360–376 (rough), y 392–408, z 0–144 | `light_area`, `neon/status_lamp` on all four sides, `light` 20, `_glow` 1.5 |
 | Kinematic block | x 16–80, y 280–344, z 0–64, parked at its first waypoint (48, 312, 32) | Level Eleven `ConcretePanel-Hazard-Full-01_64` |

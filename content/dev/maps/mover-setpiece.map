@@ -28,12 +28,12 @@
 "_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
 // brush 0 ceiling
 {
-( -16 1616 320 ) ( -16 -16 336 ) ( -16 -16 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 336 ) ( 1296 -16 320 ) ( -16 -16 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 320 ) ( 1296 1616 320 ) ( -16 1616 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 1616 336 ) ( 1296 -16 336 ) ( -16 -16 336 ) debug_ceiling_grey 0 0 0 1 1
-( 1296 1616 336 ) ( -16 1616 336 ) ( -16 1616 320 ) debug_ceiling_grey 0 0 0 1 1
-( 1296 -16 320 ) ( 1296 1616 336 ) ( 1296 1616 320 ) debug_ceiling_grey 0 0 0 1 1
+( -16 1616 320 ) ( -16 -16 336 ) ( -16 -16 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 336 ) ( 1296 -16 320 ) ( -16 -16 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 320 ) ( 1296 1616 320 ) ( -16 1616 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 1616 336 ) ( 1296 -16 336 ) ( -16 -16 336 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1296 1616 336 ) ( -16 1616 336 ) ( -16 1616 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1296 -16 320 ) ( 1296 1616 336 ) ( 1296 1616 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // brush 1 wall_west
 {
@@ -235,12 +235,12 @@
 }
 // brush 23 enemy_marker_plinth
 {
-( 336 1264 0 ) ( 336 1200 8 ) ( 336 1200 0 ) debug_floor_red 0 0 0 1 1
-( 336 1200 8 ) ( 400 1200 0 ) ( 336 1200 0 ) debug_floor_red 0 0 0 1 1
-( 336 1200 0 ) ( 400 1264 0 ) ( 336 1264 0 ) debug_floor_red 0 0 0 1 1
-( 336 1264 8 ) ( 400 1200 8 ) ( 336 1200 8 ) debug_floor_red 0 0 0 1 1
-( 400 1264 8 ) ( 336 1264 8 ) ( 336 1264 0 ) debug_floor_red 0 0 0 1 1
-( 400 1200 0 ) ( 400 1264 8 ) ( 400 1264 0 ) debug_floor_red 0 0 0 1 1
+( 336 1264 0 ) ( 336 1200 8 ) ( 336 1200 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 336 1200 8 ) ( 400 1200 0 ) ( 336 1200 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 336 1200 0 ) ( 400 1264 0 ) ( 336 1264 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 336 1264 8 ) ( 400 1200 8 ) ( 336 1200 8 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 400 1264 8 ) ( 336 1264 8 ) ( 336 1264 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 400 1200 0 ) ( 400 1264 8 ) ( 400 1264 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
 }
 // brush 24 hall_floor_leg1
 {
@@ -262,21 +262,21 @@
 }
 // brush 26 hall_ceiling_leg1
 {
-( 1296 784 160 ) ( 1296 624 176 ) ( 1296 624 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1296 624 176 ) ( 1808 624 160 ) ( 1296 624 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1296 624 160 ) ( 1808 784 160 ) ( 1296 784 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1296 784 176 ) ( 1808 624 176 ) ( 1296 624 176 ) debug_ceiling_grey 0 0 0 1 1
-( 1808 784 176 ) ( 1296 784 176 ) ( 1296 784 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1808 624 160 ) ( 1808 784 176 ) ( 1808 784 160 ) debug_ceiling_grey 0 0 0 1 1
+( 1296 784 160 ) ( 1296 624 176 ) ( 1296 624 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1296 624 176 ) ( 1808 624 160 ) ( 1296 624 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1296 624 160 ) ( 1808 784 160 ) ( 1296 784 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1296 784 176 ) ( 1808 624 176 ) ( 1296 624 176 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1808 784 176 ) ( 1296 784 176 ) ( 1296 784 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1808 624 160 ) ( 1808 784 176 ) ( 1808 784 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // brush 27 hall_ceiling_leg2
 {
-( 1648 1136 160 ) ( 1648 784 176 ) ( 1648 784 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1648 784 176 ) ( 1808 784 160 ) ( 1648 784 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1648 784 160 ) ( 1808 1136 160 ) ( 1648 1136 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1648 1136 176 ) ( 1808 784 176 ) ( 1648 784 176 ) debug_ceiling_grey 0 0 0 1 1
-( 1808 1136 176 ) ( 1648 1136 176 ) ( 1648 1136 160 ) debug_ceiling_grey 0 0 0 1 1
-( 1808 784 160 ) ( 1808 1136 176 ) ( 1808 1136 160 ) debug_ceiling_grey 0 0 0 1 1
+( 1648 1136 160 ) ( 1648 784 176 ) ( 1648 784 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1648 784 176 ) ( 1808 784 160 ) ( 1648 784 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1648 784 160 ) ( 1808 1136 160 ) ( 1648 1136 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1648 1136 176 ) ( 1808 784 176 ) ( 1648 784 176 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1808 1136 176 ) ( 1648 1136 176 ) ( 1648 1136 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1808 784 160 ) ( 1808 1136 176 ) ( 1808 1136 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // brush 28 hall_wall_south
 {
@@ -316,12 +316,12 @@
 }
 // brush 32 chamber_ceiling
 {
-( 1328 2000 320 ) ( 1328 1136 336 ) ( 1328 1136 320 ) debug_ceiling_grey 0 0 0 1 1
-( 1328 1136 336 ) ( 2128 1136 320 ) ( 1328 1136 320 ) debug_ceiling_grey 0 0 0 1 1
-( 1328 1136 320 ) ( 2128 2000 320 ) ( 1328 2000 320 ) debug_ceiling_grey 0 0 0 1 1
-( 1328 2000 336 ) ( 2128 1136 336 ) ( 1328 1136 336 ) debug_ceiling_grey 0 0 0 1 1
-( 2128 2000 336 ) ( 1328 2000 336 ) ( 1328 2000 320 ) debug_ceiling_grey 0 0 0 1 1
-( 2128 1136 320 ) ( 2128 2000 336 ) ( 2128 2000 320 ) debug_ceiling_grey 0 0 0 1 1
+( 1328 2000 320 ) ( 1328 1136 336 ) ( 1328 1136 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1328 1136 336 ) ( 2128 1136 320 ) ( 1328 1136 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1328 1136 320 ) ( 2128 2000 320 ) ( 1328 2000 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1328 2000 336 ) ( 2128 1136 336 ) ( 1328 1136 336 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 2128 2000 336 ) ( 1328 2000 336 ) ( 1328 2000 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 2128 1136 320 ) ( 2128 2000 336 ) ( 2128 2000 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // brush 33 chamber_wall_west
 {

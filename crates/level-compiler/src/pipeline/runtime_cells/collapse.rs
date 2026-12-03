@@ -8,13 +8,18 @@ use std::fmt;
 use glam::DVec3;
 
 use crate::map_data::MapStreamingHintRegion;
-use crate::partition::brush_bsp::{REGION_CLASSIFICATION_EPSILON, planes_equivalent};
+use crate::partition::brush_bsp::REGION_CLASSIFICATION_EPSILON;
 use crate::partition::{
-    Aabb, BspChild, BspTree, CAP_AXES, CellTree, OccluderTier, RegionKey, TierLeaf,
-    find_leaf_for_point,
+    Aabb, BspChild, BspTree, CAP_AXES, OccluderTier, RegionKey, TierLeaf, find_leaf_for_point,
 };
-use crate::portals;
-use crate::streaming_hints::split_region_matches_portal;
+
+mod guards;
+mod seeds;
+
+pub(crate) use guards::DoorPlanes;
+use guards::hinted_splits;
+pub(crate) use seeds::merged_samples;
+use seeds::{Draws, Seed, open_seed, plane_bytes, rank_order, seed};
 
 /// A split is undone when at least this share of its sampled point pairs see
 /// each other. Compared in integers, so a share exactly at it is exact.
@@ -42,36 +47,6 @@ pub(crate) const COLLAPSE_MERGED_SAMPLES: usize = 48;
 /// Point pairs a split's test draws, with replacement, one point from each
 /// side.
 pub(crate) const COLLAPSE_PAIRS: u32 = 64;
-
-/// Quantum of a split plane's normal and distance in its pair seed.
-const PLANE_SEED_QUANTUM: f64 = 1e-6;
-
-/// A recognised door as the pass reads it: its broad and edge planes, and
-/// the bounds of its closed brushes.
-#[derive(Debug, Clone)]
-pub(crate) struct DoorPlanes {
-    pub(crate) planes: Vec<(DVec3, f64)>,
-    pub(crate) bounds: Aabb,
-}
-
-impl DoorPlanes {
-    /// True when a split on `plane` through a region bounded by
-    /// `region_bounds` is this door's: the plane is one of the door's, and
-    /// the region holds the door, as the door rank only splits a region that
-    /// holds it. A wall plane in another room that runs on through a door's
-    /// plane is no door plane.
-    pub(crate) fn splits(&self, plane: (DVec3, f64), region_bounds: &Aabb) -> bool {
-        let on_plane = self.planes.iter().any(|&(normal, distance)| {
-            planes_equivalent((normal, distance), plane)
-                || planes_equivalent((-normal, -distance), plane)
-        });
-        let separated = (0..3).any(|axis| {
-            region_bounds.max[axis] <= self.bounds.min[axis] + REGION_CLASSIFICATION_EPSILON
-                || self.bounds.max[axis] <= region_bounds.min[axis] + REGION_CLASSIFICATION_EPSILON
-        });
-        on_plane && !separated
-    }
-}
 
 /// A share as `seen` of every `of`.
 #[derive(Debug, Clone, Copy)]
@@ -129,6 +104,24 @@ impl Verdict {
 pub(crate) struct CollapseRecord {
     pub(crate) verdicts: Vec<(usize, Verdict)>,
     pub(crate) sampled_at_centroids: usize,
+    /// Each judged split by what it judged, in `verdicts`' order.
+    #[cfg(test)]
+    pub(crate) judged: Vec<JudgedSplit>,
+    /// Each original tier leaf's open keys and samples, in rank order.
+    #[cfg(test)]
+    pub(crate) leaf_samples: Vec<(Vec<RegionKey>, Vec<DVec3>)>,
+}
+
+/// A judged split as the pass saw it: its plane, each side's open keys, its
+/// verdict, and when undone, the merged side's open bounds and samples.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct JudgedSplit {
+    pub(crate) plane: [u8; 32],
+    pub(crate) front: Vec<RegionKey>,
+    pub(crate) back: Vec<RegionKey>,
+    pub(crate) verdict: Verdict,
+    pub(crate) merged: Option<(Aabb, Vec<DVec3>)>,
 }
 
 impl CollapseRecord {
@@ -148,10 +141,14 @@ impl CollapseRecord {
 /// folds into its sibling, and two open sides are undone when at least
 /// `COLLAPSE_MIN_SEEN_SHARE` of sampled point pairs between them see each
 /// other through the full tree. A merged
-/// leaf is the split's own convex region. Samples and pairs are seeded from
-/// the geometry of each side's open leaves, so a brush elsewhere, one that
-/// grows the world's bounds, brush or side order, or a second compile
-/// changes none. Logs what it undid at info.
+/// leaf is the split's own convex region. Every input to a split's verdict
+/// reads its sides' own full-tree leaves on the region-key grid, never the
+/// void-spanning tier regions, so a split whose sides hold the same leaves
+/// gets the same verdict and samples whatever a brush elsewhere, one that
+/// grows the world's bounds, brush or side order, or a second compile does.
+/// Whether the partition gives a room the same splits is the partition's
+/// own matter: its splitter scores planes over regions that reach other
+/// rooms. Logs what it undid at info.
 pub(crate) fn collapse(
     tree: &BspTree,
     tier: OccluderTier,
@@ -210,33 +207,6 @@ pub(crate) fn collapse_recorded(
     (collapsed, record)
 }
 
-/// The tier nodes a `stream_split_volume` in `split_hints` matches a runtime
-/// portal on, among the portals of `tier` before the pass. Matching reuses
-/// the resolver's test, so the guard keeps exactly the splits whose portals
-/// resolving would find; a node is matched only where its own portal meets
-/// the hint, never elsewhere on its plane. Nothing is built without hints.
-fn hinted_splits(
-    tree: &BspTree,
-    tier: &OccluderTier,
-    exterior: &HashSet<usize>,
-    split_hints: &[MapStreamingHintRegion],
-) -> HashSet<usize> {
-    if split_hints.is_empty() {
-        return HashSet::new();
-    }
-    let pockets = portals::interior_pockets(tree, tier, exterior);
-    let cells = CellTree::build(tree, tier, exterior, &pockets);
-    portals::generate_runtime_portals_at_nodes(tree, tier, &cells)
-        .into_iter()
-        .filter(|(_, portal)| {
-            split_hints
-                .iter()
-                .any(|hint| split_region_matches_portal(hint, portal))
-        })
-        .map(|(node, _)| node)
-        .collect()
-}
-
 /// The kept counts cover judged splits only: a split with a kept split
 /// beneath it has a side that is not a whole tier leaf, so the pass never
 /// judges it and no verdict counts it, a door-plane split among them.
@@ -260,105 +230,22 @@ fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usi
     );
 }
 
-/// A seed: a blake3 digest under one of the pass's domain tags.
-type Seed = [u8; 32];
-
-/// The seed under `tag` of `parts`: `"leaf"` for a side's draws, `"merge"`
-/// for a sample's rank, `"pair"` for a split's pair draws.
-fn seed(tag: &str, parts: &[&[u8]]) -> Seed {
-    let mut hasher = blake3::Hasher::new_derive_key(tag);
-    for part in parts {
-        hasher.update(part);
-    }
-    *hasher.finalize().as_bytes()
-}
-
-/// A split plane's bytes for its pair seed: normal and distance quantised.
-/// Node planes are canonical, so a plane is one key whichever brush offered
-/// it.
-fn plane_bytes((normal, distance): (DVec3, f64)) -> [u8; 32] {
-    let quantise = |value: f64| (value / PLANE_SEED_QUANTUM).round() as i64;
-    let mut bytes = [0u8; 32];
-    for (slot, value) in [normal.x, normal.y, normal.z, distance]
-        .into_iter()
-        .enumerate()
-    {
-        bytes[slot * 8..slot * 8 + 8].copy_from_slice(&quantise(value).to_le_bytes());
-    }
-    bytes
-}
-
-/// A SplitMix64 stream from one seed. Each stream belongs to one region or
-/// one split, so none runs in tree order.
-struct Draws(u64);
-
-impl Draws {
-    fn new(seed: &Seed) -> Self {
-        let mut state = [0u8; 8];
-        state.copy_from_slice(&seed[..8]);
-        Self(u64::from_le_bytes(state))
-    }
-
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Uniform in `[0, 1)`.
-    fn unit(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-
-    /// Uniform in `0..n`; `n` is never zero.
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
-    }
-}
-
 /// One side of a split as the pass carries it upward: a whole tier leaf,
 /// original or merged, the sorted region keys of its open full-tree leaves,
-/// its seed, its samples in rank order, and the bounds of its open space
-/// (invalid when it has none). Everything but the leaf is a function of the
-/// side's open leaves alone, so two trees that reach the same side by
-/// different merges carry the same seed and samples.
+/// its seed, its samples in rank order, the bounds of its open space
+/// (invalid when it has none), and the bounds of its geometry, open and
+/// solid, which the door guard reads. Both bounds are on the region-key grid
+/// and skip the exterior, so neither runs through the void to the world box.
+/// Everything but the leaf is a function of the side's own full-tree leaves,
+/// so two trees that reach the same side by different merges carry the same
+/// seed and samples.
 struct Side {
     leaf: TierLeaf,
     open_keys: Vec<RegionKey>,
     seed: Seed,
     samples: Vec<DVec3>,
     open: Aabb,
-}
-
-/// The `"leaf"` seed of a side whose open full-tree leaves have the sorted
-/// region keys `open_keys`. A side's open leaves lie inside its own room's
-/// walls, so a brush in another room, or one that grows the world's bounds,
-/// leaves the seed as it was; the side's own region, which runs on through
-/// the void to another room's planes, would not.
-fn open_seed(open_keys: &[RegionKey]) -> Seed {
-    let parts: Vec<&[u8]> = open_keys.iter().map(|key| key.0.as_slice()).collect();
-    seed("leaf", &parts)
-}
-
-/// `samples` in rank order: by the `"merge"` digest of each point's bits,
-/// then by the bits themselves. Keeping a prefix of the order keeps the same
-/// points whichever order their tier leaves merged in.
-fn rank_order(mut samples: Vec<DVec3>) -> Vec<DVec3> {
-    let bits = |p: &DVec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
-    let rank = |p: &DVec3| {
-        let mut bytes = [0u8; 24];
-        for (slot, value) in bits(p).into_iter().enumerate() {
-            bytes[slot * 8..slot * 8 + 8].copy_from_slice(&value.to_le_bytes());
-        }
-        let digest = seed("merge", &[&bytes]);
-        let mut head = [0u8; 8];
-        head.copy_from_slice(&digest[..8]);
-        u64::from_le_bytes(head)
-    };
-    samples.sort_by_cached_key(|p| (rank(p), bits(p)));
-    samples
+    geometry: Aabb,
 }
 
 impl Side {
@@ -381,6 +268,8 @@ struct Pass<'a> {
     tier: &'a OccluderTier,
     /// Per full-tree leaf: neither solid nor exterior.
     open: Vec<bool>,
+    /// Per full-tree leaf: not exterior.
+    inside: Vec<bool>,
     doors: &'a [DoorPlanes],
     pitch_m: f64,
     /// Per full-tree node and leaf: the tier leaf whose sub-tree it roots.
@@ -402,8 +291,11 @@ impl<'a> Pass<'a> {
         doors: &'a [DoorPlanes],
         pitch_m: f64,
     ) -> Self {
+        let inside: Vec<bool> = (0..tree.leaves.len())
+            .map(|leaf| !exterior.contains(&leaf))
+            .collect();
         let open = (0..tree.leaves.len())
-            .map(|leaf| !tree.leaves[leaf].is_solid && !exterior.contains(&leaf))
+            .map(|leaf| inside[leaf] && !tree.leaves[leaf].is_solid)
             .collect();
         let mut node_roots = vec![None; tree.nodes.len()];
         let mut leaf_roots = vec![None; tree.leaves.len()];
@@ -417,6 +309,7 @@ impl<'a> Pass<'a> {
             tree,
             tier,
             open,
+            inside,
             doors,
             pitch_m,
             node_roots,
@@ -456,10 +349,29 @@ impl<'a> Pass<'a> {
             (Some(front), Some(back)) => {
                 let verdict = self.judge(node, &front, &back);
                 self.record.verdicts.push((node, verdict));
+                #[cfg(test)]
+                let judged = JudgedSplit {
+                    plane: {
+                        let entry = &self.tree.nodes[node];
+                        plane_bytes((entry.plane_normal, entry.plane_distance))
+                    },
+                    front: front.open_keys.clone(),
+                    back: back.open_keys.clone(),
+                    verdict,
+                    merged: None,
+                };
                 if verdict.undoes() {
                     self.node_is_tier[node] = false;
-                    Some(self.merge(node, front, back))
+                    let merged = self.merge(node, front, back);
+                    #[cfg(test)]
+                    self.record.judged.push(JudgedSplit {
+                        merged: Some((merged.open.clone(), merged.samples.clone())),
+                        ..judged
+                    });
+                    Some(merged)
                 } else {
+                    #[cfg(test)]
+                    self.record.judged.push(judged);
                     self.out.push(front.leaf);
                     self.out.push(back.leaf);
                     None
@@ -482,8 +394,8 @@ impl<'a> Pass<'a> {
     fn judge(&self, node: usize, front: &Side, back: &Side) -> Verdict {
         let entry = &self.tree.nodes[node];
         let plane = (entry.plane_normal, entry.plane_distance);
-        let mut region_bounds = front.leaf.bounds.clone();
-        region_bounds.expand_aabb(&back.leaf.bounds);
+        let mut region_bounds = front.geometry.clone();
+        region_bounds.expand_aabb(&back.geometry);
         if self
             .doors
             .iter()
@@ -567,12 +479,25 @@ impl<'a> Pass<'a> {
         if samples.from_centroids {
             self.record.sampled_at_centroids += 1;
         }
+        let mut geometry = Aabb::empty();
+        for full_leaf in leaf.leaf_range.clone().filter(|&l| self.inside[l]) {
+            let bounds = self.tier.regions.quantised_bounds(full_leaf);
+            if bounds.is_valid() {
+                geometry.expand_aabb(bounds);
+            }
+        }
+        let samples_ranked = rank_order(samples.points);
+        #[cfg(test)]
+        self.record
+            .leaf_samples
+            .push((open_keys.clone(), samples_ranked.clone()));
         Side {
             leaf,
             open_keys,
             seed,
-            samples: rank_order(samples.points),
+            samples: samples_ranked,
             open: samples.open,
+            geometry,
         }
     }
 
@@ -590,7 +515,9 @@ impl<'a> Pass<'a> {
 
     /// Up to `COLLAPSE_SAMPLES_PER_LEAF` points uniform over the bounds of
     /// tier leaf `index`'s open space, inset `COLLAPSE_SAMPLE_INSET` a side,
-    /// each kept when it locates to an open sub-leaf of this leaf. A leaf
+    /// each kept when it locates to an open sub-leaf of this leaf. The bounds
+    /// are the open sub-leaves' boxes on the region-key grid, so equal keys
+    /// give bit-equal points however the sub-leaves were clipped. A leaf
     /// with open space always gets a sample: when the draws keep none, it
     /// takes the vertex centroid of each open sub-leaf.
     fn sample(&self, index: usize, seed: &Seed) -> LeafSamples {
@@ -601,7 +528,10 @@ impl<'a> Pass<'a> {
             .collect();
         let mut open = Aabb::empty();
         for &leaf in &open_leaves {
-            open.expand_aabb(&self.tree.leaves[leaf].bounds);
+            let bounds = self.tier.regions.quantised_bounds(leaf);
+            if bounds.is_valid() {
+                open.expand_aabb(bounds);
+            }
         }
         let mut points = Vec::new();
         if open_leaves.is_empty() {
@@ -647,10 +577,7 @@ impl<'a> Pass<'a> {
         open_keys.extend(back.open_keys);
         open_keys.sort_unstable();
         let seed = open_seed(&open_keys);
-        let mut samples = front.samples;
-        samples.extend(back.samples);
-        let mut samples = rank_order(samples);
-        samples.truncate(COLLAPSE_MERGED_SAMPLES);
+        let samples = merged_samples(front.samples, back.samples);
         let mut defining_planes = front.leaf.defining_planes;
         defining_planes.pop();
         debug_assert_eq!(
@@ -666,6 +593,8 @@ impl<'a> Pass<'a> {
         bounds.expand_aabb(&back.leaf.bounds);
         let mut open = front.open;
         open.expand_aabb(&back.open);
+        let mut geometry = front.geometry;
+        geometry.expand_aabb(&back.geometry);
         Side {
             leaf: TierLeaf {
                 subtree: BspChild::Node(node),
@@ -677,6 +606,7 @@ impl<'a> Pass<'a> {
             seed,
             samples,
             open,
+            geometry,
         }
     }
 }

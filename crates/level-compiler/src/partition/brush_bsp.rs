@@ -641,7 +641,7 @@ fn make_leaf(
 ) -> BspChild {
     let leaf_idx = tree.leaves.len();
     let bounds = leaf_bounds(region, region_polytope);
-    recorder.record_leaf(region_polytope, bounds.centroid());
+    recorder.record_leaf(region_polytope, &bounds);
     tree.leaves.push(BspLeaf {
         face_indices: Vec::new(),
         bounds,

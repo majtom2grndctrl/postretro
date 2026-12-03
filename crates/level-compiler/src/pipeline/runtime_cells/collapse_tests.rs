@@ -9,14 +9,14 @@ use std::collections::{BTreeSet, HashMap};
 use glam::DVec3;
 
 use super::collapse::{
-    COLLAPSE_MIN_SEEN_SHARE, COLLAPSE_PAIRS, CollapseRecord, Verdict, collapse_recorded,
-    sees_enough, tier_leaf_samples,
+    COLLAPSE_MERGED_SAMPLES, COLLAPSE_MIN_SEEN_SHARE, COLLAPSE_PAIRS, CollapseRecord, Verdict,
+    collapse_recorded, merged_samples, sees_enough, tier_leaf_samples,
 };
 use super::grid_first_tests::{hall_fixture, within_the_cap};
 use super::test_fixtures::{Cells, MapText, P, engine, key, try_compile, walk_blocked};
 use super::{RuntimeCells, doors, quake_pitch_m};
 use crate::partition::brush_bsp::planes_equivalent;
-use crate::partition::{Aabb, BspChild, BspTree, OccluderTier, find_leaf_for_point};
+use crate::partition::{Aabb, BspChild, BspTree, OccluderTier, RegionKey, find_leaf_for_point};
 
 const EAST: [f64; 3] = [1.0, 0.0, 0.0];
 
@@ -830,6 +830,291 @@ fn collapse_gives_the_same_cells_with_a_brush_added_elsewhere_reordered_or_compi
     assert_eq!(key(&Cells::of(&two_rooms(true))), key(&with));
 }
 
+/// A room's interior as Quake-unit min and max corners.
+type Interior = ([f64; 3], [f64; 3]);
+
+/// Room 2 as `two_rooms` builds it, with room 1, interior `room1`, moved;
+/// with `door`, room 1 is parted by a wall on room 2's wall planes, y 496
+/// and 528, whose doorway a door closes.
+fn room_two_beside(room1: Interior, door: bool) -> MapText {
+    let mut map = MapText::new();
+    map.hall([P, P, 512.0])
+        .solid([0.0, 496.0, 0.0], [650.0, 528.0, 400.0]);
+    let (min, max) = room1;
+    hall_between(&mut map, min, max);
+    if door {
+        let (x0, x1) = (min[0], max[0]);
+        let (gap0, gap1) = (x0 + 400.0, x0 + 460.0);
+        map.solid([x0, 496.0, min[2]], [gap0, 528.0, max[2]])
+            .solid([gap1, 496.0, min[2]], [x1, 528.0, max[2]])
+            .solid([gap0, 496.0, min[2] + 100.0], [gap1, 528.0, max[2]]);
+        map.mover(
+            "door_room1",
+            &[([gap0, 496.0, min[2]], [gap1, 528.0, min[2] + 100.0])],
+            96.0,
+        );
+    }
+    map
+}
+
+/// Room 1 as `two_rooms` places it, then moved so the world's bounds grow:
+/// west 700 u, south (the move that flipped a room-2 verdict through the
+/// world box before the region keys left it), taller, and with a lower
+/// floor.
+const ROOM_ONE: Interior = ([-700.0, 200.0, 0.0], [-188.0, 712.0, 256.0]);
+const ROOM_ONE_GROWN: [(&str, Interior); 4] = [
+    ("west", ([-1400.0, 200.0, 0.0], [-888.0, 712.0, 256.0])),
+    ("south", ([-700.0, -400.0, 0.0], [-188.0, 112.0, 256.0])),
+    ("taller", ([-700.0, 200.0, 0.0], [-188.0, 712.0, 900.0])),
+    (
+        "lower floor",
+        ([-700.0, 200.0, -300.0], [-188.0, 712.0, 256.0]),
+    ),
+];
+
+/// A judged split by what it judged: its plane and each side's open keys.
+type SplitSides = ([u8; 32], Vec<RegionKey>, Vec<RegionKey>);
+
+fn bits(points: &[DVec3]) -> Vec<[u64; 3]> {
+    points
+        .iter()
+        .map(|p| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()])
+        .collect()
+}
+
+fn box_bits(b: &Aabb) -> [u64; 6] {
+    [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].map(f64::to_bits)
+}
+
+/// Each judged split by its sides, with its verdict, and when undone the
+/// merged side's open bounds and samples, as bits.
+type JudgedOutcome = (Verdict, Option<([u64; 6], Vec<[u64; 3]>)>);
+
+fn judged_by_sides(record: &CollapseRecord) -> HashMap<SplitSides, JudgedOutcome> {
+    record
+        .judged
+        .iter()
+        .map(|split| {
+            (
+                (split.plane, split.front.clone(), split.back.clone()),
+                (
+                    split.verdict,
+                    split
+                        .merged
+                        .as_ref()
+                        .map(|(open, samples)| (box_bits(open), bits(samples))),
+                ),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn collapse_gives_a_split_with_the_same_sides_the_same_verdict_and_samples_as_the_world_grows() {
+    // C11 under world growth (Owner ruling, 2026-12-02): a split judged with
+    // the same two sides, the same open sub-leaves, gets the same verdict,
+    // and when undone the same merged open space and samples; every tier
+    // leaf with the same open sub-leaves draws bit-equal samples. Whether
+    // the partition gives room 2 the same splits as room 1 moves is the
+    // partition's matter, recorded below, not asserted.
+    let base = Cells::of(&room_two_beside(ROOM_ONE, false));
+    let base_record = record_of(&base);
+    let base_judged = judged_by_sides(&base_record);
+    let base_samples: HashMap<Vec<RegionKey>, Vec<[u64; 3]>> = base_record
+        .leaf_samples
+        .iter()
+        .filter(|(keys, _)| !keys.is_empty())
+        .map(|(keys, samples)| (keys.clone(), bits(samples)))
+        .collect();
+    let room_two = ([10.0, 10.0, 10.0], [P - 10.0, P - 10.0, 500.0]);
+    let base_room_two = cells_in_box(&base.runtime, room_two.0, room_two.1);
+    for (name, room1) in ROOM_ONE_GROWN {
+        let grown = Cells::of(&room_two_beside(room1, false));
+        let record = record_of(&grown);
+        let judged = judged_by_sides(&record);
+        let shared: Vec<&SplitSides> = judged
+            .keys()
+            .filter(|sides| base_judged.contains_key(*sides))
+            .collect();
+        let sampled = shared
+            .iter()
+            .filter(|sides| {
+                matches!(
+                    base_judged[**sides].0,
+                    Verdict::Seen(_) | Verdict::Hidden(_)
+                )
+            })
+            .count();
+        let mut shared_leaves = 0;
+        for (keys, samples) in &record.leaf_samples {
+            if let Some(base_bits) = base_samples.get(keys) {
+                shared_leaves += 1;
+                assert_eq!(
+                    &bits(samples),
+                    base_bits,
+                    "{name}: a tier leaf with the same open sub-leaves draws the same samples"
+                );
+            }
+        }
+        println!(
+            "C11 world growth, {name}: {} of {} judged splits keep their sides ({sampled} judged \
+             on sampled pairs), {shared_leaves} tier leaves keep their open sub-leaves; room 2's \
+             shipped cells equal: {}",
+            shared.len(),
+            base_judged.len(),
+            cells_in_box(&grown.runtime, room_two.0, room_two.1) == base_room_two
+        );
+        // West and south are the owner's cases. Taller and lower floor cut
+        // room 2's open sub-leaves before the pass, so few sides survive;
+        // what does survive is still held to the same verdict.
+        if matches!(name, "west" | "south") {
+            assert!(
+                sampled > 0,
+                "precondition, {name}: a split judged on sampled pairs keeps its sides"
+            );
+            assert!(
+                shared_leaves > 0,
+                "precondition, {name}: a tier leaf keeps its open sub-leaves"
+            );
+        }
+        for sides in shared {
+            assert_eq!(
+                judged[sides], base_judged[sides],
+                "{name}: a split with the same sides gets the same verdict and merged side"
+            );
+        }
+    }
+}
+
+#[test]
+fn collapse_merges_three_sides_to_the_same_samples_in_either_order() {
+    // C11, P7: a merged side's samples depend on which sides merged, not the
+    // order the tree merged them in.
+    let side = |offset: f64, n: usize| -> Vec<DVec3> {
+        (0..n)
+            .map(|i| {
+                DVec3::new(
+                    offset + i as f64 * 0.37,
+                    (i * i) as f64 * 0.11,
+                    offset * 0.5,
+                )
+            })
+            .collect()
+    };
+    let (a, b, c) = (side(1.0, 30), side(50.0, 30), side(-20.0, 30));
+    let left = merged_samples(merged_samples(a.clone(), b.clone()), c.clone());
+    let right = merged_samples(a, merged_samples(b, c));
+    assert_eq!(left.len(), COLLAPSE_MERGED_SAMPLES);
+    assert_eq!(
+        bits(&left),
+        bits(&right),
+        "(A ∪ B) ∪ C keeps what A ∪ (B ∪ C) keeps"
+    );
+}
+
+#[test]
+fn collapse_reads_no_door_in_another_room_on_a_room_two_split_as_the_world_grows() {
+    // C11, C3: a door in room 1 on room 2's wall planes is no door to room
+    // 2's splits on those planes, before or after the world grows. The door
+    // guard reads each side's own geometry, never the void-spanning region
+    // that reaches the door across the world.
+    let in_room_two = |cells: &Cells, node: usize| {
+        let tree = cells.full_tree();
+        let (lo, hi) = (engine([0.0, 0.0, 0.0]), engine([P, P, 512.0]));
+        let (lo, hi) = (
+            lo.min(hi) - DVec3::splat(1e-3),
+            lo.max(hi) + DVec3::splat(1e-3),
+        );
+        let mut leaves = Vec::new();
+        collect_leaves(tree, &BspChild::Node(node), &mut leaves);
+        let open: Vec<usize> = leaves
+            .into_iter()
+            .filter(|&l| !tree.leaves[l].is_solid && !cells.full_exterior.contains(&l))
+            .collect();
+        !open.is_empty()
+            && open.iter().all(|&l| {
+                let b = &tree.leaves[l].bounds;
+                b.min.cmpge(lo).all() && b.max.cmple(hi).all()
+            })
+    };
+    // Room 1 must span y 496–528 to hold the door, so it grows west and
+    // taller, never south.
+    for (name, room1) in [
+        ("as placed", ROOM_ONE),
+        ROOM_ONE_GROWN[0],
+        ROOM_ONE_GROWN[2],
+    ] {
+        let cells = Cells::of(&room_two_beside(room1, true));
+        let door = cells
+            .partition
+            .doors
+            .first()
+            .expect("room 1's door is recognised");
+        let tree = cells.full_tree();
+        let on_door_plane = |node: usize| {
+            let entry = &tree.nodes[node];
+            let plane = (entry.plane_normal, entry.plane_distance);
+            door.planes.iter().any(|&(n, d)| {
+                planes_equivalent((n, d), plane) || planes_equivalent((-n, -d), plane)
+            })
+        };
+        let record = record_of(&cells);
+        let room_two_on_door_planes: Vec<(usize, Verdict)> = record
+            .verdicts
+            .iter()
+            .copied()
+            .filter(|&(node, _)| on_door_plane(node) && in_room_two(&cells, node))
+            .collect();
+        let doors_kept = record
+            .verdicts
+            .iter()
+            .filter(|&&(_, v)| v == Verdict::Door)
+            .count();
+        // What the guard read before it skipped the void: every full-tree
+        // leaf under the split, exterior included.
+        let void_reading = room_two_on_door_planes
+            .iter()
+            .filter(|&&(node, _)| {
+                let entry = &tree.nodes[node];
+                door.splits(
+                    (entry.plane_normal, entry.plane_distance),
+                    &region_bounds(tree, &BspChild::Node(node)),
+                )
+            })
+            .count();
+        println!(
+            "C11 door elsewhere, {name}: room-2 splits on door planes {room_two_on_door_planes:?}, \
+             {void_reading} of them doors when read through the void; {doors_kept} splits kept as \
+             door planes"
+        );
+        assert!(
+            !room_two_on_door_planes.is_empty(),
+            "precondition, {name}: room 2 holds a judged split on a plane of room 1's door"
+        );
+        assert!(
+            doors_kept > 0,
+            "precondition, {name}: the door's own planes are kept as door planes"
+        );
+        for (node, verdict) in room_two_on_door_planes {
+            assert_ne!(
+                verdict,
+                Verdict::Door,
+                "{name}: room 2's split at node {node} is no door plane"
+            );
+        }
+    }
+}
+
+fn collect_leaves(tree: &BspTree, child: &BspChild, out: &mut Vec<usize>) {
+    match *child {
+        BspChild::Leaf(leaf) => out.push(leaf),
+        BspChild::Node(node) => {
+            collect_leaves(tree, &tree.nodes[node].front, out);
+            collect_leaves(tree, &tree.nodes[node].back, out);
+        }
+    }
+}
+
 #[test]
 fn collapse_on_two_threads_gives_each_compile_its_cells_alone() {
     // C12, P8: door planes reach the pass with the compile.
@@ -882,6 +1167,8 @@ fn collapse_and_the_tier_build_hold_no_static_thread_local_or_environment_state(
     // C12, P8: nothing the pass or the tier reads lives outside the compile.
     for (name, source) in [
         ("collapse.rs", include_str!("collapse.rs")),
+        ("collapse/guards.rs", include_str!("collapse/guards.rs")),
+        ("collapse/seeds.rs", include_str!("collapse/seeds.rs")),
         (
             "cell_cap.rs",
             include_str!("../../partition/brush_bsp/cell_cap.rs"),

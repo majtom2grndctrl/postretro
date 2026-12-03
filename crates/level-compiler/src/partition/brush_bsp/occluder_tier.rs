@@ -142,6 +142,9 @@ pub struct TierRegions {
     /// Per full-tree leaf: its region's vertex centroid, which lies inside
     /// the convex leaf.
     leaf_centroids: Vec<DVec3>,
+    /// Per full-tree leaf: the bounds of its region's vertices on the key
+    /// grid.
+    leaf_boxes: Vec<Aabb>,
 }
 
 impl TierRegions {
@@ -153,6 +156,13 @@ impl TierRegions {
     /// The vertex centroid of full-tree leaf `leaf`.
     pub fn centroid(&self, leaf: usize) -> DVec3 {
         self.leaf_centroids[leaf]
+    }
+
+    /// The bounds of full-tree leaf `leaf`'s vertices on the region-key grid.
+    /// Two leaves with one key have bit-equal boxes, however differently
+    /// their regions were clipped.
+    pub fn quantised_bounds(&self, leaf: usize) -> &Aabb {
+        &self.leaf_boxes[leaf]
     }
 }
 
@@ -289,14 +299,15 @@ pub(super) fn build_tier_region(
 }
 
 /// Builder-side record of the tier as recursion produces it, with each
-/// full-tree leaf's region key and vertex centroid, taken from the polytope
-/// in hand when it is built.
+/// full-tree leaf's region key, vertex centroid and vertex bounds, taken from
+/// the polytope in hand when it is built.
 #[derive(Debug, Default)]
 pub(super) struct TierRecorder {
     pub(super) tier_nodes: Vec<usize>,
     pub(super) leaves: Vec<TierLeaf>,
     leaf_keys: Vec<RegionKey>,
     leaf_centroids: Vec<DVec3>,
+    leaf_boxes: Vec<Aabb>,
 }
 
 impl TierRecorder {
@@ -305,21 +316,45 @@ impl TierRecorder {
         self.tier_nodes.push(node);
     }
 
-    /// Record the region key and vertex centroid of the full-tree leaf about
-    /// to be pushed; the centroid is `fallback` when its polytope has no
-    /// vertex.
-    pub(super) fn record_leaf(&mut self, region_polytope: &RegionPolytope, fallback: DVec3) {
+    /// Record the region key, vertex centroid and vertex bounds of the
+    /// full-tree leaf about to be pushed, all on the key grid. A polytope
+    /// with no vertex takes `bounds`, the leaf's own, for both: its centroid,
+    /// and the box snapped to the grid.
+    pub(super) fn record_leaf(&mut self, region_polytope: &RegionPolytope, bounds: &Aabb) {
         let vertices = quantised_vertices(region_polytope);
         self.leaf_keys.push(RegionKey::of_vertices(&vertices));
-        let centroid = if vertices.is_empty() {
-            fallback
+        let on_grid =
+            |v: &[i64; 3]| DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64) * REGION_KEY_QUANTUM_M;
+        let (centroid, quantised) = if vertices.is_empty() {
+            let snap = |p: DVec3| (p / REGION_KEY_QUANTUM_M).round() * REGION_KEY_QUANTUM_M;
+            let quantised = if bounds.is_valid() {
+                Aabb {
+                    min: snap(bounds.min),
+                    max: snap(bounds.max),
+                }
+            } else {
+                Aabb::empty()
+            };
+            (bounds.centroid(), quantised)
         } else {
             let sum = vertices.iter().fold(DVec3::ZERO, |sum, v| {
                 sum + DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64)
             });
-            sum / vertices.len() as f64 * REGION_KEY_QUANTUM_M
+            let mut quantised = Aabb::empty();
+            for vertex in &vertices {
+                let point = on_grid(vertex);
+                quantised.expand_aabb(&Aabb {
+                    min: point,
+                    max: point,
+                });
+            }
+            (
+                sum / vertices.len() as f64 * REGION_KEY_QUANTUM_M,
+                quantised,
+            )
         };
         self.leaf_centroids.push(centroid);
+        self.leaf_boxes.push(quantised);
     }
 
     pub(super) fn finish(self, tree: &BspTree) -> OccluderTier {
@@ -330,11 +365,12 @@ impl TierRecorder {
         debug_assert_eq!(
             self.leaf_centroids.len(),
             tree.leaves.len(),
-            "one key and centroid per full-tree leaf"
+            "one key, centroid and box per full-tree leaf"
         );
         let regions = TierRegions {
             leaf_keys: self.leaf_keys,
             leaf_centroids: self.leaf_centroids,
+            leaf_boxes: self.leaf_boxes,
         };
         let mut leaf_tier_leaf = vec![usize::MAX; tree.leaves.len()];
         for (tier_leaf, leaf) in self.leaves.iter().enumerate() {

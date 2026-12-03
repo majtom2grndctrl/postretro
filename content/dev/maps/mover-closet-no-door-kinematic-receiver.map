@@ -31,12 +31,12 @@
 }
 // brush ceiling_bright
 {
-( -16 512 320 ) ( -16 -16 336 ) ( -16 -16 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 336 ) ( 656 -16 320 ) ( -16 -16 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 320 ) ( 656 512 320 ) ( -16 512 320 ) debug_ceiling_grey 0 0 0 1 1
-( -16 512 336 ) ( 656 -16 336 ) ( -16 -16 336 ) debug_ceiling_grey 0 0 0 1 1
-( 656 512 336 ) ( -16 512 336 ) ( -16 512 320 ) debug_ceiling_grey 0 0 0 1 1
-( 656 -16 320 ) ( 656 512 336 ) ( 656 512 320 ) debug_ceiling_grey 0 0 0 1 1
+( -16 512 320 ) ( -16 -16 336 ) ( -16 -16 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 336 ) ( 656 -16 320 ) ( -16 -16 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 320 ) ( 656 512 320 ) ( -16 512 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 512 336 ) ( 656 -16 336 ) ( -16 -16 336 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 656 512 336 ) ( -16 512 336 ) ( -16 512 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 656 -16 320 ) ( 656 512 336 ) ( 656 512 320 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // brush wall_west
 {
@@ -166,12 +166,12 @@
 }
 // brush closet_ceiling
 {
-( 144 776 128 ) ( 144 512 144 ) ( 144 512 128 ) debug_ceiling_grey 0 0 0 1 1
-( 144 512 144 ) ( 496 512 128 ) ( 144 512 128 ) debug_ceiling_grey 0 0 0 1 1
-( 144 512 128 ) ( 496 776 128 ) ( 144 776 128 ) debug_ceiling_grey 0 0 0 1 1
-( 144 776 144 ) ( 496 512 144 ) ( 144 512 144 ) debug_ceiling_grey 0 0 0 1 1
-( 496 776 144 ) ( 144 776 144 ) ( 144 776 128 ) debug_ceiling_grey 0 0 0 1 1
-( 496 512 128 ) ( 496 776 144 ) ( 496 776 128 ) debug_ceiling_grey 0 0 0 1 1
+( 144 776 128 ) ( 144 512 144 ) ( 144 512 128 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 144 512 144 ) ( 496 512 128 ) ( 144 512 128 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 144 512 128 ) ( 496 776 128 ) ( 144 776 128 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 144 776 144 ) ( 496 512 144 ) ( 144 512 144 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 496 776 144 ) ( 144 776 144 ) ( 144 776 128 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 496 512 128 ) ( 496 776 144 ) ( 496 776 128 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 }
 // Shallow pool in the closet floor.

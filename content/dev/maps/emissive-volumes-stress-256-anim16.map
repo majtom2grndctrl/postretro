@@ -9,52 +9,52 @@
 "_tb_mod" "dev"
 "_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
 {
-( 784 -16 -16 ) ( 784 512 0 ) ( 784 512 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 512 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) debug_ceiling_grey 0 0 0 1 1
-( 784 512 -16 ) ( -16 512 0 ) ( -16 512 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 -16 ) ( 784 -16 0 ) ( 784 -16 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 512 0 ) ( 784 -16 0 ) ( -16 -16 0 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 -16 ) ( 784 512 -16 ) ( -16 512 -16 ) debug_ceiling_grey 0 0 0 1 1
+( 784 -16 -16 ) ( 784 512 0 ) ( 784 512 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 512 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 784 512 -16 ) ( -16 512 0 ) ( -16 512 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 -16 ) ( 784 -16 0 ) ( 784 -16 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 512 0 ) ( 784 -16 0 ) ( -16 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 -16 ) ( 784 512 -16 ) ( -16 512 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 {
-( 784 -16 800 ) ( 784 512 816 ) ( 784 512 800 ) debug_ceiling_grey 0 0 0 1 1
-( -16 512 800 ) ( -16 -16 816 ) ( -16 -16 800 ) debug_ceiling_grey 0 0 0 1 1
-( 784 512 800 ) ( -16 512 816 ) ( -16 512 800 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 800 ) ( 784 -16 816 ) ( 784 -16 800 ) debug_ceiling_grey 0 0 0 1 1
-( -16 512 816 ) ( 784 -16 816 ) ( -16 -16 816 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 800 ) ( 784 512 800 ) ( -16 512 800 ) debug_ceiling_grey 0 0 0 1 1
+( 784 -16 800 ) ( 784 512 816 ) ( 784 512 800 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 512 800 ) ( -16 -16 816 ) ( -16 -16 800 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 784 512 800 ) ( -16 512 816 ) ( -16 512 800 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 800 ) ( 784 -16 816 ) ( 784 -16 800 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 512 816 ) ( 784 -16 816 ) ( -16 -16 816 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 800 ) ( 784 512 800 ) ( -16 512 800 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 {
-( 0 0 0 ) ( 0 496 800 ) ( 0 496 0 ) concrete_stone_033 0 0 0 1 1
-( -16 496 0 ) ( -16 0 800 ) ( -16 0 0 ) concrete_stone_033 0 0 0 1 1
-( 0 496 0 ) ( -16 496 800 ) ( -16 496 0 ) concrete_stone_033 0 0 0 1 1
-( -16 0 0 ) ( 0 0 800 ) ( 0 0 0 ) concrete_stone_033 0 0 0 1 1
-( -16 496 800 ) ( 0 0 800 ) ( -16 0 800 ) concrete_stone_033 0 0 0 1 1
-( -16 0 0 ) ( 0 496 0 ) ( -16 496 0 ) concrete_stone_033 0 0 0 1 1
+( 0 0 0 ) ( 0 496 800 ) ( 0 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 496 0 ) ( -16 0 800 ) ( -16 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 496 0 ) ( -16 496 800 ) ( -16 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 0 ) ( 0 0 800 ) ( 0 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 496 800 ) ( 0 0 800 ) ( -16 0 800 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 0 ) ( 0 496 0 ) ( -16 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 {
-( 784 0 0 ) ( 784 496 800 ) ( 784 496 0 ) concrete_stone_033 0 0 0 1 1
-( 768 496 0 ) ( 768 0 800 ) ( 768 0 0 ) concrete_stone_033 0 0 0 1 1
-( 784 496 0 ) ( 768 496 800 ) ( 768 496 0 ) concrete_stone_033 0 0 0 1 1
-( 768 0 0 ) ( 784 0 800 ) ( 784 0 0 ) concrete_stone_033 0 0 0 1 1
-( 768 496 800 ) ( 784 0 800 ) ( 768 0 800 ) concrete_stone_033 0 0 0 1 1
-( 768 0 0 ) ( 784 496 0 ) ( 768 496 0 ) concrete_stone_033 0 0 0 1 1
+( 784 0 0 ) ( 784 496 800 ) ( 784 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 768 496 0 ) ( 768 0 800 ) ( 768 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 784 496 0 ) ( 768 496 800 ) ( 768 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 768 0 0 ) ( 784 0 800 ) ( 784 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 768 496 800 ) ( 784 0 800 ) ( 768 0 800 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 768 0 0 ) ( 784 496 0 ) ( 768 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 {
-( 784 -16 0 ) ( 784 0 800 ) ( 784 0 0 ) concrete_stone_033 0 0 0 1 1
-( -16 0 0 ) ( -16 -16 800 ) ( -16 -16 0 ) concrete_stone_033 0 0 0 1 1
-( 784 0 0 ) ( -16 0 800 ) ( -16 0 0 ) concrete_stone_033 0 0 0 1 1
-( -16 -16 0 ) ( 784 -16 800 ) ( 784 -16 0 ) concrete_stone_033 0 0 0 1 1
-( -16 0 800 ) ( 784 -16 800 ) ( -16 -16 800 ) concrete_stone_033 0 0 0 1 1
-( -16 -16 0 ) ( 784 0 0 ) ( -16 0 0 ) concrete_stone_033 0 0 0 1 1
+( 784 -16 0 ) ( 784 0 800 ) ( 784 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 0 ) ( -16 -16 800 ) ( -16 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 784 0 0 ) ( -16 0 800 ) ( -16 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 0 ) ( 784 -16 800 ) ( 784 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 800 ) ( 784 -16 800 ) ( -16 -16 800 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 0 ) ( 784 0 0 ) ( -16 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 {
-( 784 496 0 ) ( 784 512 800 ) ( 784 512 0 ) concrete_stone_033 0 0 0 1 1
-( -16 512 0 ) ( -16 496 800 ) ( -16 496 0 ) concrete_stone_033 0 0 0 1 1
-( 784 512 0 ) ( -16 512 800 ) ( -16 512 0 ) concrete_stone_033 0 0 0 1 1
-( -16 496 0 ) ( 784 496 800 ) ( 784 496 0 ) concrete_stone_033 0 0 0 1 1
-( -16 512 800 ) ( 784 496 800 ) ( -16 496 800 ) concrete_stone_033 0 0 0 1 1
-( -16 496 0 ) ( 784 512 0 ) ( -16 512 0 ) concrete_stone_033 0 0 0 1 1
+( 784 496 0 ) ( 784 512 800 ) ( 784 512 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 512 0 ) ( -16 496 800 ) ( -16 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 784 512 0 ) ( -16 512 800 ) ( -16 512 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 496 0 ) ( 784 496 800 ) ( 784 496 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 512 800 ) ( 784 496 800 ) ( -16 496 800 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 496 0 ) ( 784 512 0 ) ( -16 512 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 {
 ( 416 216 0 ) ( 416 280 360 ) ( 416 280 0 ) metal/metal_rough_046a 0 0 0 1 1

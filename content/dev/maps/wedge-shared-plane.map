@@ -8,18 +8,18 @@
 "wad" ""
 // wedge A: qx <= qy
 {
-( 0 0 0 ) ( 0 128 0 ) ( 0 0 128 ) debug_wall_grey 0 0 0 1 1
-( 0 128 0 ) ( 128 128 0 ) ( 0 128 128 ) debug_wall_grey 0 0 0 1 1
-( 0 0 0 ) ( 128 128 0 ) ( 0 128 0 ) debug_floor_grey 0 0 0 1 1
-( 0 0 128 ) ( 0 128 128 ) ( 128 128 128 ) debug_ceiling_grey 0 0 0 1 1
-( 0 0 0 ) ( 0 0 128 ) ( 128 128 0 ) debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 128 0 ) ( 0 0 128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 128 0 ) ( 128 128 0 ) ( 0 128 128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 128 128 0 ) ( 0 128 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 128 ) ( 0 128 128 ) ( 128 128 128 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 128 ) ( 128 128 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 }
 // wedge B: qx >= qy
 {
-( 128 0 0 ) ( 128 0 128 ) ( 128 128 0 ) debug_wall_grey 0 0 0 1 1
-( 0 0 0 ) ( 0 0 128 ) ( 128 0 0 ) debug_wall_grey 0 0 0 1 1
-( 0 0 0 ) ( 128 0 0 ) ( 128 128 0 ) debug_floor_grey 0 0 0 1 1
-( 0 0 128 ) ( 128 128 128 ) ( 128 0 128 ) debug_ceiling_grey 0 0 0 1 1
-( 0 0 0 ) ( 128 128 0 ) ( 0 0 128 ) debug_wall_grey 0 0 0 1 1
+( 128 0 0 ) ( 128 0 128 ) ( 128 128 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 128 ) ( 128 0 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 128 0 0 ) ( 128 128 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 128 ) ( 128 128 128 ) ( 128 0 128 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 0 ) ( 128 128 0 ) ( 0 0 128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 }
 }

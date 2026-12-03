@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use super::attachments::{self, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
-use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry, Transform};
+use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_level_loader::LevelWorld;
 use postretro_model::ModelHandle;
 use postretro_model::sample_params::MeshSampleParams;
@@ -81,7 +81,7 @@ pub(super) fn should_resample(distance: f32, frame_index: u64, seed: u32, force:
 /// mirrors `ParticleRenderCollector`'s ownership split.
 ///
 /// Runs in the render-frame collection sub-stage (NOT the game-logic tick): it
-/// reads the registry + the world + this frame's visible-cell set, applies the
+/// reads the registry's presentation surface + the world + this frame's visible-cell set, applies the
 /// pure `mesh_pass` cell cull, and emits per-instance draw inputs
 /// (model handle + interpolated world transform). Forward visibility, dynamic
 /// shadow eligibility, and promoted-static relevance remain distinct. Explicit
@@ -330,8 +330,12 @@ impl MeshRenderCollector {
         self.last_state_scratch.clear();
         self.resample_count = 0;
         let frame_index = self.frame_index;
+        // Every read goes through the presentation surface, so an undrawn
+        // entity draws no body, shadow or mirror copy, and its attachments
+        // (emitted after their holder) are skipped with it.
+        let surface = registry.presentation();
 
-        for (id, value) in registry.iter_with_kind(ComponentKind::Mesh) {
+        for (id, value) in surface.iter_with_kind(ComponentKind::Mesh) {
             let ComponentValue::Mesh(mesh) = value else {
                 continue;
             };
@@ -341,7 +345,7 @@ impl MeshRenderCollector {
             // include the same MeshComponent origin offset applied to the emitted
             // instance transform so visibility classifies the model downstream
             // forward/shadow consumers draw.
-            let Ok(current) = registry.get_component::<Transform>(id) else {
+            let Ok(current) = surface.transform(id) else {
                 continue;
             };
             let current_model_position = current.position + mesh.origin_offset;
@@ -374,9 +378,7 @@ impl MeshRenderCollector {
             // Draw at the interpolated transform (smooth between ticks). Fall
             // back to the current transform if the interpolated read fails (a
             // stale id is not expected mid-iteration, but never fail the frame).
-            let transform = registry
-                .interpolated_transform(id, alpha)
-                .unwrap_or(*current);
+            let transform = surface.interpolated_transform(id, alpha).unwrap_or(current);
 
             let seed = id.to_raw();
             let (sample, capture) =
@@ -642,6 +644,7 @@ mod tests {
     use glam::Vec3;
     use postretro_entities::components::mesh::MeshComponent;
     use postretro_entities::registry::EntityRegistry;
+    use postretro_entities::registry::Transform;
     use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
     use postretro_level_loader::{CellData, CellLocatorChild, CellLocatorNodeData, LevelWorld};
     use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
@@ -775,6 +778,66 @@ mod tests {
             back: CellLocatorChild::Cell(1),
         }];
         world
+    }
+
+    // AC 17d (coop--remote-presentation-timeline, research O55, O56): a mesh
+    // body draws its blended pose plus its blended emergence offset, and culls
+    // on its current pose plus the current offset: behind the split the offset
+    // carries it to, a body whose raw pose is culled draws.
+    #[test]
+    fn mesh_body_and_its_cull_pose_carry_the_emergence_offset() {
+        let world = two_cell_world_split_at_x_zero();
+        let behind_the_split = VisibleCells::Culled(vec![1]);
+        let collect = |offset: bool| {
+            let mut registry = EntityRegistry::new();
+            let id = registry.spawn(Transform {
+                position: Vec3::new(4.0, 0.0, 0.0),
+                ..Transform::default()
+            });
+            registry
+                .set_component(id, MeshComponent::stateless("bolt".into()))
+                .unwrap();
+            registry.snapshot_transforms();
+            registry
+                .set_component(
+                    id,
+                    Transform {
+                        position: Vec3::new(6.0, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+            if offset {
+                registry
+                    .set_emergence_offset(
+                        id,
+                        Some(Vec3::new(-10.0, 1.0, 0.0)),
+                        Vec3::new(-12.0, 0.0, 0.0),
+                    )
+                    .unwrap();
+            }
+            let mut collector = MeshRenderCollector::new();
+            collector.collect(
+                &registry,
+                &world,
+                &behind_the_split,
+                0.5,
+                0.0,
+                &MeshClipTables::new(),
+                Vec3::ZERO,
+            );
+            collector
+                .instances()
+                .iter()
+                .find(|instance| instance.forward_visible)
+                .map(|instance| instance.transform.w_axis.truncate())
+        };
+        assert_eq!(collect(false), None, "the raw pose culls");
+        let body = collect(true).expect("the offset pose draws");
+        assert!(
+            body.distance(Vec3::new(-6.0, 0.5, 0.0)) < 1.0e-4,
+            "the blended pose plus the blended offset at alpha 0.5: {body:?}"
+        );
     }
 
     fn single_cell_world_with_covering_shadow_light() -> LevelWorld {
@@ -2643,6 +2706,84 @@ mod tests {
         assert_ne!(
             instances[0].palette_cache_key, instances[1].palette_cache_key,
             "rigid attachment must not alias its holder's palette-cache entry",
+        );
+    }
+
+    // AC 16 (coop--remote-presentation-timeline): an undrawn holder emits no
+    // body and no attachment in any view; a drawn one still draws at its
+    // blended pose.
+    #[test]
+    fn mesh_collect_skips_undrawn_holder_and_its_attachments() {
+        use glam::Vec3;
+
+        let mut registry = EntityRegistry::new();
+        let mut collector = MeshRenderCollector::new();
+        let world = single_cell_world();
+        let spawn_holder = |registry: &mut EntityRegistry, model: &str| {
+            let id = registry.spawn(Transform::default());
+            let mut mesh = MeshComponent::stateless(model.to_string());
+            mesh.attachments.push(attachment(
+                AttachmentBinding::Rigid(glam::Mat4::from_translation(Vec3::X)),
+                "prop",
+            ));
+            registry.set_component(id, mesh).unwrap();
+            id
+        };
+        let hidden = spawn_holder(&mut registry, "hidden-holder");
+        let shown = spawn_holder(&mut registry, "shown-holder");
+        registry.snapshot_transforms();
+        for id in [hidden, shown] {
+            registry
+                .set_component(
+                    id,
+                    Transform {
+                        position: Vec3::new(10.0, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+        }
+        registry.set_drawn(hidden, false).unwrap();
+
+        collector.collect(
+            &registry,
+            &world,
+            &VisibleCells::DrawAll,
+            0.5,
+            0.0,
+            &MeshClipTables::new(),
+            Vec3::ZERO,
+        );
+
+        let models: Vec<&str> = collector
+            .instances()
+            .iter()
+            .map(|instance| instance.model.as_str())
+            .collect();
+        assert_eq!(
+            models,
+            ["shown-holder", "prop"],
+            "the undrawn holder emits neither its body nor its attachment"
+        );
+        assert!(
+            (collector.instances()[0].transform.w_axis.x - 5.0).abs() < 1.0e-4,
+            "the drawn holder keeps its interpolated pose at alpha 0.5"
+        );
+
+        registry.set_drawn(hidden, true).unwrap();
+        collector.collect(
+            &registry,
+            &world,
+            &VisibleCells::DrawAll,
+            0.5,
+            0.0,
+            &MeshClipTables::new(),
+            Vec3::ZERO,
+        );
+        assert_eq!(
+            collector.instances().len(),
+            4,
+            "shown again, the holder and its attachment draw"
         );
     }
 

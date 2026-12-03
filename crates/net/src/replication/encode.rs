@@ -36,7 +36,8 @@ pub(super) struct ClientReplicationState {
     /// drains, so the session-monotonic network-id namespace cannot accumulate
     /// per-shot entries forever.
     pub(super) excluded_entities: HashSet<u32>,
-    /// Pending baselines already sent, held until a snapshot ack reaches their send.
+    /// First baselines already sent, held until an ack covers one of their sends
+    /// or a snapshot ack reaches their latest send uncovered.
     pub(super) in_flight_baselines: HashMap<u32, BaselineFlight>,
     /// Baselines left pending by the most recent encoding budget.
     pub(super) deferred_baselines: usize,
@@ -49,10 +50,27 @@ pub(super) struct ClientReplicationState {
     pub(super) assist: AssistDelivery,
 }
 
+/// One entity's first `FullBaseline` awaiting acknowledgement, and the resends
+/// it has taken since.
+///
+/// An entity whose baseline id moves while in flight is resent as a
+/// `FullBaseline` carrying its current state, once per move, so a moving new
+/// entity never freezes awaiting the ack and a lost first record heals. An
+/// unchanged one is never resent, so a static backlog window is not re-sent.
+/// Any acked send of the entity closes the flight; closing waits on no
+/// sequence, else an entity that changes every snapshot would stay in flight
+/// on `FullBaseline`s for its whole life.
+/// See: context/lib/networking.md §Join baseline budget.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BaselineFlight {
-    pub(super) sent_sequence: u32,
+    /// Baseline id of the first send. Baseline ids are allocated monotonically,
+    /// so an acked id at or past it acks this send or a later resend.
     pub(super) sent_baseline_id: u32,
+    /// Baseline id of the latest send, first or resend.
+    pub(super) last_sent_baseline_id: u32,
+    /// Snapshot sequence of the latest send. An ack at or past it that covers no
+    /// send proves every send was lost, so the entity re-pends.
+    pub(super) last_sent_sequence: u32,
 }
 
 impl ServerReplication {
@@ -109,10 +127,15 @@ impl ServerReplication {
         // their latest tracker state, rather than allocating unsent wire payloads.
         let mut held = Vec::new();
         let mut pending = Vec::new();
+        let mut resends = Vec::new();
         for (&network_id, entity) in &self.entities {
-            if client.excluded_entities.contains(&network_id)
-                || client.in_flight_baselines.contains_key(&network_id)
-            {
+            if client.excluded_entities.contains(&network_id) {
+                continue;
+            }
+            if let Some(flight) = client.in_flight_baselines.get(&network_id) {
+                if flight.last_sent_baseline_id != entity.baseline_id {
+                    resends.push((network_id, entity));
+                }
                 continue;
             }
             match client
@@ -138,6 +161,16 @@ impl ServerReplication {
                 }
                 None => pending.push((network_id, entity)),
             }
+        }
+        // Resends never wait on the join budget: they cost what the entity's
+        // delta costs once acked, through the same record path.
+        resends.sort_unstable_by_key(|(network_id, _)| *network_id);
+        for (network_id, entity) in resends {
+            if let Some(flight) = client.in_flight_baselines.get_mut(&network_id) {
+                flight.last_sent_baseline_id = entity.baseline_id;
+                flight.last_sent_sequence = sequence;
+            }
+            records.push(entity_record(network_id, entity, client_id, None));
         }
         held.sort_unstable_by_key(|(network_id, ..)| *network_id);
         for (network_id, entity, acked, force_full) in held {
@@ -181,8 +214,9 @@ impl ServerReplication {
             client.in_flight_baselines.insert(
                 network_id,
                 BaselineFlight {
-                    sent_sequence: sequence,
                     sent_baseline_id: entity.baseline_id,
+                    last_sent_baseline_id: entity.baseline_id,
+                    last_sent_sequence: sequence,
                 },
             );
             records.push(record);

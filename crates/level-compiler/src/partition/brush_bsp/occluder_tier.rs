@@ -158,9 +158,9 @@ impl TierRegions {
         self.leaf_centroids[leaf]
     }
 
-    /// The bounds of full-tree leaf `leaf`'s vertices on the region-key grid.
-    /// Two leaves with one key have bit-equal boxes, however differently
-    /// their regions were clipped.
+    /// The bounds of full-tree leaf `leaf`'s vertices on the region-key grid;
+    /// empty for a leaf whose region has no vertex. Two leaves with one key
+    /// have bit-equal boxes, however differently their regions were clipped.
     pub fn quantised_bounds(&self, leaf: usize) -> &Aabb {
         &self.leaf_boxes[leaf]
     }
@@ -318,24 +318,16 @@ impl TierRecorder {
 
     /// Record the region key, vertex centroid and vertex bounds of the
     /// full-tree leaf about to be pushed, all on the key grid. A polytope
-    /// with no vertex takes `bounds`, the leaf's own, for both: its centroid,
-    /// and the box snapped to the grid.
+    /// with no vertex takes the centroid of `bounds`, the leaf's own, and an
+    /// empty box: every such leaf shares one key, so a box taken from its
+    /// bounds would differ between leaves with that key.
     pub(super) fn record_leaf(&mut self, region_polytope: &RegionPolytope, bounds: &Aabb) {
         let vertices = quantised_vertices(region_polytope);
         self.leaf_keys.push(RegionKey::of_vertices(&vertices));
         let on_grid =
             |v: &[i64; 3]| DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64) * REGION_KEY_QUANTUM_M;
         let (centroid, quantised) = if vertices.is_empty() {
-            let snap = |p: DVec3| (p / REGION_KEY_QUANTUM_M).round() * REGION_KEY_QUANTUM_M;
-            let quantised = if bounds.is_valid() {
-                Aabb {
-                    min: snap(bounds.min),
-                    max: snap(bounds.max),
-                }
-            } else {
-                Aabb::empty()
-            };
-            (bounds.centroid(), quantised)
+            (bounds.centroid(), Aabb::empty())
         } else {
             let sum = vertices.iter().fold(DVec3::ZERO, |sum, v| {
                 sum + DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64)

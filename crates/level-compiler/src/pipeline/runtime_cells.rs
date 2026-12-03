@@ -32,8 +32,8 @@ use crate::visibility;
 pub(crate) struct OccluderPartition {
     pub(crate) result: PartitionResult,
     pub(crate) tier: OccluderTier,
-    /// Each recognised door's planes, which the collapse never undoes where
-    /// they split a region holding the door.
+    /// Each recognised door's planes and closed bounds: the collapse never
+    /// undoes a split on a door's plane whose sides' open leaves reach it.
     pub(crate) doors: Vec<collapse::DoorPlanes>,
     /// The map's `stream_split_volume` regions, whose matched splits the
     /// collapse never undoes. Empty unless [`Self::with_split_hints`] set

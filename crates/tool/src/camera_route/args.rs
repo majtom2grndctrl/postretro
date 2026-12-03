@@ -361,7 +361,7 @@ const OPTIONS: &str = r"  --kind far-point|random|smoothed  the route to generat
 
 pub(super) fn usage(message: &str) -> String {
     format!(
-        "{message}\n\nUsage: postretro-tool generate-camera-route <level.prl> \
+        "{message}\n\nUsage: postretro generate-camera-route <level.prl> \
          --kind far-point|random|smoothed -o <out-file> [options]\n\nOptions:\n{OPTIONS}"
     )
 }

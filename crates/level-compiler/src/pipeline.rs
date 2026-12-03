@@ -224,11 +224,19 @@ fn run_after_parsing(
     }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::Partitioning);
-    let runtime_cells::OccluderPartition { result, tier } =
-        runtime_cells::partition_with_occluders(
-            &map_data.brush_volumes,
-            &map_data.kinematic_movers,
-        )?;
+    let cell_pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
+    let runtime_cells::OccluderPartition {
+        result,
+        tier,
+        doors,
+        split_hints,
+        pitch_m,
+    } = runtime_cells::partition_with_occluders(
+        &map_data.brush_volumes,
+        &map_data.kinematic_movers,
+        cell_pitch_m,
+    )?
+    .with_split_hints(&map_data.streaming_split_regions);
     // The full tree's exterior flood over its own portals. It runs here, not
     // with the runtime cells it also feeds (Visibility), because area-light
     // exposure below drops the faces only exterior leaves hold.
@@ -389,12 +397,22 @@ fn run_after_parsing(
     // view of the tree, its exterior cells, and the portals between
     // occluder-tier cells. The exterior set lets the cell encoder emit
     // `face_count = 0` for outside-the-map cells in lockstep with the
-    // geometry section.
+    // geometry section. The collapse undoes the tier splits that hide
+    // nothing first, so the cells group by the collapsed tier.
+    let tier = runtime_cells::collapse::collapse(
+        &result.tree,
+        tier,
+        &full_exterior_leaves,
+        &doors,
+        &split_hints,
+        pitch_m,
+    );
     let runtime = runtime_cells::RuntimeCells::build(
         &result.tree,
         &tier,
         &full_exterior_leaves,
         full_tree_portal_count,
+        pitch_m,
     );
     let portal_count = runtime.portals.len();
     if portal_count == 0 {
@@ -404,6 +422,7 @@ fn run_after_parsing(
     }
 
     let mut vis_result = visibility::encode_vis(&runtime.cells.tree, &runtime.cells.exterior_cells);
+    runtime.log_digest(&vis_result.leaves_section)?;
     stage_units::whole_stage(reporter.as_ref(), StageId::Visibility, UnitKind::Fresh);
     finish_stage(
         &mut timings,

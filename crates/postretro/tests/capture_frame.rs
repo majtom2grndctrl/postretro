@@ -25,7 +25,7 @@ const RECEIVER_FOV_DEG: f32 = 90.0;
 
 // Regression: HDR scene color must be tonemapped to RGBA8 before E20 readback.
 #[test]
-#[ignore = "requires a GPU adapter; run with `cargo test -p postretro --features capture --test capture_frame -- --ignored`"]
+#[ignore = "requires a GPU adapter; run with `cargo test -p postretro-engine --features capture --test capture_frame -- --ignored`"]
 fn hdr_capture_writes_png_at_requested_dimensions() {
     let workspace = workspace_root();
     // Compile fresh: the level-compiler golden PRL of this map is pinned to
@@ -79,7 +79,7 @@ fn hdr_capture_writes_png_at_requested_dimensions() {
 // Regression: sampled-row compose must stay pixel-exact with the full-resident
 // oracle while measurement capture advances an authored animation curve.
 #[test]
-#[ignore = "requires a GPU adapter and the checked-in sampled-row measurement fixtures; run with `cargo test -p postretro --features capture --test capture_frame -- --ignored`"]
+#[ignore = "requires a GPU adapter and the checked-in sampled-row measurement fixtures; run with `cargo test -p postretro-engine --features capture --test capture_frame -- --ignored`"]
 fn sampled_row_gate_capture_matches_full_resident_at_stepped_times() {
     let workspace = workspace_root();
     let fixture_root = workspace.join("measurements/sh-probe-streaming/sampled-row-gating");
@@ -281,15 +281,15 @@ fn assert_gated_compose_rows_carry_entries(name: &str, compose: &CaptureCompose)
 //   "output": "$HANDOFF_DIR/capture.png"
 // }
 // EOF
-// (cd "$MAIN_WT" && cargo build -p postretro --features capture)
-// (cd "$BRANCH_WT" && cargo build -p postretro --features capture)
-// "$MAIN_WT/target/debug/postretro" --capture "$HANDOFF_DIR/scene.json"
+// (cd "$MAIN_WT" && cargo build -p postretro-engine --features capture)
+// (cd "$BRANCH_WT" && cargo build -p postretro-engine --features capture)
+// "$MAIN_WT/target/debug/postretro-engine" --capture "$HANDOFF_DIR/scene.json"
 // mv "$HANDOFF_DIR/capture.png" "$HANDOFF_DIR/baseline.png"
 // POSTRETRO_SPEC_SHADOWMASK_FORCE_ONE=1 \
-//   "$BRANCH_WT/target/debug/postretro" --capture "$HANDOFF_DIR/scene.json"
+//   "$BRANCH_WT/target/debug/postretro-engine" --capture "$HANDOFF_DIR/scene.json"
 // mv "$HANDOFF_DIR/capture.png" "$HANDOFF_DIR/forced.png"
 // cmp "$HANDOFF_DIR/baseline.png" "$HANDOFF_DIR/forced.png"
-// "$BRANCH_WT/target/debug/postretro" --capture "$HANDOFF_DIR/scene.json"
+// "$BRANCH_WT/target/debug/postretro-engine" --capture "$HANDOFF_DIR/scene.json"
 // mv "$HANDOFF_DIR/capture.png" "$HANDOFF_DIR/occluded.png"
 // ```
 //
@@ -302,7 +302,7 @@ fn assert_gated_compose_rows_carry_entries(name: &str, compose: &CaptureCompose)
 // visibly darken relative to `forced.png`. No golden is committed because
 // adapter rounding makes rendered output unsuitable for default CI.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_frame -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_frame -- --ignored`"]
 fn specular_shadowmask_capture_scene_compiles_loads_and_writes_png() {
     let workspace = workspace_root();
     // Beside its source, so capture resolves the receiver's specular material
@@ -415,7 +415,7 @@ fn specular_shadowmask_capture_scene_compiles_loads_and_writes_png() {
 // of committed PNGs: adapter rounding makes cross-adapter pixels unsuitable
 // for the default test matrix.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_frame -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_frame -- --ignored`"]
 fn spawner_capture_forced_alarm_reds_dynamic_receivers_and_keeps_baked_rest() {
     let workspace = workspace_root();
     // Beside its source, so capture resolves the baked material cache rather
@@ -1285,7 +1285,7 @@ fn mean_blue_minus_red(image: &RgbaImage, mask: &[bool]) -> f32 {
 // interleaves unblended ghost and scene pixels at the presented opacity. Each
 // predicate rejects the ghosts-disabled control.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_frame -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_frame -- --ignored`"]
 fn ghost_link_capture_draws_the_armed_barrier_tinted_unlit_unshadowed_and_depth_tested() {
     let workspace = workspace_root();
     let map_guard = compile_dev_map(&workspace, "ghost-links");
@@ -1508,7 +1508,7 @@ fn differing(a: &RgbaImage, b: &RgbaImage, region: &[(u32, u32)]) -> usize {
 // dithered, each fully covered 4×4 tile keeps the screen door's share. The
 // capture recorder runs the windowed frame's ghost depth seed and ghost pass.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_frame -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_frame -- --ignored`"]
 fn ghost_link_capture_draws_only_the_ghosts_nearest_surface_in_both_modes() {
     let workspace = workspace_root();
     let map_guard = compile_dev_map(&workspace, "ghost-links");

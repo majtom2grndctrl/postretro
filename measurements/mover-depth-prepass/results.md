@@ -114,5 +114,5 @@ it does not occur at these poses (no exactly coplanar mover and world faces in v
   `mover_depth_and_colour_entries_share_one_invariant_clip_path`. The renderer's offscreen
   adapter is the engine's default selection. The test output does not name the device, but
   capture runs of the same path report the AMD Radeon Pro 5300M.
-- `POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro --features capture,dev-tools -- capture
+- `POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro-engine --features capture,dev-tools -- capture
   runtime_movers kinematic mover`: **225 passed, 0 failed**.

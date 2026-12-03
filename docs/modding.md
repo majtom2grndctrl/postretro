@@ -15,8 +15,8 @@ to run against on arrival.
 |---|---|---|
 | Audience | You, building a game | Someone who plays your game |
 | Game content | None — an empty starter mod | Your game, baked |
-| Engine build | **Debug**, built with `--features dev-tools`, plus an optimized `bin/postretro-release` | Release |
-| Compilers, FGD, TS typings, docs, tools, `postretro-tool` | Included | Not included |
+| Engine build | **Debug** `bin/postretro-engine`, built with `--features dev-tools`, plus an optimized `bin/postretro-engine-release` | Release |
+| Compilers, FGD, TS typings, docs, tools, the `postretro` command | Included | Not included |
 | Folder name | `postretro-sdk` | your package name |
 
 You build player payloads with the bundle's tool; see
@@ -30,14 +30,14 @@ system you will ship for" in [docs/distribution.md](distribution.md).
 
 ```
 postretro-sdk/
-  postretro[.exe]            authoring engine: debug build, --features dev-tools
-  scripts-build[.exe]        beside the engine, where its hot reload looks for it
   postretro.toml             the starter project's marker
   bin/
-    postretro-tool[.exe]     the content tool: run, dist, asset bakes, map edits
-    postretro-release[.exe]  optimized engine — what a player payload carries
+    postretro[.exe]          the command-line tool: run, dist, asset bakes, map edits
+    postretro-engine[.exe]   authoring engine: debug build, --features dev-tools
+    postretro-engine-release[.exe]  optimized engine — what a player payload carries
     prl-build[.exe]          level compiler (release build)
-    scripts-build[.exe]      TypeScript -> JS compiler (release build)
+    scripts-build[.exe]      TypeScript -> JS compiler (release build); the
+                             authoring engine's hot reload finds it beside itself
     mint-identity[.exe]      durable state-slot identity minting
   sdk/                       TrenchBroom FGD + GameConfig + editor assets, lib/, types/,
                              templates/ (the starter mod and tsconfig.json),
@@ -82,7 +82,7 @@ each version since yours.
 From the bundle root:
 
 ```bash
-bin/postretro-tool run
+bin/postretro run
 ```
 
 The engine boots the starter mod to its fallback menu. There are no levels yet;
@@ -128,7 +128,7 @@ settings and saved state under that name — see "Where player data lives" in
    engine rather than a mistyped path. `--cache-dir` keeps the disposable stage
    cache out of your `maps/` directory.
 
-   You should not have to type either one anywhere else. `bin/postretro-tool run`
+   You should not have to type either one anywhere else. `bin/postretro run`
    gives the engine its matching `--baked-root`, and a `dist` run supplies both to
    the compiler itself.
 
@@ -145,7 +145,7 @@ settings and saved state under that name — see "Where player data lives" in
 4. **Run it:**
 
    ```bash
-   bin/postretro-tool run
+   bin/postretro run
    ```
 
    The debug engine auto-compiles any `.ts` with a same-stem `.js` sibling at
@@ -159,8 +159,8 @@ settings and saved state under that name — see "Where player data lives" in
    Because it is a `--features dev-tools` build, the egui inspector and debug UI
    are available; see `docs/diagnostics.md` for the diagnostic keyboard chords.
 
-`bin/postretro-tool run` forwards anything it does not recognize straight to the
-engine, so `bin/postretro-tool run maps/<name>.prl` loads that level directly
+`bin/postretro run` forwards anything it does not recognize straight to the
+engine, so `bin/postretro run maps/<name>.prl` loads that level directly
 instead of starting at the frontend. The level path is relative to your mod's
 folder, so you leave off the `<mod-root>/` prefix.
 
@@ -182,10 +182,10 @@ on the `dev-tools` feature. `dev-tools` only adds the egui inspector UI on top.
 A release engine holds no TypeScript compiler at all: every script it runs must
 already be compiled ahead of time, which is what a `dist` run does when it
 packages a player payload. A modder needs both halves — debug for the
-edit-and-see loop, `dev-tools` for the inspector — so the bundle's root engine is
+edit-and-see loop, `dev-tools` for the inspector — so `bin/postretro-engine` is
 a debug build with that feature enabled.
 
-The bundle also carries `bin/postretro-release`, an optimized engine with default
+The bundle also carries `bin/postretro-engine-release`, an optimized engine with default
 features. That is the engine a player payload gets, and the one `dist` copies.
 
 If you want to type-check your scripts, run `tsc --noEmit` yourself;
@@ -227,7 +227,7 @@ Once your game is ready to hand to players, build the lean player payload from
 your project root:
 
 ```bash
-bin/postretro-tool dist
+bin/postretro dist
 ```
 
 That is the whole command. No repository, no toolchain — the tool runs the

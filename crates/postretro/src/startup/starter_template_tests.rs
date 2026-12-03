@@ -1,6 +1,6 @@
 // The SDK bundle's starter mod: `sdk/templates/starter/start-script.ts`, which
 // `sdk-dist` compiles and publishes at `content/base`. It is the only mod a
-// bundle ships, and `postretro-tool run` from the bundle root boots it, so it
+// bundle ships, and `postretro run` from the bundle root boots it, so it
 // must bundle and initialize as a mod manifest exactly as boot runs it —
 // durable-identity enforcement included, since the starter ships no
 // `identity.json`.

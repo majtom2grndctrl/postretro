@@ -58,14 +58,10 @@ pub(crate) fn resolve_streaming_hints(
 
     let mut seam_portal_ids = BTreeSet::new();
     for region in streaming_split_regions {
-        let bounds = checked_region_bounds(region, "stream_split_volume")?;
-        let planes = checked_region_planes(region, "stream_split_volume")?;
+        let split = CheckedSplitRegion::check(region)?;
         let mut matched = false;
         for (portal_index, portal) in generated_portals.iter().enumerate() {
-            let Some(portal_bounds) = valid_portal_bounds(portal) else {
-                continue;
-            };
-            if !bounds.intersects(&portal_bounds) || !seam_matches_portal(portal, &planes) {
+            if !split.matches(portal) {
                 continue;
             }
             seam_portal_ids.insert(u32::try_from(portal_index)?);
@@ -121,6 +117,35 @@ pub(crate) fn resolve_streaming_hints(
         pinned_cell_ids: pinned_cell_ids.into_iter().collect(),
         cell_priorities: cell_priorities.into_iter().collect(),
     })
+}
+
+/// A `stream_split_volume` that passed validation: its hull's bounds and
+/// planes. [`resolve_streaming_hints`] and the collapse's hint guard both
+/// match portals through it, so the two cannot disagree on what a hint
+/// crosses.
+pub(crate) struct CheckedSplitRegion {
+    bounds: Aabb,
+    planes: Vec<(DVec3, f64)>,
+}
+
+impl CheckedSplitRegion {
+    /// `region` validated, or an error naming why it is not a usable hull.
+    pub(crate) fn check(region: &MapStreamingHintRegion) -> anyhow::Result<Self> {
+        Ok(Self {
+            bounds: checked_region_bounds(region, "stream_split_volume")?,
+            planes: checked_region_planes(region, "stream_split_volume")?,
+        })
+    }
+
+    /// The seam match: the hull's bounds meet the portal's, and the hull
+    /// overlaps the portal's opening by positive area with depth on both
+    /// sides. Every portal the volume crosses so matches, whatever its
+    /// orientation to the volume.
+    pub(crate) fn matches(&self, portal: &Portal) -> bool {
+        valid_portal_bounds(portal).is_some_and(|portal_bounds| {
+            self.bounds.intersects(&portal_bounds) && seam_matches_portal(portal, &self.planes)
+        })
+    }
 }
 
 fn validate_packed_portal_ids(

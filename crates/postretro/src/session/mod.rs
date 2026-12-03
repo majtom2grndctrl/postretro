@@ -863,9 +863,6 @@ fn build_scripting_core(
         &script_ctx,
     )
     .context("failed to construct script runtime")?;
-    // See `ScriptRuntime::new` for why this runs here rather than in the
-    // constructor. See: context/lib/scripting.md §7.
-    postretro_scripting_core::typedef::emit_sdk_types_in_debug(&script_registry);
     // The runtime is now constructed behind first pixels; record the mark where it
     // actually fires so the boot order line proves first pixels precede
     // `script_runtime_ctor`. See: context/lib/boot_sequence.md §1.

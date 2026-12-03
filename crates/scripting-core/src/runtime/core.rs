@@ -205,14 +205,11 @@ fn validate_live_brain_faction_seed_compatibility(
 impl ScriptRuntime {
     /// Construction is side-effect-free with respect to the working tree.
     ///
-    /// The debug-build SDK type regeneration (`emit_sdk_types_in_debug`) was
-    /// pulled out of this constructor and into the engine startup path so it
-    /// runs exactly once. Constructing a runtime no longer writes
-    /// `sdk/types/postretro.d.{ts,luau}`: every test that builds a runtime was
-    /// otherwise racing the committed-types reader test, which intermittently
-    /// observed a truncated file mid-write. The dev convenience lives at the
-    /// real startup site; the `gen-script-types` bin remains the explicit
-    /// regeneration entry point. See: context/lib/scripting.md §7.
+    /// No engine writes `sdk/types/postretro.d.{ts,luau}`. A path baked at
+    /// compile time names the build machine's checkout, so a debug engine
+    /// shipped in an SDK bundle would rewrite that checkout's types with its
+    /// own older surface. `cargo run -p xtask -- run` regenerates them through
+    /// the `gen-script-types` bin before launch. See: context/lib/scripting.md §7.
     pub fn new(
         registry: &PrimitiveRegistry,
         cfg: &ScriptRuntimeConfig,

@@ -2080,6 +2080,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         seams,
         sh_protect_aabbs,
         uniform_grid_optout,
+        cell_grid_pitch_m: crate::format::quake_map::cell_grid_pitch_m(format),
         fog_volumes,
         lightmap_scale_regions,
         streaming_split_regions,

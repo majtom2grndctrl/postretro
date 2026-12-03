@@ -44,11 +44,11 @@ It is a loading/ownership assertion, not a GPU pixel-parity claim.
 | `cargo test -p postretro-level-loader --lib --quiet` | 206 passed, 0 failed. Includes real six-block sync-proof read and legacy-off body assertions. |
 | `cargo test -p postretro-renderer sh_streaming --lib` | 46 passed, 0 failed. Includes coupled-family refusal and all-family compose-epoch gates. |
 | `cargo test -p postretro-renderer --lib --quiet` | 569 passed, 1 ignored, 0 failed. Includes shader ABI/binding and WGSL validation tests. |
-| `cargo test -p postretro --features capture sh_streaming --bin postretro --quiet` | 16 passed, 0 failed. Includes zero/one/many real-visible, late completion, and submission-latch tests. |
-| `cargo test -p postretro --features capture --bin postretro --quiet` | 834 passed, 2 ignored, 0 failed. |
+| `cargo test -p postretro-engine --features capture sh_streaming --bin postretro-engine --quiet` | 16 passed, 0 failed. Includes zero/one/many real-visible, late completion, and submission-latch tests. |
+| `cargo test -p postretro-engine --features capture --bin postretro-engine --quiet` | 834 passed, 2 ignored, 0 failed. |
 | `cargo run -p postretro-level-compiler -- content/dev/maps/test_animated_weight_maps_mixed.map -o /private/tmp/postretro-task10-mixed.prl --no-tui -j 4` | Completed in 1.20 s; produced a 1.3 MiB development PRL. This map is not the all-family fixture above. |
-| `env -u POSTRETRO_SH_STREAMING cargo run -p postretro --features capture -- --capture /private/tmp/postretro-task10-mixed.scene.json` | Exited 1 with the named `[SH streaming] bounded async mode is not yet implemented at this checkpoint` error, before GPU initialization. |
-| `POSTRETRO_SH_STREAMING=sync-proof target/debug/postretro --capture /private/tmp/postretro-task10-mixed.scene.json` | Exited 1 at offscreen renderer initialization: `No suitable graphics adapter found; ... metal found no adapters`. No PNG or timing report was published. |
+| `env -u POSTRETRO_SH_STREAMING cargo run -p postretro-engine --features capture -- --capture /private/tmp/postretro-task10-mixed.scene.json` | Exited 1 with the named `[SH streaming] bounded async mode is not yet implemented at this checkpoint` error, before GPU initialization. |
+| `POSTRETRO_SH_STREAMING=sync-proof target/debug/postretro-engine --capture /private/tmp/postretro-task10-mixed.scene.json` | Exited 1 at offscreen renderer initialization: `No suitable graphics adapter found; ... metal found no adapters`. No PNG or timing report was published. |
 
 ## GPU finding and next measurement
 

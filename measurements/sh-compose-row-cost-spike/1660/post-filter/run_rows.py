@@ -13,7 +13,7 @@ usage: python run1660.py <out_dir> <rounds> <arm>[,<arm>...] <pose>[,<pose>...]
 import json, os, re, subprocess, sys, threading, time
 
 ROOT = r"C:\Users\danhi\Projects\Personal\postretro"
-EXE = os.path.join(ROOT, r"target\release\postretro.exe")
+EXE = os.path.join(ROOT, r"target\release\postretro-engine.exe")
 POSES = {
     "campaign": [r"content\dev\maps\campaign-test.prl"],
     "arena": [r"content\dev\maps\stress-warren-hallway-inspection.prl",

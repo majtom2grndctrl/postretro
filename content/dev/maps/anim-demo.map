@@ -2,7 +2,7 @@
 // Format: Standard
 // DEMO MAP — M10 skinned-animation runtime.
 // Compile: cargo run -p postretro-level-compiler -- content/dev/maps/anim-demo.map -o content/dev/maps/anim-demo.prl
-// Run:     cargo run -p postretro -- content/dev/maps/anim-demo.prl
+// Run:     cargo run -p postretro-engine -- content/dev/maps/anim-demo.prl
 // See content/dev/maps/anim-demo.README.md for what to look for.
 // entity 0
 {

@@ -160,7 +160,7 @@ fn renderer_frame_marks_and_playback_ring_build_only_with_dev_tools() {
     );
 }
 
-// The shared route generator is called by `postretro-tool` and the walk
+// The shared route generator is called by `postretro` and the walk
 // harness, which is test code; the engine's non-test code, in any feature
 // set, reads pose files and the bake identity but never generates a route.
 #[test]

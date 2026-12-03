@@ -1,4 +1,4 @@
-//! `postretro-tool map`: edit a TrenchBroom `.map` in place. Each verb parses
+//! `postretro map`: edit a TrenchBroom `.map` in place. Each verb parses
 //! the file losslessly, rewrites only the bytes it changes, verifies the
 //! result and saves atomically. Needs no project.
 //!
@@ -27,7 +27,7 @@ use output::{Failure, Output};
 pub(crate) const HELP: &str = r"Edit a TrenchBroom .map file in place
 
 USAGE:
-  postretro-tool map merge-brushes <file.map> [--check] [--linked-groups] [--json]
+  postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
 
 COMMANDS:
   merge-brushes  Merge adjacent brushes whose union is one convex brush and

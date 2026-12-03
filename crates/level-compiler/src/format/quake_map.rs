@@ -22,9 +22,15 @@ pub mod entity_origin;
 pub use entity_origin::canonical_entity_origin;
 // The `light_area` brush entity's key translation.
 mod area_light;
+
+// The authoring grid's translation into the cell-grid pitch.
+mod cell_grid;
 pub(crate) use area_light::{
     area_light_source_label, is_area_light_classname, translate_area_light,
 };
+pub(crate) use cell_grid::cell_grid_pitch_m;
+#[cfg(test)]
+pub(crate) use cell_grid::largest_doubling_step_at_or_under;
 
 /// Every classname the FGD defines as a light entity. Baked-tier
 /// (`light`/`light_spot`/`light_sun`) and dynamic-tier

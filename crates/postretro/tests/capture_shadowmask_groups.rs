@@ -200,7 +200,7 @@ fn capture_scene(
 // index without its payloads would log `[Renderer] Lightmap cell blocks
 // rejected`; the no-`[Renderer]` check below covers both.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_shadowmask_groups -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_shadowmask_groups -- --ignored`"]
 fn animated_lights_render_after_lightmap_payloads_move_into_the_upload() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -275,7 +275,7 @@ fn write_without_shadowmask(sections: &[prl_format::SectionBlob], path: &Path) {
 // logs a `[Renderer]` error. The level with neither is covered by the loader's
 // take-seam unit tests.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_shadowmask_groups -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_shadowmask_groups -- --ignored`"]
 fn level_with_a_lightmap_but_no_shadowmask_captures_cleanly() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -362,7 +362,7 @@ fn level_with_a_lightmap_but_no_shadowmask_captures_cleanly() {
 // either, texel for texel. Swapping owners with their planes is proven by
 // `world_specular_test`; an owner table out of ascending order fails the load.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_shadowmask_groups -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_shadowmask_groups -- --ignored`"]
 fn owners_in_either_mask_group_reach_the_frame_through_their_own_channels() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -483,7 +483,7 @@ fn lit_pixels(image: &RgbaImage) -> usize {
 // on the loader: a hand-stripped id 40 here would orphan the cluster
 // directory's id-41 resource.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_shadowmask_groups -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_shadowmask_groups -- --ignored`"]
 fn static_specular_comes_only_from_face_owners_through_their_baked_masks() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");

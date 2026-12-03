@@ -44,13 +44,13 @@ impl Output {
             Failure::Input(message) => (2, "input", message),
             Failure::Refused(message) => (1, "refused", message),
         };
-        let mut stderr = String::from("postretro-tool map: ");
+        let mut stderr = String::from("postretro map: ");
         if let Some(file) = file {
             let _ = write!(stderr, "{file}: ");
         }
         let _ = writeln!(stderr, "{message}");
         if matches!(failure, Failure::Usage(_)) {
-            stderr.push_str("Run `postretro-tool map --help` for usage.\n");
+            stderr.push_str("Run `postretro map --help` for usage.\n");
         }
         let stdout = if json {
             format!(

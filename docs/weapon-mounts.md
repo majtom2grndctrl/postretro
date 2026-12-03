@@ -50,7 +50,7 @@ They are directions in the **raw-source frame**, before the corrective rotation
 is baked. They are not axes copied from the grip/scale-only output.
 
 ```bash
-bin/postretro-tool solve-weapon-mount content/base/models/exo_red/model.gltf \
+bin/postretro solve-weapon-mount content/base/models/exo_red/model.gltf \
   --weapon scratch/rifle/exo_red.gltf \
   --mount-joint hand_r \
   --barrel 0 0 -1 \
@@ -102,7 +102,7 @@ The bake's image references must name textures the weapon folder already holds.
 Normally, verify the copied asset without re-supplying axes or Euler values:
 
 ```bash
-bin/postretro-tool solve-weapon-mount content/base/models/exo_red/model.gltf \
+bin/postretro solve-weapon-mount content/base/models/exo_red/model.gltf \
   --weapon content/base/models/rifle/exo_red.gltf \
   --mount-joint hand_r \
   --check
@@ -170,7 +170,7 @@ For a projectile weapon, read its viewmodel's rigid `"muzzle"` socket to get a
 paste-ready descriptor value:
 
 ```bash
-bin/postretro-tool solve-weapon-mount --read-muzzle-offset \
+bin/postretro solve-weapon-mount --read-muzzle-offset \
   content/base/models/rifle/model.gltf
 ```
 

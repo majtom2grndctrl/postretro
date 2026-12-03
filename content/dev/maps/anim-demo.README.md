@@ -39,7 +39,7 @@ cargo run -p postretro-script-compiler --bin scripts-build -- --in content/dev/s
 ## Run
 
 ```bash
-cargo run -p postretro -- content/dev/maps/anim-demo.prl
+cargo run -p postretro-engine -- content/dev/maps/anim-demo.prl
 ```
 
 ## What this demo proves

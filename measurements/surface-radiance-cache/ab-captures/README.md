@@ -13,7 +13,7 @@ Each row is one pose. The columns are fill 0, fill 0.5 (campaign only), fill 1, 
 
 ## Inputs
 
-- **Engine:** working tree at `efd369696` (`feature/surface-radiance-cache`). Built with `cargo build -p postretro --features capture,dev-tools`, dev profile. The uncommitted edits in that tree are all in `level-compiler` and docs, which the engine does not link.
+- **Engine:** working tree at `efd369696` (`feature/surface-radiance-cache`). Built with `cargo build -p postretro-engine --features capture,dev-tools`, dev profile. The uncommitted edits in that tree are all in `level-compiler` and docs, which the engine does not link.
 - **Adapter:** AMD Radeon Pro 5300M, Metal.
 - **PRLs:** `content/dev/maps/ab-campaign-fill-{0,0.5,1}.prl` and `ab-whiteroom-fill-{0,1}.prl`, built with `--release` at `194113525` (see `../ab/AB.md`). They are gitignored, so they exist only locally.
 - **Settings shared by every capture:** 960×540, fov 100, `POSTRETRO_SH_STREAMING=sync-proof`, default indirect scale. The two frames in a pair differ only in their PRL.
@@ -89,7 +89,7 @@ Fill 0.5 vs fill 0 on campaign-test is about half of that: mean 0.6–1.3, p99 2
 ### Inputs
 
 - **PRLs:** `ab-movement-feel-fill-{0,1}.prl` and `ab-mover-setpiece-fill-{0,1}.prl`. Each is `content/dev/maps/<map>.map` copied byte for byte with only `"_bounce_fill" "<f>"` added to worldspawn. They were built with `target/release/prl-build ... --release --no-tui` at `8319b126a` (release compiler rebuilt at that HEAD), from a scratch folder holding `maps/` plus `textures`, `scripts` and `models` symlinks, as `../ab/build.sh` does. They were deleted after capture, so rebuild them to re-run.
-- **Engine:** `target/release/postretro`, built with `capture`. No engine-side commits land between its build and `8319b126a`.
+- **Engine:** `target/release/postretro-engine`, built with `capture`. No engine-side commits land between its build and `8319b126a`.
 - **Settings:** the same as the first batch (960×540, fov 100, sync-proof SH, default indirect scale, modes `full` and `indirect` = mask 0x2).
 
 ### Pose selection
@@ -145,9 +145,9 @@ Fill 0.5 vs fill 0 on campaign-test is about half of that: mean 0.6–1.3, p99 2
 
 ```bash
 python3 -m venv /tmp/abvenv && /tmp/abvenv/bin/pip install numpy pillow
-cargo build --release -p postretro --features capture,dev-tools   # run.py defaults to target/release/postretro
+cargo build --release -p postretro-engine --features capture,dev-tools   # run.py defaults to target/release/postretro-engine
 /tmp/abvenv/bin/python measurements/surface-radiance-cache/ab-captures/select_poses.py [section ...]   # optional: rewrites poses.json sections
 /tmp/abvenv/bin/python measurements/surface-radiance-cache/ab-captures/run.py [main|movement-feel|movers ...] [--pair <map>/<pose>]
 ```
 
-The first batch was captured with a dev-profile `--features capture,dev-tools` build, and the second with `target/release/postretro`. `run.py --skip-capture` rebuilds the diffs and contact sheets from `raw/`. `POSTRETRO_BIN` overrides the engine binary. Per-capture logs go to `$CAPTURE_LOG_DIR/ab-capture-logs` (default `/tmp`). Each `scenes/*.json` is also a standalone scene: run `<capture binary> --capture <scene>` from the workspace root with `POSTRETRO_SH_STREAMING=sync-proof`.
+The first batch was captured with a dev-profile `--features capture,dev-tools` build, and the second with `target/release/postretro-engine`. `run.py --skip-capture` rebuilds the diffs and contact sheets from `raw/`. `POSTRETRO_BIN` overrides the engine binary. Per-capture logs go to `$CAPTURE_LOG_DIR/ab-capture-logs` (default `/tmp`). Each `scenes/*.json` is also a standalone scene: run `<capture binary> --capture <scene>` from the workspace root with `POSTRETRO_SH_STREAMING=sync-proof`.

@@ -76,7 +76,10 @@ use stage_registry::planned_stages_for;
 pub use stage_registry::{StageDescriptor, StageId, planned_stages};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
-/// brush came from a recognized static editor group.
+/// brush came from a recognized static editor group. A name two groups share
+/// is suffixed with the group's address, which a linked-group sync keeps, or
+/// with its id when same-named siblings in one linked instance share that
+/// address too.
 pub(crate) fn watertight_open_edge_provenance(
     edge: &partition::OpenEdge,
     brush_assembly: &[Option<usize>],
@@ -84,17 +87,22 @@ pub(crate) fn watertight_open_edge_provenance(
 ) -> Option<String> {
     let assembly_index = brush_assembly.get(edge.brush_index).copied().flatten()?;
     let assembly = assemblies.get(assembly_index)?;
-    let name_collides = assemblies
+    let same_name = assemblies
         .iter()
-        .filter(|candidate| candidate.provenance == assembly.provenance)
+        .filter(|candidate| candidate.provenance == assembly.provenance);
+    if same_name.clone().nth(1).is_none() {
+        return Some(assembly.provenance.clone());
+    }
+    let address_collides = same_name
+        .filter(|candidate| candidate.address == assembly.address)
         .nth(1)
         .is_some();
-
-    Some(if name_collides {
-        format!("{} ({})", assembly.provenance, assembly.group_id)
+    let suffix = if address_collides {
+        assembly.group_id.clone()
     } else {
-        assembly.provenance.clone()
-    })
+        assembly.address.join("/")
+    };
+    Some(format!("{} ({suffix})", assembly.provenance))
 }
 
 fn begin_stage(reporter: &dyn Reporter, id: StageId) -> Instant {

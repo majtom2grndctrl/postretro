@@ -1,0 +1,205 @@
+# E26--map-cli-read-surface
+
+Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map editing, §Source-format neutrality, §Custom FGD · `context/research/map-editor-cli.md` §3, §4.1, §4.9, §4.10, §6 · `context/lib/scripting.md` §12 · read at a478322a
+
+**Sequence:** first stride after map markers (#713). Stride order is recorded in design doc §7 (owner, 2026-12-02).
+
+## Problem
+Owner-requested capability, Epic 26. Agents are a primary user of `postretro-tool map`, and today they cannot read a map through it. The only verb is `merge-brushes`. No grammar names an object, so no later verb has a way to say what it acts on. TrenchBroom renumbers entities and brushes on every save, so position is no address. When done, an agent lists, finds, shows and reads any object in a map or a directory of maps. It names each object by a descriptor that survives the author's next save, a tie between identical objects aside. It sees regions, notes and their contents, draws an orthographic image of any part of a map, and reads what the author changed since a git revision. Every verb has stable `--json`. Nothing in this stride writes a map.
+
+## Decisions
+- **Verbs.** `ls`, `show`, `get`, `find`, `textures`, `stats`, `measure`, `diff`, `changes`, `render`, `refs` and `notes`, plus `postretro-tool map --agent-guide`. All are read-only. `render` writes only the image file it is told to write.
+- **`label` names an entity for tooling.** A `label` key, declared through one FGD base class on every class but `worldspawn`. It is not the scripting `name`. The compiler strips it wherever it filters editor keys, so it reaches neither the PRL nor any build-cache identity. It is editor vocabulary, like `_tb_*` (`build_pipeline.md` §Source-format neutrality). `docs/level_design.md`, where TrenchBroom setup lives, tells mod authors to inherit the base on their own classes. Owner decision 3 in the design doc.
+- **Descriptors.** Every result prints a descriptor that selects exactly that object again.
+  - The printed form is the first unique one of: label, scoped to its linked instance when repeated across a link (below); `region:` for a `map_region`'s `name`, `name:` for any other class's, each unique within its own form; group or layer address (below), the default layer printing `layer#default`; then the geometric form. `worldspawn` is its own descriptor. Labels print for entities only, never groups or layers. An empty `label` or `name` counts as absent.
+  - Geometric forms are an entity's classname plus its origin (point) or bounds (brush); a group's members' bounds, `group[…]`; a brush's bounds; a face's brush plus outward normal, spelled `brush[…]~N:+z` on a tied brush. A brush whose planes bound no solid takes the bounds of its face points.
+  - A label or `name` falls through to the next form when it is not unique, contains `/`, or ends in `~` and digits.
+  - Text output quotes any descriptor holding a shell-special character, brush and face forms included, so a pasted descriptor is one shell word. `--json` prints it unquoted.
+  - Diverges from the design doc: a brush descriptor omits its owning entity, because regrouping in TrenchBroom changes the owner but not the bounds (`research.md`).
+- **Ties and numbers.** Objects that share a geometric descriptor all print `~1`…`~k`, in file order. The bare form then matches several and is refused. `~N` is file order, so it does not survive a TrenchBroom save; the agent guide says so. Coordinates print rounded to 1/1000 unit, trailing zeros trimmed, `-0` as `0`. Face normals print to 4 decimals, or as `±x`/`±y`/`±z` when axial. A descriptor matches by its canonical text, so the input is canonicalized the same way.
+- **Group addresses follow what TrenchBroom keeps.** TrenchBroom keeps a group's or layer's `_tb_id` through saves and edits to other objects, but gives every group nested inside a linked instance a new id whenever another instance of that link is edited; it keeps their names (`research.md` §Group and layer ids in TrenchBroom).
+  - A group with no linked ancestor prints `group#<_tb_id>`. A group inside a linked instance prints a path from its outermost linked instance by group names: `group#<outer _tb_id>/group:<name>/…`. Where a name repeats within its step, the group prints `group[…]`.
+  - In a scope step, `group:<name>` names the one group of that name directly inside the previous step, and refuses when there are several. As a filter term it keeps the meaning under *Selections*.
+  - A label or `name` repeated across the instances of one link resolves within one instance, scoped by that path: `group#<outer _tb_id>/label:<l>`, or `group#<outer _tb_id>/group:<name>/label:<l>` when links nest. Where the path does not make it unique, it prints its geometric form. The bare form is refused and the refusal lists the scoped descriptors (owner). The `/` scope takes any term and works on any group.
+  - A file holding one `_tb_id` on two groups or layers reads as TrenchBroom loads it: the later one is no container, objects naming the id join the first, and the later one's own brushes fall to the default layer. `ls`, `show` and `changes` warn that TrenchBroom drops the later one on its next save.
+- **Selections.**
+  - A selection is one or more terms, each one shell word, all of which must match. Grammar is under *Agent surface*. `measure` takes a second selection after `--`.
+  - `show`, `get` and each `measure` operand need exactly one object. Given more, they refuse with exit 1 and list the candidates' descriptors, unless given `--all`. `get --all` prints the values it finds and exits 1 naming the objects that lack the key.
+  - `find` with no match prints an empty result and exits 0. `show`, `get`, a `measure` operand or a `render` selection with no match exits 1. A malformed term exits 2. A missing key, class, texture, region, label or name suggests close matches.
+  - `in:` takes a region's name or its descriptor, so an unnamed region is reachable. `group:<glob>` and `layer:<glob>` match the members, at any depth, of groups or layers whose name matches; the default layer's name is TrenchBroom's `Default Layer`. `bounds:` matches by the same positive-volume overlap as regions.
+- **Regions.**
+  - An object is in a region when its own solid overlaps a brush of the region with positive volume. A brush entity is in when any of its brushes is. A point entity is in when its origin lies inside or on the region brush. A face is in when its brush is. A solid touching a region only at a face, edge or vertex is not in it.
+  - Worldspawn, groups and layers are never in a region; their members are. A brush with no solid is in no region. A region is never in itself; otherwise regions nest and overlap, and an object in several is in each (FGD comment on `map_region`, #713).
+  - `map_region` entities sharing one name form one region, selected as one object by `region:<n>`. A `map_region` with no `name`, or an empty one, is a region of its own for membership and locks; it prints its geometric form, and `ls` flags the missing name.
+  - Locks are reported, not enforced.
+- **The index lives in memory.** Each run parses the file and builds descriptors and region membership. Nothing is cached on disk. Diverges from design doc §4.10: that index is speed-only. Persisting it waits for a measured cost or a `serve` mode (`research.md`).
+- **Object diff.** Each step pairs only objects the earlier steps left unpaired.
+  - "Unique" counts among the objects still unpaired, and names count per form, as descriptors do. `worldspawn` always pairs with itself.
+  - Steps: identity (label, `name`, group address), where the key is unique on both sides, scoped by instance within a link. A `group#<_tb_id>` pairs only when the group's name also matches, since TrenchBroom can reuse a deleted id after a reload. Then identical content pairs as unchanged. Then an object whose geometric descriptor is unique on both sides pairs as changed. Then a geometric object and its translated copy pair as moved when each is the other's only translated copy. Everything else is removed plus added.
+  - An entity's content is its keys, without `_tb_*`; its brushes pair as objects of their own. A brush's content includes its owning entity, unless that owner is worldspawn, a group or a layer: moving a brush out of a door reports an owner change, while grouping, ungrouping or relayering reports a group or layer change only.
+  - A paired object reports keys changed, faces retextured (texture or alignment), reshaped (with its bounds), owner changed, group or layer changed, or moved (old and new descriptor). A move whose texture offsets shifted with it, as texture lock does, reports moved only. Entity or brush order alone is no change.
+- **`changes`.** Diffs the working file against its version at `<rev>` in the repository that holds the map, wherever the tool runs from. The default `<rev>` is `HEAD`. Results are grouped by region: new and changed objects by the new file's regions, removed ones by the old file's, a moved object under its old and new regions, and objects in no region under one unnamed group. A map with no version at `<rev>` reports every object added. An unresolvable revision, or a file outside a git work tree, exits 2.
+- **`render`.**
+  - Views are orthographic and unlit. `--plan <z>` cuts horizontally; `--section x=<n>` or `--section y=<n>` cuts vertically. `--elevation +x=<n>` (or `-x`, `+y`, `-y`) looks from the line at `<n>` along that axis and draws what lies beyond it as outlines, with no fill.
+  - Cut brushes fill with a stable colour from the texture covering most of the brush's face area, ties broken by name. A brush of a class the SDK's TrenchBroom game config tags `transparent` draws as an outline; regions add their name. The tool embeds that config at build time, so a bundle and a checkout build draw alike. Brushes beyond the cut draw as outlines; brushes with no solid do not draw.
+  - Entities draw as class glyphs and notes as a note glyph.
+  - The window is the selection's bounds plus a margin, however many objects it holds, clipped to the region's bounds when the selection has an `in:` term, or the whole map when no selection is given. `--descriptors` prints each object's descriptor on the image.
+  - SVG or PNG, chosen by the extension given to `-o`; the two show the same drawing. Output bytes are deterministic.
+- **`refs <name>`.** Lists every key value in the map that equals the name or holds it as a space-delimited token. It then text-scans the worldspawn `data_script` file and, when a `postretro.toml` is found above the map, every `.ts` and `.luau` file under the mod root, plus each `.js` with no `.ts` of the same stem beside it. Each file is scanned once. Matches are whole words and print with file and line.
+- **`measure`, `stats` and `notes`.**
+  - `measure` reports a selection's bounds and summed brush volume. Given a second selection, it also reports the distance between their centres and the gap between their bounds on each axis; a negative gap means overlap.
+  - `stats` counts brushes, faces, entities per class and reflection volumes. It reports fog volumes against the engine's fog cap and flags a count over it.
+  - `notes` lists each note's text, its regions, and the three nearest entities or world brushes, by distance from the note's origin to their bounds, ties in file order. Regions, notes, worldspawn, groups and layers never count, a brush entity counts once and never through its brushes, and faces never count.
+- **Output contract.** Every verb follows `merge-brushes`' contract (`build_pipeline.md` §Map editing).
+  - `diff`, `changes`, `measure` and `render` take one map; a directory exits 2.
+  - Other verbs accept a directory and walk `*.map` files recursively, skipping TrenchBroom's `autosave/` folders. Results order by path, then file order, and each carries its `file`. A directory with no map gives an empty result.
+  - A map in the walk that cannot be read as an editable map exits 2, names it, and prints no partial result.
+- **The agent guide is a `docs/` file.** `--agent-guide` prints it, embedded at build time, so the bundle and the binary carry one text. Every command in it runs from an SDK bundle alone (`CLAUDE.md`, Content tooling). It tells agents that an author's reshaped brush usually reads as removed plus added, and that a group TrenchBroom gave a reused id can pair with the group that held it when both share a name.
+- **Non-goals.**
+  - Every mutating verb, the lock test, the lost-write record and the design doc's friction-report template ship with the entity-edit stride.
+  - `check`, spatial and play-space queries (shape clearance among them), and the compile bridge are design-doc step 4.
+  - Prefab names and the prefab registry are step 7; `group:` matches group names until then.
+  - The design doc's "inside this selection" selector: `/` scoping and `in:` cover it.
+  - A game config of the project's own: no project names one yet.
+
+### Agent surface
+Normative for verb names, term forms, flag names and the descriptor text. `// Proposed design`.
+
+```sh
+postretro-tool map ls maps/e1m1.map
+postretro-tool map find maps/ class:light in:arrival_hall --json
+postretro-tool map show maps/e1m1.map label:east_door_lamp
+postretro-tool map get maps/e1m1.map light@1024,512,304 _color        # 255 200 160
+postretro-tool map show maps/e1m1.map 'brush[0,0,0..256,256,16]:+z'
+postretro-tool map find maps/e1m1.map group#212/label:lamp
+postretro-tool map find maps/e1m1.map 'texture:concrete_*' kind:face
+postretro-tool map measure maps/e1m1.map region:arrival_hall -- label:east_door_lamp
+postretro-tool map diff maps/e1m1.map scratch/e1m1-sketch.map
+postretro-tool map changes maps/e1m1.map --since HEAD~3
+postretro-tool map render maps/e1m1.map in:arrival_hall --plan 64 --descriptors -o hall.png
+postretro-tool map refs maps/e1m1.map door_east
+postretro-tool map notes maps/e1m1.map --json
+postretro-tool map --agent-guide
+```
+
+| Descriptor (printed and selectable) | Filter term (selectable only) |
+|---|---|
+| `label:<l>` · `name:<n>` · `region:<n>` · `worldspawn` | `class:<glob>` · `kind:<entity\|brush\|face\|group\|layer>` |
+| `group#<id>` · `group#<id>/group:<name>` · `group[…]` · `layer#<id>` · `layer#default` | `key:<k>` · `key:<k>=<glob>` · `texture:<glob>` · `link:<id>` |
+| `<class>@x,y,z` · `<class>[x,y,z..x,y,z]` | `in:<region name or descriptor>` · `group:<name glob>` · `layer:<name glob>` |
+| `brush[x,y,z..x,y,z]` · `<brush>:+z` · `<brush>:(nx,ny,nz)` · `<any>~N` | `bounds:x,y,z..x,y,z` · `<group descriptor>/<term>` (scope) |
+
+Faces are selected only by a face descriptor or `kind:face`. Under `kind:face`, `texture:` matches faces; otherwise it matches brushes holding a matching face. `link:<id>` matches every object inside any instance of that link.
+
+## Acceptance
+Each row citing pins passes when every cited pin in `research.md` holds as written.
+
+### Automated
+**Descriptors**
+- [ ] Every object in every `content/dev/maps` map prints a descriptor that selects exactly that object, faces included.
+- [ ] Two brushes with equal bounds print `~1` and `~2`. Each suffixed form selects one; the bare form is refused with exit 1, listing both. A face on one prints `brush[…]~1:+z`.
+- [ ] Reordering entities and brushes and renumbering `// brush N` comments, as a TrenchBroom save does, changes no descriptor except `~N` among ties.
+- [ ] A label repeated across a link's instances prints instance-scoped descriptors. Bare `label:` is refused, listing them; each scoped form selects one entity. A `name` repeated outside any link prints the geometric form.
+- [ ] A label or name unique in the file prints as `label:` or `name:`, and label wins over name. A `map_region` with a unique name prints `region:<n>`. A `label` key on a group or layer is not printed. A default-layer object's layer prints `layer#default`.
+- [ ] A brush whose planes bound no solid prints the bounds of its face points and selects itself.
+- [ ] Every group with no linked ancestor prints `group#<id>`; a group inside a linked instance prints its name path from the outermost instance, and each selects that group alone.
+- [ ] `group#<id>/class:light` on an unlinked group lists only that group's lights. `link:<id>` lists the members of every instance of the link.
+- [ ] A 45° slope on a wedge prints its outward normal as `(0.7071,0,0.7071)`, and typed `:(0.70711,0,0.70711)` selects it.
+- [ ] Pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40 and R-41 hold.
+
+**Selectors**
+- [ ] Ambiguous `show` and `get` exit 1 with the candidates; the same selection with `--all` succeeds.
+- [ ] No match: `find` exits 0 with an empty result; `show`, a `measure` operand and `render` exit 1. A malformed term exits 2.
+- [ ] `get` of a key the entity lacks exits 1 and names a close match. `get --all` over three lights, one lacking the key, prints two values and exits 1 naming the third.
+- [ ] `measure a -- b` reports both operands; an operand matching two objects is refused.
+- [ ] Faces appear only under a face descriptor or `kind:face`.
+- [ ] `find class:ligth` exits 0 with an empty result and suggests `light`. Unknown texture, region, label and name terms suggest close matches.
+- [ ] `key:_color` lists the entities holding `_color`; `key:'_color=255 *'` lists those whose value matches the glob.
+- [ ] `group:<glob>` lists the members of matching groups, nested ones included, and not the groups. `layer:'Default Layer'` lists objects in no custom layer.
+- [ ] Pins R-27 and R-34 hold.
+
+**Regions**
+- [ ] A point entity on a region brush's face is in the region. A diagonal brush whose bounds overlap a region but whose solid does not is not in it.
+- [ ] An object in two overlapping regions, or in a nested pair, lists both. A region is not listed as in itself.
+- [ ] `in:<r> kind:face` lists the faces of the brushes in the region. A brush with no solid is in no region.
+- [ ] An unnamed `map_region` counts for membership, prints its geometric form, and `ls` flags it.
+- [ ] A region with `locked "1"` reports locked in `show` and `ls`; one without reports unlocked.
+- [ ] Pins R-8, R-21 and R-36 hold.
+
+**Label key**
+- [ ] A map compiles to identical PRL bytes with and without `label` keys on point and brush entities, one of them a point entity whose keys reach the map-entity section, mirroring the marker compile test.
+- [ ] Adding a `label` to a brush entity changes no brush owner digest the Build Summary reads.
+- [ ] `docs/level_design.md` tells mod authors to inherit the `label` base on their own classes, and names the base.
+- [ ] A gate parses the FGD and fails when a class other than `worldspawn` does not declare `label`. It passes a class that inherits `label` only through a base, and a fixture class without it fails.
+
+**Diff and changes**
+- [ ] Pure reordering diffs empty. A labelled entity moved and rekeyed reports one moved object with its key changes.
+- [ ] An unlabelled light whose colour changed reports keys changed. A brush unique in both files whose face was retextured or realigned reports faces retextured.
+- [ ] A brush moved with texture lock, its offsets shifted, reports moved only.
+- [ ] A unique translated copy reports as moved. Two identical copies both moved report as removed plus added.
+- [ ] Pins R-1, R-2, R-3, R-14, R-17, R-18, R-19, R-20, R-25, R-31, R-32, R-33, R-38, R-40 and R-42 hold.
+- [ ] `changes` with no `--since` compares against `HEAD`. A map untracked at the revision reports everything added.
+- [ ] An unknown revision exits 2; a file outside a git work tree exits 2.
+- [ ] Removed objects group by the old file's regions and others by the new file's. An object in two regions lists under both; one moved between regions lists under its old and new region.
+- [ ] Pins R-4 and R-37 hold.
+
+**Render**
+- [ ] A plan cut through a brush fills it; a brush wholly below the cut draws as an outline; a brush wholly above it, or with no solid, does not draw.
+- [ ] `--section x=<n>` through a brush fills it, and a brush wholly on the near side does not draw. `--elevation +x=<n>` fills nothing, draws every brush with a solid beyond the line as an outline, and does not draw a brush wholly behind it.
+- [ ] A cut `fog_volume` or `trigger_teleport` draws as an outline; a cut `func_door` fills.
+- [ ] Each brush the SVG fills, in a request without `--descriptors` whose fills do not overlap, has its fill colour at that fill's centre pixel in the PNG of the same request. With `--descriptors`, every drawn object's descriptor appears in the SVG text.
+- [ ] Rerunning a render writes identical bytes.
+- [ ] Two textures of one collection fill in different colours. A render whose selection holds many objects draws their bounds' window and is not refused.
+- [ ] A cut brush whose two large faces are concrete and whose four small faces are metal fills in the colour of a brush that is concrete alone.
+- [ ] A cut named `map_region` draws as an outline with its name; an unnamed one draws as an outline alone.
+- [ ] Pins R-26, R-29 and R-30 hold.
+
+**Other verbs**
+- [ ] `refs` finds a name in a trigger's target key, as a token of `_tags`, and in the data script. `door` does not match `door_east`.
+- [ ] Without a project, `refs` scans the map and its data script only.
+- [ ] `refs` skips a `.js` with a `.ts` of the same stem beside it, and scans a lone `.js`.
+- [ ] `notes` lists a note's text, its regions, and its three nearest objects in distance order (R-28).
+- [ ] `textures` lists each texture once with its face count; a quoted name with a space counts as one texture.
+- [ ] Pins R-9, R-10, R-12, R-22 and R-23 hold.
+
+**Contract**
+- [ ] Every verb, under `--json`, prints exactly one JSON object for success, refusal and bad input. Golden files cover each verb.
+- [ ] A directory walk orders results by path, then file order. One unreadable map in the walk exits 2 and names it, printing no partial result.
+- [ ] `diff`, `changes`, `measure` and `render` given a directory exit 2.
+- [ ] A walk skips an `autosave/` folder holding an unreadable map. `find` over a directory with no map gives an empty result and exits 0; `show` over it exits 1.
+- [ ] Run in a project, no verb changes a map's bytes or modification time, or creates or changes any other file under the project root, the map's directory or the working directory, except `render`'s `-o` path.
+- [ ] `--agent-guide` prints the `docs/` file byte for byte. Each command in it, run against a fixture map holding the objects it names, exits with the status the guide states.
+- [ ] The agent guide states that `~N` follows file order and does not survive a save, that a reshaped brush usually reads as removed plus added, which way a section looks, and what a cut on a face plane draws. No command in it invokes `cargo` or names a `content/dev` path.
+- [ ] Pins R-5 and R-6 hold.
+
+**Measure and report**
+- [ ] Cold `find` and `show` wall time on a stress fixture of ten times the largest reference level (about 67,000 brushes), built by tiling a named dev map and not committed, split into parse, index and query: median of five fresh processes, release build, one thread, machine class recorded. Reported, not gated; it decides whether a persisted index is next.
+
+### Manual
+- [x] In TrenchBroom 2026.2, `label` shows in the inspector on a point and a brush entity and survives a save. On a protected `label` in one linked instance, record whether the other instances take a change to it. Owner, 2026-12-02: keys survive saves; protection is one-way, root to other instances only (`research.md` §Label key).
+- [x] In TrenchBroom 2026.2, a group's and a layer's `_tb_id` survive a save, and survive regrouping other objects. Answered from TrenchBroom's source, 2026-12-02: yes, with exceptions for copies, groups nested in linked copies, duplicate ids and id reuse (`research.md` §Group and layer ids in TrenchBroom).
+- [ ] A fresh agent session, given only `--help` and `--agent-guide`, finds the lights in a named region, reads their colours, renders the region's plan, and names three objects from the image by descriptor.
+
+## Path
+- **Reuse.**
+  - `document::Document`, `Entity`, `Brush` and `Face` are the lossless parse; read verbs add no parser.
+  - `geometry::Solid::from_planes` builds brush solids in `f64`; it refuses a brush with a faceless plane, which dev content holds (R-7).
+  - `selection::Selection` and `Scope::Tangled` hold link-set and group resolution, today shaped for merging. Merging leaves a group with a duplicate id alone; read verbs model TrenchBroom's load instead, and the two should share one resolution of which group survives.
+  - `merge::linked` holds the instance-copy proof.
+  - `output::Output` and `Failure` are the JSON envelope.
+  - `project::Project::discover` finds the project.
+  - `sdk_dist/copy.rs` already shells out to `git`.
+  - `postretro_level_format::fog_volumes::MAX_FOG_VOLUMES` is the fog cap.
+- **Precedents.**
+  - The `label` drop goes in `parse.rs` `is_runtime_map_entity_key`, which today drops only `RESERVED_MAP_ENTITY_KEYS` and `_tb_*`.
+  - The Build Summary's brush owner digest reads entity keys separately (`brush_sources.rs`); `label` leaves it too.
+  - `git show <rev>:<path>` reads the path from the repository root (R-4).
+  - Compile parity: `crates/level-compiler/tests/map_markers_compile.rs`.
+  - FGD gate, and the reader of the game config's transparent tags: `crates/xtask/src/editor_tag_gates.rs`.
+- **Module shape.** Follows design doc §6.1 for View, Map metadata, Index, Selection, Queries, Drawing and Front ends, except that Index holds no disk cache or staleness rule. Today's `selection.rs` is merge scoping; split it rather than overload it.
+- **First slice.** View, descriptors, `ls`, `show` and `find`, with the round-trip test over every `content/dev` map. It falsifies the riskiest assumption: that descriptors are unique and stable on real content.
+- **Render.** The workspace already carries `png`. The executor chooses between a small embedded rasterizer with a bitmap font and an SVG rasterizer crate. A new crate dependency is reported in the plan of record.
+
+## Open questions
+- Which way a `--section` looks, and what a cut exactly on a face plane draws — **delegated**: the executor picks, states it in the agent guide, and reports it in the plan of record.
+- Exact `ls` and `show` field sets beyond the design doc's §4.1 rows — **delegated**: the executor pins them in the golden files and reports them in the plan of record.

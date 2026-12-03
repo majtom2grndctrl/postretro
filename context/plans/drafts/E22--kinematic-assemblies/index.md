@@ -68,6 +68,7 @@ struct MapAssembly {
 }
 ```
 
+- **`_tb_id` is not stable inside linked copies.** TrenchBroom gives every group nested inside a linked copy a new `_tb_id` whenever another copy of the link is edited; names and `_tb_linked_group_id` survive (`plans/ready/E26--map-cli-read-surface/research.md` §Group and layer ids in TrenchBroom). An assembly `name` derived from a nested group's `_tb_id` would change PRL bytes on an edit to a sibling copy. Derive it from the outermost linked group's `_tb_id` plus the group-name path, or from an authored `name`.
 - **Static** assemblies flatten exactly as today (behavior-identical geometry) but carry provenance for diagnostics.
 - **Kinematic** assemblies bind member content to a mover; members (dynamic lights) get a runtime parent-transform link.
 - **Instanced** assemblies dedupe a shared template to one payload + per-instance transforms.

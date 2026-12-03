@@ -22,9 +22,10 @@ Rules
 * Textures resolve as prl-build resolves them: PNGs directly inside a
   collection directory under `textures/`, named `collection/stem`, matched
   case-insensitively with `\\` read as `/` and an optional leading
-  `textures/`. A reference whose collection does not hold the texture falls
-  back to its bare stem when that stem is unique across collections, as the
-  compiler's alias does; such a reference is rewritten to the qualified name.
+  `textures/`. prl-build no longer resolves a bare stem, but an old map may
+  still hold one: a reference whose collection does not hold the texture is
+  matched by its bare stem when that stem is unique across collections, and
+  rewritten to the qualified name, the only form prl-build resolves.
 * A `materials.toml` entry already naming the old texture is carried: its key
   is renamed and its values kept, since it already sets the strength the
   texture shows today. Only a texture with no entry gets `emissive = 4.0`.
@@ -262,8 +263,8 @@ def plan_maps(maps_root, textures, stems_by_collection):
     for stems in stems_by_collection.values():
         for stem in stems:
             stem_count[stem] = stem_count.get(stem, 0) + 1
-    # The compiler's bare-stem alias holds only for a stem unique across
-    # collections.
+    # An old map's bare reference is matched only when its stem is unique
+    # across collections; prl-build itself resolves no bare stem.
     bare = {
         value[1].lower(): value
         for value in qualified.values()

@@ -2118,13 +2118,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Per-slot bare aliases can cross collections: a map name `bar` finds
-    /// `a/bar.png` and `b/bar_e.png` through two unique stems. The bundle is
-    /// named from the glow slot, so `materials.toml` strength is keyed to the
-    /// collection whose `_e` map it scales; without one, from the diffuse.
+    /// A map name resolves only under its own `collection/stem`. A bare stem
+    /// resolves nothing, even when one collection alone holds it, and a
+    /// qualified name whose collection lacks the bundle does not fall back to
+    /// the same stem in another collection, slot by slot or whole.
     #[test]
-    fn bundle_names_the_emissive_slots_collection_when_bare_aliases_cross_collections() {
-        let root = unique_temp_dir("bundle-from-emissive-slot");
+    fn resolver_neither_resolves_a_bare_stem_nor_falls_back_across_collections() {
+        let root = unique_temp_dir("no-bare-stem-alias");
         let alpha = root.join("a");
         let beta = root.join("b");
         std::fs::create_dir_all(&alpha).unwrap();
@@ -2133,32 +2133,48 @@ mod tests {
         std::fs::write(alpha.join("bar.png"), b"").unwrap();
         std::fs::write(beta.join("bar_e.png"), b"").unwrap();
         std::fs::write(alpha.join("plain.png"), b"").unwrap();
-        std::fs::write(beta.join("plain_n.png"), b"").unwrap();
 
         let map = build_name_to_path_map(&root);
-        let paths = resolve_texture_bundle_paths(&map, "bar");
-        assert_eq!(paths.diffuse, Some(alpha.join("bar.png")));
-        assert_eq!(paths.emissive, Some(beta.join("bar_e.png")));
+        let keys: std::collections::BTreeSet<&str> = map.keys().map(String::as_str).collect();
         assert_eq!(
-            paths.bundle.as_deref(),
-            Some("b/bar"),
-            "the glow's collection"
+            keys,
+            ["a/bar", "a/plain", "b/bar_e"].into(),
+            "only collection-qualified keys"
         );
 
-        let paths = resolve_texture_bundle_paths(&map, "plain");
-        assert_eq!(paths.emissive, None);
-        assert_eq!(
-            paths.bundle.as_deref(),
-            Some("a/plain"),
-            "no glow slot: the diffuse's collection, ahead of the normal's"
+        let none = |name: &str| {
+            let paths = resolve_texture_bundle_paths(&map, name);
+            [
+                paths.diffuse,
+                paths.specular,
+                paths.normal,
+                paths.emissive,
+                paths.height,
+                paths.smoothness,
+                paths.tint,
+            ]
+            .iter()
+            .all(Option::is_none)
+        };
+        assert!(none("plain"), "a unique bare stem resolves nothing");
+        assert!(
+            none("bar"),
+            "a bare stem whose slots span two collections resolves nothing"
         );
+        assert!(
+            none("oldcoll/plain"),
+            "a missing collection does not fall back"
+        );
+
+        let paths = resolve_texture_bundle_paths(&map, "a/bar");
+        assert_eq!(paths.diffuse, Some(alpha.join("bar.png")));
+        assert_eq!(paths.emissive, None, "`b/bar_e` is another bundle's glow");
 
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A height-only material is a real bundle: `_h` joins the suffix list the
-    /// resolver uses to decide a qualified base exists, so it neither falls
-    /// back to a bare stem nor collapses to the all-absent zero key.
+    /// A height-only material is a real bundle: it resolves under its qualified
+    /// name alone and does not collapse to the all-absent zero key.
     #[test]
     fn qualified_height_only_material_resolves_and_bakes() {
         let root = unique_temp_dir("qualified-height-only");
@@ -2179,8 +2195,7 @@ mod tests {
         let map = build_name_to_path_map(&texture_root);
         let paths = resolve_texture_bundle_paths(&map, "alpha/cobble");
         assert_eq!(paths.height, Some(alpha.join("cobble_h.png")));
-        assert_eq!(paths.diffuse, None, "the bare-stem fallback must stay off");
-        assert_eq!(paths.bundle.as_deref(), Some("alpha/cobble"));
+        assert_eq!(paths.diffuse, None, "`beta/cobble` is another bundle");
 
         let keys =
             bake_texture_mips(&["alpha/cobble".to_string()], &texture_root, &cache_root).unwrap();
@@ -2899,9 +2914,10 @@ mod tests {
     }
 
     /// Resolver coverage: a collection subdir with a diffuse and all optional
-    /// siblings must resolve through every name form TrenchBroom might emit.
+    /// siblings must resolve through every spelling of its qualified name
+    /// TrenchBroom might emit; the bare stem resolves nothing.
     #[test]
-    fn resolver_matches_bare_qualified_and_root_inclusive_forms() {
+    fn resolver_matches_qualified_and_root_inclusive_forms() {
         let root = std::env::temp_dir().join(format!(
             "prl-build-resolver-{}-{}",
             std::process::id(),
@@ -2933,12 +2949,12 @@ mod tests {
 
         let map = build_name_to_path_map(&root);
 
-        // Diffuse resolves via the relative key and the bare-stem alias.
+        // Diffuse resolves via the relative key only.
         assert_eq!(
             map.get("50-free-textures/concrete_pavement_036"),
             Some(&diff)
         );
-        assert_eq!(map.get("concrete_pavement_036"), Some(&diff));
+        assert_eq!(map.get("concrete_pavement_036"), None);
 
         // Siblings resolve under the relative collection key.
         assert_eq!(
@@ -2958,10 +2974,9 @@ mod tests {
             Some(&height)
         );
 
-        // All three incoming name forms normalize to the relative key and
-        // therefore resolve to the diffuse and its siblings.
+        // Every incoming name form normalizes to the relative key and
+        // therefore resolves to the diffuse and its siblings.
         for incoming in [
-            "concrete_pavement_036",
             "50-free-textures/concrete_pavement_036",
             "textures/50-free-textures/concrete_pavement_036",
             // Backslash + mixed case must also normalize.
@@ -2995,18 +3010,11 @@ mod tests {
                 Some(&height),
                 "height sibling for '{incoming}' should resolve from the same collection"
             );
-            // The bundle that resolved names its collection, whichever key
-            // found it: `materials.toml` looks the entry up by it (pin P46).
-            assert_eq!(
-                paths.bundle.as_deref(),
-                Some("50-free-textures/concrete_pavement_036"),
-                "'{incoming}'"
-            );
         }
-        assert_eq!(
-            resolve_texture_bundle_paths(&map, "missing").bundle,
-            None,
-            "nothing resolved"
+        let bare = resolve_texture_bundle_paths(&map, "concrete_pavement_036");
+        assert!(
+            bare.diffuse.is_none() && bare.emissive.is_none() && bare.height.is_none(),
+            "the bare stem resolves nothing"
         );
 
         let _ = std::fs::remove_dir_all(&root);
@@ -3023,46 +3031,6 @@ mod tests {
             normalized, "level eleven games/metal-panel-002_section-001-3",
             "spaces must survive normalization to match the on-disk relative key"
         );
-    }
-
-    /// Bare-stem alias is disabled when the same stem exists in two
-    /// collections: only the collection-qualified keys resolve, and the bare
-    /// stem misses (no silent wrong-collection match).
-    #[test]
-    fn resolver_drops_ambiguous_bare_stem_alias() {
-        let root = std::env::temp_dir().join(format!(
-            "prl-build-resolver-ambig-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let coll_a = root.join("alpha");
-        let coll_b = root.join("beta");
-        std::fs::create_dir_all(&coll_a).unwrap();
-        std::fs::create_dir_all(&coll_b).unwrap();
-
-        let png = {
-            let img = image::RgbaImage::from_pixel(1, 1, image::Rgba([9, 0, 0, 255]));
-            let mut buf = std::io::Cursor::new(Vec::new());
-            img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
-            buf.into_inner()
-        };
-        let a = coll_a.join("metal_panel.png");
-        let b = coll_b.join("metal_panel.png");
-        std::fs::write(&a, &png).unwrap();
-        std::fs::write(&b, &png).unwrap();
-
-        let map = build_name_to_path_map(&root);
-
-        // Both qualified keys present and unambiguous.
-        assert_eq!(map.get("alpha/metal_panel"), Some(&a));
-        assert_eq!(map.get("beta/metal_panel"), Some(&b));
-        // Bare-stem alias dropped: the bare name misses.
-        assert_eq!(map.get("metal_panel"), None);
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Pins the bundle-hash wire format to a known byte sequence. A diffuse-only

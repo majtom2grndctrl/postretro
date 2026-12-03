@@ -1271,7 +1271,7 @@ emissive = 4.0
 ```
 
 - **Defaults:** a texture with an `_e` map and no entry glows at `1.0`. A texture with no `_e` map glows at `0`, whatever its entry says.
-- **Keys:** name the texture as TrenchBroom shows it, `collection/name`. Case does not matter, `\` reads as `/`, and a leading `textures/` is ignored. A key reaches every face whose texture resolves to it, whether the map names that texture with its collection (`signs/bar_sign`) or by its bare name (`bar_sign`). A key spelled as the map writes the texture (`bar_sign`) also works; if both forms have an entry, the `collection/name` one wins, with a warning when they differ. Two keys that name the same texture warn once, and the later one wins.
+- **Keys:** name the texture as TrenchBroom shows it, `collection/name`. Case does not matter, `\` reads as `/`, and a leading `textures/` is ignored. A key reaches every face whose map names that texture, however its case or slashes are written. A bare name such as `bar_sign` matches nothing: maps name textures with their collection, as TrenchBroom does. Two keys that name the same texture warn once, and the later one wins.
 - **Values:** `emissive` is a number. A negative value reads `0`; a value above `64` reads `64`; each warns.
 - **Mistakes never stop the compile.** Each warns, naming the file and line: a syntax error (every texture takes its default), an unknown key (ignored), a value that is not a number (that texture takes its default), and an entry for a texture with no `_e` map (ignored).
 

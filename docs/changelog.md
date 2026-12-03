@@ -62,9 +62,8 @@ TrenchBroom's games folder is
 ### Added
 
 - `postretro map merge-brushes <map>` joins brushes into fewer convex
-  brushes in the `.map` file without changing how the level looks; fewer
-  brushes compile to fewer cells and portals. See "Merging Brushes" in
-  `docs/level_design.md`.
+  brushes in the `.map` file without changing how the level looks. See
+  "Merging Brushes" in `docs/level_design.md`.
 - `map_region` (a named, optionally locked space) and `map_note` (a text note)
   mark up a map for tools. The compiler ignores both. See "Regions and notes"
   in `docs/level_design.md`.
@@ -75,6 +74,12 @@ TrenchBroom's games folder is
 
 ### Changed
 
+- Most levels with wide open spaces compile to fewer cells, so each view tests
+  fewer portals. The compiler cuts wide open space on a 1024-unit grid first,
+  cuts at a wall built from many brushes much as it does at one, and undoes
+  cuts whose two sides see each other. A `stream_split_volume` keeps every cut
+  it crosses, so draw it thin across one opening. See "Cells and Portals" in
+  `docs/level_design.md`.
 - The command-line tool is `postretro`, and the engine is `postretro-engine`.
   The SDK bundle keeps every binary in `bin/`, and a player payload's engine
   is `postretro-engine[.exe]`. See steps 6 and 7 under Upgrading.

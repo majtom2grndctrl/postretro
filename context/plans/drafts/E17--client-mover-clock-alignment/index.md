@@ -77,9 +77,9 @@ Lead control:
   - Replay: `ReplayPoseMemo::resolve_replay_tick` already steps from the newest sample at or before the tick; check it and the live `run_kinematic_mover_tick` step identically.
   - Ghost links: `ghost_links::clocks::ClockSource::Client` splits the mover lane from `script_now` and the simulated lane.
   - Rate: `FrameTiming` scales only what feeds the fixed-tick accumulator; `accumulate` derives frame time from the same elapsed value today, so the two split.
-  - Host: depth and arrival jitter measured where `command_queue` resolves; the record built per recipient with the snapshot. Moving the trim with the target, or a fixed trim with the ceiling held below it, both meet D5's invariant.
+  - Host: depth and arrival jitter measured where `command_queue` resolves; the record built per recipient with the snapshot. Moving the trim with the target, or a fixed trim with the ceiling held below it, both meet the host-target Decision's trim invariant.
 - **Precedents:** `timed_slot_harness_test_fixtures` already runs host and client on separate jittered clocks; extend it or share its clock model. The timesync estimator's injected clock is the pattern for the harness's per-side clocks. The `has_last_processed_client_tick` flag is the absent-value pattern for the new record.
-- **Shape chosen:** ack-axis clock plus client rate control, the pattern Overwatch and Rocket League describe. **Strongest rival:** slew a mover clock toward the estimate. It is rejected because the rider would still collide with a mover tick the host never simulates (`research.md` §Alternatives). **Controller rival:** host-only adaptive playout, with no client rate and no wire change. D4 carries the argument against it.
+- **Shape chosen:** ack-axis clock plus client rate control, the pattern Overwatch and Rocket League describe. **Strongest rival:** slew a mover clock toward the estimate. It is rejected because the rider would still collide with a mover tick the host never simulates (`research.md` §Alternatives). **Controller rival:** host-only adaptive playout, with no client rate and no wire change. The lead-control Decision carries the argument against it.
 - **Large files touched:** `crates/postretro/src/main.rs` and `crates/netcode/src/client.rs`; split the touched regions first if an edit grows them.
 
 ## Open questions

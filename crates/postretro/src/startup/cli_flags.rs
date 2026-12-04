@@ -1,5 +1,6 @@
 // Engine command-line flag registry: every flag's name, value shape, `=` form,
-// feature gate and help line; `--help` and the unknown-flag check come from it.
+// feature gate, secrecy and help line; `--help`, the unknown-flag check and
+// argv redaction come from it.
 // See: context/lib/development_guide.md §Build and run (Command-line flags)
 
 use std::io::Write as _;
@@ -91,6 +92,9 @@ pub(crate) struct FlagSpec {
     pub(crate) feature: Option<&'static str>,
     pub(crate) group: Group,
     pub(crate) help: &'static str,
+    /// The value is a secret: [`redact_secrets`] hides it from every argv a
+    /// run records.
+    pub(crate) secret: bool,
 }
 
 const fn flag(name: &'static str, value: Value, group: Group, help: &'static str) -> FlagSpec {
@@ -102,6 +106,14 @@ const fn flag(name: &'static str, value: Value, group: Group, help: &'static str
         feature: None,
         group,
         help,
+        secret: false,
+    }
+}
+
+const fn secret(name: &'static str, value: Value, group: Group, help: &'static str) -> FlagSpec {
+    FlagSpec {
+        secret: true,
+        ..flag(name, value, group, help)
     }
 }
 
@@ -173,7 +185,7 @@ pub(crate) static FLAGS: &[FlagSpec] = &[
         Group::Networking,
         "Join a host at an IPv4 address; PORT defaults to 27015. Needs no map: the client loads the host's level.",
     ),
-    flag(
+    secret(
         PASSWORD_FLAG,
         Value::Required("TEXT"),
         Group::Networking,
@@ -266,6 +278,43 @@ pub(crate) fn lookup(token: &str) -> Option<&'static FlagSpec> {
 /// The value of `arg` in `--flag=value` form, empty included.
 pub(crate) fn equals_value<'a>(arg: &'a str, flag: &str) -> Option<&'a str> {
     arg.strip_prefix(flag)?.strip_prefix('=')
+}
+
+/// What [`redact_secrets`] writes in place of a secret flag's value.
+pub(crate) const REDACTED: &str = "<redacted>";
+
+/// Copy argv (including `argv[0]`) with every secret flag's value replaced by
+/// [`REDACTED`], in both the `--flag <value>` and `--flag=<value>` forms; the
+/// flag stays. Values are found as [`check`] finds them, so a token another
+/// flag consumed is never mistaken for a secret flag, and a secret's value is
+/// never left in place. For every recorder that stores the command line.
+pub(crate) fn redact_secrets(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut iter = args.iter();
+    out.extend(iter.next().cloned());
+    let mut iter = iter.peekable();
+    while let Some(arg) = iter.next() {
+        if let Some(spec) = lookup(arg) {
+            out.push(arg.clone());
+            if spec.takes_next(iter.peek().map(|next| next.as_str())) {
+                let value = iter.next().expect("takes_next saw a next token");
+                out.push(if spec.secret {
+                    REDACTED.to_string()
+                } else {
+                    value.clone()
+                });
+            }
+            continue;
+        }
+        let secret_equals = FLAGS
+            .iter()
+            .find(|spec| spec.secret && spec.equals_form && equals_value(arg, spec.name).is_some());
+        out.push(match secret_equals {
+            Some(spec) => format!("{}={REDACTED}", spec.name),
+            None => arg.clone(),
+        });
+    }
+    out
 }
 
 impl FlagSpec {

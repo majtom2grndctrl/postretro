@@ -140,11 +140,17 @@ fn build_scripts_sidecar(
 }
 
 /// Rewrite the checkout's `sdk/types/postretro.d.{ts,luau}` from the current
-/// primitive registry, so an editor sees the surface the engine about to launch
+/// primitive registry, then refresh the checkout's project copy in
+/// `.postretro/types/`, which `content/dev/tsconfig.json` points at as every
+/// mod's does. An editor then sees the surface the engine about to launch
 /// registers. The engine itself never writes them: a debug engine shipped in an
 /// SDK bundle would otherwise rewrite its build machine's checkout
-/// (`context/lib/scripting.md` §7). Shares the sidecar's profile flags so a
-/// `--release` run reuses the release build of `postretro-sim`.
+/// (`context/lib/scripting.md` §7).
+///
+/// `gen-script-types` is its own cargo invocation, so cargo resolves its
+/// dependency features apart from the engine's and builds the `postretro-sim`
+/// stack a second time; the sidecar's profile flags only keep the two in the
+/// same profile.
 fn regenerate_script_types(
     cargo: &OsStr,
     workspace_root: &Path,
@@ -163,7 +169,43 @@ fn regenerate_script_types(
         .arg("--out")
         .arg(workspace_root.join("sdk").join("types"));
 
-    run_checked(&mut generate, "regenerate SDK script types")
+    run_checked(&mut generate, "regenerate SDK script types")?;
+    // Only an editor reads the copy, so a failure warns and the engine still
+    // launches, as under `postretro run`.
+    if let Err(error) = refresh_project_script_types(workspace_root) {
+        eprintln!(
+            "xtask: warning: {} not refreshed, so editor completions may be stale: {error}",
+            PROJECT_TYPES_DIR
+        );
+    }
+    Ok(())
+}
+
+/// The checkout's project copy of the declarations, as `postretro run` keeps
+/// one for every project (`crates/tool/src/script_types.rs`, whose `TYPES_DIR`
+/// and `DECLARATIONS` a test pins these to). Git ignores it through the
+/// repository's root `.gitignore`.
+const PROJECT_TYPES_DIR: &str = ".postretro/types";
+const PROJECT_DECLARATIONS: [&str; 2] = ["postretro.d.ts", "postretro.d.luau"];
+
+/// Copy `sdk/types/postretro.d.{ts,luau}` into [`PROJECT_TYPES_DIR`], leaving
+/// a file whose contents already match untouched.
+fn refresh_project_script_types(workspace_root: &Path) -> Result<(), String> {
+    let destination = workspace_root.join(PROJECT_TYPES_DIR);
+    std::fs::create_dir_all(&destination)
+        .map_err(|error| format!("create {}: {error}", destination.display()))?;
+    for name in PROJECT_DECLARATIONS {
+        let from = workspace_root.join("sdk").join("types").join(name);
+        let to = destination.join(name);
+        let contents =
+            std::fs::read(&from).map_err(|error| format!("read {}: {error}", from.display()))?;
+        if std::fs::read(&to).is_ok_and(|existing| existing == contents) {
+            continue;
+        }
+        std::fs::write(&to, contents)
+            .map_err(|error| format!("write {}: {error}", to.display()))?;
+    }
+    Ok(())
 }
 
 /// `observe <runspec.json>`: build the scripts sidecar, then run the engine

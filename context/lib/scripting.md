@@ -317,7 +317,9 @@ Type-definition files are generated from the primitive registry via `cargo run -
 - `sdk/types/postretro.d.ts` — TypeScript declarations
 - `sdk/types/postretro.d.luau` — Luau type annotations
 
-`cargo run -p xtask -- run` regenerates both before it launches the engine, so an editor sees the surface the running engine registers. No engine writes them. A debug engine ships in every SDK bundle, and a path it could write would be baked in at compile time, naming the build machine's checkout (`build_pipeline.md` §SDK bundle). A committed-types test fails when the files drift from the registry.
+`cargo run -p xtask -- run` regenerates both before it launches the engine, so an editor sees the surface the running engine registers. A committed-types test fails when the files drift from the registry. No engine writes them: a debug engine ships in every SDK bundle, and a path it could write would be baked in at compile time, naming the build machine's checkout (`build_pipeline.md` §SDK bundle).
+
+**Editors read a project copy.** Every mod root's `tsconfig.json`, the template's and `content/dev`'s alike, maps each module ID to `../../.postretro/types/postretro.d.ts`. `postretro run` refreshes `<project>/.postretro/types/` from the install's `sdk/types/` before every launch, and `postretro types` does the same without launching, for CI and headless `tsc`. Both read every source before writing, write only changed files, replace each by rename, and add a self-ignoring `.gitignore`. A failed refresh under `run` warns and launches anyway. `xtask run` copies the same files in the checkout after regenerating; there the repository's root `.gitignore` covers the folder, and a failure also only warns. `sdk-dist` fills in the bundle root's copy, so a freshly unpacked bundle resolves before its first run. One template therefore resolves in a bundle, the checkout and an external project with no hand-edited paths. The declarations describe the engine, so every project on one install gets the same files. A hand-run `gen-script-types` updates `sdk/types/` only; the checkout copy follows on the next `xtask run`.
 
 The TypeScript declaration file declares both SDK module IDs:
 `"postretro"` for non-UI authoring APIs and `"postretro/ui"` for UI factories,
@@ -328,7 +330,8 @@ helpers. A third, `"postretro/audio"`, holds audio subsystem APIs:
 `tsconfig.json` covers `start-script.ts` and every script below it, and
 resolves every module ID to the same generated declaration file. The dev mod's
 config is a byte copy of `sdk/templates/tsconfig.json`; a script-compiler test
-fails when they differ or stop resolving the declarations. A config under
+fails when they differ, a tool test pins the template's paths to the folder the
+tool writes, and `sdk-check` resolves them in a project made from a bundle. A config under
 `scripts/` alone leaves the start script in an inferred editor project with no
 SDK types. Luau exposes the same split through literal
 `require("postretro")`, `require("postretro/ui")` and
@@ -336,7 +339,7 @@ SDK types. Luau exposes the same split through literal
 ID also joins the script compiler's specifier allowlist and build-side Luau
 `require`.
 
-In debug builds, the runtime also emits these files at startup as a convenience for developers (so the working tree stays current while the engine is running). For CI and pre-commit checks, a drift-detection test in `cargo test` fails if the committed files do not match the current registry, catching stale type definitions. Scripts written against the SDK get IDE completions and type checking.
+Scripts written against the SDK get IDE completions and type checking.
 
 **Hover documentation.** Every author-facing scripting API addition or change includes short hover documentation in both SDK type surfaces. State what the API does and, where relevant, accepted value shape, units, defaults, and constraints. Descriptor builders preserve that context so hovering an individual key shows its description.
 

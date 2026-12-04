@@ -81,28 +81,35 @@ impl SeamsSection {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, out: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
         assert!(
             self.seams.len() <= MAX_SEAMS,
             "seam count exceeds index space"
         );
-        let mut out = Vec::with_capacity(self.byte_len());
-        out.extend_from_slice(&SEAMS_VERSION.to_le_bytes());
-        write_count(&mut out, self.seams.len());
+        out.write_all(&SEAMS_VERSION.to_le_bytes())?;
+        write_count(out, self.seams.len())?;
         for s in &self.seams {
-            out.extend_from_slice(&s.source_entity.to_le_bytes());
-            write_string(&mut out, &s.name);
-            write_string(&mut out, &s.target);
-            out.extend_from_slice(&[
+            out.write_all(&s.source_entity.to_le_bytes())?;
+            write_string(out, &s.name)?;
+            write_string(out, &s.target)?;
+            out.write_all(&[
                 s.activation as u8,
                 s.mode as u8,
                 u8::from(s.enabled_on_spawn),
-            ]);
-            write_brushes(&mut out, &s.brushes);
-            write_vec3(&mut out, s.landmark_origin);
-            write_f32(&mut out, s.landmark_yaw);
-            write_string(&mut out, &s.on_arrive);
+            ])?;
+            write_brushes(out, &s.brushes)?;
+            write_vec3(out, s.landmark_origin)?;
+            write_f32(out, s.landmark_yaw)?;
+            write_string(out, &s.on_arrive)?;
         }
-        out
+        Ok(())
     }
 
     /// Validate all nested counts before allocating, every float, both enums,

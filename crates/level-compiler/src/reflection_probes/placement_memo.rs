@@ -22,7 +22,8 @@ pub(super) const PLACEMENT_STAGE: &str = "reflection_probe_placement";
 /// v1: the kept probes, then each warning's target and message.
 /// v2: keyed on the geometry placement reads, not the capture's whole
 /// geometry.
-pub(super) const PLACEMENT_VERSION: u32 = 2;
+/// v3: id 52 folds as its build-wide digest, not its serialised bytes.
+pub(super) const PLACEMENT_VERSION: u32 = 3;
 
 /// Entry magic, ahead of the probes.
 const MAGIC: &[u8; 4] = b"RPP1";

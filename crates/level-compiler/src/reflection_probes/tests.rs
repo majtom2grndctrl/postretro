@@ -35,6 +35,7 @@ use super::reflection_probes_test_fixtures::{
 use super::*;
 use crate::bc6h::decode_bc6h_rgb_to_f32_rgba;
 use crate::bvh_build::build_bvh;
+use crate::digest::GeometryState;
 
 /// No BSP: no capture point is in solid or outside the hull.
 fn empty_tree() -> BspTree {
@@ -229,22 +230,25 @@ pub(super) fn with_inputs<R>(
     let extras = &room.extras;
     // No brushes: the synthetic room is faces only, and no probe excludes.
     let face_brushes = vec![None; room.geometry.geometry.faces.len()];
+    let geometry_digests = GeometryDigests::of(&room.geometry, GeometryState::Stamped)
+        .expect("the room's geometry digests");
     f(&ReflectionProbeInputs {
         bvh: &bvh,
         primitives: &primitives,
         geometry: &room.geometry,
-        environment_volumes: environment,
+        geometry_digests: Some(&geometry_digests),
+        environment_volumes: &Digested::new(environment),
         reflection_volumes: &extras.authored,
         brush_volumes: &[],
         face_brushes: &face_brushes,
         capture_override: &[],
         tree: &tree,
         exterior_leaves: &exterior,
-        lightmap: &room.lightmap,
-        sh_volume: &extras.sh,
-        depth_tiles: &extras.depth_tiles,
-        delta_sh: extras.delta.as_ref(),
-        animated_weight_maps: extras.weight_maps.as_ref(),
+        lightmap: &Digested::new(&room.lightmap),
+        sh_volume: &Digested::new(&extras.sh),
+        depth_tiles: &Digested::new(&extras.depth_tiles),
+        delta_sh: &Digested::new(&extras.delta),
+        animated_weight_maps: &Digested::new(&extras.weight_maps),
         animated_direct_sh: extras.animated_direct.as_ref(),
         alpha_lights: &extras.alpha_lights,
         chunk_light_list: &extras.chunk_list,
@@ -610,6 +614,28 @@ fn stage_key_under(
     environment: &EnvironmentVolumesSection,
     tracer_epoch: u32,
 ) -> String {
+    placed_key(room, environment, |inputs, probes, exclusions| {
+        cache_key(
+            inputs,
+            probes,
+            exclusions,
+            &ExclusionConstants::PRODUCTION,
+            tracer_epoch,
+        )
+    })
+}
+
+/// `key` over the stage inputs of `room` and `environment`, placement run
+/// as the stage runs it.
+fn placed_key(
+    room: &LitFloorRoom,
+    environment: &EnvironmentVolumesSection,
+    key: impl Fn(
+        &ReflectionProbeInputs<'_>,
+        &[PlacedProbe],
+        &[ProbeExclusion<'_>],
+    ) -> anyhow::Result<crate::cache::CacheKey>,
+) -> String {
     with_inputs(room, environment, |inputs| {
         let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
         let bounds = WorldBounds::from_positions(
@@ -642,15 +668,21 @@ fn stage_key_under(
             .iter()
             .map(|probe| ProbeExclusion::new(&tracer, brushes, &[], probe))
             .collect();
-        cache_key(
+        key(inputs, &probes, &exclusions).unwrap().as_filename()
+    })
+}
+
+/// The legacy key, which serialised the geometry and every section it read:
+/// the oracle for the digest key's hits and misses.
+fn legacy_stage_key(room: &LitFloorRoom, environment: &EnvironmentVolumesSection) -> String {
+    placed_key(room, environment, |inputs, probes, exclusions| {
+        stage_key::legacy_cache_key(
             inputs,
-            &probes,
-            &exclusions,
+            probes,
+            exclusions,
             &ExclusionConstants::PRODUCTION,
-            tracer_epoch,
+            crate::ray_traversal::TRACER_EPOCH,
         )
-        .unwrap()
-        .as_filename()
     })
 }
 
@@ -860,6 +892,92 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
         stage_key(&room, &environment)
     });
     assert_eq!(misses, 14);
+}
+
+// Digest-once keys: over edits to the geometry, each digested section, an
+// absent section and inputs the capture never reads, the digest key hits
+// exactly where the legacy key, which serialised them, hits.
+#[test]
+fn digest_key_hits_and_misses_where_the_legacy_key_does() {
+    let base_room = every_term_room();
+    let base_environment = pool();
+    let keys = |room: &LitFloorRoom, environment: &EnvironmentVolumesSection| {
+        (
+            legacy_stage_key(room, environment),
+            stage_key(room, environment),
+        )
+    };
+    let (legacy_base, digest_base) = keys(&base_room, &base_environment);
+    assert_ne!(legacy_base, digest_base, "the digest key is a new key");
+
+    type Edit = fn(&mut LitFloorRoom, &mut EnvironmentVolumesSection);
+    let edits: [(&str, bool, Edit); 14] = [
+        ("an unchanged copy", false, |_, _| {}),
+        ("a moved wall", true, |room, _| {
+            room.geometry.geometry.vertices[12].position[0] += 0.01;
+        }),
+        ("a lightmap uv only the capture reads", true, |room, _| {
+            room.geometry.geometry.vertices[0].lightmap_uv[0] ^= 1;
+        }),
+        ("a renamed texture", true, |room, _| {
+            room.geometry.texture_names.names[1] = "wall2".to_string();
+        }),
+        ("id 22", true, |room, _| {
+            room.lightmap.blocks[0] = uniform_block(8, 8, 2.0);
+        }),
+        ("id 25", true, |room, _| {
+            room.extras.weight_maps.as_mut().unwrap().texel_lights[0].weight = 0.4;
+        }),
+        ("id 25 absent", true, |room, _| {
+            room.extras.weight_maps = None
+        }),
+        ("id 27", true, |room, _| {
+            room.extras.delta = Some(uniform_delta(&room.extras.sh, 5, 1, [0.5, 0.25, 0.25]));
+        }),
+        ("id 27 absent", true, |room, _| room.extras.delta = None),
+        ("id 34", true, |room, _| {
+            let descriptors = room.extras.sh.animation_descriptors.clone();
+            room.extras.sh = room_sh(0.5);
+            room.extras.sh.animation_descriptors = descriptors;
+        }),
+        ("id 52", true, |_, environment| {
+            *environment = volumes(vec![fluid_volume(5, &[up_rect(-1.0, -1.0, 1.0, 1.0, 0.6)])]);
+        }),
+        ("id 59", true, |room, _| {
+            room.extras.depth_tiles = ProbeDepthTilesSection {
+                probe_indices: vec![0],
+                texels: vec![
+                    [0, 0];
+                    postretro_level_format::probe_depth_tiles::PROBE_DEPTH_TILE_TEXELS
+                ],
+            };
+        }),
+        (
+            "a dynamic light the capture never reads",
+            false,
+            |room, _| {
+                let mut dynamic = alpha_light(
+                    [0.0, 2.0, 0.0],
+                    [1.0; 3],
+                    4.0,
+                    AlphaShadowType::StaticLightMap,
+                );
+                dynamic.is_dynamic = true;
+                room.extras.alpha_lights.lights.push(dynamic);
+            },
+        ),
+        ("an unused texture's key", false, |room, _| {
+            room.keys.insert("unused".to_string(), [7; 32]);
+        }),
+    ];
+    for (what, misses, edit) in edits {
+        let mut room = every_term_room();
+        let mut environment = pool();
+        edit(&mut room, &mut environment);
+        let (legacy, digest) = keys(&room, &environment);
+        assert_eq!(legacy != legacy_base, misses, "legacy key, {what}");
+        assert_eq!(digest != digest_base, misses, "digest key, {what}");
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 
 use crate::bake_control::BakeControl;
+use crate::digest::{Digested, GeometryDigests, GeometryState};
 use crate::governor::Governor;
 use crate::reporter::{ProgressLedger, Reporter, UnitKind};
 use crate::{Args, lightmap_config, resolve_data_script_source};
@@ -371,6 +372,9 @@ fn run_after_parsing(
         alpha_lights_ns: &alpha_lights_ns,
         raw_slot_for_map_light: &raw_slot_for_map_light,
     })?;
+    // Final sections pair with their digests where they become final. A
+    // digest is taken when a stage key first reads it.
+    let digested_depth_tiles = Digested::new(&probe_depth_tiles.section);
 
     let (brush_sources, mut cost_causes) = stage_costs::sh_base_causes(
         &stage_cache,
@@ -476,6 +480,8 @@ fn run_after_parsing(
         #[cfg(test)]
         windows,
     })?;
+    let digested_delta_sh = Digested::new(&delta_sections.indirect);
+    let digested_sh_volume = Digested::new(&packed_sh_volume);
 
     let (
         billboard_direct_scatter_volume_section,
@@ -612,6 +618,8 @@ fn run_after_parsing(
         timings: &mut timings,
     })?;
 
+    let digested_lightmap = Digested::new(&lightmap_section);
+
     let alpha_lights_section = pack::encode_alpha_lights(&alpha_lights_ns, &runtime.cells.tree);
     let light_influence_section = pack::encode_light_influence(&alpha_lights_ns);
     let light_tags_section = pack::encode_light_tags(&alpha_lights_ns);
@@ -655,6 +663,8 @@ fn run_after_parsing(
             timings: &mut timings,
         },
     )?;
+
+    let digested_weight_maps = Digested::new(&animated_light_weight_maps_section);
 
     let mover_light_summary =
         mover_light_stage::run_animated_shadows(mover_light_stage::AnimatedShadowsInputs {
@@ -710,6 +720,12 @@ fn run_after_parsing(
             &mut geo_result.texture_names,
         )
     };
+    let digested_environment_volumes = Digested::new(&environment_volumes_section);
+    // Geometry state 2 is final here; only a keyed build digests it.
+    let stamped_geometry = stage_cache
+        .as_ref()
+        .map(|_| GeometryDigests::of(&geo_result, GeometryState::Stamped))
+        .transpose()?;
 
     let texture_stage::TextureTail {
         emissive_textures,
@@ -753,18 +769,19 @@ fn run_after_parsing(
             bvh: &bvh,
             primitives: &bvh_primitives,
             geometry: &geo_result,
-            environment_volumes: &environment_volumes_section,
+            geometry_digests: stamped_geometry.as_ref(),
+            environment_volumes: &digested_environment_volumes,
             reflection_volumes: &map_data.reflection_volumes,
             brush_volumes: &map_data.brush_volumes,
             face_brushes: &face_brushes,
             capture_override: &map_data.brush_capture_override,
             tree: &result.tree,
             exterior_leaves: &full_exterior_leaves,
-            lightmap: &lightmap_section,
-            sh_volume: &packed_sh_volume,
-            depth_tiles: &probe_depth_tiles.section,
-            delta_sh: delta_sections.indirect.as_ref(),
-            animated_weight_maps: animated_light_weight_maps_section.as_ref(),
+            lightmap: &digested_lightmap,
+            sh_volume: &digested_sh_volume,
+            depth_tiles: &digested_depth_tiles,
+            delta_sh: &digested_delta_sh,
+            animated_weight_maps: &digested_weight_maps,
             animated_direct_sh: delta_sections.animated_direct.as_ref(),
             alpha_lights: &alpha_lights_section,
             chunk_light_list: &chunk_light_list_section,

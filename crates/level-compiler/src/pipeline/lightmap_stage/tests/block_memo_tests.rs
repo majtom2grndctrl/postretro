@@ -101,8 +101,9 @@ fn close_planes(
                 layout.blocks.len(),
             )
             .with_test_holds(Some(probe.clone()), None);
+            let governor = Governor::new(usize::MAX, false);
             for (layer, plane) in planes.iter().enumerate() {
-                memo.close_layer(&mut builder, layer as u32, plane);
+                memo.close_layer(&mut builder, layer as u32, plane, &governor);
             }
         }
         None => {
@@ -252,13 +253,18 @@ fn a_codec_or_encode_parameter_change_misses_every_block() {
 
     // The prefix also folds the direction scale and every codec field.
     let rect = &synthetic.planes[0];
-    let key = |uncompressed, scale, codec| block_key_input(&block_key_prefix(uncompressed, scale, codec), rect);
+    let key = |uncompressed, scale, codec| {
+        block_key_input(&block_key_prefix(uncompressed, scale, codec), rect)
+    };
     let zstd = CodecIdentity::current(BlockCodec::Zstd);
     let reference = key(false, 2, zstd);
     for (case, other) in [
         ("scale", key(false, 4, zstd)),
         ("format", key(true, 2, zstd)),
-        ("codec", key(false, 2, CodecIdentity::current(BlockCodec::Raw))),
+        (
+            "codec",
+            key(false, 2, CodecIdentity::current(BlockCodec::Raw)),
+        ),
         (
             "zstd version",
             key(
@@ -495,13 +501,25 @@ fn a_dumping_warm_build_serves_every_block_and_dumps_as_cold() {
         let baked = bake_with_args(&quads, &lights, run_in(cache), window, &args);
         (baked, dump_dir)
     };
-    let (cold, cold_dir) = dumped("block_memo_stage_dump_cold", None, &PartitionWindow::default());
+    let (cold, cold_dir) = dumped(
+        "block_memo_stage_dump_cold",
+        None,
+        &PartitionWindow::default(),
+    );
     cache.clear_test_accesses();
     let (window, probe) = probed();
     let (warm, warm_dir) = dumped("block_memo_stage_dump_warm", Some(&cache), &window);
     warm.assert_equals(&cold, "dumped");
-    assert_eq!(cache.test_access(SECTION).read_attempts, 0, "section bypassed");
-    assert_eq!(cache.test_access(ENCODE).read_attempts, 0, "layers bypassed");
+    assert_eq!(
+        cache.test_access(SECTION).read_attempts,
+        0,
+        "section bypassed"
+    );
+    assert_eq!(
+        cache.test_access(ENCODE).read_attempts,
+        0,
+        "layers bypassed"
+    );
     let outcomes = probe.outcomes();
     assert_eq!(outcomes.len(), warm.blocks.len(), "every block closes");
     assert!(outcomes.iter().all(|(_, hit)| *hit), "{outcomes:?}");
@@ -592,7 +610,10 @@ fn a_section_hit_keeps_its_block_entries_through_the_next_sweep() {
     let (base, _, _) = recorded_build(&dir, &input, u64::MAX, &quads, "base");
     let (a0, a2, _) = assert_room_layout(&base);
     let (_, outcomes, _) = recorded_build(&dir, &input, u64::MAX, &quads, "no-op");
-    assert!(outcomes.is_empty(), "the no-op's section hit closes no block");
+    assert!(
+        outcomes.is_empty(),
+        "the no-op's section hit closes no block"
+    );
     let (_, outcomes, access) = recorded_build(
         &dir,
         &input,

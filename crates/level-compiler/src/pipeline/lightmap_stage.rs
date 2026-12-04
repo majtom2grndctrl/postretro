@@ -26,6 +26,7 @@ use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
 
 mod block_memo;
 mod cache;
+mod close_path;
 mod compose;
 mod emitter_warnings;
 mod inert_verdicts;
@@ -320,7 +321,10 @@ pub(crate) fn bake_fused_with_movers(
     // Every partition's inert verdict, read before any layer key: the
     // lightmap and shadowmask layer keys fold only live lights.
     let verdicts = stage_cache.zip(keys.as_ref()).map(|(cache, keys)| {
-        InertVerdicts::probe(cache, keys, &layer_lights, prepared.layer_count)
+        let verdicts = InertVerdicts::probe(cache, keys, &layer_lights, prepared.layer_count);
+        #[cfg(test)]
+        let verdicts = verdicts.with_write_hook(window.hooks.after_verdict_write.clone());
+        verdicts
     });
     // Whether an owner-eligible light, by source index, is live on a layer
     // under the verdicts read or settled so far.
@@ -456,7 +460,7 @@ pub(crate) fn bake_fused_with_movers(
             &mut stage_reach,
             &mut shadowmask,
             &layer_tiles,
-        );
+        )?;
         texel_step_elapsed = composed.texel_step_elapsed;
         block_inputs = composed.block_inputs;
         (composed.section, composed.texel_steps)

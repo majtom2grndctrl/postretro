@@ -3,8 +3,9 @@
 
 use glam::Vec3;
 
-use super::encode::encode_atlas_layer;
+use super::encode::{encode_direction_plane, encode_irradiance_plane};
 use super::{CellBlock, CompositedAtlas};
+use crate::governor::Governor;
 
 /// Cut `block`'s rect out of a folded, undilated bake-layer plane, or a
 /// zeroed rect for a layer no light lit (`None`). Dilating and encoding the
@@ -64,13 +65,34 @@ pub(crate) fn block_rect(plane: Option<&CompositedAtlas>, block: &CellBlock) -> 
 /// Dilate a block rect in place and encode it: its raw irradiance plane
 /// (BC6H, or RGBA16F when `uncompressed_irradiance`) and its Rg8 direction
 /// plane at `direction_texel_scale`, each already the block's own extent.
+///
+/// Called holding no permit: dilation and the direction encode are one CPU
+/// phase under a `governor` permit, and BC6H block rows encode in parallel
+/// bands on the current rayon pool, each under a permit, so `-j` bounds
+/// them. The bytes equal a serial close's at any worker count.
 pub(crate) fn dilate_and_encode_block(
     rect: &mut CompositedAtlas,
     uncompressed_irradiance: bool,
     direction_texel_scale: u32,
+    governor: &Governor,
 ) -> (Vec<u8>, Vec<u8>) {
-    rect.dilate();
-    encode_atlas_layer(rect, uncompressed_irradiance, direction_texel_scale)
+    let direction = {
+        let _permit = governor.enter();
+        rect.dilate();
+        encode_direction_plane(rect, direction_texel_scale)
+    };
+    let irradiance = if uncompressed_irradiance {
+        let _permit = governor.enter();
+        encode_irradiance_plane(rect, true)
+    } else {
+        crate::bc6h::encode_bc6h_rgb_from_f32_rgba_parallel(
+            &rect.irradiance,
+            rect.atlas_width,
+            rect.atlas_height,
+            || governor.enter(),
+        )
+    };
+    (irradiance, direction)
 }
 
 /// Bytes per texel of a block rect ([`block_rect`]): irradiance RGBA f32,

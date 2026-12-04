@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::layer_memo_tests::{Baked, Run, bake, hard};
+use super::layer_memo_tests::{Baked, Run, bake, bake_windowed, hard};
 use super::warm_diff_tests::{Quad, floor};
 use super::*;
 use crate::cache::CacheTestAccess;
@@ -760,4 +760,71 @@ fn a_layer_hit_keeps_every_partition_and_verdict_through_the_next_sweep() {
         (partitions.read_attempts, 0),
         "every partition on room 0, X's included, survived the sweep"
     );
+}
+
+// X2 (P16): a cold build stopped as soon as its partitions' verdicts are
+// filed, before any layer folds, leaves partition and verdict entries and no
+// layer or section entry. The re-run reads those verdicts, files only the
+// rest, and equals cold; an inert light's re-tint after it still hits every
+// layer.
+#[test]
+fn a_build_stopped_after_a_verdict_entry_reruns_equal_to_cold() {
+    let quads = rooms(5.0);
+    let lights = room_lights();
+    let (full_dir, full) = based("verdict_count", &quads, &lights);
+    let all_verdicts = verdicts(&full).writes;
+    assert!(all_verdicts > 1, "the fixture files several verdicts");
+    remove(&full_dir, full);
+
+    let dir = fresh_dir("verdict_stopped");
+    let cache = StageCache::new(&dir).expect("create inert-light cache");
+    let filed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut stopping = PartitionWindow::default();
+    stopping.hooks.after_verdict_write = Some(Arc::new({
+        let filed = Arc::clone(&filed);
+        move |_light, _layer| {
+            filed.fetch_add(1, Ordering::SeqCst);
+            // Every light is lit, so the first item to fold files a verdict
+            // and never reaches the fold.
+            panic!("the build stops after a verdict entry is filed");
+        }
+    }));
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        bake_windowed(&quads, &lights, run_in(Some(&cache)), &stopping)
+    }));
+    assert!(stopped.is_err(), "the hook stops the build");
+    let stopped_verdicts = verdicts(&cache).writes;
+    assert_eq!(filed.load(Ordering::SeqCst), stopped_verdicts);
+    assert!(stopped_verdicts >= 1, "a verdict entry is filed");
+    assert!(
+        cache.test_access(PARTITION).writes >= stopped_verdicts,
+        "each verdict files after its partition"
+    );
+    assert_eq!(cache.test_access(ENCODE).writes, 0, "no layer entry");
+    assert_eq!(cache.test_access(SECTION).writes, 0, "no section entry");
+
+    let rerun = warm_equals_cold(&cache, &quads, &lights, run_in, "re-run after a stop");
+    let read = verdicts(&cache);
+    assert_eq!(
+        read.read_hits, stopped_verdicts,
+        "the re-run reads the stopped build's verdicts: {read:?}"
+    );
+    assert_eq!(
+        read.writes + stopped_verdicts,
+        all_verdicts,
+        "the re-run files only the verdicts the stop left unfiled"
+    );
+    assert_eq!(rerun.layer_count, 3);
+
+    let mut edit = lights.clone();
+    edit[X] = tinted(lights[X].clone());
+    let warm = warm_equals_cold(
+        &cache,
+        &quads,
+        &edit,
+        run_in,
+        "X re-tinted after the re-run",
+    );
+    assert_missed(&warm, "X re-tinted after the re-run", &[], &[]);
+    remove(&dir, cache);
 }

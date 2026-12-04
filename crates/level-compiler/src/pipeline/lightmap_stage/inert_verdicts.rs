@@ -71,6 +71,9 @@ pub(super) struct InertVerdicts {
     dark: Vec<bool>,
     /// Verdicts this build filed.
     filed: AtomicU64,
+    /// A test hold after each verdict is filed: (light position, layer).
+    #[cfg(test)]
+    after_write: Option<super::partition_window::PartitionIoHook>,
 }
 
 impl InertVerdicts {
@@ -86,7 +89,18 @@ impl InertVerdicts {
                 .map(|entry| light_is_dark(entry.light))
                 .collect(),
             filed: AtomicU64::new(0),
+            #[cfg(test)]
+            after_write: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_write_hook(
+        mut self,
+        hook: Option<super::partition_window::PartitionIoHook>,
+    ) -> Self {
+        self.after_write = hook;
+        self
     }
 
     /// Read the verdict of every partition the stage keys, except a dark
@@ -172,6 +186,10 @@ impl InertVerdicts {
         }
         cache.put(&verdict_cache_key(input), &[u8::from(state == INERT)]);
         self.filed.fetch_add(1, Ordering::Relaxed);
+        #[cfg(test)]
+        if let Some(hook) = &self.after_write {
+            hook(light, layer);
+        }
     }
 
     /// Verdicts this build filed.

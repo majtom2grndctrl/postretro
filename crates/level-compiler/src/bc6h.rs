@@ -92,9 +92,10 @@ pub fn encode_bc6h_rgb_from_f32_rgba(rgba: &[f32], width: u32, height: u32) -> V
         "BC6H input f32 length does not match width·height·4"
     );
 
-    let mut out = Vec::with_capacity(((width / 4) * (height / 4) * 16) as usize);
-    for by in 0..height / 4 {
-        encode_block_row(rgba, width, by, &mut out);
+    let row_bytes = block_row_bytes(width);
+    let mut out = vec![0u8; row_bytes * (height / 4) as usize];
+    for (by, row) in out.chunks_exact_mut(row_bytes).enumerate() {
+        encode_block_row(rgba, width, by as u32, row);
     }
     out
 }
@@ -105,10 +106,10 @@ const PARALLEL_BLOCK_ROWS: u32 = 16;
 
 /// [`encode_bc6h_rgb_from_f32_rgba`] with its block rows encoded in parallel,
 /// each band of rows under the permit `enter` returns (the compiler's
-/// governor). Every 4×4 block encodes alone and the rows join in order, so
-/// the bytes equal the serial encode's at any worker count. A caller that
-/// holds a permit must use the serial encode: a permitted item never waits on
-/// another.
+/// governor). Every 4×4 block encodes alone into its own slot of the one
+/// output buffer, so the bytes equal the serial encode's at any worker count
+/// and no band holds a copy of its rows. A caller that holds a permit must
+/// use the serial encode: a permitted item never waits on another.
 pub fn encode_bc6h_rgb_from_f32_rgba_parallel<P>(
     rgba: &[f32],
     width: u32,
@@ -121,27 +122,40 @@ pub fn encode_bc6h_rgb_from_f32_rgba_parallel<P>(
         (width * height * 4) as usize,
         "BC6H input f32 length does not match width·height·4"
     );
-    let blocks_y = height / 4;
-    let starts: Vec<u32> = (0..blocks_y)
-        .step_by(PARALLEL_BLOCK_ROWS as usize)
-        .collect();
-    let bands: Vec<Vec<u8>> = starts
-        .par_iter()
-        .map(|&first| {
+    let row_bytes = block_row_bytes(width);
+    let mut out = vec![0u8; row_bytes * (height / 4) as usize];
+    if row_bytes == 0 {
+        return out;
+    }
+    out.par_chunks_mut(row_bytes * PARALLEL_BLOCK_ROWS as usize)
+        .enumerate()
+        .for_each(|(band, rows)| {
             let _permit = enter();
-            let mut band = Vec::new();
-            for by in first..(first + PARALLEL_BLOCK_ROWS).min(blocks_y) {
-                encode_block_row(rgba, width, by, &mut band);
+            let first = band as u32 * PARALLEL_BLOCK_ROWS;
+            for (offset, row) in rows.chunks_exact_mut(row_bytes).enumerate() {
+                encode_block_row(rgba, width, first + offset as u32, row);
             }
-            band
-        })
-        .collect();
-    bands.concat()
+        });
+    out
 }
 
-/// Append block row `by` of `rgba` (`width` texels wide) to `out`.
-fn encode_block_row(rgba: &[f32], width: u32, by: u32, out: &mut Vec<u8>) {
-    for bx in 0..width / 4 {
+/// Encoded bytes of one row of 4×4 blocks of a `width`-texel-wide plane.
+fn block_row_bytes(width: u32) -> usize {
+    (width / 4) as usize * 16
+}
+
+/// The number of parallel bands [`encode_bc6h_rgb_from_f32_rgba_parallel`]
+/// splits a `height`-texel-tall plane into: one permit each.
+pub fn parallel_band_count(height: u32) -> usize {
+    (height / 4).div_ceil(PARALLEL_BLOCK_ROWS) as usize
+}
+
+/// Encode block row `by` of `rgba` (`width` texels wide) into `out`, its
+/// [`block_row_bytes`] slot.
+fn encode_block_row(rgba: &[f32], width: u32, by: u32, out: &mut [u8]) {
+    debug_assert_eq!(out.len(), block_row_bytes(width));
+    let (blocks, _) = out.as_chunks_mut::<16>();
+    for (bx, block) in (0..width / 4).zip(blocks) {
         let mut texels = [[0u16; 3]; 16];
         for ty in 0..4 {
             for tx in 0..4 {
@@ -159,7 +173,7 @@ fn encode_block_row(rgba: &[f32], width: u32, by: u32, out: &mut Vec<u8>) {
                 texels[i][2] = f32_to_f16_bits(rgba[base + 2].max(0.0));
             }
         }
-        out.extend_from_slice(&encode_bc6h_block(&texels));
+        *block = encode_bc6h_block(&texels);
     }
 }
 

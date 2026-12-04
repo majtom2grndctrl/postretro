@@ -152,12 +152,13 @@ pub(crate) type PartitionIoHook = std::sync::Arc<dyn Fn(usize, u32) + Send + Syn
 #[cfg(test)]
 pub(crate) type ConsumeHook = std::sync::Arc<dyn Fn(usize) + Send + Sync>;
 
-/// A test hold at either end of one lightmap layer close: (layer).
+/// A test hold at either end of one lightmap layer close, or at its
+/// hand-off: (layer).
 #[cfg(test)]
 pub(crate) type CloseHook = std::sync::Arc<dyn Fn(u32) + Send + Sync>;
 
 /// Test holds at a partition's chart bake and cache I/O, in the consumer,
-/// and around each layer close. The chart and I/O hooks receive the light's
+/// around each layer close and its hand-off, and after a verdict is filed. The chart and I/O hooks receive the light's
 /// position in the stage's layer-light list and the target layer.
 #[cfg(test)]
 #[derive(Clone, Default)]
@@ -166,10 +167,18 @@ pub(crate) struct PartitionHooks {
     pub(crate) before_get: Option<PartitionIoHook>,
     pub(crate) before_put: Option<PartitionIoHook>,
     pub(crate) in_consume: Option<ConsumeHook>,
-    /// Before the close reads its accumulator.
+    /// On the close's thread, before the close reads its plane.
     pub(crate) before_close: Option<CloseHook>,
-    /// After the close filed its memo and steps.
+    /// On the close's thread, after the close filed its memo and steps.
     pub(crate) after_close: Option<CloseHook>,
+    /// On the consumer, holding no permit, when it hands a layer to the
+    /// close while the previous close is still in flight, before it waits.
+    pub(crate) before_close_wait: Option<CloseHook>,
+    /// On the consumer, holding no permit, right after a layer's close
+    /// starts, before the next fold.
+    pub(crate) after_hand_off: Option<CloseHook>,
+    /// After a partition's inert verdict was filed: (light position, layer).
+    pub(crate) after_verdict_write: Option<PartitionIoHook>,
     /// After a block's close filed its block-memo entry.
     pub(crate) after_block_write: Option<super::block_memo::BlockHook>,
 }

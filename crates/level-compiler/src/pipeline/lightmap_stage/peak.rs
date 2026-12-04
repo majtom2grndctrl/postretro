@@ -12,8 +12,14 @@ use super::metadata::{MetadataCounts, predicted_metadata};
 /// (`lightmap_layer::IncrementalLayerAccumulator`): its `CompositedAtlas`
 /// plane (RGBA f32 irradiance, `Vec3` direction, `bool` coverage and
 /// transposed = 30, the whole cold plane) plus `weighted_dir` (`Vec3`). One
-/// layer is live at a time.
-const LAYER_PLANE_BYTES_PER_TEXEL: u64 = (4 * 4 + 12 + 1 + 1) + 12;
+/// layer folds at a time.
+const LAYER_PLANE_BYTES_PER_TEXEL: u64 = CLOSING_PLANE_BYTES_PER_TEXEL + 12;
+/// Bytes per bake-layer texel of a finished layer's plane in its close: the
+/// accumulator's `CompositedAtlas` alone (RGBA f32 irradiance, `Vec3`
+/// direction, `bool` coverage and transposed), its weighting plane and chart
+/// index freed when the fold ends. One close is in flight beside the next
+/// layer's fold.
+const CLOSING_PLANE_BYTES_PER_TEXEL: u64 = 4 * 4 + 12 + 1 + 1;
 /// Shadowmask raw fill (`shadowmask_bake::allocate_shadowmask_raw_fill`):
 /// four mask channels of one bake layer, plus blocks held by open cuts.
 const SHADOWMASK_FILL_BYTES_PER_TEXEL: u64 = 4;
@@ -35,6 +41,8 @@ pub(in crate::pipeline) struct PredictedLightmapPeak {
     pub(in crate::pipeline) shadowmask_encode_scratch: u64,
     pub(in crate::pipeline) layer_chart_index: u64,
     pub(in crate::pipeline) layer_plane: u64,
+    /// The finished plane of the one layer closing beside the next fold.
+    pub(in crate::pipeline) closing_plane: u64,
     /// The layer close beyond its plane and the stored blocks `sections`
     /// counts: the largest block's close scratch and the memo stream.
     pub(in crate::pipeline) layer_close: u64,
@@ -54,6 +62,7 @@ impl PredictedLightmapPeak {
             self.shadowmask_encode_scratch,
             self.layer_chart_index,
             self.layer_plane,
+            self.closing_plane,
             self.layer_close,
             self.partitions,
             self.sections,
@@ -81,6 +90,7 @@ pub(in crate::pipeline) fn predicted_peak(
             shadowmask_encode_scratch: 0,
             layer_chart_index: 0,
             layer_plane: 0,
+            closing_plane: 0,
             layer_close: 0,
             partitions: 0,
             sections: 0,
@@ -117,6 +127,7 @@ pub(in crate::pipeline) fn predicted_peak(
         ),
         layer_chart_index: LAYER_CHART_INDEX_BYTES_PER_TEXEL * layer_texels,
         layer_plane: LAYER_PLANE_BYTES_PER_TEXEL * layer_texels,
+        closing_plane: CLOSING_PLANE_BYTES_PER_TEXEL * layer_texels,
         layer_close: close_transient_bytes(prepared, uncompressed_irradiance),
         partitions: PARTITION_BYTES_PER_TEXEL * layer_texels * partition_window as u64,
         sections: encoded,
@@ -125,8 +136,9 @@ pub(in crate::pipeline) fn predicted_peak(
 
 /// What one layer close holds at once beyond its folded plane and the
 /// stored blocks of layers closed before it: the largest block's scratch
-/// (`lightmap_bake::block_close_scratch_bytes`; blocks close one at a time)
-/// and the layer memo's stream buffers. Its stored blocks are `sections`'s.
+/// (`lightmap_bake::block_close_scratch_bytes`; blocks close one at a time,
+/// and parallel BC6H bands write into the block's one output) and the layer
+/// memo's stream buffers. Its stored blocks are `sections`'s.
 fn close_transient_bytes(prepared: &PreparedAtlas, uncompressed_irradiance: bool) -> u64 {
     let scale = prepared.layout.direction_texel_scale;
     let scratch = prepared
@@ -181,12 +193,13 @@ pub(in crate::pipeline) fn log_predicted_peak(
         LIGHTMAP_PARTITION_WINDOW,
     );
     log::info!(
-        "[Compiler] lightmap stage predicted peak {:.0} MiB: shadowmask fill {:.0} + encode scratch {:.0} + chart index {:.0} + layer plane {:.0} + layer close {:.0} + {} partitions {:.0} + sections {:.0} + metadata {:.0} + cache metadata {:.0} + ownership metadata {:.0} ({} blocks on {} bake layers of {}²)",
+        "[Compiler] lightmap stage predicted peak {:.0} MiB: shadowmask fill {:.0} + encode scratch {:.0} + chart index {:.0} + layer plane {:.0} + closing plane {:.0} + layer close {:.0} + {} partitions {:.0} + sections {:.0} + metadata {:.0} + cache metadata {:.0} + ownership metadata {:.0} ({} blocks on {} bake layers of {}²)",
         peak.total() as f64 / MIB,
         peak.shadowmask_fill as f64 / MIB,
         peak.shadowmask_encode_scratch as f64 / MIB,
         peak.layer_chart_index as f64 / MIB,
         peak.layer_plane as f64 / MIB,
+        peak.closing_plane as f64 / MIB,
         peak.layer_close as f64 / MIB,
         LIGHTMAP_PARTITION_WINDOW,
         peak.partitions as f64 / MIB,

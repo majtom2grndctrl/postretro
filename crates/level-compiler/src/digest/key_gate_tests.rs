@@ -131,6 +131,7 @@ const KNOWN_KEY_BUILDERS: &[(&str, &str)] = &[
     ("reflection_probes/stage_key.rs", "placement_prefix"),
     ("cell_visibility_bake.rs", "cell_visibility_cache_key"),
     ("pack/cluster_sh_payloads/gathered.rs", "digest"),
+    ("pipeline/lightmap_stage/block_memo.rs", "block_key_input"),
 ];
 
 /// One scanned file: its path below `src/`, components joined by `/`.

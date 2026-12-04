@@ -1,11 +1,12 @@
-// The per-layer lightmap encode memo: one bake layer's encoded blocks and texel-step
-// scans, keyed on that layer's placements, size, live lights' partitions and photometric
-// fields, and the encode parameters.
+// The per-layer lightmap encode memo: one bake layer's encoded blocks, their block-memo
+// keys and texel-step scans, keyed on that layer's placements, size, live lights'
+// partitions and photometric fields, and the encode parameters.
 // See: context/lib/build_pipeline.md §Build Cache (Lightmap — encoded layers)
 
 use glam::Vec3;
 use postretro_level_format::coded_plane::CodecIdentity;
 
+use super::block_memo::{BlockKeyInput, BlockMemo};
 use super::inert_verdicts::InertVerdicts;
 use super::light_entries::StageKeys;
 use super::texel_steps::LayerSteps;
@@ -26,7 +27,9 @@ pub(crate) const LAYER_ENCODE_STAGE: &str = "lightmap_layer_encode";
 ///
 /// v1: blocks' stored planes and the layer's chart-step scans.
 /// v2: the key folds live lights only, each with its exact reach.
-pub(crate) const LAYER_ENCODE_VERSION: u32 = 2;
+/// v3: the entry lists each block's block-memo key input, so a hit keeps
+/// the block entries.
+pub(crate) const LAYER_ENCODE_VERSION: u32 = 3;
 
 /// One bake layer's memo key and the orders its entry names things in.
 pub(super) struct LayerEncodeKey {
@@ -53,11 +56,13 @@ pub(super) struct LayerEncodeKey {
     lights: Vec<usize>,
 }
 
-/// What a hit holds: the layer's blocks' stored planes, by block id, and
-/// its steps by current light position and face index.
+/// What a hit holds: the layer's blocks' stored planes, by block id, its
+/// steps by current light position and face index, and the block-memo key
+/// inputs its blocks were encoded under, in the entry's block order.
 struct LayerEncodeHit {
-    pub(super) blocks: Vec<(usize, Vec<u8>, Vec<u8>)>,
-    pub(super) steps: LayerSteps,
+    blocks: Vec<(usize, Vec<u8>, Vec<u8>)>,
+    steps: LayerSteps,
+    block_inputs: Vec<BlockKeyInput>,
 }
 
 /// Every bake layer's memo key, and what re-keys a layer with the verdicts
@@ -232,13 +237,14 @@ impl LayerMemo<'_> {
     }
 
     /// Probe every layer's memo. Each hit places its blocks in `builder` and
-    /// its steps in `layer_steps`, and stands in for its partitions; the
-    /// returned flags name the layers served.
+    /// its steps in `layer_steps`, and stands in for its partitions and its
+    /// blocks' entries; the returned flags name the layers served.
     pub(super) fn serve_layers(
         &self,
         cache: &StageCache,
         builder: &mut BlockSectionBuilder<'_>,
         layer_steps: &mut [LayerSteps],
+        block_memo: &mut BlockMemo<'_>,
     ) -> Vec<bool> {
         let mut served = vec![false; self.layers.len()];
         for (layer, memo) in self.layers.iter().enumerate() {
@@ -256,6 +262,7 @@ impl LayerMemo<'_> {
             }
             layer_steps[layer] = hit.steps;
             memo.mark_partitions_used(cache, self.keys, layer as u32);
+            block_memo.serve_listed(&memo.blocks, &hit.block_inputs);
             served[layer] = true;
         }
         log::info!(
@@ -266,19 +273,24 @@ impl LayerMemo<'_> {
         served
     }
 
-    /// File the layer `builder` just closed, with its steps, under the key
-    /// re-built from the verdicts this build settled: every partition of
-    /// the layer has loaded or baked by its close.
+    /// File the layer `builder` just closed, with its steps and its blocks'
+    /// key inputs, under the key re-built from the verdicts this build
+    /// settled: every partition of the layer has loaded or baked by its
+    /// close.
     pub(super) fn write(
         &self,
         layer: u32,
         cache: &StageCache,
         builder: &BlockSectionBuilder<'_>,
         steps: &LayerSteps,
+        block_memo: &BlockMemo<'_>,
     ) {
         let memo = &self.layers[layer as usize];
+        let Some(block_inputs) = block_memo.inputs_of(&memo.blocks) else {
+            return;
+        };
         let (key, lights) = self.fold_live(&memo.base, layer, &memo.partitioned);
-        memo.write(&key, &lights, cache, builder, steps);
+        memo.write(&key, &lights, cache, builder, steps, &block_inputs);
     }
 }
 
@@ -344,17 +356,22 @@ impl LayerEncodeKey {
             let direction = reader.plane()?;
             blocks.push((id, irradiance, direction));
         }
-        reader
-            .bytes
-            .is_empty()
-            .then_some(LayerEncodeHit { blocks, steps })
+        let mut block_inputs = Vec::with_capacity(self.blocks.len());
+        for _ in &self.blocks {
+            block_inputs.push(reader.take(32)?.try_into().ok()?);
+        }
+        reader.bytes.is_empty().then_some(LayerEncodeHit {
+            blocks,
+            steps,
+            block_inputs,
+        })
     }
 
-    /// Write the layer `builder` just encoded, with its steps, under `key`;
-    /// a step names its light by position in `lights`, the key's live
-    /// lights. The entry streams to the cache from the builder's stored
-    /// planes, so the close holds no second copy of the layer's encoded
-    /// bytes.
+    /// Write the layer `builder` just encoded, with its steps and its
+    /// blocks' key inputs (in block order), under `key`; a step names its
+    /// light by position in `lights`, the key's live lights. The entry
+    /// streams to the cache from the builder's stored planes, so the close
+    /// holds no second copy of the layer's encoded bytes.
     fn write(
         &self,
         key: &CacheKey,
@@ -362,6 +379,7 @@ impl LayerEncodeKey {
         cache: &StageCache,
         builder: &BlockSectionBuilder<'_>,
         steps: &LayerSteps,
+        block_inputs: &[BlockKeyInput],
     ) {
         let light_slot = |light: usize| lights.binary_search(&light).ok();
         let chart_slot = |face: usize| self.charts.iter().position(|&chart| chart == face);
@@ -386,7 +404,8 @@ impl LayerEncodeKey {
         let payload_len = 4
             + steps.len() as u64 * 9 * 4
             + 4
-            + planes().map(|plane| 8 + plane.len() as u64).sum::<u64>();
+            + planes().map(|plane| 8 + plane.len() as u64).sum::<u64>()
+            + 32 * block_inputs.len() as u64;
         cache.put_streamed(key, payload_len, |out| {
             out.write_all(&(steps.len() as u32).to_le_bytes())?;
             for (light, step) in steps {
@@ -410,6 +429,9 @@ impl LayerEncodeKey {
             for plane in planes() {
                 out.write_all(&(plane.len() as u64).to_le_bytes())?;
                 out.write_all(plane)?;
+            }
+            for input in block_inputs {
+                out.write_all(input)?;
             }
             Ok(())
         });

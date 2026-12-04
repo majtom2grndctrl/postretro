@@ -6,6 +6,7 @@ use std::time::Duration;
 use bvh::bvh::Bvh;
 use postretro_level_format::lightmap::LightmapSection;
 
+use super::block_memo::{BlockKeyInput, BlockMemo};
 use super::inert_verdicts::InertVerdicts;
 use super::layer_close::{self, close_layer};
 use super::layer_items::LayerItems;
@@ -32,9 +33,19 @@ use crate::shadowmask_bake;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::texel_step_detector::{CutSites, TexelStepReport};
 
+/// What a compose returns: the section, its texel-step report, the
+/// detector's summed worker time, and the key inputs of the block-memo
+/// entries its blocks were encoded under (empty without a cache).
+pub(super) struct Composed {
+    pub(super) section: LightmapSection,
+    pub(super) texel_steps: TexelStepReport,
+    pub(super) texel_step_elapsed: Duration,
+    pub(super) block_inputs: Vec<BlockKeyInput>,
+}
+
 /// Compose the lightmap section on a section memo miss, feeding the
-/// shadowmask fill each partition as it folds. Returns the section, its
-/// texel-step report and the detector's summed worker time.
+/// shadowmask fill each partition as it folds. With a cache, each block of
+/// a folded layer closes through the block memo.
 ///
 /// Every bake layer is folded, then dilated and encoded block by block,
 /// before the next layer's first partition is folded (that layer's
@@ -67,7 +78,7 @@ pub(super) fn compose_section(
     stage_reach: &mut Option<StageReach<'_>>,
     shadowmask: &mut shadowmask_bake::FusedShadowmaskPlan<'_>,
     layer_tiles: &[usize],
-) -> (LightmapSection, TexelStepReport, Duration) {
+) -> Composed {
     let mut texel_step_elapsed = Duration::ZERO;
     let mut builder = lightmap_bake::BlockSectionBuilder::new(
         &prepared.layout,
@@ -84,14 +95,32 @@ pub(super) fn compose_section(
     }
     let sites = CutSites::new(&prepared.cut_parents, &prepared.charts);
     let mut layer_steps: Vec<LayerSteps> = vec![Vec::new(); prepared.layer_count as usize];
+    // Every folded layer's blocks close through the block memo, which a
+    // chart dump does not bypass: a hit still captures its charts.
+    let mut block_memo = stage_cache
+        .filter(|_| !layer_lights.is_empty())
+        .map(|cache| {
+            let memo = BlockMemo::new(
+                cache,
+                config,
+                prepared.layout.direction_texel_scale,
+                prepared.layout.blocks.len(),
+            );
+            #[cfg(test)]
+            let memo = memo.with_test_holds(
+                window.block_probe.clone(),
+                window.hooks.after_block_write.clone(),
+            );
+            memo
+        });
     if layer_lights.is_empty() {
         layer_close::close_empty_layers(prepared, lightmap_control, &mut builder);
     } else {
         // A layer whose encode memo hits takes its blocks and its steps
         // from the memo and folds nothing.
-        let served = match (stage_cache, layer_memo) {
-            (Some(cache), Some(memo)) if read_layer_memos => {
-                memo.serve_layers(cache, &mut builder, &mut layer_steps)
+        let served = match (stage_cache, layer_memo, block_memo.as_mut()) {
+            (Some(cache), Some(memo), Some(blocks)) if read_layer_memos => {
+                memo.serve_layers(cache, &mut builder, &mut layer_steps, blocks)
             }
             _ => vec![false; prepared.layer_count as usize],
         };
@@ -185,6 +214,7 @@ pub(super) fn compose_section(
                         &detector,
                         stage_cache,
                         layer_memo,
+                        block_memo.as_mut(),
                         &mut layer_steps,
                         window,
                     );
@@ -238,6 +268,7 @@ pub(super) fn compose_section(
                 &detector,
                 stage_cache,
                 layer_memo,
+                block_memo.as_mut(),
                 &mut layer_steps,
                 window,
             );
@@ -245,9 +276,14 @@ pub(super) fn compose_section(
         drop(source);
         texel_step_elapsed = detector.elapsed();
     }
-    (
-        builder.finish(),
-        merge_layer_steps(layer_steps, &sites),
+    let block_inputs = block_memo.map_or_else(Vec::new, |blocks| {
+        blocks.log();
+        blocks.known_inputs()
+    });
+    Composed {
+        section: builder.finish(),
+        texel_steps: merge_layer_steps(layer_steps, &sites),
         texel_step_elapsed,
-    )
+        block_inputs,
+    }
 }

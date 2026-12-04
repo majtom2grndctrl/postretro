@@ -153,7 +153,10 @@ pub const LAYER_FORMAT_VERSION: u32 = 15;
 ///
 /// v7: id 22 v4, each plane stored coded; the entry holds the stored form and
 /// the key folds the codec identity.
-pub const LIGHTMAP_SECTION_VERSION: u32 = 7;
+///
+/// v8: the entry lists the block-memo key inputs of its blocks after the
+/// report, so a hit keeps the block entries.
+pub const LIGHTMAP_SECTION_VERSION: u32 = 8;
 
 /// The shared atlas a single-light layer bakes against. Produced once by
 /// `lightmap_bake::prepare_atlas` with the full static-light set, then threaded

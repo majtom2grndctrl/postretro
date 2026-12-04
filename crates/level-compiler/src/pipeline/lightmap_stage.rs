@@ -24,6 +24,7 @@ use crate::shadowmask_bake;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
 
+mod block_memo;
 mod cache;
 mod compose;
 mod emitter_warnings;
@@ -421,13 +422,17 @@ pub(crate) fn bake_fused_with_movers(
     }
 
     let mut texel_step_elapsed = Duration::ZERO;
+    let mut block_inputs = Vec::new();
     let (section, texel_steps) = if let Some(cached) = cached_section {
         if let (Some(cache), Some(memo)) = (stage_cache, &layer_memo) {
             memo.mark_used(cache);
         }
-        cached
+        if let Some(cache) = stage_cache {
+            block_memo::mark_listed(cache, &cached.block_inputs);
+        }
+        (cached.section, cached.report)
     } else {
-        let (section, texel_steps, elapsed) = compose::compose_section(
+        let composed = compose::compose_section(
             args,
             stage_cache,
             lightmap_control,
@@ -452,8 +457,9 @@ pub(crate) fn bake_fused_with_movers(
             &mut shadowmask,
             &layer_tiles,
         );
-        texel_step_elapsed = elapsed;
-        (section, texel_steps)
+        texel_step_elapsed = composed.texel_step_elapsed;
+        block_inputs = composed.block_inputs;
+        (composed.section, composed.texel_steps)
     };
     // Cold, warm or replayed, the same report logs once, here, on the
     // caller's thread.
@@ -526,7 +532,7 @@ pub(crate) fn bake_fused_with_movers(
         #[cfg(test)]
         RAW_FILL_AT_LIGHTMAP_CACHE_WRITE
             .with(|sample| sample.set(Some(shadowmask.raw_fill_live_bytes())));
-        cache::cache_lightmap_section(cache, key, &section, &texel_steps);
+        cache::cache_lightmap_section(cache, key, &section, &texel_steps, &block_inputs);
     }
     // A shadowmask layer files under the verdicts this build settled.
     let shadowmask_bake::FusedShadowmaskOutput {

@@ -30,14 +30,14 @@ pub(super) struct Run<'a> {
 
 /// One fused bake's outputs and the atlas it baked.
 pub(super) struct Baked {
-    lightmap: postretro_level_format::lightmap::LightmapSection,
+    pub(super) lightmap: postretro_level_format::lightmap::LightmapSection,
     pub(super) shadowmask: Vec<u8>,
     mask_section: Option<ShadowmaskAtlasSection>,
     report: TexelStepReport,
     /// Every texel-step warning logged, in order.
     pub(super) warnings: Vec<String>,
     pub(super) placements: Vec<ChartPlacement>,
-    blocks: Vec<CellBlock>,
+    pub(super) blocks: Vec<CellBlock>,
     pub(super) cut_parents: Vec<CutParent>,
     pub(super) layer_count: u32,
     atlas_size: (u32, u32),
@@ -112,6 +112,17 @@ pub(super) fn bake_windowed(
     run: Run<'_>,
     window: &PartitionWindow,
 ) -> Baked {
+    bake_with_args(quads, lights, run, window, &test_args())
+}
+
+/// [`bake_windowed`] under `args`.
+pub(super) fn bake_with_args(
+    quads: &[Quad],
+    lights: &[MapLight],
+    run: Run<'_>,
+    window: &PartitionWindow,
+    args: &Args,
+) -> Baked {
     let mut geometry = geometry_of(quads);
     let static_lights = StaticBakedLights::from_lights(lights);
     let alpha_lights = AlphaLightsNs::from_lights(lights);
@@ -146,7 +157,7 @@ pub(super) fn bake_windowed(
     let governor = Arc::new(Governor::new(usize::MAX, false));
     let logs = LogCapture::start();
     let output = bake_fused_windowed(
-        &test_args(),
+        args,
         run.cache,
         &BakeControl::new(Arc::clone(&governor), &lightmap_progress),
         &BakeControl::new(governor, &shadowmask_progress),

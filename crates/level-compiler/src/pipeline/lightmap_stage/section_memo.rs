@@ -1,19 +1,29 @@
-// The composited lightmap section memo: its key, the validated hit, and the partitions it spares.
+// The composited lightmap section memo: its key, the validated hit, and the entries it spares.
 // See: context/lib/build_pipeline.md §Build Cache (Lightmap — composited section)
 
 use postretro_level_format::coded_plane::CodecIdentity;
 use postretro_level_format::lightmap::LightmapSection;
 
+use super::block_memo::BlockKeyInput;
+use super::cache::split_block_inputs;
 use super::layer_items::layer_hashes;
 use crate::cache::{CacheKey, StageCache};
 use crate::lightmap_bake::{LightmapConfig, PreparedAtlas};
 use crate::lightmap_layer::{self, SharedAtlas};
 use crate::texel_step_detector::{CutSites, TexelStepReport};
 
+/// A validated section hit: the section, its texel-step report, and the
+/// key inputs of the block-memo entries its blocks were encoded under.
+pub(super) struct SectionHit {
+    pub(super) section: LightmapSection,
+    pub(super) report: TexelStepReport,
+    pub(super) block_inputs: Vec<BlockKeyInput>,
+}
+
 /// The section memo's key (with a cache) and its validated hit, if any.
 pub(super) struct SectionMemo {
     pub(super) key: Option<CacheKey>,
-    pub(super) cached: Option<(LightmapSection, TexelStepReport)>,
+    pub(super) cached: Option<SectionHit>,
 }
 
 /// Key the section memo, read and validate it unless a bypass applies, and
@@ -54,11 +64,16 @@ pub(super) fn resolve_section_memo(
         .and_then(|(cache, key)| cache.get(key))
         .and_then(|bytes| {
             let sites = CutSites::new(&prepared.cut_parents, &prepared.charts);
-            let Some((report, section_bytes)) =
-                TexelStepReport::parse(&bytes, layer_light_count, &sites)
+            let Some((report, rest)) = TexelStepReport::parse(&bytes, layer_light_count, &sites)
             else {
                 log::warn!(
                     "[Compiler] corrupt lightmap section, recomposing: malformed texel-step report"
+                );
+                return None;
+            };
+            let Some((block_inputs, section_bytes)) = split_block_inputs(rest) else {
+                log::warn!(
+                    "[Compiler] corrupt lightmap section, recomposing: malformed block-memo list"
                 );
                 return None;
             };
@@ -68,7 +83,11 @@ pub(super) fn resolve_section_memo(
                     shared,
                     config.uncompressed_irradiance,
                 ) {
-                    Ok(()) => Some((section, report)),
+                    Ok(()) => Some(SectionHit {
+                        section,
+                        report,
+                        block_inputs,
+                    }),
                     Err(reason) => {
                         log::warn!(
                             "[Compiler] lightmap_section cache entry does not match current atlas ({reason}), recomposing"
@@ -93,9 +112,9 @@ pub(super) fn resolve_section_memo(
         } else {
             "hit"
         };
-        // On a hit the memo stands in for every partition it summarizes;
-        // the stage's settle keeps them, and each light's directory, for the
-        // next light edit's recompose.
+        // On a hit the memo stands in for every partition, layer memo and
+        // block memo it summarizes; the stage marks them, and its settle
+        // keeps each light's directory, for the next edit's recompose.
         log::info!("[cache] lightmap_section {outcome}");
     }
     SectionMemo {

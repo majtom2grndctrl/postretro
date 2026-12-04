@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use postretro_level_format::coded_plane::CodecIdentity;
 
 use crate::cache::{CacheKey, StageCache};
+use crate::governor::Governor;
 use crate::lightmap_bake::{BlockSectionBuilder, CompositedAtlas, LightmapConfig};
 use crate::lightmap_layer;
 
@@ -54,9 +55,9 @@ pub(crate) fn block_key_prefix(
 /// The key input of a folded, undilated block rect: its extent, then every
 /// texel's irradiance, direction, coverage and transposed flag, each float
 /// by its little-endian bits. Every value the block's dilate and encode
-/// read, so a change to any one of them misses. Serial on purpose: the
-/// close runs under a governor permit, and a parallel hash would take
-/// cores `-j` does not grant (as `crate::digest`).
+/// read, so a change to any one of them misses. Serial on purpose: it runs
+/// under one governor permit, and a parallel hash would take cores `-j`
+/// does not grant (as `crate::digest`).
 pub(crate) fn block_key_input(prefix: &blake3::Hasher, rect: &CompositedAtlas) -> BlockKeyInput {
     debug_assert_eq!(rect.layer_count, 1);
     let mut hasher = prefix.clone();
@@ -186,9 +187,10 @@ impl<'c> BlockMemo<'c> {
         builder: &mut BlockSectionBuilder<'_>,
         layer: u32,
         plane: &CompositedAtlas,
+        governor: &Governor,
     ) {
         for id in builder.layer_blocks(layer) {
-            self.close_block(builder, id, plane);
+            self.close_block(builder, id, plane, governor);
         }
         builder.end_layer();
     }
@@ -196,28 +198,38 @@ impl<'c> BlockMemo<'c> {
     /// Close block `id` of a folded layer plane: the close's unit. Its rect
     /// is cut and keyed; a hit places the stored planes (still dilating for
     /// a chart dump's capture, which precedes the short-circuit), a miss
-    /// dilates and encodes and files the entry. Returns whether it hit.
+    /// dilates and encodes and files the entry. Called holding no permit:
+    /// cutting and keying are one CPU phase under a `governor` permit, as is
+    /// each phase of the encode; the entry's get and put hold none and
+    /// checkpoint first, so a pause parks them. Returns whether it hit.
     pub(super) fn close_block(
         &mut self,
         builder: &mut BlockSectionBuilder<'_>,
         id: usize,
         plane: &CompositedAtlas,
+        governor: &Governor,
     ) -> bool {
-        let rect = builder.cut_block(id, Some(plane));
-        let started = Instant::now();
-        let input = block_key_input(&self.prefix, &rect);
-        self.keyed += started.elapsed();
+        let (rect, input) = {
+            let _permit = governor.enter();
+            let rect = builder.cut_block(id, Some(plane));
+            let started = Instant::now();
+            let input = block_key_input(&self.prefix, &rect);
+            self.keyed += started.elapsed();
+            (rect, input)
+        };
         let key = block_cache_key(&input);
         self.probed += 1;
         self.inputs[id] = Some(input);
+        governor.checkpoint();
         let hit = match self.cache.get(&key).and_then(decode_entry) {
             Some((irradiance, direction)) => {
-                builder.serve_block(id, rect, irradiance, direction);
+                builder.serve_block_with(id, rect, irradiance, direction, governor);
                 self.hits += 1;
                 true
             }
             None => {
-                builder.encode_block(id, rect);
+                builder.encode_block_with(id, rect, governor);
+                governor.checkpoint();
                 write_entry(self.cache, &key, builder, id);
                 #[cfg(test)]
                 if let Some(hook) = &self.after_write {
@@ -271,7 +283,10 @@ impl<'c> BlockMemo<'c> {
 /// after.
 fn decode_entry(mut payload: Vec<u8>) -> Option<(Vec<u8>, Vec<u8>)> {
     let word = |at: usize| -> Option<usize> {
-        usize::try_from(u64::from_le_bytes(payload.get(at..at + 8)?.try_into().ok()?)).ok()
+        usize::try_from(u64::from_le_bytes(
+            payload.get(at..at + 8)?.try_into().ok()?,
+        ))
+        .ok()
     };
     let (irradiance_len, direction_len) = (word(0)?, word(8)?);
     let body = 16usize.checked_add(irradiance_len)?;

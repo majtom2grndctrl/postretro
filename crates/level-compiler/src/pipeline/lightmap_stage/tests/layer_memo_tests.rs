@@ -123,6 +123,25 @@ pub(super) fn bake_with_args(
     window: &PartitionWindow,
     args: &Args,
 ) -> Baked {
+    bake_governed(
+        quads,
+        lights,
+        run,
+        window,
+        args,
+        Arc::new(Governor::new(usize::MAX, false)),
+    )
+}
+
+/// [`bake_with_args`] under `governor`, which both stages share.
+pub(super) fn bake_governed(
+    quads: &[Quad],
+    lights: &[MapLight],
+    run: Run<'_>,
+    window: &PartitionWindow,
+    args: &Args,
+    governor: Arc<Governor>,
+) -> Baked {
     let mut geometry = geometry_of(quads);
     let static_lights = StaticBakedLights::from_lights(lights);
     let alpha_lights = AlphaLightsNs::from_lights(lights);
@@ -154,7 +173,6 @@ pub(super) fn bake_with_args(
         .collect();
     let lightmap_progress = StageProgress::indeterminate();
     let shadowmask_progress = StageProgress::indeterminate();
-    let governor = Arc::new(Governor::new(usize::MAX, false));
     let logs = LogCapture::start();
     let output = bake_fused_windowed(
         args,

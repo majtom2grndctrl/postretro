@@ -893,6 +893,8 @@ fn predicted_peak_charges_one_layer_fill_scratch_and_each_section_once() {
     let peak = predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 1);
     assert_eq!(peak.shadowmask_fill, 4 * layer_texels);
     assert_eq!(peak.layer_plane, 42 * layer_texels);
+    // One close in flight beside the next fold: its finished plane alone.
+    assert_eq!(peak.closing_plane, 30 * layer_texels);
     let block_texels: u64 = prepared
         .layout
         .blocks
@@ -908,6 +910,7 @@ fn predicted_peak_charges_one_layer_fill_scratch_and_each_section_once() {
             + peak.shadowmask_encode_scratch
             + peak.layer_chart_index
             + peak.layer_plane
+            + peak.closing_plane
             + peak.layer_close
             + peak.partitions
             + peak.sections
@@ -933,6 +936,7 @@ fn predicted_peak_charges_window_partitions() {
         + one.shadowmask_encode_scratch
         + one.layer_chart_index
         + one.layer_plane
+        + one.closing_plane
         + one.layer_close
         + one.sections
         + one.metadata
@@ -1759,3 +1763,5 @@ mod block_memo_tests;
 mod inert_light_tests;
 
 mod consume_skip_tests;
+
+mod close_path_tests;

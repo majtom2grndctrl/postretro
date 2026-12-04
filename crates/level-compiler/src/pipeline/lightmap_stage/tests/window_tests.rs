@@ -151,23 +151,23 @@ fn unthrottled(lights: &[MapLight]) -> (Vec<u8>, Vec<u8>) {
 
 /// A one-shot gate a hook thread waits on until the test opens it.
 #[derive(Default)]
-struct Gate {
+pub(super) struct Gate {
     open: Mutex<bool>,
     changed: Condvar,
 }
 
 impl Gate {
-    fn open(&self) {
+    pub(super) fn open(&self) {
         *self.open.lock().unwrap_or_else(|p| p.into_inner()) = true;
         self.changed.notify_all();
     }
 
-    fn is_open(&self) -> bool {
+    pub(super) fn is_open(&self) -> bool {
         *self.open.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Wait until opened; false on timeout.
-    fn wait(&self) -> bool {
+    pub(super) fn wait(&self) -> bool {
         let open = self.open.lock().unwrap_or_else(|p| p.into_inner());
         let (open, _) = self
             .changed
@@ -1314,7 +1314,7 @@ fn lightmap_window_consumer_permit_keeps_chart_work_out_of_fold_at_one_permit() 
 }
 
 /// Releases a pause when dropped, including while a failed assertion unwinds.
-struct UnpauseOnDrop<'a>(&'a Governor);
+pub(super) struct UnpauseOnDrop<'a>(pub(super) &'a Governor);
 
 impl Drop for UnpauseOnDrop<'_> {
     fn drop(&mut self) {

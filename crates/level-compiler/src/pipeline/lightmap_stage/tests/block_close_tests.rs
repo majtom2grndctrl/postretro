@@ -387,10 +387,12 @@ const PEAK_POOL_EDGE: u32 = 256;
 
 /// One 20 m quad, whose block sets the bake layer's edge, then sixteen 4 m
 /// quads, each its own cell and block, packed beside it: blocks share a
-/// layer and none fills it.
+/// layer and none fills it. A second 20 m quad, in a cell of its own, fits
+/// no layer beside the first, so the stage closes two layers.
 fn many_block_geometry() -> GeometryResult {
     let mut geometry = horizontal_quads(&[]);
     push_quad(&mut geometry, 0.0, 0.0, 20.0, 0.0, 0);
+    push_quad(&mut geometry, 0.0, 30.0, 20.0, 0.0, 17);
     for cell in 1..=16u32 {
         let (column, row) = (cell % 4, cell / 4);
         push_quad(
@@ -408,12 +410,14 @@ fn many_block_geometry() -> GeometryResult {
 // Regression: the whole-plane close copied the full plane three ways per
 // dilation pass and encoded the whole plane at once.
 //
-// One layer's close, alone in its process, the window held at one item so
-// no partition bakes beside it: its peak above the live bytes at its start
-// (dilation snapshots, encode scratch, stored blocks and the memo streams
-// included) stays within `predicted_close_peak`; no single allocation
-// reaches one full irradiance plane (RGBA f32, 16 B per layer texel, which
-// the whole-plane close copied every dilation pass) or passes the largest
+// F6: one layer's close, alone in its process, off the permits with its
+// BC6H bands in parallel, the window held at one item and the next layer's
+// fold held by a handshake until the close ends, so no partition bakes or
+// folds beside it: its peak above the live bytes at its start (dilation
+// snapshots, encode scratch, stored blocks and the memo streams included)
+// stays within `predicted_close_peak`; no single allocation reaches one
+// full irradiance plane (RGBA f32, 16 B per layer texel, which the
+// whole-plane close copied every dilation pass) or passes the largest
 // block's irradiance rect. A narrower plane cannot bound it: a bake layer
 // is sized to its largest block, so that block's rect is a sizeable share
 // of the layer. It holds on the block memo's two paths: a cold close files
@@ -456,8 +460,12 @@ fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
                 .map(|block| block.width as usize * block.height as usize)
                 .max()
                 .expect("the fixture has blocks");
-            assert_eq!(prepared.layout.blocks.len(), 17);
+            assert_eq!(prepared.layout.blocks.len(), 18);
             let layer_count = prepared.layer_count;
+            assert!(
+                layer_count > 1,
+                "a close is held while the next layer waits to fold"
+            );
             let first_layer_blocks = prepared
                 .layout
                 .blocks
@@ -471,19 +479,40 @@ fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
             type Reading = (u32, usize, usize);
             let open: Arc<Mutex<Option<PeakWindow>>> = Arc::default();
             let readings: Arc<Mutex<Vec<Reading>>> = Arc::default();
+            // Layers whose close has ended, which the consumer waits on after
+            // each hand-off before it folds the next layer.
+            let closed: Arc<(Mutex<Vec<u32>>, std::sync::Condvar)> = Arc::default();
             let hooks = PartitionHooks {
                 before_close: Some(Arc::new({
                     let open = open.clone();
                     move |_| *open.lock().unwrap() = Some(PeakWindow::open())
                 })),
                 after_close: Some(Arc::new({
-                    let (open, readings) = (open.clone(), readings.clone());
+                    let (open, readings, closed) = (open.clone(), readings.clone(), closed.clone());
                     move |layer| {
                         let window = open.lock().unwrap().take().expect("a close window is open");
                         let reading =
                             (layer, window.peak_above_open(), window.largest_since_open());
                         drop(window);
                         readings.lock().unwrap().push(reading);
+                        closed.0.lock().unwrap().push(layer);
+                        closed.1.notify_all();
+                    }
+                })),
+                after_hand_off: Some(Arc::new({
+                    let closed = closed.clone();
+                    move |layer| {
+                        let ended = closed.0.lock().unwrap();
+                        let (ended, timeout) = closed
+                            .1
+                            .wait_timeout_while(
+                                ended,
+                                std::time::Duration::from_secs(60),
+                                |ended| !ended.contains(&layer),
+                            )
+                            .unwrap();
+                        assert!(!timeout.timed_out(), "layer {layer}'s close never ended");
+                        drop(ended);
                     }
                 })),
                 ..PartitionHooks::default()
@@ -492,6 +521,7 @@ fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
             let dir = fresh_cache_dir("close_peak");
             let cache = StageCache::new(&dir).unwrap();
             for step_threshold in [None, Some(0.5)] {
+                closed.0.lock().unwrap().clear();
                 let window = PartitionWindow {
                     size: 1,
                     hooks: hooks.clone(),

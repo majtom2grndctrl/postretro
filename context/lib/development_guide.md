@@ -64,7 +64,7 @@ Runtime-only environment variables never trigger a rebuild: `RUST_LOG`, `WGPU_BA
 
 **Command-line flags.** Every shipped binary answers `-h`/`--help` with its usage and exits, so a flag can be looked up without launching anything.
 
-- **Engine.** Flags are declared once in a registry (`crates/postretro/src/startup/cli_flags.rs`), each with its value shape, feature gate and help text. `--help` is generated from the registry. An undeclared flag token exits 2 before telemetry or a window starts. A test fails on any flag literal in an argv-reading file the registry does not declare, so a new flag is declared or the build is red. A bare `--` is a separator and passes.
+- **Engine.** Flags are declared once in a registry (`crates/postretro/src/startup/cli_flags.rs`), each with its value shape, feature gate, help text and whether its value is secret (§6.5). `--help` is generated from the registry. An undeclared flag token exits 2 before telemetry or a window starts. A test fails on any flag literal in an argv-reading file the registry does not declare, so a new flag is declared or the build is red. A bare `--` is a separator and passes.
 - **Single-parser binaries.** `prl-build`, `scripts-build` and the texture tools keep hand-written help, and a test compares the help's flags with the flag literals in the parser, failing on any difference. `gen-script-types` and `mint-identity` take one flag each and reject anything else.
 
 ### Worktree builds

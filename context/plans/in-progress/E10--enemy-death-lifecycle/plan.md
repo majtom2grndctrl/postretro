@@ -1,7 +1,7 @@
 # E10 enemy death lifecycle plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: d7d4fe907
 
 ## Corrections

@@ -61,4 +61,7 @@ postretro-render-data.workspace = true
 # parity suite can compare it with this compiler's.
 postretro-level-format = { workspace = true, features = ["serde", "gltf-resolve", "test-support"] }
 postretro-foundation.workspace = true
+# `alloc_probe`: the counting allocator behind zero-allocation and peak-byte
+# assertions (testing_guide.md §Resource bounds).
+postretro-sim = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }

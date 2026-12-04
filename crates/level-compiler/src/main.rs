@@ -98,6 +98,15 @@ pub mod tui;
 pub mod visibility;
 mod working_set;
 
+// Test-only: makes `alloc_probe` count allocations in this test binary.
+// See: context/lib/testing_guide.md §Resource bounds
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: postretro_sim::alloc_probe::CountingAllocator =
+    postretro_sim::alloc_probe::CountingAllocator;
+
+#[cfg(test)]
+mod alloc_probe_tests;
 #[cfg(test)]
 mod area_light_bounce_tests;
 #[cfg(test)]

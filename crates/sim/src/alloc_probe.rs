@@ -1,4 +1,4 @@
-// Counting global allocator support for zero-allocation IR assertions.
+// Counting global allocator support for zero-allocation and peak-byte assertions.
 // See: context/lib/development_guide.md §3.5 (No `unsafe` — the one approved
 //      exception is the System delegation below) and §1.4 (performance).
 #![allow(unsafe_code)]
@@ -12,10 +12,21 @@
 // process-global atomic) keeps the assertion stable under `cargo test`'s
 // parallel pool — concurrent test threads cannot inflate the measured window.
 //
+// The same allocator also keeps process-wide byte counters — live, peak live
+// and largest single allocation — for peak-byte assertions ([`PeakWindow`]).
+// Those see every thread, so a peak test runs alone in its process
+// ([`run_alone_in_process`]).
+//
 // Each crate whose tests arm the probe installs [`CountingAllocator`] as a
 // `#[cfg(test)]` `#[global_allocator]` at its own root, because the attribute
 // must sit on a crate-root static. See: context/lib/testing_guide.md
 // §Resource bounds.
+
+mod isolated;
+mod peak;
+
+pub use isolated::run_alone_in_process;
+pub use peak::{PeakWindow, ProcessCounters};
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -45,44 +56,63 @@ fn bump_thread_alloc_count() {
 }
 
 /// A global allocator that forwards every request verbatim to the system
-/// allocator and only adds per-thread bookkeeping. Installing it lets a test
-/// count allocations across a precise window.
+/// allocator and only adds bookkeeping: a per-thread allocation count and the
+/// process-wide byte counters. Installing it lets a test count allocations
+/// across a precise window.
 pub struct CountingAllocator;
 
 // SAFETY: every method forwards the *identical* `ptr`/`layout` to the
 // corresponding `std::alloc::System` method — the System allocator already
 // upholds the `GlobalAlloc` contract, and we add nothing but a `const`-init
-// thread-local counter increment around the verbatim call. That increment
-// performs no allocation (so it cannot re-enter the allocator). No pointer is
-// fabricated, reinterpreted, or freed by us; the layout passed to
-// `dealloc`/`realloc` is the one the caller paired with the original
-// allocation. The bookkeeping cannot violate any safety invariant the System
-// allocator relies on.
+// thread-local counter increment and process-wide atomic counter updates
+// around the verbatim call. Neither performs an allocation (so neither can
+// re-enter the allocator). The only use of a returned pointer is a null check
+// on its value. No pointer is fabricated, reinterpreted, dereferenced or freed
+// by us; the layout passed to `dealloc`/`realloc` is the one the caller paired
+// with the original allocation. The bookkeeping cannot violate any safety
+// invariant the System allocator relies on.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         bump_thread_alloc_count();
+        let grant = peak::Grant::reserve(layout.size());
         // SAFETY: forwards the caller's layout unchanged to the system allocator.
-        unsafe { System.alloc(layout) }
+        let ptr = unsafe { System.alloc(layout) };
+        grant.settle(!ptr.is_null());
+        ptr
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: `ptr`/`layout` are the verbatim pair the caller received from
         // a prior `alloc`/`realloc` on this same allocator (which forwarded to
         // System), so this is a valid System deallocation.
-        unsafe { System.dealloc(ptr, layout) }
+        unsafe { System.dealloc(ptr, layout) };
+        peak::release(layout.size());
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         bump_thread_alloc_count();
+        let grant = peak::Grant::reserve(layout.size());
         // SAFETY: forwards the caller's layout unchanged to the system allocator.
-        unsafe { System.alloc_zeroed(layout) }
+        let ptr = unsafe { System.alloc_zeroed(layout) };
+        grant.settle(!ptr.is_null());
+        ptr
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         bump_thread_alloc_count();
+        // Counted as the new block granted before the old one is returned: a
+        // moving realloc holds both while it copies, so peak covers that
+        // transient. On failure the old block stays allocated and counted.
+        let grant = peak::Grant::reserve(new_size);
         // SAFETY: `ptr`/`layout` are the verbatim pair from a prior allocation
         // and `new_size` is the caller's; all forwarded unchanged to System.
-        unsafe { System.realloc(ptr, layout, new_size) }
+        let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };
+        let granted = !new_ptr.is_null();
+        grant.settle(granted);
+        if granted {
+            peak::release(layout.size());
+        }
+        new_ptr
     }
 }
 

@@ -29,6 +29,7 @@ mod compose;
 mod emitter_warnings;
 mod inert_verdicts;
 mod layer_close;
+mod layer_items;
 mod layer_memo;
 mod light_entries;
 mod metadata;
@@ -55,6 +56,10 @@ use crate::texel_step_detector::TexelStepReport;
 use emitter_warnings::warn_embedded_emitters;
 use inert_verdicts::InertVerdicts;
 #[cfg(test)]
+use layer_items::LayerItems;
+#[cfg(test)]
+use layer_items::layer_hashes;
+#[cfg(test)]
 pub(crate) use light_entries::LightLocality;
 pub(crate) use light_entries::LightmapLocality;
 use light_entries::{LightEntries, stage_keys};
@@ -63,10 +68,6 @@ use mover_gate::MoverGateDetector;
 pub(crate) use partition_window::PartitionWindow;
 #[cfg(test)]
 pub(crate) use partition_window::{CloseOracle, PartitionHooks, RetraceProbe};
-#[cfg(test)]
-use partitions::LayerItems;
-#[cfg(test)]
-use partitions::layer_hashes;
 pub(super) use peak::log_predicted_peak;
 #[cfg(test)]
 pub(super) use peak::{predicted_close_peak, predicted_peak};

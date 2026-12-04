@@ -8,11 +8,12 @@ use postretro_level_format::lightmap::LightmapSection;
 
 use super::inert_verdicts::InertVerdicts;
 use super::layer_close::{self, close_layer};
+use super::layer_items::LayerItems;
 use super::layer_memo::LayerMemo;
 use super::light_entries::{LightEntries, StageKeys};
 use super::mover_gate::MoverGateDetector;
 use super::partition_window::PartitionWindow;
-use super::partitions::{LayerItems, LayerPartitions};
+use super::partitions::LayerPartitions;
 use super::pass_items::{advance_skipped, still_read};
 use super::reach::StageReach;
 use super::texel_steps::{LayerSteps, StepDetector, merge_layer_steps};

@@ -4,7 +4,7 @@
 use postretro_level_format::coded_plane::CodecIdentity;
 use postretro_level_format::lightmap::LightmapSection;
 
-use super::partitions::layer_hashes;
+use super::layer_items::layer_hashes;
 use crate::cache::{CacheKey, StageCache};
 use crate::lightmap_bake::{LightmapConfig, PreparedAtlas};
 use crate::lightmap_layer::{self, SharedAtlas};

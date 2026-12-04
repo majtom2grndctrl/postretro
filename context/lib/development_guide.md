@@ -48,7 +48,7 @@ Crates form a one-way dependency graph: `foundation` and `entities` at the base,
 
 ### Build and run
 
-`xtask run` builds the `scripts-build` sidecar, then runs the engine: `cargo run -p xtask -- run [cargo flags...] -- [engine args...]`. A bare `cargo run -p postretro-engine` assumes the sidecar is already built.
+`xtask run` builds the `scripts-build` sidecar, regenerates `sdk/types/` (`scripting.md` §7), then runs the engine: `cargo run -p xtask -- run [cargo flags...] -- [engine args...]`. A bare `cargo run -p postretro-engine` assumes the sidecar is already built and leaves `sdk/types/` as it is.
 
 **Standard configuration: default `dev` profile with `dev-tools`.** Builds, runs, and targeted tests share that one warm artifact set; any other profile or feature set compiles its own. `dev` keeps incremental builds, `debug_assert!`, and line-table debug info (file:line backtraces), with workspace crates optimized enough to play-test. It turns off rustc's implicit thin-local LTO: at opt-level ≥ 1 that pass re-optimizes much of a crate after any codegen edit, and it dominated edit rebuilds of the binary.
 

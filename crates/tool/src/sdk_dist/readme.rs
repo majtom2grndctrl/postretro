@@ -99,7 +99,9 @@ Or experiment in place, inside `{mod_root}/`:\n\
    `--baked-root` is what keeps the compiled `.prm` sidecars where the engine\n\
    reads them; omitting it degrades every world texture to a placeholder with a\n\
    warning rather than an error.\n\
-3. **Edit scripts** in TypeScript against `sdk/types/` and `sdk/lib/`. The\n\
+3. **Edit scripts** in TypeScript against `sdk/types/` and `sdk/lib/`. Your\n\
+   editor reads the types from `.postretro/types/`, which the bundle ships\n\
+   filled and `run` refreshes; `{BIN_DIR}/{tool} types` refreshes it alone. The\n\
    debug engine auto-compiles `.ts` on load and hot-reloads edits, so you can\n\
    usually skip a manual compile. To compile by hand:\n\
    `{BIN_DIR}/{scripts_build} --in {mod_root}/start-script.ts --out {mod_root}/start-script.js`.\n\

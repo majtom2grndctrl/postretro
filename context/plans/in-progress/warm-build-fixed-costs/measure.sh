@@ -300,9 +300,10 @@ place() { cp "$VARIANTS/$1.$2.map" "$CONTENT/maps/$1.map"; }
 build_cmd() {
   local map=$1 stem=$2
   shift 2
+  rm -f "$stem.jsonl" # the telemetry sink appends
   CMD=("$HEAVY/run-heavy.sh" "$HEAVY/with-timeout.sh" "$TIMEOUT")
   if [ -n "$NICE" ]; then CMD+=(nice -n "$NICE"); fi
-  CMD+=(/usr/bin/time -l -o "$stem.time" env "PATH=$BIN:$PATH" "RUST_LOG=$LOGSPEC"
+  CMD+=(/usr/bin/time -l -o "$stem.time" env "PATH=$BIN:$PATH" "RUST_LOG=$LOGSPEC" "POSTRETRO_TELEMETRY=$stem.jsonl"
     "$BIN/prl-build" "$CONTENT/maps/$map.map" -o "$stem.prl" --no-tui
     --baked-root "$REPO/baked")
   if [ -n "$JOBS" ]; then CMD+=(-j "$JOBS"); fi

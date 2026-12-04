@@ -29,57 +29,57 @@
 "_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
 // floor
 {
-( 464 -16 -16 ) ( 464 336 0 ) ( 464 336 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 336 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) debug_ceiling_grey 0 0 0 1 1
-( 464 336 -16 ) ( -16 336 0 ) ( -16 336 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 -16 ) ( 464 -16 0 ) ( 464 -16 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 336 0 ) ( 464 -16 0 ) ( -16 -16 0 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 -16 ) ( 464 336 -16 ) ( -16 336 -16 ) debug_ceiling_grey 0 0 0 1 1
+( 464 -16 -16 ) ( 464 336 0 ) ( 464 336 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 336 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 464 336 -16 ) ( -16 336 0 ) ( -16 336 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 -16 ) ( 464 -16 0 ) ( 464 -16 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 336 0 ) ( 464 -16 0 ) ( -16 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 -16 ) ( 464 336 -16 ) ( -16 336 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // ceiling
 {
-( 464 -16 160 ) ( 464 336 176 ) ( 464 336 160 ) debug_ceiling_grey 0 0 0 1 1
-( -16 336 160 ) ( -16 -16 176 ) ( -16 -16 160 ) debug_ceiling_grey 0 0 0 1 1
-( 464 336 160 ) ( -16 336 176 ) ( -16 336 160 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 160 ) ( 464 -16 176 ) ( 464 -16 160 ) debug_ceiling_grey 0 0 0 1 1
-( -16 336 176 ) ( 464 -16 176 ) ( -16 -16 176 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 160 ) ( 464 336 160 ) ( -16 336 160 ) debug_ceiling_grey 0 0 0 1 1
+( 464 -16 160 ) ( 464 336 176 ) ( 464 336 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 336 160 ) ( -16 -16 176 ) ( -16 -16 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 464 336 160 ) ( -16 336 176 ) ( -16 336 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 160 ) ( 464 -16 176 ) ( 464 -16 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 336 176 ) ( 464 -16 176 ) ( -16 -16 176 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 160 ) ( 464 336 160 ) ( -16 336 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // west wall
 {
-( 0 -16 0 ) ( 0 336 160 ) ( 0 336 0 ) concrete_stone_033 0 0 0 1 1
-( -16 336 0 ) ( -16 -16 160 ) ( -16 -16 0 ) concrete_stone_033 0 0 0 1 1
-( 0 336 0 ) ( -16 336 160 ) ( -16 336 0 ) concrete_stone_033 0 0 0 1 1
-( -16 -16 0 ) ( 0 -16 160 ) ( 0 -16 0 ) concrete_stone_033 0 0 0 1 1
-( -16 336 160 ) ( 0 -16 160 ) ( -16 -16 160 ) concrete_stone_033 0 0 0 1 1
-( -16 -16 0 ) ( 0 336 0 ) ( -16 336 0 ) concrete_stone_033 0 0 0 1 1
+( 0 -16 0 ) ( 0 336 160 ) ( 0 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 336 0 ) ( -16 -16 160 ) ( -16 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 336 0 ) ( -16 336 160 ) ( -16 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 0 ) ( 0 -16 160 ) ( 0 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 336 160 ) ( 0 -16 160 ) ( -16 -16 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 0 ) ( 0 336 0 ) ( -16 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 // east wall
 {
-( 464 -16 0 ) ( 464 336 160 ) ( 464 336 0 ) concrete_stone_033 0 0 0 1 1
-( 448 336 0 ) ( 448 -16 160 ) ( 448 -16 0 ) concrete_stone_033 0 0 0 1 1
-( 464 336 0 ) ( 448 336 160 ) ( 448 336 0 ) concrete_stone_033 0 0 0 1 1
-( 448 -16 0 ) ( 464 -16 160 ) ( 464 -16 0 ) concrete_stone_033 0 0 0 1 1
-( 448 336 160 ) ( 464 -16 160 ) ( 448 -16 160 ) concrete_stone_033 0 0 0 1 1
-( 448 -16 0 ) ( 464 336 0 ) ( 448 336 0 ) concrete_stone_033 0 0 0 1 1
+( 464 -16 0 ) ( 464 336 160 ) ( 464 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 336 0 ) ( 448 -16 160 ) ( 448 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 464 336 0 ) ( 448 336 160 ) ( 448 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 -16 0 ) ( 464 -16 160 ) ( 464 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 336 160 ) ( 464 -16 160 ) ( 448 -16 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 -16 0 ) ( 464 336 0 ) ( 448 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 // south wall
 {
-( 448 -16 0 ) ( 448 0 160 ) ( 448 0 0 ) concrete_stone_033 0 0 0 1 1
-( 0 0 0 ) ( 0 -16 160 ) ( 0 -16 0 ) concrete_stone_033 0 0 0 1 1
-( 448 0 0 ) ( 0 0 160 ) ( 0 0 0 ) concrete_stone_033 0 0 0 1 1
-( 0 -16 0 ) ( 448 -16 160 ) ( 448 -16 0 ) concrete_stone_033 0 0 0 1 1
-( 0 0 160 ) ( 448 -16 160 ) ( 0 -16 160 ) concrete_stone_033 0 0 0 1 1
-( 0 -16 0 ) ( 448 0 0 ) ( 0 0 0 ) concrete_stone_033 0 0 0 1 1
+( 448 -16 0 ) ( 448 0 160 ) ( 448 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 0 0 ) ( 0 -16 160 ) ( 0 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 0 0 ) ( 0 0 160 ) ( 0 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 -16 0 ) ( 448 -16 160 ) ( 448 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 0 160 ) ( 448 -16 160 ) ( 0 -16 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 -16 0 ) ( 448 0 0 ) ( 0 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 // north wall -- the switch console is mounted flush against its inner face
 {
-( 448 320 0 ) ( 448 336 160 ) ( 448 336 0 ) concrete_stone_033 0 0 0 1 1
-( 0 336 0 ) ( 0 320 160 ) ( 0 320 0 ) concrete_stone_033 0 0 0 1 1
-( 448 336 0 ) ( 0 336 160 ) ( 0 336 0 ) concrete_stone_033 0 0 0 1 1
-( 0 320 0 ) ( 448 320 160 ) ( 448 320 0 ) concrete_stone_033 0 0 0 1 1
-( 0 336 160 ) ( 448 320 160 ) ( 0 320 160 ) concrete_stone_033 0 0 0 1 1
-( 0 320 0 ) ( 448 336 0 ) ( 0 336 0 ) concrete_stone_033 0 0 0 1 1
+( 448 320 0 ) ( 448 336 160 ) ( 448 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 336 0 ) ( 0 320 160 ) ( 0 320 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 336 0 ) ( 0 336 160 ) ( 0 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 320 0 ) ( 448 320 160 ) ( 448 320 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 336 160 ) ( 448 320 160 ) ( 0 320 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 320 0 ) ( 448 336 0 ) ( 0 336 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 }
 // entity 1
@@ -123,12 +123,12 @@
 "start_on_spawn" "0"
 "_tags" "switch_demo_door"
 {
-( 160 100 0 ) ( 160 116 96 ) ( 160 116 0 ) concrete_stone_033 0 0 0 1 1
-( 96 116 0 ) ( 96 100 96 ) ( 96 100 0 ) concrete_stone_033 0 0 0 1 1
-( 160 116 0 ) ( 96 116 96 ) ( 96 116 0 ) concrete_stone_033 0 0 0 1 1
-( 96 100 0 ) ( 160 100 96 ) ( 160 100 0 ) concrete_stone_033 0 0 0 1 1
-( 96 116 96 ) ( 160 100 96 ) ( 96 100 96 ) concrete_stone_033 0 0 0 1 1
-( 96 100 0 ) ( 160 116 0 ) ( 96 116 0 ) concrete_stone_033 0 0 0 1 1
+( 160 100 0 ) ( 160 116 96 ) ( 160 116 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 96 116 0 ) ( 96 100 96 ) ( 96 100 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 160 116 0 ) ( 96 116 96 ) ( 96 116 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 96 100 0 ) ( 160 100 96 ) ( 160 100 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 96 116 96 ) ( 160 100 96 ) ( 96 100 96 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 96 100 0 ) ( 160 116 0 ) ( 96 116 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 }
 // entity 4

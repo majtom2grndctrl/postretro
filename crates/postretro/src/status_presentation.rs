@@ -72,7 +72,8 @@ impl StatusPresentation {
     /// when presence appears, requests its first tick sound one status tick
     /// (`tickMs` rounded up to whole fixed ticks) later and every status tick
     /// after, and ends when presence clears; presence reappearing restarts the
-    /// count. `local_pawn` gets no emitter.
+    /// count. `local_pawn` gets no emitter, nor does an entity the registry's
+    /// presentation surface does not draw.
     pub(crate) fn update(
         &mut self,
         registry: &EntityRegistry,
@@ -149,7 +150,10 @@ impl StatusPresentation {
                     }
                 }
             }
+            // The emitter is a draw path: an undrawn entity attaches none,
+            // though its track and tick sounds run on.
             if Some(track.entity) != local_pawn
+                && registry.presentation().draws(track.entity)
                 && self
                     .emitters
                     .get(usize::from(track.status))

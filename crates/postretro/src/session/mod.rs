@@ -542,7 +542,7 @@ impl Session {
     /// 1. finish preloaded player options (identity + first-run write), seeding input;
     /// 2. the fault-tolerant audio subsystem (silent on kira failure);
     /// 3. the scripting bootstrap (`ScriptCtx::new` / `register_all` /
-    ///    `ScriptRuntime::new` / SDK-type emission), the Rust-side registries,
+    ///    `ScriptRuntime::new`), the Rust-side registries,
     ///    all `ScriptCtx`-clone consumers, and the input/UI/modal group;
     /// 4. the net endpoint (parse net args, build transport, degrade to
     ///    single-player on failure).
@@ -845,8 +845,8 @@ fn load_player_options(settings_path: Option<&Path>) -> options::PlayerOptions {
 /// on the headless path.
 ///
 /// Records `script_runtime_ctor` into `timings` at the exact point
-/// `Session::build` has always recorded it (right after SDK-type emission), so the
-/// boot-order marks are unchanged. The only fallible step is script-runtime
+/// `Session::build` has always recorded it (right after runtime construction), so
+/// the boot-order marks are unchanged. The only fallible step is script-runtime
 /// construction. See: context/lib/boot_sequence.md §1, context/lib/scripting.md §12.
 fn build_scripting_core(
     timings: &mut StartupTimings,
@@ -863,9 +863,6 @@ fn build_scripting_core(
         &script_ctx,
     )
     .context("failed to construct script runtime")?;
-    // See `ScriptRuntime::new` for why this runs here rather than in the
-    // constructor. See: context/lib/scripting.md §7.
-    postretro_scripting_core::typedef::emit_sdk_types_in_debug(&script_registry);
     // The runtime is now constructed behind first pixels; record the mark where it
     // actually fires so the boot order line proves first pixels precede
     // `script_runtime_ctor`. See: context/lib/boot_sequence.md §1.

@@ -1550,7 +1550,6 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 projectile: None,
                 splash: None,
                 credit_source: None,
-                third_person_model: None,
                 viewmodel: None,
                 placement: None,
                 muzzle_offset: None,
@@ -3440,6 +3439,7 @@ pub(super) fn leg_probe_fixture(
                 shadow_only: false,
                 attachments: Vec::new(),
                 pose_inputs: None,
+                body_frame: Default::default(),
             },
         )
         .expect("leg entity mesh should attach");
@@ -3707,9 +3707,9 @@ fn foot_probe_transform_accepts_small_positive_uniform_and_nonuniform_scales() {
             rotation: glam::Quat::IDENTITY,
             scale,
         };
-        let model_to_world = model_matrix(&transform, Vec3::ZERO).unwrap();
+        let model_to_world = model_matrix(&transform, Vec3::ZERO, Default::default()).unwrap();
         assert!(
-            super::foot_probe_inverse(&transform, &model_to_world).is_some(),
+            super::foot_probe_inverse(&transform, transform.rotation, &model_to_world).is_some(),
             "positive finite scale {scale:?} has a finite inverse"
         );
     }
@@ -5183,3 +5183,7 @@ proptest! {
 // same way this file's own tests do — see the `pub(crate) mod determinism_tests`
 // doc comment in `sim/mod.rs`.
 mod e18_task7_tick_ordering;
+
+// E10 npc-weapon-mounts S4: an NPC shot's launch point under frame splits and
+// animation time scales.
+mod npc_muzzle_frame_split;

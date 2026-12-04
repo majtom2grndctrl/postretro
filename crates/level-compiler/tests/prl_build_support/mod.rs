@@ -224,3 +224,20 @@ pub fn copy_dir(from: &Path, to: &Path) {
         }
     }
 }
+
+/// Header bytes ahead of a cache entry's stored payload: codec marker, raw
+/// length and blake3 digest (`cache/entry_file.rs`).
+pub const CACHE_ENTRY_HEADER_BYTES: usize = 4 + 8 + 32;
+
+/// The raw payload of a cache entry file's bytes, decoding a zstd-coded
+/// (`PRZ3`) entry; `None` for any other marker or a frame that fails to
+/// decode. The digest is not checked: a test reads entries its own builds
+/// wrote.
+pub fn cache_entry_payload(file: &[u8]) -> Option<Vec<u8>> {
+    let stored = file.get(CACHE_ENTRY_HEADER_BYTES..)?;
+    match file.get(..4)? {
+        b"PRC3" => Some(stored.to_vec()),
+        b"PRZ3" => zstd::decode_all(stored).ok(),
+        _ => None,
+    }
+}

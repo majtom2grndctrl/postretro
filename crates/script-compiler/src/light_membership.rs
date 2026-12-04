@@ -34,8 +34,6 @@ use serde_json::{Map as JsonMap, Value as JsonValue, json};
 
 use crate::bundle_prelude;
 
-const SDK_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdk/lib");
-
 // Luau modules are intentionally embedded here rather than borrowed from
 // scripting-core. The dependency direction is scripting-core -> script-compiler,
 // so reusing that runtime module would form a cycle.
@@ -176,10 +174,15 @@ pub const MAP_MEMBER_ID_BASE: u32 = 0x8000_0000;
 /// bytes represented as UTF-8 source. Mover, trigger, teleporter and spawner queries
 /// answer from `light_table.map_members` when the table supplies them (a
 /// lights-only table stubs them); light records do not depend on it.
+/// `sdk_root` is the SDK library directory holding `prelude.ts`, which a
+/// TypeScript or JavaScript script is evaluated after; a Luau script needs
+/// none. The caller resolves it at run time: a path baked at compile time
+/// names the build machine.
 pub fn emit_light_membership_manifest(
     compiled_source: &str,
     script_path: &Path,
     mod_root: &Path,
+    sdk_root: Option<&Path>,
     light_table: &LightTable,
 ) -> Result<LightMembershipManifest> {
     light_table.validate_version().map_err(|e| anyhow!(e))?;
@@ -191,7 +194,15 @@ pub fn emit_light_membership_manifest(
         Some(ext) if ext.eq_ignore_ascii_case("luau") => {
             evaluate_luau(compiled_source, script_path, mod_root, world, stubs.clone())?
         }
-        _ => evaluate_quickjs(compiled_source, script_path, world, stubs.clone())?,
+        _ => {
+            let sdk_root = sdk_root.ok_or_else(|| {
+                anyhow!(
+                    "data script `{}` needs the SDK library directory holding `prelude.ts`",
+                    script_path.display()
+                )
+            })?;
+            evaluate_quickjs(compiled_source, script_path, sdk_root, world, stubs.clone())?
+        }
     };
 
     let records = collect_membership(&returned, light_table)?;
@@ -273,6 +284,7 @@ impl BuildWorld {
 fn evaluate_quickjs(
     source: &str,
     script_path: &Path,
+    sdk_root: &Path,
     world: Rc<BuildWorld>,
     stubs: StubInventory,
 ) -> Result<JsonValue> {
@@ -291,7 +303,7 @@ fn evaluate_quickjs(
             install_js_game_state(&ctx)?;
             install_js_primitives(&ctx, world.clone(), stubs.clone())?;
 
-            let prelude = bundle_prelude(Path::new(SDK_ROOT))
+            let prelude = bundle_prelude(sdk_root)
                 .context("failed to assemble TypeScript SDK prelude for manifest evaluation")?;
             ctx.eval::<(), _>(prelude)
                 .catch(&ctx)
@@ -744,6 +756,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "set",
     "update",
     "when",
+    "updateState",
     "assist",
 ];
 /// `ui/widgets.luau` constructors exported through `require("postretro/ui")`.
@@ -801,9 +814,9 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
     copy_lua_fields(&globals, &data, DATA_SCRIPT_FIELDS)?;
 
     // Keep the SDK's virtual-module construction in its runtime order. In
-    // particular, `updateState` captures the expression-ref bridge and widgets
-    // and layouts capture the temporary theme-token validator before each is
-    // hidden from author code.
+    // particular, `onStateCrossing` captures the expression-ref bridge and
+    // widgets and layouts capture the temporary theme-token validator before
+    // each is hidden from author code.
     let ui_reactions = eval_lua_table(lua, UI_REACTIONS_LUAU, "sdk/lib/ui/reactions.luau")?;
     globals.set("__postretroExpressionRefs", LuaValue::Nil)?;
     let ui_theme = eval_lua_table(lua, UI_THEME_LUAU, "sdk/lib/ui/theme.luau")?;
@@ -915,7 +928,6 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
             "checkpoint",
             "setSentiment",
             "adjustSentiment",
-            "updateState",
             "appendText",
             "backspaceText",
             "clearText",
@@ -1955,6 +1967,29 @@ fn lua_to_json_inner(value: LuaValue, depth: usize) -> mlua::Result<JsonValue> {
 mod tests {
     use super::*;
 
+    /// The checkout's own `sdk/lib`. Test-only: `cargo test` builds where the
+    /// sources are, which is the one place a compile-time path is right.
+    fn sdk_root() -> &'static Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdk/lib"))
+    }
+
+    /// The crate's entry point with the checkout's SDK root, so each test
+    /// names only what it varies.
+    fn emit_light_membership_manifest(
+        compiled_source: &str,
+        script_path: &Path,
+        mod_root: &Path,
+        light_table: &LightTable,
+    ) -> Result<LightMembershipManifest> {
+        super::emit_light_membership_manifest(
+            compiled_source,
+            script_path,
+            mod_root,
+            Some(sdk_root()),
+            light_table,
+        )
+    }
+
     fn light(index: u32, tag: &str, dynamic: bool) -> LightTableLight {
         LightTableLight {
             index,
@@ -2032,7 +2067,8 @@ mod tests {
         "#;
         let world = || Rc::new(BuildWorld::new(&table()).unwrap());
         let stubs = || Rc::new(RefCell::new(BTreeSet::new()));
-        let ts = evaluate_quickjs(js, Path::new("audience.ts"), world(), stubs()).unwrap();
+        let ts =
+            evaluate_quickjs(js, Path::new("audience.ts"), sdk_root(), world(), stubs()).unwrap();
         let lua = evaluate_luau(
             luau,
             Path::new("audience.luau"),
@@ -2107,7 +2143,14 @@ mod tests {
         "#;
         let world = || Rc::new(BuildWorld::new(&table()).unwrap());
         let stubs = || Rc::new(RefCell::new(BTreeSet::new()));
-        let ts = evaluate_quickjs(js, Path::new("negative-shield.ts"), world(), stubs()).unwrap();
+        let ts = evaluate_quickjs(
+            js,
+            Path::new("negative-shield.ts"),
+            sdk_root(),
+            world(),
+            stubs(),
+        )
+        .unwrap();
         let lua = evaluate_luau(
             luau,
             Path::new("negative-shield.luau"),

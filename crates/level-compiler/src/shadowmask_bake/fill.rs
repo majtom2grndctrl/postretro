@@ -79,6 +79,24 @@ struct CutOwners {
     last_layer: u32,
 }
 
+/// A finished fill: the section's parts (present only when `any_owner`),
+/// the report, and each layer's demand and identity-layout block count.
+pub(super) struct FillParts {
+    pub(super) section: ShadowmaskAtlasSection,
+    pub(super) any_owner: bool,
+    pub(super) report: OwnerReport,
+    pub(super) layer_demand: Vec<u32>,
+    pub(super) layer_identity: Vec<u32>,
+}
+
+impl FillParts {
+    /// The section, present only when any face owns, and the report.
+    #[cfg(test)]
+    pub(super) fn into_outcome(self) -> (Option<ShadowmaskAtlasSection>, OwnerReport) {
+        (self.any_owner.then_some(self.section), self.report)
+    }
+}
+
 pub(super) struct OwnershipFill<'a> {
     width: u32,
     layer_count: u32,
@@ -102,10 +120,16 @@ pub(super) struct OwnershipFill<'a> {
     /// Each face's lightmap-to-mask texel offset, set when its block's mask
     /// layout is fixed; zero for a face with no owner.
     mask_offsets: Vec<MaskOffset>,
-    /// Blocks whose owned charts kept their lightmap layout.
+    /// Blocks whose owned charts kept their lightmap layout, over every
+    /// layer and per layer.
     pub(super) identity_mask_blocks: u32,
+    identity_by_layer: Vec<u32>,
     any_owner: bool,
     peak_cut_demand: u32,
+    /// Per bake layer, whether its memo served it: the fill never opens it.
+    served: Vec<bool>,
+    /// The largest face demand over served layers.
+    served_peak: u32,
     pub(super) probe: RawFillProbe,
     #[cfg(test)]
     raw_snapshot: Vec<u8>,
@@ -189,8 +213,11 @@ impl<'a> OwnershipFill<'a> {
             owners: vec![NO_FACE_OWNERS; shared.charts.len()],
             mask_offsets: vec![[0; 2]; shared.charts.len()],
             identity_mask_blocks: 0,
+            identity_by_layer: vec![0; layer_count as usize],
             any_owner: false,
             peak_cut_demand: 0,
+            served: vec![false; layer_count as usize],
+            served_peak: 0,
             probe,
             #[cfg(test)]
             raw_snapshot: vec![0; plane * layer_count as usize * SHADOWMASK_OWNER_CHANNELS],
@@ -305,19 +332,60 @@ impl<'a> OwnershipFill<'a> {
         }
     }
 
-    /// Close the last working layer after id 22 has been written. A section
-    /// is present only if any face admitted an owner over the completed walk.
-    pub(super) fn finish(
-        mut self,
-        shared: &SharedAtlas<'_>,
-    ) -> (Option<ShadowmaskAtlasSection>, OwnerReport) {
+    /// Whether a layer memo served `layer`: no partition of it is consumed.
+    pub(super) fn serves(&self, layer: u32) -> bool {
+        self.served.get(layer as usize).copied().unwrap_or(false)
+    }
+
+    /// Take a layer memo's outcome for `layer` in place of baking it. Every
+    /// cut face on it was served whole with it.
+    pub(super) fn serve_layer(&mut self, layer: u32, hit: super::layer_memo::ShadowmaskLayerHit) {
+        debug_assert!(self.layer.is_none_or(|open| open < layer));
+        self.served[layer as usize] = true;
+        self.any_owner |= hit.any_owner;
+        self.identity_mask_blocks += hit.identity_blocks;
+        self.identity_by_layer[layer as usize] = hit.identity_blocks;
+        self.served_peak = self.served_peak.max(hit.demand);
+        for (face, owners, offset) in hit.faces {
+            self.owners[face] = owners;
+            self.mask_offsets[face] = offset;
+        }
+        for (block, extents, planes) in hit.blocks {
+            self.encoded[block] = planes;
+            self.mask_extents[block] = extents;
+        }
+        self.drops.extend(hit.drops);
+    }
+
+    /// Close the last working layer after id 22 has been written. The
+    /// section is present only if any face admitted an owner over the
+    /// completed walk, served layers included; the parts are returned either
+    /// way, for the layer memos.
+    pub(super) fn finish(mut self, shared: &SharedAtlas<'_>) -> FillParts {
         while self.next_layer < self.layer_count {
             let layer = self.next_layer;
+            if self.serves(layer) {
+                self.next_layer += 1;
+                continue;
+            }
             self.advance_layer(layer, shared);
             self.close_layer(shared);
         }
         let mut drops = std::mem::take(&mut self.drops);
         drops.sort_unstable();
+        // Each baked layer's demand: its uncut faces' and the cut faces
+        // that close on it.
+        let mut layer_demand = vec![0u32; self.layer_count as usize];
+        for (face, channels) in self.faces.iter().enumerate() {
+            if self.cut_of[face].is_none() {
+                let demand = &mut layer_demand[shared.placements[face].layer as usize];
+                *demand = (*demand).max(channels.candidates());
+            }
+        }
+        for cut in &self.cuts {
+            let demand = &mut layer_demand[cut.last_layer as usize];
+            *demand = (*demand).max(cut.exact.len() as u32);
+        }
         let report = OwnerReport {
             peak_face_demand: self
                 .faces
@@ -325,34 +393,37 @@ impl<'a> OwnershipFill<'a> {
                 .map(FaceChannels::candidates)
                 .max()
                 .unwrap_or(0)
-                .max(self.peak_cut_demand),
+                .max(self.peak_cut_demand)
+                .max(self.served_peak),
             drops,
         };
-        if !self.any_owner {
-            return (None, report);
+        if self.any_owner {
+            #[cfg(test)]
+            super::record_raw_fill(&self.raw_snapshot);
+            #[cfg(test)]
+            super::record_mask_layouts(std::mem::take(&mut self.mask_snapshots));
+            if self.identity_mask_blocks > 0 {
+                log::info!(
+                    "[Shadowmask] {} of {} block(s) kept their lightmap layout as their mask \
+                     layout: their owned charts packed no smaller",
+                    self.identity_mask_blocks,
+                    self.blocks.len()
+                );
+            }
         }
-        #[cfg(test)]
-        super::record_raw_fill(&self.raw_snapshot);
-        #[cfg(test)]
-        super::record_mask_layouts(std::mem::take(&mut self.mask_snapshots));
-        if self.identity_mask_blocks > 0 {
-            log::info!(
-                "[Shadowmask] {} of {} block(s) kept their lightmap layout as their mask \
-                 layout: their owned charts packed no smaller",
-                self.identity_mask_blocks,
-                self.blocks.len()
-            );
-        }
-        (
-            Some(ShadowmaskAtlasSection {
+        FillParts {
+            section: ShadowmaskAtlasSection {
                 owners: self.owners,
                 mask_offsets: self.mask_offsets,
                 codecs: vec![self.codec; self.encoded.len()],
                 blocks: self.encoded,
                 extents: self.mask_extents,
-            }),
+            },
+            any_owner: self.any_owner,
             report,
-        )
+            layer_demand,
+            layer_identity: self.identity_by_layer,
+        }
     }
 
     /// Whether bake-layer texel `idx` of sub-face `face` lies in that sub-face's

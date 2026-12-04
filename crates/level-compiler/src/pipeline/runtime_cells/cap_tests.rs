@@ -6,18 +6,19 @@
 use glam::{DQuat, DVec3};
 
 use super::FirstPass;
-use super::test_fixtures::{Cells, MapText, engine};
-use super::{classify, partition_with_occluders};
+use super::test_fixtures::{Cells, MapText, engine, interior_cell_bounds};
+use super::{classify, partition_with_occluders, quake_pitch_m};
 use crate::map_data::BrushVolume;
 use crate::map_format::MapFormat;
 use crate::partition::occluder_classify::test_fixtures::{box_brush, hall, turned_box};
 use crate::partition::occluder_cluster::test_fixtures::facade_rects;
 use crate::partition::region_polytope::RegionPolytope;
-use crate::partition::{Aabb, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M, CellSizeCap};
+use crate::partition::{Aabb, CAP_MIN_PIECE_FRACTION, CellSizeCap};
 
-/// The cap in Quake units, so fixtures sit on the cap's world grid.
+/// The Quake cell-grid pitch in Quake units, so fixtures sit on the cap's
+/// world grid.
 fn cap_q() -> f64 {
-    CELL_SIZE_CAP_M / MapFormat::IdTech2.units_to_meters()
+    quake_pitch_m() / MapFormat::IdTech2.units_to_meters()
 }
 
 /// `n` caps in Quake units: fixtures sized in caps pin the same behaviour at
@@ -46,14 +47,6 @@ fn hall_between(map: &mut MapText, min: [f64; 3], max: [f64; 3]) -> &mut MapText
         .solid([x0, y1, z0], [x1, y1 + t, z1])
 }
 
-/// Interior cell bounds, engine space.
-fn interior_cell_bounds(cells: &Cells) -> Vec<Aabb> {
-    (0..cells.cell_tree().leaves.len())
-        .filter(|&cell| cells.is_interior_cell(cell))
-        .map(|cell| cells.cell_tree().leaves[cell].bounds.clone())
-        .collect()
-}
-
 #[test]
 fn cell_size_cap_divides_a_hall_several_caps_long_on_the_world_grid_and_never_along_up() {
     // Its walls occlude, so it is one occluder-tier leaf before the cap.
@@ -74,7 +67,7 @@ fn cell_size_cap_divides_a_hall_several_caps_long_on_the_world_grid_and_never_al
         let size = bounds.max - bounds.min;
         for axis in [0, 2] {
             assert!(
-                size[axis] <= 1.25 * CELL_SIZE_CAP_M + 1e-6,
+                size[axis] <= 1.25 * quake_pitch_m() + 1e-6,
                 "cell {bounds:?} is wider than 1.25 caps"
             );
         }
@@ -96,7 +89,7 @@ fn cell_size_cap_divides_a_hall_several_caps_long_on_the_world_grid_and_never_al
             portal.polygon.iter().all(|p| (p.z - z).abs() < 1e-9),
             "cap portals stand on vertical world-grid planes"
         );
-        let lines = z / CELL_SIZE_CAP_M;
+        let lines = z / quake_pitch_m();
         assert!(
             (lines - lines.round()).abs() < 1e-9,
             "portal at z {z} lies off the cap grid"
@@ -244,7 +237,7 @@ fn cell_size_cap_cuts_a_corridor_several_caps_long_whose_tier_leaf_also_holds_so
     for bounds in &interior {
         let size = bounds.max - bounds.min;
         assert!(
-            size.x.max(size.z) <= 1.25 * CELL_SIZE_CAP_M + 1e-6,
+            size.x.max(size.z) <= 1.25 * quake_pitch_m() + 1e-6,
             "cell {bounds:?} is wider than 1.25 caps"
         );
     }
@@ -256,38 +249,21 @@ fn cell_size_cap_cuts_a_corridor_several_caps_long_whose_tier_leaf_also_holds_so
 }
 
 #[test]
-fn cell_size_cap_adds_no_exterior_cell_in_the_void_around_the_world() {
-    // The slack shell around the world is exterior void; the cap never cuts
-    // it into a grid of void cells.
+fn cell_size_cap_lines_through_the_void_around_the_world_carry_no_runtime_portal() {
+    // The slack shell around the world is exterior void. Grid first may cut
+    // it into exterior cells, so this hall has 34 capped against 26 uncapped,
+    // and the cap no longer adds none. What holds is that no runtime portal
+    // touches an exterior cell, so nothing walks or bakes from one.
     let mut map = MapText::new();
     map.hall(long_hall());
     let cells = Cells::of(&map);
-    assert_eq!(
-        cells.runtime.cells.exterior_cells.len(),
-        exterior_cells_uncapped(&map),
-        "the cap adds no exterior cell"
-    );
-}
-
-/// Exterior cells of `map` built with no cap, for comparison.
-fn exterior_cells_uncapped(map: &MapText) -> usize {
-    let map_data = map.parse();
-    let brushes = &map_data.brush_volumes;
-    let classification = classify(brushes).expect("classifies");
-    let (result, tier) = crate::partition::partition_with_occluder_tier(
-        brushes,
-        &classification.tier_roles(),
-        &[],
-        &[],
-        None,
-    )
-    .expect("partition builds");
-    let portals = crate::portals::generate_portals(&result.tree);
-    let exterior = crate::visibility::find_exterior_leaves(&result.tree, &portals);
-    let pockets = crate::portals::interior_pockets(&result.tree, &tier, &exterior);
-    crate::partition::CellTree::build(&result.tree, &tier, &exterior, &pockets)
-        .exterior_cells
-        .len()
+    let exterior = &cells.runtime.cells.exterior_cells;
+    for portal in &cells.runtime.portals {
+        assert!(
+            !exterior.contains(&portal.front_leaf) && !exterior.contains(&portal.back_leaf),
+            "a runtime portal touches an exterior cell"
+        );
+    }
 }
 
 #[test]
@@ -381,7 +357,7 @@ fn closed_door_seals_every_portal_piece_a_cap_line_cuts_across_its_doorway() {
 
 /// The facade hall, 70 × 25 m and 4.6 caps deep along z.
 fn facade_hall() -> DVec3 {
-    DVec3::new(70.0, 25.0, 4.6 * CELL_SIZE_CAP_M)
+    DVec3::new(70.0, 25.0, 4.6 * quake_pitch_m())
 }
 
 /// `facade_hall` with a strip facade 31 m long and 15 m tall, its slab from
@@ -407,7 +383,7 @@ fn cell_size_cap_refuses_a_line_through_a_facade_slab_along_it_and_crosses_one_t
     // 25° the slab lies along the cap's z lines and the line is refused; at
     // 40° it lies across them and the line splits. The sliver guard passes
     // the line either way, so the slab guard decides.
-    let line = 2.0 * CELL_SIZE_CAP_M;
+    let line = 2.0 * quake_pitch_m();
     let decide = |yaw_degrees: f64| {
         let brushes = facade_in_hall(line - 2.0, yaw_degrees.to_radians());
         let classification = classify(&brushes).expect("classifies");
@@ -421,7 +397,7 @@ fn cell_size_cap_refuses_a_line_through_a_facade_slab_along_it_and_crosses_one_t
         let first_pass = FirstPass::build(&brushes)
             .expect("first pass builds")
             .expect("brushes");
-        let cap = CellSizeCap::new(first_pass.space(), &classification);
+        let cap = CellSizeCap::new(quake_pitch_m(), first_pass.space(), &classification);
 
         // The region the slab lies in: the hall's air behind the bounding
         // face.
@@ -433,7 +409,7 @@ fn cell_size_cap_refuses_a_line_through_a_facade_slab_along_it_and_crosses_one_t
         });
         let region = hall_air.clip(outward, face).1;
         let bounds = region.vertex_aabb();
-        let least = CAP_MIN_PIECE_FRACTION * CELL_SIZE_CAP_M;
+        let least = CAP_MIN_PIECE_FRACTION * quake_pitch_m();
         assert!(
             line - bounds.min.z >= least && bounds.max.z - line >= least,
             "precondition: the line leaves no sliver ({bounds:?})"
@@ -456,14 +432,15 @@ fn cell_size_cap_puts_no_cell_boundary_inside_an_axis_aligned_facade_slab() {
     // occluder-tier leaf beside the facade ends on it, while the line at one
     // cap still divides the region behind. Over the facade's top and past its
     // ends the line splits as anywhere.
-    let line = 2.0 * CELL_SIZE_CAP_M;
+    let line = 2.0 * quake_pitch_m();
     let z0 = line - 0.11;
     let brushes = facade_in_hall(z0, 0.0);
     assert!(
         line > z0 && line < z0 + 0.3,
         "precondition: the line is in the slab"
     );
-    let partition = partition_with_occluders(&brushes, &[]).expect("partition builds");
+    let partition =
+        partition_with_occluders(&brushes, &[], quake_pitch_m()).expect("partition builds");
     let ends_on = |z: f64| {
         partition
             .tier
@@ -479,7 +456,7 @@ fn cell_size_cap_puts_no_cell_boundary_inside_an_axis_aligned_facade_slab() {
     };
     assert_eq!(ends_on(line), 0, "no cell boundary on the line in the slab");
     assert!(
-        ends_on(CELL_SIZE_CAP_M) > 0,
+        ends_on(quake_pitch_m()) > 0,
         "the line at one cap still splits"
     );
 }
@@ -491,15 +468,15 @@ fn cell_size_cap_puts_no_cell_boundary_inside_an_axis_aligned_facade_slab() {
 /// tall on the near side, one 0.8 m tall on the far side. Just before the
 /// line the slice is a quarter open, just past it three quarters.
 fn blocks_meeting_on_a_grid_line() -> Vec<BrushVolume> {
-    let (length, height, width) = (1.5 * CELL_SIZE_CAP_M, 3.25, 20.0);
+    let (length, height, width) = (1.5 * quake_pitch_m(), 3.25, 20.0);
     let mut brushes = hall(DVec3::new(length, height, width));
     brushes.push(box_brush(
-        DVec3::new(CELL_SIZE_CAP_M - 1.6, 0.0, 0.0),
-        DVec3::new(CELL_SIZE_CAP_M, 2.44, width),
+        DVec3::new(quake_pitch_m() - 1.6, 0.0, 0.0),
+        DVec3::new(quake_pitch_m(), 2.44, width),
     ));
     brushes.push(box_brush(
-        DVec3::new(CELL_SIZE_CAP_M, 0.0, 0.0),
-        DVec3::new(CELL_SIZE_CAP_M + 1.6, 0.8, width),
+        DVec3::new(quake_pitch_m(), 0.0, 0.0),
+        DVec3::new(quake_pitch_m() + 1.6, 0.8, width),
     ));
     brushes
 }
@@ -512,16 +489,16 @@ fn cell_size_cap_reads_a_grid_line_on_brush_faces_alike_in_every_brush_order() {
     let brushes = blocks_meeting_on_a_grid_line();
     let interior = RegionPolytope::from_aabb(&Aabb {
         min: DVec3::ZERO,
-        max: DVec3::new(1.5 * CELL_SIZE_CAP_M, 3.25, 20.0),
+        max: DVec3::new(1.5 * quake_pitch_m(), 3.25, 20.0),
     });
     let accepts = |brushes: &[BrushVolume]| {
         let classification = classify(brushes).expect("classifies");
         let first_pass = FirstPass::build(brushes)
             .expect("first pass builds")
             .expect("brushes");
-        CellSizeCap::new(first_pass.space(), &classification).accepts_line(
+        CellSizeCap::new(quake_pitch_m(), first_pass.space(), &classification).accepts_line(
             0,
-            CELL_SIZE_CAP_M,
+            quake_pitch_m(),
             &interior,
         )
     };

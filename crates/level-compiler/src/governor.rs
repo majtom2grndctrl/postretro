@@ -2,6 +2,7 @@
 //! See: `context/lib/build_pipeline.md`.
 
 use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 use std::fmt;
@@ -13,6 +14,10 @@ struct GateState {
     paused: bool,
     permits: usize,
     active: usize,
+    /// When the current pause began, while paused.
+    paused_since: Option<Instant>,
+    /// Pause time of every pause already ended.
+    paused_before: Duration,
 }
 
 /// A live, cooperative gate shared by compiler work items.
@@ -49,6 +54,8 @@ impl Governor {
                 paused,
                 permits,
                 active: 0,
+                paused_since: paused.then(Instant::now),
+                paused_before: Duration::ZERO,
             }),
             changed: Condvar::new(),
             #[cfg(test)]
@@ -101,6 +108,29 @@ impl Governor {
         permit
     }
 
+    /// `f` over every index in `range`, in parallel, each band of up to
+    /// `band` consecutive indices under one permit; the results come back in
+    /// index order, so they never depend on the worker count. `f` must not
+    /// take a permit of its own.
+    pub fn ordered_map<T: Send>(
+        &self,
+        range: std::ops::Range<usize>,
+        band: usize,
+        f: impl Fn(usize) -> T + Sync,
+    ) -> Vec<T> {
+        use rayon::prelude::*;
+        let band = band.max(1);
+        let starts: Vec<usize> = range.clone().step_by(band).collect();
+        let bands: Vec<Vec<T>> = starts
+            .par_iter()
+            .map(|&start| {
+                let _permit = self.enter();
+                (start..(start + band).min(range.end)).map(&f).collect()
+            })
+            .collect();
+        bands.into_iter().flatten().collect()
+    }
+
     /// Install an admission rendezvous for deterministic concurrency tests.
     #[cfg(test)]
     pub(crate) fn set_enter_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {
@@ -119,8 +149,32 @@ impl Governor {
 
     /// Pause or resume cooperative work. Resuming wakes all parked callers.
     pub fn set_paused(&self, paused: bool) {
-        self.lock().paused = paused;
+        self.set_paused_at(paused, Instant::now());
+    }
+
+    fn set_paused_at(&self, paused: bool, now: Instant) {
+        let mut state = self.lock();
+        match (state.paused_since, paused) {
+            (None, true) => state.paused_since = Some(now),
+            (Some(since), false) => {
+                state.paused_before += now.saturating_duration_since(since);
+                state.paused_since = None;
+            }
+            _ => {}
+        }
+        state.paused = paused;
+        drop(state);
         self.changed.notify_all();
+    }
+
+    /// Time spent paused up to `now`, a pause still running included: what
+    /// a progress ETA leaves out of a stage's fresh time.
+    pub fn paused_time(&self, now: Instant) -> Duration {
+        let state = self.lock();
+        state.paused_before
+            + state
+                .paused_since
+                .map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
     }
 
     /// Return the current target concurrency.
@@ -175,6 +229,21 @@ impl Drop for Permit<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_time_sums_ended_pauses_and_the_one_running() {
+        let start = Instant::now();
+        let governor = Governor::new(1, false);
+        let at = |secs| start + Duration::from_secs(secs);
+        governor.set_paused_at(true, at(2));
+        governor.set_paused_at(true, at(3));
+        governor.set_paused_at(false, at(5));
+        assert_eq!(governor.paused_time(at(6)), Duration::from_secs(3));
+        governor.set_paused_at(true, at(8));
+        assert_eq!(governor.paused_time(at(10)), Duration::from_secs(5));
+        governor.set_paused_at(false, at(10));
+        assert_eq!(governor.paused_time(at(20)), Duration::from_secs(5));
+    }
     use std::sync::Arc;
     use std::sync::mpsc;
     use std::thread;

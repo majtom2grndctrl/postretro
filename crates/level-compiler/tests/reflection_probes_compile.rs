@@ -227,7 +227,9 @@ fn share_weight_map_delta_and_descriptor_indices_name_the_same_light() {
     // others light the floor beneath them.
     assert_eq!(weighted, [true, true, false, true]);
 
-    // Delta light r sits only in affinity cells within its reach.
+    // Delta light r sits only in affinity cells its reach cube meets: the
+    // indirect decomposition keeps the falloff cube, padded 0.5 m, not the
+    // sphere (`affinity_grid::AffinityTransport::Indirect`).
     let delta =
         DeltaShVolumesSection::from_bytes(section(&sections, SectionId::DeltaShVolumes)).unwrap();
     assert_eq!(
@@ -253,16 +255,22 @@ fn share_weight_map_delta_and_descriptor_indices_name_the_same_light() {
             cell as u32 / (ax * ay),
         ];
         let min: [f32; 3] = std::array::from_fn(|a| sh.grid_origin[a] + coord[a] as f32 * edge[a]);
-        let max: [f32; 3] = std::array::from_fn(|a| min[a] + edge[a] - sh.cell_size[a]);
+        let max: [f32; 3] = std::array::from_fn(|a| min[a] + edge[a]);
         for &light in &delta.affinity_lights
             [delta.affinity_offsets[cell] as usize..delta.affinity_offsets[cell + 1] as usize]
         {
             let r = light as usize;
             delta_lights[r] = true;
-            let d = box_distance(origins[r], min, max);
+            let d = (0..3)
+                .map(|a| {
+                    (min[a] - origins[r][a])
+                        .max(origins[r][a] - max[a])
+                        .max(0.0)
+                })
+                .fold(0.0f32, f32::max);
             assert!(
-                d <= RANGE + 0.01,
-                "delta light {r} reaches a cell {d} m away"
+                d <= RANGE + 0.5 + 0.01,
+                "delta light {r} reaches a cell {d} m outside its cube"
             );
         }
     }

@@ -112,7 +112,7 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual(
             self.mod.read("maps/a.map"), map_text("neon/glow", "neon/other_wall", "NEON/Glow")
         )
-        # Spelling kept; a bare alias becomes the qualified name; quotes kept.
+        # Spelling kept; a bare stem becomes the qualified name; quotes kept.
         self.assertEqual(
             self.mod.read("maps/b.map"),
             map_text("textures\\neon\\glow", "neon/plain", '"neon/glow"'),
@@ -218,11 +218,16 @@ class MigrationTest(unittest.TestCase):
         self.assertIn("references neon/neon_missing, which has no texture file", out)
         self.assertEqual(self.mod.read("maps/a.map"), map_text("neon/neon_missing", "neon/real"))
 
-    def test_a_bare_reference_the_rename_would_make_ambiguous_refuses(self):
+    def test_a_bare_reference_to_the_new_stem_is_left_as_is(self):
+        # prl-build resolves no bare name, so the rename changes nothing for it.
         self.mod.texture("neon", "neon_tile", "neon_tile_e")
         self.mod.texture("floors", "tile")
-        self.mod.map("a.map", "tile")
-        self.assert_refused("references `tile` bare")
+        self.mod.map("a.map", "tile", "neon/neon_tile")
+        code, out, err = self.mod.run("--apply")
+        self.assertEqual(code, 0, err)
+        self.assertIn("rename neon/neon_tile -> neon/tile", out)
+        self.assertNotIn("ambiguous", out)
+        self.assertEqual(self.mod.read("maps/a.map"), map_text("tile", "neon/tile"))
 
     def test_an_unparsable_materials_toml_refuses(self):
         self.mod.texture("neon", "neon_sign", "neon_sign_e")

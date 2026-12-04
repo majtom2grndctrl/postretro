@@ -24,6 +24,7 @@ fn empty_geometry_returns_empty_section() {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
+        face_ids: Vec::new(),
     };
     let tree = tree_all_empty();
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
@@ -66,6 +67,7 @@ fn empty_geometry_emits_sized_slot_table_when_lights_present() {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
+        face_ids: Vec::new(),
     };
     let tree = tree_all_empty();
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };

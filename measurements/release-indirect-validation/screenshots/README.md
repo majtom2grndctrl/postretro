@@ -19,9 +19,9 @@ These static captures supplement M4. They run no script VM, gameplay tick, HUD, 
 Reproduce from the workspace root:
 
 ```sh
-CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro --features capture
-RUST_LOG=info POSTRETRO_SH_STREAMING=sync-proof WGPU_VALIDATION_INDIRECT_CALL=1 target/release/postretro --capture measurements/release-indirect-validation/screenshots/campaign-spawn-on.scene.json
-env -u WGPU_VALIDATION_INDIRECT_CALL RUST_LOG=info POSTRETRO_SH_STREAMING=sync-proof target/release/postretro --capture measurements/release-indirect-validation/screenshots/campaign-spawn-off.scene.json
+CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p postretro-engine --features capture
+RUST_LOG=info POSTRETRO_SH_STREAMING=sync-proof WGPU_VALIDATION_INDIRECT_CALL=1 target/release/postretro-engine --capture measurements/release-indirect-validation/screenshots/campaign-spawn-on.scene.json
+env -u WGPU_VALIDATION_INDIRECT_CALL RUST_LOG=info POSTRETRO_SH_STREAMING=sync-proof target/release/postretro-engine --capture measurements/release-indirect-validation/screenshots/campaign-spawn-off.scene.json
 ```
 
 Repeat with each paired scene file in this directory. `comparison.json` pins the build hash, map hashes, camera settings, and PNG hashes.

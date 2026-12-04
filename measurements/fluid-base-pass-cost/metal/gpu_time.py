@@ -49,6 +49,10 @@ FLUID_LABEL = "Fluid Surface Pass"
 # The cell-rate spike's compute pass, recorded before the fluid pass in arms
 # with the cell buffer on.
 CELL_LABEL = "Fluid Reflection Cell Pass"
+# The live-lighting sums pass (reflection-probe-fluid-pass-performance), recorded
+# before the fluid pass on frames with a reflecting fluid draw, and the SSR pass.
+SUMS_LABEL = "Fluid Reflection Sums Pass"
+SSR_LABEL = "Fluid Reflection Pass"
 # Frame marker for the complete-frame reduction: a compute pass whose rows the
 # trace never drops. Mac run (owner's 5300M): e24 and reflection-blend-spike
 # record no BVH Cull Pass; Candidate Cull Pass is once per frame on both. The
@@ -58,8 +62,21 @@ COMPLETE_REQUIRED = ("Depth Pre-Pass", "Textured Pass", "Fluid Surface Pass")
 # A complete-frame figure needs at least this many complete steady frames.
 MIN_COMPLETE_FRAMES = 30
 FORWARD_LABEL = "Textured Pass"
+# glossy-world-reflections: the glossy overlay render pass and the probe sums
+# compute pass under its post-Task-4 name (main's "Fluid Reflection Sums Pass"
+# before). A driver may narrow COMPLETE_REQUIRED for a map without fluid.
+GLOSSY_LABEL = "Glossy Overlay Pass"
+PROBE_SUMS_LABEL = "Reflection Probe Sums Pass"
+# Task 11's floor layer (timing pairs 24 and 25): the scene-colour chain records
+# one render pass per level, all under one label (its per-frame figure sums
+# them), and the floor march one render pass.
+FLOOR_CHAIN_LABEL = "Glossy Floor Chain Level"
+FLOOR_MARCH_LABEL = "Glossy Floor March Pass"
+# The overlay's coplanar-mover guard (timing pair 26): one render pass on a
+# frame with a mover draw.
+GUARD_LABEL = "Glossy Mover Guard Pass"
 # Passes reported beside the fluid pass.
-REPORTED = (FLUID_LABEL, CELL_LABEL, FORWARD_LABEL, "Depth Pre-Pass", "Streamed SH Compose",
+REPORTED = (FLUID_LABEL, CELL_LABEL, SUMS_LABEL, PROBE_SUMS_LABEL, GLOSSY_LABEL, FLOOR_CHAIN_LABEL, FLOOR_MARCH_LABEL, GUARD_LABEL, SSR_LABEL, FORWARD_LABEL, "Depth Pre-Pass", "Streamed SH Compose",
             "Fog Raymarch Pass", "Fog Composite Pass", "Skinned Mesh Pass",
             "Kinematic Brush Pass", "Screen Effects Capture Tonemap Pass")
 

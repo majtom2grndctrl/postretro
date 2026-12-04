@@ -101,7 +101,7 @@ fn no_cut(layers: u32, dark_middle: bool) -> (Option<ShadowmaskAtlasSection>, Ow
                 .unwrap()
         });
     }
-    let result = fill.finish(&shared);
+    let result = fill.finish(&shared).into_outcome();
     if let Some(section) = &result.0 {
         super::assert_masks_are_translations(&shared, section);
     }
@@ -200,7 +200,7 @@ fn cut_dumped(
             fill.consume(light, &item, &shared);
         }
     }
-    let result = fill.finish(&shared);
+    let result = fill.finish(&shared).into_outcome();
     if let Some(section) = &result.0 {
         // A carried block's layout is fixed after its last cut face.
         super::assert_masks_are_translations(&shared, section);

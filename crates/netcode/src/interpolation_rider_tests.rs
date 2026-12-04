@@ -17,6 +17,7 @@ fn sample(tick: u32, x: f32, ground: Option<GroundRef>, generation: u8) -> Trans
         intrinsic_velocity: ground.map(|_| Vec3::ZERO),
         stance: None,
         capsule_half_height: None,
+        eye_height: None,
         aim_pitch: 0.0,
         ground,
     }
@@ -27,6 +28,7 @@ fn movement(ground: GroundRef) -> MovementOnlySample {
         intrinsic_velocity: Vec3::ZERO,
         stance: LocomotionStance::default(),
         capsule_half_height: 0.9,
+        eye_height: 0.0,
         aim_pitch: 0.0,
         teleport: Some(TeleportSample {
             generation: 0,

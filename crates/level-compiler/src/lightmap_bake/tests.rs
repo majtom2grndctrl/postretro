@@ -74,6 +74,7 @@ fn unit_quad_geometry() -> GeometryResult {
             index_offset: 0,
             index_count: 6,
         }],
+        face_ids: Vec::new(),
     }
 }
 
@@ -213,6 +214,7 @@ fn empty_geometry_bakes_no_blocks() {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: vec![],
+        face_ids: Vec::new(),
     };
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
     let prims: Vec<BvhPrimitive> = Vec::new();
@@ -971,6 +973,7 @@ fn assign_lightmap_uvs_writes_block_id_plus_one_and_block_local_uvs() {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
+        face_ids: Vec::new(),
     };
 
     assign_lightmap_uvs(&mut geom, &charts, &pack.placements, &pack.layout);
@@ -2050,6 +2053,7 @@ fn occluder_produces_dark_texel() {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
+        face_ids: Vec::new(),
     };
 
     let (bvh, prims, _) = build_bvh(&geo).unwrap();
@@ -2171,6 +2175,7 @@ fn oversize_face_is_cut_into_charts_that_fit_a_pool_layer() {
             index_offset: 0,
             index_count: 6,
         }],
+        face_ids: Vec::new(),
     };
     let lights = vec![point_light_above()];
     let static_lights = StaticBakedLights::from_lights(&lights);
@@ -2274,6 +2279,7 @@ fn shared_world_vertex_produces_two_distinct_records() {
                 index_count: 3,
             },
         ],
+        face_ids: Vec::new(),
     };
     let original_vertex_count = geo.geometry.vertices.len();
     let (bvh, prims, _) = build_bvh(&geo).unwrap();
@@ -2754,6 +2760,7 @@ fn box_on_floor_geometry() -> GeometryResult {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
+        face_ids: Vec::new(),
     }
 }
 

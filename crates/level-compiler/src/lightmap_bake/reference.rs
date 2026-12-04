@@ -103,8 +103,11 @@ pub(crate) fn bake_monolithic_atlas_controlled(
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 scatter_chart_into_atlas(&chart_atlas, placement, &mut atlas);
+                control.advance_fresh(1);
+            } else {
+                // A degenerate chart holds no texel: no work done.
+                control.advance_cached(1);
             }
-            control.advance(1);
         });
 
     let mut atlas = atlas

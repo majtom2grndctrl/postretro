@@ -8,9 +8,22 @@ Levels are made in **TrenchBroom** and compiled to `.prl` files that the engine 
 
 ### Setting Up TrenchBroom
 
-1. Open TrenchBroom and load the Postretro game definition: `sdk/TrenchBroom/postretro.fgd`.
-2. Set the texture path to the `textures/` directory inside your content root. Throughout this document `<content-root>` means the content root itself, not its `textures/` subdirectory — `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
-3. Author your map in Quake 1/2 `.map` format. Both Standard and Valve 220 UV projections work and can coexist in the same file.
+The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: the game configuration `GameConfig.cfg`, the entity definitions `postretro.fgd` it names, and the editor models under `assets/` (TrenchBroom loads a game's editor models from the `assets` folder beside its configuration). Install it once per machine.
+
+1. **Find TrenchBroom's per-user games folder.** Each folder inside it is one game.
+   - macOS: `~/Library/Application Support/TrenchBroom/games/`
+   - Windows: `%AppData%\TrenchBroom\games\`
+
+   If yours is elsewhere, look in TrenchBroom's preferences, where the games are listed, for the folder it reads custom games from. Create `games/` if it does not exist.
+2. **Add a `Postretro` folder there** holding the whole of `sdk/TrenchBroom/`: `GameConfig.cfg`, `postretro.fgd` and `assets/`. If your mod folder is named `base`, you can link `Postretro` to `sdk/TrenchBroom/` instead, so a newer SDK reaches TrenchBroom without another copy. Otherwise copy the folder, since step 3 edits the copy, and repeat the copy whenever you install a newer SDK.
+3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. The configuration names only `base`: for a mod folder with another name, change `searchpath` in your copied `GameConfig.cfg` to that name.
+4. **Choose Postretro** when you create a map, with the Standard or Valve map format. A map saved this way reopens with the same game. Both Standard and Valve 220 UV projections compile and can coexist in one file.
+
+Throughout this document `<content-root>` means the mod folder itself, not its `textures/` subdirectory: `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
+
+**Loading only the FGD.** A map opened under another game, with `sdk/TrenchBroom/postretro.fgd` loaded as its entity definitions and the texture path pointed at `<content-root>/textures/`, still has every Postretro entity. It lacks what the game configuration adds: see-through volumes (see [See-Through Volumes](#see-through-volumes)) and a texture browser that hides specular, normal and other sibling maps.
+
+**Projects with their own game configuration.** Copy the `tags` block from `sdk/TrenchBroom/GameConfig.cfg` into yours, or volumes draw solid.
 
 ### Compiling Your Map
 
@@ -33,12 +46,68 @@ bin/prl-build <content-root>/maps/input.map \
 | `--sh-probe-spacing <METERS>` | `1.0` | How dense the indirect lighting probes are. `2.0` is fine for large open areas. |
 | `--bake-fidelity <low\|high>` | `low` | How fully movers re-bake their bounced light in an everyday build. `low` is fast and re-bakes one bounce per pose; `high` re-bakes each mover's `light_bounces`, as a shipped map does. Not allowed beside `--release`, which always bakes `high`. See Movers: Lighting. |
 | `--mover-payload-max-size <SIZE>` | `256MiB` | The most memory the compiler may hold for the movers' baked indirect lighting blocks, counted as it works. Past it the build stops with an error naming the movers; it never drops or coarsens their lighting. The Build Summary reports how much of it the blocks hold. The memory check before baking charges the full cap, three times over while the lighting is assembled, so raising it can make that check refuse instead. Accepts a byte count or a size such as `512MiB`. See Compilation Errors. |
-| `--release` | off | Build the map to ship: every stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. `bin/postretro-tool dist` passes it for you. |
+| `--cache-max-size <SIZE>` | `4GiB` | How much disk the build cache may keep. See [The build cache](#the-build-cache). Accepts a byte count or a size such as `8GiB`. |
+| `--no-cache` | off | Build cold: neither read nor write the cache. See [The build cache](#the-build-cache). |
+| `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro dist` passes it for you. |
 | `-v`, `--verbose` | off | Prints each compilation step — useful when something goes wrong |
 
-**`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro-tool run` points the engine at the right directory for you, and `bin/postretro-tool dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
+**`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro run` points the engine at the right directory for you, and `bin/postretro dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
 
 **Unit scale:** 1 map unit = 0.0254 m (one inch). A standard player-height room is roughly 72–80 units tall.
+
+**Overlapping brushes** are ordinary. Where two coplanar faces overlap, which texture shows follows the faces' content, not their order in the file, so moving one brush can flip the winner. When the two textures differ, the compiler warns and names the mismatch; give both faces the same texture to settle it.
+
+#### Reading a build
+
+An everyday build reuses what the last build baked and re-bakes only the lighting your edit can reach. The result matches a build from scratch byte for byte; only the time differs. (One exception: a `low` build can reuse a mover's cached `high` lighting; see Movers: Lighting.) In a terminal `prl-build` shows a live view with a progress bar; piped or redirected, it prints progress lines instead. Both end with the same **Build Summary**.
+
+**The progress bar** has three segments, left to right:
+
+| Segment | Glyph | Means |
+|---------|-------|-------|
+| Cached | `▓` | Reused from the cache, or proven to need no work |
+| Fresh | `█` | Computed by this build: what your edit cost |
+| Pending | `░` | Not done yet |
+
+The segments differ by shape as well as colour, so the bar still reads with colour off (`NO_COLOR`) or pasted into a message, and even one fresh unit in a million gets a cell. The counts beside it read cached, fresh and total in SI: `999` is exact, `12.3k` is about 12,300, `1.20M` about 1.2 million. The time estimate follows fresh work alone and reads `--` until some lands. In the step list, a step that was entirely cached shows `▓` where a finished step shows `✓`. A narrow terminal drops the labels first, then the counts, then the percentage.
+
+**The Build Summary after an edit.** A stage row adds how much of its work was cached and how much was fresh:
+
+```
+  Lightmap Bake     4.00s   97% cached      3 fresh of 100
+```
+
+The spacing in these examples is illustrative; real rows are padded to the widest name. The Lightmap Bake row counts shadow-test tiles, while its cost line under **Re-traced because of** counts texels, so the two units differ.
+
+Below the total, **Fresh compute** is the time spent in stages that computed anything, and **Fully cached** names the stages that computed nothing (up to five; past that it gives a count). Then, when Lightmap Bake or SH Bake re-traced light, **Re-traced because of:** says what the edit cost and why:
+
+```
+Re-traced because of:
+  Lightmap Bake: 1.05k texels re-traced
+    changed brush: entity 0 'worldspawn' brush 7
+  SH Bake: 12 samples and 41.2k rays re-traced
+    changed light: entity 3 'light' at origin "0 0 0"
+    changed brush: entity 0 'worldspawn' brush 7
+    re-partition: 14 faces re-cut (in 7 unedited brushes)
+      re-cut brush: entity 0 'worldspawn' brush 0
+      ...
+      and 2 more
+```
+
+A `changed light` or `changed brush` is one you added, moved or edited, named by its entity's position in the `.map` (worldspawn is `0`) and the brush's position within that entity. A `re-partition` line means your edit moved one of the lines the compiler divides the map along, so faces of brushes you never touched were cut differently and re-baked; the `re-cut brush` lines name up to five of them. A `baked whole` line means an edit changed so much of what one light sees that re-checking it piece by piece would cost more than baking that light from scratch, so the compiler baked it fresh. The result is identical either way; only the time differs. You'll see it after moving a large block, after a re-save whose brushes split differently, or after editing the fixture a light sits in. A `baked whole` line that says the light's embedded-emitter flag flipped means your edit changed whether the light sits inside a brush; it names the brushes that did it. The last lines of the summary report the cache: what this build used against its budget, and how much lighting re-traced because the cache had to delete this map's records to stay within it.
+
+**Which edits cost the most:**
+
+- **An edit inside many lights' reach.** Every light whose `_falloff_range` reaches the edit re-traces the light passing near it. Moving a brush in a room full of lamps costs more than in a dim corridor.
+- **An edit that moves a dividing line.** The summary's `re-partition` line: faces in brushes you didn't touch are re-cut and re-baked. Moving a large wall that divides rooms is the usual cause; a re-save that writes a brush's sides in another order can do it too.
+- **Re-tinting or dimming a light** re-bakes only that light, and reuses its lightmap shadows.
+- **An edit that moves or adds many lights at once, or moves the sun.** A moved or added light re-bakes in full, and the sun lights the whole map. Editing a linked group changes every copy, so it costs its lights and brushes once per copy.
+- **Re-saving rotated linked group copies.** TrenchBroom can rewrite the origin of a light inside a rotated copy at slightly lower precision. A light that moves re-bakes, and the summary names it under `changed light`.
+- **Any brush, texture or light edit on a map with movers** re-bakes every mover's bounced light, because a mover's bounce reads the whole level's. `--bake-fidelity low`, the default, keeps that to one bounce per pose; `light_bounces` sets it per mover (see Movers: Lighting).
+
+#### The build cache
+
+The cache lives in the directory `--cache-dir` names: `.build-caches/prl-cache` in a project. It is disposable: delete it whenever you like, and the next build starts cold. It may keep 4 GiB by default; `--cache-max-size` changes that. When it passes its budget, a build deletes what no map's last build used, oldest first, then, only if it must, the oldest lighting records, which costs that map one full re-bake of its indirect lighting on its next build. A map whose lighting records cannot fit in the budget re-bakes its indirect lighting in full on every build and warns, naming the map and suggesting you raise `--cache-max-size`. `--no-cache` builds cold without touching the cache, and `--release` always does.
 
 ### Entity facing
 
@@ -59,7 +128,9 @@ ignores roll. Lights use `angles` as a direction instead; see their keys below.
 ## Player Spawns
 
 A `player_spawn` is a place a player can start, not a player by itself. However
-many a map has, one player gets one body.
+many a map has, one player gets one body. Quake's `info_player_start` (and its
+other `info_player_*` variants) is not read; use `player_spawn`, or the player
+starts in the free-fly camera.
 
 - **Where the player stands.** Rest the spawn's box on the floor, as
   TrenchBroom does when you drop it there. The bottom of the box is where the
@@ -211,7 +282,7 @@ A glowing surface that lights the room as one soft panel: a ceiling skylight, a 
 
 **Scripts** see an area light as a light of type `"Area"`, at the centre of its glowing faces. `pulse`, `fade`, `flicker` and `colorShift` work; `sweep` has no direction to turn and is refused. See [LightComponent](scripting-reference.md#lightcomponent).
 
-**Examples.** The engine's sample content has two: `content/dev/maps/area-light-panel.map`, a room lit by one ceiling panel, and `content/dev/maps/area-lights-demo.map`, two skylights pulsed by the map's script (`content/dev/scripts/area-lights-demo.ts`). Each panel is a frame brush and a glass brush whose underside alone carries a glowing texture.
+**Examples.** The engine's source repository (not the SDK bundle) has two: `content/dev/maps/area-light-panel.map`, a room lit by one ceiling panel, and `content/dev/maps/area-lights-demo.map`, two skylights pulsed by the map's script (`content/dev/scripts/area-lights-demo.ts`). Each panel is a frame brush and a glass brush whose underside alone carries a glowing texture.
 
 ---
 
@@ -664,7 +735,7 @@ A path that would need more than 16 even poses bakes 16, spread over the whole t
 - `high` re-bakes each mover's `light_bounces`, exactly as the shipped map will. Build with it before judging a mover's bounce lighting.
 - `--release` always bakes `high`. Naming `--bake-fidelity` beside `--release` stops the build with an error, so a shipped map never bakes `low`.
 
-A `low` build reuses a mover's `high` bake from the cache when that mover and the level around it have not changed. After one `high` build, everyday `low` builds show `high` lighting on every mover you have not touched, and preview only the ones you edit. When `prl-build` opens its setup screen, its **Mover bounce fidelity** field sets the same thing, and the **Production** build mode always bakes `high`.
+A `low` build reuses a mover's `high` bake from the cache while the level has not changed since it: no brush, texture or light edit anywhere, since a mover's bounce reads the whole level's lighting. After one `high` build, `low` rebuilds of an unchanged level keep `high` lighting on every mover; the first edit re-bakes every mover at `low`. When `prl-build` opens its setup screen, its **Mover bounce fidelity** field sets the same thing, and the **Production** build mode always bakes `high`.
 
 **`light_bounces`.** Pick it per mover:
 
@@ -877,22 +948,23 @@ to roughly half a probe cell or more.
 
 These invisible compiler-only brush entities influence how baked SH lighting is
 clustered and kept warm. They do **not** create geometry, collision, triggers,
-runtime entities, door behavior, or portal visibility changes. Each entity
-must own exactly one finite, positive-volume convex brush; invalid brushes or
-regions that match no portal/cell are compiler errors.
+runtime entities or door behavior. Only `stream_split_volume` changes cells, and
+only by keeping a cut the compiler would otherwise undo. Each entity must own
+exactly one finite, positive-volume convex brush; invalid brushes or regions
+that match no portal/cell are compiler errors.
 
 ### `stream_split_volume`
 
 Use this around a doorway or portal where early SH warm-up is useful. The brush
 must pass through positive portal area and have interior on both sides of the
-portal plane. Portals exist only where the compiler divides the level into
-cells: across doorways a door seals, through openings in large walls, past the
-free ends of walls, and on its cell-size grid. Small props and pillars never
-make portals. A split that crosses none of these fails the build, naming the
-volume. The volume never changes cells, portals or what is visible.
-It forces a cluster boundary across the matched portals. When
-the near-side cluster is visible, the runtime planner prefers warming the far
-side even if an opaque door currently blocks render visibility.
+portal plane. It can sit on any cut the compiler makes (see
+[Cells and Portals](#cells-and-portals)), even one the compiler would undo
+without it. The volume keeps that cut and forces a cluster boundary across it.
+It does this for every cut it crosses, so draw it thin, across the one opening
+you mean. A volume that crosses no cut fails the build, naming the volume. The
+volume never adds a cut. When the near-side cluster is visible, the runtime
+planner prefers warming the far side even if an opaque door currently blocks
+render visibility.
 
 This is best-effort lighting preparation, not a door gate: opening a door
 before the asynchronous install and SH compose finish still uses the normal
@@ -918,6 +990,50 @@ from the camera, including which of it yields under pressure.
 They never outrank visible or pinned demand. Use priority to retain the more
 important of several otherwise-safe optional regions, not to increase the GPU
 pool budget or guarantee a pop-free cold doorway.
+
+---
+
+## See-Through Volumes
+
+TrenchBroom draws a brush entity see-through when it is a region of effect
+and not ordinary solid brushwork, so you can see into a fog, fluid, trigger
+or region volume. A fluid is one of these: the game draws its surface, but
+you need to see what is in the pool. Solid world brushwork (the world itself,
+groups, movers, switches and `light_area` brushes) draws solid as before.
+This comes from the tags in the SDK's game configuration, so it needs the
+Postretro game installed in TrenchBroom (see
+[Setting Up TrenchBroom](#setting-up-trenchbroom)). It applies to volumes
+already in your maps.
+
+**A see-through volume still takes your clicks.** Click an object inside one
+and you select the volume, not the object. To click through, open the **View**
+menu and untick the volume's tag: its brushes hide, and clicks reach what is
+inside. Tick it again to bring them back.
+
+| Tag | Brush entities |
+|-----|----------------|
+| Region | `map_region` |
+| Volume | every class ending in `_volume`: fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
+| Teleporter | `trigger_teleport` |
+| Seam | `level_seam` |
+| Ghost link | `ghost_link` |
+| Lightmap scale region | `lightmap_scale_region` |
+| Streaming priority region | `stream_priority_region` |
+
+### Regions and notes
+
+Two entities mark up a map for tools and never reach the game. The compiler
+ignores both: the level looks and plays the same with or without them.
+
+- **`map_region`** (brush) names a space, such as a room. Draw a brush around
+  the space, tie it to `map_region`, and set `name`. One region may own
+  several brushes, for an L-shaped room. Regions may overlap walls, floors
+  and each other. Set `locked` to Yes to mark a region as yours alone: map
+  tooling is to leave everything inside it untouched. A room-sized region
+  takes every click in its room, so untick the **Region** tag in the View
+  menu while you build.
+- **`map_note`** (point) holds a note in its `text` key, for tools that read
+  the map. Drop it where the change belongs: "widen this doorway".
 
 ---
 
@@ -1155,7 +1271,7 @@ emissive = 4.0
 ```
 
 - **Defaults:** a texture with an `_e` map and no entry glows at `1.0`. A texture with no `_e` map glows at `0`, whatever its entry says.
-- **Keys:** name the texture as TrenchBroom shows it, `collection/name`. Case does not matter, `\` reads as `/`, and a leading `textures/` is ignored. A key reaches every face whose texture resolves to it, whether the map names that texture with its collection (`signs/bar_sign`) or by its bare name (`bar_sign`). A key spelled as the map writes the texture (`bar_sign`) also works; if both forms have an entry, the `collection/name` one wins, with a warning when they differ. Two keys that name the same texture warn once, and the later one wins.
+- **Keys:** name the texture as TrenchBroom shows it, `collection/name`. Case does not matter, `\` reads as `/`, and a leading `textures/` is ignored. A key reaches every face whose map names that texture, however its case or slashes are written. A bare name such as `bar_sign` matches nothing, since maps name textures with their collection as TrenchBroom does; it warns, naming the file and line, and is ignored. Two keys that name the same texture warn once, and the later one wins.
 - **Values:** `emissive` is a number. A negative value reads `0`; a value above `64` reads `64`; each warns.
 - **Mistakes never stop the compile.** Each warns, naming the file and line: a syntax error (every texture takes its default), an unknown key (ignored), a value that is not a number (that texture takes its default), and an entry for a texture with no `_e` map (ignored).
 
@@ -1171,7 +1287,7 @@ python3 tools/migrate_neon_prefix.py content/<mod> --apply
 Map compilation bakes texture sidecars for any `prop_mesh` glTF models placed in the map. If you want to prepare a model's textures without compiling a map, run:
 
 ```bash
-bin/postretro-tool bake-model-textures <scene.gltf>
+bin/postretro bake-model-textures <scene.gltf>
 ```
 
 The helper writes `.prm` sidecars under your project's `baked/materials/`. Those files are runtime-required output, but they are regenerable and safe to delete whenever the source model or texture changes.
@@ -1183,6 +1299,97 @@ The helper writes `.prm` sidecars under your project's `baked/materials/`. Those
 Your map must be a sealed, airtight box of brushes. The compiler flood-fills outward from outside the map and marks any reachable leaf as exterior — those leaves produce no geometry.
 
 A **leak** is a gap in your brush hull. If you have a leak, interior rooms can vanish or the compile can behave unexpectedly. Fix it before compiling; the compiler reports which leaf it reached from outside.
+
+---
+
+## Cells and Portals
+
+The compiler cuts your map's open space into cells: convex pieces joined by portals, the openings where a cut crosses open space. The engine draws what the camera can see through portals, streams baked lighting by cell, and slows enemies in cells no player can see (see [Enemies Out of Sight](#enemies-out-of-sight)). So how your map divides sets how much work each view costs.
+
+The compiler first cuts open space in three places:
+
+- **Large walls.** Along the planes of a wall's faces, which run on through its doorways and windows. Past each free end of a wall, so the space it hides falls in cells of its own. Small props and pillars never cut.
+- **Doors.** Across every doorway a closed door seals.
+- **The grid.** On grid lines every 1024 units, counted from the world origin along X and Y, whatever grid size TrenchBroom shows. Open space wider than one grid square is cut on these lines, so a cell in open space is about a square wide. The compiler skips a line that would leave a piece narrower than a quarter square, run along inside a wall, or cross mostly solid brushwork, so a cell can be wider there. The grid never cuts by height.
+
+In open space more than three squares (3072 units) across, the grid cuts before the walls do, on lines that run almost wholly through open space. A wall standing in such a space then bounds cells only near itself, so some of the space it hides still draws. Rooms and arenas narrower than that are cut at their walls first.
+
+Then the compiler undoes each cut whose two sides see each other almost everywhere, such as where a wall's plane runs on across open floor. A cut stays when:
+
+- a door seals it;
+- a [`stream_split_volume`](#stream_split_volume) crosses it;
+- undoing it would leave a cell whose open space is wider than one grid square.
+
+So portals end up across sealed doorways, where a wall hides most of one side from the other, and on grid lines through open space wider than a square.
+
+---
+
+## Merging Brushes
+
+Maps written by a script often build a wall or floor from many small brushes: a generator that lays a floor as a grid of tiles leaves hundreds of brushes where a handful would do. The compiler cuts cells at a wall built from many brushes much as it does at a wall built from one (see [Cells and Portals](#cells-and-portals)), so merging barely changes cells and portals. On one generated level of about 6,600 brushes, merging left about 3,900, and interior cells and portals each fell by about 4%. Merging still leaves far fewer brushes to edit.
+
+`merge-brushes` joins such brushes for you, in the `.map` file itself:
+
+```bash
+bin/postretro map merge-brushes <content-root>/maps/<name>.map
+```
+
+On Windows, use `bin\postretro.exe`. The command needs only the map file. It prints how many brushes it merged away:
+
+```
+content/mymod/maps/arena.map: 412 brushes -> 268 (144 merged away)
+  func_group: 31
+  worldspawn: 113
+Wrote content/mymod/maps/arena.map. Reopen it in TrenchBroom before saving there.
+```
+
+**Nothing you can see changes.** Two brushes merge only when together they are exactly one convex brush, and every face they share a plane on has the same texture with the same alignment, rotation and scale. The brushes do not have to be boxes: two halves of a ramp merge as well as two halves of a wall. Where the textures differ, or the result would not be convex, the brushes stay as they are.
+
+**What it leaves alone:**
+
+- Every brush entity other than worldspawn and groups. The brushes of a `fog_volume`, `fluid_volume`, `trigger_volume` or `kinematic_mover` each mean something on their own.
+- Brushes in different entities. A brush in one group never merges with a brush in another group or in worldspawn. A TrenchBroom layer counts as a group here, so brushes in different layers never merge either.
+- A group the file does not place clearly: two groups share one group id, or groups contain each other. TrenchBroom does not write such a file, but a script or a hand edit can. The command leaves those groups alone rather than guess, along with every copy of a linked group involved, and reports the brushes:
+
+  ```
+    12 brushes left alone: in linked groups whose copies differ or nest, or in groups the file does not resolve (duplicate group id, parent loop)
+  ```
+- The rest of the file. Comments, key order, the way numbers are written and line endings stay as they were. TrenchBroom's own `// brush N` comments are renumbered, as TrenchBroom itself would on its next save.
+
+**Options:**
+
+| Flag | What it does |
+|------|--------------|
+| `--check` | Change nothing. Report what would merge, and exit with status 1 if anything would. |
+| `--linked-groups` | Also merge inside linked groups. See below. |
+| `--json` | Print one JSON object, for scripts: the report, or the error when the command fails. A failing command still prints its message as usual. |
+
+The command exits with status 0 when it is done, 1 when it refuses or `--check` finds something to merge, and 2 for bad arguments or a file it cannot read as a map. It refuses a read-only file.
+
+### Working alongside TrenchBroom
+
+TrenchBroom does not notice when a map changes on disk. If the map is open while you run the command, TrenchBroom's next save puts the old brushes back. So:
+
+1. Save the map and close it in TrenchBroom.
+2. Commit it, so you can see exactly what the command changes and undo it.
+3. Run `merge-brushes`.
+4. Review the diff, then reopen the map.
+
+Running the command again on a merged map changes nothing.
+
+### Linked groups
+
+The copies of a linked group must stay identical, or TrenchBroom stops treating them as linked. By default the command skips every linked group and tells you how many brushes that left:
+
+```
+  linked groups: skipped 60 brushes under 3 link ids; --linked-groups would merge away 40
+```
+
+With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart, and linked groups inside other linked groups, are reported and left alone.
+
+### Shadow masks on merged faces
+
+Each lit face can hold precise shadows for the highlights of up to four lights. Merging makes faces larger, so a merged face can fall within reach of more than four. The compiler then warns that a light `lost its specular mask channel` on that face: that light then casts no highlight on that face. On the level measured above, merging added two such warnings. If you see one where it matters, split that brush again in TrenchBroom, or shorten a light's `_falloff_range`.
 
 ---
 

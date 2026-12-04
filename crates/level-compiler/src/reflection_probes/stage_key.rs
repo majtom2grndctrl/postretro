@@ -13,8 +13,9 @@ use postretro_level_format::reflection_probes::{
 use super::capture::SUPERSAMPLE_OFFSETS;
 use super::capture_exclusion::ProbeExclusion;
 use super::emissive_factor::{AreaGlowFaces, EmissiveFaceFactors};
-use super::exclusion::ExclusionConstants;
+use super::exclusion::{ExclusionConstants, ScreenSpaceLayers, classifies};
 use super::placement::PlacedProbe;
+use super::prefilter::{colour_mip_count, key_bytes as prefilter_key_bytes};
 use super::reference::REFERENCE_MEAN_SAMPLES;
 use super::sdf_lights::SdfLights;
 use super::sh_sample::PRODUCTION_PROBE_OCCLUSION;
@@ -60,15 +61,123 @@ pub(super) fn parse_cache_payload(
     Ok((section, reports))
 }
 
-/// `blake3` over every input the capture reads, in a fixed order, plus the
-/// constants that shape its output. Placement enters as its output: every
-/// probe's box, capture point and bound faces. Exclusion enters as its
-/// inputs and output: the override table and the rule's `constants`, then
-/// each probe's `exclusions` (parallel to `probes`) with what the capture
-/// reads of the brushes CSG may hide, since geometry shows only what
-/// survived it. `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary and
-/// shadow rays trace.
+/// The capture key's first sections: the geometry, the BVH primitives over
+/// it and id 52. Geometry carries the positions the BVH is built over, the
+/// UVs and the lightmap UVs and block ids the capture interpolates.
+pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> blake3::Hasher {
+    let mut hasher = blake3::Hasher::new();
+    fold_section(
+        &mut hasher,
+        "geometry",
+        &postcard::to_allocvec(inputs.geometry).expect("postcard serialize geometry"),
+    );
+    fold_traced_scene(&mut hasher, inputs);
+    hasher
+}
+
+/// The placement memo key's first sections: the geometry placement reads,
+/// then the BVH primitives and id 52. Its tracer hits positions through the
+/// indices and face ranges, and its box fit reads the hit's normal, so those
+/// fold, with each face's stable id. Texture and lightmap UVs, tangents and
+/// lightmap and animated blocks stay out: only the capture reads them, so an
+/// edit that moves only them, such as an animated light's move re-packing
+/// its blocks, still hits placement.
+pub(super) fn placement_prefix(inputs: &ReflectionProbeInputs<'_>) -> blake3::Hasher {
+    let geometry = inputs.geometry;
+    let mut hasher = blake3::Hasher::new();
+    let vertices: Vec<u8> = geometry
+        .geometry
+        .vertices
+        .iter()
+        .flat_map(|vertex| {
+            let position = vertex.position.into_iter().flat_map(f32::to_le_bytes);
+            position.chain(vertex.normal_oct.into_iter().flat_map(u16::to_le_bytes))
+        })
+        .collect();
+    fold_section(&mut hasher, "vertex positions and normals", &vertices);
+    let indices: Vec<u8> = geometry
+        .geometry
+        .indices
+        .iter()
+        .flat_map(|index| index.to_le_bytes())
+        .collect();
+    fold_section(&mut hasher, "indices", &indices);
+    let ranges: Vec<u8> = geometry
+        .face_index_ranges
+        .iter()
+        .flat_map(|range| [range.index_offset, range.index_count])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    fold_section(&mut hasher, "face ranges", &ranges);
+    let ids: Vec<u8> = geometry
+        .face_ids
+        .iter()
+        .flat_map(|id| {
+            id.geometry
+                .to_le_bytes()
+                .into_iter()
+                .chain(id.variant.to_le_bytes())
+        })
+        .collect();
+    fold_section(&mut hasher, "face ids", &ids);
+    fold_traced_scene(&mut hasher, inputs);
+    hasher
+}
+
+/// The BVH primitives over the geometry, then id 52: what both prefixes
+/// fold after their geometry.
+fn fold_traced_scene(hasher: &mut blake3::Hasher, inputs: &ReflectionProbeInputs<'_>) {
+    let primitives: Vec<u8> = inputs
+        .primitives
+        .iter()
+        .flat_map(|p| [p.index_offset, p.index_count])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    fold_section(hasher, "bvh primitives", &primitives);
+    fold_section(
+        hasher,
+        "environment volumes",
+        &inputs.environment_volumes.to_bytes(),
+    );
+}
+
+/// One labelled, length-prefixed section of a key.
+fn fold_section(hasher: &mut blake3::Hasher, label: &str, bytes: &[u8]) {
+    hasher.update(label.as_bytes());
+    hasher.update(&(bytes.len() as u64).to_le_bytes());
+    hasher.update(bytes);
+}
+
+/// [`cache_key_from`] over this level's [`world_prefix`].
+#[cfg(test)]
 pub(super) fn cache_key(
+    inputs: &ReflectionProbeInputs<'_>,
+    probes: &[PlacedProbe],
+    exclusions: &[ProbeExclusion<'_>],
+    constants: &ExclusionConstants,
+    tracer_epoch: u32,
+) -> anyhow::Result<CacheKey> {
+    cache_key_from(
+        world_prefix(inputs),
+        inputs,
+        probes,
+        exclusions,
+        constants,
+        tracer_epoch,
+    )
+}
+
+/// `blake3` over every input the capture reads, in a fixed order, plus the
+/// constants that shape its output, continuing `world` ([`world_prefix`]).
+/// Placement enters as its output: every probe's box, capture point, bound
+/// faces and, unless up, its facing. Exclusion enters as its inputs and
+/// output: the override table and the rule's `constants`, then each probe's
+/// `exclusions` (parallel to `probes`) with what the capture reads of the
+/// brushes CSG may hide, since geometry shows only what survived it.
+/// `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary and shadow rays
+/// trace.
+pub(super) fn cache_key_from(
+    mut hasher: blake3::Hasher,
     inputs: &ReflectionProbeInputs<'_>,
     probes: &[PlacedProbe],
     exclusions: &[ProbeExclusion<'_>],
@@ -81,29 +190,7 @@ pub(super) fn cache_key(
         exclusions.len(),
         probes.len()
     );
-    let mut hasher = blake3::Hasher::new();
-    let mut section = |label: &str, bytes: &[u8]| {
-        hasher.update(label.as_bytes());
-        hasher.update(&(bytes.len() as u64).to_le_bytes());
-        hasher.update(bytes);
-    };
-    // Geometry carries the positions the BVH is built over, the UVs and the
-    // lightmap UVs and block ids the capture interpolates.
-    section(
-        "geometry",
-        &postcard::to_allocvec(inputs.geometry).expect("postcard serialize geometry"),
-    );
-    let primitives: Vec<u8> = inputs
-        .primitives
-        .iter()
-        .flat_map(|p| [p.index_offset, p.index_count])
-        .flat_map(u32::to_le_bytes)
-        .collect();
-    section("bvh primitives", &primitives);
-    section(
-        "environment volumes",
-        &inputs.environment_volumes.to_bytes(),
-    );
+    let mut section = |label: &str, bytes: &[u8]| fold_section(&mut hasher, label, bytes);
     let mut placement = Vec::new();
     for probe in probes {
         placement.extend_from_slice(&probe.source_entity.to_le_bytes());
@@ -115,13 +202,33 @@ pub(super) fn cache_key(
         {
             placement.extend_from_slice(&value.to_le_bytes());
         }
-        placement.extend_from_slice(&(probe.faces.len() as u64).to_le_bytes());
-        for &(volume, face) in &probe.faces {
+        placement.extend_from_slice(&(probe.fluid_faces.len() as u64).to_le_bytes());
+        for &(volume, face) in &probe.fluid_faces {
             placement.extend_from_slice(&volume.to_le_bytes());
             placement.extend_from_slice(&face.to_le_bytes());
         }
+        placement.extend_from_slice(&(probe.world_faces.len() as u64).to_le_bytes());
+        for face in &probe.world_faces {
+            placement.extend_from_slice(&face.to_le_bytes());
+        }
+        // The hemisphere the shares cover. Up-facing probes add nothing, so
+        // water's key is unchanged.
+        if !probe.facing.is_up() {
+            for value in probe.facing.normal().to_array() {
+                placement.extend_from_slice(&value.to_le_bytes());
+            }
+        }
     }
     section("placement", &placement);
+    // The gate itself, not only the world faces it places: toggling it
+    // re-bakes even a map whose placement it leaves unchanged.
+    section("glossy reflections", &[u8::from(inputs.glossy_reflections)]);
+    // The colour chain's prefilter, only where it writes mips: a section
+    // binding only water keeps mip 0 alone, and its key.
+    let mip_count = colour_mip_count(probes);
+    if mip_count > 1 {
+        section("colour mips", &prefilter_key_bytes(mip_count));
+    }
     // Resolved values only: an edit that resolves the same keys the same.
     let overrides: Vec<u8> = inputs
         .capture_override
@@ -134,6 +241,14 @@ pub(super) fn cache_key(
         .collect();
     section("capture overrides", &overrides);
     section("exclusion constants", &constants.key_bytes());
+    // The floor layer's stride keys a glossy floor's thin rule; only a level
+    // with such a probe keys it, so a water-only level's key is unchanged.
+    if probes
+        .iter()
+        .any(|probe| classifies(probe) && ScreenSpaceLayers::of(probe).reads_floor_stride())
+    {
+        section("floor exclusion constants", &constants.floor_key_bytes());
+    }
     section("exclusions", &exclusion_bytes(inputs, exclusions));
     section(
         "sh volume",
@@ -265,10 +380,11 @@ pub(super) fn cache_key(
     ))
 }
 
-/// Per probe: its excluded brushes and their post-cut faces (the mask), each
-/// excluded hull's planes (its exit test) and contacts, and every kept
-/// contact candidate's post-cut faces (the fill's pool), planes (kept solid)
-/// and sides (the fill's covering test, material and projection). CSG hides
+/// Per probe: its transparent faces, its excluded brushes and their post-cut
+/// faces (the mask), each excluded hull's planes (its exit test) and
+/// contacts, and every kept contact candidate's post-cut faces (the fill's
+/// pool), planes (kept solid) and sides (the fill's covering test, material
+/// and projection). CSG hides
 /// what an excluded hull buries, so the geometry alone does not necessarily
 /// tell a flush pillar from a sunk one.
 fn exclusion_bytes(
@@ -283,6 +399,7 @@ fn exclusion_bytes(
         }
     };
     for exclusion in exclusions {
+        u32s(&mut out, exclusion.transparent_faces());
         let excluded = exclusion.excluded();
         u32s(&mut out, excluded);
         for (slot, &brush) in excluded.iter().enumerate() {

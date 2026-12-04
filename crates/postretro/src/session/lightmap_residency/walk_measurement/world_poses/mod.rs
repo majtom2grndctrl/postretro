@@ -1,6 +1,6 @@
 //! World-space pose sweeps over a real PRL, paired across cell partitions:
 //! pose record and replay, the ray-grid visibility guard, the bake-gap
-//! replay, and structure counts.
+//! replay, the nearby-relation reader, and structure counts.
 //! See: context/lib/rendering_pipeline.md §2, §4
 
 // The residency walks pair two builds frame by frame over one cell layout
@@ -13,7 +13,7 @@
 // Run from the workspace root on a fresh bake. Each entry is an ignored test
 // in the `postretro` bin target:
 //
-//   cargo test -p postretro --bin postretro <entry> -- --ignored --nocapture
+//   cargo test -p postretro-engine --bin postretro-engine <entry> -- --ignored --nocapture
 //
 // Entries (`POSTRETRO_WORLD_POSES_*` env vars; PRL is always required except
 // for `world_poses_diff`):
@@ -33,7 +33,12 @@
 //   entered across a boundary no portal spans (an opening the unchanged
 //   portal-area cull removed). With BEFORE (a before build's sweep record),
 //   a miss on a ray that also missed before is reported, not failed. OUT
-//   writes this run's record.
+//   writes this run's record. Every pose also walks with no step cap
+//   (`portal_traverse_uncapped`, the study harness's walk) for its portal
+//   tests; with SAMPLES (the study harness's `PR_EXP_SAMPLES` file, written
+//   once from the map's pre-change build) it adds drawn surface: samples in
+//   the uncapped reach inside the frustum. A pair must read the same SAMPLES
+//   count.
 // - `world_poses_bake_gap`: the bake-gap gate in the completed-reads mode at
 //   the default levers. Without BEFORE it materialises the random walk and
 //   far-point tour (STEPS, default 2000) exactly as the residency walks do,
@@ -43,8 +48,16 @@
 //   BEFORE's, or when BEFORE deferred nothing and this run defers anything.
 //   OUT writes this run's record. Camera: the residency walks'
 //   `POSTRETRO_LIGHTMAP_WALK_HFOV` / `_ASPECT` / `_PITCH`; planar off.
-// - `world_poses_diff`: BEFORE against AFTER, two sweep records or two
-//   bake-gap records, without loading a PRL. Same verdicts.
+// - `world_poses_substrate`: the nearby relations at fixed positions, one
+//   per distinct eye in FILE thinned to at most 700. Position pairs in line
+//   of sight (through the cell locator) where one's cell is outside the
+//   other's lead-0 id-51 set; id-51 set sizes at leads 0 and 16 m (surface
+//   too with SAMPLES); pairs within 30 m holding a graded id-46 record or
+//   one cell. With BEFORE (a before build's substrate record), fails when
+//   the line-of-sight share rises and is not under 0.1%. OUT writes this
+//   run's record.
+// - `world_poses_diff`: BEFORE against AFTER, two sweep, bake-gap or
+//   substrate records, without loading a PRL. Same verdicts.
 // - `world_poses_structure`: per-map structure counts. REGION =
 //   `x0,y0,z0,x1,y1,z1` (engine metres) also lists the interior cells and
 //   portals inside that box and groups the portals by plane.
@@ -52,9 +65,12 @@
 mod bake_gap;
 mod poses;
 mod ray_sweep;
+mod samples;
 mod structure;
+mod substrate;
 #[cfg(test)]
 mod tests;
+mod uncapped;
 
 use glam::Vec3;
 use postretro_level_loader::LevelWorld;
@@ -71,6 +87,7 @@ const BEFORE_ENV: &str = "POSTRETRO_WORLD_POSES_BEFORE";
 const AFTER_ENV: &str = "POSTRETRO_WORLD_POSES_AFTER";
 const STEPS_ENV: &str = "POSTRETRO_WORLD_POSES_STEPS";
 const REGION_ENV: &str = "POSTRETRO_WORLD_POSES_REGION";
+const SAMPLES_ENV: &str = "POSTRETRO_WORLD_POSES_SAMPLES";
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
@@ -90,6 +107,14 @@ fn load(path: &str) -> LevelWorld {
         bake_identity(path, &world)
     );
     world
+}
+
+/// The SAMPLES file bucketed by `world`'s cells, when SAMPLES is set.
+fn surface_samples(world: &LevelWorld) -> Option<samples::SurfaceSamples> {
+    let path = env(SAMPLES_ENV)?;
+    let samples = samples::read_samples(&path, world).unwrap_or_else(|why| panic!("{why}"));
+    println!("surface samples: {}", samples.label());
+    Some(samples)
 }
 
 /// A cell the camera can stand in: neither solid nor exterior.
@@ -145,7 +170,14 @@ fn world_poses_ray_sweep() {
         ray_sweep::parse_rays(&v).unwrap_or_else(|| panic!("{RAYS_ENV} = WxH, e.g. 160x90"))
     });
     let world = load(&path);
-    let record = ray_sweep::sweep(&world, &bake_identity(&path, &world), &set.poses, rays);
+    let samples = surface_samples(&world);
+    let record = ray_sweep::sweep(
+        &world,
+        &bake_identity(&path, &world),
+        &set.poses,
+        rays,
+        samples.as_ref(),
+    );
     if let Some(out) = env(OUT_ENV) {
         ray_sweep::write_record(&out, &record).expect("write the sweep record");
         println!("sweep record written: {out}");
@@ -182,6 +214,31 @@ fn world_poses_bake_gap() {
 }
 
 #[test]
+#[ignore = "measurement helper; set POSTRETRO_WORLD_POSES_PRL and _FILE"]
+fn world_poses_substrate() {
+    let path = required(PRL_ENV);
+    let set = poses::read_poses(&required(FILE_ENV)).unwrap_or_else(|why| panic!("{why}"));
+    let world = load(&path);
+    let samples = surface_samples(&world);
+    let record = substrate::read(
+        &world,
+        &bake_identity(&path, &world),
+        &set.poses,
+        samples.as_ref(),
+    );
+    if let Some(out) = env(OUT_ENV) {
+        substrate::write_record(&out, &record).expect("write the substrate record");
+        println!("substrate record written: {out}");
+    }
+    substrate::print_summary("this build", &record);
+    let before = env(BEFORE_ENV)
+        .map(|file| substrate::read_record(&file).unwrap_or_else(|why| panic!("{why}")));
+    let verdict = substrate::verdict(before.as_ref(), &record);
+    verdict.print();
+    assert!(verdict.passed(), "id-51 line-of-sight guard failed");
+}
+
+#[test]
 #[ignore = "measurement helper; set POSTRETRO_WORLD_POSES_BEFORE and _AFTER"]
 fn world_poses_diff() {
     let before = required(BEFORE_ENV);
@@ -192,6 +249,14 @@ fn world_poses_diff() {
         ray_sweep::print_summary("before", &before);
         ray_sweep::print_summary("after", &after);
         let verdict = ray_sweep::verdict(Some(&before), &after);
+        verdict.print();
+        verdict.passed()
+    } else if substrate::is_record(&before) {
+        let before = substrate::read_record(&before).unwrap_or_else(|why| panic!("{why}"));
+        let after = substrate::read_record(&after).unwrap_or_else(|why| panic!("{why}"));
+        substrate::print_summary("before", &before);
+        substrate::print_summary("after", &after);
+        let verdict = substrate::verdict(Some(&before), &after);
         verdict.print();
         verdict.passed()
     } else {

@@ -133,13 +133,9 @@ impl TsCompilerPath {
     }
 
     pub fn is_stale(&self) -> bool {
-        let source_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("script-compiler")
-            .join("src");
-        if !source_dir.is_dir() {
+        let Some(source_dir) = compiler_source_beside(self.binary_path()) else {
             return false;
-        }
+        };
         let (Some(sidecar_mtime), Some(newest_source_mtime)) = (
             file_mtime(self.binary_path()),
             newest_mtime_under(&source_dir),
@@ -150,16 +146,16 @@ impl TsCompilerPath {
     }
 
     /// Warn if the resolved sidecar predates its own source. `cargo run -p
-    /// postretro` rebuilds the engine but not the `scripts-build` sidecar, so a
+    /// postretro-engine` rebuilds the engine but not the `scripts-build` sidecar, so a
     /// developer editing `crates/script-compiler` launches against a stale
     /// binary — hot reload then breaks silently while the game boots fine.
     ///
-    /// The compiler source dir is found via `CARGO_MANIFEST_DIR` (baked at
-    /// scripting-core compile time); its sibling holds the compiler. That baked
-    /// path only exists on the dev checkout that compiled the engine — exactly
-    /// where the footgun lives. Anything missing or unreadable (e.g. a shipped
-    /// distribution) skips silently: this is a best-effort heuristic, never a
-    /// startup gate.
+    /// The compiler source dir is found relative to the sidecar itself (see
+    /// [`compiler_source_beside`]), so only a sidecar cargo built inside a
+    /// checkout is compared — exactly where the footgun lives. A path baked at
+    /// compile time would instead name the build machine's checkout from inside
+    /// a shipped SDK bundle. Anything missing or unreadable skips silently: this
+    /// is a best-effort heuristic, never a startup gate.
     pub fn warn_if_stale(&self) {
         if self.is_stale() {
             warn!(
@@ -169,6 +165,25 @@ impl TsCompilerPath {
             );
         }
     }
+}
+
+/// The `crates/script-compiler/src` tree of the checkout whose `target/` holds
+/// `binary`: the parent of the nearest `target/` above it, at any depth
+/// (`target/<profile>/`, `target/<triple>/<profile>/`), when that parent holds
+/// a `Cargo.toml`. A bundle's `bin/scripts-build` has none, so it yields
+/// `None`, even for a bundle built inside the checkout. `prl-build` finds its
+/// checkout the same way (`checkout_around` in `crates/level-compiler`).
+fn compiler_source_beside(binary: &Path) -> Option<PathBuf> {
+    let target = binary
+        .ancestors()
+        .skip(1)
+        .find(|ancestor| ancestor.file_name() == Some(std::ffi::OsStr::new("target")))?;
+    let checkout = target.parent()?;
+    if !checkout.join("Cargo.toml").is_file() {
+        return None;
+    }
+    let source_dir = checkout.join("crates").join("script-compiler").join("src");
+    source_dir.is_dir().then_some(source_dir)
 }
 
 /// Pure staleness comparator. Stale when source was modified after the binary.
@@ -746,6 +761,31 @@ human diagnostic
             sidecar_is_stale(sidecar, newest),
             "source modified after the binary is stale",
         );
+    }
+
+    #[test]
+    fn compiler_source_is_found_only_beside_a_checkout_build() {
+        let checkout = temp_dir("compiler_source_checkout");
+        let source = checkout.join("crates/script-compiler/src");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(checkout.join("Cargo.toml"), "").unwrap();
+        for binary in [
+            "target/debug/scripts-build",
+            "target/x86_64-unknown-linux-gnu/debug/scripts-build",
+        ] {
+            assert_eq!(
+                compiler_source_beside(&checkout.join(binary)),
+                Some(source.clone()),
+                "{binary}"
+            );
+        }
+        for bundle in ["postretro-sdk", "dist/postretro-sdk"] {
+            assert_eq!(
+                compiler_source_beside(&checkout.join(bundle).join("bin/scripts-build")),
+                None,
+                "a bundle inside the checkout ({bundle}) is not a checkout build",
+            );
+        }
     }
 
     #[test]

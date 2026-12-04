@@ -223,7 +223,7 @@ pub(crate) fn gather_posed_probes(
         .filter(|&i| layout.validity[i] != 0)
         .filter_map(|i| {
             let _permit = control.governor().enter();
-            control.advance(1);
+            control.advance_fresh(1);
             let position = vec3_from(layout.probe_positions[i]);
             let mut distances = [0.0f32; 256];
             MET.set(false);
@@ -321,7 +321,7 @@ pub(crate) fn gather_domain_probes(
         .par_iter()
         .map(|&probe| {
             let _permit = control.governor().enter();
-            control.advance(1);
+            control.advance_fresh(1);
             let i = probe as usize;
             debug_assert!(layout.validity[i] != 0, "a domain probe is valid");
             let position = vec3_from(layout.probe_positions[i]);
@@ -368,7 +368,7 @@ pub(crate) fn trace_posed_depth(
     probes
         .par_iter()
         .filter_map(|&probe| {
-            control.advance(1);
+            control.advance_fresh(1);
             let i = probe as usize;
             debug_assert!(layout.validity[i] != 0, "a traced probe is valid");
             let position = vec3_from(layout.probe_positions[i]);

@@ -30,6 +30,8 @@ mod model_cache_tests;
 #[cfg(test)]
 pub(crate) mod model_tests;
 #[cfg(test)]
+mod mount_rename_gate_tests;
+#[cfg(test)]
 mod oracle_tests;
 #[cfg(test)]
 mod sound_tests;
@@ -39,6 +41,8 @@ mod stages_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weapon_mount_content_tests;
 
 use std::sync::Arc;
 

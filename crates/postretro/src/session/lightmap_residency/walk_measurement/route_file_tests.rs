@@ -4,12 +4,12 @@
 // On demand, over a real PRL:
 //
 //   POSTRETRO_LIGHTMAP_WALK_PRL=<abs>/content/dev/maps/campaign-test.prl \
-//     cargo test -p postretro --bin postretro \
+//     cargo test -p postretro-engine --bin postretro-engine \
 //     camera_route_file_reproduces_the_walk_fingerprints_from_prl -- --ignored --nocapture
 //
 // The oracle is the harness `run` loop's eye stream as it stood before the
 // route moved into `postretro-camera-route`; the file is what
-// `postretro-tool generate-camera-route` writes at the walk's defaults.
+// `postretro generate-camera-route` writes at the walk's defaults.
 
 use postretro_camera_route::{
     CADENCE_HZ, GeneratedKind, PoseFile, Projection, RouteHeader, RouteOrigin, SplitMix64,

@@ -254,7 +254,7 @@ fn closet_capture(
 // The static-door reference reproduces the leak without tiles, and tiles take
 // it out.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles -- --ignored`"]
 fn static_door_closet_glows_without_tiles_and_reads_dark_with_them() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -305,7 +305,7 @@ fn static_door_closet_glows_without_tiles_and_reads_dark_with_them() {
 
 // An absent id 59 and a zero-tile id 59 render identically.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles -- --ignored`"]
 fn absent_and_zero_tile_id59_render_byte_identical() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -353,7 +353,7 @@ fn station_means(
 
 // An open doorway reads as it did; tiles touch only probes that need them.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles -- --ignored`"]
 fn open_doorway_reads_as_today() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -381,7 +381,7 @@ fn open_doorway_reads_as_today() {
 // The convex room's wall-hugging probes take tiles, and the tiled build moves
 // no pixel by more than 2 levels against the same PRL without id 59.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles -- --ignored`"]
 fn convex_room_tiles_move_no_pixel() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -443,7 +443,7 @@ const HALLWAY_VIEWS: [(&str, f32); 3] = [("a", -135.0), ("b", 45.0), ("c", -45.0
 // the renderer's ledger test proves the ledger records exactly these bytes, so
 // the formula stands for the ledger.
 #[test]
-#[ignore = "bakes stress-warren-hallway-inspection (slow) and needs a GPU adapter; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles hallway -- --ignored`"]
+#[ignore = "bakes stress-warren-hallway-inspection (slow) and needs a GPU adapter; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles hallway -- --ignored`"]
 fn hallway_tiles_darken_no_pixel_and_fit_the_memory_ceiling() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -529,8 +529,8 @@ fn project(point: [f32; 3], pose: Pose, fov_deg: f32, resolution: [u32; 2]) -> O
 
 /// The kinematic receiver's slab box in map units,
 /// mover-closet.README.md §Reference variants.
-const RECEIVER_SLAB_MIN: [f32; 3] = [296.0, 505.0, 0.0];
-const RECEIVER_SLAB_MAX: [f32; 3] = [344.0, 521.0, 8.0];
+const RECEIVER_SLAB_MIN: [f32; 3] = [296.0, 473.0, 0.0];
+const RECEIVER_SLAB_MAX: [f32; 3] = [344.0, 489.0, 8.0];
 
 /// Screen bounding box of the receiver slab's projected corners at a pose.
 struct SlabScreenBox {
@@ -580,7 +580,7 @@ impl SlabScreenBox {
 // static-door map, both without tiles. (The sprite half reads through the
 // billboard sampler's CPU mirror: capture draws no billboards.)
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles -- --ignored`"]
 fn kinematic_receiver_behind_the_static_door_darkens_with_tiles() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -719,7 +719,7 @@ const CENTRE_LIGHT_TAG: &str = "centre_light";
 // static-door map reads black. The pin fails the capture if the centre light
 // holds no slot, so the row cannot pass on an unpromoted light.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles -- --ignored`"]
 fn kinematic_receiver_leaves_the_closet_pool_as_dark_as_the_static_door() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");
@@ -846,7 +846,7 @@ fn slab_free_los_map(workspace: &Path) -> tempfile::TempPath {
 // slab from a view that sees it. Forcing the light where it holds no slot
 // fails the capture by its tag, so the pinned rows cannot pass vacuously.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_probe_depth_tiles -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_probe_depth_tiles -- --ignored`"]
 fn promoted_doorway_light_leaves_the_lit_pool_unchanged() {
     let workspace = workspace_root();
     let scratch = tempfile::tempdir().expect("scratch dir");

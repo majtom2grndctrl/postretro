@@ -28,8 +28,11 @@ impl ClientReplication {
     /// at any frame alpha (the sim sub-tick fraction is an unrelated time base and must
     /// not re-blend an already-resolved pose — see
     /// `EntityRegistry::set_presentation_transform`). An entity with no buffered
-    /// samples yet is left at its last-applied pose. Returns presentation stats for
-    /// diagnostics and adaptive delay feedback.
+    /// samples yet is left at its last-applied pose. A gated entity draws nothing
+    /// until the render tick reaches its first sample and its pose there is not a
+    /// starvation hold, a remote projectile clamps at and retires on its drawn end,
+    /// and host enemy states and removals apply when the render tick reaches them.
+    /// Returns presentation stats for diagnostics and adaptive delay feedback.
     ///
     /// A rider whose bracketing samples stand on one mover is placed relative to
     /// that mover's presented pose at `mover_alpha`, the frame's render alpha
@@ -48,7 +51,14 @@ impl ClientReplication {
         self.presented_player_inputs.aim_pitches.clear();
         self.presented_player_inputs.heading_yaws.clear();
         self.presented_state_ticks.clear();
+        self.presented_eye_heights.clear();
         self.rebased_riders.clear();
+        self.expire_unseeded_emergence();
+        self.flush_ended_emergence(registry);
+        self.presentation_gate
+            .observe_render_tick(render_server_tick);
+        self.sweep_retired_tombstoned(registry);
+        self.remove_due_enemies(registry, render_server_tick);
         // Collect (network_id, entity_id) first to avoid borrowing `self.map` while
         // writing back through the registry.
         let mapped: Vec<(NetworkId, EntityId)> = self.map.iter().map(|(&n, &e)| (n, e)).collect();
@@ -67,11 +77,41 @@ impl ClientReplication {
             {
                 continue;
             }
+            if self.projectile_retired(network_id)
+                || self.retire_if_contact_due(registry, network_id, render_server_tick)
+            {
+                continue;
+            }
+            let starved = || {
+                self.interp
+                    .starved_at(network_id, render_server_tick, self.acked_server_tick)
+            };
+            let first_sample_tick = self.presentation_gate.hidden_until(network_id);
+            let verdict = self
+                .presentation_gate
+                .verdict(network_id, render_server_tick, starved);
+            self.note_emergence_verdict(network_id, verdict, first_sample_tick);
+            match verdict {
+                GateVerdict::Hidden => continue,
+                GateVerdict::Deferred => {
+                    log::trace!(
+                        "[Net] remote {network_id:?} emergence deferred (interp buffer starved)"
+                    );
+                    continue;
+                }
+                GateVerdict::Emerge => {
+                    let _ = registry.set_drawn(entity_id, true);
+                }
+                GateVerdict::Present => {}
+            }
             let Some(pose) = self.interp.presented_pose(network_id, render_server_tick) else {
                 continue; // no samples buffered yet
             };
             self.presented_state_ticks
                 .insert(network_id, pose.state_tick);
+            if let Some(eye_height) = pose.eye_height.filter(|height| height.is_finite()) {
+                self.presented_eye_heights.insert(network_id, eye_height);
+            }
             let mut pose = pose;
             let mut placed_on = None;
             if let Some(rebased) = pose.rider_bracket.and_then(|bracket| {
@@ -104,12 +144,18 @@ impl ClientReplication {
                 pose.source == crate::interpolation::PoseSource::TeleportCut,
             );
             let mut transform = pose.transform;
-            if let Some(facts) = self.projectile_presentations.get(&network_id)
-                && facts.sprite_size.is_none()
+            if let Some(state) = self.projectile_presentations.get(&network_id)
+                && state.facts.sprite_size.is_none()
             {
-                transform.scale = Vec3::splat(facts.model_scale);
+                transform.scale = Vec3::splat(state.facts.model_scale);
             }
+            let Some(transform) =
+                self.clamp_flight_end(registry, network_id, render_server_tick, transform)
+            else {
+                continue;
+            };
             let _ = registry.set_presentation_transform(entity_id, transform);
+            self.apply_due_enemy_state(registry, network_id, entity_id, Some(render_server_tick));
             self.present_remote_player_capsule(
                 registry,
                 network_id,

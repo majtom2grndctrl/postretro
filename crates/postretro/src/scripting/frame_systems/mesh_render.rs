@@ -7,14 +7,14 @@ use std::collections::HashMap;
 use super::attachments::{self, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
-use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry, Transform};
+use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_level_loader::LevelWorld;
 use postretro_model::ModelHandle;
 use postretro_model::sample_params::MeshSampleParams;
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
-use postretro_render_cpu::mesh_pass::mesh_visible_in_cell;
+use postretro_render_cpu::mesh_pass::{locate_mesh_cell, mesh_visible_in_cell};
 use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 use postretro_visibility::VisibleCells;
@@ -81,7 +81,7 @@ pub(super) fn should_resample(distance: f32, frame_index: u64, seed: u32, force:
 /// mirrors `ParticleRenderCollector`'s ownership split.
 ///
 /// Runs in the render-frame collection sub-stage (NOT the game-logic tick): it
-/// reads the registry + the world + this frame's visible-cell set, applies the
+/// reads the registry's presentation surface + the world + this frame's visible-cell set, applies the
 /// pure `mesh_pass` cell cull, and emits per-instance draw inputs
 /// (model handle + interpolated world transform). Forward visibility, dynamic
 /// shadow eligibility, and promoted-static relevance remain distinct. Explicit
@@ -140,15 +140,16 @@ struct CullViews<'a> {
 
 impl CullViews<'_> {
     /// Whether the main view's cells, and the mirror's when `with_mirror`,
-    /// hold `position`. One cell-locator descent serves both views, and none
+    /// hold the model at world transform `model`, located by
+    /// `mesh_pass::locate_mesh_cell`. One location serves both views, and none
     /// runs when neither tested view culls by cell.
-    fn reach(&self, world: &LevelWorld, position: glam::Vec3, with_mirror: bool) -> (bool, bool) {
+    fn reach(&self, world: &LevelWorld, model: &glam::Mat4, with_mirror: bool) -> (bool, bool) {
         let mirror = self.mirror.filter(|_| with_mirror);
         let culls = |cells: &VisibleCells| matches!(cells, VisibleCells::Culled(_));
         if !culls(self.main) && !mirror.is_some_and(culls) {
             return (true, mirror.is_some());
         }
-        let cell = world.locate_cell(position) as u32;
+        let cell = locate_mesh_cell(world, model);
         (
             mesh_visible_in_cell(self.main, cell),
             mirror.is_some_and(|mirror| mesh_visible_in_cell(mirror, cell)),
@@ -188,7 +189,8 @@ impl MeshRenderCollector {
     /// entity: read-borrows its `MeshComponent` (the model handle + optional
     /// animation state) and its `Transform`. The cull tests the entity's
     /// **current-tick** rendered model origin (`Transform.position +
-    /// MeshComponent.origin_offset`) via the pure `mesh_pass` cell cull;
+    /// MeshComponent.origin_offset`), lifted off the floor its feet stand on
+    /// (`mesh_pass::locate_mesh_cell`), via the pure `mesh_pass` cell cull;
     /// survivors emit their **interpolated** transform (the registry's
     /// interpolated-transform accessor at the frame `alpha`, the same alpha the
     /// player camera reads from `frame_timing`) plus that same origin offset so
@@ -328,35 +330,38 @@ impl MeshRenderCollector {
         self.last_state_scratch.clear();
         self.resample_count = 0;
         let frame_index = self.frame_index;
+        // Every read goes through the presentation surface, so an undrawn
+        // entity draws no body, shadow or mirror copy, and its attachments
+        // (emitted after their holder) are skipped with it.
+        let surface = registry.presentation();
 
-        for (id, value) in registry.iter_with_kind(ComponentKind::Mesh) {
+        for (id, value) in surface.iter_with_kind(ComponentKind::Mesh) {
             let ComponentValue::Mesh(mesh) = value else {
                 continue;
             };
-            // Cull on the CURRENT-TICK rendered model origin (stable per-tick
-            // visibility), not the sub-tick interpolated position. This must
+            // Cull on the CURRENT-TICK rendered model transform (stable per-tick
+            // visibility), not the sub-tick interpolated one, located just above
+            // its origin (`mesh_pass::locate_mesh_cell`). The transform must
             // include the same MeshComponent origin offset applied to the emitted
-            // instance transform so visibility classifies the position downstream
-            // forward/shadow consumers use.
-            let Ok(current) = registry.get_component::<Transform>(id) else {
+            // instance transform so visibility classifies the model downstream
+            // forward/shadow consumers draw.
+            let Ok(current) = surface.transform(id) else {
                 continue;
             };
             let current_model_position = current.position + mesh.origin_offset;
-            // A shadow-only body never draws in the main view's colour, but the
-            // planar mirror reflects it like any world mesh.
-            let (portal_visible, mirror_visible) = views.reach(world, current_model_position, true);
-            let forward_visible = portal_visible && !mesh.shadow_only;
-            let dynamic_shadow_visible = portal_visible || mesh.shadow_only;
-            let handle = ModelHandle::from(mesh.model.clone());
-            let current_presentation_rotation = presentation_body_rotation(
-                current.rotation,
-                mesh.pose_inputs.map(|inputs| inputs.heading_yaw),
-            );
+            let current_presentation_rotation = mesh.presentation_rotation(current.rotation);
             let current_model_transform = glam::Mat4::from_scale_rotation_translation(
                 current.scale,
                 current_presentation_rotation,
                 current_model_position,
             );
+            // A shadow-only body never draws in the main view's colour, but the
+            // planar mirror reflects it like any world mesh.
+            let (portal_visible, mirror_visible) =
+                views.reach(world, &current_model_transform, true);
+            let forward_visible = portal_visible && !mesh.shadow_only;
+            let dynamic_shadow_visible = portal_visible || mesh.shadow_only;
+            let handle = ModelHandle::from(mesh.model.clone());
             let current_model_bounds = tables
                 .model_bounds(&handle)
                 .transformed(&current_model_transform);
@@ -373,16 +378,14 @@ impl MeshRenderCollector {
             // Draw at the interpolated transform (smooth between ticks). Fall
             // back to the current transform if the interpolated read fails (a
             // stale id is not expected mid-iteration, but never fail the frame).
-            let transform = registry
-                .interpolated_transform(id, alpha)
-                .unwrap_or(*current);
+            let transform = surface.interpolated_transform(id, alpha).unwrap_or(current);
 
             let seed = id.to_raw();
             let (sample, capture) =
                 resolve_sample(mesh.animation.as_ref(), &handle, tables, anim_time, seed);
 
             // Time-slicing decision. Distance from the CURRENT-TICK rendered
-            // model origin (the same stable per-tick value the cull used). For an
+            // model origin (stable per tick, like the cull). For an
             // ANIMATED entity a state change this frame (entered-stamp
             // fingerprint moved vs. last frame) OR an active crossfade forces a
             // resample so the transition is never frozen. A STATELESS entity has
@@ -398,10 +401,7 @@ impl MeshRenderCollector {
             };
             let holder_transform = glam::Mat4::from_scale_rotation_translation(
                 transform.scale,
-                presentation_body_rotation(
-                    transform.rotation,
-                    mesh.pose_inputs.map(|inputs| inputs.heading_yaw),
-                ),
+                mesh.presentation_rotation(transform.rotation),
                 transform.position + mesh.origin_offset,
             );
             let holder_index = self.instances.len();
@@ -521,20 +521,6 @@ impl MeshRenderCollector {
     pub(crate) fn resample_count(&self) -> u32 {
         self.resample_count
     }
-}
-
-/// Pose split inputs are world-space: render the model root at lower-body heading,
-/// then let the modifier rotate the upper body by `aim_yaw - heading_yaw`. Gameplay
-/// and replicated transforms retain aim yaw; only mesh presentation receives this
-/// lower-body root override (travel, folded toward aim while backpedaling).
-pub(super) fn presentation_body_rotation(
-    transform_rotation: glam::Quat,
-    heading_yaw: Option<f32>,
-) -> glam::Quat {
-    heading_yaw
-        .filter(|yaw| yaw.is_finite())
-        .map(glam::Quat::from_rotation_y)
-        .unwrap_or(transform_rotation)
 }
 
 fn selected_static_shadow_light_reaches_bounds(world: &LevelWorld, bounds: &Aabb) -> bool {
@@ -658,6 +644,7 @@ mod tests {
     use glam::Vec3;
     use postretro_entities::components::mesh::MeshComponent;
     use postretro_entities::registry::EntityRegistry;
+    use postretro_entities::registry::Transform;
     use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
     use postretro_level_loader::{CellData, CellLocatorChild, CellLocatorNodeData, LevelWorld};
     use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
@@ -791,6 +778,66 @@ mod tests {
             back: CellLocatorChild::Cell(1),
         }];
         world
+    }
+
+    // AC 17d (coop--remote-presentation-timeline, research O55, O56): a mesh
+    // body draws its blended pose plus its blended emergence offset, and culls
+    // on its current pose plus the current offset: behind the split the offset
+    // carries it to, a body whose raw pose is culled draws.
+    #[test]
+    fn mesh_body_and_its_cull_pose_carry_the_emergence_offset() {
+        let world = two_cell_world_split_at_x_zero();
+        let behind_the_split = VisibleCells::Culled(vec![1]);
+        let collect = |offset: bool| {
+            let mut registry = EntityRegistry::new();
+            let id = registry.spawn(Transform {
+                position: Vec3::new(4.0, 0.0, 0.0),
+                ..Transform::default()
+            });
+            registry
+                .set_component(id, MeshComponent::stateless("bolt".into()))
+                .unwrap();
+            registry.snapshot_transforms();
+            registry
+                .set_component(
+                    id,
+                    Transform {
+                        position: Vec3::new(6.0, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+            if offset {
+                registry
+                    .set_emergence_offset(
+                        id,
+                        Some(Vec3::new(-10.0, 1.0, 0.0)),
+                        Vec3::new(-12.0, 0.0, 0.0),
+                    )
+                    .unwrap();
+            }
+            let mut collector = MeshRenderCollector::new();
+            collector.collect(
+                &registry,
+                &world,
+                &behind_the_split,
+                0.5,
+                0.0,
+                &MeshClipTables::new(),
+                Vec3::ZERO,
+            );
+            collector
+                .instances()
+                .iter()
+                .find(|instance| instance.forward_visible)
+                .map(|instance| instance.transform.w_axis.truncate())
+        };
+        assert_eq!(collect(false), None, "the raw pose culls");
+        let body = collect(true).expect("the offset pose draws");
+        assert!(
+            body.distance(Vec3::new(-6.0, 0.5, 0.0)) < 1.0e-4,
+            "the blended pose plus the blended offset at alpha 0.5: {body:?}"
+        );
     }
 
     fn single_cell_world_with_covering_shadow_light() -> LevelWorld {
@@ -1047,9 +1094,10 @@ mod tests {
     fn crouched_player_mesh_stays_in_the_visible_cell_above_its_floor() {
         // Regression: crouch shrinks a player's capsule with the feet planted,
         // lowering the centre its transform tracks. With the standing
-        // centre-to-feet offset the model origin, which is also the cull point,
-        // sank below the floor into the cell beneath, so the pawn vanished. The
-        // live-capsule offset keeps it on the floor of its visible room.
+        // centre-to-feet offset the model origin, which the cull point rides
+        // just above, sank below the floor into the cell beneath, so the pawn
+        // vanished. The live-capsule offset keeps it on the floor of its
+        // visible room.
         use postretro_entities::components::mesh::player_capsule_feet_origin_offset;
         let (radius, standing, crouched) = (0.2, 0.8, 0.4);
         let mut world = two_cell_world_split_at_x_zero();
@@ -1095,6 +1143,119 @@ mod tests {
         assert!(
             feet.abs() < 1e-5,
             "crouched model origin sits on the floor, got {feet}"
+        );
+    }
+
+    #[test]
+    fn prop_with_origin_on_a_downward_facing_floor_plane_draws_in_the_room_above() {
+        // Regression: a model authored feet-at-origin and placed on a floor has
+        // its origin exactly on the floor plane. prl-build often splits there on
+        // a wall brush's bottom face, whose normal points down, and the locator
+        // sends an on-plane point to the front child: the solid beneath. Culled
+        // at its bare origin, every prop standing on such a floor vanished.
+        use postretro_render_cpu::mesh_pass::MESH_CULL_LIFT;
+        let mut world = two_cell_world_split_at_x_zero();
+        // Cell 1 is the room above the floor at y = 0; cell 0, the front of the
+        // downward-facing splitter, is the solid beneath it.
+        world.cell_locator_nodes[0].plane_normal = Vec3::NEG_Y;
+        world.cells[0].is_solid = true;
+        let room = VisibleCells::Culled(vec![1]);
+        assert_eq!(
+            world.locate_cell(Vec3::ZERO),
+            0,
+            "the tie lands in the solid"
+        );
+        let drawn = |origin: Vec3| {
+            let mut registry = EntityRegistry::new();
+            let mut collector = MeshRenderCollector::new();
+            spawn_mesh(&mut registry, "prop", origin);
+            collector.collect(
+                &registry,
+                &world,
+                &room,
+                1.0,
+                0.0,
+                &MeshClipTables::new(),
+                Vec3::ZERO,
+            );
+            collector
+                .instances()
+                .iter()
+                .any(|instance| instance.forward_visible)
+        };
+
+        assert!(drawn(Vec3::ZERO), "a prop standing on the floor draws");
+        assert!(
+            !drawn(Vec3::new(0.0, -2.0 * MESH_CULL_LIFT, 0.0)),
+            "a prop sunk past the lift stays culled in the solid beneath",
+        );
+    }
+
+    #[test]
+    fn prop_hung_from_a_ceiling_draws_by_its_turned_lift_or_its_pivot() {
+        use glam::Quat;
+        // A prop hung at y = 3, its origin on a ceiling-height splitter. Two
+        // splitters: a wall brush's upward-facing top face, whose front (cell 0)
+        // is the solid above, and the ceiling brush's downward-facing bottom
+        // face, whose front (cell 0) is the room below. Beyond the ceiling lies
+        // solid, or the exterior void past a roof thinner than the lift.
+        const UP_FACING: (Vec3, f32, usize) = (Vec3::Y, 3.0, 1);
+        const DOWN_FACING: (Vec3, f32, usize) = (Vec3::NEG_Y, -3.0, 0);
+        let drawn_past =
+            |void: bool,
+             rotation: Quat,
+             (plane_normal, plane_distance, room): (Vec3, f32, usize)| {
+                let mut world = two_cell_world_split_at_x_zero();
+                world.cell_locator_nodes[0].plane_normal = plane_normal;
+                world.cell_locator_nodes[0].plane_distance = plane_distance;
+                let beyond = &mut world.cells[1 - room];
+                if void {
+                    beyond.is_exterior = true;
+                } else {
+                    beyond.is_solid = true;
+                }
+                let mut registry = EntityRegistry::new();
+                let mut collector = MeshRenderCollector::new();
+                let id = registry.spawn(Transform {
+                    position: Vec3::new(0.0, 3.0, 0.0),
+                    rotation,
+                    ..Transform::default()
+                });
+                registry
+                    .set_component(id, MeshComponent::stateless("lamp".into()))
+                    .unwrap();
+                collector.collect(
+                    &registry,
+                    &world,
+                    &VisibleCells::Culled(vec![room as u32]),
+                    1.0,
+                    0.0,
+                    &MeshClipTables::new(),
+                    Vec3::ZERO,
+                );
+                collector
+                    .instances()
+                    .iter()
+                    .any(|instance| instance.forward_visible)
+            };
+        let drawn = |rotation, splitter| drawn_past(false, rotation, splitter);
+        let upside_down = Quat::from_rotation_z(std::f32::consts::PI);
+
+        assert!(
+            drawn(upside_down, UP_FACING),
+            "a prop turned feet-up to the ceiling lifts down, along its own up, into the room",
+        );
+        assert!(
+            !drawn(Quat::IDENTITY, UP_FACING),
+            "an upright prop whose lift and pivot both land in the solid stays culled",
+        );
+        assert!(
+            drawn(Quat::IDENTITY, DOWN_FACING),
+            "a prop pivoted at its top and hung upright falls back to its pivot when its lift enters the ceiling",
+        );
+        assert!(
+            drawn_past(true, Quat::IDENTITY, DOWN_FACING),
+            "a lift through a thin roof into the void falls back to the pivot too",
         );
     }
 
@@ -1264,7 +1425,8 @@ mod tests {
     // --- Animated-state sample-param resolution through `collect` ---------------
 
     use postretro_entities::components::mesh::{
-        AnimationState, AttachmentBinding, InterruptPolicy, MeshAnimation, MeshAttachment,
+        AnimationState, AttachmentBinding, BodyFrame, InterruptPolicy, MODEL_FRONT_TO_VIEW_FORWARD,
+        MeshAnimation, MeshAttachment,
     };
     use postretro_entities::components::mesh::{
         resolve_pending_animation_stamps, switch_animation_state,
@@ -1336,6 +1498,7 @@ mod tests {
                 shadow_only: false,
                 attachments: Vec::new(),
                 pose_inputs: None,
+                body_frame: Default::default(),
             },
         )
         .unwrap();
@@ -1443,14 +1606,288 @@ mod tests {
         );
 
         assert_eq!(collector.instances()[0].pose_inputs, Some(expected));
-        let rendered_forward = collector.instances()[0]
-            .transform
-            .transform_vector3(-Vec3::Z)
-            .normalize();
-        let expected_forward = glam::Quat::from_rotation_y(expected.heading_yaw) * -Vec3::Z;
+        // An animated enemy is a placed model: its heading is its transform yaw,
+        // half turn included, so its root draws at exactly that heading. Only a
+        // player body adds the body-seam turn.
+        assert_rotation_approx(
+            collector.instances()[0].transform,
+            glam::Quat::from_rotation_y(expected.heading_yaw),
+            "the mesh root follows lower-body travel heading, unturned",
+        );
+    }
+
+    /// The rotation part of an emitted model matrix matches `expected` (as a
+    /// rotation, either quaternion sign).
+    fn assert_rotation_approx(transform: glam::Mat4, expected: glam::Quat, context: &str) {
+        let (_, rotation, _) = transform.to_scale_rotation_translation();
         assert!(
-            rendered_forward.distance(expected_forward) <= 1.0e-5,
-            "the mesh root follows lower-body travel heading while aim yaw remains in pose inputs"
+            rotation.dot(expected).abs() >= 1.0 - 1.0e-5,
+            "{context}: drew at {rotation:?}, expected {expected:?}"
+        );
+    }
+
+    /// Where an emitted instance points its model's `+Z` front.
+    fn drawn_model_front(transform: glam::Mat4) -> Vec3 {
+        transform.transform_vector3(Vec3::Z).normalize()
+    }
+
+    /// The view forward (`-Z`) turned to `yaw`.
+    fn view_forward(yaw: f32) -> Vec3 {
+        glam::Quat::from_rotation_y(yaw) * Vec3::NEG_Z
+    }
+
+    /// A player body: its transform is the view frame (forward `-Z`) at
+    /// `aim_yaw`, and its mesh is marked as every player materialization marks
+    /// it.
+    fn spawn_player_body(
+        reg: &mut EntityRegistry,
+        model: &str,
+        position: Vec3,
+        aim_yaw: f32,
+        animated: bool,
+    ) -> postretro_entities::registry::EntityId {
+        let id = reg.spawn(Transform {
+            position,
+            rotation: glam::Quat::from_rotation_y(aim_yaw),
+            ..Transform::default()
+        });
+        let mesh = if animated {
+            let mut states = HashMap::new();
+            states.insert("idle".into(), state("idle", true, 100.0, Some(0)));
+            MeshComponent::animated(model.into(), MeshAnimation::new(states, "idle".into()))
+        } else {
+            MeshComponent::stateless(model.into())
+        };
+        reg.set_component(id, mesh.with_body_frame(BodyFrame::View))
+            .unwrap();
+        id
+    }
+
+    // A player body fronts model +Z along its view: along the aim yaw until
+    // the pose pass writes a lower-body heading, then along that heading. The
+    // forward draw and the local shadow-only body take the same turn, once.
+    // The transform and pose-input yaws stay view-frame and reach the instance
+    // unshifted, so heading = aim leaves the upper body no twist.
+    #[test]
+    fn player_body_fronts_model_plus_z_along_aim_then_lower_body_heading() {
+        let aim = 0.9_f32;
+        let heading = -0.6_f32;
+        for shadow_only in [false, true] {
+            let mut reg = EntityRegistry::new();
+            let world = single_cell_world();
+            let mut collector = MeshRenderCollector::new();
+            let id = spawn_player_body(&mut reg, "grunt", Vec3::new(2.0, 0.0, -1.0), aim, true);
+            let mut mesh = reg.get_component::<MeshComponent>(id).unwrap().clone();
+            mesh.shadow_only = shadow_only;
+            reg.set_component(id, mesh).unwrap();
+            let collect = |collector: &mut MeshRenderCollector, reg: &EntityRegistry| {
+                collector.collect(
+                    reg,
+                    &world,
+                    &VisibleCells::DrawAll,
+                    1.0,
+                    0.0,
+                    &grunt_tables(),
+                    Vec3::ZERO,
+                );
+                let instance = &collector.instances()[0];
+                assert_eq!(instance.forward_visible, !shadow_only);
+                assert!(instance.dynamic_shadow_visible);
+                (instance.transform, instance.pose_inputs)
+            };
+
+            // First drawn frame: no pose inputs yet, so the aim yaw places it.
+            let (transform, _) = collect(&mut collector, &reg);
+            assert!(
+                drawn_model_front(transform).abs_diff_eq(view_forward(aim), 1.0e-5),
+                "shadow_only {shadow_only}: model +Z along Ry(aim)*(-Z)"
+            );
+            assert_rotation_approx(
+                transform,
+                glam::Quat::from_rotation_y(aim) * MODEL_FRONT_TO_VIEW_FORWARD,
+                "the turn applies exactly once",
+            );
+
+            for (lower_body, label) in [(aim, "heading = aim"), (heading, "heading != aim")] {
+                let inputs = postretro_entities::PoseInputs {
+                    aim_yaw: aim,
+                    heading_yaw: lower_body,
+                    ..Default::default()
+                };
+                let mut mesh = reg.get_component::<MeshComponent>(id).unwrap().clone();
+                mesh.pose_inputs = Some(inputs);
+                reg.set_component(id, mesh).unwrap();
+
+                let (transform, carried) = collect(&mut collector, &reg);
+                assert!(
+                    drawn_model_front(transform).abs_diff_eq(view_forward(lower_body), 1.0e-5),
+                    "shadow_only {shadow_only}, {label}: model +Z along Ry(heading)*(-Z)"
+                );
+                assert_eq!(
+                    carried,
+                    Some(inputs),
+                    "{label}: aim and heading yaws reach the pose modifiers unshifted"
+                );
+                if lower_body == aim {
+                    let carried = carried.unwrap();
+                    assert_eq!(carried.aim_yaw - carried.heading_yaw, 0.0, "no twist");
+                }
+            }
+            assert_eq!(
+                reg.get_component::<Transform>(id).unwrap().rotation,
+                glam::Quat::from_rotation_y(aim),
+                "the player's transform keeps its view-frame aim yaw"
+            );
+        }
+    }
+
+    // Pin R1. A player body with no animation state on a legged model gains
+    // default pose inputs (heading 0) from the presentation pose pass's foot
+    // probes. Its draw keeps the transform's aim yaw: that default heading
+    // never replaces it, on the first frame or any later one.
+    #[test]
+    fn stateless_legged_player_body_draws_along_aim_after_the_pose_pass() {
+        use crate::collision::CollisionWorld;
+        use crate::kinematic_mover::MoverTickStateTable;
+        use crate::scripting_systems::hit_zones::ModelHitZones;
+        use postretro_model::pose_modifier::{JointMask, LegChain, PoseModifierStack};
+
+        const LEGGED: &str = "legwalker";
+        let floor = CollisionWorld::from_triangles_for_test(
+            [(-10.0, -10.0), (10.0, -10.0), (10.0, 10.0), (-10.0, 10.0)]
+                .map(|(x, z)| Vec3::new(x, 0.0, z))
+                .to_vec(),
+            vec![[0, 2, 1], [0, 3, 2]],
+        );
+        // One leg: a root with its foot joint resting 0.7 below it.
+        let joint = |parent, translation| Joint {
+            parent,
+            inverse_bind: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            rest_local: RestLocal {
+                translation,
+                ..RestLocal::default()
+            },
+        };
+        let mut chain_mask = JointMask::new();
+        assert!(chain_mask.insert(0) && chain_mask.insert(1));
+        let mut store = HitZoneStore::new();
+        store.insert_for_test(
+            ModelHandle::from(LEGGED),
+            ModelHitZones::for_test(
+                Arc::new(Skeleton {
+                    joints: vec![
+                        joint(None, Vec3::ZERO),
+                        joint(Some(0), Vec3::new(0.0, -0.7, 0.0)),
+                    ],
+                }),
+                Arc::new(Vec::new()),
+                vec![None, None],
+                HashMap::new(),
+                None,
+                vec![LegChain {
+                    chain_mask,
+                    foot_joint: 1,
+                }],
+                Arc::new(PoseModifierStack::default()),
+            ),
+        );
+
+        let aim = 2.2_f32;
+        let mut reg = EntityRegistry::new();
+        let id = spawn_player_body(&mut reg, LEGGED, Vec3::new(0.0, 0.8, 0.0), aim, false);
+        let world = single_cell_world();
+        let mut collector = MeshRenderCollector::new();
+        let draw = |collector: &mut MeshRenderCollector, reg: &EntityRegistry| {
+            collector.collect_with_hit_zones(
+                reg,
+                &world,
+                &VisibleCells::DrawAll,
+                1.0,
+                0.0,
+                &MeshClipTables::new(),
+                Vec3::ZERO,
+                &store,
+            );
+            drawn_model_front(collector.instances()[0].transform)
+        };
+        assert!(
+            draw(&mut collector, &reg).abs_diff_eq(view_forward(aim), 1.0e-5),
+            "first drawn frame after spawn, before any pose pass"
+        );
+
+        crate::sim::update_presentation_pose_inputs(
+            &mut reg,
+            &floor,
+            &[],
+            &MoverTickStateTable::default(),
+            &store,
+            0.0,
+            crate::sim::PresentationPoseInputs {
+                camera_aim: (0.0, aim),
+                remote_player_aims: &HashMap::new(),
+                remote_aim_pitches: &HashMap::new(),
+                remote_heading_yaws: &HashMap::new(),
+                remote_network_ids: &HashMap::new(),
+                local_pawn_owns_direction: false,
+                riders: crate::sim::RiderFeet::Skip,
+            },
+        );
+        let mesh = reg.get_component::<MeshComponent>(id).unwrap();
+        assert!(mesh.animation.is_none());
+        let inputs = mesh
+            .pose_inputs
+            .expect("the foot probes write pose inputs onto a legged body");
+        assert_eq!(
+            inputs.heading_yaw, 0.0,
+            "fixture: the probes leave the default heading the trap would draw at"
+        );
+
+        assert!(
+            draw(&mut collector, &reg).abs_diff_eq(view_forward(aim), 1.0e-5),
+            "after the pose pass: model +Z along Ry(aim)*(-Z), not Ry(0)*(-Z)"
+        );
+    }
+
+    // Regression guard beside the player body seam: a placed prop draws at its
+    // transform rotation exactly, the model front its placement already turned
+    // along the arrow. Only a View body takes the body-seam turn.
+    #[test]
+    fn placed_model_bodies_draw_at_their_transform_rotation_unturned() {
+        let mut reg = EntityRegistry::new();
+        let world = single_cell_world();
+        let mut collector = MeshRenderCollector::new();
+        let placed = glam::Quat::from_rotation_y(0.7) * MODEL_FRONT_TO_VIEW_FORWARD;
+        let id = reg.spawn(Transform {
+            position: Vec3::new(1.0, 0.0, 1.0),
+            rotation: placed,
+            ..Transform::default()
+        });
+        reg.set_component(id, MeshComponent::stateless("prop".into()))
+            .unwrap();
+        // Default pose inputs on a stateless mesh (a legged prop's foot probes)
+        // never move it either.
+        let mut mesh = reg.get_component::<MeshComponent>(id).unwrap().clone();
+        mesh.pose_inputs = Some(postretro_entities::PoseInputs::default());
+        reg.set_component(id, mesh).unwrap();
+
+        collector.collect(
+            &reg,
+            &world,
+            &VisibleCells::DrawAll,
+            1.0,
+            0.0,
+            &MeshClipTables::new(),
+            Vec3::ZERO,
+        );
+        assert_rotation_approx(
+            collector.instances()[0].transform,
+            placed,
+            "a placed prop draws as placed",
+        );
+        assert!(
+            drawn_model_front(collector.instances()[0].transform)
+                .abs_diff_eq(view_forward(0.7), 1.0e-5),
+            "its front points along the arrow its placement turned it to"
         );
     }
 
@@ -2273,6 +2710,84 @@ mod tests {
         );
     }
 
+    // AC 16 (coop--remote-presentation-timeline): an undrawn holder emits no
+    // body and no attachment in any view; a drawn one still draws at its
+    // blended pose.
+    #[test]
+    fn mesh_collect_skips_undrawn_holder_and_its_attachments() {
+        use glam::Vec3;
+
+        let mut registry = EntityRegistry::new();
+        let mut collector = MeshRenderCollector::new();
+        let world = single_cell_world();
+        let spawn_holder = |registry: &mut EntityRegistry, model: &str| {
+            let id = registry.spawn(Transform::default());
+            let mut mesh = MeshComponent::stateless(model.to_string());
+            mesh.attachments.push(attachment(
+                AttachmentBinding::Rigid(glam::Mat4::from_translation(Vec3::X)),
+                "prop",
+            ));
+            registry.set_component(id, mesh).unwrap();
+            id
+        };
+        let hidden = spawn_holder(&mut registry, "hidden-holder");
+        let shown = spawn_holder(&mut registry, "shown-holder");
+        registry.snapshot_transforms();
+        for id in [hidden, shown] {
+            registry
+                .set_component(
+                    id,
+                    Transform {
+                        position: Vec3::new(10.0, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                )
+                .unwrap();
+        }
+        registry.set_drawn(hidden, false).unwrap();
+
+        collector.collect(
+            &registry,
+            &world,
+            &VisibleCells::DrawAll,
+            0.5,
+            0.0,
+            &MeshClipTables::new(),
+            Vec3::ZERO,
+        );
+
+        let models: Vec<&str> = collector
+            .instances()
+            .iter()
+            .map(|instance| instance.model.as_str())
+            .collect();
+        assert_eq!(
+            models,
+            ["shown-holder", "prop"],
+            "the undrawn holder emits neither its body nor its attachment"
+        );
+        assert!(
+            (collector.instances()[0].transform.w_axis.x - 5.0).abs() < 1.0e-4,
+            "the drawn holder keeps its interpolated pose at alpha 0.5"
+        );
+
+        registry.set_drawn(hidden, true).unwrap();
+        collector.collect(
+            &registry,
+            &world,
+            &VisibleCells::DrawAll,
+            0.5,
+            0.0,
+            &MeshClipTables::new(),
+            Vec3::ZERO,
+        );
+        assert_eq!(
+            collector.instances().len(),
+            4,
+            "shown again, the holder and its attachment draw"
+        );
+    }
+
     #[test]
     fn attachments_inherit_shadow_only_holder_visibility() {
         let mut registry = EntityRegistry::new();
@@ -2381,6 +2896,7 @@ mod tests {
                 animations: HashMap::new(),
                 default_state: None,
                 locomotion: None,
+                mounts: None,
             }),
             health: None,
             behavior: None,

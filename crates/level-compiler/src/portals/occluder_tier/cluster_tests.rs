@@ -143,8 +143,12 @@ fn report(name: &str, brushes: &[BrushVolume], classification: &OccluderClassifi
     let promoted = (0..brushes.len())
         .filter(|&i| flags[i] && !alone[i])
         .count();
-    let alone_build = TierBuild::new(brushes, &alone_roles);
-    let cluster_build = TierBuild::new(brushes, &classification.tier_roles());
+    let alone_build = TierBuild::new(brushes, &alone_roles, &[]);
+    let cluster_build = TierBuild::new(
+        brushes,
+        &classification.tier_roles(),
+        &classification.occluding_sections(),
+    );
     let tier_leaves = |build: &TierBuild| build.tier.leaves.len();
     let today = super::classification_test_fixtures::FirstPass::of(brushes);
     println!(

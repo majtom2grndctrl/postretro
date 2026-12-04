@@ -18,8 +18,9 @@ use crate::weapon::spread::sample_cone_direction as sample_shared_cone_direction
 
 use super::eval_curve;
 
-/// Per-emitter transient state held bridge-side. Insert on first-seen; remove
-/// when the emitter is despawned or loses its `BillboardEmitterComponent`.
+/// Per-emitter transient state held bridge-side. Insert when first seen drawn;
+/// kept while undrawn; remove when the emitter is despawned or loses its
+/// `BillboardEmitterComponent`.
 /// Authoritative component fields stay on the component itself — the bridge
 /// only owns simulation-derived state that the script surface should not see.
 #[derive(Debug, Clone, PartialEq)]
@@ -279,7 +280,7 @@ impl EmitterBridge {
         self.states.len()
     }
 
-    /// Walk every entity with a `BillboardEmitterComponent`, fire bursts +
+    /// Walk every drawn entity with a `BillboardEmitterComponent`, fire bursts +
     /// rate-based emission + spin animation, and spawn anonymous pool particles.
     ///
     /// `delta` advances emission; `spin_delta` is this frame's script-clock
@@ -315,13 +316,17 @@ impl EmitterBridge {
             live_count: usize,
         }
 
+        // Emitters read through the presentation surface: an undrawn entity
+        // emits nothing and advances no accumulator, burst or tween, while its
+        // state entry stays (pass 3) so emission resumes cleanly once shown.
+        // Particles spawn from `surface.transform`: the unblended pose plus the
+        // emergence offset, so a trail starts beside its drawn shooter.
         let mut plans: Vec<Plan> = Vec::new();
-        let mut seen_ids: Vec<EntityId> = Vec::new();
-        for (id, value) in registry.iter_with_kind(ComponentKind::BillboardEmitter) {
+        let surface = registry.presentation();
+        for (id, value) in surface.iter_with_kind(ComponentKind::BillboardEmitter) {
             if let ComponentValue::BillboardEmitter(component) = value {
-                seen_ids.push(id);
-                let origin = registry
-                    .get_component::<Transform>(id)
+                let origin = surface
+                    .transform(id)
                     .map(|t| t.position)
                     .unwrap_or(Vec3::ZERO);
                 plans.push(Plan {
@@ -482,12 +487,13 @@ impl EmitterBridge {
         }
 
         // --- Pass 3: cleanup. Drop tracking entries for emitters that no
-        // longer exist or have lost their component since last frame.
-        let alive: std::collections::HashSet<EntityId> = seen_ids.into_iter().collect();
-        self.states.retain(|id, _| alive.contains(id));
+        // longer exist or have lost their component since last frame; an
+        // undrawn emitter keeps its entry.
+        self.purge_stale(registry);
     }
 
-    /// Standalone version of the cleanup pass used on no-op early returns.
+    /// The cleanup pass: run at the end of every update and on no-op early
+    /// returns.
     fn purge_stale(&mut self, registry: &mut EntityRegistry) {
         self.states.retain(|id, _| {
             registry

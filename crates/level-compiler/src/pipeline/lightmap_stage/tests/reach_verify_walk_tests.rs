@@ -103,13 +103,13 @@ fn reach_verify_rewalks_a_culled_pair_as_production_walks_a_kept_pair() {
 // to completion. Every admission is the thread's only permit; each culled
 // pair's walk, its re-walk and its chart's mask build run holding exactly
 // one; the re-walk starts with progress where the culled walk started it;
-// and progress ends exact, one unit per pair.
+// and progress ends exact, one unit per shaft tile of each pair.
 #[test]
 fn reach_cull_holds_one_permit_and_one_progress_unit_per_culled_pair() {
     let fixture = ReachFixture::two_rooms(Wall::Solid);
     let stats = SkipStats::leak();
     let progress = StageProgress::indeterminate();
-    stats.watch_progress(progress.completed_handle());
+    stats.watch_progress(progress.clone());
     let nested = Arc::new(AtomicUsize::new(0));
     let hook_nested = Arc::clone(&nested);
     let mut run = ReachRun::new(true, lightmap_layer::ExactSkips::ON.tallied(stats), 4);

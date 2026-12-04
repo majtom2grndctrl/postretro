@@ -90,7 +90,7 @@ const SPECULAR_WORDS: &[&str] = &[
 /// surface maps to a face. None takes a reflection input.
 const MATERIAL_RULE_FILES: &[&str] = &[
     MATERIAL_PREFIXES_FILE,
-    BUNDLE_SUFFIXES_FILE,
+    BUNDLE_RESOLUTION_FILE,
     "crates/level-compiler/src/texture_validation.rs",
 ];
 
@@ -98,10 +98,10 @@ const MATERIAL_RULE_FILES: &[&str] = &[
 // word scan misses a new input spelled `_r` or `rough`, so each of these is
 // pinned and a change to one needs a deliberate edit here (owner review):
 //   - the material prefix table (`MATERIAL_PREFIXES`) in its file;
-//   - the sibling-suffix list (`BUNDLE_SUFFIXES`), which only chooses the base
-//     name a bundle resolves to;
-//   - the suffix literals of the `format!("{resolved_base}_X")` lookups in the
-//     same file, which are what actually bind each sibling map to a face.
+//   - the suffix literals of the `slot("_X")` calls in the bundle resolver,
+//     which are what bind each sibling map to a face;
+//   - the resolver's `format!("{normalized}...")` lookups: exactly one, the
+//     `{suffix}` placeholder `slot` fills, so no sibling binds around `slot`.
 // `texture_validation.rs`'s `ends_with("_n")` chain only picks which files get
 // a color-space check; it binds nothing, so it is word-scanned but not pinned.
 
@@ -128,17 +128,17 @@ const PYTHON_PREFIX_TOOLS: &[&str] = &[
     "tools/gen_specular.py",
     "tools/migrate_neon_prefix.py",
 ];
-// The sibling-suffix list: its file, const name and the suffixes it holds (the
-// bare diffuse is `""`).
-const BUNDLE_SUFFIXES_FILE: &str = "crates/level-compiler/src/texture_mips/resolution.rs";
-const BUNDLE_SUFFIXES_CONST: &str = "BUNDLE_SUFFIXES";
+// The bundle resolver: its file, the slot function each sibling binds through,
+// and the suffixes it binds today, in source order (the bare diffuse is `""`).
+const BUNDLE_RESOLUTION_FILE: &str = "crates/level-compiler/src/texture_mips/resolution.rs";
+const BUNDLE_SLOT_FN: &str = "slot";
 const BUNDLE_SUFFIX_NAMES: &[&str] = &["", "_s", "_n", "_e", "_h", "_p", "_t"];
 
-// The sibling lookups: the base identifier the `format!` literals in
-// `BUNDLE_SUFFIXES_FILE` start from, and the suffixes they bind today, in
-// source order.
-const BUNDLE_BINDING_BASE: &str = "resolved_base";
-const BUNDLE_BINDING_SUFFIX_NAMES: &[&str] = &["_s", "_n", "_e", "_h", "_p", "_t"];
+// The resolver's one lookup: the base identifier its `format!` starts from, and
+// the placeholder `slot` fills. Any other `format!("{normalized}...")` in the
+// file would bind a sibling around `slot`.
+const BUNDLE_LOOKUP_BASE: &str = "normalized";
+const BUNDLE_LOOKUP_SUFFIXES: &[&str] = &["{suffix}"];
 
 /// TrenchBroom's game config. Its `materials.excludes` hides every sibling map
 /// from the texture browser, so each pinned non-diffuse suffix must appear there.
@@ -292,7 +292,16 @@ fn fgd_class_keys(fgd: &str, class: &str) -> Option<Vec<String>> {
 /// Every class an FGD declares (`@…Class … = name : "Title"`, or an untitled
 /// `@BaseClass = Name [`), in file order.
 fn fgd_class_names(fgd: &str) -> Vec<String> {
-    let mut names = Vec::new();
+    fgd_class_declarations(fgd)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// Every class an FGD declares, as (kind, name) in file order; the kind is the
+/// word after `@`, such as `SolidClass`.
+pub(crate) fn fgd_class_declarations(fgd: &str) -> Vec<(String, String)> {
+    let mut declarations = Vec::new();
     for (at, _) in fgd.match_indices('@') {
         if at != 0 && !fgd[..at].ends_with('\n') {
             continue;
@@ -326,10 +335,14 @@ fn fgd_class_names(fgd: &str) -> Vec<String> {
             .take_while(|&c| is_identifier_char(c))
             .collect();
         if !name.is_empty() {
-            names.push(name);
+            let kind = fgd[at + 1..]
+                .chars()
+                .take_while(|&c| is_identifier_char(c))
+                .collect();
+            declarations.push((kind, name));
         }
     }
-    names
+    declarations
 }
 
 /// The lowercase words of a name spelled in snake_case, dotted or camelCase.
@@ -447,6 +460,34 @@ fn format_suffix_literals(code: &str, base: &str) -> Vec<String> {
         .filter_map(|(at, _)| {
             let rest = &code[at + opening.len()..];
             Some(rest[..rest.find('"')?].to_string())
+        })
+        .collect()
+}
+
+/// The first argument of each `callee(...)` call in `code`, in order: a string
+/// literal's contents, or the raw argument text when it is not one, so a
+/// pinned list of fixed suffixes cannot match a computed argument. A name that
+/// merely ends in `callee` (`reslot(`) is not a call to it, and a binding such
+/// as `let callee = |...|` is not a call. Shares the `//` limit of
+/// [`const_string_literals`].
+fn call_first_arguments(code: &str, callee: &str) -> Vec<String> {
+    let opening = format!("{callee}(");
+    code.match_indices(&opening)
+        .filter(|(at, _)| {
+            !code[..*at]
+                .chars()
+                .next_back()
+                .is_some_and(is_identifier_char)
+        })
+        .filter_map(|(at, _)| {
+            let rest = code[at + opening.len()..].trim_start();
+            match rest.strip_prefix('"') {
+                Some(literal) => Some(literal[..literal.find('"')?].to_string()),
+                None => {
+                    let end = rest.find([',', ')']).unwrap_or(rest.len());
+                    Some(rest[..end].trim().to_string())
+                }
+            }
         })
         .collect()
 }
@@ -789,44 +830,44 @@ fn no_world_material_fgd_key_or_texture_rule_takes_a_reflection_input() {
         }
     }
 
-    // The material prefix table and the sibling suffixes are pinned exactly: a
-    // new entry is a new material input, which the word scan cannot see.
-    for (file, name, expected) in [
-        (
-            MATERIAL_PREFIXES_FILE,
-            MATERIAL_PREFIXES_CONST,
-            MATERIAL_PREFIX_NAMES,
-        ),
-        (
-            BUNDLE_SUFFIXES_FILE,
-            BUNDLE_SUFFIXES_CONST,
-            BUNDLE_SUFFIX_NAMES,
-        ),
-    ] {
+    // The material prefix table is pinned exactly: a new entry is a new
+    // material input, which the word scan cannot see.
+    {
+        let (file, name) = (MATERIAL_PREFIXES_FILE, MATERIAL_PREFIXES_CONST);
         let source = std::fs::read_to_string(root.join(file))
             .unwrap_or_else(|_| panic!("{file} moved; point this gate at the material rules"));
         let found = const_named_literals(&strip_line_comments(&source), name)
             .unwrap_or_else(|| panic!("{file} declares no `const {name}`; update this gate"));
-        if found != expected {
+        if found != MATERIAL_PREFIX_NAMES {
             violations.push(format!(
-                "{file}: `{name}` is {found:?}, not {expected:?}; a new suffix or prefix is \
+                "{file}: `{name}` is {found:?}, not {MATERIAL_PREFIX_NAMES:?}; a new prefix is \
                  a new material input and needs a deliberate edit to this gate (owner review)"
             ));
         }
     }
 
-    // `BUNDLE_SUFFIXES` only chooses the base name; the sibling maps are bound
-    // by the `format!("{resolved_base}_X")` literals beside it, so pin those.
+    // Each sibling map binds through one `slot("_X")` call, and `slot` holds the
+    // resolver's only lookup. Pin both: a new suffix in either place is a new
+    // material input.
     {
-        let file = BUNDLE_SUFFIXES_FILE;
+        let file = BUNDLE_RESOLUTION_FILE;
         let source = std::fs::read_to_string(root.join(file))
             .unwrap_or_else(|_| panic!("{file} moved; point this gate at the material rules"));
-        let found = format_suffix_literals(&strip_line_comments(&source), BUNDLE_BINDING_BASE);
-        if found != BUNDLE_BINDING_SUFFIX_NAMES {
+        let code = strip_line_comments(&source);
+        let slots = call_first_arguments(&code, BUNDLE_SLOT_FN);
+        if slots != BUNDLE_SUFFIX_NAMES {
             violations.push(format!(
-                "{file}: the `format!(\"{{{BUNDLE_BINDING_BASE}}}...\")` lookups bind {found:?}, \
-                 not {BUNDLE_BINDING_SUFFIX_NAMES:?}; a new suffix or prefix is a new sibling \
-                 map, a new material input, and needs a deliberate edit to this gate (owner review)"
+                "{file}: the `{BUNDLE_SLOT_FN}(..)` calls bind {slots:?}, not \
+                 {BUNDLE_SUFFIX_NAMES:?}; a new suffix is a new sibling map, a new material \
+                 input, and needs a deliberate edit to this gate (owner review)"
+            ));
+        }
+        let lookups = format_suffix_literals(&code, BUNDLE_LOOKUP_BASE);
+        if lookups != BUNDLE_LOOKUP_SUFFIXES {
+            violations.push(format!(
+                "{file}: the `format!(\"{{{BUNDLE_LOOKUP_BASE}}}...\")` lookups are {lookups:?}, \
+                 not {BUNDLE_LOOKUP_SUFFIXES:?}; a sibling bound outside \
+                 `{BUNDLE_SLOT_FN}` escapes the suffix pin above"
             ));
         }
     }
@@ -890,7 +931,6 @@ fn trenchbroom_config_excludes_every_pinned_sibling_suffix() {
         .unwrap_or_else(|| panic!("{TRENCHBROOM_GAME_CONFIG} declares no `excludes` list"));
     let mut missing: Vec<String> = BUNDLE_SUFFIX_NAMES
         .iter()
-        .chain(BUNDLE_BINDING_SUFFIX_NAMES)
         .filter(|suffix| !suffix.is_empty())
         .map(|suffix| format!("*{suffix}"))
         .filter(|pattern| !excludes.contains(pattern))
@@ -1126,6 +1166,24 @@ fn trenchbroom_excludes_reads_only_the_excludes_array() {
         Some(vec!["*_n".to_string(), "*_s".to_string()])
     );
     assert_eq!(trenchbroom_excludes("{ \"materials\": {} }"), None);
+}
+
+#[test]
+fn call_first_arguments_reads_each_calls_literal_or_raw_argument() {
+    let code = strip_line_comments(
+        "let slot = |suffix: &str| name_to_path.get(&format!(\"{normalized}{suffix}\"));\n\
+         diffuse: slot(\"\"),\n\
+         specular: slot( \"_s\" ),\n\
+         rough: slot(ROUGH),\n\
+         other: reslot(\"_x\"),\n\
+         // slot(\"_c\")\n\
+         tint: slot(\"_t\"),\n",
+    );
+    assert_eq!(
+        call_first_arguments(&code, "slot"),
+        ["", "_s", "ROUGH", "_t"]
+    );
+    assert!(call_first_arguments(&code, "missing").is_empty());
 }
 
 #[test]

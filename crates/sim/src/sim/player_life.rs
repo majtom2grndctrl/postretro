@@ -24,6 +24,16 @@ pub fn permits(registry: &EntityRegistry, pawn: EntityId, capability: Capability
     pawn_capability(registry, pawn, capability).unwrap_or(true)
 }
 
+/// Whether `entity` is a player pawn, the host's or a client's: it carries
+/// player movement and no brain. A brain-bearing actor stays an NPC even when
+/// an unusual descriptor also gives it movement, as [`ai_is_quiescent`] holds.
+pub fn is_player_pawn(registry: &EntityRegistry, entity: EntityId) -> bool {
+    registry
+        .get_component::<PlayerMovementComponent>(entity)
+        .is_ok()
+        && registry.get_component::<BrainComponent>(entity).is_err()
+}
+
 /// This adapter is used only by AI apply. Brain-bearing actors keep their
 /// original health gate even if an unusual descriptor also carries movement.
 pub fn ai_is_quiescent(registry: &EntityRegistry, pawn: EntityId) -> bool {

@@ -12,6 +12,8 @@ struct RawBake {
     layers: u32,
 }
 
+/// Every bake skips the per-layer memo reads, so a shadowmask section miss
+/// always runs the fill this test measures.
 fn bake_residency(cache: &StageCache, cut: bool) -> RawBake {
     let lights = [over([12.0, 20.0, 12.0], 1000.0, 5.0)];
     let mut geo = if cut {
@@ -44,6 +46,7 @@ fn bake_residency(cache: &StageCache, cut: bool) -> RawBake {
     let window = PartitionWindow {
         size: 4,
         raw_fill_probe: Some(probe.clone()),
+        skip_layer_memo_reads: true,
         ..PartitionWindow::default()
     };
     let control = BakeControl::new(
@@ -108,6 +111,10 @@ fn remove_shadowmask_memo(dir: &std::path::Path, id42: &[u8]) -> Vec<u8> {
         .unwrap()
         .find_map(|entry| {
             let path = entry.unwrap().path();
+            // The cache root also holds directories (baselines, records).
+            if !path.is_file() {
+                return None;
+            }
             let bytes = std::fs::read(&path).unwrap();
             bytes.ends_with(id42).then_some((path, bytes))
         })

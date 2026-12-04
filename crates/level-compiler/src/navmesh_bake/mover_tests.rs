@@ -524,9 +524,9 @@ fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
         stage_key(&geo, &params, movers, waypoints).as_filename()
     };
 
-    let base = bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(&cache));
+    let base = bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(&cache)).0;
     assert_eq!(
-        bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(&cache)),
+        bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(&cache)).0,
         base,
         "a repeat build hits and matches"
     );
@@ -556,7 +556,8 @@ fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
         let cold = bake_navmesh_with_movers(&geo, &params, edited_movers, edited_waypoints);
         for pass in ["miss", "hit"] {
             let warm =
-                bake_or_load_navmesh(&geo, &params, edited_movers, edited_waypoints, Some(&cache));
+                bake_or_load_navmesh(&geo, &params, edited_movers, edited_waypoints, Some(&cache))
+                    .0;
             assert_eq!(warm, cold, "{edit}, warm {pass}");
         }
     }

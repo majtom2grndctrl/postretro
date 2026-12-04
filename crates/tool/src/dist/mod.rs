@@ -20,6 +20,7 @@ use crate::project::{Project, ProjectLocation};
 
 pub(crate) mod launcher;
 pub(crate) mod payload;
+pub(crate) mod remove;
 pub(crate) mod resolve;
 pub(crate) mod stages;
 
@@ -140,8 +141,11 @@ fn assemble_payload(
         &outstanding_outputs(&ordered, 0),
     )?;
 
-    fs::copy(engine, payload_root.join(binary_name("postretro")))
-        .map_err(|error| format!("stage 5: copy release engine {}: {error}", engine.display()))?;
+    fs::copy(
+        engine,
+        payload_root.join(binary_name(crate::binaries::ENGINE_STEM)),
+    )
+    .map_err(|error| format!("stage 5: copy release engine {}: {error}", engine.display()))?;
     launcher::emit_launcher(payload_root, package_name, project.mod_name())?;
 
     let source_mod_root = project.mod_root();
@@ -289,7 +293,7 @@ fn set_once(slot: &mut Option<PathBuf>, value: PathBuf, flag: &str) -> Result<()
 
 pub(crate) fn usage(command: &str) -> String {
     format!(
-        "{command} usage:\n  postretro-tool {command} [--project <dir> | --manifest <path>] \
+        "{command} usage:\n  postretro {command} [--project <dir> | --manifest <path>] \
          [--install-root <dir>] [--out <dir>]\n{}",
         crate::binaries::HELPER_USAGE
     )

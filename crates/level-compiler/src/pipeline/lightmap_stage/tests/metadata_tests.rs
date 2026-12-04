@@ -131,7 +131,7 @@ fn lazy_pairs_and_streamed_memos_keep_legacy_order_and_keys() {
     };
     let static_lights = StaticBakedLights::from_lights(&lights);
     let layer_lights: Vec<_> = static_lights.entries().iter().collect();
-    let prefixes = layer_key_prefixes(
+    let prefixes = super::super::light_entries::stage_keys(
         &layer_lights,
         &shared,
         &primitives,
@@ -139,9 +139,11 @@ fn lazy_pairs_and_streamed_memos_keep_legacy_order_and_keys() {
         0.25,
         4,
         PENUMBRA_FLOOR_DEFAULT,
+        &crate::texel_footprint::EmbeddedEmitters::default(),
         2,
         &BakeControl::unrestricted(),
-    );
+    )
+    .prefixes;
     let old_pairs: Vec<_> = (0..prepared.layer_count)
         .flat_map(|layer| (0..lights.len()).map(move |light| (layer, light)))
         .collect();
@@ -150,16 +152,17 @@ fn lazy_pairs_and_streamed_memos_keep_legacy_order_and_keys() {
         (0..items.len()).map(|i| items.get(i)).collect::<Vec<_>>(),
         old_pairs
     );
-    let selected = LayerItems::selected(prepared.layer_count, &[0, 2]);
+    let listed: Vec<_> = old_pairs
+        .iter()
+        .copied()
+        .filter(|(_, light)| *light != 1)
+        .collect();
+    let selected = LayerItems::listed(&listed);
     assert_eq!(
         (0..selected.len())
             .map(|i| selected.get(i))
             .collect::<Vec<_>>(),
-        old_pairs
-            .iter()
-            .copied()
-            .filter(|(_, light)| *light != 1)
-            .collect::<Vec<_>>()
+        listed
     );
     let dense: Vec<_> = old_pairs
         .iter()

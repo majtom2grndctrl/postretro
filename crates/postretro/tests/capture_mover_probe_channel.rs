@@ -136,8 +136,8 @@ const BAR: f64 = 0.02;
 
 const CLOSET_DOOR: &str = "closet_door";
 /// The closet door's brush at its closed pose, mover-closet.README.md §Door.
-const DOOR_MIN: [f32; 3] = [272.0, 488.0, 0.0];
-const DOOR_MAX: [f32; 3] = [368.0, 504.0, 112.0];
+const DOOR_MIN: [f32; 3] = [272.0, 456.0, 0.0];
+const DOOR_MAX: [f32; 3] = [368.0, 472.0, 112.0];
 
 /// Closet station 2: inside the closet, facing the door.
 const STATION_2: Pose = Pose {
@@ -249,7 +249,7 @@ fn closet_pool_pixels(pose: Pose) -> impl Fn(u32, u32) -> bool {
 // composes it, so the open door renders today's frame on both.
 // Replaces `mover_door_closet_does_not_darken`, which asserted the old glow.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_mover_probe_channel -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_mover_probe_channel -- --ignored`"]
 fn k1_closet_closed_reads_as_dark_as_the_static_door_and_open_reads_as_stripped() {
     let run = Run::new();
     // Both modes run on each map, and `off` loads the whole-load SH bodies.
@@ -386,7 +386,7 @@ impl Setpiece {
 // stripped. Its pixels are those in its screen region that differ from the
 // receiver-free backdrop at both wall poses; the floor is not judged.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_mover_probe_channel -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_mover_probe_channel -- --ignored`"]
 fn k2_setpiece_wall_closed_darkens_the_held_receiver_like_the_static_wall() {
     let run = Run::new();
     let maps = Setpiece::compile(&run.workspace);
@@ -478,10 +478,10 @@ fn k2_setpiece_wall_closed_darkens_the_held_receiver_like_the_static_wall() {
 // `mover_probe_channel_prl_parity`'s module doc shows:
 //
 //   POSTRETRO_MOVER_CHANNEL_PARITY_BASELINE_BIN="$BASE/prl-build-parent" \
-//     cargo test -p postretro --features capture --test capture_mover_probe_channel \
+//     cargo test -p postretro-engine --features capture --test capture_mover_probe_channel \
 //     c10_streaming_off_and_sync_proof -- --ignored
 #[test]
-#[ignore = "requires a GPU adapter, a local prl-build bake and POSTRETRO_MOVER_CHANNEL_PARITY_BASELINE_BIN naming the baseline prl-build; run with `POSTRETRO_MOVER_CHANNEL_PARITY_BASELINE_BIN=<prl-build> cargo test -p postretro --features capture --test capture_mover_probe_channel -- --ignored`"]
+#[ignore = "requires a GPU adapter, a local prl-build bake and POSTRETRO_MOVER_CHANNEL_PARITY_BASELINE_BIN naming the baseline prl-build; run with `POSTRETRO_MOVER_CHANNEL_PARITY_BASELINE_BIN=<prl-build> cargo test -p postretro-engine --features capture --test capture_mover_probe_channel -- --ignored`"]
 fn c10_streaming_off_and_sync_proof_compose_the_same_channel_output() {
     let run = Run::new();
     let compiler = baseline_compiler();
@@ -607,7 +607,7 @@ fn c10_streaming_off_and_sync_proof_compose_the_same_channel_output() {
 // 57 and no state handed over, the frame moves no pixel by more than 2
 // levels per channel against the same PRL with only its depth block stripped.
 #[test]
-#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro --features capture --test capture_mover_probe_channel -- --ignored`"]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_mover_probe_channel -- --ignored`"]
 fn d2_no_section_is_byte_identical_and_no_state_is_within_two_levels_of_no_depth() {
     let run = Run::new();
     let closet = compile_release(&run.workspace, "mover-closet");

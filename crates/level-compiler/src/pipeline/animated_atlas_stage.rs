@@ -34,7 +34,6 @@ pub(super) fn bake_or_load_weight_maps(
     probe_embedded_emitters: &EmbeddedEmitters,
 ) -> anyhow::Result<WeightMapBake> {
     debug_assert_eq!(animated_lights.len(), wm_inputs.lights.len());
-    let animated_light_chunks_section = wm_inputs.chunk_section;
     let wm_key = weight_map_cache_key(
         wm_inputs,
         final_lightmap_density,
@@ -54,11 +53,16 @@ pub(super) fn bake_or_load_weight_maps(
 
     let cached = stage_cache.and_then(|c| c.get(&wm_key)).and_then(|bytes| {
         let sites = CutSites::new(wm_inputs.cut_parents, wm_inputs.face_charts);
-        let Some((report, section_bytes)) =
-            TexelStepReport::parse(&bytes, wm_inputs.lights.len(), &sites)
+        let Some((report, rest)) = TexelStepReport::parse(&bytes, wm_inputs.lights.len(), &sites)
         else {
             log::warn!(
                 "[cache] corrupt animated_lm_weight_maps entry, re-baking: malformed texel-step report"
+            );
+            return None;
+        };
+        let Some((entry_keys, section_bytes)) = split_entry_keys(rest) else {
+            log::warn!(
+                "[cache] corrupt animated_lm_weight_maps entry, re-baking: malformed entry key list"
             );
             return None;
         };
@@ -72,35 +76,57 @@ pub(super) fn bake_or_load_weight_maps(
                 log::warn!("[cache] corrupt animated_lm_weight_maps entry, re-baking: {e}")
             })
             .ok()
-            .map(|section| (section, report))
+            .map(|section| (section, report, entry_keys))
     });
 
-    let bake = if let Some((section, texel_steps)) = cached {
+    let bake = if let Some((section, texel_steps, entry_keys)) = cached {
         log::info!("[cache] animated_lm_weight_maps hit");
-        animated_weight_control.publish_total(animated_light_chunks_section.chunks.len());
+        // The hit stands in for every (face, light) entry it was assembled
+        // from: they stay live for the next edit.
+        if let Some(cache) = stage_cache {
+            for input in &entry_keys {
+                cache.mark_used(&animated_light_weight_maps::weight_map_entry_cache_key(
+                    input,
+                ));
+            }
+        }
+        // The miss path's unit: one (face, light) entry, each listed by the hit.
+        animated_weight_control.publish_total(entry_keys.len());
         // Cache-hit fast-advance on the orchestrator thread: honor pause only,
         // no permit (the parallel bake path is what needs a permit).
         animated_weight_control.governor().checkpoint();
-        animated_weight_control.advance(animated_light_chunks_section.chunks.len());
+        animated_weight_control.advance_cached(entry_keys.len());
         WeightMapBake {
             section,
             texel_steps,
             texel_step_elapsed: Duration::ZERO,
+            entries: None,
+            entry_keys,
         }
     } else {
         log::info!("[cache] animated_lm_weight_maps miss");
-        let bake = animated_light_weight_maps::bake_animated_light_weight_maps_with(
+        let bake = animated_light_weight_maps::bake_animated_light_weight_maps_memoized(
             wm_inputs,
             &embedded_emitters,
+            stage_cache,
             animated_weight_control,
         )
         .map_err(|e| anyhow::anyhow!("Animated weight-map bake failed: {e}"))?;
+        if let Some(entries) = &bake.entries {
+            log_entry_counts(entries, animated_lights, light_source_labels);
+        }
         if let Some(c) = stage_cache {
             // The report leads the entry, so a hit never has the section
-            // without the warnings its bake found.
+            // without the warnings its bake found; the (face, light) entry
+            // keys follow it.
             c.put(
                 &wm_key,
-                &[bake.texel_steps.to_bytes(), bake.section.to_bytes()].concat(),
+                &[
+                    bake.texel_steps.to_bytes(),
+                    entry_key_bytes(&bake.entry_keys),
+                    bake.section.to_bytes(),
+                ]
+                .concat(),
             );
         }
         bake
@@ -112,6 +138,58 @@ pub(super) fn bake_or_load_weight_maps(
             .map(String::as_str)
     });
     Ok(bake)
+}
+
+/// The whole-section entry's list of (face, light) entry key inputs: a
+/// count, then 32 bytes each.
+fn entry_key_bytes(keys: &[[u8; 32]]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + keys.len() * 32);
+    out.extend_from_slice(&(keys.len() as u32).to_le_bytes());
+    for key in keys {
+        out.extend_from_slice(key);
+    }
+    out
+}
+
+/// [`entry_key_bytes`] read off the front of `bytes`, and the bytes after.
+fn split_entry_keys(bytes: &[u8]) -> Option<(Vec<[u8; 32]>, &[u8])> {
+    let count = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
+    let end = count.checked_mul(32)?.checked_add(4)?;
+    let keys = bytes.get(4..end)?.as_chunks::<32>().0.to_vec();
+    Some((keys, &bytes[end..]))
+}
+
+/// One `[cache]` line for the (face, light) entries in all, then one per
+/// light that baked on some face, named by its source label.
+fn log_entry_counts(
+    entries: &animated_light_weight_maps::WeightMapEntryCounts,
+    animated_lights: &AnimatedBakedLights<'_>,
+    light_source_labels: &[String],
+) {
+    let total = entries.total();
+    log::info!(
+        "[cache] {} {} of {} (face, light) entr(y/ies) served, {} baked",
+        animated_light_weight_maps::WEIGHT_MAP_ENTRY_STAGE_ID,
+        total.served,
+        total.served + total.baked,
+        total.baked,
+    );
+    let animated = animated_lights.entries();
+    for (light, tally) in entries.per_light.iter().enumerate() {
+        if tally.served + tally.baked == 0 {
+            continue;
+        }
+        let label = animated
+            .get(light)
+            .and_then(|entry| light_source_labels.get(entry.source_index))
+            .map_or_else(|| format!("#{light}"), String::clone);
+        log::info!(
+            "[cache] {} light {label}: {} served, {} baked",
+            animated_light_weight_maps::WEIGHT_MAP_ENTRY_STAGE_ID,
+            tally.served,
+            tally.baked,
+        );
+    }
 }
 
 /// Warn each animated light flagged by the weight-map stage's emitter test

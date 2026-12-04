@@ -105,6 +105,11 @@ impl HeldDepth {
         self.0 = self.0.min(depth);
     }
 
+    /// Carry whatever `other` carries as well: the lesser depth.
+    pub(super) fn merge(&mut self, other: Self) {
+        self.pass_over(other.0);
+    }
+
     /// Whether a read `distance` from the ray origin lies at or before the
     /// carried depth, within [`HELD_DEPTH_SLACK_M`].
     pub(super) fn admits(self, distance: f64) -> bool {

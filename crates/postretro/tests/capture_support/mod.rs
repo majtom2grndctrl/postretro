@@ -124,7 +124,7 @@ fn compile_dev_map_by(
 /// ignores the variable, so every capture sets it rather than relying on the
 /// caller's environment.
 pub(super) fn capture_command(workspace: &Path, scene_path: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_postretro"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_postretro-engine"));
     command
         .arg("--capture")
         .arg(scene_path)

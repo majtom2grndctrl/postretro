@@ -17,6 +17,9 @@ pub(crate) mod camera_route_flags;
 mod camera_route_gate_tests;
 #[cfg(test)]
 mod character_file_slice_tests;
+pub(crate) mod cli_flags;
+#[cfg(test)]
+mod cli_flags_tests;
 #[cfg(test)]
 mod closet_reveal_surface_tests;
 #[cfg(test)]
@@ -67,6 +70,8 @@ pub(crate) mod settling;
 pub(crate) mod splash_lifecycle;
 pub(crate) mod staged_manifest_lifecycle;
 pub(crate) mod start_pose;
+#[cfg(test)]
+mod starter_template_tests;
 #[cfg(test)]
 mod status_content_tests;
 #[cfg(test)]

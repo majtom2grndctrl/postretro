@@ -12,7 +12,7 @@ See [docs/modding.md](modding.md) for what a bundle contains.
 
 | | The install (an SDK bundle) | Your project (your repository) |
 |---|---|---|
-| What it is | Engine binaries, compilers, `postretro-tool`, the SDK, the docs | Your game's content and the marker that names it |
+| What it is | Engine binaries, compilers, the `postretro` command, the SDK, the docs | Your game's content and the marker that names it |
 | Who owns it | PostRetro | You |
 | In version control | No — it is host-native, and you replace it wholesale to upgrade | Yes |
 | How you upgrade it | Unpack a newer bundle | `git pull` |
@@ -23,24 +23,24 @@ starts.
 
 ## Two lookups, two anchors
 
-`postretro-tool` answers two questions independently, and understanding the split
+The `postretro` command answers two questions independently, and understanding the split
 is what makes this workflow obvious rather than fiddly:
 
 - **Which project?** It walks up from the directory you ran the command in,
   looking for `postretro.toml`, the way `cargo` finds `Cargo.toml`. The first one
   it finds wins, so nested projects resolve to the innermost.
 - **Which binaries?** It looks beside its own executable. An install's
-  `bin/postretro-tool` always drives that install's `bin/prl-build` and its
+  `bin/postretro` always drives that install's `bin/prl-build` and its
   engine, whatever directory you invoked it from.
 
 So you run the install's tool from inside your repository, and each half anchors
 where it should:
 
 ```bash
-/opt/postretro-sdk/bin/postretro-tool run
+/opt/postretro-sdk/bin/postretro run
 ```
 
-Put that directory on your `PATH` and the command becomes `postretro-tool run`.
+Put that directory on your `PATH` and the command becomes `postretro run`.
 Nothing about the project changes when you move or replace the install.
 
 ## Laying out the project
@@ -55,6 +55,7 @@ my-game/
     scripts/
     start-script.ts
     tsconfig.json       editor setup: completions and type errors for your scripts
+  .postretro/types/     generated: the engine's script types your editor reads
   baked/materials/      generated: .prm material sidecars
   .build-caches/        generated: disposable compiler scratch
   dist/                 generated: payloads and bundles you build
@@ -90,26 +91,40 @@ from your PNG sources, and its files are content-addressed blobs that churn on
 every texture edit. `.build-caches/` is disposable at any time. `dist/` holds
 build products.
 
+## Starting the mod
+
+Copy `sdk/templates/starter/` from your install to `content/base/`. It is the
+smallest entry script the engine accepts — a name, an id and a version — and
+boots to the engine's fallback menu until you add levels. Change those three
+fields to your game's own.
+
 ## Editor setup for TypeScript
 
 Copy `sdk/templates/tsconfig.json` from your install into `content/base/`. It
 covers `start-script.ts` and every script below it, which is what gives your
 editor completions, hover docs and type errors inside `defineMod({ ... })`.
 
-Its three `paths` entries point at `../../sdk/types/postretro.d.ts`, which only
-resolves inside an install. In your own repository, change all three to your
-install's copy of that file — `/opt/postretro-sdk/sdk/types/postretro.d.ts`
-for an install at `/opt/postretro-sdk`. Unpacking a newer bundle at that path
-updates the types with no step on your side. Restart your editor's TypeScript server after
-changing the file.
+Its `paths` entries point at `.postretro/types/` in your project root.
+`postretro run` copies the install's type declarations there before every
+launch, so the types follow whichever bundle you run. To fill the folder
+without launching the engine, as before your first run or in a CI job that runs
+`tsc --noEmit`, run:
+
+```bash
+postretro types
+```
+
+The folder is the tool's: it carries its own `.gitignore`, so git leaves it
+alone. If your editor reports `Cannot find module 'postretro'`, run
+`postretro types`, then restart its TypeScript server.
 
 ## Engine assets stay in the install
 
 Your repository holds your game and nothing else. `core/` — the built-in UI
 descriptors, the boot splash, the font licences — belongs to the engine, and the
-tool takes it from your install every time: `postretro-tool run` passes the
-engine `--core-root <install>/core`, and `dist` and `sdk-dist` copy that same
-tree into what they build. Nothing is ever read from a `core/` in your project,
+tool takes it from your install every time: `postretro run` passes the
+engine `--core-root <install>/core`, and `dist` copies that same tree into
+the payload it builds. Nothing is ever read from a `core/` in your project,
 so upgrading the install upgrades those assets with no step on your side.
 
 If you launch the engine by hand rather than through the tool, pass
@@ -117,19 +132,20 @@ If you launch the engine by hand rather than through the tool, pass
 or relative to wherever you launch from. Without it the engine still boots, but
 the pause menu, the frontend menu, the on-screen keyboard and the boot splash
 are simply absent, each announced by a warning in the log and nothing else.
+`<install>/bin/postretro-engine --help` lists every flag the engine takes.
 
 ## The authoring loop
 
 From anywhere inside the project:
 
 ```bash
-postretro-tool run
+postretro run
 ```
 
 That launches the install's authoring engine with the working directory pinned to
 your project root, your content mounted, and the baked materials root already
 pointed at your `baked/`. Anything the tool does not recognize forwards straight
-to the engine, so `postretro-tool run maps/arena.prl` opens that level directly.
+to the engine, so `postretro run maps/arena.prl` opens that level directly.
 A level path is relative to your mod's folder, not the project root, so there is
 no `content/base/` to type. Engine flags you pass yourself win over the tool's
 defaults rather than being shadowed.
@@ -149,7 +165,7 @@ prl-build content/base/maps/arena.map \
 
 This is the one command in the loop where you type those two paths yourself,
 because the tool has no single-level build of its own — it compiles levels only
-as part of `dist` and `sdk-dist`, where it supplies both flags. Wrap it in a
+as part of `dist`, where it supplies both flags. Wrap it in a
 shell script or a task runner in your repository and you will never type them
 twice.
 
@@ -175,11 +191,11 @@ that is exactly why it is worth understanding rather than memorising.
 
 This is the whole reason the tooling exists in the shape it does:
 
-- `postretro-tool run` passes the engine its `--baked-root` for you, so the
+- `postretro run` passes the engine its `--baked-root` for you, so the
   engine reads your project's `baked/`.
-- `dist` and `sdk-dist` pass the compiler `--baked-root` and `--cache-dir`, then
-  copy the finished materials tree into the payload, where the engine's own
-  derivation lands on it. They also refuse a `[[recipes]]` entry in
+- `dist` passes the compiler `--baked-root` and `--cache-dir`, then copies the
+  finished materials tree into the payload, where the engine's own derivation
+  lands on it. It also refuses a `[[recipes]]` entry in
   `postretro.toml` that names either flag — the compiler honours the last
   occurrence, so a recipe naming one would quietly override the tool's and
   reintroduce the same failure.
@@ -199,7 +215,7 @@ for every glTF under your content tree during a distribution run. To prepare one
 model's sidecars on their own:
 
 ```bash
-postretro-tool bake-model-textures content/base/models/rifle/scene.gltf
+postretro bake-model-textures content/base/models/rifle/scene.gltf
 ```
 
 It finds your project the same way everything else does and writes into your
@@ -209,7 +225,7 @@ Persisted and replicated script state needs a durable identity ledger at
 `content/<mod>/identity.json`. After adding a slot:
 
 ```bash
-postretro-tool mint-identity base
+postretro mint-identity base
 ```
 
 Commit the updated file with your content. See `docs/scripting-reference.md`.
@@ -219,7 +235,7 @@ Commit the updated file with your content. See `docs/scripting-reference.md`.
 To see what makes a compiled level large:
 
 ```bash
-postretro-tool prl-sections content/base/maps/arena.prl
+postretro prl-sections content/base/maps/arena.prl
 ```
 
 It lists every section of the level, largest first, with its size and share of
@@ -230,22 +246,34 @@ the file. It reads only the file you name, so it needs no project.
 From the project root, exactly as from a bundle:
 
 ```bash
-postretro-tool dist
+postretro dist
 ```
 
 The payload lands at `dist/<name>/`, carrying your content published at
-`content/base` and the install's release engine. `postretro-tool sdk-dist`
-produces a content-complete bundle beside it at `dist/<name>-sdk/`.
+`content/base` and the install's release engine.
 
-Both refuse to write outside your project's own `dist/`, and both refuse to
-delete a non-empty directory there that no distribution run produced. See
+A distribution ships the levels your mod's `maps` catalog names, so it needs
+at least one. The starter declares none, and `dist` refuses a mod whose entry
+script names no `maps/<name>.prl` path. Add a catalog entry to
+`start-script.ts`, inside `defineMod({ ... })`, and put its source map at
+`content/base/maps/arena.map`:
+
+```ts
+  maps: [
+    { id: "arena", path: "maps/arena.prl", name: "Arena" },
+  ],
+```
+
+It refuses to write outside your project's own `dist/`, and refuses to delete a
+non-empty directory there that no distribution run produced. See
 [docs/distribution.md](distribution.md) for the full rules, the level-selection
 mechanism, and what to send a recipient.
 
 ## Upgrading the install
 
-Unpack the newer bundle and point at it — the engine assets come from there, so
-there is nothing to re-copy. Delete `baked/materials/` if the release notes say
-the material format changed; the next compile repopulates it. Your repository is otherwise untouched: it holds
-content and one small TOML file, and neither has a build machine's paths baked
-into it.
+Unpack the newer bundle and point at it — the engine assets come from there.
+Then take the Upgrading steps `docs/changelog.md` lists for each version since
+yours, such as copying the TrenchBroom game again, or deleting
+`baked/materials/` when the material format changed (the next compile
+repopulates it). Your repository is otherwise untouched: it holds content and one
+small TOML file, and neither has a build machine's paths baked into it.

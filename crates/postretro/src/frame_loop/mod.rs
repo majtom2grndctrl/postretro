@@ -1062,8 +1062,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         owners,
                         open_shots,
                         std::mem::take(&mut ready_hit_declarations),
+                        *tick,
                         |registry| on_impact(registry),
-                        |shot_id, point| projectile_presentations.note_contact(shot_id, point),
+                        |registry, shot_id, point| {
+                            projectile_presentations.note_contact(registry, shot_id, point, tick_dt)
+                        },
                         |impact| remote_impacts.push(impact),
                     );
                     // Client splash shots march here, against this tick's
@@ -1078,7 +1081,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         *tick,
                         |registry| on_impact(registry),
                         |shot_id, release| {
-                            projectile_presentations.note_march_release(shot_id, release)
+                            projectile_presentations.note_march_release(shot_id, release);
+                            projectile_presentations.presentation_for_shot(shot_id)
                         },
                         |impact| remote_impacts.push(impact),
                     );
@@ -1213,7 +1217,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     .light_bridge
                     .absorb_dynamic_lights(&script_ctx.registry.borrow());
             }
-            app.host_advance_projectile_presentations(&script_ctx.registry, tick_dt);
+            app.host_advance_projectile_presentations(
+                &script_ctx.registry,
+                tick_dt,
+                &mut remote_impacts,
+            );
+            app.publish_observer_weapon_cues(&tick_events);
             pending_movement_events.extend(tick_events.movement);
             pending_movement_edges.extend(tick_events.movement_edges.into_iter().map(|edge| {
                 view_feel::TimedMovementEdge {
@@ -1221,7 +1230,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     age: (ticks - tick_index - 1) as f32 * tick_dt,
                 }
             }));
-            app.publish_observer_weapon_cues(&tick_events.weapon, &tick_events.ai);
             pending_ai_events.extend(tick_events.ai);
             append_tick_weapon_script_events(
                 &mut pending_weapon_script_events,
@@ -1314,6 +1322,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // render stage reads entities, so the renderer stays read-only.
     // No-op for single-player and the host.
     app.net_sample_remote_interpolation(frame_dt, frame_anim_time, frame_result.alpha);
+    app.release_observer_weapon_cues();
     app.update_repointed_weapon_attachments(&script_ctx, &repointed_pawns);
     // Connected clients skip the authoritative `simulate_tick`, so
     // generate renderer-facing pose inputs here from the freshly
@@ -1335,8 +1344,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     if app.is_connected_client() {
         app.observe_client_weapon_edges(&mut client_sounds);
     }
-    // Observed impact cues burst here, once, in the frame they arrived: the
-    // cue list is rebuilt every frame in `net_poll_and_apply`. Only a connected
+    // Observed impact cues burst here, once, in the frame they present: the
+    // cue list is cleared every frame in `net_poll_and_apply` and filled by
+    // `release_observer_weapon_cues` after remote sampling. Only a connected
     // client receives cues, so other roles skip the registry borrow.
     if app.is_connected_client() {
         app.spawn_observer_impact_bursts(&mut script_ctx.registry.borrow_mut());
@@ -1800,6 +1810,10 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // pose varies smoothly per render frame instead of stepping at 60 Hz.
     app.host_present_client_pawns(frame_result.alpha, frame_anim_time);
     app.anchor_host_revive_markers(frame_anim_time);
+    // Every avatar is drawn where it stands this frame: a player's projectile
+    // observed from another seat seeds its launch point from it, ahead of ghost
+    // membership and every collector.
+    app.seed_emergence_offsets(frame_result.alpha);
     // Every presented pose is written: ghost membership reads them, ahead of the
     // render collectors.
     app.update_ghost_links(frame_result.alpha, now);

@@ -19,10 +19,9 @@ pub(super) struct MaterialStageResult {
     materials_toml: MaterialsToml,
     /// Per-name `_e` facts, world names first, fluid-only names appended.
     glow: Vec<EmissiveGlow>,
-    /// Per-name qualified bundle that resolved, aligned with `glow`: the
-    /// name its `materials.toml` entry is read by.
-    bundles: Vec<Option<String>>,
     world_name_count: usize,
+    /// The world material bake's per-texture units: the Materials stage's.
+    pub units: texture_mips::TextureUnits,
 }
 
 impl MaterialStageResult {
@@ -62,7 +61,7 @@ fn bake_world_materials_at(
         keys: name_to_key,
         stats,
         glow,
-        bundles,
+        units,
     } = texture_mips::bake_materials_into(names, texture_root, prm_root, &mut texture_bytes, true)?;
     // SH hits index the table by texture index, so one record per name is the contract.
     anyhow::ensure!(
@@ -77,13 +76,14 @@ fn bake_world_materials_at(
         bounce_materials: BounceMaterials::new(stats, saturation)?,
         materials_toml,
         glow,
-        bundles,
         world_name_count: names.len(),
+        units,
     })
 }
 
 /// Bake the fluid, model and sprite tail, then resolve every TextureNames
-/// entry's glow strength and colour for the Emissive section.
+/// entry's glow strength and colour for the Emissive section. Also hands
+/// back the tail's per-texture units: the TextureMips stage's.
 pub(super) fn bake_remaining_textures(
     input: &Path,
     texture_names: &[String],
@@ -91,7 +91,8 @@ pub(super) fn bake_remaining_textures(
     texture_root: &Path,
     prm_root: &Path,
     materials: &mut MaterialStageResult,
-) -> anyhow::Result<Vec<EmissiveTexture>> {
+) -> anyhow::Result<(Vec<EmissiveTexture>, texture_mips::TextureUnits)> {
+    let mut units = texture_mips::TextureUnits::default();
     // Fluid names append after every world/mover name, so existing indices and
     // first-name byte-report ownership survive the split.
     debug_assert!(
@@ -109,16 +110,16 @@ pub(super) fn bake_remaining_textures(
         )?;
         materials.name_to_key.extend(fluid.keys);
         materials.glow.extend(fluid.glow);
-        materials.bundles.extend(fluid.bundles);
+        units += fluid.units;
     }
     let content_root = resolve_content_root(input);
-    bake_model_textures(
+    units += bake_model_textures(
         map_entities,
         &content_root,
         prm_root,
         &mut materials.texture_bytes,
     );
-    bake_sprite_textures(
+    units += bake_sprite_textures(
         map_entities,
         texture_root,
         prm_root,
@@ -128,18 +129,14 @@ pub(super) fn bake_remaining_textures(
     // the report describes the level's whole texture cost, deduplicated.
     texture_mips::log_texture_byte_summary(materials.texture_bytes.summary());
     anyhow::ensure!(
-        materials.glow.len() == texture_names.len()
-            && materials.bundles.len() == texture_names.len(),
-        "material bakes produced {} glow records and {} bundle names for {} texture names",
+        materials.glow.len() == texture_names.len(),
+        "material bakes produced {} glow records for {} texture names",
         materials.glow.len(),
-        materials.bundles.len(),
         texture_names.len()
     );
-    Ok(build_emissive_textures(
-        texture_names,
-        &materials.glow,
-        &materials.bundles,
-        &materials.materials_toml,
+    Ok((
+        build_emissive_textures(texture_names, &materials.glow, &materials.materials_toml),
+        units,
     ))
 }
 

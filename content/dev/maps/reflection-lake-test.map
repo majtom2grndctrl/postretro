@@ -10,7 +10,7 @@
 // Fluid water is declared in content/dev/start-script.ts; no data script.
 // ----
 // Compile: cargo run -p postretro-level-compiler -- content/dev/maps/reflection-lake-test.map -o content/dev/maps/reflection-lake-test.prl
-// Run:     cargo run -p postretro-tool -- run --install-root . maps/reflection-lake-test.prl
+// Run:     cargo run -p postretro-cli -- run --install-root . maps/reflection-lake-test.prl
 // ----
 // LAYOUT, one hall, interior x 0 to 3840, y 0 to 3840, 97.5 m square:
 //   Shore     floor z 0, ceiling z 2112, 53.6 m. Walls yellow west, red east, green north, stone south.

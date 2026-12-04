@@ -65,6 +65,10 @@ pub struct Face {
     /// in the same leaf, the lower index wins. Also feeds the reflection-probe
     /// face-to-brush table (`geometry::extract_geometry_with_brushes`).
     pub brush_index: usize,
+    /// The source brush side's polygon as stable identity reads it: every
+    /// fragment of one side carries the same digest, whatever brush or side
+    /// index it came from (`geometry::StableFaceId`).
+    pub source_side: crate::geometry::SourceSideDigest,
 }
 
 /// A convex brush volume defined by its bounding half-planes.
@@ -156,11 +160,24 @@ pub(crate) struct MapAssembly {
     /// Human-readable diagnostic label. Uses the authored group name when it
     /// exists, otherwise a stable label derived from the adapter-local id.
     pub(crate) provenance: String,
-    /// Stable adapter-local identity for sibling member association.
+    /// Adapter-local identity for sibling member association. A linked-group
+    /// sync renumbers groups nested in an instance, so anything that must
+    /// read the same across re-saves uses [`Self::address`] instead.
     pub(crate) group_id: String,
-    /// Captured normalized linked-group identifier. This is only provenance
-    /// for a future consumer; it does not imply an instance relation here.
+    /// Captured normalized linked-group identifier. It decides where
+    /// [`Self::address`] starts and is folded into brush digests; it does not
+    /// imply an instance relation here.
     pub(crate) linked_group_id: Option<String>,
+    /// Identity that survives an editor's linked-group sync, for anything
+    /// that must read the same across re-saves (brush digests, diagnostics).
+    /// Outside any linked group it is `[group_id]`. A group inside a linked
+    /// instance (or that instance itself) is the outermost linked instance's
+    /// `group_id` followed by the group names from below it down to this
+    /// group: a sync renumbers every group nested in an instance but keeps
+    /// names and the outermost instance's id. A parent loop falls back to
+    /// `[group_id]`; a missing or duplicated parent id ends the chain there.
+    /// Diagnostics print it joined by `/`.
+    pub(crate) address: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -771,6 +788,8 @@ pub struct MapData {
     pub(crate) assemblies: Vec<MapAssembly>,
     /// One entry per retained [`Self::brush_volumes`] item. An entry names the
     /// assembly which supplied the brush, or is `None` for ungrouped geometry.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_assembly: Vec<Option<usize>>,
     /// One entry per retained [`Self::brush_volumes`] item: the brush's
@@ -780,6 +799,21 @@ pub struct MapData {
     // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_capture_override: Vec<ReflectionCapture>,
+    /// One entry per retained [`Self::brush_volumes`] item: how an author
+    /// finds the brush in the source map, its entity and its position among
+    /// that entity's brushes. Read by the Build Summary's cost lines.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) brush_source_labels: Vec<String>,
+    /// One entry per retained [`Self::brush_volumes`] item: a digest of its
+    /// owning entity's classname and brush-affecting keys. Read by the Build
+    /// Summary's re-partition line, which tells an edited brush from a
+    /// re-cut one.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) brush_owner_digests: Vec<u128>,
     /// Brush count per non-worldspawn entity. Diagnostic only; editor-group
     /// brushes are flattened into static brush volumes, while semantic brush
     /// entities are resolved by their owning subsystems.
@@ -847,6 +881,11 @@ pub struct MapData {
     /// direct SH deltas. Absent or any other value keeps production id-41
     /// coarsening enabled. Consumed at bake time; not emitted to the PRL.
     pub uniform_grid_optout: bool,
+    /// The front end's cell-grid pitch in metres: the largest step of its
+    /// authoring grid at or under the engine's cell ceiling
+    /// (`partition::CELL_CEILING_M`). `None` for a format with no grid; the
+    /// shared stage then takes the ceiling. Validated at partition entry.
+    pub cell_grid_pitch_m: Option<f64>,
     /// Per-region volumetric fog volumes resolved from `fog_volume` brush
     /// entities and `fog_lamp` / `fog_tube` point entities. AABBs are in engine
     /// space (Y-up, meters). See `context/lib/build_pipeline.md`.

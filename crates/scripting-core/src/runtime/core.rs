@@ -433,6 +433,9 @@ impl ScriptRuntime {
                 next_fluids,
                 next_ghost_styles,
                 next_default_weapon_placement,
+                next_default_npc_life_states,
+                next_corpse_budget,
+                next_global_npc_events,
                 next_global_reactions,
                 next_global_crossings,
                 next_global_trigger_events,
@@ -468,6 +471,9 @@ impl ScriptRuntime {
                         manifest.fluids.clone(),
                         manifest.ghost_styles.clone(),
                         manifest.default_weapon_placement.clone(),
+                        manifest.default_npc_life_states.clone(),
+                        manifest.corpse_budget,
+                        manifest.npc_events.clone(),
                         manifest.reactions.clone(),
                         manifest.crossings.clone(),
                         manifest.trigger_events.clone(),
@@ -503,6 +509,9 @@ impl ScriptRuntime {
                         crate::data_descriptors::FluidRegistry::default(),
                         crate::data_descriptors::GhostStyleRegistry::default(),
                         None,
+                        None,
+                        None,
+                        Vec::new(),
                         Vec::new(),
                         Vec::new(),
                         Vec::new(),
@@ -669,7 +678,14 @@ impl ScriptRuntime {
             if let Err(reason) = super::staged_preflight::validate_life_state_snapshots(
                 &incoming_descriptors,
                 &next_descriptors,
-            ) {
+            )
+            .and_then(|()| {
+                crate::data_descriptors::validate_life_state_name_limit(
+                    &next_descriptors,
+                    next_default_npc_life_states.as_ref(),
+                )
+                .map_err(|error| error.to_string())
+            }) {
                 log::error!(
                     "[Scripting] staged mod-init generation {} rejected before commit: {reason}",
                     result.generation,
@@ -782,6 +798,7 @@ impl ScriptRuntime {
             {
                 let mut data_registry = ctx.data_registry.borrow_mut();
                 let mut faction_sentiment = ctx.faction_sentiment.borrow_mut();
+                data_registry.default_npc_life_states = next_default_npc_life_states;
                 data_registry.replace_entity_types(next_descriptors);
                 data_registry.replace_factions(next_factions, &mut faction_sentiment);
                 data_registry.replace_maps(next_maps);
@@ -792,6 +809,8 @@ impl ScriptRuntime {
                 // level's ghost links against them.
                 data_registry.replace_ghost_styles(next_ghost_styles);
                 data_registry.set_default_weapon_placement(next_default_weapon_placement);
+                data_registry.corpse_budget = next_corpse_budget;
+                data_registry.npc_events = next_global_npc_events;
                 data_registry.replace_global_reactions(next_global_reactions);
                 data_registry.replace_global_crossings(next_global_crossings);
                 data_registry.replace_global_trigger_events(next_global_trigger_events);

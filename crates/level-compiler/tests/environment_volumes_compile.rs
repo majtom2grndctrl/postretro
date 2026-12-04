@@ -463,6 +463,55 @@ fn an_authored_ai_wake_lead_reaches_id_52_and_changes_no_other_section() {
     }
 }
 
+#[test]
+fn an_authored_corpse_budget_reaches_id_52_and_changes_no_other_section() {
+    let temp = TempBuildDir::new();
+    let mut base = sections(&compile(&temp, "base", &two_room_map(&[])));
+    assert_eq!(environment(&base).corpse_budget, None);
+
+    let gravity = format!("\"initialGravity\" \"{LEVEL_GRAVITY}\"");
+    let authored =
+        two_room_map(&[]).replacen(&gravity, &format!("{gravity}\n\"corpse_budget\" \"0\""), 1);
+    let mut with_budget = sections(&compile(&temp, "budget", &authored));
+    assert_eq!(environment(&with_budget).corpse_budget, Some(0));
+
+    let environment_id = SectionId::EnvironmentVolumes as u32;
+    base.remove(&environment_id);
+    with_budget.remove(&environment_id);
+    assert_eq!(base, with_budget, "corpse_budget only changes id 52");
+}
+
+#[test]
+fn prl_build_rejects_invalid_keep_corpse_on_an_enemy_or_spawner() {
+    let temp = TempBuildDir::new();
+    for classname in ["enemy_grunt", "entity_spawner"] {
+        let entity = format!(
+            "{{\n\"classname\" \"{classname}\"\n\"origin\" \"0 0 32\"\n\"keep_corpse\" \"2\"\n}}"
+        );
+        let input = temp.0.join("maps").join(format!("{classname}.map"));
+        std::fs::write(&input, format!("{}\n", two_room_map(&[entity])))
+            .expect("write fixture map");
+        let output = prl_build()
+            .env("RUST_LOG", "warn")
+            .arg(&input)
+            .arg("--no-cache")
+            .arg("--no-tui")
+            .output()
+            .expect("spawn prl-build");
+        let logs = combined_logs(&output);
+        assert!(
+            !output.status.success(),
+            "invalid keep_corpse built\n{logs}"
+        );
+        assert!(
+            logs.contains(&format!(
+                "'{classname}': `keep_corpse` value `2` must be 0 or 1"
+            )),
+            "error should name the class and the invalid value\n{logs}",
+        );
+    }
+}
+
 /// A fluid whose surface texture the world does not use changes
 /// only EnvironmentVolumes, and TextureNames, TextureCacheKeys and Emissive's
 /// texture records gain that one texture, appended after every world entry.

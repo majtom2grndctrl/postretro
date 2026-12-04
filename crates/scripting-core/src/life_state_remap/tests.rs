@@ -14,7 +14,8 @@ fn descriptor(name: &str, states: Option<&[&str]>) -> EntityTypeDescriptor {
             .map(|name| (name.to_string(), LifeStateProfile::default()))
             .collect(),
         rejoin: BTreeMap::new(),
-        state_ids: BTreeMap::new(),
+        npc_states: Default::default(),
+        state_ids: Default::default(),
         table_revision: 0,
     });
     descriptor

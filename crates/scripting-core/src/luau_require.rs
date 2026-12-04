@@ -445,6 +445,7 @@ mod tests {
                 "ceases",
                 "assistReceived",
                 "assistGiven",
+                "entersLifeState",
                 "wait",
                 "fire",
                 "scopeReactions",

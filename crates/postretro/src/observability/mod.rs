@@ -438,6 +438,7 @@ mod tests {
                     archetype_name: String::new(),
                     count: 0,
                     spawned_tags: Vec::new(),
+                    keep_corpse: false,
                     resolved: false,
                 })
             }

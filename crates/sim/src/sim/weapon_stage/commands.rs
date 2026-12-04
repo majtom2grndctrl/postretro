@@ -23,7 +23,6 @@ use postretro_combat_model::{
     AuthorizedShot, MAX_OPEN_SHOT_AGE_TICKS, OpenAuthorizedShot, projectile_timeout_budget_ticks,
 };
 use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, LifetimeCurve};
-use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::{LightComponent, LightKind};
 use postretro_entities::components::mesh::MeshComponent;

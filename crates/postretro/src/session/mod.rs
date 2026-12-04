@@ -1024,6 +1024,31 @@ fn build_scripting_core(
 impl ScriptingCore {
     /// Evaluate one damage call's pending impacts against engine state published
     /// from the same post-damage registry borrow.
+    pub(crate) fn dispatch_npc_life_state_entries(&self) {
+        postretro_sim::npc_lifecycle::dispatch_entries(
+            &self.script_ctx,
+            &self.sequence_registry,
+            &self.reaction_registry,
+            &self.system_registry,
+        );
+    }
+
+    pub(crate) fn dispatch_npc_progress(&self, names: impl IntoIterator<Item = String>) {
+        postretro_scripting_core::reaction_dispatch::dispatch_deferred_named_events_with_sequences(
+            names.into_iter().map(|name| {
+                (
+                    name,
+                    postretro_entities::FireOrigin::HostOnly(postretro_entities::FireSubject::None),
+                )
+            }),
+            &self.script_ctx.data_registry.borrow(),
+            &self.sequence_registry,
+            &self.reaction_registry,
+            &self.system_registry,
+            &self.script_ctx,
+        );
+    }
+
     pub(crate) fn evaluate_pending_in_tick_impacts(
         &mut self,
         registry: &mut postretro_entities::EntityRegistry,
@@ -1107,7 +1132,15 @@ impl ScriptingCore {
             for desc in descriptors {
                 data_registry.upsert_entity_type(desc);
             }
+            data_registry.default_npc_life_states = manifest.default_npc_life_states.take();
+            data_registry.corpse_budget = manifest.corpse_budget;
+            data_registry.npc_events = std::mem::take(&mut manifest.npc_events);
             data_registry.rebuild_life_state_table();
+            {
+                let mut registry = self.script_ctx.registry.borrow_mut();
+                registry.set_default_npc_life_states(data_registry.default_npc_life_states.clone());
+                registry.set_mod_corpse_budget(data_registry.corpse_budget);
+            }
             data_registry.replace_factions(
                 std::mem::take(&mut manifest.factions),
                 &mut faction_sentiment,

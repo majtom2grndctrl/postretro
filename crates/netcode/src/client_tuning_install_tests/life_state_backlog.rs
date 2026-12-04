@@ -36,7 +36,7 @@ impl Backlog {
                 status_names: Vec::new(),
             },
         );
-        payload.life_state_names = vec!["alive".into(), "down".into()];
+        payload.life_state_names = vec![(0, "alive".into()), (1, "down".into())];
         payload.life_state_profiles = vec![(1, profile.clone())];
         payload.life_state_table_revision = 9;
         let mut endpoint = client_endpoint();
@@ -231,8 +231,11 @@ fn life_state_o14_profile_reload_with_backlog_corrects_once_after_payload_and_ea
         let mut changed = initial.clone();
         changed.life_state_profiles[0].1.movement.speed_scale = 0.6;
         if bump_revision {
-            // Another archetype adds a sorted name during this profile edit.
-            changed.life_state_names.insert(0, "aaa".into());
+            // An NPC archetype adds a name. Only player names are sent, but
+            // both ids shift in the mod-wide table.
+            for (id, _) in &mut changed.life_state_names {
+                *id += 1;
+            }
             changed.life_state_profiles[0].0 = 2;
             changed.life_state_table_revision += 1;
         }

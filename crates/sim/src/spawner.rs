@@ -384,6 +384,9 @@ fn spawn_resolved_spawners(
                 DescriptorSpawnPath::RuntimeSpawn,
                 agent_params,
             );
+            if spawner.keep_corpse {
+                registry.set_keep_corpse(enemy);
+            }
             if matches!(
                 registry.has_component_kind(enemy, ComponentKind::Mesh),
                 Ok(true)
@@ -524,6 +527,7 @@ mod tests {
                     archetype_name: "cultist".to_string(),
                     count,
                     spawned_tags: Vec::new(),
+                    keep_corpse: false,
                     resolved,
                 },
             )
@@ -696,6 +700,47 @@ mod tests {
             },
         );
         assert_eq!(group, enemies, "`npcs({{ tag }})` reaches the spawned NPCs");
+    }
+
+    #[test]
+    fn keep_corpse_applies_to_every_spawn_from_its_placement() {
+        use crate::scripting::builtins::{data_archetype_test_fixtures::placement, entity_spawner};
+
+        let mut registry = EntityRegistry::new();
+        let place_spawner = |registry: &mut EntityRegistry, key_values: &[(&str, &str)]| {
+            let mut entity = placement("entity_spawner", key_values);
+            entity.tags.push("story".to_string());
+            let id = entity_spawner::handle(&entity, registry).unwrap();
+            let mut spawner = registry
+                .get_component::<SpawnerComponent>(id)
+                .unwrap()
+                .clone();
+            spawner.resolved = true;
+            registry.set_component(id, spawner).unwrap();
+            id
+        };
+        let common = [("archetype", "cultist"), ("count", "2")];
+        let exempt = place_spawner(&mut registry, &[common[0], common[1], ("keep_corpse", "1")]);
+        let ordinary = place_spawner(&mut registry, &common);
+        let context = context();
+
+        spawn_from_spawner_member(&mut registry, exempt, &context);
+        spawn_from_spawner_member(&mut registry, ordinary, &context);
+        spawn_from_spawner_member(&mut registry, exempt, &context);
+
+        let enemies = spawned(&registry);
+        assert_eq!(
+            enemies
+                .iter()
+                .map(|&enemy| registry.keep_corpse(enemy))
+                .collect::<Vec<_>>(),
+            [true, true, false, false, true, true]
+        );
+        assert!(
+            enemies
+                .iter()
+                .all(|&enemy| registry.get_tags(enemy).unwrap().is_empty())
+        );
     }
 
     // A spawner tagged `x` with no `spawned_tags` spawns untagged NPCs; its

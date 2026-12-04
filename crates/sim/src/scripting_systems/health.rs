@@ -31,18 +31,46 @@ pub(crate) use postretro_entities::components::health::{is_depleted, is_quiescen
 /// all other targets retain the positive-finite-health gate. Explicit script mutations use
 /// their existing health chokepoint independently of this spatial target gate.
 pub fn is_damage_target_eligible(registry: &EntityRegistry, entity: EntityId) -> bool {
-    registry
-        .get_component::<HealthComponent>(entity)
-        .is_ok_and(|health| {
-            crate::sim::player_life::pawn_capability(
-                registry,
-                entity,
-                postretro_foundation::Capability::Damageable,
-            )
-            .unwrap_or(!is_depleted(health))
-        })
+    registry.npc_body(entity) == postretro_entities::NpcBody::Living
+        && registry
+            .get_component::<HealthComponent>(entity)
+            .is_ok_and(|health| {
+                crate::sim::player_life::pawn_capability(
+                    registry,
+                    entity,
+                    postretro_foundation::Capability::Damageable,
+                )
+                .unwrap_or(!is_depleted(health))
+            })
         && !registry.is_inventory_owned(entity)
         && !is_terminally_committed_to_removal(registry, entity)
+}
+
+pub fn shot_damage_eligible(registry: &EntityRegistry, entity: EntityId, projectile: bool) -> bool {
+    if registry.rays_pass(entity)
+        || registry.is_leaving_frame(entity)
+        || registry.is_inventory_owned(entity)
+    {
+        return false;
+    }
+    if registry.npc_is_body(entity) {
+        return registry.get_component::<HealthComponent>(entity).is_ok();
+    }
+    if projectile {
+        return is_damage_target_eligible(registry, entity);
+    }
+    registry.get_component::<HealthComponent>(entity).is_ok()
+        && !is_terminally_committed_to_removal(registry, entity)
+}
+
+pub(crate) fn splash_damage_eligible(registry: &EntityRegistry, entity: EntityId) -> bool {
+    if registry.npc_is_body(entity) {
+        return !registry.is_leaving_frame(entity)
+            && !registry.npc_splash_pass(entity)
+            && !registry.is_inventory_owned(entity)
+            && registry.get_component::<HealthComponent>(entity).is_ok();
+    }
+    is_damage_target_eligible(registry, entity)
 }
 
 /// What one death sweep observed, returned to the caller because the sweep
@@ -110,7 +138,7 @@ pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
         // The guard defends against a future direct write that could: a negative
         // OR a NaN `current` (`NaN <= 0.0` is false, which would otherwise leave a
         // corrupt entity immortal).
-        if is_depleted(health) {
+        if is_depleted(health) || registry.npc_body(id) == postretro_entities::NpcBody::Corpse {
             dead.push(id);
         }
     }
@@ -158,6 +186,9 @@ pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
             .has_component_kind(id, ComponentKind::Brain)
             .unwrap_or(false);
         if is_brain {
+            if !registry.npc_is_dead(id) {
+                continue;
+            }
             let Ok(health) = registry.get_component::<HealthComponent>(id) else {
                 continue;
             };

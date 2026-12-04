@@ -439,6 +439,7 @@ pub struct TickEvents {
     /// runs the host simulation seam, so its bucket remains empty.
     pub mover: Vec<(kinematic_mover::MoverEventKind, u32)>,
     pub death: Vec<String>,
+    pub npc_progress: Vec<String>,
     pub authorized_shots: Vec<OpenAuthorizedShot>,
     /// Host-only remote-fire visual launches. No component here is gameplay
     /// authoritative and nothing in this event crosses the wire directly.
@@ -728,6 +729,17 @@ pub fn run_death_sweep(registry: &Rc<RefCell<EntityRegistry>>) -> Vec<String> {
         events.push(scripting_systems::health::PLAYER_DIED_EVENT.to_string());
     }
     events
+}
+
+/// Settle NPC deaths and enforce the level budget at either host sweep.
+pub fn run_death_sweep_with_progress(
+    registry: &Rc<RefCell<EntityRegistry>>,
+    progress: &mut ProgressTracker,
+    schedule: Option<crate::npc_tiers::ScheduleInput<'_>>,
+) -> (Vec<String>, Vec<String>) {
+    let death = run_death_sweep(registry);
+    let npc_progress = crate::npc_lifecycle::sweep(&mut registry.borrow_mut(), progress, schedule);
+    (death, npc_progress)
 }
 
 #[cfg(test)]

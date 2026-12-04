@@ -6,14 +6,22 @@ local Postretro = require("postretro")
 local LAMP_DISARMED = 0.2
 local LAMP_ARMED = 1.0
 
--- The dev mod registers this base. Only its closet-specific override installs.
+-- The dev mod registers this base and the progression store. Only its
+-- closet-specific override installs here.
+local progression = Postretro.defineStore("progression", {
+  xp = { type = "number", default = 0, perOwner = true },
+})
 local enemyDeath = Postretro.defineImpactEvent("enemy-death", { tag = "enemy" }, function(_impact)
   return {}
 end)
 local closetDeath = enemyDeath:override({ tag = "teleport_closet" }, function(impact)
   local killed = impact.target.healthBefore:gt(0)
   killed = killed["and"](killed, impact.target.healthAfter:le(0))
-  return { { when = killed, ["do"] = { impact.target:despawn() } } }
+  return { { when = killed, ["do"] = {
+    impact.target:setLifeState("dead"),
+    impact.target:despawn(),
+    Postretro.update(progression.xp:byPlayer(impact.source), function(xp) return xp:plus(10) end),
+  } } }
 end)
 
 local function append(out, values)

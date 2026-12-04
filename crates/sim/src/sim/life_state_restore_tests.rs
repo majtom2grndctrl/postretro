@@ -90,6 +90,7 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
             rejoin: rejoin_target
                 .map(|target| [("down".into(), target.into())].into())
                 .unwrap_or_default(),
+            npc_states: Default::default(),
             state_ids: Default::default(),
             table_revision: 0,
         }),

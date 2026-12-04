@@ -245,6 +245,9 @@ pub fn apply_damage_with_context(
     // `set_component` only fails on a stale id, which `get_component` already
     // ruled out above.
     let _ = registry.set_component(id, updated);
+    if health_before > 0.0 && health_after <= 0.0 {
+        registry.record_stateless_npc_zero_crossing(id);
+    }
     // Damage perception belongs at the one health chokepoint so hitscan,
     // contact attacks, and script reactions share identical recency behavior.
     // A Health-only entity has no brain to update, which is intentionally a
@@ -294,12 +297,15 @@ pub fn set_health_absolute(registry: &mut EntityRegistry, id: EntityId, value: f
     let mut updated = health.clone();
     updated.set_current_absolute(value);
     let alive = updated.current.is_finite() && updated.current > 0.0;
-    if alive {
+    if alive && registry.npc_body(id) != crate::NpcBody::Corpse {
         updated.death_handled = false;
         updated.pending_kill_credit = None;
         updated.contributor_ledger = ContributorLedger::default();
     }
     let _ = registry.set_component(id, updated);
+    if !was_depleted && !alive {
+        registry.record_stateless_npc_zero_crossing(id);
+    }
     if was_depleted && alive {
         super::damage_perception::restart_damage_clock(registry, id);
     }
@@ -338,6 +344,7 @@ pub fn is_quiescent(registry: &EntityRegistry, entity: EntityId) -> bool {
     registry
         .get_component::<HealthComponent>(entity)
         .is_ok_and(is_depleted)
+        || registry.npc_body(entity) != crate::NpcBody::Living
         || is_terminally_committed_to_removal(registry, entity)
 }
 

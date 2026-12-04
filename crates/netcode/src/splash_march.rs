@@ -651,8 +651,5 @@ fn declared_target_live(
     registry: &postretro_entities::EntityRegistry,
     target: postretro_entities::EntityId,
 ) -> bool {
-    registry.exists(target)
-        && !registry.is_inventory_owned(target)
-        && !crate::scripting_systems::health::is_terminally_committed_to_removal(registry, target)
-        && crate::scripting_systems::health::is_damage_target_eligible(registry, target)
+    crate::scripting_systems::health::shot_damage_eligible(registry, target, true)
 }

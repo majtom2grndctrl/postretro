@@ -555,7 +555,7 @@ fn life_state_o14_profile_only_payload_restamps_rebuild_before_or_after_snapshot
             std::array::from_fn(|_| None),
             environment(),
         );
-        initial.life_state_names = vec!["alive".into(), "down".into()];
+        initial.life_state_names = vec![(0, "alive".into()), (1, "down".into())];
         initial.life_state_profiles = vec![(1, previous_profile)];
         initial.life_state_table_revision = 9;
         install(&mut endpoint, &mut registry, &bytes(&initial));

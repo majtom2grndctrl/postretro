@@ -1,18 +1,22 @@
 // Teleporter acceptance fixture. Luau twin: teleporters.luau.
 // Explicit names and ordered member lists keep the installed manifests equal.
-import { defineImpactEvent, defineReaction, getMapEntities, npcs } from "postretro";
+import { defineReaction, getMapEntities, npcs, update } from "postretro";
 import type { SequenceStep, TeleportEventParams } from "postretro";
+import { enemyDeath, progression } from "./combat-lifecycle";
 
 // The purple gate's lamp brightness: dim while the gate is disarmed, bright while armed.
 const LAMP_DISARMED = 0.2;
 const LAMP_ARMED = 1.0;
 
-// The dev mod registers the enemy-death base. Only this override is installed
-// here: successful removal, rather than a zero-HP corpse, advances progress.
-const enemyDeath = defineImpactEvent("enemy-death", { tag: "enemy" }, () => []);
+// The closet's last death settles progress and opens the gate. Remove the
+// corpses immediately to clear the narrow closet.
 const closetDeath = enemyDeath.override({ tag: "teleport_closet" }, (impact) => [{
   when: impact.target.healthBefore.gt(0).and(impact.target.healthAfter.le(0)),
-  do: [impact.target.despawn()],
+  do: [
+    impact.target.setLifeState("dead"),
+    impact.target.despawn(),
+    update(progression.xp.byPlayer(impact.source), (xp) => xp.plus(10)),
+  ],
 }]);
 
 export function setupLevel() {

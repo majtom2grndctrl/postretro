@@ -144,6 +144,7 @@ mod tests {
         let world = world_with(EnvironmentVolumesSection {
             level_gravity: -9.81,
             ai_wake_lead: None,
+            corpse_budget: None,
             volumes: vec![low_gravity, wind],
         });
 
@@ -181,6 +182,7 @@ mod tests {
         let mut world = world_with(EnvironmentVolumesSection {
             level_gravity: -9.81,
             ai_wake_lead: None,
+            corpse_budget: None,
             volumes: vec![low_gravity, wind],
         });
         let windy_point = probe(Vec3::new(12.0, 2.0, 2.0));
@@ -224,6 +226,7 @@ mod tests {
         let world = world_with(EnvironmentVolumesSection {
             level_gravity: -9.81,
             ai_wake_lead: None,
+            corpse_budget: None,
             volumes: vec![sludge, dry],
         });
         let asked = std::cell::RefCell::new(Vec::new());

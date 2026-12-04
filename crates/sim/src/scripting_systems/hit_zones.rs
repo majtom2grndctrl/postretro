@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use glam::{Mat4, Quat, Vec3};
 
-use postretro_entities::DeferredEffectComponent;
 use postretro_entities::components::health::{HealthComponent, Hitbox};
 use postretro_entities::components::hit_volume::HitVolumeComponent;
 use postretro_entities::components::mesh::{BodyFrame, MeshAnimation, MeshComponent};
@@ -875,10 +874,7 @@ pub(crate) fn nearest_entity_hit_ignoring(
 
         // Terminal despawn keeps the id live through presentation and reaps it
         // at frame end, but it must stop intercepting later hit queries.
-        if registry
-            .get_component::<DeferredEffectComponent>(id)
-            .is_ok_and(|effects| effects.inert)
-        {
+        if registry.is_leaving_frame(id) || registry.rays_pass(id) {
             return;
         }
 

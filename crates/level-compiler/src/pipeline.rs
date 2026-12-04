@@ -2131,6 +2131,7 @@ fn run_after_parsing(
     // past every world entry, and no earlier stage's cache key sees it.
     let environment_volumes_section = EnvironmentVolumesSection {
         ai_wake_lead: map_data.ai_wake_lead,
+        corpse_budget: map_data.corpse_budget,
         ..environment_volumes::encode_environment_volumes_section(
             &map_data.environment_volumes,
             map_data.initial_gravity,

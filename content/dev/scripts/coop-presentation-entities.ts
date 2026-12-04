@@ -58,6 +58,10 @@ export const coopPresentationEntities = [
   defineEntity({ canonicalName: "coop_target_dummy", components: {
     mesh: animatedMesh,
     health: { max: 48, hitbox: { halfExtents: [0.4, 0.9, 0.4], offset: [0, 0.9, 0] } },
+    behavior: {
+      initial: "idle",
+      activities: { idle: { animation: "idle", motion: "hold" } },
+    },
   } }),
   defineEntity({ canonicalName: "coop_invisible_target", components: {
     health: { max: 48, hitbox: { halfExtents: [0.4, 0.9, 0.4], offset: [0, 0.9, 0] } },
@@ -71,7 +75,10 @@ export const coopPresentationEntities = [
 export const coopDummyLifecycle = combatDummyLifecycle.override({ tag: "coop_dummy" }, (impact) => {
   const target = impact.target;
   const killed = target.healthBefore.gt(0).and(target.healthAfter.le(0));
-  return [{ when: killed, do: [target.playAnim("death"), target.despawn({ afterMs: 1800 })] }];
+  return [{
+    when: killed,
+    do: [target.playAnim("death"), target.setLifeState("dead"), target.despawn({ afterMs: 4_000 })],
+  }];
 });
 
 // A retained-Health check with a visible endpoint: after the one-use 12-damage

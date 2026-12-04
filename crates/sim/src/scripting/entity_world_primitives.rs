@@ -1600,6 +1600,7 @@ mod tests {
                     archetype_name: "cultist".to_string(),
                     count: 2,
                     spawned_tags: vec![TAG.to_string()],
+                    keep_corpse: false,
                     resolved: true,
                 },
             )
@@ -1675,6 +1676,7 @@ mod tests {
                     archetype_name: "cultist".to_string(),
                     count: 2,
                     spawned_tags: vec!["wave_1".to_string(), "wave_2".to_string()],
+                    keep_corpse: false,
                     resolved: true,
                 },
             )
@@ -1741,6 +1743,7 @@ mod tests {
                     archetype_name: "cultist".to_string(),
                     count: 2,
                     spawned_tags: vec!["closet".to_string()],
+                    keep_corpse: false,
                     resolved: true,
                 },
             )

@@ -415,6 +415,7 @@ impl ImpactPolicyRuntime {
                         | BoundEffect::GrantLayer { .. }
                         | BoundEffect::AdjustSentiment { .. }
                         | BoundEffect::SetLifeState { .. }
+                        | BoundEffect::SetNpcLifeState { .. }
                         | BoundEffect::ApplyStatus { .. }
                         | BoundEffect::ClearStatus { .. } => self.consequential.push(planned),
                     }

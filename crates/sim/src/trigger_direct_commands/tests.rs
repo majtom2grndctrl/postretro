@@ -145,6 +145,7 @@ impl Level {
                     archetype_name: "cultist".into(),
                     count: SPAWN_COUNT,
                     spawned_tags: vec!["wave".into()],
+                    keep_corpse: false,
                     resolved: true,
                 },
             )

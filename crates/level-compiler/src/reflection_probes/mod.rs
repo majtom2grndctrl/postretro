@@ -117,6 +117,7 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
+use crate::digest::{Digested, GeometryDigests};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapReflectionVolume, ReflectionCapture};
 use crate::partition::BspTree;
@@ -194,7 +195,9 @@ const STAGE_ID: &str = "reflection_probes";
 /// transparent faces, so no earlier entry can hit.
 /// 17: capture exclusion crosses every excluded hull tied at a skipped hit
 /// within τ, not only the one the tracer's triangle-order tie names.
-const STAGE_VERSION: u32 = 17;
+/// 18: the key folds digests, taken once per build, for the geometry and
+/// ids 22, 25, 27, 34, 52 and 59, not their serialised bytes.
+const STAGE_VERSION: u32 = 18;
 
 /// What the stage reads. Everything here enters its cache key.
 pub(crate) struct ReflectionProbeInputs<'a> {
@@ -202,9 +205,12 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     pub bvh: &'a Bvh<f32, 3>,
     pub primitives: &'a [BvhPrimitive],
     pub geometry: &'a GeometryResult,
+    /// `geometry`'s digests, on a build with a stage cache: the stamped state
+    /// the capture reads.
+    pub geometry_digests: Option<&'a GeometryDigests>,
     /// Id 52, whose up-facing fluid faces bind the probes and whose fluid
     /// brushes drop a capture point inside them.
-    pub environment_volumes: &'a EnvironmentVolumesSection,
+    pub environment_volumes: &'a Digested<'a, EnvironmentVolumesSection>,
     /// Authored boxes, in map entity order.
     pub reflection_volumes: &'a [MapReflectionVolume],
     /// The static world's brush hulls (`MapData::brush_volumes`) and each
@@ -221,18 +227,18 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     pub tree: &'a BspTree,
     pub exterior_leaves: &'a HashSet<usize>,
     /// Id 22 as encoded: the capture decodes the texels it reads.
-    pub lightmap: &'a LightmapSection,
+    pub lightmap: &'a Digested<'a, LightmapSection>,
     /// The packed pre-BC6H base SH volume id 34 encodes. Warm SH differs from
     /// cold, so the key hashes this output, not the SH bake's inputs. Its
     /// animation descriptors are the runtime's, by roster index.
-    pub sh_volume: &'a OctahedralShVolumeSection,
+    pub sh_volume: &'a Digested<'a, OctahedralShVolumeSection>,
     /// Id 59 as the level ships it: the probes that weigh by per-direction
     /// depth moments, and their tiles.
-    pub depth_tiles: &'a ProbeDepthTilesSection,
+    pub depth_tiles: &'a Digested<'a, ProbeDepthTilesSection>,
     /// Id 27 as the level ships it: each animated light's bounce.
-    pub delta_sh: Option<&'a DeltaShVolumesSection>,
+    pub delta_sh: &'a Digested<'a, Option<DeltaShVolumesSection>>,
     /// Id 25 as the level ships it: each animated light's direct.
-    pub animated_weight_maps: Option<&'a AnimatedLightWeightMapsSection>,
+    pub animated_weight_maps: &'a Digested<'a, Option<AnimatedLightWeightMapsSection>>,
     /// Id 45 as the level ships it. The capture reads none of it; the roster
     /// check refuses a descriptor table that is not the identity, as the
     /// loader does, so only that table enters the key.
@@ -434,18 +440,20 @@ fn bake_or_load_with(
         inputs.exterior_leaves,
         inputs.environment_volumes,
     );
-    let world = stage_cache.map(|_| world_prefix(inputs));
-    let placement_memo = stage_cache.map(|cache| {
-        let key = placement_key(
-            &placement_prefix(inputs),
-            inputs.reflection_volumes,
-            &world_faces,
-            inputs.tree,
-            inputs.exterior_leaves,
-            inputs.probe_cap,
-        );
-        (cache, key)
-    });
+    let world = stage_cache.map(|_| world_prefix(inputs)).transpose()?;
+    let placement_memo = stage_cache
+        .map(|cache| {
+            let key = placement_key(
+                &placement_prefix(inputs)?,
+                inputs.reflection_volumes,
+                &world_faces,
+                inputs.tree,
+                inputs.exterior_leaves,
+                inputs.probe_cap,
+            );
+            anyhow::Ok((cache, key))
+        })
+        .transpose()?;
     let (probes, placement) = place_or_replay(
         placement_memo.as_ref().map(|(cache, key)| (*cache, key)),
         |log| {
@@ -547,8 +555,8 @@ fn bake_or_load_with(
     }
 
     // Capture is a pure function of the keyed inputs, so a hit skips it.
-    // The key serializes every input, id 22 included, so only a build with a
-    // cache computes it.
+    // The key folds every input, id 22's digest included, so only a build
+    // with a cache computes it.
     let keyed = stage_cache
         .zip(world)
         .map(|(cache, world)| {
@@ -594,6 +602,7 @@ fn bake_or_load_with(
         .with_depth_tiles(inputs.depth_tiles)?;
     let deltas = inputs
         .delta_sh
+        .as_ref()
         .map(|delta| {
             DeltaShSampler::new(
                 delta,
@@ -626,6 +635,7 @@ fn bake_or_load_with(
         sh,
         animated_direct: inputs
             .animated_weight_maps
+            .as_ref()
             .map(|maps| AnimatedDirectSampler::new(maps, inputs.lightmap)),
         deltas,
         sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),

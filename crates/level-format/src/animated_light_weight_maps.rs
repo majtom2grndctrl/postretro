@@ -8,6 +8,7 @@
 
 use crate::FormatError;
 use crate::animated_lightmap_atlas::ANIMATED_BLOCK_CAP;
+use crate::le_records::{write_records, write_u32s};
 
 /// Current section version. Version 5 keys each animated block by its static
 /// lightmap cell block and block-local texels instead of static-atlas layer
@@ -315,56 +316,79 @@ impl AnimatedLightWeightMapsSection {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut buf)
+            .expect("writing to a Vec cannot fail");
+        buf
+    }
 
-        buf.extend_from_slice(&ANIMATED_LIGHT_WEIGHT_MAPS_VERSION.to_le_bytes());
-        buf.extend_from_slice(&(self.chunk_rects.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&(self.offset_counts.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&(self.texel_lights.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&(self.blocks.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&self.page_size.to_le_bytes());
-        buf.extend_from_slice(&self.compact_layers.to_le_bytes());
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        write_u32s(
+            writer,
+            &[
+                ANIMATED_LIGHT_WEIGHT_MAPS_VERSION,
+                self.chunk_rects.len() as u32,
+                self.offset_counts.len() as u32,
+                self.texel_lights.len() as u32,
+                self.blocks.len() as u32,
+                self.page_size,
+                self.compact_layers,
+            ],
+        )?;
 
-        for rect in &self.chunk_rects {
-            for field in [
+        write_records(writer, &self.chunk_rects, |rect| {
+            let mut out = [0u8; CHUNK_RECT_SIZE];
+            for (slot, field) in out.as_chunks_mut::<4>().0.iter_mut().zip([
                 rect.compact_x,
                 rect.compact_y,
                 rect.width,
                 rect.height,
                 rect.texel_offset,
                 rect.block,
-            ] {
-                buf.extend_from_slice(&field.to_le_bytes());
+            ]) {
+                *slot = field.to_le_bytes();
             }
-        }
+            out
+        })?;
 
-        for block in &self.blocks {
-            buf.extend_from_slice(&block.lightmap_block.to_le_bytes());
-            buf.extend_from_slice(&block.block_x.to_le_bytes());
-            buf.extend_from_slice(&block.block_y.to_le_bytes());
-            for field in [
+        write_records(writer, &self.blocks, |block| {
+            let mut out = [0u8; BLOCK_SIZE];
+            out[0..4].copy_from_slice(&block.lightmap_block.to_le_bytes());
+            out[4..6].copy_from_slice(&block.block_x.to_le_bytes());
+            out[6..8].copy_from_slice(&block.block_y.to_le_bytes());
+            for (slot, field) in out[8..].as_chunks_mut::<4>().0.iter_mut().zip([
                 block.compact_x,
                 block.compact_y,
                 block.compact_layer,
                 block.width,
                 block.height,
-            ] {
-                buf.extend_from_slice(&field.to_le_bytes());
+            ]) {
+                *slot = field.to_le_bytes();
             }
-        }
+            out
+        })?;
 
-        for entry in &self.offset_counts {
-            buf.extend_from_slice(&entry.offset.to_le_bytes());
-            buf.extend_from_slice(&entry.count.to_le_bytes());
-        }
+        write_records(
+            writer,
+            &self.offset_counts,
+            |entry| -> [u8; OFFSET_ENTRY_SIZE] {
+                let [o0, o1, o2, o3] = entry.offset.to_le_bytes();
+                let [c0, c1, c2, c3] = entry.count.to_le_bytes();
+                [o0, o1, o2, o3, c0, c1, c2, c3]
+            },
+        )?;
 
-        for light in &self.texel_lights {
-            buf.extend_from_slice(&light.light_index.to_le_bytes());
-            buf.extend_from_slice(&light.weight.to_le_bytes());
-            buf.extend_from_slice(&light.direction_oct[0].to_le_bytes());
-            buf.extend_from_slice(&light.direction_oct[1].to_le_bytes());
-        }
-
-        buf
+        write_records(
+            writer,
+            &self.texel_lights,
+            |light| -> [u8; TEXEL_LIGHT_SIZE] {
+                let [i0, i1, i2, i3] = light.light_index.to_le_bytes();
+                let [w0, w1, w2, w3] = light.weight.to_le_bytes();
+                let [u0, u1] = light.direction_oct[0].to_le_bytes();
+                let [v0, v1] = light.direction_oct[1].to_le_bytes();
+                [i0, i1, i2, i3, w0, w1, w2, w3, u0, u1, v0, v1]
+            },
+        )
     }
 
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {

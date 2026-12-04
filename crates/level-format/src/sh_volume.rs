@@ -4,6 +4,7 @@
 
 use crate::FormatError;
 use crate::SectionId;
+use crate::le_records::{write_f32s, write_records, write_u32s};
 use crate::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
 use crate::octahedral::{
     DEFAULT_IRRADIANCE_TILE_BORDER, RUNTIME_SUPPORTED_TILE_DIMENSION, irradiance_atlas_array_layout,
@@ -273,46 +274,74 @@ impl OctahedralShVolumeSection {
         let compact_atlas_len = compact_atlas_len_for_header(self.compact_atlas.len() as u64)?;
 
         let mut buf = Vec::with_capacity(self.try_byte_len_with_body(body)?);
+        self.write_validated(&mut buf, body, compact_atlas_len)
+            .expect("writing to a Vec cannot fail");
+        Ok(buf)
+    }
 
-        buf.extend_from_slice(&SH_VOLUME_VERSION.to_le_bytes());
-        for v in &self.grid_origin {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in &self.cell_size {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in &self.grid_dimensions {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        buf.extend_from_slice(&self.probe_stride.to_le_bytes());
-        buf.extend_from_slice(&(self.animation_descriptors.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&self.tile_dimension.to_le_bytes());
-        buf.extend_from_slice(&self.tile_border.to_le_bytes());
-        buf.extend_from_slice(&self.atlas_dimensions[0].to_le_bytes());
-        buf.extend_from_slice(&self.atlas_dimensions[1].to_le_bytes());
-        buf.extend_from_slice(&self.atlas_tiles_per_row.to_le_bytes());
-        buf.extend_from_slice(&self.layer_count.to_le_bytes());
-        buf.extend_from_slice(&self.tiles_per_layer.to_le_bytes());
-        buf.extend_from_slice(&self.irradiance_format.to_le_bytes());
-        buf.extend_from_slice(&compact_atlas_len.to_le_bytes());
-        buf.extend_from_slice(&u32::from(body.flag()).to_le_bytes());
+    /// Stream the wire bytes [`Self::try_to_bytes`] returns, refusing what it
+    /// refuses before writing anything.
+    pub fn try_write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> crate::Result<()> {
+        self.validate_wire_contract()?;
+        let compact_atlas_len = compact_atlas_len_for_header(self.compact_atlas.len() as u64)?;
+        self.write_validated(writer, ShBodyPresence::Present, compact_atlas_len)?;
+        Ok(())
+    }
 
-        for probe in &self.probes {
-            buf.push(probe.validity);
-            buf.extend_from_slice(&probe.mean_distance.to_le_bytes());
-            buf.extend_from_slice(&probe.mean_sq_distance.to_le_bytes());
-            buf.push(probe.density_level);
-            buf.push(probe.node_scale);
-            buf.push(0);
-        }
+    /// The wire bytes of a section whose contract is already checked.
+    fn write_validated(
+        &self,
+        writer: &mut (impl std::io::Write + ?Sized),
+        body: ShBodyPresence,
+        compact_atlas_len: u32,
+    ) -> std::io::Result<()> {
+        writer.write_all(&SH_VOLUME_VERSION.to_le_bytes())?;
+        write_f32s(writer, &self.grid_origin)?;
+        write_f32s(writer, &self.cell_size)?;
+        write_u32s(writer, &self.grid_dimensions)?;
+        write_u32s(
+            writer,
+            &[
+                self.probe_stride,
+                self.animation_descriptors.len() as u32,
+                self.tile_dimension,
+                self.tile_border,
+                self.atlas_dimensions[0],
+                self.atlas_dimensions[1],
+                self.atlas_tiles_per_row,
+                self.layer_count,
+                self.tiles_per_layer,
+                self.irradiance_format,
+                compact_atlas_len,
+                u32::from(body.flag()),
+            ],
+        )?;
+
+        write_records(
+            writer,
+            &self.probes,
+            |probe| -> [u8; OCTAHEDRAL_PROBE_STRIDE as usize] {
+                let [d0, d1] = probe.mean_distance.to_le_bytes();
+                let [s0, s1] = probe.mean_sq_distance.to_le_bytes();
+                [
+                    probe.validity,
+                    d0,
+                    d1,
+                    s0,
+                    s1,
+                    probe.density_level,
+                    probe.node_scale,
+                    0,
+                ]
+            },
+        )?;
 
         if body.is_present() {
-            buf.extend_from_slice(&self.compact_atlas);
+            writer.write_all(&self.compact_atlas)?;
         }
 
-        write_animation_descriptors(&mut buf, &self.animation_descriptors);
-        write_slot_table(&mut buf, &self.slot_for_map_light);
-        Ok(buf)
+        write_animation_descriptors(writer, &self.animation_descriptors)?;
+        write_slot_table(writer, &self.slot_for_map_light)
     }
 
     fn validate_wire_contract(&self) -> crate::Result<()> {
@@ -1020,31 +1049,27 @@ fn checked_len_u64(factors: &[u64], overflow_msg: &str) -> crate::Result<u64> {
     })
 }
 
-fn write_animation_descriptors(buf: &mut Vec<u8>, descriptors: &[AnimationDescriptor]) {
+fn write_animation_descriptors(
+    writer: &mut (impl std::io::Write + ?Sized),
+    descriptors: &[AnimationDescriptor],
+) -> std::io::Result<()> {
     for desc in descriptors {
-        buf.extend_from_slice(&desc.period.to_le_bytes());
-        buf.extend_from_slice(&desc.phase.to_le_bytes());
-        for c in &desc.base_color {
-            buf.extend_from_slice(&c.to_le_bytes());
-        }
-        buf.extend_from_slice(&(desc.brightness.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&(desc.color.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&desc.start_active.to_le_bytes());
-        buf.extend_from_slice(&(desc.direction.len() as u32).to_le_bytes());
-        for b in &desc.brightness {
-            buf.extend_from_slice(&b.to_le_bytes());
-        }
-        for c in &desc.color {
-            for ch in c {
-                buf.extend_from_slice(&ch.to_le_bytes());
-            }
-        }
-        for d in &desc.direction {
-            for ch in d {
-                buf.extend_from_slice(&ch.to_le_bytes());
-            }
-        }
+        write_f32s(writer, &[desc.period, desc.phase])?;
+        write_f32s(writer, &desc.base_color)?;
+        write_u32s(
+            writer,
+            &[
+                desc.brightness.len() as u32,
+                desc.color.len() as u32,
+                desc.start_active,
+                desc.direction.len() as u32,
+            ],
+        )?;
+        write_f32s(writer, &desc.brightness)?;
+        write_f32s(writer, desc.color.as_flattened())?;
+        write_f32s(writer, desc.direction.as_flattened())?;
     }
+    Ok(())
 }
 
 fn read_animation_descriptors(
@@ -1121,11 +1146,12 @@ fn read_animation_descriptors(
     Ok((animation_descriptors, o))
 }
 
-fn write_slot_table(buf: &mut Vec<u8>, slots: &[u32]) {
-    buf.extend_from_slice(&(slots.len() as u32).to_le_bytes());
-    for slot in slots {
-        buf.extend_from_slice(&slot.to_le_bytes());
-    }
+fn write_slot_table(
+    writer: &mut (impl std::io::Write + ?Sized),
+    slots: &[u32],
+) -> std::io::Result<()> {
+    write_u32s(writer, &[slots.len() as u32])?;
+    write_u32s(writer, slots)
 }
 
 fn read_slot_table(data: &[u8], mut o: usize) -> crate::Result<(Vec<u32>, usize)> {

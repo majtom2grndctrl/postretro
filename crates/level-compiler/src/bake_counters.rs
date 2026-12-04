@@ -4,6 +4,8 @@
 use std::cell::Cell;
 use std::ops::Add;
 
+use crate::digest::DigestSubject;
+
 /// What one bake spent, by unit of work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BakeCounts {
@@ -42,6 +44,32 @@ pub(crate) struct BakeCounts {
     /// BVH tracing cost of closest-hit rays: SH gather and bounce rays and
     /// reflection-probe primary rays.
     pub(crate) gather_trace: TraceCounts,
+    /// Stage-key digests taken (`crate::digest`), by subject.
+    pub(crate) digests: DigestCounts,
+}
+
+/// Digests taken, by what they were taken of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DigestCounts([u32; DigestSubject::COUNT]);
+
+impl DigestCounts {
+    const ZERO: Self = Self([0; DigestSubject::COUNT]);
+
+    pub(crate) fn add(&mut self, subject: DigestSubject) {
+        self.0[subject.slot()] += 1;
+    }
+
+    pub(crate) fn of(&self, subject: DigestSubject) -> u32 {
+        self.0[subject.slot()]
+    }
+}
+
+impl Add for DigestCounts {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self(std::array::from_fn(|slot| self.0[slot] + other.0[slot]))
+    }
 }
 
 /// What tracing one kind of ray cost, by unit of work.
@@ -111,6 +139,7 @@ impl Add for BakeCounts {
                 + other.volume_cache_io_under_permit,
             shadow_trace: self.shadow_trace + other.shadow_trace,
             gather_trace: self.gather_trace + other.gather_trace,
+            digests: self.digests + other.digests,
         }
     }
 }
@@ -132,6 +161,7 @@ thread_local! {
             volume_cache_io_under_permit: 0,
             shadow_trace: TraceCounts::ZERO,
             gather_trace: TraceCounts::ZERO,
+            digests: DigestCounts::ZERO,
         })
     };
     static RAY_KIND: Cell<RayKind> = const { Cell::new(RayKind::Shadow) };

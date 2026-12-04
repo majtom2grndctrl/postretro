@@ -2,6 +2,8 @@
 // bounded reader, scalar and string writers, and the id-52 brush encoding.
 // See: context/lib/build_pipeline.md §PRL section IDs
 
+use std::io::{self, Write};
+
 use crate::FormatError;
 use crate::environment_volumes::{EnvironmentBrush, EnvironmentPlane, MIN_PLANES_PER_BRUSH};
 
@@ -25,40 +27,45 @@ pub(crate) fn invalid<T>(section: &str, message: String) -> crate::Result<T> {
     )))
 }
 
-pub(crate) fn write_count(out: &mut Vec<u8>, n: usize) {
+pub(crate) fn write_count(out: &mut (impl Write + ?Sized), n: usize) -> io::Result<()> {
     let n = u32::try_from(n).expect("PRL section counts fit the u32 field");
-    out.extend_from_slice(&n.to_le_bytes());
+    out.write_all(&n.to_le_bytes())
 }
 
-pub(crate) fn write_f32(out: &mut Vec<u8>, value: f32) {
-    out.extend_from_slice(&value.to_le_bytes());
+pub(crate) fn write_f32(out: &mut (impl Write + ?Sized), value: f32) -> io::Result<()> {
+    out.write_all(&value.to_le_bytes())
 }
 
-pub(crate) fn write_vec3(out: &mut Vec<u8>, value: [f32; 3]) {
+pub(crate) fn write_vec3(out: &mut (impl Write + ?Sized), value: [f32; 3]) -> io::Result<()> {
     for v in value {
-        write_f32(out, v);
+        write_f32(out, v)?;
     }
+    Ok(())
 }
 
 /// A u32 byte length, then the UTF-8 bytes.
-pub(crate) fn write_string(out: &mut Vec<u8>, value: &str) {
-    write_count(out, value.len());
-    out.extend_from_slice(value.as_bytes());
+pub(crate) fn write_string(out: &mut (impl Write + ?Sized), value: &str) -> io::Result<()> {
+    write_count(out, value.len())?;
+    out.write_all(value.as_bytes())
 }
 
 /// u32 brush count, then per brush: AABB min and max, u32 plane count, and
 /// each plane's normal and distance.
-pub(crate) fn write_brushes(out: &mut Vec<u8>, brushes: &[EnvironmentBrush]) {
-    write_count(out, brushes.len());
+pub(crate) fn write_brushes(
+    out: &mut (impl Write + ?Sized),
+    brushes: &[EnvironmentBrush],
+) -> io::Result<()> {
+    write_count(out, brushes.len())?;
     for brush in brushes {
-        write_vec3(out, brush.aabb_min);
-        write_vec3(out, brush.aabb_max);
-        write_count(out, brush.planes.len());
+        write_vec3(out, brush.aabb_min)?;
+        write_vec3(out, brush.aabb_max)?;
+        write_count(out, brush.planes.len())?;
         for plane in &brush.planes {
-            write_vec3(out, plane.normal);
-            write_f32(out, plane.distance);
+            write_vec3(out, plane.normal)?;
+            write_f32(out, plane.distance)?;
         }
     }
+    Ok(())
 }
 
 /// Reads untrusted section bytes. Every error names `section`.

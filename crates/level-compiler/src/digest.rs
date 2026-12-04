@@ -1,0 +1,201 @@
+// Digest-once stage-key inputs: one blake3 digest per final section and per geometry state.
+// See: context/lib/build_pipeline.md §Build Cache (Key inputs)
+
+mod geometry;
+mod sections;
+
+#[cfg(test)]
+mod tests;
+
+use std::io::{self, Write};
+use std::ops::Deref;
+use std::sync::OnceLock;
+
+pub(crate) use geometry::{GeometryDigests, GeometryState};
+
+/// Bytes the writer gathers before feeding the hasher, so record-sized
+/// writes reach blake3 as large, SIMD-friendly updates.
+const CHUNK_BYTES: usize = 1 << 20;
+
+/// blake3 over a value's canonical bytes: a section's wire bytes, or one
+/// geometry component's postcard bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Digest([u8; 32]);
+
+impl Digest {
+    pub(crate) fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+/// An `io::Write` (and postcard flavor) that hashes what it is given. Small
+/// writes gather into fixed chunks; large ones feed the hasher directly.
+/// The digest is the same however the bytes were split.
+pub(crate) struct DigestWriter {
+    hasher: blake3::Hasher,
+    chunk: Vec<u8>,
+}
+
+impl DigestWriter {
+    pub(crate) fn new() -> Self {
+        Self {
+            hasher: blake3::Hasher::new(),
+            chunk: Vec::with_capacity(CHUNK_BYTES),
+        }
+    }
+
+    pub(crate) fn finish(mut self) -> Digest {
+        self.feed_chunk();
+        Digest(*self.hasher.finalize().as_bytes())
+    }
+
+    // Serial on purpose: a key digest runs outside any governor permit, so
+    // a parallel hash would take cores `-j` does not grant.
+    fn feed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
+        hasher.update(bytes);
+    }
+
+    fn feed_chunk(&mut self) {
+        Self::feed(&mut self.hasher, &self.chunk);
+        self.chunk.clear();
+    }
+
+    fn take(&mut self, bytes: &[u8]) {
+        if bytes.len() >= CHUNK_BYTES {
+            self.feed_chunk();
+            Self::feed(&mut self.hasher, bytes);
+            return;
+        }
+        if self.chunk.len() + bytes.len() > CHUNK_BYTES {
+            self.feed_chunk();
+        }
+        self.chunk.extend_from_slice(bytes);
+    }
+}
+
+impl Write for DigestWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.take(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl postcard::ser_flavors::Flavor for &mut DigestWriter {
+    type Output = ();
+
+    fn try_push(&mut self, byte: u8) -> postcard::Result<()> {
+        self.take(&[byte]);
+        Ok(())
+    }
+
+    fn try_extend(&mut self, bytes: &[u8]) -> postcard::Result<()> {
+        self.take(bytes);
+        Ok(())
+    }
+
+    fn finalize(self) -> postcard::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a digest was taken of: the test counter's key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DigestSubject {
+    Lightmap,
+    AnimatedLightWeightMaps,
+    DeltaShVolumes,
+    OctahedralShVolume,
+    EnvironmentVolumes,
+    ProbeDepthTiles,
+    Geometry(GeometryState),
+}
+
+impl DigestSubject {
+    #[cfg(test)]
+    pub(crate) const COUNT: usize = 7;
+
+    #[cfg(test)]
+    pub(crate) fn slot(self) -> usize {
+        match self {
+            Self::Lightmap => 0,
+            Self::AnimatedLightWeightMaps => 1,
+            Self::DeltaShVolumes => 2,
+            Self::OctahedralShVolume => 3,
+            Self::EnvironmentVolumes => 4,
+            Self::ProbeDepthTiles => 5,
+            Self::Geometry(GeometryState::Stamped) => 6,
+        }
+    }
+}
+
+/// Count one digest of `subject` on this thread (tests only).
+fn count(subject: DigestSubject) {
+    #[cfg(test)]
+    crate::bake_counters::bump(|counts| counts.digests.add(subject));
+    #[cfg(not(test))]
+    let _ = subject;
+}
+
+/// A value a stage key reads by digest.
+pub(crate) trait Digestible {
+    const SUBJECT: DigestSubject;
+
+    /// Stream the canonical bytes, a section's wire bytes. Refuses what the
+    /// section's own encoder refuses.
+    fn write_canonical(&self, out: &mut DigestWriter) -> anyhow::Result<()>;
+}
+
+/// An absent section hashes as no bytes.
+impl<T: Digestible> Digestible for Option<T> {
+    const SUBJECT: DigestSubject = T::SUBJECT;
+
+    fn write_canonical(&self, out: &mut DigestWriter) -> anyhow::Result<()> {
+        match self {
+            Some(value) => value.write_canonical(out),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A final section beside its digest. The digest is taken on the first
+/// [`Digested::digest`] and kept, so every key that reads the section folds
+/// one digest and a build without a cache hashes nothing.
+pub(crate) struct Digested<'a, T> {
+    value: &'a T,
+    digest: OnceLock<Result<Digest, String>>,
+}
+
+impl<'a, T: Digestible> Digested<'a, T> {
+    pub(crate) fn new(value: &'a T) -> Self {
+        Self {
+            value,
+            digest: OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn digest(&self) -> anyhow::Result<Digest> {
+        self.digest
+            .get_or_init(|| {
+                count(T::SUBJECT);
+                let mut out = DigestWriter::new();
+                self.value
+                    .write_canonical(&mut out)
+                    .map(|()| out.finish())
+                    .map_err(|error| format!("{error:#}"))
+            })
+            .clone()
+            .map_err(anyhow::Error::msg)
+    }
+}
+
+impl<T> Deref for Digested<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.value
+    }
+}

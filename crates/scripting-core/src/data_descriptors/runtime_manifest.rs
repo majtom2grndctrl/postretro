@@ -575,6 +575,7 @@ pub struct LevelManifest {
     /// Level player events (`players().on`) from the `playerEvents` field. An
     /// entry carrying `levels` is skipped with a warning (its siblings install);
     /// it belongs in `ModManifest`.
+    pub npc_events: Vec<postretro_entities::NpcEventDescriptor>,
     pub player_events: Vec<PlayerEventDescriptor>,
     /// Per-level UI trees declared via the `uiTrees` field. A malformed entry is
     /// logged and skipped rather than aborting level load (`ui.md` §1.1).

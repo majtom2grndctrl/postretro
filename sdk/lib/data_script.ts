@@ -20,6 +20,7 @@ import type {
 } from "./data_script/commands";
 import type { VolumeTriggerEventDescriptor, TriggerPoolDescriptor } from "./data_script/trigger_events";
 import type { PlayerEventDescriptor } from "./data_script/player_events";
+import type { NpcEventDescriptor } from "./data_script/npc_events";
 export { defineReaction, scopeReactions, wait, fire } from "./data_script/reactions";
 export { npcs, players } from "./data_script/commands";
 export type {
@@ -47,6 +48,8 @@ export type {
   PlayerEventOptions,
   PlayerEventReaction,
 } from "./data_script/player_events";
+export { entersLifeState } from "./data_script/npc_events";
+export type { NpcEventDescriptor, NpcEventReaction, NpcEventSource } from "./data_script/npc_events";
 export { defineTriggerEvent, defineTriggerPool } from "./data_script/trigger_events";
 import { BINDING_NAME_SUGAR_DIAGNOSTIC } from "./data_script/impact_events";
 import type { AssistSide, ImpactEvent, SourceHandle } from "./data_script/impact_events";
@@ -284,6 +287,8 @@ export type LevelManifest = {
   triggerPools?: TriggerPoolDescriptor[];
   /** Per-player events, built with `players().on`. A level's entries belong to that level; an entry carrying `levels` is skipped with a warning (its siblings install). */
   playerEvents?: PlayerEventDescriptor[];
+  /** NPC state-entry events for this level, built with `npcs().on`. */
+  npcEvents?: readonly NpcEventDescriptor[];
   /** Per-level UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; same
    * shape as `ModManifest.uiTrees` but level-scoped (cleared on unload).
    * Malformed entries are logged and skipped. */
@@ -520,7 +525,7 @@ export function defineEntity<T>(
  * first committed id and version remain active across staged reloads. Optional
  * arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
  * `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
- * `playerEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
+ * `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
  * effects until the manifest is returned and validated. `factionSentimentDecay`
  * is an optional non-negative global return-to-baseline rate; it defaults to
  * zero (hold), and an individual sentiment row may override it with `decay`.

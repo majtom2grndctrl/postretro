@@ -99,6 +99,7 @@ impl World {
                     ),
                 ]),
                 rejoin: Default::default(),
+                npc_states: Default::default(),
                 state_ids: Default::default(),
                 table_revision: 0,
             }),

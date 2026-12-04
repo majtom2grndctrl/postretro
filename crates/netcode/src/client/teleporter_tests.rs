@@ -59,6 +59,7 @@ fn baseline(network_id: u32, baseline_id: u32, components: Vec<ComponentPayload>
         active_weapon_archetype: None,
         projectile_presentation: None,
         presentation_binding: None,
+        rays_pass: false,
         components,
     }
 }

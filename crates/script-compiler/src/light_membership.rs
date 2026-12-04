@@ -107,8 +107,7 @@ const DATA_SCRIPT_LUAU: &str = include_str!("../../../sdk/lib/data_script.luau")
 /// `data_script.luau` part chunks, evaluated in this order before it and
 /// published through the temporary `__postretroDataScriptParts` bridge,
 /// mirroring scripting-core's `evaluate_data_script_sdk`.
-/// `player_events` comes before `commands`, which reads
-/// `__postretroDataScriptParts.playerEvents` at load.
+/// Both event chunks come before `commands`, which reads their builders at load.
 const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
     (
         "impactEvents",
@@ -129,6 +128,11 @@ const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
         "playerEvents",
         include_str!("../../../sdk/lib/data_script/player_events.luau"),
         "sdk/lib/data_script/player_events.luau",
+    ),
+    (
+        "npcEvents",
+        include_str!("../../../sdk/lib/data_script/npc_events.luau"),
+        "sdk/lib/data_script/npc_events.luau",
     ),
     (
         "commands",
@@ -731,6 +735,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "ceases",
     "assistReceived",
     "assistGiven",
+    "entersLifeState",
     "wait",
     "fire",
     "scopeReactions",

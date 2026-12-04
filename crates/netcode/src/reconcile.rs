@@ -1751,7 +1751,7 @@ mod tests {
                 status_names: Vec::new(),
             },
         );
-        payload.life_state_names = vec!["alive".into(), "down".into()];
+        payload.life_state_names = vec![(0, "alive".into()), (1, "down".into())];
         payload.life_state_profiles = vec![(1, profile)];
         payload.life_state_table_revision = 7;
         let mut tables = LifeStateTables::default();

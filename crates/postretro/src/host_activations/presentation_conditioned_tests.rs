@@ -129,6 +129,7 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
                     archetype_name: "late_lit_npc".into(),
                     count: 1,
                     spawned_tags: vec!["late_light".into()],
+                    keep_corpse: false,
                     resolved: true,
                 },
             )

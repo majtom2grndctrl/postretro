@@ -17,7 +17,7 @@ pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     mod_block_during_reload: bool,
     anim_time: f64,
     mut presentation_camera_aim: (f32, f32),
-    _progress_tracker: &mut ProgressTracker,
+    progress_tracker: &mut ProgressTracker,
     mut run_ai: impl FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> AiResult,
     schedule: Option<crate::npc_tiers::ScheduleInput<'_>>,
     mover_colliders: &[MoverCollider],
@@ -704,7 +704,8 @@ where
     let stage = cpu.scope(SimStage::Statuses);
     super::status_stage::run_status_stage(&mut registry.borrow_mut(), &mut on_impact);
     drop(stage);
-    let death = run_death_sweep(&registry);
+    let (death, npc_progress) =
+        run_death_sweep_with_progress(&registry, progress_tracker, schedule);
     // The assist accumulator reads the tick after the Weapons stage and the
     // death sweep, so an in-tick self-revive or kill is seen.
     let assist_completions = assist_state.run_host_pass(
@@ -748,6 +749,7 @@ where
         weapon_impact_points,
         mover: mover_events,
         death,
+        npc_progress,
         remote_activation_progress: remote_weapon_result.activation_progress,
         authorized_shots: remote_weapon_result.authorized_shots,
         remote_projectile_presentation_launches: remote_weapon_result

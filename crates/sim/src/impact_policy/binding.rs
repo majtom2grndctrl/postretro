@@ -55,6 +55,10 @@ pub(super) enum BoundEffect {
     SetLifeState {
         state: String,
     },
+    SetNpcLifeState {
+        state: String,
+        after_ms: Option<f32>,
+    },
     /// `impact.target.applyStatus(h)`: the registered status index.
     ApplyStatus {
         status: u16,
@@ -315,6 +319,16 @@ pub(super) fn bind_effect(entry: &Value, scope: &EntityScope) -> Result<BoundEff
                 delta,
             })
         }
+        "setLifeState" if target == Some(IMPACT_TARGET_TOKEN) => {
+            let state = required_string(args, "state", "setLifeState args")?;
+            if !scope.declares_life_state(state) {
+                return Err(format!("setLifeState names unknown life state `{state}`"));
+            }
+            Ok(BoundEffect::SetNpcLifeState {
+                state: state.to_owned(),
+                after_ms: optional_ms(args)?,
+            })
+        }
         "setLifeState" => source_life_state::bind_set_life_state(target, args, scope),
         "setState" if target == Some("@impact.target") => {
             let name = required_string(args, "name", "target setState args")?;
@@ -495,6 +509,13 @@ pub(super) fn plan_effect(effect: &BoundEffect, scope: &EntityScope) -> PlannedE
             },
             effect: ImpactEffect::AdjustSentiment {
                 delta: number(eval_value(delta, scope)),
+            },
+        },
+        BoundEffect::SetNpcLifeState { state, after_ms } => PlannedEffect::Command {
+            recipients: CommandRecipients::One(CommandRecipient::Target),
+            effect: ImpactEffect::SetNpcLifeState {
+                state: state.clone(),
+                after_ms: *after_ms,
             },
         },
         BoundEffect::SetLifeState { state } => PlannedEffect::Command {

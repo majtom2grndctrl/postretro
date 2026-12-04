@@ -6,9 +6,8 @@
 // chokepoint. The dev mod's impact policy, not the health component, decides
 // whether the target downs, recovers, or despawns.
 //
-// It reuses the only shipped skinned model (`scene.gltf`) for a visible body,
-// mirroring `anim-demo-grunt.ts`. No animation state map is declared — the mesh
-// loops clip 0 on the animation clock.
+// It loops the model's idle clip and has a behavior graph that holds position.
+// The mod's default NPC life-state table supplies its down and corpse states.
 //
 // Sizing:
 //   - `max: 48`. At point-blank range the shipped `reference_shotgun` lands all
@@ -37,6 +36,10 @@ export const targetDummyEntity = defineEntity({
     },
     health: {
       max: 48,
+    },
+    behavior: {
+      initial: "idle",
+      activities: { idle: { animation: "idle", motion: "hold" } },
     },
   },
 });

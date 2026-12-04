@@ -393,12 +393,7 @@ fn run_local_weapon_command_inner(
             if !pawn.is_some_and(|pawn| registry.exists(pawn)) {
                 continue;
             }
-            if !registry.exists(target)
-                || registry.get_component::<HealthComponent>(target).is_err()
-                || crate::scripting_systems::health::is_terminally_committed_to_removal(
-                    &registry, target,
-                )
-            {
+            if !crate::scripting_systems::health::shot_damage_eligible(&registry, target, false) {
                 continue;
             }
         }

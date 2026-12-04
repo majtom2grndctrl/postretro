@@ -855,6 +855,164 @@ fn ai_enemy(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     id
 }
 
+fn corpse_shot_rule(shots_pass: bool) -> postretro_entities::LifeStatesDescriptor {
+    use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
+
+    LifeStatesDescriptor {
+        initial: "alive".into(),
+        states: Default::default(),
+        npc_states: BTreeMap::from([
+            ("alive".into(), NpcLifeStateProfile::default()),
+            (
+                "dead".into(),
+                NpcLifeStateProfile {
+                    body: NpcBody::Corpse,
+                    shots_pass,
+                    splash_pass: false,
+                },
+            ),
+        ])
+        .into(),
+        rejoin: Default::default(),
+        state_ids: BTreeMap::from([("alive".into(), 0), ("dead".into(), 1)]).into(),
+        table_revision: 1,
+    }
+}
+
+#[test]
+fn stale_hitscan_uses_current_target_permission_without_recasting_entity_occlusion() {
+    use crate::collision::moving::CombinedCollisionWorld;
+    use crate::weapon::resolve_test_client_shot;
+
+    for client_shots_pass in [false, true] {
+        let registry = Rc::new(RefCell::new(EntityRegistry::new()));
+        let near_position = Vec3::new(0.0, 0.5, -2.0);
+        let far_position = Vec3::new(0.0, 0.5, -4.0);
+        let mut hitscan = projectile_weapon("weapon.test.corpse_hit");
+        hitscan.resolution = ResolutionMode::Hitscan;
+        hitscan.projectile = None;
+        let (attacker, weapon, near, far) = {
+            let mut r = registry.borrow_mut();
+            let attacker = ai_pawn(&mut r, Vec3::ZERO);
+            let weapon = r.spawn(Transform::default());
+            r.set_component(weapon, hitscan.clone()).unwrap();
+            let near = ai_enemy(&mut r, near_position);
+            let far = ai_enemy(&mut r, far_position);
+            r.bind_npc_life_states(near, Some(&corpse_shot_rule(client_shots_pass)), None);
+            assert!(r.enter_npc_life_state(near, "dead"));
+            (attacker, weapon, near, far)
+        };
+        let mut allocator = NetworkIdAllocator::new();
+        let shot_id = ShotId::from_parts(
+            allocator.stamp(attacker).0,
+            11,
+            postretro_foundation::ActivationLane::Primary,
+            0,
+        );
+        let near_net = allocator.stamp(near);
+        let far_net = allocator.stamp(far);
+        let mut owners = MovementOwners::new();
+        owners.set(attacker, CLIENT_ID);
+        let mut host = HostSimulation::new(registry.clone(), CollisionWorld::new(), Vec::new());
+        let shot = authorization(&host.tick(&[remote_fire(attacker, weapon, shot_id)], |_, _| {}));
+        assert!(!shot.shot.is_projectile);
+
+        let mut client = EntityRegistry::new();
+        let client_near = target(&mut client, near_position, Vec3::splat(0.5));
+        let client_far = target(&mut client, far_position, Vec3::splat(0.5));
+        client.set_replicated_rays_pass(client_near, client_shots_pass);
+        let resolution = resolve_test_client_shot(
+            None,
+            &mut hitscan,
+            "weapon.test.corpse_hit",
+            0,
+            FireButtonState {
+                pressed: true,
+                active: true,
+            },
+            Vec3::new(0.0, 0.5, 0.0),
+            Vec3::NEG_Z,
+            &WeaponPlacementDescriptor::default(),
+            None,
+            shot_id.client_tick(),
+            &[],
+            &[],
+            &CombinedCollisionWorld::static_only(&host.world),
+            &client,
+            &HitZoneStore::new(),
+            0.0,
+            TICK_DT,
+        )
+        .expect("client fires");
+        let records =
+            crate::local_hits_to_wire_records(&resolution.hits, &resolution.world_contacts, |id| {
+                if id == client_near {
+                    Some(near_net)
+                } else if id == client_far {
+                    Some(far_net)
+                } else {
+                    None
+                }
+            });
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].target,
+            if client_shots_pass {
+                far_net.0
+            } else {
+                near_net.0
+            }
+        );
+        let declaration = delivered(HitDeclaration {
+            shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
+            records,
+        });
+        let mut registry = registry.borrow_mut();
+        // The profile changes after the client casts and before its HIT lands.
+        registry.bind_npc_life_states(
+            near,
+            Some(&corpse_shot_rule(!client_shots_pass)),
+            Some("dead"),
+        );
+        let mut open = opened(shot);
+        assert_eq!(
+            ingest(
+                &mut registry,
+                &host.world,
+                &allocator,
+                &owners,
+                &mut open,
+                &declaration
+            ),
+            (true, client_shots_pass)
+        );
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(near)
+                .unwrap()
+                .current,
+            100.0
+        );
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(far)
+                .unwrap()
+                .current,
+            if client_shots_pass { 90.0 } else { 100.0 }
+        );
+        let dispatches = registry.take_impact_dispatches();
+        if client_shots_pass {
+            assert_eq!(dispatches.len(), 1);
+            assert_eq!(dispatches[0].target, far);
+        } else {
+            assert!(
+                dispatches.is_empty(),
+                "a newly pass-through target runs no policy"
+            );
+        }
+    }
+}
+
 // Regression: ready remote damage must land before this tick's AI candidate snapshot.
 #[test]
 fn ready_remote_hit_reaches_retaliation_selection_in_the_same_simulation_tick() {

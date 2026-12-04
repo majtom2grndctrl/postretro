@@ -219,7 +219,7 @@ pub fn advance(
                 );
             } else {
                 let target_is_damage_eligible = impact.target.is_none_or(|target| {
-                    crate::scripting_systems::health::is_damage_target_eligible(registry, target)
+                    crate::scripting_systems::health::shot_damage_eligible(registry, target, true)
                 });
                 if target_is_damage_eligible
                     && let ActivationOutcome::Hit(payload) = &impact.outcome

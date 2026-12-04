@@ -288,6 +288,8 @@ pub struct ModManifestResult {
     /// Optional mod-global first-person weapon placement. Per-weapon placement
     /// overrides this whole descriptor at the render seam; no field merging is
     /// performed.
+    pub default_npc_life_states: Option<postretro_entities::LifeStatesDescriptor>,
+    pub corpse_budget: Option<u32>,
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
     /// Entity-type descriptors returned by the mod manifest. Empty when the
     /// returned object omits the `entities` field. Drained into `DataRegistry`
@@ -375,6 +377,7 @@ pub struct ModManifestResult {
     /// Engine-global player events from the mod manifest's `playerEvents`
     /// field, each scoped by its own `levels`. Drained into `DataRegistry` by
     /// the boot caller.
+    pub npc_events: Vec<postretro_entities::NpcEventDescriptor>,
     pub player_events: Vec<PlayerEventDescriptor>,
     /// Engine-global trigger-pool definitions from the mod manifest's
     /// `triggerPools` field. Drained into `DataRegistry` by the boot caller;

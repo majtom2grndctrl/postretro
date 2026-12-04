@@ -294,6 +294,7 @@ fn run_headless_inner(
         // offset, not incidental. This driver has no frame-end drain, so it only
         // proves the counter/evaluate half; landings are exercised by SimHarness.
         session.scripting.scheduler.begin_frame();
+        session.scripting.dispatch_npc_life_state_entries();
         let mut death_events_for_tick = std::mem::take(&mut pending_death_events);
         // Sparse command timeline: the active entry is the last one whose tick has
         // arrived; the effective aim is the most recent aim among arrived entries
@@ -380,6 +381,10 @@ fn run_headless_inner(
             None,
             |registry| session.scripting.evaluate_pending_in_tick_impacts(registry),
         );
+        session.scripting.dispatch_npc_life_state_entries();
+        session
+            .scripting
+            .dispatch_npc_progress(tick_events.npc_progress.iter().cloned());
         // No trigger context here, so no Exit fires are ever produced; the empty
         // set means nothing is cancelled and the countdown simply advances.
         session.scripting.scheduler.evaluate(&[]);
@@ -395,7 +400,13 @@ fn run_headless_inner(
             &mut progress_tracker,
             &mut pending_death_events,
         );
-        death_events_for_tick.extend(tick_events.death.iter().cloned());
+        death_events_for_tick.extend(
+            tick_events
+                .death
+                .iter()
+                .chain(&tick_events.npc_progress)
+                .cloned(),
+        );
 
         // Skip building/pushing the owned-string record entirely when the dump
         // won't emit events — `build_output_document` discards this vec wholesale

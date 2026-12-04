@@ -179,6 +179,7 @@ impl Rig {
                     archetype_name: "cultist".into(),
                     count: SPAWN_COUNT,
                     spawned_tags: vec!["spawned".into()],
+                    keep_corpse: false,
                     resolved: true,
                 },
             )

@@ -1,7 +1,7 @@
 //! Authored player life-state names and their lowering into the mod name table.
 //! See: context/lib/scripting.md §12.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use postretro_foundation::LifeStateProfile;
 
@@ -9,8 +9,9 @@ use postretro_foundation::LifeStateProfile;
 pub struct LifeStatesDescriptor {
     pub initial: String,
     pub states: BTreeMap<String, LifeStateProfile>,
+    pub npc_states: Arc<BTreeMap<String, NpcLifeStateProfile>>,
     pub rejoin: BTreeMap<String, String>,
-    pub state_ids: BTreeMap<String, u8>,
+    pub state_ids: Arc<BTreeMap<String, u8>>,
     pub table_revision: u8,
 }
 
@@ -33,4 +34,34 @@ impl LifeStatesDescriptor {
         self.state(&self.initial)
             .expect("validated life-state initial is lowered")
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NpcBody {
+    #[default]
+    Living,
+    Down,
+    Corpse,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NpcLifeStateProfile {
+    pub body: NpcBody,
+    pub shots_pass: bool,
+    pub splash_pass: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NpcEventDescriptor {
+    pub tag: Option<String>,
+    pub source: NpcEventSource,
+    pub fire: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub enum NpcEventSource {
+    #[serde(rename = "entersLifeState")]
+    EntersLifeState { state: String },
 }

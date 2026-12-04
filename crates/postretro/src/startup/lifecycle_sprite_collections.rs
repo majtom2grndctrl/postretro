@@ -450,6 +450,7 @@ mod tests {
                         archetype_name: name.to_string(),
                         count: 1,
                         spawned_tags: vec![],
+                        keep_corpse: false,
                         resolved: false,
                     },
                 )

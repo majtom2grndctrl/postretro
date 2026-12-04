@@ -88,12 +88,6 @@ pub fn entity_descriptor_from_js<'js>(
                     movement = Some(movement_descriptor_from_js(ctx, &m_obj)?);
                 }
             }
-            if components_obj.contains_key("lifeStates").map_err(js_err)? {
-                let raw: JsValue = components_obj.get("lifeStates").map_err(js_err)?;
-                if !raw.is_null() && !raw.is_undefined() {
-                    life_states = Some(life_states_from_js(raw, movement.as_ref())?);
-                }
-            }
             if components_obj.contains_key("weapon").map_err(js_err)? {
                 let raw: JsValue = components_obj.get("weapon").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
@@ -145,6 +139,16 @@ pub fn entity_descriptor_from_js<'js>(
                             reason: format!("`components.behavior` invalid: {e}"),
                         })?;
                     behavior = Some(descriptor.validate()?);
+                }
+            }
+            if components_obj.contains_key("lifeStates").map_err(js_err)? {
+                let raw: JsValue = components_obj.get("lifeStates").map_err(js_err)?;
+                if !raw.is_null() && !raw.is_undefined() {
+                    life_states = Some(life_states_from_js(
+                        raw,
+                        movement.as_ref(),
+                        behavior.is_some(),
+                    )?);
                 }
             }
             if components_obj.contains_key("light").map_err(js_err)? {

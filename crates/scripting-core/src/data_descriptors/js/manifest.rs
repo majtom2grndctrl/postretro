@@ -63,6 +63,7 @@ impl LevelManifest {
             seam_events,
             trigger_pools,
             player_events,
+            npc_events: npc_manifest::drain_npc_events_js(ctx, &obj)?,
             ui_trees,
         })
     }

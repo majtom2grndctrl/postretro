@@ -119,6 +119,7 @@ fn resolved_spawner_mesh_models_include_only_renderable_resolved_archetypes() {
                         archetype_name: archetype.to_string(),
                         count: 1,
                         spawned_tags: Vec::new(),
+                        keep_corpse: false,
                         resolved,
                     },
                 )

@@ -83,10 +83,18 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Thin slice in sim: declare one NPC table, enter a corpse state by impact, dispatch an entry that updates a store, and evict the older body at budget 1 | Integrating executor | — | Proposed |
+| 1 | Thin slice in sim: declare one NPC table, enter a corpse state by impact, dispatch an entry that updates a store, and evict the older body at budget 1 | Integrating executor | — | Passed focused integration test |
 | 2 | Complete both scripting surfaces, manifest/level composition, spawn and reload validation, ordered deferred states, discrete dispatch and lifecycle resets | Integrating executor | 1 | Proposed |
 | 3 | Settle progress in the shared sweep and removal path, enforce stateless revive refusal, and integrate budget aging, perception and level lifetime | Integrating executor | 1, 2 | Proposed |
 | 4 | Wire map/mod budget, versioned PRL and placement/spawner exemption, including hot reload and SDK FGD | Integrating executor | 2, 3 | Proposed |
 | 5 | Integrate local hit rules and AI/mover gates, then wire metadata and loopback authority, presentation and admission tests | Integrating executor | 2, 3 | Proposed |
 | 6 | Migrate dev policies, add story and horde fixture coverage, generate SDK types, write recipes, and measure the horde budget | Integrating executor | 4, 5 | Proposed |
 | 7 | Review-readiness checks, review panel and focused fixes, one preflight, and record proof and the manual runbook | Integrating executor and review panel | 6 | Proposed |
+
+## Implementation checkpoint
+
+Work is isolated on `codex/e10-enemy-death-lifecycle`. Approval is commit `e2d234457`. The core integration smoke test `npc_life_state_impact_fires_each_entry_and_evicts_the_oldest_corpse` passed. The same sim test binary passed all five `npc_lifecycle::tests` cases and both `keep_corpse` filters. Engine tests type-checked before the final tick-progress and crush edits. Dev source and placement guards passed all three Python tests. Script probes verified dev XP amounts and the ordered co-op and teleporter lifecycle writes. This is focused evidence; the final AC result matrix remains open.
+
+Runtime foundations, authoring APIs, versioned map/wire data, and the dev horde fixture are in the worktree. The horde fixture has TypeScript/Luau twins, a minted `waves.kills` key, an automated 384-death integration test, and a map README for repeatable timing. The implementation includes immediate host-tick progress dispatch and separates queued-removal immunity from NPC body hit rules. The 48/128 budget constants remain benchmark candidates.
+
+Resume by checking the generator log at `/private/tmp/postretro-e10-types.log` and rebuilding generated SDK copies and full typedef snapshots if needed. Run the horde integration test, focused scripting-core and app runtime checks, net/netcode loopbacks and level-format/compiler tests, then map all proofs. Finish the automated scenarios whose current proofs cover only part of an acceptance item. Run the pinned horde benchmark and remaining manual checks, then the review panel and final preflight per the workflow's ordering. Disk was about 41 GiB free at this checkpoint.

@@ -194,6 +194,8 @@ export type PostretroModule = {
   assistReceived: typeof(assistReceived),
   --- Discrete player-event source: the player completed an assist (the helper).
   assistGiven: typeof(assistGiven),
+  --- Fire when an NPC enters the named life state through an impact policy.
+  entersLifeState: typeof(entersLifeState),
   wait: typeof(wait),
   fire: typeof(fire),
   --- Declare a mod-global, tag-keyed trigger event for `ModManifest.triggerEvents`.

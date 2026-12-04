@@ -552,6 +552,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // Unconditional so it runs even on zero-tick / no-gameplay-snapshot frames —
     // serialization never ingests a delayed pose. A no-op off the host path.
     app.host_restore_client_pawn_authoritative_poses();
+    if let Some(session) = app.session.as_ref() {
+        session.scripting.dispatch_npc_life_state_entries();
+    }
 
     if let Some(snapshot) = gameplay_snapshot.as_ref() {
         // `player_options` is session-owned; copy the crouch mode out
@@ -1179,8 +1182,18 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 &tick_events.trap_projectile_spawns,
             );
             app.host_note_local_projectile_contacts(&tick_events.local_projectile_contacts);
-            if app.host_flush_pending_hit_declarations(&mut remote_impacts) {
-                pending_death_events.extend(app.host_run_remote_hit_death_sweep());
+            let (remote_deaths, remote_progress) =
+                if app.host_flush_pending_hit_declarations(&mut remote_impacts) {
+                    app.host_run_remote_hit_death_sweep()
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+            pending_death_events.extend(remote_deaths);
+            if let Some(session) = app.session.as_ref() {
+                session.scripting.dispatch_npc_life_state_entries();
+                session.scripting.dispatch_npc_progress(
+                    tick_events.npc_progress.into_iter().chain(remote_progress),
+                );
             }
             // The tick has settled: every hit this tick authorized, its death
             // sweep and the accumulators have landed. This tick's assist

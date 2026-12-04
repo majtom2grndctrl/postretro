@@ -866,6 +866,7 @@ type ImpactEffectWire =
   | { primitive: "playAnim", target: "@impact.target", args: { clip: string } }
   | { primitive: "present", target: "@impact.target", args: { template: string, value: any } }
   | { primitive: "setHealth", target: "@impact.target", args: { value: any, afterMs: number? } }
+  | { primitive: "setLifeState", target: "@impact.target", args: { state: string, after_ms: number? } }
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
@@ -892,6 +893,10 @@ export type TargetHandle = {
   --- re-arms; zero stays down. Literals must be finite, and non-finite IR
   --- arithmetic resolves to zero.
   setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,
+  --- Whether the target NPC already occupies this state when the impact is evaluated.
+  inLifeState: (self: TargetHandle, name: string) -> BoolRef,
+  --- Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it.
+  setLifeState: (self: TargetHandle, name: string, opts: { afterMs: number? }?) -> Effect,
   --- Adjust this faction's sentiment toward another impact recipient. Negative
   --- values degrade the relationship; positive values strengthen its bond.
   adjustSentimentToward: (self: TargetHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,
@@ -1070,6 +1075,8 @@ export type LevelManifest = {
   --- to that level; an entry carrying `levels` is skipped with a warning (its
   --- siblings install).
   playerEvents: {PlayerEventDescriptor}?,
+  --- NPC state-entry events for this level, built with `npcs():on`.
+  npcEvents: {NpcEventDescriptor}?,
   --- Per-level UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; same shape
   --- as `ModManifest.uiTrees` but level-scoped (cleared on unload). Malformed
   --- entries are logged and skipped.
@@ -1146,6 +1153,8 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 --- sentiment. Opaque: no members, no length; `#group`, `group[1]` and any
 --- name but a verb raise. Commands run on the host and in single player only.
 export type NpcGroup = {
+  --- Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`.
+  on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,
   --- Apply a typed partial to each NPC's state.
   update: (self: NpcGroup, fields: NpcStateUpdateArgs) -> GroupCommand,
   --- Damage each NPC by a finite, non-negative amount.
@@ -1158,6 +1167,18 @@ export type NpcGroup = {
   --- single player only.
   clearStatus: (self: NpcGroup, status: Status) -> GroupCommand,
 }
+--- An NPC event source built with `entersLifeState`.
+export type NpcEventSource = { __npcEventSource: true }
+--- A reaction name or a handle that needs no event subject.
+export type NpcEventReaction = Reaction<{}> | string
+--- One `npcEvents` entry, built with `npcs():on`.
+export type NpcEventDescriptor = { tag: string?, source: { kind: "entersLifeState", state: string }, fire: {string} }
+--- Fire when an NPC enters `name` through an impact policy.
+declare function entersLifeState(name: string): NpcEventSource
+--- Leave `body` unset for a living NPC. Corpse shots pass by default and splash hits.
+export type NpcLifeStateProfile =
+  { body: "down"?, shots: nil, splash: nil }
+  | { body: "corpse", shots: ("pass" | "stop")?, splash: ("hit" | "pass")? }
 --- Options for relocating a player to its seat placement on the next tick.
 --- `health` lies in (0, max] and defaults to the pawn's maximum; a value
 --- outside that range, or a non-finite one, warns and restores the maximum.
@@ -1263,7 +1284,7 @@ declare function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
 --- `version` is displayed and never compared; neither field is a
 --- security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`,
 --- `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`,
---- `triggerPools`, `playerEvents`, and `stores`; `presentationOverlays` accepts one
+--- `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one
 --- descriptor or an array of them, at most one per source kind.
 --- `factionSentimentDecay` is an optional non-negative return-to-baseline
 --- rate and defaults to zero (hold).
@@ -1601,6 +1622,8 @@ export type ModManifestInput = {
   input: ModInput?,
   switching: SwitchingDescriptor?,
   defaultWeaponPlacement: WeaponPlacementDescriptor?,
+  defaultNpcLifeStates: NpcLifeStatesDescriptor?,
+  corpses: CorpseBudget?,
   entities: {EntityTypeDescriptor}?,
   factions: {FactionDescriptor}?,
   sentiment: {FactionSentimentDescriptor}?,
@@ -1623,6 +1646,7 @@ export type ModManifestInput = {
   triggerEvents: {TriggerEventDescriptor}?,
   triggerPools: {TriggerPoolDescriptor}?,
   playerEvents: {PlayerEventDescriptor}?,
+  npcEvents: {NpcEventDescriptor}?,
   stores: {StoreDeclaration | StoreDefinition}?,
   defenseLayers: {DefenseLayer}?,
   damageTypes: {DamageType}?,

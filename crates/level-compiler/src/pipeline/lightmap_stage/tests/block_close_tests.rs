@@ -30,7 +30,7 @@ fn push_rect(
 /// A 24 m floor cut by the 64-texel test pool edge (cut faces, several
 /// layers), then rects of mixed aspect in their own cells, so blocks hold
 /// charts placed upright and transposed against block and layer edges.
-fn mixed_layout_geometry() -> GeometryResult {
+pub(super) fn mixed_layout_geometry() -> GeometryResult {
     let mut geometry = horizontal_quads(&[FLOOR]);
     let rects = [
         (2.0, 5.0),
@@ -70,7 +70,7 @@ fn visibility_of(idx: u32) -> f32 {
 
 /// One folded, undilated plane per layer: a light's synthetic partition over
 /// every covered texel.
-fn folded_planes(
+pub(super) fn folded_planes(
     shared: &SharedAtlas<'_>,
     layer_count: u32,
     light: &MapLight,
@@ -101,7 +101,7 @@ fn folded_planes(
         .collect()
 }
 
-fn dump_files(dir: &std::path::Path) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn dump_files(dir: &std::path::Path) -> (Vec<u8>, Vec<u8>) {
     (
         std::fs::read(DumpKind::Lightmap.index_path(dir)).expect("dump index"),
         std::fs::read(DumpKind::Lightmap.data_path(dir)).expect("dump texels"),
@@ -410,13 +410,16 @@ fn many_block_geometry() -> GeometryResult {
 //
 // One layer's close, alone in its process, the window held at one item so
 // no partition bakes beside it: its peak above the live bytes at its start
-// (dilation snapshots, encode scratch, stored blocks and the memo stream
+// (dilation snapshots, encode scratch, stored blocks and the memo streams
 // included) stays within `predicted_close_peak`; no single allocation
 // reaches one full irradiance plane (RGBA f32, 16 B per layer texel, which
 // the whole-plane close copied every dilation pass) or passes the largest
 // block's irradiance rect. A narrower plane cannot bound it: a bake layer
 // is sized to its largest block, so that block's rect is a sizeable share
-// of the layer.
+// of the layer. It holds on the block memo's two paths: a cold close files
+// every block's entry; a second build, under another step threshold so the
+// section and layer memos miss over the same planes, serves every block
+// from its entry.
 #[test]
 fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
     run_alone_in_process(
@@ -426,20 +429,24 @@ fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
             let mut light = point_light(DVec3::new(48.0, 8.0, 30.0), [1.0, 0.8, 0.6]);
             light.falloff_range = 120.0;
             let lights = vec![light];
-            let mut geometry = many_block_geometry();
             let static_lights = StaticBakedLights::from_lights(&lights);
             let alpha_lights = AlphaLightsNs::from_lights(&lights);
             let config = config(false);
-            let prepared = lightmap_bake::prepare_atlas_within(
-                &mut geometry,
-                &static_lights,
-                config.lightmap_density,
-                &[],
-                lightmap_bake::BlockOrdering::by_cell_id(config.direction_texel_scale),
-                PEAK_POOL_EDGE,
-                &BakeControl::unrestricted(),
-            )
-            .expect("many-block fixture prepares");
+            let prepare = || {
+                let mut geometry = many_block_geometry();
+                let prepared = lightmap_bake::prepare_atlas_within(
+                    &mut geometry,
+                    &static_lights,
+                    config.lightmap_density,
+                    &[],
+                    lightmap_bake::BlockOrdering::by_cell_id(config.direction_texel_scale),
+                    PEAK_POOL_EDGE,
+                    &BakeControl::unrestricted(),
+                )
+                .expect("many-block fixture prepares");
+                (geometry, prepared)
+            };
+            let (geometry, prepared) = prepare();
             let irradiance_plane =
                 16 * prepared.atlas_width as usize * prepared.atlas_height as usize;
             let largest_block = prepared
@@ -481,41 +488,57 @@ fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
                 })),
                 ..PartitionHooks::default()
             };
-            let window = PartitionWindow {
-                size: 1,
-                hooks,
-                ..PartitionWindow::default()
-            };
+            let block_count = prepared.layout.blocks.len();
             let dir = fresh_cache_dir("close_peak");
             let cache = StageCache::new(&dir).unwrap();
-            bake_fused_windowed(
-                &test_args(),
-                Some(&cache),
-                &BakeControl::unrestricted(),
-                &BakeControl::unrestricted(),
-                &mut geometry,
-                &static_lights,
-                &alpha_lights,
-                None,
-                &[],
-                &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
-                &bvh,
-                &primitives,
-                &config,
-                prepared,
-                None,
-                &window,
-            )
-            .expect("many-block fixture bakes");
-            assert_eq!(
-                cache.test_access("lightmap_layer_encode").writes,
-                layer_count as usize
-            );
+            for step_threshold in [None, Some(0.5)] {
+                let window = PartitionWindow {
+                    size: 1,
+                    hooks: hooks.clone(),
+                    step_threshold,
+                    ..PartitionWindow::default()
+                };
+                cache.clear_test_accesses();
+                let (mut geometry, prepared) = prepare();
+                bake_fused_windowed(
+                    &test_args(),
+                    Some(&cache),
+                    &BakeControl::unrestricted(),
+                    &BakeControl::unrestricted(),
+                    &mut geometry,
+                    &static_lights,
+                    &alpha_lights,
+                    None,
+                    &[],
+                    &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
+                    &bvh,
+                    &primitives,
+                    &config,
+                    prepared,
+                    None,
+                    &window,
+                )
+                .expect("many-block fixture bakes");
+                assert_eq!(
+                    cache.test_access("lightmap_layer_encode").writes,
+                    layer_count as usize
+                );
+                let blocks = cache.test_access("lightmap_block");
+                if step_threshold.is_none() {
+                    assert_eq!(blocks.writes, block_count, "cold: every block files");
+                } else {
+                    assert_eq!(blocks.read_hits, block_count, "every block serves");
+                }
+            }
             drop(cache);
             std::fs::remove_dir_all(dir).unwrap();
 
             let readings = readings.lock().unwrap().clone();
-            assert_eq!(readings.len(), layer_count as usize, "every layer closes");
+            assert_eq!(
+                readings.len(),
+                2 * layer_count as usize,
+                "every layer closes in both builds"
+            );
             for (layer, peak, largest) in readings {
                 println!(
                     "CLOSE PEAK layer {layer}: peak {peak} B, largest {largest} B, predicted \

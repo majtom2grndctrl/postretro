@@ -57,39 +57,78 @@ impl<'a> BlockSectionBuilder<'a> {
     /// by block in block-id order: each block's rect is cut, dilated and
     /// encoded alone ([`super::block_close`]), then coded and kept.
     pub(crate) fn close_layer(&mut self, layer: u32, plane: Option<&CompositedAtlas>) {
-        let layout = self.layout;
-        for (id, block) in layout.blocks.iter().enumerate() {
-            if block.layer == layer {
-                self.close_block(id, plane);
-            }
+        for id in self.layer_blocks(layer) {
+            let rect = self.cut_block(id, plane);
+            self.encode_block(id, rect);
         }
+        self.end_layer();
+    }
+
+    /// The block ids of `layer`, ascending: the close's order.
+    pub(crate) fn layer_blocks(&self, layer: u32) -> Vec<usize> {
+        let layout = self.layout;
+        (0..layout.blocks.len())
+            .filter(|&id| layout.blocks[id].layer == layer)
+            .collect()
+    }
+
+    /// Block `id`'s rect of a folded, undilated layer plane (`None`: a
+    /// zeroed rect): the close's input, and the block memo's key.
+    pub(crate) fn cut_block(&self, id: usize, plane: Option<&CompositedAtlas>) -> CompositedAtlas {
+        block_close::block_rect(plane, &self.layout.blocks[id])
+    }
+
+    /// Close block `id` from its undilated rect: dilate and encode it, then
+    /// code and keep its planes.
+    pub(crate) fn encode_block(&mut self, id: usize, mut rect: CompositedAtlas) {
+        let (irradiance, direction) = self.dilate_and_capture(id, &mut rect);
+        drop(rect);
+        self.insert_block(
+            id,
+            store_plane(self.codec, irradiance),
+            store_plane(self.codec, direction),
+        );
+    }
+
+    /// Close block `id` from its stored planes, which a block memo encoded
+    /// from a rect equal to `rect` under this builder's format and codec.
+    /// With a chart dump attached the rect is still dilated and encoded, for
+    /// the capture alone, so a served block dumps what its encode would.
+    pub(crate) fn serve_block(
+        &mut self,
+        id: usize,
+        mut rect: CompositedAtlas,
+        irradiance: Vec<u8>,
+        direction: Vec<u8>,
+    ) {
+        if self.chart_dump.is_some() {
+            self.dilate_and_capture(id, &mut rect);
+        }
+        drop(rect);
+        self.insert_block(id, irradiance, direction);
+    }
+
+    /// Finish a closed layer: its captured charts go to the dump in face
+    /// order.
+    pub(crate) fn end_layer(&mut self) {
         if let Some(capture) = &mut self.chart_dump {
             capture.flush_layer();
         }
     }
 
-    /// Close block `id` of a folded layer plane: the close's unit.
-    pub(crate) fn close_block(&mut self, id: usize, plane: Option<&CompositedAtlas>) {
+    /// Dilate and encode block `id`'s rect in place, capturing its charts
+    /// when a dump is attached; returns the raw irradiance and Rg8 planes.
+    fn dilate_and_capture(&mut self, id: usize, rect: &mut CompositedAtlas) -> (Vec<u8>, Vec<u8>) {
         let layout = self.layout;
-        let block = &layout.blocks[id];
-        let mut rect = block_close::block_rect(plane, block);
         let (irradiance, direction) = block_close::dilate_and_encode_block(
-            &mut rect,
+            rect,
             self.uncompressed_irradiance,
             layout.direction_texel_scale,
         );
         if let Some(capture) = &mut self.chart_dump {
-            capture.capture_block(id, layout, &rect, &direction);
+            capture.capture_block(id, layout, rect, &direction);
         }
-        drop(rect);
-        self.blocks[id] = Some(LightmapBlock {
-            cell_id: block.cell_id,
-            width: u16::try_from(block.width).expect("blocks fit a pool layer"),
-            height: u16::try_from(block.height).expect("blocks fit a pool layer"),
-            codec: self.codec,
-            irradiance: store_plane(self.codec, irradiance),
-            direction: store_plane(self.codec, direction),
-        });
+        (irradiance, direction)
     }
 
     /// Encode one dilated bake-layer plane whole and keep its blocks, each

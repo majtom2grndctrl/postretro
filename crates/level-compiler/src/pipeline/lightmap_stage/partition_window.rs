@@ -52,6 +52,9 @@ pub(crate) struct PartitionWindow {
     /// Records each partition the consumers folded, filled or skipped.
     #[cfg(test)]
     pub(crate) consume_probe: Option<lightmap_layer::ConsumeProbe>,
+    /// Records each block the block memo closed, and whether it hit.
+    #[cfg(test)]
+    pub(crate) block_probe: Option<super::block_memo::BlockProbe>,
 }
 
 impl Default for PartitionWindow {
@@ -82,6 +85,8 @@ impl Default for PartitionWindow {
             consume_invisible: false,
             #[cfg(test)]
             consume_probe: None,
+            #[cfg(test)]
+            block_probe: None,
         }
     }
 }
@@ -165,6 +170,8 @@ pub(crate) struct PartitionHooks {
     pub(crate) before_close: Option<CloseHook>,
     /// After the close filed its memo and steps.
     pub(crate) after_close: Option<CloseHook>,
+    /// After a block's close filed its block-memo entry.
+    pub(crate) after_block_write: Option<super::block_memo::BlockHook>,
 }
 
 /// Test comparison of every per-block layer close with the whole-plane

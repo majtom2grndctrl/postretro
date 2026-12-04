@@ -139,8 +139,10 @@ settings and saved state under that name — see "Where player data lives" in
    script below it, so typing inside `defineMod({ ... })` — the `render` block,
    say — offers each field and flags a value the engine does not accept. If your
    mod root has no `tsconfig.json`, copy `sdk/templates/tsconfig.json` there.
-   If the editor still reports `Cannot find module 'postretro'` after you add
-   one, restart its TypeScript server.
+   It reads the declarations from `.postretro/types/` at the bundle root. The
+   bundle arrives with them, and `bin/postretro run` (step 4) refreshes them
+   from `sdk/types/` on every launch. If the editor reports `Cannot find module
+   'postretro'`, run `bin/postretro types`, then restart its TypeScript server.
 
 4. **Run it:**
 

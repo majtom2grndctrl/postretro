@@ -125,6 +125,12 @@ pub(super) fn assemble_bundle(
 
     write_bundle_file(target.bundle_root, MARKER_FILE, &render_bundle_manifest()?)?;
     write_bundle_file(target.bundle_root, "README.md", &render_readme())?;
+
+    // The bundle root is the starter's project, so its editor types are filled
+    // in now, from the `sdk/` just copied: a freshly unpacked bundle resolves
+    // `content/base/tsconfig.json` before its first `bin/postretro run`.
+    crate::script_types::refresh(target.bundle_root, target.bundle_root)
+        .map_err(|error| format!("sdk-dist stage 5: {error}"))?;
     Ok(())
 }
 
@@ -192,8 +198,17 @@ pub(super) fn sweep_sdk_bundle(bundle_root: &Path) -> Result<(), String> {
         mod_dir.join("start-script.ts"),
         mod_dir.join("start-script.js"),
         mod_dir.join("tsconfig.json"),
-    ];
-    for file in &required_files {
+    ]
+    .into_iter()
+    // Every project's `postretro run` copies these from `sdk/types/`, and the
+    // starter's tsconfig reads the copy already in place.
+    .chain(crate::script_types::DECLARATIONS.iter().flat_map(|name| {
+        [
+            bundle_root.join("sdk").join("types").join(name),
+            bundle_root.join(crate::script_types::TYPES_DIR).join(name),
+        ]
+    }));
+    for file in required_files {
         if !file.is_file() {
             return Err(format!(
                 "sdk-dist sweep: required bundle file missing: {}",
@@ -318,6 +333,12 @@ mod tests {
             fs::create_dir_all(core.join(subtree)).unwrap();
         }
         fs::write(root.join(MARKER_FILE), "[package]\n").unwrap();
+        for types in ["sdk/types", crate::script_types::TYPES_DIR] {
+            fs::create_dir_all(root.join(types)).unwrap();
+            for name in crate::script_types::DECLARATIONS {
+                fs::write(root.join(types).join(name), "// declarations").unwrap();
+            }
+        }
         for stem in [
             ENGINE_STEM,
             RELEASE_ENGINE_STEM,
@@ -467,12 +488,15 @@ mod tests {
             fs::create_dir_all(&path).unwrap();
         }
 
+        // Each tree is moved aside and back whole: `sdk/` also holds files the
+        // sweep requires by name, so an emptied tree would fail on those.
+        let aside = root.join("aside");
         for tree in ["sdk", "docs", "tools"] {
-            fs::remove_dir_all(root.join(tree)).unwrap();
+            fs::rename(root.join(tree), &aside).unwrap();
             let error = sweep_sdk_bundle(&root)
                 .expect_err("a bundle missing an engine-owned tree is rejected");
             assert!(error.contains(tree), "{error}");
-            fs::create_dir_all(root.join(tree)).unwrap();
+            fs::rename(&aside, root.join(tree)).unwrap();
         }
 
         let _ = fs::remove_dir_all(&root);
@@ -506,6 +530,10 @@ mod tests {
             PathBuf::from(BIN_DIR).join(binary_name("prl-build")),
             PathBuf::from(BIN_DIR).join(binary_name("scripts-build")),
             PathBuf::from(BIN_DIR).join(binary_name("mint-identity")),
+            PathBuf::from("sdk/types/postretro.d.ts"),
+            PathBuf::from("sdk/types/postretro.d.luau"),
+            PathBuf::from(crate::script_types::TYPES_DIR).join("postretro.d.ts"),
+            PathBuf::from(crate::script_types::TYPES_DIR).join("postretro.d.luau"),
         ] {
             let root = unique_temp_dir();
             assemble_swept_bundle(&root);

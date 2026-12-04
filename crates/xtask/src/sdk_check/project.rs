@@ -27,10 +27,6 @@ const FIXTURE_TEXTURE: &[u8] = include_bytes!("../../fixtures/sdk-check/sdk_chec
 /// Where the map's faces look for their one texture, under the mod root.
 const FIXTURE_TEXTURE_PATH: &str = "textures/sdk-check/sdk_check_grey.png";
 
-/// The starter template's own path to the SDK types, which resolves only
-/// inside an install.
-const TEMPLATE_TYPES_PATH: &str = "../../sdk/types/postretro.d.ts";
-
 /// Create `project_root` as a game project against the install at `bundle`.
 pub(super) fn create(bundle: &Path, project_root: &Path) -> Result<(), String> {
     let mod_root = project_root.join("content").join(MOD);
@@ -50,23 +46,12 @@ pub(super) fn create(bundle: &Path, project_root: &Path) -> Result<(), String> {
     }
     copy_tree(&starter, &mod_root)?;
 
-    // §Editor setup for TypeScript: copy the tsconfig, then point its paths at
-    // the install's copy of the types.
+    // §Editor setup for TypeScript: copy the tsconfig as it is. Its paths name
+    // the project's own copy of the types, which `postretro run` writes.
     let tsconfig = bundle.join("sdk/templates/tsconfig.json");
-    let types = bundle.join("sdk/types/postretro.d.ts");
-    if !types.is_file() {
-        return Err(format!(
-            "docs/external-projects.md §Editor setup: the bundle has no {}",
-            types.display()
-        ));
-    }
-    let template = fs::read_to_string(&tsconfig)
-        .map_err(|error| format!("read {}: {error}", tsconfig.display()))?;
-    let types = types.to_str().ok_or("the bundle's path is not UTF-8")?;
-    write(
-        &mod_root.join("tsconfig.json"),
-        point_tsconfig_at(&template, types)?.as_bytes(),
-    )?;
+    let template =
+        fs::read(&tsconfig).map_err(|error| format!("read {}: {error}", tsconfig.display()))?;
+    write(&mod_root.join("tsconfig.json"), &template)?;
 
     // The fixture level: a source map and its one texture, plus the catalog
     // entry that makes `dist` ship it (docs/distribution.md §Choose the levels
@@ -84,19 +69,38 @@ pub(super) fn create(bundle: &Path, project_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Replace every template path to the SDK types with the install's own, as
-/// §Editor setup asks. Refuses a template that no longer names the path the
-/// doc tells the reader to change.
-fn point_tsconfig_at(template: &str, types: &str) -> Result<String, String> {
-    if !template.contains(TEMPLATE_TYPES_PATH) {
-        return Err(format!(
-            "docs/external-projects.md §Editor setup: the tsconfig template no longer names \
-             {TEMPLATE_TYPES_PATH}"
-        ));
+/// After `bin/postretro types`, every module id the mod's `tsconfig.json`
+/// maps must resolve to a declaration file, as an editor resolves it: relative
+/// to the mod root.
+pub(super) fn check_editor_types(project_root: &Path) -> Result<(), String> {
+    let mod_root = project_root.join("content").join(MOD);
+    let tsconfig = mod_root.join("tsconfig.json");
+    let config: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&tsconfig)
+            .map_err(|error| format!("read {}: {error}", tsconfig.display()))?,
+    )
+    .map_err(|error| format!("parse {}: {error}", tsconfig.display()))?;
+    let paths = config["compilerOptions"]["paths"]
+        .as_object()
+        .filter(|paths| !paths.is_empty())
+        .ok_or_else(|| format!("{} maps no module ids", tsconfig.display()))?;
+    for (id, targets) in paths {
+        for target in targets.as_array().into_iter().flatten() {
+            let target = target
+                .as_str()
+                .ok_or_else(|| format!("{}: `{id}` maps a non-string", tsconfig.display()))?;
+            let declarations = mod_root.join(target);
+            if !declarations.is_file() {
+                return Err(format!(
+                    "docs/external-projects.md §Editor setup: after `postretro types`, \
+                     `{id}` in {} names {}, which does not exist",
+                    tsconfig.display(),
+                    declarations.display()
+                ));
+            }
+        }
     }
-    // JSON string escaping: a Windows path's backslashes.
-    let escaped = types.replace('\\', "\\\\");
-    Ok(template.replace(TEMPLATE_TYPES_PATH, &escaped))
+    Ok(())
 }
 
 /// Add a one-level `maps` catalog to the starter's `defineMod({ ... })`.
@@ -135,6 +139,30 @@ mod tests {
         fs::read_to_string(root.join(relative)).expect(relative)
     }
 
+    /// The real template resolves once the tool's copy is in place, and not
+    /// before.
+    #[test]
+    fn editor_types_resolve_only_once_the_project_copy_exists() {
+        let project = std::env::temp_dir().join(format!(
+            "postretro-sdk-check-editor-types-{}",
+            std::process::id()
+        ));
+        let mod_root = project.join("content").join(MOD);
+        fs::create_dir_all(&mod_root).unwrap();
+        fs::write(
+            mod_root.join("tsconfig.json"),
+            read("sdk/templates/tsconfig.json"),
+        )
+        .unwrap();
+        assert!(check_editor_types(&project).is_err());
+
+        let types = project.join(".postretro/types");
+        fs::create_dir_all(&types).unwrap();
+        fs::write(types.join("postretro.d.ts"), "// declarations").unwrap();
+        assert_eq!(check_editor_types(&project), Ok(()));
+        let _ = fs::remove_dir_all(&project);
+    }
+
     /// Drift guard against the real template: the catalog lands inside
     /// `defineMod({ ... })` as the `maps/<name>.prl` literal `dist` scans for.
     #[test]
@@ -153,22 +181,6 @@ mod tests {
     fn a_starter_that_already_declares_maps_is_refused() {
         let script = "export default defineMod({\n  maps: [],\n});\n";
         assert!(add_catalog_entry(script).is_err());
-    }
-
-    /// Drift guard against the real template: every `paths` entry moves to
-    /// the install's copy of the types.
-    #[test]
-    fn the_tsconfig_points_at_the_install_types() {
-        let template = read("sdk/templates/tsconfig.json");
-        let pointed = point_tsconfig_at(&template, "/opt/postretro-sdk/sdk/types/postretro.d.ts")
-            .expect("the template names the types path");
-        assert!(!pointed.contains(TEMPLATE_TYPES_PATH), "{pointed}");
-        assert_eq!(
-            pointed
-                .matches("/opt/postretro-sdk/sdk/types/postretro.d.ts")
-                .count(),
-            template.matches(TEMPLATE_TYPES_PATH).count()
-        );
     }
 
     /// The marker is the doc's own example, so the doc and the check cannot

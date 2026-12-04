@@ -7,9 +7,9 @@
     "isolatedModules": true,
     "moduleResolution": "bundler",
     "paths": {
-      "postretro": ["../../sdk/types/postretro.d.ts"],
-      "postretro/ui": ["../../sdk/types/postretro.d.ts"],
-      "postretro/audio": ["../../sdk/types/postretro.d.ts"]
+      "postretro": ["../../.postretro/types/postretro.d.ts"],
+      "postretro/ui": ["../../.postretro/types/postretro.d.ts"],
+      "postretro/audio": ["../../.postretro/types/postretro.d.ts"]
     }
   },
   "include": ["**/*.ts"]

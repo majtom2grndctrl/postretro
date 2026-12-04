@@ -1,0 +1,447 @@
+"""Tables for measure.sh output: python3 -I measure_summary.py <label dir>.
+
+Per map, one markdown table: rows are the Build Summary rows (sub-rows marked
+with a leading "·"), then Total, the sum of top-level rows, the residual
+(Total less that sum), wall and peak RSS from /usr/bin/time, and the [cache]
+lines for lightmap and shadowmask layers and SH ray records; columns are cold,
+no-op, light and brush. Then layers missed against layers changed (from the
+chart-hash dumps), the exactness verdicts, and the M3 CPU window. Writes
+<label dir>/summary.md and prints it.
+
+`SH bound` and `Lightmap bound` are timed inside Packing at the baseline (the
+brief makes them Packing sub-rows), so the residual sums top-level rows
+without them; the as-printed sum is shown beside it.
+"""
+
+import os
+import re
+import sys
+
+M1_RUNS = [("cold", "cold"), ("noop", "no-op"), ("light", "light"), ("brush", "brush")]
+INSIDE_PACKING = {"SH bound", "Lightmap bound"}
+ROW = re.compile(r"^( +)(\S.*?)\s+(\d+\.\d+)s(\s.*)?$")
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+# ---------------------------------------------------------------- run logs
+
+
+def parse_summary(text):
+    """Build Summary rows: [(depth, label, seconds, parent)], Total."""
+    rows, total, parent, on = [], None, None, False
+    for line in (text or "").splitlines():
+        if line.startswith("Build Summary:"):
+            on = True
+            continue
+        if not on:
+            continue
+        if not line.strip():
+            break
+        m = ROW.match(line)
+        if not m:
+            continue
+        indent, label, secs = len(m.group(1)), m.group(2).strip(), float(m.group(3))
+        if label == "Total":
+            total = secs
+            break
+        depth = max(0, (indent - 2) // 2)
+        if depth == 0:
+            parent = label
+        rows.append((depth, label, secs, parent))
+    return rows, total
+
+
+def parse_time(text):
+    out = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"\s*([\d.]+) real", line)
+        if m:
+            out["wall"] = float(m.group(1))
+        m = re.match(r"\s*(\d+)\s+maximum resident set size", line)
+        if m:
+            out["rss"] = int(m.group(1))
+    return out
+
+
+def parse_cache(text):
+    c = {"raw": [], "lm_missed": [], "lm_hit": []}
+    for line in (text or "").splitlines():
+        if "[cache]" not in line:
+            continue
+        msg = line.split("[cache]", 1)[1].strip()
+        m = re.match(r"lightmap layer (\d+): placements \S+, encode memo (hit|miss)", msg)
+        if m:
+            (c["lm_hit"] if m.group(2) == "hit" else c["lm_missed"]).append(int(m.group(1)))
+            continue
+        m = re.match(r"lightmap layer encode: (\d+) of (\d+) layer", msg)
+        if m:
+            c["lm_layers"] = (int(m.group(1)), int(m.group(2)))
+        m = re.match(r"shadowmask layer: (\d+) of (\d+) layer", msg)
+        if m:
+            c["sm_layers"] = (int(m.group(1)), int(m.group(2)))
+        m = re.match(r"(lightmap_section|shadowmask_atlas|sh_base_volume) (hit|miss)", msg)
+        if m:
+            c[m.group(1)] = m.group(2)
+        if msg.startswith("sh_ray_records"):
+            c["sh_raw"] = msg
+            for kind in ("patch", "probe"):
+                m = re.search(kind + r" rays (\d+) re-traced.*?, (\d+) re-evaluated of (\d+)", msg)
+                if m:
+                    c[kind] = tuple(int(g) for g in m.groups())
+                m = re.search(kind + r" rays .*?also traced: (\d+)", msg)
+                if m:
+                    c[kind + "_also"] = int(m.group(1))
+        if (
+            msg.startswith("lightmap layer encode")
+            or msg.startswith("shadowmask layer")
+            or msg.startswith("sh_ray_records")
+            or msg.startswith("lightmap_section")
+            or msg.startswith("shadowmask_atlas")
+        ):
+            c["raw"].append(msg)
+    return c
+
+
+def load_run(stem):
+    out = read(stem + ".out")
+    if out is None:
+        return None
+    rows, total = parse_summary(out)
+    err = read(stem + ".err")
+    return {
+        "rows": rows,
+        "total": total,
+        "time": parse_time(read(stem + ".time")),
+        "cache": parse_cache(err),
+        "err": err or "",
+    }
+
+
+def top_sums(run):
+    printed = sum(s for d, l, s, _ in run["rows"] if d == 0)
+    nested = sum(s for d, l, s, _ in run["rows"] if d == 0 and l not in INSIDE_PACKING)
+    return printed, nested
+
+
+# ---------------------------------------------------------- chart dumps
+
+
+class Postcard:
+    def __init__(self, data):
+        self.d, self.i = data, 0
+
+    def raw(self, n):
+        b = self.d[self.i : self.i + n]
+        if len(b) != n:
+            raise ValueError("truncated postcard")
+        self.i += n
+        return b
+
+    def var(self):
+        shift = value = 0
+        while True:
+            b = self.d[self.i]
+            self.i += 1
+            value |= (b & 0x7F) << shift
+            if not b & 0x80:
+                return value
+            shift += 7
+
+    def zig(self):
+        v = self.var()
+        return (v >> 1) ^ -(v & 1)
+
+    def boolean(self):
+        return bool(self.raw(1)[0])
+
+
+def read_index(path):
+    """chart_dump IndexFile (format version 1) -> list of record tuples."""
+    data = read_bytes(path)
+    if data is None:
+        return None
+    p = Postcard(data)
+    if p.raw(4) != b"PRCD":
+        raise ValueError(f"{path}: bad magic")
+    version = p.var()
+    if version != 1:
+        raise ValueError(f"{path}: chart dump format {version}, parser knows 1")
+    p.var()  # kind
+    p.boolean()  # texels
+    records = []
+    for _ in range(p.var()):
+        face, sub = p.var(), p.var()
+        fingerprint, width, height, padding = p.var(), p.var(), p.var(), p.var()
+        origin = (p.zig(), p.zig())
+        block, bx, by, layer, lx, ly = (p.var() for _ in range(6))
+        transposed = p.boolean()
+        scale = p.var()
+        doff = (p.var(), p.var())
+        ddims = (p.var(), p.var())
+        owners = tuple(p.var() for _ in range(4))
+        for _ in range(p.var()):
+            p.var(), p.var(), p.var()  # plane kind, offset, len
+        hashes = tuple((p.var(), p.raw(32)) for _ in range(p.var()))
+        records.append(
+            {
+                "key": (face, sub),
+                "layer": layer,
+                "content": (fingerprint, width, height, padding, origin, lx, ly, transposed,
+                            scale, doff, ddims, owners, hashes),
+            }
+        )
+    if p.i != len(data):
+        raise ValueError(f"{path}: {len(data) - p.i} trailing bytes")
+    return records
+
+
+def read_bytes(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def layers_changed(base_dir, edit_dir, kind):
+    """Layers whose chart records differ, by bake layer index. A record is
+    compared by content and placement within its layer, not by face index,
+    which a brush edit can shift."""
+    base = read_index(os.path.join(base_dir, kind + ".index"))
+    edit = read_index(os.path.join(edit_dir, kind + ".index"))
+    if base is None and edit is None:
+        return None
+    per = {}
+    for side, records in (("base", base or []), ("edit", edit or [])):
+        for r in records:
+            per.setdefault(r["layer"], {"base": [], "edit": []})[side].append(r["content"])
+    changed, charts = [], 0
+    for layer, sides in sorted(per.items()):
+        b, e = sorted(sides["base"]), sorted(sides["edit"])
+        if b != e:
+            changed.append(layer)
+            remaining = list(b)
+            for c in e:
+                if c in remaining:
+                    remaining.remove(c)
+                else:
+                    charts += 1
+    return {"changed": changed, "layers": len(per), "charts_changed": charts,
+            "records": (len(base or []), len(edit or []))}
+
+
+# ---------------------------------------------------------------- M3
+
+
+def cputime(text):
+    parts = text.split(":")
+    secs = 0.0
+    for p in parts:
+        secs = secs * 60 + float(p)
+    return secs
+
+
+def m3_report(stem, run):
+    samples = []
+    for line in (read(stem + ".samples") or "").splitlines():
+        f = line.split(None, 4)
+        if len(f) < 5:
+            continue
+        samples.append((float(f[0]), int(f[1]), float(f[2]), cputime(f[3]), os.path.basename(f[4])))
+    m = re.search(r"^\s*([\d.]+)s\s+Lightmap bake\.\.\.", run["err"], re.M)
+    row = next((s for d, l, s, _ in run["rows"] if d == 0 and l == "Lightmap Bake"), None)
+    lines = []
+    if not m or row is None:
+        return ["Lightmap Bake window not found (no begin line or no Summary row)."]
+    begin, end = float(m.group(1)), float(m.group(1)) + row
+    # prl-build's cumulative CPU time, interpolated at the window edges.
+    prl = sorted((t, ct) for t, pid, pc, ct, comm in samples if comm == "prl-build")
+
+    def at(t):
+        if not prl:
+            return None
+        if t <= prl[0][0]:
+            return prl[0][1] if t >= prl[0][0] - 1.5 else None
+        for (t0, c0), (t1, c1) in zip(prl, prl[1:]):
+            if t0 <= t <= t1:
+                return c0 + (c1 - c0) * (t - t0) / (t1 - t0) if t1 > t0 else c0
+        return prl[-1][1] if t <= prl[-1][0] + 1.5 else None
+
+    c0, c1 = at(begin), at(end)
+    by_t = {}
+    for t, pid, pc, ct, comm in samples:
+        by_t[t] = by_t.get(t, 0.0) + pc
+    inside = [pc for t, pc in by_t.items() if begin <= t <= end]
+    lines.append(f"Lightmap Bake window: {begin:.2f}–{end:.2f} s after launch ({row:.2f} s wall, begin line plus Summary row)")
+    if c0 is not None and c1 is not None and row > 0:
+        lines.append(f"average busy cores (prl-build CPU time delta / wall): {(c1 - c0) / row:.2f} ({c1 - c0:.1f} CPU-s)")
+    else:
+        lines.append("average busy cores: samples do not cover the window")
+    if inside:
+        lines.append(f"mean ps %cpu / 100 over {len(inside)} samples in the window (ps %cpu is a decaying average): {sum(inside) / len(inside) / 100:.2f}")
+    if prl and run["time"].get("wall"):
+        lines.append(f"whole build: {prl[-1][1] / run['time']['wall']:.2f} busy cores ({prl[-1][1]:.0f} CPU-s by the last sample, {run['time']['wall']:.1f} s wall)")
+    for pat in (r"lightmap stage predicted peak .*", r"Lightmap working-set gate: .*"):
+        g = re.search(pat, run["err"])
+        if g:
+            lines.append("log: " + g.group(0))
+    lines.append("peak resident partition bytes: not exposed by the baseline's logs (the --verbose predicted peak above prices a fixed window of partitions; no observed figure is logged)")
+    return lines
+
+
+# ---------------------------------------------------------------- tables
+
+
+def fmt_s(v):
+    return "" if v is None else f"{v:.2f}"
+
+
+def mib(v):
+    return "" if v is None else f"{v / 1048576:.0f} MiB"
+
+
+def map_section(label_dir, name, throttled):
+    runs_dir = os.path.join(label_dir, name, "runs")
+    out = [f"## {name}", ""]
+    if throttled:
+        out += ["**THROTTLED: not a timing measurement.**", ""]
+    edits = read(os.path.join(label_dir, name, "edits.txt"))
+    if edits:
+        heads = [l for l in edits.splitlines() if l.startswith(("light:", "brush:"))]
+        out += ["Edits: " + "; ".join(heads), ""]
+
+    runs = {key: load_run(os.path.join(runs_dir, key)) for key, _ in M1_RUNS}
+    if any(runs.values()):
+        cols = [(k, h) for k, h in M1_RUNS]
+        out.append("| row | " + " | ".join(h for _, h in cols) + " |")
+        out.append("|---|" + "---:|" * len(cols))
+        order = []
+        for k, _ in cols:
+            for d, l, s, p in (runs[k] or {"rows": []})["rows"]:
+                key = (d, l, p if d else None)
+                if key not in order:
+                    order.append(key)
+        for d, l, p in order:
+            cells = []
+            for k, _ in cols:
+                r = runs[k]
+                v = None
+                if r:
+                    for rd, rl, rs, rp in r["rows"]:
+                        if (rd, rl, rp if rd else None) == (d, l, p):
+                            v = rs
+                            break
+                cells.append(fmt_s(v))
+            out.append(f"| {'· ' * d}{l} | " + " | ".join(cells) + " |")
+
+        def line(title, fn):
+            out.append(f"| **{title}** | " + " | ".join(fn(runs[k]) if runs[k] else "" for k, _ in cols) + " |")
+
+        line("Total", lambda r: fmt_s(r["total"]))
+        line("Σ top-level (bounds under Packing)", lambda r: fmt_s(top_sums(r)[1]))
+        line("residual (Total − Σ)", lambda r: fmt_s(r["total"] - top_sums(r)[1]) if r["total"] is not None else "")
+        line("Σ top-level as printed", lambda r: fmt_s(top_sums(r)[0]))
+        line("wall (time)", lambda r: fmt_s(r["time"].get("wall")))
+        line("peak RSS", lambda r: mib(r["time"].get("rss")))
+        line("lightmap_section", lambda r: r["cache"].get("lightmap_section", ""))
+        line("lightmap layers hit", lambda r: "%d of %d" % r["cache"]["lm_layers"] if "lm_layers" in r["cache"] else "")
+        line("lightmap layers missed", lambda r: (",".join(map(str, r["cache"]["lm_missed"])) or "none") if "lm_layers" in r["cache"] else "")
+        line("shadowmask_atlas", lambda r: r["cache"].get("shadowmask_atlas", ""))
+        line("shadowmask layers hit", lambda r: "%d of %d" % r["cache"]["sm_layers"] if "sm_layers" in r["cache"] else "")
+        line("sh_base_volume", lambda r: r["cache"].get("sh_base_volume", ""))
+        for kind in ("patch", "probe"):
+            line(f"SH {kind} rays re-traced", lambda r, k=kind: str(r["cache"][k][0]) if k in r["cache"] else "")
+            line(f"SH {kind} rays re-evaluated / of", lambda r, k=kind: "%d / %d" % r["cache"][k][1:] if k in r["cache"] else "")
+            line(f"SH {kind} rays also traced", lambda r, k=kind: str(r["cache"].get(k + "_also", "")))
+        out.append("")
+        residuals = [r["total"] - top_sums(r)[1] for r in runs.values() if r and r["total"] is not None]
+        if residuals and min(residuals) < 0:
+            out += [f"**Negative residual: {min(residuals):.2f} s.**", ""]
+
+    # Layers missed against layers changed.
+    dumps = os.path.join(label_dir, name, "dumps")
+    if os.path.isdir(os.path.join(dumps, "base")):
+        out += ["### Layers missed vs changed", "",
+                "Changed: bake layers whose dumped chart records (content and placement in the layer) differ from the base dump. "
+                "Missed: the timed warm run's per-layer lightmap memo lines; the shadowmask logs only a count.", "",
+                "| edit | lightmap missed | lightmap changed | missed but unchanged | shadowmask missed | shadowmask (mask records) changed |",
+                "|---|---|---|---|---|---|"]
+        for edit in ("light", "brush"):
+            ed = os.path.join(dumps, edit)
+            if not os.path.isdir(ed):
+                continue
+            try:
+                lm = layers_changed(os.path.join(dumps, "base"), ed, "lightmap")
+                mk = layers_changed(os.path.join(dumps, "base"), ed, "mask")
+            except ValueError as e:
+                out.append(f"| {edit} | dump unreadable: {e} | | | | |")
+                continue
+            r = runs.get(edit)
+            missed = r["cache"]["lm_missed"] if r else []
+            lm_total = r["cache"]["lm_layers"][1] if r and "lm_layers" in r["cache"] else None
+            sm = r["cache"].get("sm_layers") if r else None
+            lm_changed = lm["changed"] if lm else []
+            unchanged = [l for l in missed if l not in lm_changed]
+            out.append(
+                f"| {edit} | {len(missed)} of {lm_total} ({','.join(map(str, missed)) or 'none'}) "
+                f"| {len(lm_changed)} ({','.join(map(str, lm_changed)) or 'none'}; {lm['charts_changed'] if lm else 0} charts) "
+                f"| {len(unchanged)} "
+                f"| {(sm[1] - sm[0]) if sm else ''} of {sm[1] if sm else ''} "
+                f"| {len(mk['changed']) if mk else 'n/a'} ({','.join(map(str, mk['changed'])) if mk else ''}) |"
+            )
+        out.append("")
+
+    exact = read(os.path.join(label_dir, name, "exact.txt"))
+    if exact:
+        out += ["### Exactness (cmp)", "", "```", exact.strip(), "```", ""]
+
+    m3 = load_run(os.path.join(runs_dir, "m3-cold"))
+    if m3:
+        out += ["### M3: cold Lightmap Bake CPU", ""]
+        out.append(f"Total {fmt_s(m3['total'])} s, wall {fmt_s(m3['time'].get('wall'))} s, peak RSS {mib(m3['time'].get('rss'))}, "
+                   f"residual {fmt_s(m3['total'] - top_sums(m3)[1]) if m3['total'] is not None else ''} s")
+        out.append("")
+        out += ["- " + l for l in m3_report(os.path.join(runs_dir, "m3-cold"), m3)]
+        out.append("")
+
+    raw = []
+    for key, head in M1_RUNS:
+        r = runs.get(key)
+        if r and r["cache"]["raw"]:
+            raw.append(f"{head}:")
+            raw += ["  " + l for l in r["cache"]["raw"]]
+    if raw:
+        out += ["<details><summary>[cache] lines</summary>", "", "```", *raw, "```", "", "</details>", ""]
+    return out
+
+
+def main():
+    label_dir = os.path.abspath(sys.argv[1])
+    throttled = os.path.exists(os.path.join(label_dir, "THROTTLED"))
+    out = [f"# {os.path.basename(label_dir)}", ""]
+    meta = read(os.path.join(label_dir, "meta.txt"))
+    if meta:
+        out += ["```", meta.strip(), "```", ""]
+    if throttled:
+        out += ["**THROTTLED run: not a timing measurement.**", ""]
+    names = sorted(
+        n for n in os.listdir(label_dir)
+        if os.path.isdir(os.path.join(label_dir, n, "runs"))
+    )
+    for name in names:
+        out += map_section(label_dir, name, throttled)
+    text = "\n".join(out) + "\n"
+    with open(os.path.join(label_dir, "summary.md"), "w") as f:
+        f.write(text)
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

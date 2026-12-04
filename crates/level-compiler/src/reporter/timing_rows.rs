@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 /// The most Total may exceed the top-level rows' sum by on a build: glue
 /// between stages, never a stage's work.
 ///
-/// Provisional, from the gate fixtures and the dev maps at Task 5 of
-/// `warm-build-fixed-costs`. Task 6 re-sets it from the phase-1
-/// measurement: the largest observed residual plus 25%, floored at 50 ms.
+/// The largest residual measured over 52 builds of four dev maps (dev and
+/// release, cold, no-op, one-light and one-brush; 51.1 ms on a release cold
+/// build of stress-street), plus 25%.
 #[cfg(test)]
-pub(crate) const SUMMARY_RESIDUAL_BOUND: Duration = Duration::from_millis(50);
+pub(crate) const SUMMARY_RESIDUAL_BOUND: Duration = Duration::from_millis(64);
 
 /// A stretch of wall time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -274,17 +274,24 @@ fn a_plain_bake_brackets_itself_and_leaves_its_output_unchanged() {
         Some(output.to_string_lossy().as_ref())
     );
     // Every Build Summary row on stdout carries the event's duration, its
-    // label padded to the widest label (at least 15).
+    // label padded to the widest label (at least 15); a sub-row's label is
+    // indented beneath the parent it names.
     let stdout = String::from_utf8_lossy(&on.stdout);
     let rows = summary.payload["timings"].as_array().unwrap();
+    let label = |row: &serde_json::Value| {
+        let name = row["name"].as_str().unwrap();
+        match row["parent"].as_str() {
+            Some(_) => format!("  {name}"),
+            None => name.to_owned(),
+        }
+    };
     let column = rows
         .iter()
-        .map(|row| row["name"].as_str().unwrap().chars().count())
+        .map(|row| label(row).chars().count())
         .fold(15, usize::max);
     for row in rows {
-        let name = row["name"].as_str().unwrap();
         let seconds = row["ms"].as_f64().unwrap() / 1000.0;
-        let printed = format!("  {: <column$} {:>6.2}s", name, seconds as f32);
+        let printed = format!("  {: <column$} {:>6.2}s", label(row), seconds as f32);
         assert!(stdout.contains(&printed), "{printed:?} in\n{stdout}");
     }
 }

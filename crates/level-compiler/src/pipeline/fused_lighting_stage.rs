@@ -4,14 +4,16 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::lightmap::LightmapSection;
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
 
 use super::stage_costs::recut::BrushSources;
-use super::{StageId, begin_stage, lightmap_pool_gate, lightmap_stage, stage_costs, stage_units};
+use super::{
+    StageId, TEXEL_STEPS_ROW, begin_stage, lightmap_pool_gate, lightmap_stage, stage_costs,
+    stage_units,
+};
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::chart_raster::ChartPlacement;
@@ -22,7 +24,7 @@ use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::{BlockLayout, Chart, CutParent, LightmapConfig, PreparedAtlas};
 use crate::mover_light_gate::{GateTally, MoverPoses};
 use crate::partition::BspTree;
-use crate::reporter::{CostCauses, Reporter};
+use crate::reporter::{CostCauses, Reporter, Timings, WallSpan};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, geometry, lightmap_bake, map_data};
 
@@ -53,7 +55,7 @@ pub(super) struct FusedLightingInputs<'a, 'l> {
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// The fused bake's sections and the atlas its charts are placed in.
@@ -202,15 +204,22 @@ pub(super) fn run_fused_lighting(
             "[Compiler] Shadowmask runtime all-resident pool: {mask_pool_layers} pool layers"
         );
     }
-    let fused_elapsed = stage_start.elapsed();
-    timings.push((
+    // One span, two rows: the shadowmask's work runs on the lightmap
+    // window's consumer, interleaved through the fused bake, so its summed
+    // time comes out of the lightmap's.
+    timings.split(
+        WallSpan::since(stage_start),
         StageId::LightmapBake.label(),
-        fused_elapsed.saturating_sub(shadowmask_elapsed),
-    ));
-    // A sub-line of the lightmap bake, not a stage: the texel-step detector's
-    // CPU time summed over workers, so it can exceed the wall time of the line
-    // above.
-    timings.push(("  TexelSteps", texel_step_elapsed));
+        StageId::ShadowmaskAtlas.label(),
+        shadowmask_elapsed,
+    );
+    // A sub-row of the lightmap bake, not a stage: the texel-step detector's
+    // time summed over workers, so it can exceed the wall time of its parent.
+    timings.sub_row(
+        StageId::LightmapBake.label(),
+        TEXEL_STEPS_ROW,
+        texel_step_elapsed,
+    );
     if !static_baked_lights.is_empty() && !face_placements.is_empty() {
         reporter.finish_stage(StageId::LightmapBake);
     } else {
@@ -224,7 +233,6 @@ pub(super) fn run_fused_lighting(
         );
     }
 
-    timings.push((StageId::ShadowmaskAtlas.label(), shadowmask_elapsed));
     if shadowmask_atlas_section.is_some() {
         reporter.finish_stage(StageId::ShadowmaskAtlas);
     } else {

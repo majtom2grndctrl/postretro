@@ -3,6 +3,7 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
@@ -22,6 +23,7 @@ use super::window_ledger;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
 use crate::governor::Governor;
 use crate::lightmap_bake::LightmapConfig;
+use crate::reporter::{Timings, WallSpan};
 use crate::{
     Args, delta_sections, direct_sh_bake, map_data, pack, resolve_sh_density_fidelity, sh_analyze,
     sh_bake, sh_coarsen, sh_density,
@@ -52,9 +54,14 @@ pub(super) struct ShAnalysisSpanInputs<'a> {
     pub(super) provisional_mover_channel: Option<MoverProbeChannelSection>,
     /// Finishes id 57 once ids 41 and 45 are final, then drops.
     pub(super) mover_direct_half: Option<DirectHalf>,
+    pub(super) timings: &'a mut Timings,
     #[cfg(test)]
     pub(super) windows: window_ledger::Windows,
 }
+
+/// The SH analysis span's Build Summary row. The Mover Pose Light stage,
+/// which runs before it, keeps its own row.
+pub(super) const SH_ANALYSIS_ROW: &str = "SH Analysis";
 
 /// The finalized SH sections: the delta sections with id 57, and ids 34 and
 /// 35 both packed and encoded.
@@ -90,9 +97,11 @@ pub(super) fn run_sh_analysis_span(
         animated_direct_sh_delta_volumes_section,
         provisional_mover_channel,
         mover_direct_half,
+        timings,
         #[cfg(test)]
         mut windows,
     } = inputs;
+    let started = Instant::now();
 
     // The three delta bakes meet at one owned compiler-only seam. Exact-zero
     // drop observes the dense bake output; valid-probe compaction then rewrites
@@ -360,6 +369,7 @@ pub(super) fn run_sh_analysis_span(
         direct_section_bytes,
         sh_volume_section.irradiance_format,
     );
+    timings.row(SH_ANALYSIS_ROW, WallSpan::since(started));
 
     Ok(ShAnalysisSpan {
         delta_sections,

@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bvh::bvh::Bvh;
 use postretro_level_format::bvh::BvhSection;
@@ -24,7 +23,7 @@ use crate::governor::Governor;
 use crate::light_namespaces::AlphaLightsNs;
 use crate::map_data::MapStreamingHintRegion;
 use crate::partition::{BspTree, OccluderTier};
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind};
 use crate::{
     bvh_build, cache, cell_residency_bake, cell_visibility_bake, geometry, kinematic_geometry,
     map_data, navmesh_bake, pack, trigger_volumes, visibility,
@@ -47,7 +46,7 @@ pub(super) struct VisibilityInputs<'a> {
 pub(super) fn run_visibility(
     inputs: VisibilityInputs<'_>,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<(RuntimeCells, visibility::VisibilityResult)> {
     let VisibilityInputs {
         tree,
@@ -121,7 +120,7 @@ pub(super) fn run_geometry(
     alpha_lights_ns: &AlphaLightsNs<'_>,
     verbose: bool,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> GeometryStage {
     let stage_start = begin_stage(reporter.as_ref(), StageId::Geometry);
     let (mut geo_result, face_brushes) = geometry::extract_geometry_with_brushes(
@@ -169,7 +168,7 @@ pub(super) fn run_bvh_build(
     geo_result: &geometry::GeometryResult,
     verbose: bool,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<(Bvh<f32, 3>, Vec<BvhPrimitive>, BvhSection)> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::BvhBuild);
     let (bvh, bvh_primitives, bvh_section) =
@@ -194,7 +193,7 @@ pub(super) fn run_cell_visibility(
     stage_cache: &Option<cache::StageCache>,
     governor: &Arc<Governor>,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<CellVisibilitySection> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::CellVisibility);
     // This is deliberately an all-cells pass: solid and zero-portal leaves
@@ -224,7 +223,7 @@ pub(super) fn run_navmesh(
     map_data: &map_data::MapData,
     stage_cache: &Option<cache::StageCache>,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> Option<NavMeshSection> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::NavMesh);
     // Walkable navigation graph baked from the extracted geometry's triangles
@@ -269,7 +268,7 @@ pub(super) fn run_cell_residency_set(
     stage_cache: &Option<cache::StageCache>,
     governor: &Arc<Governor>,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<Option<CellResidencySetSection>> {
     // Lightmap residency set (id 51): reads the partition plan's Cells and
     // Portals, the encoded locator, and for teleporter routes the id-55 section

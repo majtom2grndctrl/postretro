@@ -5,14 +5,14 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use postretro_level_format::emissive::EmissiveTexture;
 
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::emissive_textures::build_emissive_textures;
 use crate::materials_toml::MaterialsToml;
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind};
 use crate::surface_materials::stats::{
     BOUNCE_SATURATION, BounceMaterials, EmissiveGlow, validate_saturation,
 };
@@ -155,7 +155,7 @@ pub(super) fn bake_remaining_textures(
 pub(super) fn run_texture_validation(
     args: &Args,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<PathBuf> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::TextureValidation);
     let texture_root = resolve_texture_root(&args.input);
@@ -183,7 +183,7 @@ pub(super) fn run_materials(
     texture_names: &[String],
     texture_root: &Path,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<(PathBuf, MaterialStageResult)> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::Materials);
     let prm_root = resolve_prm_root(&args.input, args.baked_root.as_deref());
@@ -209,9 +209,13 @@ pub(super) fn run_materials(
         stage_start,
         true,
     );
-    // A sub-line of Materials, not a stage: reading and parsing the mod's
+    // A sub-row of Materials, not a stage: reading and parsing the mod's
     // `materials.toml`, uncached, on every build.
-    timings.push(("  materials.toml", materials_toml_elapsed));
+    timings.sub_row(
+        StageId::Materials.label(),
+        "materials.toml",
+        materials_toml_elapsed,
+    );
     Ok((prm_root, material_stage))
 }
 
@@ -225,7 +229,7 @@ pub(super) struct TextureMipsInputs<'a> {
     pub(super) prm_root: &'a Path,
     pub(super) material_stage: MaterialStageResult,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// What the TextureMips stage hands on.

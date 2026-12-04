@@ -3,16 +3,20 @@
 //! See: context/lib/build_pipeline.md §Progress reporting, controls, and logging
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::finalized_publication::{FinalizedPrlPackInputs, write_finalized_prl};
 use super::stage_costs::recut::BrushSources;
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::mover_light_gate::MoverLightSummary;
 use crate::mover_probe_channel::DepthReservation;
-use crate::reporter::{BuildSummary, CostCauses, Reporter};
+use crate::reporter::{BuildSummary, CostCauses, Reporter, Timings, WallSpan};
 use crate::sh_bake::ProbeDepthTiles;
 use crate::{Args, cache};
+
+/// The Build Summary row after Packing: filing the brush sources, the
+/// cache's promotion and sweep, and the summary's detail blocks.
+pub(super) const BUILD_FINISH_ROW: &str = "Build Finish";
 
 /// What Packing writes, and what the Build Summary reports after it.
 pub(super) struct PackingInputs<'a> {
@@ -29,7 +33,7 @@ pub(super) struct PackingInputs<'a> {
     pub(super) mover_bounce_summary: Vec<String>,
     pub(super) mover_placement_summary: Option<String>,
     pub(super) cost_causes: CostCauses,
-    pub(super) timings: Vec<(&'static str, Duration)>,
+    pub(super) timings: Timings,
     pub(super) reporter: &'a Arc<dyn Reporter>,
 }
 
@@ -67,10 +71,20 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
         stage_start,
         true,
     );
-    // Part of Packing, listed alone because it runs on every build.
-    timings.push(("SH bound", footprint.sh_mandatory.elapsed));
-    timings.push(("Lightmap bound", footprint.lightmap_pool.elapsed));
+    // Timed inside Packing, which writes them; listed because they run on
+    // every build.
+    timings.sub_row(
+        StageId::Packing.label(),
+        "SH bound",
+        footprint.sh_mandatory.elapsed,
+    );
+    timings.sub_row(
+        StageId::Packing.label(),
+        "Lightmap bound",
+        footprint.lightmap_pool.elapsed,
+    );
 
+    let finish_start = Instant::now();
     // Promoted first, so the ceiling the cache lines report prices this
     // build's set as the next build's sweep will.
     let cache_lines = stage_cache.as_ref().map_or_else(Vec::new, |cache| {
@@ -91,7 +105,15 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
     details.extend(mover_placement_summary);
     details.extend(footprint.lightmap_pool.lines());
     details.extend(cache_lines);
-    let mut summary = BuildSummary::new(timings, started.elapsed(), details);
+    // One instant ends the last row and Total, so nothing after it is
+    // left unrowed.
+    let finished = WallSpan::since(finish_start);
+    timings.row(BUILD_FINISH_ROW, finished);
+    let mut summary = BuildSummary::new(
+        timings.into_rows(),
+        finished.end.saturating_duration_since(started),
+        details,
+    );
     summary.cost_causes = cost_causes;
     reporter.finalize(summary);
 

@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::Instant;
 
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::light_membership::LightMembershipManifest;
@@ -12,19 +12,25 @@ use postretro_level_format::light_membership::LightMembershipManifest;
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::buried_lights::BuriedLights;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
 use crate::{
     Args, compile_worldspawn_data_script, light_namespaces, map_data, partition,
     resolve_texture_root,
 };
 
-/// Resolve area-light polygons, then classify buried lights.
+/// The Build Summary row for light setup: area lights and buried lights
+/// before the DataScript stage, the light namespaces after it.
+pub(super) const LIGHT_SETUP_ROW: &str = "Light Setup";
+
+/// Resolve area-light polygons, then classify buried lights; the span they
+/// took opens the Light Setup row.
 pub(super) fn resolve_area_and_buried_lights(
     args: &Args,
     map_data: &mut map_data::MapData,
     result: &partition::PartitionResult,
     full_exterior_leaves: &HashSet<usize>,
-) -> anyhow::Result<BuriedLights> {
+) -> anyhow::Result<(BuriedLights, WallSpan)> {
+    let started = Instant::now();
     // Area lights take their polygons from the faces that survived the BSP
     // and that an interior leaf draws, before buried classification, the
     // script's light table and every bake read their origin and reach
@@ -48,7 +54,7 @@ pub(super) fn resolve_area_and_buried_lights(
     // namespaces below are built from.
     let buried_lights = BuriedLights::classify(&result.tree, &map_data.lights);
     buried_lights.warn(&map_data.lights, &map_data.light_source_labels);
-    Ok(buried_lights)
+    Ok((buried_lights, WallSpan::since(started)))
 }
 
 /// What the DataScript stage hands on.
@@ -63,7 +69,7 @@ pub(super) fn run_data_script(
     map_data: &mut map_data::MapData,
     buried_lights: &BuriedLights,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<DataScriptStage> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::DataScript);
     let compiled_data_script = compile_worldspawn_data_script(
@@ -117,12 +123,16 @@ pub(super) struct LightNamespaces<'l> {
     pub(super) script_mutable_descriptor_slots: ScriptMutableDescriptorSlots,
 }
 
-/// Form the light namespaces from the post-manifest lights.
+/// Form the light namespaces from the post-manifest lights, closing the
+/// Light Setup row its first `setup_span` opened.
 pub(super) fn form_light_namespaces<'l>(
     map_data: &'l map_data::MapData,
     buried_lights: &BuriedLights,
     membership_manifest: Option<&LightMembershipManifest>,
+    setup_span: WallSpan,
+    timings: &mut Timings,
 ) -> anyhow::Result<LightNamespaces<'l>> {
+    let started = Instant::now();
     // Light namespaces form after the manifest applies, from the post-manifest
     // lights, and leave every buried light out.
     let static_baked_lights =
@@ -147,6 +157,8 @@ pub(super) fn form_light_namespaces<'l>(
         &raw_slot_for_map_light,
         animated_baked_lights.len(),
     );
+
+    timings.row_over(LIGHT_SETUP_ROW, vec![setup_span, WallSpan::since(started)]);
 
     if static_baked_lights.is_empty() {
         log::warn!(

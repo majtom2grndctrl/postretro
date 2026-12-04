@@ -2,7 +2,6 @@
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
@@ -21,7 +20,7 @@ use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::mover_light_gate::MoverPoses;
 use crate::mover_probe_channel::{BounceBlocks, DepthReservation, PosedMovers};
-use crate::reporter::Reporter;
+use crate::reporter::{Reporter, Timings};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, geometry, map_data, sh_bake, surface_radiance};
 
@@ -243,7 +242,7 @@ pub(super) struct ShBaseStageInputs<'a, 'c> {
     pub(super) args: &'a Args,
     pub(super) reporter: &'a Arc<dyn Reporter>,
     pub(super) governor: &'a Arc<Governor>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
     pub(super) sh_ctx: &'a sh_bake::ShBakeCtx<'c>,
     pub(super) sh_config: &'a sh_bake::ShConfig,
     pub(super) sh_base_handoff: surface_radiance::ShBaseHandoff,

@@ -2,14 +2,14 @@
 //! Governing contracts: `context/lib/build_pipeline.md`.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 
 use crate::bake_control::BakeControl;
 use crate::digest::{Digested, GeometryDigests, GeometryState};
 use crate::governor::Governor;
-use crate::reporter::{ProgressLedger, Reporter, UnitKind};
+use crate::reporter::{ProgressLedger, Reporter, Timings, UnitKind, WallSpan};
 use crate::{Args, lightmap_config, resolve_data_script_source};
 
 mod animated_atlas_stage;
@@ -48,6 +48,8 @@ mod sh_working_set_gates;
 mod stage_costs;
 mod stage_registry;
 mod stage_units;
+#[cfg(test)]
+mod summary_rows_tests;
 mod texture_stage;
 #[cfg(test)]
 mod window_ledger;
@@ -68,19 +70,31 @@ pub(crate) use stage_registry::ORDERED_STAGES;
 use stage_registry::planned_stages_for;
 pub use stage_registry::{StageDescriptor, StageId, planned_stages};
 
+/// The build-start cache prune and use journal, before Parsing.
+const CACHE_OPEN_ROW: &str = "Cache Open";
+
+/// Encoding the runtime lights, their influence and tags, the map entities,
+/// the fog volumes and the fog cell masks, after the lightmap.
+const LIGHT_FOG_ENCODE_ROW: &str = "Light & Fog Encode";
+
+/// The texel-step detector's sub-row, under the lightmap and weight-map
+/// bakes: its time summed over workers, not wall time, so it can exceed its
+/// parent's and takes no share of Total.
+const TEXEL_STEPS_ROW: &str = "TexelSteps (CPU sum)";
+
 fn begin_stage(reporter: &dyn Reporter, id: StageId) -> Instant {
     reporter.begin_stage(id);
     Instant::now()
 }
 
 fn finish_stage(
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
     reporter: &dyn Reporter,
     id: StageId,
     started: Instant,
     produced_output: bool,
 ) {
-    timings.push((id.label(), started.elapsed()));
+    timings.row(id.label(), WallSpan::since(started));
     if produced_output {
         reporter.finish_stage(id);
     } else {
@@ -92,7 +106,7 @@ fn finish_stage(
 /// content-dependent stage list before starting the bake worker.
 pub(crate) struct PreparedMap {
     pub(crate) map_data: map_data::MapData,
-    parsing_elapsed: Duration,
+    parsing_span: WallSpan,
 }
 
 pub(crate) fn prepare(args: &Args) -> anyhow::Result<PreparedMap> {
@@ -100,7 +114,7 @@ pub(crate) fn prepare(args: &Args) -> anyhow::Result<PreparedMap> {
     let map_data = parse::parse_map_file(&args.input, args.format)?;
     Ok(PreparedMap {
         map_data,
-        parsing_elapsed: started.elapsed(),
+        parsing_span: WallSpan::since(started),
     })
 }
 
@@ -115,7 +129,7 @@ pub(crate) fn run(
     let reporter = ProgressLedger::wrap(reporter);
     let stage_start = begin_stage(reporter.as_ref(), StageId::Parsing);
     let map_data = parse::parse_map_file(&args.input, args.format)?;
-    let parsing_elapsed = stage_start.elapsed();
+    let parsing_span = WallSpan::since(stage_start);
     run_after_parsing(
         args,
         stage_cache,
@@ -123,7 +137,7 @@ pub(crate) fn run(
         reporter,
         governor,
         map_data,
-        parsing_elapsed,
+        parsing_span,
     )
 }
 
@@ -144,7 +158,7 @@ pub(crate) fn run_prepared(
         reporter,
         governor,
         prepared.map_data,
-        prepared.parsing_elapsed,
+        prepared.parsing_span,
     )
 }
 
@@ -155,10 +169,17 @@ fn run_after_parsing(
     reporter: Arc<dyn Reporter>,
     governor: Arc<Governor>,
     mut map_data: map_data::MapData,
-    parsing_elapsed: Duration,
+    parsing_span: WallSpan,
 ) -> anyhow::Result<()> {
-    let mut timings = Vec::new();
-    timings.push((StageId::Parsing.label(), parsing_elapsed));
+    let mut timings = Timings::new();
+    // A cache opened before this build's clock began is not this build's
+    // work: a test can reuse one handle.
+    if let Some((start, end)) = stage_cache.as_ref().and_then(|cache| cache.opened())
+        && start >= started
+    {
+        timings.row(CACHE_OPEN_ROW, WallSpan { start, end });
+    }
+    timings.row(StageId::Parsing.label(), parsing_span);
     if let Some(dump) = &args.chart_dump {
         crate::chart_dump::prepare_dir(dump)?;
     }
@@ -190,7 +211,7 @@ fn run_after_parsing(
         full_tree_portal_count,
     } = partition_stage::run_partitioning(&map_data, args.verbose, &reporter, &mut timings)?;
 
-    let buried_lights = light_setup_stage::resolve_area_and_buried_lights(
+    let (buried_lights, light_setup_span) = light_setup_stage::resolve_area_and_buried_lights(
         args,
         &mut map_data,
         &result,
@@ -216,6 +237,8 @@ fn run_after_parsing(
         &map_data,
         &buried_lights,
         membership_manifest.as_ref(),
+        light_setup_span,
+        &mut timings,
     )?;
 
     partition_stage::log_watertightness(&result.faces, &map_data, args.verbose);
@@ -306,7 +329,7 @@ fn run_after_parsing(
         bounce_embedded_emitters,
         static_embedded_emitters,
         raw_entity_shadow_lights_section,
-        entity_shadow_lights_elapsed,
+        entity_shadow_lights_span,
         indirect_plan,
         direct_plan,
         animated_direct_plan,
@@ -326,6 +349,7 @@ fn run_after_parsing(
         retain_sh_analyze_dense_deltas,
         stage_cache: &stage_cache,
         governor: &governor,
+        timings: &mut timings,
     })?;
 
     let texture_root = texture_stage::run_texture_validation(args, &reporter, &mut timings)?;
@@ -392,6 +416,7 @@ fn run_after_parsing(
         &static_baked_lights,
         &geo_result,
         &face_brushes,
+        &mut timings,
     );
 
     let sh_delta_stages::ShDeltaStages {
@@ -419,7 +444,7 @@ fn run_after_parsing(
         script_mutable_descriptor_slots: &script_mutable_descriptor_slots,
         static_embedded_emitters: &static_embedded_emitters,
         raw_entity_shadow_lights_section,
-        entity_shadow_lights_elapsed,
+        entity_shadow_lights_span,
         indirect_plan: &indirect_plan,
         direct_plan: &direct_plan,
         animated_direct_plan: &animated_direct_plan,
@@ -485,6 +510,7 @@ fn run_after_parsing(
         animated_direct_sh_delta_volumes_section,
         provisional_mover_channel,
         mover_direct_half,
+        timings: &mut timings,
         #[cfg(test)]
         windows,
     })?;
@@ -542,7 +568,7 @@ fn run_after_parsing(
             timings: &mut timings,
         });
 
-    let (mut fragment_centroids, centroids_elapsed) =
+    let (mut fragment_centroids, centroids_span) =
         emissive_stage::fragment_centroids(&map_data, &geo_result);
 
     let atlas_stage::AtlasPreparation {
@@ -581,11 +607,16 @@ fn run_after_parsing(
         .map(|_| GeometryDigests::of(&geo_result, GeometryState::Prepared))
         .transpose()?;
     let final_lightmap_density = lightmap_config.lightmap_density;
+    let coverage_start = Instant::now();
     let coverage = coverage_proof_stage::run_coverage_proof(&geo_result, &face_brushes, &governor);
     coverage_proof_stage::warn_coverage_holes(
         &coverage,
         &map_data.brush_assembly,
         &map_data.assemblies,
+    );
+    timings.row(
+        coverage_proof_stage::COVERAGE_PROOF_ROW,
+        WallSpan::since(coverage_start),
     );
 
     let cell_residency_set_section = world_stages::run_cell_residency_set(
@@ -639,6 +670,7 @@ fn run_after_parsing(
 
     let digested_lightmap = Digested::new(&lightmap_section);
 
+    let encode_start = Instant::now();
     let alpha_lights_section = pack::encode_alpha_lights(&alpha_lights_ns, &runtime.cells.tree);
     let light_influence_section = pack::encode_light_influence(&alpha_lights_ns);
     let light_tags_section = pack::encode_light_tags(&alpha_lights_ns);
@@ -650,6 +682,7 @@ fn run_after_parsing(
         &runtime.cells.hulls,
         &map_data.fog_volumes,
     );
+    timings.row(LIGHT_FOG_ENCODE_ROW, WallSpan::since(encode_start));
 
     let animated_atlas_stage::AnimatedLighting {
         animated_light_chunks_section,
@@ -770,7 +803,7 @@ fn run_after_parsing(
             geo_result: &geo_result,
             face_brushes: &face_brushes,
             fragment_centroids: &fragment_centroids,
-            centroids_elapsed,
+            centroids_span,
             emissive_textures,
             has_emissive_map: &has_emissive_map,
             raw_slot_for_map_light: &raw_slot_for_map_light,

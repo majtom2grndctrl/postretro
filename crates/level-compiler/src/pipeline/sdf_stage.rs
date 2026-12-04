@@ -3,7 +3,6 @@
 //! See: context/lib/build_pipeline.md §Build Cache (SDF atlas)
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::sdf_atlas::SdfAtlasSection;
 
@@ -13,7 +12,7 @@ use crate::digest::{GeometryDigests, GeometryState, SurfaceDigests};
 use crate::geometry::GeometryResult;
 use crate::map_data::MapData;
 use crate::partition::BspTree;
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind};
 use crate::{Args, map_needs_sdf_atlas, sdf_bake};
 
 /// What the SdfAtlasBake stage reads.
@@ -30,7 +29,7 @@ pub(super) struct SdfStageInputs<'a> {
     pub(super) tree: &'a BspTree,
     pub(super) stage_cache: &'a Option<StageCache>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// The SdfAtlasBake stage; `None` when no light needs the atlas.

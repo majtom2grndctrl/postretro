@@ -451,14 +451,21 @@ Event durations come from the summary: stage transitions overlap under the TUI.
   printed on the normal screen even for warnings that scrolled out of the live TUI region.
 - **Build Summary.** A successful build hands `Reporter::finalize` one `BuildSummary`, printed to
   stdout as the same text by every frontend: stage timings and total, then the cost block, then
-  detail blocks. A few rows are not stages: indented sub-lines (`TexelSteps`, Materials' uncached `materials.toml`
-  read) and uncached steps listed alone (`Emissive Membership`, `SH bound`, `Lightmap bound`).
-  Decided, not yet built: `SH bound` and `Lightmap bound`, timed inside Packing, become Packing
-  sub-lines, and the SH gates, SH cost accounting and the SH analysis pass get rows of their own.
-  Top-level rows never overlap, and Total less their sum stays within a stated residual. The
-  text prints hundredths of a second; the `bake_summary` telemetry rows carry milliseconds. Labels
+  detail blocks. Each row is top-level or a sub-row of a named top-level row, printed indented
+  beneath it (`reporter/timing_rows.rs`). Top-level rows partition Total: no top-level row's span
+  holds another's, and Total less their sum is glue between stages, within a stated residual
+  (`SUMMARY_RESIDUAL_BOUND`, checked on fixture builds). Lightmap Bake and ShadowmaskAtlas split one
+  span, since the shadowmask's work runs interleaved on the lightmap window's consumer. A sub-row
+  is part of its parent's time (Materials' uncached `materials.toml` read; `SH bound` and
+  `Lightmap bound`, timed inside Packing) or summed worker time outside the partition
+  (`TexelSteps (CPU sum)`). Some top-level rows are not stages, uncached work listed alone: Cache
+  Open (the build-start prune), Light Setup (area and buried lights, then the light namespaces),
+  SH Gates, SH Cost Accounting, SH Analysis (Mover Pose Light keeps its own row), Coverage Proof,
+  Light & Fog Encode, Anim Atlas Layout, `Emissive Membership` and Build Finish (the cache's
+  promotion and sweep). The text prints hundredths of a second; the `bake_summary` telemetry rows
+  carry milliseconds and each row's `parent`, null on a top-level row. Labels
   sit in one column as wide as the widest label. A stage row with a non-empty published total adds
-  its cached share and `F fresh of T` in SI; a sub-line, a non-stage row and a zero total add none.
+  its cached share and `F fresh of T` in SI; a sub-row, a non-stage row and a zero total add none.
   The totals add Fresh compute (the summed time of the stages with a fresh unit, and their count)
   and Fully cached (the stages whose every unit was cached, named up to five, else counted against
   the stages that counted units); `bake_summary` carries `fully_cached_stages` and

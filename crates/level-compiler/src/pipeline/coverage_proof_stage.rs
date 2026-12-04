@@ -11,6 +11,9 @@ use crate::map_data::MapAssembly;
 
 use super::watertight_open_edge_provenance;
 
+/// The coverage proof's Build Summary row: the proof and its hole warnings.
+pub(super) const COVERAGE_PROOF_ROW: &str = "Coverage Proof";
+
 /// Prove the post-cut geometry's coverage and log one info line. Hole
 /// warnings and the reach cull's switch read the returned report. The
 /// caller holds no governor permit.

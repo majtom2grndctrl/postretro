@@ -3,6 +3,7 @@
 
 use bvh::bvh::Bvh;
 
+use super::inert_verdicts::InertVerdicts;
 use super::light_entries::{LightEntries, StageKeys};
 use super::mover_gate::MoverGateDetector;
 use super::partition_window::PartitionWindow;
@@ -41,6 +42,7 @@ pub(super) fn feed_after_lightmap_hit(
     layer_lights: &[&StaticBakedEntry<'_>],
     keys: Option<&StageKeys>,
     entries: &LightEntries,
+    verdicts: Option<&InertVerdicts>,
     embedded_emitters: &EmbeddedEmitters,
     window: &PartitionWindow,
     gate: Option<&MoverGateDetector<'_>>,
@@ -79,6 +81,7 @@ pub(super) fn feed_after_lightmap_hit(
         layer_lights,
         keys,
         entries,
+        verdicts,
         items,
         config.penumbra_floor,
         embedded_emitters,

@@ -1220,7 +1220,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
         &shared,
         &mut crate::lightmap_layer::LayerCharts::default(),
     );
-    let miss = plan.finish(&shared);
+    let miss = plan.finish(&shared, &|_, _| true);
     assert!(miss.section.is_some());
     assert_eq!(shadowmask_output_allocation_count(), 1);
     assert_eq!(shadowmask_streamed_cache_write_count(), 1);
@@ -1262,7 +1262,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     )
     .expect("prepare");
     assert!(!plan.needs(0, 0), "a memo hit needs no partition");
-    let hit = plan.finish(&shared);
+    let hit = plan.finish(&shared, &|_, _| true);
     assert_eq!(hit.section, miss.section);
     assert_eq!(hit.report, miss.report);
     assert_eq!(shadowmask_output_allocation_count(), 0);

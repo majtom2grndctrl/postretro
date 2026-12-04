@@ -468,7 +468,7 @@ pub fn parse_net_config(args: &[String]) -> Result<NetConfig, NetArgError> {
             let value = match password_inline {
                 Some(value) => value.to_string(),
                 None => iter
-                    .next_if(|value| !value.starts_with("--"))
+                    .next_if(|value| is_password_value(value))
                     .cloned()
                     .ok_or_else(|| NetArgError("--password requires a value".into()))?,
             };
@@ -523,6 +523,39 @@ pub fn parse_net_config(args: &[String]) -> Result<NetConfig, NetArgError> {
         role: role.unwrap_or(NetRole::SinglePlayer),
         password,
     })
+}
+
+/// What [`redact_password_args`] writes in place of a password value.
+pub const REDACTED_PASSWORD: &str = "<redacted>";
+
+/// Whether the token after a bare `--password` is its value: anything but a
+/// flag, an empty token included. [`parse_net_config`] and
+/// [`redact_password_args`] share it, so redaction hides exactly the token
+/// the parser reads.
+fn is_password_value(token: &str) -> bool {
+    !token.starts_with("--")
+}
+
+/// Copy `args` (including `argv[0]`) with every `--password` value replaced
+/// by [`REDACTED_PASSWORD`], in both the `--password <text>` and
+/// `--password=<text>` forms; the flag stays. For any recorder that stores the
+/// command line: the password is never logged.
+pub fn redact_password_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut iter = args.iter();
+    out.extend(iter.next().cloned());
+    let mut iter = iter.peekable();
+    while let Some(arg) = iter.next() {
+        if arg.starts_with("--password=") {
+            out.push(format!("--password={REDACTED_PASSWORD}"));
+            continue;
+        }
+        out.push(arg.clone());
+        if arg == "--password" && iter.next_if(|value| is_password_value(value)).is_some() {
+            out.push(REDACTED_PASSWORD.to_string());
+        }
+    }
+    out
 }
 
 /// Parse the address a join dials: an IPv4 literal with an optional port,
@@ -8420,6 +8453,34 @@ mod tests {
                 addr: SocketAddr::from(([127, 0, 0, 1], DEFAULT_HOST_PORT))
             }
         );
+    }
+
+    // Redaction hides exactly the token `parse_net_config` reads as the
+    // password, in both forms, and keeps every other token.
+    #[test]
+    fn redact_password_args_hides_the_parsed_value() {
+        let launch = argv(&["--host", "--password", "secret", "maps/x.prl"]);
+        assert_eq!(
+            redact_password_args(&launch),
+            argv(&["--host", "--password", REDACTED_PASSWORD, "maps/x.prl"]),
+        );
+        let inline = argv(&["--password=secret", "--connect", "10.0.0.2"]);
+        assert_eq!(
+            redact_password_args(&inline),
+            argv(&["--password=<redacted>", "--connect", "10.0.0.2"]),
+        );
+        // An empty value is still the password's token; a following flag is not.
+        let empty = argv(&["--password", "", "maps/x.prl"]);
+        assert_eq!(
+            parse_net_config(&empty).unwrap().password.as_deref(),
+            Some("")
+        );
+        assert_eq!(
+            redact_password_args(&empty),
+            argv(&["--password", REDACTED_PASSWORD, "maps/x.prl"]),
+        );
+        let bare = argv(&["--password", "--host"]);
+        assert_eq!(redact_password_args(&bare), bare);
     }
 
     // AC P-m: `--password` serves both roles, inline or as the next argument.

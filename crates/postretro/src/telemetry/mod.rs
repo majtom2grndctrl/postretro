@@ -123,7 +123,7 @@ pub(crate) fn start_engine_run(args: &[String]) -> bool {
     }
     let env = |name: &str| std::env::var(name).ok();
     postretro_telemetry::install(Hub::start(HubConfig {
-        argv: args.to_vec(),
+        argv: recorded_argv(args),
         producers: engine_producers(
             RunMode::of(args),
             env(CPU_TIMING_ENV).as_deref(),
@@ -135,6 +135,12 @@ pub(crate) fn start_engine_run(args: &[String]) -> bool {
         ..HubConfig::new(Source::Engine, env!("CARGO_PKG_VERSION"))
     }));
     true
+}
+
+/// The argv the run record stores: the launch with its session password
+/// redacted, since a sink file or the live ring outlives the process.
+fn recorded_argv(args: &[String]) -> Vec<String> {
+    postretro_netcode::redact_password_args(args)
 }
 
 /// The live ring exists only in a run whose `events` verb can read it.
@@ -279,6 +285,29 @@ mod tests {
             .find(|entry| entry.producer == name)
             .cloned()
             .unwrap_or_else(|| panic!("{name} listed"))
+    }
+
+    #[test]
+    fn recorded_argv_holds_no_session_password() {
+        for launch in [
+            [
+                "postretro-engine",
+                "--host",
+                "--password",
+                "secret",
+                "map.prl",
+            ],
+            ["postretro-engine", "--host", "--password=secret", "map.prl"],
+        ] {
+            let launch: Vec<String> = launch.iter().map(|arg| arg.to_string()).collect();
+            let recorded = recorded_argv(&launch);
+            assert!(
+                recorded.iter().all(|arg| !arg.contains("secret")),
+                "{recorded:?}"
+            );
+            assert!(recorded.iter().any(|arg| arg.starts_with("--password")));
+            assert_eq!(recorded.len(), launch.len());
+        }
     }
 
     #[test]

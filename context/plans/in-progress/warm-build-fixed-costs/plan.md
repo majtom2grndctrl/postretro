@@ -1,7 +1,7 @@
 # warm-build-fixed-costs — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: cca34a6df
 
 Branch `warm-build-fixed-costs`, cut from the claim commit. Source verified symbol by symbol at cca34a6df by four read-only passes (layers and window, SH, keys/Summary/area tiers, faces). Between 8b5421a2 and cca34a6df, no cited seam changed. No Decision premise is false. The items below are Path corrections and clarifications that keep each Decision's meaning.
@@ -47,7 +47,7 @@ Faces
 - **Summary residual bound** — set from the Task 1 baseline as the largest observed (Total − Σ top-level rows) after Task 5, plus 25%, floored at 50 ms. Reported per map.
 - **Area-light reach-tier width** — tiers anchored to a fixed world grid, `base^ceil(log_base R)`, never relative to the light, so a revert restores hits. The ratio is one constant. Start at √2 (a 2× intensity band, ≤2× traced area); Task 15 reports traced texels against exact reach for √2 and 2 on the fixtures. The constant stays at √2 unless the report shows a reason; the owner sees both figures.
 - **SH memo chunk size and resolved-form residency** — the memo unit is the existing record chunk (4 m patch bucket, 4³ probe brick), so records, carry-or-write and digests share one grid. The resolved form holds the whole map's patch rays (triangle + distance, ~8 B/ray, ~640 MB on stress-warren-crates) for the stage, priced in the SH base gate. Probe rays resolve once per brick inside `probe_pass` and are never held. No per-pass re-resolve fallback, which would break "at most once": a map the gate cannot fit refuses by the SH base gate, as it does today for its other phases.
-- **Peak instrument location** — the Decision names `crates/sim/src/alloc_probe.rs`. `postretro-sim` pulls in `scripting-core` and its VM, which would make every compiler test build compile a script VM, and sim already dev-depends on the level compiler. Moving `alloc_probe` unchanged into a new leaf crate (`postretro-alloc-probe`, re-exported from sim so its callers keep their paths) relocates the approved `unsafe impl GlobalAlloc` without adding any unsafe operation. The counters are added there as atomics beside the existing `System` calls. **Flagged for the owner's skim**, since approved unsafe changes crate. If declined, the compiler dev-depends on sim.
+- **Peak instrument location** (owner, 2026-12-03: agreed) — extend `crates/sim/src/alloc_probe.rs` in place, as the Decision names: process-wide live, peak and largest-allocation atomics beside the existing `System` calls, no new unsafe operation. The compiler dev-depends on `postretro-sim` with `test-support` and installs `CountingAllocator` under `#[cfg(test)]` at its roots, the pattern physics and renderer already use (`71d617b6e`). *Reason:* that is the established route for crates below sim; on the main checkout's warm `target/` sim's test-support build already exists, so the cost lands only on cold worktree builds this plan avoids. A leaf-crate extraction is a follow-up (below).
 
 ## AC-to-proof
 
@@ -117,7 +117,7 @@ Phases follow the brief's Path. Each phase ends with its measurement before the 
 | 5 | Summary rows: SH gates, SH cost accounting, SH analysis; `SH bound`/`Lightmap bound` as Packing sub-rows; row parent field; residual test (Y3). | delegated | 2 | |
 | 6 | Phase 1 measurement (M1 at phase end) and residual bound. | delegated (measurement) | 4, 5 | |
 | 7 | Behaviour-preserving splits: `pipeline/lightmap_stage.rs`, `lightmap_bake.rs` (dilation and close), `shadowmask_bake` layer-memo area as needed. Own commit. | delegated | 6 | |
-| 8 | Peak instrument: leaf crate `postretro-alloc-probe` (per Delegated answers, pending owner skim), live/peak/largest atomics, installed under `#[cfg(test)]` at the compiler's roots, positive control. | delegated | — | |
+| 8 | Peak instrument: live/peak/largest atomics in `sim/src/alloc_probe.rs`; compiler dev-depends on `postretro-sim` (`test-support`) and installs the allocator under `#[cfg(test)]` at its roots; positive control. | delegated | — | |
 | 9 | One chart walk per layer shared by accumulator init and `LayerFaceMap`; block-rect dilation, BC6H and Rg8 with no full-plane copy; `peak.rs` counts the close's real peak (F2, F6 static part). | integrating executor | 7, 8 | |
 | 10 | Inert-light verdicts: new stage id (tracer epoch folded), verdict read in `LayerPartitions::load` before the remap; live-only lightmap and shadowmask keys; transitive cut groups; layer entries filed under this build's verdicts; prune and mark-used (K1–K10). | integrating executor | 9 | |
 | 11 | Skip fold and fill for partitions with no visible record (F1). | integrating executor | 10 | |
@@ -136,3 +136,6 @@ Phases follow the brief's Path. Each phase ends with its measurement before the 
 | 24 | Faces per (side, pre-collapse pocket): pre-collapse pockets, extraction after the flood, consumers rewired, brush cross-section subtraction at 1e-3 in content order, one leaf per pocket; owner drops log at info; `TRACER_EPOCH` 8 in the last commit (G1–G5). | integrating executor | 23 | |
 | 25 | Faces measurement (M1, M2 executor figures; a ceiling breach stops for the owner) and the cross-phase exactness heavy harness (X1–X3). | delegated (measurement) + integrating executor | 24 | |
 | 26 | Preflight, review panel, fix loop, full gate; AC results. | integrating executor | 25 | |
+
+## Follow-ups
+- **Leaf crate for the allocator probe.** `alloc_probe` lives in `postretro-sim` only because the IR-eval zero-allocation proof was its first user. Physics, renderer and now the compiler, all at or below sim, dev-depend on sim to reach it, and a compiler-only cold build compiles sim and the script VM for it. Extract it into a leaf test-support crate and move every consumer (about 45 files across sim, ai, physics, renderer and the engine) in one pass, no re-export (owner rule: no compat shims). Moves the approved `unsafe impl GlobalAlloc` unchanged.

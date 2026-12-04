@@ -7,13 +7,20 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
 
+use super::remove::{
+    LEFTOVER_ADVICE, aside_prefix, remove_tree, set_existing_payload_aside_with, unused_aside_path,
+};
 use super::resolve::{EntryExt, Resolved, is_prm_filename};
 
 pub(crate) const MARKER_NAME: &str = ".dist-incomplete";
 
 /// Replace any prior payload with an empty root carrying the completion marker.
+///
+/// The previous payload is renamed aside and then deleted. Once the rename has
+/// succeeded the payload root is free, so a delete that fails costs the run
+/// nothing but disk: it is reported as a warning, the leftover keeps its
+/// `.deleting-` name, and the next run collects it.
 pub(crate) fn replace_payload_root(
     output_root: &Path,
     payload_root: &Path,
@@ -26,16 +33,15 @@ pub(crate) fn replace_payload_root(
             output_root.display()
         )
     })?;
-    clear_stale_stage_five_siblings(output_root, package_name)?;
+    for warning in clear_stale_stage_five_siblings(output_root, package_name)? {
+        eprintln!("{warning}");
+    }
 
     if payload_root.exists() {
-        let aside = output_root.join(format!(".{package_name}.deleting-{}", std::process::id()));
-        replace_existing_payload_with(
-            payload_root,
-            &aside,
-            |path| fs::remove_dir_all(path),
-            |path| write_marker(path, output_root, package_name, "stage 5", outstanding),
-        )?;
+        let aside = unused_aside_path(output_root, package_name);
+        if let Some(warning) = set_existing_payload_aside_with(payload_root, &aside, remove_tree)? {
+            eprintln!("{warning}");
+        }
     }
 
     fs::create_dir_all(payload_root).map_err(|error| {
@@ -53,125 +59,20 @@ pub(crate) fn replace_payload_root(
     )
 }
 
-fn replace_existing_payload_with<RemoveTree, MarkPartial>(
-    payload_root: &Path,
-    aside: &Path,
-    remove_tree: RemoveTree,
-    mark_partial: MarkPartial,
-) -> Result<(), String>
-where
-    RemoveTree: FnOnce(&Path) -> io::Result<()>,
-    MarkPartial: FnOnce(&Path) -> Result<(), String>,
-{
-    rename_aside(payload_root, aside)?;
-
-    let Err(remove_error) = remove_tree(aside) else {
-        return Ok(());
-    };
-    if let Err(marker_error) = mark_partial(aside) {
-        return Err(format!(
-            "stage 5: remove old payload {} aside {} failed: {remove_error}; mark partial payload at {} failed: {marker_error}; partial payload was not restored",
-            payload_root.display(),
-            aside.display(),
-            aside.display()
-        ));
-    }
-
-    fs::rename(aside, payload_root).map_err(|restore_error| {
-        format!(
-            "stage 5: remove old payload {} aside {} failed: {remove_error}; restore failed: {restore_error}; marked partial payload remains at {}",
-            payload_root.display(),
-            aside.display(),
-            aside.display()
-        )
-    })?;
-    Err(format!(
-        "stage 5: remove old payload aside {} failed: {remove_error}; restored marked partial payload at {}",
-        aside.display(),
-        payload_root.display()
-    ))
-}
-
-/// How many times the move-aside is attempted before it gives up, and the base
-/// delay between attempts (it grows linearly with the attempt number).
-const RENAME_ASIDE_ATTEMPTS: u32 = 5;
-const RENAME_ASIDE_BACKOFF: Duration = Duration::from_millis(150);
-
-/// Move the existing payload aside, retrying briefly past a transient lock.
+/// Remove what an earlier run left beside the payload root, returning a warning
+/// for each set-aside payload that still cannot be removed.
 ///
-/// Windows refuses to rename a directory while any program holds a handle
-/// *inside* it — an open file-browser window showing a subfolder, a shell whose
-/// current directory is under it, or an engine or tool still running from it —
-/// and reports it as an access denial rather than a sharing violation. Antivirus
-/// and the search indexer also take brief handles on freshly written files, so a
-/// first denial is frequently transient; a bounded retry rides those out. A
-/// denial that survives every attempt is a program that is still holding the
-/// payload open, so the final message names that cause and its remedy instead of
-/// surfacing a bare "Access is denied".
-fn rename_aside(payload_root: &Path, aside: &Path) -> Result<(), String> {
-    rename_aside_with(
-        payload_root,
-        aside,
-        || fs::rename(payload_root, aside),
-        std::thread::sleep,
-    )
-}
-
-fn rename_aside_with<Rename, Sleep>(
-    payload_root: &Path,
-    aside: &Path,
-    mut rename: Rename,
-    mut sleep: Sleep,
-) -> Result<(), String>
-where
-    Rename: FnMut() -> io::Result<()>,
-    Sleep: FnMut(Duration),
-{
-    let mut attempt = 1;
-    loop {
-        match rename() {
-            Ok(()) => return Ok(()),
-            Err(error) if is_lock_denial(&error) && attempt < RENAME_ASIDE_ATTEMPTS => {
-                sleep(RENAME_ASIDE_BACKOFF * attempt);
-                attempt += 1;
-            }
-            Err(error) if is_lock_denial(&error) => {
-                return Err(format!(
-                    "stage 5: rename payload root {} aside to {}: {error}; another program is \
-                     holding a handle inside the existing payload, so it cannot be moved aside to \
-                     be replaced — commonly a file-browser window open inside it, a shell whose \
-                     current directory is under it, or an engine or tool still running from it. \
-                     Close whatever is browsing or running under {} and re-run.",
-                    payload_root.display(),
-                    aside.display(),
-                    payload_root.display(),
-                ));
-            }
-            Err(error) => {
-                return Err(format!(
-                    "stage 5: rename payload root {} aside to {}: {error}",
-                    payload_root.display(),
-                    aside.display()
-                ));
-            }
-        }
-    }
-}
-
-/// Whether a rename error looks like a program holding the directory open.
-///
-/// `PermissionDenied` is the portable signal; on Windows the two raw codes that
-/// carry this — `ERROR_ACCESS_DENIED` (5, how a held descendant handle surfaces)
-/// and `ERROR_SHARING_VIOLATION` (32) — are matched directly so a future
-/// `ErrorKind` remapping cannot quietly drop them.
-fn is_lock_denial(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::PermissionDenied
-        || matches!(error.raw_os_error(), Some(5) | Some(32))
-}
-
-fn clear_stale_stage_five_siblings(output_root: &Path, package_name: &str) -> Result<(), String> {
-    let deleting_prefix = format!(".{package_name}.deleting-");
+/// A leftover set-aside payload does not block this run — the payload root is
+/// separate — so it never fails one. A stale marker temporary is a single file
+/// in the output root this run is about to write its own marker through, so a
+/// failure to remove that one is an error.
+fn clear_stale_stage_five_siblings(
+    output_root: &Path,
+    package_name: &str,
+) -> Result<Vec<String>, String> {
+    let deleting_prefix = aside_prefix(package_name);
     let marker_prefix = format!(".{package_name}.marker-");
+    let mut warnings = Vec::new();
     for entry in fs::read_dir(output_root).map_err(|error| {
         format!(
             "stage 5: scan output root {}: {error}",
@@ -181,9 +82,15 @@ fn clear_stale_stage_five_siblings(output_root: &Path, package_name: &str) -> Re
         let entry = entry.map_err(|error| format!("stage 5: read output root entry: {error}"))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(&deleting_prefix)
-            || (name.starts_with(&marker_prefix) && name.ends_with(".tmp"))
-        {
+        if name.starts_with(&deleting_prefix) {
+            if let Err(error) = remove_path(&entry.path()) {
+                warnings.push(format!(
+                    "warning: stage 5: {} is a previous payload an earlier run moved aside, and \
+                     it still cannot be removed: {error}. {LEFTOVER_ADVICE}",
+                    entry.path().display()
+                ));
+            }
+        } else if name.starts_with(&marker_prefix) && name.ends_with(".tmp") {
             remove_path(&entry.path()).map_err(|error| {
                 format!(
                     "stage 5: remove stale sibling {}: {error}",
@@ -192,7 +99,7 @@ fn clear_stale_stage_five_siblings(output_root: &Path, package_name: &str) -> Re
             })?;
         }
     }
-    Ok(())
+    Ok(warnings)
 }
 
 pub(crate) fn write_marker(
@@ -236,10 +143,8 @@ pub(super) fn remove_if_exists(path: &Path) -> Result<(), String> {
 pub(super) fn should_exclude(path: &Path, mod_root: &Path, emitted: EntryExt) -> bool {
     if has_component(path, ".build-caches")
         || has_component_pair(path, "maps", "autosave")
-        || matches!(
-            file_name(path),
-            Some(".gitignore" | ".gitkeep" | ".DS_Store")
-        )
+        || matches!(file_name(path), Some(".gitignore" | ".gitkeep"))
+        || is_junk_name(file_name(path).unwrap_or_default())
         || is_build_scratch(file_name(path).unwrap_or_default())
         || matches!(
             extension(path),
@@ -479,7 +384,7 @@ fn verify_entry_script_set(mod_root: &Path, emitted: EntryExt) -> Result<(), Str
 
 fn is_sweep_forbidden(path: &Path) -> bool {
     has_component_pair(path, "maps", "autosave")
-        || matches!(file_name(path), Some(".DS_Store"))
+        || is_junk_name(file_name(path).unwrap_or_default())
         || is_pack_lock(file_name(path).unwrap_or_default())
         || is_build_scratch(file_name(path).unwrap_or_default())
         || matches!(extension(path), Some("map" | "ts" | "md" | "bsp"))
@@ -511,6 +416,23 @@ pub(crate) fn is_build_scratch(name: &str) -> bool {
         !stem.is_empty() && !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit())
     });
     prl_scratch || texture_scratch
+}
+
+/// Whether `name` is never source, whatever tree it turns up in: interpreter
+/// and package-manager output, OS folder metadata, and editor or merge
+/// backups. The one junk rule for every distribution: each copy filter skips
+/// these names and each sweep refuses them, so a second copy path cannot ship
+/// them.
+pub(crate) fn is_junk_name(name: &str) -> bool {
+    matches!(
+        name,
+        ".DS_Store" | "Thumbs.db" | "__pycache__" | "node_modules" | ".venv"
+    ) || name.ends_with('~')
+        || name.ends_with(".rs.bk")
+        || matches!(
+            Path::new(name).extension().and_then(OsStr::to_str),
+            Some("pyc" | "orig" | "swp")
+        )
 }
 
 /// Delete every publication lock the level bakes left inside a distribution.
@@ -595,7 +517,7 @@ fn has_component_pair(path: &Path, first: &str, second: &str) -> bool {
 fn remove_path(path: &Path) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_dir() {
-        fs::remove_dir_all(path)
+        remove_tree(path)
     } else {
         fs::remove_file(path)
     }
@@ -607,13 +529,9 @@ mod tests {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use std::cell::Cell;
-    use std::time::Duration;
-
     use super::{
         EntryExt, MARKER_NAME, Resolved, copy_prm_tree, is_build_scratch, is_pack_lock,
-        remove_pack_locks, rename_aside_with, replace_existing_payload_with, should_exclude,
-        sweep_payload, write_marker,
+        remove_pack_locks, replace_payload_root, should_exclude, sweep_payload, write_marker,
     };
 
     /// The published mod root these sweep tests build under. A distribution now
@@ -703,6 +621,21 @@ mod tests {
             .expect_err("a lock in the payload is a forbidden artifact");
         assert!(error.contains(".demo.prl.pack.lock"), "{error}");
         remove_temp_dir(&root);
+    }
+
+    /// The sweep refuses the junk names the copy filter skips, so a copy path
+    /// that bypasses the filter cannot ship them.
+    #[test]
+    fn the_sweep_refuses_a_payload_that_carries_junk() {
+        for junk in [".DS_Store", "node_modules"] {
+            let root = unique_temp_dir();
+            let resolved = swept_payload(&root);
+            fs::write(root.join(PAYLOAD_MOD_ROOT).join("maps").join(junk), "junk").unwrap();
+            let error = sweep_payload(&root, Path::new(PAYLOAD_MOD_ROOT), EntryExt::Js, &resolved)
+                .expect_err("junk in the payload is a forbidden artifact");
+            assert!(error.contains(junk), "{error}");
+            remove_temp_dir(&root);
+        }
     }
 
     #[test]
@@ -817,7 +750,15 @@ mod tests {
             &root,
             EntryExt::Js
         ));
-        for name in [".build-caches", ".gitignore", ".gitkeep", ".DS_Store"] {
+        for name in [
+            ".build-caches",
+            ".gitignore",
+            ".gitkeep",
+            ".DS_Store",
+            "Thumbs.db",
+            "node_modules",
+            "notes.txt~",
+        ] {
             assert!(
                 should_exclude(&root.join(name), &root, EntryExt::Js),
                 "{name}"
@@ -880,115 +821,72 @@ mod tests {
         remove_temp_dir(&root);
     }
 
+    /// The whole replace on a real tree: the old payload goes, a leftover an
+    /// earlier run left under any `.deleting-` name is collected, and the new
+    /// root starts with nothing in it but the marker.
     #[test]
-    fn marker_failure_leaves_partial_payload_aside() {
+    fn replacing_a_payload_collects_an_earlier_runs_leftover() {
         let root = unique_temp_dir();
         let payload_root = root.join("postretro-dev");
-        let aside = root.join(".postretro-dev.deleting-test");
-        fs::create_dir_all(&payload_root).expect("payload root created");
-        fs::write(payload_root.join("retained.txt"), "retained")
-            .expect("retained payload file written");
-        fs::write(payload_root.join("removed.txt"), "removed")
-            .expect("removed payload file written");
+        fs::create_dir_all(payload_root.join("core")).expect("old payload created");
+        fs::write(payload_root.join("core").join("old.txt"), "old").expect("file written");
+        for leftover in [".postretro-dev.deleting-1", ".postretro-dev.deleting-1-2"] {
+            let nested = root.join(leftover).join("tools").join("target");
+            fs::create_dir_all(&nested).expect("leftover created");
+            fs::write(nested.join("stuck.rlib"), "stuck").expect("file written");
+        }
 
-        let result = replace_existing_payload_with(
-            &payload_root,
-            &aside,
-            |partial| {
-                fs::remove_file(partial.join("removed.txt"))?;
-                Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "simulated partial removal",
-                ))
-            },
-            |_| Err("simulated marker failure".to_string()),
-        );
+        replace_payload_root(&root, &payload_root, "postretro-dev", &[])
+            .expect("the payload root is replaced");
 
-        let error = result.expect_err("marker failure rejects replacement");
-        assert!(
-            !payload_root.exists(),
-            "partial payload must not be restored"
-        );
-        assert_eq!(
-            fs::read_to_string(aside.join("retained.txt")).expect("retained payload readable"),
-            "retained"
-        );
-        assert!(!aside.join("removed.txt").exists());
-        assert!(!aside.join(MARKER_NAME).exists());
-        assert!(error.contains(&aside.display().to_string()));
-        assert!(error.contains("simulated marker failure"));
+        let entries: Vec<_> = fs::read_dir(&root)
+            .expect("output root readable")
+            .map(|entry| entry.expect("entry readable").file_name())
+            .collect();
+        assert_eq!(entries, ["postretro-dev"], "nothing else is left behind");
+        let contents: Vec<_> = fs::read_dir(&payload_root)
+            .expect("payload root readable")
+            .map(|entry| entry.expect("entry readable").file_name())
+            .collect();
+        assert_eq!(contents, [MARKER_NAME]);
         remove_temp_dir(&root);
     }
 
-    /// Antivirus and the search indexer take brief handles on freshly written
-    /// files, so the move-aside must survive a denial that clears on its own
-    /// rather than failing the whole distribution on the first one.
+    /// A leftover that cannot be removed never fails the run that finds it, and
+    /// the warning says an earlier run set it aside, not this one. A directory
+    /// its owner cannot write is such a leftover; root ignores the permission,
+    /// so there is nothing to observe when the removal succeeds.
+    #[cfg(unix)]
     #[test]
-    fn rename_aside_retries_a_transient_lock_then_succeeds() {
-        let attempts = Cell::new(0u32);
-        let sleeps = Cell::new(0u32);
-        let result = rename_aside_with(
-            Path::new("payload"),
-            Path::new("aside"),
-            || {
-                let seen = attempts.get();
-                attempts.set(seen + 1);
-                if seen < 2 {
-                    Err(io::Error::from_raw_os_error(5))
-                } else {
-                    Ok(())
-                }
-            },
-            |_: Duration| sleeps.set(sleeps.get() + 1),
-        );
+    fn a_leftover_that_still_cannot_be_removed_warns_and_the_run_goes_on() {
+        use std::os::unix::fs::PermissionsExt;
 
-        assert!(result.is_ok(), "{result:?}");
-        assert_eq!(attempts.get(), 3, "two denials then one success");
-        assert_eq!(sleeps.get(), 2, "one backoff before each retry");
-    }
+        let root = unique_temp_dir();
+        let payload_root = root.join("postretro-dev");
+        let leftover = root.join(".postretro-dev.deleting-1");
+        let locked = leftover.join("locked");
+        fs::create_dir_all(&locked).expect("leftover created");
+        fs::write(locked.join("stuck"), "stuck").expect("file written");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555))
+            .expect("directory made read-only");
 
-    /// A denial that survives every attempt is a program still holding the
-    /// payload open, so the message must name that cause and the payload path
-    /// rather than surfacing a bare access-denied.
-    #[test]
-    fn rename_aside_reports_the_holder_when_the_denial_persists() {
-        let attempts = Cell::new(0u32);
-        let result = rename_aside_with(
-            Path::new("dist/postretro-dev-sdk"),
-            Path::new("dist/.aside"),
-            || {
-                attempts.set(attempts.get() + 1);
-                Err(io::Error::from_raw_os_error(5))
-            },
-            |_: Duration| {},
-        );
-
-        let error = result.expect_err("a persistent denial fails");
-        assert_eq!(attempts.get(), super::RENAME_ASIDE_ATTEMPTS);
-        assert!(
-            error.contains("holding a handle inside the existing payload"),
-            "{error}"
-        );
-        assert!(error.contains("postretro-dev-sdk"), "{error}");
-    }
-
-    /// The retry is scoped to lock denials: an unrelated failure is reported at
-    /// once, with no wasted backoff.
-    #[test]
-    fn rename_aside_does_not_retry_an_unrelated_error() {
-        let attempts = Cell::new(0u32);
-        let result = rename_aside_with(
-            Path::new("payload"),
-            Path::new("aside"),
-            || {
-                attempts.set(attempts.get() + 1);
-                Err(io::Error::new(io::ErrorKind::NotFound, "gone"))
-            },
-            |_: Duration| panic!("an unrelated error must not sleep or retry"),
-        );
-
-        assert!(result.is_err());
-        assert_eq!(attempts.get(), 1);
+        let warnings = super::clear_stale_stage_five_siblings(&root, "postretro-dev")
+            .expect("a stuck leftover is not an error");
+        if leftover.exists() {
+            assert_eq!(warnings.len(), 1, "{warnings:?}");
+            assert!(warnings[0].starts_with("warning:"), "{}", warnings[0]);
+            assert!(warnings[0].contains("an earlier run"), "{}", warnings[0]);
+            assert!(
+                warnings[0].contains(&leftover.display().to_string()),
+                "{}",
+                warnings[0]
+            );
+            replace_payload_root(&root, &payload_root, "postretro-dev", &[])
+                .expect("the run goes on past the leftover");
+            assert!(payload_root.join(MARKER_NAME).is_file());
+        }
+        let _ = fs::set_permissions(&locked, fs::Permissions::from_mode(0o755));
+        remove_temp_dir(&root);
     }
 
     fn remove_temp_dir(root: &Path) {

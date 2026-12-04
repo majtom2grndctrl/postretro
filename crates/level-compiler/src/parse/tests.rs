@@ -82,6 +82,12 @@ fn parse_inline_map(map_text: &str) -> anyhow::Result<MapData> {
     result
 }
 
+/// The missing-`player_spawn` warning, which every inline fixture without a
+/// spawn logs; a test asserting some other silence skips it.
+fn is_missing_spawn_warning(record: &postretro_test_log_capture::CapturedRecord) -> bool {
+    record.message.contains("map has no `player_spawn`")
+}
+
 fn kinematic_test_map(path_next: &str) -> String {
     kinematic_test_map_with_nexts(path_next, "")
 }
@@ -1911,7 +1917,7 @@ fn blank_or_cleared_dynamic_light_carrier_is_silent_and_unbound() {
         capture
             .records()
             .iter()
-            .all(|record| record.level != Level::Warn),
+            .all(|record| record.level != Level::Warn || is_missing_spawn_warning(record)),
         "absent and cleared carriers must not produce a warning"
     );
 }
@@ -1960,7 +1966,7 @@ fn grouped_named_mover_synthesizes_carriers_and_resolves_every_eligible_light() 
         capture
             .records()
             .iter()
-            .all(|record| record.level != Level::Warn),
+            .all(|record| record.level != Level::Warn || is_missing_spawn_warning(record)),
         "an unambiguous named grouped carrier must not warn"
     );
 }
@@ -2126,7 +2132,7 @@ fn grouped_movers_without_eligible_lights_are_silent() {
         capture
             .records()
             .iter()
-            .all(|record| record.level != Level::Warn),
+            .all(|record| record.level != Level::Warn || is_missing_spawn_warning(record)),
         "mover-only groups are ordinary authoring and must not warn"
     );
 }
@@ -2155,7 +2161,7 @@ fn grouped_baked_and_bake_only_lights_are_ineligible_and_silent() {
         capture
             .records()
             .iter()
-            .all(|record| record.level != Level::Warn),
+            .all(|record| record.level != Level::Warn || is_missing_spawn_warning(record)),
         "baked and bake-only lights must not make grouped carry ambiguous"
     );
 }
@@ -2178,7 +2184,7 @@ fn grouped_explicit_carrier_for_its_mover_is_silent() {
         capture
             .records()
             .iter()
-            .all(|record| record.level != Level::Warn),
+            .all(|record| record.level != Level::Warn || is_missing_spawn_warning(record)),
         "an explicit carrier matching the grouped mover is not contradictory"
     );
 }
@@ -2554,6 +2560,99 @@ fn func_group_normalizes_braced_and_bare_linked_group_ids() {
         braced.assemblies[0].linked_group_id, bare.assemblies[0].linked_group_id,
         "the captured GUID is normalized only; no relation is derived from it"
     );
+}
+
+/// An empty TrenchBroom group marker with `keys`.
+fn tb_group_marker(keys: &[(&str, &str)]) -> String {
+    let keys: String = keys
+        .iter()
+        .map(|(key, value)| format!("\"{key}\" \"{value}\"\n"))
+        .collect();
+    format!("{{\n\"classname\" \"func_group\"\n\"_tb_type\" \"_tb_group\"\n{keys}}}\n")
+}
+
+// A group's address survives a linked-group sync: its own id with no linked
+// group in its chain, else the outermost linked instance's id and the names
+// below it. A link nested in a link starts from the outer one; a linked group
+// inside a plain group is its own outermost instance; a missing or
+// duplicated parent id ends the chain; a loop falls back to the group's id.
+#[test]
+fn assembly_addresses_follow_the_outermost_linked_instance() {
+    let markers = [
+        vec![("_tb_name", "room"), ("_tb_id", "1")],
+        vec![
+            ("_tb_name", "booth"),
+            ("_tb_id", "2"),
+            ("_tb_group", "1"),
+            ("_tb_linked_group_id", "{outer}"),
+        ],
+        vec![("_tb_name", "shelf"), ("_tb_id", "3"), ("_tb_group", "2")],
+        vec![
+            ("_tb_name", "lamp"),
+            ("_tb_id", "4"),
+            ("_tb_group", "3"),
+            ("_tb_linked_group_id", "{inner}"),
+        ],
+        vec![("_tb_name", "bulb"), ("_tb_id", "5"), ("_tb_group", "4")],
+        vec![
+            ("_tb_name", "lamp"),
+            ("_tb_id", "6"),
+            ("_tb_linked_group_id", "{inner}"),
+        ],
+        vec![("_tb_name", "bulb"), ("_tb_id", "7"), ("_tb_group", "6")],
+        vec![("_tb_name", "orphan"), ("_tb_id", "8"), ("_tb_group", "99")],
+        vec![
+            ("_tb_name", "twin"),
+            ("_tb_id", "9"),
+            ("_tb_linked_group_id", "{twin}"),
+        ],
+        vec![
+            ("_tb_name", "twin"),
+            ("_tb_id", "9"),
+            ("_tb_linked_group_id", "{twin}"),
+        ],
+        vec![("_tb_name", "stray"), ("_tb_id", "10"), ("_tb_group", "9")],
+        vec![
+            ("_tb_name", "x"),
+            ("_tb_id", "11"),
+            ("_tb_group", "12"),
+            ("_tb_linked_group_id", "{loop}"),
+        ],
+        vec![("_tb_name", "y"), ("_tb_id", "12"), ("_tb_group", "11")],
+    ];
+    let map_text = format!(
+        "{}{}",
+        grouped_brush_test_map().replacen("\"_tb_id\" \"1\"", "\"_tb_id\" \"100\"", 1),
+        markers
+            .iter()
+            .map(|keys| tb_group_marker(keys))
+            .collect::<String>()
+    );
+    let map_data = parse_inline_map(&map_text).expect("group tree should parse");
+    let address = |id: &str| {
+        map_data
+            .assemblies
+            .iter()
+            .find(|assembly| assembly.group_id == id)
+            .map(|assembly| assembly.address.join("/"))
+            .expect("the group")
+    };
+    for (id, expected) in [
+        ("100", "100"),
+        ("1", "1"),
+        ("2", "2"),
+        ("3", "2/shelf"),
+        ("4", "2/shelf/lamp"),
+        ("5", "2/shelf/lamp/bulb"),
+        ("6", "6"),
+        ("7", "6/bulb"),
+        ("8", "8"),
+        ("10", "10"),
+        ("11", "11"),
+        ("12", "12"),
+    ] {
+        assert_eq!(address(id), expected, "group {id}");
+    }
 }
 
 #[test]

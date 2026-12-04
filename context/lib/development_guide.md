@@ -34,7 +34,7 @@ Four properties the graph cannot show, because they are rules rather than edges:
 
 ### Layering invariants
 
-Crates form a one-way dependency graph: `foundation` and `entities` at the base, CPU library crates in the middle, the terminal `renderer` crate holding all `wgpu`, the `postretro` binary on top. No crate depends upward — an edge pointing back toward the binary is the mistake this section prevents.
+Crates form a one-way dependency graph: `foundation` and `entities` at the base, CPU library crates in the middle, the terminal `renderer` crate holding all `wgpu`, the `postretro-engine` binary on top. No crate depends upward — an edge pointing back toward the binary is the mistake this section prevents.
 
 **`entities` is a compile chokepoint.** Renderer, render-cpu, UI, lighting, and scripting-core all depend on it. Changing a public type or field there recompiles the whole downstream stack. Keep `entities` to the registry mechanism plus stable component *storage* — the POD structs the registry's closed component vocabulary holds.
 
@@ -48,7 +48,7 @@ Crates form a one-way dependency graph: `foundation` and `entities` at the base,
 
 ### Build and run
 
-`xtask run` builds the `scripts-build` sidecar, then runs the engine: `cargo run -p xtask -- run [cargo flags...] -- [engine args...]`. A bare `cargo run -p postretro` assumes the sidecar is already built.
+`xtask run` builds the `scripts-build` sidecar, regenerates `sdk/types/` (`scripting.md` §7), then runs the engine: `cargo run -p xtask -- run [cargo flags...] -- [engine args...]`. A bare `cargo run -p postretro-engine` assumes the sidecar is already built and leaves `sdk/types/` as it is.
 
 **Standard configuration: default `dev` profile with `dev-tools`.** Builds, runs, and targeted tests share that one warm artifact set; any other profile or feature set compiles its own. `dev` keeps incremental builds, `debug_assert!`, and line-table debug info (file:line backtraces), with workspace crates optimized enough to play-test. It turns off rustc's implicit thin-local LTO: at opt-level ≥ 1 that pass re-optimizes much of a crate after any codegen edit, and it dominated edit rebuilds of the binary.
 
@@ -60,7 +60,12 @@ cargo run -p postretro-level-compiler -- <in>.map -o <out>.prl   # compile a lev
 
 Other profiles are deliberate exceptions. `--release` (thin LTO, no incremental: an edit rebuild takes a minute or more) is for distribution, perf validation, and preflight's release check. `--profile dev-debug` drops workspace optimization and restores full debug info for stepping through code in a debugger. `--profile profiling` keeps `dev` codegen and incremental builds but drops debug assertions and overflow checks; use it for perf iteration and profiling with `dev-tools` or `tracy`: `cargo run -p xtask -- run --profile profiling --features dev-tools -- <map>.prl`. Debug assertions skew `dev` timings: on Mac, `objc2` checks every Objective-C message, about 2.7 ms of Metal submit per frame. Shipped numbers stay on `--release`.
 
-Runtime-only environment variables never trigger a rebuild: `RUST_LOG`, `WGPU_BACKEND`, and the `POSTRETRO_*` diagnostics (§6.4). Distribution builds: `cargo run -p xtask -- dist` and `sdk-dist` (`build_pipeline.md` §Distribution packaging).
+Runtime-only environment variables never trigger a rebuild: `RUST_LOG`, `WGPU_BACKEND`, and the `POSTRETRO_*` diagnostics (§6.4). SDK bundle: `cargo run -p xtask -- sdk-dist` builds it; `cargo run -p xtask -- sdk-check` builds it and runs its `dist` on an external project outside the repository (`build_pipeline.md` §Distribution packaging, §SDK bundle).
+
+**Command-line flags.** Every shipped binary answers `-h`/`--help` with its usage and exits, so a flag can be looked up without launching anything.
+
+- **Engine.** Flags are declared once in a registry (`crates/postretro/src/startup/cli_flags.rs`), each with its value shape, feature gate and help text. `--help` is generated from the registry. An undeclared flag token exits 2 before telemetry or a window starts. A test fails on any flag literal in an argv-reading file the registry does not declare, so a new flag is declared or the build is red. A bare `--` is a separator and passes.
+- **Single-parser binaries.** `prl-build`, `scripts-build` and the texture tools keep hand-written help, and a test compares the help's flags with the flag literals in the parser, failing on any difference. `gen-script-types` and `mint-identity` take one flag each and reject anything else.
 
 ### Worktree builds
 
@@ -75,7 +80,7 @@ Default: sequential tracks on the main checkout's warm `target/`. A worktree is 
 
 ## Stack
 
-### Engine (`postretro`)
+### Engine (`postretro-engine`)
 
 | Concern | Crate |
 |---------|-------|

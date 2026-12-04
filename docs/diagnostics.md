@@ -109,16 +109,20 @@ A typical two-terminal test from the bundle root:
 
 ```bash
 # Terminal 1: host
-bin/postretro-tool run maps/<name>.prl --host
+bin/postretro run maps/<name>.prl --host
 
 # Terminal 2: client with simulated lag (bare --host listens on port 27015)
-POSTRETRO_NET_LAG=75,30,5 bin/postretro-tool run maps/<name>.prl --connect 127.0.0.1:27015
+POSTRETRO_NET_LAG=75,30,5 bin/postretro run maps/<name>.prl --connect 127.0.0.1:27015
 ```
 
 A `--connect` client needs no map: it loads whatever the host is running. It
-must run the same mod as the host, though. `postretro-tool run` already passes
+must run the same mod as the host, though. `postretro run` already passes
 the project's mod. When you start the engine yourself, add `--mod <folder>`,
 naming the folder under `content/` that holds the host's mod.
+
+For every flag the engine takes, run `bin/postretro-engine --help` from the
+bundle root (`bin\postretro-engine.exe --help` on Windows). It prints the list
+and exits without opening a window.
 
 A joining client settles at the spawn its host picked for it, facing the way
 that spawn faces. One case moves the view once: both peers launched with the

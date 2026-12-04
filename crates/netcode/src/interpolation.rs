@@ -447,6 +447,8 @@ pub(crate) struct TransformSample {
     pub(crate) intrinsic_velocity: Option<Vec3>,
     pub(crate) stance: Option<LocomotionStance>,
     pub(crate) capsule_half_height: Option<f32>,
+    /// The same payload's eye height above the transform for its stance.
+    pub(crate) eye_height: Option<f32>,
     pub(crate) aim_pitch: f32,
     /// The movement payload's ground reference, when this sample carried one.
     /// Sparse like the other movement fields: a Transform-only sample takes the
@@ -469,6 +471,7 @@ pub(crate) struct MovementOnlySample {
     pub(crate) intrinsic_velocity: Vec3,
     pub(crate) stance: LocomotionStance,
     pub(crate) capsule_half_height: f32,
+    pub(crate) eye_height: f32,
     pub(crate) aim_pitch: f32,
     pub(crate) teleport: Option<TeleportSample>,
     pub(crate) ground: GroundRef,
@@ -494,6 +497,7 @@ fn cut_pose(
     sample: &TransformSample,
     stance: LocomotionStance,
     capsule_half_height: Option<f32>,
+    eye_height: Option<f32>,
     holds_newest: bool,
     state_tick: f64,
 ) -> PresentedPose {
@@ -507,6 +511,7 @@ fn cut_pose(
         intrinsic_velocity: sample.intrinsic_velocity,
         stance,
         capsule_half_height,
+        eye_height,
         aim_pitch: sample.aim_pitch,
         rider_bracket: None,
     }
@@ -554,6 +559,9 @@ pub(crate) struct PresentedPose {
     /// with it between two samples, otherwise the sample's own (stepped like
     /// `stance`). `None` when no movement state is known.
     pub(crate) capsule_half_height: Option<f32>,
+    /// Replicated eye height above `transform` for the presented stance,
+    /// stepped like `stance`. `None` when no movement state is known.
+    pub(crate) eye_height: Option<f32>,
     /// Interpolated remote camera pitch for avatar pose presentation.
     pub(crate) aim_pitch: f32,
     /// The samples this pose was resolved from, with their ground, for the
@@ -668,6 +676,7 @@ impl EntityBuffer {
                 horizontal_velocity: Vec3::ZERO,
                 intrinsic_velocity: self.intrinsic_velocity_at_or_before(oldest.server_tick),
                 stance: self.stance_at_or_before(oldest.server_tick),
+                eye_height: self.eye_height_at_or_before(oldest.server_tick),
                 capsule_half_height: self.capsule_half_height_at_or_before(oldest.server_tick),
                 aim_pitch: oldest.aim_pitch,
                 rider_bracket: Some(self.held_bracket(oldest)),
@@ -704,6 +713,7 @@ impl EntityBuffer {
                         at,
                         self.stance_at_or_before(at.server_tick),
                         self.capsule_half_height_at_or_before(at.server_tick),
+                        self.eye_height_at_or_before(at.server_tick),
                         false,
                         state_tick,
                     ));
@@ -725,6 +735,7 @@ impl EntityBuffer {
                     horizontal_velocity: xz_velocity_between(a, b),
                     intrinsic_velocity: self.interpolated_intrinsic_velocity(a, b, alpha),
                     stance: self.stance_at_or_before(at.server_tick),
+                    eye_height: self.eye_height_at_or_before(at.server_tick),
                     capsule_half_height: self.interpolated_capsule_half_height(a, b, alpha),
                     aim_pitch: a.aim_pitch + (b.aim_pitch - a.aim_pitch) * alpha,
                     rider_bracket: Some(RiderBracket {
@@ -748,6 +759,7 @@ impl EntityBuffer {
             horizontal_velocity: Vec3::ZERO,
             intrinsic_velocity: self.intrinsic_velocity_at_or_before(newest.server_tick),
             stance: self.stance_at_or_before(newest.server_tick),
+            eye_height: self.eye_height_at_or_before(newest.server_tick),
             capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
             aim_pitch: newest.aim_pitch,
             rider_bracket: Some(self.held_bracket(newest)),
@@ -770,6 +782,7 @@ impl EntityBuffer {
                 newest,
                 self.stance_at_or_before(newest.server_tick),
                 self.capsule_half_height_at_or_before(newest.server_tick),
+                self.eye_height_at_or_before(newest.server_tick),
                 true,
                 target_tick,
             );
@@ -803,6 +816,7 @@ impl EntityBuffer {
                     horizontal_velocity: Vec3::new(velocity.x, 0.0, velocity.z),
                     intrinsic_velocity: self.intrinsic_velocity_at_or_before(newest.server_tick),
                     stance: self.stance_at_or_before(newest.server_tick),
+                    eye_height: self.eye_height_at_or_before(newest.server_tick),
                     capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
                     aim_pitch: newest.aim_pitch,
                     // A rider's world velocity on a mover is mostly carry, so a
@@ -821,6 +835,7 @@ impl EntityBuffer {
                 horizontal_velocity: Vec3::ZERO,
                 intrinsic_velocity: self.intrinsic_velocity_at_or_before(newest.server_tick),
                 stance: self.stance_at_or_before(newest.server_tick),
+                eye_height: self.eye_height_at_or_before(newest.server_tick),
                 capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
                 aim_pitch: newest.aim_pitch,
                 rider_bracket: Some(self.held_bracket(newest)),
@@ -828,16 +843,38 @@ impl EntityBuffer {
         }
     }
 
+    /// Whether a fresher sample may still come: no accepted snapshot newer than
+    /// the newest sample omitted this entity. Delta omits an unchanged entity, so
+    /// one a newer snapshot omitted is still and holding it is truthful.
+    fn fresher_sample_may_come(&self, latest_accepted_server_tick: u32) -> bool {
+        self.samples
+            .back()
+            .is_some_and(|newest| newest.server_tick >= latest_accepted_server_tick)
+    }
+
+    /// Whether presenting at `target_tick` holds a starved buffer: the target is
+    /// at or past the newest sample, which neither extrapolates nor cuts, while a
+    /// fresher sample may still come. A pose held on a one-sample buffer exactly
+    /// at its tick counts, since the next frame holds it.
+    fn starved_at(&self, target_tick: f64, latest_accepted_server_tick: u32) -> bool {
+        let Some(newest) = self.samples.back() else {
+            return false;
+        };
+        target_tick >= f64::from(newest.server_tick)
+            && self.fresher_sample_may_come(latest_accepted_server_tick)
+            && self.extrapolate_or_hold(newest, target_tick).source == PoseSource::HeldNewest
+    }
+
     /// Whether a held-newest pose means the buffer likely missed fresher samples.
     /// Stationary omitted-by-delta entities are expected to hold their last pose and
     /// must not raise the shared delay for every remote.
     fn held_newest_needs_feedback(&self, latest_accepted_server_tick: u32) -> bool {
+        if !self.fresher_sample_may_come(latest_accepted_server_tick) {
+            return false;
+        }
         let Some(newest) = self.samples.back() else {
             return false;
         };
-        if newest.server_tick < latest_accepted_server_tick {
-            return false;
-        }
         if let Some(velocity) = newest.intrinsic_velocity {
             return velocity.length_squared() > STARVATION_VELOCITY_EPSILON_SQ;
         }
@@ -878,6 +915,12 @@ impl EntityBuffer {
             (Some(from), Some(to)) => Some(from + (to - from) * alpha),
             _ => from,
         }
+    }
+
+    /// Most recent replicated eye height at or before `server_tick`, inherited
+    /// the same way as [`Self::stance_at_or_before`].
+    fn eye_height_at_or_before(&self, server_tick: u32) -> Option<f32> {
+        self.movement_field_at_or_before(server_tick, |sample| sample.eye_height)
     }
 
     /// Most recent replicated live capsule half-height at or before
@@ -1064,6 +1107,7 @@ impl RemoteInterpolationBuffer {
             intrinsic_velocity,
             stance,
             capsule_half_height,
+            eye_height,
             aim_pitch,
             teleport,
             ground,
@@ -1081,6 +1125,7 @@ impl RemoteInterpolationBuffer {
             intrinsic_velocity: Some(intrinsic_velocity),
             stance: Some(stance),
             capsule_half_height: Some(capsule_half_height),
+            eye_height: Some(eye_height),
             aim_pitch,
             ground: Some(ground),
         };
@@ -1128,6 +1173,82 @@ impl RemoteInterpolationBuffer {
             .map(|sample| sample.transform)
     }
 
+    /// The newest buffered sample's server tick and transform: a retiring
+    /// projectile's end pose once its tombstone has landed.
+    pub(crate) fn newest_sample(&self, network_id: NetworkId) -> Option<(u32, Transform)> {
+        self.buffers
+            .get(&network_id)?
+            .samples
+            .back()
+            .map(|sample| (sample.server_tick, sample.transform))
+    }
+
+    /// The oldest buffered position: the far end of a flight's direction.
+    pub(crate) fn oldest_position(&self, network_id: NetworkId) -> Option<glam::Vec3> {
+        self.buffers
+            .get(&network_id)?
+            .samples
+            .front()
+            .map(|sample| sample.transform.position)
+    }
+
+    /// The first two buffered samples at or after `tick`, older first, as
+    /// `(server_tick, position)`: the segment a projectile emerging on its
+    /// first sample at `tick` is drawn on, so its flight direction and speed.
+    /// Never the newest pair, which a host snap-back onto a late contact can
+    /// reverse. `None` with fewer than two such samples.
+    pub(crate) fn first_two_positions_from(
+        &self,
+        network_id: NetworkId,
+        tick: u32,
+    ) -> Option<((u32, Vec3), (u32, Vec3))> {
+        let mut from = self
+            .buffers
+            .get(&network_id)?
+            .samples
+            .iter()
+            .filter(|sample| sample.server_tick >= tick);
+        let first = from.next()?;
+        let second = from.next()?;
+        Some((
+            (first.server_tick, first.transform.position),
+            (second.server_tick, second.transform.position),
+        ))
+    }
+
+    /// The teleport generation of the newest sample at or before `tick`, or of
+    /// the oldest sample when every sample is newer. `None` when nothing is
+    /// buffered or the sample carries no generation.
+    pub(crate) fn teleport_generation_at_or_before(
+        &self,
+        network_id: NetworkId,
+        tick: u32,
+    ) -> Option<u8> {
+        let samples = &self.buffers.get(&network_id)?.samples;
+        samples
+            .iter()
+            .rev()
+            .find(|sample| sample.server_tick <= tick)
+            .or_else(|| samples.front())?
+            .teleport
+            .map(|teleport| teleport.generation)
+    }
+
+    /// The tick of the first received sample at or after `tick`, if one has
+    /// arrived: the first state that carries an event stamped `tick`.
+    pub(crate) fn first_sample_tick_at_or_after(
+        &self,
+        network_id: NetworkId,
+        tick: u32,
+    ) -> Option<u32> {
+        self.buffers
+            .get(&network_id)?
+            .samples
+            .iter()
+            .map(|sample| sample.server_tick)
+            .find(|&sample_tick| sample_tick >= tick)
+    }
+
     /// The newest buffered stance, for a pre-time-sync held presentation.
     pub(crate) fn newest_stance(&self, network_id: NetworkId) -> LocomotionStance {
         self.buffers
@@ -1156,6 +1277,21 @@ impl RemoteInterpolationBuffer {
             .back()
             .map(|sample| sample.aim_pitch)
             .filter(|pitch| pitch.is_finite())
+    }
+
+    /// True when presenting `network_id` at `target_tick` would hold its starved
+    /// buffer: no interpolating pair, no extrapolation and no teleport cut, while
+    /// no newer accepted snapshot omitted it. A gated entity does not emerge into
+    /// one.
+    pub(crate) fn starved_at(
+        &self,
+        network_id: NetworkId,
+        target_tick: f64,
+        latest_accepted_server_tick: u32,
+    ) -> bool {
+        self.buffers
+            .get(&network_id)
+            .is_some_and(|buffer| buffer.starved_at(target_tick, latest_accepted_server_tick))
     }
 
     /// True when this entity's held-newest pose should feed adaptive delay.
@@ -1284,6 +1420,7 @@ mod tests {
             intrinsic_velocity: None,
             stance: None,
             capsule_half_height: None,
+            eye_height: None,
             aim_pitch: 0.0,
         }
     }
@@ -2469,6 +2606,7 @@ mod tests {
             intrinsic_velocity: Some(Vec3::new(3.0, 10.0, 4.0)),
             stance: None,
             capsule_half_height: None,
+            eye_height: None,
             aim_pitch: 0.0,
         };
         let segment_secs = 3.0 * DEFAULT_MICROS_PER_TICK as f32 / 1_000_000.0;
@@ -2486,6 +2624,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::new(3.0, 10.0, 4.0)),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2537,6 +2676,7 @@ mod tests {
             intrinsic_velocity: Some(Vec3::new(2.0, 0.0, 0.0)),
             stance: None,
             capsule_half_height: None,
+            eye_height: None,
             aim_pitch: 0.0,
         };
         let segment_secs = 3.0 * DEFAULT_MICROS_PER_TICK as f32 / 1_000_000.0;
@@ -2579,6 +2719,29 @@ mod tests {
         assert!((pose.transform.position.x - 7.0).abs() < POS_EPS);
     }
 
+    // AC 18 (owner ruling): a pose that would hold a buffer that may still get a
+    // fresher sample is a starvation hold; one a newer snapshot omitted, one
+    // that interpolates and one that extrapolates are not.
+    #[test]
+    fn starved_at_names_a_hold_that_fresher_data_may_still_end() {
+        let mut buf = RemoteInterpolationBuffer::new();
+        let id = NetworkId(1);
+        buf.record(id, sample(30, 3.0));
+        assert!(!buf.starved_at(id, 29.0, 30), "before its one sample");
+        assert!(buf.starved_at(id, 30.0, 30), "at its one sample");
+        assert!(buf.starved_at(id, 34.0, 30), "past its one sample");
+        assert!(!buf.starved_at(id, 34.0, 32), "a newer snapshot omitted it");
+        buf.record(id, sample(32, 3.2));
+        assert!(!buf.starved_at(id, 31.0, 32), "interpolates");
+        assert!(!buf.starved_at(id, 33.0, 32), "extrapolates");
+        let cutoff_ticks = MAX_EXTRAPOLATION_MICROS / DEFAULT_MICROS_PER_TICK as f64;
+        assert!(
+            buf.starved_at(id, 32.0 + cutoff_ticks + 0.1, 32),
+            "held past the extrapolation window"
+        );
+        assert!(!buf.starved_at(NetworkId(2), 40.0, 0), "no buffer");
+    }
+
     #[test]
     fn transform_only_entity_extrapolates_from_transform_history() {
         let mut buf = RemoteInterpolationBuffer::new();
@@ -2614,6 +2777,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::ZERO),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2631,6 +2795,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::ZERO),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2668,6 +2833,7 @@ mod tests {
                 intrinsic_velocity: Some(intrinsic_velocity),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2685,6 +2851,7 @@ mod tests {
                 intrinsic_velocity: Some(intrinsic_velocity),
                 stance: None,
                 capsule_half_height: None,
+                eye_height: None,
                 aim_pitch: 0.0,
             },
         );
@@ -2721,6 +2888,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::ZERO),
                 stance: Some(stance(LocomotionFooting::Grounded)),
                 capsule_half_height: None,
+                eye_height: None,
                 ..sample(100, 0.0)
             },
         );
@@ -2731,6 +2899,7 @@ mod tests {
                 intrinsic_velocity: Some(Vec3::Y * 6.0),
                 stance: Some(stance(takeoff)),
                 capsule_half_height: None,
+                eye_height: None,
                 ..sample(110, 0.0)
             },
         );

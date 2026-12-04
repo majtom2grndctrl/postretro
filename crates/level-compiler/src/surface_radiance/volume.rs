@@ -21,7 +21,16 @@ pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// Epoch of the entry's payload and of everything the gather computes that
 /// its key does not fold; bump when either changes.
 /// 3: the entry carries the probe depth tiles and their dropped count.
-pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 3;
+/// 4: closest-hit ties break by stable triangle id and patch seeds key on
+/// the face's stable id; the key folds face ids in place of cell ids.
+/// 5: the probe grid anchors to the world lattice and depth-tile ties break
+/// by lattice coordinate. Id 34's key reaches the bake-time record and the
+/// mover pose and absent-bounce memos, so they re-key too.
+/// 6: the entry lists the key input of every layer it sums, so a hit marks
+/// them used without keying them again.
+/// 7: the entry lists the key input of the SH ray-record manifest its
+/// gather left, so a hit marks the records used.
+pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 7;
 
 /// The key of the gathered volume: every input the sum, the later bounces
 /// and the probe gather read.
@@ -32,9 +41,9 @@ pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 3;
 /// - What every layer key shares: the geometry a layer reads (so patches,
 ///   occluders and gather hits), the bounce materials, and the patch and
 ///   shading constants.
-/// - Every face's cell id, which orders the BVH and so which of two
+/// - Every face's whole stable id, which decides which of two
 ///   equal-distance hits a later-bounce or gather ray keeps
-///   ([`LayerKeys::cell_id_fingerprint`]).
+///   ([`LayerKeys::face_id_fingerprint`]); BVH order decides none.
 /// - The probe grid: spacing, origin, cell size, dimensions, miss distance
 ///   and every probe's validity, which the tree decides and no geometry
 ///   digest covers.
@@ -62,7 +71,7 @@ pub(crate) fn volume_key(
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"sh base volume\0");
     hasher.update(&layer_keys.shared_fingerprint());
-    hasher.update(&layer_keys.cell_id_fingerprint());
+    hasher.update(&layer_keys.face_id_fingerprint());
     hasher.update(&SH_PATCH_LAYER_STAGE_VERSION.to_le_bytes());
     hasher.update(&(plan.layers.len() as u64).to_le_bytes());
     for planned in &plan.layers {
@@ -72,7 +81,7 @@ pub(crate) fn volume_key(
     }
 
     hasher.update(&probe_spacing.to_le_bytes());
-    for v in layout.world_min.to_array() {
+    for v in layout.origin.to_array() {
         hasher.update(&v.to_le_bytes());
     }
     for v in layout.cell_size {
@@ -104,32 +113,37 @@ pub(crate) fn volume_key(
 pub(crate) struct VolumeCache<'a> {
     pub(crate) cache: &'a StageCache,
     pub(crate) key: CacheKey,
+    /// The mover memos' whole-world key ([`super::mover_world_key`]): what
+    /// this volume reads, by stable content, so a renumbering that misses
+    /// [`Self::key`] keeps it.
+    pub(crate) world: [u8; 32],
 }
 
 impl VolumeCache<'_> {
-    /// The cached volume over `layout`, without its animation tables, and
-    /// its depth tiles, or `None` on a miss. An entry that does not decode,
-    /// decodes to another grid, or names a tile no valid probe of `layout`
-    /// holds, is a miss. Runs outside any permit.
-    pub(crate) fn load(
-        &self,
-        layout: &ProbeGridLayout,
-    ) -> Option<(OctahedralShVolumeSection, ProbeDepthTiles)> {
+    /// The cached volume over `layout`, without its animation tables, its
+    /// depth tiles, the key input of each of the `layers` layers it sums, in
+    /// plan order, and the key input of the ray-record manifest its gather
+    /// left, when it left one; or `None` on a miss. An entry that does not
+    /// decode, decodes to another grid, names a tile no valid probe of
+    /// `layout` holds, or lists another layer count, is a miss. Runs
+    /// outside any permit.
+    pub(crate) fn load(&self, layout: &ProbeGridLayout, layers: usize) -> Option<VolumeEntry> {
         note_cache_io();
         let loaded = self.cache.get(&self.key).and_then(|bytes| {
             #[cfg(test)]
             let _payload = crate::live_bytes::hold_vec("id-34 cache payload", &bytes);
-            let loaded = decode_entry(&bytes, layout);
+            let loaded = decode_entry(&bytes, layout, layers);
             // The decoded copies beside the raw payload; the stage holds
             // them once it returns.
             #[cfg(test)]
-            let _decoded = loaded.as_ref().map(|(section, tiles)| {
+            let _decoded = loaded.as_ref().map(|(section, tiles, inputs, _)| {
                 [
                     crate::live_bytes::hold(
                         "id-34 section",
                         crate::sh_bake::section_heap_bytes(section),
                     ),
                     crate::live_bytes::hold("probe depth tiles", tiles.heap_bytes()),
+                    crate::live_bytes::hold_vec("per-light metadata", inputs),
                 ]
             });
             if loaded.is_none() {
@@ -146,8 +160,16 @@ impl VolumeCache<'_> {
 
     /// Write the gathered volume with its animation tables left out, so a
     /// later build rebuilds them from its own light set, then its depth
-    /// tiles. Runs outside any permit.
-    pub(crate) fn store(&self, section: &mut OctahedralShVolumeSection, tiles: &ProbeDepthTiles) {
+    /// tiles, then the key input of each layer it summed (`layers`, in
+    /// plan order) and of the ray-record manifest its gather left
+    /// (`manifest`). Runs outside any permit.
+    pub(crate) fn store(
+        &self,
+        section: &mut OctahedralShVolumeSection,
+        tiles: &ProbeDepthTiles,
+        layers: &[[u8; 32]],
+        manifest: Option<[u8; 32]>,
+    ) {
         note_cache_io();
         let descriptors = std::mem::take(&mut section.animation_descriptors);
         let slots = std::mem::take(&mut section.slot_for_map_light);
@@ -159,9 +181,23 @@ impl VolumeCache<'_> {
                     crate::live_bytes::hold_vec("id-34 encoded copy", &volume),
                     crate::live_bytes::hold_vec("probe depth tiles", &tile_bytes),
                 ];
-                let len = 8 + volume.len() + 8 + tile_bytes.len();
+                let len = 8
+                    + volume.len()
+                    + 8
+                    + 8
+                    + tile_bytes.len()
+                    + 1
+                    + manifest.map_or(0, |_| 32)
+                    + 32 * layers.len();
                 self.cache.put_streamed(&self.key, len as u64, |writer| {
-                    write_entry(writer, &volume, tiles.dropped, &tile_bytes)
+                    write_entry(
+                        writer,
+                        &volume,
+                        tiles.dropped,
+                        &tile_bytes,
+                        manifest,
+                        layers,
+                    )
                 });
             }
             Err(error) => log::warn!("[cache] sh_base_volume not cached: {error}"),
@@ -171,24 +207,43 @@ impl VolumeCache<'_> {
     }
 }
 
+/// A decoded volume entry: id 34 without animation tables, its depth tiles,
+/// each summed layer's key input, and the ray-record manifest's key input.
+type VolumeEntry = (
+    OctahedralShVolumeSection,
+    ProbeDepthTiles,
+    Vec<[u8; 32]>,
+    Option<[u8; 32]>,
+);
+
 /// The entry: `u64` id-34 length, the id-34 bytes, `u64` dropped count,
-/// then the id-59 bytes to the end.
+/// `u64` id-59 length, the id-59 bytes, a byte saying whether a ray-record
+/// manifest follows and its 32-byte key input when one does, then each
+/// summed layer's 32-byte key input to the end.
 fn write_entry(
     writer: &mut dyn Write,
     volume: &[u8],
     dropped: u64,
     tiles: &[u8],
+    manifest: Option<[u8; 32]>,
+    layers: &[[u8; 32]],
 ) -> std::io::Result<()> {
     writer.write_all(&(volume.len() as u64).to_le_bytes())?;
     writer.write_all(volume)?;
     writer.write_all(&dropped.to_le_bytes())?;
-    writer.write_all(tiles)
+    writer.write_all(&(tiles.len() as u64).to_le_bytes())?;
+    writer.write_all(tiles)?;
+    writer.write_all(&[u8::from(manifest.is_some())])?;
+    if let Some(manifest) = manifest {
+        writer.write_all(&manifest)?;
+    }
+    for input in layers {
+        writer.write_all(input)?;
+    }
+    Ok(())
 }
 
-fn decode_entry(
-    bytes: &[u8],
-    layout: &ProbeGridLayout,
-) -> Option<(OctahedralShVolumeSection, ProbeDepthTiles)> {
+fn decode_entry(bytes: &[u8], layout: &ProbeGridLayout, layers: usize) -> Option<VolumeEntry> {
     let read_u64 = |at: usize| {
         bytes
             .get(at..at + 8)
@@ -200,23 +255,41 @@ fn decode_entry(
         .ok()
         .filter(|section| fits(section, layout))?;
     let dropped = read_u64(volume_end)?;
-    let tiles = ProbeDepthTilesSection::from_bytes(bytes.get(volume_end + 8..)?).ok()?;
+    let tiles_len = usize::try_from(read_u64(volume_end + 8)?).ok()?;
+    let tiles_start = volume_end.checked_add(16)?;
+    let tiles_end = tiles_start.checked_add(tiles_len)?;
+    let tiles = ProbeDepthTilesSection::from_bytes(bytes.get(tiles_start..tiles_end)?).ok()?;
     tiles
         .validate_against_lattice(layout.dims, |probe| layout.validity[probe as usize] != 0)
         .ok()?;
+    let (&has_manifest, rest) = bytes.get(tiles_end..)?.split_first()?;
+    let (manifest, rest) = match has_manifest {
+        0 => (None, rest),
+        1 => {
+            let (manifest, rest) = rest.split_first_chunk::<32>()?;
+            (Some(*manifest), rest)
+        }
+        _ => return None,
+    };
+    if rest.len() != layers.checked_mul(32)? {
+        return None;
+    }
+    let inputs = rest.as_chunks::<32>().0.to_vec();
     Some((
         section,
         ProbeDepthTiles {
             section: tiles,
             dropped,
         },
+        inputs,
+        manifest,
     ))
 }
 
 /// Whether a decoded entry is the pre-encode volume of `layout`'s grid, with
 /// no animation table: the shape the key promises.
 fn fits(section: &OctahedralShVolumeSection, layout: &ProbeGridLayout) -> bool {
-    let origin = layout.world_min.to_array().map(|v| v as f32);
+    let origin = layout.origin.to_array().map(|v| v as f32);
     section.grid_dimensions == layout.dims
         && section.grid_origin == origin
         && section.cell_size == layout.cell_size

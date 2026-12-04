@@ -1,5 +1,6 @@
 // Streaming-hint rows: split regions resolve against the runtime portals between
-// occluder-tier cells, and hint volumes never shape those cells.
+// occluder-tier cells. A hint volume never adds a split; a split hint only keeps
+// a split the collapse would otherwise undo (`collapse_tests`, H1).
 // See: context/plans/done/occluder-first-partition/index.md §Acceptance
 
 use std::collections::BTreeSet;

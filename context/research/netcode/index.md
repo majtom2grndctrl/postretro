@@ -301,7 +301,7 @@ documented technique; the classics remain canonical, paired with a current sourc
 ## Rough sketch
 
 **Crate topology.** A new library crate `crates/net/` (`postretro-net`) owns transport +
-replication + wire types, depended on by the `postretro` binary. It depends on `renet`
+replication + wire types, depended on by the `postretro-engine` binary. It depends on `renet`
 2.0 + `renet_netcode`, `bitcode`, and `steamworks-rs` (feature-flagged). It defines the
 snapshot/delta/command envelopes. The wire-bound component types carry native
 `bitcode::Encode/Decode` (serde derives stay for JSON/SDK/persistence — see Wire format).

@@ -11,7 +11,7 @@ usage: python3 measurements/cell-rate-spike/metal/run.py [options]
                     env CELL_WARMUP / CELL_SAMPLES). The trace records the whole
                     process, so total frames traced = warmup + samples.
 env (optional):
-  CELL_BIN          engine binary (default target/release/postretro)
+  CELL_BIN          engine binary (default target/release/postretro-engine)
   TRACE_DIR         where .trace bundles and exports live while a run is reduced
                     (default $TMPDIR/cell-rate-spike-traces)
   IDLE_GAP          seconds of idle before every launch (default 15)
@@ -36,7 +36,7 @@ engine for 4 s. This batch records a headless `--capture` run with
 `xctrace record --launch` (rendering_pipeline.md section 12), so there is no
 window and no foreground helper.
 
-Every run is one engine process: `target/release/postretro --capture <scene>`
+Every run is one engine process: `target/release/postretro-engine --capture <scene>`
 at the config's resolution, POSTRETRO_SH_STREAMING=sync-proof, RUST_LOG=info. The scene file
 is written to runs/<label>.scene.json. Results: results.json and results.md.
 """
@@ -45,7 +45,8 @@ import tempfile, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gpu_time import reduce_export, FLUID_LABEL, CELL_LABEL, FORWARD_LABEL  # noqa: E402
+from gpu_time import (reduce_export, FLUID_LABEL, CELL_LABEL, FORWARD_LABEL,  # noqa: E402
+                      SUMS_LABEL, SSR_LABEL)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -120,6 +121,9 @@ if IMPL == "1660":
 FREE_MASK = 0x17F & ~0x40
 RATIOS = {"": False, "r1": True}
 ENGINE_ENV = {"POSTRETRO_SH_STREAMING": "sync-proof", "RUST_LOG": "info"}
+# False for a map without fluid (glossy-world-reflections driver): the fluid
+# pass may be absent and the complete-frame basis checks its own labels.
+REQUIRE_FLUID = True
 # Another engine, cargo or compiler process skews GPU pass times and the batch
 # must not start or continue beside one.
 BUSY_PROCESSES = ("postretro", "cargo", "rustc", "prl-build")
@@ -297,7 +301,7 @@ def run_one(label, arm, round_i, args, trace_dir, flags):
     if flags["env"]:
         for k, v in ENGINE_ENV.items():
             cmd += ["--env", f"{k}={v}"]
-    cmd += ["--launch", "--", str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro"))),
+    cmd += ["--launch", "--", str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro-engine"))),
             "--capture", str(scene_path)]
 
     record = {"label": label, "arm": arm["name"], "round": round_i, "config": arm["config"],
@@ -329,6 +333,9 @@ def run_one(label, arm, round_i, args, trace_dir, flags):
             x = subprocess.Popen(cmd, cwd=ROOT, env=engine_env(), stdout=sf, stderr=subprocess.STDOUT)
             report_seen = interrupted = None
             timeout = float(os.environ.get("RECORD_TIMEOUT", "1200"))
+            # Seconds xctrace may keep saving after the engine's report appears
+            # (XCTRACE_GRACE, default 180) before it is interrupted.
+            grace = float(os.environ.get("XCTRACE_GRACE", "180"))
             # Watchdog: xctrace record can hang after the target exits and stall
             # a batch (rendering_pipeline.md section 12).
             while x.poll() is None:
@@ -336,8 +343,8 @@ def run_one(label, arm, round_i, args, trace_dir, flags):
                 if report_seen is None and report.exists():
                     report_seen = now
                     sampling.clear()  # the timed span is over; setup and finalize are not clock-relevant
-                if report_seen and interrupted is None and now - report_seen > 180:
-                    record["problems"].append("xctrace still running 180 s after the engine finished; interrupted")
+                if report_seen and interrupted is None and now - report_seen > grace:
+                    record["problems"].append(f"xctrace still running {grace:.0f} s after the engine finished; interrupted")
                     x.send_signal(signal.SIGINT)
                     interrupted = now
                 if interrupted and now - interrupted > 180:
@@ -433,12 +440,16 @@ def run_one(label, arm, round_i, args, trace_dir, flags):
             # every required row, so no label is shifted.
             record["basis"] = "complete"
             record["steady_frames"] = complete["steady_frames"]
-            record["fluid_ms"] = complete["passes"][FLUID_LABEL]["per_frame_ms"]
-            record["fluid_ms_p10_p90"] = [complete["passes"][FLUID_LABEL]["p10_ms"],
-                                          complete["passes"][FLUID_LABEL]["p90_ms"]]
+            fp = complete["passes"].get(FLUID_LABEL)
+            record["fluid_ms"] = fp["per_frame_ms"] if fp else None
+            record["fluid_ms_p10_p90"] = [fp["p10_ms"], fp["p90_ms"]] if fp else None
             record["forward_ms"] = complete["passes"][FORWARD_LABEL]["per_frame_ms"]
             cell = complete["passes"].get(CELL_LABEL)
             record["cell_ms"] = cell["per_frame_ms"] if cell else 0.0
+            sums = complete["passes"].get(SUMS_LABEL)
+            record["sums_ms"] = sums["per_frame_ms"] if sums else 0.0
+            ssr = complete["passes"].get(SSR_LABEL)
+            record["ssr_ms"] = ssr["per_frame_ms"] if ssr else 0.0
             record["cost_ms"] = complete["cost"]["per_frame_ms"]
             record["cost_ms_p10_p90"] = [complete["cost"]["p10_ms"], complete["cost"]["p90_ms"]]
             if steady.get("available"):
@@ -461,14 +472,14 @@ def run_one(label, arm, round_i, args, trace_dir, flags):
             record["fluid_ms"] = fluid_all["per_frame_ms"]
             record["forward_ms"] = record["forward_ms_whole_run"]
             record["problems"].append("no steady-state slice: " + str(steady.get("reason", "no expected frames")))
-        if not fluid_all["encoders"]:
+        if REQUIRE_FLUID and not fluid_all["encoders"]:
             record["problems"].append("fluid pass absent from the trace (no Fluid Surface Pass encoders)")
         cell_all = gpu["reported"][CELL_LABEL]["encoders"]
         if arm["mode"] in CELL_MODES and not cell_all:
             record["problems"].append("cell arm recorded no Fluid Reflection Cell Pass encoders")
         if arm["mode"] not in CELL_MODES and cell_all:
             record["problems"].append("per-fragment or free arm recorded Fluid Reflection Cell Pass encoders")
-        if record.get("basis") != "complete":
+        if REQUIRE_FLUID and record.get("basis") != "complete":
             record["problems"].append("cost needs the complete-frame basis (fluid + cell per frame)")
         elif record.get("basis") != "complete" and steady.get("available")                 and steady["passes"][FLUID_LABEL]["encoders"] < 0.95 * steady["frames"]:
             record["problems"].append(
@@ -590,7 +601,7 @@ def smoke(args):
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         write_scene(d / "scene.json", arm, d / "smoke.png", d / "smoke.report.json", 2, 2)
-        r = subprocess.run([str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro"))),
+        r = subprocess.run([str(Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro-engine"))),
                             "--capture", str(d / "scene.json")],
                            cwd=ROOT, env=engine_env(), capture_output=True, text=True, timeout=600)
         ok = r.returncode == 0 and (d / "smoke.report.json").exists()
@@ -632,7 +643,7 @@ def main():
     trace_dir = Path(os.environ.get("TRACE_DIR", Path(tempfile.gettempdir()) / "cell-rate-spike-traces"))
     trace_dir.mkdir(parents=True, exist_ok=True)
 
-    binary = Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro"))
+    binary = Path(os.environ.get("CELL_BIN", ROOT / "target/release/postretro-engine"))
     if args.dry_run:
         for rnd in range(1, args.rounds + 1):
             order = chosen if rnd % 2 else list(reversed(chosen))
@@ -645,11 +656,11 @@ def main():
 
     problems = []
     if not binary.is_file():
-        problems.append(f"engine binary not found: {binary} (cargo build --release -p postretro --features capture,dev-tools)")
+        problems.append(f"engine binary not found: {binary} (cargo build --release -p postretro-engine --features capture,dev-tools)")
     if binary.name != "postretro":
         # gpu_time.py keeps only trace rows whose process is "postretro (pid)";
         # a renamed copy records traces that reduce to nothing.
-        problems.append(f"engine binary must be named postretro, got {binary.name} (copy it into its own directory)")
+        problems.append(f"engine binary must be named postretro, got {binary.name} (copy target/release/postretro-engine to <scratch>/bin/postretro and set CELL_BIN, see README.md)")
     for m in sorted({POSES[a["pose"]]["map"] for a in chosen}):
         if not (ROOT / m).is_file():
             problems.append(f"missing map: {m} (compile it with prl-build, see README.md)")

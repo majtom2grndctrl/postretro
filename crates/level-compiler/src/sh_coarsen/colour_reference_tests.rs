@@ -50,6 +50,7 @@ fn changed_indirect_reference_keeps_direct_samples_quality_protection_and_seams(
             grid_ref(dims, &validity),
             protect,
             &params,
+            &crate::governor::Governor::new(1, false),
         )
     };
     assert_eq!(classify(&old_indirect, &[]), [L2, L2, L2]);
@@ -77,6 +78,7 @@ fn changed_indirect_reference_keeps_direct_samples_quality_protection_and_seams(
             &mut sections,
             &ScriptMutableDescriptorSlots::empty(0),
             &params,
+            &crate::governor::Governor::new(1, false),
         )
         .unwrap();
         assert_eq!(
@@ -120,6 +122,7 @@ fn changed_indirect_reference_keeps_direct_samples_quality_protection_and_seams(
         &mut stale,
         &ScriptMutableDescriptorSlots::empty(0),
         &params,
+        &crate::governor::Governor::new(1, false),
     )
     .unwrap();
     assert!(report.failures_before_repair > 0 && report.selected_l0_restores > 0);

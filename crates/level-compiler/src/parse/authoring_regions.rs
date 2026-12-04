@@ -6,8 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::Result;
 use glam::DVec3;
 use shambler::GeoMap;
-use shambler::brush::{BrushId, brush_hulls};
-use shambler::face::{face_planes, face_vertices};
+use shambler::brush::BrushId;
 
 use crate::map_data::{MapLightmapScaleRegion, MapStreamingHintRegion, MapStreamingPriorityRegion};
 
@@ -44,7 +43,6 @@ pub(super) fn resolve_brush_region_bounds_with_empty_policy(
     classname: &str,
     warn_when_empty: bool,
 ) -> Result<Option<BrushRegionBounds>> {
-    let geo_planes = face_planes(&geo_map.face_planes);
     let entity_brush_faces: BTreeMap<BrushId, Vec<shambler::face::FaceId>> = brush_ids
         .iter()
         .filter_map(|brush_id| {
@@ -54,8 +52,13 @@ pub(super) fn resolve_brush_region_bounds_with_empty_policy(
                 .map(|faces| (*brush_id, faces.clone()))
         })
         .collect();
-    let hulls = brush_hulls(&entity_brush_faces, &geo_planes);
-    let (face_verts, _) = face_vertices(&entity_brush_faces, &geo_planes, &hulls);
+    // Order-free planes and corners: a side's first corner, which sets its
+    // plane distance below, is its least.
+    let super::side_polygons::SidePolygons {
+        planes: geo_planes,
+        corners: face_verts,
+        ..
+    } = super::side_polygons::side_polygons(geo_map, &entity_brush_faces, scale);
 
     let mut min = DVec3::splat(f64::INFINITY);
     let mut max = DVec3::splat(f64::NEG_INFINITY);

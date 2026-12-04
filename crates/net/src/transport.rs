@@ -3083,6 +3083,9 @@ mod tests {
                 entity: wire::NetworkId(7),
                 origin: [1.0, 2.0, 3.0],
             },
+            tick: 20,
+            projectile: None,
+            damaged_pawns: Vec::new(),
         }
     }
 
@@ -3411,14 +3414,15 @@ mod tests {
     // A PRLC peer predates the spawn-pose hint, a PRLD peer the session-ended
     // cause, a PRLE peer the session-password challenge, a PRLF or
     // wire-40 peer the carried loadout, a wire-41 peer the status-presence
-    // component payload, and a wire-42 peer the emissive presentation record.
+    // component payload, a wire-42 peer the emissive presentation record, and
+    // a wire-43 peer the observer weapon cue's host tick.
     // The admission gate refuses each declaration with a typed cause, logging
-    // the protocol mismatch, and admits a PRLG / 43 one.
+    // the protocol mismatch, and admits a PRLG / 44 one.
     #[test]
-    fn admission_refuses_prlb_to_prlf_or_wire_32_to_42_and_admits_prlg_43() {
+    fn admission_refuses_prlb_to_prlf_or_wire_32_to_43_and_admits_prlg_44() {
         let current = wire::ProtocolVersion {
             app_protocol_id: 0x_5052_4C47,
-            wire_version: 43,
+            wire_version: 44,
         };
         assert_eq!(protocol_version(), current);
         let cases = [
@@ -3530,6 +3534,13 @@ mod tests {
             (
                 wire::ProtocolVersion {
                     wire_version: 42,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    wire_version: 43,
                     ..current
                 },
                 false,

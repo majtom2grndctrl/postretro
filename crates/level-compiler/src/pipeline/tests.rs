@@ -346,6 +346,7 @@ fn watertight_open_edge_provenance_names_groups_and_leaves_ungrouped_edges_unnam
     let assemblies = vec![map_data::MapAssembly {
         provenance: "service tunnel".to_string(),
         group_id: "17".to_string(),
+        address: vec!["17".to_string()],
         linked_group_id: None,
     }];
 
@@ -370,11 +371,13 @@ fn watertight_open_edge_provenance_disambiguates_same_named_groups() {
         map_data::MapAssembly {
             provenance: "pink ambient lights".to_string(),
             group_id: "3".to_string(),
+            address: vec!["3".to_string()],
             linked_group_id: None,
         },
         map_data::MapAssembly {
             provenance: "pink ambient lights".to_string(),
             group_id: "4".to_string(),
+            address: vec!["4".to_string()],
             linked_group_id: Some("other-template".to_string()),
         },
     ];
@@ -382,6 +385,33 @@ fn watertight_open_edge_provenance_disambiguates_same_named_groups() {
     assert_eq!(
         watertight_open_edge_provenance(&edge, &[Some(1)], &assemblies),
         Some("pink ambient lights (4)".to_string())
+    );
+}
+
+// Same-named groups in two linked instances print their sync-stable
+// addresses; same-named siblings inside one instance share an address, so
+// they fall back to their ids to stay distinguishable.
+#[test]
+fn watertight_open_edge_provenance_names_linked_groups_by_address_unless_it_collides() {
+    let edge = partition::OpenEdge {
+        midpoint: DVec3::ZERO,
+        brush_index: 0,
+    };
+    let nested = |group_id: &str, outer: &str| map_data::MapAssembly {
+        provenance: "fixture".to_string(),
+        group_id: group_id.to_string(),
+        linked_group_id: None,
+        address: vec![outer.to_string(), "fixture".to_string()],
+    };
+    let across_instances = vec![nested("11", "10"), nested("21", "20")];
+    assert_eq!(
+        watertight_open_edge_provenance(&edge, &[Some(1)], &across_instances),
+        Some("fixture (20/fixture)".to_string())
+    );
+    let siblings = vec![nested("21", "20"), nested("23", "20")];
+    assert_eq!(
+        watertight_open_edge_provenance(&edge, &[Some(1)], &siblings),
+        Some("fixture (23)".to_string())
     );
 }
 
@@ -428,12 +458,26 @@ fn direct_delta_stats_fixture() -> direct_sh_bake::DirectDeltaBakeStats {
 }
 
 #[test]
-fn planned_stage_contract_pins_order_labels_and_sdf_prediction() {
-    let without_sdf = planned_stages_for_sdf(false);
-    let with_sdf = planned_stages_for_sdf(true);
+fn planned_stage_contract_pins_order_labels_and_sdf_and_mover_prediction() {
+    let without_sdf = planned_stages_for(false, true);
+    let with_sdf = planned_stages_for(true, true);
+    let without_movers = planned_stages_for(false, false);
 
-    assert_eq!(without_sdf.len(), 29);
-    assert_eq!(with_sdf.len(), 29);
+    assert_eq!(without_sdf.len(), 32);
+    assert_eq!(with_sdf.len(), 32);
+    assert_eq!(
+        without_movers
+            .iter()
+            .filter(|stage| !stage.predicted_present)
+            .map(|stage| stage.id)
+            .collect::<Vec<_>>(),
+        [
+            StageId::MoverPoseLight,
+            StageId::MoverProbeShadows,
+            StageId::MoverAnimatedShadows,
+            StageId::SdfAtlasBake,
+        ]
+    );
     assert_eq!(
         without_sdf
             .iter()
@@ -456,17 +500,20 @@ fn planned_stage_contract_pins_order_labels_and_sdf_prediction() {
             (StageId::AnimatedDirectShBake, "Animated Direct SH Bake"),
             (StageId::EntityShadowLights, "EntityShadowLights"),
             (StageId::DirectShDeltaBake, "Direct SH Delta Bake"),
+            (StageId::MoverPoseLight, "Mover Pose Light"),
             (
                 StageId::BillboardDirectScatterBake,
                 "Billboard Direct Scatter Bake",
             ),
             (StageId::ChunkLightList, "ChunkLightList"),
+            (StageId::MoverProbeShadows, "Mover Probe Shadows"),
             (StageId::AtlasPreparation, "Atlas Preparation"),
             (StageId::CellResidencySet, "Cell Residency Set"),
             (StageId::LightmapBake, "Lightmap Bake"),
             (StageId::ShadowmaskAtlas, "ShadowmaskAtlas"),
             (StageId::AnimatedLightChunks, "AnimLightChunks"),
             (StageId::AnimatedWeightMaps, "AnimWeightMaps"),
+            (StageId::MoverAnimatedShadows, "Mover Anim Shadows"),
             (StageId::SdfAtlasBake, "SDF Atlas Bake"),
             (StageId::TextureMips, "TextureMips"),
             (StageId::ReflectionProbes, "Reflection Probes"),

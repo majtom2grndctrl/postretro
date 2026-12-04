@@ -33,18 +33,77 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// never change the bytes. Recaptured on `area-lights` for AlphaLights (id 18)
 /// v5. Its version word was the only byte that moved: the closet's low build,
 /// with that word patched back to 4, reproduced the original digest.
+/// Recaptured on `glossy-world-reflections` for ReflectionProbes (id 54) v3
+/// (six lobes, colour mip count, split fluid and world bindings): a section
+/// A/B of the closet at low and high against the pre-branch compiler
+/// (8dda8a34a) differed in id 54 alone.
+/// Recaptured on `local-edit-warm-builds` for stable geometry identity: face
+/// corners start at their least corner, closest-hit ties and patch seeds
+/// follow stable ids, so the geometry and every section baked from it move.
+/// Each (fixture, fidelity) still packs one PRL across cache modes and
+/// worker counts. The corrupt-high row now equals the two-door `high` row:
+/// the corrupted entry is the first `high` pose by key name, the new keys
+/// pick another pose, and serving that one pose from `low` moves no byte.
+/// Recaptured for the mover bounce memo's stage version 14 (posed sides fan
+/// from their canonical corner, posed ties break by stable id): the four
+/// build rows kept their digests, so no closet byte moved. The new keys
+/// name another first `high` pose, and serving that one from `low` moves the
+/// corrupt-high row.
+/// Recaptured on `local-edit-warm-builds` for the world-fixed probe lattice
+/// (probes half a step off the world origin's planes) and the closet's door
+/// moved 32 units south to stay exposed against it
+/// (`mover-closet.README.md` §Probe lattice): every probe moved, so every
+/// section baked from probes moved with it.
+/// Recaptured for the SH patch layer's stage version 4 and the id-34 volume
+/// entry's versions 6 and 7, whose key every pose memo key folds: the four
+/// build rows kept their digests, the new keys name another first `high`
+/// pose, and serving that one from `low` moves the corrupt-high row.
+/// Recaptured on `local-edit-warm-builds` for probe soft-visibility seeds
+/// read from the probe's lattice coordinate, never a grid index: a section
+/// A/B of the closet at low and high against the parent (377439e6a) differed
+/// in id 47 (static billboard scatter) and id 50 (the streamed SH bodies,
+/// which hold the seeded id-35/41/45/27 payloads) alone.
+/// Recaptured on `local-edit-warm-builds` for light seed axes read from the
+/// light's content, never its list position (ids 35, 41, 45, 47, 48 and id
+/// 57's direct q; id 27 already seeded so and keeps its bytes), and for the
+/// pose memo keyed on the whole world by stable content. The four build
+/// rows moved; no section A/B against the parent was run, so the seeded
+/// sections are the expected cause, not a measured one. The new pose keys
+/// name another first `high` pose, and serving that one from `low` moves no
+/// byte: the corrupt-high row equals the two-door `high` row again.
+/// Recaptured on `local-edit-warm-builds` (Task 14c) for the order-free BSP
+/// splitter (score ties break on the canonical plane, never brush or side
+/// order), faces emitted in content order, and `TRACER_EPOCH` 6: the
+/// closet's splits moved, so every row moved; all five passed at the parent
+/// (81429ffb2). The corrupt-high row no longer equals the two-door `high`
+/// row: the new keys name another first `high` pose.
+/// Recaptured on `local-edit-warm-builds` (Task 18) for face extraction's
+/// visible-hull origin: the least corner (`total_cmp`), never the
+/// fragment's start corner, which followed the file's plane points. The
+/// closet's brushes are axial and their parsed planes and corners kept
+/// every bit, yet every row moved: with face extraction at the parent
+/// (7e27dd119) and the rest of Task 18 applied, all five rows passed; with
+/// only the quantum tie-break reverted, they still moved.
+/// Recaptured on `occluder-tier-locality` for the occluder tier's grid
+/// first, section counting and collapse: the closet's cells regroup (9
+/// interior cells and 8 runtime portals at main, 6 and 5 after, 62 tier
+/// splits undone). A section A/B of the closet at low against main's
+/// compiler moved ids 15, 17, 18, 19, 22, 31, 37, 38, 39, 42, 43, 46, 49,
+/// 51, 54 and 58, all keyed on cells or their face order; the SH and light
+/// sections (ids 16, 21, 23, 29, 30, 32, 34, 35, 36, 40, 41, 47, 50, 52, 57,
+/// 59, 60) kept their bytes.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "a9d2a5476472929f2a29f52dfeae427fb23ba1cf226ef38987d6f4f6ffa01494",
-        ("closet", "high") => "906a1c9cc803f209f7b7f3ca6553ced19d007c657277aed94e0860eb13f0d74a",
+        ("closet", "low") => "9dc5b56ca8470f7668660f99bd7959cc50f0524ac40db54233588bfe92eee440",
+        ("closet", "high") => "72df02c933d256ec2b57c0a96cf8fb2779ccb0d03febe536c229386109a0ce0b",
         ("closet-two-doors", "low") => {
-            "1e2820007cae82196d2444ced937ae170767a2dac8e14e49a42fce837dbf9224"
+            "9b377b4e92defcb7afe2a9f2517cf666c42d3b0583c29d8ef7d9566c25ab6eb8"
         }
         ("closet-two-doors", "high") => {
-            "fd1c46fafde0e3a6bd55e4a073ac50ba62ff9345b52e91daa39884ddec486d9d"
+            "066ee6857578cba303ead249af245bc3b2e0ed4e3179346ab3121ef734358d77"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "46151af9e5f6a64cae33a88ce40672274b9b69b7068fb4c4e16afccb4163660c"
+            "992039b3c47896bf6c3f24b65ef0e5665c09e5581d6a0bfffeba039de7fe6a35"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

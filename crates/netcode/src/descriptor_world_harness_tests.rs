@@ -36,7 +36,6 @@ pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
         projectile: None,
         splash: None,
         credit_source: None,
-        third_person_model: None,
         viewmodel: None,
         placement: None,
         muzzle_offset: None,
@@ -359,7 +358,8 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         &crate::collision::CollisionWorld::new(),
         &h.allocator,
         &shot,
-        &records[0]
+        &records[0],
+        &mut Vec::new(),
     ));
     assert_eq!(h.host_registry.seat_for_pawn(pawn), Some(Seat(7)));
     policy.evaluate_pending_in_registry(&mut h.host_registry);

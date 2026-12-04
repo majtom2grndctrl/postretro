@@ -174,6 +174,7 @@ export {
   set,
   update,
   when,
+  updateState,
   npcs,
   players,
   wait,

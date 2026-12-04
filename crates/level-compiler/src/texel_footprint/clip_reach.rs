@@ -17,6 +17,23 @@ use crate::ray_traversal::{TraceRay, primitive_triangles, triangle_points};
 /// under one texel from the centre at any count.
 const FOOTPRINT_REACH_TEXELS: f32 = 1.0;
 
+/// A chart's grid step and its footprint reach margin, per axis, in chart
+/// units. Margins sit far above `f32` rounding at map scale, far below a
+/// texel.
+fn reach_margin(chart: &Chart) -> ([f32; 2], [f32; 2]) {
+    let grid = chart_grid(chart);
+    let step = [
+        grid.uv_extent[0] / grid.interior[0] as f32,
+        grid.uv_extent[1] / grid.interior[1] as f32,
+    ];
+    let pad = 4.0 * RAY_EPSILON;
+    let margin = [
+        FOOTPRINT_REACH_TEXELS * step[0] + pad,
+        FOOTPRINT_REACH_TEXELS * step[1] + pad,
+    ];
+    (step, margin)
+}
+
 /// The slab about a chart's raised plane, the receiver's plane lifted
 /// `RAY_EPSILON` along its normal, that a triangle must reach to block a
 /// footprint's clip segments or lead-ins: it has corners on both sides of the
@@ -168,32 +185,11 @@ impl ClipReach {
             return reach;
         }
         let grid = chart_grid(chart);
-        let step = [
-            grid.uv_extent[0] / grid.interior[0] as f32,
-            grid.uv_extent[1] / grid.interior[1] as f32,
-        ];
-        // Margins far above f32 rounding at map scale, far below a texel.
-        let pad = 4.0 * RAY_EPSILON;
-        let margin = [
-            FOOTPRINT_REACH_TEXELS * step[0] + pad,
-            FOOTPRINT_REACH_TEXELS * step[1] + pad,
-        ];
+        let (step, margin) = reach_margin(chart);
 
         let band = ClipBand::for_chart(chart);
 
-        // Candidate primitives: the chart's texel centres, padded by the reach.
-        let corners = [
-            (0, 0),
-            (width - 1, 0),
-            (0, height - 1),
-            (width - 1, height - 1),
-        ]
-        .map(|(tx, ty)| chart_texel_world_position(chart, tx, ty));
-        let lo = corners.iter().copied().fold(Vec3::INFINITY, Vec3::min);
-        let hi = corners.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-        let grow = Vec3::splat(margin[0].max(margin[1]) + 2.0 * RAY_EPSILON);
-        let (lo, hi) = (lo - grow, hi + grow);
-        let query = Aabb::with_bounds(Point3::new(lo.x, lo.y, lo.z), Point3::new(hi.x, hi.y, hi.z));
+        let query = Self::query_box(chart);
 
         let geom = &geometry.geometry;
         // Texel index range whose centres' local coordinate lies in `[a, b]`
@@ -234,6 +230,26 @@ impl ClipReach {
             }
         }
         reach
+    }
+
+    /// The box whose primitives [`ClipReach::for_chart`] reads: the chart's
+    /// texel centres, padded by the footprint reach. A key over what the
+    /// pre-pass can read folds the triangles this box offers.
+    pub(crate) fn query_box(chart: &Chart) -> Aabb<f32, 3> {
+        let (width, height) = chart_interior_dims(chart);
+        let (_, margin) = reach_margin(chart);
+        let corners = [
+            (0, 0),
+            (width - 1, 0),
+            (0, height - 1),
+            (width - 1, height - 1),
+        ]
+        .map(|(tx, ty)| chart_texel_world_position(chart, tx, ty));
+        let lo = corners.iter().copied().fold(Vec3::INFINITY, Vec3::min);
+        let hi = corners.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
+        let grow = Vec3::splat(margin[0].max(margin[1]) + 2.0 * RAY_EPSILON);
+        let (lo, hi) = (lo - grow, hi + grow);
+        Aabb::with_bounds(Point3::new(lo.x, lo.y, lo.z), Point3::new(hi.x, hi.y, hi.z))
     }
 
     /// [`ClipReach::for_chart`] rasterized to one bit per texel, for a walk

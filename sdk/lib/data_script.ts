@@ -290,7 +290,7 @@ export type LevelManifest = {
   uiTrees?: import("postretro").ModUiTree[];
 };
 
-/** One slot inside a `defineStore` schema. Every slot needs `default`. `type: "number"` accepts a finite numeric default plus optional inclusive `range: [min, max]`; `"boolean"` and `"string"` require matching defaults; `"enum"` requires non-empty `values` and a default in that list; `"array"` is a finite-number array. `persist: true` saves a global slot in the world file and a per-owner slot in the character; `persist: "run"` saves a global slot in the current run and is refused on a per-owner slot. On connected clients, `perOwner: true, persist: true` saves the local owner's value every ~60 seconds and on clean exit; it travels via that player's join seed. `readonly` blocks script writes. `perOwner: true` creates one value per player seat and permits only omitted `network` (host-local) or `"ownerPrivate"`; `"shared"` is for global slots. A mod-owned persisted writable or replicated slot requires a minted `<mod-root>/identity.json` entry; run `postretro-tool mint-identity <mod>`. Keep its durable key when renaming the store or slot. */
+/** One slot inside a `defineStore` schema. Every slot needs `default`. `type: "number"` accepts a finite numeric default plus optional inclusive `range: [min, max]`; `"boolean"` and `"string"` require matching defaults; `"enum"` requires non-empty `values` and a default in that list; `"array"` is a finite-number array. `persist: true` saves a global slot in the world file and a per-owner slot in the character; `persist: "run"` saves a global slot in the current run and is refused on a per-owner slot. On connected clients, `perOwner: true, persist: true` saves the local owner's value every ~60 seconds and on clean exit; it travels via that player's join seed. `readonly` blocks script writes. `perOwner: true` creates one value per player seat and permits only omitted `network` (host-local) or `"ownerPrivate"`; `"shared"` is for global slots. A mod-owned persisted writable or replicated slot requires a minted `<mod-root>/identity.json` entry; run `postretro mint-identity <mod>`. Keep its durable key when renaming the store or slot. */
 export type StoreSlotSchema = (
   | { type: "number"; readonly?: boolean; network?: "shared"; perOwner?: false; persist?: boolean | "run"; accumulate?: never }
   | { type: "number"; readonly?: boolean; network?: "ownerPrivate"; perOwner: true; persist?: boolean; accumulate?: never }
@@ -375,6 +375,12 @@ export type Reaction<S = {}> = NamedReactionDescriptor<S> & {
 // builders can lower them into manifest data.
 const storeDeclarations = new WeakMap<object, StoreDeclaration>();
 
+// Lists and entries these builders already lowered. A defined entity's
+// `components`, `inventory` or `mesh` fed into another `defineEntity` passes
+// them through; an authored string never lands here, so it still rejects.
+const loweredLoadouts = new WeakSet<object>();
+const loweredMountEntries = new WeakSet<object>();
+
 /** Identity builder for entity type descriptors returned from `ModManifest.entities`. `descriptor` is the full archetype object: optional `canonicalName`, optional `components.inventory.loadout`, and optional component presets. Pure: no engine side effects. */
 /**
  * Lowers authored weapon descriptor references to the canonical names carried
@@ -384,6 +390,7 @@ const storeDeclarations = new WeakMap<object, StoreDeclaration>();
 function lowerLoadoutReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
   const loadout = descriptor.components?.inventory?.loadout;
   if (loadout === undefined) return;
+  if (loweredLoadouts.has(loadout)) return;
   const loweredLoadout = loadout as unknown as string[];
 
   for (let index = 0; index < loadout.length; index += 1) {
@@ -401,6 +408,54 @@ function lowerLoadoutReferences(descriptor: import("postretro").EntityTypeDescri
     }
     loweredLoadout[index] = entry.canonicalName;
   }
+  loweredLoadouts.add(loadout);
+}
+
+/**
+ * Lowers each `components.mesh.mounts` entry's `item` reference to its
+ * canonical name, with the same by-value checks as the loadout. It lowers a
+ * copy: the authored list, its entries, and a shared or spread `mesh` or
+ * `components` object stay untouched, so one list serves several
+ * `defineEntity` calls. The lowered copy lands on this descriptor only, and
+ * its entries pass through a later `defineEntity` unchanged.
+ */
+function lowerMountReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
+  const components = descriptor.components;
+  const mesh = components?.mesh;
+  if (components === null || components === undefined || mesh === null || mesh === undefined) {
+    return;
+  }
+  const mounts: unknown = mesh.mounts;
+  if (!Array.isArray(mounts)) return;
+
+  const lowered = mounts.map((entry: unknown, index: number) => {
+    const entryName = `components.mesh.mounts[${index}]`;
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+      return entry;
+    }
+    if (loweredMountEntries.has(entry)) return entry;
+    const weapon = (entry as { item?: unknown }).item;
+    const weaponName = `${entryName}.item`;
+    if (weapon === null || typeof weapon !== "object" || Array.isArray(weapon)) {
+      throw new Error(`${weaponName} must reference an entity descriptor`);
+    }
+    const reference = weapon as import("postretro").EntityTypeDescriptor;
+    const weaponBlock = reference.components?.weapon;
+    if (weaponBlock === null || typeof weaponBlock !== "object" || Array.isArray(weaponBlock)) {
+      throw new Error(`${weaponName} must reference a descriptor with a weapon block`);
+    }
+    if (typeof reference.canonicalName !== "string" || reference.canonicalName.length === 0) {
+      throw new Error(`${weaponName} must reference a descriptor with a canonical name`);
+    }
+    const loweredEntry = { ...(entry as object), item: reference.canonicalName };
+    loweredMountEntries.add(loweredEntry);
+    return loweredEntry;
+  });
+
+  (descriptor as { components: unknown }).components = {
+    ...components,
+    mesh: { ...mesh, mounts: lowered },
+  };
 }
 
 /**
@@ -452,6 +507,7 @@ export function defineEntity<T>(
   descriptor: T & import("postretro").EntityTypeDescriptor,
 ): T {
   lowerLoadoutReferences(descriptor);
+  lowerMountReferences(descriptor);
   lowerAssistableReferences(descriptor);
   lowerDefenseLayerReferences(descriptor);
   return descriptor;
@@ -682,6 +738,30 @@ function storeRef(slot: string, kind: StateRef["kind"], perOwner: boolean): Stat
     writable: false,
   });
   return Object.freeze(ref) as StateRef;
+}
+
+/**
+ * Write `value` to the writable state reference at the game-logic stage.
+ * Pure — returns the existing `setState` system reaction (a body on its own or
+ * a step in a sequence or array body), no engine side effect. Literal values
+ * use the normal runtime readonly gate, coercion, and range path. A fluent value
+ * (`read(…)` and its operators, including `byPlayer(on.player)` reads in a
+ * player-event reaction) or a raw `RuntimeValue` binds once at level install.
+ * Known Number and Boolean slots, including readonly slots, project as inputs.
+ * The write target must be writable; unknown or nonprojectable inputs and
+ * readonly targets reject the IR before it can fire.
+ */
+export function updateState<T extends number | boolean | string | ReadonlyArray<number>>(
+  ref: Ref<T>,
+  value: T | RuntimeValue | NumberRef | BoolRef,
+): SystemReactionStep {
+  if (typeof ref === "object" && ref !== null && "owner" in ref && (ref as { owner?: unknown }).owner !== undefined) {
+    throw new Error("updateState: a byPlayer ref cannot be written; write a per-owner slot with on.player.addSlot");
+  }
+  if (ref === null || typeof ref !== "object" || typeof ref.slot !== "string" || ref.slot.length === 0) {
+    throw new Error("updateState: expected a state reference with a nonempty `slot`");
+  }
+  return { primitive: "setState", args: { slot: ref.slot, value: loweredValue(value) } };
 }
 
 // Declarations a `defineMod` list resolves its handles through, as stores do.

@@ -8,7 +8,9 @@
 //! `core/` the engine cannot find degrades the pause menu, frontend menu,
 //! on-screen keyboard and splash to warnings (`ui.md` §5). It also names the
 //! package as `--app-name`, so an authoring run keeps its settings and saves
-//! where the shipped game's launcher does.
+//! where the shipped game's launcher does. Before each launch it refreshes the
+//! project's copy of the engine's script type declarations, which the mod's
+//! `tsconfig.json` points at (`script_types.rs`).
 //!
 //! The two are separate lookups in both directions. The game comes from the
 //! project; the engine's own assets come from the install; neither falls back
@@ -17,13 +19,14 @@
 //! See: context/lib/build_pipeline.md §Authoring launch · context/lib/ui.md §5
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::binaries::{Helper, Overrides, status_code};
 use crate::engine_trees::{self, CORE_TREE, INSTALL_ROOT_FLAG};
 use crate::flag::match_flag;
 use crate::project::{Project, ProjectLocation};
+use crate::script_types;
 
 /// The engine flag naming the directory that holds its own `ui/` and `textures/`.
 const CORE_ROOT_FLAG: &str = "--core-root";
@@ -55,7 +58,12 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     cli.location.rebase(&working_directory);
     let project = cli.location.open(&working_directory)?;
     let engine = cli.binaries.resolve(Helper::AuthoringEngine)?;
-    let core_root = resolve_core_root(&cli, &cli.engine_args)?;
+    let install_root = match &cli.named_install_root {
+        Some(root) => Ok(root.clone()),
+        None => engine_trees::default_install_root(),
+    };
+    let core_root = resolve_core_root(&install_root, &cli.engine_args)?;
+    refresh_script_types(&install_root, project.root());
     let launch_args = engine_arguments(&project, core_root, cli.engine_args);
 
     println!(
@@ -91,17 +99,33 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
 /// for the same reason the packaging stages refuse one: nothing downstream
 /// reports it. The message names `--install-root`, which is also the escape
 /// hatch, alongside naming `--core-root` outright.
-fn resolve_core_root(cli: &RunArgs, engine_args: &[OsString]) -> Result<Option<PathBuf>, String> {
+fn resolve_core_root(
+    install_root: &Result<PathBuf, String>,
+    engine_args: &[OsString],
+) -> Result<Option<PathBuf>, String> {
     if names_flag(engine_args, &[CORE_ROOT_FLAG]) {
         return Ok(None);
     }
-    let install_root = match &cli.named_install_root {
-        Some(root) => root.clone(),
-        None => engine_trees::default_install_root()?,
-    };
-    engine_trees::resolve(&install_root, CORE_TREE)
+    let install_root = install_root.as_ref().map_err(Clone::clone)?;
+    engine_trees::resolve(install_root, CORE_TREE)
         .and_then(absolute)
         .map(Some)
+}
+
+/// Refresh the project's script type declarations from the install. Only an
+/// editor reads them, so a failure warns and the launch goes ahead.
+fn refresh_script_types(install_root: &Result<PathBuf, String>, project_root: &Path) {
+    let refreshed = install_root
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|install_root| script_types::refresh(install_root, project_root));
+    if let Err(error) = refreshed {
+        eprintln!(
+            "warning: script type declarations in {} not refreshed, so editor completions \
+             may be stale or missing: {error}",
+            project_root.join(script_types::TYPES_DIR).display()
+        );
+    }
 }
 
 /// Resolve against the working directory without touching the filesystem — the
@@ -212,7 +236,7 @@ fn parse_args(args: Vec<OsString>) -> Result<RunArgs, String> {
 
 fn usage(message: &str) -> String {
     format!(
-        "{message}\n\nUsage: postretro-tool run [--project <dir> | --manifest <path>] \
+        "{message}\n\nUsage: postretro run [--project <dir> | --manifest <path>] \
          [{INSTALL_ROOT_FLAG} <dir>] [--engine <path>] [engine args...]"
     )
 }
@@ -312,8 +336,9 @@ mod tests {
     fn a_caller_supplied_core_root_suppresses_the_install_lookup() {
         let cli =
             parse_args(os_args(&["--core-root", "/elsewhere/core"])).expect("engine flags forward");
+        let underivable = Err("no install root".to_owned());
         assert_eq!(
-            resolve_core_root(&cli, &cli.engine_args),
+            resolve_core_root(&underivable, &cli.engine_args),
             Ok(None),
             "the caller's own core root stands, and nothing is derived",
         );
@@ -333,7 +358,10 @@ mod tests {
 
         let equals =
             parse_args(os_args(&["--core-root=/elsewhere/core"])).expect("engine flags forward");
-        assert_eq!(resolve_core_root(&equals, &equals.engine_args), Ok(None));
+        assert_eq!(
+            resolve_core_root(&underivable, &equals.engine_args),
+            Ok(None)
+        );
     }
 
     /// An install with no `core/` is an error rather than a launch with the
@@ -342,7 +370,8 @@ mod tests {
     fn an_install_without_core_refuses_to_launch_and_names_the_flags() {
         let cli = parse_args(os_args(&[INSTALL_ROOT_FLAG, "/no/such/install"]))
             .expect("the install root parses");
-        let error = resolve_core_root(&cli, &cli.engine_args)
+        let install_root = Ok(cli.named_install_root.clone().expect("named"));
+        let error = resolve_core_root(&install_root, &cli.engine_args)
             .expect_err("a missing core tree cannot pass silently");
         assert!(error.contains(CORE_TREE), "{error}");
         assert!(error.contains(INSTALL_ROOT_FLAG), "{error}");
@@ -383,7 +412,7 @@ mod tests {
     fn equals_form_tool_flags_are_consumed_and_never_forwarded_to_the_engine() {
         let parsed = parse_args(os_args(&[
             "--project=/projects/game",
-            "--engine=/build/postretro",
+            "--engine=/build/postretro-engine",
             "maps/e1m1.prl",
         ]))
         .expect("the equals form of every tool flag parses");
@@ -470,7 +499,7 @@ mod tests {
             "--manifest",
             "/projects/game/postretro.toml",
             "--engine",
-            "/build/postretro",
+            "/build/postretro-engine",
             "maps/e1m1.prl",
         ]))
         .expect("tool arguments parse");
@@ -486,8 +515,12 @@ mod tests {
     /// is consumed and never forwarded — the flag `run` genuinely uses.
     #[test]
     fn run_accepts_the_authoring_engine_flag_it_drives() {
-        let parsed = parse_args(os_args(&["--engine", "/build/postretro", "maps/e1m1.prl"]))
-            .expect("the one helper run drives is accepted");
+        let parsed = parse_args(os_args(&[
+            "--engine",
+            "/build/postretro-engine",
+            "maps/e1m1.prl",
+        ]))
+        .expect("the one helper run drives is accepted");
         assert_eq!(parsed.engine_args, os_args(&["maps/e1m1.prl"]));
     }
 

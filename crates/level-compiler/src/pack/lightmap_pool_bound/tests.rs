@@ -170,6 +170,7 @@ struct BoundLevel {
     cells: CellsSection,
     directory: ClusterDirectorySection,
     residency: CellResidencySetSection,
+    governor: Governor,
 }
 
 impl BoundLevel {
@@ -180,6 +181,7 @@ impl BoundLevel {
             cells: open_cells(sets.len()),
             directory: directory(sets.len() as u32, pinned),
             residency: residency(max_lead, sets),
+            governor: Governor::new(1, false),
         }
     }
 
@@ -202,6 +204,7 @@ impl BoundLevel {
             cells: &self.cells,
             directory: &self.directory,
             residency,
+            governor: &self.governor,
         }
     }
 
@@ -222,6 +225,7 @@ impl BoundLevel {
             &CellBlocks::new(&self.lightmap, self.cells.cells.len()).unwrap(),
             &pool_demand(&self.lightmap, Some(&self.shadowmask)).unwrap(),
             LayerPrices::of(&self.lightmap).unwrap(),
+            &self.governor,
         )
         .unwrap()
     }
@@ -276,6 +280,23 @@ fn hand_level() -> BoundLevel {
             &[(1, 0), (3, 0)],
         ],
     )
+}
+
+// Distinct block sets pack on several workers; the bound and its worst cell
+// are those of one worker, whatever order the packs finish in.
+#[test]
+fn bound_is_identical_at_one_worker_and_at_many() {
+    let mut level = hand_level();
+    let serial = level.resolve();
+    let serial_worst = level.worst_with(&[(6, 5), (2, 3)]);
+    level.governor = Governor::new(6, false);
+    let parallel = level.resolve();
+    assert_eq!(parallel.section, serial.section);
+    assert_eq!(
+        format!("{:?}", parallel.report.lines()),
+        format!("{:?}", serial.report.lines())
+    );
+    assert_eq!(level.worst_with(&[(6, 5), (2, 3)]), serial_worst);
 }
 
 #[test]

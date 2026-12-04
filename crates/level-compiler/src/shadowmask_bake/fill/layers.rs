@@ -30,7 +30,12 @@ impl OwnershipFill<'_> {
             );
             self.close_layer(shared);
         }
+        debug_assert!(!self.serves(target), "a served layer consumes no partition");
         while self.next_layer < target {
+            if self.serves(self.next_layer) {
+                self.next_layer += 1;
+                continue;
+            }
             self.open_layer(self.next_layer);
             self.close_layer(shared);
         }
@@ -158,6 +163,7 @@ impl OwnershipFill<'_> {
         }
         if layout.identity {
             self.identity_mask_blocks += 1;
+            self.identity_by_layer[block.layer as usize] += 1;
         }
         let image = copy_owned_charts(source, source_width, source_origin, &layout, shared);
         if let Some(capture) = &self.chart_dump {

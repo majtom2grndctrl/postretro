@@ -519,3 +519,99 @@ fn allocation_test_volume(
         brushes: vec![leaf],
     }
 }
+
+// AC 16 (coop--remote-presentation-timeline): an undrawn emitter spawns no
+// particle and banks no rate backlog or burst, and an entry it already holds is
+// kept while hidden; shown
+// again it fires its held burst once and emits at its rate from there, at its
+// raw (unblended) Transform.
+#[test]
+fn emitter_bridge_emits_nothing_for_undrawn_emitter_and_resumes_when_shown() {
+    let mut harness = FrameHarness::new(5.0);
+    let mut emitter = component(5.0);
+    emitter.rate = 10.0;
+    emitter.burst = Some(3);
+    let id = harness.spawn(emitter);
+    harness.registry.snapshot_transforms();
+    harness
+        .registry
+        .set_component(
+            id,
+            Transform {
+                position: Vec3::new(4.0, 0.0, 0.0),
+                ..Transform::default()
+            },
+        )
+        .unwrap();
+    harness.registry.set_drawn(id, false).unwrap();
+
+    for frame in 0..5 {
+        harness.update(0.5, frame as f32 * 0.5);
+    }
+    assert_eq!(harness.pool.live_count(id), 0, "hidden: nothing emitted");
+    assert_eq!(
+        harness.bridge.tracked_count(),
+        0,
+        "no state minted while hidden"
+    );
+
+    harness.registry.set_drawn(id, true).unwrap();
+    harness.update(0.1, 3.0);
+    assert_eq!(
+        harness.pool.live_count(id),
+        4,
+        "shown: the held burst plus one frame of rate, no hidden backlog"
+    );
+    assert!(
+        harness
+            .pool
+            .iter()
+            .all(|particle| (particle.position.x - 4.0).abs() < 1.0e-6),
+        "particles spawn at the raw current Transform, not the blend"
+    );
+
+    // Hidden after emitting: the state entry stays and no particle spawns.
+    harness.registry.set_drawn(id, false).unwrap();
+    harness.update(0.5, 3.5);
+    assert_eq!(harness.bridge.tracked_count(), 1, "the state entry is kept");
+    assert_eq!(harness.pool.live_count(id), 4);
+}
+
+// AC 17d (coop--remote-presentation-timeline, research O55, O56): a trail
+// emits at its body's raw pose plus the current emergence offset.
+#[test]
+fn emitter_bridge_emits_at_the_raw_pose_plus_the_emergence_offset() {
+    let mut harness = FrameHarness::new(5.0);
+    let mut emitter = component(5.0);
+    emitter.burst = Some(3);
+    emitter.velocity = [0.0; 3];
+    let id = harness.spawn(emitter);
+    harness.registry.snapshot_transforms();
+    harness
+        .registry
+        .set_component(
+            id,
+            Transform {
+                position: Vec3::new(4.0, 0.0, 0.0),
+                ..Transform::default()
+            },
+        )
+        .unwrap();
+    harness
+        .registry
+        .set_emergence_offset(
+            id,
+            Some(Vec3::new(7.0, 7.0, 7.0)),
+            Vec3::new(-3.0, 1.0, 0.0),
+        )
+        .unwrap();
+    harness.update(0.1, 0.0);
+    assert!(harness.pool.live_count(id) > 0, "the trail emitted");
+    assert!(
+        harness
+            .pool
+            .iter()
+            .all(|particle| particle.position.distance(Vec3::new(1.0, 1.0, 0.0)) < 1.0e-5),
+        "particles spawn at the raw pose plus the current offset"
+    );
+}

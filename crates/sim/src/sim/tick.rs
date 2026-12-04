@@ -674,6 +674,17 @@ where
     weapon.extend(projectile_stage::projectile_impact_emissions(
         &local_projectile_contacts,
     ));
+    let mut shot_damaged_pawns = local_result.shot_damaged_pawns;
+    for contact in &local_projectile_contacts {
+        if let Some(shot) = contact.source_shot {
+            shot_damaged_pawns.extend(
+                contact
+                    .damaged_pawns
+                    .iter()
+                    .map(|&pawn| super::ShotDamagedPawn { shot, pawn }),
+            );
+        }
+    }
     // AI and weapon stages can both launch after the flight pass. Consume the
     // launch tick's grace without moving those projectiles; next tick's
     // pre-AI flight pass advances them exactly once.
@@ -747,6 +758,7 @@ where
         enemy_projectile_spawns,
         trap_projectile_spawns: trap_output.projectile_spawns,
         local_projectile_contacts,
+        shot_damaged_pawns,
         reload_deliveries,
         reload,
         repointed_pawns,

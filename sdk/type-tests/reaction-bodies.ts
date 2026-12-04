@@ -9,10 +9,15 @@ import {
   fire,
   getMapEntities,
   npcs,
+  updateState,
   wait,
 } from "postretro";
 import { setGhostAudio } from "postretro/audio";
-import { flashScreen, playSound, updateState } from "postretro/ui";
+import { flashScreen, playSound } from "postretro/ui";
+// `updateState` writes game store slots, so it lives in core `postretro`; the
+// UI module does not export it.
+// @ts-expect-error `postretro/ui` has no `updateState` export.
+import { updateState as uiUpdateState } from "postretro/ui";
 
 declare const doorId: EntityId;
 declare const flag: import("postretro").Ref<number>;

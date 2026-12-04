@@ -57,11 +57,7 @@ const SOUTH_EYE: [f64; 3] = [848.0, 128.0, 64.0];
 /// The grouping before cells followed connectivity: one interior cell per
 /// occluder-tier leaf, over the same tree.
 fn one_cell_per_tier_leaf(cells: &Cells) -> RuntimeCells {
-    let (tree, tier, exterior) = (
-        cells.full_tree(),
-        &cells.partition.tier,
-        &cells.full_exterior,
-    );
+    let (tree, tier, exterior) = (cells.full_tree(), &cells.tier, &cells.full_exterior);
     let grouped = CellTree::build(
         tree,
         tier,
@@ -79,7 +75,7 @@ fn one_cell_per_tier_leaf(cells: &Cells) -> RuntimeCells {
 fn pockets_a_solid_parts_in_one_tier_leaf_are_separate_cells_with_no_portal_between() {
     let map = lane_pockets(&[BLOCK]);
     let cells = Cells::of(&map);
-    let tier = &cells.partition.tier;
+    let tier = &cells.tier;
     let (west, east) = (cells.leaf_at(WEST_POCKET), cells.leaf_at(EAST_POCKET));
     assert_eq!(
         tier.leaf_tier_leaf[west], tier.leaf_tier_leaf[east],
@@ -181,7 +177,7 @@ fn a_crack_under_the_portal_area_cull_keeps_its_pockets_one_cell() {
     // the cull would drop still joins them, as the tier leaf's one cell did:
     // the walk sees through it no less than before.
     let cells = Cells::of(&lane_pockets(&CRACKED_BLOCK));
-    let tier = &cells.partition.tier;
+    let tier = &cells.tier;
     let (west, east) = (cells.leaf_at(WEST_POCKET), cells.leaf_at(EAST_POCKET));
     assert_eq!(tier.leaf_tier_leaf[west], tier.leaf_tier_leaf[east]);
     assert_eq!(

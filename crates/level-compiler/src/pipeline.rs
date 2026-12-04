@@ -15,7 +15,7 @@ use crate::affinity_grid::{
 };
 use crate::bake_control::BakeControl;
 use crate::governor::Governor;
-use crate::reporter::{BuildSummary, Reporter, StageProgress};
+use crate::reporter::{BuildSummary, CostCauses, ProgressLedger, Reporter, UnitKind};
 use crate::{
     Args, bake_model_textures, bake_sprite_textures, compile_worldspawn_data_script,
     lightmap_config, map_needs_sdf_atlas, resolve_content_root, resolve_data_script_source,
@@ -44,8 +44,11 @@ mod mover_window_tests;
 pub(crate) mod runtime_cells;
 mod sdf_stage;
 mod sh_analysis_stage;
+mod sh_base_stage;
 mod sh_working_set_gates;
+mod stage_costs;
 mod stage_registry;
+mod stage_units;
 mod texture_stage;
 #[cfg(test)]
 mod window_ledger;
@@ -69,11 +72,14 @@ pub(crate) use sh_analysis_stage::log_direct_sh_delta_stats_for_test;
 use sh_analysis_stage::*;
 pub(crate) use stage_registry::ORDERED_STAGES;
 #[cfg(test)]
-use stage_registry::planned_stages_for_sdf;
+use stage_registry::planned_stages_for;
 pub use stage_registry::{StageDescriptor, StageId, planned_stages};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
-/// brush came from a recognized static editor group.
+/// brush came from a recognized static editor group. A name two groups share
+/// is suffixed with the group's address, which a linked-group sync keeps, or
+/// with its id when same-named siblings in one linked instance share that
+/// address too.
 pub(crate) fn watertight_open_edge_provenance(
     edge: &partition::OpenEdge,
     brush_assembly: &[Option<usize>],
@@ -81,17 +87,22 @@ pub(crate) fn watertight_open_edge_provenance(
 ) -> Option<String> {
     let assembly_index = brush_assembly.get(edge.brush_index).copied().flatten()?;
     let assembly = assemblies.get(assembly_index)?;
-    let name_collides = assemblies
+    let same_name = assemblies
         .iter()
-        .filter(|candidate| candidate.provenance == assembly.provenance)
+        .filter(|candidate| candidate.provenance == assembly.provenance);
+    if same_name.clone().nth(1).is_none() {
+        return Some(assembly.provenance.clone());
+    }
+    let address_collides = same_name
+        .filter(|candidate| candidate.address == assembly.address)
         .nth(1)
         .is_some();
-
-    Some(if name_collides {
-        format!("{} ({})", assembly.provenance, assembly.group_id)
+    let suffix = if address_collides {
+        assembly.group_id.clone()
     } else {
-        assembly.provenance.clone()
-    })
+        assembly.address.join("/")
+    };
+    Some(format!("{} ({suffix})", assembly.provenance))
 }
 
 fn begin_stage(reporter: &dyn Reporter, id: StageId) -> Instant {
@@ -147,6 +158,7 @@ pub(crate) fn run(
     reporter: Arc<dyn Reporter>,
     governor: Arc<Governor>,
 ) -> anyhow::Result<()> {
+    let reporter = ProgressLedger::wrap(reporter);
     let stage_start = begin_stage(reporter.as_ref(), StageId::Parsing);
     let map_data = parse::parse_map_file(&args.input, args.format)?;
     let parsing_elapsed = stage_start.elapsed();
@@ -169,6 +181,7 @@ pub(crate) fn run_prepared(
     governor: Arc<Governor>,
     prepared: PreparedMap,
 ) -> anyhow::Result<()> {
+    let reporter = ProgressLedger::wrap(reporter);
     reporter.begin_stage(StageId::Parsing);
     run_after_parsing(
         args,
@@ -193,18 +206,13 @@ fn run_after_parsing(
     let mut timings = Vec::new();
     timings.push((StageId::Parsing.label(), parsing_elapsed));
     if let Some(dump) = &args.chart_dump {
-        // The parser refuses a cached dump; this holds for callers that
-        // hand the pipeline a cache of their own.
-        anyhow::ensure!(
-            stage_cache.is_none(),
-            "a chart dump needs an uncached bake: a cached stage would skip its charts"
-        );
         crate::chart_dump::prepare_dir(dump)?;
     }
     // DataScript runs after Partitioning (buried-light classification needs
     // the BSP), but a missing or unsupported script path needs no BSP, so it
     // still fails before any bake work.
     resolve_data_script_source(&args.input, map_data.data_script.as_deref())?;
+    stage_units::whole_stage(reporter.as_ref(), StageId::Parsing, UnitKind::Fresh);
     reporter.finish_stage(StageId::Parsing);
     let sh_coarsening_enabled = !map_data.uniform_grid_optout;
     let retain_sh_analyze_dense_deltas =
@@ -216,16 +224,25 @@ fn run_after_parsing(
     }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::Partitioning);
-    let runtime_cells::OccluderPartition { result, tier } =
-        runtime_cells::partition_with_occluders(
-            &map_data.brush_volumes,
-            &map_data.kinematic_movers,
-        )?;
+    let cell_pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
+    let runtime_cells::OccluderPartition {
+        result,
+        tier,
+        doors,
+        split_hints,
+        pitch_m,
+    } = runtime_cells::partition_with_occluders(
+        &map_data.brush_volumes,
+        &map_data.kinematic_movers,
+        cell_pitch_m,
+    )?
+    .with_split_hints(&map_data.streaming_split_regions);
     // The full tree's exterior flood over its own portals. It runs here, not
     // with the runtime cells it also feeds (Visibility), because area-light
     // exposure below drops the faces only exterior leaves hold.
     let (full_exterior_leaves, full_tree_portal_count) =
         runtime_cells::full_exterior_flood(&result.tree);
+    stage_units::whole_stage(reporter.as_ref(), StageId::Partitioning, UnitKind::Fresh);
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -290,6 +307,7 @@ fn run_after_parsing(
     // different cache key without a cache-epoch bump. The compiled script bytes
     // are packed uncached into DataScript and do not affect bake output unless
     // their evaluated manifest changes membership.
+    stage_units::whole_stage(reporter.as_ref(), StageId::DataScript, UnitKind::Fresh);
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -379,12 +397,22 @@ fn run_after_parsing(
     // view of the tree, its exterior cells, and the portals between
     // occluder-tier cells. The exterior set lets the cell encoder emit
     // `face_count = 0` for outside-the-map cells in lockstep with the
-    // geometry section.
+    // geometry section. The collapse undoes the tier splits that hide
+    // nothing first, so the cells group by the collapsed tier.
+    let tier = runtime_cells::collapse::collapse(
+        &result.tree,
+        tier,
+        &full_exterior_leaves,
+        &doors,
+        &split_hints,
+        pitch_m,
+    );
     let runtime = runtime_cells::RuntimeCells::build(
         &result.tree,
         &tier,
         &full_exterior_leaves,
         full_tree_portal_count,
+        pitch_m,
     );
     let portal_count = runtime.portals.len();
     if portal_count == 0 {
@@ -394,6 +422,8 @@ fn run_after_parsing(
     }
 
     let mut vis_result = visibility::encode_vis(&runtime.cells.tree, &runtime.cells.exterior_cells);
+    runtime.log_digest(&vis_result.leaves_section)?;
+    stage_units::whole_stage(reporter.as_ref(), StageId::Visibility, UnitKind::Fresh);
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -427,6 +457,7 @@ fn run_after_parsing(
     );
     let trigger_volumes_section =
         trigger_volumes::encode_trigger_volumes_section(&map_data.trigger_volumes);
+    stage_units::whole_stage(reporter.as_ref(), StageId::Geometry, UnitKind::Fresh);
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -441,6 +472,7 @@ fn run_after_parsing(
     let stage_start = begin_stage(reporter.as_ref(), StageId::BvhBuild);
     let (mut bvh, mut bvh_primitives, mut bvh_section) =
         bvh_build::build_bvh(&geo_result).map_err(|e| anyhow::anyhow!("BVH build failed: {e}"))?;
+    stage_units::whole_stage(reporter.as_ref(), StageId::BvhBuild, UnitKind::Fresh);
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -455,8 +487,7 @@ fn run_after_parsing(
     let stage_start = begin_stage(reporter.as_ref(), StageId::CellVisibility);
     // This is deliberately an all-cells pass: solid and zero-portal leaves
     // remain valid CellIds as singleton components instead of being elided.
-    let cell_visibility_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::CellVisibility, cell_visibility_progress.clone());
+    let cell_visibility_progress = stage_units::declare(reporter.as_ref(), StageId::CellVisibility);
     let cell_visibility_control =
         BakeControl::new(Arc::clone(&governor), &cell_visibility_progress);
     let cell_visibility_section = cell_visibility_bake::cell_visibility_bake_cached(
@@ -490,12 +521,17 @@ fn run_after_parsing(
     // region survives — the section is then omitted and the build still
     // succeeds (SDF-atlas precedent). This runs before atlas preparation, so the
     // stage key sees no lightmap attributes.
-    let navmesh_section = navmesh_bake::bake_or_load_navmesh(
+    let (navmesh_section, navmesh_hit) = navmesh_bake::bake_or_load_navmesh(
         &geo_result,
         &map_data.nav_params,
         &map_data.kinematic_movers,
         &map_data.kinematic_waypoints,
         stage_cache.as_ref(),
+    );
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::NavMesh,
+        stage_units::served(navmesh_hit),
     );
     finish_stage(
         &mut timings,
@@ -540,7 +576,7 @@ fn run_after_parsing(
     let subblock_f16_len = PROBES_PER_CELL
         .checked_mul(delta_probe_f16_stride(DEFAULT_IRRADIANCE_TILE_DIMENSION))
         .ok_or_else(|| anyhow::anyhow!("delta sub-block f16 length overflow"))?;
-    let mut delta_working_set_projection = project_delta_working_set(
+    let delta_working_set_projection = project_delta_working_set(
         [
             DeltaCsrProjectionInput {
                 label: "DeltaShVolumes (id 27)",
@@ -562,141 +598,24 @@ fn run_after_parsing(
         args.working_set_max_bytes,
         delta_working_set_copy_chain_factor(retain_sh_analyze_dense_deltas),
     )?;
-    // Mover poses depend on map data and the probe grid's layout, never on a
-    // ray. They resolve ahead of the SH gates and every SH bake, so the probe
-    // channel's bakes, and the storage classifiers its cells cap, all read
-    // one set.
-    let mut mover_poses = crate::mover_light_gate::MoverPoses::resolve(
-        &map_data.kinematic_movers,
-        &map_data.kinematic_waypoints,
-    );
-    // An authored `light_poses` too large to place, or authored counts whose
-    // poses together hold more than the working-set budget before the SH
-    // base gate, fail by the movers' names before placement allocates for
-    // them.
-    mover_poses.admit_pose_counts(
-        &map_data.kinematic_movers,
-        &geo_result.texture_names,
-        args.working_set_max_bytes,
-    )?;
-    // The probe grid is laid out from geometry, the BSP and the spacing
-    // alone, with no ray, so placement reads it ahead of the SH gates:
-    // geometry knots sit where a mover's brushes start or stop enclosing a
-    // near-field probe. The bounce half reads the same layout.
-    let probe_layout = crate::sh_bake::probe_grid_layout_of(
-        &geo_result,
-        &runtime.cells.tree,
-        &runtime.cells.exterior_cells,
-        sh_config.probe_spacing,
-    );
-    mover_poses.place_poses(
-        &map_data.kinematic_movers,
-        sh_config.probe_spacing,
-        &probe_layout,
-    )?;
-    // Geometry poses first have a count here: every mover's placed poses,
-    // automatic ones included, are admitted before each is posed as a solid
-    // and a scene, by the movers' names.
-    mover_poses.admit_placed_poses(
-        &map_data.kinematic_movers,
-        &geo_result.texture_names,
-        args.working_set_max_bytes,
-    )?;
-    // Every analysed mover posed at each of its poses, once: the bounce
-    // half's scenes and the direct half's occluders share these solids.
-    let posed_movers = crate::mover_probe_channel::PosedMovers::resolve(
-        &mover_poses,
-        &map_data.kinematic_movers,
-        &geo_result.texture_names,
-    )?;
-    // The probe channel's bounce half poses every analysed mover at each of
-    // its poses, so the SH base gate prices its scenes, one mover's states
-    // at a time, the blocks at the payload cap and the direct half's
-    // entries before any SH ray.
-    let probe_depth_tile_cap = args.probe_depth_tile_cap;
-    let bounce_plan = {
-        let direct_lights: Vec<&crate::map_data::MapLight> = static_baked_lights
-            .entries()
-            .iter()
-            .map(|entry| entry.light)
-            .chain(
-                animated_baked_lights
-                    .entries()
-                    .iter()
-                    .map(|entry| entry.light),
-            )
-            .collect();
-        mover_bounce_stage::plan_bounce_half(mover_bounce_stage::BouncePlanInputs {
-            poses: &mover_poses,
-            posed: &posed_movers,
-            movers: &map_data.kinematic_movers,
-            layout: &probe_layout,
-            probe_spacing: sh_config.probe_spacing,
-            bounce_fill: map_data.bounce_fill,
-            direct_lights: &direct_lights,
-            uncompressed: args.uncompressed_irradiance,
-            tile_cap: probe_depth_tile_cap,
-            payload_cap: args.mover_payload_max_bytes,
-            mode: args.bake_mode(),
-        })?
-    };
-    // The SH bake lays the grid out again for itself; this copy was only
-    // placement's and the plan's, so it holds no memory past the gates.
-    drop(probe_layout);
-    // The SH base gate prices the patch cache, the later bounces at the
-    // map's `_bounce_fill` and the id-34 volume from the patch set, the
-    // static lights' ranges and the probe grid's dimensions, and the mover
-    // probe channel beside them. Its patch set and fill move whole into the
-    // SH base bake.
-    let (sh_base_handoff, mut sh_base_projection) = surface_radiance::plan_sh_base(
-        &geo_result,
-        &static_baked_lights
-            .entries()
-            .iter()
-            .map(|entry| entry.light)
-            .collect::<Vec<_>>(),
-        sh_bake::animation_table_bytes(&animated_baked_lights, map_data.lights.len()),
-        sh_config.probe_spacing,
-        map_data.bounce_fill,
-        args.working_set_max_bytes,
-    )?;
-    // The mover channel's direct half runs after the delta and direct-SH
-    // stages, beside every SH section alive there: the dense deltas at the
-    // SH-delta gate's bound, id 35 and its analysis clone from the probe
-    // grid, and the entity-shadow selection.
-    let direct_window = surface_radiance::DirectWindow {
-        // Dense and compaction residency, and the analysis clone when kept:
-        // the copy chain less its base-copy share, priced apart below.
-        dense_delta_bytes: delta_working_set_projection
-            .cumulative_dense_bytes
-            .saturating_mul(delta_working_set_projection.copy_chain_factor - 1),
-        direct_volume_bytes: if static_baked_lights.is_empty() {
-            0
-        } else {
-            2 * sh_bake::sh_volume_bytes(sh_bake::probe_grid_dims(
-                &geo_result,
-                sh_config.probe_spacing,
-            ))
-            .map_or(0, |bytes| bytes.section)
-        },
-        entity_shadow_bytes: planned_entity_shadow_bytes(&planned_deltas.entity_shadow_lights),
-        delta_metadata_bytes: [
-            &planned_deltas.indirect,
-            &planned_deltas.direct,
-            &planned_deltas.animated_direct,
-        ]
-        .into_iter()
-        .map(|plan| plan.metadata_bytes())
-        .sum::<u64>()
-        .saturating_mul(delta_working_set_projection.copy_chain_factor - 1),
-    };
-    sh_base_projection.price_movers(&bounce_plan.cost, &direct_window)?;
-    delta_working_set_projection.carry(sh_base_projection.carried_bytes(&bounce_plan.cost)?);
-    sh_working_set_gates::admit_sh_working_sets(
+    let sh_base_stage::ShBaseGate {
+        mover_poses,
+        posed_movers,
+        probe_depth_tile_cap,
+        bounce_plan,
+        sh_base_handoff,
+    } = sh_base_stage::gate_sh_base(sh_base_stage::ShBaseGateInputs {
+        args,
+        map_data: &map_data,
+        geo_result: &geo_result,
+        runtime: &runtime,
+        sh_config: &sh_config,
+        static_baked_lights: &static_baked_lights,
+        animated_baked_lights: &animated_baked_lights,
+        planned_deltas: &planned_deltas,
+        stage_cache: &stage_cache,
         delta_working_set_projection,
-        &sh_base_projection,
-        args.verbose,
-    )?;
+    })?;
 
     // Static lights whose emitter sphere reaches into geometry, tested once
     // on the pre-cut geometry after both SH gates admit and before any
@@ -716,8 +635,11 @@ fn run_after_parsing(
             "off"
         },
     );
-    let emitter_progress = StageProgress::indeterminate();
-    let emitter_control = BakeControl::new(Arc::clone(&governor), &emitter_progress);
+    // Not a stage: the classification advances no unit.
+    let emitter_control = BakeControl::new(
+        Arc::clone(&governor),
+        &crate::reporter::StageProgress::indeterminate(),
+    );
     let emitter_scene = direct_sh_bake::EmitterScene {
         static_lights: &static_baked_lights,
         bvh: &bvh,
@@ -747,6 +669,11 @@ fn run_after_parsing(
     let stage_start = begin_stage(reporter.as_ref(), StageId::TextureValidation);
     let texture_root = resolve_texture_root(&args.input);
     texture_validation::validate_sibling_color_spaces(&texture_root)?;
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::TextureValidation,
+        UnitKind::Fresh,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -769,6 +696,13 @@ fn run_after_parsing(
         &prm_root,
         materials_toml,
     )?;
+    // One unit per world texture: a stored sidecar served it, or it baked.
+    stage_units::settled(
+        reporter.as_ref(),
+        StageId::Materials,
+        material_stage.units.served,
+        material_stage.units.baked,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -793,134 +727,61 @@ fn run_after_parsing(
         total_light_count: map_data.lights.len(),
     };
 
-    let stage_start = begin_stage(reporter.as_ref(), StageId::ShBake);
-    let sh_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::ShBake, sh_progress.clone());
-    let sh_control = BakeControl::new(Arc::clone(&governor), &sh_progress);
-    // Warm and cold bake id 34 through one path: the whole volume gathers
-    // from the surface radiance cache over the gate's patch set, so a warm
-    // build ships the cold bytes. Warm builds cache the gathered volume as
-    // one entry keyed on everything the gather reads; on a miss they read
-    // and write each light's patch layer, so a light edit re-shades only its
-    // layer and a `_bounce_fill` edit re-shades none. The patch cache is
-    // freed inside the bake; only id 34 and the probe depth tiles (id 59),
-    // binned from the same gather rays, leave the stage.
-    let (
-        surface_radiance::ShBase {
-            section: mut sh_volume_section,
-            depth_tiles: mut probe_depth_tiles,
-        },
-        mut mover_bounce,
-    ) = surface_radiance::bake_sh_base_with_movers(
-        &sh_ctx,
-        &sh_config,
+    let sh_base_stage::ShBaseStage {
+        mut sh_volume_section,
+        probe_depth_tiles,
+        mover_bounce_blocks,
+        mover_depth_reservation,
+        mover_bounce_summary,
+        mut sh_analyze_base_indirect,
+        patch_direct: sh_patch_direct,
+        ray_records: sh_ray_records,
+        #[cfg(test)]
+        mut windows,
+    } = sh_base_stage::bake_sh_base_stage(sh_base_stage::ShBaseStageInputs {
+        args,
+        reporter: &reporter,
+        governor: &governor,
+        timings: &mut timings,
+        sh_ctx: &sh_ctx,
+        sh_config: &sh_config,
         sh_base_handoff,
-        &bounce_embedded_emitters,
-        stage_cache.as_ref(),
-        &sh_control,
+        bounce_embedded_emitters: &bounce_embedded_emitters,
+        stage_cache: &stage_cache,
         probe_depth_tile_cap,
-        &bounce_plan.request,
-    );
-    // Every mover finished into its blocks inside the bake, judged against
-    // the tile range before it skipped and the payload cap before its
-    // blocks joined: a bake past either fails here by name.
-    if let Some(refused) = mover_bounce.refused.take() {
-        return Err(refused.into());
-    }
-    let mover_bounce_blocks = std::mem::take(&mut mover_bounce.blocks);
-    let mover_skips = std::mem::take(&mut mover_bounce.skips);
-    let mover_depth_reservation = mover_bounce_stage::finish_bounce_half(
-        &mover_bounce_blocks,
-        !bounce_plan.request.jobs.is_empty(),
-        &sh_volume_section,
-        &mut probe_depth_tiles,
-        probe_depth_tile_cap,
-    )?;
-    // What the mover channel's windows hold, for the test ledger: the SH
-    // delta and direct-SH stages, then the direct half.
-    #[cfg(test)]
-    let mut windows = window_ledger::Windows::default();
-    #[cfg(test)]
-    {
-        windows.hold(
-            "id-34 section",
-            sh_bake::section_heap_bytes(&sh_volume_section),
-        );
-        windows.hold("probe depth tiles", probe_depth_tiles.heap_bytes());
-        windows.hold("posed solids", posed_movers.heap_bytes());
-    }
-    let mut mover_bounce_summary: Vec<String> = (mover_bounce_blocks
-        != crate::mover_probe_channel::BounceBlocks::default())
-    .then(|| {
-        mover_bounce_stage::summary_line(
-            &mover_bounce_blocks,
-            &mover_depth_reservation,
-            args.mover_payload_max_bytes,
-        )
-    })
-    .into_iter()
-    .collect();
-    let mover_knots: Vec<_> = mover_poses
-        .analysed
-        .iter()
-        .map(|mover| (mover.mover_id, mover.knot_counts))
-        .collect();
-    mover_bounce_summary.extend(mover_fidelity_summary::fidelity_lines(
-        args.bake_mode(),
-        &mover_bounce.pose_bounces,
-        &mover_knots,
-        &mover_skips,
-        mover_bounce.sh_base_bake_time,
+        bounce_plan,
+        #[cfg(test)]
+        posed_movers: &posed_movers,
+        mover_poses: &mover_poses,
+        alpha_lights_ns: &alpha_lights_ns,
+        raw_slot_for_map_light: &raw_slot_for_map_light,
+    })?;
+
+    // The SH base traced the pre-cut world: name its causes against it.
+    // Both cost stages tell edited brushes from re-cut ones by the nearest
+    // earlier build's brush record; this build files its own at success.
+    let brush_sources = stage_costs::recut::brush_sources(stage_cache.as_ref(), &map_data);
+    let mut cost_causes = CostCauses::default();
+    cost_causes.extend(stage_costs::sh_cost(
+        &sh_patch_direct,
+        &sh_ray_records,
+        &static_baked_lights,
+        &stage_costs::CostNames {
+            geometry: &geo_result,
+            face_brushes: &face_brushes,
+            brush_labels: &map_data.brush_source_labels,
+            light_labels: &map_data.light_source_labels,
+            edits: brush_sources.edits(),
+        },
     ));
-    drop(mover_bounce);
-    drop(bounce_plan);
-    // SH bake stages use raw MapData source indices so bake-only animated
-    // lights can own descriptors. Runtime map lights come from compact
-    // AlphaLights (`_bake_only` and buried lights omitted), so remap the
-    // lookup table exactly once at the PRL boundary.
-    sh_volume_section.slot_for_map_light =
-        alpha_lights_ns.compact_source_table(&raw_slot_for_map_light);
-    // The SH base bake reaches this packaging seam as a lossless RGBA16F
-    // valid-probe-order intermediate; final v11 packing/BC6H encoding happens
-    // only after the delta envelope and base-density classifier settle.
-    let compact_atlas_bytes = sh_volume_section.compact_atlas.len();
-    // Base stored-set packing now happens only after all delta classifiers have
-    // finalized their cell levels. Retain this dense RGBA16F source for every
-    // v11 bake — including `_sh_coarsen "0"` — so both the final pack and an
-    // optional analysis have the same pre-BC6H tiles.
-    let mut sh_analyze_base_indirect: Option<
-        postretro_level_format::sh_volume::OctahedralShVolumeSection,
-    > = Some(sh_volume_section.clone());
-    #[cfg(test)]
-    windows.hold(
-        "id-34 analysis clone",
-        sh_bake::section_heap_bytes(&sh_volume_section),
-    );
-    let total_probes = sh_volume_section.total_probes();
-    let valid_probes = sh_volume_section
-        .probes
-        .iter()
-        .filter(|probe| probe.validity != 0)
-        .count();
-    log::info!(
-        "[Compiler] OctahedralShVolume compact atlas: {valid_probes}/{total_probes} valid probes, \
-         dense RGBA16F source {compact_atlas_bytes} bytes",
-    );
-    finish_stage(
-        &mut timings,
-        reporter.as_ref(),
-        StageId::ShBake,
-        stage_start,
-        sh_volume_section.grid_dimensions != [0, 0, 0],
-    );
-    if args.verbose {
-        sh_bake::log_stats(&sh_volume_section);
-    }
+    drop((sh_patch_direct, sh_ray_records));
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::DeltaShBake);
-    let delta_sh_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::DeltaShBake, delta_sh_progress.clone());
+    let delta_sh_progress = stage_units::declare(reporter.as_ref(), StageId::DeltaShBake);
     let delta_sh_control = BakeControl::new(Arc::clone(&governor), &delta_sh_progress);
+    // Per-entry cache outcomes of the probe-point stages, for the build's
+    // one summary line; each stage's progress advances in its bake.
+    let mut probe_point_counts = crate::delta_sh_cache::ProbePointCacheCounts::default();
     let delta_sh_volumes_section = {
         let inputs = delta_sh_bake::DeltaBakeInputs {
             bounce_materials: Some(&material_stage.bounce_materials),
@@ -932,12 +793,15 @@ fn run_after_parsing(
             portals: &runtime.portals,
             animated_lights: &animated_baked_lights,
         };
-        delta_sh_bake::bake_delta_sh_volumes_controlled(
+        let (section, tally) = delta_sh_bake::bake_delta_sh_volumes_controlled_with_tally(
             &inputs,
             &sh_config,
             stage_cache.as_ref(),
             &delta_sh_control,
-        )
+        );
+        probe_point_counts.indirect_delta = tally;
+        stage_units::close(&delta_sh_progress);
+        section
     };
     #[cfg(test)]
     windows.delta("id-27 section", delta_sh_volumes_section.as_ref());
@@ -970,8 +834,7 @@ fn run_after_parsing(
     }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::DirectShBake);
-    let direct_sh_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::DirectShBake, direct_sh_progress.clone());
+    let direct_sh_progress = stage_units::declare(reporter.as_ref(), StageId::DirectShBake);
     let direct_sh_control = BakeControl::new(Arc::clone(&governor), &direct_sh_progress);
     // `static_embedded_emitters` (classified after the SH gates) makes a
     // flagged light trace its full set at every probe: direct SH here, its
@@ -1002,15 +865,16 @@ fn run_after_parsing(
             embedded_emitters: &static_embedded_emitters,
         };
         // Warm path passes the shared `StageCache`; cold (`--no-cache`/`--release`)
-        // passes `None`. The direct bake uses a strict whole-section cache key with
-        // the provably-zero light-reach cull in both modes — output is
-        // byte-identical regardless of path.
-        let raw = direct_sh_bake::bake_direct_sh_volume_cached_controlled(
+        // passes `None`. The direct bake caches each light's terms over its
+        // reach with the provably-zero light-reach cull in both modes — output
+        // is byte-identical regardless of path.
+        let (raw, tally) = direct_sh_bake::bake_direct_sh_volume_with_tally(
             &inputs,
             &sh_config,
             stage_cache.as_ref(),
             &direct_sh_control,
         );
+        probe_point_counts.direct_volume = tally;
         if args.verbose {
             direct_sh_bake::log_cull_savings(&inputs, &sh_config);
         }
@@ -1018,6 +882,7 @@ fn run_after_parsing(
         sh_analyze_base_direct = Some(raw.clone());
         Some(raw)
     };
+    stage_units::close(&direct_sh_progress);
 
     finish_stage(
         &mut timings,
@@ -1027,11 +892,8 @@ fn run_after_parsing(
         direct_sh_present,
     );
     let stage_start = begin_stage(reporter.as_ref(), StageId::AnimatedDirectShBake);
-    let animated_direct_sh_progress = StageProgress::indeterminate();
-    reporter.declare_progress(
-        StageId::AnimatedDirectShBake,
-        animated_direct_sh_progress.clone(),
-    );
+    let animated_direct_sh_progress =
+        stage_units::declare(reporter.as_ref(), StageId::AnimatedDirectShBake);
     let animated_direct_sh_control =
         BakeControl::new(Arc::clone(&governor), &animated_direct_sh_progress);
     // As for static lights; shared with the animated billboard scatter, and
@@ -1053,13 +915,17 @@ fn run_after_parsing(
             mutable_descriptors: &script_mutable_descriptor_slots,
             embedded_emitters: &animated_embedded_emitters,
         };
-        animated_direct_sh_bake::bake_animated_direct_sh_delta_volumes_controlled(
-            &inputs,
-            &sh_config,
-            stage_cache.as_ref(),
-            &animated_direct_sh_control,
-        )
+        let (section, tally) =
+            animated_direct_sh_bake::bake_animated_direct_sh_delta_volumes_controlled_with_tally(
+                &inputs,
+                &sh_config,
+                stage_cache.as_ref(),
+                &animated_direct_sh_control,
+            );
+        probe_point_counts.animated_direct_delta = tally;
+        section
     };
+    stage_units::close(&animated_direct_sh_progress);
     #[cfg(test)]
     windows.animated_delta(
         "id-45 section",
@@ -1108,8 +974,8 @@ fn run_after_parsing(
     }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::DirectShDeltaBake);
-    let direct_sh_delta_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::DirectShDeltaBake, direct_sh_delta_progress.clone());
+    let direct_sh_delta_progress =
+        stage_units::declare(reporter.as_ref(), StageId::DirectShDeltaBake);
     let direct_sh_delta_control =
         BakeControl::new(Arc::clone(&governor), &direct_sh_delta_progress);
     let raw_direct_sh_delta_volumes_section =
@@ -1121,14 +987,17 @@ fn run_after_parsing(
                     portals: &runtime.portals,
                     embedded_emitters: &static_embedded_emitters,
                 };
-                direct_sh_bake::bake_direct_sh_delta_volumes_controlled(
-                    &inputs,
-                    &sh_config,
-                    &alpha_lights_ns,
-                    section,
-                    stage_cache.as_ref(),
-                    &direct_sh_delta_control,
-                )
+                let (section, tally) =
+                    direct_sh_bake::bake_direct_sh_delta_volumes_controlled_with_tally(
+                        &inputs,
+                        &sh_config,
+                        &alpha_lights_ns,
+                        section,
+                        stage_cache.as_ref(),
+                        &direct_sh_delta_control,
+                    );
+                probe_point_counts.direct_delta = tally;
+                section
             });
     match raw_direct_sh_delta_volumes_section.as_ref() {
         Some((section, _)) => ensure_bake_csr_matches_plan(
@@ -1143,6 +1012,7 @@ fn run_after_parsing(
             direct_plan.affinity_lights.len(),
         ),
     }
+    stage_units::close(&direct_sh_delta_progress);
     let direct_sh_delta_elapsed = stage_start.elapsed();
 
     let (entity_shadow_lights_section, direct_sh_delta_volumes_section, direct_sh_delta_stats) =
@@ -1180,6 +1050,12 @@ fn run_after_parsing(
         StageId::EntityShadowLights.label(),
         entity_shadow_lights_elapsed,
     ));
+    // Selection ran in the plan phase, every build.
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::EntityShadowLights,
+        UnitKind::Fresh,
+    );
     if entity_shadow_lights_section.is_some() {
         reporter.finish_stage(StageId::EntityShadowLights);
     } else {
@@ -1210,6 +1086,25 @@ fn run_after_parsing(
     // The mover probe channel's direct half bakes before any storage
     // classifier, so its cells cap id 41's levels and the shared base levels
     // of ids 34 and 35 as a grid-matched delta entry's do.
+    let has_movers = !map_data.kinematic_movers.is_empty();
+    let mover_direct_stage = has_movers.then(|| {
+        let started = begin_stage(reporter.as_ref(), StageId::MoverPoseLight);
+        let progress = stage_units::declare(reporter.as_ref(), StageId::MoverPoseLight);
+        (
+            started,
+            BakeControl::new(Arc::clone(&governor), &progress),
+            progress,
+        )
+    });
+    let mover_direct_control = mover_direct_stage.as_ref().map_or_else(
+        || {
+            BakeControl::new(
+                Arc::clone(&governor),
+                &crate::reporter::StageProgress::indeterminate(),
+            )
+        },
+        |(_, control, _)| control.clone(),
+    );
     let mover_direct_half =
         mover_probe_stage::bake_direct_half(mover_probe_stage::DirectHalfInputs {
             posed: &posed_movers,
@@ -1224,12 +1119,22 @@ fn run_after_parsing(
             animated_embedded: &animated_embedded_emitters,
             mutable_descriptors: &script_mutable_descriptor_slots,
             cache: stage_cache.as_ref(),
-            governor: &governor,
+            control: &mover_direct_control,
             bounce: mover_bounce_blocks,
             payload_bars: crate::mover_probe_channel::MoverPayloadBars::with_override(
                 args.mover_payload_resident_bar,
             ),
         })?;
+    if let Some((started, _, progress)) = mover_direct_stage {
+        stage_units::close(&progress);
+        finish_stage(
+            &mut timings,
+            reporter.as_ref(),
+            StageId::MoverPoseLight,
+            started,
+            mover_direct_half.is_some(),
+        );
+    }
     #[cfg(test)]
     if let Some(half) = mover_direct_half.as_ref() {
         windows.hold("mover direct entries", half.heap_bytes());
@@ -1296,6 +1201,7 @@ fn run_after_parsing(
             sh_analyze_base_direct.as_ref(),
             &mut delta_sections,
             &script_mutable_descriptor_slots,
+            &governor,
         )
     })?;
 
@@ -1378,6 +1284,7 @@ fn run_after_parsing(
             all_deltas,
             &protect_aabbs,
             &density_params,
+            &governor,
         )
         .map_err(|error| anyhow::anyhow!("base SH density classification failed: {error}"))?;
         // Phase-1 analysis owns the scale override when `--sh-analyze` is
@@ -1478,8 +1385,11 @@ fn run_after_parsing(
         &density_classification.scales,
     )
     .map_err(|error| anyhow::anyhow!("indirect SH stored-set packing failed: {error}"))?;
-    sh_volume_section =
-        sh_bake::encode_sh_volume_section_bc6h(&packed_sh_volume, args.uncompressed_irradiance);
+    sh_volume_section = sh_bake::encode_sh_volume_section_bc6h(
+        &packed_sh_volume,
+        args.uncompressed_irradiance,
+        &governor,
+    );
     let packed_direct = sh_analyze_base_direct
         .take()
         .map(|raw_direct| {
@@ -1488,7 +1398,11 @@ fn run_after_parsing(
         })
         .transpose()?;
     direct_sh_volume_section = packed_direct.as_ref().map(|section| {
-        direct_sh_bake::encode_direct_section_bc6h(section, lightmap_config.uncompressed_irradiance)
+        direct_sh_bake::encode_direct_section_bc6h(
+            section,
+            lightmap_config.uncompressed_irradiance,
+            &governor,
+        )
     });
     let indirect_section_bytes = sh_volume_section
         .try_to_bytes()
@@ -1530,10 +1444,12 @@ fn run_after_parsing(
             "[Compiler] Billboard direct scatter sections 47/48 withheld: finalized section-45 layout would exceed section 48's encoded pack cap"
         );
     }
-    let scatter_control = BakeControl::new(Arc::clone(&governor), &StageProgress::indeterminate());
+    let scatter_progress =
+        stage_units::declare(reporter.as_ref(), StageId::BillboardDirectScatterBake);
+    let scatter_control = BakeControl::new(Arc::clone(&governor), &scatter_progress);
     let mut billboard_direct_scatter_volume_section = animated_scatter_layout_fits_pack_cap
         .then(|| {
-            billboard_direct_scatter_bake::bake_billboard_direct_scatter_volume_cached_controlled(
+            billboard_direct_scatter_bake::bake_billboard_direct_scatter_volume_with_tally(
                 &scatter_inputs,
                 &sh_config,
                 delta_sections
@@ -1549,21 +1465,34 @@ fn run_after_parsing(
                 &scatter_control,
             )
         })
-        .flatten();
+        .flatten()
+        .map(|(section, tally)| {
+            probe_point_counts.scatter = tally;
+            section
+        });
+    // The animated scatter's units add to the base scatter's in one count.
+    stage_units::close(&scatter_progress);
     let animated_scatter_control =
-        BakeControl::new(Arc::clone(&governor), &StageProgress::indeterminate());
+        BakeControl::continuing(Arc::clone(&governor), &scatter_progress);
     let animated_billboard_direct_scatter_delta_volumes_section =
         billboard_direct_scatter_volume_section.as_ref().and_then(|_| {
             delta_sections.animated_direct.as_ref().and_then(|direct_deltas| {
-                billboard_direct_scatter_bake::bake_animated_billboard_direct_scatter_delta_volumes_cached_controlled(
+                billboard_direct_scatter_bake::bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
                     &scatter_inputs,
                     &sh_config,
                     direct_deltas,
                     stage_cache.as_ref(),
                     &animated_scatter_control,
                 )
+                .map(|(section, tally)| {
+                    probe_point_counts.animated_scatter = tally;
+                    section
+                })
             })
         });
+    if stage_cache.is_some() {
+        probe_point_counts.log();
+    }
     if billboard_direct_scatter_volume_section.is_some()
         && delta_sections.animated_direct.is_some()
         && animated_billboard_direct_scatter_delta_volumes_section.is_none()
@@ -1614,7 +1543,7 @@ fn run_after_parsing(
             portals: &runtime.portals,
             exterior_leaves: &runtime.cells.exterior_cells,
         };
-        chunk_light_list_bake::bake_chunk_light_list_cached(
+        chunk_light_list_bake::bake_chunk_light_list_counted(
             &inputs,
             chunk_light_list_bake::DEFAULT_CELL_SIZE_METERS,
             chunk_light_list_bake::DEFAULT_PER_CHUNK_LIGHT_CAP,
@@ -1622,6 +1551,12 @@ fn run_after_parsing(
         )
         .map_err(|e| anyhow::anyhow!("Chunk light list bake failed: {e}"))?
     };
+    let (chunk_light_list_section, chunk_light_list_unit) = chunk_light_list_section;
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::ChunkLightList,
+        chunk_light_list_unit,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -1634,14 +1569,34 @@ fn run_after_parsing(
     // pre-cut world, so it runs before atlas preparation cuts and rebuilds it.
     let mover_gate_lights =
         crate::mover_light_gate::GateLights::resolve(&static_baked_lights, &animated_baked_lights);
+    let mover_probe_stage = has_movers.then(|| {
+        let started = begin_stage(reporter.as_ref(), StageId::MoverProbeShadows);
+        let progress = stage_units::declare(reporter.as_ref(), StageId::MoverProbeShadows);
+        (started, progress)
+    });
     let mover_light_probes = mover_light_stage::probe_gate(
         &mover_poses,
         &mover_gate_lights,
         &sh_ctx,
         &sh_config,
         stage_cache.as_ref(),
-        &governor,
+        &BakeControl::new(
+            Arc::clone(&governor),
+            &mover_probe_stage.as_ref().map_or_else(
+                crate::reporter::StageProgress::indeterminate,
+                |(_, progress)| progress.clone(),
+            ),
+        ),
     );
+    if let Some((started, _)) = mover_probe_stage {
+        finish_stage(
+            &mut timings,
+            reporter.as_ref(),
+            StageId::MoverProbeShadows,
+            started,
+            mover_light_probes.is_some(),
+        );
+    }
 
     // Emissive membership is per BSP fragment: each pre-cut face tests its
     // own centroid, so it is taken here, before the cut, and every atlas
@@ -1662,7 +1617,10 @@ fn run_after_parsing(
     // stored in its cluster order, and the ClusterDirectory stage consumes the
     // same plan. Nothing after this point names faces of the pre-cut set; the
     // SDF reads the pre-cut geometry's positions only (below).
-    let atlas_control = BakeControl::new(Arc::clone(&governor), &StageProgress::indeterminate());
+    let atlas_control = BakeControl::new(
+        Arc::clone(&governor),
+        &crate::reporter::StageProgress::indeterminate(),
+    );
     let atlas_stage::AtlasStageOutput {
         prepared: prepared_atlas,
         partition: cell_partition,
@@ -1712,6 +1670,11 @@ fn run_after_parsing(
         );
     }
     let final_lightmap_density = lightmap_config.lightmap_density;
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::AtlasPreparation,
+        UnitKind::Fresh,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -1731,8 +1694,8 @@ fn run_after_parsing(
     // plus the f64 cell hulls (bounds and defining planes), all final here. It
     // never feeds a bake.
     let stage_start = begin_stage(reporter.as_ref(), StageId::CellResidencySet);
-    let cell_residency_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::CellResidencySet, cell_residency_progress.clone());
+    let cell_residency_progress =
+        stage_units::declare(reporter.as_ref(), StageId::CellResidencySet);
     let cell_residency_control = BakeControl::new(Arc::clone(&governor), &cell_residency_progress);
     let cell_residency_set_section = cell_residency_bake::cell_residency_set_bake_cached(
         &cell_partition.cells,
@@ -1767,8 +1730,7 @@ fn run_after_parsing(
     }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::LightmapBake);
-    let lightmap_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::LightmapBake, lightmap_progress.clone());
+    let lightmap_progress = stage_units::declare(reporter.as_ref(), StageId::LightmapBake);
     let lightmap_control = BakeControl::new(Arc::clone(&governor), &lightmap_progress);
 
     // The shadowmask memo probe finishes before the fused ray walk; on a miss,
@@ -1776,8 +1738,7 @@ fn run_after_parsing(
     // while shadowmask progress advances in the background; summary timing
     // still charges only shadowmask-owned work.
     reporter.begin_background_stage(StageId::ShadowmaskAtlas);
-    let shadowmask_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::ShadowmaskAtlas, shadowmask_progress.clone());
+    let shadowmask_progress = stage_units::declare(reporter.as_ref(), StageId::ShadowmaskAtlas);
     let shadowmask_control = BakeControl::new(Arc::clone(&governor), &shadowmask_progress);
     let fused_lighting = lightmap_stage::bake_fused_prepared(
         args,
@@ -1811,8 +1772,31 @@ fn run_after_parsing(
         texel_step_elapsed,
         cut_parents,
         mover_light,
+        locality: lightmap_locality,
         ..
     } = fused_lighting;
+    let diffed_lights = lightmap_locality
+        .lights
+        .iter()
+        .filter(|light| light.diffed)
+        .count();
+    if diffed_lights > 0 {
+        log::info!(
+            "[cache] lightmap_layer: {} texels re-traced over {diffed_lights} diffed light(s)",
+            lightmap_locality.retraced()
+        );
+    }
+    // The lightmap traced the cut world, which `face_brushes` follows.
+    cost_causes.extend(stage_costs::lightmap_cost(
+        &lightmap_locality,
+        &stage_costs::CostNames {
+            geometry: &geo_result,
+            face_brushes: &face_brushes,
+            brush_labels: &map_data.brush_source_labels,
+            light_labels: &map_data.light_source_labels,
+            edits: brush_sources.edits(),
+        },
+    ));
     let lightmap_bake::LightmapBakeOutput {
         section: lightmap_section,
         charts: face_charts,
@@ -1901,6 +1885,11 @@ fn run_after_parsing(
             &geo_result.face_index_ranges,
             final_lightmap_density,
         );
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::AnimatedLightChunks,
+        UnitKind::Fresh,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -1910,13 +1899,8 @@ fn run_after_parsing(
     );
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::AnimatedWeightMaps);
-    // Keep genuine no-op stages indeterminate: publishing a zero total would
-    // briefly present 100% before the stage is marked skipped.
-    let animated_weight_progress = StageProgress::indeterminate();
-    reporter.declare_progress(
-        StageId::AnimatedWeightMaps,
-        animated_weight_progress.clone(),
-    );
+    let animated_weight_progress =
+        stage_units::declare(reporter.as_ref(), StageId::AnimatedWeightMaps);
     let animated_weight_control =
         BakeControl::new(Arc::clone(&governor), &animated_weight_progress);
     let animated_light_weight_maps_section = if animated_light_chunks_section.chunks.is_empty() {
@@ -1961,6 +1945,7 @@ fn run_after_parsing(
         }
         Some(bake)
     };
+    stage_units::close(&animated_weight_progress);
     let weight_map_step_elapsed = animated_light_weight_maps_section
         .as_ref()
         .map_or(Duration::ZERO, |bake| bake.texel_step_elapsed);
@@ -2034,6 +2019,18 @@ fn run_after_parsing(
 
     // Every tier's rows are in: the static walk's, the probe pass's, and the
     // animated weights' gated here from the finished sections.
+    let mover_animated_stage = has_movers.then(|| {
+        let started = begin_stage(reporter.as_ref(), StageId::MoverAnimatedShadows);
+        let progress = stage_units::declare(reporter.as_ref(), StageId::MoverAnimatedShadows);
+        (started, progress)
+    });
+    let mover_animated_control = BakeControl::new(
+        Arc::clone(&governor),
+        &mover_animated_stage.as_ref().map_or_else(
+            crate::reporter::StageProgress::indeterminate,
+            |(_, progress)| progress.clone(),
+        ),
+    );
     let mover_light_rows = mover_light_stage::merge_rows(
         &mover_poses,
         mover_light,
@@ -2049,8 +2046,18 @@ fn run_after_parsing(
             layout: &lightmap_layout,
         },
         stage_cache.as_ref(),
-        &governor,
+        &mover_animated_control,
     );
+    if let Some((started, progress)) = mover_animated_stage {
+        let gated = progress.total().is_some_and(|total| total > 0);
+        finish_stage(
+            &mut timings,
+            reporter.as_ref(),
+            StageId::MoverAnimatedShadows,
+            started,
+            gated,
+        );
+    }
     let light_label = |source: usize| {
         map_data
             .light_source_labels
@@ -2090,13 +2097,14 @@ fn run_after_parsing(
         // bakes from the pre-cut geometry so density edits keep its key. It
         // reads only solidity, so it takes the full tree and cell grouping
         // never re-keys it.
-        let section = sdf_stage::bake_or_load_sdf_atlas(
+        let (section, sdf_unit) = sdf_stage::bake_or_load_sdf_atlas(
             pre_cut_geometry.as_ref().unwrap_or(&geo_result),
             &result.tree,
             &sdf_config,
             stage_cache.as_ref(),
         );
         drop(pre_cut_geometry);
+        stage_units::whole_stage(reporter.as_ref(), StageId::SdfAtlasBake, sdf_unit);
         finish_stage(
             &mut timings,
             reporter.as_ref(),
@@ -2132,7 +2140,7 @@ fn run_after_parsing(
     };
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::TextureMips);
-    let emissive_textures = texture_stage::bake_remaining_textures(
+    let (emissive_textures, texture_tail_units) = texture_stage::bake_remaining_textures(
         &args.input,
         &geo_result.texture_names.names,
         &map_data.map_entities,
@@ -2142,6 +2150,13 @@ fn run_after_parsing(
     )?;
     let has_emissive_map = material_stage.has_emissive_maps();
     let name_to_key = material_stage.name_to_key;
+    // One unit per fluid-only texture, model texture and sprite collection.
+    stage_units::settled(
+        reporter.as_ref(),
+        StageId::TextureMips,
+        texture_tail_units.served,
+        texture_tail_units.baked,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -2199,10 +2214,9 @@ fn run_after_parsing(
     // sidecars, with the BVH still in scope; the full BSP and its exterior
     // leaves drop capture points in solid or outside the hull.
     let stage_start = begin_stage(reporter.as_ref(), StageId::ReflectionProbes);
-    let reflection_progress = StageProgress::indeterminate();
-    reporter.declare_progress(StageId::ReflectionProbes, reflection_progress.clone());
+    let reflection_progress = stage_units::declare(reporter.as_ref(), StageId::ReflectionProbes);
     let reflection_control = BakeControl::new(Arc::clone(&governor), &reflection_progress);
-    let reflection_probes_section = reflection_probes::bake_or_load_reflection_probes(
+    let reflection_probes = reflection_probes::bake_or_load_reflection_probes(
         &reflection_probes::ReflectionProbeInputs {
             bvh: &bvh,
             primitives: &bvh_primitives,
@@ -2227,6 +2241,8 @@ fn run_after_parsing(
             emissive_volumes: &emissive_section.volumes,
             area_glow: area_glow_section.as_ref(),
             prm_root: &prm_root,
+            glossy_reflections: args.glossy_reflections,
+            probe_cap: args.reflection_probe_cap,
         },
         stage_cache.as_ref(),
         &reflection_control,
@@ -2236,7 +2252,7 @@ fn run_after_parsing(
         reporter.as_ref(),
         StageId::ReflectionProbes,
         stage_start,
-        reflection_probes_section.is_some(),
+        reflection_probes.section.is_some(),
     );
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::ClusterDirectory);
@@ -2259,6 +2275,11 @@ fn run_after_parsing(
                 animated_billboard_direct_scatter_delta_volumes_section.as_ref(),
             mover_probe_channel: delta_sections.mover_channel.as_ref(),
         })?;
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::ClusterDirectory,
+        UnitKind::Fresh,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -2307,7 +2328,7 @@ fn run_after_parsing(
         seams: &map_data.seams,
         mover_probe_channel: delta_sections.mover_channel.as_ref(),
         push_forces: push_forces_section.as_ref(),
-        reflection_probes: reflection_probes_section.as_ref(),
+        reflection_probes: reflection_probes.section.as_ref(),
         cell_draw_index: cell_draw_index_section.as_ref(),
         cell_visibility: Some(&cell_visibility_section),
         cell_residency_set: cell_residency_set_section.as_ref(),
@@ -2318,7 +2339,19 @@ fn run_after_parsing(
             animated_billboard_direct_scatter_delta_volumes_section.as_ref(),
         whole_load_sh: args.whole_load_sh,
         metadata: finalized_cluster_metadata,
+        work: pack::PackWork {
+            cache: stage_cache.as_ref(),
+            governor: &governor,
+        },
     })?;
+    // Id-50 cluster chunks, served or encoded, plus one always-fresh unit
+    // for the rest of the pack: serialising and writing run every build.
+    stage_units::settled(
+        reporter.as_ref(),
+        StageId::Packing,
+        footprint.chunk_memo.served as usize,
+        footprint.chunk_memo.encoded as usize + 1,
+    );
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -2330,9 +2363,14 @@ fn run_after_parsing(
     timings.push(("SH bound", footprint.sh_mandatory.elapsed));
     timings.push(("Lightmap bound", footprint.lightmap_pool.elapsed));
 
-    if let Some(cache) = stage_cache.as_ref() {
+    // Promoted first, so the ceiling the cache lines report prices this
+    // build's set as the next build's sweep will.
+    let cache_lines = stage_cache.as_ref().map_or_else(Vec::new, |cache| {
+        // Filed in this build's use set before it is promoted.
+        brush_sources.file(cache);
         cache.finish_successful_build(args.cache_max_bytes);
-    }
+        cache.summary_lines(args.cache_max_bytes)
+    });
     let lightmap_family_bytes =
         footprint.payload_bytes_of(&crate::mover_light_gate::LIGHTMAP_FAMILY);
     let mut details = mover_light_summary.lines(lightmap_family_bytes);
@@ -2344,11 +2382,10 @@ fn run_after_parsing(
     details.extend(mover_bounce_summary);
     details.extend(mover_placement_summary);
     details.extend(footprint.lightmap_pool.lines());
-    reporter.finalize(BuildSummary {
-        timings,
-        total: started.elapsed(),
-        details,
-    });
+    details.extend(cache_lines);
+    let mut summary = BuildSummary::new(timings, started.elapsed(), details);
+    summary.cost_causes = cost_causes;
+    reporter.finalize(summary);
 
     Ok(())
 }

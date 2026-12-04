@@ -132,6 +132,8 @@ External stress and performance rows follow `context/lib/testing_guide.md` §Res
 
 **Spikes.** A build-to-learn brief follows `context/lib/experimental_spikes.md`: honesty-gate ACs are pass/fail, measured findings are measure-and-report, and the last delivered item is a findings note.
 
+**Measure, don't gate.** In any brief, an Acceptance row on a figure the change aims to improve — frame time, memory, a count — is measure-and-report, not pass/fail. Nobody knows a target is reachable until the build runs, and a gate on an unreachable one starts a tuning loop. Pass/fail rows guard correctness. A build over a ceiling set from a measured run still stops for the owner (`context/lib/testing_guide.md` §Resource bounds).
+
 ### 4. Cross-check
 
 - Every Acceptance row: which Decision or Problem sentence makes it necessary? None → it is aspirational; drop it or add the decision.
@@ -199,4 +201,4 @@ At promotion:
 
 **Decisions and Acceptance are owner-owned.** A material change to either requires a proposed restatement and an owner decision. A clarification that preserves both goes in `plan.md`; it does not stop the build. A false Decision premise always stops.
 
-At landing the table gains a result column — every AC, its proof, pass or fail; a gap is named, never silent — and the brief moves to `done/` with `plan.md` beside it.
+At landing the table gains a result column — every AC, its proof, pass, fail or the measured figure; a gap is named, never silent — and the brief moves to `done/` with `plan.md` beside it.

@@ -46,7 +46,8 @@ pub(crate) fn apply_weapon_impact_damage(
 }
 
 /// Direct (non-splash) impact damage. The dispatch carries `impact.point`, the
-/// exact ray or contact point, for presentation anchoring.
+/// exact ray or contact point, for presentation anchoring. Returns whether the
+/// health chokepoint took the hit as damage, as every variant below does.
 pub fn apply_authorized_weapon_impact_damage(
     registry: &mut EntityRegistry,
     weapon_id: EntityId,
@@ -54,7 +55,7 @@ pub fn apply_authorized_weapon_impact_damage(
     impact: &weapon::WeaponImpact,
     credit_source: String,
     damage_amount: f32,
-) {
+) -> bool {
     apply_authorized_shot_impact_damage(
         registry,
         weapon_id,
@@ -63,7 +64,7 @@ pub fn apply_authorized_weapon_impact_damage(
         impact,
         credit_source,
         damage_amount,
-    );
+    )
 }
 
 /// [`apply_authorized_weapon_impact_damage`] for a shot landing after its fire
@@ -78,7 +79,7 @@ pub fn apply_authorized_shot_impact_damage(
     impact: &weapon::WeaponImpact,
     credit_source: String,
     damage_amount: f32,
-) {
+) -> bool {
     apply_weapon_impact_damage_with_source(
         registry,
         weapon_id,
@@ -88,7 +89,7 @@ pub fn apply_authorized_shot_impact_damage(
         credit_source,
         damage_amount,
         Some(impact.point),
-    );
+    )
 }
 
 /// Splash receiver damage. `impact.point` is the blast centre, which is not
@@ -102,7 +103,7 @@ pub(crate) fn apply_authorized_splash_impact_damage(
     impact: &weapon::WeaponImpact,
     credit_source: String,
     damage_amount: f32,
-) {
+) -> bool {
     apply_weapon_impact_damage_with_source(
         registry,
         weapon_id,
@@ -112,7 +113,7 @@ pub(crate) fn apply_authorized_splash_impact_damage(
         credit_source,
         damage_amount,
         None,
-    );
+    )
 }
 
 #[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
@@ -125,13 +126,13 @@ fn apply_weapon_impact_damage_with_source(
     credit_source: String,
     damage_amount: f32,
     point: Option<glam::Vec3>,
-) {
+) -> bool {
     let (Some(target), weapon::ActivationOutcome::Hit(payload)) = (impact.target, impact.outcome)
     else {
-        return;
+        return false;
     };
     if registry.is_inventory_owned(target) {
-        return;
+        return false;
     }
     // Capture liveness before lethal damage. Push-only effects never enter the
     // health ledger, and hit-zone damage multipliers never amplify movement.
@@ -166,7 +167,7 @@ fn apply_weapon_impact_damage_with_source(
             "[Weapon] scaled damage amount {} is non-finite; dropping damage",
             scaled.amount
         );
-        return;
+        return false;
     }
     apply_damage_with_context(
         registry,
@@ -182,7 +183,7 @@ fn apply_weapon_impact_damage_with_source(
             status: None,
             attacker_life,
         },
-    );
+    )
 }
 
 fn apply_hit_knockback(registry: &mut EntityRegistry, target: EntityId, impulse: glam::Vec3) {

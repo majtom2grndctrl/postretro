@@ -22,9 +22,15 @@ pub mod entity_origin;
 pub use entity_origin::canonical_entity_origin;
 // The `light_area` brush entity's key translation.
 mod area_light;
+
+// The authoring grid's translation into the cell-grid pitch.
+mod cell_grid;
 pub(crate) use area_light::{
     area_light_source_label, is_area_light_classname, translate_area_light,
 };
+pub(crate) use cell_grid::cell_grid_pitch_m;
+#[cfg(test)]
+pub(crate) use cell_grid::largest_doubling_step_at_or_under;
 
 /// Every classname the FGD defines as a light entity. Baked-tier
 /// (`light`/`light_spot`/`light_sun`) and dynamic-tier
@@ -55,6 +61,21 @@ pub fn is_light_classname(classname: &str) -> bool {
     LIGHT_CLASSNAMES.contains(&classname)
 }
 
+/// Quake's player-start classnames. The engine starts players only at a
+/// `player_spawn`, so the compiler warns on each of these: Quake-trained
+/// authors write them out of habit, and without a `player_spawn` the map
+/// starts in the free-fly camera.
+pub const QUAKE_PLAYER_START_CLASSNAMES: &[&str] = &[
+    "info_player_start",
+    "info_player_start2",
+    "info_player_deathmatch",
+    "info_player_coop",
+];
+
+pub fn is_quake_player_start_classname(classname: &str) -> bool {
+    QUAKE_PLAYER_START_CLASSNAMES.contains(&classname)
+}
+
 /// Matches every `func_group` classname: TrenchBroom groups, layers and
 /// authored `func_group` brush entities alike. In the Quake-family adapter none
 /// is a runtime entity: their brushes participate in the static world exactly
@@ -68,6 +89,16 @@ pub fn is_editor_group_classname(classname: &str) -> bool {
 /// its own keys on such a container when it saves.
 pub fn is_trenchbroom_container(tb_type: Option<&str>) -> bool {
     tb_type.is_some_and(|value| !value.trim().is_empty())
+}
+
+/// Map-tooling markers: a `map_region` brush entity names a region and a
+/// `map_note` point entity carries a note. Both are source vocabulary for
+/// tools that read the `.map`; the compiler drops them here, so no shared
+/// stage, PRL section or runtime entity sees one.
+const MAP_MARKER_CLASSNAMES: &[&str] = &["map_region", "map_note"];
+
+pub fn is_map_marker_classname(classname: &str) -> bool {
+    MAP_MARKER_CLASSNAMES.contains(&classname)
 }
 
 #[derive(Debug, Error)]

@@ -7,10 +7,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use glam::DVec3;
 use shambler::GeoMap;
-use shambler::brush::{BrushId, brush_hulls};
+use shambler::brush::BrushId;
 use shambler::entity::EntityId;
-use shambler::face::face_planes;
-use shambler::face::{FaceWinding, face_centers, face_indices, face_vertices};
 
 use crate::format::quake_map;
 use crate::map_data::{
@@ -31,6 +29,8 @@ use postretro_level_format::kinematic_geometry::KINEMATIC_WAYPOINT_MIN_SEGMENT_L
 mod attack_pools;
 #[path = "parse/authoring_regions.rs"]
 mod authoring_regions;
+#[path = "parse/brush_sources.rs"]
+mod brush_sources;
 #[path = "parse/emissive_volumes.rs"]
 mod emissive_volumes;
 #[cfg(test)]
@@ -42,8 +42,13 @@ mod environment_volumes;
 mod fog_volumes;
 #[path = "parse/ghost_links.rs"]
 mod ghost_links;
+#[cfg(test)]
+#[path = "parse/map_marker_tests.rs"]
+mod map_marker_tests;
 #[path = "parse/map_source.rs"]
 mod map_source;
+#[path = "parse/player_starts.rs"]
+mod player_starts;
 #[path = "parse/reflection_capture.rs"]
 mod reflection_capture;
 #[cfg(test)]
@@ -56,6 +61,8 @@ mod reflection_volume_tests;
 mod reflection_volumes;
 #[path = "parse/seams.rs"]
 mod seams;
+#[path = "parse/side_polygons.rs"]
+mod side_polygons;
 #[path = "parse/streaming_hint_source.rs"]
 mod streaming_hint_source;
 #[cfg(test)]
@@ -369,8 +376,89 @@ fn map_assembly_from_marker(geo_map: &GeoMap, entity_id: &EntityId) -> MapAssemb
 
     MapAssembly {
         provenance,
+        address: vec![group_id.clone()],
         group_id,
         linked_group_id,
+    }
+}
+
+/// A marker's place in the editor's group tree: the `_tb_id` its own
+/// `_tb_group` names, and its `_tb_name` (empty when absent).
+struct MarkerTreeLink {
+    parent_group_id: Option<String>,
+    name: String,
+}
+
+fn marker_tree_link(geo_map: &GeoMap, entity_id: &EntityId) -> MarkerTreeLink {
+    MarkerTreeLink {
+        parent_group_id: get_property(geo_map, entity_id, "_tb_group")
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty()),
+        name: get_property(geo_map, entity_id, "_tb_name")
+            .map(|value| value.trim().to_owned())
+            .unwrap_or_default(),
+    }
+}
+
+/// Fill each assembly's sync-stable [`MapAssembly::address`].
+///
+/// TrenchBroom keeps a group's `_tb_id` across saves, except that editing one
+/// instance of a linked group rebuilds every other instance's contents: each
+/// group nested inside an instance takes a new `_tb_id`, keeping its name,
+/// while the outermost linked instance keeps its own id. So a group with a
+/// linked ancestor (or itself linked) is addressed from the outermost linked
+/// instance in its chain by name path; any other group by its own id. A
+/// parent the marker table cannot resolve (missing or duplicated id) ends the
+/// chain; a loop leaves the group at its own id.
+fn assign_assembly_addresses(
+    assemblies: &mut [MapAssembly],
+    links: &[MarkerTreeLink],
+    assembly_by_group_id: &HashMap<String, usize>,
+) {
+    debug_assert_eq!(assemblies.len(), links.len());
+    let addresses: Vec<Option<Vec<String>>> = (0..assemblies.len())
+        .map(|index| {
+            // `chain[0]` is this group, the last entry its root.
+            let mut chain = vec![index];
+            let mut visited = HashSet::from([index]);
+            let mut current = index;
+            while let Some(parent) = links[current]
+                .parent_group_id
+                .as_ref()
+                .and_then(|id| assembly_by_group_id.get(id).copied())
+            {
+                if !visited.insert(parent) {
+                    return None;
+                }
+                chain.push(parent);
+                current = parent;
+            }
+            let outermost_linked = chain
+                .iter()
+                .rposition(|&member| assemblies[member].linked_group_id.is_some())?;
+            let mut address = vec![assemblies[chain[outermost_linked]].group_id.clone()];
+            address.extend(
+                chain[..outermost_linked]
+                    .iter()
+                    .rev()
+                    .map(|&member| links[member].name.clone()),
+            );
+            Some(address)
+        })
+        .collect();
+    for (assembly, address) in assemblies.iter_mut().zip(addresses) {
+        if let Some(address) = address {
+            assembly.address = address;
+        }
+    }
+}
+
+/// How a diagnostic names a group after its name: by id when its address is
+/// its id, otherwise by the address, which is a name path, not an id.
+fn assembly_reference(assembly: &MapAssembly) -> String {
+    match assembly.address.as_slice() {
+        [id] => format!("id `{id}`"),
+        address => format!("address `{}`", address.join("/")),
     }
 }
 
@@ -856,6 +944,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     // Only TrenchBroom groups and layers need an id: an authored `func_group`
     // brush entity has none and is not counted.
     let mut empty_marker_count = 0usize;
+    let mut marker_links = Vec::new();
     for entity_id in geo_map.entities.iter() {
         let classname = get_property(&geo_map, entity_id, "classname");
         if classname.as_deref() != Some("func_group") {
@@ -871,6 +960,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             empty_marker_count += 1;
         }
         assemblies.push(assembly);
+        marker_links.push(marker_tree_link(&geo_map, entity_id));
     }
 
     if empty_marker_count > 0 {
@@ -904,6 +994,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             _ => {}
         }
     }
+    assign_assembly_addresses(&mut assemblies, &marker_links, &assembly_by_group_id);
     let mut assembly_members: Vec<AssemblyMembers> = (0..assemblies.len())
         .map(|_| AssemblyMembers::default())
         .collect();
@@ -1222,6 +1313,10 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             && !matches!(raw.trim(), "0" | "1")
         {
             let classname = get_property(&geo_map, entity_id, "classname").unwrap_or_default();
+            // A map-tooling marker's keys never fail a build.
+            if quake_map::is_map_marker_classname(&classname) {
+                continue;
+            }
             anyhow::bail!(
                 "entity {index} '{classname}': `always_active` value `{raw}` must be 0 or 1"
             );
@@ -1241,6 +1336,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             classname: classname.clone(),
             origin,
         });
+        player_starts::warn_quake_player_start(entities.len() - 1, &classname);
 
         // Sibling members identify a marker through `_tb_group`; capture that
         // source relation before the branches below translate or strip their
@@ -1261,6 +1357,16 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 .map(|v| v.len())
                 .unwrap_or(0);
             entity_brushes_summary.push((classname.clone(), brush_count));
+        }
+
+        // Map-tooling markers carry nothing the compiler reads. Dropped before
+        // any branch below reads their keys or brushes: a `map_region`'s
+        // brushes never join the world set, and a `map_note` never becomes a
+        // runtime entity. They deliberately stay in the per-source-entity
+        // lists above, so a later entity's index, in diagnostics and in the
+        // records that store it, is its position in the source file.
+        if quake_map::is_map_marker_classname(&classname) {
+            continue;
         }
 
         // Lights: translate the property bag into a canonical `MapLight`.
@@ -1899,6 +2005,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let brush_assembly = brush_assembly_for_retained_hulls(&world_hulls, &assembly_by_brush_id);
     let area_lights = area_lights_for_retained_hulls(&world_hulls, pending_area_lights);
     let brush_capture_override = reflection_capture_overrides.for_retained_hulls(&world_hulls);
+    let brush_source_labels = brush_sources::brush_source_labels(&geo_map, &world_hulls, &entities);
+    let brush_owner_digests = brush_sources::brush_owner_digests(&geo_map, &world_hulls);
     let brush_volumes: Vec<BrushVolume> =
         world_hulls.into_iter().map(|(_, volume)| volume).collect();
     debug_assert_eq!(brush_volumes.len(), brush_assembly.len());
@@ -1941,6 +2049,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     log::info!("Reflection volumes: {}", reflection_volumes.len());
     log::info!("Emissive volumes: {}", emissive_volumes.len());
     let ghost_links = ghost_links.finish(teleporters.destinations())?;
+    player_starts::warn_without_player_spawn(&map_entities);
     seams.warn_without_player_spawn(&map_entities);
     let seams = seams.finish(teleporters.destinations())?;
 
@@ -1949,6 +2058,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         assemblies,
         brush_assembly,
         brush_capture_override,
+        brush_source_labels,
+        brush_owner_digests,
         entity_brushes: entity_brushes_summary,
         entities,
         lights,
@@ -1969,6 +2080,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         seams,
         sh_protect_aabbs,
         uniform_grid_optout,
+        cell_grid_pitch_m: crate::format::quake_map::cell_grid_pitch_m(format),
         fog_volumes,
         lightmap_scale_regions,
         streaming_split_regions,
@@ -2043,9 +2155,9 @@ fn synthesize_grouped_light_carriers(
                 if mover.name.is_empty() {
                     if !eligible_light_indices.is_empty() {
                         log::warn!(
-                            "[Compiler] group `{}` (id `{}`) contains an eligible dynamic light but its only kinematic_mover has no name; grouped carry needs a named mover",
+                            "[Compiler] group `{}` ({}) contains an eligible dynamic light but its only kinematic_mover has no name; grouped carry needs a named mover",
                             assembly.provenance,
-                            assembly.group_id,
+                            assembly_reference(assembly),
                         );
                     }
                     continue;
@@ -2062,9 +2174,9 @@ fn synthesize_grouped_light_carriers(
                             .any(|other| other.name == light.carrier);
                     if names_another_mover {
                         log::warn!(
-                            "[Compiler] group `{}` (id `{}`) contains a dynamic light with explicit carrier `{}` instead of its grouped kinematic_mover `{}`; explicit carrier wins",
+                            "[Compiler] group `{}` ({}) contains a dynamic light with explicit carrier `{}` instead of its grouped kinematic_mover `{}`; explicit carrier wins",
                             assembly.provenance,
-                            assembly.group_id,
+                            assembly_reference(assembly),
                             light.carrier,
                             mover.name,
                         );
@@ -2089,9 +2201,9 @@ fn synthesize_grouped_light_carriers(
                     .collect::<Vec<_>>()
                     .join(", ");
                 log::warn!(
-                    "[Compiler] group `{}` (id `{}`) contains eligible dynamic lights but multiple kinematic_movers {movers}; grouped carry is ambiguous",
+                    "[Compiler] group `{}` ({}) contains eligible dynamic lights but multiple kinematic_movers {movers}; grouped carry is ambiguous",
                     assembly.provenance,
-                    assembly.group_id,
+                    assembly_reference(assembly),
                 );
             }
         }
@@ -2214,7 +2326,6 @@ fn build_brush_volumes_with_ids(
     brush_ids: &[BrushId],
     scale: f64,
 ) -> Vec<(BrushId, BrushVolume)> {
-    let geo_planes = face_planes(&geo_map.face_planes);
     let brush_faces: BTreeMap<BrushId, Vec<shambler::face::FaceId>> = brush_ids
         .iter()
         .filter_map(|bid| {
@@ -2224,19 +2335,11 @@ fn build_brush_volumes_with_ids(
                 .map(|faces| (*bid, faces.clone()))
         })
         .collect();
-    let brush_hulls = brush_hulls(&brush_faces, &geo_planes);
-    let (face_verts, _face_vert_planes) = face_vertices(&brush_faces, &geo_planes, &brush_hulls);
-    let face_ctrs = face_centers(&face_verts);
-    let face_idx = face_indices(
-        &geo_map.face_planes,
-        &geo_planes,
-        &face_verts,
-        &face_ctrs,
-        // Shambler's FaceWinding naming is relative to the solid interior of the brush.
-        // FaceWinding::Clockwise produces ascending-angle (CCW-from-front) vertex order,
-        // which is what wgpu FrontFace::Ccw requires.
-        FaceWinding::Clockwise,
-    );
+    let side_polygons::SidePolygons {
+        planes: geo_planes,
+        corners: face_verts,
+        winding: face_idx,
+    } = side_polygons::side_polygons(geo_map, &brush_faces, scale);
 
     let mut brush_volumes = Vec::new();
     for brush_id in brush_ids {

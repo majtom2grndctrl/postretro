@@ -92,7 +92,7 @@ fn parse_args(args: Vec<OsString>) -> Result<MintArgs, String> {
 
 fn usage(message: &str) -> String {
     format!(
-        "{message}\n\nUsage: postretro-tool mint-identity <mod> [--project <dir> | --manifest <path>] \
+        "{message}\n\nUsage: postretro mint-identity <mod> [--project <dir> | --manifest <path>] \
          [--mint-identity <path>]\n\n\
          <mod> is the mod's name — the directory under the project's `content/`.\n\
          A TypeScript mod is compiled by the mint's own runtime, which looks for \

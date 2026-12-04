@@ -41,11 +41,6 @@ enum KnownLimit {
     /// step before the near brush's exit. The re-trace restarts from that
     /// exit, past the hit, so the pass beside is never classified.
     CoplanarPassSteppedOver,
-    /// The ray takes hits on the block and an excluded piece at one `f32`
-    /// distance, at least one a real entry. Hit order takes the piece, so the
-    /// block's exit or pass beside, held by that piece and a kept one, is
-    /// never classified.
-    TiedEntryNeverClassified,
     /// Two excluded pieces hold the block's exit; the nearer is taken. The
     /// ray then enters the other through a top CSG removed, unseen, and
     /// leaves it into kept solid through a face CSG removed against it.
@@ -69,11 +64,6 @@ const KNOWN_LIMITS: &[(&str, usize, KnownLimit)] = &[
     ("seed 20", 18, KnownLimit::UnseenExcludedHull),
     ("seed 20", 23, KnownLimit::CoplanarPassSteppedOver),
     ("seed 23", 16, KnownLimit::ExposedCsgHole),
-    ("seed 29", 0, KnownLimit::TiedEntryNeverClassified),
-    ("seed 29", 4, KnownLimit::TiedEntryNeverClassified),
-    ("seed 29", 9, KnownLimit::TiedEntryNeverClassified),
-    ("seed 29", 15, KnownLimit::TiedEntryNeverClassified),
-    ("seed 29", 16, KnownLimit::TiedEntryNeverClassified),
     ("seed 43", 4, KnownLimit::CoplanarPassSteppedOver),
     ("seed 43", 5, KnownLimit::UnseenExcludedHull),
     ("seed 43", 10, KnownLimit::UnseenExcludedHull),

@@ -13,7 +13,7 @@ models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
 matches your setup, then step 4. If a script calls `updateState`, also take
 step 5. Everyone takes step 6, and step 7 if you have built a player payload.
 Take step 8 if a map or `materials.toml` names a texture without its
-collection.
+collection, and step 9 if you write TypeScript.
 TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
@@ -64,6 +64,12 @@ TrenchBroom's games folder is
    `materials.toml` the same way, `["bar_sign"]` to `["signs/bar_sign"]`. A
    bare key matches no texture, and the compiler warns, naming the file and
    line.
+9. **Copy `sdk/templates/tsconfig.json` over each mod root's `tsconfig.json`**,
+   or change its three `paths` entries to
+   `../../.postretro/types/postretro.d.ts`. Then run `bin/postretro types`
+   from your project and restart your editor's TypeScript server. The old
+   entries pointed into the install, and in your own repository you had edited
+   them by hand. A CI job that runs `tsc` runs `bin/postretro types` first.
 
 ### Added
 
@@ -95,6 +101,11 @@ TrenchBroom's games folder is
 - The command-line tool is `postretro`, and the engine is `postretro-engine`.
   The SDK bundle keeps every binary in `bin/`, and a player payload's engine
   is `postretro-engine[.exe]`. See steps 6 and 7 under Upgrading.
+- `postretro run` copies the install's script type declarations into your
+  project's `.postretro/types/` before every launch, and the `tsconfig.json`
+  template points there. The same template works in the bundle and in your own
+  repository, with no paths to edit. `postretro types` fills the folder without
+  launching, for CI. See step 9 under Upgrading.
 - `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
   it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider
@@ -115,10 +126,12 @@ TrenchBroom's games folder is
   path on the machine that built the bundle, so these maps failed with
   `failed to locate prelude entry`. It now reads the `sdk/lib/` in your
   bundle. Luau data scripts were not affected.
-- The authoring engine no longer logs `failed to emit SDK type definitions`
-  at every launch. In 0.1.0 it tried to write `sdk/types/` at a path on the
-  machine that built the bundle. Your bundle's `sdk/types/` already matches
-  its engine.
+- The authoring engine no longer writes type definitions at launch. In 0.1.0
+  it tried to write `sdk/types/` at a path on the machine that built the
+  bundle: it logged `failed to emit SDK type definitions` where that path
+  could not be created, and on Windows it could create it, under `D:\a\`.
+  You can delete such a folder. Your bundle's `sdk/types/` already matches its
+  engine.
 - `dist` no longer fails when it cannot finish deleting the payload it
   replaces. It warns and leaves the old tree beside the new payload as
   `.<package>.deleting-<number>`; the next run removes it. See

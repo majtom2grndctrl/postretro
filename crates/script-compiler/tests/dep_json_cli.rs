@@ -441,6 +441,37 @@ fn a_relocated_scripts_build_reads_the_prelude_beside_it() {
         command.output().expect("run relocated scripts-build")
     };
 
+    // A Luau script runs no prelude, so it needs nothing beside the binary.
+    let luau_entry = project.join("data.luau");
+    fs::write(
+        &luau_entry,
+        r#"
+        function setupLevel(_)
+          local light = getMapEntities("light", { tag = "arena" })[1]
+          return { reactions = {
+            defineReaction("levelLoad", { sequence = light:pulse({ min = 0.2, max = 1.0, periodMs = 500 }) }),
+          } }
+        end
+        "#,
+    )
+    .expect("write Luau source");
+    let luau = Command::new(&binary)
+        .arg("--in")
+        .arg(&luau_entry)
+        .arg("--out")
+        .arg(project.join("data-luau.out"))
+        .arg("--light-table")
+        .arg(&table)
+        .arg("--manifest-out")
+        .arg(project.join("membership-luau.json"))
+        .output()
+        .expect("run relocated scripts-build on Luau");
+    assert!(
+        luau.status.success(),
+        "a Luau data script needs no sdk/lib: {}",
+        String::from_utf8_lossy(&luau.stderr)
+    );
+
     let alone = run(None);
     assert!(
         !alone.status.success(),

@@ -37,6 +37,7 @@ pub(super) fn plan_shadowmask<'a>(
     shared: &SharedAtlas<'_>,
     layer_lights: &[&StaticBakedEntry<'_>],
     keys: Option<&StageKeys>,
+    live: &dyn Fn(usize, u32) -> bool,
     layer_prefixes: &[blake3::Hasher],
     static_spec_light_count: usize,
     embedded_emitters: &EmbeddedEmitters,
@@ -74,6 +75,7 @@ pub(super) fn plan_shadowmask<'a>(
     let layer_inputs = keys.map(|keys| shadowmask_bake::LayerKeyInputs {
         context: &keys.context,
         partition: &eligible_partition,
+        live,
     });
     // The shadowmask memo resolves before the lightmap memo can choose to skip
     // the walk; on a miss, ownership is decided inside the walk.

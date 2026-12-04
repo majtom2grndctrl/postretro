@@ -1,7 +1,7 @@
 // The lightmap layer close: a folded bake layer dilated and encoded block by block, and its memo and texel steps filed.
 // See: context/lib/build_pipeline.md §Compiler pipeline (step 12, Fused walk)
 
-use super::layer_memo::LayerEncodeKey;
+use super::layer_memo::LayerMemo;
 use super::partition_window::PartitionWindow;
 use super::texel_steps::{LayerSteps, StepDetector};
 use crate::bake_control::BakeControl;
@@ -33,7 +33,7 @@ pub(super) fn close_layer(
     builder: &mut BlockSectionBuilder<'_>,
     detector: &StepDetector<'_>,
     stage_cache: Option<&StageCache>,
-    layer_memo: Option<&[LayerEncodeKey]>,
+    layer_memo: Option<&LayerMemo<'_>>,
     layer_steps: &mut [LayerSteps],
     window: &PartitionWindow,
 ) {
@@ -56,8 +56,8 @@ pub(super) fn close_layer(
     // Every partition of the layer was scanned before it
     // reached the fold.
     let steps = detector.take_layer(layer);
-    if let (Some(cache), Some(layers)) = (stage_cache, layer_memo) {
-        layers[layer as usize].write(cache, builder, &steps);
+    if let (Some(cache), Some(memo)) = (stage_cache, layer_memo) {
+        memo.write(layer, cache, builder, &steps);
     }
     layer_steps[layer as usize] = steps;
     #[cfg(test)]

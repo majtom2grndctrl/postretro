@@ -6,8 +6,9 @@ use std::time::Duration;
 use bvh::bvh::Bvh;
 use postretro_level_format::lightmap::LightmapSection;
 
+use super::inert_verdicts::InertVerdicts;
 use super::layer_close::{self, close_layer};
-use super::layer_memo::{self, LayerEncodeKey};
+use super::layer_memo::LayerMemo;
 use super::light_entries::{LightEntries, StageKeys};
 use super::mover_gate::MoverGateDetector;
 use super::partition_window::PartitionWindow;
@@ -54,11 +55,12 @@ pub(super) fn compose_section(
     layer_lights: &[&StaticBakedEntry<'_>],
     keys: Option<&StageKeys>,
     entries: &LightEntries,
+    verdicts: Option<&InertVerdicts>,
     embedded_emitters: &EmbeddedEmitters,
     window: &PartitionWindow,
     step_threshold: f32,
     chart_dump: Option<&SharedDumpWriter>,
-    layer_memo: Option<&[LayerEncodeKey]>,
+    layer_memo: Option<&LayerMemo<'_>>,
     read_layer_memos: bool,
     gate: Option<&MoverGateDetector<'_>>,
     stage_reach: &mut Option<StageReach<'_>>,
@@ -86,9 +88,9 @@ pub(super) fn compose_section(
     } else {
         // A layer whose encode memo hits takes its blocks and its steps
         // from the memo and folds nothing.
-        let served = match (stage_cache, layer_memo, keys) {
-            (Some(cache), Some(layers), Some(keys)) if read_layer_memos => {
-                layer_memo::serve_layers(layers, cache, keys, &mut builder, &mut layer_steps)
+        let served = match (stage_cache, layer_memo) {
+            (Some(cache), Some(memo)) if read_layer_memos => {
+                memo.serve_layers(cache, &mut builder, &mut layer_steps)
             }
             _ => vec![false; prepared.layer_count as usize],
         };
@@ -141,6 +143,7 @@ pub(super) fn compose_section(
             layer_lights,
             keys,
             entries,
+            verdicts,
             items,
             config.penumbra_floor,
             embedded_emitters,

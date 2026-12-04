@@ -1,11 +1,12 @@
 // The per-layer lightmap encode memo: one bake layer's encoded blocks and texel-step
-// scans, keyed on that layer's placements, size, contributing partitions, those lights'
-// photometric fields and the encode parameters.
+// scans, keyed on that layer's placements, size, live lights' partitions and photometric
+// fields, and the encode parameters.
 // See: context/lib/build_pipeline.md §Build Cache (Lightmap — encoded layers)
 
 use glam::Vec3;
 use postretro_level_format::coded_plane::CodecIdentity;
 
+use super::inert_verdicts::InertVerdicts;
 use super::light_entries::StageKeys;
 use super::texel_steps::LayerSteps;
 use crate::cache::{CacheKey, StageCache};
@@ -24,11 +25,16 @@ pub(crate) const LAYER_ENCODE_STAGE: &str = "lightmap_layer_encode";
 /// and [`crate::bc6h::BC6H_CODEC_VERSION`] for the irradiance encode.
 ///
 /// v1: blocks' stored planes and the layer's chart-step scans.
-pub(crate) const LAYER_ENCODE_VERSION: u32 = 1;
+/// v2: the key folds live lights only, each with its exact reach.
+pub(crate) const LAYER_ENCODE_VERSION: u32 = 2;
 
 /// One bake layer's memo key and the orders its entry names things in.
 pub(super) struct LayerEncodeKey {
+    /// The key the probe reads, over the lights live before any partition
+    /// loads.
     key: CacheKey,
+    /// Everything the key folds but its lights.
+    base: blake3::Hasher,
     /// The layer's charts by stable id and placement, and the layer size,
     /// alone: what the debug log compares across builds to tell a placement
     /// shift from any other miss.
@@ -40,7 +46,10 @@ pub(super) struct LayerEncodeKey {
     /// order.
     blocks: Vec<usize>,
     /// Layer-light positions with a partition on the layer, in fold order:
-    /// a stored step names its light by position here.
+    /// a hit stands in for every one, inert or live.
+    partitioned: Vec<usize>,
+    /// The probe's live lights, in fold order: a stored step names its
+    /// light by position here.
     lights: Vec<usize>,
 }
 
@@ -51,19 +60,31 @@ struct LayerEncodeHit {
     pub(super) steps: LayerSteps,
 }
 
+/// Every bake layer's memo key, and what re-keys a layer with the verdicts
+/// this build settles before the layer closes.
+pub(super) struct LayerMemo<'a> {
+    layers: Vec<LayerEncodeKey>,
+    keys: &'a StageKeys,
+    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    verdicts: &'a InertVerdicts,
+}
+
 /// Key every bake layer. The key never reads the whole-atlas layout: a
 /// layer whose own charts, placements and size are unchanged keys the same
-/// whatever moved on another layer.
+/// whatever moved on another layer. It folds only the lights live on the
+/// layer, so a light inert there can be re-tinted, deleted or reordered and
+/// the layer still hits.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn layer_encode_keys(
-    keys: &StageKeys,
+pub(super) fn layer_encode_keys<'a>(
+    keys: &'a StageKeys,
     shared: &SharedAtlas<'_>,
     cut_parents: &[CutParent],
-    layer_lights: &[&StaticBakedEntry<'_>],
+    layer_lights: &'a [&'a StaticBakedEntry<'a>],
     config: &LightmapConfig,
     step_threshold: f32,
     layer_count: u32,
-) -> Vec<LayerEncodeKey> {
+    verdicts: &'a InertVerdicts,
+) -> LayerMemo<'a> {
     let context = &keys.context;
     let mut prefix = blake3::Hasher::new();
     prefix.update(b"postretro lightmap layer encode v1\0");
@@ -100,122 +121,165 @@ pub(super) fn layer_encode_keys(
         }
     }
 
-    layer_charts
-        .into_iter()
-        .zip(layer_blocks)
-        .enumerate()
-        .map(|(layer, (mut charts, mut blocks))| {
-            let mut hasher = prefix.clone();
-            let mut placed = blake3::Hasher::new();
-            placed.update(&shared.atlas_width.to_le_bytes());
-            placed.update(&shared.atlas_height.to_le_bytes());
-            charts.sort_by_key(|&face| context.chart_id(face as u32));
-            hasher.update(&(charts.len() as u32).to_le_bytes());
-            for &face in &charts {
-                context.fold_placed_chart(&mut hasher, face, &shared.placements[face]);
-                context.fold_placed_chart(&mut placed, face, &shared.placements[face]);
+    let mut memo = LayerMemo {
+        layers: Vec::with_capacity(layer_count as usize),
+        keys,
+        layer_lights,
+        verdicts,
+    };
+    for (layer, (mut charts, mut blocks)) in layer_charts.into_iter().zip(layer_blocks).enumerate()
+    {
+        let mut hasher = prefix.clone();
+        let mut placed = blake3::Hasher::new();
+        placed.update(&shared.atlas_width.to_le_bytes());
+        placed.update(&shared.atlas_height.to_le_bytes());
+        charts.sort_by_key(|&face| context.chart_id(face as u32));
+        hasher.update(&(charts.len() as u32).to_le_bytes());
+        for &face in &charts {
+            context.fold_placed_chart(&mut hasher, face, &shared.placements[face]);
+            context.fold_placed_chart(&mut placed, face, &shared.placements[face]);
+        }
+        // The step scan reads each cut's own segments and its sub-faces'
+        // windows, on whatever layer they sit.
+        let mut cuts: Vec<usize> = charts.iter().filter_map(|&face| cut_of[face]).collect();
+        cuts.sort_unstable_by_key(|&c| context.chart_id(cut_parents[c].faces.start as u32));
+        cuts.dedup();
+        hasher.update(&(cuts.len() as u32).to_le_bytes());
+        for &c in &cuts {
+            context.fold_cut(&mut hasher, &cut_parents[c]);
+        }
+        blocks.sort_by_key(|&id| {
+            let block = &shared.layout.blocks[id];
+            (block.y, block.x)
+        });
+        hasher.update(&(blocks.len() as u32).to_le_bytes());
+        for &id in &blocks {
+            let block = &shared.layout.blocks[id];
+            for word in [block.x, block.y, block.width, block.height] {
+                hasher.update(&word.to_le_bytes());
             }
-            // The step scan reads each cut's own segments and its sub-faces'
-            // windows, on whatever layer they sit.
-            let mut cuts: Vec<usize> = charts.iter().filter_map(|&face| cut_of[face]).collect();
-            cuts.sort_unstable_by_key(|&c| context.chart_id(cut_parents[c].faces.start as u32));
-            cuts.dedup();
-            hasher.update(&(cuts.len() as u32).to_le_bytes());
-            for &c in &cuts {
-                context.fold_cut(&mut hasher, &cut_parents[c]);
-            }
-            blocks.sort_by_key(|&id| {
-                let block = &shared.layout.blocks[id];
-                (block.y, block.x)
-            });
-            hasher.update(&(blocks.len() as u32).to_le_bytes());
-            for &id in &blocks {
-                let block = &shared.layout.blocks[id];
-                for word in [block.x, block.y, block.width, block.height] {
-                    hasher.update(&word.to_le_bytes());
-                }
-            }
-            let lights: Vec<usize> = (0..layer_lights.len())
-                .filter(|&light| keys.lights[light].partitions[layer].is_some())
-                .collect();
-            hasher.update(&(lights.len() as u32).to_le_bytes());
-            for &light in &lights {
-                let partition = keys.lights[light].partitions[layer]
-                    .as_ref()
-                    .expect("a contributing light has a partition");
-                hasher.update(&partition.input);
-                fold_photometric(&mut hasher, layer_lights[light].light);
-            }
-            LayerEncodeKey {
-                key: CacheKey::new(
-                    LAYER_ENCODE_STAGE,
-                    LAYER_ENCODE_VERSION,
-                    hasher.finalize().as_bytes(),
-                ),
-                placements: u64::from_le_bytes(
-                    placed.finalize().as_bytes()[..8]
-                        .try_into()
-                        .expect("8 bytes"),
-                ),
-                charts,
-                blocks,
-                lights,
-            }
-        })
-        .collect()
+        }
+        let partitioned: Vec<usize> = (0..layer_lights.len())
+            .filter(|&light| keys.lights[light].partitions[layer].is_some())
+            .collect();
+        let (key, lights) = memo.fold_live(&hasher, layer as u32, &partitioned);
+        memo.layers.push(LayerEncodeKey {
+            key,
+            base: hasher,
+            placements: u64::from_le_bytes(
+                placed.finalize().as_bytes()[..8]
+                    .try_into()
+                    .expect("8 bytes"),
+            ),
+            charts,
+            blocks,
+            partitioned,
+            lights,
+        });
+    }
+    memo
 }
 
-/// A light's photometric fields: what the fold reads beyond its partition.
+/// A live light's fields the fold reads beyond its partition: colour,
+/// intensity and the exact reach its remap applies.
 fn fold_photometric(hasher: &mut blake3::Hasher, light: &crate::map_data::MapLight) {
     for c in light.color {
         hasher.update(&c.to_bits().to_le_bytes());
     }
     hasher.update(&light.intensity.to_bits().to_le_bytes());
+    hasher.update(&light.falloff_range.to_bits().to_le_bytes());
 }
 
-/// A section memo hit stands in for every layer memo and every partition
-/// they summarize: the next prune keeps them for the next edit's recompose.
-pub(super) fn mark_used(layers: &[LayerEncodeKey], cache: &StageCache, keys: &StageKeys) {
-    for (layer, memo) in layers.iter().enumerate() {
-        cache.mark_used(&memo.key);
-        memo.mark_partitions_used(cache, keys, layer as u32);
-    }
-}
-
-/// Probe every layer's memo. Each hit places its blocks in `builder` and
-/// its steps in `layer_steps`, and stands in for its partitions; the
-/// returned flags name the layers served.
-pub(super) fn serve_layers(
-    layers: &[LayerEncodeKey],
-    cache: &StageCache,
-    keys: &StageKeys,
-    builder: &mut BlockSectionBuilder<'_>,
-    layer_steps: &mut [LayerSteps],
-) -> Vec<bool> {
-    let mut served = vec![false; layers.len()];
-    for (layer, memo) in layers.iter().enumerate() {
-        let hit = memo.read(cache);
-        log::debug!(
-            "[cache] lightmap layer {layer}: placements {:016x}, encode memo {}",
-            memo.placements,
-            if hit.is_some() { "hit" } else { "miss" }
-        );
-        let Some(hit) = hit else {
-            continue;
-        };
-        for (id, irradiance, direction) in hit.blocks {
-            builder.insert_block(id, irradiance, direction);
+impl LayerMemo<'_> {
+    /// Finish `layer`'s key from `base` over the lights the verdicts hold
+    /// live now, in fold order; returns the key and those lights.
+    fn fold_live(
+        &self,
+        base: &blake3::Hasher,
+        layer: u32,
+        partitioned: &[usize],
+    ) -> (CacheKey, Vec<usize>) {
+        let lights: Vec<usize> = partitioned
+            .iter()
+            .copied()
+            .filter(|&light| self.verdicts.is_live(light, layer))
+            .collect();
+        let mut hasher = base.clone();
+        hasher.update(&(lights.len() as u32).to_le_bytes());
+        for &light in &lights {
+            let partition = self.keys.lights[light].partitions[layer as usize]
+                .as_ref()
+                .expect("a contributing light has a partition");
+            hasher.update(&partition.input);
+            fold_photometric(&mut hasher, self.layer_lights[light].light);
         }
-        layer_steps[layer] = hit.steps;
-        memo.mark_partitions_used(cache, keys, layer as u32);
-        served[layer] = true;
+        let key = CacheKey::new(
+            LAYER_ENCODE_STAGE,
+            LAYER_ENCODE_VERSION,
+            hasher.finalize().as_bytes(),
+        );
+        (key, lights)
     }
-    log::info!(
-        "[cache] lightmap layer encode: {} of {} layer(s) hit",
-        served.iter().filter(|served| **served).count(),
-        served.len()
-    );
-    served
+
+    /// A section memo hit stands in for every layer memo and every
+    /// partition they summarize, inert lights' included: the next prune
+    /// keeps them for the next edit's recompose.
+    pub(super) fn mark_used(&self, cache: &StageCache) {
+        for (layer, memo) in self.layers.iter().enumerate() {
+            cache.mark_used(&memo.key);
+            memo.mark_partitions_used(cache, self.keys, layer as u32);
+        }
+    }
+
+    /// Probe every layer's memo. Each hit places its blocks in `builder` and
+    /// its steps in `layer_steps`, and stands in for its partitions; the
+    /// returned flags name the layers served.
+    pub(super) fn serve_layers(
+        &self,
+        cache: &StageCache,
+        builder: &mut BlockSectionBuilder<'_>,
+        layer_steps: &mut [LayerSteps],
+    ) -> Vec<bool> {
+        let mut served = vec![false; self.layers.len()];
+        for (layer, memo) in self.layers.iter().enumerate() {
+            let hit = memo.read(cache);
+            log::debug!(
+                "[cache] lightmap layer {layer}: placements {:016x}, encode memo {}",
+                memo.placements,
+                if hit.is_some() { "hit" } else { "miss" }
+            );
+            let Some(hit) = hit else {
+                continue;
+            };
+            for (id, irradiance, direction) in hit.blocks {
+                builder.insert_block(id, irradiance, direction);
+            }
+            layer_steps[layer] = hit.steps;
+            memo.mark_partitions_used(cache, self.keys, layer as u32);
+            served[layer] = true;
+        }
+        log::info!(
+            "[cache] lightmap layer encode: {} of {} layer(s) hit",
+            served.iter().filter(|served| **served).count(),
+            served.len()
+        );
+        served
+    }
+
+    /// File the layer `builder` just closed, with its steps, under the key
+    /// re-built from the verdicts this build settled: every partition of
+    /// the layer has loaded or baked by its close.
+    pub(super) fn write(
+        &self,
+        layer: u32,
+        cache: &StageCache,
+        builder: &BlockSectionBuilder<'_>,
+        steps: &LayerSteps,
+    ) {
+        let memo = &self.layers[layer as usize];
+        let (key, lights) = self.fold_live(&memo.base, layer, &memo.partitioned);
+        memo.write(&key, &lights, cache, builder, steps);
+    }
 }
 
 /// One stored step: light and chart positions, pairs, worst difference,
@@ -226,7 +290,7 @@ impl LayerEncodeKey {
     /// Every contributing partition's entry, which a hit stands in for: the
     /// next build's prune keeps them for the next edit's recompose.
     fn mark_partitions_used(&self, cache: &StageCache, keys: &StageKeys, layer: u32) {
-        for &light in &self.lights {
+        for &light in &self.partitioned {
             if let Some(partition) = &keys.lights[light].partitions[layer as usize] {
                 cache.mark_used(&partition.cache_key());
             }
@@ -286,19 +350,23 @@ impl LayerEncodeKey {
             .then_some(LayerEncodeHit { blocks, steps })
     }
 
-    /// Write the layer `builder` just encoded, with its steps. The entry
-    /// streams to the cache from the builder's stored planes, so the close
-    /// holds no second copy of the layer's encoded bytes.
-    pub(super) fn write(
+    /// Write the layer `builder` just encoded, with its steps, under `key`;
+    /// a step names its light by position in `lights`, the key's live
+    /// lights. The entry streams to the cache from the builder's stored
+    /// planes, so the close holds no second copy of the layer's encoded
+    /// bytes.
+    fn write(
         &self,
+        key: &CacheKey,
+        lights: &[usize],
         cache: &StageCache,
         builder: &BlockSectionBuilder<'_>,
         steps: &LayerSteps,
     ) {
-        let light_slot = |light: usize| self.lights.binary_search(&light).ok();
+        let light_slot = |light: usize| lights.binary_search(&light).ok();
         let chart_slot = |face: usize| self.charts.iter().position(|&chart| chart == face);
-        // A step is only ever found on a contributing light's chart of this
-        // layer; anything else would not replay, so keep no entry.
+        // A step is only ever found on a live light's chart of this layer;
+        // anything else would not replay, so keep no entry.
         if !steps
             .iter()
             .all(|(light, step)| light_slot(*light).is_some() && chart_slot(step.chart).is_some())
@@ -319,7 +387,7 @@ impl LayerEncodeKey {
             + steps.len() as u64 * 9 * 4
             + 4
             + planes().map(|plane| 8 + plane.len() as u64).sum::<u64>();
-        cache.put_streamed(&self.key, payload_len, |out| {
+        cache.put_streamed(key, payload_len, |out| {
             out.write_all(&(steps.len() as u32).to_le_bytes())?;
             for (light, step) in steps {
                 let light = light_slot(*light).expect("every step's light has a slot");

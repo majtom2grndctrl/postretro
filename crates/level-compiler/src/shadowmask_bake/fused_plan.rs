@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use postretro_level_format::coded_plane::{BlockCodec, CodecIdentity};
 use postretro_level_format::shadowmask_atlas::{ShadowmaskAtlasSection, ShadowmaskOwnerBounds};
 
-use super::cut_groups::{bake_cut_spans_with_a_miss, cut_layers};
+use super::cut_groups::{CutGroups, bake_cut_groups_with_a_miss, cut_layers};
 use super::eligibility::EligibleLight;
 use super::fill::{FillParts, OwnershipFill};
 use super::layer_memo::{
-    self, LayerKeyInputs, LayerOutcome, ShadowmaskLayerKey, shadowmask_layer_keys,
+    self, LayerKeyInputs, LayerOutcome, ShadowmaskLayerKeys, shadowmask_layer_keys,
 };
 use super::memo::{cache_shadowmask_section, read_shadowmask_memo, shadowmask_atlas_input_hash};
 use super::ownership::OwnerReport;
@@ -39,7 +39,7 @@ pub(crate) struct FusedShadowmaskPlan<'a> {
     eligible_by_source: HashMap<usize, EligibleLight<'a>>,
     cache_write: Option<(&'a StageCache, CacheKey)>,
     /// Each layer's memo key, with a cache, for the layers the fill bakes.
-    layer_keys: Vec<ShadowmaskLayerKey>,
+    layer_keys: Option<ShadowmaskLayerKeys>,
     /// The cut faces, for naming a stored drop's cut and a drop's layer.
     cut_parents: Vec<CutParent>,
     control: &'a BakeControl,
@@ -106,17 +106,34 @@ impl FusedShadowmaskPlan<'_> {
         self.fill.as_ref().map_or(0, |fill| fill.probe.live())
     }
 
-    pub(crate) fn finish(mut self, shared: &SharedAtlas<'_>) -> FusedShadowmaskOutput {
+    /// Finish the owner section. `live` says whether a light, by source
+    /// index, is live on a layer under the verdicts this build settled: each
+    /// baked layer's memo files under the key they re-build.
+    pub(crate) fn finish(
+        mut self,
+        shared: &SharedAtlas<'_>,
+        live: &dyn Fn(usize, u32) -> bool,
+    ) -> FusedShadowmaskOutput {
         let started = Instant::now();
         let (section, report) = match (self.outcome.take(), self.fill.take()) {
             (Some(outcome), _) => outcome,
             (None, Some(fill)) => {
-                let served: Vec<bool> = (0..self.layer_keys.len() as u32)
-                    .map(|layer| fill.serves(layer))
-                    .collect();
+                let served: Vec<bool> = self.layer_keys.as_ref().map_or_else(Vec::new, |keys| {
+                    (0..keys.layers.len() as u32)
+                        .map(|layer| fill.serves(layer))
+                        .collect()
+                });
                 let parts = fill.finish(shared);
-                if let Some((cache, _)) = self.cache_write {
-                    self.write_layer_memos(cache, &parts, &served, shared);
+                if let (Some((cache, _)), Some(keys)) = (&self.cache_write, &self.layer_keys) {
+                    Self::write_layer_memos(
+                        keys,
+                        &self.cut_parents,
+                        cache,
+                        &parts,
+                        &served,
+                        shared,
+                        live,
+                    );
                 }
                 let section = parts.any_owner.then_some(parts.section);
                 if let Some((cache, key)) = self.cache_write.take() {
@@ -137,16 +154,18 @@ impl FusedShadowmaskPlan<'_> {
     }
 
     /// Write each baked layer's memo: its faces' owners and offsets, its
-    /// blocks, and the drops and demand reported on it.
+    /// blocks, and the drops and demand reported on it, under the key the
+    /// settled verdicts re-build.
     fn write_layer_memos(
-        &self,
+        keys: &ShadowmaskLayerKeys,
+        cut_parents: &[CutParent],
         cache: &StageCache,
         parts: &FillParts,
         served: &[bool],
         shared: &SharedAtlas<'_>,
+        live: &dyn Fn(usize, u32) -> bool,
     ) {
-        let cut_last: HashMap<u32, u32> = self
-            .cut_parents
+        let cut_last: HashMap<u32, u32> = cut_parents
             .iter()
             .map(|cut| {
                 (
@@ -157,7 +176,7 @@ impl FusedShadowmaskPlan<'_> {
                 )
             })
             .collect();
-        let mut drops: Vec<Vec<ownership::OwnerDrop>> = vec![Vec::new(); self.layer_keys.len()];
+        let mut drops: Vec<Vec<ownership::OwnerDrop>> = vec![Vec::new(); keys.layers.len()];
         for drop in &parts.report.drops {
             let layer = match drop.site {
                 ownership::DropSite::Face(face) => shared.placements[face as usize].layer,
@@ -165,11 +184,14 @@ impl FusedShadowmaskPlan<'_> {
             };
             drops[layer as usize].push(*drop);
         }
-        for (layer, (key, drops)) in self.layer_keys.iter().zip(drops).enumerate() {
+        let settled = keys.keys_with(live);
+        for (layer, ((memo, key), drops)) in keys.layers.iter().zip(&settled).zip(drops).enumerate()
+        {
             if served[layer] {
                 continue;
             }
-            key.write(
+            memo.write(
+                key,
                 cache,
                 &LayerOutcome {
                     section: &parts.section,
@@ -177,7 +199,7 @@ impl FusedShadowmaskPlan<'_> {
                     demand: parts.layer_demand[layer],
                     drops,
                 },
-                &self.cut_parents,
+                cut_parents,
             );
         }
     }
@@ -223,7 +245,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         fill: None,
         eligible_by_source,
         cache_write: None,
-        layer_keys: Vec::new(),
+        layer_keys: None,
         cut_parents: Vec::new(),
         control,
         estimate: EstimateStats::default(),
@@ -294,6 +316,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
             shared,
             scene.cut_parents,
             owners,
+            CutGroups::new(scene.cut_parents, shared, layer_count),
             layer_count,
             codec,
         )
@@ -326,9 +349,10 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
                 let mut estimates = estimates;
                 #[cfg(test)]
                 apply_cut_estimate_override(&mut estimates.owners);
-                for layer in layer_keys(&estimates.owners, inputs) {
-                    cache.mark_used(&layer.key);
-                    layer.mark_partitions_used(cache);
+                let keys = layer_keys(&estimates.owners, inputs);
+                for (layer, key) in keys.probe.iter().enumerate() {
+                    cache.mark_used(key);
+                    keys.mark_partitions_used(cache, layer as u32);
                 }
             }
             control.governor().checkpoint();
@@ -358,21 +382,24 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
     let mut estimates = estimates;
     #[cfg(test)]
     apply_cut_estimate_override(&mut estimates.owners);
-    let layer_keys: Vec<ShadowmaskLayerKey> = memo
-        .map(|(_, inputs)| layer_keys(&estimates.owners, inputs))
-        .unwrap_or_default();
+    let layer_keys: Option<ShadowmaskLayerKeys> =
+        memo.map(|(_, inputs)| layer_keys(&estimates.owners, inputs));
     // Probe each layer's memo. A cut face's exact counts sum over every
-    // layer it spans, so a layer that misses re-bakes every layer sharing a
-    // cut face with it: no cut is ever split between a memo and the fill.
-    let mut hits: Vec<Option<layer_memo::ShadowmaskLayerHit>> = layer_keys
-        .iter()
-        .map(|layer| {
-            let (cache, _) = memo.filter(|_| read_layers)?;
-            layer.read(cache, scene.cut_parents)
-        })
-        .collect();
-    if !hits.is_empty() {
-        bake_cut_spans_with_a_miss(&mut hits, scene.cut_parents, shared);
+    // layer it spans, so a layer that misses re-bakes its whole cut group:
+    // no cut is ever split between a memo and the fill.
+    let mut hits: Vec<Option<layer_memo::ShadowmaskLayerHit>> =
+        layer_keys.as_ref().map_or_else(Vec::new, |keys| {
+            keys.layers
+                .iter()
+                .zip(&keys.probe)
+                .map(|(layer, key)| {
+                    let (cache, _) = memo.filter(|_| read_layers)?;
+                    layer.read(key, cache, scene.cut_parents)
+                })
+                .collect()
+        });
+    if let Some(keys) = &layer_keys {
+        bake_cut_groups_with_a_miss(&mut hits, keys.groups());
     }
     let mut fill = OwnershipFill::new(
         shared,
@@ -386,8 +413,8 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         let Some(hit) = hit else {
             continue;
         };
-        if let Some((cache, _)) = memo {
-            layer_keys[layer].mark_partitions_used(cache);
+        if let (Some((cache, _)), Some(keys)) = (memo, &layer_keys) {
+            keys.mark_partitions_used(cache, layer as u32);
         }
         fill.serve_layer(layer as u32, hit);
         control.advance_cached(eligible.len());

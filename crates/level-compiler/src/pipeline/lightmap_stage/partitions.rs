@@ -26,6 +26,7 @@ use crate::texel_footprint::EmbeddedEmitters;
 #[cfg(test)]
 use super::PartitionHooks;
 use super::PartitionWindow;
+use super::inert_verdicts::InertVerdicts;
 use super::light_entries::{LightBaseline, LightEntries, StageKeys};
 use super::mover_gate::MoverGateDetector;
 use super::reach::StageReach;
@@ -116,6 +117,9 @@ pub(super) struct LayerPartitions<'a> {
     keys: Option<&'a StageKeys>,
     /// Per-light baselines and counts, shared by both passes.
     entries: &'a LightEntries,
+    /// Each partition's inert verdict, settled as it loads or bakes; `None`
+    /// without a cache.
+    verdicts: Option<&'a InertVerdicts>,
     items: LayerItems<'a>,
     /// The bake's receiver-footprint switch (`LightmapConfig::penumbra_floor`).
     penumbra_floor: bool,
@@ -194,6 +198,7 @@ impl<'a> LayerPartitions<'a> {
         layer_lights: &'a [&'a StaticBakedEntry<'a>],
         keys: Option<&'a StageKeys>,
         entries: &'a LightEntries,
+        verdicts: Option<&'a InertVerdicts>,
         items: LayerItems<'a>,
         penumbra_floor: bool,
         embedded_emitters: &'a EmbeddedEmitters,
@@ -223,6 +228,7 @@ impl<'a> LayerPartitions<'a> {
             layer_lights,
             keys: keys.filter(|_| cache.is_some()),
             entries,
+            verdicts: verdicts.filter(|_| cache.is_some()),
             items,
             penumbra_floor,
             embedded_emitters,
@@ -409,6 +415,11 @@ impl PartitionSource for LayerPartitions<'_> {
                     );
                     return None;
                 }
+                // The verdict reads the stored records before the remap
+                // drops any for the light's current colour and intensity.
+                if let Some(verdicts) = self.verdicts {
+                    verdicts.settle(cache, light, target_layer, &partition_key.input, &stored);
+                }
                 Some(assemble_layer(
                     entry.light,
                     self.shared,
@@ -583,6 +594,9 @@ impl PartitionSource for LayerPartitions<'_> {
                     hook(light, target_layer);
                 }
                 cache.put(&partition_key.cache_key(), &encode_partition(&stored));
+                if let Some(verdicts) = self.verdicts {
+                    verdicts.settle(cache, light, target_layer, &partition_key.input, &stored);
+                }
                 assemble_layer(
                     entry.light,
                     self.shared,

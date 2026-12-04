@@ -27,6 +27,7 @@ use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
 mod cache;
 mod compose;
 mod emitter_warnings;
+mod inert_verdicts;
 mod layer_close;
 mod layer_memo;
 mod light_entries;
@@ -52,6 +53,7 @@ use crate::lightmap_layer::{self, chart_texel_bounds};
 use crate::texel_step_detector::StepSite;
 use crate::texel_step_detector::TexelStepReport;
 use emitter_warnings::warn_embedded_emitters;
+use inert_verdicts::InertVerdicts;
 #[cfg(test)]
 pub(crate) use light_entries::LightLocality;
 pub(crate) use light_entries::LightmapLocality;
@@ -313,6 +315,20 @@ pub(crate) fn bake_fused_with_movers(
     });
     let layer_prefixes: &[blake3::Hasher] = keys.as_ref().map_or(&[], |keys| &keys.prefixes);
     let entries = LightEntries::new(layer_lights.len());
+    // Every partition's inert verdict, read before any layer key: the
+    // lightmap and shadowmask layer keys fold only live lights.
+    let verdicts = stage_cache.zip(keys.as_ref()).map(|(cache, keys)| {
+        InertVerdicts::probe(cache, keys, &layer_lights, prepared.layer_count)
+    });
+    // Whether an owner-eligible light, by source index, is live on a layer
+    // under the verdicts read or settled so far.
+    let owner_live = |source: usize, layer: u32| {
+        let light = layer_lights.binary_search_by_key(&source, |entry| entry.source_index);
+        match (&verdicts, light) {
+            (Some(verdicts), Ok(light)) => verdicts.is_live(light, layer),
+            _ => true,
+        }
+    };
     let (mut shadowmask, label_source) = plan_shadowmask(
         args,
         stage_cache,
@@ -328,6 +344,7 @@ pub(crate) fn bake_fused_with_movers(
         &shared,
         &layer_lights,
         keys.as_ref(),
+        &owner_live,
         layer_prefixes,
         static_spec_light_count,
         &embedded_emitters,
@@ -378,8 +395,9 @@ pub(crate) fn bake_fused_with_movers(
     // section hit stands in for every one of them; a miss probes each.
     let layer_memo = keys
         .as_ref()
+        .zip(verdicts.as_ref())
         .filter(|_| stage_cache.is_some() && !layer_lights.is_empty())
-        .map(|keys| {
+        .map(|(keys, verdicts)| {
             layer_memo::layer_encode_keys(
                 keys,
                 &shared,
@@ -388,6 +406,7 @@ pub(crate) fn bake_fused_with_movers(
                 config,
                 step_threshold,
                 prepared.layer_count,
+                verdicts,
             )
         });
 
@@ -400,8 +419,8 @@ pub(crate) fn bake_fused_with_movers(
 
     let mut texel_step_elapsed = Duration::ZERO;
     let (section, texel_steps) = if let Some(cached) = cached_section {
-        if let (Some(cache), Some(layers), Some(keys)) = (stage_cache, &layer_memo, &keys) {
-            layer_memo::mark_used(layers, cache, keys);
+        if let (Some(cache), Some(memo)) = (stage_cache, &layer_memo) {
+            memo.mark_used(cache);
         }
         cached
     } else {
@@ -418,11 +437,12 @@ pub(crate) fn bake_fused_with_movers(
             &layer_lights,
             keys.as_ref(),
             &entries,
+            verdicts.as_ref(),
             &embedded_emitters,
             window,
             step_threshold,
             chart_dump.as_ref().map(|(lightmap, _)| lightmap),
-            layer_memo.as_deref(),
+            layer_memo.as_ref(),
             read_layer_memos,
             gate.as_ref(),
             &mut stage_reach,
@@ -457,6 +477,7 @@ pub(crate) fn bake_fused_with_movers(
             &layer_lights,
             keys.as_ref(),
             &entries,
+            verdicts.as_ref(),
             &embedded_emitters,
             window,
             gate.as_ref(),
@@ -504,12 +525,16 @@ pub(crate) fn bake_fused_with_movers(
             .with(|sample| sample.set(Some(shadowmask.raw_fill_live_bytes())));
         cache::cache_lightmap_section(cache, key, &section, &texel_steps);
     }
+    // A shadowmask layer files under the verdicts this build settled.
     let shadowmask_bake::FusedShadowmaskOutput {
         section: shadowmask,
         report: shadowmask_report,
         estimate: shadowmask_estimate,
         elapsed: shadowmask_elapsed,
-    } = shadowmask.finish(&shared);
+    } = shadowmask.finish(&shared, &owner_live);
+    if let Some(verdicts) = &verdicts {
+        log::debug!("[cache] lightmap inert verdict: {} filed", verdicts.filed());
+    }
     log_shadowmask_report(
         args,
         &label_source,

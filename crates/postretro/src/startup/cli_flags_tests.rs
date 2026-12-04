@@ -1,5 +1,6 @@
 // Flag registry tests: help and rejection, value skipping shared with the map
-// scan, and a source scan that keeps every parsed flag registered.
+// scan, secret redaction, and a source scan that keeps every parsed flag
+// registered.
 // See: context/lib/development_guide.md §Build and run (Command-line flags)
 
 use std::path::{Path, PathBuf};
@@ -216,6 +217,15 @@ fn redact_secrets_hides_the_password_value_and_nothing_else() {
             &["--host", "--password", REDACTED, "maps/x.prl"],
         ),
         (&["--password", "--host"], &["--password", "--host"]),
+        (
+            &["--password", "first", "--password=second"],
+            &["--password", REDACTED, "--password=<redacted>"],
+        ),
+        (&["maps/x.prl", "--password"], &["maps/x.prl", "--password"]),
+        (
+            &["--", "--password", "secret"],
+            &["--", "--password", REDACTED],
+        ),
         (
             &["--mod", "dev", "--app-name", "secret", "maps/x.prl"],
             &["--mod", "dev", "--app-name", "secret", "maps/x.prl"],

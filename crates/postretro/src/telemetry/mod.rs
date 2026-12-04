@@ -137,8 +137,9 @@ pub(crate) fn start_engine_run(args: &[String]) -> bool {
     true
 }
 
-/// The argv the run record stores: the launch with its session password
-/// redacted, since a sink file or the live ring outlives the process.
+/// The argv the run record stores: the launch with secret flag values
+/// redacted. A sink file outlives the process, and the live ring is read from
+/// outside it.
 fn recorded_argv(args: &[String]) -> Vec<String> {
     crate::startup::cli_flags::redact_secrets(args)
 }

@@ -121,6 +121,10 @@ pub(super) fn bake_with(
         )
         .expect("priced");
         handoff.ray_records = verdict;
+        let digests = cache.map(|_| {
+            crate::digest::GeometryDigests::of(ctx.geometry, crate::digest::GeometryState::PreAtlas)
+                .expect("geometry digests")
+        });
         let (base, outcome) = bake_sh_base_with_movers(
             ctx,
             &ShConfig {
@@ -128,7 +132,7 @@ pub(super) fn bake_with(
             },
             handoff,
             &NO_EMBEDDED_EMITTERS,
-            cache,
+            crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),
             &BakeControl::unrestricted(),
             MAX_PROBE_DEPTH_TILES,
             &MoverBounceRequest::default(),

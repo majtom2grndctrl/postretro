@@ -354,7 +354,7 @@ fn compile(mut geometry: GeometryResult, lights: &[MapLight], run: Run) -> Compi
         step_threshold: run.threshold,
     };
     if let (Some(corrupt), Some(cache)) = (run.corrupt, run.cache) {
-        let key = weight_map_cache_key(&inputs, DENSITY, crate::ray_traversal::TRACER_EPOCH);
+        let key = weight_map_cache_key_of(&inputs, DENSITY, crate::ray_traversal::TRACER_EPOCH);
         let entry = cache.get(&key).expect("an entry to corrupt");
         cache.put(&key, &corrupt(&entry));
     }
@@ -366,10 +366,16 @@ fn compile(mut geometry: GeometryResult, lights: &[MapLight], run: Run) -> Compi
         .map(|i| format!("entity {} 'light'", 10 + i))
         .collect();
     let logs = LogCapture::start();
+    let digests = run.cache.map(|_| {
+        crate::digest::GeometryDigests::of(&geometry, crate::digest::GeometryState::Prepared)
+            .expect("the geometry digests")
+    });
     let bake = bake_or_load_weight_maps(
         &inputs,
         DENSITY,
-        run.cache,
+        run.cache
+            .zip(digests.as_ref())
+            .map(|(cache, geometry)| WeightMapCache { cache, geometry }),
         &control,
         &animated_lights,
         &labels,
@@ -733,7 +739,7 @@ fn animated_lm_weight_maps_key_changes_with_tracer_epoch() {
         penumbra_floor: true,
         step_threshold: TEXEL_STEP_THRESHOLD,
     };
-    let key = |tracer_epoch| weight_map_cache_key(&inputs, DENSITY, tracer_epoch).as_filename();
+    let key = |tracer_epoch| weight_map_cache_key_of(&inputs, DENSITY, tracer_epoch).as_filename();
 
     let epoch = crate::ray_traversal::TRACER_EPOCH;
     assert_ne!(key(epoch), key(epoch + 1));

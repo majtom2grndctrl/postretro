@@ -9,6 +9,15 @@ use crate::cache::{CacheKey, StageCache};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
 
+/// The build cache as the navmesh stage keys it: the cache, and the whole
+/// digest of the pre-atlas geometry the bake reads, taken once per build
+/// (`crate::digest::GeometryDigests::whole`, `GeometryState::PreAtlas`).
+#[derive(Clone, Copy)]
+pub struct NavMeshCache<'a> {
+    pub cache: &'a StageCache,
+    pub geometry: [u8; 32],
+}
+
 /// The navmesh for these inputs, and whether the cache served it (its key
 /// hit) rather than a bake. `None` when no walkable region survives.
 pub fn bake_or_load_navmesh(
@@ -16,13 +25,15 @@ pub fn bake_or_load_navmesh(
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
-    stage_cache: Option<&StageCache>,
+    stage_cache: Option<NavMeshCache<'_>>,
 ) -> (Option<NavMeshSection>, bool) {
-    let key = stage_key(geo, params, movers, waypoints);
+    let keyed = stage_cache.map(|NavMeshCache { cache, geometry }| {
+        (cache, stage_key(&geometry, params, movers, waypoints))
+    });
 
     // Cache stores the section's `to_bytes()`; an empty payload is the sentinel
     // for a cached "no walkable region" result (no section).
-    match stage_cache.and_then(|cache| cache.get(&key)) {
+    match keyed.as_ref().and_then(|(cache, key)| cache.get(key)) {
         Some(bytes) if bytes.is_empty() => {
             log::info!("[cache] navmesh hit (no walkable region)");
             return (None, true);
@@ -38,28 +49,31 @@ pub fn bake_or_load_navmesh(
     }
 
     let section = bake_navmesh_with_movers(geo, params, movers, waypoints);
-    if let Some(cache) = stage_cache {
+    if let Some((cache, key)) = &keyed {
         cache.put(
-            &key,
+            key,
             &section.as_ref().map(|s| s.to_bytes()).unwrap_or_default(),
         );
     }
     (section, false)
 }
 
-/// The stage key over every bake input: geometry, nav parameters, each mover's
-/// id, origin, path name, spin axis and brushes (planes, bounds, side
-/// geometry), and every waypoint's name, next link and origin. All waypoints
-/// are folded, not just the ones a mover's path walks, so an unrelated
-/// waypoint edit misses the cache. Anything the bake does not read (textures,
-/// speed, sound) stays out, so those edits still hit.
+/// The stage key over every bake input: the geometry (`geometry`, its
+/// digest), nav parameters, each mover's id, origin, path name, spin axis and
+/// brushes (planes, bounds, side geometry), and every waypoint's name, next
+/// link and origin. All waypoints are folded, not just the ones a mover's
+/// path walks, so an unrelated waypoint edit misses the cache. Anything the
+/// bake does not read (textures, speed, sound) stays out, so those edits
+/// still hit.
 pub(super) fn stage_key(
-    geo: &GeometryResult,
+    geometry: &[u8; 32],
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
 ) -> CacheKey {
-    let mut buf = postcard::to_allocvec(geo).expect("postcard serialize geo_result");
+    let mut buf = Vec::new();
+    buf.extend_from_slice(b"geometry");
+    buf.extend_from_slice(geometry);
     buf.extend_from_slice(&postcard::to_allocvec(params).expect("postcard serialize nav params"));
     fold_mover_inputs(&mut buf, movers, waypoints);
     let input_hash = blake3::hash(&buf);

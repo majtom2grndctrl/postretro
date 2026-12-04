@@ -1250,3 +1250,60 @@ fn cache_key_follows_emissive_volume_max_colour_and_membership_but_not_min() {
         "an emptied volume's values"
     );
 }
+
+// Digest-once keys: the placement prefix's geometry, folded as the stamped
+// state's component digests, hits and misses where the legacy field-wise
+// fold did: on positions, normals, indices, face ranges and face ids, never
+// on attributes only the capture reads.
+#[test]
+fn placement_geometry_hits_and_misses_where_the_legacy_fold_does() {
+    use super::stage_key::{legacy_placement_geometry, placement_geometry};
+    use crate::digest::{GeometryDigests, GeometryState};
+    use crate::geometry::GeometryResult;
+
+    let base = crate::fixture_pipeline::load_fixture("test_animated_weight_maps_mixed").geometry;
+    let keys = |geometry: &GeometryResult| {
+        let digests = GeometryDigests::of(geometry, GeometryState::Stamped).unwrap();
+        (
+            legacy_placement_geometry(geometry).finalize(),
+            placement_geometry(&digests).finalize(),
+        )
+    };
+    let (legacy_base, digest_base) = keys(&base);
+    type Edit = fn(&mut GeometryResult);
+    let edits: [(&str, bool, Edit); 12] = [
+        ("an unchanged copy", false, |_| {}),
+        ("a position", true, |g| {
+            g.geometry.vertices[0].position[1] += 0.5
+        }),
+        ("a normal", true, |g| {
+            g.geometry.vertices[0].normal_oct[0] ^= 1
+        }),
+        ("a tangent", false, |g| {
+            g.geometry.vertices[0].tangent_packed[1] ^= 1
+        }),
+        ("a uv", false, |g| g.geometry.vertices[0].uv[0] += 0.5),
+        ("a lightmap block", false, |g| {
+            g.geometry.vertices[0].lightmap_block ^= 1
+        }),
+        ("the indices", true, |g| g.geometry.indices.swap(0, 1)),
+        ("a face cell", false, |g| {
+            g.geometry.faces[0].leaf_index ^= 1
+        }),
+        ("a face range", true, |g| {
+            g.face_index_ranges[0].index_count ^= 1
+        }),
+        ("a face geometry id", true, |g| g.face_ids[0].geometry ^= 1),
+        ("a face variant", true, |g| g.face_ids[0].variant ^= 1),
+        ("a texture name", false, |g| {
+            g.texture_names.names.push("x".into())
+        }),
+    ];
+    for (what, misses, edit) in edits {
+        let mut edited = base.clone();
+        edit(&mut edited);
+        let (legacy, digest) = keys(&edited);
+        assert_eq!(legacy != legacy_base, misses, "legacy: {what}");
+        assert_eq!(digest != digest_base, misses, "digest: {what}");
+    }
+}

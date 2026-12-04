@@ -30,7 +30,10 @@ pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// them used without keying them again.
 /// 7: the entry lists the key input of the SH ray-record manifest its
 /// gather left, so a hit marks the records used.
-pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 7;
+/// 8: the key folds the pre-atlas geometry's component digests, taken once
+/// per build, in place of its own field-wise geometry hash. The mover pose
+/// and absent-bounce memos fold this version, so they re-key too.
+pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 8;
 
 /// The key of the gathered volume: every input the sum, the later bounces
 /// and the probe gather read.

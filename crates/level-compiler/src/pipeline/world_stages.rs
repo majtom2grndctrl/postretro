@@ -19,6 +19,7 @@ use super::runtime_cells::{self, RuntimeCells};
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
+use crate::digest::GeometryDigests;
 use crate::governor::Governor;
 use crate::light_namespaces::AlphaLightsNs;
 use crate::map_data::MapStreamingHintRegion;
@@ -219,6 +220,7 @@ pub(super) fn run_cell_visibility(
 /// The NavMesh stage.
 pub(super) fn run_navmesh(
     geo_result: &geometry::GeometryResult,
+    pre_atlas_geometry: Option<&GeometryDigests>,
     map_data: &map_data::MapData,
     stage_cache: &Option<cache::StageCache>,
     reporter: &Arc<dyn Reporter>,
@@ -236,7 +238,13 @@ pub(super) fn run_navmesh(
         &map_data.nav_params,
         &map_data.kinematic_movers,
         &map_data.kinematic_waypoints,
-        stage_cache.as_ref(),
+        stage_cache
+            .as_ref()
+            .zip(pre_atlas_geometry)
+            .map(|(cache, geometry)| navmesh_bake::NavMeshCache {
+                cache,
+                geometry: *geometry.whole().as_bytes(),
+            }),
     );
     stage_units::whole_stage(
         reporter.as_ref(),

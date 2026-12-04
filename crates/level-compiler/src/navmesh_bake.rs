@@ -13,7 +13,7 @@ mod mover_links;
 mod mover_poses;
 mod stage;
 
-pub use stage::bake_or_load_navmesh;
+pub use stage::{NavMeshCache, bake_or_load_navmesh};
 
 use mover_footprint::MoverFootprints;
 use mover_poses::nav_poses;
@@ -22,7 +22,9 @@ use mover_poses::nav_poses;
 /// stage cache key so a stale on-disk entry from a prior version is a miss on
 /// the first build after the bump and a hit on the second (matches the SDF and
 /// SH stage pattern).
-pub const NAVMESH_STAGE_VERSION: u32 = 5;
+///
+/// 6: the key folds the pre-atlas geometry's digest, not its postcard bytes.
+pub const NAVMESH_STAGE_VERSION: u32 = 6;
 
 /// Tolerance on every `step_height` comparison. A floor delta exactly equal to
 /// `step_height` must count as a climbable step (a one-step riser is reachable),

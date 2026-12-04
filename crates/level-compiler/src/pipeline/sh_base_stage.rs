@@ -16,6 +16,7 @@ use super::{
     sh_working_set_gates,
 };
 use crate::bake_control::BakeControl;
+use crate::digest::GeometryDigests;
 use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::mover_light_gate::MoverPoses;
@@ -248,6 +249,8 @@ pub(super) struct ShBaseStageInputs<'a, 'c> {
     pub(super) sh_base_handoff: surface_radiance::ShBaseHandoff,
     pub(super) bounce_embedded_emitters: &'a EmbeddedEmitters,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
+    /// The pre-atlas geometry's digests, held exactly when `stage_cache` is.
+    pub(super) pre_atlas_geometry: Option<&'a GeometryDigests>,
     pub(super) probe_depth_tile_cap: u32,
     pub(super) bounce_plan: mover_bounce_stage::BounceHalfPlan,
     #[cfg(test)]
@@ -289,6 +292,7 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         sh_base_handoff,
         bounce_embedded_emitters,
         stage_cache,
+        pre_atlas_geometry,
         probe_depth_tile_cap,
         bounce_plan,
         #[cfg(test)]
@@ -319,7 +323,7 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         sh_config,
         sh_base_handoff,
         bounce_embedded_emitters,
-        stage_cache.as_ref(),
+        surface_radiance::ShBaseCache::of(stage_cache.as_ref(), pre_atlas_geometry),
         &sh_control,
         probe_depth_tile_cap,
         &bounce_plan.request,

@@ -42,6 +42,7 @@ use glam::{DVec3, Vec3};
 use postretro_level_format::sdf_atlas::{BRICK_SLOT_EMPTY, BRICK_SLOT_INTERIOR, SdfAtlasSection};
 
 use crate::cache::CacheKey;
+use crate::digest::{SurfaceDigests, fold};
 use crate::geometry::GeometryResult;
 use crate::partition::{BspChild, BspTree, find_leaf_for_point};
 
@@ -60,7 +61,9 @@ use crate::partition::{BspChild, BspTree, find_leaf_for_point};
 // v4: the key hashes vertex positions, indices and BSP solidity instead of
 // the whole `GeometryResult`, so lightmap UVs and block ids no longer
 // participate.
-pub const STAGE_VERSION: u32 = 4;
+// v5: the key folds the positions' and indices' digests, taken once per
+// build, instead of their postcard bytes.
+pub const STAGE_VERSION: u32 = 5;
 
 /// Cache stage id for the whole-section SDF atlas entry.
 pub const STAGE_ID: &str = "sdf_atlas";
@@ -96,30 +99,6 @@ const SURFACE_BAND_VOXELS: f32 = 1.0;
 /// computation below.
 const COARSE_SAFETY_MARGIN_VOXELS: f32 = 0.866_025_4;
 
-/// Serialisable snapshot of what the bake reads, hashed into the cache key
-/// via postcard: every vertex position, referenced or not (the world AABB
-/// spans them all), the index buffer in order, and the BSP solidity the
-/// voxel sign comes from. Lightmap UVs and block ids, texture UVs, normals,
-/// tangents, face metadata and texture names never reach the bake, so atlas
-/// preparation rewriting them leaves the key alone.
-#[derive(serde::Serialize)]
-pub struct SdfInputs<'a> {
-    pub positions: Vec<[f32; 3]>,
-    pub indices: &'a [u32],
-    pub solidity: Vec<u8>,
-}
-
-impl<'a> SdfInputs<'a> {
-    pub fn new(geometry: &'a GeometryResult, tree: &BspTree) -> Self {
-        let g = &geometry.geometry;
-        Self {
-            positions: g.vertices.iter().map(|v| v.position).collect(),
-            indices: &g.indices,
-            solidity: solidity_bytes(tree),
-        }
-    }
-}
-
 /// The tree state `point_in_solid` reads: each node's plane and children,
 /// then each leaf's solidity. A brush that emits no faces (culled as
 /// exterior, say) still changes these. Leaf bounds, faces and defining
@@ -148,16 +127,37 @@ pub(crate) fn solidity_bytes(tree: &BspTree) -> Vec<u8> {
     bytes
 }
 
-/// Whole-section cache key over `SdfInputs` and `SdfConfig`.
-pub fn cache_key(geometry: &GeometryResult, tree: &BspTree, config: &SdfConfig) -> CacheKey {
-    let mut buf = postcard::to_allocvec(&SdfInputs::new(geometry, tree))
-        .expect("postcard serialize SdfInputs");
-    buf.extend_from_slice(&postcard::to_allocvec(config).expect("postcard serialize SdfConfig"));
-    CacheKey::new(STAGE_ID, STAGE_VERSION, blake3::hash(&buf).as_bytes())
+/// Whole-section cache key over what the bake reads: every vertex position,
+/// referenced or not (the world AABB spans them all), the index buffer in
+/// order, both as `surface`'s digests, the BSP solidity the voxel sign comes
+/// from, and `config`. Lightmap UVs and block ids, texture UVs, normals,
+/// tangents, face metadata and texture names never reach the bake, so atlas
+/// preparation rewriting them leaves the key alone.
+pub(crate) fn cache_key(surface: &SurfaceDigests, tree: &BspTree, config: &SdfConfig) -> CacheKey {
+    let mut hasher = blake3::Hasher::new();
+    fold(&mut hasher, "positions", surface.positions);
+    fold(&mut hasher, "indices", surface.indices);
+    let solidity = solidity_bytes(tree);
+    hasher.update(&(solidity.len() as u64).to_le_bytes());
+    hasher.update(&solidity);
+    hasher.update(&postcard::to_allocvec(config).expect("postcard serialize SdfConfig"));
+    CacheKey::new(STAGE_ID, STAGE_VERSION, hasher.finalize().as_bytes())
 }
 
-/// CLI-driven configuration. Hashed alongside `SdfInputs` so the cache key
-/// changes if the voxel/brick sizing changes.
+/// [`cache_key`] over `geometry`'s surface, digested here.
+#[cfg(test)]
+pub(crate) fn cache_key_of(
+    geometry: &GeometryResult,
+    tree: &BspTree,
+    config: &SdfConfig,
+) -> CacheKey {
+    let surface = SurfaceDigests::of(geometry, crate::digest::GeometryState::PreCut)
+        .expect("the surface digests");
+    cache_key(&surface, tree, config)
+}
+
+/// CLI-driven configuration. Hashed into the cache key so it changes if the
+/// voxel/brick sizing changes.
 #[derive(serde::Serialize, Clone, Copy)]
 pub struct SdfConfig {
     pub voxel_size_m: f32,
@@ -773,8 +773,8 @@ mod tests {
         rebounded.leaves[1].bounds.max.x = 9.0;
         rebounded.leaves[1].face_indices.clear();
         assert_eq!(
-            cache_key(&restamped, &rebounded, &config).as_filename(),
-            cache_key(&geo, &tree, &config).as_filename(),
+            cache_key_of(&restamped, &rebounded, &config).as_filename(),
+            cache_key_of(&geo, &tree, &config).as_filename(),
         );
         let bake = |geometry: &GeometryResult| {
             bake_sdf_atlas(
@@ -793,7 +793,7 @@ mod tests {
     fn cache_key_tracks_positions_indices_solidity_and_config() {
         let (geo, tree) = wall_scene();
         let config = SdfConfig::default();
-        let base = cache_key(&geo, &tree, &config).as_filename();
+        let base = cache_key_of(&geo, &tree, &config).as_filename();
         // A phantom vertex: no triangle references it, but it bounds the grid.
         let mut phantom_moved = geo.clone();
         phantom_moved.geometry.vertices[6].position[1] += 2.0;
@@ -810,11 +810,11 @@ mod tests {
             ..config
         };
         for changed in [
-            cache_key(&phantom_moved, &tree, &config),
-            cache_key(&retriangulated, &tree, &config),
-            cache_key(&geo, &solid_tree, &config),
-            cache_key(&geo, &tree, &finer),
-            cache_key(&geo, &tree, &smaller_bricks),
+            cache_key_of(&phantom_moved, &tree, &config),
+            cache_key_of(&retriangulated, &tree, &config),
+            cache_key_of(&geo, &solid_tree, &config),
+            cache_key_of(&geo, &tree, &finer),
+            cache_key_of(&geo, &tree, &smaller_bricks),
         ] {
             assert_ne!(changed.as_filename(), base);
         }

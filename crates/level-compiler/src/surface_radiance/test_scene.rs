@@ -360,7 +360,17 @@ impl Scene {
 
     /// [`Self::keys`] under `tracer_epoch`.
     pub(super) fn keys_at(&self, tracer_epoch: u32) -> LayerKeys {
-        LayerKeys::new(&self.geometry, self.materials.as_ref(), tracer_epoch)
+        let digests = crate::digest::GeometryDigests::of(
+            &self.geometry,
+            crate::digest::GeometryState::PreAtlas,
+        )
+        .expect("the scene's geometry digests");
+        LayerKeys::new(
+            &self.geometry,
+            &digests,
+            self.materials.as_ref(),
+            tracer_epoch,
+        )
     }
 
     /// The cache key of `light`'s layer, unflagged.

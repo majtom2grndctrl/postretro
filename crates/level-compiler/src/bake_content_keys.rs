@@ -1,18 +1,10 @@
-// Content fingerprints several bake stages fold into their cache keys: geometry and bounce materials.
+// The bounce-material fingerprint the SH stages fold into their cache keys.
 // See: context/lib/build_pipeline.md §Build Cache
 
 use blake3::Hasher;
 
 use crate::geometry::GeometryResult;
 use crate::surface_materials::stats::BounceMaterials;
-
-/// Whole-map `GeometryResult` content hash (postcard + blake3): what every
-/// stage whose rays trace the whole map folds, so callers and tests derive
-/// the identical fingerprint.
-pub(crate) fn geometry_content_hash(geometry: &GeometryResult) -> [u8; 32] {
-    let encoded = postcard::to_allocvec(geometry).expect("postcard serialize GeometryResult");
-    *blake3::hash(&encoded).as_bytes()
-}
 
 /// Compute once per stage; no geometry scan or allocation occurs per group/entry.
 pub(crate) fn bounce_material_hash(
@@ -119,12 +111,10 @@ mod tests {
 
     // Pinned values are what these helpers computed before they moved out of
     // the retired grouped SH module; they must not change, or every dependent
-    // key (ids 27, 35, 47/48, chunk light lists) misses once. The geometry
-    // golden covers `face_ids`.
+    // key (ids 27, 35, 47/48) misses once.
     #[test]
     fn moved_key_helpers_reproduce_their_pre_move_fingerprints() {
         let geometry = geometry();
-        assert_eq!(hex(&geometry_content_hash(&geometry)), PINNED_GEOMETRY);
         let bounce = bounce_material_hash(Some(&materials()), &geometry);
         assert_eq!(hex(bounce.as_ref().unwrap()), PINNED_BOUNCE);
         assert_eq!(bounce_material_hash(None, &geometry), None);
@@ -137,8 +127,6 @@ mod tests {
         assert_eq!(folded(None), PINNED_FOLD_ABSENT);
     }
 
-    const PINNED_GEOMETRY: &str =
-        "b119c87d5980b601725e3d5377f5829f97ed3a9c4c38c5cb34cec6618e0f9637";
     const PINNED_BOUNCE: &str = "3932ddb029b8d87cc72e0732981be93f49efd679aa89c678de1f827f8fde4064";
     const PINNED_FOLD_PRESENT: &str =
         "f5051c8f61c6bf880e9696cca2e9cfa709811b1c5067774e0f484af1eacabd15";

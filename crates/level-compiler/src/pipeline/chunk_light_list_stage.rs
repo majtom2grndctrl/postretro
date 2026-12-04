@@ -7,6 +7,7 @@ use std::time::Duration;
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
 
 use super::{StageId, begin_stage, finish_stage, stage_units};
+use crate::digest::GeometryDigests;
 use crate::reporter::Reporter;
 use crate::{cache, chunk_light_list_bake};
 
@@ -16,6 +17,7 @@ use crate::{cache, chunk_light_list_bake};
 pub(super) fn run_chunk_light_list(
     inputs: &chunk_light_list_bake::ChunkLightListInputs<'_>,
     stage_cache: &Option<cache::StageCache>,
+    pre_atlas_geometry: Option<&GeometryDigests>,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Vec<(&'static str, Duration)>,
 ) -> anyhow::Result<ChunkLightListSection> {
@@ -25,7 +27,15 @@ pub(super) fn run_chunk_light_list(
             inputs,
             chunk_light_list_bake::DEFAULT_CELL_SIZE_METERS,
             chunk_light_list_bake::DEFAULT_PER_CHUNK_LIGHT_CAP,
-            stage_cache.as_ref(),
+            stage_cache
+                .as_ref()
+                .zip(pre_atlas_geometry)
+                .map(
+                    |(cache, geometry)| chunk_light_list_bake::ChunkLightListCache {
+                        cache,
+                        geometry,
+                    },
+                ),
         )
         .map_err(|e| anyhow::anyhow!("Chunk light list bake failed: {e}"))?
     };

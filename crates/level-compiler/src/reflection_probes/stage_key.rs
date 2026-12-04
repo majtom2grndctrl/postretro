@@ -21,14 +21,14 @@ use super::shading::PRODUCTION_INDIRECT_WEIGHT;
 use super::share::ShareReport;
 use super::{ReflectionProbeInputs, STAGE_ID, STAGE_VERSION};
 use crate::cache::CacheKey;
-use crate::digest::{Digest, GeometryState};
+use crate::digest::{GeometryDigests, GeometryState, fold};
 use crate::map_data::{BrushVolume, ReflectionCapture, TextureProjection};
 
 #[cfg(test)]
 #[path = "stage_key_legacy.rs"]
 mod legacy;
 #[cfg(test)]
-pub(super) use legacy::legacy_cache_key;
+pub(super) use legacy::{legacy_cache_key, legacy_placement_geometry};
 
 /// The cache entry: the section, then each probe's share report, so a warm
 /// build logs the covered share a cold one does.
@@ -71,12 +71,9 @@ pub(super) fn parse_cache_payload(
 /// UVs and the lightmap UVs and block ids the capture interpolates; it folds
 /// as the stamped state's whole digest.
 pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> anyhow::Result<blake3::Hasher> {
-    let geometry = inputs.geometry_digests.ok_or_else(|| {
-        anyhow::anyhow!("a cached reflection-probe build needs the stamped geometry's digests")
-    })?;
-    debug_assert_eq!(geometry.state, GeometryState::Stamped);
+    let geometry = stamped_digests(inputs)?;
     let mut hasher = blake3::Hasher::new();
-    fold_digest(&mut hasher, "geometry", geometry.whole());
+    fold(&mut hasher, "geometry", geometry.whole());
     fold_traced_scene(&mut hasher, inputs)?;
     Ok(hasher)
 }
@@ -84,52 +81,42 @@ pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> anyhow::Result
 /// The placement memo key's first sections: the geometry placement reads,
 /// then the BVH primitives and id 52. Its tracer hits positions through the
 /// indices and face ranges, and its box fit reads the hit's normal, so those
-/// fold, with each face's stable id. Texture and lightmap UVs, tangents and
-/// lightmap and animated blocks stay out: only the capture reads them, so an
-/// edit that moves only them, such as an animated light's move re-packing
-/// its blocks, still hits placement.
+/// fold, with each face's stable id, all as the stamped state's component
+/// digests. Texture and lightmap UVs, tangents and lightmap and animated
+/// blocks stay out: only the capture reads them, so an edit that moves only
+/// them, such as an animated light's move re-packing its blocks, still hits
+/// placement.
 pub(super) fn placement_prefix(
     inputs: &ReflectionProbeInputs<'_>,
 ) -> anyhow::Result<blake3::Hasher> {
-    let geometry = inputs.geometry;
-    let mut hasher = blake3::Hasher::new();
-    let vertices: Vec<u8> = geometry
-        .geometry
-        .vertices
-        .iter()
-        .flat_map(|vertex| {
-            let position = vertex.position.into_iter().flat_map(f32::to_le_bytes);
-            position.chain(vertex.normal_oct.into_iter().flat_map(u16::to_le_bytes))
-        })
-        .collect();
-    fold_section(&mut hasher, "vertex positions and normals", &vertices);
-    let indices: Vec<u8> = geometry
-        .geometry
-        .indices
-        .iter()
-        .flat_map(|index| index.to_le_bytes())
-        .collect();
-    fold_section(&mut hasher, "indices", &indices);
-    let ranges: Vec<u8> = geometry
-        .face_index_ranges
-        .iter()
-        .flat_map(|range| [range.index_offset, range.index_count])
-        .flat_map(u32::to_le_bytes)
-        .collect();
-    fold_section(&mut hasher, "face ranges", &ranges);
-    let ids: Vec<u8> = geometry
-        .face_ids
-        .iter()
-        .flat_map(|id| {
-            id.geometry
-                .to_le_bytes()
-                .into_iter()
-                .chain(id.variant.to_le_bytes())
-        })
-        .collect();
-    fold_section(&mut hasher, "face ids", &ids);
+    let mut hasher = placement_geometry(stamped_digests(inputs)?);
     fold_traced_scene(&mut hasher, inputs)?;
     Ok(hasher)
+}
+
+/// The geometry [`placement_prefix`] folds, by component digest.
+pub(super) fn placement_geometry(geometry: &GeometryDigests) -> blake3::Hasher {
+    let mut hasher = blake3::Hasher::new();
+    for (label, digest) in [
+        ("vertex positions", geometry.positions),
+        ("vertex normals", geometry.normals),
+        ("indices", geometry.indices),
+        ("face ranges", geometry.face_ranges),
+        ("face geometry ids", geometry.face_geometry_ids),
+        ("face variants", geometry.face_variants),
+    ] {
+        fold(&mut hasher, label, digest);
+    }
+    hasher
+}
+
+/// The stamped state's digests, which every cached build holds.
+fn stamped_digests<'a>(inputs: &ReflectionProbeInputs<'a>) -> anyhow::Result<&'a GeometryDigests> {
+    let geometry = inputs.geometry_digests.ok_or_else(|| {
+        anyhow::anyhow!("a cached reflection-probe build needs the stamped geometry's digests")
+    })?;
+    debug_assert_eq!(geometry.state, GeometryState::Stamped);
+    Ok(geometry)
 }
 
 /// The BVH primitives over the geometry, then id 52: what both prefixes
@@ -145,7 +132,7 @@ fn fold_traced_scene(
         .flat_map(u32::to_le_bytes)
         .collect();
     fold_section(hasher, "bvh primitives", &primitives);
-    fold_digest(
+    fold(
         hasher,
         "environment volumes",
         inputs.environment_volumes.digest()?,
@@ -158,12 +145,6 @@ fn fold_section(hasher: &mut blake3::Hasher, label: &str, bytes: &[u8]) {
     hasher.update(label.as_bytes());
     hasher.update(&(bytes.len() as u64).to_le_bytes());
     hasher.update(bytes);
-}
-
-/// One labelled section of a key, by its digest.
-fn fold_digest(hasher: &mut blake3::Hasher, label: &str, digest: Digest) {
-    hasher.update(label.as_bytes());
-    hasher.update(digest.as_bytes());
 }
 
 /// [`cache_key_from`] over this level's [`world_prefix`].
@@ -279,8 +260,8 @@ pub(super) fn cache_key_from(
         "exclusions",
         &exclusion_bytes(inputs, exclusions),
     );
-    fold_digest(&mut hasher, "sh volume", inputs.sh_volume.digest()?);
-    fold_digest(
+    fold(&mut hasher, "sh volume", inputs.sh_volume.digest()?);
+    fold(
         &mut hasher,
         "probe depth tiles",
         inputs.depth_tiles.digest()?,
@@ -331,12 +312,12 @@ pub(super) fn cache_key_from(
     // the level ships them (an absent section digests as no bytes), and their
     // runtime descriptors (whose clamped cycle mean is each light's
     // reference).
-    fold_digest(
+    fold(
         &mut hasher,
         "animated weight maps",
         inputs.animated_weight_maps.digest()?,
     );
-    fold_digest(&mut hasher, "delta sh", inputs.delta_sh.digest()?);
+    fold(&mut hasher, "delta sh", inputs.delta_sh.digest()?);
     // Id 45's descriptor table, which only the roster check reads: it runs
     // on a miss, so a table that stops being the identity must miss. The
     // rest of id 45 never reaches the capture and stays out of the key.
@@ -396,7 +377,7 @@ pub(super) fn cache_key_from(
     }
     fold_section(&mut hasher, "constants", &constants);
     fold_section(&mut hasher, "tracer epoch", &tracer_epoch.to_le_bytes());
-    fold_digest(&mut hasher, "lightmap", inputs.lightmap.digest()?);
+    fold(&mut hasher, "lightmap", inputs.lightmap.digest()?);
     Ok(CacheKey::new(
         STAGE_ID,
         STAGE_VERSION,

@@ -279,3 +279,47 @@ fn cache_key_from(
         hasher.finalize().as_bytes(),
     ))
 }
+
+/// The geometry the legacy placement prefix folded, field by field: vertex
+/// positions and normals, indices, face ranges and face ids.
+pub(in crate::reflection_probes) fn legacy_placement_geometry(
+    geometry: &crate::geometry::GeometryResult,
+) -> blake3::Hasher {
+    let mut hasher = blake3::Hasher::new();
+    let vertices: Vec<u8> = geometry
+        .geometry
+        .vertices
+        .iter()
+        .flat_map(|vertex| {
+            let position = vertex.position.into_iter().flat_map(f32::to_le_bytes);
+            position.chain(vertex.normal_oct.into_iter().flat_map(u16::to_le_bytes))
+        })
+        .collect();
+    fold_section(&mut hasher, "vertex positions and normals", &vertices);
+    let indices: Vec<u8> = geometry
+        .geometry
+        .indices
+        .iter()
+        .flat_map(|index| index.to_le_bytes())
+        .collect();
+    fold_section(&mut hasher, "indices", &indices);
+    let ranges: Vec<u8> = geometry
+        .face_index_ranges
+        .iter()
+        .flat_map(|range| [range.index_offset, range.index_count])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    fold_section(&mut hasher, "face ranges", &ranges);
+    let ids: Vec<u8> = geometry
+        .face_ids
+        .iter()
+        .flat_map(|id| {
+            id.geometry
+                .to_le_bytes()
+                .into_iter()
+                .chain(id.variant.to_le_bytes())
+        })
+        .collect();
+    fold_section(&mut hasher, "face ids", &ids);
+    hasher
+}

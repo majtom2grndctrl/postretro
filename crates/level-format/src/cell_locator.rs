@@ -2,6 +2,7 @@
 // See: context/lib/build_pipeline.md §PRL Compilation
 
 use crate::FormatError;
+use crate::le_records::{write_records, write_u32s};
 
 pub const CELL_LOCATOR_VERSION: u32 = 1;
 pub const HEADER_SIZE: usize = 16;
@@ -45,27 +46,42 @@ impl CellLocatorSection {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut buf = Vec::with_capacity(HEADER_SIZE + self.nodes.len() * NODE_RECORD_SIZE);
-        let (root_kind, root_index) = self.root.kind_index();
-        buf.extend_from_slice(&CELL_LOCATOR_VERSION.to_le_bytes());
-        buf.extend_from_slice(&(self.nodes.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&root_kind.to_le_bytes());
-        buf.extend_from_slice(&root_index.to_le_bytes());
+        let mut out = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
 
-        for node in &self.nodes {
-            for v in node.plane_normal {
-                buf.extend_from_slice(&v.to_le_bytes());
-            }
-            buf.extend_from_slice(&node.plane_distance.to_le_bytes());
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        let (root_kind, root_index) = self.root.kind_index();
+        write_u32s(
+            writer,
+            &[
+                CELL_LOCATOR_VERSION,
+                self.nodes.len() as u32,
+                root_kind,
+                root_index,
+            ],
+        )?;
+        write_records(writer, &self.nodes, |node| {
             let (front_kind, front_index) = node.front.kind_index();
             let (back_kind, back_index) = node.back.kind_index();
-            buf.extend_from_slice(&front_kind.to_le_bytes());
-            buf.extend_from_slice(&front_index.to_le_bytes());
-            buf.extend_from_slice(&back_kind.to_le_bytes());
-            buf.extend_from_slice(&back_index.to_le_bytes());
-        }
-
-        buf
+            let mut out = [0u8; NODE_RECORD_SIZE];
+            for (slot, word) in out.as_chunks_mut::<4>().0.iter_mut().zip([
+                node.plane_normal[0].to_le_bytes(),
+                node.plane_normal[1].to_le_bytes(),
+                node.plane_normal[2].to_le_bytes(),
+                node.plane_distance.to_le_bytes(),
+                front_kind.to_le_bytes(),
+                front_index.to_le_bytes(),
+                back_kind.to_le_bytes(),
+                back_index.to_le_bytes(),
+            ]) {
+                *slot = word;
+            }
+            out
+        })
     }
 
     pub fn from_bytes(data: &[u8], cell_count: u32) -> crate::Result<Self> {

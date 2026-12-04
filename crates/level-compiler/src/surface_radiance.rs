@@ -46,7 +46,7 @@ pub(crate) use stage::MoverBounceOutcome;
 pub(crate) use stage::bake_sh_base;
 #[cfg(test)]
 pub(crate) use stage::stage_events;
-pub(crate) use stage::{ShBase, bake_sh_base_with_movers, warn_bounce_only_emitters};
+pub(crate) use stage::{ShBase, ShBaseCache, bake_sh_base_with_movers, warn_bounce_only_emitters};
 pub(crate) use sum::PatchRadiance;
 #[cfg(test)]
 pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, volume_key};
@@ -65,6 +65,8 @@ mod determinism_tests;
 mod layer_cache_tests;
 #[cfg(test)]
 mod layer_cap_tests;
+#[cfg(test)]
+mod layer_geometry_key_tests;
 #[cfg(test)]
 mod patch_direct_diff_tests;
 #[cfg(test)]

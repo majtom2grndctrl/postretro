@@ -43,9 +43,11 @@ pub(crate) const PROBE_MEMO: MemoStage = MemoStage {
     version: 2,
 };
 /// Animated texel tallies, per animated light, after the weight maps.
+///
+/// 2: keyed on ids 24 and 25 by digest, not by their bytes.
 pub(crate) const ANIMATED_MEMO: MemoStage = MemoStage {
     id: "mover_light_animated",
-    version: 1,
+    version: 2,
 };
 
 /// One light's rows in one tier, keyed by mover id rather than position, so

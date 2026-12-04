@@ -152,12 +152,16 @@ fn bake_base(
             &crate::surface_radiance::DirectWindow::default(),
         )
         .expect("priced");
+    let digests = cache.map(|_| {
+        crate::digest::GeometryDigests::of(ctx.geometry, crate::digest::GeometryState::PreAtlas)
+            .expect("geometry digests")
+    });
     let (base, outcome) = bake_sh_base_with_movers(
         ctx,
         &CONFIG,
         handoff,
         &NO_EMBEDDED_EMITTERS,
-        cache,
+        crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),
         &BakeControl::unrestricted(),
         MAX_PROBE_DEPTH_TILES,
         request,
@@ -549,12 +553,16 @@ fn progress_at(
         .expect("priced");
         let progress = StageProgress::indeterminate();
         let control = BakeControl::new(Arc::new(Governor::new(usize::MAX, false)), &progress);
+        let digests = cache.map(|_| {
+            crate::digest::GeometryDigests::of(ctx.geometry, crate::digest::GeometryState::PreAtlas)
+                .expect("geometry digests")
+        });
         bake_sh_base_with_movers(
             ctx,
             &CONFIG,
             handoff,
             &NO_EMBEDDED_EMITTERS,
-            cache,
+            crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),
             &control,
             MAX_PROBE_DEPTH_TILES,
             &plan.request,

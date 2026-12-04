@@ -13,6 +13,7 @@ use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
 use crate::chart_raster::ChartPlacement;
 use crate::delta_sh_cache::ProbeEntryTally;
+use crate::digest::{Digested, fold};
 use crate::governor::Governor;
 use crate::light_namespaces::{AnimatedBakedLights, StaticBakedLights};
 use crate::lightmap_bake::{BlockLayout, Chart};
@@ -157,8 +158,10 @@ fn fold_light_probe_reach(
 /// atlas their chunks name charts and blocks in.
 pub(super) struct AnimatedInputs<'a> {
     pub(super) lights: &'a AnimatedBakedLights<'a>,
-    pub(super) chunks: Option<&'a AnimatedLightChunksSection>,
-    pub(super) weight_maps: Option<&'a AnimatedLightWeightMapsSection>,
+    /// Id 24 as it ships, with its digest.
+    pub(super) chunks: &'a Digested<'a, Option<AnimatedLightChunksSection>>,
+    /// Id 25 as it ships, with its digest.
+    pub(super) weight_maps: &'a Digested<'a, Option<AnimatedLightWeightMapsSection>>,
     pub(super) face_charts: &'a [Chart],
     pub(super) placements: &'a [ChartPlacement],
     pub(super) atlas_width: u32,
@@ -178,9 +181,10 @@ pub(super) fn merge_rows(
     animated: AnimatedInputs<'_>,
     cache: Option<&StageCache>,
     control: &BakeControl,
-) -> GateTally {
+) -> anyhow::Result<GateTally> {
     let mut tally = static_rows.unwrap_or_default();
-    if let (Some(chunks), Some(weight_maps)) = (animated.chunks, animated.weight_maps)
+    if let (Some(chunks), Some(weight_maps)) =
+        (animated.chunks.as_ref(), animated.weight_maps.as_ref())
         && !poses.analysed.is_empty()
     {
         control.publish_total(animated.lights.entries().len());
@@ -192,7 +196,7 @@ pub(super) fn merge_rows(
             weight_maps,
             cache,
             control,
-        ));
+        )?);
         log::debug!(
             "[Compiler] mover light gate: animated tier {:.1} ms",
             started.elapsed().as_secs_f64() * 1000.0
@@ -203,7 +207,7 @@ pub(super) fn merge_rows(
     if let Some(probes) = probes {
         tally.merge(&probes);
     }
-    tally
+    Ok(tally)
 }
 
 /// The animated tier's rows, behind a per-light memo. Its key holds the
@@ -219,7 +223,7 @@ fn animated_rows(
     weight_maps: &AnimatedLightWeightMapsSection,
     cache: Option<&StageCache>,
     control: &BakeControl,
-) -> GateTally {
+) -> anyhow::Result<GateTally> {
     let entries = animated.lights.entries();
     let mut tally = GateTally::default();
     let mut wanted = vec![true; entries.len()];
@@ -234,9 +238,11 @@ fn animated_rows(
                 wanted[slot] = false;
                 continue;
             }
-            let mut hasher = prefix
-                .get_or_insert_with(|| animated_key_prefix(animated, chunks, weight_maps))
-                .clone();
+            let mut hasher = match &prefix {
+                Some(prefix) => prefix,
+                None => prefix.insert(animated_key_prefix(animated)?),
+            }
+            .clone();
             hasher.update(&(slot as u32).to_le_bytes());
             fold_gate_light(&mut hasher, entry.light, poses, &candidates);
             let key = memo.key(&hasher);
@@ -276,24 +282,26 @@ fn animated_rows(
         }
     }
     tally.merge(&gated);
-    tally
+    Ok(tally)
 }
 
 /// The gate epoch, the tracer epoch (a texel's segment starts at the bake's
 /// ray lift, which the weights alone do not fix), the finished ids 24 and
-/// 25, and the static atlas layout: chart frames, placements and the
-/// cell-block table.
-fn animated_key_prefix(
-    animated: &AnimatedInputs<'_>,
-    chunks: &AnimatedLightChunksSection,
-    weight_maps: &AnimatedLightWeightMapsSection,
-) -> blake3::Hasher {
+/// 25 by digest, and the static atlas layout: chart frames, placements and
+/// the cell-block table.
+fn animated_key_prefix(animated: &AnimatedInputs<'_>) -> anyhow::Result<blake3::Hasher> {
     let mut hasher = gate_key_hasher();
     hasher.update(&crate::ray_traversal::TRACER_EPOCH.to_le_bytes());
-    for section in [chunks.to_bytes(), weight_maps.to_bytes()] {
-        hasher.update(&(section.len() as u64).to_le_bytes());
-        hasher.update(&section);
-    }
+    fold(
+        &mut hasher,
+        "animated light chunks",
+        animated.chunks.digest()?,
+    );
+    fold(
+        &mut hasher,
+        "animated weight maps",
+        animated.weight_maps.digest()?,
+    );
     hasher.update(&atlas_layout_fingerprint(&SharedAtlas {
         charts: animated.face_charts,
         placements: animated.placements,
@@ -301,7 +309,7 @@ fn animated_key_prefix(
         atlas_height: animated.atlas_height,
         layout: animated.layout,
     }));
-    hasher
+    Ok(hasher)
 }
 
 /// What the Mover Probe Shadows stage reads.
@@ -391,7 +399,9 @@ pub(super) struct AnimatedShadowsInputs<'a, 'l> {
 /// static walk's, the probe pass's, and the animated weights' gated here
 /// from the finished sections. Logs the gate's report and returns its Build
 /// Summary block.
-pub(super) fn run_animated_shadows(inputs: AnimatedShadowsInputs<'_, '_>) -> MoverLightSummary {
+pub(super) fn run_animated_shadows(
+    inputs: AnimatedShadowsInputs<'_, '_>,
+) -> anyhow::Result<MoverLightSummary> {
     let AnimatedShadowsInputs {
         has_movers,
         map_data,
@@ -425,7 +435,7 @@ pub(super) fn run_animated_shadows(inputs: AnimatedShadowsInputs<'_, '_>) -> Mov
         animated,
         stage_cache.as_ref(),
         &mover_animated_control,
-    );
+    )?;
     if let Some((started, progress)) = mover_animated_stage {
         let gated = progress.total().is_some_and(|total| total > 0);
         finish_stage(
@@ -457,11 +467,11 @@ pub(super) fn run_animated_shadows(inputs: AnimatedShadowsInputs<'_, '_>) -> Mov
     );
     crate::mover_light_gate::log_side_counts(mover_poses, &mover_side_counts, light_label);
     // The Build Summary block; its percentage waits for the packed bytes.
-    crate::mover_light_gate::MoverLightSummary::new(
+    Ok(crate::mover_light_gate::MoverLightSummary::new(
         mover_poses,
         mover_gate_lights,
         &mover_light_rows,
         &mover_side_counts,
         mover_mid_pose_only,
-    )
+    ))
 }

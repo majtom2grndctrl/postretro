@@ -2,6 +2,7 @@
 // See: context/lib/build_pipeline.md §PRL Compilation, context/lib/rendering_pipeline.md §5
 
 use crate::FormatError;
+use crate::le_records::{write_records, write_u32s};
 
 /// A single portal record referencing into the packed vertex array.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,29 +39,37 @@ impl PortalsSection {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let portal_count = self.portals.len() as u32;
-        let vertex_count = self.vertices.len() as u32;
+        let mut out = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
 
-        let size = 8 + (self.vertices.len() * 12) + (self.portals.len() * PORTAL_RECORD_SIZE);
-        let mut buf = Vec::with_capacity(size);
-
-        buf.extend_from_slice(&portal_count.to_le_bytes());
-        buf.extend_from_slice(&vertex_count.to_le_bytes());
-
-        for v in &self.vertices {
-            buf.extend_from_slice(&v[0].to_le_bytes());
-            buf.extend_from_slice(&v[1].to_le_bytes());
-            buf.extend_from_slice(&v[2].to_le_bytes());
-        }
-
-        for p in &self.portals {
-            buf.extend_from_slice(&p.vertex_start.to_le_bytes());
-            buf.extend_from_slice(&p.vertex_count.to_le_bytes());
-            buf.extend_from_slice(&p.front_leaf.to_le_bytes());
-            buf.extend_from_slice(&p.back_leaf.to_le_bytes());
-        }
-
-        buf
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        write_u32s(
+            writer,
+            &[self.portals.len() as u32, self.vertices.len() as u32],
+        )?;
+        write_records(writer, &self.vertices, |v| {
+            let mut out = [0u8; 12];
+            for (slot, component) in out.as_chunks_mut::<4>().0.iter_mut().zip(v) {
+                *slot = component.to_le_bytes();
+            }
+            out
+        })?;
+        write_records(writer, &self.portals, |p| {
+            let mut out = [0u8; PORTAL_RECORD_SIZE];
+            for (slot, field) in out.as_chunks_mut::<4>().0.iter_mut().zip([
+                p.vertex_start,
+                p.vertex_count,
+                p.front_leaf,
+                p.back_leaf,
+            ]) {
+                *slot = field.to_le_bytes();
+            }
+            out
+        })
     }
 
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {

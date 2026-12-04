@@ -6,12 +6,12 @@ use crate::fixture_pipeline::{FixturePipeline, load_fixture};
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::mover_light_gate::{GateLights, log_rows};
 
-const FIXTURE: &str = "test_mover_light_gate";
+pub(super) const FIXTURE: &str = "test_mover_light_gate";
 
-struct GateBake {
-    output: FusedLightingOutput,
-    lightmap_total: Option<usize>,
-    lightmap_completed: usize,
+pub(super) struct GateBake {
+    pub(super) output: FusedLightingOutput,
+    pub(super) lightmap_total: Option<usize>,
+    pub(super) lightmap_completed: usize,
 }
 
 /// Bake the fixture's lights with `poses` under a `window`-light window,
@@ -21,6 +21,26 @@ fn bake(
     lights: &[MapLight],
     poses: &MoverPoses,
     window: usize,
+    cache: Option<&StageCache>,
+) -> GateBake {
+    bake_in(
+        fx,
+        lights,
+        poses,
+        &PartitionWindow {
+            size: window,
+            ..PartitionWindow::default()
+        },
+        cache,
+    )
+}
+
+/// [`bake`] under `window`.
+pub(super) fn bake_in(
+    fx: &FixturePipeline,
+    lights: &[MapLight],
+    poses: &MoverPoses,
+    window: &PartitionWindow,
     cache: Option<&StageCache>,
 ) -> GateBake {
     let mut geometry = fx.geometry.clone();
@@ -52,10 +72,7 @@ fn bake(
         prepared,
         None,
         Some(poses),
-        &PartitionWindow {
-            size: window,
-            ..PartitionWindow::default()
-        },
+        window,
     )
     .expect("gate fixture bake must succeed");
     GateBake {
@@ -65,18 +82,22 @@ fn bake(
     }
 }
 
-fn poses_of(fx: &FixturePipeline) -> MoverPoses {
+pub(super) fn poses_of(fx: &FixturePipeline) -> MoverPoses {
     MoverPoses::resolve(&fx.kinematic_movers, &fx.kinematic_waypoints)
 }
 
 /// Every static row, as text.
-fn rows_text(output: &FusedLightingOutput) -> String {
+pub(super) fn rows_text(output: &FusedLightingOutput) -> String {
     let tally = output.mover_light.as_ref().expect("the gate ran");
     format!("{:?}", tally.rows().collect::<Vec<_>>())
 }
 
 /// The gate's `[MoverLight]` report over `output`'s static rows.
-fn report(fx: &FixturePipeline, poses: &MoverPoses, output: &FusedLightingOutput) -> Vec<String> {
+pub(super) fn report(
+    fx: &FixturePipeline,
+    poses: &MoverPoses,
+    output: &FusedLightingOutput,
+) -> Vec<String> {
     let static_lights = StaticBakedLights::from_lights(&fx.lights);
     let animated_lights = AnimatedBakedLights::from_lights(&fx.lights);
     let lights = GateLights::resolve(&static_lights, &animated_lights);

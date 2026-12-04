@@ -26,6 +26,8 @@ use super::{
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
 use crate::lightmap_bake::CutParent;
+#[cfg(test)]
+use crate::lightmap_layer::{ConsumeProbe, ConsumeStep};
 use crate::lightmap_layer::{LayerCharts, LightmapLayer, SharedAtlas};
 
 /// Shadowmask state prepared before the fused lightmap walk. A memo hit, or a
@@ -45,6 +47,8 @@ pub(crate) struct FusedShadowmaskPlan<'a> {
     control: &'a BakeControl,
     estimate: EstimateStats,
     work_elapsed: Duration,
+    #[cfg(test)]
+    consume_probe: Option<ConsumeProbe>,
 }
 
 impl FusedShadowmaskPlan<'_> {
@@ -57,10 +61,15 @@ impl FusedShadowmaskPlan<'_> {
 
     /// `charts` holds the pass's current layer index; an eligible light's
     /// partition walks its layer there at most once, shared with the fold.
+    /// Unless `visible` (the partition holds a visible record), it is not
+    /// filled: its records quantize to zero, so it ranks into no face, and a
+    /// cut owner's writes of zero land on its own channel of a zeroed layer.
+    /// Its layer still advances and its progress unit still completes.
     pub(crate) fn consume_partition(
         &mut self,
         source_index: usize,
         partition: &LightmapLayer,
+        visible: bool,
         shared: &SharedAtlas<'_>,
         charts: &mut LayerCharts,
     ) {
@@ -77,8 +86,19 @@ impl FusedShadowmaskPlan<'_> {
             self.work_elapsed += started.elapsed();
             return;
         };
-        let index = charts.ensure(partition.target_layer, shared);
-        fill.consume(light, partition, shared, index);
+        #[cfg(test)]
+        if let Some(probe) = &self.consume_probe {
+            let step = if visible {
+                ConsumeStep::Filled
+            } else {
+                ConsumeStep::FillSkipped
+            };
+            probe.record(step, source_index, partition);
+        }
+        if visible {
+            let index = charts.ensure(partition.target_layer, shared);
+            fill.consume(light, partition, shared, index);
+        }
         // Ranking a partition into owners is work this build ran, whether
         // the lightmap traced the partition or served it.
         self.control.advance_fresh(1);
@@ -92,6 +112,11 @@ impl FusedShadowmaskPlan<'_> {
         if let Some(fill) = self.fill.as_mut() {
             fill.chart_dump = Some(crate::chart_dump::capture::MaskCapture::new(writer));
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_consume_probe(&mut self, probe: Option<ConsumeProbe>) {
+        self.consume_probe = probe;
     }
 
     #[cfg(test)]
@@ -250,6 +275,8 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         control,
         estimate: EstimateStats::default(),
         work_elapsed: started.elapsed(),
+        #[cfg(test)]
+        consume_probe: None,
     };
     // No eligible light, or no placed chart, means nothing to own. The empty-
     // geometry atlas is 1×1 and would otherwise fail the alignment check.
@@ -429,5 +456,7 @@ pub(crate) fn prepare_fused_shadowmask<'a>(
         control,
         estimate: estimates.stats,
         work_elapsed: started.elapsed(),
+        #[cfg(test)]
+        consume_probe: None,
     })
 }

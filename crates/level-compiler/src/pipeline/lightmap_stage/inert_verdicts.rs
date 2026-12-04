@@ -8,7 +8,7 @@ use super::light_entries::StageKeys;
 use crate::cache::{CacheKey, StageCache};
 use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::light_is_dark;
-use crate::lightmap_layer::{LAYER_FORMAT_VERSION, StoredChart};
+use crate::lightmap_layer::{LAYER_FORMAT_VERSION, StoredChart, record_is_visible};
 
 /// Stage id of one partition's verdict.
 pub(crate) const INERT_VERDICT_STAGE: &str = "lightmap_inert_verdict";
@@ -46,17 +46,16 @@ pub(crate) fn verdict_cache_key_at(input: &[u8; 32], tracer_epoch: u32) -> Cache
     )
 }
 
-/// Whether stored charts hold no visible record: every raw visibility is
-/// at or below zero. Read before the remap's colour and intensity presence
-/// test, so a verdict never depends on either. NaN counts as visible, as
-/// the fold reads it (`NaN <= 0` is false).
+/// Whether stored charts hold no visible record ([`record_is_visible`]):
+/// every raw visibility is at or below zero. Read before the remap's colour
+/// and intensity presence test, so a verdict never depends on either.
 pub(crate) fn holds_no_visible_record(stored: &[StoredChart]) -> bool {
-    stored.iter().all(|chart| {
+    !stored.iter().any(|chart| {
         chart
             .records
             .texels
             .iter()
-            .all(|texel| texel.raw_visibility <= 0.0)
+            .any(|texel| record_is_visible(texel.raw_visibility))
     })
 }
 

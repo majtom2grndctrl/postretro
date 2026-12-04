@@ -4,12 +4,13 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline (working-set gate)
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::affinity_grid::{
     AffinityInputs, AffinityReachInputs, AffinityReachPolicy, build_csr, decompose_affinity,
     decompose_affinity_for_lights,
 };
+use crate::reporter::WallSpan;
 use crate::{
     animated_direct_sh_bake, bvh_build, entity_shadow_select, geometry, light_namespaces, map_data,
     partition, portals,
@@ -36,7 +37,9 @@ impl DeltaCsrPlan {
 pub(super) struct PlannedDeltaBakes {
     pub(super) entity_shadow_lights:
         Option<postretro_level_format::entity_shadow_lights::EntityShadowLightsSection>,
-    pub(super) entity_shadow_lights_elapsed: Duration,
+    /// The selection's wall time: the first work the SH gates run, and the
+    /// EntityShadowLights row's.
+    pub(super) entity_shadow_lights_span: WallSpan,
     pub(super) indirect: DeltaCsrPlan,
     pub(super) direct: DeltaCsrPlan,
     pub(super) direct_static_indices: Vec<u64>,
@@ -108,7 +111,7 @@ pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDe
         let section = entity_shadow_select::select_entity_shadow_lights(&selection_inputs);
         (!section.light_indices.is_empty()).then_some(section)
     };
-    let entity_shadow_lights_elapsed = entity_shadow_lights_started.elapsed();
+    let entity_shadow_lights_span = WallSpan::since(entity_shadow_lights_started);
 
     let geometry_vertices: Vec<[f32; 3]> = inputs
         .geometry
@@ -229,7 +232,7 @@ pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDe
 
     PlannedDeltaBakes {
         entity_shadow_lights,
-        entity_shadow_lights_elapsed,
+        entity_shadow_lights_span,
         indirect,
         direct,
         direct_static_indices,

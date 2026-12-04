@@ -181,9 +181,12 @@ pub(crate) enum Transition {
 
 /// One Build Summary row; `stage` is false for the rows that name no stage.
 /// A stage row carries the stage's final counts, null without a total.
+/// `parent` names the top-level row a sub-row details, null on a top-level
+/// row; the top-level rows partition `total_ms`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct SummaryRow {
     pub(crate) name: &'static str,
+    pub(crate) parent: Option<&'static str>,
     pub(crate) ms: f64,
     pub(crate) stage: bool,
     #[serde(flatten)]
@@ -218,12 +221,13 @@ impl BakeSummaryEvent {
                 summary
                     .timings
                     .iter()
-                    .map(|(name, duration)| SummaryRow {
-                        name,
-                        ms: duration.as_secs_f64() * 1000.0,
-                        stage: ORDERED_STAGES.iter().any(|id| id.label() == *name),
+                    .map(|row| SummaryRow {
+                        name: row.label,
+                        parent: row.parent,
+                        ms: row.duration.as_secs_f64() * 1000.0,
+                        stage: ORDERED_STAGES.iter().any(|id| id.label() == row.label),
                         counts: summary
-                            .counts_of(name)
+                            .counts_of(row.label)
                             .map_or(StageCounts::NULL, StageCounts::of),
                     })
                     .collect(),
@@ -345,6 +349,7 @@ impl Reporter for TelemetryReporter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reporter::TimingRow;
     use std::sync::Mutex;
     use std::time::Duration;
 
@@ -457,9 +462,10 @@ mod tests {
         let reporter = TelemetryReporter::wrap(inner, &events);
         reporter.finalize(BuildSummary::new(
             vec![
-                ("Parsing", Duration::from_millis(1500)),
-                ("  TexelSteps", Duration::from_millis(250)),
-                ("SH bound", Duration::from_millis(5)),
+                TimingRow::top("Parsing", Duration::from_millis(1500)),
+                TimingRow::sub("Parsing", "TexelSteps", Duration::from_millis(250)),
+                TimingRow::top("Packing", Duration::from_millis(5)),
+                TimingRow::sub("Packing", "SH bound", Duration::from_millis(5)),
             ],
             Duration::from_millis(1755),
             Vec::new(),
@@ -469,8 +475,13 @@ mod tests {
         let rows = summary["timings"].as_array().unwrap();
         assert_eq!(rows[0]["stage"], true);
         assert_eq!(rows[0]["ms"], 1500.0);
+        assert!(rows[0]["parent"].is_null());
         assert_eq!(rows[1]["stage"], false);
-        assert_eq!(rows[2]["stage"], false);
+        assert_eq!(rows[1]["name"], "TexelSteps");
+        assert_eq!(rows[1]["parent"], "Parsing");
+        assert_eq!(rows[2]["stage"], true);
+        assert_eq!(rows[3]["stage"], false);
+        assert_eq!(rows[3]["parent"], "Packing");
         assert_eq!(summary["total_ms"], 1755.0);
         assert!(Path::new(summary["output"].as_str().unwrap()).is_absolute());
     }
@@ -493,7 +504,7 @@ mod tests {
         let reporter = TelemetryReporter::wrap(Arc::new(Recording::default()), &events);
         reporter.begin_stage(StageId::Parsing);
         reporter.finalize(BuildSummary::new(
-            vec![("Parsing", Duration::from_millis(3))],
+            vec![TimingRow::top("Parsing", Duration::from_millis(3))],
             Duration::from_millis(3),
             Vec::new(),
         ));

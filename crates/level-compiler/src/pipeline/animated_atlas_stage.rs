@@ -2,7 +2,7 @@
 // See: context/lib/build_pipeline.md §Build Cache
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bvh::bvh::Bvh;
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
@@ -10,7 +10,7 @@ use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsS
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::lightmap::LightmapSection;
 
-use super::{StageId, begin_stage, finish_stage, stage_units};
+use super::{StageId, TEXEL_STEPS_ROW, begin_stage, finish_stage, stage_units};
 use crate::animated_light_weight_maps::{WeightMapBake, WeightMapInputs};
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
@@ -20,7 +20,7 @@ use crate::governor::Governor;
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::lightmap_bake::{BlockLayout, Chart, CutParent, LightmapConfig};
 use crate::map_data::MapData;
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::texel_step_detector::{CutSites, TexelStepReport};
 use crate::{
@@ -60,7 +60,7 @@ pub(super) struct AnimatedLightInputs<'a, 'l> {
     pub(super) prepared_geometry: Option<&'a GeometryDigests>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// Ids 24 and 25 after the unlit-chunk cull and compact layout, the BVH
@@ -71,6 +71,10 @@ pub(super) struct AnimatedLighting {
     pub(super) bvh_chunk_ranges: Vec<(u32, u32)>,
     pub(super) animated_face_blocks: Option<Vec<Option<u32>>>,
 }
+
+/// The Build Summary row after AnimWeightMaps: the unlit-chunk cull and the
+/// compact animated atlas layout, which run uncached on every build.
+const ANIM_ATLAS_LAYOUT_ROW: &str = "Anim Atlas Layout";
 
 /// The AnimatedLightChunks and AnimatedWeightMaps stages, then the
 /// unlit-chunk cull and the compact animated atlas layout.
@@ -198,10 +202,15 @@ pub(super) fn run_animated_light_stages(
         stage_start,
         animated_light_weight_maps_section.is_some(),
     );
-    // As under the lightmap bake: the weight-map detector's CPU time summed
-    // over workers, so it can exceed the wall time of the line above.
-    timings.push(("  TexelSteps", weight_map_step_elapsed));
+    // As under the lightmap bake: the weight-map detector's time summed
+    // over workers, so it can exceed the wall time of its parent row.
+    timings.sub_row(
+        StageId::AnimatedWeightMaps.label(),
+        TEXEL_STEPS_ROW,
+        weight_map_step_elapsed,
+    );
 
+    let layout_start = Instant::now();
     // Drop chunks the bake found unlit before sizing the animated atlas: the
     // influence-sphere chunk selection over-includes occluded and back-facing
     // receivers, and each one would otherwise hold atlas texels and compose
@@ -256,6 +265,7 @@ pub(super) fn run_animated_light_stages(
                 animated_light_weight_maps_section,
             )
         };
+    timings.row(ANIM_ATLAS_LAYOUT_ROW, WallSpan::since(layout_start));
     Ok(AnimatedLighting {
         animated_light_chunks_section,
         animated_light_weight_maps_section,

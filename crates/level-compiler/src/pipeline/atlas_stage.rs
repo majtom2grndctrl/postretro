@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bvh::bvh::Bvh;
 use glam::DVec3;
@@ -29,7 +28,7 @@ use crate::lightmap_bake::{self, BlockOrdering, LightmapConfig, PreparedAtlas};
 use crate::map_data::MapData;
 use crate::map_needs_sdf_atlas;
 use crate::mover_light_gate::MoverPoses;
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind};
 use crate::{Args, portals};
 
 pub(super) struct AtlasStageInputs<'a> {
@@ -176,7 +175,7 @@ pub(super) struct AtlasPreparationInputs<'a, 'l> {
     pub(super) fragment_centroids: &'a mut Vec<Option<DVec3>>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// What the AtlasPreparation stage hands on.

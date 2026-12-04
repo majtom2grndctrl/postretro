@@ -3,7 +3,6 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
@@ -15,7 +14,7 @@ use crate::delta_sections::PostBakeDeltaSections;
 use crate::delta_sh_cache::ProbePointCacheCounts;
 use crate::governor::Governor;
 use crate::light_namespaces::AnimatedBakedLights;
-use crate::reporter::Reporter;
+use crate::reporter::{Reporter, Timings};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, billboard_direct_scatter_bake, cache, sh_bake};
 
@@ -36,7 +35,7 @@ pub(super) struct BillboardScatterInputs<'a, 'l> {
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// The BillboardDirectScatterBake stage: id 47 and its animated companion,

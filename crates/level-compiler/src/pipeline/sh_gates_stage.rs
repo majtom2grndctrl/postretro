@@ -3,7 +3,6 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline (working-set gate)
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::delta_sh_volumes::{PROBES_PER_CELL, delta_probe_f16_stride};
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
@@ -23,6 +22,7 @@ use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLig
 use crate::lightmap_bake::LightmapConfig;
 use crate::mover_light_gate::MoverPoses;
 use crate::mover_probe_channel::PosedMovers;
+use crate::reporter::{Timings, WallSpan};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, direct_sh_bake, geometry, map_data, sh_bake, surface_radiance};
 
@@ -43,7 +43,12 @@ pub(super) struct ShGatesInputs<'a, 'l> {
     pub(super) retain_sh_analyze_dense_deltas: bool,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     pub(super) governor: &'a Arc<Governor>,
+    pub(super) timings: &'a mut Timings,
 }
+
+/// The SH gates' Build Summary row: every gate's wall time after the
+/// EntityShadowLights selection, which has its own row.
+pub(super) const SH_GATES_ROW: &str = "SH Gates";
 
 /// What the SH gates admit: the delta bakes' plans, the SH base gate's
 /// handoff, and both embedded-emitter sets.
@@ -56,7 +61,7 @@ pub(super) struct ShGates {
     pub(super) bounce_embedded_emitters: EmbeddedEmitters,
     pub(super) static_embedded_emitters: EmbeddedEmitters,
     pub(super) raw_entity_shadow_lights_section: Option<EntityShadowLightsSection>,
-    pub(super) entity_shadow_lights_elapsed: Duration,
+    pub(super) entity_shadow_lights_span: WallSpan,
     pub(super) indirect_plan: DeltaCsrPlan,
     pub(super) direct_plan: DeltaCsrPlan,
     pub(super) animated_direct_plan: DeltaCsrPlan,
@@ -81,6 +86,7 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
         retain_sh_analyze_dense_deltas,
         stage_cache,
         governor,
+        timings,
     } = inputs;
     // Plan and gate every delta CSR before the expensive base-SH ray bake.
     // A zero-byte budget is therefore a cheap real-map projection command that
@@ -188,10 +194,13 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
     );
 
     let raw_entity_shadow_lights_section = planned_deltas.entity_shadow_lights;
-    let entity_shadow_lights_elapsed = planned_deltas.entity_shadow_lights_elapsed;
+    let entity_shadow_lights_span = planned_deltas.entity_shadow_lights_span;
     let indirect_plan = planned_deltas.indirect;
     let direct_plan = planned_deltas.direct;
     let animated_direct_plan = planned_deltas.animated_direct;
+    // The selection runs first inside the plan, so the gates' row begins
+    // where its row ends and the two never overlap.
+    timings.row(SH_GATES_ROW, WallSpan::since(entity_shadow_lights_span.end));
 
     Ok(ShGates {
         mover_poses,
@@ -202,7 +211,7 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
         bounce_embedded_emitters,
         static_embedded_emitters,
         raw_entity_shadow_lights_section,
-        entity_shadow_lights_elapsed,
+        entity_shadow_lights_span,
         indirect_plan,
         direct_plan,
         animated_direct_plan,

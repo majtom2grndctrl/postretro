@@ -16,6 +16,7 @@ mod fresh_eta;
 mod progress_ledger;
 mod si_count;
 mod stage_progress;
+mod timing_rows;
 
 pub use build_summary::BuildSummary;
 pub use cost_causes::{BakedWhole, BakedWholeReason, CostCauses, StageCost};
@@ -23,6 +24,9 @@ pub use fresh_eta::FreshEta;
 pub(crate) use progress_ledger::ProgressLedger;
 pub use si_count::SiCount;
 pub use stage_progress::{ProgressCounts, StageProgress, UnitKind};
+#[cfg(test)]
+pub(crate) use timing_rows::{SUMMARY_RESIDUAL_BOUND, overlapping_rows};
+pub use timing_rows::{TimingRow, Timings, WallSpan};
 
 /// Presentation contract shared by plain and TUI compiler frontends.
 ///

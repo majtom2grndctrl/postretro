@@ -521,7 +521,10 @@ mod tests {
         let reporter = TuiReporter::new(&[], LogSink::default());
         let summary = || {
             BuildSummary::new(
-                vec![("parse", Duration::from_secs(1))],
+                vec![crate::reporter::TimingRow::top(
+                    "parse",
+                    Duration::from_secs(1),
+                )],
                 Duration::from_secs(1),
                 vec!["Mover lighting: 0 movers".to_string()],
             )

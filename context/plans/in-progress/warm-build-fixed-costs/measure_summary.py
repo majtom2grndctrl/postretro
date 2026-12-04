@@ -8,9 +8,13 @@ no-op, light and brush. Then layers missed against layers changed (from the
 chart-hash dumps), the exactness verdicts, and the M3 CPU window. Writes
 <label dir>/summary.md and prints it.
 
-`SH bound` and `Lightmap bound` are timed inside Packing at the baseline (the
-brief makes them Packing sub-rows), so the residual sums top-level rows
-without them; the as-printed sum is shown beside it.
+The residual sums top-level rows only. A sub-row is part of its parent's time
+or, like `TexelSteps (CPU sum)`, summed worker time, so it never counts. From
+Task 5 the Summary prints `SH bound` and `Lightmap bound` as Packing sub-rows;
+a baseline binary prints them as top-level rows though Packing times them, so
+the residual leaves them out at depth 0 too, and the as-printed sum of depth-0
+rows is shown beside it. Each printed row is rounded to 10 ms, so the residual
+carries up to ±5 ms per summed row; the table states that bound.
 """
 
 import os
@@ -18,6 +22,7 @@ import re
 import sys
 
 M1_RUNS = [("cold", "cold"), ("noop", "no-op"), ("light", "light"), ("brush", "brush")]
+# Printed top-level by a pre-Task-5 binary, timed inside Packing.
 INSIDE_PACKING = {"SH bound", "Lightmap bound"}
 ROW = re.compile(r"^( +)(\S.*?)\s+(\d+\.\d+)s(\s.*)?$")
 
@@ -128,6 +133,11 @@ def top_sums(run):
     printed = sum(s for d, l, s, _ in run["rows"] if d == 0)
     nested = sum(s for d, l, s, _ in run["rows"] if d == 0 and l not in INSIDE_PACKING)
     return printed, nested
+
+
+def rounding_bound(run):
+    """The most the printed rows' rounding can move the residual, in s."""
+    return 0.005 * sum(1 for d, l, _, _ in run["rows"] if d == 0 and l not in INSIDE_PACKING)
 
 
 # ---------------------------------------------------------- chart dumps
@@ -345,8 +355,9 @@ def map_section(label_dir, name, throttled):
             out.append(f"| **{title}** | " + " | ".join(fn(runs[k]) if runs[k] else "" for k, _ in cols) + " |")
 
         line("Total", lambda r: fmt_s(r["total"]))
-        line("Σ top-level (bounds under Packing)", lambda r: fmt_s(top_sums(r)[1]))
+        line("Σ top-level (bounds in Packing)", lambda r: fmt_s(top_sums(r)[1]))
         line("residual (Total − Σ)", lambda r: fmt_s(r["total"] - top_sums(r)[1]) if r["total"] is not None else "")
+        line("residual rounding (±)", lambda r: f"{rounding_bound(r):.3f}")
         line("Σ top-level as printed", lambda r: fmt_s(top_sums(r)[0]))
         line("wall (time)", lambda r: fmt_s(r["time"].get("wall")))
         line("peak RSS", lambda r: mib(r["time"].get("rss")))

@@ -2,7 +2,7 @@
 //! atlas cut, then volume members and area glow over the final faces.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use glam::DVec3;
 use postretro_level_format::area_glow::AreaGlowSection;
@@ -10,13 +10,14 @@ use postretro_level_format::emissive::{EmissiveSection, EmissiveTexture};
 
 use crate::geometry::GeometryResult;
 use crate::map_data::MapData;
+use crate::reporter::{Timings, WallSpan};
 
 /// Each pre-cut face's centroid when the map has an emissive volume, and the
-/// time they took.
+/// span they took.
 pub(super) fn fragment_centroids(
     map_data: &MapData,
     geo_result: &GeometryResult,
-) -> (Vec<Option<DVec3>>, Duration) {
+) -> (Vec<Option<DVec3>>, WallSpan) {
     // Emissive membership is per BSP fragment: each pre-cut face tests its
     // own centroid, so it is taken here, before the cut, and every atlas
     // sub-face inherits its fragment's, so the cut never splits a membership.
@@ -27,8 +28,7 @@ pub(super) fn fragment_centroids(
     } else {
         crate::emissive_membership::fragment_centroids(geo_result)
     };
-    let centroids_elapsed = centroids_start.elapsed();
-    (fragment_centroids, centroids_elapsed)
+    (fragment_centroids, WallSpan::since(centroids_start))
 }
 
 /// What emissive membership reads: the final faces and the texture stage's
@@ -38,11 +38,11 @@ pub(super) struct MembershipInputs<'a> {
     pub(super) geo_result: &'a GeometryResult,
     pub(super) face_brushes: &'a [Option<u32>],
     pub(super) fragment_centroids: &'a [Option<DVec3>],
-    pub(super) centroids_elapsed: Duration,
+    pub(super) centroids_span: WallSpan,
     pub(super) emissive_textures: Vec<EmissiveTexture>,
     pub(super) has_emissive_map: &'a [bool],
     pub(super) raw_slot_for_map_light: &'a [u32],
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// The Emissive section and area glow (id 62) over the final faces.
@@ -54,7 +54,7 @@ pub(super) fn resolve_membership(
         geo_result,
         face_brushes,
         fragment_centroids,
-        centroids_elapsed,
+        centroids_span,
         emissive_textures,
         has_emissive_map,
         raw_slot_for_map_light,
@@ -96,10 +96,11 @@ pub(super) fn resolve_membership(
         face_brushes,
         has_emissive_map,
     )?;
-    // Listed alone, not a stage: it runs uncached on every build.
-    timings.push((
+    // Listed alone, not a stage: it runs uncached on every build. Its two
+    // stretches sit either side of the atlas cut.
+    timings.row_over(
         "Emissive Membership",
-        centroids_elapsed + membership_start.elapsed(),
-    ));
+        vec![centroids_span, WallSpan::since(membership_start)],
+    );
     Ok((emissive_section, area_glow_section))
 }

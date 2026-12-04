@@ -2,13 +2,12 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
 
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::digest::GeometryDigests;
-use crate::reporter::Reporter;
+use crate::reporter::{Reporter, Timings};
 use crate::{cache, chunk_light_list_bake};
 
 /// The ChunkLightList stage. It runs before atlas preparation: its geometry
@@ -19,7 +18,7 @@ pub(super) fn run_chunk_light_list(
     stage_cache: &Option<cache::StageCache>,
     pre_atlas_geometry: Option<&GeometryDigests>,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<ChunkLightListSection> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::ChunkLightList);
     let chunk_light_list_section = {

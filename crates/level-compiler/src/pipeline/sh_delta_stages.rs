@@ -3,7 +3,6 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
@@ -25,7 +24,7 @@ use crate::delta_sh_cache::ProbePointCacheCounts;
 use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::lightmap_bake::LightmapConfig;
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{
     Args, animated_direct_sh_bake, cache, delta_sh_bake, direct_sh_bake, geometry, pack, sh_bake,
@@ -49,14 +48,15 @@ pub(super) struct ShDeltaStagesInputs<'a, 'l> {
     pub(super) static_embedded_emitters: &'a EmbeddedEmitters,
     /// The plan phase's EntityShadowLights selection and its time.
     pub(super) raw_entity_shadow_lights_section: Option<EntityShadowLightsSection>,
-    pub(super) entity_shadow_lights_elapsed: Duration,
+    /// The selection's wall time, within the SH gates' plan.
+    pub(super) entity_shadow_lights_span: WallSpan,
     pub(super) indirect_plan: &'a DeltaCsrPlan,
     pub(super) direct_plan: &'a DeltaCsrPlan,
     pub(super) animated_direct_plan: &'a DeltaCsrPlan,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
     #[cfg(test)]
     pub(super) windows: &'a mut window_ledger::Windows,
 }
@@ -96,7 +96,7 @@ pub(super) fn run_sh_delta_stages(
         script_mutable_descriptor_slots,
         static_embedded_emitters,
         raw_entity_shadow_lights_section,
-        entity_shadow_lights_elapsed,
+        entity_shadow_lights_span,
         indirect_plan,
         direct_plan,
         animated_direct_plan,
@@ -343,7 +343,7 @@ pub(super) fn run_sh_delta_stages(
         ),
     }
     stage_units::close(&direct_sh_delta_progress);
-    let direct_sh_delta_elapsed = stage_start.elapsed();
+    let direct_sh_delta_span = WallSpan::since(stage_start);
 
     let (entity_shadow_lights_section, direct_sh_delta_volumes_section, direct_sh_delta_stats) =
         match raw_entity_shadow_lights_section {
@@ -376,10 +376,10 @@ pub(super) fn run_sh_delta_stages(
             },
             None => (None, None, None),
         };
-    timings.push((
+    timings.row(
         StageId::EntityShadowLights.label(),
-        entity_shadow_lights_elapsed,
-    ));
+        entity_shadow_lights_span,
+    );
     // Selection ran in the plan phase, every build.
     stage_units::whole_stage(
         reporter.as_ref(),
@@ -393,7 +393,7 @@ pub(super) fn run_sh_delta_stages(
     }
     #[cfg(test)]
     windows.direct_delta("id-41 section", direct_sh_delta_volumes_section.as_ref());
-    timings.push((StageId::DirectShDeltaBake.label(), direct_sh_delta_elapsed));
+    timings.row(StageId::DirectShDeltaBake.label(), direct_sh_delta_span);
     if direct_sh_delta_volumes_section.is_some() {
         reporter.finish_stage(StageId::DirectShDeltaBake);
     } else {

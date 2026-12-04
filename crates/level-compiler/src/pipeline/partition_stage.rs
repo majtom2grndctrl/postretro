@@ -4,10 +4,9 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use super::{StageId, begin_stage, finish_stage, runtime_cells, stage_units};
-use crate::reporter::{Reporter, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind};
 use crate::{map_data, partition};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
@@ -52,7 +51,7 @@ pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
     verbose: bool,
     reporter: &Arc<dyn Reporter>,
-    timings: &mut Vec<(&'static str, Duration)>,
+    timings: &mut Timings,
 ) -> anyhow::Result<PartitionedWorld> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::Partitioning);
     let cell_pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;

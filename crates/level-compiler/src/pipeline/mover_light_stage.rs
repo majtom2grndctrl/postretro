@@ -3,7 +3,7 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline (step 12), §Build Cache
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
@@ -25,7 +25,7 @@ use crate::mover_light_gate::{
     gate_key_hasher, gate_probes, light_candidates, reached_probes,
 };
 use crate::probe_reach::ProbeReachScene;
-use crate::reporter::Reporter;
+use crate::reporter::{Reporter, Timings};
 use crate::sh_bake::{self, ProbeGridLayout, ShBakeCtx, ShConfig};
 
 /// Gate the analysed lights' probes over the SH probe grid, as the SH
@@ -323,7 +323,7 @@ pub(super) struct ProbeShadowsInputs<'a, 'l> {
     pub(super) stage_cache: &'a Option<StageCache>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// The Mover Probe Shadows stage: the gate's lights, and its probe pass's
@@ -392,7 +392,7 @@ pub(super) struct AnimatedShadowsInputs<'a, 'l> {
     pub(super) stage_cache: &'a Option<StageCache>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
 }
 
 /// The Mover Animated Shadows stage, once every tier's rows are in: the

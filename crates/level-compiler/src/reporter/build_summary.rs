@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::{CostCauses, ProgressCounts, SiCount};
+use super::{CostCauses, ProgressCounts, SiCount, TimingRow};
 use crate::pipeline::StageId;
 
 /// The narrowest label column; a longer row label widens it.
@@ -12,11 +12,16 @@ const MIN_LABEL_COLUMN: usize = 15;
 /// The most fully cached stages the totals name; past it they are counted.
 const FULLY_CACHED_NAMED: usize = 5;
 
+/// The indent a sub-row's label takes beneath its parent's.
+const SUB_ROW_INDENT: &str = "  ";
+
 /// A successful build's closing summary: stage timings with each stage's
 /// unit counts, the cost causes, then detail blocks.
 #[derive(Debug)]
 pub struct BuildSummary {
-    pub timings: Vec<(&'static str, Duration)>,
+    /// In display order: each top-level row, then its sub-rows. The
+    /// top-level rows partition `total`, less glue between stages.
+    pub timings: Vec<TimingRow>,
     pub total: Duration,
     /// Lines printed after the timings and a blank line, each carrying its
     /// own indent: e.g. the mover-lighting block.
@@ -31,11 +36,7 @@ pub struct BuildSummary {
 
 impl BuildSummary {
     /// A summary of timings and details; the counts and causes arrive later.
-    pub fn new(
-        timings: Vec<(&'static str, Duration)>,
-        total: Duration,
-        details: Vec<String>,
-    ) -> Self {
+    pub fn new(timings: Vec<TimingRow>, total: Duration, details: Vec<String>) -> Self {
         Self {
             timings,
             total,
@@ -54,12 +55,16 @@ impl BuildSummary {
             .map(|(_, counts)| *counts)
     }
 
+    /// The top-level rows, which partition `total`.
+    fn top_level(&self) -> impl Iterator<Item = &TimingRow> {
+        self.timings.iter().filter(|row| row.is_top_level())
+    }
+
     /// Stages whose every unit, of a non-empty published total, was cached.
     pub fn fully_cached_stages(&self) -> Vec<&'static str> {
-        self.timings
-            .iter()
-            .filter(|(name, _)| self.counts_of(name).is_some_and(|c| c.fully_cached()))
-            .map(|(name, _)| *name)
+        self.top_level()
+            .filter(|row| self.counts_of(row.label).is_some_and(|c| c.fully_cached()))
+            .map(|row| row.label)
             .collect()
     }
 
@@ -67,18 +72,35 @@ impl BuildSummary {
     /// at least one fresh unit. A fully cached stage, an empty one and a row
     /// that names no stage add nothing.
     pub fn fresh_compute(&self) -> Duration {
-        self.timings
-            .iter()
-            .filter(|(name, _)| self.counts_of(name).is_some_and(|c| c.fresh > 0))
-            .map(|(_, duration)| *duration)
+        self.top_level()
+            .filter(|row| self.counts_of(row.label).is_some_and(|c| c.fresh > 0))
+            .map(|row| row.duration)
             .sum()
     }
 
+    /// Total less the top-level rows' sum: the glue between stages. `None`
+    /// when the rows sum past Total.
+    pub fn residual(&self) -> Option<Duration> {
+        self.total
+            .checked_sub(self.top_level().map(|row| row.duration).sum())
+    }
+
+    /// A row's label as printed: a sub-row's indented beneath its parent.
+    fn display_label(row: &TimingRow) -> String {
+        match row.parent {
+            Some(_) => format!("{SUB_ROW_INDENT}{}", row.label),
+            None => row.label.to_owned(),
+        }
+    }
+
     /// A stage row's counts: `"   97% cached     25 fresh of 896"`, counts
-    /// in SI ([`SiCount`]); empty for a row with no published, non-empty
-    /// total.
-    fn row_counts(&self, name: &str) -> String {
-        match self.counts_of(name) {
+    /// in SI ([`SiCount`]); empty for a sub-row and a row with no published,
+    /// non-empty total.
+    fn row_counts(&self, row: &TimingRow) -> String {
+        if !row.is_top_level() {
+            return String::new();
+        }
+        match self.counts_of(row.label) {
             Some(ProgressCounts {
                 cached,
                 fresh,
@@ -104,10 +126,9 @@ impl BuildSummary {
             cached.join(", ")
         } else {
             let counted = self
-                .timings
-                .iter()
-                .filter(|(name, _)| {
-                    self.counts_of(name)
+                .top_level()
+                .filter(|row| {
+                    self.counts_of(row.label)
                         .is_some_and(|c| c.total.is_some_and(|total| total > 0))
                 })
                 .count();
@@ -121,7 +142,7 @@ impl BuildSummary {
     fn label_column(&self) -> usize {
         self.timings
             .iter()
-            .map(|(name, _)| name.chars().count())
+            .map(|row| Self::display_label(row).chars().count())
             .fold(MIN_LABEL_COLUMN, usize::max)
     }
 
@@ -129,12 +150,12 @@ impl BuildSummary {
     pub fn lines(&self) -> Vec<String> {
         let column = self.label_column();
         let mut lines = vec![String::new(), "Build Summary:".to_owned()];
-        for (name, duration) in &self.timings {
+        for row in &self.timings {
             lines.push(format!(
                 "  {: <column$} {:>6.2}s{}",
-                name,
-                duration.as_secs_f32(),
-                self.row_counts(name)
+                Self::display_label(row),
+                row.duration.as_secs_f32(),
+                self.row_counts(row)
             ));
         }
         lines.push(format!(
@@ -144,9 +165,8 @@ impl BuildSummary {
         ));
         if !self.stage_counts.is_empty() {
             let fresh_stages = self
-                .timings
-                .iter()
-                .filter(|(name, _)| self.counts_of(name).is_some_and(|c| c.fresh > 0))
+                .top_level()
+                .filter(|row| self.counts_of(row.label).is_some_and(|c| c.fresh > 0))
                 .count();
             lines.push(format!(
                 "  {: <column$} {:>6.2}s  in {fresh_stages} {}",
@@ -191,11 +211,11 @@ mod tests {
     fn summary() -> BuildSummary {
         let mut summary = BuildSummary::new(
             vec![
-                ("Parsing", Duration::from_millis(500)),
-                ("Lightmap Bake", Duration::from_secs(4)),
-                ("  TexelSteps", Duration::from_secs(1)),
-                ("SH Bake", Duration::from_secs(2)),
-                ("NavMesh", Duration::from_millis(250)),
+                TimingRow::top("Parsing", Duration::from_millis(500)),
+                TimingRow::top("Lightmap Bake", Duration::from_secs(4)),
+                TimingRow::sub("Lightmap Bake", "TexelSteps", Duration::from_secs(1)),
+                TimingRow::top("SH Bake", Duration::from_secs(2)),
+                TimingRow::top("NavMesh", Duration::from_millis(250)),
             ],
             Duration::from_secs(8),
             Vec::new(),
@@ -235,6 +255,9 @@ mod tests {
         // Parsing and the lightmap computed fresh units; the sub-line and
         // the fully cached and null stages add nothing.
         assert_eq!(summary.fresh_compute(), Duration::from_millis(4500));
+        // The residual sums top-level rows only: the TexelSteps sub-row is
+        // summed worker time, not a share of Total.
+        assert_eq!(summary.residual(), Some(Duration::from_millis(1250)));
     }
 
     // S6: a row's counts read in SI, and its cached share never reaches
@@ -257,9 +280,10 @@ mod tests {
     #[test]
     fn a_long_label_widens_the_column_for_every_row() {
         let mut summary = summary();
-        summary
-            .timings
-            .push(("Billboard Direct Scatter Bake", Duration::from_secs(1)));
+        summary.timings.push(TimingRow::top(
+            "Billboard Direct Scatter Bake",
+            Duration::from_secs(1),
+        ));
         let lines = summary.lines();
         for expected in [
             "  Billboard Direct Scatter Bake   1.00s",
@@ -302,7 +326,7 @@ mod tests {
         ];
         let mut summary = BuildSummary::new(
             ids.iter()
-                .map(|id| (id.label(), Duration::from_millis(100)))
+                .map(|id| TimingRow::top(id.label(), Duration::from_millis(100)))
                 .collect(),
             Duration::from_secs(1),
             Vec::new(),

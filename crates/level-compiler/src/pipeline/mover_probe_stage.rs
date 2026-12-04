@@ -4,7 +4,7 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline step 12 (Mover probe channel)
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use postretro_level_format::mover_probe_channel::{
     MoverChannelBlock, MoverLightNamespace, MoverPayloadPlacement, MoverProbeChannelSection,
@@ -31,7 +31,7 @@ use crate::mover_probe_channel::{
     channel_section, mid_pose_only_lights,
 };
 use crate::portals::Portal;
-use crate::reporter::Reporter;
+use crate::reporter::{Reporter, Timings};
 use crate::sh_bake::{self, RaytracingCtx, ShBakeCtx, ShConfig};
 use crate::texel_footprint::EmbeddedEmitters;
 
@@ -301,7 +301,7 @@ pub(super) struct MoverPoseLightInputs<'a> {
     pub(super) stage_cache: &'a Option<StageCache>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
     #[cfg(test)]
     pub(super) windows: &'a mut window_ledger::Windows,
 }

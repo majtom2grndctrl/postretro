@@ -366,7 +366,9 @@ const HELP_COLUMN: usize = 30;
 /// The full `--help` text, generated from [`FLAGS`].
 pub(crate) fn help_text() -> String {
     let mut out = String::new();
-    out.push_str("Postretro engine.\n\nUSAGE:\n    postretro-engine [OPTIONS] [MAP.prl]\n\nARGS:\n");
+    out.push_str(
+        "Postretro engine.\n\nUSAGE:\n    postretro-engine [OPTIONS] [MAP.prl]\n\nARGS:\n",
+    );
     push_entry(
         &mut out,
         "MAP.prl",

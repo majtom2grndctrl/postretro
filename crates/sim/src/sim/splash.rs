@@ -147,12 +147,14 @@ pub fn emit_splash_damage(
         credit_source,
         damage_type,
         on_impact,
+        &mut |_, _| {},
     )
 }
 
 /// [`emit_splash_damage`] for a shot's blast: `owner_life` is its firer's
 /// life counter when it was fired, so a blast from before a respawn touches
-/// no NPC's meter or attacker ledger.
+/// no NPC's meter or attacker ledger. `on_damaged` hears each receiver the
+/// health chokepoint took the blast as damage on, before impact policies run.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_shot_splash_damage(
     registry: &mut EntityRegistry,
@@ -169,6 +171,7 @@ pub fn emit_shot_splash_damage(
     credit_source: String,
     damage_type: Option<u16>,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
+    on_damaged: &mut impl FnMut(&EntityRegistry, EntityId),
 ) -> bool {
     let targets = entities_in_sphere(
         registry,
@@ -227,7 +230,7 @@ pub fn emit_shot_splash_damage(
                 damage_type,
             }),
         };
-        apply_authorized_splash_impact_damage(
+        if apply_authorized_splash_impact_damage(
             registry,
             owner_weapon,
             attacker,
@@ -235,7 +238,9 @@ pub fn emit_shot_splash_damage(
             &impact,
             credit_source.clone(),
             amount,
-        );
+        ) {
+            on_damaged(registry, target.entity);
+        }
         dispatched = true;
     }
 

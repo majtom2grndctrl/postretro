@@ -112,9 +112,20 @@ fn l2_virtual_score_matches_final_f16_emitted_score() {
         PROBES_PER_CELL
     ];
     let masks = base_valid_probe_masks(&base).unwrap();
-    let virtual_score = score_dense_levels(&direct, &masks, &direct.cell_levels).unwrap()[0];
+    let virtual_score = score_dense_levels(
+        &direct,
+        &masks,
+        &direct.cell_levels,
+        &crate::governor::Governor::new(1, false),
+    )
+    .unwrap()[0];
     let compacted = compact_direct_valid_probes(&direct, &base).unwrap();
-    let emitted_score = score_emitted(&direct, &compacted).unwrap()[0];
+    let emitted_score = score_emitted(
+        &direct,
+        &compacted,
+        &crate::governor::Governor::new(1, false),
+    )
+    .unwrap()[0];
     assert!(
         (virtual_score.p95 - emitted_score.p95).abs() < 1.0e-6,
         "virtual {virtual_score:?}, emitted {emitted_score:?}"
@@ -142,9 +153,20 @@ fn l1_virtual_score_matches_final_sparse_corner_emitted_score() {
         PROBES_PER_CELL
     ];
     let masks = base_valid_probe_masks(&base).unwrap();
-    let virtual_score = score_dense_levels(&direct, &masks, &direct.cell_levels).unwrap()[0];
+    let virtual_score = score_dense_levels(
+        &direct,
+        &masks,
+        &direct.cell_levels,
+        &crate::governor::Governor::new(1, false),
+    )
+    .unwrap()[0];
     let compacted = compact_direct_valid_probes(&direct, &base).unwrap();
-    let emitted_score = score_emitted(&direct, &compacted).unwrap()[0];
+    let emitted_score = score_emitted(
+        &direct,
+        &compacted,
+        &crate::governor::Governor::new(1, false),
+    )
+    .unwrap()[0];
     assert!(
         virtual_score.max > 0.0,
         "fixture must exercise dropped probes"
@@ -230,6 +252,7 @@ fn controller_restores_a_failing_direct_cell_and_exactly_revalidates() {
         &mut sections,
         &ScriptMutableDescriptorSlots::empty(0),
         &CoarsenParams::default(),
+        &crate::governor::Governor::new(1, false),
     )
     .unwrap();
     assert_eq!(report.failures_before_repair, 1);
@@ -239,4 +262,49 @@ fn controller_restores_a_failing_direct_cell_and_exactly_revalidates() {
         sections.direct.unwrap().cell_levels,
         vec![Level::L0.to_u8()]
     );
+}
+
+// Cells compose and score in parallel and land in cell order: the repaired
+// section and the report are the same at one worker and at many.
+#[test]
+fn envelope_is_identical_at_one_worker_and_at_many() {
+    let cells = 200;
+    let base = bright_base(cells, 100.0);
+    let run = |workers: usize| {
+        let mut direct = dense_direct(cells, 1, |_, local| {
+            let (x, y, z) = postretro_level_format::sh_reconstruct::local_xyz(local);
+            if (x + y + z) % 2 == 0 { 100.0 } else { -100.0 }
+        });
+        for (cell, level) in direct.cell_levels.iter_mut().enumerate() {
+            *level = [Level::L0, Level::L2][cell % 2].to_u8();
+        }
+        let mut sections =
+            PostBakeDeltaSections::new(Default::default(), None, None, Some(direct), None);
+        let governor = crate::governor::Governor::new(workers, false);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap();
+        let report = pool
+            .install(|| {
+                apply_runtime_safe_envelope(
+                    &base,
+                    None,
+                    &mut sections,
+                    &ScriptMutableDescriptorSlots::empty(0),
+                    &CoarsenParams::default(),
+                    &governor,
+                )
+            })
+            .unwrap();
+        (report, sections.direct.unwrap())
+    };
+    let (serial_report, serial) = run(1);
+    assert!(
+        serial_report.selected_l0_restores > 0,
+        "the fixture must repair"
+    );
+    let (report, direct) = run(6);
+    assert_eq!(report, serial_report);
+    assert_eq!(direct, serial);
 }

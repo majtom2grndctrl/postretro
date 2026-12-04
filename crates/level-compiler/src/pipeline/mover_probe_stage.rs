@@ -3,7 +3,6 @@
 //! with the bounce half's blocks once ids 41 and 45 are final.
 //! See: context/lib/build_pipeline.md §Compiler pipeline step 12 (Mover probe channel)
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use postretro_level_format::mover_probe_channel::{
@@ -16,7 +15,6 @@ use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
 use crate::delta_sections::PostBakeDeltaSections;
-use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights};
 use crate::map_data::MapKinematicMover;
 use crate::mover_light_gate::{MidPoseOnlyLights, MoverPoses};
@@ -26,7 +24,6 @@ use crate::mover_probe_channel::{
     channel_section, mid_pose_only_lights,
 };
 use crate::portals::Portal;
-use crate::reporter::StageProgress;
 use crate::sh_bake::{self, RaytracingCtx, ShBakeCtx, ShConfig};
 use crate::texel_footprint::EmbeddedEmitters;
 
@@ -50,7 +47,9 @@ pub(super) struct DirectHalfInputs<'a> {
     pub(super) animated_embedded: &'a EmbeddedEmitters,
     pub(super) mutable_descriptors: &'a ScriptMutableDescriptorSlots,
     pub(super) cache: Option<&'a StageCache>,
-    pub(super) governor: &'a Arc<Governor>,
+    /// The Mover Pose Light stage's control: one unit per gated light and
+    /// reached cell.
+    pub(super) control: &'a BakeControl,
     /// The bounce half's blocks, which id 57 carries beside the direct block.
     pub(super) bounce: BounceBlocks,
     /// Each payload block's resident byte bar.
@@ -75,10 +74,12 @@ pub(super) struct DirectHalf {
 /// grid is empty: then no light needs gating, and no memo is read.
 pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<Option<DirectHalf>> {
     if inputs.posed.is_empty() {
+        inputs.control.publish_total(0);
         return Ok(None);
     }
     let layout = sh_bake::probe_grid_layout(inputs.sh_ctx, inputs.sh_config);
     if layout.is_empty() {
+        inputs.control.publish_total(0);
         return Ok(None);
     }
     let started = Instant::now();
@@ -117,8 +118,7 @@ pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<O
             probe_spacing: inputs.sh_config.probe_spacing,
         },
     };
-    let control = BakeControl::new(Arc::clone(inputs.governor), &StageProgress::indeterminate());
-    let bake = bake_direct(inputs.posed, &lights, &scene, inputs.cache, &control)?;
+    let bake = bake_direct(inputs.posed, &lights, &scene, inputs.cache, inputs.control)?;
     let bake_only =
         |namespace: MoverLightNamespace| namespace == MoverLightNamespace::BakeOnlyStaticLight;
     log::info!(

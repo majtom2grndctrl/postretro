@@ -345,7 +345,7 @@ pub(crate) fn exit_on_help_or_unknown_flag(args: &[String]) {
     match check(args) {
         Verdict::Run => {}
         Verdict::Help => {
-            // A closed pipe (`postretro --help | head`) is not an error.
+            // A closed pipe (`postretro-engine --help | head`) is not an error.
             let _ = std::io::stdout().lock().write_all(help_text().as_bytes());
             std::process::exit(0);
         }
@@ -357,7 +357,7 @@ pub(crate) fn exit_on_help_or_unknown_flag(args: &[String]) {
 }
 
 pub(crate) fn unknown_flag_message(token: &str) -> String {
-    format!("postretro: unknown flag `{token}`; run `postretro --help` for usage")
+    format!("postretro-engine: unknown flag `{token}`; run `postretro-engine --help` for usage")
 }
 
 const WIDTH: usize = 80;
@@ -366,7 +366,7 @@ const HELP_COLUMN: usize = 30;
 /// The full `--help` text, generated from [`FLAGS`].
 pub(crate) fn help_text() -> String {
     let mut out = String::new();
-    out.push_str("Postretro engine.\n\nUSAGE:\n    postretro [OPTIONS] [MAP.prl]\n\nARGS:\n");
+    out.push_str("Postretro engine.\n\nUSAGE:\n    postretro-engine [OPTIONS] [MAP.prl]\n\nARGS:\n");
     push_entry(
         &mut out,
         "MAP.prl",

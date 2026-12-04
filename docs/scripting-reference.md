@@ -78,7 +78,7 @@ entry in `<mod-root>/identity.json`:
 ```
 
 After adding such a slot, run
-`bin/postretro-tool mint-identity <mod>` — `<mod>` is the mod's name, `base`
+`bin/postretro mint-identity <mod>` — `<mod>` is the mod's name, `base`
 for `content/base` — and ship the updated file with the mod. When renaming a store or slot, rename the dotted key in this file but
 keep its opaque value; that retains saved data and replication identity. Missing
 or invalid durable identity rejects mod initialization. This is stricter than an
@@ -208,6 +208,7 @@ levels.
 | `canonicalName` | `string` (optional) | The `.map` classname this archetype matches. Omit it for descriptors that are not directly map-placeable. Built-in classnames (e.g. `billboard_emitter`) take precedence. |
 | `components.emitter` | `ComponentValue` (optional) | Emitter component attached at spawn. Use `smokeEmitter`, `sparkEmitter`, or `emitter()`. |
 | `components.light` | `{ color: [r, g, b], range: number, intensity: number, is_dynamic: boolean }` (optional) | Light component attached at spawn. Descriptor-spawned lights are always treated as dynamic regardless of `is_dynamic`. |
+| `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
 | `components.lifeStates` | life-state descriptor (optional) | Named player capability profiles, an `initial` state and optional `rejoin` map. Requires player movement. See [Player life states](#player-life-states). |
 
@@ -382,6 +383,107 @@ defineEntity({
   },
 });
 ```
+
+### Character weapon mounts
+
+A character holds its weapons through `components.mesh.mounts`: one entry per
+weapon, naming the props it mounts for that weapon. A player mounts the entry of
+its active weapon. An NPC mounts the entry of every weapon its attacks name. Each
+prop is a bake fitted to this character's rig; see
+[`docs/weapon-mounts.md`](weapon-mounts.md) for making one and for how NPCs
+carry and fire them (`weapon-mounts.md#npcs-carry-weapons-the-same-way`).
+Weapons carry no third-person model of their own, only a first-person
+`viewmodel`.
+
+```typescript
+import { referencePistolEntity as pistol } from "./reference-pistol";
+import { referenceRifleEntity as rifle } from "./reference-rifle";
+
+defineEntity({
+  canonicalName: "player",
+  components: {
+    mesh: {
+      model: "models/exo_red/model.gltf",
+      mounts: [
+        { item: rifle, attachments: { hand_r: "models/cyberpunk_weapons/rifle/exo_red.gltf" } },
+        { item: pistol, attachments: { hand_r: "models/cyberpunk_weapons/pistol/exo_red.gltf" } },
+      ],
+    },
+    inventory: { loadout: [rifle, pistol] },
+  },
+});
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `item` | weapon `defineEntity` value | The weapon this entry is for, as in `inventory.loadout`. Each weapon appears at most once. |
+| `attachments` | `{ [socket]: string }` | Socket name → content-relative model path, mounted while a player wields the weapon, or always on an NPC whose attacks name it. Must be non-empty. Paths use forward slashes and stay inside the content root. |
+| `muzzleSocket` | string | A socket on the character's own body model that an NPC's shots with this weapon leave from, for a weapon built into the body. The entry mounts nothing, and a player ignores it. Must be non-empty. |
+
+An entry names exactly one of `attachments` and `muzzleSocket`.
+
+For a player, the mounted props are `mesh.attachments`, then the active
+weapon's entry; the entry wins on a socket both name. (An NPC mounts every
+attack weapon's entry at once; see `docs/weapon-mounts.md`.) A weapon switch swaps one entry's sockets for
+the other's in one step. When the weapon leaves, its sockets return to
+`mesh.attachments`, or empty. An entry may name any sockets the model has, not
+only `hand_r`.
+
+A weapon built into the body, like a robot's gun arm, takes
+`{ item, muzzleSocket: "<body socket>" }`: its shots leave from that posed
+socket and the entry mounts nothing. Leave `mounts` out for a character with no
+mounted weapon: it mounts none and logs nothing. Declaring the table, even
+empty, turns missing data into warnings. None repeats within one level load:
+
+- A loadout weapon with no entry warns at level load, once per character and
+  weapon.
+- Any other weapon with no entry, such as a pickup, warns the first time the
+  character wields it, once per character and weapon. It mounts nothing.
+- A socket the character's model lacks warns once per character, weapon and
+  socket, naming all three, and draws nothing there. The entry's other sockets
+  still mount.
+- A listed model that fails to load warns once per character, weapon and
+  socket. The entry's other sockets still mount.
+- If the character's own model fails to load, wielding a weapon that has an
+  entry warns once per character and weapon, naming the character, weapon and
+  model. Nothing from the entry mounts.
+- An entry whose weapon name matches no weapon warns once per character and
+  name, and mounts nothing.
+- An NPC with a table that lacks an entry for a weapon its attacks name warns
+  at level load, once per character and weapon, whether or not it spawns. It
+  mounts nothing for that weapon and its shots leave from the eye.
+- An NPC's mounted bakes with no `muzzle` socket warn once per character and
+  weapon, and its shots leave from the eye. If several bakes carry a `muzzle`
+  socket, it warns once, naming the one used (the first in socket-name order).
+- A `muzzleSocket` the character's body model lacks warns once per character,
+  weapon and socket, and the weapon's shots leave from the eye.
+
+These fail the mod's load:
+
+- An unknown key inside `mesh`, such as a misspelled `weaponMount`. The error
+  names the key and the character.
+- The same weapon in two entries.
+- Two weapons an NPC's attacks name that put different models on one socket. The
+  error names the character and the socket; the same model on a shared socket, or
+  different sockets, load.
+- An empty `attachments` map.
+- An entry naming both `attachments` and `muzzleSocket`, or neither, or an empty
+  `muzzleSocket`.
+- A model path that is absolute, uses backslashes or climbs out with `..`.
+- An `item` value that is not a weapon's `defineEntity` value.
+- `thirdPersonModel` on a weapon descriptor, which is no longer a field.
+
+Every listed model loads with the level, so a switch never waits on a load. A
+hot-reload edit to the table logs a warning and applies at the next level load,
+like any other `mesh` edit. A local player's `shadowOnly` covers its mounts too,
+so you see the weapon in your body's shadow. A player's shots still start from the
+first-person placement and `muzzleOffset`, whatever its entry says (a pawn ignores
+`muzzleSocket`); an NPC's shots on the host leave its mounted muzzle. Hit tests
+ignore mounts. In co-op each machine resolves the mount from the replicated active
+weapon and its own copy of the descriptors. A connected player's own body does
+too, so its shadow shows a new weapon once the host confirms the switch.
+
+The same keys work in Luau tables.
 
 ---
 
@@ -667,7 +769,7 @@ Bar({ bind: shield.current, max: shield.capacity, fill: [0.3, 0.6, 1, 1] }),
 ```
 
 Each new persisted slot needs a durable identity: run
-`bin/postretro-tool mint-identity <mod>` and ship the updated `identity.json`.
+`bin/postretro mint-identity <mod>` and ship the updated `identity.json`.
 Pair shields with a `plasma` type that strips them (`{ shield: 1.5 }`) and
 armor with a `corrosive` one (`{ armor: 2 }`) to give each weapon a job.
 
@@ -837,9 +939,9 @@ export const lava = defineFluid({
 export const cure = defineReaction("statuses.cure", players().clearStatus(corroding));
 ```
 
-The dev mod carries this example, an incendiary rifle, a lava pool and a burn
-trap: see `content/dev/scripts/statuses.ts` and `status-hazards.ts`, and the
-lava and trap rows in `content/dev/maps/e24-environment-test.README.md`.
+The engine's source repository carries this example, an incendiary rifle, a lava pool and a burn
+trap, in `content/dev/scripts/statuses.ts` and `status-hazards.ts`, and the
+lava and trap rows in `content/dev/maps/e24-environment-test.README.md`. It is not part of the SDK bundle.
 
 ### Showing a status
 
@@ -995,6 +1097,8 @@ Attach a `weapon` block to an entity descriptor to define a weapon archetype.
 A weapon can be equipped by name in a loadout or placed by its canonical
 classname as a world item. Add `components.mesh` for its world appearance and
 `components.touchable` for pickup; its `mode` selects automatic or use-button pickup.
+How a character holds the weapon in third person belongs to the character, not
+the weapon: see [Character weapon mounts](#character-weapon-mounts).
 
 ```typescript
 defineEntity({
@@ -1213,7 +1317,7 @@ Heat and cell weapons have no reserve and never reload. The reload button does n
 - `regenPerSecond: 0` makes a battery that never refills.
 - `capacity` must be greater than `0`. `costPerShot` must be greater than `0` and no more than `capacity`.
 
-Heat and charge use whatever scale you choose. Rates are per second, and delays are in milliseconds. A weapon in the inventory keeps cooling or refilling while it is holstered, so a player can swap away to let a gun cool down. The dev mod's `reference_plasma_bolt` is a worked cell weapon.
+Heat and charge use whatever scale you choose. Rates are per second, and delays are in milliseconds. A weapon in the inventory keeps cooling or refilling while it is holstered, so a player can swap away to let a gun cool down. The engine source repository's dev mod (not in the SDK bundle) has a worked cell weapon, `reference_plasma_bolt`.
 
 ### Held ownership and retained state
 
@@ -1709,8 +1813,7 @@ reference. The engine evaluates the expression when that reaction writes, so
 sequential writes in one frame observe the preceding write.
 
 ```typescript
-import { defineStore, runtime } from "postretro";
-import { updateState } from "postretro/ui";
+import { defineStore, runtime, updateState } from "postretro";
 
 const puzzle = defineStore({
   charge: { type: "number", default: 0, range: [0, 3] },
@@ -2269,7 +2372,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain` property | `read` name | Type | Meaning |
 |------------------|-------------|------|---------|
 | `brain.hasTarget` | `@brain.hasTarget` | `boolean` | Whether the enemy has a selected target this tick. |
-| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Level geometry and movers block it where they stand, so a closed door hides the target. `false` with no target; independent of range, cooldown, and facing. |
+| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Level geometry and movers block it where they stand, so a closed door hides the target. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path, so it can read `true` while every shot is held (see `attacksHeldInActivity`). |
 | `brain.targetDistance` | `@brain.targetDistance` | `number` | Distance to the selected target in metres — or the `1e9` no-target sentinel. **Read the trap below before using it.** |
 | `brain.timeInActivityMs` | `@brain.timeInActivityMs` | `number` | Milliseconds since the activity whose transition rows are being evaluated was entered. Scope-relative in nested graphs; resets on entry. A stance's pose counts as one activity, so it keeps running from rest to hold and back. |
 | `brain.attackCooldownMs` | `@brain.attackCooldownMs` | `number` | Milliseconds left on the active named attack cooldown; `0` when no action is active or the entry has elapsed. |
@@ -2284,6 +2387,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
 | `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. It reports the pathfinder's current ability, not ground-truth reachability: freestanding-wall wraparounds have a known false-negative limitation. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
+| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Shots the gun's near-path test held since the activity whose rows are being evaluated was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.timeSinceTargetVisible` | `@brain.timeSinceTargetVisible` | `number` | Milliseconds since the selected target was last visible. A never-seen brain reads the `1e9` no-memory sentinel; a visible target resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.distanceToLastKnown` | `@brain.distanceToLastKnown` | `number` | XZ distance in metres to the remembered last-known target position, or the `1e9` no-memory sentinel. A bare `gt`/`ge` is true with no memory, so pair an investigate-distance guard with recent sight, or with both recent damage and `damageSourceKnown`. |
@@ -3605,7 +3709,7 @@ Returned by `getMapEntities("light")`.
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | `EntityId` | Stable entity id. Pass to `setLightAnimation` steps. |
-| `position` | `{ x, y, z }` | Light origin in world space at query time. |
+| `position` | `{ x, y, z }` | Light origin in world space at query time. For an area light (`light_area`), the centre of its glowing faces, weighted by their area. |
 | `isDynamic` | `boolean` | Whether the light is runtime-dynamic. Dynamic lights participate in the per-fragment GPU light loop and the shadow-slot scheduler. This is not a color-animation eligibility flag. |
 | `tags` | `string[]` | The entity's tags at query time. Empty array if untagged. |
 | `component` | `LightComponent` | Full component snapshot at query time. See [LightComponent](#lightcomponent) below. |
@@ -3820,7 +3924,7 @@ A `LightAnimation` describes one looping (or finite) animation cycle. All fields
 | `periodMs` | `number` | required | Total duration of one cycle, in milliseconds. |
 | `brightness` | `number[]` | `null` | Brightness multiplier samples. The GPU interpolates via Catmull-Rom over the period. `0` = off, `1` = full intensity. Values above `1` are valid. |
 | `color` | `Vec3[]` | `null` | RGB color samples (`{ x, y, z }`). Accepted on dynamic and animated-baked static lights; the curve recolors their direct and baked-indirect contributions while preserving authored intensity. |
-| `direction` | `Vec3[]` | `null` | Unit-vector direction samples for spot lights. Non-unit samples are silently normalized. Zero-length samples are rejected with `InvalidArgument`. |
+| `direction` | `Vec3[]` | `null` | Unit-vector direction samples for spot lights. Non-unit samples are silently normalized. Zero-length samples are rejected with `InvalidArgument`. Refused on Area lights. |
 | `phase` | `number` | `null` | Offset into the cycle where this light starts, in `[0, 1)`. Use to stagger lights in a sequence. Values outside `[0, 1)` are normalized automatically. |
 | `playCount` | `number` | `null` | Number of complete cycles to play, then stop. `null` loops forever. |
 | `startActive` | `boolean` | `null` (true) | `false` defers the animation until an event activates the entity. Mirrors the FGD `_start_inactive` flag. |
@@ -3833,16 +3937,41 @@ The full component state returned in `LightEntity.component`. All fields are rea
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `lightType` | `"Point" \| "Spot" \| "Directional"` | Light shape. |
+| `lightType` | `"Point" \| "Spot" \| "Directional" \| "Area"` | Light shape. `"Area"` is a `light_area`: a baked light that emits from its glowing faces (see [Area lights](#area-lights) below). |
 | `intensity` | `number` | Brightness multiplier (linear, unbounded). |
 | `color` | `{ x, y, z }` | Linear RGB base color, nominally `[0, 1]`. |
-| `falloffModel` | `"Linear" \| "InverseDistance" \| "InverseSquared"` | Attenuation model. |
-| `falloffRange` | `number` | Attenuation radius, in meters. |
+| `falloffModel` | `"Linear" \| "InverseDistance" \| "InverseSquared"` | Attenuation model. Always `"InverseSquared"` for an area light. |
+| `falloffRange` | `number` | Attenuation radius, in meters. For an area light, its reach: the authored `_falloff_range`, or the reach the compiler worked out from its brightness and size. |
 | `coneAngleInner` | `number \| null` | Inner cone half-angle in radians. `null` for non-Spot lights. |
 | `coneAngleOuter` | `number \| null` | Outer cone half-angle in radians. `null` for non-Spot lights. |
-| `coneDirection` | `{ x, y, z } \| null` | Normalized aim vector. `null` for Point lights. |
+| `coneDirection` | `{ x, y, z } \| null` | Normalized aim vector. `null` for Point and Area lights. |
 | `isDynamic` | `boolean` | Same as `LightEntity.isDynamic`. |
 | `animation` | `LightAnimation \| null` | Active animation, or `null` if none. Reflects the last executed `setLightAnimation` step. |
+
+### Area lights
+
+An area light (`lightType` `"Area"`) is an ordinary member of `getMapEntities("light")`, in its map order among the other lights. Its snapshot reads `position` at the centre of its glowing faces, `falloffModel` `"InverseSquared"`, `falloffRange` its reach, and no cone. Its glowing faces follow its animation: they brighten, dim and change colour with the room on the same frame.
+
+- **Brightness and colour animate.** `pulse`, `fade`, `flicker`, `colorShift` and a raw `setLightAnimation` with `brightness` or `color` work as on any baked light. A map script that animates one reserves its animated bake, as for any static light (see [Baked-light membership](#baked-light-membership)).
+- **Direction does not.** An area light has no aim, so `sweep`, or any `setLightAnimation` carrying `direction`, fails with `InvalidArgument` and leaves the light's animation unchanged.
+- **A refused target stops the whole step.** A tagged or group `setLightAnimation` checks every target before it writes any. If one target refuses, for example a `sweep` over spot lights and an area light, no target changes, and nothing reaches co-op clients.
+- **A refused `levelLoad` step never runs.** It does not start the light or reserve its animated bake. An area light with `_start_inactive 1` whose only `levelLoad` step is a `sweep` starts dark.
+- **A `light 0` area light holds its last one-shot value.** It lights nothing, so a finished `fade` or one-shot colour change cannot be folded into its brightness. Its `animation` instead becomes a looping one-key hold at the final brightness and colour, with `playCount` `null`. Clearing that animation, or setting another one, replaces the hold, so the next animation starts from `_glow` × `_color` rather than the held value. On a lit light, a second shot starts where the first one settled.
+
+```typescript
+import { defineReaction, getMapEntities } from "postretro";
+
+export function setupLevel(_ctx: unknown) {
+  const panels = getMapEntities("light", { tag: "skylight" });
+  return {
+    reactions: [
+      defineReaction("levelLoad", {
+        sequence: panels.flatMap((p) => p.pulse({ min: 0.3, max: 1.0, periodMs: 900 })),
+      }),
+    ],
+  };
+}
+```
 
 ---
 
@@ -3908,7 +4037,7 @@ defineReaction("shift", { sequence: light.colorShift({ values: [{ x: 1, y: 0, z:
 light.sweep(opts: { values: Vec3[]; periodMs: number }): SequenceStep[]
 ```
 
-Builds one `setLightAnimation` step that sweeps a spot light's direction through the given unit vectors over `periodMs`. Samples are normalized; zero-length vectors error at the primitive.
+Builds one `setLightAnimation` step that sweeps a spot light's direction through the given unit vectors over `periodMs`. Samples are normalized; zero-length vectors error at the primitive. An area light refuses it with `InvalidArgument` (see [Area lights](#area-lights)).
 
 ```typescript
 defineReaction("sweep", { sequence: light.sweep({ values: [{ x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: -1, y: 0, z: 0 }], periodMs: 4000 }) });
@@ -4177,8 +4306,9 @@ app-side path on the same fire. A `progress` reaction behaves differently:
 naming one from a trigger does **not** fire its target — progress is tracked
 independently, and its target fires only when the kill threshold is reached,
 however many ticks later that is. The canonical progress use is a threshold that
-fires an event of the same name — see
-[the combat-demo walkthrough](../content/dev/maps/combat-demo.README.md).
+fires an event of the same name. The engine source repository's
+`content/dev/maps/combat-demo.README.md` walks through one; it is not part of
+the SDK bundle.
 
 ### `grantHealth` and `grantAmmo`
 
@@ -4244,6 +4374,8 @@ matches is a no-op.
 `const reward = defineImpactEvent(filter, build)` declares what an in-tick hit means; its binding, `reward`, is its authored ID (see [Names from `const` bindings](#mod-entry-point)). Inside helpers and other expression positions, and in Luau, pass the ID first: `defineImpactEvent("reward", filter, build)`. The authored ID is one portable ASCII segment: 1–64 bytes using only letters, digits, `_`, `.`, or `-`. Do not include `:`: when the event is composed, the engine qualifies it as `<modId>:<authoredId>`. An override must add a `tag`; it can only narrow the base target set.
 
 Every fire evaluates gates and effect operands from one pre-effect snapshot, then applies the selected effects. `healthAfter` is the unfloored result and may be negative even though stored health floors at zero. Unset `target.state(name)` reads `0`. `playAnim(name)` requires that name in the target mesh's declared animation states. `despawn` and `setHealth` accept `{ afterMs }`; omitting it is immediate, while `{ afterMs: 0 }` still enters the deferred queue.
+
+A script reaction that switches a living ranged enemy's animation (`playAnim`, `setAnimationState`) makes the enemy withhold its launched shots until its behavior's own next animation draw, which is an activity entry or a stride or travel-variant change; withheld shots are not counted in `attacksHeldInActivity`. Under a flinch route (`staggerTo`) the stagger plays and the route's entry draws. The cost: in an activity with no flinch route and no own draw due (a planted shooter), the enemy stays silent until its activity changes, and its behavior sees no held shot, so only a timer row leaves.
 
 `setHealth` clamps its evaluated value to `[0, maxHealth]`. Only a finite positive stored result counts as recovery: it re-arms death detection and clears pending and live kill credit from the recovered down. A value stored as zero leaves the target down and preserves its one-shot latch and credit. Numeric literals must be finite. If IR arithmetic produces a non-finite result, the total evaluator converts it to zero before `setHealth` runs.
 
@@ -4358,7 +4490,7 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | `setSentiment(from, to, value)` | `{ primitive: "setSentiment", args: { from, to, value } }` | Sets the live directional `from` → `to` relationship. Negative values degrade it; positive values bond it. |
 | `setGhostAudio({ volume?, highPassHz?, lowPassHz?, drive?, periodMs? })` | `{ primitive: "setGhostAudio", args: { volume?, highPassHz?, lowPassHz?, drive?, periodMs? } }` | Changes the mod-wide Ghost bus mix. Import it from `postretro/audio` (`require("postretro/audio")` in Luau), not from the root module. Names no target: a whole body or a step. Each named field ramps on its own over `periodMs` (default 0); at least one of `volume`, `highPassHz`, `lowPassHz` or `drive` is required. See [ghost-links.md](ghost-links.md). |
 | `adjustSentiment(from, to, delta)` | `{ primitive: "adjustSentiment", args: { from, to, delta } }` | Adds `delta` to the live directional `from` → `to` relationship, starting from the authored baseline when unchanged. Negative deltas degrade it; positive deltas bond it. |
-| `updateState(ref, value)` | `{ primitive: "setState", args: { slot: ref.slot, value } }` | Writes a global slot at the game-logic stage. Per-owner slots reject this legacy path. Literals use the normal readonly-gated coercion and range path. A `RuntimeValue` can read known projectable Number/Boolean slots, including readonly slots; its Number/Boolean output target must be writable. Unknown/nonprojectable inputs, readonly targets, and type-mismatched IR reject before firing. |
+| `updateState(ref, value)` | `{ primitive: "setState", args: { slot: ref.slot, value } }` | Writes a global slot at the game-logic stage. Import it from the root `postretro` module (`require("postretro")` or the bare global in Luau), not from `postretro/ui`. Per-owner slots reject this legacy path. Literals use the normal readonly-gated coercion and range path. A `RuntimeValue` can read known projectable Number/Boolean slots, including readonly slots; its Number/Boolean output target must be writable. Unknown/nonprojectable inputs, readonly targets, and type-mismatched IR reject before firing. |
 | `appendText(ref, text)` | `{ primitive: "appendText", args: { slot: ref.slot, text } }` | Appends `text` to the current string value of a writable String state reference. |
 | `backspaceText(ref)` | `{ primitive: "backspaceText", args: { slot: ref.slot } }` | Removes the last character (one Unicode scalar value — never splits a UTF-8 sequence, but does not segment grapheme clusters). Empty is a silent no-op. |
 | `clearText(ref)` | `{ primitive: "clearText", args: { slot: ref.slot } }` | Empties a writable String state reference. |
@@ -4906,6 +5038,7 @@ it never opens.
 | Empty `color` or `brightness` animation channel | Rejected by `setLightAnimation` with `InvalidArgument`; use `null` to omit a channel. |
 | Zero-length vector in `direction` samples | Rejected by `setLightAnimation` with `InvalidArgument`. |
 | Non-unit direction vectors | Silently normalized by the engine. |
+| `direction` samples (`sweep`) on an area light | Rejected by `setLightAnimation` with `InvalidArgument`; the light keeps its animation. A tagged or group step with any such target changes no target. |
 | Fog reaction primitive targets a tag with no matching entities | Debug-log no-op. |
 | Fog reaction primitive targets an entity lacking `FogVolumeComponent` | Skipped with `log::warn!` (tag-typo guard). |
 | `applyDamage` `amount` is negative or non-finite | The whole dispatch is a `log::warn!` no-op — no target takes damage (healing is out of scope). |
@@ -4944,7 +5077,6 @@ lifeStates: {
     alive: {},
     down: {
       movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-      switchWeapon: false,
       use: false,
       touch: false,
       occupancy: false,
@@ -4976,6 +5108,16 @@ Every omitted capability permits its action. Omitted movement values mean
 | `touch` | Allows new Touch entries, pickups and teleporter entry. Refusal keeps existing physical volume membership and emits no artificial Exit. |
 | `occupancy` | Includes the pawn in trigger occupant counts. |
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
+
+In co-op, a client learns its life state from the host, a moment after the
+change. `look`, `fire`, `switchWeapon`, `reload`, the `movement` keys, `touch`
+(teleporter entry) and `use` (holding `assist`) are also applied on the
+player's own machine, so each one that differs between two states can briefly
+misjudge input around a change: a weapon switch pressed just as a player goes
+down plays and then snaps back, and one pressed just after a revive is ignored.
+Only `occupancy` and `damageable` are judged by the host alone. Make a state
+differ in the others only where the difference is the point, such as a downed
+crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the
@@ -5081,7 +5223,7 @@ reactions you author.
 ```typescript
 down: {
   movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-  switchWeapon: false, use: false, touch: false, occupancy: false,
+  use: false, touch: false, occupancy: false,
   assistable: {},                       // 1.5 m reach, 3000 ms hold
 },
 ```
@@ -5192,8 +5334,8 @@ waiting for the host, then follows host samples; success consequences appear onl
 once the host confirms. Conditions, crossings and store reads see host values only.
 
 **Recipe: Borderlands.** A teammate can revive, and a kill made while down is a
-second wind. This is the dev mod's policy (`scripts/player-death.ts` and
-`.luau`, with the bars in `scripts/hud.ts`), on top of the down and bleed-out
+second wind. This is the policy of the engine source repository's dev mod (`content/dev/scripts/player-death.ts` and
+`.luau`, with the bars in `hud.ts`; not in the SDK bundle), on top of the down and bleed-out
 reactions in *Death-policy recipes* below.
 
 ```typescript
@@ -5262,8 +5404,8 @@ ordinary `addSlot` reaction.
   without restarting the level.
 - **Borderlands-lite:** declare the `down` crawl profile above, then register
   the following host decisions. Use local crossings for a downed vignette,
-  and bind the bleed-out bar to the reads above. The dev mod's
-  `scripts/player-death.ts` and `.luau` are complete twins of this policy,
+  and bind the bleed-out bar to the reads above. The source repository's
+  `content/dev/scripts/player-death.ts` and `.luau` (not in the SDK bundle) are complete twins of this policy,
   extended with revive and second wind in *Assisting a teammate* above.
 
 ```typescript
@@ -6116,7 +6258,10 @@ VStack({ scroll: { maxHeight: 320 }, focus: { policy: "linear" } }, levelButtons
 ### `updateState`
 
 `updateState(ref, value)` is a pure SDK helper that emits the existing `setState`
-system reaction body for a **writable** state reference. It is **readonly-gated**
+system reaction body for a **writable** state reference. It writes game state, so
+it lives in the core `postretro` module, not `postretro/ui`: import it from
+`postretro` in TypeScript, and in Luau call `require("postretro").updateState` or
+the bare global `updateState`. It is **readonly-gated**
 at runtime: a write to a readonly slot (e.g. the
 engine-owned `player.health`, `input.mode`) logs a warning and no-ops; an
 engine-owned but writable slot, or any mod-declared writable slot, is a valid
@@ -6127,8 +6272,7 @@ applies. This is the path a `slider`'s nav-capture step takes to publish its new
 value.
 
 ```typescript
-import { defineMod, defineReaction, defineStore } from "postretro";
-import { updateState } from "postretro/ui";
+import { defineMod, defineReaction, defineStore, updateState } from "postretro";
 
 const options = defineStore({
   master: { type: "number", default: 1, range: [0, 1] },
@@ -6223,7 +6367,7 @@ held key does. A reskinned keyboard keeps those three key ids. On a keyboard,
 keys type their characters while text entry is open, even keys bound to nav
 commands.
 
-> **Keyboard asset is layout-only.** `core/ui/keyboard.json` ships the key grid but no reactions — it is inert until a mod declares the matching named `appendText` / `backspaceText` reactions each key's `onPress` references (see `content/dev/scripts/arena-lights.ts` for the registration loop). It lives under `core/` rather than in a content tree because it belongs to the engine: mounting a game never replaces it.
+> **Keyboard asset is layout-only.** `core/ui/keyboard.json` ships the key grid but no reactions — it is inert until a mod declares the matching named `appendText` / `backspaceText` reactions each key's `onPress` references (the engine source repository's `content/dev/scripts/arena-lights.ts` has a registration loop; it is not in the SDK bundle). It lives under `core/` rather than in a content tree because it belongs to the engine: mounting a game never replaces it.
 
 ### Pause menu
 
@@ -7039,8 +7183,8 @@ Keys expand in **lexicographically-sorted order** so the emitted array is
 byte-identical between TypeScript and Luau (Luau table iteration order is
 undefined, so the sort is load-bearing for cross-runtime wire identity). A subtree
 that already carries a `visibleWhen` is rejected — `Switch` owns that field. The
-canonical end-to-end example is the campaign-test tabs demo
-(`content/dev/scripts/tabs-demo.ts`).
+canonical end-to-end example is the tabs demo in the engine's source
+repository (`content/dev/scripts/tabs-demo.ts`, not in the SDK bundle).
 
 ### Accessible name, role, and `disabled`
 
@@ -7120,7 +7264,7 @@ There is no `tsc` CI; per-kind narrowing is proven two ways, both committed:
   interactive widgets carry the `label` xor `labelledBy` union, `Image` narrows
   to `label` xor `decorative`, local-cell `.is(v)` is typed to the cell value
   type, and `stateEquals(ref, v)` is typed to the state-ref value type.
-- **`@ts-expect-error` fixtures** (`content/dev/scripts/reactive-ui-fixture.ts`)
+- **`@ts-expect-error` fixtures** (the engine source repository's `content/dev/scripts/reactive-ui-fixture.ts`, not in the SDK bundle)
   are a documented review gate: each marked line MUST be a type error in an IDE;
   if a future change makes one compile cleanly, `tsc --noEmit` flags the now-unused
   directive and the gate fails.

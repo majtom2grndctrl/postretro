@@ -1,42 +1,65 @@
 // The occluder partition and the runtime cells it yields: classification on a
 // first-pass tree of every brush, the two-tier build, and the cell view and
 // cell-id portal set every runtime-cell reader takes.
-// See: context/plans/done/occluder-first-partition/plan.md §Approach notes
+// See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::collections::HashSet;
 
 use anyhow::Result;
+use postretro_level_format::bsp::BspLeavesSection;
 
-use crate::map_data::{BrushVolume, MapKinematicMover};
+use crate::map_data::{BrushVolume, MapKinematicMover, MapStreamingHintRegion};
+use crate::pack;
 use crate::partition::occluder_classify::{
     OCCLUDER_ABSOLUTE_LENGTH_M, OCCLUDER_FLOOR_M, OCCLUDER_SEE_OVER_M, OCCLUDER_SPAN_FRACTION,
     OccluderClassification, OccluderVerdict, OpenSpace, classify_occluders,
 };
 use crate::partition::occluder_cluster::OCCLUDER_COVERAGE_FRACTION;
 use crate::partition::{
-    self, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M,
+    self, Aabb, BspTree, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M,
     CellSizeCap, CellTree, DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M,
-    FREE_END_PROBE_FRACTIONS, FREE_END_PROBE_OFFSET_M, OccluderTier, PartitionResult,
-    SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, build_bsp_from_brushes, recognize_doors,
-    shadow_prisms,
+    FREE_END_PROBE_FRACTIONS, FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION,
+    GRID_FIRST_MIN_WIDTH_PITCHES, OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR,
+    ShadowPrism, build_bsp_from_brushes, recognize_doors, shadow_prisms,
 };
 use crate::portals::{self, Portal};
 use crate::visibility;
 
-/// The two-tier partition: the full tree with its faces, and the record of
-/// which of its leaves each occluder-tier leaf holds.
+/// The two-tier partition: the full tree with its faces, the record of
+/// which of its leaves each occluder-tier leaf holds, and what the collapse
+/// pass reads beside them: the doors' planes, the authored split hints and
+/// the cell-grid pitch the tier was capped at.
 pub(crate) struct OccluderPartition {
     pub(crate) result: PartitionResult,
     pub(crate) tier: OccluderTier,
+    /// Each recognised door's planes and closed bounds: the collapse never
+    /// undoes a split on a door's plane whose sides' open leaves reach it.
+    pub(crate) doors: Vec<collapse::DoorPlanes>,
+    /// The map's `stream_split_volume` regions, whose matched splits the
+    /// collapse never undoes. Empty unless [`Self::with_split_hints`] set
+    /// them: hints never shape the tier itself.
+    pub(crate) split_hints: Vec<MapStreamingHintRegion>,
+    pub(crate) pitch_m: f64,
+}
+
+impl OccluderPartition {
+    /// This partition with the map's `stream_split_volume` regions for the
+    /// collapse to keep.
+    pub(crate) fn with_split_hints(mut self, split_hints: &[MapStreamingHintRegion]) -> Self {
+        self.split_hints = split_hints.to_vec();
+        self
+    }
 }
 
 /// Classify every static brush and recognise the doors among `movers`, then
 /// build the two-tier tree on the verdicts, the shadow prisms of the
 /// occluding wall faces, the door splitters and the cell-size cap, and extract
 /// world faces. Classification, prisms and doors are logged at info.
+/// `pitch_m` is the resolved cell-grid pitch (`partition::resolve_cell_pitch`).
 pub(crate) fn partition_with_occluders(
     brushes: &[BrushVolume],
     movers: &[MapKinematicMover],
+    pitch_m: f64,
 ) -> Result<OccluderPartition> {
     let first_pass = FirstPass::build(brushes)?;
     let (classification, doors) = match &first_pass {
@@ -53,7 +76,7 @@ pub(crate) fn partition_with_occluders(
     log_doors(&doors, movers);
     let cap = first_pass
         .as_ref()
-        .map(|first_pass| CellSizeCap::new(first_pass.space(), &classification));
+        .map(|first_pass| CellSizeCap::new(pitch_m, first_pass.space(), &classification));
     let prisms = first_pass
         .as_ref()
         .map(|first_pass| shadow_prisms(brushes, &classification, &first_pass.space()))
@@ -62,11 +85,36 @@ pub(crate) fn partition_with_occluders(
     let (result, tier) = partition::partition_with_occluder_tier(
         brushes,
         &classification.tier_roles(),
+        &classification.occluding_sections(),
         &prisms,
         &doors,
         cap.as_ref(),
     )?;
-    Ok(OccluderPartition { result, tier })
+    let doors = doors
+        .iter()
+        .map(|door| collapse::DoorPlanes {
+            planes: door
+                .broad_planes
+                .iter()
+                .chain(&door.edge_planes)
+                .copied()
+                .collect(),
+            bounds: movers[door.mover_index].brush_volumes.iter().fold(
+                Aabb::empty(),
+                |mut bounds, brush| {
+                    bounds.expand_aabb(&brush.aabb);
+                    bounds
+                },
+            ),
+        })
+        .collect();
+    Ok(OccluderPartition {
+        result,
+        tier,
+        doors,
+        split_hints: Vec::new(),
+        pitch_m,
+    })
 }
 
 /// Classify every brush against a first pass: the single-tier tree of every
@@ -83,7 +131,10 @@ pub(crate) fn classify(brushes: &[BrushVolume]) -> Result<OccluderClassification
 /// partition and visibility stages, for tests that must exercise what ships.
 #[cfg(test)]
 pub(crate) struct ShippedCells {
+    /// The partition as the tier build left it, before the collapse.
     pub(crate) partition: OccluderPartition,
+    /// The collapsed tier the runtime cells group by.
+    pub(crate) tier: OccluderTier,
     /// The full tree's exterior flood over its own portals.
     pub(crate) full_exterior: HashSet<usize>,
     pub(crate) runtime: RuntimeCells,
@@ -91,16 +142,46 @@ pub(crate) struct ShippedCells {
 
 #[cfg(test)]
 impl ShippedCells {
+    /// The fixtures are Quake-shaped, so they partition at the Quake pitch.
     pub(crate) fn build(brushes: &[BrushVolume], movers: &[MapKinematicMover]) -> Result<Self> {
-        let partition = partition_with_occluders(brushes, movers)?;
-        let (runtime, full_exterior) =
-            RuntimeCells::of_partition(&partition.result.tree, &partition.tier);
+        Self::build_at(brushes, movers, quake_pitch_m())
+    }
+
+    /// [`Self::build`] at a resolved cell-grid pitch.
+    pub(crate) fn build_at(
+        brushes: &[BrushVolume],
+        movers: &[MapKinematicMover],
+        pitch_m: f64,
+    ) -> Result<Self> {
+        Self::of_partition(partition_with_occluders(brushes, movers, pitch_m)?)
+    }
+
+    /// The cells of `map_data` as the pipeline ships them: its brushes and
+    /// movers at `pitch_m`, with its split hints kept through the collapse.
+    pub(crate) fn of_map(map_data: &crate::map_data::MapData, pitch_m: f64) -> Result<Self> {
+        Self::of_partition(
+            partition_with_occluders(&map_data.brush_volumes, &map_data.kinematic_movers, pitch_m)?
+                .with_split_hints(&map_data.streaming_split_regions),
+        )
+    }
+
+    fn of_partition(partition: OccluderPartition) -> Result<Self> {
+        let (runtime, tier, full_exterior) = RuntimeCells::of_partition(&partition);
         Ok(Self {
             partition,
+            tier,
             full_exterior,
             runtime,
         })
     }
+}
+
+/// The Quake cell-grid pitch, 1024 units, which the runtime-cells fixtures
+/// are built against.
+#[cfg(test)]
+pub(crate) fn quake_pitch_m() -> f64 {
+    crate::format::quake_map::cell_grid_pitch_m(crate::map_format::MapFormat::IdTech2)
+        .expect("Quake maps resolve a cell-grid pitch")
 }
 
 /// The doors among `movers`, recognised against the first pass as
@@ -219,25 +300,45 @@ pub(crate) struct RuntimeCells {
 
 impl RuntimeCells {
     /// The runtime cells of a two-tier partition as the pipeline ships them,
-    /// and the full tree's exterior flood over its own portals, which the
-    /// readers of exact sub-leaf solidity take. The full tree's portals feed
-    /// only that flood and are dropped here.
-    pub(crate) fn of_partition(tree: &BspTree, tier: &OccluderTier) -> (Self, HashSet<usize>) {
-        let full_tree_portals = portals::generate_portals(tree);
-        let full_exterior = visibility::find_exterior_leaves(tree, &full_tree_portals);
-        let runtime = Self::build(tree, tier, &full_exterior, full_tree_portals.len());
-        (runtime, full_exterior)
+    /// the collapsed tier they group by, and the full tree's exterior flood
+    /// over its own portals, which the readers of exact sub-leaf solidity
+    /// take: [`full_exterior_flood`], then [`collapse::collapse`], then
+    /// [`Self::build`], in one call. The pipeline makes the calls apart.
+    #[cfg(test)]
+    pub(crate) fn of_partition(
+        partition: &OccluderPartition,
+    ) -> (Self, OccluderTier, HashSet<usize>) {
+        let tree = &partition.result.tree;
+        let (full_exterior, full_tree_portal_count) = full_exterior_flood(tree);
+        let tier = collapse::collapse(
+            tree,
+            partition.tier.clone(),
+            &full_exterior,
+            &partition.doors,
+            &partition.split_hints,
+            partition.pitch_m,
+        );
+        let runtime = Self::build(
+            tree,
+            &tier,
+            &full_exterior,
+            full_tree_portal_count,
+            partition.pitch_m,
+        );
+        (runtime, tier, full_exterior)
     }
 
     /// Group `tree`'s leaves into cells, one per connected interior pocket
     /// of each of `tier`'s leaves, and generate the runtime portals at the
     /// tier's nodes. `exterior_leaves` is the full tree's flood over its own
-    /// portals, `full_tree_portal_count` their number, for the log.
+    /// portals, `full_tree_portal_count` their number and `pitch_m` the
+    /// cell-grid pitch the tier was capped at, for the log.
     pub(crate) fn build(
         tree: &BspTree,
         tier: &OccluderTier,
         exterior_leaves: &HashSet<usize>,
         full_tree_portal_count: usize,
+        pitch_m: f64,
     ) -> Self {
         let pockets = portals::interior_pockets(tree, tier, exterior_leaves);
         let cells = CellTree::build(tree, tier, exterior_leaves, &pockets);
@@ -251,8 +352,10 @@ impl RuntimeCells {
         log::info!(
             "[Compiler] Runtime cells: {} occluder-tier leaves ({} holding several interior \
              pockets); {} cells ({} interior, {} solid, {} exterior); {} runtime portals; full \
-             tree {} leaves, {} portals; cell-size cap {CELL_SIZE_CAP_M} m, least piece \
-             {CAP_MIN_PIECE_FRACTION}, open slice over {CAP_MIN_OPEN_SLICE_FRACTION}",
+             tree {} leaves, {} portals; cell-grid pitch {pitch_m} m under the \
+             {CELL_CEILING_M} m ceiling, least piece {CAP_MIN_PIECE_FRACTION}, open slice over {CAP_MIN_OPEN_SLICE_FRACTION}; grid first past \
+             {GRID_FIRST_MIN_WIDTH_PITCHES} pitches of open space, open slice over \
+             {GRID_FIRST_MIN_OPEN_SLICE_FRACTION}",
             tier.leaves.len(),
             cells.split_tier_leaf_count(),
             cells.tree.leaves.len(),
@@ -265,7 +368,42 @@ impl RuntimeCells {
         );
         Self { cells, portals }
     }
+
+    /// At debug on [`PARTITION_DIGEST_TARGET`], one blake3 digest of the
+    /// encoded cell leaves, runtime portals and cell locator, so two compiler
+    /// builds can show a change moved no cell without running a bake. Encodes
+    /// nothing unless that target is enabled.
+    pub(crate) fn log_digest(&self, leaves: &BspLeavesSection) -> Result<()> {
+        if !log::log_enabled!(target: PARTITION_DIGEST_TARGET, log::Level::Debug) {
+            return Ok(());
+        }
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&leaves.to_bytes());
+        hasher.update(&pack::encode_portals(&self.portals)?.to_bytes());
+        hasher.update(&pack::encode_cell_locator(&self.cells.tree)?.to_bytes());
+        log::debug!(
+            target: PARTITION_DIGEST_TARGET,
+            "[Compiler] Partition digest: {}",
+            hasher.finalize().to_hex()
+        );
+        Ok(())
+    }
 }
+
+/// Log target of [`RuntimeCells::log_digest`]: `RUST_LOG=info,partition_digest=debug`.
+pub(crate) const PARTITION_DIGEST_TARGET: &str = "partition_digest";
+
+/// The full tree's exterior leaves, flooded over its own portals, and their
+/// portal count for the runtime-cells log; the portals feed only the flood.
+/// The pipeline runs it apart from [`RuntimeCells::build`] because area-light
+/// exposure reads the flood before the light table forms, ahead of the cells.
+pub(crate) fn full_exterior_flood(tree: &BspTree) -> (HashSet<usize>, usize) {
+    let full_tree_portals = portals::generate_portals(tree);
+    let full_exterior = visibility::find_exterior_leaves(tree, &full_tree_portals);
+    (full_exterior, full_tree_portals.len())
+}
+
+pub(crate) mod collapse;
 
 #[cfg(test)]
 mod test_fixtures;
@@ -283,6 +421,12 @@ mod hint_tests;
 mod cap_tests;
 
 #[cfg(test)]
+mod cell_grid_tests;
+
+#[cfg(test)]
+mod grid_first_tests;
+
+#[cfg(test)]
 mod leak_tests;
 
 #[cfg(test)]
@@ -290,3 +434,6 @@ mod prism_tests;
 
 #[cfg(test)]
 mod pocket_tests;
+
+#[cfg(test)]
+mod collapse_tests;

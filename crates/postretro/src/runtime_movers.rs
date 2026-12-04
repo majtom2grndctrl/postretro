@@ -345,22 +345,24 @@ impl KinematicMoverRenderCollector {
             &self.drawn_cell_bounds
         };
 
-        for (id, value) in registry.iter_with_kind(ComponentKind::KinematicMover) {
+        // Movers sit outside the remote presentation gate today, but read
+        // through the presentation surface like every draw path so a hidden
+        // one would draw, shadow and occlude nothing (`entity_model.md` §5).
+        let surface = registry.presentation();
+        for (id, value) in surface.iter_with_kind(ComponentKind::KinematicMover) {
             let ComponentValue::KinematicMover(mover) = value else {
                 continue;
             };
-            let Ok(current) = registry.get_component::<Transform>(id) else {
+            let Ok(current) = surface.transform(id) else {
                 continue;
             };
             let Some(local_bounds) = self.mover_bounds.get(&mover.mover_id).copied() else {
                 continue;
             };
 
-            let current_model = transform_matrix(*current);
+            let current_model = transform_matrix(current);
             let current_world_aabb = local_bounds.transformed(&current_model);
-            let interpolated = registry
-                .interpolated_transform(id, alpha)
-                .unwrap_or(*current);
+            let interpolated = surface.interpolated_transform(id, alpha).unwrap_or(current);
             let transform = transform_matrix(interpolated);
             let world_aabb = local_bounds.transformed(&transform);
             let instance = KinematicMoverInstance {

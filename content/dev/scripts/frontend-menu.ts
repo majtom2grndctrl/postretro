@@ -1,6 +1,7 @@
 import {
   defineMapCatalog,
   defineReaction,
+  updateState,
   type CommandId,
   type ModMapEntry,
   type NamedReactionDescriptor,
@@ -46,7 +47,6 @@ import {
   stateCompare,
   stateEquals,
   ui,
-  updateState,
   type Predicate,
   type ValueTextCase,
   type WidgetDescriptor,

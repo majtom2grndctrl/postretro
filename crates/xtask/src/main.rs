@@ -1,11 +1,11 @@
 // Development workflow entry points for Postretro.
 //
 // What lives here is what needs cargo and a workspace: launching the engine
-// through `cargo run`, analysing the workspace crate graph, and building the
-// binaries a distribution ships. The content tooling a distribution's recipient
-// needs — `dist`, `sdk-dist`, `run`, the asset bakes, the mount solver — lives in
-// `postretro-tool`, which ships inside the SDK bundle and resolves nothing at
-// compile time.
+// through `cargo run`, analysing the workspace crate graph, building the
+// binaries the SDK bundle ships, and checking that bundle from outside the
+// repository. The content tooling a bundle's recipient needs — `dist`, `run`,
+// the asset bakes, the mount solver — lives in `postretro`, which ships
+// inside the SDK bundle and resolves nothing at compile time.
 //
 // See: context/lib/development_guide.md
 
@@ -16,13 +16,18 @@ use std::process::{Command, Stdio};
 mod crate_graph;
 mod dist;
 #[cfg(test)]
+mod editor_tag_gates;
+#[cfg(test)]
 mod emissive_gates;
 #[cfg(test)]
 mod environment_gates;
 #[cfg(test)]
 mod mover_shot_gates;
+mod sdk_check;
 #[cfg(test)]
 mod seam_gates;
+#[cfg(test)]
+mod shipped_paths;
 #[cfg(test)]
 mod stance_gates;
 #[cfg(test)]
@@ -68,12 +73,12 @@ fn try_main() -> Result<i32, String> {
         return crate_graph::run(args.collect());
     }
 
-    if command == "dist" {
-        return dist::dist(args.collect());
-    }
-
     if command == "sdk-dist" {
         return dist::sdk_dist(args.collect());
+    }
+
+    if command == "sdk-check" {
+        return sdk_check::run(args.collect());
     }
 
     Err(format!(
@@ -89,15 +94,16 @@ fn run_postretro(engine_args: Vec<OsString>) -> Result<i32, String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
 
     build_scripts_sidecar(&cargo, &workspace_root, &sidecar_cargo_args)?;
+    regenerate_script_types(&cargo, &workspace_root, &sidecar_cargo_args)?;
 
     let mut command = Command::new(&cargo);
     command
         .current_dir(&workspace_root)
         .arg("run")
         .arg("-p")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--bin")
-        .arg("postretro")
+        .arg("postretro-engine")
         .args(run_args.cargo_run_args)
         .arg("--")
         .args(run_args.engine_args)
@@ -133,6 +139,33 @@ fn build_scripts_sidecar(
     run_checked(&mut sidecar_build, "build scripts-build")
 }
 
+/// Rewrite the checkout's `sdk/types/postretro.d.{ts,luau}` from the current
+/// primitive registry, so an editor sees the surface the engine about to launch
+/// registers. The engine itself never writes them: a debug engine shipped in an
+/// SDK bundle would otherwise rewrite its build machine's checkout
+/// (`context/lib/scripting.md` §7). Shares the sidecar's profile flags so a
+/// `--release` run reuses the release build of `postretro-sim`.
+fn regenerate_script_types(
+    cargo: &OsStr,
+    workspace_root: &Path,
+    sidecar_cargo_args: &[OsString],
+) -> Result<(), String> {
+    let mut generate = Command::new(cargo);
+    generate
+        .current_dir(workspace_root)
+        .arg("run")
+        .arg("-p")
+        .arg("postretro-sim")
+        .arg("--bin")
+        .arg("gen-script-types")
+        .args(sidecar_cargo_args)
+        .arg("--")
+        .arg("--out")
+        .arg(workspace_root.join("sdk").join("types"));
+
+    run_checked(&mut generate, "regenerate SDK script types")
+}
+
 /// `observe <runspec.json>`: build the scripts sidecar, then run the engine
 /// headless under the `observability` feature. xtask is a transparent pipe — it
 /// forwards the child's stdout, stderr, and exit code untouched and never parses
@@ -156,9 +189,9 @@ fn observe_headless(args: Vec<OsString>) -> Result<i32, String> {
         .current_dir(&workspace_root)
         .arg("run")
         .arg("-p")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--bin")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--features")
         .arg("observability")
         .arg("--")
@@ -253,9 +286,9 @@ fn capture_frame(args: Vec<OsString>) -> Result<i32, String> {
         .current_dir(&workspace_root)
         .arg("run")
         .arg("-p")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--bin")
-        .arg("postretro")
+        .arg("postretro-engine")
         .arg("--features")
         .arg("capture")
         .arg("--")
@@ -384,15 +417,16 @@ fn print_help() {
     eprintln!(
         "Postretro development tasks\n\n\
          USAGE:\n\
-           cargo run -p xtask -- run [cargo-run flags...] -- [postretro args...]\n\
-           cargo run -p xtask -- run [postretro args...]\n\
+           cargo run -p xtask -- run [cargo-run flags...] -- [engine args...]\n\
+           cargo run -p xtask -- run [engine args...]\n\
            cargo run -p xtask -- observe <runspec.json> [--pool-seed=<u64>]\n\
            cargo run -p xtask -- capture <scene.json>\n\
            cargo run -p xtask -- crate-graph [--write | --check | --mermaid | --rdeps <crate> | --deps <crate>]\n\
-           cargo run -p xtask -- dist [--manifest <path>] [--out <dir>]\n\
-           cargo run -p xtask -- sdk-dist [--manifest <path>] [--out <dir>]\n\n\
+           cargo run -p xtask -- sdk-dist [--manifest <path>] [--out <dir>]\n\
+           cargo run -p xtask -- sdk-check\n\n\
          COMMANDS:\n\
-           run                  Build scripts-build, then run the postretro engine\n\
+           run                  Build scripts-build, regenerate sdk/types from the\n\
+                                engine's primitives, then run the engine\n\
            observe              Build scripts-build, then run the engine headless\n\
                                 (--features observability --headless), forwarding\n\
                                 the JSON document on stdout untouched\n\
@@ -401,28 +435,34 @@ fn print_help() {
            crate-graph          Analyze the internal crate dependency graph: print it,\n\
                                 --write the committed snapshot, --check its freshness,\n\
                                 --mermaid the diagram, or query --rdeps / --deps of a crate\n\
-           dist                 Build the release binaries, then assemble a host-native\n\
-                                standalone distribution payload through postretro-tool\n\
-           sdk-dist             Build the authoring and release binaries, then assemble a\n\
-                                host-native content-complete modder SDK bundle through\n\
-                                postretro-tool: baked maps + materials (playable out of the\n\
-                                box) plus the authoring engine (debug + dev-tools), the\n\
-                                compilers, postretro-tool itself, sdk/docs/tools, and the\n\
-                                mod tree with sources (edit and reload)\n\n\
+           sdk-dist             Build the authoring and release binaries, then assemble the\n\
+                                host-native SDK bundle through postretro: the\n\
+                                authoring engine (debug + dev-tools), the release engine,\n\
+                                the compilers, postretro itself, sdk/docs/tools/core,\n\
+                                and an empty starter mod. It ships no game content;\n\
+                                content/dev ships in no bundle\n\
+           sdk-check            Build the SDK bundle as sdk-dist does, copy it outside the\n\
+                                repository, create an external project from its starter\n\
+                                with one fixture level, and run the bundle's own\n\
+                                `bin/postretro dist` there, then verify the payload.\n\
+                                Slow (debug and release engine builds); keeps its temp\n\
+                                directory on failure\n\n\
          CONTENT TOOLING:\n\
-           Authoring runs, asset bakes, and the weapon-mount solver live in\n\
-           `postretro-tool`, which needs no cargo and ships inside the SDK bundle:\n\
-             cargo run -p postretro-tool -- run --install-root . maps/campaign-test.prl\n\
-             cargo run -p postretro-tool -- bake-model-textures <scene.gltf>\n\
-             cargo run -p postretro-tool -- solve-weapon-mount <skeleton.gltf> ...\n\
-             cargo run -p postretro-tool -- mint-identity dev\n\
-           Run `cargo run -p postretro-tool -- --help` for its own usage. Two notes:\n\
+           Authoring runs, asset bakes, the weapon-mount solver and player payloads\n\
+           live in `postretro`, which needs no cargo and ships inside the SDK\n\
+           bundle:\n\
+             cargo run -p postretro-cli -- run --install-root . maps/campaign-test.prl\n\
+             cargo run -p postretro-cli -- bake-model-textures <scene.gltf>\n\
+             cargo run -p postretro-cli -- solve-weapon-mount <skeleton.gltf> ...\n\
+             cargo run -p postretro-cli -- mint-identity dev\n\
+           Run `cargo run -p postretro-cli -- --help` for its own usage. Two notes:\n\
            it runs helper binaries rather than building them, so build what it needs\n\
            first (for example `cargo build -p postretro-sim --bin mint-identity`); and\n\
            its engine-owned trees (core/, sdk/, docs/, tools/) resolve under the install\n\
-           root, which a checkout build in target/ cannot derive — `dist` and `sdk-dist`\n\
-           above pass `--install-root` for you, so a direct `dist`, `sdk-dist`, or\n\
-           `run` invocation needs `--install-root .` from the workspace root.\n\n\
+           root, which a checkout build in target/ cannot derive — `sdk-dist` above\n\
+           passes `--install-root` for you, so a direct `sdk-dist` or `run`\n\
+           invocation needs `--install-root .` from the workspace root. A game's\n\
+           `dist` runs from a bundle, which derives it; `sdk-check` runs that path.\n\n\
          EXAMPLES:\n\
            cargo run -p xtask -- run content/dev/maps/campaign-test.prl\n\
            cargo run -p xtask -- run --features dev-tools -- content/dev/maps/campaign-test.prl\n\

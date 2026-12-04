@@ -21,12 +21,24 @@ pub(crate) struct MaterialBake {
     /// Per-name `_e` facts, in name order, always: the Emissive section
     /// covers fluid-only names too.
     pub glow: Vec<EmissiveGlow>,
-    /// Per-name qualified bundle that resolved, in name order, always
-    /// (`TextureBundlePaths::bundle`): the name `materials.toml` is read by,
-    /// so a bare-stem alias reads its bundle's entry. Only the binary's
-    /// material stage reads it; the helper library's test build never does.
-    #[cfg_attr(test, allow(dead_code))]
-    pub bundles: Vec<Option<String>>,
+    /// The bake's per-texture units: a name a stored sidecar served, or
+    /// with no source to bake, is cached; a name it baked is fresh.
+    pub units: TextureUnits,
+}
+
+/// A texture bake's progress units, one per texture: served from a stored
+/// sidecar or proven to need no work, or baked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextureUnits {
+    pub served: usize,
+    pub baked: usize,
+}
+
+impl std::ops::AddAssign for TextureUnits {
+    fn add_assign(&mut self, other: Self) {
+        self.served += other.served;
+        self.baked += other.baked;
+    }
 }
 
 /// Bake every name's material bundle — per-texture mip pyramids in `.prm`
@@ -79,7 +91,7 @@ pub(crate) fn bake_materials_into(
         0
     });
     let mut glow = Vec::with_capacity(texture_names.len());
-    let mut bundles = Vec::with_capacity(texture_names.len());
+    let mut units = TextureUnits::default();
 
     for name in texture_names {
         let mut probe = TextureProbe::begin();
@@ -89,11 +101,9 @@ pub(crate) fn bake_materials_into(
         // the relative keys (`collection/stem`).
         let normalized = normalize_map_texture_name(name);
 
-        // Preserve a requested qualified base when any of its slots exists.
-        // Only an entirely missing qualified bundle may fall back to the
-        // unique bare-stem aliases.
+        // Each slot resolves under exactly this `collection/stem`; a bare
+        // stem or a missing collection resolves nothing.
         let resolved = resolve_texture_bundle_paths(&name_to_path, &normalized);
-        bundles.push(resolved.bundle);
         let diff_path = resolved.diffuse;
         let spec_path = resolved.specular;
         let norm_path = resolved.normal;
@@ -146,6 +156,7 @@ pub(crate) fn bake_materials_into(
             }
             glow.push(EmissiveGlow::default());
             out.insert(name.clone(), [0u8; 32]);
+            units.served += 1;
             continue;
         }
 
@@ -218,6 +229,7 @@ pub(crate) fn bake_materials_into(
                             MaterialBytes::from_parsed_slots(&slots, hdr.layer_count),
                         );
                         out.insert(name.clone(), filename_key);
+                        units.served += 1;
                         continue;
                     }
                     // A sidecar the stats cannot trust is repaired from the
@@ -329,13 +341,19 @@ pub(crate) fn bake_materials_into(
             MaterialBytes::from_slots(&prm.slots, prm.header.layer_count),
         );
         out.insert(name.clone(), filename_key);
+        units.baked += 1;
     }
 
+    debug_assert_eq!(
+        units.served + units.baked,
+        texture_names.len(),
+        "one unit per name"
+    );
     Ok(MaterialBake {
         keys: out,
         stats,
         glow,
-        bundles,
+        units,
     })
 }
 

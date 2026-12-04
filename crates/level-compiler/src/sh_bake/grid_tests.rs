@@ -15,10 +15,14 @@ use crate::partition::{Aabb as CompilerAabb, BspLeaf, BspTree};
 
 #[test]
 fn grid_dimensions_cover_world_aabb() {
-    let min = DVec3::new(0.0, 0.0, 0.0);
-    let max = DVec3::new(3.0, 0.0, 2.0);
-    let dims = grid_dimensions(min, max, 1.0);
-    assert_eq!(dims, [4, 1, 3]);
+    // Bounds that start on a snap cell's first probe and end on a probe: the
+    // grid starts at the minimum and ends at the maximum.
+    let unit = ProbeLattice::span([0; 3], [1; 3], 1.0);
+    let at = |x: i32, y: i32, z: i32| unit.position_of(ProbeLatticeCoord([x, y, z]));
+    let (min, max) = (at(0, 0, 0), at(3, 0, 2));
+    let lattice = ProbeLattice::covering(min, max, 1.0);
+    assert_eq!(lattice.dims(), [4, 1, 3]);
+    assert_eq!(lattice.origin(), min);
 }
 
 #[test]

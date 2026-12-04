@@ -211,6 +211,7 @@ mod tests {
             is_animated: false,
             tags: vec![],
             shadow_type: ShadowType::StaticLightMap,
+            area: None,
         }
     }
 
@@ -235,6 +236,7 @@ mod tests {
             },
             texture_names: TextureNamesSection { names: vec![] },
             face_index_ranges: vec![],
+            face_ids: Vec::new(),
         }
     }
 
@@ -269,6 +271,7 @@ mod tests {
                 index_offset: 0,
                 index_count: 3,
             }],
+            face_ids: Vec::new(),
         }
     }
 

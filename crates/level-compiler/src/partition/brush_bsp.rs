@@ -4,7 +4,10 @@
 
 mod cell_cap;
 mod occluder_tier;
+mod section_units;
 mod shadow_prism;
+
+use std::cmp::Ordering;
 
 use anyhow::{Result, bail};
 use glam::DVec3;
@@ -13,9 +16,12 @@ use super::region_polytope::RegionPolytope;
 use super::types::*;
 use crate::map_data::BrushVolume;
 pub use cell_cap::{
-    CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_SIZE_CAP_M, CellSizeCap,
+    CAP_AXES, CAP_MIN_OPEN_SLICE_FRACTION, CAP_MIN_PIECE_FRACTION, CELL_CEILING_M, CellSizeCap,
+    GRID_FIRST_MIN_OPEN_SLICE_FRACTION, GRID_FIRST_MIN_WIDTH_PITCHES, resolve_cell_pitch,
 };
-pub use occluder_tier::{OccluderTier, TierLeaf, TierRole, build_bsp_with_occluder_tier};
+pub use occluder_tier::{
+    OccluderTier, RegionKey, TierLeaf, TierRegions, TierRole, build_bsp_with_occluder_tier,
+};
 use occluder_tier::{TierPlanes, TierRecorder, build_tier_region};
 pub use shadow_prism::{
     FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
@@ -67,10 +73,14 @@ pub fn build_bsp_from_brushes(brushes: &[BrushVolume]) -> Result<BspTree> {
 /// How `build_recursive` picks a region's splitter.
 #[derive(Clone, Copy)]
 enum SplitTier<'a> {
-    /// Occluder-tier planes only, ranked by each brush's role, then shadow
-    /// prism planes, then door splitters, then the cell-size cap's grid
-    /// lines; a region none spans becomes an occluder-tier leaf and
-    /// continues as `Full`.
+    /// Occluder-tier planes only. The rank order is grid-first (the cap's
+    /// grid line, only in a region whose open space is wider than three
+    /// pitches on a horizontal axis and only where strictly more than the
+    /// grid-first share of the line's slice is open on each side), then
+    /// occluder planes by each brush's role, then shadow prism planes, then
+    /// door splitters, then the cap's grid lines at the plain open share; a
+    /// region none spans becomes an occluder-tier leaf and continues as
+    /// `Full`.
     Occluder(TierPlanes<'a>),
     /// Every candidate brush's planes, scored by `select_splitter`.
     Full,
@@ -296,9 +306,30 @@ const ANCESTOR_PLANE_DISTANCE_EPSILON: f64 = 1e-4;
 /// True when two (normal, distance) pairs describe the same oriented plane.
 /// Used to prevent the recursive descent from selecting the same splitter twice
 /// on a root-to-leaf path, which would prevent termination.
-fn planes_equivalent(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
+pub(crate) fn planes_equivalent(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
     (a.0 - b.0).length_squared() < ANCESTOR_PLANE_NORMAL_EPSILON_SQ
         && (a.1 - b.1).abs() < ANCESTOR_PLANE_DISTANCE_EPSILON
+}
+
+/// A plane with its signed zeros folded to +0. A zero component's sign
+/// follows which of a side's three plane points the parser crossed from, so
+/// a re-save that rotates them can flip it; folded, one plane is one key.
+/// Splitters return planes in this form, so a node's plane is a function of
+/// the brush set's geometry, never of the brush or side that offered it.
+pub(super) fn canonical_plane((normal, distance): (DVec3, f64)) -> (DVec3, f64) {
+    (normal + DVec3::ZERO, distance + 0.0)
+}
+
+/// An exact total order on canonical planes: normal x, y, z, then distance,
+/// each by `f64::total_cmp`. Splitters break score ties by it, so
+/// equal-scoring planes resolve by geometry alone; brush and side order
+/// never pick a split.
+pub(super) fn plane_order(a: (DVec3, f64), b: (DVec3, f64)) -> Ordering {
+    a.0.x
+        .total_cmp(&b.0.x)
+        .then(a.0.y.total_cmp(&b.0.y))
+        .then(a.0.z.total_cmp(&b.0.z))
+        .then(a.1.total_cmp(&b.1))
 }
 
 /// Pick the best splitting plane from the candidate brushes' bounding planes.
@@ -312,6 +343,11 @@ fn planes_equivalent(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
 /// 1. Not already on the ancestor path — dedup is what guarantees termination.
 /// 2. Spans the current region — ensures both child regions are strictly smaller.
 ///
+/// The lowest score wins; equal scores resolve by `plane_order` on the
+/// canonical plane, so the choice is a function of the candidates' planes as
+/// a set, whatever order the brushes and their sides arrive in. Identical
+/// planes from different brushes are one split, so they may stay tied.
+///
 /// Returns `None` when no qualifying plane exists.
 fn select_splitter(
     brushes: &[BrushVolume],
@@ -324,7 +360,7 @@ fn select_splitter(
 
     for &idx in candidates {
         for plane in &brushes[idx].planes {
-            let key = (plane.normal, plane.distance);
+            let key = canonical_plane((plane.normal, plane.distance));
 
             if ancestor_planes
                 .iter()
@@ -333,25 +369,23 @@ fn select_splitter(
                 continue;
             }
 
-            if !region_polytope.plane_spans(
-                plane.normal,
-                plane.distance,
-                REGION_CLASSIFICATION_EPSILON,
-            ) {
+            if !region_polytope.plane_spans(key.0, key.1, REGION_CLASSIFICATION_EPSILON) {
                 continue;
             }
 
-            let (front, back, spanning) =
-                count_partition(brushes, candidates, plane.normal, plane.distance);
+            let (front, back, spanning) = count_partition(brushes, candidates, key.0, key.1);
 
             let score = spanning * SPLIT_PENALTY + (front - back).abs() * IMBALANCE_PENALTY;
 
-            match best {
-                None => best = Some((key, score)),
-                Some((_, best_score)) if score < best_score => {
-                    best = Some((key, score));
+            let better = match best {
+                None => true,
+                Some((best_key, best_score)) => {
+                    score < best_score
+                        || (score == best_score && plane_order(key, best_key) == Ordering::Less)
                 }
-                _ => {}
+            };
+            if better {
+                best = Some((key, score));
             }
         }
     }
@@ -454,12 +488,26 @@ fn build_recursive(
 
     // No candidates: region is outside all brushes — empty.
     if candidates.is_empty() {
-        return Ok(make_leaf(tree, region, region_polytope, false, leaf_planes));
+        return Ok(make_leaf(
+            tree,
+            recorder,
+            region,
+            region_polytope,
+            false,
+            leaf_planes,
+        ));
     }
 
     // Any brush containing the exact region makes that region solid.
     if !inside.is_empty() {
-        return Ok(make_leaf(tree, region, region_polytope, true, leaf_planes));
+        return Ok(make_leaf(
+            tree,
+            recorder,
+            region,
+            region_polytope,
+            true,
+            leaf_planes,
+        ));
     }
 
     // Mixed candidates, no qualifying splitter: cannot separate solid from air.
@@ -471,7 +519,14 @@ fn build_recursive(
         region_polytope,
         ancestor_planes,
     ) else {
-        return Ok(make_leaf(tree, region, region_polytope, false, leaf_planes));
+        return Ok(make_leaf(
+            tree,
+            recorder,
+            region,
+            region_polytope,
+            false,
+            leaf_planes,
+        ));
     };
 
     split_region(
@@ -538,7 +593,7 @@ fn split_region(
         parent,
     });
     if let SplitTier::Occluder(_) = tier {
-        recorder.tier_nodes.push(node_idx);
+        recorder.record_tier_node(node_idx);
     }
 
     let front_child = build_recursive(
@@ -578,15 +633,18 @@ fn split_region(
 
 fn make_leaf(
     tree: &mut BspTree,
+    recorder: &mut TierRecorder,
     region: &Aabb,
     region_polytope: &RegionPolytope,
     is_solid: bool,
     leaf_planes: &[(DVec3, f64)],
 ) -> BspChild {
     let leaf_idx = tree.leaves.len();
+    let bounds = leaf_bounds(region, region_polytope);
+    recorder.record_leaf(region_polytope, &bounds);
     tree.leaves.push(BspLeaf {
         face_indices: Vec::new(),
-        bounds: leaf_bounds(region, region_polytope),
+        bounds,
         is_solid,
         defining_planes: leaf_planes.to_vec(),
     });

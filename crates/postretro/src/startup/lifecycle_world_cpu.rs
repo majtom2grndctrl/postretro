@@ -138,6 +138,7 @@ pub(crate) fn install_world_cpu_with_models(
         trigger_pool_policy,
         suppress_host_replicated,
         suppress_boot_pawn,
+        frontend_backdrop,
         local_carried_loadout,
         spawn_checkpoint,
         spawn_checkpoint_seam,
@@ -483,7 +484,18 @@ pub(crate) fn install_world_cpu_with_models(
                 local_carried_loadout.as_ref(),
             )
         } else {
-            log::info!("[Loader] no player_spawn in map; skipping player spawn");
+            // A map with no spawn (often Quake's `info_player_start` written by
+            // habit) would otherwise silently drop the player into the free-fly
+            // camera, so it warns. A frontend backdrop is held at the menu pose and needs no
+            // spawn, so it stays at info.
+            if frontend_backdrop {
+                log::info!("[Loader] no player_spawn in frontend backdrop; skipping player spawn");
+            } else {
+                log::warn!(
+                    "[Loader] no player_spawn in map; skipping player spawn, so the player \
+                     starts in the free-fly camera"
+                );
+            }
             None
         };
 
@@ -572,6 +584,12 @@ pub(crate) fn install_world_cpu_with_models(
     // still before `levelLoad`.
     mesh_clip_tables.clear();
     hit_zone_store.clear();
+    // After the clear, so each table warning repeats once per level load and a
+    // loadout weapon warned here stays quiet at its first wield.
+    crate::scripting_systems::weapon_mounts::check_weapon_mount_tables(
+        &descriptors,
+        hit_zone_store,
+    );
     let models = {
         let registry = script_ctx.registry.borrow();
         let mut models = crate::distinct_mesh_models(&registry);
@@ -614,6 +632,13 @@ pub(crate) fn install_world_cpu_with_models(
         mesh_clip_tables,
         hit_zone_store,
         timings,
+    );
+    // Against the loaded models only: the sweep above is what says which NPC
+    // mount sockets, bakes and muzzles exist. Runs on a connected client too, so
+    // both roles warn alike.
+    postretro_sim::scripting::builtins::npc_mounts::check_npc_mount_models(
+        &descriptors,
+        hit_zone_store,
     );
     crate::resolve_mesh_entity_bindings(
         &mut script_ctx.registry.borrow_mut(),

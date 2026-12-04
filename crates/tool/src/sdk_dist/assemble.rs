@@ -7,23 +7,21 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::binaries::binary_name;
-use crate::dist::launcher::emit_launcher;
-use crate::dist::payload::replace_payload_root;
-use crate::dist::resolve::{
-    EntryExt, Resolved, bake_order, guard_payload_root, outstanding_outputs,
-};
-use crate::project::{MARKER_FILE, Project};
+use crate::dist::payload::{is_junk_name, replace_payload_root};
+use crate::dist::resolve::guard_payload_root;
+use crate::project::MARKER_FILE;
 
-use super::readme::render_readme;
-use super::{BIN_DIR, RELEASE_ENGINE_STEM};
+use super::copy::{BundleFilter, copy_bundle_tree, is_tagged_cache_dir};
+use super::readme::{render_bundle_manifest, render_readme};
+use super::{BIN_DIR, SDK_BUNDLE_NAME, STARTER_MOD, STARTER_TEMPLATE, TSCONFIG_TEMPLATE};
+use crate::binaries::{ENGINE_STEM, RELEASE_ENGINE_STEM, TOOL_STEM};
 
 /// The binaries a bundle ships. Each is built elsewhere and named by a flag.
 pub(super) struct BundleBinaries {
-    /// Debug, `--features dev-tools`: the one engine that both plays the baked
-    /// maps and serves the edit-and-reload loop.
+    /// Debug, `--features dev-tools`: the engine every authoring run launches.
     pub(super) authoring_engine: PathBuf,
-    /// Optimized, default features: what a player payload built from this
-    /// bundle must carry, and what the bundle's own `dist` copies.
+    /// Optimized, default features: the engine `bin/postretro dist` copies
+    /// into every player payload built with this bundle.
     pub(super) release_engine: PathBuf,
     pub(super) prl_build: PathBuf,
     pub(super) scripts_build: PathBuf,
@@ -32,116 +30,109 @@ pub(super) struct BundleBinaries {
 }
 
 pub(super) struct BundleTarget<'a> {
+    /// The project whose `dist/` the bundle is written under. Assembly uses it
+    /// only as the containment anchor; no project content enters a bundle.
+    pub(super) project_root: &'a Path,
     pub(super) output_root: &'a Path,
     pub(super) bundle_root: &'a Path,
-    pub(super) bundle_name: &'a str,
-    /// Where the engine-owned trees come from — never the project.
+    /// Where the engine-owned trees and the starter come from — never the
+    /// project.
     pub(super) install_root: &'a Path,
 }
 
+/// The starter mod's root inside the bundle: `content/<STARTER_MOD>`.
+fn starter_mod_root(bundle_root: &Path) -> PathBuf {
+    bundle_root.join("content").join(STARTER_MOD)
+}
+
 pub(super) fn assemble_bundle(
-    project: &Project,
     target: &BundleTarget<'_>,
     binaries: &BundleBinaries,
-    entry_ext: EntryExt,
-    entry_script: &Path,
-    resolved: &[Resolved],
-    bundle_manifest: &str,
+    starter_script: &Path,
 ) -> Result<(), String> {
-    println!("Stage 5: assemble content-complete bundle tree");
-    guard_payload_root(target.bundle_root, project.root())
+    println!("Stage 5: assemble the SDK bundle tree");
+    guard_payload_root(target.bundle_root, target.project_root)
         .map_err(|error| format!("sdk-dist stage 5: {error}"))?;
-    // Resolved before the delete below. Each is one `is_dir` check, and a wrong
-    // or missing install root would otherwise cost the previous good bundle
-    // before anything diagnosed it.
+    // Resolved before the delete below. Each is one filesystem check, and a
+    // wrong or missing install root would otherwise cost the previous good
+    // bundle before anything diagnosed it.
     let trees: Vec<(&str, PathBuf)> = crate::engine_trees::BUNDLE_TREES
         .iter()
         .map(|name| {
             crate::engine_trees::resolve(target.install_root, name).map(|tree| (*name, tree))
         })
         .collect::<Result<_, _>>()?;
+    let starter = crate::engine_trees::resolve(target.install_root, STARTER_TEMPLATE)?;
+    let tsconfig = target.install_root.join(TSCONFIG_TEMPLATE);
+    if !tsconfig.is_file() {
+        return Err(format!(
+            "sdk-dist stage 5: engine-owned template {} not found",
+            tsconfig.display()
+        ));
+    }
 
-    // The completion gate tracks the outstanding level bakes exactly as the
-    // player payload does: the marker carries the full resolved set at assembly,
-    // and stage 6 rewrites it after each bake.
-    let ordered = bake_order(resolved);
-    replace_payload_root(
-        target.output_root,
-        target.bundle_root,
-        target.bundle_name,
-        &outstanding_outputs(&ordered, 0),
-    )?;
+    // Built before the delete, like the checks above. One listing covers every
+    // tree and the starter, which lives under `sdk/`.
+    let filter = BundleFilter::for_install(target.install_root, &crate::engine_trees::BUNDLE_TREES);
+
+    // The bundle bakes no levels, so the completion marker lists none: its
+    // status line alone records that assembly has not finished.
+    replace_payload_root(target.output_root, target.bundle_root, SDK_BUNDLE_NAME, &[])?;
 
     install_binaries(target.bundle_root, binaries)?;
 
-    // These trees ship verbatim: they are not mod source, so no stale-output drop.
-    // All four are engine-owned, so all four come from the install and never from
-    // the project — a developer's content repository carries none of them, and a
-    // project that happens to have a directory of the same name does not get to
-    // stand in for the engine's.
+    // These trees ship as the working tree holds them, minus caches, junk and
+    // git-ignored paths (`copy.rs`): they are not mod source, so no stale-output
+    // drop. All four are engine-owned, so all four come from the install
+    // and never from the project — a developer's content repository carries none
+    // of them, and a project that happens to have a directory of the same name
+    // does not get to stand in for the engine's.
     for (name, tree) in &trees {
-        let copied = copy_bundle_tree(tree, &target.bundle_root.join(name), false)?;
+        let copied = copy_bundle_tree(tree, &target.bundle_root.join(name), &filter, false)?;
         println!("  copied {copied} files from {name}/ ({})", tree.display());
     }
 
-    // The mod tree ships WITH its .map/.ts sources, but committed stale generated
-    // .prl/.js are dropped: fresh .prl come from stage 6's level bake and the
-    // fresh entry .js is installed just below. It publishes under the project's
-    // own declared mod — the same path the bundle's own `dist` re-publishes,
-    // since the `postretro.toml` written below names the same mod.
-    let mod_root_rel = project.mod_root_rel();
-    let bundle_mod_root = target.bundle_root.join(mod_root_rel);
-    let mod_copied = copy_bundle_tree(&project.mod_root(), &bundle_mod_root, true)?;
-    println!("  copied {mod_copied} files from the mod tree (with sources) into {mod_root_rel}");
-
-    // Install the emitted entry .js beside its .ts source (a TS mod). A Luau mod
-    // already shipped its `start-script.luau` source via the tree copy and needs
-    // no emitted sibling.
-    if entry_ext == EntryExt::Js {
-        let installed = bundle_mod_root.join(EntryExt::Js.file_name());
-        fs::copy(entry_script, &installed).map_err(|error| {
+    // The starter mod: the template's sources, the engine's editor config, the
+    // freshly emitted entry script, and an empty `maps/` for the first level.
+    // A stale `.js` committed beside the template is dropped in favour of the
+    // one stage 2 just compiled.
+    let mod_root = starter_mod_root(target.bundle_root);
+    let copied = copy_bundle_tree(&starter, &mod_root, &filter, true)?;
+    println!(
+        "  copied {copied} starter files into content/{STARTER_MOD} ({})",
+        starter.display()
+    );
+    for (source, name) in [
+        (tsconfig.as_path(), "tsconfig.json"),
+        (starter_script, "start-script.js"),
+    ] {
+        let destination = mod_root.join(name);
+        fs::copy(source, &destination).map_err(|error| {
             format!(
-                "sdk-dist stage 5: install emitted entry script {}: {error}",
-                installed.display()
+                "sdk-dist stage 5: install {} as {}: {error}",
+                source.display(),
+                destination.display()
             )
         })?;
     }
+    let maps = mod_root.join("maps");
+    fs::create_dir_all(&maps).map_err(|error| {
+        format!(
+            "sdk-dist stage 5: create starter maps directory {}: {error}",
+            maps.display()
+        )
+    })?;
 
-    // Already rendered and validated up front (`sdk_dist::run`), so a recipe
-    // source outside the shipped mod tree failed before this tree was written.
-    write_bundle_file(target.bundle_root, MARKER_FILE, bundle_manifest)?;
-    emit_launcher(target.bundle_root, target.bundle_name, project.mod_name())?;
-    write_bundle_file(
-        target.bundle_root,
-        "README.md",
-        &render_readme(
-            &project.manifest().package.name,
-            target.bundle_name,
-            mod_root_rel,
-        ),
-    )?;
+    write_bundle_file(target.bundle_root, MARKER_FILE, &render_bundle_manifest()?)?;
+    write_bundle_file(target.bundle_root, "README.md", &render_readme())?;
     Ok(())
 }
 
-/// Copy the bundle's binaries: the authoring engine at the root where a launch
-/// finds it, everything else under `bin/` where the tool's own sibling search
-/// looks.
+/// Copy the bundle's binaries into `bin/`, where the tool's own sibling search
+/// looks. The debug engine's TS auto-compile and hot reload find
+/// `scripts-build` beside the engine's own executable
+/// (`crates/scripting-core/src/watcher.rs`), which `bin/` also satisfies.
 fn install_binaries(bundle_root: &Path, binaries: &BundleBinaries) -> Result<(), String> {
-    copy_binary(
-        &binaries.authoring_engine,
-        &bundle_root.join(binary_name("postretro")),
-    )?;
-    // The debug engine's TS auto-compile and hot reload shell out to
-    // `scripts-build`, which it looks for beside its own executable or on PATH
-    // (`crates/scripting-core/src/watcher.rs`) — not under `bin/`. Flow B of the
-    // README promises that loop, so the compiler ships at the root too. `bin/`
-    // keeps its copy: that is the path the docs give for a manual compile, and
-    // the one the tool's own sibling search finds.
-    copy_binary(
-        &binaries.scripts_build,
-        &bundle_root.join(binary_name("scripts-build")),
-    )?;
-
     let bin_dir = bundle_root.join(BIN_DIR);
     fs::create_dir_all(&bin_dir).map_err(|error| {
         format!(
@@ -150,11 +141,12 @@ fn install_binaries(bundle_root: &Path, binaries: &BundleBinaries) -> Result<(),
         )
     })?;
     for (source, stem) in [
+        (&binaries.authoring_engine, ENGINE_STEM),
         (&binaries.release_engine, RELEASE_ENGINE_STEM),
         (&binaries.prl_build, "prl-build"),
         (&binaries.scripts_build, "scripts-build"),
         (&binaries.mint_identity, "mint-identity"),
-        (&binaries.tool, "postretro-tool"),
+        (&binaries.tool, TOOL_STEM),
     ] {
         copy_binary(source, &bin_dir.join(binary_name(stem)))?;
     }
@@ -178,160 +170,29 @@ fn write_bundle_file(bundle_root: &Path, name: &str, contents: &str) -> Result<(
         .map_err(|error| format!("sdk-dist stage 5: write {}: {error}", path.display()))
 }
 
-/// Copy a directory tree into the bundle, skipping build caches, autosaves, VCS
-/// metadata, and OS junk. When `skip_stale_outputs` is set (the mod tree), stale
-/// committed generated `.prl`/`.js` build outputs are also dropped.
-fn copy_bundle_tree(
-    source: &Path,
-    destination: &Path,
-    skip_stale_outputs: bool,
-) -> Result<usize, String> {
-    let source_parent = source.file_name().and_then(OsStr::to_str);
-    copy_bundle_tree_inner(source, destination, source_parent, skip_stale_outputs)
-}
-
-fn copy_bundle_tree_inner(
-    source: &Path,
-    destination: &Path,
-    parent_name: Option<&str>,
-    skip_stale_outputs: bool,
-) -> Result<usize, String> {
-    fs::create_dir_all(destination).map_err(|error| {
-        format!(
-            "sdk-dist stage 5: create destination tree {}: {error}",
-            destination.display()
-        )
-    })?;
-    let entries = fs::read_dir(source).map_err(|error| {
-        format!(
-            "sdk-dist stage 5: read source tree {}: {error}",
-            source.display()
-        )
-    })?;
-
-    let mut copied = 0;
-    for entry in entries {
-        let entry =
-            entry.map_err(|error| format!("sdk-dist stage 5: read source tree entry: {error}"))?;
-        let source_path = entry.path();
-        let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
-            return Err(format!(
-                "sdk-dist stage 5: source tree entry {} is not valid UTF-8",
-                source_path.display()
-            ));
-        };
-        if should_skip_bundle_entry(&name, parent_name, skip_stale_outputs) {
-            continue;
-        }
-
-        let destination_path = destination.join(&name);
-        let file_type = entry.file_type().map_err(|error| {
-            format!(
-                "sdk-dist stage 5: inspect source tree entry {}: {error}",
-                source_path.display()
-            )
-        })?;
-        if file_type.is_dir() {
-            copied += copy_bundle_tree_inner(
-                &source_path,
-                &destination_path,
-                Some(name.as_str()),
-                skip_stale_outputs,
-            )?;
-        } else if file_type.is_file() {
-            fs::copy(&source_path, &destination_path).map_err(|error| {
-                format!(
-                    "sdk-dist stage 5: copy {} to {}: {error}",
-                    source_path.display(),
-                    destination_path.display()
-                )
-            })?;
-            copied += 1;
-        } else {
-            return Err(format!(
-                "sdk-dist stage 5: refuse non-regular source tree entry {}",
-                source_path.display()
-            ));
-        }
-    }
-    Ok(copied)
-}
-
-/// Return whether a tree entry must not enter the SDK bundle.
-///
-/// Always drops build caches, `maps/autosave/`, any `.git*` entry, `.DS_Store`,
-/// and compiler scratch a killed bake left behind. When `skip_stale_outputs` is
-/// set, also drops committed generated `.prl`/`.js` (fresh ones are produced
-/// during the run).
-fn should_skip_bundle_entry(
-    name: &str,
-    parent_name: Option<&str>,
-    skip_stale_outputs: bool,
-) -> bool {
-    if name == ".build-caches"
-        || name == ".DS_Store"
-        || name.starts_with(".git")
-        || crate::dist::payload::is_build_scratch(name)
-    {
-        return true;
-    }
-    if name == "autosave" && parent_name == Some("maps") {
-        return true;
-    }
-    if skip_stale_outputs
-        && matches!(
-            Path::new(name).extension().and_then(OsStr::to_str),
-            Some("prl" | "js")
-        )
-    {
-        return true;
-    }
-    false
-}
-
-/// The mod-root-relative source entry-script filename for a resolved choice.
-///
-/// The SDK bundle ships the authoring *source*: a TypeScript mod's source is
-/// `start-script.ts` (the emitted `.js` ships beside it), a Luau mod's source is
-/// `start-script.luau`.
-fn sdk_entry_source_name(choice: EntryExt) -> &'static str {
-    match choice {
-        EntryExt::Js => "start-script.ts",
-        EntryExt::Luau => "start-script.luau",
-    }
-}
-
-/// Light completion check for the content-complete bundle. Unlike the player
-/// sweep, sources (`.map`/`.ts`/`.md`) are allowed and expected; this instead
-/// confirms the required entries are present: the engines, the compilers, the
-/// tool, the project marker, every engine-owned tree (`sdk/`, `docs/`, `tools/`,
-/// and each `core/` subtree in its own right), the mod entry SOURCE, every
-/// resolved baked `maps/<name>.prl`, and the baked `baked/materials/` tree.
-pub(super) fn sweep_sdk_bundle(
-    bundle_root: &Path,
-    mod_root: &Path,
-    entry_ext: EntryExt,
-    resolved: &[Resolved],
-) -> Result<(), String> {
-    let mod_dir = bundle_root.join(mod_root);
+/// Completion check for the bundle. It confirms the required entries exist —
+/// the engines, the compilers, the tool, the project marker, every engine-owned
+/// tree (`sdk/`, `docs/`, `tools/`, and each `core/` subtree in its own right),
+/// and the starter mod — and refuses the two ways game content could reach a
+/// bundle: a mod under `content/` other than the starter, and a `baked/` tree.
+pub(super) fn sweep_sdk_bundle(bundle_root: &Path) -> Result<(), String> {
+    let mod_dir = starter_mod_root(bundle_root);
     let bin_dir = bundle_root.join(BIN_DIR);
 
-    let mut required_files = vec![
-        bundle_root.join(binary_name("postretro")),
-        // Beside the engine, where its own hot-reload discovery looks.
-        bundle_root.join(binary_name("scripts-build")),
+    let required_files = [
         bundle_root.join(MARKER_FILE),
+        bin_dir.join(binary_name(ENGINE_STEM)),
         bin_dir.join(binary_name(RELEASE_ENGINE_STEM)),
         bin_dir.join(binary_name("prl-build")),
         bin_dir.join(binary_name("scripts-build")),
         bin_dir.join(binary_name("mint-identity")),
-        bin_dir.join(binary_name("postretro-tool")),
-        mod_dir.join(sdk_entry_source_name(entry_ext)),
+        bin_dir.join(binary_name(TOOL_STEM)),
+        // The author edits the `.ts`; the `.js` is the output of the compile
+        // check that ran before the bundle shipped.
+        mod_dir.join("start-script.ts"),
+        mod_dir.join("start-script.js"),
+        mod_dir.join("tsconfig.json"),
     ];
-    // Every resolved level must have baked into the bundle's maps/ tree.
-    for resolved in resolved {
-        required_files.push(mod_dir.join(&resolved.output));
-    }
     for file in &required_files {
         if !file.is_file() {
             return Err(format!(
@@ -356,7 +217,7 @@ pub(super) fn sweep_sdk_bundle(
         core.join("ui"),
         core.join("textures"),
         core.join("licenses"),
-        bundle_root.join("baked").join("materials"),
+        mod_dir.join("maps"),
     ] {
         if !dir.is_dir() {
             return Err(format!(
@@ -366,11 +227,37 @@ pub(super) fn sweep_sdk_bundle(
         }
     }
 
-    // The bundle is a superset, so its sweep forbids almost nothing — but
-    // publication locks and compiler scratch are build scaffolding rather than
-    // content, and refusing them here is what keeps a later change from quietly
-    // shipping them again.
+    refuse_game_content(bundle_root)?;
+    // Publication locks, compiler scratch, cache directories and junk are build
+    // scaffolding rather than content; refusing them keeps a later change from
+    // quietly shipping them.
     refuse_build_scaffolding(bundle_root)
+}
+
+/// The bundle ships no game content: `content/` holds the starter alone, and
+/// nothing baked travels with it.
+fn refuse_game_content(bundle_root: &Path) -> Result<(), String> {
+    let content = bundle_root.join("content");
+    for entry in fs::read_dir(&content)
+        .map_err(|error| format!("sdk-dist sweep: read {}: {error}", content.display()))?
+    {
+        let entry = entry.map_err(|error| format!("sdk-dist sweep: read entry: {error}"))?;
+        if entry.file_name() != OsStr::new(STARTER_MOD) {
+            return Err(format!(
+                "sdk-dist sweep: the bundle ships no game content, but {} is beside the \
+                 starter mod",
+                entry.path().display()
+            ));
+        }
+    }
+    let baked = bundle_root.join("baked");
+    if baked.exists() {
+        return Err(format!(
+            "sdk-dist sweep: the bundle ships no game content, but it carries {}",
+            baked.display()
+        ));
+    }
+    Ok(())
 }
 
 fn refuse_build_scaffolding(directory: &Path) -> Result<(), String> {
@@ -379,12 +266,23 @@ fn refuse_build_scaffolding(directory: &Path) -> Result<(), String> {
     {
         let entry = entry.map_err(|error| format!("sdk-dist sweep: read entry: {error}"))?;
         let path = entry.path();
-        if path.is_dir() {
+        let name = entry.file_name();
+        let name = name.to_str().unwrap_or_default();
+        // A cache tag means a build directory came along with its tree; junk
+        // means a copy bypassed the filter. Both are megabytes of someone's
+        // machine, and neither fails anything at runtime to announce itself.
+        let is_dir = path.is_dir();
+        if is_junk_name(name) || (is_dir && is_tagged_cache_dir(&path)) {
+            return Err(format!(
+                "sdk-dist sweep: build output or junk left in the bundle: {}. It got past the \
+                 copy filter: remove it from the install tree it was copied from and re-run.",
+                path.display()
+            ));
+        }
+        if is_dir {
             refuse_build_scaffolding(&path)?;
             continue;
         }
-        let name = entry.file_name();
-        let name = name.to_str().unwrap_or_default();
         if crate::dist::payload::is_pack_lock(name) {
             return Err(format!(
                 "sdk-dist sweep: publication lock left in the bundle: {}",
@@ -405,95 +303,11 @@ fn refuse_build_scaffolding(directory: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// The published mod root these bundle-sweep tests build under. The bundle
-    /// now honors the project's declared mod root; the sweep only requires a
-    /// two-component path, so this stands in for whatever a project names.
-    const PAYLOAD_MOD_ROOT: &str = "content/base";
-
-    #[test]
-    fn skip_predicate_drops_caches_vcs_and_os_junk_in_both_modes() {
-        for skip_stale in [false, true] {
-            for name in [
-                ".build-caches",
-                ".DS_Store",
-                ".git",
-                ".gitignore",
-                ".gitkeep",
-                ".gitattributes",
-            ] {
-                assert!(
-                    should_skip_bundle_entry(name, None, skip_stale),
-                    "{name} (skip_stale={skip_stale})"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn skip_predicate_scopes_autosave_to_the_maps_parent() {
-        assert!(should_skip_bundle_entry("autosave", Some("maps"), false));
-        assert!(!should_skip_bundle_entry(
-            "autosave",
-            Some("scripts"),
-            false
-        ));
-        assert!(!should_skip_bundle_entry("autosave", None, false));
-    }
-
-    #[test]
-    fn skip_predicate_keeps_sources_and_assets_in_both_modes() {
-        for skip_stale in [false, true] {
-            for name in [
-                "campaign-test.map",
-                "start-script.ts",
-                "start-script.luau",
-                "anim-demo.README.md",
-                "texture.png",
-                "scene.gltf",
-                "audio.wav",
-                "data.json",
-            ] {
-                assert!(
-                    !should_skip_bundle_entry(name, Some("maps"), skip_stale),
-                    "{name} (skip_stale={skip_stale})"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn skip_predicate_drops_stale_build_outputs_only_for_the_mod_tree() {
-        for name in ["campaign-test.prl", "start-script.js"] {
-            assert!(
-                should_skip_bundle_entry(name, Some("maps"), true),
-                "{name} dropped for mod tree"
-            );
-            assert!(
-                !should_skip_bundle_entry(name, Some("maps"), false),
-                "{name} kept for verbatim tree"
-            );
-        }
-    }
-
-    #[test]
-    fn entry_source_name_ships_the_authoring_source_not_the_emitted_script() {
-        assert_eq!(sdk_entry_source_name(EntryExt::Js), "start-script.ts");
-        assert_eq!(sdk_entry_source_name(EntryExt::Luau), "start-script.luau");
-    }
-
-    fn resolved(output: &str) -> Resolved {
-        Resolved {
-            output: output.to_string(),
-            source: PathBuf::from("unused.map"),
-            args: Vec::new(),
-            lightmap_density: 0.04,
-        }
-    }
-
-    /// Build a minimal complete bundle tree the sweep should accept, then let a
-    /// caller knock one required entry out to prove the sweep rejects it.
-    fn assemble_swept_bundle(root: &Path, mod_root: &Path, resolved: &[Resolved]) {
-        let mod_dir = root.join(mod_root);
+    /// Build a minimal complete bundle tree the sweep should accept, so a test
+    /// can knock one entry out, or add a forbidden one, and prove the sweep
+    /// notices.
+    fn assemble_swept_bundle(root: &Path) {
+        let mod_dir = starter_mod_root(root);
         fs::create_dir_all(mod_dir.join("maps")).unwrap();
         fs::create_dir_all(root.join(BIN_DIR)).unwrap();
         for tree in crate::engine_trees::BUNDLE_TREES {
@@ -503,22 +317,19 @@ mod tests {
         for subtree in ["ui", "textures", "licenses"] {
             fs::create_dir_all(core.join(subtree)).unwrap();
         }
-        fs::create_dir_all(root.join("baked").join("materials")).unwrap();
-        fs::write(root.join(binary_name("postretro")), "engine").unwrap();
-        fs::write(root.join(binary_name("scripts-build")), "scripts").unwrap();
         fs::write(root.join(MARKER_FILE), "[package]\n").unwrap();
         for stem in [
+            ENGINE_STEM,
             RELEASE_ENGINE_STEM,
             "prl-build",
             "scripts-build",
             "mint-identity",
-            "postretro-tool",
+            TOOL_STEM,
         ] {
             fs::write(root.join(BIN_DIR).join(binary_name(stem)), stem).unwrap();
         }
-        fs::write(mod_dir.join("start-script.ts"), "source").unwrap();
-        for level in resolved {
-            fs::write(mod_dir.join(&level.output), "baked").unwrap();
+        for name in ["start-script.ts", "start-script.js", "tsconfig.json"] {
+            fs::write(mod_dir.join(name), name).unwrap();
         }
     }
 
@@ -541,98 +352,100 @@ mod tests {
         path
     }
 
+    /// A completed `sdk-dist` removes its completion marker, so the next run
+    /// must still prove the swept bundle is its own before replacing it.
     #[test]
-    fn sweep_accepts_a_content_complete_bundle_with_baked_levels_and_sources() {
-        let root = unique_temp_dir();
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [
-            resolved("maps/campaign-test.prl"),
-            resolved("maps/arena.prl"),
-        ];
-        assemble_swept_bundle(&root, mod_root, &levels);
+    fn a_swept_bundle_without_its_marker_passes_the_payload_guard() {
+        let project = unique_temp_dir();
+        let bundle = project.join("dist").join("postretro-sdk");
+        fs::create_dir_all(&bundle).unwrap();
+        assemble_swept_bundle(&bundle);
+        assert!(sweep_sdk_bundle(&bundle).is_ok());
+        assert!(!bundle.join(".dist-incomplete").exists());
+        assert!(guard_payload_root(&bundle, &project).is_ok());
+        let _ = fs::remove_dir_all(&project);
+    }
 
-        assert!(sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels).is_ok());
+    #[test]
+    fn sweep_accepts_an_install_with_only_the_starter_mod() {
+        let root = unique_temp_dir();
+        assemble_swept_bundle(&root);
+        assert!(sweep_sdk_bundle(&root).is_ok());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The bundle ships no game content, so a second mod or a baked tree means
+    /// content reached it.
+    #[test]
+    fn sweep_refuses_game_content_beside_the_starter() {
+        let root = unique_temp_dir();
+        assemble_swept_bundle(&root);
+        fs::create_dir_all(root.join("content").join("dev")).unwrap();
+        let error = sweep_sdk_bundle(&root).expect_err("a second mod is refused");
+        assert!(error.contains("no game content"), "{error}");
+        fs::remove_dir_all(root.join("content").join("dev")).unwrap();
+
+        fs::create_dir_all(root.join("baked").join("materials")).unwrap();
+        let error = sweep_sdk_bundle(&root).expect_err("a baked tree is refused");
+        assert!(error.contains("baked"), "{error}");
 
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn sweep_requires_each_resolved_baked_prl() {
-        let root = unique_temp_dir();
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [resolved("maps/campaign-test.prl")];
-        assemble_swept_bundle(&root, mod_root, &levels);
-        fs::remove_file(root.join(mod_root).join("maps/campaign-test.prl")).unwrap();
-
-        let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels)
-            .expect_err("missing baked .prl is rejected");
-        assert!(error.contains("campaign-test.prl"), "{error}");
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    /// The bundle's sweep forbids almost nothing, which is exactly why the one
-    /// thing it does forbid has to be pinned.
     #[test]
     fn sweep_refuses_a_bundle_that_still_carries_a_publication_lock() {
         let root = unique_temp_dir();
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [resolved("maps/campaign-test.prl")];
-        assemble_swept_bundle(&root, mod_root, &levels);
-        assert!(
-            sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels).is_ok(),
-            "the clean bundle is the control"
-        );
-
+        assemble_swept_bundle(&root);
         fs::write(
-            root.join(mod_root)
+            starter_mod_root(&root)
                 .join("maps")
-                .join(".campaign-test.prl.pack.lock"),
+                .join(".arena.prl.pack.lock"),
             "lock",
         )
         .unwrap();
-        let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels)
-            .expect_err("a lock in the bundle is refused");
-        assert!(error.contains("campaign-test.prl.pack.lock"), "{error}");
-
+        let error = sweep_sdk_bundle(&root).expect_err("a lock in the bundle is refused");
+        assert!(error.contains("arena.prl.pack.lock"), "{error}");
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn sweep_refuses_a_bundle_that_still_carries_build_scratch() {
         let root = unique_temp_dir();
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [resolved("maps/campaign-test.prl")];
-        assemble_swept_bundle(&root, mod_root, &levels);
+        assemble_swept_bundle(&root);
         fs::write(
-            root.join(mod_root)
+            starter_mod_root(&root)
                 .join("maps")
-                .join(".campaign-test.prl.pack-a1B2c3.tmp"),
+                .join(".arena.prl.pack-a1B2c3.tmp"),
             "scratch",
         )
         .unwrap();
-        let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels)
-            .expect_err("scratch in the bundle is refused");
+        let error = sweep_sdk_bundle(&root).expect_err("scratch in the bundle is refused");
         assert!(error.contains("compiler scratch"), "{error}");
-
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// The bundle copy keeps sources, but compiler scratch a killed bake left in
-    /// the author's tree is not a source, in either copy mode.
+    /// The copy filter keeps a nested cargo target directory and junk out; the
+    /// sweep is what stops a later copy path bringing them back unnoticed.
     #[test]
-    fn skip_predicate_drops_build_scratch_in_both_modes() {
-        for skip_stale in [false, true] {
-            for name in [
-                ".campaign-test.prl.pack-a1B2c3.tmp",
-                ".campaign-test.prl.cluster-sh-XyZ09.spool",
-                "wall_n.prm.tmp.4812",
-            ] {
-                assert!(
-                    should_skip_bundle_entry(name, Some("maps"), skip_stale),
-                    "{name} (skip_stale={skip_stale})"
-                );
-            }
+    fn sweep_refuses_a_bundle_that_carries_a_cache_directory_or_junk() {
+        for relative in [
+            "tools/texture-tool/target/CACHEDIR.TAG",
+            "tools/__pycache__/gen_normal.cpython-314.pyc",
+            "sdk/node_modules/left-pad/index.js",
+            "core/textures/.DS_Store",
+        ] {
+            let root = unique_temp_dir();
+            assemble_swept_bundle(&root);
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            // The tag carries its real signature; the rest are caught by name.
+            fs::write(&path, super::super::copy::CACHE_TAG_SIGNATURE).unwrap();
+            let error = sweep_sdk_bundle(&root).expect_err("build output in the bundle is refused");
+            assert!(
+                error.contains("build output or junk"),
+                "{relative}: {error}"
+            );
+            let _ = fs::remove_dir_all(&root);
         }
     }
 
@@ -642,19 +455,13 @@ mod tests {
     #[test]
     fn sweep_requires_every_engine_owned_tree_and_core_subtree() {
         let root = unique_temp_dir();
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [resolved("maps/campaign-test.prl")];
-        assemble_swept_bundle(&root, mod_root, &levels);
+        assemble_swept_bundle(&root);
 
-        // Each engine-owned subtree separately. A sweep over bare `core/` would
-        // pass a half-copied tree, and every one of those absences is a runtime
-        // warning rather than a failure: the built-in screens, the boot splash,
-        // and the OFL text the embedded typefaces oblige the bundle to carry.
         let core = root.join(crate::engine_trees::CORE_TREE);
         for subtree in ["ui", "textures", "licenses"] {
             let path = core.join(subtree);
             fs::remove_dir_all(&path).unwrap();
-            let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels)
+            let error = sweep_sdk_bundle(&root)
                 .expect_err("a bundle missing an engine-owned subtree is rejected");
             assert!(error.contains(subtree), "{error}");
             fs::create_dir_all(&path).unwrap();
@@ -662,7 +469,7 @@ mod tests {
 
         for tree in ["sdk", "docs", "tools"] {
             fs::remove_dir_all(root.join(tree)).unwrap();
-            let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels)
+            let error = sweep_sdk_bundle(&root)
                 .expect_err("a bundle missing an engine-owned tree is rejected");
             assert!(error.contains(tree), "{error}");
             fs::create_dir_all(root.join(tree)).unwrap();
@@ -671,58 +478,43 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// The starter is what lets `bin/postretro run` boot on arrival. The
+    /// author edits the `.ts` against the `tsconfig.json`; the `.js` is the
+    /// output of the compile check that ran before the bundle shipped.
     #[test]
-    fn sweep_requires_the_baked_materials_directory() {
-        let root = unique_temp_dir();
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [resolved("maps/campaign-test.prl")];
-        assemble_swept_bundle(&root, mod_root, &levels);
-        fs::remove_dir_all(root.join("baked").join("materials")).unwrap();
-
-        let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels)
-            .expect_err("missing baked materials is rejected");
-        assert!(error.contains("materials"), "{error}");
-
-        let _ = fs::remove_dir_all(&root);
+    fn sweep_requires_the_whole_starter_mod() {
+        for name in ["start-script.ts", "start-script.js", "tsconfig.json"] {
+            let root = unique_temp_dir();
+            assemble_swept_bundle(&root);
+            fs::remove_file(starter_mod_root(&root).join(name)).unwrap();
+            let error = sweep_sdk_bundle(&root).expect_err("a partial starter is rejected");
+            assert!(error.contains(name), "{error}");
+            let _ = fs::remove_dir_all(&root);
+        }
     }
 
+    /// The bundle's recipient runs the tool against their own project. That
+    /// needs the tool, the binaries the tool drives, and — for the starter —
+    /// the project marker that tells the tool where it is.
     #[test]
-    fn sweep_requires_the_mod_entry_source() {
-        let root = unique_temp_dir();
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [resolved("maps/campaign-test.prl")];
-        assemble_swept_bundle(&root, mod_root, &levels);
-        fs::remove_file(root.join(mod_root).join("start-script.ts")).unwrap();
-
-        let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels)
-            .expect_err("missing entry source is rejected");
-        assert!(error.contains("start-script.ts"), "{error}");
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    /// The bundle's reason for existing is that its recipient can run `dist`
-    /// from it. That needs the tool, the binaries the tool drives, and the
-    /// project marker that tells the tool where it is.
-    #[test]
-    fn sweep_requires_everything_the_bundles_own_dist_run_needs() {
-        let mod_root = Path::new(PAYLOAD_MOD_ROOT);
-        let levels = [resolved("maps/campaign-test.prl")];
+    fn sweep_requires_everything_the_bundles_own_tool_runs_need() {
         for required in [
             PathBuf::from(MARKER_FILE),
-            PathBuf::from(BIN_DIR).join(binary_name("postretro-tool")),
+            PathBuf::from(BIN_DIR).join(binary_name(TOOL_STEM)),
+            PathBuf::from(BIN_DIR).join(binary_name(ENGINE_STEM)),
             PathBuf::from(BIN_DIR).join(binary_name(RELEASE_ENGINE_STEM)),
             PathBuf::from(BIN_DIR).join(binary_name("prl-build")),
             PathBuf::from(BIN_DIR).join(binary_name("scripts-build")),
             PathBuf::from(BIN_DIR).join(binary_name("mint-identity")),
         ] {
             let root = unique_temp_dir();
-            assemble_swept_bundle(&root, mod_root, &levels);
+            assemble_swept_bundle(&root);
             fs::remove_file(root.join(&required)).unwrap();
 
-            let error = sweep_sdk_bundle(&root, mod_root, EntryExt::Js, &levels).expect_err(
-                &format!("a bundle missing {} cannot run dist", required.display()),
-            );
+            let error = sweep_sdk_bundle(&root).expect_err(&format!(
+                "a bundle missing {} cannot run the tool",
+                required.display()
+            ));
             assert!(
                 error.contains(&required.file_name().unwrap().to_string_lossy().to_string()),
                 "{error}"

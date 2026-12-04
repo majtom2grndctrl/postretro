@@ -68,13 +68,13 @@ from a disposable worktree (`development_guide.md` §Worktree builds).
 ```bash
 SCRATCH=<scratch dir>
 # after (this branch)
-CARGO_INCREMENTAL=0 cargo build --release -p postretro --features capture,dev-tools
-mkdir -p $SCRATCH/after && cp target/release/postretro $SCRATCH/after/postretro
+CARGO_INCREMENTAL=0 cargo build --release -p postretro-engine --features capture,dev-tools
+mkdir -p $SCRATCH/after && cp target/release/postretro-engine $SCRATCH/after/postretro
 # before (parent of the change)
 git worktree add $SCRATCH/wt-before 5971fb2b6
 (cd $SCRATCH/wt-before && CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=$SCRATCH/wt-before/target \
-  cargo build --release -p postretro --features capture,dev-tools)
-mkdir -p $SCRATCH/before && cp $SCRATCH/wt-before/target/release/postretro $SCRATCH/before/postretro
+  cargo build --release -p postretro-engine --features capture,dev-tools)
+mkdir -p $SCRATCH/before && cp $SCRATCH/wt-before/target/release/postretro-engine $SCRATCH/before/postretro
 rm -rf $SCRATCH/wt-before/target && git worktree remove $SCRATCH/wt-before
 # map: the compiler is untouched by the change, so one .prl serves both arms. It must
 # sit under content/<mod>/maps/ so the engine finds the repo's baked/materials sidecars.

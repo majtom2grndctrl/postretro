@@ -458,3 +458,31 @@ fn revive_marker_r13_client_markers_survive_the_no_config_damaged_enemy_pass() {
     client.frame(None, None);
     assert!(client.marked().is_empty());
 }
+
+/// AC 16 (coop--remote-presentation-timeline): an undrawn remote pawn's revive
+/// marker is suppressed, not dropped, and shows again at its anchor once the
+/// pawn is drawn.
+#[test]
+fn revive_marker_suppressed_for_undrawn_remote_pawn_and_kept() {
+    let mut client = Client::new(&[downed(7, 0.0)], &[]);
+    let entity = client.entity(7);
+    client.registry.set_drawn(entity, false).unwrap();
+
+    client.frame(Some(&config(8)), Some(0.0));
+    assert_eq!(client.marked(), [entity], "the marker is kept while hidden");
+    assert_eq!(client.pool.overlay_is_suppressed(KIND, entity), Some(true));
+
+    client.registry.set_drawn(entity, true).unwrap();
+    client.frame(Some(&config(8)), Some(0.0));
+    assert_eq!(client.pool.overlay_is_suppressed(KIND, entity), Some(false));
+    let expected = client
+        .replication
+        .remote_assist_position(entity, Some(0.0))
+        .unwrap()
+        + Vec3::Y * 0.6;
+    let anchor = client.pool.overlay_anchor(KIND, entity).unwrap();
+    assert!(
+        (anchor - expected).length() < 1e-4,
+        "{anchor:?} {expected:?}"
+    );
+}

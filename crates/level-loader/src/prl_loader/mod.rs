@@ -162,6 +162,7 @@ pub(crate) fn load_prl_from_container(
         &container,
         &lighting.lights,
         portal_data.as_ref().map(Vec::len),
+        geometry.face_meta.len(),
     )?;
     let mover_probe_channel = mover_probe_channel::read_mover_probe_channel(
         &container,
@@ -312,6 +313,7 @@ fn finalize_lighting(
         &spatial.bvh.leaves,
         geometry.face_meta.len(),
         &geometry.emissive,
+        &geometry.area_glow,
     )?;
     Ok(FinalLighting {
         lights,
@@ -403,6 +405,7 @@ fn assemble_world(
         texture_names,
         texture_cache_keys,
         emissive,
+        area_glow,
     } = geometry;
     let SpatialSections {
         bvh,
@@ -471,6 +474,7 @@ fn assemble_world(
         texture_names,
         texture_cache_keys,
         emissive,
+        area_glow,
         bvh,
         lights,
         light_influences,

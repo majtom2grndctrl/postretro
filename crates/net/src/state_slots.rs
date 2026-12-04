@@ -11,7 +11,7 @@
 // Registry-blind and script-blind by construction. `postretro-net` never sees a
 // `SlotTable`, `SlotValue`, scripting types, descriptor types, or `glam`. A slot is
 // identified on the wire by a deterministic `StateSlotId(u16)` plus a 32-byte
-// opaque schema fingerprint; the engine (`postretro`) owns the
+// opaque schema fingerprint; the engine (`postretro-engine`) owns the
 // `StateSlotId -> dotted name` map, computes the fingerprint with `blake3`, and
 // lowers each replicated slot to a `StateSlotDescriptor` for validation here. The
 // fingerprint is opaque bytes to this crate: it stores and compares it, never

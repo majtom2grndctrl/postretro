@@ -43,10 +43,7 @@ pub(crate) fn emit_entry_script(
         .to_hex()
         .to_string();
     let scratch = project.scratch_root().join(&scratch_key[..16]);
-    if scratch.exists() {
-        fs::remove_dir_all(&scratch)
-            .map_err(|error| format!("stage 2: clear scratch {}: {error}", scratch.display()))?;
-    }
+    super::remove::clear_scratch(&scratch)?;
     fs::create_dir_all(&scratch)
         .map_err(|error| format!("stage 2: create scratch {}: {error}", scratch.display()))?;
 

@@ -54,6 +54,7 @@ pub(super) fn polygon_geometry(polygons: &[Vec<Vec3>]) -> GeometryResult {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: ranges,
+        face_ids: Vec::new(),
     }
 }
 
@@ -137,6 +138,7 @@ fn soft_point(origin: [f64; 3], light_size: f32) -> MapLight {
         is_animated: false,
         tags: vec![],
         shadow_type: ShadowType::StaticLightMap,
+        area: None,
     }
 }
 
@@ -177,12 +179,16 @@ fn patch_areas_on_each_face_sum_to_the_face_area() {
 fn patch_seed_ids_follow_the_face_and_cell_not_the_patch_rank() {
     let polygons = varied_faces();
     let before = PatchSet::build(&polygon_geometry(&polygons[..2]));
-    let after = PatchSet::build(&polygon_geometry(&polygons));
+    let geometry = polygon_geometry(&polygons);
+    let after = PatchSet::build(&geometry);
     assert!(after.len() > before.len());
     for (a, b) in before.patches().iter().zip(after.patches()) {
         assert_eq!(a, b, "a face added after leaves earlier patches");
         assert_eq!(a.seed_id(), b.seed_id());
-        assert_eq!(a.seed_id(), patch_seed_id(a.face, a.cell));
+        assert_eq!(
+            a.seed_id(),
+            patch_seed_id(geometry.face_id(a.face as usize), a.cell)
+        );
     }
     let seeds: HashSet<u64> = after.patches().iter().map(Patch::seed_id).collect();
     assert_eq!(seeds.len(), after.len(), "every patch seeds apart");
@@ -206,6 +212,7 @@ fn patches_cover_only_the_faces_exterior_culling_keeps() {
                 scale_v: 1.0,
             },
             brush_index: 0,
+            source_side: Default::default(),
         }
     };
     let faces = vec![
@@ -434,9 +441,77 @@ fn a_layer_holds_entries_only_on_patches_the_gate_counts_in_reach() {
                 patches.patches()[entry.patch as usize].centroid,
             )
         }));
-        assert_eq!(
-            progress.completed(),
-            in_reach.len().div_ceil(PATCHES_PER_CHUNK)
-        );
+        // One progress unit per patch in reach.
+        assert_eq!(progress.completed(), in_reach.len());
     }
+}
+
+// A face's patch seeds follow its stable id: renumbering every face, by a
+// face added earlier and a reversed leaf order, leaves each face's seeds,
+// cell for cell.
+#[test]
+fn patch_seeds_survive_face_renumbering() {
+    let face = |polygon: Vec<Vec3>, texture: &str| {
+        let vertices: Vec<DVec3> = polygon.iter().map(|p| p.as_dvec3()).collect();
+        let (_, normal) = area_and_normal(&polygon);
+        Face {
+            distance: normal.dot(vertices[0]),
+            source_side: crate::geometry::SourceSideDigest::of_polygon(&vertices),
+            vertices,
+            normal,
+            texture: texture.to_owned(),
+            tex_projection: TextureProjection::default(),
+            brush_index: 0,
+        }
+    };
+    let leaf = |face_indices: Vec<usize>| BspLeaf {
+        face_indices,
+        bounds: Aabb {
+            min: DVec3::splat(-10.0),
+            max: DVec3::splat(10.0),
+        },
+        is_solid: false,
+        defining_planes: Vec::new(),
+    };
+    let one_leaf = |face_indices| BspTree {
+        nodes: Vec::new(),
+        leaves: vec![leaf(face_indices)],
+    };
+    let a = face(floor([0.0, 0.0], [2.0, 2.0], 0.0), "a");
+    let b = face(floor([5.0, 0.0], [7.0, 1.5], 0.0), "b");
+    let added = face(floor([-4.0, -4.0], [-3.0, -3.0], 0.0), "added");
+
+    let seeds = |geometry: &GeometryResult| {
+        let mut by_face: Vec<_> = PatchSet::build(geometry)
+            .patches()
+            .iter()
+            .map(|patch| {
+                (
+                    geometry.face_id(patch.face as usize),
+                    patch.cell,
+                    patch.seed_id(),
+                )
+            })
+            .collect();
+        by_face.sort();
+        by_face
+    };
+    let before = seeds(&extract_geometry(
+        &[a.clone(), b.clone()],
+        &one_leaf(vec![0, 1]),
+        &HashSet::new(),
+    ));
+    let after = extract_geometry(&[added, b, a], &one_leaf(vec![2, 1, 0]), &HashSet::new());
+    // The added face is emitted last: leaf order reverses the face list.
+    assert_eq!(
+        after.texture_names.names[after.geometry.faces[2].texture_index as usize],
+        "added"
+    );
+    let added_id = after.face_id(2);
+    let after_seeds: Vec<_> = seeds(&after)
+        .into_iter()
+        .filter(|(id, _, _)| *id != added_id)
+        .collect();
+    assert!(!before.is_empty());
+    assert_eq!(after_seeds, before);
 }

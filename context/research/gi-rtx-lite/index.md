@@ -89,7 +89,7 @@ Recommended direction after an independent review (2026-10-23). Today's stack, f
 | World indirect | SH grid with Chebyshev weighting | Base and deltas gathered from the surface radiance cache; classification and relocation (1) | Patch radiosity, probe-to-patch links, bounce in the lightmap |
 | Entity, mover, billboard direct | Direct SH (ids 35/41/45), billboard scatter (47/48), promotion crossfade | Door factor in the direct-SH compose; slab shadows on entity receivers | — |
 | Entity indirect, fog | SH grid, shrunk by graft 1 | Navmesh-guided coarsening; portal-gated reach for fog | Per-cell probes (leaf seams, Square Enix '372) |
-| Reflections | Water probes, SSR, planar spike | Glossy world surfaces (5), after counsel on Tencent WO claim 1 | — |
+| Reflections | Water probes, SSR, planar spike | Glossy world surfaces (5): ready as `glossy-world-reflections`; owner accepted the WO claim-1 reading, so counsel does not gate it | — |
 | Doors, movers | `sealed_portal_ids`, `blocked_portals` flood, promotion | Door classification and influence graph; light → cell reach for runtime lights | — |
 | Streaming | Shared read issuer, lightmap cell blocks, SH clusters | Door masks page as per-cell blocks beside lightmap and shadowmask; seam hints derived from door and choke portals | No third streaming system |
 
@@ -132,7 +132,7 @@ Patent risk sits in runtime update triggers and runtime data layouts, not in bak
 | Shadowmask-mode owners | Improve; later | Each face's ≤ 4 owner lights leave the irradiance bake. Runtime evaluates their diffuse × visibility rebuilt from a distance-to-edge mask (Green 2007) at scene-pixel resolution, one BC5-friendly channel per light, penumbra width per (face, light). Restores per-pixel N·L. Two edges in one texel (railings, cables) fall back to raw visibility | Valve 2007 prior art |
 | Edge-driven density | Only if shadowmask-mode owners fall short | Automates `_lightmap_scale` per face; grows post-atlas cache keys and the mandatory set | Heckbert 1990, q3map2 |
 | Specular occlusion cones | Optional | Bent normal + aperture from gather rays darken owner specular and probe reflections in crevices; ~2 B/texel coarse | — |
-| Emissive bounce | Owner ruling | Opt-in per material. Reverses the recorded rule that emissive surfaces light nothing. `light_area` faces are excluded: their area light already bounces (`plans/in-progress/area-lights/`) | q3map2 surface lights |
+| Emissive bounce | Owner ruling | Opt-in per material. Reverses the recorded rule that emissive surfaces light nothing. `light_area` faces are excluded: their area light already bounces (`plans/done/area-lights/`) | q3map2 surface lights |
 | Mover rest-pose channel | Later | Door channel for every mover terminus (docked lifts, platforms) | Contact-AO variant sits closest to Take-Two's description; granted claims absent, watch continuations |
 
 Killed: link-based probe culling (distance-to-surface and navmesh say the same, and air probes are needed); runtime irradiance gradients (bilinear already reconstructs; as a bake cache only on a fixed grid, to keep cold bakes byte-identical); light trees for entity direct (no per-receiver static occlusion, so they leak through walls; the falloff early-out already took the many-light win); bake-time patch links (ray gathers from the cache do the same job); bounce-layer direction (no bounce layer).

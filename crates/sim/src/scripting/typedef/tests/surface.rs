@@ -201,7 +201,6 @@ fn root_type_outputs_do_not_expose_ui_authoring_helpers() {
         "setSentiment",
         "adjustSentiment",
         "openTextEntry",
-        "updateState",
         "appendText",
         "backspaceText",
         "clearText",
@@ -522,17 +521,16 @@ fn ir_valued_state_reactions_are_emitted_in_both_sdk_surfaces() {
             && ts.contains("slot?: never;"),
         "TypeScript typedefs must expose IR-valued state writes and predicate crossings:\n{ts}"
     );
-    // `postretro/ui` names `RuntimeValue` in both overloads and `updateState`.
-    // Verify its declaration imports that root-module type so the generated
-    // module is consumable, not merely textually present in the combined file.
+    // `postretro/ui` names `RuntimeValue` in the predicate overload. Verify
+    // its declaration imports that root-module type so the generated module is
+    // consumable, not merely textually present in the combined file.
     assert!(
         ts_ui.contains("    RuntimeValue,")
-            && ts_ui.contains("onStateCrossing(predicate: RuntimeValue")
-            && ts_ui.contains("value: T | RuntimeValue"),
+            && ts_ui.contains("onStateCrossing(predicate: RuntimeValue"),
         "TypeScript postretro/ui declaration must import RuntimeValue before using it:\n{ts_ui}"
     );
     assert!(
-        luau.contains("updateState: <T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef) -> SystemReactionStep,")
+        luau.contains("declare function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep")
             && luau.contains("& ((predicate: RuntimeValue | BoolRef, fire: {Reaction<any> | string}, options: CrossingOptions?) -> CrossingDescriptor)")
             && luau.contains("export type PredicateCrossingDescriptor = {")
             && luau.contains("predicate: RuntimeValue,")
@@ -541,6 +539,52 @@ fn ir_valued_state_reactions_are_emitted_in_both_sdk_surfaces() {
             && luau.contains("} & (\n  { below: number, above: nil? }\n  | { below: nil?, above: number }\n)"),
         "Luau typedefs must expose IR-valued state writes and predicate crossings:\n{luau}"
     );
+}
+
+/// `updateState` writes game store slots, so it is a core `postretro` export
+/// in both runtimes and `postretro/ui` does not export it: a TypeScript
+/// `import { updateState } from "postretro/ui"` fails to type-check, and the
+/// Luau UI module type has no such field.
+#[test]
+fn update_state_is_a_core_export_and_absent_from_the_ui_module() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+    use postretro_scripting_core::luau_prelude::{
+        POSTRETRO_ROOT_MODULE_EXPORTS, POSTRETRO_UI_MODULE_EXPORTS,
+    };
+
+    let mut registry = PrimitiveRegistry::new();
+    register_all(&mut registry, ScriptCtx::new());
+    let ts = generate_typescript(&registry);
+    let luau = generate_luau(&registry);
+
+    assert!(
+        ts_module_block(&ts, "postretro").contains("export function updateState<T>("),
+        "root `postretro` TS module must export updateState"
+    );
+    assert!(
+        !ts_module_block(&ts, "postretro/ui").contains("updateState"),
+        "`postretro/ui` TS module must not export updateState"
+    );
+
+    let luau_block = |marker: &str| -> &str {
+        luau.split_once(marker)
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .map(|(block, _)| block)
+            .unwrap_or_else(|| panic!("Luau output must contain `{marker}`"))
+    };
+    assert!(
+        luau_block("export type PostretroModule = {\n")
+            .contains("  updateState: typeof(updateState),"),
+        "Luau PostretroModule must carry updateState"
+    );
+    assert!(
+        !luau_block("export type PostretroUiModule = {\n").contains("updateState"),
+        "Luau PostretroUiModule must not carry updateState"
+    );
+
+    assert!(POSTRETRO_ROOT_MODULE_EXPORTS.contains(&"updateState"));
+    assert!(!POSTRETRO_UI_MODULE_EXPORTS.contains(&"updateState"));
 }
 
 /// `WidgetAnchor` in both typedef outputs must enumerate EXACTLY the variants
@@ -600,6 +644,70 @@ fn widget_anchor_typedef_matches_layout_anchor_variants() {
         "luau d.luau WidgetAnchor union does not exactly match `Anchor::ALL`/`wire()`.\n\
          Expected line: {luau_union_line}"
     );
+}
+
+/// The generated `LightKind` union in both SDK files is exactly the runtime
+/// enum's serde spelling, every variant once. Variants are walked by an
+/// exhaustive successor match, so a new `LightKind` fails to compile here
+/// until the walk and the registered enum both carry it.
+#[test]
+fn light_kind_typedef_matches_the_component_enum() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::components::light::LightKind;
+    use postretro_entities::ctx::ScriptCtx;
+
+    fn next(kind: LightKind) -> Option<LightKind> {
+        match kind {
+            LightKind::Point => Some(LightKind::Spot),
+            LightKind::Spot => Some(LightKind::Directional),
+            LightKind::Directional => Some(LightKind::Area),
+            LightKind::Area => None,
+        }
+    }
+    let expected: Vec<String> = std::iter::successors(Some(LightKind::Point), |kind| next(*kind))
+        .map(|kind| {
+            serde_json::to_value(kind)
+                .unwrap()
+                .as_str()
+                .expect("a unit variant serializes as its name")
+                .to_owned()
+        })
+        .collect();
+
+    /// The quoted members of the `export type LightKind =` alias, which may
+    /// span lines with doc comments between members.
+    fn members(output: &str) -> Vec<String> {
+        let start = output
+            .find("export type LightKind =")
+            .expect("LightKind alias emitted");
+        let rest = &output[start + "export type LightKind =".len()..];
+        let mut found = Vec::new();
+        for line in rest.lines() {
+            let line = line.trim();
+            if line.starts_with("/**") || line.starts_with("---") {
+                continue;
+            }
+            if !found.is_empty() && !line.starts_with('|') && !line.starts_with('"') {
+                break;
+            }
+            found.extend(
+                line.split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            );
+            if line.ends_with(';') {
+                break;
+            }
+        }
+        found
+    }
+
+    let mut r = PrimitiveRegistry::new();
+    register_all(&mut r, ScriptCtx::new());
+    assert_eq!(members(&generate_typescript(&r)), expected, "TS LightKind");
+    assert_eq!(members(&generate_luau(&r)), expected, "Luau LightKind");
 }
 
 /// M13 G2 Task 5: the emitted typedefs must NARROW props per widget kind, so
@@ -1152,4 +1260,44 @@ fn anonymous_particle_state_is_absent_from_both_sdk_type_surfaces() {
         assert!(output.contains("\"billboard_emitter\""));
         assert!(output.contains("\"sprite_visual\""));
     }
+}
+
+// Both descriptor readers reject a `components.mesh` key, or a weapon-mount
+// entry key, outside the accepted lists, so the SDK's declared fields must be
+// exactly those lists: a typed field the readers reject breaks content, and an
+// accepted key the SDK omits goes untyped.
+#[test]
+fn mesh_sdk_fields_match_the_keys_the_descriptor_readers_accept() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+    use postretro_entities::data_descriptors::{MESH_DESCRIPTOR_KEYS, MOUNT_KEYS};
+    use postretro_scripting_core::primitives_registry::TypeShape;
+    use std::collections::BTreeSet;
+
+    let mut registry = PrimitiveRegistry::new();
+    register_all(&mut registry, ScriptCtx::new());
+    let sdk_fields = |name: &str| -> BTreeSet<&str> {
+        let registered = registry
+            .iter_types()
+            .find(|registered| registered.name == name)
+            .unwrap_or_else(|| panic!("the SDK registers `{name}`"));
+        let TypeShape::Struct { fields } = &registered.shape else {
+            panic!("`{name}` is a struct type");
+        };
+        fields
+            .iter()
+            .map(|field| field.name.trim_end_matches('?'))
+            .collect()
+    };
+    assert_eq!(
+        sdk_fields("MeshDescriptor"),
+        MESH_DESCRIPTOR_KEYS
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>()
+    );
+    assert_eq!(
+        sdk_fields("MountDescriptor"),
+        MOUNT_KEYS.iter().copied().collect::<BTreeSet<_>>()
+    );
 }

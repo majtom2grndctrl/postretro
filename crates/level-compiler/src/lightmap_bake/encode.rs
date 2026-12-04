@@ -92,6 +92,25 @@ impl<'a> BlockSectionBuilder<'a> {
         }
     }
 
+    /// Block `id` once its layer is encoded or a layer memo supplied it.
+    pub(crate) fn block(&self, id: usize) -> Option<&LightmapBlock> {
+        self.blocks.get(id)?.as_ref()
+    }
+
+    /// Place a block a layer memo served, its planes already stored under
+    /// this builder's codec.
+    pub(crate) fn insert_block(&mut self, id: usize, irradiance: Vec<u8>, direction: Vec<u8>) {
+        let block = &self.layout.blocks[id];
+        self.blocks[id] = Some(LightmapBlock {
+            cell_id: block.cell_id,
+            width: u16::try_from(block.width).expect("blocks fit a pool layer"),
+            height: u16::try_from(block.height).expect("blocks fit a pool layer"),
+            codec: self.codec,
+            irradiance,
+            direction,
+        });
+    }
+
     pub(crate) fn finish(self) -> LightmapSection {
         LightmapSection {
             direction_texel_scale: self.layout.direction_texel_scale,

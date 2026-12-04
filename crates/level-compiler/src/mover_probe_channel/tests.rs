@@ -96,6 +96,7 @@ fn soft_light(origin: DVec3, light_size: f32) -> MapLight {
         is_animated: false,
         tags: vec![],
         shadow_type: ShadowType::StaticLightMap,
+        area: None,
     }
 }
 
@@ -130,6 +131,7 @@ fn geometry_of(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
                 index_count: 3,
             })
             .collect(),
+        face_ids: Vec::new(),
     }
 }
 
@@ -497,7 +499,8 @@ fn a_probe_a_hair_off_a_posed_face_reads_one_inside_verdict_in_every_posed_trace
             "x = 1 {offset:+}: only rays whose lifted origin is inside read 0"
         );
         let layout = ProbeGridLayout {
-            world_min: DVec3::ZERO,
+            origin: DVec3::ZERO,
+            lattice_min: [0; 3],
             dims: [1, 1, 1],
             cell_size: [1.0; 3],
             far_sentinel: FAR,
@@ -638,7 +641,8 @@ fn a_probe_within_the_lift_of_a_face_keeps_the_per_ray_rule_and_one_past_it_is_e
             "{depth_m} m: a segment out through the near face escapes"
         );
         let layout = ProbeGridLayout {
-            world_min: DVec3::ZERO,
+            origin: DVec3::ZERO,
+            lattice_min: [0; 3],
             dims: [1, 1, 1],
             cell_size: [1.0; 3],
             far_sentinel: FAR,

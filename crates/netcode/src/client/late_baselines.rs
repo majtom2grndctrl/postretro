@@ -21,6 +21,11 @@ impl LateBaselineHistory {
         self.floor.is_none_or(|floor| sequence > floor) && !self.seen.contains(&network_id)
     }
 
+    /// Whether `network_id` was mapped (or retired) since the last reset.
+    pub(super) fn knows(&self, network_id: NetworkId) -> bool {
+        self.seen.contains(&network_id)
+    }
+
     pub(super) fn remember(&mut self, network_id: NetworkId, latest_sequence: u32) {
         if self.seen.contains(&network_id) {
             return;

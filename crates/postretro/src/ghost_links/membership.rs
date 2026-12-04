@@ -112,17 +112,22 @@ impl MembershipTable {
     /// never sees its own pawn's or projectiles' ghosts. `projectile_owner`
     /// names a projectile's owning pawn; it is asked only on a frame whose
     /// viewer differs from the last frame's, since candidates never offer the
-    /// viewer's projectiles while the viewer holds.
+    /// viewer's projectiles while the viewer holds. Ghosts of an entity
+    /// `hidden` names (live but undrawn) drop at once too: a fade would redraw
+    /// its last pose while its body is not drawn.
     pub(crate) fn begin_frame(
         &mut self,
         viewer: Option<EntityId>,
         projectile_owner: impl Fn(EntityId) -> Option<EntityId>,
+        hidden: impl Fn(EntityId) -> bool,
     ) {
         let switched = viewer.is_some() && viewer != self.viewer;
         self.viewer = viewer;
         self.entries.retain(|key, entry| {
             entry.target = false;
-            Some(key.entity) != viewer && !(switched && projectile_owner(key.entity) == viewer)
+            Some(key.entity) != viewer
+                && !(switched && projectile_owner(key.entity) == viewer)
+                && !hidden(key.entity)
         });
     }
 

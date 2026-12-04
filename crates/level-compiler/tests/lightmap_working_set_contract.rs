@@ -449,7 +449,9 @@ fn animated_only_map_compiles_at_sh_budget_with_empty_static_lightmap() {
     std::fs::write(&input, map).unwrap();
     let (seed, _) = build(&input, scratch.path(), "animated-seed", None, None);
     let log = assert_success(&seed);
-    let sh = admitted_bytes(&log, SH_ADMITTED);
+    // The budget both SH gates admit at: the dearer one's prediction.
+    let (_, dearer_sh) = sh_gates_cheaper_first(&log);
+    let sh = dearer_sh.bytes;
     assert_eq!(admitted_bytes(&log, LIGHTMAP_ADMITTED), 0);
     let (limited, path) = build(&input, scratch.path(), "animated-limited", None, Some(sh));
     let log = assert_success(&limited);

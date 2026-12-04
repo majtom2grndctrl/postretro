@@ -1,6 +1,6 @@
 # Building a shareable distribution
 
-`postretro-tool dist` makes a self-contained Postretro folder: the release
+`postretro dist` makes a self-contained Postretro folder: the release
 engine, a launcher, your game's content, baked levels, and baked material
 sidecars. You can hand that folder to someone who has no repository, no Rust
 toolchain, and no build tools at all.
@@ -12,7 +12,7 @@ project by looking for a `postretro.toml` marker file, the way `cargo` finds
 
 ## Where the tool is
 
-In an SDK bundle, the tool is `bin/postretro-tool` (`bin\postretro-tool.exe` on
+In an SDK bundle, the tool is `bin/postretro` (`bin\postretro.exe` on
 Windows). Every command below is written from a bundle root, so the paths match
 what you actually have.
 
@@ -22,8 +22,8 @@ separately, and it is worth knowing which is which:
 - **Which project am I building?** Answered by walking up from the directory you
   ran the command in, looking for `postretro.toml`.
 - **Where are the engine and the compilers?** Answered by looking beside the
-  tool's own executable — so a bundle's `bin/postretro-tool` always finds the
-  bundle's own `bin/prl-build` and `bin/postretro-release`, whatever directory
+  tool's own executable — so a bundle's `bin/postretro` always finds the
+  bundle's own `bin/prl-build` and `bin/postretro-engine-release`, whatever directory
   you ran it from.
 
 That split is what lets one installed bundle build a game whose sources live
@@ -32,19 +32,10 @@ somewhere else entirely. See [docs/external-projects.md](external-projects.md).
 ## Player payload vs. SDK bundle
 
 `dist` (this doc) produces a lean **player payload**: a release engine plus
-baked content, meant to be run, not edited. If you instead want to hand someone
-the ability to keep editing a mod — TrenchBroom files, script sources, the
-level and script compilers, and a debug engine that hot-reloads — use
-`sdk-dist`, the **content-complete SDK bundle**. It bakes the same content (so
-it is still playable out of the box) and additionally ships the sources and
-tools:
-
-```bash
-bin/postretro-tool sdk-dist
-```
-
-See [docs/modding.md](modding.md) for the SDK bundle's contents and authoring
-workflow.
+your game's baked content, meant to be run, not edited. The **SDK bundle** you
+are holding is the other kind of distribution — the engine and its tools, with
+no game content of its own. You build payloads with it; you do not build SDK
+bundles. See [docs/modding.md](modding.md).
 
 ## Build on the operating system you will ship for
 
@@ -82,17 +73,16 @@ name, not a path — no slashes, no `..` — because every mod lives directly un
 material sidecars by walking up two levels from the mod it mounted, which lands
 at the project root only for `content/<mod>`.
 
-An SDK bundle ships its own `postretro.toml` at the bundle root, already
-correct, so the bundle is a project you can build from immediately. Its `name`
-is the bundle's folder name, `<name>-sdk`, so the bundle keeps its own player
-data apart from the installed game's (see [docs/modding.md](modding.md)).
+An SDK bundle ships a `postretro.toml` at its root for its empty starter mod
+(`name = "postretro-sdk"`, `mod = "base"`). Change `name` before you release a
+game built from it.
 
 ## Make a payload
 
 From the project root — in a bundle, the bundle root:
 
 ```bash
-bin/postretro-tool dist
+bin/postretro dist
 ```
 
 The payload lands at `dist/<name>/`. With the manifest above, that is
@@ -101,10 +91,10 @@ The payload lands at `dist/<name>/`. With the manifest above, that is
 Four optional flags:
 
 ```bash
-bin/postretro-tool dist --project path/to/game
-bin/postretro-tool dist --manifest path/to/postretro.toml
-bin/postretro-tool dist --out dist/nightly
-bin/postretro-tool dist --install-root path/to/engine-install
+bin/postretro dist --project path/to/game
+bin/postretro dist --manifest path/to/postretro.toml
+bin/postretro dist --out dist/nightly
+bin/postretro dist --install-root path/to/engine-install
 ```
 
 `--project` names the project directory instead of searching for one, and
@@ -126,8 +116,8 @@ and any absolute path outside the project's `dist/` are refused. A payload run
 deletes and rewrites that folder, so the rule keeps the blast radius inside one
 directory the project owns. On top of containment, the tool refuses to delete a
 non-empty folder that holds neither the `.dist-incomplete` marker nor an engine
-binary at its top level — so a mistyped path under `dist/` cannot destroy a
-directory no distribution run produced.
+binary at its top level or in its `bin/` — so a mistyped path under `dist/`
+cannot destroy a directory no distribution run produced.
 
 The run release-bakes every shipped level. A release bake preserves the exact
 lighting the shipped game uses and is substantially slower than a development
@@ -138,7 +128,7 @@ set.
 
 ```
 dist/<name>/
-  postretro[.exe]          the release engine
+  postretro-engine[.exe]   the release engine
   <name>.{bat,sh}          launcher: pins the working directory, mounts the game,
                            names its player-data directory
   core/                    engine-owned assets: UI descriptors, splash, licences
@@ -167,7 +157,8 @@ a double-click. Do not flatten the folder, and do not move `core/`.
 The shipped level set is the `maps/<name>.prl` paths written **literally** in
 your mod's emitted entry-script catalog. To add or drop a shipped level, add or
 remove that catalog entry, then make sure its source map exists at
-`content/<mod>/maps/<name>.map`.
+`content/<mod>/maps/<name>.map`. A run needs at least one: a mod whose entry
+script names no level, like the bundle's empty starter, is refused.
 
 A path the script assembles at runtime rather than writing as a literal ships
 nothing and reports nothing — no stage ever saw the level, so the recipient gets
@@ -212,10 +203,16 @@ is a level still outstanding, written as a mod-root-relative `maps/<name>.prl`
 path with `/` separators. A marker holding only its status line means every level
 baked and the run stopped in the named later work.
 
-A failed replacement may also leave a sibling directory named like
-`.my-game.deleting-<number>`. That is the previous payload, renamed aside before
-deletion. Do not send it. Fix the reported problem and run `dist` again; the next
-run collects it before assembling the replacement.
+You may also find a directory beside the payload named like
+`.my-game.deleting-<number>`. That is a previous payload: each run renames the
+old payload aside before deleting it. It stays behind in two cases:
+
+- The tool could not finish deleting it. The run prints a warning that names the
+  directory, and carries on; the payload it builds is not affected.
+- The run was stopped while it was deleting. Nothing is printed.
+
+Either way it is not a payload, so do not send it. It is safe to delete. The next
+`dist` run for the same package into the same output folder also removes it.
 
 ## Zip and send it
 
@@ -238,6 +235,13 @@ your PC"** on first launch. To proceed, choose **More info**, then **Run
 anyway**. This is expected for this build; only run a payload from a source you
 trust.
 
+The macOS engine binary is unsigned too. A recipient who downloaded the payload
+clears Gatekeeper's quarantine flag once, from the folder they extracted into:
+
+```bash
+xattr -dr com.apple.quarantine my-game
+```
+
 The game requires a graphics adapter that supports DirectX 12 or Vulkan. On its
 first run it writes editable player settings under
 `%APPDATA%\<name>\config\settings.toml` — `<name>` being the manifest's
@@ -253,7 +257,7 @@ Windows delivering the redraw that starts boot.
 Each game keeps its players' settings (`settings.toml`, which also holds the
 player's `player_id`) and saved games (one folder per mod) in its own per-user
 directory, named by the manifest's `name`. The launcher passes that name
-to the engine; `bin/postretro-tool run` passes it too, so an authoring run reads
+to the engine; `bin/postretro run` passes it too, so an authoring run reads
 and writes exactly what your players' first launch will. Each platform spells
 the directory its own way:
 

@@ -165,6 +165,8 @@ Resource proof covers the full lifetime in [Development Guide](./development_gui
 
 Zero-allocation assertions use `postretro_sim::alloc_probe` (`AllocSnapshot::arm` / `allocs_since`). The probe counts only when `alloc_probe::CountingAllocator` is the test binary's `#[global_allocator]`, and that attribute must sit on a crate-root static. Every crate whose tests arm the probe installs it under `#[cfg(test)]` at its own root. `arm` panics when the allocator is missing; each such crate also carries a positive-control test asserting a real heap allocation is counted.
 
+Peak-byte assertions (decided, not yet built) use the same allocator, extended with process-wide counters of live bytes, peak and largest allocation. The counters are atomics beside the existing calls to the system allocator, so the extension adds no unsafe operation. A process-wide counter sees every test thread, so each peak test runs alone in its process and measures above the live bytes when its window opens.
+
 Manual stress and performance runs pin the fixture, inputs, machine class, worker count, cache mode, metric, baseline, and cleanup. Name upstream limits that could stop the run before the target stage. Any measurement override must preserve the target workload. A performance ceiling is the chosen design's measured cost plus a stated margin (default 25%), citing the run that measured it. A build over its ceiling stops for the owner; it never starts a tuning loop.
 
 ### GPU tests
@@ -208,13 +210,13 @@ Dev-map frame proofs in the capture tests read a compiled map named by an
 environment variable, and fail rather than skip without it; they need a GPU
 adapter. The specular frame tests (`capture/specular_frame_tests.rs`) take the
 `specular-texel-sharpness` dev map, compiled per its README beside its source:
-`SPECULAR_TEXEL_PRL=<absolute .prl path> POSTRETRO_SH_STREAMING=sync-proof cargo test -p postretro --bins --features capture -- --ignored specular_frame_tests --test-threads=1`.
+`SPECULAR_TEXEL_PRL=<absolute .prl path> POSTRETRO_SH_STREAMING=sync-proof cargo test -p postretro-engine --bins --features capture -- --ignored specular_frame_tests --test-threads=1`.
 
 **Keep `GATE_FIXTURES` cheap, and profile before adding to it.** Bake cost tracks probe and texel counts, not `.map` file size. One large fixture can dwarf the rest of the list combined — dropping `occlusion-test` cut the gates 7× (1812s → 260s) while the animated-weight-map fixtures are sub-second each. A full-compile timing is a poor proxy for a gate's share, because the gates bake every fixture twice and weight large texel counts far more heavily.
 
 **Default verification while iterating.** Run `cargo check` plus targeted tests for the touched crate or module: `cargo test -p <crate> <name_filter>`. Narrow to one target to skip the `tests/` suite: `--lib` for a library crate, `--bin <name>` for a binary. Run full `cargo test` once, as the final coordinator gate after integration, review, and fixes.
 
-**Feature-gated code needs its feature in the gate.** Plain `cargo test` and `cargo clippy` never compile code behind a cargo feature — `dev-tools` tests and the `capture` test targets included. When a change touches feature-gated code, or a dependency that code uses, the final gate also runs tests and `clippy --all-targets -- -D warnings` with that feature (e.g. `--workspace --features postretro/dev-tools`). A dependency upgrade reaches every feature set; gate them all.
+**Feature-gated code needs its feature in the gate.** Plain `cargo test` and `cargo clippy` never compile code behind a cargo feature — `dev-tools` tests and the `capture` test targets included. When a change touches feature-gated code, or a dependency that code uses, the final gate also runs tests and `clippy --all-targets -- -D warnings` with that feature (e.g. `--workspace --features postretro-engine/dev-tools`). A dependency upgrade reaches every feature set; gate them all.
 
 **Read the test count, not the exit status.** A target-and-filter pair matching nothing prints `0 passed` and exits `ok` — a pass and a no-op look identical at a glance. `--lib` on a binary crate is the standing trap: `postretro-level-compiler` exposes only texture helpers from its lib, so the compiler internals (map parsing, entity dispatch) live in the `prl-build` bin target and `--lib` reaches none of them. Use `--bin prl-build` there. Whatever the target, confirm the count matches the tests you meant to run.
 

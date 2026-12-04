@@ -39,6 +39,7 @@ export type LightEntityHandle = {
   fade: (self: LightEntityHandle, opts: { from: number, to: number, periodMs: number }) -> {SetLightAnimationStep},
   flicker: (self: LightEntityHandle, opts: { min: number, max: number, rate: number }) -> {SetLightAnimationStep},
   colorShift: (self: LightEntityHandle, opts: { values: {Vec3}, periodMs: number }) -> {SetLightAnimationStep},
+  --- Sweep the `direction` channel through unit vectors over `periodMs`. Refused with InvalidArgument on an area light (`lightType` `"Area"`), which has no direction.
   sweep: (self: LightEntityHandle, opts: { values: {Vec3}, periodMs: number }) -> {SetLightAnimationStep},
 }
 
@@ -1249,10 +1250,11 @@ declare function fire(reaction: Reaction<any> | string): {SequenceStep}
 --- matched against `ModMapEntry.tags`; omit scoping for every level.
 declare function scopeReactions<S>(tags: {string}, list: {Reaction<S>}): {Reaction<S>}
 
---- An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout.
+--- An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout or from `mesh.mounts[].item`.
 export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } }
---- Lowers `components.inventory.loadout` weapon descriptor references to their
---- canonical names after validating each reference by value.
+--- Lowers `components.inventory.loadout` and
+--- `components.mesh.mounts[].item` weapon descriptor references to
+--- their canonical names after validating each reference by value.
 declare function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
 --- Pure identity builder for the mod manifest consumed from the chunk return.
 --- `config.name`, `config.id`, and `config.version` are required. Peers must
@@ -1502,17 +1504,6 @@ declare function setSentiment(from: string, to: string, value: number): SystemRe
 --- deltas bond it. Unknown faction names warn and no-op.
 declare function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep
 
---- System reaction (M13 Goal F): write a literal, fluent or runtime value
---- at the game-logic stage. Literals use the normal readonly-gated coercion and
---- range path. A fluent value (`read(...)` and its operators,
---- `byPlayer(on.player)` reads in a player-event reaction included) or a raw
---- runtime value binds once at level install. Known Number and Boolean
---- slots, including readonly slots, project as inputs. The output target must
---- be writable; unknown or nonprojectable inputs and readonly targets reject
---- the IR before the reaction can fire. Pure:
---- returns a `SystemReactionStep`, no FFI.
-declare function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep
-
 --- System reaction (M13 Text Entry): append `text` to the current string
 --- value of the writable String slot `slot` at the game-logic stage. Readonly-
 --- gated through the same writable-slot gate as `setState` -- a readonly slot
@@ -1579,7 +1570,7 @@ type StoreRef<T> = Ref<T> & { byPlayer: (self: StoreRef<T>, owner: PlayerOwner) 
 --- `network = "ownerPrivate"`; `network = "shared"` is for global slots. A mod-owned
 --- persisted writable or replicated slot requires a minted
 --- `<mod-root>/identity.json` entry; run
---- `postretro-tool mint-identity <mod>` and keep its durable key
+--- `postretro mint-identity <mod>` and keep its durable key
 --- across renames.
 export type StoreSlotSchema = (
   { type: "number", readonly: boolean?, network: "shared"?, perOwner: false?, persist: (boolean | "run")?, accumulate: nil? }
@@ -1797,6 +1788,17 @@ declare function set(ref: Ref<number> | OwnerAddressedRef<number>, value: Number
 declare function update(ref: Ref<number> | OwnerAddressedRef<number>, build: (cur: NumberRef) -> NumberValue): Effect
 --- Build a deferred impact-effect group guarded by a Bool expression.
 declare function when(cond: BoolRef, effects: {Effect}): GatedEffect
+--- System reaction: write a literal, fluent or runtime value to a writable
+--- state ref at the game-logic stage. Literals use the normal readonly-gated
+--- coercion and range path. A fluent value (`read(...)` and its operators,
+--- `byPlayer(on.player)` reads in a player-event reaction included) or a raw
+--- runtime value binds once at level install. Known Number and Boolean
+--- slots, including readonly slots, project as inputs. The output target must
+--- be writable; unknown or nonprojectable inputs and readonly targets reject
+--- the IR before the reaction can fire. A `byPlayer` ref errors: write a
+--- per-owner slot with `on.player:addSlot`. Pure: returns a
+--- `SystemReactionStep`, no FFI.
+declare function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep
 --- One side of an assist pair expression, evaluated on the host for each
 --- helper and target.
 export type AssistSide = {
@@ -2302,7 +2304,7 @@ export type BrainInputs = {
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,
-  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the LOS verdict the engine fire gate also reads, before its range, cooldown, and facing requirements (boolean).
+  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean).
   targetVisible: RuntimeGuardNode,
   --- Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number).
   timeSinceDamageMs: RuntimeGuardNode,
@@ -2326,6 +2328,8 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
+  --- Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number).
+  attacksHeldInActivity: RuntimeGuardNode,
 }
 
 --- Pre-wrapped guard input leaves for the fixed `@brain.*` namespace.

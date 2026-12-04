@@ -4383,7 +4383,87 @@ dependencies = [
 ]
 
 [[package]]
-name = "postretro"
+name = "postretro-ai"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "log",
+ "mlua",
+ "postretro-collision",
+ "postretro-entities",
+ "postretro-foundation",
+ "postretro-level-format",
+ "postretro-model",
+ "postretro-net",
+ "postretro-physics",
+ "postretro-script-compiler",
+ "postretro-scripting-core",
+ "postretro-sim",
+ "postretro-stage-timing",
+ "postretro-test-log-capture",
+ "rquickjs",
+ "serde_json",
+]
+
+[[package]]
+name = "postretro-audio"
+version = "0.1.0"
+dependencies = [
+ "kira",
+ "log",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "postretro-camera-route"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "glam 0.33.12",
+ "postretro-level-format",
+ "postretro-level-loader",
+ "postretro-visibility",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "postretro-cli"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "glam 0.33.12",
+ "postretro-camera-route",
+ "postretro-level-compiler",
+ "postretro-level-format",
+ "postretro-level-loader",
+ "postretro-model",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "postretro-collision"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "proptest",
+]
+
+[[package]]
+name = "postretro-combat-model"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "postretro-entities",
+ "postretro-foundation",
+ "postretro-net",
+ "serde",
+]
+
+[[package]]
+name = "postretro-engine"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -4437,69 +4517,6 @@ dependencies = [
  "toml",
  "windows",
  "winit",
-]
-
-[[package]]
-name = "postretro-ai"
-version = "0.1.0"
-dependencies = [
- "glam 0.33.12",
- "log",
- "mlua",
- "postretro-collision",
- "postretro-entities",
- "postretro-foundation",
- "postretro-level-format",
- "postretro-model",
- "postretro-net",
- "postretro-physics",
- "postretro-script-compiler",
- "postretro-scripting-core",
- "postretro-sim",
- "postretro-stage-timing",
- "postretro-test-log-capture",
- "rquickjs",
- "serde_json",
-]
-
-[[package]]
-name = "postretro-audio"
-version = "0.1.0"
-dependencies = [
- "kira",
- "log",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "postretro-camera-route"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "glam 0.33.12",
- "postretro-level-format",
- "postretro-level-loader",
- "postretro-visibility",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "postretro-collision"
-version = "0.1.0"
-dependencies = [
- "glam 0.33.12",
- "proptest",
-]
-
-[[package]]
-name = "postretro-combat-model"
-version = "0.1.0"
-dependencies = [
- "glam 0.33.12",
- "postretro-entities",
- "postretro-foundation",
- "postretro-net",
- "serde",
 ]
 
 [[package]]
@@ -4567,6 +4584,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml",
+ "zstd",
 ]
 
 [[package]]
@@ -4864,22 +4882,6 @@ dependencies = [
  "log",
  "tracing",
  "tracing-core",
-]
-
-[[package]]
-name = "postretro-tool"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "glam 0.33.12",
- "postretro-camera-route",
- "postretro-level-compiler",
- "postretro-level-format",
- "postretro-level-loader",
- "postretro-model",
- "serde",
- "tempfile",
- "toml",
 ]
 
 [[package]]
@@ -7990,7 +7992,9 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "proc-macro2",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

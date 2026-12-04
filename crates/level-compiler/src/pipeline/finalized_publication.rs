@@ -161,6 +161,8 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     pub(super) fog_cell_masks: Option<&'a FogCellMasksSection>,
     /// Emissive (id 60): written for every map.
     pub(super) emissive: &'a EmissiveSection,
+    /// AreaGlow (id 62): written only when the map has an area light.
+    pub(super) area_glow: Option<&'a postretro_level_format::area_glow::AreaGlowSection>,
     pub(super) sdf_atlas: Option<&'a SdfAtlasSection>,
     pub(super) navmesh: Option<&'a NavMeshSection>,
     pub(super) kinematic_geometry: Option<&'a KinematicGeometrySection>,
@@ -189,6 +191,9 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     /// `--whole-load-sh`: also write the bodies of ids 27/34/35/41/45.
     pub(super) whole_load_sh: bool,
     pub(super) metadata: FinalizedClusterMetadata<'a>,
+    /// The id-50 chunk memo's cache and the governor pack's parallel parts
+    /// run on.
+    pub(super) work: pack::PackWork<'a>,
 }
 
 /// Publish a final PRL using the previously baked metadata and exact SH view;
@@ -224,6 +229,7 @@ pub(super) fn write_finalized_prl(
         fog_volumes,
         fog_cell_masks,
         emissive,
+        area_glow,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -243,6 +249,7 @@ pub(super) fn write_finalized_prl(
         billboard_direct_scatter_volume,
         animated_billboard_direct_scatter_delta_volumes,
         whole_load_sh,
+        work,
         metadata:
             FinalizedClusterMetadata {
                 portals,
@@ -280,6 +287,7 @@ pub(super) fn write_finalized_prl(
         fog_volumes,
         fog_cell_masks,
         emissive,
+        area_glow,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -300,5 +308,6 @@ pub(super) fn write_finalized_prl(
         Some((sh_pack, &cluster_directory)),
         section_codec,
         whole_load_sh,
+        &work,
     )
 }

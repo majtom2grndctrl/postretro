@@ -101,8 +101,8 @@ allocation on this host.
 | No-hint id-50/membership golden | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-level-compiler --bin prl-build no_hint_two_cell_fixture_preserves_id50_hash_and_cell_membership -- --nocapture` | pass: 1 |
 | Shared v2 directory validation | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-level-format cluster_directory -- --nocapture` | pass: 18; one unrelated ignored manual helper |
 | Validated id-50 loader path | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-level-loader sh_stream -- --nocapture` | pass: 13 |
-| No-hint runtime trace | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro no_hint_controller_trace_preserves_target_request_suppression_and_eviction_order -- --nocapture` | pass: 1 |
-| Closed-door real visibility | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro compiled_hinted_doorway_keeps_closed_visibility_and_warms_far_seam_endpoint -- --nocapture` | pass: 1 |
+| No-hint runtime trace | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-engine no_hint_controller_trace_preserves_target_request_suppression_and_eviction_order -- --nocapture` | pass: 1 |
+| Closed-door real visibility | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-engine compiled_hinted_doorway_keeps_closed_visibility_and_warms_far_seam_endpoint -- --nocapture` | pass: 1 |
 | Impossible pool growth | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-renderer impossible_streamed_pool_growth_is_a_named_gpu_capacity_error -- --nocapture` | pass: 1 |
 | Renderer binding contract | `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test -p postretro-renderer forward_pipeline_sampled_texture_request_matches_bgl_definitions -- --nocapture` | pass: 1 |
 | Formatting | `cargo fmt --all --check` | pass |
@@ -127,8 +127,8 @@ authored-hint path.
 
 ## Bounded manual smoke
 
-`cargo build -p postretro` completed before the check and produced
-`target/debug/postretro`. At engine launch, a separate watchdog was armed to
+`cargo build -p postretro-engine` completed before the check and produced
+`target/debug/postretro-engine`. At engine launch, a separate watchdog was armed to
 send `TERM` at 55 seconds. The engine was launched against the committed hinted
 PRL with stdout/stderr redirected to the owned temporary directory. After the
 check, `lsof` found no process holding the smoke log and `lsof -c postretro`

@@ -14,10 +14,11 @@ use postretro_render_cpu::sh_volume::{
 use postretro_render_data::influence::LightInfluence;
 use postretro_renderer::{PROMOTE_SECONDS, RUNTIME_DYNAMIC_LIGHT_RESERVE};
 
-use postretro_entities::Transform;
 use postretro_entities::components::light::LightAnimation;
 use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
-use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry};
+use postretro_entities::components::mesh::MeshComponent;
+use postretro_entities::components::sprite_visual::SpriteVisual;
+use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, PresentationSurface};
 
 /// Snapshot of a map light's component state as last observed by the bridge.
 /// Dirty detection compares the live registry component against this value.
@@ -27,7 +28,8 @@ use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry};
 /// `animation_cycle_index` identifies the finite period currently packed for
 /// endpoint-clamped GPU sampling.
 /// When `current_time − t` reaches `play_count × period_ms / 1000.0`, the bridge
-/// samples the final keyframe, writes a static `LightComponent` back to the registry,
+/// samples the final keyframe, writes a static `LightComponent` back to the registry
+/// (a `light 0` area light keeps a one-key hold: `check_play_count_completion`),
 /// and clears the timing state. A component change observed between frames resets
 /// `animation_start_time` to the current sample time. Identical rewrites and
 /// same-frame restoration keep the running clock.
@@ -161,6 +163,10 @@ pub(crate) struct LightBridge {
     /// mutations do not change it, so render frames with no spawn
     /// or removal skip the registry-wide discovery scan.
     observed_light_membership_generation: u64,
+    /// Last registry drawn generation the packed buffers reflect. A light on
+    /// an undrawn entity packs as a zeroed record while it keeps its slot, so
+    /// any flip forces one repack (`entity_model.md` §5).
+    observed_drawn_generation: u64,
     #[cfg(test)]
     enrollment_scan_count: usize,
 }
@@ -183,6 +189,13 @@ struct MapLightShape {
     /// Raw section-45 rows joined to this authored map light. Built once when
     /// the promotion roster is installed so per-frame packing never scans it.
     animated_baked_raw_indices: Vec<usize>,
+    /// An area light authored at `light 0` with a compose slot. Its faces'
+    /// glow entries take the `light 0` form, which reads brightness and colour
+    /// from the compose descriptor's curves alone, so a settle must keep them
+    /// there (`check_play_count_completion`). Keyed on the authored
+    /// intensity, the one the glow entry was compiled from, so a lit light a
+    /// fade settled at 0 keeps folding.
+    light_zero_area: bool,
     /// Runtime tombstones are reclaimed exactly once after their entity
     /// disappears. Reuse resets this marker for the new entity.
     reclaimed: bool,
@@ -216,6 +229,7 @@ impl LightBridge {
             staged_compose_descriptor_writes: Vec::new(),
             runtime_capacity_warned: false,
             observed_light_membership_generation: u64::MAX,
+            observed_drawn_generation: u64::MAX,
             #[cfg(test)]
             enrollment_scan_count: 0,
         }
@@ -247,6 +261,7 @@ impl LightBridge {
         self.staged_compose_descriptor_writes.clear();
         self.runtime_capacity_warned = false;
         self.observed_light_membership_generation = u64::MAX;
+        self.observed_drawn_generation = u64::MAX;
         #[cfg(test)]
         {
             self.enrollment_scan_count = 0;
@@ -384,17 +399,21 @@ impl LightBridge {
     ///
     /// `current_time` matches `LightBridge::update`'s clock — seconds since
     /// level load — so animated brightness is sampled the same way the GPU
-    /// path samples it.
+    /// path samples it. Lights on undrawn entities are omitted, as the GPU
+    /// path packs them zeroed.
     pub(crate) fn collect_all_as_map_lights(
         &self,
         registry: &EntityRegistry,
         current_time: f32,
     ) -> Vec<(MapLight, f32)> {
+        // An undrawn entity's light is not presented, so it is skipped here as
+        // its zeroed GPU record is.
+        let surface = registry.presentation();
         self.entity_ids
             .iter()
             .enumerate()
             .filter_map(|(map_idx, &id)| {
-                let component = registry
+                let component = surface
                     .get_component::<postretro_entities::components::light::LightComponent>(id)
                     .ok()?;
                 let brightness =
@@ -492,6 +511,9 @@ impl LightBridge {
                 animated_slot: light.animated_slot,
                 authored_rest_direction: light.cone_direction,
                 animated_baked_raw_indices: Vec::new(),
+                light_zero_area: matches!(light.light_type, LightType::Area)
+                    && light.intensity == 0.0
+                    && light.animated_slot.is_some(),
                 reclaimed: false,
             });
             self.cached_origins_f64.push(light.origin);
@@ -620,6 +642,7 @@ impl LightBridge {
                 animated_slot: None,
                 authored_rest_direction: [0.0, 0.0, 0.0],
                 animated_baked_raw_indices: Vec::new(),
+                light_zero_area: false,
                 reclaimed: false,
             };
             if let Some(slot) = self.free_slots.pop() {
@@ -684,6 +707,12 @@ impl LightBridge {
         if self.entity_ids.is_empty() {
             return None;
         }
+        // Lights on undrawn entities pack zeroed; a flip anywhere repacks once.
+        let drawn_generation = registry.presentation().drawn_generation();
+        if drawn_generation != self.observed_drawn_generation {
+            self.observed_drawn_generation = drawn_generation;
+            self.dirty = true;
+        }
 
         // Walk stable tracked slots rather than the registry's full iterator.
         // The authored prefix never moves; runtime lights may reuse tombstones
@@ -706,7 +735,15 @@ impl LightBridge {
                 continue;
             };
 
-            let followed_position = follow_transform_position(registry, id, current, alpha);
+            // A hidden light's follow pose is not presented: it neither moves
+            // the cache nor dirties the buffers, so a hidden body in flight
+            // costs no repack. Its animation clock below keeps running.
+            let surface = registry.presentation();
+            let followed_position = if surface.draws(id) {
+                follow_transform_position(surface, id, current, alpha)
+            } else {
+                self.cached_follow_positions[map_idx]
+            };
             if self.cached_follow_positions[map_idx] != followed_position {
                 self.cached_follow_positions[map_idx] = followed_position;
                 self.dirty = true;
@@ -736,8 +773,12 @@ impl LightBridge {
                     current,
                     snapshot,
                     current_time,
-                    (!shape.animated_baked_raw_indices.is_empty())
-                        .then_some(shape.authored_rest_direction),
+                    // An area light has no cone; its loader-zeroed rest
+                    // direction must not become a settled cone.
+                    (!shape.animated_baked_raw_indices.is_empty()
+                        && !matches!(current.light_type, LightKind::Area))
+                    .then_some(shape.authored_rest_direction),
+                    shape.light_zero_area,
                 )
             {
                 let had_radius_animation = current
@@ -807,7 +848,8 @@ impl LightBridge {
         }
 
         // Commit settled components so a subsequent `getMapEntities` observes
-        // post-animation static state.
+        // post-animation state: static, or a `light 0` area light's one-key
+        // hold (`check_play_count_completion`).
         for (map_idx, id, settled_component, had_radius_animation) in settled {
             // Stale-id error means the entity was despawned between read and write; ignore.
             let _ = registry.set_component(id, settled_component.clone());
@@ -836,12 +878,15 @@ impl LightBridge {
         // check must track the same curve every frame so shadow slots are gained
         // and lost promptly. Previously frozen at the dirty frame, which locked
         // shadow slot assignment to the state at levelLoad animation time.
+        // Read through the presentation surface: a hidden light reports 0 so
+        // it wins no shadow slot.
+        let surface = registry.presentation();
         self.staged_effective_brightness.clear();
         for (&id, shape) in self.entity_ids.iter().zip(&self.shape) {
             if !shape.is_dynamic {
                 continue;
             }
-            let brightness = registry
+            let brightness = surface
                 .get_component::<LightComponent>(id)
                 .map(|component| {
                     eval_shadow_eligibility_brightness(
@@ -864,7 +909,7 @@ impl LightBridge {
             let brightness = map_index
                 .and_then(|map_index| self.entity_ids.get(map_index))
                 .and_then(|id| {
-                    registry
+                    surface
                         .get_component::<LightComponent>(*id)
                         .ok()
                         .map(|component| {
@@ -918,7 +963,9 @@ impl LightBridge {
         self.scripted_sample_buf.fill(0.0);
 
         for (map_idx, &id) in self.entity_ids.iter().enumerate() {
-            let Ok(component) = registry.get_component::<LightComponent>(id) else {
+            // A light on an undrawn entity packs as a missing one does, but
+            // keeps its slot: it packs normally again once shown.
+            let Ok(component) = surface.get_component::<LightComponent>(id) else {
                 // A missing dynamic entity still occupies its compact forward
                 // slot. A missing slot-bearing static entity similarly needs
                 // an explicit compose tombstone or its last baked delta stays
@@ -1120,6 +1167,7 @@ fn map_light_to_component(
         LightType::Point => LightKind::Point,
         LightType::Spot => LightKind::Spot,
         LightType::Directional => LightKind::Directional,
+        LightType::Area => LightKind::Area,
     };
     let falloff_model = match light.falloff_model {
         FalloffModel::Linear => FalloffKind::Linear,
@@ -1183,6 +1231,9 @@ fn component_to_map_light(
         LightKind::Point => LightType::Point,
         LightKind::Spot => LightType::Spot,
         LightKind::Directional => LightType::Directional,
+        // An area light's light is baked and it is never dynamic or promoted;
+        // the record packed from it carries zero colour (`pack_light_with_slot`).
+        LightKind::Area => LightType::Area,
     };
     let falloff_model = match component.falloff_model {
         FalloffKind::Linear => FalloffModel::Linear,
@@ -1224,13 +1275,13 @@ fn component_to_map_light(
 /// unrepresentable carrier composition returns `None`, retaining the authored
 /// finite position instead of packing a non-finite GPU position.
 fn follow_transform_position(
-    registry: &EntityRegistry,
+    surface: PresentationSurface<'_>,
     id: EntityId,
     component: &LightComponent,
     alpha: f32,
 ) -> Option<glam::Vec3> {
     if let Some(carrier) = component.carrier.as_ref() {
-        return registry
+        return surface
             .interpolated_transform(carrier.mover_entity, alpha)
             .ok()
             .and_then(|transform| {
@@ -1258,18 +1309,14 @@ fn follow_transform_position(
     if !component.follow_transform {
         return None;
     }
-    if registry
-        .has_component_kind(id, ComponentKind::SpriteVisual)
-        .ok()
-        == Some(true)
-    {
-        return registry
-            .get_component::<Transform>(id)
+    if surface.get_component::<SpriteVisual>(id).is_ok() {
+        return surface
+            .transform(id)
             .ok()
             .map(|transform| transform.position);
     }
-    if registry.has_component_kind(id, ComponentKind::Mesh).ok() == Some(true) {
-        return registry
+    if surface.get_component::<MeshComponent>(id).is_ok() {
+        return surface
             .interpolated_transform(id, alpha)
             .ok()
             .map(|transform| transform.position);
@@ -1277,8 +1324,8 @@ fn follow_transform_position(
     // A follow light is expected to accompany one of the two projectile body
     // components above. If presentation is mid-transition, still use the
     // entity's current live pose rather than the spawn-origin cache.
-    registry
-        .get_component::<Transform>(id)
+    surface
+        .transform(id)
         .ok()
         .map(|transform| transform.position)
 }
@@ -1664,8 +1711,10 @@ fn sample_light_animation_curve(
 /// **`play_count` is stripped:** the GPU never sees completion bounds. The
 /// CPU-side bridge resets finite descriptors once per period and handles
 /// completion by writing final radiance back as static `intensity`/`color`
-/// before clearing `animation`. A negative packed period selects the shared
-/// endpoint-clamped curve mode; positive periods remain closed loops.
+/// before clearing `animation` (a `light 0` area light instead holds it in a
+/// one-key loop: `check_play_count_completion`). A negative packed period
+/// selects the shared endpoint-clamped curve mode; positive periods remain
+/// closed loops.
 ///
 /// Sample payloads live in a separate `anim_samples` storage buffer addressed
 /// by per-descriptor offsets.
@@ -1797,11 +1846,30 @@ pub(crate) fn pack_animation_descriptor(
 /// If `current` carries a `play_count`-bounded animation that has elapsed,
 /// sample the final keyframe and return the settled static `LightComponent`.
 /// Decoupled from mutation so `update`'s diff pass can hold a shared borrow.
+///
+/// `light_zero_area` (an area light authored at `light 0`, with a compose
+/// slot) settles to a looping one-key hold of the final brightness and colour
+/// instead of folding them into `intensity` and `color`.
+///
+/// Why: the fold multiplies the final brightness into an intensity of 0,
+/// which loses it, and its glow entry's `light 0` form reads brightness and
+/// colour from the compose curves alone, never `intensity` or the component
+/// colour (`forward.wgsl` `area_glow_factor`). Folded, a fade or colour shot
+/// would snap the faces back to `_glow × _color` on the settle frame. The hold
+/// lives in the registry component, as a lit light's folded intensity does, so
+/// every peer reaches it the same way: a replicated one-shot settles to the
+/// same hold on host, client and late joiner, and a later captured write
+/// replaces it as it replaces any animation. Scripts see it as the light's
+/// `animation`: `playCount` null, one key per channel the shot carried.
+/// Clearing it returns the faces to `_glow × _color`, the light's rest state,
+/// where clearing a lit light's settled fold keeps the folded brightness.
+/// Lit lights fold as before, byte for byte.
 fn check_play_count_completion(
     current: &LightComponent,
     snapshot: Option<&LightSnapshot>,
     current_time: f32,
     baked_rest_direction: Option<[f32; 3]>,
+    light_zero_area: bool,
 ) -> Option<LightComponent> {
     let anim = current.animation.as_ref()?;
     if !anim.start_active.unwrap_or(true) {
@@ -1819,16 +1887,31 @@ fn check_play_count_completion(
     }
 
     let mut settled = current.clone();
-    if let Some(brightness) = &anim.brightness
-        && let Some(&final_brightness) = brightness.last()
-    {
-        settled.intensity *= final_brightness;
-    }
-    if let Some(color) = &anim.color
-        && let Some(final_color) = color.last()
-    {
-        settled.color = final_color.as_f32_3();
-    }
+    let final_brightness = anim
+        .brightness
+        .as_ref()
+        .and_then(|brightness| brightness.last().copied());
+    let final_color = anim.color.as_ref().and_then(|color| color.last().copied());
+    let hold = if light_zero_area {
+        (final_brightness.is_some() || final_color.is_some()).then(|| LightAnimation {
+            period_ms: anim.period_ms,
+            phase: None,
+            play_count: None,
+            start_active: None,
+            brightness: final_brightness.map(|brightness| vec![brightness]),
+            color: final_color.map(|color| vec![color]),
+            direction: None,
+            radius: None,
+        })
+    } else {
+        if let Some(final_brightness) = final_brightness {
+            settled.intensity *= final_brightness;
+        }
+        if let Some(final_color) = final_color {
+            settled.color = final_color.as_f32_3();
+        }
+        None
+    };
     if let Some(rest_direction) = baked_rest_direction {
         settled.cone_direction = Some(rest_direction);
     } else if let Some(direction) = &anim.direction
@@ -1841,7 +1924,7 @@ fn check_play_count_completion(
     {
         settled.falloff_range = final_radius;
     }
-    settled.animation = None;
+    settled.animation = hold;
     Some(settled)
 }
 
@@ -1856,6 +1939,7 @@ fn settled_radiance(component: &LightComponent) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use postretro_entities::Transform;
     use postretro_level_loader::{FalloffModel, LightType};
 
     fn sample_point_light() -> MapLight {
@@ -3278,6 +3362,356 @@ mod tests {
         assert_eq!(final_radiance, [0.0, 0.0, 0.5]);
     }
 
+    /// A settled compose descriptor as the forward pass's area glow and the
+    /// compose pass read it: curveless, so no sample buffer is needed.
+    fn settled_compose(
+        bytes: &[u8; ANIMATION_DESCRIPTOR_SIZE],
+    ) -> postretro_render_cpu::sh_compose::AnimatedLightScaleDescriptor<'static> {
+        let f = |at: usize| f32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap());
+        let u = |at: usize| u32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!(
+            (u(12), u(32)),
+            (0, 0),
+            "a settled descriptor carries no curve"
+        );
+        postretro_render_cpu::sh_compose::AnimatedLightScaleDescriptor {
+            period: f(0),
+            phase: f(4),
+            base_color: [f(16), f(20), f(24)],
+            brightness: &[],
+            color: &[],
+            is_active: u(36) != 0,
+        }
+    }
+
+    /// One area light at compose slot 0 with its glow entry: `_glow` 4.
+    fn area_light_with_glow(color: [f32; 3]) -> (MapLight, [f32; 4]) {
+        let mut light = sample_point_light();
+        light.light_type = LightType::Area;
+        light.intensity = 2.0;
+        light.color = color;
+        light.animated_slot = Some(0);
+        let entry = postretro_render_cpu::emissive_volume::area_glow_entry(
+            &postretro_level_format::area_glow::AreaGlowLight {
+                glow: 4.0,
+                color,
+                intensity: light.intensity,
+                compose_slot: Some(0),
+                faces: vec![0],
+            },
+        );
+        (light, entry)
+    }
+
+    /// Run a one-shot `animation` (1 s, one play) on map light 0 from time 1
+    /// and return the compose descriptor writes on the settle frame and on two
+    /// frames after it.
+    fn settle_one_shot(
+        light: MapLight,
+        animation: LightAnimation,
+    ) -> Vec<[u8; ANIMATION_DESCRIPTOR_SIZE]> {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[light], &mut registry, 0);
+        let _ = bridge.update(&mut registry, 0.0, 0.0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let mut component = registry
+            .get_component::<LightComponent>(id)
+            .unwrap()
+            .clone();
+        component.animation = Some(animation);
+        registry.set_component(id, component).unwrap();
+        let _ = bridge.update(&mut registry, 1.0, 0.0).unwrap();
+        let mut seen = Vec::new();
+        let mut last = None;
+        for time in [2.01, 2.5, 3.0] {
+            let update = bridge.update(&mut registry, time, 0.0).unwrap();
+            if let Some((slot, bytes)) = update.compose_descriptor_writes.first() {
+                assert_eq!(*slot, 0);
+                last = Some(*bytes);
+            }
+            seen.push(last.expect("the settle frame writes the compose descriptor"));
+        }
+        seen
+    }
+
+    // Acceptance row 53 (research.md O1): a script fade from 1 to 0.25 on an
+    // animated area light settles with its faces' emissive multiplier at
+    // 0.25, equal to the room's settled scale, on the settle frame and after.
+    #[test]
+    fn an_area_light_fade_settles_its_glow_with_the_room() {
+        let color = [1.0, 0.8, 0.6];
+        let (light, entry) = area_light_with_glow(color);
+        let intensity = light.intensity;
+        let frames = settle_one_shot(
+            light,
+            LightAnimation {
+                period_ms: 1000.0,
+                phase: None,
+                play_count: Some(1),
+                start_active: None,
+                brightness: Some(vec![1.0, 0.25]),
+                color: None,
+                direction: None,
+                radius: None,
+            },
+        );
+        for (frame, bytes) in frames.iter().enumerate() {
+            let descriptor = settled_compose(bytes);
+            let time = 2.01 + frame as f32;
+            let glow = postretro_render_cpu::emissive_volume::area_glow_factor(
+                entry,
+                Some(descriptor),
+                time,
+            );
+            let room =
+                postretro_render_cpu::sh_compose::animated_light_scale(Some(descriptor), time);
+            for channel in 0..3 {
+                let glow_multiplier = glow[channel] / (4.0 * color[channel]);
+                let room_scale = room[channel] / (intensity * color[channel]);
+                assert!(
+                    (glow_multiplier - 0.25).abs() < 1e-6,
+                    "frame {frame}: {glow:?}"
+                );
+                assert!((room_scale - 0.25).abs() < 1e-6, "frame {frame}: {room:?}");
+            }
+        }
+    }
+
+    // Acceptance row 54 (research.md O17): a one-shot colour animation from
+    // white to amber settles with the faces' glow colour amber, equal to the
+    // room's settled colour, on the settle frame and after; it never returns
+    // to `_color`.
+    #[test]
+    fn an_area_light_colour_shot_settles_its_glow_amber_with_the_room() {
+        let (light, entry) = area_light_with_glow([1.0; 3]);
+        let intensity = light.intensity;
+        let amber = [1.0, 0.6, 0.1];
+        let frames = settle_one_shot(
+            light,
+            LightAnimation {
+                period_ms: 1000.0,
+                phase: None,
+                play_count: Some(1),
+                start_active: None,
+                brightness: None,
+                color: Some(vec![Vec3Lit([1.0, 1.0, 1.0]), Vec3Lit(amber)]),
+                direction: None,
+                radius: None,
+            },
+        );
+        for (frame, bytes) in frames.iter().enumerate() {
+            let descriptor = settled_compose(bytes);
+            let time = 2.01 + frame as f32;
+            let glow = postretro_render_cpu::emissive_volume::area_glow_factor(
+                entry,
+                Some(descriptor),
+                time,
+            );
+            let room =
+                postretro_render_cpu::sh_compose::animated_light_scale(Some(descriptor), time);
+            for channel in 0..3 {
+                let glow_colour = glow[channel] / 4.0;
+                let room_colour = room[channel] / intensity;
+                assert!(
+                    (glow_colour - amber[channel]).abs() < 1e-6,
+                    "frame {frame}: {glow:?}"
+                );
+                assert!(
+                    (room_colour - amber[channel]).abs() < 1e-6,
+                    "frame {frame}: {room:?}"
+                );
+            }
+        }
+    }
+
+    /// One `light 0` area light at compose slot 0 with its glow entry:
+    /// `_glow` 4, `(glow, 0, packed _color, slot)`.
+    fn light_zero_area_light_with_glow(color: [f32; 3]) -> (MapLight, [f32; 4]) {
+        let (mut light, _) = area_light_with_glow(color);
+        light.intensity = 0.0;
+        let entry = postretro_render_cpu::emissive_volume::area_glow_entry(
+            &postretro_level_format::area_glow::AreaGlowLight {
+                glow: 4.0,
+                color,
+                intensity: 0.0,
+                compose_slot: Some(0),
+                faces: vec![0],
+            },
+        );
+        assert_eq!(entry[1], 0.0, "the `light 0` entry form");
+        (light, entry)
+    }
+
+    /// A compose descriptor write and the bridge's scripted sample region
+    /// that frame, which its curve offsets index (`fgd_sample_float_count` 0).
+    type ComposeFrame = ([u8; ANIMATION_DESCRIPTOR_SIZE], Vec<f32>);
+
+    /// [`settle_one_shot`] keeping the curve samples, for a settled descriptor
+    /// that still carries curves; also returns the settled component.
+    fn settle_one_shot_with_samples(
+        light: MapLight,
+        animation: LightAnimation,
+    ) -> (LightComponent, Vec<ComposeFrame>) {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[light], &mut registry, 0);
+        let _ = bridge.update(&mut registry, 0.0, 0.0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let mut component = registry
+            .get_component::<LightComponent>(id)
+            .unwrap()
+            .clone();
+        component.animation = Some(animation);
+        registry.set_component(id, component).unwrap();
+        let _ = bridge.update(&mut registry, 1.0, 0.0).unwrap();
+        let mut seen = Vec::new();
+        let mut last: Option<ComposeFrame> = None;
+        for time in [2.01, 2.5, 3.0] {
+            let update = bridge.update(&mut registry, time, 0.0).unwrap();
+            if let Some((slot, bytes)) = update.compose_descriptor_writes.first() {
+                assert_eq!(*slot, 0);
+                let samples = update
+                    .samples_bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|chunk| f32::from_ne_bytes(*chunk))
+                    .collect();
+                last = Some((*bytes, samples));
+            }
+            seen.push(
+                last.clone()
+                    .expect("the settle frame writes the compose descriptor"),
+            );
+        }
+        let settled = registry
+            .get_component::<LightComponent>(id)
+            .unwrap()
+            .clone();
+        (settled, seen)
+    }
+
+    /// The brightness and colour curves a compose descriptor names.
+    fn descriptor_curves(
+        bytes: &[u8; ANIMATION_DESCRIPTOR_SIZE],
+        samples: &[f32],
+    ) -> (Vec<f32>, Vec<[f32; 3]>) {
+        let u = |at: usize| u32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let brightness = samples[u(8)..u(8) + u(12)].to_vec();
+        let color = (0..u(32))
+            .map(|key| {
+                let at = u(28) + key * 3;
+                [samples[at], samples[at + 1], samples[at + 2]]
+            })
+            .collect();
+        (brightness, color)
+    }
+
+    /// The glow and room a `light 0` area light presents at `time` from one
+    /// settled compose frame, through the CPU mirrors of the forward glow and
+    /// the compose pass.
+    fn light_zero_glow_and_room(
+        entry: [f32; 4],
+        (bytes, samples): &ComposeFrame,
+        time: f32,
+    ) -> ([f32; 3], [f32; 3]) {
+        let f = |at: usize| f32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap());
+        let (brightness, color) = descriptor_curves(bytes, samples);
+        let descriptor = postretro_render_cpu::sh_compose::AnimatedLightScaleDescriptor {
+            period: f(0),
+            phase: f(4),
+            base_color: [f(16), f(20), f(24)],
+            brightness: &brightness,
+            color: &color,
+            is_active: u32::from_ne_bytes(bytes[36..40].try_into().unwrap()) != 0,
+        };
+        assert!(f(0) > 0.0, "a settled hold loops; it never reads as a run");
+        (
+            postretro_render_cpu::emissive_volume::area_glow_factor(entry, Some(descriptor), time),
+            postretro_render_cpu::sh_compose::animated_light_scale(Some(descriptor), time),
+        )
+    }
+
+    fn one_shot(brightness: Option<Vec<f32>>, color: Option<Vec<Vec3Lit>>) -> LightAnimation {
+        LightAnimation {
+            period_ms: 1000.0,
+            phase: None,
+            play_count: Some(1),
+            start_active: None,
+            brightness,
+            color,
+            direction: None,
+            radius: None,
+        }
+    }
+
+    // Acceptance row 53 (research.md O1) on a `light 0` area light: its fade
+    // to 0.25 settles with the faces' emissive multiplier at 0.25, on the
+    // settle frame and after, and never snaps back to `_glow × _color`. The
+    // room stays unlit. The settled component holds the end value as a
+    // looping one-key curve.
+    #[test]
+    fn a_light_zero_area_light_fade_settles_its_glow_at_the_end_value() {
+        let (light, entry) = light_zero_area_light_with_glow([1.0, 0.8, 0.6]);
+        let rest = postretro_render_cpu::emissive_volume::unpack_area_glow_color(entry[2]);
+        let (settled, frames) =
+            settle_one_shot_with_samples(light, one_shot(Some(vec![1.0, 0.25]), None));
+        for (frame, compose) in frames.iter().enumerate() {
+            let (glow, room) = light_zero_glow_and_room(entry, compose, 2.01 + frame as f32);
+            for channel in 0..3 {
+                let multiplier = glow[channel] / (4.0 * rest[channel]);
+                assert!((multiplier - 0.25).abs() < 1e-6, "frame {frame}: {glow:?}");
+            }
+            assert_eq!(room, [0.0; 3], "frame {frame}: `light 0` lights nothing");
+        }
+        assert_eq!(settled.intensity, 0.0);
+        let hold = settled
+            .animation
+            .expect("a `light 0` settle holds its curve");
+        assert_eq!(hold.play_count, None);
+        assert_eq!(hold.brightness, Some(vec![0.25]));
+        assert_eq!(hold.color, None);
+    }
+
+    #[test]
+    fn a_light_zero_area_light_fade_to_zero_settles_dark() {
+        let (light, entry) = light_zero_area_light_with_glow([1.0, 0.8, 0.6]);
+        let (_, frames) = settle_one_shot_with_samples(light, one_shot(Some(vec![1.0, 0.0]), None));
+        for (frame, compose) in frames.iter().enumerate() {
+            let (glow, room) = light_zero_glow_and_room(entry, compose, 2.01 + frame as f32);
+            assert_eq!(glow, [0.0; 3], "frame {frame}");
+            assert_eq!(room, [0.0; 3], "frame {frame}");
+        }
+    }
+
+    // Acceptance row 54 (research.md O17) on a `light 0` area light: a
+    // one-shot colour change settles at its final colour, never `_color`.
+    #[test]
+    fn a_light_zero_area_light_colour_shot_settles_at_the_final_colour() {
+        let (light, entry) = light_zero_area_light_with_glow([1.0; 3]);
+        let amber = [1.0, 0.6, 0.1];
+        let (settled, frames) = settle_one_shot_with_samples(
+            light,
+            one_shot(None, Some(vec![Vec3Lit([1.0, 1.0, 1.0]), Vec3Lit(amber)])),
+        );
+        for (frame, compose) in frames.iter().enumerate() {
+            let (glow, room) = light_zero_glow_and_room(entry, compose, 2.01 + frame as f32);
+            for channel in 0..3 {
+                assert!(
+                    (glow[channel] / 4.0 - amber[channel]).abs() < 1e-6,
+                    "frame {frame}: {glow:?}"
+                );
+            }
+            assert_eq!(room, [0.0; 3], "frame {frame}");
+        }
+        let hold = settled
+            .animation
+            .expect("a `light 0` settle holds its curve");
+        assert_eq!(hold.brightness, None);
+        assert_eq!(hold.color, Some(vec![Vec3Lit(amber)]));
+    }
+
     #[test]
     fn setanimation_restart_resets_play_count_clock() {
         let mut registry = EntityRegistry::new();
@@ -3847,6 +4281,189 @@ mod tests {
                 .unwrap()
                 .has_dirty_data
         );
+    }
+
+    /// A sprite-bodied entity carrying a follow light, previous pose at the
+    /// origin and current pose at `current`.
+    fn spawn_sprite_follow_light(registry: &mut EntityRegistry, current: glam::Vec3) -> EntityId {
+        let id = registry.spawn(Transform::default());
+        registry
+            .set_component(
+                id,
+                postretro_entities::components::sprite_visual::SpriteVisual {
+                    collection: "sprites/projectiles/bolt.png".to_string(),
+                    size: 0.4,
+                    opacity: 1.0,
+                    rotation: 0.0,
+                    tint: [1.0; 3],
+                },
+            )
+            .unwrap();
+        registry.snapshot_transform(id);
+        registry
+            .set_component(
+                id,
+                Transform {
+                    position: current,
+                    ..Transform::default()
+                },
+            )
+            .unwrap();
+        let mut light = runtime_component([-10.0, 0.0, 0.0], 5.0, None);
+        light.follow_transform = true;
+        registry.set_component(id, light).unwrap();
+        id
+    }
+
+    // AC 17d (coop--remote-presentation-timeline, research O55, O56): a follow
+    // light packs at its body's pose plus the emergence offset: a sprite body's
+    // raw pose plus the current offset, a mesh body's blend plus the blended
+    // offset.
+    #[test]
+    fn follow_lights_pack_at_their_bodys_pose_plus_the_emergence_offset() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[], &mut registry, 0);
+        let sprite = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(8.0, 0.0, 0.0));
+        let mesh = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(8.0, 0.0, 0.0));
+        registry
+            .remove_component::<postretro_entities::components::sprite_visual::SpriteVisual>(mesh)
+            .unwrap();
+        registry
+            .set_component(mesh, MeshComponent::stateless("bolt".to_string()))
+            .unwrap();
+        for id in [sprite, mesh] {
+            registry
+                .set_emergence_offset(
+                    id,
+                    Some(glam::Vec3::new(-2.0, 1.0, 0.0)),
+                    glam::Vec3::new(-4.0, 0.0, 0.0),
+                )
+                .unwrap();
+        }
+        bridge.absorb_dynamic_lights(&registry);
+        let update = bridge.update(&mut registry, 0.0, 0.25).unwrap();
+        let sprite_light = packed_dynamic_position(&update.lights_bytes[..GPU_LIGHT_SIZE]);
+        let mesh_light = packed_dynamic_position(&update.lights_bytes[GPU_LIGHT_SIZE..]);
+        assert_eq!(bridge.entity_ids, [sprite, mesh]);
+        assert!(
+            sprite_light.distance(glam::Vec3::new(4.0, 0.0, 0.0)) <= 1.0e-5,
+            "raw sprite pose plus the current offset: {sprite_light:?}"
+        );
+        assert!(
+            mesh_light.distance(glam::Vec3::new(-0.5, 0.75, 0.0)) <= 1.0e-5,
+            "blended mesh pose plus the blended offset: {mesh_light:?}"
+        );
+    }
+
+    // AC 16 (coop--remote-presentation-timeline): a light on an undrawn entity
+    // packs a zeroed record in its kept slot, ranks for no shadow slot and is
+    // absent from the map-light view; a hidden body in flight costs no repack;
+    // shown again it packs at its body's raw sprite pose.
+    #[test]
+    fn light_bridge_packs_undrawn_follow_light_zeroed_and_keeps_its_slot() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[], &mut registry, 0);
+        let hidden = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(7.0, 0.0, 0.0));
+        let shown = spawn_sprite_follow_light(&mut registry, glam::Vec3::new(9.0, 0.0, 0.0));
+        registry.set_drawn(hidden, false).unwrap();
+
+        bridge.absorb_dynamic_lights(&registry);
+        let update = bridge.update(&mut registry, 0.0, 0.25).unwrap();
+        assert!(update.has_dirty_data);
+        assert_eq!(update.lights_bytes.len(), 2 * GPU_LIGHT_SIZE);
+        assert_eq!(
+            &update.lights_bytes[..GPU_LIGHT_SIZE],
+            &[0u8; GPU_LIGHT_SIZE][..],
+            "the hidden light packs a zeroed record"
+        );
+        assert!(
+            packed_dynamic_position(&update.lights_bytes[GPU_LIGHT_SIZE..])
+                .distance(glam::Vec3::new(9.0, 0.0, 0.0))
+                <= 1.0e-6,
+            "the drawn light keeps its body's raw sprite pose, not the blend"
+        );
+        assert_eq!(update.effective_brightness[0], 0.0, "no shadow ranking");
+        assert!(update.effective_brightness[1] > 0.0);
+        assert_eq!(
+            live_runtime_count(&bridge),
+            2,
+            "the hidden light keeps its slot"
+        );
+        assert_eq!(bridge.entity_ids, [hidden, shown]);
+        assert!(!bridge.shape[0].reclaimed && bridge.free_slots.is_empty());
+        assert_eq!(bridge.collect_all_as_map_lights(&registry, 0.0).len(), 1);
+
+        // The hidden body moves: nothing presented changed, so no repack.
+        registry
+            .set_component(
+                hidden,
+                Transform {
+                    position: glam::Vec3::new(8.0, 0.0, 0.0),
+                    ..Transform::default()
+                },
+            )
+            .unwrap();
+        assert!(
+            !bridge
+                .update(&mut registry, 0.1, 0.25)
+                .unwrap()
+                .has_dirty_data
+        );
+
+        registry.set_drawn(hidden, true).unwrap();
+        let update = bridge.update(&mut registry, 0.2, 0.25).unwrap();
+        assert!(update.has_dirty_data, "emergence repacks");
+        assert!(
+            packed_dynamic_position(&update.lights_bytes[..GPU_LIGHT_SIZE])
+                .distance(glam::Vec3::new(8.0, 0.0, 0.0))
+                <= 1.0e-6,
+            "shown again, the light packs at its body's current raw pose"
+        );
+        assert!(update.effective_brightness[0] > 0.0);
+        assert_eq!(bridge.collect_all_as_map_lights(&registry, 0.2).len(), 2);
+    }
+
+    // AC 16: a light that never follows its entity (an enemy descriptor light)
+    // has no pose change to dirty the bridge, so hiding its entity repacks on
+    // the drawn generation alone.
+    #[test]
+    fn light_bridge_repacks_static_light_zeroed_when_its_entity_hides() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[], &mut registry, 0);
+        let id = spawn_runtime_light(&mut registry, runtime_component([1.0, 2.0, 3.0], 5.0, None));
+        bridge.absorb_dynamic_lights(&registry);
+        let lit = bridge.update(&mut registry, 0.0, 0.0).unwrap();
+        assert_ne!(lit.lights_bytes, vec![0; GPU_LIGHT_SIZE]);
+        let lit = lit.lights_bytes.to_vec();
+        assert!(
+            !bridge
+                .update(&mut registry, 0.1, 0.0)
+                .unwrap()
+                .has_dirty_data
+        );
+
+        registry.set_drawn(id, false).unwrap();
+        let hidden = bridge.update(&mut registry, 0.2, 0.0).unwrap();
+        assert!(
+            hidden.has_dirty_data,
+            "the drawn generation forces a repack"
+        );
+        assert_eq!(hidden.lights_bytes, vec![0; GPU_LIGHT_SIZE]);
+        assert_eq!(hidden.effective_brightness, vec![0.0]);
+        assert!(
+            !bridge
+                .update(&mut registry, 0.3, 0.0)
+                .unwrap()
+                .has_dirty_data
+        );
+
+        registry.set_drawn(id, true).unwrap();
+        let shown = bridge.update(&mut registry, 0.4, 0.0).unwrap();
+        assert!(shown.has_dirty_data);
+        assert_eq!(shown.lights_bytes, lit, "shown again it packs as before");
     }
 
     // Regression: connected clients skip authoritative simulate_tick, so their

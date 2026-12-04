@@ -111,16 +111,18 @@ pub(super) fn room_a_light() -> MapLight {
     point([3.0, 1.5, 3.2], 0.1, 2.5)
 }
 
-/// The compact slot of the probe standing at `target` (1 m spacing).
-fn slot_at(scene: &Scene, lights: &[MapLight], target: [f64; 3]) -> usize {
+/// The compact slot and position of the probe at world-lattice coordinate
+/// `coord` (1 m spacing). Tests name probes by coordinate, so the lattice's
+/// phase decides where each stands.
+fn slot_at(scene: &Scene, lights: &[MapLight], coord: [i32; 3]) -> (usize, DVec3) {
     scene.with_ctx(lights, |ctx| {
         let layout = probe_grid_layout(ctx, &ShConfig { probe_spacing: 1.0 });
-        let target = DVec3::from(target);
-        let index = (0..layout.total_probes())
-            .find(|&i| layout.probe_positions[i].distance(target) < 1.0e-6)
-            .expect("a probe stands at the target");
+        let index = layout
+            .probe_of(crate::sh_bake::ProbeLatticeCoord(coord))
+            .expect("the grid holds the probe");
         assert_ne!(layout.validity[index], 0, "the probe is valid");
-        layout.validity[..index].iter().filter(|&&v| v != 0).count()
+        let slot = layout.validity[..index].iter().filter(|&&v| v != 0).count();
+        (slot, layout.probe_positions[index])
     })
 }
 
@@ -213,7 +215,8 @@ fn a_room_lit_only_by_bounce_reads_brighter_with_later_bounces() {
             }
         }
     }
-    let slot = slot_at(&scene, &lights, [7.0, 1.0, 3.0]);
+    // In the corridor.
+    let (slot, _) = slot_at(&scene, &lights, [7, 1, 3]);
     let single = tile_total(&rgba16f_tiles(&scene.bake_at(&lights, 0.0, None, 4).0)[slot]);
     let multi = tile_total(&rgba16f_tiles(&scene.bake_at(&lights, 1.0, None, 4).0)[slot]);
     eprintln!("corridor probe: fill 1 / fill 0 = {:.3}", multi / single);
@@ -231,7 +234,8 @@ fn a_room_lit_only_by_bounce_reads_brighter_with_later_bounces() {
 fn a_probe_seeing_only_faces_beyond_every_lights_reach_reads_later_bounces_alone() {
     let scene = Scene::of(two_rooms());
     let lights = [room_a_light()];
-    let slot = slot_at(&scene, &lights, [10.0, 1.0, 3.0]);
+    // In room B.
+    let (slot, _) = slot_at(&scene, &lights, [10, 1, 3]);
     let single = &rgba16f_tiles(&scene.bake_at(&lights, 0.0, None, 4).0)[slot];
     let multi = &rgba16f_tiles(&scene.bake_at(&lights, 1.0, None, 4).0)[slot];
     assert!(
@@ -271,7 +275,9 @@ fn a_probe_in_direct_lit_open_space_moves_less_than_its_bc6h_bar() {
         later_energy(&patches, &later[0]) > 0.0,
         "the kerb and the floor exchange later bounces"
     );
-    let slot = slot_at(&scene, &lights, [-3.0, 1.0, -3.0]);
+    // Above the floor, clear of the kerb, on the grid's top probe plane: the
+    // geometry rises only to the kerb's top.
+    let (slot, _) = slot_at(&scene, &lights, [-3, 0, -3]);
     let single = scene.bake_at(&lights, 0.0, None, 4).0;
     let multi = scene.bake_at(&lights, 1.0, None, 4).0;
     let (single_tile, multi_tile) = (&rgba16f_tiles(&single)[slot], &rgba16f_tiles(&multi)[slot]);
@@ -458,12 +464,12 @@ fn a_probe_reads_patches_lit_beyond_the_retired_16_m_group_reach() {
         [1920.0 * unit, 128.0 * unit, 128.0 * unit],
     )));
     let lights = [point([f64::from(64.0 * unit), 1.6, 1.6], 0.1, 160.0 * unit)];
-    let probe = [40.0, 1.0, 1.0];
-    // Past the light's range and the 16 m cutoff, with a whole 4-probe
-    // group (16 m at the CLI suite's 4 m spacing) of slack besides.
+    // Near the box's far end: past the light's range and the 16 m cutoff,
+    // with a whole 4-probe group (16 m at the CLI suite's 4 m spacing) of
+    // slack besides.
+    let (slot, probe) = slot_at(&scene, &lights, [39, 0, 0]);
     let reach = f64::from(lights[0].falloff_range);
-    assert!(DVec3::from(probe).distance(lights[0].origin) > reach + 16.0 + 16.0);
-    let slot = slot_at(&scene, &lights, probe);
+    assert!(probe.distance(lights[0].origin) > reach + 16.0 + 16.0);
     let (cold, _) = scene.bake(&lights, None, 4);
     assert!(
         tile_total(&rgba16f_tiles(&cold)[slot]) > 0.0,

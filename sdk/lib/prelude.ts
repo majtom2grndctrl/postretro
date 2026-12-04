@@ -158,7 +158,6 @@ export {
   checkpoint,
   setSentiment,
   adjustSentiment,
-  updateState,
   appendText,
   backspaceText,
   clearText,

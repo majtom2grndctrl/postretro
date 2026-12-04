@@ -860,6 +860,76 @@
     _tags(string) : "Space-delimited tags for script queries" : ""
 ]
 
+// Polygon area light. Its brushes compile as solid world brushwork; the exposed
+// sides whose texture has an _e map form one light that emits from their front
+// only, so frame a glowing pane with non-glowing brushes in the same entity. An
+// entity with no such side fails the build. Brightness is per square metre: a
+// larger panel gives more light. Keys left over from another light class
+// (delay, _light_size, _phase, _angular_diameter, carrier,
+// _cast_entity_shadows and the spot keys) warn and are ignored. These fail
+// the build: _shadow_type sdf, direction_curve, style, a negative light, and
+// _bake_only 1 with _start_inactive 1. light 0 lights nothing, but its faces
+// still glow with the light.
+@SolidClass
+    color(255 220 120)
+    = light_area : "Area light (brush; emits from its _e faces)"
+[
+    light(integer) : "Brightness per square metre (far from a 1 m² panel on its axis, light 300 matches a light 300 point light with delay 2; 0 or more)" : 300
+    _color(color255) : "Color" : "255 255 255"
+    _falloff_range(integer) : "Reach override (map units, from the panel; blank = derived from brightness and area)"
+    _glow(float) : "Face glow strength (independent of light; past 64 reads 64)" : "4"
+    brightness_curve(string) : "Brightness Keyframe Curve ([t_ms, v] entries)" : ""
+    color_curve(string) : "Color Keyframe Curve ([t_ms, r, g, b] entries; requires _bake_only, _animated or _start_inactive)" : ""
+    period_ms(integer) : "Keyframe Curve Period (milliseconds; required when any *_curve is set)" : 0
+    _curve_phase(string) : "Keyframe Curve Phase Offset [0.0, 1.0)" : "0.0"
+    _animated(choices) : "Animated-bake reservation (script-driven)" : 0 =
+    [
+        0 : "Off (default)"
+        1 : "On — reserve baked weight map and runtime compose slot"
+    ]
+    _start_inactive(choices) : "Start inactive (faces and room dark until a script lights it; reserves the animated bake)" : 0 =
+    [
+        0 : "No — lit at map load (default)"
+        1 : "Yes — dark until an active script animation"
+    ]
+    _bake_only(choices) : "Bake Only (cannot pair with _start_inactive 1)" : 0 =
+    [
+        0 : "Runtime-present baked light"
+        1 : "Bake only (no runtime entity)"
+    ]
+    _tags(string) : "Script tags (whitespace-delimited)" : ""
+]
+
+// Map-tooling markers. The compiler ignores both: neither renders, collides,
+// lights, shapes cells or reaches the compiled level. Map tooling reads them
+// from the .map file.
+//
+// `map_region` names the space its brushes enclose; several brushes make one
+// region, and regions may overlap world brushwork and each other. `locked`
+// marks a region as the author's alone: map tooling is to leave everything
+// inside it untouched.
+@SolidClass
+    color(120 220 160)
+    = map_region : "Named region for map tooling (brush)"
+[
+    name(string) : "Region name" : ""
+    locked(choices) : "Locked" : 0 =
+    [
+        0 : "No"
+        1 : "Yes (map tooling leaves this region alone)"
+    ]
+]
+
+// A note left where a change belongs, for map tooling to read.
+@PointClass
+    color(120 220 160)
+    size(-4 -4 -4, 4 4 4)
+    = map_note : "Note for map tooling. The compiler discards it."
+[
+    origin(origin)
+    text(string) : "Note text" : ""
+]
+
 // Compiler-only brush region that overrides lightmap texel density for surfaces
 // whose first face vertex falls inside its world-space AABB. Values below 1.0
 // make those charts coarser; values above 1.0 make them finer. Overlapping
@@ -888,9 +958,10 @@
 //
 // A split must pass through runtime portal area with brush interior on both
 // portal-plane sides; a split that matches no runtime portal fails the build.
-// It cuts clustering and asks the runtime planner to warm the far side while
-// the near side is visible; it never changes cells, portals, a door, gameplay,
-// or portal visibility.
+// It keeps every cut it crosses that the compiler would otherwise merge away,
+// so draw it thin across one opening. It cuts clustering and asks the runtime
+// planner to warm the far side while the near side is visible; it never adds
+// a cut, and never changes a door or gameplay.
 @SolidClass = stream_split_volume : "SH streaming split and far-side warm-up (brush)"
 [
 ]
@@ -907,7 +978,7 @@
 // work, and zero emits no policy record; an empty overlap is a compiler error.
 @SolidClass = stream_priority_region : "Rank optional SH streaming work under pressure (brush)"
 [
-    _stream_priority(integer) : "Optional-work priority (0 = no hint, 3 = highest). Blank uses 0." : "0"
+    _stream_priority(integer) : "Optional-work priority (0 = no hint, 3 = highest). Blank uses 0." : 0
 ]
 
 // Semantic fog point entities.
@@ -917,7 +988,8 @@
 //   2. Declare sizing KVPs (radius, height, axis angles) with defaults that
 //      match the unit-geometry asset you point at.
 //   3. Add a `model()` declaration referencing a unit-sized display asset
-//      (radius/extent 1) under `models/editor/`, and use the `scale`
+//      (radius/extent 1) under `models/editor/` (on disk, the game's
+//      `assets/models/editor/`), and use the `scale`
 //      expression to size it from the sizing KVPs. Apply rotation via the
 //      same expression when the shape has an orientation.
 //   4. Set tuned defaults for `density` and `radial_falloff` that match the

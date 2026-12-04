@@ -638,7 +638,7 @@ fn mod_arg(args: &[String]) -> Option<PathBuf> {
 /// *contains* `materials/`, not `materials/` itself.
 ///
 /// A plain flag by design. The engine never learns what a project manifest is —
-/// `postretro-tool` discovers the project and passes the resolved directory on
+/// `postretro` discovers the project and passes the resolved directory on
 /// the command line, so a manifest schema change stays a tool change.
 ///
 /// Absent (the normal case, including every dev run and test) leaves the `.prm`
@@ -698,7 +698,7 @@ fn resolve_app_dirs(args: &[String]) -> Result<AppDirs> {
 ///
 /// A `--mod` with no name — bare, `--mod=`, or followed by another flag — is
 /// refused too. Treating it as absent would boot the map-derived or default
-/// mod, and a caller such as `postretro-tool run --mod "$MOD"` with `MOD`
+/// mod, and a caller such as `postretro run --mod "$MOD"` with `MOD`
 /// unset would get the wrong mod with no error.
 fn resolve_content_root(args: &[String], map_path: Option<&str>) -> Result<PathBuf> {
     if names_flag(args, CONTENT_ROOT_FLAG) {
@@ -1439,8 +1439,8 @@ mod tests {
 
     /// With `--mod`, the map argument names a file inside that mod, so the
     /// `content/<mod>/` prefix is never typed — the same rule `--mod` itself
-    /// follows. `postretro-tool run` always passes `--mod`, so this is also
-    /// what makes `postretro-tool run maps/e1m1.prl` load the mod's level.
+    /// follows. `postretro run` always passes `--mod`, so this is also
+    /// what makes `postretro run maps/e1m1.prl` load the mod's level.
     #[test]
     fn with_a_mod_the_map_argument_is_relative_to_the_mod_folder() {
         assert_eq!(
@@ -1679,7 +1679,7 @@ mod tests {
     /// Regression: `postretro --mod dev --host 30000` (no CLI map at all) used
     /// to return "30000" as the positional map, and `boot_map_path` joined it
     /// under the mod root as `content/dev/30000`, failing the boot level load.
-    /// This is also what `postretro-tool run --host ...` hits, since the tool
+    /// This is also what `postretro run --host ...` hits, since the tool
     /// forwards args verbatim and always adds `--mod`.
     #[test]
     fn host_port_value_is_not_mistaken_for_the_map_path_with_mod() {
@@ -1691,7 +1691,7 @@ mod tests {
 
     /// Same regression shape for `--connect`, the flag named in the bug report
     /// (`postretro --connect 127.0.0.1:27015` with `--mod`, and
-    /// `postretro-tool run --connect ...`, which always adds `--mod`).
+    /// `postretro run --connect ...`, which always adds `--mod`).
     #[test]
     fn connect_address_value_is_not_mistaken_for_the_map_path_with_mod() {
         assert_eq!(

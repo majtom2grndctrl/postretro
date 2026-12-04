@@ -2426,7 +2426,7 @@ fn hot_reload_then_load_predicts_the_reloaded_model() {
     let test = "hot_reload_then_load_predicts_the_reloaded_model";
     const CLASSNAME: &str = "p9_reload_crate";
     const OLD: &str = super::lifecycle_commit_tests::MODEL;
-    const NEW: &str = "models/ar_4/model.gltf";
+    const NEW: &str = "models/ar_4/limitator.gltf";
     let level = crate::level_load::model_tests::write_level_with_entities(vec![
         crate::level_load::model_tests::record(CLASSNAME, &[], 0),
     ]);
@@ -2453,6 +2453,7 @@ fn hot_reload_then_load_predicts_the_reloaded_model() {
         animations: Default::default(),
         default_state: None,
         locomotion: None,
+        mounts: None,
     });
     script_ctx(&app)
         .data_registry
@@ -3160,6 +3161,8 @@ const NOT_LOAD_PROGRESS: &[&str] = &[
     "StageProgress",
     // The level compiler's TUI worker: a detached bake's stage counts.
     "DetachProgress",
+    // The level compiler's plain-mode reporter: a stage's printed counts.
+    "PlainProgress",
     // The assist accumulator's per-helper revive/assist progress: gameplay
     // state in the sim crate, unrelated to level loading.
     "HelperProgress",
@@ -3169,6 +3172,9 @@ const NOT_LOAD_PROGRESS: &[&str] = &[
 const NOT_PROGRESS_FRACTION: &[&str] = &[
     // An emitter's texel coverage fraction per key, in the level compiler.
     "embedded_emitter.rs",
+    // A changed set's share of a light's reach or the map, in the level
+    // compiler's dense-change backstop.
+    "dense.rs",
 ];
 
 /// The progress-counter definitions in `source`: a type named `*Progress`

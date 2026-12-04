@@ -10,30 +10,23 @@ textures for the before/after captures.
 
 ## Build and run
 
-From an SDK bundle of this workspace, at the bundle root:
-
-```bash
-bin/prl-build content/dev/maps/specular-texel-sharpness.map \
-  --baked-root baked --cache-dir .build-caches/prl-cache \
-  -o content/dev/maps/specular-texel-sharpness.prl
-bin/postretro-tool run maps/specular-texel-sharpness.prl
-```
-
 From the workspace root:
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/specular-texel-sharpness.map -o content/dev/maps/specular-texel-sharpness.prl
-cargo run -p postretro-tool -- run --install-root . maps/specular-texel-sharpness.prl
+cargo run -p postretro-cli -- run --install-root . maps/specular-texel-sharpness.prl
 ```
 
-`postretro-tool run` passes `--mod`, so its map path is relative to the mod
+`postretro run` passes `--mod`, so its map path is relative to the mod
 folder (`content/dev`). The `.prl` is a local build artifact; do not commit it.
 The build takes a few seconds and should end with `Warnings: 0` and
 `EntityShadowLights: selected 2 static light candidate(s)` under `-v`.
 
 ## Fixture materials
 
-`tools/gen_specular_texel_fixtures.py` writes all nineteen PNGs into
+`tools/gen_specular_texel_fixtures.py` writes these nineteen PNGs, the
+`glossy-reflections-test` side rooms' fifteen and the
+`glossy-reflections-showcase` map's nine, into
 `content/dev/textures/test/`. Regenerate them with it and never edit them by
 hand; its test checks every texel:
 
@@ -76,7 +69,7 @@ y 0–512, z 0–256 (19.5 × 13 × 6.5 m), with walls 32 thick. You spawn at
 | South wall | y 0, with a door recess at x 272–400, z 0–144, 16 deep | `test/concrete_carved_gloss`, scale 8 |
 | West wall, ceiling | x 0, z 256 | `50-free-textures/concrete_stone_021`, scale 1 |
 | Shelf | north wall, x 192–448, y 416–512, z 180–188 | `50-free-textures/concrete_stone_021`, scale 1 |
-| Comparison strip | west wall, 8 proud (x 0–8), z 32–160: y 32–160, 160–288, 288–416 | `50-free-textures/default_dirt_011` (Default, 32), `wood_bark_048` (wood, 16), `concrete_pavement_036` (concrete, 4), scale 1 |
+| Comparison strip | west wall, 8 proud (x 0–8), z 32–160: y 32–160, 160–288, 288–416 | `50-free-textures/default_dirt_011` (Default, 32), `50-free-textures/wood_bark_048` (wood, 16), `50-free-textures/concrete_pavement_036` (concrete, 4), scale 1 |
 | Glass panel | north wall, 8 proud: x 32–96, y 504–512, z 0–128 | `test/glass_gloss_tiles`, scale 8 |
 | Tinted panel | south wall, 8 proud: x 576–640, y 0–8, z 0–128 | `test/concrete_carved_tinted_gloss`, scale 8 |
 
@@ -176,7 +169,7 @@ beside its source as above:
 
 ```bash
 mkdir -p target/captures
-POSTRETRO_SH_STREAMING=sync-proof cargo run -p postretro --features capture -- \
+POSTRETRO_SH_STREAMING=sync-proof cargo run -p postretro-engine --features capture -- \
   --capture target/captures/specular-texel-sharpness-pixel.json
 ```
 
@@ -194,7 +187,7 @@ from the workspace root:
 
 ```bash
 SPECULAR_TEXEL_PRL=<absolute path to .prl> POSTRETRO_SH_STREAMING=sync-proof \
-  cargo test -p postretro --bins --features capture -- --ignored specular_frame_tests --test-threads=1
+  cargo test -p postretro-engine --bins --features capture -- --ignored specular_frame_tests --test-threads=1
 ```
 
 `POSTRETRO_REQUIRE_GPU=1` turns a missing adapter into a failure instead of a

@@ -4,6 +4,8 @@
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
+use crate::area_light::emitter::AreaEmitter;
+
 impl Default for TextureProjection {
     fn default() -> Self {
         TextureProjection::Standard {
@@ -63,6 +65,10 @@ pub struct Face {
     /// in the same leaf, the lower index wins. Also feeds the reflection-probe
     /// face-to-brush table (`geometry::extract_geometry_with_brushes`).
     pub brush_index: usize,
+    /// The source brush side's polygon as stable identity reads it: every
+    /// fragment of one side carries the same digest, whatever brush or side
+    /// index it came from (`geometry::StableFaceId`).
+    pub source_side: crate::geometry::SourceSideDigest,
 }
 
 /// A convex brush volume defined by its bounding half-planes.
@@ -154,11 +160,24 @@ pub(crate) struct MapAssembly {
     /// Human-readable diagnostic label. Uses the authored group name when it
     /// exists, otherwise a stable label derived from the adapter-local id.
     pub(crate) provenance: String,
-    /// Stable adapter-local identity for sibling member association.
+    /// Adapter-local identity for sibling member association. A linked-group
+    /// sync renumbers groups nested in an instance, so anything that must
+    /// read the same across re-saves uses [`Self::address`] instead.
     pub(crate) group_id: String,
-    /// Captured normalized linked-group identifier. This is only provenance
-    /// for a future consumer; it does not imply an instance relation here.
+    /// Captured normalized linked-group identifier. It decides where
+    /// [`Self::address`] starts and is folded into brush digests; it does not
+    /// imply an instance relation here.
     pub(crate) linked_group_id: Option<String>,
+    /// Identity that survives an editor's linked-group sync, for anything
+    /// that must read the same across re-saves (brush digests, diagnostics).
+    /// Outside any linked group it is `[group_id]`. A group inside a linked
+    /// instance (or that instance itself) is the outermost linked instance's
+    /// `group_id` followed by the group names from below it down to this
+    /// group: a sync renumbers every group nested in an instance but keeps
+    /// names and the outermost instance's id. A parent loop falls back to
+    /// `[group_id]`; a missing or duplicated parent id ends the chain there.
+    /// Diagnostics print it joined by `/`.
+    pub(crate) address: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,6 +384,11 @@ pub enum LightType {
     /// Parallel directional light (e.g., sunlight). Ignores `falloff_range`;
     /// uses `cone_direction` as the aim vector.
     Directional,
+    /// Polygon area light: emits one-sided from the convex polygons in
+    /// `MapLight::area`. `origin` is their area-weighted centroid and
+    /// `falloff_range` the resolved reach. Last, so postcard's variant indices
+    /// for the other types, and every cache key over them, are unchanged.
+    Area,
 }
 
 /// How intensity falls off with distance. Directional lights ignore this.
@@ -570,6 +594,54 @@ pub struct MapLight {
     /// not on this field. The dynamic tier rides `is_dynamic` (set by
     /// classname), not a shadow-type value.
     pub shadow_type: ShadowType,
+
+    /// The emitter of an `Area` light, resolved from its emitting faces after
+    /// partitioning; `None` for every other type. Last and skipped when
+    /// `None`, so a Point, Spot or Directional light encodes to the same
+    /// postcard bytes as before the field existed. No reader decodes a
+    /// `MapLight` from postcard; its bytes only feed hashes and seeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<AreaEmitter>,
+}
+
+impl MapLight {
+    /// The ball holding every point this light can light: (centre, radius).
+    /// For a resolved `Area` light, its reach sphere (centroid, circumradius
+    /// + `falloff_range`); otherwise the origin and `falloff_range`.
+    pub fn reach_sphere(&self) -> (DVec3, f64) {
+        let range = f64::from(self.falloff_range.max(0.0));
+        match &self.area {
+            Some(emitter) => emitter.reach_sphere(range),
+            None => (self.origin, range),
+        }
+    }
+
+    /// The ball holding every shadow-ray target the bake aims at this light,
+    /// before any reader's slack: (centre, radius). For a resolved `Area`
+    /// light, its emitter sphere (centroid, circumradius), whose readers' 1 mm
+    /// slack also holds each target's lift off its polygon; otherwise the
+    /// origin and `light_size`. A sun has no such ball: its readers decline it.
+    pub fn emitter_sphere(&self) -> (DVec3, f64) {
+        match &self.area {
+            Some(emitter) => emitter.emitter_sphere(),
+            None => (self.origin, f64::from(self.light_size.max(0.0))),
+        }
+    }
+}
+
+/// An area light's compiler-side facts beside its `MapLight`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapAreaLight {
+    /// Its record's index in `MapData::lights`.
+    pub light_index: usize,
+    /// Its brushes' indices in `MapData::brush_volumes`, which is what
+    /// `Face::brush_index` counts: only their faces may emit.
+    pub brush_indices: Vec<usize>,
+    /// Authored reach in metres; `None` derives it from the emitter.
+    pub reach_override: Option<f32>,
+    /// The emitting faces' visible glow strength (`_glow`, fixed). Kept off
+    /// `MapLight` so it enters no lighting bake key.
+    pub glow: f32,
 }
 
 /// Compiler-resolved relation between a dynamic light and one mover. The
@@ -716,6 +788,8 @@ pub struct MapData {
     pub(crate) assemblies: Vec<MapAssembly>,
     /// One entry per retained [`Self::brush_volumes`] item. An entry names the
     /// assembly which supplied the brush, or is `None` for ungrouped geometry.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_assembly: Vec<Option<usize>>,
     /// One entry per retained [`Self::brush_volumes`] item: the brush's
@@ -725,6 +799,21 @@ pub struct MapData {
     // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_capture_override: Vec<ReflectionCapture>,
+    /// One entry per retained [`Self::brush_volumes`] item: how an author
+    /// finds the brush in the source map, its entity and its position among
+    /// that entity's brushes. Read by the Build Summary's cost lines.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) brush_source_labels: Vec<String>,
+    /// One entry per retained [`Self::brush_volumes`] item: a digest of its
+    /// owning entity's classname and brush-affecting keys. Read by the Build
+    /// Summary's re-partition line, which tells an edited brush from a
+    /// re-cut one.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) brush_owner_digests: Vec<u128>,
     /// Brush count per non-worldspawn entity. Diagnostic only; editor-group
     /// brushes are flattened into static brush volumes, while semantic brush
     /// entities are resolved by their owning subsystems.
@@ -741,6 +830,9 @@ pub struct MapData {
     /// adapter in its own vocabulary so a mapper can find the light in the
     /// editor. Shared stages print it verbatim and never parse it.
     pub light_source_labels: Vec<String>,
+    /// One entry per area light, in `lights` order: what its emitter
+    /// resolves from after partitioning, and its `_glow`.
+    pub area_lights: Vec<MapAreaLight>,
     /// Optional path to a data-script source file (`.ts`/`.js`/`.luau`), taken
     /// verbatim from the `data_script` worldspawn KVP. Resolved relative to the
     /// `.map` file's directory by the compile pipeline; the compiled output is
@@ -789,6 +881,11 @@ pub struct MapData {
     /// direct SH deltas. Absent or any other value keeps production id-41
     /// coarsening enabled. Consumed at bake time; not emitted to the PRL.
     pub uniform_grid_optout: bool,
+    /// The front end's cell-grid pitch in metres: the largest step of its
+    /// authoring grid at or under the engine's cell ceiling
+    /// (`partition::CELL_CEILING_M`). `None` for a format with no grid; the
+    /// shared stage then takes the ceiling. Validated at partition entry.
+    pub cell_grid_pitch_m: Option<f64>,
     /// Per-region volumetric fog volumes resolved from `fog_volume` brush
     /// entities and `fog_lamp` / `fog_tube` point entities. AABBs are in engine
     /// space (Y-up, meters). See `context/lib/build_pipeline.md`.
@@ -1060,5 +1157,96 @@ mod keyframe_resample_tests {
         for v in out {
             assert!((v - 0.42).abs() < 1e-6);
         }
+    }
+}
+
+// Guards bake cache keys and the id-27 seed axis for maps with no area light:
+// every lighting key hashes a light's postcard bytes, and the delta bounce seeds
+// from them, so a Point or Spot record must encode exactly as before
+// `LightType::Area` and `MapLight::area` existed.
+#[cfg(test)]
+mod light_wire_drift_tests {
+    use super::*;
+
+    fn point_light() -> MapLight {
+        MapLight {
+            origin: DVec3::new(1.25, -2.5, 3.75),
+            light_type: LightType::Point,
+            carrier: "lift_a".to_owned(),
+            intensity: 1.5,
+            color: [0.25, 0.5, 0.75],
+            falloff_model: FalloffModel::InverseSquared,
+            falloff_range: 12.5,
+            light_size: 0.125,
+            angular_diameter: 0.0,
+            cone_angle_inner: None,
+            cone_angle_outer: None,
+            cone_direction: None,
+            animation: Some(LightAnimation {
+                period: 2.0,
+                phase: 0.25,
+                brightness: Some(vec![0.0, 0.5, 1.0]),
+                color: Some(vec![[1.0, 0.5, 0.25]]),
+                direction: None,
+                start_active: false,
+            }),
+            bake_only: true,
+            is_dynamic: false,
+            casts_entity_shadows: false,
+            is_animated: true,
+            tags: vec!["warm".to_owned(), "fill".to_owned()],
+            shadow_type: ShadowType::Sdf,
+            area: None,
+        }
+    }
+
+    fn spot_light() -> MapLight {
+        MapLight {
+            origin: DVec3::new(-4.0, 8.5, 0.125),
+            light_type: LightType::Spot,
+            carrier: String::new(),
+            intensity: 0.75,
+            color: [1.0, 0.0, 0.5],
+            falloff_model: FalloffModel::Linear,
+            falloff_range: 6.0,
+            light_size: 0.25,
+            angular_diameter: 0.5,
+            cone_angle_inner: Some(0.5),
+            cone_angle_outer: Some(0.75),
+            cone_direction: Some([0.0, -1.0, 0.0]),
+            animation: None,
+            bake_only: false,
+            is_dynamic: true,
+            casts_entity_shadows: true,
+            is_animated: false,
+            tags: Vec::new(),
+            shadow_type: ShadowType::StaticLightMap,
+            area: None,
+        }
+    }
+
+    fn hex(light: &MapLight) -> String {
+        postcard::to_allocvec(light)
+            .expect("a light encodes")
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    #[test]
+    fn point_and_spot_postcard_bytes_match_the_pre_area_encoding() {
+        // Captured from the encoder before area lights existed.
+        const POINT: &str = concat!(
+            "000000000000f43f00000000000004c00000000000000e4000066c6966745f610000c03f",
+            "0000803e0000003f0000403f02000048410000003e0000000000000001000000400000803e01030000",
+            "00000000003f0000803f01010000803f0000003f0000803e00000100000102047761726d0466696c6c01",
+        );
+        const SPOT: &str = concat!(
+            "00000000000010c00000000000002140000000000000c03f01000000403f0000803f0000",
+            "00000000003f000000c0400000803e0000003f010000003f010000403f0100000000000080bf00000000",
+            "00000101000000",
+        );
+        assert_eq!(hex(&point_light()), POINT);
+        assert_eq!(hex(&spot_light()), SPOT);
     }
 }

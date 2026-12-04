@@ -1,8 +1,9 @@
 // Postretro's shippable content tool.
 //
 // It ships inside SDK bundles, so it resolves nothing at compile time and
-// compiles nothing at run time: it finds its project by walking up for
-// `postretro.toml` and drives helper binaries somebody else built.
+// compiles nothing at run time: a command that works on a project finds it by
+// walking up for `postretro.toml`, and the helper binaries it drives are ones
+// somebody else built.
 //
 // See: context/lib/build_pipeline.md §Distribution packaging
 
@@ -14,6 +15,7 @@ mod dist;
 mod engine_trees;
 mod flag;
 mod manifest;
+mod map;
 mod mint;
 mod model_textures;
 mod mount;
@@ -26,7 +28,7 @@ fn main() {
     let code = match try_main() {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("postretro-tool: {error}");
+            eprintln!("postretro: {error}");
             1
         }
     };
@@ -56,8 +58,9 @@ fn try_main() -> Result<i32, String> {
         "mint-identity" => mint::run(rest),
         "prl-sections" => prl_sections::run(rest),
         "generate-camera-route" => camera_route::run(rest),
+        "map" => map::run(rest),
         _ => Err(format!(
-            "unknown command `{}`\n\nRun `postretro-tool --help` for usage.",
+            "unknown command `{}`\n\nRun `postretro --help` for usage.",
             command.to_string_lossy()
         )),
     }
@@ -68,9 +71,11 @@ fn try_main() -> Result<i32, String> {
 /// indented usage line a reader relies on.
 const HELP: &str = r"Postretro content tool
 
-Every command finds its project by walking up from the working directory for
-`postretro.toml`, the way cargo finds `Cargo.toml`. Pass --project <dir> or
---manifest <path> to name one instead.
+A command that works on a project finds it by walking up from the working
+directory for `postretro.toml`, the way cargo finds `Cargo.toml`. Pass
+--project <dir> or --manifest <path> to name one instead. A command that works
+on one file needs no project: solve-weapon-mount, prl-sections,
+generate-camera-route and map.
 
 The engine-owned trees (core/, sdk/, docs/, tools/) are a separate lookup that
 never consults the project: they resolve under the install root, which defaults
@@ -78,22 +83,24 @@ to this executable's own directory (its parent, from a bundle's bin/). Name it
 with --install-root <dir> when that derivation cannot see it.
 
 USAGE:
-  postretro-tool dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
-  postretro-tool sdk-dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
-  postretro-tool run [--project <dir> | --manifest <path>] [--install-root <dir>] [engine args...]
-  postretro-tool bake-model-textures <scene.gltf> [--project <dir> | --manifest <path>]
-  postretro-tool solve-weapon-mount --read-muzzle-offset <viewmodel.gltf>
-  postretro-tool solve-weapon-mount <skeleton.gltf> --weapon <weapon.gltf> [--check] [options]
-  postretro-tool mint-identity <mod> [--project <dir> | --manifest <path>]
-  postretro-tool prl-sections <level.prl>
-  postretro-tool generate-camera-route <level.prl> --kind far-point|random|smoothed
+  postretro dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
+  postretro sdk-dist [--project <dir> | --manifest <path>] [--install-root <dir>] [--out <dir>]
+  postretro run [--project <dir> | --manifest <path>] [--install-root <dir>] [engine args...]
+  postretro bake-model-textures <scene.gltf> [--project <dir> | --manifest <path>]
+  postretro solve-weapon-mount --read-muzzle-offset <viewmodel.gltf>
+  postretro solve-weapon-mount <skeleton.gltf> --weapon <weapon.gltf> [--check] [options]
+  postretro mint-identity <mod> [--project <dir> | --manifest <path>]
+  postretro prl-sections <level.prl>
+  postretro generate-camera-route <level.prl> --kind far-point|random|smoothed
                 [--seed <u64>] [--steps <n>] [--pitch <degrees>] [--hfov <degrees>]
                 [--walk far-point|random] [--speed <m/s>] [--turn-cap <deg/s>]
                 -o|--out <out-file>
+  postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
 
 COMMANDS:
   dist                 Assemble a runnable player distribution payload
-  sdk-dist             Assemble a content-complete modder SDK bundle
+  sdk-dist             Assemble the SDK bundle: engine, tools, sdk/docs/tools/core
+                       and an empty starter mod; ships no game content
   run                  Launch the engine against this project, with its mod
                        and baked materials root already correct; a level
                        path (maps/<name>.prl) is relative to the mod
@@ -115,6 +122,11 @@ COMMANDS:
                        decimal or hex (0x...); --pitch -89 to 89; --hfov 60
                        to 130. --walk, --speed and --turn-cap apply only to
                        --kind smoothed.
+  map                  Edit a TrenchBroom .map in place, changing only the
+                       lines an edit must; needs no project. merge-brushes
+                       merges adjacent brushes that are one convex brush and
+                       draw the same merged. `postretro map --help`
+                       has the details.
 
 HELPER BINARIES:
   The tool compiles nothing. Each helper defaults to a conventional path beside
@@ -129,7 +141,7 @@ fn print_help() {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    /// `postretro-tool` ships inside distributions, so no path may be resolved
+    /// `postretro` ships inside distributions, so no path may be resolved
     /// at compile time: `env!("CARGO_MANIFEST_DIR")` would bake this build
     /// machine's absolute path into a stranger's binary. That is precisely why
     /// `xtask` cannot be shipped (`ui.md` §5), and the rule is easier to hold by

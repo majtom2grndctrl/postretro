@@ -82,6 +82,14 @@ pub use loadout_wire::{
 mod lag_seed;
 mod lifecycle;
 mod movement_state;
+mod mover_glide;
+pub use mover_glide::{advance_mover_correction_glides, settle_mover_correction_snaps};
+
+/// Move `delta` into the local pawn's render-only presentation offset: a share
+/// of the eye handed between the drawn deck and the world offset.
+pub fn shift_local_presentation_offset(prediction: &mut ClientPrediction, delta: glam::Vec3) {
+    prediction.shift_presentation_offset(delta);
+}
 mod netdiag;
 mod prediction;
 mod presentation;
@@ -90,6 +98,14 @@ mod projectile_presentation;
 mod reconcile;
 mod remote_materialize;
 mod replication;
+mod rider_rebase;
+
+// Counts this test binary's allocations for the rider hot-path zero-allocation
+// proofs. See: context/lib/testing_guide.md §Resource bounds
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: postretro_sim::alloc_probe::CountingAllocator =
+    postretro_sim::alloc_probe::CountingAllocator;
 mod seat;
 pub mod session_players;
 mod snapshot_apply;
@@ -168,6 +184,8 @@ mod predict_reconcile_harness_fluid_tables;
 #[cfg(test)]
 mod predict_reconcile_harness_swim;
 // Co-op vault parity: a predicted mantle replayed from acked baselines.
+#[cfg(test)]
+mod predict_reconcile_harness_riders;
 #[cfg(test)]
 mod predict_reconcile_harness_vault;
 // E24 swim slots: the output-only immersion component is never read by prediction,
@@ -1125,6 +1143,7 @@ pub fn client_receive_and_apply(
                     .map(|transform| transform.position),
                 prediction.first_record_pending(),
             );
+            let pawn_before = mover_glide::pawn_before_reconcile(registry, local.entity_id);
             let _class = reconcile::reconcile_local_pawn_with_mover_history(
                 registry,
                 prediction,
@@ -1138,6 +1157,11 @@ pub fn client_receive_and_apply(
                 environment,
                 tick_dt,
                 life_state_tables,
+            );
+            mover_glide::exclude_mover_share_from_offset(
+                prediction,
+                pawn_before,
+                &outcome.mover_corrections,
             );
             #[cfg(test)]
             if let (Some(class), Some(predicted), Ok(reconciled)) = (
@@ -1574,6 +1598,16 @@ fn local_hits_to_wire_records(
         .collect()
 }
 
+/// Connected-client [`shift_local_presentation_offset`]; a no-op elsewhere.
+pub fn client_shift_local_presentation_offset(
+    endpoint: Option<&mut NetEndpoint>,
+    delta: glam::Vec3,
+) {
+    if let Some(NetEndpoint::Client { prediction, .. }) = endpoint {
+        prediction.shift_presentation_offset(delta);
+    }
+}
+
 /// Decay the local-pawn presentation offset once per predicted tick, after the
 /// tick-rate camera follow has folded it into the camera pose and before that pose
 /// is pushed to frame timing. The render stage interpolates those presented poses
@@ -1619,6 +1653,7 @@ pub fn client_sample_interpolation(
     interpolation_delay: &mut InterpolationDelayState,
     frame_dt_secs: f64,
     frame_anim_time: f64,
+    mover_alpha: f32,
 ) -> ClientPresentationInputs {
     // No estimate yet: retain the last-applied pose until the clock initializes,
     // while deriving walk playback from that held (zero-speed) presentation.
@@ -1627,6 +1662,8 @@ pub fn client_sample_interpolation(
         replication.end_pending_presentation_without_clock(registry);
         replication.apply_held_remote_enemy_walk_playback_rates(registry, frame_anim_time);
         replication.apply_held_remote_player_presentation(registry, frame_anim_time);
+        // Nothing was rebased this frame: no remote stands on a drawn deck.
+        replication.clear_rebased_riders();
         return replication.presented_player_inputs().clone();
     };
     // Jitter and RTT are available whenever the estimate is; default to 0 defensively.
@@ -1649,7 +1686,12 @@ pub fn client_sample_interpolation(
         rtt,
         SERVER_TICK_MICROS,
     );
-    let stats = replication.sample_into_registry(registry, render_server_tick, frame_anim_time);
+    let stats = replication.sample_into_registry(
+        registry,
+        render_server_tick,
+        frame_anim_time,
+        mover_alpha,
+    );
     if stats.presented > 0 {
         interpolation_delay.observe_sampled_frame(stats.starvation_feedback > 0, frame_dt_secs);
     }
@@ -1670,8 +1712,9 @@ pub fn client_sample_interpolation_at(
     replication: &mut ClientReplication,
     render_server_tick: f64,
     frame_anim_time: f64,
+    mover_alpha: f32,
 ) -> ClientPresentationInputs {
-    replication.sample_into_registry(registry, render_server_tick, frame_anim_time);
+    replication.sample_into_registry(registry, render_server_tick, frame_anim_time, mover_alpha);
     ClientPresentationInputs {
         render_server_tick: Some(render_server_tick),
         ..replication.presented_player_inputs().clone()
@@ -7453,6 +7496,7 @@ mod tests {
             &mut InterpolationDelayState::new(),
             1.0 / 60.0,
             1.0,
+            1.0,
         );
         assert_eq!(
             pre_sync.render_server_tick, None,
@@ -7468,6 +7512,7 @@ mod tests {
             &time_sync,
             &mut InterpolationDelayState::new(),
             1.0 / 60.0,
+            1.0,
             1.0,
         );
         let render_tick = inputs
@@ -7567,6 +7612,7 @@ mod tests {
             &time_sync,
             &mut delay,
             1.0 / 60.0,
+            1.0,
             1.0,
         );
 
@@ -7676,6 +7722,7 @@ mod tests {
             &ClientTimeSync::new(),
             &mut InterpolationDelayState::new(),
             1.0 / 60.0,
+            1.0,
             1.0,
         );
 

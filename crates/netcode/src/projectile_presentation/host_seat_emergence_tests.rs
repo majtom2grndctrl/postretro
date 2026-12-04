@@ -200,6 +200,7 @@ impl HostRig {
             &self.owners,
             &self.allocator,
             &self.registry,
+            &crate::kinematic_mover::MoverTickStateTable::default(),
             self.tick,
         );
         self.replication.ingest_tick(produce_owned_snapshots(

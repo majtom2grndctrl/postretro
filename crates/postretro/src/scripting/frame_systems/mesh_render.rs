@@ -1829,6 +1829,7 @@ mod tests {
                 remote_heading_yaws: &HashMap::new(),
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
+                riders: crate::sim::RiderFeet::Skip,
             },
         );
         let mesh = reg.get_component::<MeshComponent>(id).unwrap();

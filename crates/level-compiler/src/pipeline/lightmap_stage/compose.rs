@@ -1,0 +1,222 @@
+// The compose pass of the fused walk: every unserved bake layer folded in light order and closed.
+// See: context/lib/build_pipeline.md §Compiler pipeline (step 12, Fused walk)
+
+use std::time::Duration;
+
+use bvh::bvh::Bvh;
+use postretro_level_format::lightmap::LightmapSection;
+
+use super::layer_close::{self, close_layer};
+use super::layer_memo::{self, LayerEncodeKey};
+use super::light_entries::{LightEntries, StageKeys};
+use super::mover_gate::MoverGateDetector;
+use super::partition_window::PartitionWindow;
+use super::partitions::{LayerItems, LayerPartitions};
+use super::pass_items::{advance_skipped, still_read};
+use super::reach::StageReach;
+use super::texel_steps::{LayerSteps, StepDetector, merge_layer_steps};
+use super::window::consume_in_order;
+use crate::Args;
+use crate::bake_control::BakeControl;
+use crate::bvh_build::BvhPrimitive;
+use crate::cache::StageCache;
+use crate::chart_dump::SharedDumpWriter;
+use crate::chart_dump::capture::LightmapCapture;
+use crate::geometry::GeometryResult;
+use crate::light_namespaces::StaticBakedEntry;
+use crate::lightmap_bake::{self, LightmapConfig, PreparedAtlas};
+use crate::lightmap_layer::{self, SharedAtlas};
+use crate::shadowmask_bake;
+use crate::texel_footprint::EmbeddedEmitters;
+use crate::texel_step_detector::{CutSites, TexelStepReport};
+
+/// Compose the lightmap section on a section memo miss, feeding the
+/// shadowmask fill each partition as it folds. Returns the section, its
+/// texel-step report and the detector's summed worker time.
+///
+/// Every bake layer is folded, dilated, encoded, and sliced into its
+/// blocks before the next layer's first partition is folded (that
+/// layer's partitions may already be baking). With no direct
+/// layer-bearing light (all static lights resolve through the SDF) the
+/// fold is empty and every block encodes zero irradiance and neutral
+/// direction.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compose_section(
+    args: &Args,
+    stage_cache: Option<&StageCache>,
+    lightmap_control: &BakeControl,
+    geometry: &GeometryResult,
+    bvh: &Bvh<f32, 3>,
+    primitives: &[BvhPrimitive],
+    config: &LightmapConfig,
+    prepared: &PreparedAtlas,
+    shared: &SharedAtlas<'_>,
+    layer_lights: &[&StaticBakedEntry<'_>],
+    keys: Option<&StageKeys>,
+    entries: &LightEntries,
+    embedded_emitters: &EmbeddedEmitters,
+    window: &PartitionWindow,
+    step_threshold: f32,
+    chart_dump: Option<&SharedDumpWriter>,
+    layer_memo: Option<&[LayerEncodeKey]>,
+    read_layer_memos: bool,
+    gate: Option<&MoverGateDetector<'_>>,
+    stage_reach: &mut Option<StageReach<'_>>,
+    shadowmask: &mut shadowmask_bake::FusedShadowmaskPlan<'_>,
+    layer_tiles: &[usize],
+) -> (LightmapSection, TexelStepReport, Duration) {
+    let mut texel_step_elapsed = Duration::ZERO;
+    let mut builder = lightmap_bake::BlockSectionBuilder::new(
+        &prepared.layout,
+        config.uncompressed_irradiance,
+        config.section_codec,
+    );
+    if let Some(lightmap) = chart_dump {
+        builder.attach_chart_dump(LightmapCapture::new(
+            lightmap.clone(),
+            &prepared.charts,
+            &prepared.placements,
+        ));
+    }
+    let sites = CutSites::new(&prepared.cut_parents, &prepared.charts);
+    let mut layer_steps: Vec<LayerSteps> = vec![Vec::new(); prepared.layer_count as usize];
+    if layer_lights.is_empty() {
+        layer_close::close_empty_layers(prepared, lightmap_control, &mut builder);
+    } else {
+        // A layer whose encode memo hits takes its blocks and its steps
+        // from the memo and folds nothing.
+        let served = match (stage_cache, layer_memo, keys) {
+            (Some(cache), Some(layers), Some(keys)) if read_layer_memos => {
+                layer_memo::serve_layers(layers, cache, keys, &mut builder, &mut layer_steps)
+            }
+            _ => vec![false; prepared.layer_count as usize],
+        };
+        // Items run layer-major in global light order, the fold order
+        // `IncrementalLayerAccumulator::fold_partition` requires. One layer
+        // plane is live: the consumer closes a layer when the first item of
+        // another arrives.
+        let listed: Vec<(u32, usize)> = (0..prepared.layer_count)
+            .flat_map(|layer| (0..layer_lights.len()).map(move |light| (layer, light)))
+            .filter(|&(layer, light)| {
+                !served[layer as usize] || still_read(layer_lights, shadowmask, gate, layer, light)
+            })
+            .collect();
+        advance_skipped(
+            lightmap_control,
+            layer_tiles,
+            layer_lights.len(),
+            &listed,
+            &served,
+        );
+        let items = LayerItems::listed(&listed);
+        // Every partition this pass bakes or loads on a layer it folds
+        // is checked, so a partition cache hit reports what its bake
+        // found.
+        let detector = StepDetector::new(
+            step_threshold,
+            shared,
+            bvh,
+            primitives,
+            geometry,
+            &prepared.cut_parents,
+            served.iter().map(|served| !served).collect(),
+        );
+        if let Some(reach) = stage_reach.as_mut() {
+            reach.build_index(
+                &prepared.charts,
+                config.penumbra_floor,
+                window,
+                lightmap_control,
+            );
+        }
+        let source = LayerPartitions::new(
+            args,
+            stage_cache,
+            lightmap_control,
+            geometry,
+            bvh,
+            primitives,
+            shared,
+            layer_lights,
+            keys,
+            entries,
+            items,
+            config.penumbra_floor,
+            embedded_emitters,
+            Some(&detector),
+            gate,
+            stage_reach.as_ref(),
+            window,
+        );
+        let mut open: Option<(u32, lightmap_layer::IncrementalLayerAccumulator)> = None;
+        consume_in_order(
+            &source,
+            lightmap_control.governor(),
+            items.len(),
+            window.size,
+            |item, partition| {
+                // The consumer runs on whichever worker holds its lock, beside
+                // up to `permits` chart tasks. Its fold, dilate, and
+                // whole-layer encode are CPU work bounded by `-j`, not ray
+                // work; without a permit, `-j 1` would run two busy cores.
+                // It waits only for a free permit, never on a chart task, and
+                // no chart task waits on it; the permit drops on return,
+                // before the window admits new items.
+                let _permit = lightmap_control.governor().enter();
+                #[cfg(test)]
+                if let Some(hook) = &window.hooks.in_consume {
+                    hook(item);
+                }
+                let (layer, light) = items.get(item);
+                if open
+                    .as_ref()
+                    .is_some_and(|(open_layer, _)| *open_layer != layer)
+                {
+                    close_layer(
+                        open.take().expect("a layer is open"),
+                        &mut builder,
+                        &detector,
+                        stage_cache,
+                        layer_memo,
+                        &mut layer_steps,
+                    );
+                }
+                let entry = layer_lights[light];
+                if !served[layer as usize] {
+                    let (_, accumulator) = open.get_or_insert_with(|| {
+                        (
+                            layer,
+                            lightmap_layer::IncrementalLayerAccumulator::for_atlas_layer(
+                                shared, layer,
+                            ),
+                        )
+                    });
+                    accumulator.fold_partition(entry.light, &partition, shared);
+                }
+                shadowmask.consume_partition(entry.source_index, &partition, shared);
+            },
+            #[cfg(test)]
+            window.probe.clone(),
+        );
+        if let Some(done) = open.take() {
+            // The last layer closes after the window drains: one permit,
+            // as for every close the consumer runs.
+            let _permit = lightmap_control.governor().enter();
+            close_layer(
+                done,
+                &mut builder,
+                &detector,
+                stage_cache,
+                layer_memo,
+                &mut layer_steps,
+            );
+        }
+        drop(source);
+        texel_step_elapsed = detector.elapsed();
+    }
+    (
+        builder.finish(),
+        merge_layer_steps(layer_steps, &sites),
+        texel_step_elapsed,
+    )
+}

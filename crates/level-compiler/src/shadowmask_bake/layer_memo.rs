@@ -11,6 +11,7 @@ use postretro_level_format::shadowmask_atlas::{
 };
 
 use super::SHADOWMASK_ATLAS_STAGE_VERSION;
+use super::cut_groups::cut_layers;
 use super::eligibility::EligibleLight;
 use super::ownership::{DropSite, FaceChannels, LIT_TEXEL_FLOOR, OwnerDrop};
 use crate::cache::{CacheKey, StageCache};
@@ -65,18 +66,6 @@ pub(super) struct LayerOutcome<'s> {
     pub(super) identity_blocks: u32,
     pub(super) demand: u32,
     pub(super) drops: Vec<OwnerDrop>,
-}
-
-/// The bake layers each cut face's sub-faces sit on, ascending.
-pub(super) fn cut_layers(cut: &CutParent, shared: &SharedAtlas<'_>) -> Vec<u32> {
-    let mut layers: Vec<u32> = cut
-        .faces
-        .clone()
-        .map(|face| shared.placements[face].layer)
-        .collect();
-    layers.sort_unstable();
-    layers.dedup();
-    layers
 }
 
 /// Key every bake layer.

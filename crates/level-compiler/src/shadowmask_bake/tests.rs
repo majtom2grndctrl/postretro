@@ -2,16 +2,22 @@
 // channel order, the drop report, and the memo entry.
 // See: context/lib/build_pipeline.md §PRL (ShadowmaskAtlas ownership)
 
+use std::collections::HashMap;
+
 use glam::{DVec3, Vec3};
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
-use postretro_level_format::shadowmask_atlas::{NO_FACE_OWNERS, SHADOWMASK_OWNER_EMPTY};
+use postretro_level_format::shadowmask_atlas::{
+    NO_FACE_OWNERS, SHADOWMASK_OWNER_EMPTY, ShadowmaskAtlasSection, ShadowmaskOwnerBounds,
+};
 
 use super::*;
+use crate::bake_control::BakeControl;
+use crate::cache::{CacheKey, StageCache};
 use crate::chart_raster::{CHART_PADDING_TEXELS, ChartPlacement};
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::{BlockLayout, CellBlock, Chart, CutParent};
 use crate::lightmap_layer;
-use crate::lightmap_layer::LayerTexel;
+use crate::lightmap_layer::{LayerTexel, LightmapLayer, SharedAtlas};
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
 use crate::ray_traversal::TRACER_EPOCH;
 use ownership::{DropSite, LIT_TEXEL_FLOOR, OwnerDrop};

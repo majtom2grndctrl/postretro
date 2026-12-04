@@ -2,11 +2,12 @@
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use crate::cache::StageCache;
+use crate::light_namespaces::{StaticBakedEntry, StaticBakedLights};
 use crate::lightmap_bake::PreparedAtlas;
-use crate::lightmap_layer;
+use crate::map_data::ShadowType;
 
-use super::LIGHTMAP_PARTITION_WINDOW;
-use super::metadata::{MetadataCounts, predicted_metadata};
+use super::metadata::{MetadataCounts, PredictedMetadata, predicted_metadata};
+use super::window_admission::{ChartReach, WindowAdmission, log_window_report};
 
 /// Bytes per bake-layer texel of the per-layer accumulator
 /// (`lightmap_layer::IncrementalLayerAccumulator`): its `CompositedAtlas`
@@ -26,15 +27,10 @@ const SHADOWMASK_FILL_BYTES_PER_TEXEL: u64 = 4;
 /// The layer's chart index (`lightmap_layer::LayerChartIndex`, a `u32` face
 /// per texel), one walk shared by the fold and the shadowmask fill.
 const LAYER_CHART_INDEX_BYTES_PER_TEXEL: u64 = 4;
-/// One resident light partition: at most one 8-byte record per bake-layer
-/// texel (charts never overlap), held twice at its peak — the per-chart
-/// buffers beside the assembled records, or the records beside their
-/// serialized cache copy.
-const PARTITION_BYTES_PER_TEXEL: u64 = 2 * std::mem::size_of::<lightmap_layer::LayerTexel>() as u64;
-
 /// The lightmap stage's predicted working-set peak, from the prepared layout
 /// and allocation-free input counts: texel payloads plus key, work, cache and
-/// ownership metadata. Cache mode never changes admission.
+/// ownership metadata, and the partition window at the stage budget. Cache
+/// mode never changes it, and only the window reads the budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::pipeline) struct PredictedLightmapPeak {
     pub(in crate::pipeline) shadowmask_fill: u64,
@@ -46,10 +42,15 @@ pub(in crate::pipeline) struct PredictedLightmapPeak {
     /// The layer close beyond its plane and the stored blocks `sections`
     /// counts: the largest block's close scratch and the memo stream.
     pub(in crate::pipeline) layer_close: u64,
-    /// Every partition the light window may hold at once.
+    /// The most the partition window charges at once: its share of the
+    /// budget, or its largest item where that alone passes the share
+    /// (`window_admission::WindowReport::predicted_window`). Zero in the
+    /// other terms.
     pub(in crate::pipeline) partitions: u64,
     /// Encoded ids 22 and 42, once each; persistence streams their blocks.
     pub(in crate::pipeline) sections: u64,
+    /// Key building at its fixed batch width.
+    pub(in crate::pipeline) key_building: u64,
     pub(in crate::pipeline) metadata: u64,
     pub(in crate::pipeline) cache_metadata: u64,
     pub(in crate::pipeline) ownership_metadata: u64,
@@ -66,6 +67,7 @@ impl PredictedLightmapPeak {
             self.layer_close,
             self.partitions,
             self.sections,
+            self.key_building,
             self.metadata,
             self.cache_metadata,
             self.ownership_metadata,
@@ -73,18 +75,22 @@ impl PredictedLightmapPeak {
         .into_iter()
         .fold(0, u64::saturating_add)
     }
+
+    /// Every term but the window's: what the budget's share is taken from.
+    #[cfg(test)]
+    pub(in crate::pipeline) fn other_terms(&self) -> u64 {
+        self.total() - self.partitions
+    }
 }
 
-pub(in crate::pipeline) fn predicted_peak(
+/// The stage's predicted terms other than the window, `partitions` zero:
+/// none reads the budget, the cache or the window.
+pub(in crate::pipeline) fn predicted_other_terms(
     prepared: &PreparedAtlas,
     counts: MetadataCounts,
     uncompressed_irradiance: bool,
-    partition_window: usize,
 ) -> PredictedLightmapPeak {
-    if counts.static_lights == 0
-        || prepared.placements.is_empty()
-        || prepared.layout.blocks.is_empty()
-    {
+    if bakes_nothing(prepared, counts) {
         return PredictedLightmapPeak {
             shadowmask_fill: 0,
             shadowmask_encode_scratch: 0,
@@ -94,6 +100,7 @@ pub(in crate::pipeline) fn predicted_peak(
             layer_close: 0,
             partitions: 0,
             sections: 0,
+            key_building: 0,
             metadata: 0,
             cache_metadata: 0,
             ownership_metadata: 0,
@@ -113,12 +120,17 @@ pub(in crate::pipeline) fn predicted_peak(
             w * h * irradiance_bytes_per_texel + (w / scale) * (h / scale) * 2 + 2 * w * h
         })
         .sum();
-    let (metadata, cache_metadata, ownership_metadata) =
-        predicted_metadata(prepared, counts, partition_window);
+    let PredictedMetadata {
+        key_building,
+        stage,
+        cache,
+        ownership,
+    } = predicted_metadata(prepared, counts);
     PredictedLightmapPeak {
-        metadata,
-        cache_metadata,
-        ownership_metadata,
+        key_building,
+        metadata: stage,
+        cache_metadata: cache,
+        ownership_metadata: ownership,
         shadowmask_fill: SHADOWMASK_FILL_BYTES_PER_TEXEL * layer_texels
             + crate::shadowmask_bake::maximum_cut_carry_bytes(prepared),
         shadowmask_encode_scratch: crate::shadowmask_bake::encode_scratch_bytes(
@@ -129,9 +141,71 @@ pub(in crate::pipeline) fn predicted_peak(
         layer_plane: LAYER_PLANE_BYTES_PER_TEXEL * layer_texels,
         closing_plane: CLOSING_PLANE_BYTES_PER_TEXEL * layer_texels,
         layer_close: close_transient_bytes(prepared, uncompressed_irradiance),
-        partitions: PARTITION_BYTES_PER_TEXEL * layer_texels * partition_window as u64,
+        partitions: 0,
         sections: encoded,
     }
+}
+
+/// A stage with no static light or no placed chart bakes nothing and
+/// predicts zero.
+fn bakes_nothing(prepared: &PreparedAtlas, counts: MetadataCounts) -> bool {
+    counts.static_lights == 0 || prepared.placements.is_empty() || prepared.layout.blocks.is_empty()
+}
+
+/// The stage's lights that bake layer partitions: every static light but an
+/// SDF-shadowed one, in static order.
+pub(in crate::pipeline) fn layer_lights<'l>(
+    static_lights: &'l StaticBakedLights<'l>,
+) -> Vec<&'l StaticBakedEntry<'l>> {
+    static_lights
+        .entries()
+        .iter()
+        .filter(|entry| entry.light.shadow_type != ShadowType::Sdf)
+        .collect()
+}
+
+/// The stage's predicted peak at `budget`: its other terms and the window
+/// they leave a share for.
+pub(in crate::pipeline) fn predicted_peak(
+    prepared: &PreparedAtlas,
+    counts: MetadataCounts,
+    uncompressed_irradiance: bool,
+    static_lights: &StaticBakedLights<'_>,
+    budget: u64,
+) -> PredictedLightmapPeak {
+    let layer_lights = layer_lights(static_lights);
+    let admission = admission(
+        prepared,
+        counts,
+        uncompressed_irradiance,
+        &layer_lights,
+        budget,
+    );
+    PredictedLightmapPeak {
+        partitions: admission.report.predicted_window(),
+        ..predicted_other_terms(prepared, counts, uncompressed_irradiance)
+    }
+}
+
+/// The window admission at `budget` beside the stage's other terms.
+fn admission<'a>(
+    prepared: &'a PreparedAtlas,
+    counts: MetadataCounts,
+    uncompressed_irradiance: bool,
+    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    budget: u64,
+) -> WindowAdmission<'a> {
+    if bakes_nothing(prepared, counts) {
+        return WindowAdmission::idle(budget);
+    }
+    let other = predicted_other_terms(prepared, counts, uncompressed_irradiance);
+    WindowAdmission::new(
+        ChartReach::new(&prepared.charts, &prepared.placements, prepared.layer_count),
+        layer_lights,
+        counts.analysed_movers as u64,
+        other.total(),
+        budget,
+    )
 }
 
 /// What one layer close holds at once beyond its folded plane and the
@@ -179,21 +253,25 @@ pub(in crate::pipeline) fn predicted_close_peak(
     close_transient_bytes(prepared, uncompressed_irradiance) + stored.into_iter().max().unwrap_or(0)
 }
 
-/// `--verbose`: the predicted peak, for comparison with a measured RSS.
+/// `--verbose`: the predicted peak at `budget`, for comparison with a
+/// measured RSS.
 pub(in crate::pipeline) fn log_predicted_peak(
     prepared: &PreparedAtlas,
     counts: MetadataCounts,
     uncompressed_irradiance: bool,
+    static_lights: &StaticBakedLights<'_>,
+    budget: u64,
 ) {
     const MIB: f64 = 1024.0 * 1024.0;
     let peak = predicted_peak(
         prepared,
         counts,
         uncompressed_irradiance,
-        LIGHTMAP_PARTITION_WINDOW,
+        static_lights,
+        budget,
     );
     log::info!(
-        "[Compiler] lightmap stage predicted peak {:.0} MiB: shadowmask fill {:.0} + encode scratch {:.0} + chart index {:.0} + layer plane {:.0} + closing plane {:.0} + layer close {:.0} + {} partitions {:.0} + sections {:.0} + metadata {:.0} + cache metadata {:.0} + ownership metadata {:.0} ({} blocks on {} bake layers of {}²)",
+        "[Compiler] lightmap stage predicted peak {:.0} MiB: shadowmask fill {:.0} + encode scratch {:.0} + chart index {:.0} + layer plane {:.0} + closing plane {:.0} + layer close {:.0} + partition window {:.0} + sections {:.0} + key building {:.0} + metadata {:.0} + cache metadata {:.0} + ownership metadata {:.0} ({} blocks on {} bake layers of {}²)",
         peak.total() as f64 / MIB,
         peak.shadowmask_fill as f64 / MIB,
         peak.shadowmask_encode_scratch as f64 / MIB,
@@ -201,9 +279,9 @@ pub(in crate::pipeline) fn log_predicted_peak(
         peak.layer_plane as f64 / MIB,
         peak.closing_plane as f64 / MIB,
         peak.layer_close as f64 / MIB,
-        LIGHTMAP_PARTITION_WINDOW,
         peak.partitions as f64 / MIB,
         peak.sections as f64 / MIB,
+        peak.key_building as f64 / MIB,
         peak.metadata as f64 / MIB,
         peak.cache_metadata as f64 / MIB,
         peak.ownership_metadata as f64 / MIB,
@@ -213,24 +291,26 @@ pub(in crate::pipeline) fn log_predicted_peak(
     );
 }
 
-/// Runs before either memo probe or the cut-face estimate, on both paths.
-pub(super) fn gate_working_set(
-    prepared: &PreparedAtlas,
+/// The working-set gate: runs before either memo probe or the cut-face
+/// estimate, on both paths, and returns the window's admission. It reports a
+/// predicted overrun by name and never refuses: the window admits an
+/// over-share partition alone, and every partition singly when the other
+/// terms alone reach the budget.
+pub(super) fn gate_working_set<'a>(
+    prepared: &'a PreparedAtlas,
     counts: MetadataCounts,
     uncompressed_irradiance: bool,
-    partition_window: usize,
+    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    label: impl Fn(usize) -> String,
     budget: u64,
-) -> anyhow::Result<()> {
-    let predicted =
-        predicted_peak(prepared, counts, uncompressed_irradiance, partition_window).total();
-    anyhow::ensure!(
-        predicted <= budget,
-        "Lightmap working-set gate refused before baking: predicted {predicted} bytes exceeds budget {budget} bytes on {} packed bake layers (--working-set-max-size)",
-        prepared.layer_count
+) -> WindowAdmission<'a> {
+    let admission = admission(
+        prepared,
+        counts,
+        uncompressed_irradiance,
+        layer_lights,
+        budget,
     );
-    log::info!(
-        "[Compiler] Lightmap working-set gate: predicted {predicted} bytes, budget {budget} bytes, {} packed bake layers, admitted (--working-set-max-size)",
-        prepared.layer_count
-    );
-    Ok(())
+    log_window_report(&admission.report, prepared.layer_count, label);
+    admission
 }

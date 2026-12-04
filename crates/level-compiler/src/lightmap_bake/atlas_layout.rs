@@ -129,12 +129,16 @@ pub struct CutCharts {
     pub pre_cut: Option<GeometryResult>,
     /// Every cut face and its emitted sub-faces; empty without a cut.
     pub cut_parents: Vec<CutParent>,
+    /// The pre-cut lower bound's overrun of the budget, already reported.
+    pub floor_overrun: Option<super::working_set::FloorOverrun>,
 }
 
 /// Plan charts on the uncut geometry and cut every face whose chart exceeds
 /// `pool_edge` into sub-faces whose charts window its grid. A map without
 /// static light cuts nothing: its charts never ship in blocks. Before any
-/// geometry is cut, a minimum irradiance cost above the stage budget fails by name.
+/// geometry is cut, a minimum irradiance cost above the stage budget is
+/// reported by name and the cut goes on; a minimum no block count can hold
+/// fails by name.
 pub fn plan_cut_charts(
     geom: &mut GeometryResult,
     static_lights: &StaticBakedLights<'_>,
@@ -144,14 +148,15 @@ pub fn plan_cut_charts(
     working_set_max_bytes: u64,
     uncompressed_irradiance: bool,
 ) -> Result<CutCharts, LightmapBakeError> {
-    let uncut = |charts| CutCharts {
+    let uncut = |charts, floor_overrun| CutCharts {
         charts,
         face_remap: None,
         pre_cut: None,
         cut_parents: Vec::new(),
+        floor_overrun,
     };
     if geom.geometry.vertices.is_empty() || geom.geometry.faces.is_empty() {
-        return Ok(uncut(Vec::new()));
+        return Ok(uncut(Vec::new(), None));
     }
     if static_lights.is_empty() {
         // No consumer reads chart projections without static placements.
@@ -162,13 +167,14 @@ pub fn plan_cut_charts(
                 .iter()
                 .map(|face| empty_chart_for_leaf(face.leaf_index))
                 .collect(),
+            None,
         ));
     }
 
     // Ensure no vertex index is shared across faces — each face must own its own lightmap UV slot.
     split_shared_vertices(geom);
     let mut charts = plan_charts(geom, texel_density, scale_regions)?;
-    super::working_set::check_minimum_working_set(
+    let floor_overrun = super::working_set::report_minimum_working_set(
         geom,
         &charts,
         pool_edge,
@@ -177,7 +183,7 @@ pub fn plan_cut_charts(
     )?;
     let cuts = plan_face_cuts(&charts, pool_edge);
     if cuts.is_empty() {
-        return Ok(uncut(charts));
+        return Ok(uncut(charts, floor_overrun));
     }
     for cut in &cuts {
         let chart = &charts[cut.face];
@@ -200,6 +206,7 @@ pub fn plan_cut_charts(
         face_remap: Some(cut.face_remap),
         pre_cut: Some(pre_cut),
         cut_parents: cut.cut_parents,
+        floor_overrun,
     })
 }
 

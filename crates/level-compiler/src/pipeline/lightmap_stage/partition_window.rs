@@ -1,18 +1,23 @@
 // How the fused walk windows its (layer, light) partitions, and the test holds it carries.
 // See: context/lib/build_pipeline.md §Compiler pipeline (step 12, Fused walk)
 
-use super::window::LIGHTMAP_PARTITION_WINDOW;
+use super::window::WindowLimit;
 #[cfg(test)]
 use super::window::WindowProbe;
 use crate::lightmap_layer;
 #[cfg(test)]
 use crate::shadowmask_bake;
 
-/// How the fused walk windows its (layer, light) partitions. Production uses
-/// [`LIGHTMAP_PARTITION_WINDOW`]; tests pick a size and attach probes.
+/// How the fused walk windows its (layer, light) partitions. Production
+/// admits by bytes against the window's share of the stage budget
+/// (`window_admission`); tests may also cap the count, as the retired fixed
+/// window did, and attach probes. Outside tests it carries nothing.
 #[derive(Clone)]
+#[cfg_attr(not(test), derive(Default))]
 pub(crate) struct PartitionWindow {
-    pub(crate) size: usize,
+    /// Caps admitted, unconsumed items at a count beside the byte share.
+    #[cfg(test)]
+    pub(crate) count: Option<usize>,
     #[cfg(test)]
     pub(crate) probe: Option<WindowProbe>,
     #[cfg(test)]
@@ -57,41 +62,38 @@ pub(crate) struct PartitionWindow {
     pub(crate) block_probe: Option<super::block_memo::BlockProbe>,
 }
 
+#[cfg(test)]
 impl Default for PartitionWindow {
     fn default() -> Self {
         Self {
-            size: LIGHTMAP_PARTITION_WINDOW,
-            #[cfg(test)]
+            count: None,
             probe: None,
-            #[cfg(test)]
             hooks: PartitionHooks::default(),
-            #[cfg(test)]
             raw_fill_probe: None,
-            #[cfg(test)]
             step_threshold: None,
-            #[cfg(test)]
             ignore_embedded_emitters: false,
-            #[cfg(test)]
             exact_skips: lightmap_layer::ExactSkips::ON,
-            #[cfg(test)]
             retrace_probe: None,
-            #[cfg(test)]
             skip_layer_memo_reads: false,
-            #[cfg(test)]
             chart_walk_probe: None,
-            #[cfg(test)]
             close_oracle: None,
-            #[cfg(test)]
             consume_invisible: false,
-            #[cfg(test)]
             consume_probe: None,
-            #[cfg(test)]
             block_probe: None,
         }
     }
 }
 
 impl PartitionWindow {
+    /// The window's limit at `share` bytes.
+    pub(super) fn limit(&self, share: u64) -> WindowLimit {
+        WindowLimit {
+            share,
+            #[cfg(test)]
+            count: self.count,
+        }
+    }
+
     /// Whether the stage tests its lights' emitters: always, outside tests.
     #[cfg(not(test))]
     pub(super) fn tests_embedded_emitters(&self) -> bool {

@@ -132,9 +132,11 @@ fn bake_window_with_irradiance(
         })
 }
 
+/// The retired fixed window: at most `size` items admitted at once, beside
+/// the byte share.
 fn sized(size: usize) -> PartitionWindow {
     PartitionWindow {
-        size,
+        count: Some(size),
         ..PartitionWindow::default()
     }
 }

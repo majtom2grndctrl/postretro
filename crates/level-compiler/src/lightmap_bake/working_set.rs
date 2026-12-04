@@ -1,5 +1,7 @@
-// Pre-cut lower bound on the lightmap stage's encoded irradiance bytes.
-// See: context/lib/build_pipeline.md §Compiler pipeline
+// Pre-cut lower bound on the lightmap stage's encoded irradiance bytes, reported, never refused.
+// See: context/lib/build_pipeline.md §Compiler pipeline (step 10, Atlas preparation)
+
+use postretro_level_format::lightmap::MAX_LIGHTMAP_BLOCKS;
 
 use super::{Chart, LightmapBakeError};
 use crate::chart_raster::CHART_PADDING_TEXELS;
@@ -8,12 +10,23 @@ use crate::geometry::GeometryResult;
 /// Uncut charts pay their padded extent. A cut face pays only its polygon's
 /// projected texel area: windows missing the polygon never become blocks.
 /// This runs before planning the cut grid, so extreme density remains cheap.
+#[cfg(test)]
 pub(crate) fn minimum_working_set_bytes(
     geometry: &GeometryResult,
     charts: &[Chart],
     pool_edge: u32,
     uncompressed_irradiance: bool,
 ) -> u64 {
+    minimum_texels(geometry, charts, pool_edge).saturating_mul(if uncompressed_irradiance {
+        8
+    } else {
+        1
+    })
+}
+
+/// Texels no packing undercuts: each uncut chart's padded extent, each cut
+/// face's polygon area on its own grid, rounded down.
+fn minimum_texels(geometry: &GeometryResult, charts: &[Chart], pool_edge: u32) -> u64 {
     let mut area = 0u64;
     for (face, chart) in charts.iter().enumerate() {
         let texels = if chart.width_texels <= pool_edge && chart.height_texels <= pool_edge {
@@ -47,19 +60,48 @@ pub(crate) fn minimum_working_set_bytes(
         };
         area = area.saturating_add(texels);
     }
-    area.saturating_mul(if uncompressed_irradiance { 8 } else { 1 })
+    area
 }
 
-pub(super) fn check_minimum_working_set(
+/// Atlas preparation's floor overrun: the stage's lower bound past its
+/// budget, reported by name; the build goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FloorOverrun {
+    pub minimum: u64,
+    pub budget: u64,
+}
+
+/// Check the lower bound before any face is cut. Past `budget` it warns by
+/// name and the build goes on: an overrun means the baker needs smaller
+/// units, not that the design must shrink. It fails only what packing
+/// would: the bound's texels cannot fit in `MAX_LIGHTMAP_BLOCKS` blocks of
+/// at most one `pool_edge` layer each, so a pathological scale region still
+/// fails fast, before its faces cut into more pieces than blocks can name.
+pub(super) fn report_minimum_working_set(
     geometry: &GeometryResult,
     charts: &[Chart],
     pool_edge: u32,
     budget: u64,
     uncompressed_irradiance: bool,
-) -> Result<(), LightmapBakeError> {
-    let minimum = minimum_working_set_bytes(geometry, charts, pool_edge, uncompressed_irradiance);
-    if minimum > budget {
-        return Err(LightmapBakeError::WorkingSetMinimumExceeded { minimum, budget });
+) -> Result<Option<FloorOverrun>, LightmapBakeError> {
+    let texels = minimum_texels(geometry, charts, pool_edge);
+    let layer_texels = u64::from(pool_edge) * u64::from(pool_edge);
+    let blocks = texels.div_ceil(layer_texels.max(1));
+    if blocks > u64::from(MAX_LIGHTMAP_BLOCKS) {
+        return Err(LightmapBakeError::BlockCountOverflow {
+            count: usize::try_from(blocks).unwrap_or(usize::MAX),
+            max: MAX_LIGHTMAP_BLOCKS,
+        });
     }
-    Ok(())
+    let minimum = texels.saturating_mul(if uncompressed_irradiance { 8 } else { 1 });
+    if minimum <= budget {
+        log::debug!(
+            "[Compiler] lightmap pre-cut working-set lower bound {minimum} bytes, budget {budget} bytes"
+        );
+        return Ok(None);
+    }
+    log::warn!(
+        "[Compiler] lightmap pre-cut working-set lower bound {minimum} bytes passes the budget {budget} bytes (--working-set-max-size); atlas preparation goes on, and the lightmap stage reports its own overrun"
+    );
+    Ok(Some(FloorOverrun { minimum, budget }))
 }

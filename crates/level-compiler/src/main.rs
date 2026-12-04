@@ -869,7 +869,9 @@ pub struct Args {
     /// costing that map one full SH re-bake. Defaults
     /// to `cache::DEFAULT_MAX_BYTES`; ignored when the cache is disabled.
     cache_max_bytes: u64,
-    /// Per-stage host-RAM ceiling, shared by the SH base, SH-delta and lightmap gates.
+    /// Per-stage host-RAM budget, shared by the SH base and SH-delta gates
+    /// (which refuse past it) and the lightmap stage (which admits its
+    /// partition window within it and reports an overrun).
     working_set_max_bytes: u64,
     /// Cap on the mover probe channel's bounce and depth blocks (id 57),
     /// checked as each mover's blocks join; the SH base gate prices the
@@ -1009,7 +1011,7 @@ fn help_text() -> String {
          --cache-max-size <SIZE>    Stage-cache budget: the build-start prune keeps every map's last-build entries and evicts the rest, oldest first, down to this, then, if still over, the oldest referenced ray-record chunks (that map re-bakes SH in full); accepts e.g. 2GiB, 512MiB, or a byte count (default: {cache_max})\n    \
          --sh-delta-max-size <SIZE> Aggregate raw payload cap for ids 27, 41, and 45 after the compiler delta policy; accepts e.g. 256MiB or a byte count (default: {delta_max})\n    \
          --mover-payload-max-size <SIZE> Cap on the mover probe channel's per-mover lighting blocks (id 57); past it the build fails by name, never dropping or coarsening; accepts e.g. 512MiB or a byte count (default: {mover_payload_max})\n    \
-         --working-set-max-size <SIZE> Per-stage host-RAM ceiling for the SH base, SH-delta and lightmap bakes; accepts e.g. 16GiB or a byte count (default: {delta_working_set_max})\n    \
+         --working-set-max-size <SIZE> Per-stage host-RAM budget: the SH base and SH-delta gates refuse past it; the lightmap bake admits work within it and reports an overrun; accepts e.g. 16GiB or a byte count (default: {delta_working_set_max})\n    \
          --no-cache                 Disable the stage cache entirely; wins over --cache-dir (default: off)\n    \
          --release                  Produce a shippable map: the stage cache is neither read nor written (implies --no-cache) and movers bake high fidelity. The interactive default is a fast warm build that reuses cached stages; ship only --release artifacts (default: off)\n    \
          --bake-fidelity <low|high> Interactive mover lighting fidelity: low is fast and the Build Summary marks each mover it shortens; high bakes every mover as --release does; not allowed with --release, which always bakes high (default: low)\n    \

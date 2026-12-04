@@ -1,4 +1,4 @@
-// Errors the lightmap bake surfaces: atlas overflow, chart density and extent, and the working-set floor.
+// Errors the lightmap bake surfaces: atlas overflow, chart density and extent, and the block count.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use thiserror::Error;
@@ -6,10 +6,6 @@ use thiserror::Error;
 /// Errors surfaced from the lightmap bake stage. Caller can retry at a coarser texel density.
 #[derive(Debug, Error)]
 pub enum LightmapBakeError {
-    #[error(
-        "lightmap pre-cut working-set lower bound {minimum} bytes exceeds budget {budget} bytes (--working-set-max-size), refused before face cutting"
-    )]
-    WorkingSetMinimumExceeded { minimum: u64, budget: u64 },
     #[error(
         "lightmap atlas layer overflow: the charts need {layer_count} bake layers but the \
          compiler allows at most {max}; raise `--lightmap-density` (or `_lightmap_density`), \

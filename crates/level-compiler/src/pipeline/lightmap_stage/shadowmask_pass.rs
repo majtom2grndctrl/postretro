@@ -12,6 +12,7 @@ use super::partitions::LayerPartitions;
 use super::pass_items::{advance_skipped, still_read};
 use super::reach::StageReach;
 use super::window::consume_in_order;
+use super::window_admission::WindowAdmission;
 use crate::Args;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
@@ -46,6 +47,7 @@ pub(super) fn feed_after_lightmap_hit(
     verdicts: Option<&InertVerdicts>,
     embedded_emitters: &EmbeddedEmitters,
     window: &PartitionWindow,
+    admission: &WindowAdmission<'_>,
     gate: Option<&MoverGateDetector<'_>>,
     stage_reach: &mut Option<StageReach<'_>>,
     shadowmask: &mut shadowmask_bake::FusedShadowmaskPlan<'_>,
@@ -89,6 +91,7 @@ pub(super) fn feed_after_lightmap_hit(
         None,
         gate,
         stage_reach.as_ref(),
+        admission,
         window,
     );
     // One chart walk per layer this pass fills.
@@ -97,7 +100,7 @@ pub(super) fn feed_after_lightmap_hit(
         &source,
         lightmap_control.governor(),
         items.len(),
-        window.size,
+        window.limit(admission.share()),
         |item, partition| {
             // Permitted for the same reason as the compose pass's consumer.
             let _permit = lightmap_control.governor().enter();

@@ -28,7 +28,7 @@ fn bake(
         lights,
         poses,
         &PartitionWindow {
-            size: window,
+            count: Some(window),
             ..PartitionWindow::default()
         },
         cache,
@@ -360,9 +360,10 @@ fn a_gate_miss_rebakes_a_partition_whose_layer_entry_is_gone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// The gate's bytes enter the peak only with an analysed mover, and its
-// per-partition lists are charged over the most crowded layer's charts, since
-// a partition walks one layer.
+// The gate's bytes enter the peak only with an analysed mover: its retained
+// tallies among the other terms, and its per-partition lists charged to each
+// window item over that item's layer's charts, since a partition walks one
+// layer.
 #[test]
 fn predicted_peak_charges_the_gate_only_when_a_mover_is_analysed() {
     let fx = load_fixture(FIXTURE);
@@ -371,26 +372,31 @@ fn predicted_peak_charges_the_gate_only_when_a_mover_is_analysed() {
     let prepared = lightmap_bake::prepare_atlas(&mut geometry, &static_lights, 0.25, &[])
         .expect("fixture atlas must prepare");
     let counts = metadata_counts(&prepared, &fx.lights);
-    let without = predicted_peak(&prepared, counts, false, LIGHTMAP_PARTITION_WINDOW);
-    let with = predicted_peak(
-        &prepared,
-        counts.with_movers(2),
-        false,
-        LIGHTMAP_PARTITION_WINDOW,
-    );
+    let peak = |counts| predicted_peak(&prepared, counts, false, &static_lights, AMPLE_BUDGET);
+    let without = peak(counts);
+    let with = peak(counts.with_movers(2));
     let mut layer_charts = vec![0u64; prepared.layer_count as usize];
     for placement in &prepared.placements {
         layer_charts[placement.layer as usize] += 1;
     }
-    let largest_layer = layer_charts.into_iter().max().unwrap_or(0);
     let lights = counts.layer_lights as u64;
-    let workers = (LIGHTMAP_PARTITION_WINDOW as u64).min(lights);
-    let gate = super::super::mover_gate::predicted_gate_bytes(lights, 2, workers, largest_layer);
-    assert!(gate > 0, "the gate's tallies and lists");
+    let gate = super::super::mover_gate::predicted_gate_bytes(lights, 2);
+    assert!(gate > 0, "the gate's tallies");
     assert_eq!(
         with.metadata - without.metadata,
         gate,
-        "the gate's bound, over the largest layer's charts"
+        "the gate's retained bound"
+    );
+    // An ample budget's window charges every item.
+    let in_flight: u64 = layer_charts
+        .iter()
+        .map(|&charts| lights * super::super::mover_gate::predicted_gate_item_bytes(2, charts))
+        .sum();
+    assert!(in_flight > 0, "the gate's per-partition lists");
+    assert_eq!(
+        with.partitions - without.partitions,
+        in_flight,
+        "each item's lists, over its own layer's charts"
     );
     assert!(
         with.cache_metadata > without.cache_metadata,
@@ -398,7 +404,9 @@ fn predicted_peak_charges_the_gate_only_when_a_mover_is_analysed() {
     );
     assert_eq!(
         with.total() - without.total(),
-        (with.metadata - without.metadata) + (with.cache_metadata - without.cache_metadata),
+        (with.metadata - without.metadata)
+            + (with.cache_metadata - without.cache_metadata)
+            + (with.partitions - without.partitions),
         "nothing else moves"
     );
 }

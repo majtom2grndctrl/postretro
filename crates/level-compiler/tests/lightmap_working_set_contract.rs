@@ -18,7 +18,7 @@ const SH_BASE_ADMITTED: &str = "SH base working-set gate: estimated peak ";
 const SH_BASE_REFUSED: &str =
     "SH base working-set gate refused before patch shading: estimated peak ";
 const LIGHTMAP_ADMITTED: &str = "Lightmap working-set gate: predicted ";
-const LIGHTMAP_REFUSED: &str = "Lightmap working-set gate refused before baking: predicted ";
+const LIGHTMAP_OVERRUN: &str = "Lightmap working-set gate: predicted overrun of ";
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -290,8 +290,55 @@ fn sh_base_working_set_gate_refuses_by_name_at_exact_boundary_cold_and_warm() {
     }
 }
 
+/// The number of bytes `log`'s lightmap gate line names after `field`.
+fn lightmap_field(log: &str, field: &str) -> u64 {
+    let line = log
+        .lines()
+        .find(|line| line.contains(LIGHTMAP_ADMITTED))
+        .expect("one lightmap gate line");
+    line.split_once(field)
+        .unwrap_or_else(|| panic!("`{field}` in {line}"))
+        .1
+        .split_once(" bytes")
+        .unwrap()
+        .0
+        .parse()
+        .expect("gate reports exact bytes")
+}
+
+/// The overrun warning's predicted bytes. The Build Summary repeats each
+/// warning, so every copy names the same bytes.
+fn overrun_bytes(log: &str) -> u64 {
+    let bytes: Vec<u64> = log
+        .lines()
+        .filter(|line| line.contains(LIGHTMAP_OVERRUN))
+        .map(|line| {
+            assert!(line.contains("WARN"), "the overrun warns: {line}");
+            assert!(line.contains("the stage completes"), "{line}");
+            line.split_once(LIGHTMAP_OVERRUN)
+                .unwrap()
+                .1
+                .split_once(" bytes")
+                .unwrap()
+                .0
+                .parse()
+                .unwrap()
+        })
+        .collect();
+    assert!(!bytes.is_empty(), "expected an overrun line: {log}");
+    assert!(bytes.iter().all(|&b| b == bytes[0]), "{log}");
+    bytes[0]
+}
+
+// The lightmap gate reports and never refuses. At its logged prediction it
+// admits, cold and warm (the warm build serving its memos); one byte under
+// the other terms plus the largest partition, it reports a predicted overrun
+// of exactly that and the build completes, equal to the admitted build, cold
+// and warm; at the SH gates' budget, below the lightmap's other terms, the
+// build completes and equals it too. One byte under the SH budget still
+// refuses by the SH gate's name before any lightmap line.
 #[test]
-fn shared_working_set_cli_reaches_lightmap_gate_cold_and_warm_at_exact_boundary() {
+fn shared_working_set_cli_reaches_lightmap_gate_which_reports_and_completes_cold_and_warm() {
     let scratch = tempfile::tempdir().unwrap();
     let cache = scratch.path().join("cache");
     let input = fixture();
@@ -304,9 +351,12 @@ fn shared_working_set_cli_reaches_lightmap_gate_cold_and_warm_at_exact_boundary(
     let (_, dearer_sh) = sh_gates_cheaper_first(&log);
     let sh = dearer_sh.bytes;
     let lightmap = admitted_bytes(&log, LIGHTMAP_ADMITTED);
+    let other = lightmap_field(&log, "other terms ");
+    let largest = lightmap_field(&log, "largest partition ");
+    let boundary = other + largest;
     assert!(
-        sh < lightmap,
-        "fixture must distinguish the SH gates from the lightmap gate: {log}"
+        sh < other && boundary <= lightmap,
+        "fixture must put the SH gates under the lightmap's other terms: {log}"
     );
     assert!(log.contains("[cache] lightmap_section miss"), "{log}");
     assert!(log.contains("[cache] shadowmask_atlas miss"), "{log}");
@@ -331,8 +381,16 @@ fn shared_working_set_cli_reaches_lightmap_gate_cold_and_warm_at_exact_boundary(
         .unwrap();
     assert!(layers > 0);
 
+    let mut reference: Option<Vec<u8>> = None;
+    let mut same = |path: &Path, what: &str| {
+        let bytes = std::fs::read(path).expect("PRL");
+        match &reference {
+            None => reference = Some(bytes),
+            Some(reference) => assert!(&bytes == reference, "{what} differs"),
+        }
+    };
     for (label, stage_cache) in [("cold", None), ("warm", Some(cache.as_path()))] {
-        // The warm at-budget bake asserts memo hits.
+        // The warm bakes assert memo hits.
         let (at_budget, path) = build_with_verify(
             &input,
             scratch.path(),
@@ -342,7 +400,7 @@ fn shared_working_set_cli_reaches_lightmap_gate_cold_and_warm_at_exact_boundary(
             stage_cache.is_none(),
         );
         let at_log = assert_success(&at_budget);
-        assert!(path.is_file());
+        same(&path, &format!("{label} at the prediction"));
         assert_eq!(admitted_bytes(&at_log, LIGHTMAP_ADMITTED), lightmap);
         assert_eq!(admitted_bytes(&at_log, SH_ADMITTED), delta);
         assert_eq!(admitted_bytes(&at_log, SH_BASE_ADMITTED), base);
@@ -357,38 +415,44 @@ fn shared_working_set_cli_reaches_lightmap_gate_cold_and_warm_at_exact_boundary(
             assert!(at_log.contains("[cache] shadowmask_atlas hit"), "{at_log}");
         }
 
-        let (below, path) = build(
+        let (below, path) = build_with_verify(
             &input,
             scratch.path(),
             &format!("{label}-below"),
             stage_cache,
-            Some(lightmap - 1),
+            Some(boundary - 1),
+            stage_cache.is_none(),
         );
-        let refused = diagnostic(&below);
+        let below_log = assert_success(&below);
+        same(&path, &format!("{label} one byte under the boundary"));
+        assert_eq!(overrun_bytes(&below_log), boundary, "{below_log}");
         assert!(
-            !below.status.success(),
-            "one byte below must refuse: {refused}"
+            below_log.contains(&format!(
+                "{LIGHTMAP_OVERRUN}{boundary} bytes, budget {} bytes, {layers} packed bake layers",
+                boundary - 1
+            )),
+            "{below_log}"
         );
-        assert!(!path.exists());
-        assert_eq!(admitted_bytes(&refused, SH_ADMITTED), delta);
-        assert_eq!(admitted_bytes(&refused, SH_BASE_ADMITTED), base);
-        assert!(refused.contains(&format!("{LIGHTMAP_REFUSED}{lightmap} bytes exceeds budget {} bytes on {layers} packed bake layers (--working-set-max-size)", lightmap - 1)), "{refused}");
-        assert_before_lightmap_work(&refused);
+        assert_eq!(admitted_bytes(&below_log, SH_ADMITTED), delta);
+        assert_eq!(admitted_bytes(&below_log, SH_BASE_ADMITTED), base);
+        if stage_cache.is_some() {
+            assert!(
+                below_log.contains("[cache] lightmap_section hit"),
+                "{below_log}"
+            );
+        }
     }
 
     let (at_sh, path) = build(&input, scratch.path(), "at-sh", None, Some(sh));
-    let log = diagnostic(&at_sh);
+    let log = assert_success(&at_sh);
+    same(&path, "at the SH budget");
     assert_eq!(admitted_bytes(&log, SH_ADMITTED), delta);
     assert_eq!(admitted_bytes(&log, SH_BASE_ADMITTED), base);
+    assert_eq!(overrun_bytes(&log), boundary);
     assert!(
-        !at_sh.status.success() && !path.exists(),
-        "later lightmap refusal expected: {log}"
-    );
-    assert!(
-        log.to_lowercase().contains("lightmap") && log.contains("refused"),
+        log.contains("reach the budget alone, so partitions are admitted one at a time"),
         "{log}"
     );
-    assert_before_lightmap_work(&log);
 
     let (below_sh, path) = build(&input, scratch.path(), "below-sh", None, Some(sh - 1));
     let log = diagnostic(&below_sh);
@@ -401,10 +465,7 @@ fn shared_working_set_cli_reaches_lightmap_gate_cold_and_warm_at_exact_boundary(
         )),
         "{log}"
     );
-    assert!(
-        !log.contains(LIGHTMAP_ADMITTED) && !log.contains(LIGHTMAP_REFUSED),
-        "{log}"
-    );
+    assert!(!log.contains(LIGHTMAP_ADMITTED), "{log}");
     assert_before_sh_work(&log);
 }
 

@@ -19,10 +19,13 @@ fn prepared_at_density(
     .unwrap()
 }
 
+// Regression: 1,024 layers × 10,000 lights admitted 7 MiB, then eagerly
+// allocated hundreds of MiB of items/hashes before the bounded walk. The
+// metadata terms still price that, so the gate predicts the overrun from them
+// alone and reports it, with the partitions admitted one at a time; its
+// survey of every item keeps no layer-by-light table.
 #[test]
-fn metadata_gate_refuses_high_pair_count_before_hashing_or_cache_access() {
-    // Regression: 1,024 layers × 10,000 lights admitted 7 MiB, then eagerly
-    // allocated hundreds of MiB of items/hashes before the bounded walk.
+fn metadata_gate_reports_high_pair_count_overrun_from_the_other_terms() {
     let lights: Vec<_> = (0..10_000)
         .map(|i| point_light(DVec3::new(i as f64 * 0.01, 3.0, 6.0), [1.0; 3]))
         .collect();
@@ -37,81 +40,38 @@ fn metadata_gate_refuses_high_pair_count_before_hashing_or_cache_access() {
             .iter()
             .all(|b| b.width == 40 && b.height == 40)
     );
-    let (bvh, primitives, _) = build_bvh(&geometry).unwrap();
+    let (_, primitives, _) = build_bvh(&geometry).unwrap();
     let static_lights = StaticBakedLights::from_lights(&lights);
     let alpha_lights = AlphaLightsNs::from_lights(&lights);
     let counts = MetadataCounts::new(&static_lights, &alpha_lights, primitives.len());
-    let peak = predicted_peak(&prepared, counts, false, LIGHTMAP_PARTITION_WINDOW);
+    let other = predicted_other_terms(&prepared, counts, false);
     // The former estimator's texel terms; the close's scratch term came
     // later.
-    let texel_only = peak.shadowmask_fill
-        + peak.shadowmask_encode_scratch
-        + peak.layer_chart_index
-        + peak.layer_plane
-        + peak.partitions
-        + peak.sections;
+    let texel_only = other.shadowmask_fill
+        + other.shadowmask_encode_scratch
+        + other.layer_chart_index
+        + other.layer_plane
+        + other.sections;
     let budget = 7 * 1024 * 1024;
     assert!(
         texel_only < budget,
         "the former estimator admitted this fixture"
     );
-    assert!(peak.metadata >= (lights.len() * std::mem::size_of::<blake3::Hasher>()) as u64);
-    assert!(peak.cache_metadata >= 1024 * 10_000 * 40);
-    assert!(peak.total() > budget);
-    peak::gate_working_set(
-        &prepared,
-        counts,
-        false,
-        LIGHTMAP_PARTITION_WINDOW,
-        peak.total(),
-    )
-    .unwrap();
-    assert!(
-        peak::gate_working_set(
-            &prepared,
-            counts,
-            false,
-            LIGHTMAP_PARTITION_WINDOW,
-            peak.total() - 1
-        )
-        .is_err()
+    assert!(other.metadata >= (lights.len() * std::mem::size_of::<blake3::Hasher>()) as u64);
+    assert!(other.cache_metadata >= 1024 * 10_000 * 40);
+    assert!(other.total() > budget);
+    let report = gate_at(&prepared, &lights, counts, false, budget);
+    assert!(report.overrun());
+    assert_eq!(report.share, 0, "the other terms alone pass the budget");
+    assert_eq!(report.other_terms, other.total());
+    assert_eq!(report.over_share_items, 1024 * 10_000);
+    let largest = report.largest.expect("every item is surveyed");
+    assert_eq!(report.predicted_total(), other.total() + largest.bytes);
+    assert_eq!(
+        report,
+        gate_at(&prepared, &lights, counts, false, budget),
+        "the survey is deterministic"
     );
-
-    let directory = tempfile::tempdir().unwrap();
-    let cache = StageCache::new(directory.path()).unwrap();
-    let mut args = test_args();
-    args.working_set_max_bytes = budget;
-    let mut errors = Vec::new();
-    for stage_cache in [None, Some(&cache)] {
-        let trial = prepared_at_density(&mut geometry, &lights, 1.0 / 3.0);
-        let error = bake_fused_prepared(
-            &args,
-            stage_cache,
-            &BakeControl::unrestricted(),
-            &BakeControl::unrestricted(),
-            &mut geometry,
-            &static_lights,
-            &alpha_lights,
-            None,
-            &[],
-            &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
-            &bvh,
-            &primitives,
-            &config(false),
-            trial,
-            None,
-            None,
-        )
-        .err()
-        .expect("metadata must refuse before allocation")
-        .to_string();
-        assert!(error.contains(&peak.total().to_string()));
-        errors.push(error);
-    }
-    assert_eq!(errors[0], errors[1]);
-    for stage in ["lightmap_layer", "lightmap_section", "shadowmask_atlas"] {
-        assert_eq!(cache.test_access(stage), Default::default());
-    }
 }
 
 #[test]
@@ -142,7 +102,6 @@ fn lazy_pairs_and_streamed_memos_keep_legacy_order_and_keys() {
         4,
         PENUMBRA_FLOOR_DEFAULT,
         &crate::texel_footprint::EmbeddedEmitters::default(),
-        2,
         &BakeControl::unrestricted(),
     )
     .prefixes;

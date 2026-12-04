@@ -8,11 +8,16 @@ use super::{LayerPartitions, empty_partition, tiles_of};
 use crate::lightmap_bake::light_is_dark;
 use crate::lightmap_layer::{
     self, ChartBaseline, ChartRecords, ReachTally, StoredChart, assemble_layer, chart_may_cover,
-    chart_tile_count, decode_partition, encode_partition, light_may_reach, records_fit,
+    chart_tile_count, decode_partition, encode_partition, records_fit,
 };
 use crate::pipeline::lightmap_stage::window::PartitionSource;
 
 impl PartitionSource for LayerPartitions<'_> {
+    fn admission_cost(&self, item: usize) -> u64 {
+        let (layer, light) = self.items.get(item);
+        self.admission.cost(layer, light)
+    }
+
     fn load(&self, item: usize) -> Option<lightmap_layer::LightmapLayer> {
         let (target_layer, light) = self.items.get(item);
         let entry = self.layer_lights[light];
@@ -91,13 +96,9 @@ impl PartitionSource for LayerPartitions<'_> {
 
     fn plan_charts(&self, item: usize) -> Vec<usize> {
         let (layer, light) = self.items.get(item);
-        let layer_charts = &self.layer_charts[layer as usize];
         let map_light = self.layer_lights[light].light;
         let chart_cull = self.exact_skips.chart_cull;
-        let reached = layer_charts
-            .iter()
-            .copied()
-            .filter(|&chart| light_may_reach(map_light, self.chart_bounds[chart]));
+        let reached = self.admission.chart_reach().reached(map_light, layer);
         #[cfg(test)]
         let reached: Vec<usize> = reached.collect();
         #[cfg(test)]

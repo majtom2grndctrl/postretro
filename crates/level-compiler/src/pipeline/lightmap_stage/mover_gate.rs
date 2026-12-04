@@ -207,22 +207,14 @@ fn texel_key_hasher(
     hasher
 }
 
-/// A bound on the gate's bytes over `lights` layer lights, `movers`
-/// analysed movers, `workers` concurrent partitions and `layer_charts`
-/// charts on the most crowded bake layer. Retained: per light its candidate
-/// list, key, flags and counter; per (light, mover) a candidate and both
-/// termini's rows in the served and gated tallies, the per-light copy the
-/// memo writes and the merged tally, each row allowed twice for B-tree node
-/// slack. Transient: per (partition in flight, mover), its tally, its live
-/// flags and four block lists. A partition holds one layer, so a list holds
-/// at most one entry per chart of that layer before its dedup, allowed twice
-/// for Vec growth.
-pub(super) fn predicted_gate_bytes(
-    lights: u64,
-    movers: u64,
-    workers: u64,
-    layer_charts: u64,
-) -> u64 {
+/// A bound on the gate's retained bytes over `lights` layer lights and
+/// `movers` analysed movers: per light its candidate list, key, flags and
+/// counter; per (light, mover) a candidate and both termini's rows in the
+/// served and gated tallies, the per-light copy the memo writes and the
+/// merged tally, each row allowed twice for B-tree node slack. The transient
+/// per partition in flight is [`predicted_gate_item_bytes`], charged per
+/// admitted item.
+pub(super) fn predicted_gate_bytes(lights: u64, movers: u64) -> u64 {
     use std::mem::size_of;
     if movers == 0 {
         return 0;
@@ -232,15 +224,21 @@ pub(super) fn predicted_gate_bytes(
         + size_of::<bool>()
         + size_of::<AtomicU32>()) as u64;
     let per_pair = (size_of::<CandidateMover>() + 2 * 4 * 2 * GateTally::ROW_BYTES) as u64;
-    let tally = (size_of::<MoverTexels>() + size_of::<[bool; 2]>()) as u64;
-    let block_lists = layer_charts.saturating_mul(2 * 4 * size_of::<u32>() as u64);
-    let in_flight = workers
-        .saturating_mul(movers)
-        .saturating_mul(tally.saturating_add(block_lists));
     lights
         .saturating_mul(per_light)
         .saturating_add(lights.saturating_mul(movers).saturating_mul(per_pair))
-        .saturating_add(in_flight)
+}
+
+/// The gate's transient bytes for one partition in flight over `movers`
+/// analysed movers on a layer of `layer_charts` charts: per mover its
+/// tally, its live flags and four block lists. A partition holds one layer,
+/// so a list holds at most one entry per chart of that layer before its
+/// dedup, allowed twice for Vec growth.
+pub(super) fn predicted_gate_item_bytes(movers: u64, layer_charts: u64) -> u64 {
+    use std::mem::size_of;
+    let tally = (size_of::<MoverTexels>() + size_of::<[bool; 2]>()) as u64;
+    let block_lists = layer_charts.saturating_mul(2 * 4 * size_of::<u32>() as u64);
+    movers.saturating_mul(tally.saturating_add(block_lists))
 }
 
 #[cfg(test)]

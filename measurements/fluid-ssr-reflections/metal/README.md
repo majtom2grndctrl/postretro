@@ -38,8 +38,8 @@ Presets (`--preset`):
 The binary must be named `postretro`, because the reduction keeps only trace rows from a `postretro (pid)` process. Build it, then copy it out so a later build cannot change it mid-batch:
 
 ```
-CARGO_INCREMENTAL=0 cargo build --release -p postretro --features capture,dev-tools
-mkdir -p <scratch>/bin && cp target/release/postretro <scratch>/bin/postretro
+CARGO_INCREMENTAL=0 cargo build --release -p postretro-engine --features capture,dev-tools
+mkdir -p <scratch>/bin && cp target/release/postretro-engine <scratch>/bin/postretro
 ```
 
 The binary must already parse `reflection_quality`, `reflection_style` and `reflection_march`. The capture scene is `deny_unknown_fields`, so a binary without them rejects the scene. Each batch opens with an untraced smoke capture of the arm that sets the most of these fields, to catch that before any trace is recorded.

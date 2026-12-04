@@ -30,8 +30,8 @@ fn raised_room_direct_composes_within_one_q_step_of_the_static_room_reference() 
     let today = Scene::of(load_map(&fixture_path("mover-setpiece")));
     let reference = Scene::of(load_map(Path::new(&reference_path)));
     assert_eq!(
-        (today.layout.dims, today.layout.world_min),
-        (reference.layout.dims, reference.layout.world_min),
+        (today.layout.dims, today.layout.origin),
+        (reference.layout.dims, reference.layout.origin),
         "both builds lay one probe grid"
     );
     let room = today

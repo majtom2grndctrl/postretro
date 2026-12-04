@@ -83,6 +83,7 @@ fn quad_geometry() -> GeometryResult {
             index_offset: 0,
             index_count: 6,
         }],
+        face_ids: Vec::new(),
     }
 }
 
@@ -144,6 +145,7 @@ fn point_light(origin: DVec3, color: [f32; 3]) -> MapLight {
         is_animated: false,
         tags: Vec::new(),
         shadow_type: ShadowType::StaticLightMap,
+        area: None,
     }
 }
 
@@ -323,6 +325,25 @@ fn fused_outputs_with_workers(
     )
 }
 
+/// Lightmap progress units a bake of `lights` over the two-layer fixture
+/// counts: a unit per shaft-cull tile of each (light, chart) pair.
+fn two_layer_units(lights: &[MapLight], config: &LightmapConfig) -> usize {
+    let mut geometry = two_layer_geometry();
+    let prepared = lightmap_bake::prepare_atlas(
+        &mut geometry,
+        &StaticBakedLights::from_lights(lights),
+        config.lightmap_density,
+        &[],
+    )
+    .expect("fixture atlas must prepare");
+    let tiles: usize = prepared
+        .charts
+        .iter()
+        .map(crate::lightmap_layer::chart_tile_count)
+        .sum();
+    tiles * lights.len()
+}
+
 /// The uncached lightmap reference. The shadowmask has no separate reference:
 /// a cold single-worker uncached bake is its source of truth.
 fn reference_lightmap(lights: &[MapLight], config: &LightmapConfig) -> Vec<u8> {
@@ -447,10 +468,11 @@ fn fused_cold_warm_and_lightmap_reuse_paths_match_cold_bytes() {
             fused_outputs_with_workers(4, &args, None, &lights, &initial_selection, &config);
         assert_eq!(cold.2, 2, "fixture must exercise atlas layer 1");
         let expected_partitions = lights.len() * cold.2 as usize;
-        assert_eq!(cold_total, Some(expected_partitions));
-        assert_eq!(cold_completed, expected_partitions);
-        assert_eq!(parallel_total, Some(expected_partitions));
-        assert_eq!(parallel_completed, expected_partitions);
+        let expected_units = two_layer_units(&lights, &config);
+        assert_eq!(cold_total, Some(expected_units));
+        assert_eq!(cold_completed, expected_units);
+        assert_eq!(parallel_total, Some(expected_units));
+        assert_eq!(parallel_completed, expected_units);
         assert_eq!(
             cold.0,
             reference_lightmap(&lights, &config),
@@ -526,15 +548,17 @@ fn fused_cold_warm_and_lightmap_reuse_paths_match_cold_bytes() {
         );
         edit_logs.assert_logged_once(Level::Info, "[cache] shadowmask_atlas miss");
         edit_logs.assert_logged_once(Level::Info, "[cache] lightmap_section miss");
+        // Intensity reaches a partition only through record presence at
+        // remap, so the edited light's partitions hit too: nothing re-traces.
         let layers = cache.test_access("lightmap_layer");
         let layer_hits = layers.read_hits;
         let layer_misses = layers.read_attempts - layers.read_hits;
         assert_eq!(
             layer_hits,
-            (lights.len() - 1) * edited.2 as usize,
-            "the unedited partitions must each load exactly once"
+            lights.len() * edited.2 as usize,
+            "every partition, the edited light's included, must load exactly once"
         );
-        assert_eq!(layer_misses, edited.2 as usize);
+        assert_eq!(layer_misses, 0);
         drop(edit_logs);
         cache.clear_test_accesses();
 
@@ -1717,3 +1741,11 @@ mod reach_verify_walk_tests;
 mod reach_warm_tests;
 
 mod mover_gate_tests;
+
+mod area_light_tests;
+
+mod warm_diff_tests;
+
+mod light_entry_tests;
+
+mod layer_memo_tests;

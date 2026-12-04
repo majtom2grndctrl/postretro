@@ -306,7 +306,6 @@ fn projectile_weapon(source: &str) -> WeaponComponent {
         }),
         splash: None,
         credit_source: Some(source.into()),
-        third_person_model: None,
         viewmodel: None,
         placement: None,
         muzzle_offset: None,
@@ -363,7 +362,6 @@ fn projectile_descriptor() -> WeaponDescriptor {
         projectile: None,
         splash: None,
         credit_source: None,
-        third_person_model: None,
         viewmodel: None,
         placement: None,
         muzzle_offset: None,
@@ -1279,3 +1277,5 @@ fn held_descriptor_ready_and_pending_hits_recheck_ownership_before_sweep() {
         assert!(r.take_impact_dispatches().is_empty());
     }
 }
+
+mod observer_cue_tests;

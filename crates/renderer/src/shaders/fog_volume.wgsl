@@ -120,32 +120,43 @@ struct LightSpaceMatrices {
 // Must match MAX_FOG_VOLUMES in the Rust fog_volume module.
 const MAX_FOG_VOLUMES: u32 = 16u;
 
-// Upper bound on `sh_coverage_dist` expressed in steps: the clamp ceiling
-// is `MAX_SH_RESAMPLE_STRIDE * step`, so a pathologically small `fog_step_size`
-// cannot push the coverage window beyond ~16m (default: 32 × 0.5m).
-// Preserves the historical stride-[1, 32] band while expressing the bound
-// in distance rather than step count.
+// Upper bound on one SH anchor stride, in march steps: the clamp ceiling is
+// `MAX_SH_RESAMPLE_STRIDE * step`, so a very small `fog_step_size` cannot push
+// a stride beyond ~16m (default: 32 × 0.5m).
 const MAX_SH_RESAMPLE_STRIDE: u32 = 32u;
 
 // Upper bound on the depth-tap block size. Matches the FGD `fog_pixel_scale`
 // range [1, 8]; runtime `pixel_scale` values truncate via the inner `break`s.
 const MAX_PIXEL_SCALE: u32 = 8u;
 
-// World-space coverage budget per cached SH sample, expressed as a multiple of
-// the SH grid cell size. The cache is resampled once per `SH_COVERAGE_CELLS`
-// cells of march distance and the per-step value is reconstructed by linear
-// interpolation between anchors. The view-derived directional read varies at
-// the grid's spatial frequency (one cell), so a stride wider than the cell
-// under-samples it: linear interpolation across the skipped cells leaves
-// slope kinks at the anchor boundaries, which — because anchors sit at constant
-// `t` along each ray — project to screen as concentric banding when the camera
-// is inside the volume. Anchoring at one cell (Nyquist for a trilinear field)
-// makes the cache no coarser than the grid's own trilinear seams, removing the
-// banding. The dual-read fetch (one 8-corner load reconstructed for both iso
-// and dir) keeps this affordable. Tightening `--probe-spacing` shrinks the
-// cell and the stride together; tightening `fog.step_size` is floored at one
-// sample per step and capped by `MAX_SH_RESAMPLE_STRIDE`.
+// SH anchor lattice. The march reads the ambient probe pair at anchors along
+// the ray and interpolates linearly between the two that bracket each step.
+// Anchor stride is `SH_COVERAGE_CELLS` probe cells, scaled by distance band:
+//
+//   near, from the lattice origin   × 1
+//   mid, from SH_STRIDE_MID_START   × SH_STRIDE_MID_SCALE
+//   far, from SH_STRIDE_FAR_START   × SH_STRIDE_FAR_SCALE
+//
+// One cell near the camera: the view-derived read varies at the grid's spatial
+// frequency, so a wider stride under-samples it, and the interpolation kinks
+// project to screen as concentric bands with the camera inside a volume.
+// Wider far away, where nearer fog attenuates the kinks. When moving a
+// threshold toward the camera, check for arcs about the view axis with the
+// camera inside a volume.
+//
+// Thresholds are ray distances in metres, set here and nowhere else. A band
+// starts at the first anchor of the previous band at or past its threshold, so
+// segments abut at band changes for any probe spacing or step size. Required:
+// MID_START <= FAR_START and 1 <= MID_SCALE <= FAR_SCALE, so strides never
+// narrow along a ray. Each band's stride is floored at one march step and
+// capped at `MAX_SH_RESAMPLE_STRIDE` steps; `--probe-spacing` scales them all.
+//
+// Design rationale: context/lib/rendering_pipeline.md §7.5 (Probe read cadence).
 const SH_COVERAGE_CELLS: f32 = 1.0;
+const SH_STRIDE_MID_START: f32 = 8.0;
+const SH_STRIDE_FAR_START: f32 = 24.0;
+const SH_STRIDE_MID_SCALE: f32 = 2.0;
+const SH_STRIDE_FAR_SCALE: f32 = 4.0;
 
 // --- Group 6: Fog resources ---
 
@@ -267,10 +278,10 @@ const HG_MAX_G: f32 = 0.9;
 // Call of Duty: Advanced Warfare"). A cheap, well-distributed screen-space hash
 // in [0, 1) keyed on integer pixel coordinates — mirrors the identical helper
 // in fog_composite.wgsl. Used here to jitter each ray's march start so that
-// neighboring pixels sample staggered `t` (see the jitter at the sub-interval
-// init). Stable per output pixel (no temporal/per-frame term), so the resulting
-// fine grain reads as stationary — it does not shimmer — matching the static
-// pixelated fog aesthetic.
+// neighboring pixels sample staggered `t` (see `ray_jitter`). Stable per output
+// pixel (no temporal/per-frame term), so the resulting fine grain reads as
+// stationary — it does not shimmer — matching the static pixelated fog
+// aesthetic.
 fn interleaved_gradient_noise(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
 }
@@ -343,6 +354,102 @@ fn sample_sh_fog_dual(
         normalize(dir_a),
         normalize(dir_b),
     );
+}
+
+// --- SH anchor lattice (see SH_COVERAGE_CELLS) ---
+//
+// These helpers are pure scalar expressions with no `var`, branch or loop: the
+// renderer's tests evaluate them from this source on the CPU.
+
+// One ray's anchor lattice. Segment `i` spans anchors `i` and `i + 1`. Segment
+// indices and counts are whole numbers held as f32.
+struct ShLattice {
+    origin: f32,       // anchor 0
+    near_stride: f32,
+    near_count: f32,   // segments in the near band
+    mid_start: f32,    // anchor `near_count`
+    mid_stride: f32,
+    mid_count: f32,    // segments in the mid band
+    far_start: f32,    // anchor `near_count + mid_count`
+    far_stride: f32,
+}
+
+// Anchor stride of the band whose multiplier is `scale`. `cell_min` is the
+// smallest probe-cell axis; `step` is the march step.
+fn sh_band_stride(scale: f32, cell_min: f32, step: f32) -> f32 {
+    return clamp(
+        SH_COVERAGE_CELLS * scale * cell_min,
+        step,
+        f32(MAX_SH_RESAMPLE_STRIDE) * step,
+    );
+}
+
+// The lattice for a ray whose first anchor sits at `origin`. Each band runs
+// whole strides from its start to the first anchor at or past the next
+// threshold.
+fn sh_lattice(origin: f32, cell_min: f32, step: f32) -> ShLattice {
+    let near_stride = sh_band_stride(1.0, cell_min, step);
+    let mid_stride = sh_band_stride(SH_STRIDE_MID_SCALE, cell_min, step);
+    let far_stride = sh_band_stride(SH_STRIDE_FAR_SCALE, cell_min, step);
+    let near_count = ceil(max(SH_STRIDE_MID_START - origin, 0.0) / near_stride);
+    let mid_start = origin + near_count * near_stride;
+    let mid_count = ceil(max(SH_STRIDE_FAR_START - mid_start, 0.0) / mid_stride);
+    let far_start = mid_start + mid_count * mid_stride;
+    return ShLattice(
+        origin,
+        near_stride,
+        near_count,
+        mid_start,
+        mid_stride,
+        mid_count,
+        far_start,
+        far_stride,
+    );
+}
+
+// Index of the segment that brackets `t`. An anchor opens its own segment. The
+// `min` keeps a `t` that rounds onto a band's end inside that band.
+fn sh_lattice_segment(lattice: ShLattice, t: f32) -> f32 {
+    let near = min(
+        floor((t - lattice.origin) / lattice.near_stride),
+        lattice.near_count - 1.0,
+    );
+    let mid = lattice.near_count + min(
+        floor((t - lattice.mid_start) / lattice.mid_stride),
+        lattice.mid_count - 1.0,
+    );
+    let far = lattice.near_count + lattice.mid_count
+        + floor((t - lattice.far_start) / lattice.far_stride);
+    let banded = select(
+        select(far, mid, t < lattice.far_start),
+        near,
+        t < lattice.mid_start,
+    );
+    return max(banded, 0.0);
+}
+
+// Ray distance of anchor `index`. Every read position comes from here, so the
+// end of one segment and the start of the next are the same value.
+fn sh_lattice_point(lattice: ShLattice, index: f32) -> f32 {
+    let mid_index = index - lattice.near_count;
+    let far_index = mid_index - lattice.mid_count;
+    let near = lattice.origin + index * lattice.near_stride;
+    let mid = lattice.mid_start + mid_index * lattice.mid_stride;
+    let far = lattice.far_start + far_index * lattice.far_stride;
+    return select(select(far, mid, far_index < 0.0), near, mid_index < 0.0);
+}
+
+// Reciprocal of the distance between reads taken at `lo_t` and `hi_t`, which
+// is shorter than the stride where `hi_t` is clamped to the surface. Computed
+// once per segment so the per-step weight needs no divide.
+fn sh_segment_inverse_span(lo_t: f32, hi_t: f32) -> f32 {
+    return 1.0 / max(hi_t - lo_t, 1.0e-6);
+}
+
+// Interpolation weight of the `hi` read for a step at `t`, given the `lo` read
+// position and `sh_segment_inverse_span` of the pair.
+fn sh_segment_fraction(t: f32, lo_t: f32, inverse_span: f32) -> f32 {
+    return saturate((t - lo_t) * inverse_span);
 }
 
 // --- Shadow sampling (matches forward.wgsl::sample_spot_shadow) ---
@@ -478,17 +585,18 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Offsetting the phase of a fixed-width forward-accumulated rectangle rule
     // does not bias the integral (the step width and `exp(-density·step)`
     // transmittance per step are unchanged); it only stratifies WHERE each
-    // ray's samples land. The SH anchor schedule keys off `t`, so it follows the
-    // jittered start automatically.
+    // ray's samples land. The SH anchor lattice takes the same offset as its
+    // origin, so with the camera inside a volume the first anchor is the first
+    // march step.
     //
     // Keyed on the output pixel (`gid.xy`) with no temporal term, so the grain
     // is stationary frame-to-frame — no shimmer, matching the static fog look.
-    // Range [0, 1): replaces the former fixed `step * 0.5` interior offset.
+    // Range [0, 1).
     let ray_jitter = interleaved_gradient_noise(vec2<f32>(gid.xy));
 
     // Cap the iteration count so a huge far distance doesn't hang the shader.
-    // 256 steps × default 0.5m = 128m reach before early-out. Maps that need
-    // more can reduce `fog_step_size`; plan target is <2ms/pass.
+    // A ray marches at most `max_steps × step` of fog (128m at the default
+    // 0.5m), so a smaller `fog_step_size` shortens that reach.
     let max_steps: u32 = 256u;
     // Loop over the CPU-tracked prefix (`fog.spot_count`) instead of
     // `arrayLength(&fog_spots)` so a frame that uploads fewer spots than the
@@ -595,64 +703,44 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     // The octahedral irradiance read is an 8-probe loop, with two bilinear atlas
     // taps per probe for fog's iso/dir pair. The grid is coarser than the march
-    // step, so the iso/dir reads are resampled once per
-    // `sh_coverage_dist` of march distance and the per-step value is
-    // reconstructed by linearly interpolating between two look-ahead anchors
-    // (`lo` at `t_anchor`, `hi` at `t_anchor + sh_coverage_dist`).
+    // step, so the pair is read at the ray's anchor lattice (see
+    // SH_COVERAGE_CELLS) and each step interpolates linearly between the two
+    // anchors that bracket it.
     //
-    // `sh_coverage_dist` is anchored at one SH cell (see SH_COVERAGE_CELLS).
-    // The world-up (iso) read varies slowly in space and tolerates a wide
-    // stride, but the view-derived (dir) read varies at the grid's spatial
-    // frequency; a stride wider than the cell under-samples it. Linear
-    // interpolation across the skipped cells leaves slope kinks at the anchor
-    // boundaries, and because the anchors sit at constant `t` along each ray
-    // those kinks project to screen as faint concentric banding when the camera
-    // is inside the volume (worst at high `scatter_bias`, where the dir read
-    // dominates the blend). Anchoring at one cell — Nyquist for the trilinear
-    // field — keeps the cache no coarser than the grid's own trilinear seams,
-    // removing the banding while the dual fetch keeps the cost affordable.
-    // The anchors live in scalar locals (no array, no callee pointer) so they
-    // stay in registers and never hit the Metal private-memory trap.
+    // The lattice depends only on the pixel, the probe spacing, the step size
+    // and the near clip, and the segment a step uses is a function of the
+    // lattice and that step's `t`. So which two reads a step blends does not
+    // depend on where the ray enters fog, which earlier steps had density, or
+    // where the `transmittance < 0.01` early-out fires. Animated
+    // density moves that early-out by a step from frame to frame; a schedule
+    // counted in steps or carried from step to step would let it change which
+    // reads a step blends, and flicker.
     //
-    // Why anchor on distance, not step count: an animated fog_lamp density
-    // shifts the `transmittance < 0.01` early-out break point by ±1 step
-    // frame-to-frame. A step-count schedule would let that ±1 shift change
-    // which segment governs the boundary step, producing a frame-to-frame
-    // radiance discontinuity (flicker). Anchoring on `t` is frame-stable: the
-    // t-sequence is deterministic per ray, so both anchors and the interpolant
-    // at step k hold the same value every frame regardless of where the
-    // early-out fires. The animated early-out only controls whether a smooth
-    // additional contribution lands — it does not alter the anchor schedule.
+    // Strides scale with the SH grid cell size, so the meters-per-anchor
+    // budget stays proportional to the baked SH resolution regardless of
+    // `--probe-spacing` or `fog_step_size`. `cell_size` is a per-axis
+    // world-space length (matches `probe_spacing_meters` on the host); taking
+    // the minimum component is the conservative choice for anisotropic grids.
     //
-    // `sh_coverage_dist` is derived once per ray from the SH grid cell size,
-    // so the meters-per-cache-sample budget stays proportional to the baked
-    // SH resolution regardless of `--probe-spacing` or `fog_step_size`.
-    // `cell_size` is a per-axis world-space length (matches
-    // `probe_spacing_meters` on the host); taking the minimum component is
-    // the conservative choice for anisotropic grids. Floored at `step` (one
-    // sample per step minimum) and capped at `MAX_SH_RESAMPLE_STRIDE * step`
-    // to keep pathological inputs (very small `step_size`) bounded.
-    //
-    // Default-case sanity: cell_size = 1.0m, step = 0.5m →
-    //   sh_coverage_dist = clamp(1.0, 0.5, 16.0) = 1.0m, i.e. anchors ~2 steps
-    //   apart — one resample per SH cell.
+    // Default-case sanity: cell_size = 1.0m, step = 0.5m → strides of 1m, 2m
+    // and 4m (2, 4 and 8 steps) by distance band.
     let cell_min = min(min(sh_grid.cell_size.x, sh_grid.cell_size.y), sh_grid.cell_size.z);
-    let sh_coverage_dist = clamp(
-        SH_COVERAGE_CELLS * cell_min,
-        step,
-        f32(MAX_SH_RESAMPLE_STRIDE) * step,
-    );
+    let sh_anchors = sh_lattice(start_t + step * ray_jitter, cell_min, step);
     let sh_iso_direction = vec3<f32>(0.0, 1.0, 0.0);
     let sh_view_direction = -ray.direction;
-    // Interpolation anchors for the iso/dir SH reads. `*_lo` is the read at
-    // `sh_t_anchor`; `*_hi` is the read one stride further along the ray. Each
-    // is re-anchored per sub-interval (see the sub-interval init) and advanced
-    // when the march crosses past `sh_t_anchor + sh_coverage_dist`.
+    // The held segment: its index, where its `lo` read was taken, the inverse
+    // distance between its two reads, and the reads. Purely a cache of what
+    // the lattice gives for `sh_held_segment`, kept across sub-intervals.
+    // Scalar locals (no array, no callee pointer) so they stay in registers and
+    // never hit the Metal private-memory trap. -2 holds nothing and is adjacent
+    // to no segment.
+    var sh_held_segment: f32 = -2.0;
+    var sh_lo_t: f32 = 0.0;
+    var sh_inverse_span: f32 = 0.0;
     var sh_iso_lo: vec3<f32> = vec3<f32>(0.0);
     var sh_iso_hi: vec3<f32> = vec3<f32>(0.0);
     var sh_dir_lo: vec3<f32> = vec3<f32>(0.0);
     var sh_dir_hi: vec3<f32> = vec3<f32>(0.0);
-    var sh_t_anchor: f32 = 0.0;
 
     for (var ui: u32 = 0u; ui < union_count; ui = ui + 1u) {
         if transmittance < 0.01 { break; }
@@ -661,32 +749,13 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let sub_enter = union_enter[ui];
         let sub_exit = union_exit[ui];
         // Offset the first step inside the sub-interval by a per-pixel fraction
-        // of one step (`ray_jitter` in [0, 1)). This replaces the former fixed
-        // `step * 0.5` interior offset: a constant offset left every ray on the
-        // same `t` grid (concentric-ring artifact); the per-pixel offset
-        // staggers the grid so neighboring pixels' integration errors no longer
-        // align into shells. Bounded to [0, step), so the first sample stays
-        // within the first step of the sub-interval — no skipped or
-        // double-counted boundary interval.
+        // of one step (`ray_jitter` in [0, 1)). A constant offset would leave
+        // every ray on the same `t` grid (concentric-ring artifact); the
+        // per-pixel offset staggers the grid so neighboring pixels' integration
+        // errors no longer align into shells. Bounded to [0, step), so the
+        // first sample stays within the first step of the sub-interval — no
+        // skipped or double-counted boundary interval.
         var t = sub_enter + step * ray_jitter;
-        // Re-anchor the SH interpolation at the first step of each new
-        // sub-interval (gaps between sub-intervals can be large, so the prior
-        // anchors are not meaningful across the gap). `lo` samples at the start
-        // position; `hi` samples one stride ahead along the ray.
-        // The look-ahead is clamped to `ray.max_t`: everything before the first
-        // opaque surface is empty space with valid SH probes, but a sample past
-        // `max_t` lands in solid geometry where every corner is in-wall and the
-        // SH helper returns 0 — interpolating toward that zero drags the fog
-        // ambient to black over the last stride before any surface.
-        sh_t_anchor = t;
-        let sh_anchor_pos = ray.origin + ray.direction * sh_t_anchor;
-        let sh_lookahead_pos = ray.origin + ray.direction * min(sh_t_anchor + sh_coverage_dist, ray.max_t);
-        let sh_lo = sample_sh_fog_dual(sh_anchor_pos, sh_iso_direction, sh_view_direction);
-        let sh_hi = sample_sh_fog_dual(sh_lookahead_pos, sh_iso_direction, sh_view_direction);
-        sh_iso_lo = sh_lo.a;
-        sh_dir_lo = sh_lo.b;
-        sh_iso_hi = sh_hi.a;
-        sh_dir_hi = sh_hi.b;
 
         loop {
             if t >= sub_exit { break; }
@@ -700,13 +769,11 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             // A callee taking `ptr<function, array<...>>` for the per-ray
             // active-volume index list cannot be register-promoted on Metal —
             // the array spills to device-private memory, replacing well-coalesced
-            // storage-buffer reads with poorly-coalesced private reads. A previous
-            // attempt at a function-local cache (commit b93d31e, reverted by
-            // bda93f4) hit exactly this trap. Keeping the body inline keeps the
-            // index array in registers/local scope. Iterates only volumes whose
-            // AABB the ray crosses (`raw_idx[0..raw_count]`, a strict subset of
-            // `fog.active_count`), reading each volume from the storage buffer
-            // with the same coalesced loads as before — just fewer of them per step.
+            // storage-buffer reads with poorly-coalesced private reads. Keeping the
+            // body inline keeps the index array in registers/local scope.
+            // Iterates only volumes whose AABB the ray crosses
+            // (`raw_idx[0..raw_count]`, a strict subset of `fog.active_count`),
+            // reading each volume from the storage buffer with coalesced loads.
             var vs_density: f32 = 0.0;
             var vs_glow: f32 = 0.0;
             // Density-weighted tint and saturation accumulated over overlapping volumes.
@@ -812,26 +879,44 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // color, then apply saturation and tint before folding into accum.
                 var step_scatter: vec3<f32> = vec3<f32>(0.0);
 
-                // Advance the interpolation segment when the march crosses past
-                // the current `hi` anchor. `sh_coverage_dist >= step`, so at most
-                // one segment boundary falls in a single step — a single `if`
-                // (not a loop) reanchors correctly. Reuse the old `hi` as the new
-                // `lo` (no extra read) and sample one fresh `hi` a stride ahead.
-                // The schedule is keyed on `t` alone, so it stays deterministic
-                // per ray independent of the animated-density early-out.
-                if t >= sh_t_anchor + sh_coverage_dist {
-                    sh_t_anchor = sh_t_anchor + sh_coverage_dist;
-                    sh_iso_lo = sh_iso_hi;
-                    sh_dir_lo = sh_dir_hi;
-                    // Clamp to `ray.max_t` so the look-ahead never samples past
-                    // the first surface into solid geometry (zero-SH; see the
-                    // sub-interval init for the full rationale).
-                    let sh_lookahead_pos = ray.origin + ray.direction * min(sh_t_anchor + sh_coverage_dist, ray.max_t);
-                    let sh_hi = sample_sh_fog_dual(sh_lookahead_pos, sh_iso_direction, sh_view_direction);
+                // Bracket this step on the anchor lattice, straight from `t`.
+                // In unbroken fog a step crosses at most one anchor, so the
+                // segment is the held one or the next, and the next costs one
+                // read: the held `hi` is its `lo`. At the ray's first fogged
+                // step, after a stretch without density, or across a gap
+                // between two fog volumes on the ray, it may be neither, and
+                // both ends are read. So may a band whose stride is floored to
+                // exactly one step: accumulated `t` can round to either side
+                // of an anchor and skip a segment, costing a second read on
+                // that step with no change in value. At most two reads per
+                // step.
+                //
+                // `hi` is clamped to `ray.max_t`: everything before the first
+                // opaque surface is empty space with valid SH probes, but a
+                // read past `max_t` lands in solid geometry where every corner
+                // is in-wall and the SH helper returns 0 — interpolating toward
+                // that zero drags the fog ambient to black before any surface.
+                // `lo` needs no clamp: it is at or before `t`.
+                let sh_segment = sh_lattice_segment(sh_anchors, t);
+                if sh_segment != sh_held_segment {
+                    let sh_segment_lo_t = sh_lattice_point(sh_anchors, sh_segment);
+                    let sh_segment_hi_t = min(sh_lattice_point(sh_anchors, sh_segment + 1.0), ray.max_t);
+                    if sh_segment == sh_held_segment + 1.0 {
+                        sh_iso_lo = sh_iso_hi;
+                        sh_dir_lo = sh_dir_hi;
+                    } else {
+                        let sh_lo = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_lo_t, sh_iso_direction, sh_view_direction);
+                        sh_iso_lo = sh_lo.a;
+                        sh_dir_lo = sh_lo.b;
+                    }
+                    let sh_hi = sample_sh_fog_dual(ray.origin + ray.direction * sh_segment_hi_t, sh_iso_direction, sh_view_direction);
                     sh_iso_hi = sh_hi.a;
                     sh_dir_hi = sh_hi.b;
+                    sh_held_segment = sh_segment;
+                    sh_lo_t = sh_segment_lo_t;
+                    sh_inverse_span = sh_segment_inverse_span(sh_segment_lo_t, sh_segment_hi_t);
                 }
-                let sh_frac = saturate((t - sh_t_anchor) / sh_coverage_dist);
+                let sh_frac = sh_segment_fraction(t, sh_lo_t, sh_inverse_span);
                 let cached_sh_iso = mix(sh_iso_lo, sh_iso_hi, sh_frac);
                 let cached_sh_dir = mix(sh_dir_lo, sh_dir_hi, sh_frac);
                 // The directional read evaluates SH toward -ray.direction, so the

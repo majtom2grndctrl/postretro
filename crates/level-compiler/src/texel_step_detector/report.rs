@@ -208,6 +208,41 @@ impl<'a> CutSites<'a> {
         }
     }
 
+    /// What [`Self::owns_pair`] reads for chart `chart`, as key bytes: for a
+    /// cut sub-face, its place among the cut's sub-faces, every sub-face's
+    /// own segment and every sub-face's window; one zero byte for an uncut
+    /// face. No face index, so a key over one face's scan survives
+    /// renumbering elsewhere.
+    pub(crate) fn chart_key_bytes(&self, chart: usize) -> Vec<u8> {
+        let Some(cut) = self.chart_cut.get(chart).copied().flatten() else {
+            return vec![0];
+        };
+        let cut = &self.cut_parents[cut];
+        let mut out = vec![1];
+        let mut push = |value: u32| out.extend_from_slice(&value.to_le_bytes());
+        push((chart - cut.faces.start) as u32);
+        push(cut.own.len() as u32);
+        for own in &cut.own {
+            for range in own {
+                push(range.start);
+                push(range.end);
+            }
+        }
+        for face in cut.faces.clone() {
+            match self.windows.get(face).and_then(Option::as_ref) {
+                Some(window) => {
+                    push(1);
+                    for range in window {
+                        push(range.start);
+                        push(range.end);
+                    }
+                }
+                None => push(0),
+            }
+        }
+        out
+    }
+
     /// Whether chart `chart` counts the pair from parent-grid texel `a` to
     /// its neighbour `b`. An uncut face counts every pair it holds. A cut
     /// face's sub-faces overlap, so each pair counts in one of them: the one
@@ -267,14 +302,16 @@ pub(crate) struct TexelRect {
     pub(crate) height: u32,
 }
 
-/// One chart's steps for one light, its first texel on the parent grid.
+/// One chart's steps for one light, its first texel on the parent grid. A
+/// layer encode memo stores these, chart named by its place in the layer's
+/// key, so a hit replays them into the same merge as fresh scans.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ChartSteps {
-    chart: usize,
-    pairs: usize,
-    worst_difference: f32,
-    first: [u32; 2],
-    position: Vec3,
+    pub(crate) chart: usize,
+    pub(crate) pairs: usize,
+    pub(crate) worst_difference: f32,
+    pub(crate) first: [u32; 2],
+    pub(crate) position: Vec3,
 }
 
 /// The steps among `region` of chart `face`, streamed a row at a time:

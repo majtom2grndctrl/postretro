@@ -10,6 +10,7 @@ use super::*;
 use crate::chart_raster::{CHART_PADDING_TEXELS, ChartPlacement};
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::{BlockLayout, CellBlock, Chart, CutParent};
+use crate::lightmap_layer;
 use crate::lightmap_layer::LayerTexel;
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
 use crate::ray_traversal::TRACER_EPOCH;
@@ -173,6 +174,7 @@ fn light_over(face: usize, intensity: f32) -> MapLight {
         is_animated: false,
         tags: Vec::new(),
         shadow_type: ShadowType::StaticLightMap,
+        area: None,
     }
 }
 
@@ -205,6 +207,7 @@ impl NoCutScene {
                     names: Vec::new(),
                 },
                 face_index_ranges: Vec::new(),
+                face_ids: Vec::new(),
             },
         }
     }
@@ -324,7 +327,7 @@ fn run(atlas: &Atlas, arrivals: &[(&EligibleLight<'_>, LightmapLayer)]) -> Fill 
     for (light, partition) in arrivals {
         fill.consume(light, partition, &shared);
     }
-    let (section, report) = fill.finish(&shared);
+    let (section, report) = fill.finish(&shared).into_outcome();
     let raw = if section.is_some() {
         take_last_raw_fill()
     } else {
@@ -986,6 +989,25 @@ fn eligibility_skips_dynamic_sdf_bake_only_and_animated_lights() {
     assert_eq!(static_spec_light_count(&alpha_lights), 4);
 }
 
+// AC 32: an area light's placeholder spec record keeps its index, so the
+// point after it keeps spec index 1, but it is never owner-eligible.
+#[test]
+fn eligibility_skips_an_area_light_and_keeps_later_spec_indices() {
+    let base = light_over(0, 1.0);
+    let mut area = base.clone();
+    area.light_type = LightType::Area;
+    let lights = vec![area, base];
+    let static_lights = StaticBakedLights::from_lights(&lights);
+    let alpha_lights = AlphaLightsNs::from_lights(&lights);
+    let eligible = owner_eligible_lights(&static_lights, &alpha_lights, None);
+    let named: Vec<(usize, u16)> = eligible
+        .iter()
+        .map(|l| (l.source_index, l.spec_index))
+        .collect();
+    assert_eq!(named, vec![(1, 1)]);
+    assert_eq!(static_spec_light_count(&alpha_lights), 2);
+}
+
 // More static spec lights than a u16 owner can name fails with a
 // named error.
 #[test]
@@ -1167,6 +1189,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     let mut plan = prepare_fused_shadowmask(
         vec![eligible(&light, 0, false)],
         &|_, _| [3u8; 32],
+        None,
         1,
         1,
         &shared,
@@ -1174,10 +1197,12 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
         // Raw, so the encode-residency figures below count BC5 bytes.
         postretro_level_format::coded_plane::BlockCodec::Raw,
         Some(&cache),
+        true,
+        true,
         &control,
     )
     .expect("prepare");
-    assert!(plan.needs_source(0));
+    assert!(plan.needs(0, 0));
     plan.consume_partition(0, &whole_face(&atlas, 0), &shared);
     let miss = plan.finish(&shared);
     assert!(miss.section.is_some());
@@ -1207,6 +1232,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     let plan = prepare_fused_shadowmask(
         vec![eligible(&light, 0, false)],
         &|_, _| [3u8; 32],
+        None,
         1,
         1,
         &shared,
@@ -1214,10 +1240,12 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
         // Raw, so the encode-residency figures below count BC5 bytes.
         postretro_level_format::coded_plane::BlockCodec::Raw,
         Some(&cache),
+        true,
+        true,
         &control,
     )
     .expect("prepare");
-    assert!(!plan.needs_source(0), "a memo hit needs no partition");
+    assert!(!plan.needs(0, 0), "a memo hit needs no partition");
     let hit = plan.finish(&shared);
     assert_eq!(hit.section, miss.section);
     assert_eq!(hit.report, miss.report);
@@ -1326,7 +1354,7 @@ impl CutAtlas {
         for (light, partition) in arrivals {
             fill.consume(light, partition, &shared);
         }
-        let (section, report) = fill.finish(&shared);
+        let (section, report) = fill.finish(&shared).into_outcome();
         let raw = if section.is_some() {
             take_last_raw_fill()
         } else {
@@ -1580,6 +1608,7 @@ fn floor_under_raised_quad() -> crate::geometry::GeometryResult {
             names: Vec::new(),
         },
         face_index_ranges: Vec::new(),
+        face_ids: Vec::new(),
     };
     for (x, z, size, y) in [(0.0f32, 0.0f32, 9.0f32, 0.0f32), (3.5, 3.5, 2.0, 1.0)] {
         let base = geometry.geometry.vertices.len() as u32;

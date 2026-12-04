@@ -7,6 +7,7 @@ pub mod animated_block_ids;
 pub mod animated_direct_sh_bake;
 pub mod animated_light_chunks;
 pub mod animated_light_weight_maps;
+pub(crate) mod area_light;
 pub(crate) mod bake_content_keys;
 pub mod bake_control;
 pub(crate) mod bake_fidelity;
@@ -48,6 +49,7 @@ pub mod geometry_utils;
 pub mod governor;
 pub mod kinematic_geometry;
 pub mod light_namespaces;
+pub(crate) mod light_seed_axis;
 pub mod lightmap_bake;
 pub mod lightmap_layer;
 pub mod lightmap_reach;
@@ -66,7 +68,10 @@ pub mod parse;
 pub mod partition;
 pub mod pipeline;
 pub mod portals;
+pub(crate) mod probe_light_memo;
+pub(crate) mod probe_reach;
 pub mod ray_traversal;
+pub(crate) mod reach_geometry;
 pub mod reflection_probes;
 pub mod reporter;
 pub mod script_light_membership;
@@ -93,6 +98,10 @@ pub mod visibility;
 mod working_set;
 
 #[cfg(test)]
+mod area_light_bounce_tests;
+#[cfg(test)]
+mod area_light_probe_tests;
+#[cfg(test)]
 mod bake_counters;
 #[cfg(test)]
 mod binary_tests;
@@ -103,7 +112,11 @@ mod cache_prune_tests;
 #[cfg(test)]
 mod embedded_emitter_probe_tests;
 #[cfg(test)]
+mod face_identity_map_tests;
+#[cfg(test)]
 mod live_bytes;
+#[cfg(test)]
+mod probe_entry_locality_tests;
 
 use std::collections::HashSet;
 use std::fmt::Display;
@@ -275,19 +288,27 @@ fn bake_model_textures_with<Resolve, ResolveError, Bake, BakeError>(
     }
 }
 
+/// Bake every model base-color texture the map's props name, and count each
+/// texture's unit: served by a stored sidecar, or baked (a failed bake ran).
 fn bake_model_textures(
     entities: &[map_data::MapEntityRecord],
     content_root: &Path,
     prm_root: &Path,
     byte_summary: &mut StageTextureBytes,
-) {
+) -> texture_mips::TextureUnits {
+    let mut units = texture_mips::TextureUnits::default();
     bake_model_textures_with(
         entities,
         content_root,
         prm_root,
         postretro_level_format::gltf_resolve::resolve_document_base_color_paths,
         |texture_path, cache_root| {
-            let key = texture_mips::bake_diffuse_texture(texture_path, cache_root)?;
+            let baked = texture_mips::bake_diffuse_texture_served(texture_path, cache_root);
+            match baked {
+                Ok((_, true)) => units.served += 1,
+                _ => units.baked += 1,
+            }
+            let (key, _) = baked?;
             // Name the texture relative to the content root. The report is
             // pinned deterministic for identical inputs, and an absolute
             // prefix both varies by machine and pushes the part that
@@ -318,6 +339,7 @@ fn bake_model_textures(
             anyhow::Ok(key)
         },
     );
+    units
 }
 
 /// Return the sprite collections referenced by map-visible billboard emitters.
@@ -365,17 +387,22 @@ fn bake_sprite_textures_with<Bake>(
 ///
 /// A failed or missing sidecar is intentionally non-fatal: the runtime retains
 /// its PNG decode fallback for billboard sprites.
+///
+/// Each collection is one fresh unit: `bake_sprite_collection` has no
+/// stored-sidecar path and decodes and encodes every frame every build.
 fn bake_sprite_textures(
     entities: &[map_data::MapEntityRecord],
     texture_root: &Path,
     prm_cache_root: &Path,
     byte_summary: &mut StageTextureBytes,
-) {
+) -> texture_mips::TextureUnits {
+    let mut units = texture_mips::TextureUnits::default();
     bake_sprite_textures_with(
         entities,
         texture_root,
         prm_cache_root,
         |root, collection, cache_root| {
+            units.baked += 1;
             let key = texture_mips::bake_sprite_collection(root, collection, cache_root)?;
             byte_summary.account_baked_sidecar(
                 format!("sprite:{collection}"),
@@ -386,6 +413,7 @@ fn bake_sprite_textures(
             Some(key)
         },
     );
+    units
 }
 
 /// Whether the SDF occluder atlas must bake — true iff any light carries the
@@ -678,7 +706,10 @@ fn bake_main(
     match reporter_mode {
         ReporterMode::Plain => {
             let stage_cache = construct_stage_cache(&args);
-            let reporter = std::sync::Arc::new(reporter::PlainReporter::new(started, log_sink));
+            let reporter = std::sync::Arc::new(
+                reporter::PlainReporter::new(started, log_sink)
+                    .with_governor(std::sync::Arc::clone(&governor)),
+            );
             let pipeline_reporter =
                 telemetry::TelemetryReporter::wrap(reporter.clone(), &bake_events);
             let result =
@@ -708,7 +739,7 @@ fn bake_main(
             // P9: quality choices are intentionally absent from this call.
             // Stage presence is content-driven from map lights, so the plan
             // stays valid when the subsequent screen edits bake parameters.
-            let planned = pipeline::planned_stages(&prepared.map_data.lights);
+            let planned = pipeline::planned_stages(&prepared.map_data);
             let tui_session = if should_run_config_screen(reporter_mode, &args) {
                 match tui::run_config_screen(
                     &mut args,
@@ -793,7 +824,7 @@ pub struct Args {
     /// validation happens in the source-format parse layer.
     sh_density_fidelity: Option<f32>,
     /// Soft-shadow area-sample count (penumbra escalation target). Raising it
-    /// invalidates cached lightmap layers, any shadowmask memo keyed through
+    /// invalidates cached per-light lightmap partitions, any shadowmask memo keyed through
     /// eligible layer hashes, and the cached animated weight-map stage,
     /// triggering a re-bake/rebuild of each affected stage. Default
     /// `lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT`.
@@ -823,7 +854,9 @@ pub struct Args {
     /// Size budget for the stage cache, in bytes. The build-start prune spares
     /// every live map's use record (its last successful build's entries plus
     /// any later build's; a record retires a day after its map file goes
-    /// missing) and evicts the rest, oldest first, down to this. Defaults
+    /// missing) and evicts the rest, oldest first, down to this. If still over
+    /// budget, the sweep then evicts the oldest referenced ray-record chunks,
+    /// costing that map one full SH re-bake. Defaults
     /// to `cache::DEFAULT_MAX_BYTES`; ignored when the cache is disabled.
     cache_max_bytes: u64,
     /// Per-stage host-RAM ceiling, shared by the SH base, SH-delta and lightmap gates.
@@ -860,6 +893,17 @@ pub struct Args {
     /// always writes them. Packing only — no stage key
     /// folds it, and `--release` does not imply it.
     whole_load_sh: bool,
+    /// When true, glossy world faces of every facing take reflection probes,
+    /// derived or claimed by a `reflection_volume` (id 54 world bindings). Off
+    /// by default until large-map probe support lands. Without it id 54 equals
+    /// the build before glossy placement field for field in the version-3
+    /// layout: −Y share zero, one colour mip, no world binding. A probe-stage
+    /// input, so it keys that stage.
+    glossy_reflections: bool,
+    /// The reflection-probe cap placement keeps within: the format's
+    /// `MAX_REFLECTION_PROBES`. No flag sets it; an in-process test lowers it
+    /// below a map's probe count to change which probes the cap keeps.
+    reflection_probe_cap: usize,
     /// The probe depth tile range id 59 and the mover probe channel's live
     /// tiles share: the 15-bit tile reference's, or less to test the trim
     /// and the range error on a small map.
@@ -897,8 +941,9 @@ pub struct Args {
     /// the same storage/protection constraints as production classification.
     sh_density_force_scale: Option<u8>,
     /// `--dump-chart-texels` / `--dump-chart-hashes`: write every chart's
-    /// pre-BC texels (or only their hashes) for an A/B comparison. Requires
-    /// an uncached bake; never changes the PRL.
+    /// pre-BC texels (or only their hashes) for an A/B comparison. A cached
+    /// build dumps through the warm path (per-light layers composed, section
+    /// memos bypassed); never changes the PRL.
     chart_dump: Option<chart_dump::ChartDumpConfig>,
     /// `--pack-heuristic`: pack every cell's lightmap blocks with this one
     /// heuristic instead of keeping the smallest of all. A diagnostic that
@@ -951,7 +996,7 @@ fn help_text() -> String {
          --sdf-voxel-size <METERS>  SDF occluder-atlas voxel edge length in meters, > 0 (default: {voxel})\n    \
          --cache-dir <PATH>         Override the stage-cache directory (default: <workspace>/.build-caches/prl-cache)\n    \
          --baked-root <DIR>         Directory that CONTAINS materials/; .prm sidecars are written to <DIR>/materials/. Pass the engine the same directory. (default: <workspace>/baked)\n    \
-         --cache-max-size <SIZE>    Stage-cache budget: the build-start prune keeps every map's last-build entries and evicts the rest, oldest first, down to this; accepts e.g. 2GiB, 512MiB, or a byte count (default: {cache_max})\n    \
+         --cache-max-size <SIZE>    Stage-cache budget: the build-start prune keeps every map's last-build entries and evicts the rest, oldest first, down to this, then, if still over, the oldest referenced ray-record chunks (that map re-bakes SH in full); accepts e.g. 2GiB, 512MiB, or a byte count (default: {cache_max})\n    \
          --sh-delta-max-size <SIZE> Aggregate raw payload cap for ids 27, 41, and 45 after the compiler delta policy; accepts e.g. 256MiB or a byte count (default: {delta_max})\n    \
          --mover-payload-max-size <SIZE> Cap on the mover probe channel's per-mover lighting blocks (id 57); past it the build fails by name, never dropping or coarsening; accepts e.g. 512MiB or a byte count (default: {mover_payload_max})\n    \
          --working-set-max-size <SIZE> Per-stage host-RAM ceiling for the SH base, SH-delta and lightmap bakes; accepts e.g. 16GiB or a byte count (default: {delta_working_set_max})\n    \
@@ -960,6 +1005,7 @@ fn help_text() -> String {
          --bake-fidelity <low|high> Interactive mover lighting fidelity: low is fast and the Build Summary marks each mover it shortens; high bakes every mover as --release does; not allowed with --release, which always bakes high (default: low)\n    \
          --uncompressed-irradiance  Store the lightmap irradiance atlas uncompressed as Rgba16Float instead of BC6H — larger; for debugging/quality comparison (default: off, BC6H)\n    \
          --whole-load-sh            Write the SH bodies of ids 27/34/35/41/45 beside id 50 so POSTRETRO_SH_STREAMING=off can load the level; larger, a dev and test seam (default: off, streaming reads only their metadata)\n    \
+         --glossy-reflections       Give glossy world faces reflection probes: floors, walls, ceilings and slopes, derived or in a reflection_volume. A material reflects only where some texel has `_s` above 0 and `_p` sharpness above exponent {glossy_floor}; a dev seam until large-map probe support lands (default: off, only water binds probes)\n    \
          --probe-depth-tile-cap <N> Probe depth tiles (id 59's and the movers' live tiles together) a level may hold, at most {probe_depth_tile_max}; lower only to test the tile trim and range error (default: {probe_depth_tile_max})\n    \
          --mover-payload-resident-bar <SIZE> Bytes of each mover probe channel payload block kept resident in id 57 before it streams with id 50's cells, at most {mover_payload_bar}; lower only to test streamed placement (default: {mover_payload_bar})\n    \
          --direction-texel-scale <N> Per-axis static-direction atlas reduction, power of two in 1..={direction_texel_scale_max} (default: {direction_texel_scale})\n    \
@@ -968,7 +1014,7 @@ fn help_text() -> String {
          --sh-protect-aabb <AABB>   Force L0 for id-41 bricks intersecting a world-space AABB minx,miny,minz,maxx,maxy,maxz; repeatable (default: none)\n    \
          --sh-density-force-level <0|1|2> Debug base SH brick level override; storage/protection ceilings still apply (default: none)\n    \
          --sh-density-force-scale <0..3> Debug base SH hierarchy scale override; with --sh-analyze it affects analysis only, otherwise it affects emitted nodes after storage/protection clamping (default: none)\n    \
-         --dump-chart-texels <DIR>  Diagnostic: write every chart's lightmap, shadow-mask and animated weight-map texels before BC encoding to <DIR>, for an A/B comparison; needs --no-cache or --release; the PRL is unchanged (default: off)\n    \
+         --dump-chart-texels <DIR>  Diagnostic: write every chart's lightmap, shadow-mask and animated weight-map texels before BC encoding to <DIR>, for an A/B comparison; a cached build composes from its per-light layers instead of the section memos, so it dumps the warm path; the PRL is unchanged (default: off)\n    \
          --dump-chart-hashes <DIR>  As --dump-chart-texels, but only per-chart hashes: small enough for a large map, though a difference cannot be located to a texel (default: off)\n    \
          --pack-heuristic <NAME>    Diagnostic: pack every cell's lightmap blocks with one heuristic, one of {pack_heuristics}, instead of keeping the smallest of all (default: all)\n    \
          --section-codec <zstd|raw> Diagnostic: store lightmap and shadow-mask planes, SH payload chunks and the cell residency set raw instead of as checksummed zstd frames, for an uncoded A/B build of the same layout (default: zstd)\n    \
@@ -990,6 +1036,7 @@ fn help_text() -> String {
         probe_depth_tile_max = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES,
         mover_payload_bar = size_options::format_size_for_help(mover_payload_resident_bar_max()),
         pack_heuristics = lightmap_bake::PackHeuristic::names().join(", "),
+        glossy_floor = postretro_level_format::glossy_opt_in::GLOSSY_SHARPNESS_FLOOR_EXPONENT,
     )
 }
 
@@ -1055,6 +1102,7 @@ where
     let mut quality_flag_supplied = false;
     let mut uncompressed_irradiance = false;
     let mut whole_load_sh = false;
+    let mut glossy_reflections = false;
     let mut probe_depth_tile_cap = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
     let mut mover_payload_resident_bar: Option<u64> = None;
     let mut direction_texel_scale = lightmap_bake::DIRECTION_TEXEL_SCALE;
@@ -1222,6 +1270,9 @@ where
             "--whole-load-sh" => {
                 whole_load_sh = true;
             }
+            "--glossy-reflections" => {
+                glossy_reflections = true;
+            }
             "--probe-depth-tile-cap" => {
                 let value = flag_value(&mut args, "--probe-depth-tile-cap")?;
                 let max = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
@@ -1354,15 +1405,6 @@ where
         anyhow::bail!("--release always bakes high fidelity; remove --bake-fidelity or --release");
     }
 
-    // A cached stage replays its memo instead of baking, so its charts would
-    // never reach a capture site.
-    if chart_dump.is_some() && !no_cache && !release {
-        anyhow::bail!(
-            "--dump-chart-texels/--dump-chart-hashes need --no-cache or --release: \
-             a cached stage skips its bake, so its charts would not be dumped"
-        );
-    }
-
     let output = output.unwrap_or_else(|| input.with_extension("prl"));
 
     Ok(Args {
@@ -1388,6 +1430,8 @@ where
         quality_flag_supplied,
         uncompressed_irradiance,
         whole_load_sh,
+        glossy_reflections,
+        reflection_probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
         probe_depth_tile_cap,
         mover_payload_resident_bar,
         direction_texel_scale,
@@ -1404,10 +1448,10 @@ where
     })
 }
 
-/// True when a source `scripts-build` compiles from is newer than the binary.
-/// Without a checkout, as in a bundle, nothing is stale.
-fn is_compiler_stale(binary_path: &Path) -> bool {
-    let source_dirs = compiler_freshness_roots();
+/// True when a source `scripts-build` compiles from, in `checkout`, is newer
+/// than the binary.
+fn is_compiler_stale(checkout: &Path, binary_path: &Path) -> bool {
+    let source_dirs = compiler_freshness_roots(checkout);
     if source_dirs.iter().all(|source_dir| !source_dir.is_dir()) {
         return false;
     }
@@ -1441,18 +1485,31 @@ fn is_compiler_stale(binary_path: &Path) -> bool {
     }
 }
 
-/// The checkout this binary was built from. A bundle runs where it is absent,
-/// so every use must tolerate a missing path.
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("level compiler lives two directories below the workspace")
-        .to_path_buf()
+/// The checkout whose `target/` this `prl-build` runs from, if any. A bundle's
+/// `bin/prl-build` has none, so it never rebuilds or second-guesses the
+/// `scripts-build` beside it. Found from the running executable: a path baked
+/// at compile time would name the build machine's checkout, which a bundle
+/// still finds when it runs on that machine.
+fn checkout_root() -> Option<PathBuf> {
+    checkout_around(&std::env::current_exe().ok()?)
 }
 
-fn compiler_freshness_roots() -> Vec<PathBuf> {
-    let workspace_root = workspace_root();
+/// [`checkout_root`] for `executable`: the parent of the nearest `target/`
+/// directory above it, when that parent holds a `Cargo.toml`. The depth
+/// varies: `target/<profile>/` for a built binary, deeper for a test binary
+/// under cargo's build directory (`target/<profile>/build/<pkg>/<hash>/out/`).
+fn checkout_around(executable: &Path) -> Option<PathBuf> {
+    let target = executable
+        .ancestors()
+        .skip(1)
+        .find(|ancestor| ancestor.file_name() == Some(std::ffi::OsStr::new("target")))?;
+    let root = target.parent()?;
+    root.join("Cargo.toml")
+        .is_file()
+        .then(|| root.to_path_buf())
+}
+
+fn compiler_freshness_roots(workspace_root: &Path) -> Vec<PathBuf> {
     vec![
         workspace_root.join("crates/script-compiler/src"),
         // scripts-build embeds and evaluates this SDK source during manifest
@@ -1546,25 +1603,25 @@ fn find_scripts_build() -> Option<PathBuf> {
     // newly compiled `prl-build` code. Rebuild in test builds so the
     // subprocess has the CLI contract the test target expects. Normal
     // development and release builds retain the source-mtime freshness check.
+    let checkout = checkout_root();
     let needs_build = cfg!(test)
-        || match &path {
-            None => true,
-            Some(p) => is_compiler_stale(p),
+        || match (&path, &checkout) {
+            (None, _) => true,
+            (Some(p), Some(checkout)) => is_compiler_stale(checkout, p),
+            (Some(_), None) => false,
         };
 
-    let workspace = workspace_root();
-    if needs_build && !workspace.join("Cargo.toml").is_file() {
+    if needs_build && checkout.is_none() {
         log::warn!(
-            "[prl-build] cannot rebuild scripts-build: no checkout at {}",
-            workspace.display()
+            "[prl-build] cannot rebuild scripts-build: prl-build is not running from a checkout's target/"
         );
-    } else if needs_build {
+    } else if needs_build && let Some(workspace) = &checkout {
         log::info!("[prl-build] scripts-build is missing or stale. Rebuilding via cargo...");
         let mut cmd = std::process::Command::new("cargo");
-        // Run from the checkout, not the caller's directory (`postretro-tool`
+        // Run from the checkout, not the caller's directory (`postretro`
         // uses the project root): Cargo finds `.cargo/config.toml`, and rustup
         // `rust-toolchain.toml`, from the working directory, not the manifest.
-        cmd.current_dir(&workspace)
+        cmd.current_dir(workspace)
             .arg("build")
             .arg("-p")
             .arg("postretro-script-compiler")
@@ -1933,7 +1990,7 @@ mod tests {
             .parent()
             .and_then(Path::parent)
             .expect("workspace root");
-        let roots = compiler_freshness_roots();
+        let roots = compiler_freshness_roots(workspace);
         assert!(roots.contains(&workspace.join("crates/script-compiler/src")));
         assert!(
             roots.contains(&workspace.join("sdk/lib")),
@@ -1947,6 +2004,34 @@ mod tests {
             roots.contains(&workspace.join("crates/foundation/src")),
             "the consequential-step validator scripts-build links must participate in production freshness"
         );
+    }
+
+    #[test]
+    fn only_a_checkout_build_has_a_checkout_around_it() {
+        let root = std::env::temp_dir().join(format!(
+            "postretro-prl-build-checkout-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "").unwrap();
+        for executable in [
+            "target/debug/prl-build",
+            "target/debug/deps/prl_build-0123",
+            "target/debug/build/postretro-level-compiler/0123/out/prl_build-0123",
+            "target/x86_64-pc-windows-msvc/release/prl-build.exe",
+        ] {
+            assert_eq!(
+                checkout_around(&root.join(executable)),
+                Some(root.clone()),
+                "{executable}"
+            );
+        }
+        assert_eq!(
+            checkout_around(&root.join("dist/postretro-sdk/bin/prl-build")),
+            None,
+            "a bundle built inside the checkout is not a checkout build"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn png_bytes(width: u32, height: u32) -> Vec<u8> {
@@ -2239,7 +2324,7 @@ mod tests {
     /// layout both MUST land on `<workspace>/baked/materials`; if they diverge,
     /// every world texture silently degrades to a placeholder. This guards that
     /// invariant by reproducing the runtime's two-parent walk inline (its
-    /// function lives in the `postretro` crate and is not importable here).
+    /// function lives in the `postretro-engine` crate and is not importable here).
     #[test]
     fn prm_root_writer_and_reader_agree_in_dev_layout() {
         let workspace = unique_temp_dir("prm-root-agreement");
@@ -2279,7 +2364,7 @@ mod tests {
     /// every-texture-is-a-placeholder defect the flag exists to close.
     ///
     /// The runtime side is reproduced inline — `resolve_prm_root` lives in the
-    /// `postretro` binary crate and is not importable here — exactly as
+    /// `postretro-engine` binary crate and is not importable here — exactly as
     /// `prm_root_writer_and_reader_agree_in_dev_layout` reproduces the default
     /// walk. The matching engine-side assertion is `prm_root_override_agrees_
     /// with_the_compiler_writer` in `crates/postretro/src/startup/worker.rs`.
@@ -3242,137 +3327,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_args_no_cache_flag() {
-        let args = vec!["input.map".to_string(), "--no-cache".to_string()];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        assert!(parsed.no_cache);
-    }
-
-    #[test]
-    fn parse_args_cache_dir_flag() {
-        let args = vec![
-            "input.map".to_string(),
-            "--cache-dir".to_string(),
-            "/tmp/my-cache".to_string(),
-        ];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        assert_eq!(parsed.cache_dir, Some(PathBuf::from("/tmp/my-cache")));
-    }
-
-    #[test]
-    fn parse_args_cache_dir_requires_value() {
-        let args = vec!["input.map".to_string(), "--cache-dir".to_string()];
-        assert!(parse_args_from(args.into_iter()).is_err());
-    }
-
-    #[test]
-    fn parse_args_no_cache_defaults() {
-        let args = vec!["input.map".to_string()];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        assert!(!parsed.no_cache);
-        assert!(parsed.cache_dir.is_none());
-    }
-
-    #[test]
-    fn parse_args_cache_max_size_default_is_two_gib() {
-        let args = vec!["input.map".to_string()];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        assert_eq!(parsed.cache_max_bytes, cache::DEFAULT_MAX_BYTES);
-        assert_eq!(parsed.cache_max_bytes, 2 * 1024 * 1024 * 1024);
-    }
-
-    #[test]
-    fn parse_args_cache_max_size_accepts_units() {
-        let args = vec![
-            "input.map".to_string(),
-            "--cache-max-size".to_string(),
-            "512MiB".to_string(),
-        ];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        assert_eq!(parsed.cache_max_bytes, 512 * 1024 * 1024);
-    }
-
-    #[test]
-    fn parse_args_cache_max_size_requires_value() {
-        let args = vec!["input.map".to_string(), "--cache-max-size".to_string()];
-        assert!(parse_args_from(args.into_iter()).is_err());
-    }
-
-    #[test]
-    fn parse_args_sh_delta_max_size_defaults_to_unconditional_256_mib_cap() {
-        let parsed = parse_args_from(["input.map"].into_iter().map(str::to_owned)).unwrap();
-
-        assert_eq!(
-            parsed.delta_section_config.max_payload_bytes,
-            256 * 1024 * 1024
-        );
-    }
-
-    #[test]
-    fn parse_args_sh_delta_max_size_accepts_existing_size_syntax() {
-        let parsed = parse_args_from(
-            ["input.map", "--sh-delta-max-size", "1.5GiB"]
-                .into_iter()
-                .map(str::to_owned),
-        )
-        .unwrap();
-
-        assert_eq!(
-            parsed.delta_section_config.max_payload_bytes,
-            1536 * 1024 * 1024
-        );
-    }
-
-    #[test]
-    fn parse_args_sh_delta_max_size_requires_a_valid_value() {
-        assert!(
-            parse_args_from(
-                ["input.map", "--sh-delta-max-size"]
-                    .into_iter()
-                    .map(str::to_owned),
-            )
-            .is_err()
-        );
-        assert!(
-            parse_args_from(
-                ["input.map", "--sh-delta-max-size", "12XB"]
-                    .into_iter()
-                    .map(str::to_owned),
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn parse_args_release_flag() {
-        let args = vec!["input.map".to_string(), "--release".to_string()];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        assert!(parsed.release);
-    }
-
-    #[test]
-    fn parse_args_release_defaults_unset() {
-        let args = vec!["input.map".to_string()];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        assert!(!parsed.release);
-    }
-
-    /// `--release` routes the stage cache to `None` exactly like `--no-cache`,
-    /// selecting the exact ship path. The cache-selection predicate is
-    /// `args.release || args.no_cache`; assert release alone satisfies it.
-    #[test]
-    fn parse_args_release_implies_no_cache_selection() {
-        let args = vec!["input.map".to_string(), "--release".to_string()];
-        let parsed = parse_args_from(args.into_iter()).unwrap();
-        // `--release` need not set `no_cache` itself; the cache predicate keys on
-        // either flag, so the observable (cache bypassed) holds.
-        assert!(
-            parsed.release || parsed.no_cache,
-            "release must bypass the stage cache like no-cache"
-        );
-    }
-
-    #[test]
     fn final_build_mode_selects_exact_or_warm_stage_cache_path() {
         let mut args = parse_args_from(["input.map"].into_iter().map(str::to_owned)).unwrap();
 
@@ -3499,6 +3453,17 @@ mod tests {
         assert!(parse(&["input.map", "--whole-load-sh"]).whole_load_sh);
         let release = parse(&["input.map", "--release", "--whole-load-sh"]);
         assert!(release.whole_load_sh && release.release);
+    }
+
+    // The glossy gate stays off unless named; no other flag implies it.
+    #[test]
+    fn glossy_reflections_is_off_by_default_and_only_the_flag_sets_it() {
+        let parse =
+            |args: &[&str]| parse_args_from(args.iter().map(|arg| (*arg).to_owned())).unwrap();
+        assert!(!parse(&["input.map"]).glossy_reflections);
+        assert!(!parse(&["input.map", "--release"]).glossy_reflections);
+        assert!(parse(&["input.map", "--glossy-reflections"]).glossy_reflections);
+        assert!(help_text().contains("--glossy-reflections"));
     }
 
     #[test]
@@ -3641,6 +3606,35 @@ mod tests {
         let map_path = workspace.join("content/dev/maps/script_light_membership_fixture.map");
         let mut map_data = parse::parse_map_file(&map_path, MapFormat::IdTech2)
             .expect("parse script-membership fixture");
+
+        // Acceptance row 57: light 0 is a static point light with
+        // `_start_inactive 1` and no `_animated` key or curve. With no script
+        // step it gains no animated reservation and bakes lit, at its full
+        // authored intensity, into the static namespace: point lights keep
+        // their own rule, unlike an area light.
+        assert_eq!(
+            map_data.lights[0].light_type,
+            crate::map_data::LightType::Point
+        );
+        assert!(!map_data.lights[0].is_animated);
+        assert!(map_data.lights[0].animation.is_none());
+        let unscripted = map_data.lights.clone();
+        let static_lights = light_namespaces::StaticBakedLights::from_lights(&unscripted);
+        assert!(
+            static_lights
+                .entries()
+                .iter()
+                .any(|entry| entry.source_index == 0
+                    && entry.light.intensity == unscripted[0].intensity),
+            "with no script step the `_start_inactive` point light bakes lit"
+        );
+        assert!(
+            light_namespaces::AnimatedBakedLights::from_lights(&unscripted)
+                .slot_for_source_lights(unscripted.len())[0]
+                == postretro_level_format::sh_volume::ANIMATED_SLOT_NONE,
+            "and gains no animated reservation"
+        );
+
         let compiled = compile_worldspawn_data_script(
             &map_path,
             map_data.data_script.as_deref(),
@@ -3683,6 +3677,112 @@ mod tests {
             "the KVP curve and script target must each reserve animated bake output"
         );
         assert!(!compiled.section.compiled_bytes.is_empty());
+    }
+
+    // Acceptance rows 55 and 56, build side (research.md O3, O15): two
+    // `_start_inactive 1` area lights with no `_animated` key each take the
+    // animated reservation. A `levelLoad` pulse on one starts it lit; the
+    // other's only `levelLoad` step is a `sweep`, which the runtime refuses
+    // on an area light, so it keeps its authored dark start.
+    #[test]
+    fn a_level_load_pulse_lights_a_start_inactive_area_light_and_a_sweep_does_not() {
+        let tmp_dir = unique_temp_dir("area-start-state");
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let glass = |x: i32| {
+            let (x0, x1) = (x - 32, x + 32);
+            format!(
+                "{{\n( {x0} 0 0 ) ( {x0} 1 0 ) ( {x0} 0 1 ) wall/plain 0 0 0 1 1\n\
+                 ( {x1} 0 0 ) ( {x1} 0 1 ) ( {x1} 1 0 ) wall/plain 0 0 0 1 1\n\
+                 ( 0 96 0 ) ( 0 96 1 ) ( 1 96 0 ) wall/plain 0 0 0 1 1\n\
+                 ( 0 160 0 ) ( 1 160 0 ) ( 0 160 1 ) wall/plain 0 0 0 1 1\n\
+                 ( 0 0 120 ) ( 1 0 120 ) ( 0 1 120 ) neon/glow_panel 0 0 0 1 1\n\
+                 ( 0 0 124 ) ( 0 1 124 ) ( 1 0 124 ) wall/plain 0 0 0 1 1\n}}\n"
+            )
+        };
+        let area = |tag: &str, x: i32| {
+            format!(
+                "{{\n\"classname\" \"light_area\"\n\"_start_inactive\" \"1\"\n\
+                 \"_tags\" \"{tag}\"\n{}}}\n",
+                glass(x)
+            )
+        };
+        let map = format!(
+            "{{\n\"classname\" \"worldspawn\"\n\"data_script\" \"level.ts\"\n}}\n{}{}",
+            area("lit_at_load", 128),
+            area("swept", 384)
+        );
+        let map_path = tmp_dir.join("area-start-state.map");
+        std::fs::write(&map_path, map).unwrap();
+        std::fs::write(
+            tmp_dir.join("level.ts"),
+            r#"import { defineReaction, getMapEntities } from "postretro";
+export function setupLevel(_ctx: unknown) {
+  const lit = getMapEntities("light", { tag: "lit_at_load" });
+  const swept = getMapEntities("light", { tag: "swept" });
+  return { reactions: [defineReaction("levelLoad", { sequence: [
+    ...lit.flatMap((p) => p.pulse({ min: 0.3, max: 1.0, periodMs: 900 })),
+    ...swept.flatMap((p) => p.sweep({ values: [{ x: 0, y: -1, z: 0 }], periodMs: 900 })),
+  ] })] };
+}
+"#,
+        )
+        .unwrap();
+
+        let mut map_data =
+            parse::parse_map_file(&map_path, MapFormat::IdTech2).expect("parse the area map");
+        let types: Vec<_> = map_data.lights.iter().map(|l| l.light_type).collect();
+        assert_eq!(types, [map_data::LightType::Area; 2]);
+        assert_eq!(map_data.light_start_active_defaults, [false, false]);
+        for light in &map_data.lights {
+            let animation = light
+                .animation
+                .as_ref()
+                .expect("`_start_inactive` reserves the animated bake");
+            assert!(!animation.start_active, "authored dark");
+        }
+
+        let compiled = compile_worldspawn_data_script(
+            &map_path,
+            map_data.data_script.as_deref(),
+            &map_data.lights,
+            &buried_lights::BuriedLights::none(),
+            Vec::new(),
+        )
+        .expect("compile the data script")
+        .expect("the map has a data_script");
+        let records: Vec<_> = compiled
+            .membership_manifest
+            .lights
+            .iter()
+            .map(|record| (record.index, record.start_active))
+            .collect();
+        assert_eq!(
+            records,
+            [(0, Some(true))],
+            "the pulse starts light 0; the refused sweep records nothing"
+        );
+        script_light_membership::apply_manifest(
+            &mut map_data.lights,
+            &map_data.light_start_active_defaults,
+            &compiled.membership_manifest,
+        )
+        .expect("apply the membership");
+        let starts: Vec<bool> = map_data
+            .lights
+            .iter()
+            .map(|light| light.animation.as_ref().unwrap().start_active)
+            .collect();
+        assert_eq!(
+            starts,
+            [true, false],
+            "lit by its pulse; dark under its sweep"
+        );
+        assert_eq!(
+            light_namespaces::AnimatedBakedLights::from_lights(&map_data.lights).len(),
+            2,
+            "both keep their animated reservation"
+        );
+        std::fs::remove_dir_all(&tmp_dir).unwrap();
     }
 
     #[test]
@@ -3784,6 +3884,7 @@ mod tests {
             is_animated: false,
             tags: vec![],
             shadow_type: crate::map_data::ShadowType::StaticLightMap,
+            area: None,
         }
     }
 
@@ -3813,5 +3914,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod cache_cli_tests;
 #[cfg(test)]
 mod working_set_cli_tests;

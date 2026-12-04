@@ -8,8 +8,9 @@ use ratatui::widgets::{Block, Borders, Padding, Paragraph};
 
 use crate::pipeline::{self, StageId};
 
-use super::tui_progress::progress_text;
-use super::tui_render::{MUTED, PRIMARY, SECONDARY, divider_style, progress_bar_line};
+use super::tui_bar::progress_bar_line;
+use super::tui_progress::{ReadoutShape, eta_text, readout_text};
+use super::tui_theme::{CACHED, MUTED, PRIMARY, SECONDARY, divider_style};
 use super::{ACTIVITY_FRAMES, StepState, StepStatus, TuiState};
 
 struct StepSection {
@@ -40,10 +41,12 @@ const SH_LIGHTING_STAGES: &[StageId] = &[
     StageId::AnimatedDirectShBake,
     StageId::EntityShadowLights,
     StageId::DirectShDeltaBake,
+    StageId::MoverPoseLight,
     StageId::BillboardDirectScatterBake,
 ];
 const ATLAS_WORLD_STAGES: &[StageId] = &[
     StageId::ChunkLightList,
+    StageId::MoverProbeShadows,
     StageId::AtlasPreparation,
     StageId::CellResidencySet,
 ];
@@ -52,6 +55,7 @@ const LIGHTMAP_LIGHTING_STAGES: &[StageId] = &[
     StageId::ShadowmaskAtlas,
     StageId::AnimatedLightChunks,
     StageId::AnimatedWeightMaps,
+    StageId::MoverAnimatedShadows,
 ];
 const PACK_STAGES: &[StageId] = &[
     StageId::SdfAtlasBake,
@@ -139,7 +143,7 @@ pub(super) fn draw_steps(frame: &mut ratatui::Frame<'_>, area: Rect, state: &Tui
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let footer_height = 3.min(inner.height);
+    let footer_height = FOOTER_ROWS.min(inner.height);
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(1), Constraint::Length(footer_height)])
@@ -174,16 +178,44 @@ pub(super) fn draw_steps(frame: &mut ratatui::Frame<'_>, area: Rect, state: &Tui
     frame.render_widget(Paragraph::new(lines), sections[0]);
 
     if let Some(active) = active {
-        let (progress, eta) = progress_text(active);
-        let mut lines = vec![
-            Line::from(Span::styled(progress, Style::default().fg(PRIMARY))),
-            Line::from(Span::styled(eta, Style::default().fg(SECONDARY))),
-        ];
-        if let Some(bar) = progress_bar_line(active, sections[1].width) {
-            lines.insert(1, bar);
-        }
-        frame.render_widget(Paragraph::new(lines), sections[1]);
+        frame.render_widget(
+            Paragraph::new(footer_lines(active, sections[1].width)),
+            sections[1],
+        );
     }
+}
+
+/// The footer's rows: the counts readout in its two rows, the bar, then
+/// the estimate. Rows keep their places as the readout thins, so the bar
+/// never jumps.
+const FOOTER_ROWS: u16 = 4;
+/// Rows of the step readout the footer's counts occupy; the readout pads to
+/// this so its height never changes. Distinct from `FOOTER_ROWS`, which also
+/// counts the bar and estimate rows.
+const READOUT_ROWS: usize = 2;
+
+/// The active step's footer at `width` cells.
+pub(super) fn footer_lines(step: &StepState, width: u16) -> Vec<Line<'static>> {
+    let readout = readout_text(step, usize::from(width), ReadoutShape::Footer);
+    let readout_style = if step.nothing_to_do() {
+        Style::default().fg(MUTED)
+    } else {
+        Style::default().fg(PRIMARY)
+    };
+    let mut lines: Vec<Line<'static>> = readout
+        .lines
+        .into_iter()
+        .map(|line| Line::from(Span::styled(line, readout_style)))
+        .collect();
+    lines.resize(READOUT_ROWS.max(lines.len()), Line::default());
+    lines.push(progress_bar_line(step, width).unwrap_or_default());
+    if let Some(eta) = eta_text(step, usize::from(width)) {
+        lines.push(Line::from(Span::styled(
+            eta,
+            Style::default().fg(SECONDARY),
+        )));
+    }
+    lines
 }
 
 fn step_rows(state: &TuiState) -> Vec<StepRow<'_>> {
@@ -278,18 +310,29 @@ pub(super) fn active_scroll_offset(total: usize, visible: usize, active: Option<
         .min(total.saturating_sub(visible))
 }
 
+/// A done step whose every unit was cached: marked by glyph, the bar's
+/// cached glyph, as well as colour.
+pub(super) const CACHED_MARKER: &str = "\u{2593}  ";
+
 pub(super) fn step_line(step: &StepState, foreground: bool) -> Line<'static> {
-    let displayed_status = if step.status == StepStatus::Active && !foreground {
-        StepStatus::Pending
-    } else {
-        step.status
-    };
-    let (marker, style) = step_marker(displayed_status, step.activity_index);
+    let (marker, style) = step_marker_of(step, foreground);
     Line::from(vec![
         Span::raw("  "),
         Span::styled(format!("{marker} "), style),
         Span::styled(step.label, style),
     ])
+}
+
+/// `step`'s marker and style. An active stage that published a zero total
+/// looks skipped: it has nothing to do. An active stage out of focus looks
+/// pending. A done stage served wholly from cache gets the cached marker.
+pub(super) fn step_marker_of(step: &StepState, foreground: bool) -> (&'static str, Style) {
+    match step.status {
+        StepStatus::Active if step.nothing_to_do() => step_marker(StepStatus::Skipped, 0),
+        StepStatus::Active if !foreground => step_marker(StepStatus::Pending, 0),
+        StepStatus::Done if step.fully_cached() => (CACHED_MARKER, Style::default().fg(CACHED)),
+        status => step_marker(status, step.activity_index),
+    }
 }
 
 fn step_marker(status: StepStatus, activity_index: usize) -> (&'static str, Style) {
@@ -313,7 +356,7 @@ mod tests {
     use super::*;
     use crate::logger::LogSink;
     use crate::pipeline::StageDescriptor;
-    use crate::reporter::Reporter;
+    use crate::reporter::{Reporter, StageProgress};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
@@ -397,7 +440,7 @@ mod tests {
         state.begin_step(StageId::EntityShadowLights);
         state.begin_step(StageId::DirectShDeltaBake);
         let text = rendered(&mut state, 40, 30);
-        assert!(text.contains("Lighting 0/9"));
+        assert!(text.contains("Lighting 0/10"));
         assert!(text.contains("EntityShadowLights"));
         assert!(text.contains("Direct SH Delta Bake"));
         assert!(!text.contains("Parse 0/1\nParsing"));
@@ -425,9 +468,9 @@ mod tests {
         let text = rendered(&mut state, 40, 30);
         assert!(text.contains("Parse 0/1"));
         assert!(text.contains("World 0/7"));
-        assert!(text.contains("Lighting 0/9"));
-        assert!(text.contains("World 0/3"));
-        assert!(text.contains("Lighting 0/4"));
+        assert!(text.contains("Lighting 0/10"));
+        assert!(text.contains("World 0/4"));
+        assert!(text.contains("Lighting 0/5"));
         assert!(text.contains("Pack 0/5"));
         assert!(text.contains("Lightmap Bake"));
     }
@@ -613,8 +656,42 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
 
-        assert!(text.contains("Lighting 0/4"));
+        assert!(text.contains("Lighting 0/5"));
         assert!(text.contains("!   Lightmap Bake"));
+    }
+
+    // A whole-stage hit marks its step cached by glyph, not colour alone:
+    // the bar's cached glyph in place of the done tick. A done step with a
+    // fresh unit keeps the tick.
+    #[test]
+    fn a_fully_cached_step_is_marked_by_glyph() {
+        let mut state = state();
+        let hit = StageProgress::with_total(1);
+        hit.advance_cached(1);
+        let mixed = StageProgress::with_total(4);
+        mixed.advance_cached(3);
+        mixed.advance_fresh(1);
+        for (id, progress) in [(StageId::ShBake, hit), (StageId::DeltaShBake, mixed)] {
+            let step = state.step_mut(id).unwrap();
+            step.status = StepStatus::Done;
+            step.progress = Some(progress);
+        }
+        let cached = step_line(state.step_mut(StageId::ShBake).unwrap(), false);
+        let fresh = step_line(state.step_mut(StageId::DeltaShBake).unwrap(), false);
+        assert_eq!(cached.spans[1].content, format!("{CACHED_MARKER} "));
+        assert!(CACHED_MARKER.starts_with(super::super::tui_bar::CACHED_GLYPH));
+        assert_eq!(cached.spans[1].style.fg, Some(CACHED));
+        assert_eq!(fresh.spans[1].content, "\u{2713}   ");
+        assert_ne!(
+            cached.spans[1].content.trim(),
+            fresh.spans[1].content.trim(),
+            "the marks differ by glyph"
+        );
+
+        state.begin_step(StageId::DirectShBake);
+        let text = rendered(&mut state, 40, 30);
+        assert!(text.contains("\u{2593}   SH Bake"), "{text}");
+        assert!(text.contains("\u{2713}   Delta SH Bake"), "{text}");
     }
 
     #[test]

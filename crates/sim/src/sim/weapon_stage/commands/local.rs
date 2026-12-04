@@ -377,6 +377,11 @@ fn run_local_weapon_command_inner(
             }
         }
     }
+    let shot_id = events
+        .resolved_shot
+        .as_ref()
+        .map(|shot| shot.activation.shot_id);
+    let mut shot_damaged_pawns = Vec::new();
     for impact in &events.impacts {
         weapon::spawn_impact_effect_at(&mut registry, impact.point, impact.normal);
 
@@ -397,15 +402,19 @@ fn run_local_weapon_command_inner(
                 continue;
             }
         }
-        if let weapon::ActivationOutcome::Hit(payload) = impact.outcome {
-            apply_authorized_weapon_impact_damage(
+        if let weapon::ActivationOutcome::Hit(payload) = impact.outcome
+            && apply_authorized_weapon_impact_damage(
                 &mut registry,
                 fire_snapshot.0,
                 pawn,
                 impact,
                 fire_snapshot.1.clone(),
                 payload.amount,
-            );
+            )
+            && let (Some(shot), Some(target)) = (shot_id, impact.target)
+            && crate::sim::player_life::is_player_pawn(&registry, target)
+        {
+            shot_damaged_pawns.push(crate::sim::ShotDamagedPawn { shot, pawn: target });
         }
         on_impact(&mut registry);
     }
@@ -416,6 +425,7 @@ fn run_local_weapon_command_inner(
         fluid_splashes: events.fluid_splashes,
         repointed_pawn,
         projectile_spawns,
+        shot_damaged_pawns,
         #[cfg(test)]
         weapon_impact_points,
     }

@@ -4,7 +4,7 @@ A camera route is a file of camera poses that the SDK engine flies through, one 
 
 Routes are a measurement tool. Player builds made with `dist` do not include them, and no player setting names them.
 
-Every command below runs from an SDK bundle root. On Windows, use `bin\postretro-tool.exe`.
+Every command below runs from an SDK bundle root. On Windows, use `bin\postretro.exe`.
 
 The commands below keep routes in a `routes` folder. Make it first with `mkdir routes`. Neither the tool nor the engine creates a missing folder. Each stops with an error naming it before doing anything else, so a recording or a report never fails to save at the end of a run.
 
@@ -12,15 +12,15 @@ The commands below keep routes in a `routes` folder. Make it first with `mkdir r
 
 ### Generate one from a level
 
-`postretro-tool generate-camera-route` reads a compiled level and writes a route. It needs no GPU and doesn't start the engine.
+`postretro generate-camera-route` reads a compiled level and writes a route. It needs no GPU and doesn't start the engine.
 
 ```bash
-bin/postretro-tool generate-camera-route content/<mod>/maps/<name>.prl --kind far-point -o routes/far-point.txt
+bin/postretro generate-camera-route content/<mod>/maps/<name>.prl --kind far-point -o routes/far-point.txt
 ```
 
 `-o` must name a file in an existing folder. If that file exists, it must be an earlier route: the tool refuses to overwrite the level it reads or any other file.
 
-`<mod>` is your mod's folder under `content/`. This command takes the level's path from the folder you run it in, so it needs the `content/<mod>/` part. `postretro-tool run`, below, takes a path inside the mod folder, `maps/<name>.prl`.
+`<mod>` is your mod's folder under `content/`. This command takes the level's path from the folder you run it in, so it needs the `content/<mod>/` part. `postretro run`, below, takes a path inside the mod folder, `maps/<name>.prl`.
 
 The level needs at least two rooms joined by a portal. On a level without one, the command stops and says so.
 
@@ -49,7 +49,7 @@ The same level and options always write the same route. The file records the opt
 Launch the engine with `--record-camera-route` and play normally:
 
 ```bash
-bin/postretro-tool run maps/<name>.prl --record-camera-route routes/my-flight.txt
+bin/postretro run maps/<name>.prl --record-camera-route routes/my-flight.txt
 ```
 
 The recording starts on the first frame of the first level you play. It does not start on a menu backdrop, and it skips the loading hold. It stops when that level ends or you quit, and it is written once, then. It keeps where you stood and looked, not head bob, camera roll or field-of-view kicks. It is saved at 60 poses per second, whatever frame rate you played at.
@@ -61,7 +61,7 @@ A recording takes the same stall timeout as playback, `--camera-route-stall-time
 ## Playing a route
 
 ```bash
-bin/postretro-tool run maps/<name>.prl --camera-route routes/far-point.txt
+bin/postretro run maps/<name>.prl --camera-route routes/far-point.txt
 ```
 
 The engine loads the level, waits until what the first pose sees is ready, holds that first pose, flies the route, writes a report, and exits. Your player stays at the spawn, and movement keys do nothing during the run. The diagnostic chords and the Diagnostics panel still work.
@@ -71,11 +71,11 @@ The engine loads the level, waits until what the first pose sees is ready, holds
 | `--camera-route <file>` | — | The route to play |
 | `--camera-route-pacing frame-locked\|wall-clock` | `frame-locked` | `frame-locked` draws pose N on frame N, so every run makes the same demand at any frame rate. `wall-clock` keeps the route's own speed and skips poses when frames are slow, as a player would see it. |
 | `--camera-route-hold <frames>` | 600 | Frames to hold the first pose before flying, for example to attach a profiler; at most 100000 |
-| `--camera-route-report <file>` | `<route name>.playback.json` in the bundle root | Where the report goes. `postretro-tool run` starts the engine in the bundle root, so a relative path is relative to it. |
+| `--camera-route-report <file>` | `<route name>.playback.json` in the bundle root | Where the report goes. `postretro run` starts the engine in the bundle root, so a relative path is relative to it. |
 | `--camera-route-stall-timeout <seconds>` | 300 | Give up if no frame of the run (a hold or route frame) has shown in time, even while the window shows a menu or a loading screen; at most 86400 (a day) |
 | `--present-mode vsync\|no-vsync` | `vsync` | `vsync` shows the stutter a player sees. `no-vsync` shows how long each frame takes to make. |
 
-`./postretro --help` (`postretro.exe --help` on Windows), run from the bundle root, lists these options with every other engine launch flag. It opens no window.
+`bin/postretro-engine --help` (`bin\postretro-engine.exe --help` on Windows), run from the bundle root, lists these options with every other engine launch flag. It opens no window.
 
 The engine refuses to start, and names the file and the reason, when:
 - the route is empty, malformed or unreadable
@@ -90,7 +90,7 @@ A route made for a different bake of the level is caught when the level loads, n
 
 Rebuilding a level that changes its rooms invalidates the routes made for it. Generate them again.
 
-Only the bundle's authoring engine, the `postretro` at the bundle root that `postretro-tool run` starts, plays and records routes. The release engine in `bin/` is a player build: it logs a warning for `--camera-route`, `--record-camera-route` and `--present-mode` and runs as if they were not there.
+Only the bundle's authoring engine, `bin/postretro-engine`, which `bin/postretro run` starts, plays and records routes. The release engine, `bin/postretro-engine-release`, is a player build: it logs a warning for `--camera-route`, `--record-camera-route` and `--present-mode` and runs as if they were not there.
 
 A run that can't finish exits with an error and still writes its report, marked aborted with the reason. That happens when the level changes, unloads or reloads mid-run, when you join a game from the menu before or during the run, or when no frame of the run shows before the stall timeout. Closing the window or quitting before the route ends also writes the report marked aborted, and the engine exits with an error. If the engine stops on an error of its own mid-run, the report names that error.
 
@@ -101,7 +101,7 @@ A locked screen or a sleeping display stops the window from drawing. Until the r
 - **macOS:** start the run under `caffeinate`, which holds the display and the machine awake until the command exits:
 
   ```bash
-  caffeinate -di bin/postretro-tool run maps/<name>.prl --camera-route routes/far-point.txt
+  caffeinate -di bin/postretro run maps/<name>.prl --camera-route routes/far-point.txt
   ```
 
 - **Windows:** turn on PowerToys Awake with "Keep screen on", or set **Settings → System → Power → Screen and sleep** to *Never* for the run.
@@ -115,7 +115,7 @@ The first time the bundle's engine starts, it shows the accessibility panel befo
 `POSTRETRO_PLAY_DRAIN_CAP_MIB` sets how many MiB of streamed lighting the engine may install per frame during play. The default is 8. Use a value from 1 to 32 in steps of 0.5 (1, 1.5, 2, and so on up to 32), the slider's own range. It sets the starting value of the Play drain cap slider in the Diagnostics panel's Streaming tab:
 
 ```bash
-POSTRETRO_PLAY_DRAIN_CAP_MIB=4 bin/postretro-tool run maps/<name>.prl --camera-route routes/far-point.txt
+POSTRETRO_PLAY_DRAIN_CAP_MIB=4 bin/postretro run maps/<name>.prl --camera-route routes/far-point.txt
 ```
 
 On Windows PowerShell, set the variable first with `$env:POSTRETRO_PLAY_DRAIN_CAP_MIB = "4"`, then run the command without the prefix. It stays set for the rest of that PowerShell window; clear it with `Remove-Item Env:POSTRETRO_PLAY_DRAIN_CAP_MIB`. The same goes for the other variables on this page.
@@ -160,7 +160,7 @@ When you trace, start `caffeinate -di` in its own terminal before the first run 
    while true; do python3 -c 'import time; print(f"{time.time():.3f}")'; ioreg -r -c IOAccelerator -d 1 | grep -o '"Core Clock(MHz)"=[0-9]*\|"Device Utilization %"=[0-9]*'; sleep 0.5; done > ioreg.log
    ```
 
-2. Play the route with a long hold, for example `--camera-route-hold 900`. Find the engine's process id with `pgrep -x postretro`.
+2. Play the route with a long hold, for example `--camera-route-hold 900`. Find the engine's process id with `pgrep -x postretro-engine`.
 3. Once the level shows, attach a trace during the hold, for 20 seconds or less. Longer traces write gigabytes, and even a 20-second trace takes many minutes to save.
 
    ```bash

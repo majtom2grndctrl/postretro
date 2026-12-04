@@ -613,7 +613,7 @@ export type LevelManifest = {
 --- player's join seed. `readonly` blocks script writes. A mod-owned persisted
 --- writable or replicated slot requires a minted `<mod-root>/identity.json`
 --- entry; run
---- `postretro-tool mint-identity <mod>`. Keep its durable key when
+--- `postretro mint-identity <mod>`. Keep its durable key when
 --- renaming the store or slot.
 --- `perOwner = true` creates a separate host-side value for each player seat.
 --- It permits omitted `network` (host-local) or `"ownerPrivate"`; `"shared"`
@@ -655,6 +655,11 @@ local defenseLayerDeclarations = setmetatable({}, { __mode = "k" })
 local damageTypeDeclarations = setmetatable({}, { __mode = "k" })
 local statusDeclarations = setmetatable({}, { __mode = "k" })
 local storeDeclarations = setmetatable({}, { __mode = "k" })
+-- Lists and entries these builders already lowered. A defined entity's
+-- `components`, `inventory` or `mesh` fed into another `defineEntity` passes
+-- them through; an authored string never lands here, so it still rejects.
+local loweredLoadouts = setmetatable({}, { __mode = "k" })
+local loweredMountEntries = setmetatable({}, { __mode = "k" })
 
 -- Part chunks (`data_script/*.luau`) evaluate before this module and publish
 -- through the temporary `__postretroDataScriptParts` bridge; the host clears it
@@ -692,6 +697,9 @@ local function lowerLoadoutReferences(descriptor: EntityTypeDescriptor)
   end
 
   local loadout = components.inventory.loadout
+  if loweredLoadouts[loadout] then
+    return
+  end
   for index, entry in ipairs(loadout) do
     local entryName = "components.inventory.loadout[" .. tostring(index - 1) .. "]"
     if type(entry) ~= "table" or hasNumericKey(entry) then
@@ -708,6 +716,60 @@ local function lowerLoadoutReferences(descriptor: EntityTypeDescriptor)
     end
     (loadout :: any)[index] = entry.canonicalName
   end
+  loweredLoadouts[loadout] = true
+end
+
+-- Lower each `components.mesh.mounts` entry's `item` reference to its
+-- canonical name, with the same by-value checks as the loadout. It lowers a
+-- copy: the authored list, its entries, and a shared or spread `mesh` or
+-- `components` table stay untouched, so one list serves several
+-- `defineEntity` calls. The lowered copy lands on this descriptor only, and
+-- its entries pass through a later `defineEntity` unchanged.
+local function lowerMountReferences(descriptor: EntityTypeDescriptor)
+  local components = (descriptor :: any).components
+  if type(components) ~= "table" or type(components.mesh) ~= "table" then
+    return
+  end
+  local mesh = components.mesh
+  local mounts = mesh.mounts
+  if type(mounts) ~= "table" then
+    return
+  end
+
+  -- Keys outside the sequence stay as authored, so the descriptor reader
+  -- still rejects a table that is not a list.
+  local lowered = table.clone(mounts)
+  for index, entry in ipairs(mounts) do
+    if type(entry) ~= "table" or hasNumericKey(entry) or loweredMountEntries[entry] then
+      continue
+    end
+    local weaponName = "components.mesh.mounts[" .. tostring(index - 1) .. "].item"
+    local weapon = entry.item
+    if type(weapon) ~= "table" or hasNumericKey(weapon) then
+      error(weaponName .. " must reference an entity descriptor", 3)
+    end
+    if type(weapon.components) ~= "table"
+      or type(weapon.components.weapon) ~= "table"
+      or hasNumericKey(weapon.components.weapon)
+    then
+      error(weaponName .. " must reference a descriptor with a weapon block", 3)
+    end
+    if type(weapon.canonicalName) ~= "string" or weapon.canonicalName == "" then
+      error(weaponName .. " must reference a descriptor with a canonical name", 3)
+    end
+    local loweredEntry = table.clone(entry)
+    loweredEntry.item = weapon.canonicalName
+    loweredMountEntries[loweredEntry] = true
+    lowered[index] = loweredEntry
+  end
+
+  local loweredMesh = table.clone(mesh)
+  loweredMesh.mounts = lowered
+  local loweredComponents = table.clone(components)
+  -- The `;` ends this statement: without it Luau reads the parenthesized cast
+  -- below as a call on `loweredMesh`.
+  loweredComponents.mesh = loweredMesh;
+  (descriptor :: any).components = loweredComponents
 end
 
 -- Replace each fluent ref in a life state's `assistable` with its IR: a ref
@@ -766,6 +828,7 @@ end
 
 function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
   lowerLoadoutReferences(descriptor)
+  lowerMountReferences(descriptor)
   lowerAssistableReferences(descriptor)
   lowerDefenseLayerReferences(descriptor)
   return descriptor
@@ -1017,6 +1080,28 @@ function DataScriptSdk.defineStore(...: any): StoreDefinition
     schema = frozenSchema,
   })
   return handle
+end
+
+--- Write `value` to the writable state reference at the game-logic stage.
+--- Pure: returns the existing `setState` system reaction (a body on its own or
+--- a step in a sequence or array body), no engine side effect. Literal values
+--- use the normal runtime readonly gate, coercion, and range path. A fluent
+--- value (`read(...)` and its operators, including `byPlayer(on.player)` reads
+--- in a player-event reaction) or a raw `RuntimeValue` binds once at level
+--- install. Known Number and Boolean slots, including readonly slots, project
+--- as inputs. The write target must be writable; unknown or nonprojectable
+--- inputs and readonly targets reject the IR before it can fire.
+function DataScriptSdk.updateState(ref: any, value: any): SystemReactionStep
+  if type(ref) == "table" and ref.owner ~= nil then
+    error("updateState: a byPlayer ref cannot be written; write a per-owner slot with on.player.addSlot")
+  end
+  if type(ref) ~= "table" or type(ref.slot) ~= "string" or #ref.slot == 0 then
+    error("updateState: expected a state reference with a nonempty `slot`")
+  end
+  return {
+    primitive = "setState",
+    args = { slot = ref.slot, value = loweredValue(value) },
+  }
 end
 
 --- Declare a defense layer kind: a shield, armor or any pool that drains

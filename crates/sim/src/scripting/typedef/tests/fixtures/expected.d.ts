@@ -54,12 +54,14 @@ declare module "postretro" {
     playbackRate?: number;
   };
 
-  /** Authored mesh component preset attached to `EntityTypeDescriptor.components.mesh`. A descriptor carrying `components.mesh` is directly map-placeable via `canonicalName`. `model` is the model handle; `animations` declares the per-entity logical animation-state map (state name → clip + loop + crossfade + interrupt). When `animations` is present it must be non-empty and `defaultState` must name a declared state; omit both for a stateless mesh. */
+  /** Authored mesh component preset attached to `EntityTypeDescriptor.components.mesh`. A descriptor carrying `components.mesh` is directly map-placeable via `canonicalName`. `model` is the model handle; `animations` declares the per-entity logical animation-state map (state name → clip + loop + crossfade + interrupt). When `animations` is present it must be non-empty and `defaultState` must name a declared state; omit both for a stateless mesh. Unknown keys are rejected. */
   export type MeshDescriptor = {
     /** Model handle this entity renders. Must be non-empty. */
     model: string;
     /** Optional socket-name → content-relative prop-model map. Both socket names and model paths must be non-empty. Attachments are presentation-only and follow their holder's authored socket. */
     attachments?: { readonly [socket: string]: string };
+    /** Optional per-weapon table fitted to this model's rig, one entry per weapon: `{ item, attachments }` (props mounted on sockets) or `{ item, muzzleSocket }` (exactly one). A player mounts its active weapon's entry; its sockets replace `attachments` on the same sockets, and return to `attachments` when the weapon leaves. An NPC mounts the entry of every weapon its attacks name, entries winning over `attachments`; two attack weapons may share a socket only with one model, or the load fails. Mounts draw on every peer, composed from the descriptors. On the host an NPC's shots start at the fired weapon's mounted bake `muzzle` socket, or at the entry's `muzzleSocket`, and the gun's near path from that point gates the shot; a player's fire origin ignores mounts, and hit tests ignore them. A weapon built into the body uses `{ item, muzzleSocket }`. Declaring the table makes a missing entry (a loadout weapon, or an attack weapon) warn at load; omit it for a character with no mounted weapon. Each weapon appears at most once. A hot-reload edit applies at the next level load. */
+    mounts?: ReadonlyArray<MountDescriptor>;
     /** Per-model skinned pool-shadow receiver-bias multiplier. Defaults to 1.0; must be finite and in 0.0..=4.0. Set 0.0 to disable the receiver offset for this model. */
     shadowBiasScale?: number;
     /** When true, hides this mesh from the main view: it renders only into shadow-depth passes and, at Reflection quality very high and ultra, the water mirror. Optional; defaults to false. For player descriptors this applies only to the owning local view; peer viewers render the avatar forward. */
@@ -70,6 +72,16 @@ declare module "postretro" {
     defaultState?: string;
     /** Optional locomotion calibration block. Carries the `speedScale` rate-scaling toggle; omit for the default (rate-scaled) behavior. */
     locomotion?: LocomotionDescriptor;
+  };
+
+  /** One entry of `MeshDescriptor.mounts`: either the props a character mounts for one weapon, each baked for this character's rig (`postretro solve-weapon-mount`), or the body socket a built-in weapon's NPC shots leave from. Unknown keys are rejected. */
+  export type MountDescriptor = {
+    /** The weapon this entry mounts for: the value `defineEntity` returned for a descriptor declaring a weapon block, as in `components.inventory.loadout`. The SDK lowers it to the weapon's canonical name. */
+    item: WeaponEntityDescriptor;
+    /** Socket-name → content-relative prop-model map, mounted while a player wields this weapon, or always on an NPC whose attacks name it. Must be non-empty; each model path uses forward slashes and stays inside the content root. Exactly one of `attachments` and `muzzleSocket` is required; naming both or neither rejects load. */
+    attachments?: { readonly [socket: string]: string };
+    /** A socket on the character's own body model that this weapon's shots leave from, for a weapon built into the body. The entry mounts nothing. Must be a non-empty socket name. Exactly one of `attachments` and `muzzleSocket` is required; naming both or neither rejects load. */
+    muzzleSocket?: string;
   };
 
   /** Authored per-archetype locomotion calibration attached to `MeshDescriptor.locomotion`. Sibling to the per-state `travelSpeed` override. */
@@ -717,13 +729,11 @@ declare module "postretro" {
     splash?: SplashDescriptor;
     /** Optional combat attribution source id for this weapon. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. Omit to use the resolved canonical weapon name at spawn. */
     creditSource?: string;
-    /** Optional content-relative rigid prop model mounted in a remote or local player's third-person hand socket. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal. */
-    thirdPersonModel?: string;
     /** Optional content-relative model rendered as this weapon's first-person viewmodel. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal. */
     viewmodel?: string;
     /** Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys. */
     sounds?: WeaponSounds;
-    /** Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes the third-person hand socket. */
+    /** Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`). */
     placement?: WeaponPlacementDescriptor;
     /** Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read. */
     muzzleOffset?: readonly [number, number, number];
@@ -1748,7 +1758,7 @@ declare module "postretro" {
     input?: ModInput;
     /** Mod-global switching policy. Optional; omission preserves immediate direct selection, zero cycle dwell, and reload interruption. */
     switching?: SwitchingDescriptor;
-    /** Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes the third-person hand socket. */
+    /** Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`). */
     defaultWeaponPlacement?: WeaponPlacementDescriptor;
     /** Engine-global entity-type registrations. Optional; survive level unload and are committed only after manifest validation and required durable-identity validation succeed. */
     entities?: ReadonlyArray<EntityTypeDescriptor>;
@@ -1810,8 +1820,13 @@ declare module "postretro" {
     stores?: ReadonlyArray<StoreDeclaration>;
   };
 
-  /** Valid values: `Point`, `Spot`, `Directional`. */
-  export type LightKind = "Point" | "Spot" | "Directional";
+  /** Valid values: `Point`, `Spot`, `Directional`, `Area`. */
+  export type LightKind =
+    | "Point"
+    | "Spot"
+    | "Directional"
+    /** A `light_area` polygon light. `position` is its emitting faces' area-weighted centroid and `falloffRange` its resolved reach. Brightness and colour animate; `sweep` fails with InvalidArgument. */
+    | "Area";
 
   /** Valid values: `Linear`, `InverseDistance`, `InverseSquared`. */
   export type FalloffKind = "Linear" | "InverseDistance" | "InverseSquared";
@@ -1892,7 +1907,7 @@ declare module "postretro" {
   /** Reads a per-placement KVP value authored on the source `.map` entity. Returns null when the key is absent or the entity has no KVP bag (e.g. runtime-spawned). Available in definition and data contexts. */
   export function getEntityProperty(id: EntityId, key: string): string | null;
 
-  /** Overwrite the LightComponent.animation on the given entity. Pass null/nil to clear. Non-unit direction samples are silently normalized; zero-length direction samples and empty channel arrays error with InvalidArgument. Definition context. */
+  /** Overwrite the LightComponent.animation on the given entity. Pass null/nil to clear. Non-unit direction samples are silently normalized; zero-length direction samples and empty channel arrays error with InvalidArgument, as does a direction channel (sweep) on an Area light. Definition context. */
   export function setLightAnimation(id: EntityId, animation: LightAnimation | null): void;
 
   /** Read the current value of an engine-global state slot by stable dotted name. Per-owner slots require an owner-addressed read and are rejected. Available in definition and data contexts. */
@@ -2079,7 +2094,7 @@ declare module "postretro" {
   export interface LightEntityHandle extends LightEntity, AnimatableScalar<"brightness"> {
     /** Cycle through RGB colors over `periodMs`. Works on dynamic and authored static lights. */
     colorShift(opts: { values: Vec3[]; periodMs: number }): SequenceStep[];
-    /** Sweep the `direction` channel through unit vectors over `periodMs`. */
+    /** Sweep the `direction` channel through unit vectors over `periodMs`. Refused with InvalidArgument on an area light (`lightType` `"Area"`), which has no direction. */
     sweep(opts: { values: Vec3[]; periodMs: number }): SequenceStep[];
   }
 
@@ -2915,7 +2930,7 @@ declare module "postretro" {
   type StoreComputedRef<T> = ComputedRef<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedComputedRef<T> };
   type StoreRef<T> = Ref<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedRef<T> };
 
-  /** One slot inside a `defineStore` schema. Every slot needs `default`. `type: "number"` accepts a finite numeric default plus optional inclusive `range: [min, max]`; `"boolean"` and `"string"` require matching defaults; `"enum"` requires non-empty `values` and a default in that list; `"array"` is a finite-number array. `persist: true` saves a global slot in the world file and a per-owner slot in the character; `persist: "run"` saves a global slot in the current run and is refused on a per-owner slot. On connected clients, `perOwner: true, persist: true` saves the local owner's value every ~60 seconds and on clean exit; it travels via that player's join seed. `readonly` blocks script writes. `perOwner: true` gives each player seat an independent host-side value and permits only omitted `network` or `network: "ownerPrivate"`; `network: "shared"` is for global slots. A mod-owned persisted writable or replicated slot requires a minted `<mod-root>/identity.json` entry; run `postretro-tool mint-identity <mod>` and keep its durable key across renames. */
+  /** One slot inside a `defineStore` schema. Every slot needs `default`. `type: "number"` accepts a finite numeric default plus optional inclusive `range: [min, max]`; `"boolean"` and `"string"` require matching defaults; `"enum"` requires non-empty `values` and a default in that list; `"array"` is a finite-number array. `persist: true` saves a global slot in the world file and a per-owner slot in the character; `persist: "run"` saves a global slot in the current run and is refused on a per-owner slot. On connected clients, `perOwner: true, persist: true` saves the local owner's value every ~60 seconds and on clean exit; it travels via that player's join seed. `readonly` blocks script writes. `perOwner: true` gives each player seat an independent host-side value and permits only omitted `network` or `network: "ownerPrivate"`; `network: "shared"` is for global slots. A mod-owned persisted writable or replicated slot requires a minted `<mod-root>/identity.json` entry; run `postretro mint-identity <mod>` and keep its durable key across renames. */
   export type StoreSlotSchema = (
     | { type: "number"; readonly?: boolean; network?: "shared"; perOwner?: false; persist?: boolean | "run"; accumulate?: never }
     | { type: "number"; readonly?: boolean; network?: "ownerPrivate"; perOwner: true; persist?: boolean; accumulate?: never }
@@ -3110,6 +3125,8 @@ declare module "postretro" {
   export function update(ref: Ref<number> | OwnerAddressedRef<number>, build: (cur: NumberRef) => NumberValue): Effect;
   /** Build a deferred impact-effect group guarded by a Bool expression. */
   export function when(cond: BoolRef, effects: readonly Effect[]): GatedEffect;
+  /** Write a literal, fluent or runtime value to a writable state ref at game-logic time; returns a `setState` system reaction. Literals use the normal readonly-gated coercion and range path. A fluent value (`read(…)` and its operators, `byPlayer(on.player)` reads in a player-event reaction included) or a raw runtime value binds once at level install: known Number and Boolean slots, including readonly slots, project as inputs; only a writable Number/Boolean output target is accepted. Unknown/nonprojectable inputs and readonly targets reject. A `byPlayer` ref throws: write a per-owner slot with `on.player.addSlot`. */
+  export function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep;
   const assistSideBrand: unique symbol;
   /** One side of an assist pair expression, evaluated on the host for each helper and target. */
   export interface AssistSide {
@@ -3186,9 +3203,9 @@ declare module "postretro" {
   };
   /** `ModManifest.presentationOverlays`: one overlay, or an array with at most one per source kind. */
   export type PresentationOverlays = PresentationOverlay | readonly PresentationOverlay[];
-  /** An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout. */
+  /** An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout or from `mesh.mounts[].item`. */
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
-  /** Lowers `components.inventory.loadout` weapon descriptor references to their canonical names after validating each reference by value. */
+  /** Lowers `components.inventory.loadout` and `components.mesh.mounts[].item` weapon descriptor references to their canonical names after validating each reference by value. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
   /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
   export function defineMod(config: ModManifestInput): ModManifest;
@@ -3388,7 +3405,7 @@ declare module "postretro" {
     readonly targetReachable: RuntimeGuardNode;
     /** Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number). */
     readonly attacksFiredInActivity: RuntimeGuardNode;
-    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the LOS verdict the engine fire gate also reads, before its range, cooldown, and facing requirements (boolean). */
+    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean). */
     readonly targetVisible: RuntimeGuardNode;
     /** Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number). */
     readonly timeSinceDamageMs: RuntimeGuardNode;
@@ -3412,6 +3429,8 @@ declare module "postretro" {
     readonly damageInActivity: RuntimeGuardNode;
     /** Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number). */
     readonly awareness: RuntimeGuardNode;
+    /** Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number). */
+    readonly attacksHeldInActivity: RuntimeGuardNode;
   }
 
   /** Pre-wrapped guard input leaves for the fixed `@brain.*` namespace. */
@@ -3496,7 +3515,6 @@ declare module "postretro/ui" {
     Reaction,
     CrossingDescriptor,
     NumberValue,
-    NumberRef,
     BoolRef,
     RuntimeValue,
     CommandId,
@@ -3840,8 +3858,6 @@ declare module "postretro/ui" {
   export function setSentiment(from: string, to: string, value: number): SystemReactionStep;
   /** Add `delta` to the current live sentiment from `from` toward `to` at frame end (or its authored baseline when unchanged). The pair is directional. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op. */
   export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;
-  /** Write a literal, fluent or runtime value at game-logic time. Literals use the normal readonly-gated coercion and range path. A fluent value (`read(…)` and its operators, `byPlayer(on.player)` reads in a player-event reaction included) or a raw runtime value binds once at level install: known Number and Boolean slots, including readonly slots, project as inputs; only a writable Number/Boolean output target is accepted. Unknown/nonprojectable inputs and readonly targets reject. */
-  export function updateState<T>(ref: Ref<T>, value: T | RuntimeValue | NumberRef | BoolRef): SystemReactionStep;
   export function appendText(ref: Ref<string>, text: string): SystemReactionStep;
   export function backspaceText(ref: Ref<string>): SystemReactionStep;
   export function clearText(ref: Ref<string>): SystemReactionStep;

@@ -10,6 +10,21 @@ import {
   referencePlasmaBoltEntity,
   referenceRocketEntity,
 } from "./reference-projectiles";
+import {
+  wieldableFixtureAutoEntity,
+  wieldableFixturePressEntity,
+} from "./wieldable-fixture-weapons";
+import {
+  coopHealthWeaponEntity,
+  coopHeatTestEntity,
+} from "./coop-presentation-entities";
+
+// exo_red's third-person mounts: each bake is fitted to exo_red's `hand_r`
+// with `postretro solve-weapon-mount`, kept beside its weapon's viewmodel
+// and named for the rig (docs/weapon-mounts.md).
+const exoRedMount = (weaponFolder: string) => ({
+  hand_r: `models/cyberpunk_weapons/${weaponFolder}/exo_red.gltf`,
+});
 
 export const playerEntity = defineEntity({
   canonicalName: "player",
@@ -23,7 +38,6 @@ export const playerEntity = defineEntity({
         alive: {},
         down: {
           movement: { speedScale: 0.3, abilities: false, posture: "crouch" },
-          switchWeapon: false,
           use: false,
           touch: false,
           occupancy: false,
@@ -74,7 +88,21 @@ export const playerEntity = defineEntity({
     mesh: {
       model: "models/exo_red/model.gltf",
       shadowOnly: true,
-      // exo_red declares a `hand_r` socket for the runtime third-person weapon.
+      // One entry per weapon this character may wield; a weapon without one
+      // mounts nothing and warns.
+      mounts: [
+        { item: referenceShotgunEntity, attachments: exoRedMount("shotgun") },
+        { item: referencePistolEntity, attachments: exoRedMount("pistol") },
+        { item: referenceRifleEntity, attachments: exoRedMount("rifle") },
+        { item: referencePlasmaBoltEntity, attachments: exoRedMount("rpg") },
+        { item: referenceRocketEntity, attachments: exoRedMount("sci_fi_weapon") },
+        // Spreads the reference rifle, so it shares the rifle's bake.
+        { item: incendiaryRifleEntity, attachments: exoRedMount("rifle") },
+        { item: wieldableFixtureAutoEntity, attachments: exoRedMount("smg") },
+        { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
+        { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },
+        { item: coopHeatTestEntity, attachments: exoRedMount("smg") },
+      ],
       animations: {
         idle: { clip: "idle", loop: true, crossfadeMs: 50 },
         walk_forward: {

@@ -266,5 +266,7 @@ fn cache_key_differs_from_pre_region_walk_key_and_pins_sampling_projection() {
     assert_ne!(key, PRE_REGION_WALK_CACHE_KEY);
     assert_eq!(super::pvs_sampling::CUBE_FACE_FOV_DEGREES, 94.0);
     assert_eq!(super::pvs_sampling::LATTICE_FRACTIONS, [0.1, 0.5, 0.9]);
-    assert_eq!(super::CELL_RESIDENCY_SET_STAGE_VERSION, 4);
+    // v5 (Task 10c): the entry lists its walk entries' keys; the key's
+    // inputs are unchanged.
+    assert_eq!(super::CELL_RESIDENCY_SET_STAGE_VERSION, 5);
 }

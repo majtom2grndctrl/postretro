@@ -52,6 +52,7 @@ Work through each category. Flag real issues only — not style nitpicks `cargo 
 - [ ] Tests exist for cross-subsystem interactions, boundary parsing, and domain logic per the testing guide
 - [ ] No `// TODO` or stub left without a filed follow-up
 - [ ] Degradation paths handled (missing optional data, malformed input)
+- [ ] A change a game developer would notice has a line under `## Unreleased` in `docs/changelog.md`, with Upgrading steps when an existing bundle or editor install needs action (`build_pipeline.md` §SDK release)
 
 ### 2. Correctness
 

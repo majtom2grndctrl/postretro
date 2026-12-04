@@ -43,6 +43,8 @@ mod descriptor_class;
 pub use descriptor_class::{ReplicatedDescriptorClass, is_host_replicated_descriptor_entity};
 mod presentation_state;
 pub use presentation_state::validate_presentation_override;
+mod emergence_blend;
+pub use emergence_blend::LaunchShooter;
 mod endpoint;
 mod ghost_audio_wire;
 pub use ghost_audio_wire::{ghost_audio_from_wire, ghost_audio_to_wire};
@@ -96,6 +98,12 @@ pub use splash_march::{MarchRelease, host_step_splash_marches};
 #[cfg(test)]
 mod teleport_tests;
 pub mod weapon_cues;
+// Third-person weapon mounts: the one writer, its host and single-player
+// synchronizers, and the connected client's own-pawn apply.
+mod weapon_mounts;
+pub use weapon_mounts::{
+    synchronize_weapon_attachment_for_pawn, synchronize_weapon_owner_attachments,
+};
 // M15 Phase 3.5: the replicated-slot schema/fingerprint/lowering, the engine
 // production (`HostStateReplication`) and client apply (`ClientStateApply`) glue. The
 // schema is the only place the engine maps `StateSlotId <-> dotted name`; the net
@@ -143,6 +151,13 @@ mod predict_reconcile_relay_test_fixtures;
 // across a demotion, upstream bytes, a lost tuning datagram on join.
 #[cfg(test)]
 mod relay_latency_cost_test;
+// Remote presentation timeline over the relay: emergence at the render tick,
+// retirement at the drawn contact, and the projectile-horde load measurement.
+#[cfg(test)]
+mod remote_presentation_harness_test;
+// A player's projectile emerging at its shooter's launch point on the client seat.
+#[cfg(test)]
+mod remote_presentation_emergence_test;
 // Time sync over the relay: the min-RTT gate under loss, a lost probe, an outage.
 #[cfg(test)]
 mod time_sync_relay_test;
@@ -223,7 +238,7 @@ pub use host::{
     DemoMoverState, SERVER_TICK_MICROS, complete_host_fixed_tick, end_host_session,
     host_drive_demo_mover, host_handle_accept, host_handle_accept_descriptor_at_placement,
     host_handle_lifecycle, host_handle_transport_disconnect, host_register_own_pawn,
-    host_replicate, host_unregister_own_pawn,
+    host_replicate, host_unregister_own_pawn, observer_cue_tick,
 };
 #[cfg(test)]
 pub(crate) use host_input::host_handle_client_message_inner;
@@ -264,7 +279,7 @@ pub use presentation::{
     ClientOverlayFactState, HostOverlayFactTracker, ingest_client_presentation_messages,
     route_host_presentation_spawns, update_client_overlay_anchors, update_host_overlay_roster,
 };
-pub use projectile_presentation::HostProjectilePresentations;
+pub use projectile_presentation::{HostProjectilePresentations, ProjectileContactPresentation};
 pub use seat::clear_released_seat_slot_values;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -342,62 +357,6 @@ use crate::movement::{MovementCollisionSource, MovementEvents};
 use crate::sim::SimCommand;
 use crate::weapon::{ActivationOutcome, WeaponImpact};
 use tuning_payload::decode_tuning_payload;
-
-/// Synchronize dirty pawn inventory changes into third-person presentation
-/// attachments immediately before snapshot production. `WeaponOwners` is only the
-/// dirty attachment queue; each drain resolves the active instance from live pawn
-/// inventory before mirroring its descriptor identity onto the pawn mesh.
-pub fn synchronize_weapon_owner_attachments(
-    registry: &mut EntityRegistry,
-    weapon_owners: &mut WeaponOwners,
-    descriptors: &[EntityTypeDescriptor],
-    hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
-) -> Vec<EntityId> {
-    weapon_owners
-        .take_attachment_changes(registry)
-        .into_iter()
-        .filter_map(|(pawn, weapon)| {
-            let active_weapon_archetype = weapon.and_then(|weapon| {
-                registry
-                    .get_component::<DescriptorProvenance>(weapon)
-                    .ok()
-                    .map(|provenance| provenance.canonical_name.clone())
-            });
-            remote_materialize::update_active_weapon_attachment(
-                registry,
-                pawn,
-                descriptors,
-                active_weapon_archetype.as_deref(),
-                hit_zone_store,
-            )
-            .then_some(pawn)
-        })
-        .collect()
-}
-
-/// Synchronize one local pawn's third-person attachment from its active inventory
-/// weapon. Single-player has no dirty attachment queue, and the listen host installs
-/// its own pawn before the regular pre-snapshot synchronization can run.
-pub fn synchronize_weapon_attachment_for_pawn(
-    registry: &mut EntityRegistry,
-    pawn: EntityId,
-    descriptors: &[EntityTypeDescriptor],
-    hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
-) -> bool {
-    let active_weapon_archetype = active_wieldable_for_pawn(registry, pawn).and_then(|weapon| {
-        registry
-            .get_component::<DescriptorProvenance>(weapon)
-            .ok()
-            .map(|provenance| provenance.canonical_name.clone())
-    });
-    remote_materialize::update_active_weapon_attachment(
-        registry,
-        pawn,
-        descriptors,
-        active_weapon_archetype.as_deref(),
-        hit_zone_store,
-    )
-}
 
 /// Default listen port for `--host` when no port is supplied.
 pub const DEFAULT_HOST_PORT: u16 = 27015;
@@ -1118,20 +1077,9 @@ pub fn client_receive_and_apply(
         // M15 Phase 3 Task 3 + Task 7: a `local_player` baseline arms client prediction
         // with the marked local pawn AND materializes its descriptor-backed presentation.
         // Arm and materialize BEFORE reconcile so the just-armed pawn reconciles on its
-        // arming snapshot too; the materialization call-site glue lives in
-        // `remote_materialize` (the focused seam also materializes remote enemies).
+        // arming snapshot too.
         if let Some(armed) = &outcome.armed_local_pawn {
             prediction.arm(armed.network_id, armed.entity_id);
-            frame_outcome.materialized_remote_entity_presentation |=
-                remote_materialize::materialize_armed_local_pawn(
-                    armed,
-                    descriptors,
-                    registry,
-                    host_movement_tuning,
-                    host_tuning,
-                    rebuild_movement_tuning,
-                    life_state_tables,
-                );
             frame_outcome.armed_local_pawn = Some(ClientArmedLocalPawn {
                 entity_id: armed.entity_id,
                 entity_class: armed.entity_class.as_deref().map(|class| {
@@ -1141,42 +1089,20 @@ pub fn client_receive_and_apply(
                 }),
             });
         }
-        // The local pawn's world body is shadow-only, but it still needs the same
-        // third-person weapon silhouette as peers see. Its viewmodel remains separate
-        // from this presentation-only attachment path.
-        for update in &outcome.local_weapon_attachments {
-            frame_outcome.materialized_remote_entity_presentation |=
-                remote_materialize::update_active_weapon_attachment(
-                    registry,
-                    update.entity_id,
-                    descriptors,
-                    update.active_weapon_archetype.as_deref(),
-                    hit_zone_store,
-                );
-        }
-        // Each non-local descriptor entity needing materialization is handled here, where
-        // the shared descriptor table is in scope (the net-facing apply is descriptor-blind).
-        // The host-stamped class distinguishes pawn paths from descriptor-world copies,
-        // even when both descriptors author Movement. A display copy receives Mesh, Light,
-        // Emitter, and query-only HitVolume, but never authority components. The local
-        // pawn's weapon attachment above and retired-projectile flashes below use separate
-        // paths. Materialization is idempotent and unknown-class-tolerant, so failed
-        // presentation still interpolates transform.
         frame_outcome.materialized_remote_entity_presentation |=
-            snapshot_apply::materialize_remote_entities(
-                &outcome.remote_entities,
+            snapshot_apply::materialize_snapshot_presentation(
+                &outcome,
                 descriptors,
                 registry,
                 replication,
                 snapshot.server_tick,
                 agent_params,
                 hit_zone_store,
+                host_movement_tuning,
+                host_tuning,
+                rebuild_movement_tuning,
+                life_state_tables,
             );
-        spawn_retired_projectile_presentation_flashes(
-            registry,
-            descriptors,
-            &outcome.retired_projectile_presentations,
-        );
         // M15 Phase 3 Task 5: reconcile the local predicted pawn against the
         // authoritative record this snapshot delivered — merge the movement subset,
         // restore the transform, prune through the host ack, replay the unacked tail,
@@ -1280,12 +1206,16 @@ pub fn client_receive_and_apply(
     frame_outcome
 }
 
-fn spawn_retired_projectile_presentation_flashes(
+/// Flash each remote projectile that reached its drawn contact this frame,
+/// once, at the contact. Runs after remote sampling, which retires them.
+/// See: context/lib/networking.md §Wire/codec invariants · §Presentation events
+/// vs. replicated state.
+pub fn spawn_projectile_contact_flashes(
     registry: &mut EntityRegistry,
     descriptors: &[EntityTypeDescriptor],
-    retired: &[client::RetiredProjectilePresentation],
+    replication: &mut ClientReplication,
 ) {
-    for retired in retired {
+    for retired in replication.take_projectile_flashes() {
         let Some(config) = descriptors
             .iter()
             .find(|descriptor| descriptor.canonical_name.as_deref() == Some(&retired.entity_class))
@@ -1693,6 +1623,8 @@ pub fn client_sample_interpolation(
     // No estimate yet: retain the last-applied pose until the clock initializes,
     // while deriving walk playback from that held (zero-speed) presentation.
     let Some(estimated_tick) = time_sync.estimated_server_tick() else {
+        replication.apply_all_enemy_states(registry);
+        replication.end_pending_presentation_without_clock(registry);
         replication.apply_held_remote_enemy_walk_playback_rates(registry, frame_anim_time);
         replication.apply_held_remote_player_presentation(registry, frame_anim_time);
         return replication.presented_player_inputs().clone();
@@ -2020,6 +1952,9 @@ struct HitDeclarationResult {
     /// A splash declaration bound to its shot's march: the verdict and the
     /// blast wait for the march's release (`splash_march`).
     deferred: bool,
+    /// Player pawns the health chokepoint took this shot's contacts or blast
+    /// as damage on, in dispatch order; its observer impact cue names them.
+    damaged_pawns: Vec<EntityId>,
 }
 
 /// How far short of a declared world contact the line-of-sight probe stops, so
@@ -2074,7 +2009,11 @@ pub fn host_flush_pending_hit_declarations(
     pending_hit_declarations: &mut PendingHitDeclarations,
     current_tick: u32,
     mut on_impact: impl FnMut(&mut EntityRegistry),
-    mut on_projectile_contact: impl FnMut(ShotId, Vec3),
+    mut on_projectile_contact: impl FnMut(
+        &EntityRegistry,
+        ShotId,
+        Vec3,
+    ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let ready = host_take_ready_hit_declarations(
@@ -2091,6 +2030,7 @@ pub fn host_flush_pending_hit_declarations(
         owners,
         open_shots,
         ready,
+        current_tick,
         &mut on_impact,
         &mut on_projectile_contact,
         &mut on_remote_impact,
@@ -2099,6 +2039,11 @@ pub fn host_flush_pending_hit_declarations(
 
 /// Send one settled declaration's verdict and present its contacts: the
 /// host's own bursts, the observer impact cue, and the `impact` emission.
+/// `contact_tick` is the host tick counter the contact is known on.
+/// `on_projectile_contact` hears a projectile's contact and names the shot's
+/// projectile presentation, which the cue then carries, and when its flight
+/// reaches the contact; a hitscan names none. The cue's tick is
+/// [`observer_cue_tick`] of that arrival.
 #[allow(clippy::too_many_arguments)]
 fn finish_hit_declaration(
     server: &mut NetServer,
@@ -2108,7 +2053,12 @@ fn finish_hit_declaration(
     shot_id: ShotId,
     fire_authorized: bool,
     result: HitDeclarationResult,
-    on_projectile_contact: &mut impl FnMut(ShotId, Vec3),
+    contact_tick: u32,
+    on_projectile_contact: &mut impl FnMut(
+        &EntityRegistry,
+        ShotId,
+        Vec3,
+    ) -> Option<ProjectileContactPresentation>,
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let hit_accepted = result.hit_accepted;
@@ -2119,14 +2069,21 @@ fn finish_hit_declaration(
         fire_authorized || result.fire_accepted,
         result.hit_accepted,
     );
-    if let Some(point) = result.projectile_contact {
-        on_projectile_contact(shot_id, point);
-    }
+    let projectile = result
+        .projectile_contact
+        .and_then(|point| on_projectile_contact(registry, shot_id, point));
+    let cue_tick = observer_cue_tick(
+        contact_tick.wrapping_add(projectile.map_or(0, |projectile| projectile.arrival_ticks)),
+    );
     // A remote shot's validated contacts are its one `impact`, as a local shot's are.
-    // The host's own screen bursts once per contact here, splash included; every
-    // other peer bursts from the cue below.
+    // The host's own screen bursts once per contact here, splash included, unless
+    // its flight has yet to reach the contact: then it bursts on the arrival
+    // (`HostProjectilePresentations::present_impacts_on_arrival`). Every other
+    // peer bursts from the cue below.
     if !result.contacts.is_empty() {
-        weapon::spawn_impact_effects_for_contacts(registry, &result.contacts);
+        if !projectile.is_some_and(|projectile| projectile.presents_on_arrival) {
+            weapon::spawn_impact_effects_for_contacts(registry, &result.contacts);
+        }
         let emitter = emission::Emitter::Contacts(result.contacts);
         if let Some(cue) = weapon_cues::freeze_observer_weapon_cue(
             shot_id,
@@ -2140,6 +2097,9 @@ fn finish_hit_declaration(
             None,
             &emitter,
             allocator,
+            cue_tick,
+            projectile.map(|projectile| projectile.network_id),
+            weapon_cues::damaged_pawn_ids(result.damaged_pawns, allocator),
         ) {
             weapon_cues::send_observer_weapon_cue_to_server(server, Some(client_id), cue);
         }
@@ -2174,10 +2134,18 @@ pub fn host_ingest_ready_hit_declarations(
     owners: &MovementOwners,
     open_shots: &mut OpenAuthorizedShots,
     ready: Vec<PendingHitDeclaration>,
+    current_tick: u32,
     mut on_impact: impl FnMut(&mut EntityRegistry),
-    mut on_projectile_contact: impl FnMut(ShotId, Vec3),
+    mut on_projectile_contact: impl FnMut(
+        &EntityRegistry,
+        ShotId,
+        Vec3,
+    ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
+    // A HIT's contact is known to the host on the tick it is ingested, late or
+    // not: a hitscan cue names that tick (a late client hitscan presents
+    // late); a direct projectile's names the tick its host flight reaches it.
     let mut accepted_any_hit = false;
     for pending in ready {
         let shot_id = crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id);
@@ -2217,6 +2185,7 @@ pub fn host_ingest_ready_hit_declarations(
             crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id),
             pending.fire_authorized,
             result,
+            current_tick,
             &mut on_projectile_contact,
             &mut on_remote_impact,
         );
@@ -2269,6 +2238,7 @@ fn ingest_hit_declaration(
             contacts: Vec::new(),
             weapon,
             deferred: false,
+            damaged_pawns: Vec::new(),
         };
     }
 
@@ -2287,6 +2257,7 @@ fn ingest_hit_declaration(
             contacts: Vec::new(),
             weapon,
             deferred: bound,
+            damaged_pawns: Vec::new(),
         };
     }
 
@@ -2313,6 +2284,7 @@ fn ingest_hit_declaration(
     }
 
     let mut hit_accepted = false;
+    let mut damaged_pawns = Vec::new();
     for record in declaration.records.iter().take(pellet_count) {
         let accepted = apply_valid_hit_record(
             context.registry,
@@ -2320,6 +2292,7 @@ fn ingest_hit_declaration(
             context.allocator,
             &open.shot,
             record,
+            &mut damaged_pawns,
         );
         if accepted {
             // One remote pellet is one impact fire. Its policy effects must
@@ -2362,6 +2335,7 @@ fn ingest_hit_declaration(
         contacts,
         weapon,
         deferred: false,
+        damaged_pawns,
     }
 }
 
@@ -2433,6 +2407,8 @@ pub(crate) fn ingest_hit_declaration_for_test(
     (true, false)
 }
 
+/// Validate and apply one declared record. A record the health chokepoint took
+/// as damage on a player pawn adds that pawn to `damaged_pawns`.
 #[allow(clippy::too_many_arguments)]
 fn apply_valid_hit_record(
     registry: &mut EntityRegistry,
@@ -2440,6 +2416,7 @@ fn apply_valid_hit_record(
     allocator: &NetworkIdAllocator,
     shot: &AuthorizedShot,
     record: &wire::HitRecord,
+    damaged_pawns: &mut Vec<EntityId>,
 ) -> bool {
     let Some(target) = allocator.entity_for_network_id(NetworkId(record.target)) else {
         return false;
@@ -2513,7 +2490,7 @@ fn apply_valid_hit_record(
             damage_type: shot.damage_type,
         }),
     };
-    crate::sim::apply_authorized_shot_impact_damage(
+    if crate::sim::apply_authorized_shot_impact_damage(
         registry,
         shot.weapon,
         Some(shot.pawn),
@@ -2521,7 +2498,10 @@ fn apply_valid_hit_record(
         &impact,
         shot.credit_source.clone(),
         shot.damage,
-    );
+    ) && crate::sim::player_life::is_player_pawn(registry, target)
+    {
+        damaged_pawns.push(target);
+    }
     true
 }
 
@@ -2650,6 +2630,43 @@ pub const REMOTE_CAPSULE_RADIUS: f32 = 0.4;
 #[cfg(feature = "dev-tools")]
 pub const REMOTE_CAPSULE_HALF_HEIGHT: f32 = 0.8;
 
+/// Seed and advance the emergence offset of every player's projectile this
+/// seat draws: on a client, the host's and other clients' shots; on the host,
+/// clients' shots. Each starts its first drawn frame at its shooter's launch
+/// point, which `launch_point` resolves from the shooter's drawn pose, eye
+/// height and aim, and converges onto its flight by travel. Call once per
+/// render frame after `host_present_client_pawns` and the client's avatar
+/// pose-input pass, and before ghost links and every draw collector. The client
+/// overlay anchor pass reads the surface earlier: its anchors are damaged
+/// enemies, which never carry an offset. `alpha` is the host's render sub-tick
+/// fraction; the client's poses are alpha-free.
+pub fn seed_emergence_offsets(
+    endpoint: &mut NetEndpoint,
+    registry: &mut EntityRegistry,
+    alpha: f32,
+    mut launch_point: impl FnMut(&EntityRegistry, LaunchShooter) -> Option<Vec3>,
+) {
+    match endpoint {
+        NetEndpoint::Client { replication, .. } => {
+            replication.seed_emergence_offsets(registry, &mut launch_point);
+        }
+        NetEndpoint::Host {
+            projectile_presentations,
+            allocator,
+            client_pawn_presentation,
+            tick,
+            ..
+        } => projectile_presentations.seed_emergence_offsets(
+            registry,
+            allocator,
+            client_pawn_presentation,
+            *tick,
+            alpha,
+            &mut launch_point,
+        ),
+    }
+}
+
 /// Collect world-space positions for meshless replicated-entity debug wireframes.
 /// On the CLIENT, checks each non-local `NetworkId -> EntityId` mapping. On the HOST,
 /// checks the authoritative `ReplicableSet`. Entities with a `MeshComponent` already
@@ -2661,6 +2678,9 @@ pub const REMOTE_CAPSULE_HALF_HEIGHT: f32 = 0.8;
 /// (Renderer-owns-GPU). The returned position is the capsule center, matching
 /// the pawn `Transform.position` convention (the collision capsule is symmetric
 /// about it; see `movement/substrate.rs`).
+///
+/// Positions read through the registry's presentation surface, so an undrawn
+/// entity gets no capsule (`entity_model.md` §5).
 ///
 /// The overlay can cover AI enemies, pawns, movers, and other networked gameplay
 /// objects. It uses standing-player dimensions only for its meshless fallback, so
@@ -2682,7 +2702,8 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
                     .unwrap_or(false))
                 .then(|| {
                     registry
-                        .get_component::<Transform>(id)
+                        .presentation()
+                        .transform(id)
                         .ok()
                         .map(|t| t.position)
                 })
@@ -2702,7 +2723,8 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
                     .unwrap_or(false))
                 .then(|| {
                     registry
-                        .get_component::<Transform>(id)
+                        .presentation()
+                        .transform(id)
                         .ok()
                         .map(|t| t.position)
                 })
@@ -2721,9 +2743,8 @@ mod tests {
     use super::*;
     use glam::Vec3;
     use postretro_entities::components::health::Hitbox;
-    use postretro_entities::components::mesh::MeshAttachment;
     use postretro_entities::components::weapon::{ReloadFeedback, WeaponComponent};
-    use postretro_entities::provenance::{DescriptorComponentKind, DescriptorSpawnPath};
+    use postretro_entities::provenance::DescriptorSpawnPath;
     use postretro_foundation::{
         KnockbackDescriptor, ResolutionMode, SplashDescriptor, WeaponDescriptor,
     };
@@ -3126,7 +3147,6 @@ mod tests {
                 projectile: None,
                 splash: None,
                 credit_source: None,
-                third_person_model: None,
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 muzzle_offset: None,
@@ -3214,7 +3234,6 @@ mod tests {
             projectile: None,
             splash: None,
             credit_source: Some("weapon.test.retuned".to_string()),
-            third_person_model: None,
             viewmodel: None,
             placement: None,
             muzzle_offset: None,
@@ -3651,7 +3670,6 @@ mod tests {
             projectile: None,
             splash: None,
             credit_source: Some("weapon.test.net".to_string()),
-            third_person_model: None,
             viewmodel: None,
             placement: None,
             muzzle_offset: None,
@@ -3951,112 +3969,6 @@ mod tests {
     // Regression: host level reset reconstructed the allocator and reused old
     // NetworkIds while the transport connection survived.
 
-    #[test]
-    fn host_weapon_owner_sync_reads_weapon_provenance_and_clears_unloaded_prop() {
-        let mut registry = EntityRegistry::new();
-        let pawn = registry.spawn(Transform::default());
-        let mut mesh = MeshComponent::stateless("models/player/model.gltf".to_string());
-        mesh.attachments.push(MeshAttachment::unresolved(
-            remote_materialize::ACTIVE_WEAPON_SOCKET.to_string(),
-            "models/old_weapon/model.gltf".to_string(),
-        ));
-        registry.set_component(pawn, mesh).unwrap();
-
-        let weapon = registry.spawn(Transform::default());
-        registry
-            .set_component(
-                weapon,
-                DescriptorProvenance {
-                    canonical_name: "reference_pistol".to_string(),
-                    owned_components: [DescriptorComponentKind::Weapon].into_iter().collect(),
-                    map_overrides: Default::default(),
-                    spawn_path: DescriptorSpawnPath::DefaultWeapon,
-                },
-            )
-            .unwrap();
-        let descriptors = vec![EntityTypeDescriptor {
-            life_states: None,
-            ghost: false,
-            faction: None,
-            tolerance: None,
-            canonical_name: Some("reference_pistol".to_string()),
-            inventory: None,
-            light: None,
-            emitter: None,
-            movement: None,
-            weapon: Some(WeaponDescriptor {
-                sounds: None,
-                knockback: None,
-                damage: 1.0,
-                pellet_count: 1,
-                spread_degrees: 0.0,
-                bloom_per_shot_degrees: 0.0,
-                bloom_max_degrees: 0.0,
-                bloom_decay_degrees_per_second: 0.0,
-                bloom_decay_delay_ms: 0.0,
-                movement_spread_degrees: 0.0,
-                spread_vertical_bias: 0.0,
-                range: 1.0,
-                primary: postretro_foundation::WeaponActivationDescriptor::single(
-                    postretro_foundation::ActivationTrigger::Press,
-                    1.0,
-                ),
-                secondary: None,
-                resolution: ResolutionMode::Hitscan,
-                projectile: None,
-                splash: None,
-                credit_source: None,
-                third_person_model: Some("models/pistol/model.gltf".to_string()),
-                viewmodel: None,
-                placement: None,
-                muzzle_offset: None,
-                resource: None,
-                lower_ms: 0,
-                raise_ms: 0,
-                block_during_reload: None,
-                damage_type: None,
-            }),
-            touchable: None,
-            mesh: None,
-            health: None,
-            behavior: None,
-        }];
-        let mut weapon_owners = WeaponOwners::new();
-        set_active_inventory(&mut registry, pawn, weapon);
-        weapon_owners.mark_attachment_dirty(pawn);
-
-        let changed = synchronize_weapon_owner_attachments(
-            &mut registry,
-            &mut weapon_owners,
-            &descriptors,
-            &crate::scripting_systems::hit_zones::HitZoneStore::new(),
-        );
-        assert_eq!(changed, vec![pawn]);
-        assert_eq!(
-            active_wieldable_for_pawn(&registry, pawn),
-            Some(weapon),
-            "draining presentation changes preserves inventory provenance"
-        );
-        assert!(
-            registry
-                .get_component::<MeshComponent>(pawn)
-                .unwrap()
-                .attachments
-                .is_empty(),
-            "an unavailable third-person descriptor model clears the old hand prop"
-        );
-        assert!(
-            synchronize_weapon_owner_attachments(
-                &mut registry,
-                &mut weapon_owners,
-                &descriptors,
-                &crate::scripting_systems::hit_zones::HitZoneStore::new(),
-            )
-            .is_empty(),
-            "unchanged ownership performs no per-frame mesh synchronization"
-        );
-    }
-
     fn authorized_test_shot(
         shot_id: ShotId,
         pawn: EntityId,
@@ -4333,8 +4245,12 @@ mod tests {
             &fixture.owners,
             &mut fixture.open_shots,
             ready,
+            tick,
             |_| {},
-            |_, point| projectile_contacts.push(point),
+            |_, _, point| {
+                projectile_contacts.push(point);
+                None
+            },
             |emission| impacts.push(emission),
         );
         let world = crate::collision::moving::CombinedCollisionWorld::new(
@@ -4351,7 +4267,10 @@ mod tests {
             &mut fixture.open_shots,
             tick,
             |_| {},
-            |_, release| projectile_contacts.extend(release.blast),
+            |_, release| {
+                projectile_contacts.extend(release.blast);
+                None
+            },
             |emission| impacts.push(emission),
         );
         weapon::drain_impact_particle_requests(
@@ -4406,6 +4325,9 @@ mod tests {
             None,
             &impact.emitter,
             &fixture.allocator,
+            0,
+            None,
+            Vec::new(),
         )
         .expect("an impact with contacts freezes a cue");
         let wire::WeaponCueAnchor::Contacts(contacts) = cue.anchor else {
@@ -5280,8 +5202,9 @@ mod tests {
             &fixture.owners,
             &mut fixture.open_shots,
             ready,
+            tick,
             |_| panic!("a retired HIT cannot apply damage again"),
-            |_, _| panic!("a retired HIT cannot dispatch projectile contact"),
+            |_, _, _| panic!("a retired HIT cannot dispatch projectile contact"),
             |_| panic!("a retired HIT cannot dispatch impact presentation"),
         ));
         for packet in server.packets_to_send(7) {
@@ -5672,8 +5595,9 @@ mod tests {
             &fixture.owners,
             &mut fixture.open_shots,
             ready,
+            220,
             |_| panic!("expired undecided HIT cannot dispatch damage"),
-            |_, _| panic!("expired undecided HIT cannot dispatch projectile contact"),
+            |_, _, _| panic!("expired undecided HIT cannot dispatch projectile contact"),
             |_| panic!("expired undecided HIT cannot dispatch impact presentation"),
         ));
         for packet in server.packets_to_send(7) {
@@ -6399,6 +6323,9 @@ mod tests {
             None,
             &emission::Emitter::Contacts(result.contacts.clone()),
             &fixture.allocator,
+            0,
+            None,
+            Vec::new(),
         )
         .unwrap();
         assert_eq!(cue.sound.as_deref(), Some("frozen_common_impact"));
@@ -7842,6 +7769,7 @@ mod tests {
                 animations: Default::default(),
                 default_state: None,
                 locomotion: None,
+                mounts: None,
             }),
             health: None,
             behavior: None,
@@ -8349,6 +8277,19 @@ mod tests {
             netcode_remote_positions(&client, &registry),
             vec![Vec3::new(9.0, 0.0, 0.0)],
             "client remote overlay excludes the local predicted pawn"
+        );
+
+        // AC 16 (coop--remote-presentation-timeline): an undrawn remote gets
+        // no capsule marker; shown again it gets one at its raw pose.
+        registry.set_drawn(remote, false).unwrap();
+        assert!(
+            netcode_remote_positions(&client, &registry).is_empty(),
+            "an undrawn remote has no capsule marker"
+        );
+        registry.set_drawn(remote, true).unwrap();
+        assert_eq!(
+            netcode_remote_positions(&client, &registry),
+            vec![Vec3::new(9.0, 0.0, 0.0)]
         );
 
         registry

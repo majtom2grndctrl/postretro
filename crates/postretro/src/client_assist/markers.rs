@@ -110,10 +110,18 @@ fn anchor_markers(
 ) {
     marked.clear();
     marked.extend(pool.tracked_overlay_ids_iter(KIND));
+    let surface = registry.presentation();
     for &entity in marked.iter() {
-        let anchor = marker_anchor(registry, hit_zones, config, entity, anim_time, || {
-            position(entity)
-        });
+        // A pawn the presentation surface does not draw has no anchor: its
+        // marker is suppressed, not dropped, until the pawn is drawn.
+        let anchor = surface
+            .draws(entity)
+            .then(|| {
+                marker_anchor(registry, hit_zones, config, entity, anim_time, || {
+                    position(entity)
+                })
+            })
+            .flatten();
         pool.update_overlay_anchor(KIND, entity, anchor, false);
     }
 }

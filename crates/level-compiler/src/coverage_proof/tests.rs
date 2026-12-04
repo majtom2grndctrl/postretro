@@ -249,6 +249,7 @@ fn coverage_proof_finds_a_far_crack_the_watertightness_weld_hides() {
             texture: "test".to_owned(),
             tex_projection: TextureProjection::default(),
             brush_index: brush,
+            source_side: Default::default(),
         })
         .collect();
     let crack =

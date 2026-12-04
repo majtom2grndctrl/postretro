@@ -270,6 +270,7 @@ fn enemy_mesh() -> MeshComponent {
         shadow_only: false,
         attachments: Vec::new(),
         pose_inputs: None,
+        body_frame: Default::default(),
     }
 }
 
@@ -688,6 +689,7 @@ fn step_graph(
             target_reachable: true,
             target_visible: true,
             attacks_fired_in_activity: 0,
+            attacks_held_in_activity: 0,
             has_attack_turn: false,
             animation_done: false,
         },
@@ -9835,6 +9837,7 @@ fn step_reference_enemy_graph_with_hostility(
             target_reachable: true,
             target_visible,
             attacks_fired_in_activity: 0,
+            attacks_held_in_activity: 0,
             has_attack_turn: false,
             animation_done: false,
         },
@@ -11173,7 +11176,6 @@ fn projectile_weapon_descriptor(
             }),
             splash: None,
             credit_source: Some("enemy.rifle".to_string()),
-            third_person_model: None,
             viewmodel: None,
             placement: None,
             muzzle_offset: None,

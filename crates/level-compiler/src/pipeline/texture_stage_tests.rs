@@ -271,11 +271,12 @@ fn pipeline_bakes_shared_and_mover_names_once_and_tails_only_fluid_only_names() 
     );
 }
 
-// Pin P46: a map naming `signs/bar` and the bare `bar` (and a stale
-// collection, `oldcoll/bar`) reaches one bundle through the bare-stem alias,
-// so every spelling reads `["signs/bar"]` and packs its strength.
+// Pin P46: a map name resolves only under its own `collection/stem`. Every
+// spelling of `signs/bar` reaches its bundle and reads `["signs/bar"]`; the bare
+// `bar` and a stale collection, `oldcoll/bar`, resolve no file, take no
+// sidecar, and pack no glow.
 #[test]
-fn a_bare_stem_alias_packs_its_bundles_materials_toml_strength() {
+fn only_the_qualified_name_resolves_its_bundle_and_materials_toml_strength() {
     let root = tempfile::tempdir().unwrap();
     let textures = root.path().join("textures");
     std::fs::create_dir_all(textures.join("signs")).unwrap();
@@ -285,14 +286,14 @@ fn a_bare_stem_alias_packs_its_bundles_materials_toml_strength() {
             .unwrap();
     }
     let prm_root = root.path().join("materials");
-    let names = ["signs/bar", "bar", "oldcoll/bar"].map(str::to_owned);
+    let names = ["signs/bar", "textures/Signs/Bar", "bar", "oldcoll/bar"].map(str::to_owned);
     let toml = MaterialsToml::parse(
         root.path().join("materials.toml"),
         "[\"signs/bar\"]\nemissive = 4\n",
     );
     let logs = LogCapture::start();
     let mut stage = bake_world_materials_at(&names, &textures, &prm_root, toml, 1.0).unwrap();
-    let emissive = bake_remaining_textures(
+    let (emissive, _) = bake_remaining_textures(
         &root.path().join("maps/bar.map"),
         &names,
         &[],
@@ -302,15 +303,26 @@ fn a_bare_stem_alias_packs_its_bundles_materials_toml_strength() {
     )
     .unwrap();
     let strengths: Vec<f32> = emissive.iter().map(|texture| texture.strength).collect();
-    assert_eq!(strengths, [4.0; 3], "{names:?}");
+    assert_eq!(strengths, [4.0, 4.0, 0.0, 0.0], "{names:?}");
     assert!(
-        emissive.iter().all(|texture| texture.glow_color[0] > 0.9),
-        "every spelling resolved the `_e` map"
+        emissive[..2]
+            .iter()
+            .all(|texture| texture.glow_color[0] > 0.9),
+        "both spellings of `signs/bar` resolved the `_e` map"
+    );
+    assert_eq!(emissive[2..], [EmissiveTexture::DARK; 2]);
+    let keys: Vec<[u8; 32]> = names.iter().map(|name| stage.name_to_key[name]).collect();
+    assert_ne!(keys[0], [0u8; 32]);
+    assert_eq!(keys[1], keys[0], "one bundle for both spellings");
+    assert_eq!(keys[2], [0u8; 32], "a bare stem resolves nothing");
+    assert_eq!(
+        keys[3], [0u8; 32],
+        "a missing collection does not fall back"
     );
     for record in logs.records() {
         assert!(
             !(record.level <= log::Level::Warn && record.message.contains("materials.toml")),
-            "a resolved alias warns nothing: {}",
+            "the only entry names a resolved texture: {}",
             record.message
         );
     }
@@ -358,7 +370,7 @@ fn compile_shared_name_room(root: &Path) -> std::path::PathBuf {
 // Acceptance A1b/A1c: one `materials.toml` strength reaches world faces, a
 // mover and a fluid-only texture, warning nothing; and the bake's capture
 // term, the section the loader carries and the runtime material uniform all
-// read that one number. Pins P46 (an alias key) and P47 (fluid-only).
+// read that one number. Pins P46 (a spelling) and P47 (fluid-only).
 #[test]
 fn materials_toml_strength_reaches_id_60_capture_and_runtime_uniform_alike() {
     use crate::surface_materials::SurfaceMaterials;

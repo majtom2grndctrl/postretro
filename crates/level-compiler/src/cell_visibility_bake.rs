@@ -84,7 +84,7 @@ pub fn cell_visibility_bake_cached(
                 // `cell_count * 2` accounting on the orchestrator thread.
                 control.publish_total(progress_units);
                 control.governor().checkpoint();
-                control.advance(progress_units);
+                control.advance_cached(progress_units);
                 return Ok(section);
             }
             Err(error) => {
@@ -246,13 +246,13 @@ fn component_ids(cell_count: usize, portals: &[PortalEdge], control: &BakeContro
         }
         control.governor().checkpoint();
         component_ids[start] = component_id;
-        control.advance(1);
+        control.advance_fresh(1);
         let mut queue = VecDeque::from([start]);
         while let Some(cell) = queue.pop_front() {
             for &neighbor in &adjacency[cell] {
                 if component_ids[neighbor] == u32::MAX {
                     component_ids[neighbor] = component_id;
-                    control.advance(1);
+                    control.advance_fresh(1);
                     queue.push_back(neighbor);
                 }
             }
@@ -297,7 +297,7 @@ fn assemble_coupled_pairs(
             .map(|source| {
                 let _permit = control.governor().enter();
                 let row = source_top_k(source, &graph, &aperture_tree, component_ids, cap, fanout);
-                control.advance(1);
+                control.advance_fresh(1);
                 row
             })
             .collect::<Vec<_>>()

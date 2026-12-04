@@ -84,7 +84,7 @@ use crate::movement::MovementInput;
 use crate::nav::NavGraph;
 use crate::scripting_systems;
 use crate::scripting_systems::hit_zones::{
-    HitZoneStore, model_matrix, sample_world_pose_for_probe,
+    HitZoneStore, model_matrix_at, sample_world_pose_for_probe,
 };
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::sim::touch::TouchSystem;
@@ -458,6 +458,10 @@ pub struct TickEvents {
     pub trap_projectile_spawns: Vec<EnemyProjectilePresentationSpawn>,
     /// Locally simulated projectile contacts that retire listen-host mirror flights.
     pub local_projectile_contacts: Vec<ProjectileContactEvent>,
+    /// Player pawns each of this tick's hitscan and projectile shots damaged,
+    /// keyed by the shot id its `impact` emission carries. Its observer impact
+    /// cue names them. Empty, and unallocated, on a tick that damaged none.
+    pub shot_damaged_pawns: Vec<ShotDamagedPawn>,
     pub reload_deliveries: Vec<ReloadDelivery>,
     /// `reload_deliveries` stamped for presentation when they fired, in the
     /// same order: each anchored at its reloading pawn and naming its weapon's
@@ -465,8 +469,8 @@ pub struct TickEvents {
     /// pawn or weapon gone by then still sounds its reload.
     pub reload: Vec<crate::emission::WeaponEmission>,
     /// Pawns whose active inventory slot repointed this tick. Presentation drains
-    /// this after simulation so the hand socket follows committed ownership, never
-    /// a pending selection.
+    /// this after simulation so the mounted weapon follows committed ownership,
+    /// never a pending selection.
     pub repointed_pawns: Vec<EntityId>,
     /// The host drop path restores meshes outside spawn-context resolution, so it
     /// reports them here for clip binding in the same fixed tick, before rendering.
@@ -497,6 +501,14 @@ pub struct TickEvents {
     pub(crate) trigger_fires: Vec<TriggerEvent>,
     #[cfg(test)]
     pub(crate) trigger_command_fires: Vec<TriggerCommandFire>,
+}
+
+/// One player pawn a shot's contact or blast damaged, as the health chokepoint
+/// took it. A shot that damaged a pawn twice appears twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShotDamagedPawn {
+    pub shot: ShotId,
+    pub pawn: EntityId,
 }
 
 /// A host-owned enemy projectile and the resolved weapon descriptor that supplies
@@ -639,6 +651,8 @@ mod member_tick_test_fixtures;
 mod mover_pin_tick_tests;
 #[cfg(test)]
 pub(crate) mod predict_reconcile;
+#[cfg(test)]
+mod shot_damaged_pawns_tests;
 #[cfg(test)]
 pub(crate) mod teleport_tick_tests;
 #[cfg(test)]
@@ -962,7 +976,6 @@ mod tests {
             projectile: None,
             splash: None,
             credit_source: Some(credit_source.to_string()),
-            third_person_model: None,
             viewmodel: None,
             placement: None,
             muzzle_offset: None,
@@ -1002,7 +1015,6 @@ mod tests {
             projectile: None,
             splash: None,
             credit_source: Some(credit_source.to_string()),
-            third_person_model: None,
             viewmodel: None,
             placement: None,
             muzzle_offset: None,

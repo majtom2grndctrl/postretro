@@ -17,7 +17,7 @@ use postretro_level_format::octahedral::{
 use postretro_level_format::sh_reconstruct::local_xyz;
 use rayon::prelude::*;
 
-use super::direct_memo::{DirectMemo, MemoPrefix};
+use super::direct_memo::{CellFrame, DirectMemo, MemoPrefix};
 use super::edge_copy::copy_direct_edges;
 use super::posed_solid::PosedMovers;
 use super::visibility::{PosedOccluder, joint_soft_visibility};
@@ -27,9 +27,11 @@ use crate::affinity_grid::{
 };
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
+use crate::delta_sh_cache::ProbeEntryTally;
 use crate::lightmap_bake::{DEFAULT_AREA_SAMPLE_COUNT, emitter_radius};
 use crate::map_data::{LightType, MapLight};
 use crate::mover_light_gate::{BOX_SLACK_M, sphere_touches_box};
+use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
 use crate::ray_traversal::RAY_EPSILON;
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, bake_probe_direct_rgb_posed, incident_radiance_at_point,
@@ -85,6 +87,8 @@ pub(crate) fn light_movers(light: &MapLight, movers: &PosedMovers) -> Vec<LightM
                 + BOX_SLACK_M
                 + f64::from(RAY_EPSILON),
         ),
+        // Its reach sphere is centred on its origin, the centroid.
+        LightType::Area => Some(light.reach_sphere().1 + BOX_SLACK_M + f64::from(RAY_EPSILON)),
     };
     movers
         .movers()
@@ -138,6 +142,14 @@ pub(crate) struct LightEntries {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MoverDirectBake {
     pub(crate) lights: Vec<LightEntries>,
+    /// The per-light memo's outcome over the lights that may meet a mover:
+    /// hit, or re-baked. With no cache every such light is a miss. Tests
+    /// read it; the stage's progress advances per (light, cell) as it bakes.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "tests read it; progress advances in the bake")
+    )]
+    pub(crate) memo: ProbeEntryTally,
 }
 
 impl DirectEntry {
@@ -260,64 +272,68 @@ pub(crate) fn bake_direct(
         .map(|light| light_movers(&light.baked, posed))
         .collect();
     let mut baked: Vec<Option<Vec<DirectEntry>>> = vec![None; lights.len()];
-    let memo = cache.map(|cache| DirectMemo::new(cache, MemoPrefix::new(scene)));
+    // The cells each light that may meet a mover reaches: the reach cull's
+    // answer, which both its memo key and its bake read.
+    let gated: Vec<usize> = (0..lights.len())
+        .filter(|&slot| !movers[slot].is_empty())
+        .collect();
+    for slot in (0..lights.len()).filter(|slot| movers[*slot].is_empty()) {
+        baked[slot] = Some(Vec::new());
+    }
+    let light_cells = reached_cells(lights, &gated, scene)?;
+    let memo =
+        cache.map(|cache| DirectMemo::new(cache, MemoPrefix::new(scene), CellFrame::of(scene)));
     let mut keys: Vec<Option<CacheKey>> = (0..lights.len()).map(|_| None).collect();
-    let (mut probed, mut hits) = (0, 0);
-    for (slot, light) in lights.iter().enumerate() {
-        if movers[slot].is_empty() {
-            baked[slot] = Some(Vec::new());
-            continue;
-        }
-        let Some(memo) = memo.as_ref() else {
-            continue;
-        };
-        let key = memo.key(light, &movers[slot]);
-        probed += 1;
-        if let Some(entries) = memo.get(&key, scene.cells, &movers[slot]) {
-            baked[slot] = Some(entries);
-            hits += 1;
-        } else {
-            keys[slot] = Some(key);
-        }
-    }
+    let mut tally = ProbeEntryTally::default();
     if let Some(memo) = memo.as_ref() {
-        memo.log_outcome(probed, hits);
+        let reach_scene = ProbeReachScene::new(scene.ctx.geometry, scene.ctx.primitives);
+        let gated_keys: Vec<CacheKey> = gated
+            .par_iter()
+            .map(|&slot| {
+                light_key(
+                    memo,
+                    &lights[slot],
+                    &light_cells[slot],
+                    &movers[slot],
+                    scene,
+                    &reach_scene,
+                )
+            })
+            .collect();
+        let mut hits = 0;
+        for (&slot, key) in gated.iter().zip(gated_keys) {
+            if let Some(entries) = memo.get(&key, scene.cells, &movers[slot]) {
+                baked[slot] = Some(entries);
+                hits += 1;
+            } else {
+                keys[slot] = Some(key);
+            }
+        }
+        memo.log_outcome(gated.len(), hits);
+        tally.hits = hits;
     }
+    tally.misses = gated.len() - tally.hits;
 
     let missing: Vec<usize> = (0..lights.len())
         .filter(|&slot| baked[slot].is_none())
         .collect();
-    let reach = decompose_affinity_for_lights_with_policies(
-        &scene.reach,
-        &missing
-            .iter()
-            .map(|&slot| lights[slot].authored)
-            .collect::<Vec<_>>(),
-        &missing
-            .iter()
-            .map(|&slot| lights[slot].policy)
-            .collect::<Vec<_>>(),
-    );
-    anyhow::ensure!(
-        missing.is_empty() || reach.affinity_dims == scene.cells.affinity_dims,
-        "mover probe channel: reach grid {:?} disagrees with the probe grid's {:?}",
-        reach.affinity_dims,
-        scene.cells.affinity_dims,
-    );
     // One work item per (light, reached cell): a sun's whole-map reach
     // spreads across every worker, and the collect keeps item order.
     let items: Vec<(usize, u32)> = missing
         .iter()
-        .zip(&reach.per_light_cells)
-        .flat_map(|(&slot, cells)| cells.iter().map(move |&cell| (slot, cell)))
+        .flat_map(|&slot| light_cells[slot].iter().map(move |&cell| (slot, cell)))
         .collect();
-    control.publish_total(items.len());
+    // Every gated light's (light, reached cell) pairs; a memo hit serves
+    // its light's pairs at once.
+    let gated_units: usize = gated.iter().map(|&slot| light_cells[slot].len()).sum();
+    control.publish_total(gated_units);
+    control.advance_cached(gated_units - items.len());
     let cell_entries: Vec<Vec<DirectEntry>> = items
         .par_iter()
         .map(|&(slot, cell)| {
             let _permit = control.governor().enter();
             let entries = bake_cell(&lights[slot], &movers[slot], cell, scene);
-            control.advance(1);
+            control.advance_fresh(1);
             entries
         })
         .collect();
@@ -365,7 +381,81 @@ pub(crate) fn bake_direct(
     // The memo keeps the traced q; each build copies enclosure-run edges
     // over it, before the section reads the q.
     copy_direct_edges(&mut lights, posed, scene.cells, scene.layout);
-    Ok(MoverDirectBake { lights })
+    Ok(MoverDirectBake {
+        lights,
+        memo: tally,
+    })
+}
+
+/// The affinity cells each light at `slots` reaches, by the reach cull over
+/// its section's policy, in the light's slot (empty elsewhere).
+fn reached_cells(
+    lights: &[ChannelLight<'_>],
+    slots: &[usize],
+    scene: &DirectScene<'_>,
+) -> anyhow::Result<Vec<Vec<u32>>> {
+    let reach = decompose_affinity_for_lights_with_policies(
+        &scene.reach,
+        &slots
+            .iter()
+            .map(|&slot| lights[slot].authored)
+            .collect::<Vec<_>>(),
+        &slots
+            .iter()
+            .map(|&slot| lights[slot].policy)
+            .collect::<Vec<_>>(),
+    );
+    anyhow::ensure!(
+        slots.is_empty() || reach.affinity_dims == scene.cells.affinity_dims,
+        "mover probe channel: reach grid {:?} disagrees with the probe grid's {:?}",
+        reach.affinity_dims,
+        scene.cells.affinity_dims,
+    );
+    let mut cells: Vec<Vec<u32>> = vec![Vec::new(); lights.len()];
+    for (&slot, reached) in slots.iter().zip(reach.per_light_cells) {
+        cells[slot] = reached;
+    }
+    Ok(cells)
+}
+
+/// `light`'s memo key over the `cells` it reaches and the `movers` it may
+/// meet, its reach the triangles its segments to those cells' probes can
+/// meet.
+fn light_key(
+    memo: &DirectMemo<'_>,
+    light: &ChannelLight<'_>,
+    cells: &[u32],
+    movers: &[LightMover],
+    scene: &DirectScene<'_>,
+    reach_scene: &ProbeReachScene<'_>,
+) -> CacheKey {
+    let reach = reach_scene.light_reach(
+        &light.baked,
+        cells_probe_bounds(scene.layout, scene.cells.affinity_dims, cells),
+    );
+    memo.key(light, &reach, cells, scene.cells, movers)
+}
+
+/// The memo key `bake_direct` files `light` under in `scene`, its movers
+/// those `posed` places: what a test compares across edits.
+#[cfg(test)]
+pub(crate) fn memo_key(
+    cache: &StageCache,
+    light: &ChannelLight<'_>,
+    posed: &PosedMovers,
+    scene: &DirectScene<'_>,
+) -> CacheKey {
+    let lights = std::slice::from_ref(light);
+    let cells = reached_cells(lights, &[0], scene).expect("reach grid matches");
+    let memo = DirectMemo::new(cache, MemoPrefix::new(scene), CellFrame::of(scene));
+    light_key(
+        &memo,
+        light,
+        &cells[0],
+        &light_movers(&light.baked, posed),
+        scene,
+        &ProbeReachScene::new(scene.ctx.geometry, scene.ctx.primitives),
+    )
 }
 
 /// Static-trace results for one probe and light, by sample target. The
@@ -431,7 +521,7 @@ pub(crate) fn bake_cell(
         if radiance == Vec3::ZERO {
             continue;
         }
-        let seed = soft_visibility_seed(probe as u64, 0, light.seed_axis);
+        let seed = soft_visibility_seed(layout.probe_seed(probe), 0, light.seed_axis);
         let statics = StaticSamples::default();
         for (mover, gate) in movers.iter().enumerate() {
             let pose_count = gate.poses.len();
@@ -499,7 +589,7 @@ fn own_tile(
         &[&light.baked],
         &[light.seed_axis],
         &[light.early_out],
-        probe as u64,
+        layout.probe_seed(probe),
         None,
     );
     let tile: Vec<u16> = pack_octahedral_irradiance_tile(

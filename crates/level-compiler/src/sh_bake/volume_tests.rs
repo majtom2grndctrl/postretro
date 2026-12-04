@@ -24,6 +24,7 @@ fn empty_geometry_returns_empty_section() {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
+        face_ids: Vec::new(),
     };
     let tree = tree_all_empty();
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
@@ -66,6 +67,7 @@ fn empty_geometry_emits_sized_slot_table_when_lights_present() {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
+        face_ids: Vec::new(),
     };
     let tree = tree_all_empty();
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
@@ -120,6 +122,7 @@ fn bake_is_deterministic() {
         is_animated: false,
         tags: vec![],
         shadow_type: crate::map_data::ShadowType::StaticLightMap,
+        area: None,
     };
     let exterior: HashSet<usize> = HashSet::new();
     let lights = std::slice::from_ref(&light);
@@ -185,6 +188,7 @@ fn sh_volume_bake_produces_byte_identical_output_on_repeated_runs() {
             is_animated: false,
             tags: vec![],
             shadow_type: crate::map_data::ShadowType::StaticLightMap,
+            area: None,
         },
         MapLight {
             origin: DVec3::new(3.0, 2.0, 3.0),
@@ -206,6 +210,7 @@ fn sh_volume_bake_produces_byte_identical_output_on_repeated_runs() {
             is_animated: false,
             tags: vec![],
             shadow_type: crate::map_data::ShadowType::StaticLightMap,
+            area: None,
         },
     ];
     let exterior: HashSet<usize> = HashSet::new();
@@ -381,6 +386,7 @@ fn is_dynamic_lights_skipped_by_bake() {
         is_animated: false,
         tags: vec![],
         shadow_type: crate::map_data::ShadowType::StaticLightMap,
+        area: None,
     };
     // Dynamic-tier lights are selected by classname → `is_dynamic`; the
     // namespace filter keys on this position axis, excluding them from both
@@ -468,6 +474,7 @@ fn sdf_typed_light_remains_in_sh_indirect_bake() {
         // Tagged sdf: its DIRECT term goes runtime, but its bounce must
         // still reach SH — the namespace keeps it (position axis).
         shadow_type: crate::map_data::ShadowType::Sdf,
+        area: None,
     };
 
     let with_sdf = {

@@ -413,6 +413,10 @@ fn for_each_probe_in_reach(
         LightType::Point | LightType::Spot => {
             Some((light.origin, f64::from(light.falloff_range.max(0.0)) + 1.0))
         }
+        LightType::Area => {
+            let (centre, radius) = light.reach_sphere();
+            Some((centre, radius + 1.0))
+        }
     };
     let Some((centre, radius)) = ball else {
         (0..layout.total_probes())
@@ -421,8 +425,8 @@ fn for_each_probe_in_reach(
         return;
     };
     let spacing = f64::from(layout.cell_size[0]).max(1.0e-6);
-    let lo = ((centre - radius - layout.world_min) / spacing).floor();
-    let hi = ((centre + radius - layout.world_min) / spacing).ceil();
+    let lo = ((centre - radius - layout.origin) / spacing).floor();
+    let hi = ((centre + radius - layout.origin) / spacing).ceil();
     let clamp = |value: f64, dim: u32| value.clamp(0.0, f64::from(dim) - 1.0) as usize;
     let [nx, ny, nz] = layout.dims;
     for z in clamp(lo.z, nz)..=clamp(hi.z, nz) {

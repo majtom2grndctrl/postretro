@@ -22,7 +22,7 @@ use crate::streaming::cluster_hints::decode_level_hints;
 /// POSTRETRO_LIGHTMAP_STREAMING=all-resident \
 /// POSTRETRO_LIGHTMAP_WALK_PRL=$PWD/content/dev/maps/campaign-test.prl \
 /// POSTRETRO_LIGHTMAP_WALK_SPAWN=-65.84,2.6,-45.92 \
-///   cargo test -p postretro --bin postretro lightmap_install_timing_from_prl \
+///   cargo test -p postretro-engine --bin postretro-engine lightmap_install_timing_from_prl \
 ///   -- --ignored --nocapture
 /// ```
 #[test]

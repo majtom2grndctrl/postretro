@@ -5,13 +5,18 @@ mod bake_time;
 mod bounce;
 mod gather;
 mod layer;
+mod layer_diff;
+mod layer_entry;
 mod layer_set;
+mod light_reach;
 mod patches;
+mod ray_record;
 mod reach;
 mod stage;
 mod sum;
 mod volume;
 mod working_set;
+mod world_key;
 
 pub(crate) use bounce::{
     BOUNCE_RAYS_PER_PATCH, DEFAULT_BOUNCE_FILL, LATER_BOUNCE_COUNT, cosine_directions,
@@ -24,12 +29,14 @@ pub(crate) use layer::shade_patch_side;
 #[cfg(test)]
 pub(crate) use layer::{
     LayerKeys, LightDigest, SH_PATCH_LAYER_STAGE_ID, SH_PATCH_LAYER_STAGE_VERSION, SparseLayer,
-    shade_light_layer,
+    shade_light_layer, test_layer_key,
 };
+pub(crate) use layer_diff::{LayerOutcome, PatchDirectLocality, WholeReason};
 pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
+pub(crate) use ray_record::{RayRecordLocality, RecordOutcome};
 pub(crate) use reach::PatchReachIndex;
 #[cfg(test)]
 pub(crate) use reach::REACH_INDEX_BYTES_PER_PATCH;
@@ -43,7 +50,10 @@ pub(crate) use stage::{ShBase, bake_sh_base_with_movers, warn_bounce_only_emitte
 pub(crate) use sum::PatchRadiance;
 #[cfg(test)]
 pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, volume_key};
-pub(crate) use working_set::{DirectWindow, ShBaseWorkingSetProjection, plan_sh_base};
+pub(crate) use working_set::{
+    DirectWindow, ShBaseHandoff, ShBaseWorkingSetProjection, plan_sh_base, ray_record_price,
+};
+pub(crate) use world_key::{PatchIdentity, patch_identity, patch_identity_order};
 
 #[cfg(test)]
 mod bounce_tests;
@@ -56,7 +66,15 @@ mod layer_cache_tests;
 #[cfg(test)]
 mod layer_cap_tests;
 #[cfg(test)]
+mod patch_direct_diff_tests;
+#[cfg(test)]
 mod pipeline_tests;
+#[cfg(test)]
+mod ray_record_chain_tests;
+#[cfg(test)]
+mod ray_record_test_fixtures;
+#[cfg(test)]
+mod ray_record_tests;
 #[cfg(test)]
 mod test_scene;
 #[cfg(test)]

@@ -48,6 +48,7 @@ fn geo_from_triangles(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
             index_offset: 0,
             index_count: 3,
         }],
+        face_ids: Vec::new(),
     }
 }
 

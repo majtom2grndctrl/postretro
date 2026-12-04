@@ -123,6 +123,23 @@ fn older_than(path: &Path, age: Duration) -> bool {
         })
 }
 
+/// One live map's spared entries, kept apart from every other map's.
+pub(super) struct MapRecord {
+    /// The map's record directory.
+    pub(super) dir: PathBuf,
+    /// Its last successful build's set.
+    pub(super) last_success: SparedSet,
+    /// Every journal since: stopped builds, and builds still running.
+    pub(super) journals: SparedSet,
+}
+
+impl MapRecord {
+    /// Every entry the record spares.
+    pub(super) fn spared(&self) -> impl Iterator<Item = (&[u8; HASH_BYTES], &u64)> {
+        self.last_success.iter().chain(&self.journals)
+    }
+}
+
 /// The start-of-build prune's read: every live map's spared entries.
 ///
 /// It also maintains the records. A map first found missing is marked and
@@ -130,15 +147,29 @@ fn older_than(path: &Path, age: Duration) -> bool {
 /// spared, and deleted on a best-effort basis); one that is back loses its
 /// mark. Stage files older than a day, and lock files whose journal is gone,
 /// are debris from killed builds and are deleted.
-pub(super) fn read_spared_for_prune(cache_dir: &Path) -> Result<SparedSet, RecordsUnreadable> {
-    read_spared(cache_dir, Pass::Prune)
+pub(super) fn read_maps_for_prune(cache_dir: &Path) -> Result<Vec<MapRecord>, RecordsUnreadable> {
+    read_maps(cache_dir, Pass::Prune)
 }
 
 /// The entries the next prune would spare, read without changing anything on
 /// disk. A record the next prune would retire is left out. Telling whether a
 /// journal's build still runs takes its lock for an instant, nothing more.
 pub(super) fn read_spared_for_report(cache_dir: &Path) -> Result<SparedSet, RecordsUnreadable> {
-    read_spared(cache_dir, Pass::Report)
+    Ok(merge(&read_maps(cache_dir, Pass::Report)?))
+}
+
+/// [`read_spared_for_report`], map by map.
+pub(super) fn read_maps_for_report(cache_dir: &Path) -> Result<Vec<MapRecord>, RecordsUnreadable> {
+    read_maps(cache_dir, Pass::Report)
+}
+
+/// Every map's spared entries in one set.
+pub(super) fn merge(maps: &[MapRecord]) -> SparedSet {
+    let mut spared = SparedSet::new();
+    for map in maps {
+        spared.extend(map.spared().map(|(digest, &size)| (*digest, size)));
+    }
+    spared
 }
 
 /// Every live map's spared entries: its last success plus every journal since.
@@ -146,12 +177,12 @@ pub(super) fn read_spared_for_report(cache_dir: &Path) -> Result<SparedSet, Reco
 /// A missing records directory means no build has recorded anything yet.
 /// Any other failure to list the records, or to read one, is an error: the
 /// caller cannot know that map's set, so it must not evict this build.
-fn read_spared(cache_dir: &Path, pass: Pass) -> Result<SparedSet, RecordsUnreadable> {
+fn read_maps(cache_dir: &Path, pass: Pass) -> Result<Vec<MapRecord>, RecordsUnreadable> {
     let records_dir = cache_dir.join(RECORDS_DIR);
-    let mut spared = SparedSet::new();
+    let mut records = Vec::new();
     let maps = match fs::read_dir(&records_dir) {
         Ok(maps) => maps,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(spared),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(records),
         Err(err) => return Err(unreadable(&records_dir, err)),
     };
     for map in maps {
@@ -163,28 +194,29 @@ fn read_spared(cache_dir: &Path, pass: Pass) -> Result<SparedSet, RecordsUnreada
         }
         let map_dir = map.path();
         if record_kept(&map_dir, pass) {
-            read_map_records(&map_dir, pass, &mut spared)?;
+            records.push(read_map_records(map_dir, pass)?);
         }
     }
-    Ok(spared)
+    Ok(records)
 }
 
 /// One map's last success plus its journals. The prune pass also deletes
 /// stale debris it meets.
-fn read_map_records(
-    map_dir: &Path,
-    pass: Pass,
-    into: &mut SparedSet,
-) -> Result<(), RecordsUnreadable> {
-    let files = match fs::read_dir(map_dir) {
+fn read_map_records(map_dir: PathBuf, pass: Pass) -> Result<MapRecord, RecordsUnreadable> {
+    let mut record = MapRecord {
+        dir: map_dir,
+        last_success: SparedSet::new(),
+        journals: SparedSet::new(),
+    };
+    let files = match fs::read_dir(&record.dir) {
         Ok(files) => files,
         // Retired by a concurrent prune since the records were listed.
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(unreadable(map_dir, err)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(record),
+        Err(err) => return Err(unreadable(&record.dir, err)),
     };
     let mut journal_vanished = false;
     for file in files {
-        let file = file.map_err(|err| unreadable(map_dir, err))?;
+        let file = file.map_err(|err| unreadable(&record.dir, err))?;
         let path = file.path();
         let name = file.file_name();
         let name = name.to_string_lossy();
@@ -194,9 +226,13 @@ fn read_map_records(
             continue;
         }
         let journal = is_journal(&name);
-        if name != SUCCESS_FILE && !journal {
+        let into = if name == SUCCESS_FILE {
+            &mut record.last_success
+        } else if journal {
+            &mut record.journals
+        } else {
             continue;
-        }
+        };
         match read_records(&path, into) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => journal_vanished |= journal,
@@ -207,14 +243,14 @@ fn read_map_records(
     // renamed its record into place first, so the record holds that build's
     // set; read it again in case the listing reached the old one first.
     if journal_vanished {
-        let success = map_dir.join(SUCCESS_FILE);
-        match read_records(&success, into) {
+        let success = record.dir.join(SUCCESS_FILE);
+        match read_records(&success, &mut record.last_success) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => return Err(unreadable(&success, err)),
         }
     }
-    Ok(())
+    Ok(record)
 }
 
 /// A record-file stage (`last-success.<pid>-<n>.tmp`, `map-path.<pid>-<n>.tmp`)
@@ -523,6 +559,11 @@ impl Journal {
             file: Mutex::new(Some(file)),
             lock: Mutex::new(lock),
         })
+    }
+
+    /// The map's record directory, where its ray-record eviction log lives.
+    pub(super) fn map_dir(&self) -> &Path {
+        &self.map_dir
     }
 
     /// Record one touched entry. Unbuffered, so the record outlives a kill.

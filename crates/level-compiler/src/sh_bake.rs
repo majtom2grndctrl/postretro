@@ -2,9 +2,11 @@
 // See: context/lib/build_pipeline.md
 
 mod animation;
+mod area_probe;
 mod bounce;
 mod depth_tiles;
 mod grid;
+mod lattice;
 mod light_eval;
 mod probe;
 mod section;
@@ -12,6 +14,8 @@ mod sh_math;
 mod trace;
 
 pub use animation::validate_light_animations;
+#[cfg(test)]
+pub(crate) use area_probe::area_sh_projection;
 #[cfg(test)]
 pub(crate) use bounce::bounce_sample_index;
 pub(crate) use bounce::{reflected_radiance, soft_visibility_seed};
@@ -21,8 +25,9 @@ pub(crate) use depth_tiles::{
 };
 pub(crate) use grid::{
     ProbeGridLayout, probe_grid_dims, probe_grid_layout, probe_grid_layout_of, probe_is_valid_pub,
-    vec3_from,
+    probe_lattice, vec3_from,
 };
+pub(crate) use lattice::{ProbeLattice, ProbeLatticeCoord, validity_diff};
 pub(crate) use light_eval::{
     bounce_contribution, incident_radiance_at_point, light_reaches_point, spot_cone_parameters,
 };
@@ -32,7 +37,7 @@ pub(crate) use probe::bake_probe;
 pub(crate) use probe::probe_direct_joint_visibility;
 pub(crate) use probe::{
     bake_probe_direct_rgb, bake_probe_direct_rgb_posed, bake_probe_indirect_rgb,
-    bake_probe_with_source, probe_gather_directions,
+    bake_probe_with_source, probe_direct_light_term, probe_direct_sh, probe_gather_directions,
 };
 pub use section::log_stats;
 #[cfg(test)]
@@ -41,8 +46,12 @@ pub(crate) use section::{
     compact_section_from_dense_atlas, encode_sh_volume_section_bc6h, f16_bits_to_f32,
     sh_atlas_array_layout,
 };
+#[cfg(test)]
+pub(crate) use sh_math::evaluate_sh_rgb;
 pub(crate) use sh_math::pack_octahedral_irradiance_tile;
-pub(crate) use trace::{Hit, bounce_hit, gather_hit, segment_clear};
+pub(crate) use trace::{
+    Hit, bounce_hit, gather_hit, kept_over, lifted_origin, rehit, segment_clear,
+};
 
 pub(crate) use animation::animation_descriptor_for_light;
 use depth_tiles::DepthTileSelector;
@@ -75,7 +84,7 @@ use crate::texel_footprint::EmbeddedEmitters;
 /// Default grid cell size in meters. Overridden by `--probe-spacing`.
 pub const DEFAULT_PROBE_SPACING: f32 = 1.0;
 
-const RAYS_PER_PROBE: u32 = 256;
+pub(crate) const RAYS_PER_PROBE: u32 = 256;
 
 // The delta bake's one-sample bounce strides a probe's rays across the
 // emitter lattice; a whole number of passes is what makes every lattice
@@ -135,6 +144,13 @@ pub(crate) enum RadianceSource<'a> {
     /// Read the surface radiance cache's patch at the hit; traces no shadow
     /// ray. The SH base bake, warm and cold (`surface_radiance::bake_sh_base`).
     Patches(&'a PatchGather<'a>),
+    /// [`Self::Patches`] with the probe's hits already known, one per ray in
+    /// direction order: traced or re-evaluated from their ray records
+    /// (`surface_radiance::RecordSession`). The directions are the same.
+    Recorded {
+        gather: &'a PatchGather<'a>,
+        hits: &'a [Option<Hit>],
+    },
     /// The mover probe channel's posed gather: the static patches and a
     /// mover posed at one terminus, its brushes nearer than a static hit
     /// where a ray meets them first (`mover_probe_channel::PosedGather`).
@@ -288,6 +304,66 @@ pub(crate) fn bake_sh_volume_over(
     source: RadianceSource<'_>,
     tile_cap: u32,
 ) -> GatheredVolume {
+    gather_volume_with(inputs, layout, tile_cap, |gather| {
+        (0..layout.total_probes())
+            .into_par_iter()
+            .map(|i| {
+                let _permit = control.governor().enter();
+                let probe = gather.bake(i, source);
+                control.advance_fresh(1);
+                probe
+            })
+            .collect()
+    })
+}
+
+/// One probe gather's shared inputs: the fixed direction set, the static
+/// lights, the miss distance and the depth-tile selector every valid probe's
+/// distances bin into.
+pub(crate) struct ProbeGather<'g> {
+    inputs: &'g ShBakeCtx<'g>,
+    layout: &'g ProbeGridLayout,
+    directions: &'g [glam::Vec3],
+    static_lights: &'g [&'g MapLight],
+    selector: &'g DepthTileSelector<'g>,
+}
+
+impl ProbeGather<'_> {
+    /// Probe `probe` gathered from `source`: its coefficients and moments,
+    /// its distances binned into its depth tile when it is valid. An
+    /// invalid probe traces nothing and reads no source.
+    pub(crate) fn bake(&self, probe: usize, source: RadianceSource<'_>) -> BakedProbe {
+        let valid = self.layout.validity[probe] != 0;
+        let mut distances = [0.0f32; RAYS_PER_PROBE as usize];
+        let baked = bake_probe_with_source(
+            self.directions,
+            self.inputs,
+            vec3_from(self.layout.probe_positions[probe]),
+            self.static_lights,
+            // Whole-volume bake: the slice IS the global set, so identity.
+            None,
+            self.layout.far_sentinel,
+            valid,
+            probe as u64,
+            source,
+            &mut distances,
+        );
+        if valid {
+            self.selector.consider(probe, &baked.metadata, &distances);
+        }
+        baked
+    }
+}
+
+/// [`bake_sh_volume_over`] with every probe gathered by `gather_probes`,
+/// which returns each probe's result in grid order through
+/// [`ProbeGather::bake`]: the volume and depth tiles assembled from them.
+pub(crate) fn gather_volume_with(
+    inputs: &ShBakeCtx<'_>,
+    layout: &ProbeGridLayout,
+    tile_cap: u32,
+    gather_probes: impl FnOnce(&ProbeGather<'_>) -> Vec<BakedProbe>,
+) -> GatheredVolume {
     if layout.is_empty() {
         let section = OctahedralShVolumeSection {
             grid_origin: [0.0, 0.0, 0.0],
@@ -312,11 +388,10 @@ pub(crate) fn bake_sh_volume_over(
         };
     }
 
-    let world_min = layout.world_min;
+    let origin = layout.origin;
     let dims = layout.dims;
     let total = layout.total_probes();
     let cell_size = layout.cell_size;
-    let far_sentinel = layout.far_sentinel;
 
     let static_lights: Vec<&MapLight> = static_light_refs(inputs);
     let (animation_descriptors, slot_for_map_light) = animation_tables(inputs);
@@ -337,32 +412,18 @@ pub(crate) fn bake_sh_volume_over(
     #[cfg(test)]
     let heap_held = crate::live_bytes::hold("probe depth tiles", selector.reserved_bytes());
 
-    let baked_probes: Vec<BakedProbe> = (0..total)
-        .into_par_iter()
-        .map(|i| {
-            let _permit = control.governor().enter();
-            let valid = layout.validity[i] != 0;
-            let mut distances = [0.0f32; RAYS_PER_PROBE as usize];
-            let probe = bake_probe_with_source(
-                &directions,
-                inputs,
-                vec3_from(layout.probe_positions[i]),
-                &static_lights,
-                // Whole-volume bake: the slice IS the global set, so identity.
-                None,
-                far_sentinel,
-                valid,
-                i as u64,
-                source,
-                &mut distances,
-            );
-            if valid {
-                selector.consider(i, &probe.metadata, &distances);
-            }
-            control.advance(1);
-            probe
-        })
-        .collect();
+    let baked_probes: Vec<BakedProbe> = gather_probes(&ProbeGather {
+        inputs,
+        layout,
+        directions: &directions,
+        static_lights: &static_lights,
+        selector: &selector,
+    });
+    debug_assert_eq!(
+        baked_probes.len(),
+        total,
+        "one gathered probe per grid probe"
+    );
     let depth_tiles = selector.finish();
     #[cfg(test)]
     let _tiles_held = crate::live_bytes::hold("probe depth tiles", depth_tiles.heap_bytes());
@@ -384,7 +445,7 @@ pub(crate) fn bake_sh_volume_over(
     let _atlas_held = crate::live_bytes::hold_vec("dense SH volume", &atlas_texels);
 
     let section = OctahedralShVolumeSection {
-        grid_origin: [world_min.x as f32, world_min.y as f32, world_min.z as f32],
+        grid_origin: [origin.x as f32, origin.y as f32, origin.z as f32],
         cell_size,
         grid_dimensions: dims,
         probe_stride: OCTAHEDRAL_PROBE_STRIDE,
@@ -571,6 +632,8 @@ mod section_tests;
 mod sh_math_tests;
 #[cfg(test)]
 mod test_fixtures;
+#[cfg(test)]
+mod trace_locality_tests;
 #[cfg(test)]
 mod trace_tests;
 #[cfg(test)]

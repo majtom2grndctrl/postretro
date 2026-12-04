@@ -23,7 +23,7 @@ use postretro_level_format::prm::{
 };
 use postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeBinding,
+    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeFluidBinding,
     ReflectionProbeLightShare, ReflectionProbesSection,
 };
 use postretro_level_format::sh_reconstruct::Level;
@@ -99,7 +99,8 @@ pub(super) fn uniform_block(width: u16, height: u16, irradiance: f32) -> Lightma
 /// The decoded tile texel a direction lands on.
 pub(super) fn tile_texel(section: &ReflectionProbesSection, layer: usize, direction: Vec3) -> Vec3 {
     let dimension = section.tile_dimension;
-    let decoded = decode_bc6h_rgb_to_f32_rgba(section.tile(layer), dimension, dimension).unwrap();
+    let decoded =
+        decode_bc6h_rgb_to_f32_rgba(section.colour_tile(layer, 0), dimension, dimension).unwrap();
     let [x, y] = irradiance_tile_texel_coord(
         direction.normalize().to_array(),
         REFLECTION_PROBE_TILE_DIMENSION,
@@ -129,6 +130,10 @@ pub(super) struct Extras {
     /// Id 60's volume records; empty leaves every face at its texture's
     /// strength.
     pub emissive_volumes: Vec<postretro_level_format::emissive::EmissiveVolumeRecord>,
+    /// Id 62, when the room has an area light.
+    pub area_glow: Option<postretro_level_format::area_glow::AreaGlowSection>,
+    /// `prl-build --glossy-reflections`.
+    pub glossy_reflections: bool,
 }
 
 impl Default for Extras {
@@ -144,6 +149,8 @@ impl Default for Extras {
             authored: Vec::new(),
             emissive: Vec::new(),
             emissive_volumes: Vec::new(),
+            area_glow: None,
+            glossy_reflections: false,
         }
     }
 }
@@ -244,7 +251,10 @@ pub(super) fn with_inputs<R>(
         texture_keys: &room.keys,
         emissive_textures: &extras.emissive,
         emissive_volumes: &extras.emissive_volumes,
+        area_glow: extras.area_glow.as_ref(),
         prm_root: room.prm_dir.path(),
+        glossy_reflections: extras.glossy_reflections,
+        probe_cap: MAX_REFLECTION_PROBES,
     })
 }
 
@@ -253,7 +263,9 @@ pub(super) fn bake(
     environment: &EnvironmentVolumesSection,
 ) -> Option<ReflectionProbesSection> {
     with_inputs(room, environment, |inputs| {
-        bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted()).unwrap()
+        bake_or_load_reflection_probes(inputs, None, &BakeControl::unrestricted())
+            .unwrap()
+            .section
     })
 }
 
@@ -440,8 +452,8 @@ fn probe_over_a_pool_with_a_red_floor_reads_red_straight_down() {
     assert_eq!(probe.lights, [ReflectionProbeLightShare::UNUSED; 4]);
     assert!((probe.capture_point[1] - 0.502).abs() < 1e-5, "{probe:?}");
     assert_eq!(
-        section.bindings,
-        vec![ReflectionProbeBinding {
+        section.fluid_bindings,
+        vec![ReflectionProbeFluidBinding {
             volume: 0,
             face: 0,
             probe: 0
@@ -609,11 +621,13 @@ fn stage_key_under(
         let probes = place_probes(
             environment,
             inputs.reflection_volumes,
+            &[],
             &PlacementScene {
                 tracer: &tracer,
                 bounds: &bounds,
                 classifier: &classifier,
                 governor: control.governor(),
+                log: &super::placement_log::PlacementLog::default(),
             },
             MAX_REFLECTION_PROBES,
         )
@@ -871,9 +885,13 @@ fn unchanged_inputs_hit_the_stage_cache_with_the_same_section() {
     let control = BakeControl::unrestricted();
     let logs = LogCapture::start();
     let (cold, warm) = with_inputs(&room, &environment, |inputs| {
-        let cold = bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
+        let cold = bake_or_load_reflection_probes(inputs, Some(&cache), &control)
+            .unwrap()
+            .section;
         let cold_logs = logs.records().len();
-        let warm = bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
+        let warm = bake_or_load_reflection_probes(inputs, Some(&cache), &control)
+            .unwrap()
+            .section;
         assert!(logs.records().len() > cold_logs);
         (cold, warm)
     });
@@ -889,6 +907,29 @@ fn unchanged_inputs_hit_the_stage_cache_with_the_same_section() {
         .collect();
     assert_eq!(covered.len(), 2, "{covered:?}");
     assert_eq!(covered[0], covered[1]);
+}
+
+// A build with no cache computes no key, so it logs no lookup; one with a
+// cache logs its miss, then its hit.
+#[test]
+fn only_a_build_with_a_cache_logs_its_lookup() {
+    use log::Level as LogLevel;
+    use postretro_test_log_capture::LogCapture;
+
+    let room = every_term_room();
+    let environment = pool();
+    let dir = tempfile::tempdir().unwrap();
+    let cache = StageCache::new(dir.path()).unwrap();
+    let control = BakeControl::unrestricted();
+    let logs = LogCapture::start();
+    with_inputs(&room, &environment, |inputs| {
+        bake_or_load_reflection_probes(inputs, None, &control).unwrap();
+        logs.assert_not_logged(LogLevel::Info, "[cache] reflection_probes");
+        bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
+        logs.assert_logged_once(LogLevel::Info, "[cache] reflection_probes miss");
+        bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
+        logs.assert_logged_once(LogLevel::Info, "[cache] reflection_probes hit");
+    });
 }
 
 /// The stage's error for `room`, or `None` when it bakes.
@@ -943,7 +984,7 @@ fn a_non_identity_descriptor_table_in_either_delta_section_refuses_the_build() {
 }
 
 /// A 4×4 `.prm` of one sRGB diffuse and one sRGB emissive colour, at `key`.
-fn write_glowing_prm(dir: &Path, key: [u8; 32], diffuse: [u8; 4], emissive: [u8; 4]) {
+pub(super) fn write_glowing_prm(dir: &Path, key: [u8; 32], diffuse: [u8; 4], emissive: [u8; 4]) {
     let slot = |rgba: [u8; 4]| {
         let mut payload = Vec::new();
         for texels in [16, 4, 1] {

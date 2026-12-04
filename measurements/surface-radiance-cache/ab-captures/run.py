@@ -6,7 +6,7 @@ usage: <venv>/bin/python measurements/surface-radiance-cache/ab-captures/run.py 
   --skip-capture   reuse raw/*.png; only redo diffs, stats and sheets
   --pair M/P       also write pair-M-P.png: fill 0 | fill 1, full lighting, ~1600 px wide (repeatable)
 env:
-  POSTRETRO_BIN    engine binary built with `--features capture` (default target/release/postretro)
+  POSTRETRO_BIN    engine binary built with `--features capture` (default target/release/postretro-engine)
 
 For every pose, fill and mode it writes scenes/<map>-<pose>-<mode>-fill-<f>.json (workspace-relative
 paths), runs `<bin> --capture <scene>` from the workspace root with POSTRETRO_SH_STREAMING=sync-proof,
@@ -52,7 +52,7 @@ def scene(mapkey, pose, mode, fill):
 
 
 def capture(scene_path, log_path):
-    binary = os.environ.get("POSTRETRO_BIN", str(ROOT / "target/release/postretro"))
+    binary = os.environ.get("POSTRETRO_BIN", str(ROOT / "target/release/postretro-engine"))
     env = dict(os.environ, POSTRETRO_SH_STREAMING="sync-proof", RUST_LOG="info")
     with open(log_path, "w") as log:
         r = subprocess.run([binary, "--capture", str(scene_path)], cwd=ROOT, env=env, stdout=log,

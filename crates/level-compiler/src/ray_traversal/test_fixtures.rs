@@ -46,6 +46,7 @@ pub(super) fn triangles_geometry(triangles: &[[Vec3; 3]]) -> GeometryResult {
         },
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
+        face_ids: Vec::new(),
     }
 }
 
@@ -155,6 +156,7 @@ pub(super) fn point_light(origin: Vec3) -> MapLight {
         is_animated: false,
         tags: vec![],
         shadow_type: ShadowType::StaticLightMap,
+        area: None,
     }
 }
 

@@ -13,57 +13,57 @@
 "_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
 // floor
 {
-( 464 -16 -16 ) ( 464 464 0 ) ( 464 464 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 464 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) debug_ceiling_grey 0 0 0 1 1
-( 464 464 -16 ) ( -16 464 0 ) ( -16 464 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 -16 ) ( 464 -16 0 ) ( 464 -16 -16 ) debug_ceiling_grey 0 0 0 1 1
-( -16 464 0 ) ( 464 -16 0 ) ( -16 -16 0 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 -16 ) ( 464 464 -16 ) ( -16 464 -16 ) debug_ceiling_grey 0 0 0 1 1
+( 464 -16 -16 ) ( 464 464 0 ) ( 464 464 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 464 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 464 464 -16 ) ( -16 464 0 ) ( -16 464 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 -16 ) ( 464 -16 0 ) ( 464 -16 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 464 0 ) ( 464 -16 0 ) ( -16 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 -16 ) ( 464 464 -16 ) ( -16 464 -16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // ceiling
 {
-( 464 -16 160 ) ( 464 464 176 ) ( 464 464 160 ) debug_ceiling_grey 0 0 0 1 1
-( -16 464 160 ) ( -16 -16 176 ) ( -16 -16 160 ) debug_ceiling_grey 0 0 0 1 1
-( 464 464 160 ) ( -16 464 176 ) ( -16 464 160 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 160 ) ( 464 -16 176 ) ( 464 -16 160 ) debug_ceiling_grey 0 0 0 1 1
-( -16 464 176 ) ( 464 -16 176 ) ( -16 -16 176 ) debug_ceiling_grey 0 0 0 1 1
-( -16 -16 160 ) ( 464 464 160 ) ( -16 464 160 ) debug_ceiling_grey 0 0 0 1 1
+( 464 -16 160 ) ( 464 464 176 ) ( 464 464 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 464 160 ) ( -16 -16 176 ) ( -16 -16 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 464 464 160 ) ( -16 464 176 ) ( -16 464 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 160 ) ( 464 -16 176 ) ( 464 -16 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 464 176 ) ( 464 -16 176 ) ( -16 -16 176 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( -16 -16 160 ) ( 464 464 160 ) ( -16 464 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 // west wall
 {
-( 0 0 0 ) ( 0 448 160 ) ( 0 448 0 ) concrete_stone_033 0 0 0 1 1
-( -16 448 0 ) ( -16 0 160 ) ( -16 0 0 ) concrete_stone_033 0 0 0 1 1
-( 0 448 0 ) ( -16 448 160 ) ( -16 448 0 ) concrete_stone_033 0 0 0 1 1
-( -16 0 0 ) ( 0 0 160 ) ( 0 0 0 ) concrete_stone_033 0 0 0 1 1
-( -16 448 160 ) ( 0 0 160 ) ( -16 0 160 ) concrete_stone_033 0 0 0 1 1
-( -16 0 0 ) ( 0 448 0 ) ( -16 448 0 ) concrete_stone_033 0 0 0 1 1
+( 0 0 0 ) ( 0 448 160 ) ( 0 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 448 0 ) ( -16 0 160 ) ( -16 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 448 0 ) ( -16 448 160 ) ( -16 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 0 ) ( 0 0 160 ) ( 0 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 448 160 ) ( 0 0 160 ) ( -16 0 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 0 ) ( 0 448 0 ) ( -16 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 // east wall
 {
-( 464 0 0 ) ( 464 448 160 ) ( 464 448 0 ) concrete_stone_033 0 0 0 1 1
-( 448 448 0 ) ( 448 0 160 ) ( 448 0 0 ) concrete_stone_033 0 0 0 1 1
-( 464 448 0 ) ( 448 448 160 ) ( 448 448 0 ) concrete_stone_033 0 0 0 1 1
-( 448 0 0 ) ( 464 0 160 ) ( 464 0 0 ) concrete_stone_033 0 0 0 1 1
-( 448 448 160 ) ( 464 0 160 ) ( 448 0 160 ) concrete_stone_033 0 0 0 1 1
-( 448 0 0 ) ( 464 448 0 ) ( 448 448 0 ) concrete_stone_033 0 0 0 1 1
+( 464 0 0 ) ( 464 448 160 ) ( 464 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 448 0 ) ( 448 0 160 ) ( 448 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 464 448 0 ) ( 448 448 160 ) ( 448 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 0 0 ) ( 464 0 160 ) ( 464 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 448 160 ) ( 464 0 160 ) ( 448 0 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 448 0 0 ) ( 464 448 0 ) ( 448 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 // south wall
 {
-( 464 -16 0 ) ( 464 0 160 ) ( 464 0 0 ) concrete_stone_033 0 0 0 1 1
-( -16 0 0 ) ( -16 -16 160 ) ( -16 -16 0 ) concrete_stone_033 0 0 0 1 1
-( 464 0 0 ) ( -16 0 160 ) ( -16 0 0 ) concrete_stone_033 0 0 0 1 1
-( -16 -16 0 ) ( 464 -16 160 ) ( 464 -16 0 ) concrete_stone_033 0 0 0 1 1
-( -16 0 160 ) ( 464 -16 160 ) ( -16 -16 160 ) concrete_stone_033 0 0 0 1 1
-( -16 -16 0 ) ( 464 0 0 ) ( -16 0 0 ) concrete_stone_033 0 0 0 1 1
+( 464 -16 0 ) ( 464 0 160 ) ( 464 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 0 ) ( -16 -16 160 ) ( -16 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 464 0 0 ) ( -16 0 160 ) ( -16 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 0 ) ( 464 -16 160 ) ( 464 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 0 160 ) ( 464 -16 160 ) ( -16 -16 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 0 ) ( 464 0 0 ) ( -16 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 // north wall
 {
-( 464 448 0 ) ( 464 464 160 ) ( 464 464 0 ) concrete_stone_033 0 0 0 1 1
-( -16 464 0 ) ( -16 448 160 ) ( -16 448 0 ) concrete_stone_033 0 0 0 1 1
-( 464 464 0 ) ( -16 464 160 ) ( -16 464 0 ) concrete_stone_033 0 0 0 1 1
-( -16 448 0 ) ( 464 448 160 ) ( 464 448 0 ) concrete_stone_033 0 0 0 1 1
-( -16 464 160 ) ( 464 448 160 ) ( -16 448 160 ) concrete_stone_033 0 0 0 1 1
-( -16 448 0 ) ( 464 464 0 ) ( -16 464 0 ) concrete_stone_033 0 0 0 1 1
+( 464 448 0 ) ( 464 464 160 ) ( 464 464 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 464 0 ) ( -16 448 160 ) ( -16 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 464 464 0 ) ( -16 464 160 ) ( -16 464 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 448 0 ) ( 464 448 160 ) ( 464 448 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 464 160 ) ( 464 448 160 ) ( -16 448 160 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 448 0 ) ( 464 464 0 ) ( -16 464 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
 }
 }
 {
@@ -89,12 +89,12 @@
 "rearm_ms" "0"
 "_tags" "sweep_plate"
 {
-( 160 192 0 ) ( 160 256 16 ) ( 160 256 0 ) debug_ceiling_grey 0 0 0 1 1
-( 96 256 0 ) ( 96 192 16 ) ( 96 192 0 ) debug_ceiling_grey 0 0 0 1 1
-( 160 256 0 ) ( 96 256 16 ) ( 96 256 0 ) debug_ceiling_grey 0 0 0 1 1
-( 96 192 0 ) ( 160 192 16 ) ( 160 192 0 ) debug_ceiling_grey 0 0 0 1 1
-( 96 256 16 ) ( 160 192 16 ) ( 96 192 16 ) debug_ceiling_grey 0 0 0 1 1
-( 96 192 0 ) ( 160 256 0 ) ( 96 256 0 ) debug_ceiling_grey 0 0 0 1 1
+( 160 192 0 ) ( 160 256 16 ) ( 160 256 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 256 0 ) ( 96 192 16 ) ( 96 192 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 160 256 0 ) ( 96 256 16 ) ( 96 256 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 192 0 ) ( 160 192 16 ) ( 160 192 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 256 16 ) ( 160 192 16 ) ( 96 192 16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 192 0 ) ( 160 256 0 ) ( 96 256 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 }
 // Loop zone: the looping wave runs while a player stands here.
@@ -106,12 +106,12 @@
 "rearm_ms" "0"
 "_tags" "loop_zone"
 {
-( 192 320 0 ) ( 192 416 16 ) ( 192 416 0 ) debug_ceiling_grey 0 0 0 1 1
-( 96 416 0 ) ( 96 320 16 ) ( 96 320 0 ) debug_ceiling_grey 0 0 0 1 1
-( 192 416 0 ) ( 96 416 16 ) ( 96 416 0 ) debug_ceiling_grey 0 0 0 1 1
-( 96 320 0 ) ( 192 320 16 ) ( 192 320 0 ) debug_ceiling_grey 0 0 0 1 1
-( 96 416 16 ) ( 192 320 16 ) ( 96 320 16 ) debug_ceiling_grey 0 0 0 1 1
-( 96 320 0 ) ( 192 416 0 ) ( 96 416 0 ) debug_ceiling_grey 0 0 0 1 1
+( 192 320 0 ) ( 192 416 16 ) ( 192 416 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 416 0 ) ( 96 320 16 ) ( 96 320 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 192 416 0 ) ( 96 416 16 ) ( 96 416 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 320 0 ) ( 192 320 16 ) ( 192 320 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 416 16 ) ( 192 320 16 ) ( 96 320 16 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 96 320 0 ) ( 192 416 0 ) ( 96 416 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
 }
 }
 // East-wall wave traps, facing west.

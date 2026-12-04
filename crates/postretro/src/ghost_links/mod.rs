@@ -248,12 +248,20 @@ impl GhostLinks {
         // The viewer and its projectiles are never candidates
         // (`visit_candidates`); ghosts of them from before the camera followed
         // the viewer drop here.
-        membership.begin_frame(crate::followed_player_pawn(registry), |entity| {
-            registry
-                .get_component::<ProjectileComponent>(entity)
-                .ok()
-                .map(|projectile| projectile.owner_pawn)
-        });
+        // An undrawn entity contributes no ghost on any frame: its existing
+        // ghosts drop without a fade, and `ghost_presented_transform` offers it
+        // no pose, so it marks none.
+        let surface = registry.presentation();
+        membership.begin_frame(
+            crate::followed_player_pawn(registry),
+            |entity| {
+                registry
+                    .get_component::<ProjectileComponent>(entity)
+                    .ok()
+                    .map(|projectile| projectile.owner_pawn)
+            },
+            |entity| registry.exists(entity) && !surface.draws(entity),
+        );
         if !links.is_empty() {
             let oldest = clocks.oldest_readable();
             for link in links.iter_mut() {

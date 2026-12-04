@@ -253,7 +253,7 @@ fn encode(
     atlas: &OctahedralShVolumeSection,
     check: &mut SharedBytesCheck,
 ) -> anyhow::Result<()> {
-    plan.encode_chunk(cluster, atlas, None, check).map(|_| ())
+    plan.encode_chunk(cluster, atlas, None, check)
 }
 
 #[test]

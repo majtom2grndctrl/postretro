@@ -1,5 +1,5 @@
 # Oracle test per arm: sampled_row_gate_capture_matches_full_resident_at_stepped_times
-# cargo test -p postretro --features capture --test capture_frame <name> -- --ignored, with POSTRETRO_SPIKE_ARMS=<arm>
+# cargo test -p postretro-engine --features capture --test capture_frame <name> -- --ignored, with POSTRETRO_SPIKE_ARMS=<arm>
 # Round 1: probes 1ddd56691 (dev build). Round 2: probes 1a052cfed (dev build).
 
 ## Round 1

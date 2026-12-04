@@ -305,8 +305,8 @@ fn player_death_dev_registration_and_hud_consume_the_authored_policy() {
     let down = &states.states["down"];
     assert_eq!(down.movement.speed_scale, 0.3);
     assert!(!down.movement.abilities);
-    assert!(down.fire && down.look && down.reload && down.damageable);
-    assert!(!down.switch_weapon && !down.use_enabled && !down.touch && !down.occupancy);
+    assert!(down.fire && down.look && down.reload && down.damageable && down.switch_weapon);
+    assert!(!down.use_enabled && !down.touch && !down.occupancy);
     let hud = manifest
         .ui_trees
         .iter()
@@ -643,6 +643,7 @@ fn player_death_two_player_policy_bleeds_out_on_tick_900_then_respawns_next_tick
     assert_eq!(h.health(h.other), 100.0);
     let down_start = h.pose(h.host).position;
     let mut fired = false;
+    let mut switched = false;
     for elapsed in 1..=900 {
         let mut input = command();
         input.movement.wish_dir = Vec2::Y;
@@ -651,7 +652,8 @@ fn player_death_two_player_policy_bleeds_out_on_tick_900_then_respawns_next_tick
             pressed: elapsed == 1,
             active: elapsed == 1,
         };
-        if elapsed == 1 {
+        // The shot on tick 1, then the switch, so neither pre-empts the other.
+        if elapsed == 2 {
             input.select_slot = Some(1);
         }
         let events = h.tick(input);
@@ -668,15 +670,12 @@ fn player_death_two_player_policy_bleeds_out_on_tick_900_then_respawns_next_tick
         assert_eq!(movement.life_state_elapsed_ticks, elapsed);
         assert_eq!(movement.teleport.generation, generation);
         assert_eq!(h.health(h.host), 0.0);
-        for capability in [
-            Capability::SwitchWeapon,
-            Capability::Use,
-            Capability::Touch,
-            Capability::Occupancy,
-        ] {
+        for capability in [Capability::Use, Capability::Touch, Capability::Occupancy] {
             assert_eq!(player_capability(&movement, capability), Some(false));
         }
-        assert_eq!(player_capability(&movement, Capability::Fire), Some(true));
+        for capability in [Capability::Fire, Capability::SwitchWeapon] {
+            assert_eq!(player_capability(&movement, capability), Some(true));
+        }
         if elapsed == 40 {
             let speed = movement.velocity.x.hypot(movement.velocity.z);
             assert!(
@@ -684,16 +683,14 @@ fn player_death_two_player_policy_bleeds_out_on_tick_900_then_respawns_next_tick
                 "down crawls at its authored target: {speed}"
             );
         }
-        assert_eq!(
-            h.ctx
-                .registry
-                .borrow()
-                .get_component::<Inventory>(h.host)
-                .unwrap()
-                .active_slot,
-            0,
-            "down refuses the attempted weapon switch"
-        );
+        switched |= h
+            .ctx
+            .registry
+            .borrow()
+            .get_component::<Inventory>(h.host)
+            .unwrap()
+            .active_slot
+            == 1;
         assert_eq!(
             h.ctx.pending_respawns.borrow().len(),
             usize::from(elapsed == 900),
@@ -717,6 +714,7 @@ fn player_death_two_player_policy_bleeds_out_on_tick_900_then_respawns_next_tick
         );
     }
     assert!(fired, "the actual down profile permits a shot at zero HP");
+    assert!(switched, "the actual down profile permits a weapon switch");
     assert!((h.pose(h.host).position - down_start).length() > 1.0);
     let death_spot = h.pose(h.host).position;
     h.tick(command());

@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 pub(crate) mod app_dirs;
 #[cfg(test)]
+mod area_lights_surface_tests;
+#[cfg(test)]
 mod assist_rebind_tests;
 pub(crate) mod audio_profile;
 pub(crate) mod camera_route_flags;
@@ -68,6 +70,8 @@ pub(crate) mod settling;
 pub(crate) mod splash_lifecycle;
 pub(crate) mod staged_manifest_lifecycle;
 pub(crate) mod start_pose;
+#[cfg(test)]
+mod starter_template_tests;
 #[cfg(test)]
 mod status_content_tests;
 #[cfg(test)]

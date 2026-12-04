@@ -4,13 +4,13 @@
 use glam::{DVec3, Vec3};
 
 use super::bounce::*;
-use super::sh_math::*;
 use super::trace::*;
 use super::*;
 use crate::bvh_build::build_bvh;
 use crate::coloured_bounce_test_fixtures::{Appearance, room_map, write_textures};
-use crate::delta_sh_bake::{indirect_light_axis, unit_radiance_light};
+use crate::delta_sh_bake::unit_radiance_light;
 use crate::fixture_pipeline::FixturePipeline;
+use crate::light_seed_axis::light_seed_axis;
 use crate::lightmap_bake::soft_visibility_one_sample;
 use crate::surface_materials::stats::BounceMaterials;
 use crate::texture_mips::{StageTextureBytes, bake_materials_into};
@@ -259,7 +259,7 @@ fn animated_unit_bounce_composed_at_runtime_peak_matches_equivalent_static_bounc
             &room.ray_ctx(table),
             PROBE,
             &unit,
-            indirect_light_axis(&unit),
+            light_seed_axis(&unit),
             PROBE_INDEX,
             BounceVisibility::OneSample,
         );

@@ -74,7 +74,7 @@ fn unregistered_flag_tokens_are_rejected_by_their_first_token() {
 fn unknown_flag_message_names_the_token_and_the_help_flag() {
     assert_eq!(
         unknown_flag_message("--hepl"),
-        "postretro: unknown flag `--hepl`; run `postretro --help` for usage"
+        "postretro-engine: unknown flag `--hepl`; run `postretro-engine --help` for usage"
     );
 }
 
@@ -236,7 +236,7 @@ fn names_are_unique_and_flag_shaped() {
 #[test]
 fn help_lists_every_shown_flag_with_its_feature() {
     let help = help_text();
-    assert!(help.contains("USAGE:\n    postretro [OPTIONS] [MAP.prl]"));
+    assert!(help.contains("USAGE:\n    postretro-engine [OPTIONS] [MAP.prl]"));
     let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
     let gated = FLAGS.iter().filter(|spec| spec.feature.is_some()).count();
     assert_eq!(flat.matches("Requires a build with the").count(), gated);

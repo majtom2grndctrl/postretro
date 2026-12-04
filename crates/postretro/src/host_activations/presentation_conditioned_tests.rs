@@ -1689,7 +1689,6 @@ fn wieldable_descriptor() -> postretro_foundation::WeaponDescriptor {
         projectile: None,
         splash: None,
         credit_source: None,
-        third_person_model: None,
         viewmodel: None,
         placement: None,
         muzzle_offset: None,
@@ -1874,7 +1873,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
         &mut h.pending_hits,
         h.tick,
         |registry| policy.evaluate_pending_in_registry(registry),
-        |_, _| {},
+        |_, _, _| None,
         |emission| emissions.push(emission),
     );
     assert!(accepted);
@@ -1953,3 +1952,6 @@ mod parity;
 
 #[path = "presentation_emissive_coop_tests.rs"]
 mod emissive_coop;
+
+#[path = "presentation_area_light_coop_tests.rs"]
+mod area_light_coop;

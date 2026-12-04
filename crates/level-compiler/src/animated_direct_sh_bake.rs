@@ -8,13 +8,16 @@ use crate::affinity_grid::{
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
-use crate::delta_sh_cache::DeltaShCacheTally;
-use crate::delta_sh_cache::direct_light_memo::{
-    DirectDeltaLight, DirectDeltaMemo, DirectDeltaStage, bake_or_load_direct_delta_subblocks,
-};
+use crate::delta_sh_cache::ProbeEntryTally;
+use crate::direct_sh_bake::probe_direct_tile_constants;
 use crate::light_namespaces::AnimatedBakedLights;
+use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::MapLight;
 use crate::portals::Portal;
+use crate::probe_light_memo::{
+    ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
+};
+use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShBakeCtx, ShConfig, bake_probe_direct_rgb,
     pack_octahedral_irradiance_tile, probe_grid_layout, vec3_from,
@@ -36,10 +39,14 @@ const TILE_BORDER: u32 = DEFAULT_IRRADIANCE_TILE_BORDER;
 /// The animated direct deltas' (id 45) per-light memo: one entry per
 /// animated light holding its raw unit-radiance sub-blocks at their valid
 /// probes. Bump the version when the sub-block bake or the memo payload
-/// changes. Version 2: the payload keeps valid probes only.
-pub(crate) const ANIMATED_DIRECT_DELTA_SH_STAGE: DirectDeltaStage = DirectDeltaStage {
+/// changes. Version 2: the payload keeps valid probes only. Version 3:
+/// affinity cells anchor to the world lattice. Version 4: the key folds the
+/// light's reach geometry and its cells by world-lattice identity, never the
+/// whole world or grid, and probes seed from their lattice coordinate.
+/// Version 5: each light seeds on its content, never its source index.
+pub(crate) const ANIMATED_DIRECT_DELTA_SH_STAGE: ProbeLightStage = ProbeLightStage {
     id: "animated_direct_sh_delta_light",
-    version: 2,
+    version: 5,
 };
 
 /// Inputs for the animated direct-SH delta bake. The probe grid comes from the
@@ -136,17 +143,14 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
     config: &ShConfig,
     cache: Option<&StageCache>,
     control: &BakeControl,
-) -> (
-    Option<AnimatedDirectShDeltaVolumesSection>,
-    DeltaShCacheTally,
-) {
+) -> (Option<AnimatedDirectShDeltaVolumesSection>, ProbeEntryTally) {
     if inputs.animated_lights.is_empty() || inputs.sh_ctx.geometry.geometry.vertices.is_empty() {
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
 
     let layout = probe_grid_layout(inputs.sh_ctx, config);
     if layout.is_empty() {
-        return (None, DeltaShCacheTally::default());
+        return (None, ProbeEntryTally::default());
     }
 
     let animated_light_count = inputs.animated_lights.len();
@@ -204,34 +208,44 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
     let csr_cells = csr_entry_cells(&affinity_offsets);
     // Each light as the sub-block bake reads it: unit radiance (the runtime
     // descriptor applies colour and intensity, so they never re-key), its
-    // source index (the seed) and its early-out.
+    // content seed axis and its early-out.
     let unit_lights: Vec<MapLight> = entries
         .iter()
         .map(|entry| unit_radiance_light(entry.light))
         .collect();
+    let seed_axes: Vec<u64> = unit_lights.iter().map(light_seed_axis).collect();
     let early_outs: Vec<ProbeEarlyOut> = (0..animated_light_count)
         .map(|index| ProbeEarlyOut::for_probe_point(inputs.embedded_emitters.is_embedded(index)))
         .collect();
-    let memo_lights: Vec<DirectDeltaLight<'_>> = entries
+    let reach_scene =
+        cache.map(|_| ProbeReachScene::new(inputs.sh_ctx.geometry, inputs.sh_ctx.primitives));
+    let memo_lights: Vec<ProbeLight<'_>> = entries
         .iter()
         .zip(&unit_lights)
+        .zip(&seed_axes)
         .zip(&early_outs)
-        .map(|((entry, light), &early_out)| DirectDeltaLight {
-            light,
-            seed_axis: entry.source_index as u64,
-            early_out,
-        })
+        .zip(&decomposition.per_light_cells)
+        .map(
+            |((((_, light), &seed_axis), &early_out), cells)| ProbeLight {
+                light,
+                seed_axis,
+                early_out,
+                reach: reach_scene.as_ref().map_or([0; 32], |scene| {
+                    scene.light_reach(light, cells_probe_bounds(&layout, affinity_dims, cells))
+                }),
+            },
+        )
         .collect();
     let memo = cache.map(|cache| {
-        DirectDeltaMemo::new(
+        ProbeLightMemo::new(
             cache,
             ANIMATED_DIRECT_DELTA_SH_STAGE,
-            inputs.sh_ctx.geometry,
             &layout,
             affinity_dims,
+            &probe_direct_tile_constants(),
         )
     });
-    let baked_subblocks = bake_or_load_direct_delta_subblocks(
+    let baked_subblocks = bake_or_load_light_subblocks(
         memo.as_ref(),
         &memo_lights,
         &affinity_lights,
@@ -244,7 +258,7 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
                 inputs,
                 &layout,
                 &unit_lights[index],
-                entries[index].source_index as u64,
+                seed_axes[index],
                 early_outs[index],
                 cell,
                 affinity_dims,
@@ -289,7 +303,7 @@ fn bake_direct_subblock(
     inputs: &AnimatedDirectShBakeInputs<'_, '_>,
     layout: &ProbeGridLayout,
     unit_light: &MapLight,
-    light_global_index: u64,
+    seed_axis: u64,
     early_out: ProbeEarlyOut,
     affinity_cell: u32,
     affinity_dims: [u32; 3],
@@ -325,9 +339,9 @@ fn bake_direct_subblock(
                             &ray_ctx,
                             vec3_from(layout.probe_positions[probe_index]),
                             &[unit_light],
-                            &[light_global_index],
+                            &[seed_axis],
                             &[early_out],
-                            probe_index as u64,
+                            layout.probe_seed(probe_index),
                         );
                         pack_octahedral_irradiance_tile(
                             &coefficients,
@@ -431,6 +445,7 @@ mod tests {
                 index_offset: 0,
                 index_count: 3,
             }],
+            face_ids: Vec::new(),
         }
     }
 
@@ -477,6 +492,7 @@ mod tests {
             is_animated: false,
             tags: Vec::new(),
             shadow_type: ShadowType::StaticLightMap,
+            area: None,
         }
     }
 
@@ -526,7 +542,10 @@ mod tests {
 
     #[test]
     fn animated_spot_bakes_cube_indirect_and_policy_selected_direct_transport() {
-        let mut light = animated_light(DVec3::new(-1.5, 0.0, 0.0));
+        // Inside one affinity cell of the world lattice (cells split at 0 on
+        // every axis here), so a narrow +x cone leaves the cells above and
+        // beside it. A light on a cell edge would touch every cell.
+        let mut light = animated_light(DVec3::new(-1.5, -1.5, -1.5));
         light.light_type = LightType::Spot;
         light.falloff_range = 20.0;
         light.cone_angle_inner = Some(6.0_f32.to_radians());

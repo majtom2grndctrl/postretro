@@ -380,6 +380,7 @@ mod tests {
                 index_offset: 0,
                 index_count: 6,
             }],
+            face_ids: Vec::new(),
         }
     }
 

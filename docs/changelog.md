@@ -1,0 +1,129 @@
+# Changelog
+
+What changed in each SDK release, newest first. **Upgrading** lists the steps
+someone holding the previous version's bundle takes.
+
+## Unreleased
+
+### Upgrading
+
+Install the new bundle as "Install a downloaded bundle" in `docs/modding.md`
+describes. Beyond that, your TrenchBroom setup needs action: the game's editor
+models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
+matches your setup, then step 4. If a script calls `updateState`, also take
+step 5. Everyone takes step 6, and step 7 if you have built a player payload.
+Take step 8 if a map or `materials.toml` names a texture without its
+collection.
+TrenchBroom's games folder is
+`~/Library/Application Support/TrenchBroom/games/` on macOS and
+`%AppData%\TrenchBroom\games\` on Windows.
+
+1. **If you copied the game there** (a folder such as `Postretro` holding
+   `GameConfig.cfg`, `postretro.fgd` and `models/`, or only some of them),
+   replace that folder with a copy of the new bundle's whole `sdk/TrenchBroom/`
+   folder, named `Postretro`. If your mod folder is not named `base`, set
+   `searchpath` in the new `GameConfig.cfg` to its name.
+2. **If you linked `Postretro` to the old bundle's `sdk/TrenchBroom/`**, point
+   the link at the new bundle's.
+3. **If you loaded only `postretro.fgd` under another game**, your maps keep
+   working. To get see-through volumes and editor models, install the game as
+   "Setting Up TrenchBroom" in `docs/level_design.md` describes. Then close
+   each map in TrenchBroom, open it in a text editor, and change its first
+   line from `// Game: <other game>` to `// Game: Postretro`.
+4. **Check it.** Restart TrenchBroom and open a map. The entity browser lists
+   `map_note`. If it does not, the map still loads the old `postretro.fgd`:
+   under Entity Definitions in the Entity inspector, choose the Postretro
+   game's built-in `postretro.fgd`, or under another game browse to the new
+   bundle's `sdk/TrenchBroom/postretro.fgd`. Under the Postretro game, the View
+   menu also lists the Region and Volume tags, and the game's folder holds
+   `assets/`.
+5. **If a script calls `updateState`**, import it from `postretro` instead of
+   `postretro/ui`. In Luau, replace `UI.updateState` with
+   `require("postretro").updateState` or the bare global `updateState`; the
+   old name is now nil and fails when called. A TypeScript import from
+   `postretro/ui` still runs but fails `tsc`.
+6. **The command-line tool is now `bin/postretro`** (`bin\postretro.exe` on
+   Windows), formerly `bin/postretro-tool`. Every subcommand and flag is
+   unchanged. The authoring engine moved from the bundle root to
+   `bin/postretro-engine`, and the optimized engine is now
+   `bin/postretro-engine-release`. The bundle root no longer holds a copy of
+   `scripts-build`; use `bin/scripts-build`. Update any script, shortcut, editor
+   setting or agent instructions that name the old paths.
+7. **Delete each payload folder an earlier bundle built** under your
+   project's `dist/` before running `dist` again. A payload's engine is now
+   `postretro-engine[.exe]`, so the new `dist` does not recognize the old
+   folder as one it built and refuses to replace it.
+8. **Name every texture `collection/name`**, as TrenchBroom's texture browser
+   shows it: `signs/bar_sign`, not `bar_sign`. 0.1.0 accepted a bare name
+   that one collection alone held. The new compiler resolves nothing from it:
+   the map still compiles, but those faces draw a placeholder texture. Open
+   each `.map` in a text editor; a face's texture is the name after its third
+   `)`, and a name with no `/` is bare. Replace each with its qualified name,
+   and check that the collection holds that texture: a name whose collection
+   lacks it no longer falls back to another collection. Rename bare keys in
+   `materials.toml` the same way, `["bar_sign"]` to `["signs/bar_sign"]`. A
+   bare key matches no texture, and the compiler warns, naming the file and
+   line.
+
+### Added
+
+- `postretro map merge-brushes <map>` joins brushes into fewer convex
+  brushes in the `.map` file without changing how the level looks. See
+  "Merging Brushes" in `docs/level_design.md`.
+- `map_region` (a named, optionally locked space) and `map_note` (a text note)
+  mark up a map for tools. The compiler ignores both. See "Regions and notes"
+  in `docs/level_design.md`.
+- See-through volumes in TrenchBroom: fog, fluid, trigger and other region
+  brush entities draw see-through, and each kind gets a View-menu toggle that
+  hides it so clicks reach what is inside. See "See-Through Volumes" in
+  `docs/level_design.md`.
+
+### Changed
+
+- A map names each texture `collection/name`, as TrenchBroom does. 0.1.0
+  also accepted a bare name such as `bar_sign` when one collection alone held
+  it, and let a name whose collection lacked the texture fall back to another
+  collection's. Such names resolve nothing now: those faces draw a placeholder
+  texture. A bare `materials.toml` key reaches no texture and warns, naming the
+  file and line. See step 8 under Upgrading.
+- Most levels with wide open spaces compile to fewer cells, so each view tests
+  fewer portals. The compiler cuts wide open space on a 1024-unit grid first,
+  cuts at a wall built from many brushes much as it does at one, and undoes
+  cuts whose two sides see each other. A `stream_split_volume` keeps every cut
+  it crosses, so draw it thin across one opening. See "Cells and Portals" in
+  `docs/level_design.md`.
+- The command-line tool is `postretro`, and the engine is `postretro-engine`.
+  The SDK bundle keeps every binary in `bin/`, and a player payload's engine
+  is `postretro-engine[.exe]`. See steps 6 and 7 under Upgrading.
+- `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
+  it writes game store slots, not UI state. See step 5 under Upgrading.
+- Fog volumes cost less to draw: the fog pass reads ambient light at wider
+  intervals farther from the camera, about a quarter faster on a fog-heavy
+  level with no visible change.
+- The TrenchBroom game installs as the whole `sdk/TrenchBroom/` folder. Its
+  editor models moved from `models/` to `assets/models/`, where TrenchBroom
+  looks for them, so `fog_lamp` and `fog_tube` draw as models instead of boxes.
+  See "Setting Up TrenchBroom" in `docs/level_design.md`.
+- `dist` leaves `Thumbs.db`, `__pycache__`, `node_modules`, `.venv`, `*.pyc`
+  and editor or merge backups (`*~`, `*.swp`, `*.orig`) out of player
+  payloads, as it already did `.DS_Store`.
+
+### Fixed
+
+- `prl-build` compiles a map whose `data_script` is TypeScript or JavaScript.
+  In 0.1.0, `scripts-build` looked for the SDK's `sdk/lib/prelude.ts` at a
+  path on the machine that built the bundle, so these maps failed with
+  `failed to locate prelude entry`. It now reads the `sdk/lib/` in your
+  bundle. Luau data scripts were not affected.
+- The authoring engine no longer logs `failed to emit SDK type definitions`
+  at every launch. In 0.1.0 it tried to write `sdk/types/` at a path on the
+  machine that built the bundle. Your bundle's `sdk/types/` already matches
+  its engine.
+- `dist` no longer fails when it cannot finish deleting the payload it
+  replaces. It warns and leaves the old tree beside the new payload as
+  `.<package>.deleting-<number>`; the next run removes it. See
+  `docs/distribution.md`.
+
+## 0.1.0 — 2026-11-25
+
+First SDK release.

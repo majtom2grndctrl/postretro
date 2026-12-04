@@ -237,7 +237,7 @@ cargo run -p postretro-script-compiler --bin scripts-build -- --in content/dev/s
 ## Run
 
 ```bash
-cargo run -p postretro -- content/dev/maps/combat-demo.prl
+cargo run -p postretro-engine -- content/dev/maps/combat-demo.prl
 ```
 
 ## What this demo proves

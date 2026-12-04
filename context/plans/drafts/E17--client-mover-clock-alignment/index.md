@@ -28,23 +28,36 @@ Owner play test (2026-12-04), an observed defect: on a connected client every ki
 Clock agreement:
 - [ ] On the jittered harness, a steadily moving ping-pong mover and a steadily rotating mover get no non-zero correction after start-up across 600 steps, at zero delay and at the mandated profile, measured in position and angle. The same rows fail on the pre-change client.
 - [ ] For the same unacked input, live prediction and reconcile replay resolve the same mover tick and pose, at a reversal and during a spin ramp.
-- [ ] Two snapshots applied in one frame, and a frame running zero fixed ticks, leave the predicted tick and mover pose unchanged from one applied per frame.
-- [ ] A host-held tick re-times the clock by exactly one tick, and the mover's correction equals one tick of its motion.
-- [ ] On a client, a ghost link's arm and the mover motion it reveals present on the same frame.
+- [ ] After every snapshot apply and every predicted tick, each predicted mover's pose is the one its history holds under the current predicted tick, including on the apply that reveals a host-held tick (`research.md` pin C3).
+- [ ] Two snapshots applied in one frame leave the predicted tick and every mover's pose as applying only the newer would; a frame that runs no fixed tick after an apply leaves both where the apply put them.
+- [ ] A host-held tick re-times the predicted tick by exactly one on the first snapshot after the hold, for an idle pawn and a moving one; the mover's correction equals one tick of its motion (`research.md` pin C4).
+- [ ] A reordered or duplicated snapshot leaves the predicted tick unchanged; a mover's first baseline arriving in an overtaken snapshot lands at the current predicted tick (`research.md` pin C5).
+- [ ] A teleport-floor pawn correction, and a stalled ack that overflows the predicted-input ring, leave the predicted tick and every mover's pose unchanged; live prediction and replay still give each retained input the same mover tick (`research.md` pin C2).
+- [ ] A time-sync reseed and an offset step each leave the predicted tick, every mover's pose and mover history unchanged, while remote pawns still slew to the new render target.
+- [ ] Across the command-tick wrap and the server-tick wrap, the predicted tick advances one per tick and movers take no correction (`research.md` pin C15).
+- [ ] On a client whose server-tick estimate still trails a just-arrived snapshot, a ghost link armed on that snapshot's tick and the mover motion it reveals present on its apply frame (`research.md` pin C8).
+- [ ] Existing lockstep mover rows pass with their tolerances unwidened, comparing the client's mover with the host's pose at the client's predicted tick (`research.md` pin C14).
+- [ ] A correction to a mover turning about its origin reports a non-zero angle error, and every mover correction reports its position and angle error in ticks of the mover's own motion.
 
 Real mispredictions still correct:
-- [ ] A host block reaction (stop hold, reversal), a scripted spin-rate change and a trigger start from rest each produce a correction. The collision pose equals the host's pose at the same tick on the apply tick. The drawn pose is continuous and converges.
+- [ ] A host block reaction (stop hold, reversal), a scripted spin-rate change and a trigger start from rest each produce a correction. On the apply tick, the collision pose equals the host's pose at the predicted tick whenever the host decides nothing new between the snapshot's tick and that tick. The drawn pose is continuous and converges.
+- [ ] After a host block reaction, a client riding the mover replays its unacked input against the corrected mover path, not its earlier prediction; the next snapshot brings no second correction for the same event (`research.md` pin C1).
 - [ ] A correction at or past the teleport floor snaps; one just under it glides.
 - [ ] Two corrections inside one glide compose without a drawn step.
 - [ ] A rider detaching mid-glide shows no eye step; the E17 rider and eye rows pass at the new τ.
+- [ ] Through a one-second snapshot outage, a remote rider stays placed on its deck (`research.md` pin C16).
 
 Lead control:
-- [ ] Under link jitter and loss, host input depth converges to the target and holds. In steady state, held, deep-yield and trim counts stay at zero.
+- [ ] On the mandated profile, host input depth converges to the target and holds. In steady state no catch-up trim fires, and held ticks stay within the tail the target's jitter statistic admits, reported beside that statistic.
+- [ ] Two clients on links with different jitter each receive their own depth and target; raising one client's jitter moves only that client's target.
 - [ ] With client and host tick rates skewed by ±100 ppm over a ten-minute run, depth does not drift.
-- [ ] After a hitch past `MAX_ACCUMULATOR`, the backstop recovers depth, then the controller holds it, with no oscillation.
-- [ ] The time scale never leaves its band, including at connect and after a relevel.
+- [ ] After a hitch past the accumulator cap, on the client and separately on the host, the backstop recovers depth. The predicted tick re-times by exactly the ticks the host held or trimmed and never names a tick at or before the newest snapshot's. Once depth comes within one tick of the target, it stays within one tick (`research.md` pins C6, C7).
+- [ ] The time scale never leaves its band; it is 1 at connect and on a relevel's reveal frame, and no depth record from before the unload moves it (`research.md` pin C17).
+- [ ] Through a one-second downlink outage the time scale returns to 1, and afterward depth reconverges without a catch-up trim (`research.md` pin C11).
+- [ ] A machine that leaves a client session at a scale off 1, and then plays alone or hosts, runs at scale 1 from its next frame (`research.md` pin C10).
+- [ ] At either edge of the band, the host refuses no command, shot or weapon switch for cadence.
 - [ ] The target rises under raised arrival jitter, falls back when it clears, and never drops below the floor.
-- [ ] Single player and the host seat run at scale 1, with fixed-tick counts identical to today.
+- [ ] Single player and the host seat run at scale 1: over a recorded frame-time series, fixed-tick counts and interpolation alpha match today's exactly.
 - [ ] A snapshot without an input-playout record (no resolved stream yet) holds the scale at 1. A malformed record is rejected at validation.
 
 ### Manual

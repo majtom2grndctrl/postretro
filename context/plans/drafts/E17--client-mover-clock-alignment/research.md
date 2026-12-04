@@ -65,3 +65,24 @@ Settled by consensus with an independent research agent.
 ## Consequence for the next brief
 
 A client draws remotes at estimate − delay and movers at the predicted tick, which leads the estimate by roughly one-way latency plus buffer. The enemy-on-lift offset that roadmap Epic 17 *Co-op presentation of NPCs on moving geometry* measures (30–50 cm at 150 ms on a 3 m/s lift) roughly doubles until that brief lands. Remote pawns brushing a door and projectiles crossing a mover drift the same way.
+
+## Pins
+
+Ordering pins cited by Acceptance.
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| C1 | A real misprediction arrives while live samples already exist past the snapshot's tick | Mover records apply, then reconcile replays the same snapshot | Replay reads the corrected path, never a sample predicted before the correction |
+| C2 | The predicted-input ring lost entries: teleport-floor clear, pawn re-arm, level unload, ring cap, pre-merge commands | Clock rebase and replay after the loss | Nothing re-times; live and replay still agree per retained input |
+| C3 | The snapshot whose ack re-times the clock | Rebase from this snapshot's ack, then its mover records, then replay | Mover records target the clock this snapshot rebases to, whatever the record order; each predicted mover's phase sits at the clock's tick after every apply and predicted tick |
+| C4 | A snapshot carries no record for the local pawn (cursor frozen, pawn idle) | Rebase | The last ack stands; the clock rebases to the snapshot's tick plus commands sent past it, so an idle pawn's hold re-times movers on that snapshot |
+| C5 | A snapshot overtaken by a newer one, or a duplicate | Arrives after the newer apply | Never rebases the clock; a late first mover baseline it carries lands at the current predicted tick |
+| C6 | Catch-up trim of k commands | Next snapshot | Clock back exactly k; mover corrections equal k ticks; the snap floor applies |
+| C7 | Host cursor passes the client's newest command after a hitch | Next snapshot | The clock never names a tick at or before the snapshot's |
+| C8 | Link arm and mover start on host tick T; snapshot T lands while the estimate trails T | Apply frame | Arm and motion present together |
+| C10 | A client leaves, ends or is dropped, then plays single player or hosts | Next frame | Scale 1; a host seat never inherits a client's scale |
+| C11 | No depth record arrives for longer than the hold grace (downlink outage) | Frames keep running | Scale returns to 1; never holds an off-1 value on a stale report |
+| C14 | Existing lockstep rows comparing the client's mover with the host's current pose | After this change | Compared against the host's pose at the client's predicted tick; tolerances not widened |
+| C15 | The command tick or the server tick wraps between the ack and the newest command | Rebase | Wrap-aware; nothing re-times at the wrap |
+| C16 | Snapshots stop for up to a second while predicted ticks keep recording | Rider presentation reads authoritative history | Predicted samples never evict the newest authoritative sample at or before the remote render tick |
+| C17 | Level unload, hold, settle and reveal | Across the hold | Clock, mover history and controller restart; nothing from before the unload steers the new level; scale 1 on the reveal frame |

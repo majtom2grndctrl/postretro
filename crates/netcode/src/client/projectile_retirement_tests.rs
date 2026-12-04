@@ -76,7 +76,7 @@ impl Observer {
             &packet(1, vec![entity(1, 0.0)]),
             &mut NoPresentationBindings,
         );
-        client.sample_into_registry(&mut registry, 10.0, 0.0);
+        client.sample_into_registry(&mut registry, 10.0, 0.0, 1.0);
         Self { registry, client }
     }
 
@@ -122,7 +122,7 @@ impl Observer {
     /// presented cues and the flashes due.
     fn frame(&mut self, render_tick: f64) -> (Vec<WeaponCue>, usize) {
         self.client
-            .sample_into_registry(&mut self.registry, render_tick, 0.0);
+            .sample_into_registry(&mut self.registry, render_tick, 0.0, 1.0);
         let mut presented = Vec::new();
         self.client.release_observer_weapon_cues(
             &mut self.registry,

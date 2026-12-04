@@ -87,11 +87,21 @@ mod held_cues;
 #[cfg(test)]
 mod late_baseline_tests;
 mod late_baselines;
+mod mover_history;
 mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
 mod projectile_retirement;
+mod remote_presentation;
 mod replay_poses;
+pub(crate) use mover_history::MoverHistoryBuffer;
+#[cfg(test)]
+pub(crate) use mover_history::MoverHistorySample;
+#[cfg(test)]
+use mover_history::{MOVER_HISTORY_LIMIT, seed_kinematic_mover_phase};
+use mover_history::{prepare_mover_apply, tick_le, ticks_between};
+#[cfg(test)]
+mod rider_history_tests;
 #[cfg(test)]
 mod teleporter_tests;
 mod teleporters;
@@ -120,7 +130,6 @@ impl PresentationBindingResolver for NoPresentationBindings {
     }
 }
 
-const MOVER_HISTORY_LIMIT: usize = 128;
 #[cfg(test)]
 const DEFAULT_MOVER_TICK_DT: f32 = 1.0 / 60.0;
 
@@ -384,16 +393,6 @@ pub struct ClientPresentationInputs {
     pub render_server_tick: Option<f64>,
 }
 
-const MIN_PRESENTED_HORIZONTAL_SPEED_SQ: f32 = 1.0e-8;
-
-fn horizontal_speed(velocity: Vec3) -> f32 {
-    Vec3::new(velocity.x, 0.0, velocity.z).length()
-}
-
-fn is_horizontal_motion(velocity: &Vec3) -> bool {
-    velocity.x * velocity.x + velocity.z * velocity.z > MIN_PRESENTED_HORIZONTAL_SPEED_SQ
-}
-
 /// A wire payload the client received but deliberately did not apply, recorded as a
 /// typed diagnostic rather than silently dropped. A remote pawn's
 /// `PlayerMovementState` has no local descriptor-derived `PlayerMovementComponent`
@@ -567,91 +566,12 @@ pub struct ClientReplication {
     /// Off-by-default remote-interpolation continuity diagnostics (see `netdiag`).
     /// Inert unless `postretro::netdiag=debug`; pure observability, never gameplay.
     netdiag: crate::netcode::netdiag::RemoteInterpDiag,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct MoverHistorySample {
-    pub(crate) server_tick: u32,
-    pub(crate) pose: MoverPose,
-    pub(crate) phase: KinematicMoverComponent,
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct MoverHistoryBuffer {
-    samples: HashMap<u32, VecDeque<MoverHistorySample>>,
-    /// Bumped by every change to `samples`; keys the replay memo's working phases.
-    generation: u64,
-    replay: replay_poses::ReplayPoseMemo,
-}
-
-impl MoverHistoryBuffer {
-    fn clear(&mut self) {
-        self.samples.clear();
-        self.generation = self.generation.wrapping_add(1);
-        self.replay = replay_poses::ReplayPoseMemo::default();
-    }
-
-    pub(crate) fn record(&mut self, mover_id: u32, sample: MoverHistorySample) {
-        self.generation = self.generation.wrapping_add(1);
-        let samples = self.samples.entry(mover_id).or_default();
-        if samples
-            .back()
-            .is_some_and(|existing| existing.server_tick == sample.server_tick)
-        {
-            samples.pop_back();
-        }
-        samples.push_back(sample);
-        while samples.len() > MOVER_HISTORY_LIMIT {
-            samples.pop_front();
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn sample_count(&self, mover_id: u32) -> usize {
-        self.samples.get(&mover_id).map_or(0, VecDeque::len)
-    }
-
-    /// Reference extrapolation the replay memo must reproduce exactly; see
-    /// `replay_poses`. Production replay reads `replay_pose` instead; this stays
-    /// as the oracle the memo and snapshot tests compare against.
-    #[cfg(test)]
-    pub(crate) fn pose_at_tick(
-        &self,
-        mover_id: u32,
-        server_tick: u32,
-        tick_dt: f32,
-    ) -> Option<MoverPose> {
-        let samples = self.samples.get(&mover_id)?;
-        if let Some(exact) = samples
-            .iter()
-            .rev()
-            .find(|sample| sample.server_tick == server_tick)
-        {
-            return Some(exact.pose);
-        }
-        let seed = samples
-            .iter()
-            .rev()
-            .find(|sample| tick_le(sample.server_tick, server_tick))
-            .or_else(|| samples.front())?;
-        let mut phase = seed.phase.clone();
-        let mut transform = seed.pose.transform;
-        let mut pose = seed.pose;
-        let advance_ticks = ticks_between(seed.server_tick, server_tick);
-        for _ in 0..advance_ticks {
-            pose = advance_mover_phase_one_tick(&mut phase, &mut transform, tick_dt);
-        }
-        Some(pose)
-    }
-}
-
-impl MoverPoseSource for MoverHistoryBuffer {
-    fn pose(&self, mover_id: u32) -> Option<MoverPose> {
-        self.samples
-            .get(&mover_id)
-            .and_then(|samples| samples.back())
-            .map(|sample| sample.pose)
-    }
+    /// Remotes this frame's presentation placed on a mover, for their foot
+    /// probes. Rebuilt each sample pass; reuses its storage.
+    rebased_riders: Vec<EntityId>,
+    /// Test A/B switch: write a mover correction to the current pose only, as
+    /// before smoothing, so the drawn mover steps. Off in production.
+    legacy_mover_corrections: bool,
 }
 
 /// The authoritative local-pawn record this snapshot delivered, captured for the
@@ -827,6 +747,11 @@ pub struct MoverCorrection {
     pub network_id: NetworkId,
     pub mover_id: u32,
     pub magnitude: f32,
+    /// The mover's current pose before this correction.
+    pub pre_correction: Transform,
+    /// The rigid correction carried to its current pose and blend, when it
+    /// went through the registry's presented-pose correction.
+    pub applied: Option<postretro_entities::presentation_correction::PoseCorrection>,
     /// Authoritative/predicted-to-target-tick mover state that replaced the
     /// client's live phase. App refreshes its live pose table from this before
     /// input carry or render presentation can consume stale angular motion.
@@ -914,6 +839,7 @@ impl ClientReplication {
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
+        self.rebased_riders.clear();
         self.presented_eye_heights.clear();
         self.ended_emergence.clear();
         self.presentation_gate.reset();
@@ -974,6 +900,7 @@ impl ClientReplication {
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
         self.presented_state_ticks.clear();
+        self.rebased_riders.clear();
         self.presented_eye_heights.clear();
         self.ended_emergence.clear();
         self.presentation_gate.reset();
@@ -2262,6 +2189,8 @@ impl ClientReplication {
         let record_aim_pitch = record_movement.map_or(0.0, |movement| movement.aim_pitch);
         let record_capsule_half_height =
             record_movement.map(|movement| movement.capsule_half_height);
+        let record_ground = record_movement
+            .map(|movement| super::movement_state::wire_ground_ref_to_foundation(movement.ground));
         let record_eye_height = record_movement.map(|movement| movement.capsule_eye_height);
         let record_teleport = record_movement.map(|movement| TeleportSample {
             generation: movement.teleport.generation,
@@ -2329,8 +2258,27 @@ impl ClientReplication {
         }
 
         if let Some(plan) = &mover_apply {
-            if let Ok(current) = registry.get_component::<Transform>(id) {
+            let pre_correction = registry.get_component::<Transform>(id).ok().copied();
+            let _ = registry.set_component(id, plan.phase.clone());
+            let applied = if self.legacy_mover_corrections {
+                let _ = registry.set_component(id, plan.transform);
+                None
+            } else {
+                // A correction to a mover this binding already drew glides
+                // onto the corrected pose; a first bind or a rebind lands
+                // whole. `settle_mover_correction_snaps` snaps a glide that
+                // would move the deck by the teleport floor.
+                // The baseline path binds before this runs, so the binding
+                // cannot tell a first bind; a mover with no history yet has
+                // never been drawn from a snapshot.
+                let glide = bound_mover_id == Some(plan.mover_id)
+                    && self.mover_history.has_samples(plan.mover_id);
+                registry.correct_transform(id, plan.transform, glide).ok()
+            };
+            if let Some(current) = pre_correction {
                 outcome.mover_corrections.push(MoverCorrection {
+                    pre_correction: current,
+                    applied,
                     network_id,
                     mover_id: plan.mover_id,
                     magnitude: (current.position - plan.transform.position).length(),
@@ -2346,8 +2294,6 @@ impl ClientReplication {
                     },
                 });
             }
-            let _ = registry.set_component(id, plan.phase.clone());
-            let _ = registry.set_component(id, plan.transform);
             self.bindings
                 .mover_network_ids
                 .insert(network_id, plan.mover_id);
@@ -2410,6 +2356,7 @@ impl ClientReplication {
                                 capsule_half_height: record_capsule_half_height,
                                 eye_height: record_eye_height,
                                 aim_pitch: record_aim_pitch,
+                                ground: record_ground,
                             },
                         );
                     }
@@ -2531,6 +2478,7 @@ impl ClientReplication {
                     eye_height,
                     aim_pitch: record_aim_pitch,
                     teleport: record_teleport,
+                    ground: record_ground.unwrap_or_default(),
                 },
             );
         }
@@ -2645,696 +2593,6 @@ impl ClientReplication {
         due
     }
 
-    /// Sample every mapped remote entity's interpolation buffer at the render server
-    /// tick `render_server_tick` (already `estimated_server_tick - interpolation_delay`)
-    /// and write the resolved pose through the registry's remote-presentation helper.
-    ///
-    /// Game-logic-owned: runs after this frame's network receive/apply and before the
-    /// render collectors read entities (the renderer stays read-only). Each write sets
-    /// the entity's visible `Transform` to the freshly-interpolated pose. The buffer
-    /// already resolved that pose at the correct *server-time* target, so the
-    /// remote-presentation write is *alpha-agnostic*: it collapses previous == current
-    /// and the render-stage `interpolated_transform` blend reproduces the pose verbatim
-    /// at any frame alpha (the sim sub-tick fraction is an unrelated time base and must
-    /// not re-blend an already-resolved pose — see
-    /// `EntityRegistry::set_presentation_transform`). An entity with no buffered
-    /// samples yet is left at its last-applied pose. A gated entity draws nothing
-    /// until the render tick reaches its first sample and its pose there is not a
-    /// starvation hold, a remote projectile clamps at and retires on its drawn end,
-    /// and host enemy states and removals apply when the render tick reaches them.
-    /// Returns presentation stats for diagnostics and adaptive delay feedback.
-    pub(crate) fn sample_into_registry(
-        &mut self,
-        registry: &mut EntityRegistry,
-        render_server_tick: f64,
-        frame_anim_time: f64,
-    ) -> InterpolationSampleStats {
-        let mut stats = InterpolationSampleStats::default();
-        // Diagnostics-only: open this render frame's interpolation window at the
-        // resolved target tick. No effect on the sampled poses.
-        self.netdiag.begin_frame(render_server_tick);
-        self.presented_player_inputs.aim_pitches.clear();
-        self.presented_player_inputs.heading_yaws.clear();
-        self.presented_state_ticks.clear();
-        self.presented_eye_heights.clear();
-        self.expire_unseeded_emergence();
-        self.flush_ended_emergence(registry);
-        self.presentation_gate
-            .observe_render_tick(render_server_tick);
-        self.sweep_retired_tombstoned(registry);
-        self.remove_due_enemies(registry, render_server_tick);
-        // Collect (network_id, entity_id) first to avoid borrowing `self.map` while
-        // writing back through the registry.
-        let mapped: Vec<(NetworkId, EntityId)> = self.map.iter().map(|(&n, &e)| (n, e)).collect();
-        for (network_id, entity_id) in mapped {
-            if !registry.exists(entity_id) {
-                continue;
-            }
-            // The local predicted pawn is prediction/reconcile-driven, not remote-
-            // interpolated: skip it so its reconciled pose is not clobbered.
-            if self.local_pawn == Some(network_id) {
-                continue;
-            }
-            if (self.bindings.mover_network_ids.contains_key(&network_id)
-                || self.bindings.region_network_ids.contains_key(&network_id))
-                || self.bindings.is_presentation_bound(network_id)
-            {
-                continue;
-            }
-            if self.projectile_retired(network_id)
-                || self.retire_if_contact_due(registry, network_id, render_server_tick)
-            {
-                continue;
-            }
-            let starved = || {
-                self.interp
-                    .starved_at(network_id, render_server_tick, self.acked_server_tick)
-            };
-            let first_sample_tick = self.presentation_gate.hidden_until(network_id);
-            let verdict = self
-                .presentation_gate
-                .verdict(network_id, render_server_tick, starved);
-            self.note_emergence_verdict(network_id, verdict, first_sample_tick);
-            match verdict {
-                GateVerdict::Hidden => continue,
-                GateVerdict::Deferred => {
-                    log::trace!(
-                        "[Net] remote {network_id:?} emergence deferred (interp buffer starved)"
-                    );
-                    continue;
-                }
-                GateVerdict::Emerge => {
-                    let _ = registry.set_drawn(entity_id, true);
-                }
-                GateVerdict::Present => {}
-            }
-            let Some(pose) = self.interp.presented_pose(network_id, render_server_tick) else {
-                continue; // no samples buffered yet
-            };
-            self.presented_state_ticks
-                .insert(network_id, pose.state_tick);
-            if let Some(eye_height) = pose.eye_height.filter(|height| height.is_finite()) {
-                self.presented_eye_heights.insert(network_id, eye_height);
-            }
-            let mut transform = pose.transform;
-            if let Some(state) = self.projectile_presentations.get(&network_id)
-                && state.facts.sprite_size.is_none()
-            {
-                transform.scale = Vec3::splat(state.facts.model_scale);
-            }
-            let Some(transform) =
-                self.clamp_flight_end(registry, network_id, render_server_tick, transform)
-            else {
-                continue;
-            };
-            let _ = registry.set_presentation_transform(entity_id, transform);
-            self.apply_due_enemy_state(registry, network_id, entity_id, Some(render_server_tick));
-            self.present_remote_player_capsule(
-                registry,
-                network_id,
-                entity_id,
-                pose.capsule_half_height,
-            );
-            // Diagnostics-only: record the presented remote pose to detect stepped /
-            // low-effective-rate interpolation output (position + orientation).
-            self.netdiag.record_remote(
-                network_id.0,
-                pose.transform.position,
-                pose.transform.rotation,
-            );
-            stats.presented += 1;
-            self.update_remote_enemy_walk_playback_rate(
-                registry,
-                network_id,
-                entity_id,
-                pose.speed_xz,
-                frame_anim_time,
-            );
-            if self.remote_player_locomotion.contains_key(&network_id) {
-                if pose.aim_pitch.is_finite() {
-                    self.presented_player_inputs
-                        .aim_pitches
-                        .insert(network_id, pose.aim_pitch);
-                }
-                let intrinsic_velocity = pose
-                    .intrinsic_velocity
-                    .filter(|velocity| velocity.is_finite());
-                let (aim_yaw, _, _) = pose.transform.rotation.to_euler(glam::EulerRot::YXZ);
-                self.apply_due_remote_player_correction(
-                    registry,
-                    network_id,
-                    entity_id,
-                    Some(render_server_tick),
-                );
-                let direction = self.update_remote_player_locomotion(
-                    registry,
-                    network_id,
-                    entity_id,
-                    intrinsic_velocity.unwrap_or(Vec3::ZERO),
-                    pose.stance,
-                    aim_yaw,
-                    frame_anim_time,
-                    RemotePlayerPresentation::Interpolated,
-                );
-                if let Some(velocity) = intrinsic_velocity.filter(is_horizontal_motion) {
-                    let heading_yaw =
-                        crate::sim::player_travel_heading_yaw(velocity, direction, 0.0);
-                    self.presented_player_inputs
-                        .heading_yaws
-                        .insert(network_id, heading_yaw);
-                }
-            }
-            // Diagnostic: a HeldNewest after sustained starvation is the visible
-            // freeze the buffer falls back to; logged sparingly at trace.
-            if pose.holds_newest {
-                stats.held_newest += 1;
-                if self
-                    .interp
-                    .held_newest_needs_feedback(network_id, self.acked_server_tick)
-                {
-                    stats.starvation_feedback += 1;
-                }
-                log::trace!(
-                    "[Net] remote {network_id:?} holding last pose (interp buffer starved)"
-                );
-            }
-        }
-        stats
-    }
-
-    /// Apply held-pose walk playback before time sync can name a render tick.
-    /// The baseline pose already visible in the registry is frozen until the
-    /// estimator initializes, so its displayed XZ speed is zero.
-    pub(crate) fn apply_held_remote_enemy_walk_playback_rates(
-        &self,
-        registry: &mut EntityRegistry,
-        frame_anim_time: f64,
-    ) {
-        for (&network_id, &entity_id) in &self.map {
-            if !registry.exists(entity_id)
-                || self.local_pawn == Some(network_id)
-                || (self.bindings.mover_network_ids.contains_key(&network_id)
-                    || self.bindings.region_network_ids.contains_key(&network_id))
-                || self.bindings.is_presentation_bound(network_id)
-            {
-                continue;
-            }
-            self.update_remote_enemy_walk_playback_rate(
-                registry,
-                network_id,
-                entity_id,
-                0.0,
-                frame_anim_time,
-            );
-        }
-    }
-
-    /// Before time sync can name a presentation tick, remote avatars hold their
-    /// newest applied pose. Preserve that pose's pitch, clear motion-derived
-    /// heading, and select client-local locomotion for a body at rest: the held
-    /// pose shows no travel, though its newest posture and footing still pick
-    /// crouch and jump states. With no presented tick to wait for, every queued host state is due
-    /// and the newest applies, as it would have on receipt.
-    pub(crate) fn apply_held_remote_player_presentation(
-        &mut self,
-        registry: &mut EntityRegistry,
-        frame_anim_time: f64,
-    ) {
-        self.presented_player_inputs.aim_pitches.clear();
-        self.presented_player_inputs.heading_yaws.clear();
-        // Held poses show the newest applied snapshot; no per-remote tick.
-        self.presented_state_ticks.clear();
-        let mapped: Vec<(NetworkId, EntityId)> = self.map.iter().map(|(&n, &e)| (n, e)).collect();
-        for (network_id, entity_id) in mapped {
-            if !registry.exists(entity_id)
-                || self.local_pawn == Some(network_id)
-                || (self.bindings.mover_network_ids.contains_key(&network_id)
-                    || self.bindings.region_network_ids.contains_key(&network_id))
-                || self.bindings.is_presentation_bound(network_id)
-            {
-                continue;
-            }
-            // The held body is the newest applied pose, so it stands on the
-            // newest replicated capsule.
-            let capsule_half_height = self.interp.newest_capsule_half_height(network_id);
-            self.present_remote_player_capsule(
-                registry,
-                network_id,
-                entity_id,
-                capsule_half_height,
-            );
-            if !self.remote_player_locomotion.contains_key(&network_id) {
-                continue;
-            }
-            if let Some(aim_pitch) = self.interp.newest_aim_pitch(network_id) {
-                self.presented_player_inputs
-                    .aim_pitches
-                    .insert(network_id, aim_pitch);
-            }
-            let stance = self.interp.newest_stance(network_id);
-            self.apply_due_remote_player_correction(registry, network_id, entity_id, None);
-            self.update_remote_player_locomotion(
-                registry,
-                network_id,
-                entity_id,
-                Vec3::ZERO,
-                stance,
-                0.0,
-                frame_anim_time,
-                RemotePlayerPresentation::HeldNewest,
-            );
-        }
-    }
-
-    pub(crate) fn cache_remote_presentation_complete(
-        &mut self,
-        network_id: NetworkId,
-        complete: bool,
-    ) {
-        if complete && self.map.contains_key(&network_id) {
-            self.remote_presentation_complete.insert(network_id);
-        } else {
-            self.remote_presentation_complete.remove(&network_id);
-        }
-    }
-
-    /// Record (or clear) the immutable descriptor data used to derive a remote
-    /// enemy's stride playback rate for every rate-scaled state. Called by
-    /// descriptor-aware receive glue, while
-    /// all per-frame registry writes remain in [`Self::sample_into_registry`].
-    pub(crate) fn cache_remote_enemy_walk_playback(
-        &mut self,
-        network_id: NetworkId,
-        reference: Option<RemoteEnemyWalkPlayback>,
-    ) {
-        match reference {
-            Some(reference) => {
-                self.remote_enemy_walk_playback
-                    .insert(network_id, reference);
-            }
-            None => {
-                self.remote_enemy_walk_playback.remove(&network_id);
-            }
-        }
-    }
-
-    /// Retain the descriptor identity already carried by the snapshot while
-    /// descriptor-aware presentation materialization has it in scope. The cache keeps
-    /// the class tag; readers decode it, so the representation (pawn, projectile or
-    /// descriptor entity) stays available beside the canonical name.
-    pub(crate) fn cache_remote_entity_class(&mut self, network_id: NetworkId, entity_class: &str) {
-        self.remote_entity_classes
-            .insert(network_id, entity_class.to_string());
-    }
-
-    /// Record (or clear) a remote player avatar's descriptor capsule radius,
-    /// beside its locomotion reference at materialization.
-    pub(crate) fn cache_remote_player_capsule_radius(
-        &mut self,
-        network_id: NetworkId,
-        radius: Option<f32>,
-    ) {
-        match radius.filter(|radius| radius.is_finite()) {
-            Some(radius) => {
-                self.remote_player_capsule_radii.insert(network_id, radius);
-            }
-            None => {
-                self.remote_player_capsule_radii.remove(&network_id);
-            }
-        }
-    }
-
-    /// Seat a remote player avatar's feet-authored mesh on the sole of the
-    /// capsule presented with its pose. The transform is the host's capsule
-    /// centre, which a crouch or low life-state posture lowers with the feet
-    /// planted; the materialized offset is the standing one, so without this
-    /// the crouched body sinks into the floor and its cull point leaves every
-    /// visible cell. A pose with no movement state keeps the current offset.
-    fn present_remote_player_capsule(
-        &self,
-        registry: &mut EntityRegistry,
-        network_id: NetworkId,
-        entity_id: EntityId,
-        capsule_half_height: Option<f32>,
-    ) {
-        if let Some(&radius) = self.remote_player_capsule_radii.get(&network_id)
-            && let Some(half_height) = capsule_half_height
-        {
-            crate::sim::set_player_mesh_capsule_origin(registry, entity_id, radius, half_height);
-        }
-    }
-
-    /// Record immutable descriptor locomotion data after remote-player mesh
-    /// materialization. `None` leaves an unusual/meshless descriptor transform-only
-    /// and prevents it from being mistaken for an avatar by the pose-input pass.
-    pub(crate) fn cache_remote_player_locomotion(
-        &mut self,
-        network_id: NetworkId,
-        reference: Option<RemotePlayerLocomotionReference>,
-    ) {
-        match reference {
-            // Re-materializing a mapped avatar (a weapon swap) refreshes the
-            // descriptor data and keeps any correction it is honoring.
-            Some(reference) => match self.remote_player_locomotion.get_mut(&network_id) {
-                Some(locomotion) => locomotion.reference = reference,
-                None => {
-                    self.remote_player_locomotion
-                        .insert(network_id, RemotePlayerLocomotion::new(reference));
-                }
-            },
-            None => {
-                self.remote_player_locomotion.remove(&network_id);
-            }
-        }
-    }
-
-    /// Seed a freshly materialized remote avatar's forward/backward memory from
-    /// the host's state. Inside the dead zone the memory decides, so an unseeded
-    /// joiner would first derive the opposite fold and flip once the next delta
-    /// corrects it. Names are checked as declared: the host enters a backward
-    /// state only when its clip resolves.
-    pub(crate) fn seed_remote_player_direction(
-        &self,
-        registry: &mut EntityRegistry,
-        network_id: NetworkId,
-        entity_id: EntityId,
-        state: &str,
-    ) {
-        let Some(locomotion) = self.remote_player_locomotion.get(&network_id) else {
-            return;
-        };
-        if let Some(direction) = locomotion.reference.states.direction_of(state, |_| true) {
-            crate::sim::store_locomotion_direction(registry, entity_id, direction);
-        }
-    }
-
-    /// Apply the newest queued host state for a remote player that the
-    /// presentation has reached: every one at or before `presented_tick`, or all
-    /// of them for `None`.
-    fn apply_due_remote_player_correction(
-        &mut self,
-        registry: &mut EntityRegistry,
-        network_id: NetworkId,
-        entity_id: EntityId,
-        presented_tick: Option<f64>,
-    ) {
-        let due = self
-            .remote_player_locomotion
-            .get_mut(&network_id)
-            .and_then(|locomotion| locomotion.take_due_correction(presented_tick));
-        if let Some(state) = due
-            && !self
-                .apply_remote_player_animation_correction(registry, network_id, entity_id, &state)
-        {
-            log::trace!(
-                "[Net] remote player {network_id:?} did not take mesh animation state `{state}`"
-            );
-        }
-    }
-
-    /// Apply host animation authority for a remote player. A disagreement with the
-    /// client-local velocity prediction deliberately enters through the normal
-    /// transition API, preserving the descriptor's short avatar crossfade instead
-    /// of replacing the displayed pose with a hard snap.
-    ///
-    /// Jump one-shots are the exception: this client times them from its own
-    /// presented takeoff and landing, and the host stamps its own with the frame's
-    /// animation clock, so after a host hitch its `jump_up` or `jump_down` can
-    /// outlast this client's. A host one-shot applies only while this client's
-    /// phase still plays it, never re-entering one the client has left.
-    fn apply_remote_player_animation_correction(
-        &mut self,
-        registry: &mut EntityRegistry,
-        network_id: NetworkId,
-        entity_id: EntityId,
-        authoritative_state: &str,
-    ) -> bool {
-        let Some(locomotion) = self.remote_player_locomotion.get(&network_id) else {
-            return false;
-        };
-        let phase = registry
-            .get_component::<MeshComponent>(entity_id)
-            .ok()
-            .and_then(|mesh| mesh.animation.as_ref())
-            .map(|animation| animation.locomotion_jump)
-            .unwrap_or_default();
-        if !locomotion
-            .reference
-            .states
-            .admits_state(authoritative_state, phase)
-        {
-            // The host has named another state, so a hold on an earlier one is
-            // stale; released, this client's own derivation, already in the
-            // matching phase, switches on the same frame.
-            if let Some(locomotion) = self.remote_player_locomotion.get_mut(&network_id)
-                && locomotion
-                    .authoritative_correction_state
-                    .as_deref()
-                    .is_some_and(|held| held != authoritative_state)
-            {
-                locomotion.authoritative_correction_state = None;
-            }
-            return false;
-        }
-        let predicted_state = locomotion.client_derived_state.as_deref();
-        let correcting = predicted_state.is_some_and(|predicted| predicted != authoritative_state);
-        if correcting {
-            log::trace!(
-                "[Net] remote player {network_id:?} correcting locomotion {predicted_state:?} -> {authoritative_state}"
-            );
-        }
-        let applied = apply_mesh_animation_state(registry, entity_id, authoritative_state, true);
-        if applied
-            && correcting
-            && let Some(reference) = self.remote_player_locomotion.get_mut(&network_id)
-        {
-            reference.authoritative_correction_state = Some(authoritative_state.to_string());
-        }
-        applied
-    }
-
-    /// Apply the rate for one presented remote pose. Only an enemy whose current
-    /// mesh state is one of the descriptor graph's rate-scaled states, or a
-    /// directional variant of one, receives its displayed XZ speed; every other state
-    /// plays its fixed `playbackRate` (default 1). That speed includes knockback, which the
-    /// host's steering-velocity rate excludes (sim
-    /// `update_brain_animation_playback_rates`): a known divergence until
-    /// enemies carry velocity on the wire.
-    fn update_remote_enemy_walk_playback_rate(
-        &self,
-        registry: &mut EntityRegistry,
-        network_id: NetworkId,
-        entity_id: EntityId,
-        speed_xz: f32,
-        frame_anim_time: f64,
-    ) {
-        let Some(reference) = self.remote_enemy_walk_playback.get(&network_id) else {
-            return;
-        };
-        // The host's per-state policy (`MeshAnimation::stride_playback_target`)
-        // over the same local descriptor fields: `scaleWithSpeed: false` opts
-        // out, `maxPlaybackRate` bounds the clamp, and an unscaled state plays
-        // its fixed `playbackRate` from the frame it is entered.
-        let Some(target) = registry
-            .get_component::<MeshComponent>(entity_id)
-            .ok()
-            .and_then(|mesh| mesh.animation.as_ref())
-            .and_then(|animation| {
-                let stride_ratio = reference
-                    .derived_speed_of(&animation.current_state)
-                    .filter(|_| animation.speed_scale)
-                    .map(|derived| {
-                        let effective = animation
-                            .states
-                            .get(&animation.current_state)
-                            .map_or(derived, |state| state.effective_travel_speed(derived));
-                        MeshAnimation::locomotion_rate_ratio(
-                            speed_xz,
-                            effective,
-                            reference.move_speed,
-                        )
-                    });
-                let target = animation.stride_playback_target(stride_ratio);
-                animation
-                    .playback_rate_target_needs_update(target)
-                    .then_some(target)
-            })
-        else {
-            return;
-        };
-
-        // `sample_into_registry` intentionally allocates its mapped-id vector
-        // before this helper to split the map and registry borrows. This helper
-        // itself clones the mesh only when the animation predicate says a rebase
-        // write is necessary.
-        let Ok(mut mesh) = registry.get_component::<MeshComponent>(entity_id).cloned() else {
-            return;
-        };
-        let Some(animation) = mesh.animation.as_mut() else {
-            return;
-        };
-        animation.apply_playback_rate_target(target, frame_anim_time);
-        let _ = registry.set_component(entity_id, mesh);
-    }
-
-    /// Derive one remote avatar's locomotion state and rate from the interpolated
-    /// intrinsic player velocity, classified forward or backward against the
-    /// presented aim, and the replicated posture and footing presented with it. The
-    /// host's mesh state remains the correction authority; this is only the
-    /// responsive between-snapshot path. The jump phase advances from the
-    /// presented footing even while a correction is held, so the sequence memory
-    /// follows the presented motion rather than the host state. Returns the
-    /// direction the avatar's legs present this frame.
-    #[allow(clippy::too_many_arguments)]
-    fn update_remote_player_locomotion(
-        &mut self,
-        registry: &mut EntityRegistry,
-        network_id: NetworkId,
-        entity_id: EntityId,
-        velocity: Vec3,
-        stance: crate::sim::LocomotionStance,
-        aim_yaw: f32,
-        frame_anim_time: f64,
-        presentation: RemotePlayerPresentation,
-    ) -> LocomotionDirection {
-        let Some(locomotion) = self.remote_player_locomotion.get_mut(&network_id) else {
-            return LocomotionDirection::Forward;
-        };
-        // A held newest pose is ahead of the first interpolated one, so the
-        // footing would run backward across the handover: a held rise would read
-        // its older grounded tick as a landing. That first interpolated pose
-        // resyncs the phase from its own footing instead.
-        let resync_jump_phase = match presentation {
-            RemotePlayerPresentation::HeldNewest => {
-                locomotion.resync_jump_phase = true;
-                false
-            }
-            RemotePlayerPresentation::Interpolated => locomotion.resync_jump_phase,
-        };
-        let speed_xz = horizontal_speed(velocity);
-        let Some(animation) = registry
-            .get_component::<MeshComponent>(entity_id)
-            .ok()
-            .and_then(|mesh| mesh.animation.as_ref())
-        else {
-            return LocomotionDirection::Forward;
-        };
-        // Consumed only once a mesh animation can take the resync.
-        if resync_jump_phase {
-            locomotion.resync_jump_phase = false;
-        }
-        let reference = &locomotion.reference;
-        let usable = |state: &str| animation.is_state_usable(state);
-        let stored_direction = animation.locomotion_direction;
-        let stored_jump = animation.locomotion_jump;
-        let current_state = animation.current_state.as_str();
-        // A host correction is honored until this client's own derivation agrees
-        // with it rather than for its crossfade alone: releasing earlier reverts
-        // to the disagreeing prediction, and the host's next resend corrects
-        // again.
-        let correction_held = locomotion
-            .authoritative_correction_state
-            .as_deref()
-            .is_some_and(|authoritative| authoritative == current_state);
-        // The held state seeds the classification rather than overriding it:
-        // inside the dead zone the legs fold with the corrected clip, and outside
-        // it travel still decides, keeping the twist bounded while the presented
-        // motion catches up.
-        let previous = if correction_held {
-            reference
-                .states
-                .direction_of(current_state, usable)
-                .unwrap_or(stored_direction)
-        } else {
-            stored_direction
-        };
-        let direction = crate::sim::classify_locomotion_direction(velocity, aim_yaw, previous);
-        let mut input = crate::sim::LocomotionInput {
-            speed_xz,
-            walk_speed: reference.walk_speed,
-            run_speed: reference.run_speed,
-            direction,
-            posture: stance.posture,
-            footing: stance.footing,
-            jump_phase: stored_jump,
-            current_state,
-        };
-        input.jump_phase = if resync_jump_phase {
-            reference.states.resync_jump_phase(stance.footing, usable)
-        } else {
-            reference
-                .states
-                .advance_jump_phase(&input, frame_anim_time, usable, |state| {
-                    reference.clip_durations.get(state).copied()
-                })
-        };
-        let jump = input.jump_phase;
-        let (target_state, tier) = reference.states.select(&input, usable);
-        let target_state = target_state.unwrap_or(&reference.idle_state);
-        let at_target = current_state == target_state;
-        let tier_speed = match tier {
-            crate::sim::LocomotionTierKind::Idle
-            | crate::sim::LocomotionTierKind::Slide
-            | crate::sim::LocomotionTierKind::Jump => None,
-            crate::sim::LocomotionTierKind::Walk => Some(reference.walk_speed),
-            crate::sim::LocomotionTierKind::Run => Some(reference.run_speed),
-            crate::sim::LocomotionTierKind::Crouch => Some(reference.crouch_speed),
-        };
-        let moving = tier_speed.is_some();
-        let derived_travel_speed =
-            tier_speed.and_then(|_| reference.derived_travel_speeds.get(target_state).copied());
-        let fallback_speed = tier_speed.unwrap_or(1.0);
-
-        if locomotion.client_derived_state.as_deref() != Some(target_state) {
-            locomotion.client_derived_state = Some(target_state.to_string());
-        }
-        if !correction_held || at_target {
-            locomotion.authoritative_correction_state = None;
-        }
-        // A held correction plays the host's state at its authored rate.
-        let target_reached = at_target
-            || (!correction_held
-                && matches!(
-                    switch_animation_state(registry, entity_id, target_state),
-                    SwitchResult::Switched | SwitchResult::AlreadyInState
-                ));
-        if direction != stored_direction || jump != stored_jump {
-            crate::sim::store_locomotion_memory(registry, entity_id, direction, Some(jump));
-        }
-
-        let raw_ratio = registry
-            .get_component::<MeshComponent>(entity_id)
-            .ok()
-            .and_then(|mesh| mesh.animation.as_ref())
-            .and_then(|animation| {
-                if !moving || !target_reached || !animation.speed_scale {
-                    return Some(1.0);
-                }
-                let state = animation.states.get(target_state)?;
-                let effective = state.effective_travel_speed(derived_travel_speed);
-                Some(MeshAnimation::locomotion_rate_ratio(
-                    speed_xz.max(0.0),
-                    effective,
-                    fallback_speed,
-                ))
-            });
-        let needs_rebase = raw_ratio.is_some_and(|raw_ratio| {
-            registry
-                .get_component::<MeshComponent>(entity_id)
-                .ok()
-                .and_then(|mesh| mesh.animation.as_ref())
-                .is_some_and(|animation| animation.playback_rate_needs_update(raw_ratio))
-        });
-        if let Some(raw_ratio) = raw_ratio.filter(|_| needs_rebase)
-            && let Ok(mut mesh) = registry.get_component::<MeshComponent>(entity_id).cloned()
-            && let Some(animation) = mesh.animation.as_mut()
-        {
-            animation.update_playback_rate(raw_ratio, frame_anim_time);
-            let _ = registry.set_component(entity_id, mesh);
-        }
-        direction
-    }
-
     /// Maps each live client-local entity id back to its network identity for the
     /// pose-input pass. The map is copied at the App boundary so the presentation
     /// system remains a registry-only CPU path.
@@ -3342,26 +2600,10 @@ impl ClientReplication {
         self.reverse_map.clone()
     }
 
-    pub(crate) fn presented_player_inputs(&self) -> &ClientPresentationInputs {
-        &self.presented_player_inputs
-    }
-
     /// Whether `network_id` is awaiting a baseline refresh (tests / diagnostics).
     #[cfg(test)]
     pub(crate) fn is_pending_repair(&self, network_id: NetworkId) -> bool {
         self.pending_repairs.contains_key(&network_id)
-    }
-
-    /// The presented pose source for a mapped entity at a render tick (tests).
-    #[cfg(test)]
-    pub(crate) fn presented_source(
-        &self,
-        network_id: NetworkId,
-        render_server_tick: f64,
-    ) -> Option<super::interpolation::PoseSource> {
-        self.interp
-            .presented_pose(network_id, render_server_tick)
-            .map(|p| p.source)
     }
 
     /// The stored baseline id for a mapped entity, if any (tests / diagnostics).
@@ -3400,14 +2642,34 @@ impl ClientReplication {
         &mut self.mover_history
     }
 
-    /// The host tick, in snapshot-stamp units, whose replicated state `entity`'s
-    /// presented pose shows this frame: the render tick, except across a blend
-    /// (its leading sample) or on the near side of a teleport cut (before the
-    /// cut's tick). `None` for an entity not sampled this frame, and for every
-    /// remote before time sync names a render tick.
-    pub fn presented_state_tick(&self, entity: EntityId) -> Option<f64> {
-        let network_id = self.network_id_for_entity(entity)?;
-        self.presented_state_ticks.get(&network_id).copied()
+    /// Write mover corrections to the current pose only, as before smoothing;
+    /// the before half of a test's A/B.
+    #[cfg(test)]
+    pub(crate) fn set_legacy_mover_corrections(&mut self, legacy: bool) {
+        self.legacy_mover_corrections = legacy;
+    }
+
+    /// Remotes this frame's presentation placed on a mover.
+    pub fn rebased_riders(&self) -> &[EntityId] {
+        &self.rebased_riders
+    }
+
+    pub(crate) fn clear_rebased_riders(&mut self) {
+        self.rebased_riders.clear();
+    }
+
+    /// Draw every rebased remote without easing its hand-offs; the before
+    /// half of a test's A/B.
+    #[cfg(test)]
+    pub(crate) fn set_rider_handoff_bypass(&mut self, bypass: bool) {
+        self.interp.rider_handoffs.get_mut().set_bypass(bypass);
+    }
+
+    /// Draw every remote at its sampled world pose; see
+    /// [`RemoteInterpolationBuffer::set_world_space_riders`].
+    #[cfg(test)]
+    pub(crate) fn set_world_space_riders(&mut self, world_space: bool) {
+        self.interp.set_world_space_riders(world_space);
     }
 
     /// Server tick carried by the latest accepted snapshot. Presentation clocks
@@ -3465,123 +2727,6 @@ fn first_mesh_animation_state(components: &[ComponentPayload]) -> Option<String>
         ComponentPayload::MeshAnimationState(wire) => Some(wire.current_state.clone()),
         _ => None,
     })
-}
-
-#[derive(Debug, Clone)]
-struct MoverApplyPlan {
-    mover_id: u32,
-    phase: KinematicMoverComponent,
-    transform: Transform,
-    pose: MoverPose,
-    history_samples: Vec<MoverHistorySample>,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn prepare_mover_apply(
-    registry: &EntityRegistry,
-    id: EntityId,
-    network_id: NetworkId,
-    bound_mover_id: Option<u32>,
-    wire: WireKinematicMoverState,
-    server_tick: u32,
-    mover_target_tick: u32,
-    anchor_transform: Transform,
-    tick_dt: f32,
-) -> Option<MoverApplyPlan> {
-    let mut phase = bindings::validate_kinematic_mover_state_binding(
-        registry,
-        id,
-        network_id,
-        bound_mover_id,
-        &wire,
-    )?;
-    seed_kinematic_mover_phase(&mut phase, &wire)?;
-
-    let phase_pose = mover_pose_for_current_phase(anchor_transform, &phase, tick_dt);
-    let mut server_pose = phase_pose;
-    server_pose.transform = anchor_transform;
-    server_pose.tick_delta = if tick_dt.is_finite() && tick_dt > 0.0 {
-        server_pose.linear_velocity * tick_dt
-    } else {
-        Vec3::ZERO
-    };
-    let anchor_drift = (phase_pose.transform.position - anchor_transform.position).length();
-    if anchor_drift > 0.01 {
-        log::warn!(
-            "[Net] mover {network_id:?}/{} Transform anchor differs from phase pose by {anchor_drift:.3} m",
-            wire.mover_id
-        );
-    }
-    let mut history_samples = vec![MoverHistorySample {
-        server_tick,
-        pose: server_pose,
-        phase: phase.clone(),
-    }];
-
-    let mut predicted_phase = phase.clone();
-    let mut predicted_transform = server_pose.transform;
-    let mut predicted_pose = server_pose;
-    let advance_ticks = ticks_between(server_tick, mover_target_tick);
-    for _ in 0..advance_ticks {
-        predicted_pose =
-            advance_mover_phase_one_tick(&mut predicted_phase, &mut predicted_transform, tick_dt);
-    }
-    if advance_ticks > 0 {
-        history_samples.push(MoverHistorySample {
-            server_tick: server_tick.wrapping_add(advance_ticks),
-            pose: predicted_pose,
-            phase: predicted_phase.clone(),
-        });
-    }
-
-    Some(MoverApplyPlan {
-        mover_id: wire.mover_id,
-        phase: predicted_phase,
-        transform: predicted_pose.transform,
-        pose: predicted_pose,
-        history_samples,
-    })
-}
-
-fn seed_kinematic_mover_phase(
-    mover: &mut KinematicMoverComponent,
-    wire: &WireKinematicMoverState,
-) -> Option<()> {
-    if !matches!(wire.direction, -1 | 1) {
-        return None;
-    }
-    mover.segment_index = wire.segment_index;
-    mover.direction_sign = wire.direction;
-    mover.mode = match wire.mode {
-        0 => KinematicMoverMode::Once,
-        1 => KinematicMoverMode::PingPong,
-        _ => return None,
-    };
-    mover.segment_elapsed_ms = wire.segment_elapsed_ms;
-    mover.wait_remaining_ms = wire.wait_remaining_ms;
-    mover.started = wire.started;
-    mover.completed = wire.completed;
-    mover.blocked = wire.blocked;
-    mover.current_linear_velocity = Vec3::from_array(wire.velocity);
-    mover.target_segment = wire.target_segment;
-    mover.spin_angle_rad = wire.spin_angle_rad;
-    mover.spin_angle_before_tick_rad = wire.spin_angle_before_tick_rad;
-    mover.was_active_this_tick = wire.was_active_this_tick;
-    mover.spin_rate_rad_s = wire.spin_rate_rad_s;
-    mover.spin_target_rate_rad_s = wire.spin_target_rate_rad_s;
-    Some(())
-}
-
-fn tick_le(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) <= 0
-}
-
-fn ticks_between(from: u32, to: u32) -> u32 {
-    if tick_le(to, from) {
-        0
-    } else {
-        to.wrapping_sub(from)
-    }
 }
 
 pub(crate) fn apply_mesh_animation_state(
@@ -4055,7 +3200,7 @@ mod tests {
                 )],
             ),
         );
-        client.sample_into_registry(&mut registry, 15.0, 0.0);
+        client.sample_into_registry(&mut registry, 15.0, 0.0, 1.0);
         let entity = client.entity_for_network_id(NetworkId(7)).unwrap();
         assert!(entity_pos(&registry, entity).length() < 1.0e-6);
         // Two accepted generation changes in one frame are two cues, in order,
@@ -5029,7 +4174,7 @@ mod tests {
         );
         let stale_id = *client.map().get(&NetworkId(7)).expect("initial mapping");
         client.cache_remote_player_locomotion(NetworkId(7), Some(locomotion()));
-        client.sample_into_registry(&mut registry, 100.0, 0.0);
+        client.sample_into_registry(&mut registry, 100.0, 0.0, 1.0);
         assert_eq!(client.sample_count(NetworkId(7)), 1);
         assert!(client.remote_player_locomotion.contains_key(&NetworkId(7)));
         assert!(client.active_weapon_archetypes.contains_key(&NetworkId(7)));
@@ -5566,7 +4711,7 @@ mod tests {
         // First present at render tick 102 -> interpolated x = 2.0. The pose must be
         // identical at alpha = 0.0, 0.5, and 1.0: the buffer's resolved pose is shown
         // verbatim, never re-blended by the render alpha.
-        let stats = client.sample_into_registry(&mut registry, 102.0, 0.0);
+        let stats = client.sample_into_registry(&mut registry, 102.0, 0.0, 1.0);
         assert_eq!(stats.presented, 1, "one remote entity presented");
         assert_eq!(stats.held_newest, 0, "bracketed pose did not starve");
         let at_zero = registry.interpolated_transform(id, 0.0).unwrap();
@@ -5591,7 +4736,7 @@ mod tests {
         // Second present at render tick 106 -> the buffer's own trajectory advances the
         // presented pose to x = 6.0, still alpha-invariant. Continuity comes from the
         // buffer, not from the render blend carrying a prior pose.
-        let stats = client.sample_into_registry(&mut registry, 106.0, 0.0);
+        let stats = client.sample_into_registry(&mut registry, 106.0, 0.0, 1.0);
         assert_eq!(stats.presented, 1, "one remote entity presented");
         assert_eq!(stats.held_newest, 0, "bracketed pose did not starve");
         let next_zero = registry.interpolated_transform(id, 0.0).unwrap();
@@ -5634,7 +4779,7 @@ mod tests {
             &mut registry,
             &snapshot(1, 110, vec![delta(7, 1, 2, vec![transform_payload(5.0)])]),
         );
-        client.sample_into_registry(&mut registry, 105.0, 1.0);
+        client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
         let half_speed = registry
             .get_component::<MeshComponent>(id)
             .expect("mesh")
@@ -5655,7 +4800,7 @@ mod tests {
             .as_ref()
             .expect("animation")
             .scaled_elapsed(2.0);
-        client.sample_into_registry(&mut registry, 115.0, 2.0);
+        client.sample_into_registry(&mut registry, 115.0, 2.0, 1.0);
         let full_speed = registry
             .get_component::<MeshComponent>(id)
             .expect("mesh")
@@ -5857,7 +5002,7 @@ mod tests {
             .get_component::<MeshComponent>(id)
             .expect("mesh")
             .clone();
-        client.sample_into_registry(&mut registry, 105.0, 1.0);
+        client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
         let after = registry.get_component::<MeshComponent>(id).expect("mesh");
         assert_eq!(after, &before, "non-walk state must not rebase or write");
     }
@@ -5907,7 +5052,7 @@ mod tests {
                 )],
             ),
         );
-        client.sample_into_registry(&mut registry, 105.0, 1.0);
+        client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
 
         let animation = registry
             .get_component::<MeshComponent>(id)
@@ -5945,7 +5090,7 @@ mod tests {
                     )],
                 ),
             );
-            client.sample_into_registry(&mut registry, 105.0, 1.0);
+            client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
             let animation = registry
                 .get_component::<MeshComponent>(id)
                 .unwrap()
@@ -5998,7 +5143,7 @@ mod tests {
                 )],
             ),
         );
-        client.sample_into_registry(&mut registry, 105.0, 1.0);
+        client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
 
         let animation = registry
             .get_component::<MeshComponent>(id)
@@ -6034,7 +5179,7 @@ mod tests {
                 )],
             ),
         );
-        client.sample_into_registry(&mut registry, 111.0, 1.02);
+        client.sample_into_registry(&mut registry, 111.0, 1.02, 1.0);
         assert_eq!(
             registry
                 .get_component::<MeshComponent>(id)
@@ -6096,7 +5241,7 @@ mod tests {
                 )],
             ),
         );
-        client.sample_into_registry(&mut registry, 105.0, 1.0);
+        client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
         let walking = registry
             .get_component::<MeshComponent>(id)
             .unwrap()
@@ -6120,7 +5265,7 @@ mod tests {
         // Regression: normal frame ordering applies snapshots, then samples remote
         // interpolation before render resolves animation stamps. Velocity derivation
         // must not switch straight back to walk in this same frame.
-        client.sample_into_registry(&mut registry, 111.0, 1.0);
+        client.sample_into_registry(&mut registry, 111.0, 1.0, 1.0);
         let corrected = registry
             .get_component::<MeshComponent>(id)
             .unwrap()
@@ -6132,7 +5277,7 @@ mod tests {
         assert_eq!(corrected.states["idle"].crossfade_ms, 50.0);
 
         resolve_pending_animation_stamps(&mut registry, 1.0);
-        client.sample_into_registry(&mut registry, 111.0, 1.02);
+        client.sample_into_registry(&mut registry, 111.0, 1.02, 1.0);
         assert_eq!(
             registry
                 .get_component::<MeshComponent>(id)
@@ -6145,7 +5290,7 @@ mod tests {
             "client locomotion holds through the configured server crossfade"
         );
         resolve_pending_animation_stamps(&mut registry, 1.06);
-        client.sample_into_registry(&mut registry, 111.0, 1.06);
+        client.sample_into_registry(&mut registry, 111.0, 1.06, 1.0);
         assert_eq!(
             registry
                 .get_component::<MeshComponent>(id)
@@ -6170,7 +5315,7 @@ mod tests {
             ),
         );
         resolve_pending_animation_stamps(&mut registry, 1.1);
-        client.sample_into_registry(&mut registry, 112.0, 1.1);
+        client.sample_into_registry(&mut registry, 112.0, 1.1, 1.0);
         assert_eq!(
             registry
                 .get_component::<MeshComponent>(id)
@@ -6276,7 +5421,7 @@ mod tests {
         speeds: (f32, f32),
     ) -> (EntityRegistry, ClientReplication, EntityId) {
         let (mut registry, mut client, id) = map_remote_player(mesh, declared, velocity, speeds);
-        client.sample_into_registry(&mut registry, 105.0, 1.0);
+        client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
         (registry, client, id)
     }
 
@@ -6496,7 +5641,7 @@ mod tests {
                 wire_movement_state,
                 (7.0, 11.0),
             );
-            client.sample_into_registry(&mut registry, 105.0, 1.0);
+            client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
             let client_animation = registry
                 .get_component::<MeshComponent>(id)
                 .unwrap()
@@ -6686,7 +5831,7 @@ mod tests {
                 &mut registry,
                 &snapshot(tick, 100 + tick, vec![delta(7, tick, tick + 1, components)]),
             );
-            client.sample_into_registry(&mut registry, f64::from(100 + tick), time);
+            client.sample_into_registry(&mut registry, f64::from(100 + tick), time, 1.0);
             assert!(
                 client.remote_player_locomotion[&NetworkId(7)]
                     .authoritative_correction_state
@@ -6876,7 +6021,7 @@ mod tests {
 
             let render_tick = f64::from(server_tick) - RENDER_LAG;
             let frame_anim_time = render_tick / 60.0;
-            client.sample_into_registry(&mut registry, render_tick, frame_anim_time);
+            client.sample_into_registry(&mut registry, render_tick, frame_anim_time, 1.0);
             resolve_pending_animation_stamps(&mut registry, frame_anim_time);
             let state = registry
                 .get_component::<MeshComponent>(id)
@@ -7101,11 +6246,11 @@ mod tests {
         assert_eq!(presented_state(&registry), "jump_up");
         resolve_pending_animation_stamps(&mut registry, 1.0);
         // Interpolation starts behind it, still on the ground: no landing.
-        client.sample_into_registry(&mut registry, 101.0, 1.02);
+        client.sample_into_registry(&mut registry, 101.0, 1.02, 1.0);
         assert_eq!(presented_state(&registry), "idle");
         resolve_pending_animation_stamps(&mut registry, 1.02);
         // The presented takeoff plays as one.
-        client.sample_into_registry(&mut registry, 102.0, 1.04);
+        client.sample_into_registry(&mut registry, 102.0, 1.04, 1.0);
         assert_eq!(presented_state(&registry), "jump_up");
     }
 
@@ -7171,10 +6316,10 @@ mod tests {
                 .current_state
                 .clone()
         };
-        client.sample_into_registry(&mut registry, 109.0, 1.0);
+        client.sample_into_registry(&mut registry, 109.0, 1.0, 1.0);
         assert_eq!(presented_state(&registry), "crouch_forward");
         resolve_pending_animation_stamps(&mut registry, 1.0);
-        client.sample_into_registry(&mut registry, 110.0, 1.1);
+        client.sample_into_registry(&mut registry, 110.0, 1.1, 1.0);
         assert_eq!(presented_state(&registry), "walk_forward");
     }
 
@@ -7263,7 +6408,7 @@ mod tests {
         // Standing up from 100 to 110: the half-height blends with the centre,
         // so the sole holds through the segment.
         for target in [100.0, 102.0, 105.0, 109.0, 110.0] {
-            client.sample_into_registry(&mut registry, target, target / 100.0);
+            client.sample_into_registry(&mut registry, target, target / 100.0, 1.0);
             assert!(
                 feet(&registry).abs() < 1e-5,
                 "standing up at {target}: {}",
@@ -7290,7 +6435,7 @@ mod tests {
             ),
         );
         for target in [112.0, 115.0, 119.0, 120.0] {
-            client.sample_into_registry(&mut registry, target, target / 100.0);
+            client.sample_into_registry(&mut registry, target, target / 100.0, 1.0);
             assert!(
                 feet(&registry).abs() < 1e-5,
                 "crouching at {target}: {}",
@@ -7373,14 +6518,14 @@ mod tests {
         );
         // The host's tick-111 state waits while the presentation is short of it.
         for render_tick in [105.0, 110.0, 110.99] {
-            client.sample_into_registry(&mut registry, render_tick, 1.0);
+            client.sample_into_registry(&mut registry, render_tick, 1.0, 1.0);
             assert_eq!(
                 presented_state(&registry),
                 "walk_forward",
                 "at render tick {render_tick}"
             );
         }
-        client.sample_into_registry(&mut registry, 111.0, 1.0);
+        client.sample_into_registry(&mut registry, 111.0, 1.0, 1.0);
         assert_eq!(presented_state(&registry), "idle");
         assert_eq!(
             client.remote_player_locomotion[&NetworkId(7)]
@@ -7494,7 +6639,7 @@ mod tests {
                 )],
             ),
         );
-        client.sample_into_registry(&mut registry, 111.0, 1.0);
+        client.sample_into_registry(&mut registry, 111.0, 1.0, 1.0);
         let (state, heading) = presented_state_and_heading(&registry, &client, id);
         assert_eq!(state, "walk_backward", "the correction's clip holds");
         assert!(
@@ -7529,7 +6674,7 @@ mod tests {
             ),
         );
         for anim_time in [1.0, 1.06, 1.2] {
-            client.sample_into_registry(&mut registry, 111.0, anim_time);
+            client.sample_into_registry(&mut registry, 111.0, anim_time, 1.0);
             resolve_pending_animation_stamps(&mut registry, anim_time);
             let (state, heading) = presented_state_and_heading(&registry, &client, id);
             assert_eq!(
@@ -7559,7 +6704,7 @@ mod tests {
                 ),
             );
         }
-        client.sample_into_registry(&mut registry, 125.0, 1.3);
+        client.sample_into_registry(&mut registry, 125.0, 1.3, 1.0);
         let (state, heading) = presented_state_and_heading(&registry, &client, id);
         assert_eq!(state, "walk_backward");
         assert!(heading.abs() <= EPSILON, "+Z travel folds to face aim");
@@ -7587,7 +6732,7 @@ mod tests {
             true
         ));
         client.seed_remote_player_direction(&mut registry, NetworkId(7), id, "walk_backward");
-        client.sample_into_registry(&mut registry, 105.0, 1.0);
+        client.sample_into_registry(&mut registry, 105.0, 1.0, 1.0);
         let (state, heading) = presented_state_and_heading(&registry, &client, id);
         assert_eq!(state, "walk_backward");
         assert!((heading - std::f32::consts::FRAC_PI_2).abs() <= EPSILON);
@@ -7622,7 +6767,7 @@ mod tests {
                 )],
             ),
         );
-        client.sample_into_registry(&mut registry, 111.0, 1.0);
+        client.sample_into_registry(&mut registry, 111.0, 1.0, 1.0);
         let (state, heading) = presented_state_and_heading(&registry, &client, id);
         assert_eq!(state, "walk_backward");
         assert!(
@@ -7632,9 +6777,9 @@ mod tests {
 
         // After the crossfade the client's memory holds the backpedal in the band.
         resolve_pending_animation_stamps(&mut registry, 1.0);
-        client.sample_into_registry(&mut registry, 111.0, 1.06);
+        client.sample_into_registry(&mut registry, 111.0, 1.06, 1.0);
         resolve_pending_animation_stamps(&mut registry, 1.06);
-        client.sample_into_registry(&mut registry, 111.0, 1.06);
+        client.sample_into_registry(&mut registry, 111.0, 1.06, 1.0);
         let (state, heading) = presented_state_and_heading(&registry, &client, id);
         assert_eq!(state, "walk_backward");
         assert!((heading - std::f32::consts::FRAC_PI_2).abs() <= EPSILON);
@@ -7660,7 +6805,7 @@ mod tests {
             client.presented_source(NetworkId(7), 200.0),
             Some(PoseSource::HeldNewest)
         );
-        let stats = client.sample_into_registry(&mut registry, 200.0, 0.0);
+        let stats = client.sample_into_registry(&mut registry, 200.0, 0.0, 1.0);
         assert_eq!(stats.presented, 1, "one remote entity presented");
         assert_eq!(stats.held_newest, 1, "held-newest starvation is reported");
         assert_eq!(
@@ -7698,7 +6843,7 @@ mod tests {
         );
         client.apply_snapshot(&mut registry, &snapshot(1, 110, vec![]));
 
-        let stats = client.sample_into_registry(&mut registry, 200.0, 0.0);
+        let stats = client.sample_into_registry(&mut registry, 200.0, 0.0, 1.0);
         assert_eq!(stats.presented, 1, "stationary remote still presents");
         assert_eq!(stats.held_newest, 1, "pose holds newest as expected");
         assert_eq!(
@@ -7724,7 +6869,7 @@ mod tests {
             ),
         );
 
-        let stats = client.sample_into_registry(&mut registry, 200.0, 0.0);
+        let stats = client.sample_into_registry(&mut registry, 200.0, 0.0, 1.0);
         assert_eq!(stats.presented, 1, "moving remote still presents");
         assert_eq!(stats.held_newest, 1, "pose holds newest after starvation");
         assert_eq!(

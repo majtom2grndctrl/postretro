@@ -45,6 +45,7 @@ use std::collections::VecDeque;
 use glam::{Quat, Vec3};
 
 use crate::sim::LocomotionStance;
+use postretro_foundation::GroundRef;
 
 use postretro_net::wire::NetworkId;
 
@@ -449,6 +450,11 @@ pub(crate) struct TransformSample {
     /// The same payload's eye height above the transform for its stance.
     pub(crate) eye_height: Option<f32>,
     pub(crate) aim_pitch: f32,
+    /// The movement payload's ground reference, when this sample carried one.
+    /// Sparse like the other movement fields: a Transform-only sample takes the
+    /// newest ground at or before its tick, resolved when sampled, so a ground
+    /// sample that arrives late still decides every later sample it precedes.
+    pub(crate) ground: Option<GroundRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -468,6 +474,7 @@ pub(crate) struct MovementOnlySample {
     pub(crate) eye_height: f32,
     pub(crate) aim_pitch: f32,
     pub(crate) teleport: Option<TeleportSample>,
+    pub(crate) ground: GroundRef,
 }
 
 /// Accepted authoritative sample where a remote pawn's generation changed.
@@ -506,6 +513,7 @@ fn cut_pose(
         capsule_half_height,
         eye_height,
         aim_pitch: sample.aim_pitch,
+        rider_bracket: None,
     }
 }
 
@@ -556,6 +564,28 @@ pub(crate) struct PresentedPose {
     pub(crate) eye_height: Option<f32>,
     /// Interpolated remote camera pitch for avatar pose presentation.
     pub(crate) aim_pitch: f32,
+    /// The samples this pose was resolved from, with their ground, for the
+    /// mover-relative rider rebase (`crate::rider_rebase`). A hold or an
+    /// extrapolation brackets the newest (or oldest) sample with itself. `None`
+    /// for a teleport cut, which stays in world space.
+    pub(crate) rider_bracket: Option<RiderBracket>,
+}
+
+/// The two samples around a presented pose and the blend between them. A held
+/// pose brackets one sample with itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RiderBracket {
+    pub(crate) from: RiderSample,
+    pub(crate) to: RiderSample,
+    pub(crate) alpha: f32,
+}
+
+/// One sample's tick, world pose and ground (newest at or before its tick).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RiderSample {
+    pub(crate) server_tick: u32,
+    pub(crate) transform: Transform,
+    pub(crate) ground: Option<GroundRef>,
 }
 
 /// Which branch of the sample state machine produced a [`PresentedPose`].
@@ -649,6 +679,7 @@ impl EntityBuffer {
                 eye_height: self.eye_height_at_or_before(oldest.server_tick),
                 capsule_half_height: self.capsule_half_height_at_or_before(oldest.server_tick),
                 aim_pitch: oldest.aim_pitch,
+                rider_bracket: Some(self.held_bracket(oldest)),
             });
         }
 
@@ -707,6 +738,11 @@ impl EntityBuffer {
                     eye_height: self.eye_height_at_or_before(at.server_tick),
                     capsule_half_height: self.interpolated_capsule_half_height(a, b, alpha),
                     aim_pitch: a.aim_pitch + (b.aim_pitch - a.aim_pitch) * alpha,
+                    rider_bracket: Some(RiderBracket {
+                        from: self.rider_sample(a),
+                        to: self.rider_sample(b),
+                        alpha,
+                    }),
                 });
             }
             a = b;
@@ -726,6 +762,7 @@ impl EntityBuffer {
             eye_height: self.eye_height_at_or_before(newest.server_tick),
             capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
             aim_pitch: newest.aim_pitch,
+            rider_bracket: Some(self.held_bracket(newest)),
         })
     }
 
@@ -782,6 +819,9 @@ impl EntityBuffer {
                     eye_height: self.eye_height_at_or_before(newest.server_tick),
                     capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
                     aim_pitch: newest.aim_pitch,
+                    // A rider's world velocity on a mover is mostly carry, so a
+                    // starved rider holds its newest point on the deck instead.
+                    rider_bracket: Some(self.held_bracket(newest)),
                 }
             }
             // No adjacent transform sample or past the extrapolation window: hold the
@@ -798,6 +838,7 @@ impl EntityBuffer {
                 eye_height: self.eye_height_at_or_before(newest.server_tick),
                 capsule_half_height: self.capsule_half_height_at_or_before(newest.server_tick),
                 aim_pitch: newest.aim_pitch,
+                rider_bracket: Some(self.held_bracket(newest)),
             },
         }
     }
@@ -886,6 +927,29 @@ impl EntityBuffer {
     /// `server_tick`, inherited the same way as [`Self::stance_at_or_before`].
     fn capsule_half_height_at_or_before(&self, server_tick: u32) -> Option<f32> {
         self.movement_field_at_or_before(server_tick, |sample| sample.capsule_half_height)
+    }
+
+    /// Most recent replicated ground at or before `server_tick`, inherited the
+    /// same way as [`Self::stance_at_or_before`].
+    fn ground_at_or_before(&self, server_tick: u32) -> Option<GroundRef> {
+        self.movement_field_at_or_before(server_tick, |sample| sample.ground)
+    }
+
+    fn rider_sample(&self, sample: &TransformSample) -> RiderSample {
+        RiderSample {
+            server_tick: sample.server_tick,
+            transform: sample.transform,
+            ground: self.ground_at_or_before(sample.server_tick),
+        }
+    }
+
+    fn held_bracket(&self, sample: &TransformSample) -> RiderBracket {
+        let held = self.rider_sample(sample);
+        RiderBracket {
+            from: held,
+            to: held,
+            alpha: 0.0,
+        }
     }
 
     /// The newest movement-payload field at or before `server_tick`, never
@@ -981,6 +1045,15 @@ fn transform_velocity_between(a: &TransformSample, b: &TransformSample) -> Optio
 pub struct RemoteInterpolationBuffer {
     buffers: HashMap<NetworkId, EntityBuffer>,
     pending_teleports: observed_teleports::PendingObservedTeleports,
+    /// Host seat only: each ridden mover's pose at the ticks its riders were
+    /// recorded, for the rider rebase. A client's stays empty.
+    pub(crate) host_mover_poses: crate::rider_rebase::RiderMoverPoses,
+    /// Per-remote eases across changes of placement; interior so the host
+    /// seat's read-only present path can advance them.
+    pub(crate) rider_handoffs: std::cell::RefCell<crate::rider_rebase::RiderHandoffs>,
+    /// Test A/B switch: resolve poses without their rider bracket, so every
+    /// remote draws at its sampled world pose as before rider rebasing.
+    world_space_riders: bool,
 }
 
 impl RemoteInterpolationBuffer {
@@ -1037,6 +1110,7 @@ impl RemoteInterpolationBuffer {
             eye_height,
             aim_pitch,
             teleport,
+            ground,
         } = movement;
         let Some(buffer) = self.buffers.get_mut(&network_id) else {
             return;
@@ -1053,6 +1127,7 @@ impl RemoteInterpolationBuffer {
             capsule_half_height: Some(capsule_half_height),
             eye_height: Some(eye_height),
             aim_pitch,
+            ground: Some(ground),
         };
         self.record(network_id, sample);
     }
@@ -1060,6 +1135,7 @@ impl RemoteInterpolationBuffer {
     /// Drop an entity's buffer (it despawned). Idempotent.
     pub fn forget(&mut self, network_id: NetworkId) {
         self.buffers.remove(&network_id);
+        self.rider_handoffs.get_mut().forget(network_id);
         self.pending_teleports.forget(network_id);
     }
 
@@ -1071,7 +1147,17 @@ impl RemoteInterpolationBuffer {
         network_id: NetworkId,
         target_tick: f64,
     ) -> Option<PresentedPose> {
-        self.buffers.get(&network_id)?.sample_at(target_tick)
+        let mut pose = self.buffers.get(&network_id)?.sample_at(target_tick)?;
+        if self.world_space_riders {
+            pose.rider_bracket = None;
+        }
+        Some(pose)
+    }
+
+    /// Draw every remote at its sampled world pose; the before half of an A/B.
+    #[cfg(test)]
+    pub(crate) fn set_world_space_riders(&mut self, world_space: bool) {
+        self.world_space_riders = world_space;
     }
 
     /// Newest recorded authoritative transform for `network_id`, if any sample
@@ -1239,6 +1325,10 @@ mod observed_teleports;
 #[path = "interpolation_teleport_tests.rs"]
 mod teleport_tests;
 
+#[cfg(test)]
+#[path = "interpolation_rider_tests.rs"]
+mod rider_tests;
+
 /// Lerp position and scale, slerp rotation, between two transforms. `alpha` in
 /// `[0, 1]`; glam's `slerp` takes the shortest arc.
 fn lerp_transform(a: &Transform, b: &Transform, alpha: f32) -> Transform {
@@ -1319,6 +1409,7 @@ mod tests {
 
     fn sample(tick: u32, x: f32) -> TransformSample {
         TransformSample {
+            ground: None,
             teleport: None,
             server_tick: tick,
             transform: Transform {
@@ -2504,6 +2595,7 @@ mod tests {
         // Newest sample at tick 100, moving at (3, 10, 4) m/s. The vertical
         // component must not affect displayed ground-plane speed.
         let moving = TransformSample {
+            ground: None,
             teleport: None,
             server_tick: 100,
             transform: Transform {
@@ -2521,6 +2613,7 @@ mod tests {
         buf.record(
             id,
             TransformSample {
+                ground: None,
                 teleport: None,
                 server_tick: 97,
                 transform: Transform {
@@ -2572,6 +2665,7 @@ mod tests {
         let mut buf = RemoteInterpolationBuffer::new();
         let id = NetworkId(1);
         let moving = TransformSample {
+            ground: None,
             teleport: None,
             server_tick: 1000,
             transform: Transform {
@@ -2672,6 +2766,7 @@ mod tests {
         buf.record(
             id,
             TransformSample {
+                ground: None,
                 teleport: None,
                 server_tick: 100,
                 transform: Transform {
@@ -2689,6 +2784,7 @@ mod tests {
         buf.record(
             id,
             TransformSample {
+                ground: None,
                 teleport: None,
                 server_tick: 103,
                 transform: Transform {
@@ -2726,6 +2822,7 @@ mod tests {
         buf.record(
             id,
             TransformSample {
+                ground: None,
                 teleport: None,
                 server_tick: 100,
                 transform: Transform {
@@ -2743,6 +2840,7 @@ mod tests {
         buf.record(
             id,
             TransformSample {
+                ground: None,
                 teleport: None,
                 server_tick: 103,
                 transform: Transform {
@@ -2786,6 +2884,7 @@ mod tests {
         buf.record(
             id,
             TransformSample {
+                ground: None,
                 intrinsic_velocity: Some(Vec3::ZERO),
                 stance: Some(stance(LocomotionFooting::Grounded)),
                 capsule_half_height: None,
@@ -2796,6 +2895,7 @@ mod tests {
         buf.record(
             id,
             TransformSample {
+                ground: None,
                 intrinsic_velocity: Some(Vec3::Y * 6.0),
                 stance: Some(stance(takeoff)),
                 capsule_half_height: None,

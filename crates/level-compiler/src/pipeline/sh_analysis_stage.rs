@@ -2,7 +2,8 @@
 //! SH delta bake's stats line.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
-use super::*;
+use crate::governor::Governor;
+use crate::{Args, delta_sections, direct_sh_bake, sh_analyze, sh_coarsen, sh_density};
 
 /// Concatenate the CLI (`--sh-protect-aabb`) and mapper-authored
 /// (`sh_protect_volume`) protection AABBs into the single list the coarsening

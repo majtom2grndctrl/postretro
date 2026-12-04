@@ -3,7 +3,17 @@
 //! reach policy, for the SH-delta working-set gate and the bakes themselves.
 //! See: context/lib/build_pipeline.md §Compiler pipeline (working-set gate)
 
-use super::*;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use crate::affinity_grid::{
+    AffinityInputs, AffinityReachInputs, AffinityReachPolicy, build_csr, decompose_affinity,
+    decompose_affinity_for_lights,
+};
+use crate::{
+    animated_direct_sh_bake, bvh_build, entity_shadow_select, geometry, light_namespaces, map_data,
+    partition, portals,
+};
 
 /// Cheap plan-phase CSR data. Its dense f16 payload remains intentionally absent.
 pub(super) struct DeltaCsrPlan {

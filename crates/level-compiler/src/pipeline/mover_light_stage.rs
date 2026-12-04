@@ -1,26 +1,30 @@
-//! The mover light gate's probe and animated passes behind their per-light memos, and the merge
-//! of all three tiers' rows.
+//! The mover light gate's probe and animated passes behind their per-light memos, the merge
+//! of all three tiers' rows, and the Mover Probe Shadows and Mover Animated Shadows stages.
 //! See: context/lib/build_pipeline.md §Compiler pipeline (step 12), §Build Cache
 
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 
+use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
 use crate::chart_raster::ChartPlacement;
 use crate::delta_sh_cache::ProbeEntryTally;
-use crate::light_namespaces::AnimatedBakedLights;
+use crate::governor::Governor;
+use crate::light_namespaces::{AnimatedBakedLights, StaticBakedLights};
 use crate::lightmap_bake::{BlockLayout, Chart};
 use crate::lightmap_layer::{SharedAtlas, atlas_layout_fingerprint};
-use crate::map_data::{MapLight, ShadowType};
+use crate::map_data::{MapData, MapLight, ShadowType};
 use crate::mover_light_gate::{
-    ANIMATED_MEMO, AnimatedScene, GateLight, GateLights, GateMemo, GateTally, MoverPoses,
-    PROBE_MEMO, ProbeScene, fold_gate_light, gate_animated, gate_key_hasher, gate_probes,
-    light_candidates, reached_probes,
+    ANIMATED_MEMO, AnimatedScene, GateLight, GateLights, GateMemo, GateTally, MidPoseOnlyLights,
+    MoverLightSummary, MoverPoses, PROBE_MEMO, ProbeScene, fold_gate_light, gate_animated,
+    gate_key_hasher, gate_probes, light_candidates, reached_probes,
 };
 use crate::probe_reach::ProbeReachScene;
+use crate::reporter::Reporter;
 use crate::sh_bake::{self, ProbeGridLayout, ShBakeCtx, ShConfig};
 
 /// Gate the analysed lights' probes over the SH probe grid, as the SH
@@ -298,4 +302,166 @@ fn animated_key_prefix(
         layout: animated.layout,
     }));
     hasher
+}
+
+/// What the Mover Probe Shadows stage reads.
+pub(super) struct ProbeShadowsInputs<'a, 'l> {
+    pub(super) has_movers: bool,
+    pub(super) mover_poses: &'a MoverPoses,
+    pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
+    pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
+    pub(super) sh_ctx: &'a ShBakeCtx<'a>,
+    pub(super) sh_config: &'a ShConfig,
+    pub(super) stage_cache: &'a Option<StageCache>,
+    pub(super) governor: &'a Arc<Governor>,
+    pub(super) reporter: &'a Arc<dyn Reporter>,
+    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+}
+
+/// The Mover Probe Shadows stage: the gate's lights, and its probe pass's
+/// rows. The probe pass reads the SH family's probe grid and pre-cut world,
+/// so it runs before atlas preparation cuts and rebuilds it.
+pub(super) fn run_probe_shadows<'l>(
+    inputs: ProbeShadowsInputs<'_, 'l>,
+) -> (GateLights<'l>, Option<GateTally>) {
+    let ProbeShadowsInputs {
+        has_movers,
+        mover_poses,
+        static_baked_lights,
+        animated_baked_lights,
+        sh_ctx,
+        sh_config,
+        stage_cache,
+        governor,
+        reporter,
+        timings,
+    } = inputs;
+    let mover_gate_lights =
+        crate::mover_light_gate::GateLights::resolve(static_baked_lights, animated_baked_lights);
+    let mover_probe_stage = has_movers.then(|| {
+        let started = begin_stage(reporter.as_ref(), StageId::MoverProbeShadows);
+        let progress = stage_units::declare(reporter.as_ref(), StageId::MoverProbeShadows);
+        (started, progress)
+    });
+    let mover_light_probes = probe_gate(
+        mover_poses,
+        &mover_gate_lights,
+        sh_ctx,
+        sh_config,
+        stage_cache.as_ref(),
+        &BakeControl::new(
+            Arc::clone(governor),
+            &mover_probe_stage.as_ref().map_or_else(
+                crate::reporter::StageProgress::indeterminate,
+                |(_, progress)| progress.clone(),
+            ),
+        ),
+    );
+    if let Some((started, _)) = mover_probe_stage {
+        finish_stage(
+            timings,
+            reporter.as_ref(),
+            StageId::MoverProbeShadows,
+            started,
+            mover_light_probes.is_some(),
+        );
+    }
+    (mover_gate_lights, mover_light_probes)
+}
+
+/// What the Mover Animated Shadows stage and the gate's report read.
+pub(super) struct AnimatedShadowsInputs<'a, 'l> {
+    pub(super) has_movers: bool,
+    pub(super) map_data: &'a MapData,
+    pub(super) mover_poses: &'a MoverPoses,
+    pub(super) mover_gate_lights: &'a GateLights<'l>,
+    /// The static walk's rows, from the fused lightmap bake.
+    pub(super) mover_light: Option<GateTally>,
+    /// The probe pass's rows.
+    pub(super) mover_light_probes: Option<GateTally>,
+    pub(super) mover_mid_pose_only: &'a MidPoseOnlyLights,
+    pub(super) animated: AnimatedInputs<'a>,
+    pub(super) stage_cache: &'a Option<StageCache>,
+    pub(super) governor: &'a Arc<Governor>,
+    pub(super) reporter: &'a Arc<dyn Reporter>,
+    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+}
+
+/// The Mover Animated Shadows stage, once every tier's rows are in: the
+/// static walk's, the probe pass's, and the animated weights' gated here
+/// from the finished sections. Logs the gate's report and returns its Build
+/// Summary block.
+pub(super) fn run_animated_shadows(inputs: AnimatedShadowsInputs<'_, '_>) -> MoverLightSummary {
+    let AnimatedShadowsInputs {
+        has_movers,
+        map_data,
+        mover_poses,
+        mover_gate_lights,
+        mover_light,
+        mover_light_probes,
+        mover_mid_pose_only,
+        animated,
+        stage_cache,
+        governor,
+        reporter,
+        timings,
+    } = inputs;
+    let mover_animated_stage = has_movers.then(|| {
+        let started = begin_stage(reporter.as_ref(), StageId::MoverAnimatedShadows);
+        let progress = stage_units::declare(reporter.as_ref(), StageId::MoverAnimatedShadows);
+        (started, progress)
+    });
+    let mover_animated_control = BakeControl::new(
+        Arc::clone(governor),
+        &mover_animated_stage.as_ref().map_or_else(
+            crate::reporter::StageProgress::indeterminate,
+            |(_, progress)| progress.clone(),
+        ),
+    );
+    let mover_light_rows = merge_rows(
+        mover_poses,
+        mover_light,
+        mover_light_probes,
+        animated,
+        stage_cache.as_ref(),
+        &mover_animated_control,
+    );
+    if let Some((started, progress)) = mover_animated_stage {
+        let gated = progress.total().is_some_and(|total| total > 0);
+        finish_stage(
+            timings,
+            reporter.as_ref(),
+            StageId::MoverAnimatedShadows,
+            started,
+            gated,
+        );
+    }
+    let light_label = |source: usize| {
+        map_data
+            .light_source_labels
+            .get(source)
+            .cloned()
+            .unwrap_or_else(|| format!("light {source}"))
+    };
+    crate::mover_light_gate::log_rows(
+        mover_poses,
+        mover_gate_lights,
+        &mover_light_rows,
+        light_label,
+    );
+    crate::mover_light_gate::log_mid_pose_only(mover_poses, mover_mid_pose_only, light_label);
+    let mover_side_counts = crate::mover_light_gate::side_counts(
+        mover_poses,
+        &map_data.lights,
+        &map_data.carried_light_links,
+    );
+    crate::mover_light_gate::log_side_counts(mover_poses, &mover_side_counts, light_label);
+    // The Build Summary block; its percentage waits for the packed bytes.
+    crate::mover_light_gate::MoverLightSummary::new(
+        mover_poses,
+        mover_gate_lights,
+        &mover_light_rows,
+        &mover_side_counts,
+        mover_mid_pose_only,
+    )
 }

@@ -3,8 +3,11 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
+use std::time::Duration;
 
 use bvh::bvh::Bvh;
+use glam::DVec3;
 use postretro_level_format::animated_lightmap_atlas::ANIMATED_BLOCK_CAP;
 use postretro_level_format::bsp::BspLeavesSection;
 use postretro_level_format::bvh::BvhSection;
@@ -12,16 +15,22 @@ use postretro_level_format::cell_draw_index::CellDrawIndexSection;
 use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 
 use super::cell_partition::{CellPartitionInputs, CellPartitionPlan, plan_cell_partition};
-use super::portals;
+use super::runtime_cells::RuntimeCells;
+use super::{StageId, begin_stage, finish_stage, lightmap_stage, stage_units};
 use crate::animated_block_ids::AnimatedBlockGuardError;
 use crate::animated_light_chunks::animated_candidate_face_count;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::{BvhPrimitive, build_bvh};
 use crate::cell_draw_index_bake::bake_cell_draw_index;
 use crate::geometry::{FaceIndexRange, GeometryResult};
-use crate::light_namespaces::{AnimatedBakedLights, StaticBakedLights};
+use crate::governor::Governor;
+use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::lightmap_bake::{self, BlockOrdering, LightmapConfig, PreparedAtlas};
 use crate::map_data::MapData;
+use crate::map_needs_sdf_atlas;
+use crate::mover_light_gate::MoverPoses;
+use crate::reporter::{Reporter, UnitKind};
+use crate::{Args, portals};
 
 pub(super) struct AtlasStageInputs<'a> {
     pub(super) map_data: &'a MapData,
@@ -142,6 +151,142 @@ pub(super) fn prepare_atlas_stage(
         rebuilt,
         pre_cut_geometry: cut.pre_cut,
         face_remap: cut.face_remap,
+    })
+}
+
+/// What the AtlasPreparation stage reads, and the pre-atlas world it
+/// rewrites in place when a face is cut.
+pub(super) struct AtlasPreparationInputs<'a, 'l> {
+    pub(super) args: &'a Args,
+    pub(super) map_data: &'a MapData,
+    pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
+    pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
+    pub(super) alpha_lights_ns: &'a AlphaLightsNs<'l>,
+    pub(super) lightmap_config: &'a LightmapConfig,
+    pub(super) runtime: &'a RuntimeCells,
+    pub(super) mover_poses: &'a MoverPoses,
+    pub(super) geo_result: &'a mut GeometryResult,
+    pub(super) face_brushes: &'a mut Vec<Option<u32>>,
+    pub(super) leaves_section: &'a mut BspLeavesSection,
+    pub(super) bvh: &'a mut Bvh<f32, 3>,
+    pub(super) bvh_primitives: &'a mut Vec<BvhPrimitive>,
+    pub(super) bvh_section: &'a mut BvhSection,
+    pub(super) cell_draw_index_section: &'a mut Option<CellDrawIndexSection>,
+    /// Per pre-cut face; remapped to the cut faces.
+    pub(super) fragment_centroids: &'a mut Vec<Option<DVec3>>,
+    pub(super) governor: &'a Arc<Governor>,
+    pub(super) reporter: &'a Arc<dyn Reporter>,
+    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+}
+
+/// What the AtlasPreparation stage hands on.
+pub(super) struct AtlasPreparation {
+    pub(super) prepared_atlas: PreparedAtlas,
+    pub(super) cell_partition: CellPartitionPlan,
+    /// Kept only for the SDF stage that reads it.
+    pub(super) pre_cut_geometry: Option<GeometryResult>,
+}
+
+/// The AtlasPreparation stage.
+pub(super) fn run_atlas_preparation(
+    inputs: AtlasPreparationInputs<'_, '_>,
+) -> anyhow::Result<AtlasPreparation> {
+    let AtlasPreparationInputs {
+        args,
+        map_data,
+        static_baked_lights,
+        animated_baked_lights,
+        alpha_lights_ns,
+        lightmap_config,
+        runtime,
+        mover_poses,
+        geo_result,
+        face_brushes,
+        leaves_section,
+        bvh,
+        bvh_primitives,
+        bvh_section,
+        cell_draw_index_section,
+        fragment_centroids,
+        governor,
+        reporter,
+        timings,
+    } = inputs;
+    let stage_start = begin_stage(reporter.as_ref(), StageId::AtlasPreparation);
+    // An oversize face is cut here; the face-identity set (leaf face ranges,
+    // BVH, CellDrawIndex) is then rebuilt over the cut geometry, and the
+    // canonical cell partition resolves from it, once: lightmap blocks are
+    // stored in its cluster order, and the ClusterDirectory stage consumes the
+    // same plan. Nothing after this point names faces of the pre-cut set; the
+    // SDF reads the pre-cut geometry's positions only (below).
+    let atlas_control = BakeControl::new(
+        Arc::clone(governor),
+        &crate::reporter::StageProgress::indeterminate(),
+    );
+    let AtlasStageOutput {
+        prepared: prepared_atlas,
+        partition: cell_partition,
+        rebuilt,
+        pre_cut_geometry,
+        face_remap,
+    } = prepare_atlas_stage(
+        AtlasStageInputs {
+            map_data,
+            static_lights: static_baked_lights,
+            animated_lights: animated_baked_lights,
+            config: lightmap_config,
+            working_set_max_bytes: args.working_set_max_bytes,
+            pack_heuristic: args.pack_heuristic,
+            generated_portals: &runtime.portals,
+            exterior_leaves: &runtime.cells.exterior_cells,
+            control: &atlas_control,
+        },
+        geo_result,
+        face_brushes,
+        leaves_section,
+        bvh_section,
+    )?;
+    // A whole geometry copy: keep it only for the SDF stage that reads it.
+    let pre_cut_geometry = pre_cut_geometry.filter(|_| map_needs_sdf_atlas(&map_data.lights));
+    if let Some(face_remap) = &face_remap
+        && !fragment_centroids.is_empty()
+    {
+        *fragment_centroids = crate::geometry::remap_per_face(fragment_centroids, face_remap);
+    }
+    if let Some(rebuilt) = rebuilt {
+        *bvh = rebuilt.bvh;
+        *bvh_primitives = rebuilt.primitives;
+        *bvh_section = rebuilt.bvh_section;
+        *cell_draw_index_section = rebuilt.cell_draw_index;
+    }
+    if args.verbose {
+        lightmap_stage::log_predicted_peak(
+            &prepared_atlas,
+            lightmap_stage::MetadataCounts::new(
+                static_baked_lights,
+                alpha_lights_ns,
+                bvh_primitives.len(),
+            )
+            .with_movers(mover_poses.analysed.len()),
+            lightmap_config.uncompressed_irradiance,
+        );
+    }
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::AtlasPreparation,
+        UnitKind::Fresh,
+    );
+    finish_stage(
+        timings,
+        reporter.as_ref(),
+        StageId::AtlasPreparation,
+        stage_start,
+        !prepared_atlas.charts.is_empty(),
+    );
+    Ok(AtlasPreparation {
+        prepared_atlas,
+        cell_partition,
+        pre_cut_geometry,
     })
 }
 

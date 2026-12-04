@@ -13,7 +13,7 @@ use super::runtime_cells::RuntimeCells;
 use super::window_ledger;
 use super::{
     StageId, begin_stage, finish_stage, mover_bounce_stage, mover_fidelity_summary,
-    planned_entity_shadow_bytes, sh_working_set_gates,
+    sh_working_set_gates,
 };
 use crate::bake_control::BakeControl;
 use crate::governor::Governor;
@@ -23,6 +23,15 @@ use crate::mover_probe_channel::{BounceBlocks, DepthReservation, PosedMovers};
 use crate::reporter::Reporter;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, geometry, map_data, sh_bake, surface_radiance};
+
+/// The entity-shadow selection's heap, by capacity.
+fn planned_entity_shadow_bytes(
+    selection: &Option<postretro_level_format::entity_shadow_lights::EntityShadowLightsSection>,
+) -> u64 {
+    selection.as_ref().map_or(0, |section| {
+        (section.light_indices.capacity() * size_of::<u32>()) as u64
+    })
+}
 
 /// What the SH base gate reads.
 pub(super) struct ShBaseGateInputs<'a, 'l> {

@@ -5,13 +5,19 @@ mod geometry;
 mod sections;
 
 #[cfg(test)]
+mod key_gate_tests;
+#[cfg(test)]
+mod revert_tests;
+#[cfg(test)]
+mod test_fixtures;
+#[cfg(test)]
 mod tests;
 
 use std::io::{self, Write};
 use std::ops::Deref;
 use std::sync::OnceLock;
 
-pub(crate) use geometry::{GeometryDigests, GeometryState};
+pub(crate) use geometry::{GeometryDigests, GeometryState, SurfaceDigests};
 
 /// Bytes the writer gathers before feeding the hasher, so record-sized
 /// writes reach blake3 as large, SIMD-friendly updates.
@@ -26,6 +32,12 @@ impl Digest {
     pub(crate) fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+}
+
+/// One labelled input of a key, by its digest.
+pub(crate) fn fold(hasher: &mut blake3::Hasher, label: &str, digest: Digest) {
+    hasher.update(label.as_bytes());
+    hasher.update(digest.as_bytes());
 }
 
 /// An `io::Write` (and postcard flavor) that hashes what it is given. Small
@@ -107,27 +119,42 @@ impl postcard::ser_flavors::Flavor for &mut DigestWriter {
 pub(crate) enum DigestSubject {
     Lightmap,
     AnimatedLightWeightMaps,
+    /// Id 24 as it ships, after the unlit-chunk cull.
+    AnimatedLightChunks,
+    /// Id 24 as the weight-map bake places it, before the cull.
+    PlacedAnimatedLightChunks,
     DeltaShVolumes,
     OctahedralShVolume,
     EnvironmentVolumes,
     ProbeDepthTiles,
+    Portals,
+    CellLocator,
+    Teleporters,
     Geometry(GeometryState),
 }
 
 impl DigestSubject {
     #[cfg(test)]
-    pub(crate) const COUNT: usize = 7;
+    pub(crate) const COUNT: usize = 15;
 
     #[cfg(test)]
     pub(crate) fn slot(self) -> usize {
         match self {
             Self::Lightmap => 0,
             Self::AnimatedLightWeightMaps => 1,
-            Self::DeltaShVolumes => 2,
-            Self::OctahedralShVolume => 3,
-            Self::EnvironmentVolumes => 4,
-            Self::ProbeDepthTiles => 5,
-            Self::Geometry(GeometryState::Stamped) => 6,
+            Self::AnimatedLightChunks => 2,
+            Self::PlacedAnimatedLightChunks => 3,
+            Self::DeltaShVolumes => 4,
+            Self::OctahedralShVolume => 5,
+            Self::EnvironmentVolumes => 6,
+            Self::ProbeDepthTiles => 7,
+            Self::Portals => 8,
+            Self::CellLocator => 9,
+            Self::Teleporters => 10,
+            Self::Geometry(GeometryState::PreAtlas) => 11,
+            Self::Geometry(GeometryState::Prepared) => 12,
+            Self::Geometry(GeometryState::PreCut) => 13,
+            Self::Geometry(GeometryState::Stamped) => 14,
         }
     }
 }
@@ -166,13 +193,21 @@ impl<T: Digestible> Digestible for Option<T> {
 /// one digest and a build without a cache hashes nothing.
 pub(crate) struct Digested<'a, T> {
     value: &'a T,
+    subject: DigestSubject,
     digest: OnceLock<Result<Digest, String>>,
 }
 
 impl<'a, T: Digestible> Digested<'a, T> {
     pub(crate) fn new(value: &'a T) -> Self {
+        Self::counted_as(value, T::SUBJECT)
+    }
+
+    /// [`Self::new`] for a section a build digests at two points, counted
+    /// under the subject of the point it stands for.
+    pub(crate) fn counted_as(value: &'a T, subject: DigestSubject) -> Self {
         Self {
             value,
+            subject,
             digest: OnceLock::new(),
         }
     }
@@ -180,7 +215,7 @@ impl<'a, T: Digestible> Digested<'a, T> {
     pub(crate) fn digest(&self) -> anyhow::Result<Digest> {
         self.digest
             .get_or_init(|| {
-                count(T::SUBJECT);
+                count(self.subject);
                 let mut out = DigestWriter::new();
                 self.value
                     .write_canonical(&mut out)

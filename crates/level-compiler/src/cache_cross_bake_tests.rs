@@ -41,7 +41,7 @@ use crate::cell_visibility_bake::{
 };
 use crate::chunk_light_list_bake::{
     CHUNK_LIGHT_LIST_STAGE_ID, CHUNK_LIGHT_LIST_STAGE_VERSION, ChunkLightListInputs,
-    bake_chunk_light_list_cached, chunk_light_list_cache_key,
+    bake_chunk_light_list_cached, chunk_light_list_cache_key_of,
     chunk_light_list_cache_key_with_version,
 };
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
@@ -617,8 +617,8 @@ fn p4_p5_p9_chunk_light_dynamic_edits_and_empty_static_cache_contract() {
         "ChunkLightList warm output matches --no-cache"
     );
     assert_eq!(
-        chunk_light_list_cache_key(&base_inputs, 8.0, 64).as_filename(),
-        chunk_light_list_cache_key(&inserted_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&base_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&inserted_inputs, 8.0, 64).as_filename(),
         "P4: dynamic insertion cannot perturb compacted static slots"
     );
     assert_eq!(
@@ -628,8 +628,8 @@ fn p4_p5_p9_chunk_light_dynamic_edits_and_empty_static_cache_contract() {
             .to_bytes()
     );
     assert_eq!(
-        chunk_light_list_cache_key(&base_inputs, 8.0, 64).as_filename(),
-        chunk_light_list_cache_key(&edited_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&base_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&edited_inputs, 8.0, 64).as_filename(),
         "P5: dynamic parameters cannot perturb static-only cache identity"
     );
     assert_eq!(
@@ -654,7 +654,7 @@ fn p4_p5_p9_chunk_light_dynamic_edits_and_empty_static_cache_contract() {
             .expect("P9 warm empty-static hit"),
         placeholder
     );
-    let empty_key = chunk_light_list_cache_key(&empty_inputs, 8.0, 64);
+    let empty_key = chunk_light_list_cache_key_of(&empty_inputs, 8.0, 64);
     cache.put(&empty_key, b"invalid chunk list");
     assert_eq!(
         bake_chunk_light_list_cached(&empty_inputs, 8.0, 64, Some(&cache))
@@ -1600,9 +1600,14 @@ fn five_stage_version_bumps_miss_then_hit() {
         portals: &[],
         exterior_leaves: &exterior,
     };
-    let current_chunk = chunk_light_list_cache_key(&inputs, 8.0, 64);
+    let current_chunk = chunk_light_list_cache_key_of(&inputs, 8.0, 64);
     let bumped_chunk = chunk_light_list_cache_key_with_version(
         &inputs,
+        &crate::digest::GeometryDigests::of(
+            inputs.geometry,
+            crate::digest::GeometryState::PreAtlas,
+        )
+        .unwrap(),
         8.0,
         64,
         CHUNK_LIGHT_LIST_STAGE_VERSION + 1,
@@ -1624,7 +1629,7 @@ fn lighting_scale_cache_versions_pin_current_epochs() {
     assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
     assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
-    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 7);
+    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 8);
 
     let (dir, cache) = fresh_cache("cone_reach_billboard_epoch");
     let current = CacheKey::new(

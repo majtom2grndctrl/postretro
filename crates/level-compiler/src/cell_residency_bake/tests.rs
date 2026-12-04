@@ -164,7 +164,7 @@ fn a_corrupt_cache_entry_rebakes() {
     let cold = bake_uncached(&cells, &portals, &locator);
     let (_dir, cache) = open_cache();
     cache.put(
-        &cell_residency_set_cache_key(&cells, &portals, &locator, &Default::default(), None),
+        &cell_residency_set_cache_key_of(&cells, &portals, &locator, &Default::default(), None),
         b"not a residency set",
     );
     let capture = LogCapture::start();
@@ -185,7 +185,7 @@ fn a_corrupt_cache_entry_rebakes() {
 fn cache_key_tracks_every_input_section() {
     let (cells, portals, locator) = l_corridor_sections();
     let key = |cells: &CellsSection, portals: &PortalsSection, locator: &CellLocatorSection| {
-        cell_residency_set_cache_key(cells, portals, locator, &Default::default(), None)
+        cell_residency_set_cache_key_of(cells, portals, locator, &Default::default(), None)
             .as_filename()
     };
     let base = key(&cells, &portals, &locator);
@@ -227,8 +227,9 @@ fn cache_key_tracks_every_input_section() {
 #[test]
 fn cache_key_ignores_face_ranges() {
     let (cells, portals, locator) = l_corridor_sections();
-    let base = cell_residency_set_cache_key(&cells, &portals, &locator, &Default::default(), None)
-        .as_filename();
+    let base =
+        cell_residency_set_cache_key_of(&cells, &portals, &locator, &Default::default(), None)
+            .as_filename();
     let mut reranged = cells.clone();
     for record in reranged
         .cells
@@ -240,7 +241,7 @@ fn cache_key_ignores_face_ranges() {
     }
     assert_ne!(reranged.to_bytes(), cells.to_bytes());
     assert_eq!(
-        cell_residency_set_cache_key(&reranged, &portals, &locator, &Default::default(), None)
+        cell_residency_set_cache_key_of(&reranged, &portals, &locator, &Default::default(), None)
             .as_filename(),
         base,
     );
@@ -261,12 +262,13 @@ fn cache_key_differs_from_pre_region_walk_key_and_pins_sampling_projection() {
     // The region walk's epoch moves the key; the sampling projection and stage
     // version keep their pre-change values.
     let (cells, portals, locator) = l_corridor_sections();
-    let key = cell_residency_set_cache_key(&cells, &portals, &locator, &Default::default(), None)
-        .as_filename();
+    let key =
+        cell_residency_set_cache_key_of(&cells, &portals, &locator, &Default::default(), None)
+            .as_filename();
     assert_ne!(key, PRE_REGION_WALK_CACHE_KEY);
     assert_eq!(super::pvs_sampling::CUBE_FACE_FOV_DEGREES, 94.0);
     assert_eq!(super::pvs_sampling::LATTICE_FRACTIONS, [0.1, 0.5, 0.9]);
-    // v5 (Task 10c): the entry lists its walk entries' keys; the key's
-    // inputs are unchanged.
-    assert_eq!(super::CELL_RESIDENCY_SET_STAGE_VERSION, 5);
+    // v5 (Task 10c): the entry lists its walk entries' keys; v6 folds the
+    // sections by digest. The key's inputs are unchanged by either.
+    assert_eq!(super::CELL_RESIDENCY_SET_STAGE_VERSION, 6);
 }

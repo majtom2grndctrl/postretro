@@ -1190,6 +1190,9 @@ pub(super) fn stage_keys(
         &view.exterior_cells,
     );
     let (bvh, primitives, _) = crate::bvh_build::build_bvh(&geometry).expect("BVH builds");
+    let pre_atlas =
+        crate::digest::GeometryDigests::of(&geometry, crate::digest::GeometryState::PreAtlas)
+            .expect("the geometry digests");
     let lights = crate::light_namespaces::AlphaLightsNs::from_lights(&cells.map_data.lights);
     let chunk_inputs = crate::chunk_light_list_bake::ChunkLightListInputs {
         bvh: &bvh,
@@ -1255,7 +1258,7 @@ pub(super) fn stage_keys(
             crate::cell_visibility_bake::CELL_VISIBILITY_STAGE_VERSION,
         )
         .as_filename(),
-        cell_residency_set: crate::cell_residency_bake::cell_residency_set_cache_key(
+        cell_residency_set: crate::cell_residency_bake::cell_residency_set_cache_key_of(
             &cells_section,
             &portals_section,
             &locator,
@@ -1263,16 +1266,16 @@ pub(super) fn stage_keys(
             Some(&view.hulls),
         )
         .as_filename(),
-        chunk_light_list: crate::chunk_light_list_bake::chunk_light_list_cache_key(
+        chunk_light_list: crate::chunk_light_list_bake::chunk_light_list_cache_key_of(
             &chunk_inputs,
             crate::chunk_light_list_bake::DEFAULT_CELL_SIZE_METERS,
             crate::chunk_light_list_bake::DEFAULT_PER_CHUNK_LIGHT_CAP,
         )
         .as_filename(),
         lightmap_atlas_layout,
-        geometry: crate::bake_content_keys::geometry_content_hash(&geometry),
+        geometry: *pre_atlas.whole().as_bytes(),
         sdf: crate::sdf_bake::cache_key(
-            &geometry,
+            &pre_atlas.surface(),
             cells.full_tree(),
             &crate::sdf_bake::SdfConfig::default(),
         )

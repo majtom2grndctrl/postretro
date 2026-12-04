@@ -8,6 +8,7 @@
 // See: context/lib/build_pipeline.md §PRL section IDs, rendering_pipeline.md §4
 
 use crate::FormatError;
+use crate::le_records::{write_records, write_u32s};
 
 /// Current section version.
 pub const ANIMATED_LIGHT_CHUNKS_VERSION: u32 = 1;
@@ -93,37 +94,46 @@ impl AnimatedLightChunksSection {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut buf = Vec::with_capacity(
-            HEADER_SIZE + self.chunks.len() * CHUNK_STRIDE + self.light_indices.len() * 4,
-        );
+        let mut out = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
 
-        buf.extend_from_slice(&ANIMATED_LIGHT_CHUNKS_VERSION.to_le_bytes());
-        buf.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&(self.light_indices.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&0u32.to_le_bytes()); // reserved
-
-        for chunk in &self.chunks {
-            buf.extend_from_slice(&chunk.aabb_min[0].to_le_bytes());
-            buf.extend_from_slice(&chunk.aabb_min[1].to_le_bytes());
-            buf.extend_from_slice(&chunk.aabb_min[2].to_le_bytes());
-            buf.extend_from_slice(&chunk.face_index.to_le_bytes());
-            buf.extend_from_slice(&chunk.aabb_max[0].to_le_bytes());
-            buf.extend_from_slice(&chunk.aabb_max[1].to_le_bytes());
-            buf.extend_from_slice(&chunk.aabb_max[2].to_le_bytes());
-            buf.extend_from_slice(&chunk.index_offset.to_le_bytes());
-            buf.extend_from_slice(&chunk.uv_min[0].to_le_bytes());
-            buf.extend_from_slice(&chunk.uv_min[1].to_le_bytes());
-            buf.extend_from_slice(&chunk.uv_max[0].to_le_bytes());
-            buf.extend_from_slice(&chunk.uv_max[1].to_le_bytes());
-            buf.extend_from_slice(&chunk.index_count.to_le_bytes());
-            buf.extend_from_slice(&0u32.to_le_bytes()); // _padding
-        }
-
-        for idx in &self.light_indices {
-            buf.extend_from_slice(&idx.to_le_bytes());
-        }
-
-        buf
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        write_u32s(
+            writer,
+            &[
+                ANIMATED_LIGHT_CHUNKS_VERSION,
+                self.chunks.len() as u32,
+                self.light_indices.len() as u32,
+                0, // reserved
+            ],
+        )?;
+        write_records(writer, &self.chunks, |chunk| {
+            let mut out = [0u8; CHUNK_STRIDE];
+            for (slot, word) in out.as_chunks_mut::<4>().0.iter_mut().zip([
+                chunk.aabb_min[0].to_le_bytes(),
+                chunk.aabb_min[1].to_le_bytes(),
+                chunk.aabb_min[2].to_le_bytes(),
+                chunk.face_index.to_le_bytes(),
+                chunk.aabb_max[0].to_le_bytes(),
+                chunk.aabb_max[1].to_le_bytes(),
+                chunk.aabb_max[2].to_le_bytes(),
+                chunk.index_offset.to_le_bytes(),
+                chunk.uv_min[0].to_le_bytes(),
+                chunk.uv_min[1].to_le_bytes(),
+                chunk.uv_max[0].to_le_bytes(),
+                chunk.uv_max[1].to_le_bytes(),
+                chunk.index_count.to_le_bytes(),
+                0u32.to_le_bytes(), // _padding
+            ]) {
+                *slot = word;
+            }
+            out
+        })?;
+        write_u32s(writer, &self.light_indices)
     }
 
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {

@@ -12,6 +12,7 @@ use crate::area_light::AreaEmitter;
 use crate::bake_content_keys::{bounce_material_hash, fold_bounce_hash};
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, EntryIdentity};
+use crate::digest::{GeometryDigests, GeometryState, fold};
 use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{
     DEFAULT_AREA_SAMPLE_COUNT, fold_soft_visibility_constants, soft_visibility_early_out,
@@ -242,14 +243,17 @@ pub(crate) struct LayerKeys {
 }
 
 impl LayerKeys {
-    /// Digests the geometry once. Built whenever the bake has a cache, for
-    /// its reads and its writes alike. `tracer_epoch` is
+    /// Folds the pre-atlas geometry's component digests, `digests`, taken
+    /// once per build over `geometry`. Built whenever the bake has a cache,
+    /// for its reads and its writes alike. `tracer_epoch` is
     /// `ray_traversal::TRACER_EPOCH`: soft visibility traces every layer.
     pub(crate) fn new(
         geometry: &GeometryResult,
+        digests: &GeometryDigests,
         materials: Option<&BounceMaterials>,
         tracer_epoch: u32,
     ) -> Self {
+        debug_assert_eq!(digests.state, GeometryState::PreAtlas);
         let mut constants = blake3::Hasher::new();
         constants.update(&PATCH_SIZE_M.to_le_bytes());
         constants.update(&MIN_PATCH_AREA_M2.to_le_bytes());
@@ -270,7 +274,7 @@ impl LayerKeys {
         // The volume's share keeps its bytes: the whole geometry, the bounce
         // materials, then the same constants in the same order.
         let mut shared = blake3::Hasher::new();
-        shared.update(&layer_geometry_digest(geometry));
+        shared.update(&layer_geometry_digest(digests));
         fold_bounce_hash(
             &mut shared,
             bounce_material_hash(materials, geometry).as_ref(),
@@ -287,7 +291,7 @@ impl LayerKeys {
             shared,
             constants: *constants.finalize().as_bytes(),
             tracer_epoch,
-            face_ids: face_id_digest(geometry),
+            face_ids: face_id_digest(digests),
         }
     }
 
@@ -377,11 +381,14 @@ pub(crate) fn test_layer_key(
         &BakeControl::unrestricted(),
     )
     .light_reach(light, in_reach, geometry, primitives);
-    LayerKeys::new(geometry, materials, crate::ray_traversal::TRACER_EPOCH).key(
-        LightDigest::of(light),
-        embedded,
-        &reach,
+    let digests = GeometryDigests::of(geometry, GeometryState::PreAtlas).expect("geometry digests");
+    LayerKeys::new(
+        geometry,
+        &digests,
+        materials,
+        crate::ray_traversal::TRACER_EPOCH,
     )
+    .key(LightDigest::of(light), embedded, &reach)
 }
 
 /// The layer entry key for key input `input` ([`LayerKeys::input`]).
@@ -389,78 +396,38 @@ pub(crate) fn layer_cache_key(input: &[u8; 32]) -> CacheKey {
     CacheKey::new(SH_PATCH_LAYER_STAGE_ID, SH_PATCH_LAYER_STAGE_VERSION, input)
 }
 
-/// blake3 over exactly the geometry the patch set reads, for the gathered
-/// volume's key: every vertex position, the index buffer, and each face's
-/// index range and texture index. Patches build from those, their normals
-/// from the positions; bounces and the gather trace those triangles; albedo
-/// follows the texture index. Each face's stable geometry id too: patch
-/// seeds read it, and it covers the face's source side, which no other
-/// folded byte carries. A face's cell id (`leaf_index`) stays out: it only
-/// orders BVH primitives. The texture-name table stays out too: albedo
-/// enters through the bounce-material fold, by index, and the pipeline
-/// appends mover-only names before this stage.
-fn layer_geometry_digest(geometry: &GeometryResult) -> [u8; 32] {
-    let section = &geometry.geometry;
+/// The components of exactly the geometry the patch set reads, for the
+/// gathered volume's key: every vertex position, the index buffer, and each
+/// face's index range and texture index. Patches build from those, their
+/// normals from the positions; bounces and the gather trace those
+/// triangles; albedo follows the texture index. Each face's stable geometry
+/// id too: patch seeds read it, and it covers the face's source side, which
+/// no other folded byte carries. A face's cell id (`leaf_index`) stays out:
+/// it only orders BVH primitives. The texture-name table stays out too:
+/// albedo enters through the bounce-material fold, by index, and the
+/// pipeline appends mover-only names before this stage.
+fn layer_geometry_digest(digests: &GeometryDigests) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"sh patch layer geometry\0");
-    hasher.update(&(section.vertices.len() as u64).to_le_bytes());
-    fold_words(
-        &mut hasher,
-        section
-            .vertices
-            .iter()
-            .flat_map(|vertex| vertex.position.map(f32::to_le_bytes)),
-    );
-    hasher.update(&(section.indices.len() as u64).to_le_bytes());
-    fold_words(
-        &mut hasher,
-        section.indices.iter().map(|index| index.to_le_bytes()),
-    );
-    hasher.update(&(section.faces.len() as u64).to_le_bytes());
-    fold_words(
-        &mut hasher,
-        section
-            .faces
-            .iter()
-            .zip(&geometry.face_index_ranges)
-            .flat_map(|(face, range)| {
-                [face.texture_index, range.index_offset, range.index_count].map(u32::to_le_bytes)
-            }),
-    );
-    for face in 0..section.faces.len() {
-        hasher.update(&geometry.face_id(face).geometry.to_le_bytes());
+    for (label, digest) in [
+        ("positions", digests.positions),
+        ("indices", digests.indices),
+        ("face textures", digests.face_textures),
+        ("face ranges", digests.face_ranges),
+        ("face geometry ids", digests.face_geometry_ids),
+    ] {
+        fold(&mut hasher, label, digest);
     }
     *hasher.finalize().as_bytes()
 }
 
-/// blake3 over every face's whole stable id, in face order.
-fn face_id_digest(geometry: &GeometryResult) -> [u8; 32] {
+/// Every face's whole stable id, in face order: both parts' digests.
+fn face_id_digest(digests: &GeometryDigests) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"sh base face ids\0");
-    let faces = geometry.geometry.faces.len();
-    hasher.update(&(faces as u64).to_le_bytes());
-    for face in 0..faces {
-        let id = geometry.face_id(face);
-        hasher.update(&id.geometry.to_le_bytes());
-        hasher.update(&id.variant.to_le_bytes());
-    }
+    fold(&mut hasher, "face geometry ids", digests.face_geometry_ids);
+    fold(&mut hasher, "face variants", digests.face_variants);
     *hasher.finalize().as_bytes()
-}
-
-/// Feed 4-byte words to `hasher` through a fixed buffer, so a large
-/// geometry hashes in a few large updates rather than one per word.
-fn fold_words(hasher: &mut blake3::Hasher, words: impl Iterator<Item = [u8; 4]>) {
-    let mut buffer = [0u8; 4096];
-    let mut len = 0;
-    for word in words {
-        buffer[len..len + 4].copy_from_slice(&word);
-        len += 4;
-        if len == buffer.len() {
-            hasher.update(&buffer);
-            len = 0;
-        }
-    }
-    hasher.update(&buffer[..len]);
 }
 
 /// Shade `light`'s layer over `in_reach`, the ascending indices of the

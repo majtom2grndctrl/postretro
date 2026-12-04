@@ -248,6 +248,12 @@ fn run_after_parsing(
         &reporter,
         &mut timings,
     );
+    // Geometry state 0, pre-atlas, is final here; only a keyed build digests
+    // it. The navmesh, the SH base and the chunk light list read it.
+    let pre_atlas_geometry = stage_cache
+        .as_ref()
+        .map(|_| GeometryDigests::of(&geo_result, GeometryState::PreAtlas))
+        .transpose()?;
     let (mut bvh, mut bvh_primitives, mut bvh_section) =
         world_stages::run_bvh_build(&geo_result, args.verbose, &reporter, &mut timings)?;
     let cell_visibility_section = world_stages::run_cell_visibility(
@@ -270,6 +276,7 @@ fn run_after_parsing(
 
     let navmesh_section = world_stages::run_navmesh(
         &geo_result,
+        pre_atlas_geometry.as_ref(),
         &map_data,
         &stage_cache,
         &reporter,
@@ -364,6 +371,7 @@ fn run_after_parsing(
         sh_base_handoff,
         bounce_embedded_emitters: &bounce_embedded_emitters,
         stage_cache: &stage_cache,
+        pre_atlas_geometry: pre_atlas_geometry.as_ref(),
         probe_depth_tile_cap,
         bounce_plan,
         #[cfg(test)]
@@ -515,6 +523,7 @@ fn run_after_parsing(
             exterior_leaves: &runtime.cells.exterior_cells,
         },
         &stage_cache,
+        pre_atlas_geometry.as_ref(),
         &reporter,
         &mut timings,
     )?;
@@ -561,6 +570,16 @@ fn run_after_parsing(
         reporter: &reporter,
         timings: &mut timings,
     })?;
+    // Geometry state 1, prepared, is final here. A keyed build digests it
+    // when a key reads it: the weight maps, or the SDF when no face was cut.
+    let prepared_geometry = stage_cache
+        .as_ref()
+        .filter(|_| {
+            !animated_baked_lights.is_empty()
+                || (crate::map_needs_sdf_atlas(&map_data.lights) && pre_cut_geometry.is_none())
+        })
+        .map(|_| GeometryDigests::of(&geo_result, GeometryState::Prepared))
+        .transpose()?;
     let final_lightmap_density = lightmap_config.lightmap_density;
     let coverage = coverage_proof_stage::run_coverage_proof(&geo_result, &face_brushes, &governor);
     coverage_proof_stage::warn_coverage_holes(
@@ -658,12 +677,14 @@ fn run_after_parsing(
             lightmap_config: &lightmap_config,
             final_lightmap_density,
             stage_cache: &stage_cache,
+            prepared_geometry: prepared_geometry.as_ref(),
             governor: &governor,
             reporter: &reporter,
             timings: &mut timings,
         },
     )?;
 
+    let digested_chunks = Digested::new(&animated_light_chunks_section);
     let digested_weight_maps = Digested::new(&animated_light_weight_maps_section);
 
     let mover_light_summary =
@@ -677,8 +698,8 @@ fn run_after_parsing(
             mover_mid_pose_only: &mover_mid_pose_only,
             animated: mover_light_stage::AnimatedInputs {
                 lights: &animated_baked_lights,
-                chunks: animated_light_chunks_section.as_ref(),
-                weight_maps: animated_light_weight_maps_section.as_ref(),
+                chunks: &digested_chunks,
+                weight_maps: &digested_weight_maps,
                 face_charts: &face_charts,
                 placements: &face_placements,
                 atlas_width,
@@ -689,18 +710,19 @@ fn run_after_parsing(
             governor: &governor,
             reporter: &reporter,
             timings: &mut timings,
-        });
+        })?;
 
     let sdf_atlas_section = sdf_stage::run_sdf_atlas(sdf_stage::SdfStageInputs {
         args,
         map_data: &map_data,
         pre_cut_geometry,
         geo_result: &geo_result,
+        prepared_geometry: prepared_geometry.as_ref(),
         tree: &result.tree,
         stage_cache: &stage_cache,
         reporter: &reporter,
         timings: &mut timings,
-    });
+    })?;
 
     // Stamp animated block ids. The SDF key above reads no block ids, so this
     // order is not load-bearing for its cache.

@@ -19,6 +19,9 @@ use super::working_set::ShBaseHandoff;
 use super::world_key::{WorldKeyInputs, mover_world_key};
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
+use crate::digest::GeometryDigests;
+#[cfg(test)]
+use crate::digest::GeometryState;
 use crate::light_namespaces::StaticBakedLights;
 #[cfg(test)]
 use crate::mover_probe_channel::MoverBounceStates;
@@ -114,12 +117,15 @@ pub(crate) fn bake_sh_base(
     control: &BakeControl,
     tile_cap: u32,
 ) -> ShBase {
+    let digests = cache.map(|_| {
+        GeometryDigests::of(ctx.geometry, GeometryState::PreAtlas).expect("the geometry digests")
+    });
     let base = bake_sh_base_with_movers(
         ctx,
         config,
         handoff,
         embedded,
-        cache,
+        ShBaseCache::of(cache, digests.as_ref()),
         control,
         tile_cap,
         &MoverBounceRequest::default(),
@@ -127,6 +133,28 @@ pub(crate) fn bake_sh_base(
     .0;
     base.depth_tiles.log(tile_cap);
     base
+}
+
+/// The build cache as the SH base bake keys it: the cache, and the digests
+/// of the pre-atlas geometry the bake reads, taken once per build.
+#[derive(Clone, Copy)]
+pub(crate) struct ShBaseCache<'a> {
+    pub(crate) cache: &'a StageCache,
+    pub(crate) geometry: &'a GeometryDigests,
+}
+
+impl<'a> ShBaseCache<'a> {
+    /// `cache` keyed by `geometry`; a build holds the digests exactly when it
+    /// holds a cache.
+    pub(crate) fn of(
+        cache: Option<&'a StageCache>,
+        geometry: Option<&'a GeometryDigests>,
+    ) -> Option<Self> {
+        debug_assert_eq!(cache.is_some(), geometry.is_some());
+        cache
+            .zip(geometry)
+            .map(|(cache, geometry)| Self { cache, geometry })
+    }
 }
 
 /// The bake's outcome as the stage hands it on.
@@ -220,7 +248,7 @@ pub(crate) fn bake_sh_base_with_movers(
     config: &ShConfig,
     handoff: ShBaseHandoff,
     embedded: &EmbeddedEmitters,
-    cache: Option<&StageCache>,
+    cache: Option<ShBaseCache<'_>>,
     control: &BakeControl,
     tile_cap: u32,
     movers: &MoverBounceRequest,
@@ -255,33 +283,35 @@ pub(crate) fn bake_sh_base_with_movers(
     control.publish_total(miss_total);
 
     // An empty grid gathers nothing, so it caches nothing either.
-    let caches = cache.filter(|_| !layout.is_empty()).map(|cache| {
-        let tracer_epoch = crate::ray_traversal::TRACER_EPOCH;
-        let keys = LayerKeys::new(ctx.geometry, ctx.bounce_materials, tracer_epoch);
-        let volume = VolumeCache {
-            cache,
-            key: volume_key(
-                &keys,
-                &plan,
-                &layout,
-                config.probe_spacing,
-                bounce_fill,
-                tracer_epoch,
-                tile_cap,
-            ),
-            world: mover_world_key(&WorldKeyInputs {
-                geometry: ctx.geometry,
-                materials: ctx.bounce_materials,
-                layer_keys: &keys,
-                plan: &plan,
-                layout: &layout,
-                probe_spacing: config.probe_spacing,
-                bounce_fill,
-                tile_cap,
-            }),
-        };
-        (LayerCache { cache, keys }, volume)
-    });
+    let caches = cache
+        .filter(|_| !layout.is_empty())
+        .map(|ShBaseCache { cache, geometry }| {
+            let tracer_epoch = crate::ray_traversal::TRACER_EPOCH;
+            let keys = LayerKeys::new(ctx.geometry, geometry, ctx.bounce_materials, tracer_epoch);
+            let volume = VolumeCache {
+                cache,
+                key: volume_key(
+                    &keys,
+                    &plan,
+                    &layout,
+                    config.probe_spacing,
+                    bounce_fill,
+                    tracer_epoch,
+                    tile_cap,
+                ),
+                world: mover_world_key(&WorldKeyInputs {
+                    geometry: ctx.geometry,
+                    materials: ctx.bounce_materials,
+                    layer_keys: &keys,
+                    plan: &plan,
+                    layout: &layout,
+                    probe_spacing: config.probe_spacing,
+                    bounce_fill,
+                    tile_cap,
+                }),
+            };
+            (LayerCache { cache, keys }, volume)
+        });
     if let Some((layers, volume)) = &caches
         && let Some((mut section, depth_tiles, inputs, manifest)) =
             volume.load(&layout, plan.layers.len())

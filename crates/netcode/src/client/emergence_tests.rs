@@ -184,7 +184,7 @@ impl Rig {
     /// A render frame: sampling, then the emergence pass.
     fn frame(&mut self, render_tick: f64) {
         self.client
-            .sample_into_registry(&mut self.registry, render_tick, 0.0);
+            .sample_into_registry(&mut self.registry, render_tick, 0.0, 1.0);
         if self.offset {
             let launches = &mut self.launches;
             self.client.seed_emergence_offsets(

@@ -278,6 +278,8 @@ pub struct PresentationPoseInputs<'a> {
     /// pawn's forward/backward memory. Elsewhere the fixed tick's selector owns
     /// that memory and this pass only reads it.
     pub local_pawn_owns_direction: bool,
+    /// How this pass treats feet standing on a mover.
+    pub riders: super::RiderFeet<'a>,
 }
 
 pub fn update_presentation_pose_inputs(
@@ -296,6 +298,7 @@ pub fn update_presentation_pose_inputs(
         remote_heading_yaws,
         remote_network_ids,
         local_pawn_owns_direction,
+        riders,
     } = presentation;
     sync_player_mesh_origin_offsets(registry);
     update_pose_inputs(
@@ -314,6 +317,7 @@ pub fn update_presentation_pose_inputs(
         mover_poses,
         hit_zone_store,
         anim_time,
+        riders,
     );
 }
 
@@ -609,9 +613,12 @@ pub(super) const FOOT_PENETRATION_ALLOWANCE: f32 = 0.15;
 /// probe `i`; `foot_count` is the entity's leg-set length even when a foot finds
 /// no ground (that foot reports `hit == false`). The world-pose sample is the
 /// unmodified pose shared with hit zones — distinct from the renderer's modified
-/// palette. Everything runs against the same fixed-tick registry/collision state
-/// through the same per-instance seed, so repeated headless runs of a tick
-/// sequence produce identical probes.
+/// palette. Off a mover, everything runs against the same fixed-tick
+/// registry/collision state through the same per-instance seed, so repeated
+/// headless runs of a tick sequence produce identical probes. Feet on a mover
+/// follow `riders` ([`super::RiderFeet`]): the fixed tick skips them and a
+/// per-frame pass probes them from presented poses, which are not fixed-tick
+/// state.
 pub(super) fn update_foot_ground_probes(
     registry: &mut EntityRegistry,
     collision_world: &CollisionWorld,
@@ -619,6 +626,7 @@ pub(super) fn update_foot_ground_probes(
     mover_poses: &dyn MoverPoseSource,
     hit_zone_store: &HitZoneStore,
     anim_time: f64,
+    riders: super::RiderFeet<'_>,
 ) {
     let mut candidates = hit_zone_store.foot_probe_candidates();
     candidates.clear();
@@ -634,6 +642,31 @@ pub(super) fn update_foot_ground_probes(
     );
 
     for &id in candidates.iter() {
+        // Feet on a mover probe the pose the mover is drawn at, from the pose
+        // the rider is drawn at, so a planted foot stays on the drawn deck.
+        match riders {
+            super::RiderFeet::Skip if super::rider_feet::rides_mover(registry, id, &[]) => {
+                continue;
+            }
+            super::RiderFeet::Presented {
+                poses,
+                alpha,
+                remote_riders,
+            } if super::rider_feet::rides_mover(registry, id, remote_riders) => {
+                super::rider_feet::probe_rider(
+                    registry,
+                    id,
+                    collision_world,
+                    mover_colliders,
+                    poses,
+                    hit_zone_store,
+                    anim_time,
+                    alpha,
+                );
+                continue;
+            }
+            _ => {}
+        }
         let transform = registry
             .get_component::<postretro_entities::Transform>(id)
             .ok()
@@ -735,9 +768,16 @@ pub(super) fn write_foot_ground_probes(
             && let Some(world_to_model) =
                 foot_probe_inverse(&transform, model_rotation, &model_to_world)
         {
-            let world_joints =
-                sample_world_pose_for_probe(zones, mesh.animation.as_ref(), anim_time, id.to_raw());
-            if let Some(world_joints) = world_joints.as_ref() {
+            let mut pose = hit_zone_store.foot_probe_pose();
+            let sampled = crate::scripting_systems::hit_zones::sample_world_pose_for_probe_into(
+                zones,
+                mesh.animation.as_ref(),
+                anim_time,
+                id.to_raw(),
+                &mut pose,
+            );
+            if sampled {
+                let world_joints = pose.joints.as_slice();
                 foot_count = zones.legs.len().min(MAX_FEET);
                 let downward_reach = FOOT_PLANTING_REACH * transform.scale.y;
                 let upward_allowance = FOOT_PENETRATION_ALLOWANCE * transform.scale.y;
@@ -768,11 +808,13 @@ pub(super) fn write_foot_ground_probes(
     if mesh.pose_inputs == Some(new_inputs) {
         return;
     }
-    let Ok(mut mesh) = registry.get_component::<MeshComponent>(id).cloned() else {
-        return;
-    };
-    mesh.pose_inputs = Some(new_inputs);
-    let _ = registry.set_component(id, mesh);
+    // In place: cloning the mesh would allocate its model name and animation
+    // states on every probe that moves a foot.
+    if let Ok(postretro_entities::ComponentValue::Mesh(mesh)) =
+        registry.get_component_value_mut(id, postretro_entities::ComponentKind::Mesh)
+    {
+        mesh.pose_inputs = Some(new_inputs);
+    }
 }
 
 /// Pose inputs for a mesh [`update_pose_inputs`] has not reached. An animated

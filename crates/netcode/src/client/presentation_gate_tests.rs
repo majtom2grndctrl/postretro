@@ -28,7 +28,7 @@ fn past_window() -> (EntityRegistry, ClientReplication) {
         &packet(1, vec![entity(1, 1.0)]),
         &mut NoPresentationBindings,
     );
-    client.sample_into_registry(&mut registry, 10.0, 0.0);
+    client.sample_into_registry(&mut registry, 10.0, 0.0, 1.0);
     (registry, client)
 }
 
@@ -51,14 +51,14 @@ fn entity_mapped_after_window_draws_nothing_until_render_tick_reaches_first_samp
         &packet(4, vec![entity(2, 4.0)]),
         &mut NoPresentationBindings,
     );
-    client.sample_into_registry(&mut registry, 29.9, 0.0);
+    client.sample_into_registry(&mut registry, 29.9, 0.0, 1.0);
     assert!(!draws(&registry, &client, 2));
     assert!(
         draws(&registry, &client, 1),
         "an ordinary remote keeps drawing"
     );
     // Emerges at its pose sampled at the render tick, not a back-filled one.
-    client.sample_into_registry(&mut registry, 35.0, 0.0);
+    client.sample_into_registry(&mut registry, 35.0, 0.0, 1.0);
     assert!(draws(&registry, &client, 2));
     assert!((x_of(&registry, &client, 2) - 3.5).abs() < 1.0e-5);
 }
@@ -78,7 +78,7 @@ fn entities_mapped_inside_opening_window_draw_on_their_mapping_frame() {
     );
     assert!(draws(&registry, &client, 1), "first join, before the clock");
     // A newer snapshot before the render tick reaches the first one's tick.
-    client.sample_into_registry(&mut registry, 40.0, 0.0);
+    client.sample_into_registry(&mut registry, 40.0, 0.0, 1.0);
     receive(
         &mut client,
         &mut registry,
@@ -97,7 +97,7 @@ fn entities_mapped_inside_opening_window_draw_on_their_mapping_frame() {
             registry.clear_for_level_unload();
         }
         // The clock keeps naming a tick across the reset.
-        client.sample_into_registry(&mut registry, 50.0, 0.0);
+        client.sample_into_registry(&mut registry, 50.0, 0.0, 1.0);
         receive(
             &mut client,
             &mut registry,
@@ -108,7 +108,7 @@ fn entities_mapped_inside_opening_window_draw_on_their_mapping_frame() {
             draws(&registry, &client, 3),
             "re-armed window (demotion: {demotion})"
         );
-        client.sample_into_registry(&mut registry, 70.0, 0.0);
+        client.sample_into_registry(&mut registry, 70.0, 0.0, 1.0);
         receive(
             &mut client,
             &mut registry,
@@ -200,7 +200,7 @@ fn late_first_sample_stays_hidden_until_a_second_sample_then_moves() {
         &mut NoPresentationBindings,
     );
     for render_tick in [30.0, 40.0, 41.0] {
-        client.sample_into_registry(&mut registry, render_tick, 0.0);
+        client.sample_into_registry(&mut registry, render_tick, 0.0, 1.0);
         assert!(
             !draws(&registry, &client, 2),
             "hidden at {render_tick} on its one sample"
@@ -215,7 +215,7 @@ fn late_first_sample_stays_hidden_until_a_second_sample_then_moves() {
     );
     let mut previous = None;
     for render_tick in [42.0, 43.0, 44.0] {
-        client.sample_into_registry(&mut registry, render_tick, 0.0);
+        client.sample_into_registry(&mut registry, render_tick, 0.0, 1.0);
         assert!(draws(&registry, &client, 2));
         let x = x_of(&registry, &client, 2);
         let sampled = 3.0 + (render_tick as f32 - 30.0) * 0.1;
@@ -243,7 +243,7 @@ fn late_first_sample_emerges_extrapolated_once_a_pair_exists() {
         &packet(3, vec![entity(2, 3.0)]),
         &mut NoPresentationBindings,
     );
-    client.sample_into_registry(&mut registry, 39.0, 0.0);
+    client.sample_into_registry(&mut registry, 39.0, 0.0, 1.0);
     assert!(!draws(&registry, &client, 2));
     receive(
         &mut client,
@@ -251,7 +251,7 @@ fn late_first_sample_emerges_extrapolated_once_a_pair_exists() {
         &packet(4, vec![entity(2, 4.0)]),
         &mut NoPresentationBindings,
     );
-    client.sample_into_registry(&mut registry, 42.0, 0.0);
+    client.sample_into_registry(&mut registry, 42.0, 0.0, 1.0);
     assert!(draws(&registry, &client, 2));
     assert!((x_of(&registry, &client, 2) - 4.2).abs() < 1.0e-4);
 }
@@ -267,7 +267,7 @@ fn late_first_sample_omitted_by_a_newer_snapshot_emerges_held() {
         &packet(3, vec![entity(2, 3.0)]),
         &mut NoPresentationBindings,
     );
-    client.sample_into_registry(&mut registry, 40.0, 0.0);
+    client.sample_into_registry(&mut registry, 40.0, 0.0, 1.0);
     assert!(!draws(&registry, &client, 2));
     receive(
         &mut client,
@@ -276,7 +276,7 @@ fn late_first_sample_omitted_by_a_newer_snapshot_emerges_held() {
         &mut NoPresentationBindings,
     );
     for render_tick in [41.0, 42.0] {
-        let stats = client.sample_into_registry(&mut registry, render_tick, 0.0);
+        let stats = client.sample_into_registry(&mut registry, render_tick, 0.0, 1.0);
         assert!(
             draws(&registry, &client, 2),
             "emerges held at {render_tick}"
@@ -312,10 +312,10 @@ fn remote_pawn_mapped_after_window_is_hidden_until_its_first_sample() {
         &mut NoPresentationBindings,
     );
     assert!(!draws(&registry, &client, 7));
-    client.sample_into_registry(&mut registry, 29.0, 0.0);
+    client.sample_into_registry(&mut registry, 29.0, 0.0, 1.0);
     assert!(!draws(&registry, &client, 7));
     // At its one sample while fresher data may come: it would hold there.
-    client.sample_into_registry(&mut registry, 30.0, 0.0);
+    client.sample_into_registry(&mut registry, 30.0, 0.0, 1.0);
     assert!(!draws(&registry, &client, 7));
     // Omitted by the next snapshot: standing still, so it emerges held.
     receive(
@@ -324,7 +324,7 @@ fn remote_pawn_mapped_after_window_is_hidden_until_its_first_sample() {
         &packet(4, vec![entity(1, 1.0)]),
         &mut NoPresentationBindings,
     );
-    client.sample_into_registry(&mut registry, 30.5, 0.0);
+    client.sample_into_registry(&mut registry, 30.5, 0.0, 1.0);
     assert!(draws(&registry, &client, 7));
 }
 
@@ -360,6 +360,6 @@ fn gated_entity_armed_as_local_pawn_is_drawn() {
         &mut NoPresentationBindings,
     );
     assert!(draws(&registry, &client, 6));
-    client.sample_into_registry(&mut registry, 35.0, 0.0);
+    client.sample_into_registry(&mut registry, 35.0, 0.0, 1.0);
     assert!(draws(&registry, &client, 6));
 }

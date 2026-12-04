@@ -137,7 +137,7 @@ impl Observer {
     /// collect the contact flashes due.
     fn frame(&mut self, render_tick: f64) {
         self.client
-            .sample_into_registry(&mut self.registry, render_tick, 0.0);
+            .sample_into_registry(&mut self.registry, render_tick, 0.0, 1.0);
         let mut presented = Vec::new();
         self.client.release_observer_weapon_cues(
             &mut self.registry,

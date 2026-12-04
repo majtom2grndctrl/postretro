@@ -190,6 +190,17 @@ pub(crate) struct LoopbackHarness {
     pub(crate) host_bystander: EntityId,
     pub(crate) client_bystander: EntityId,
 
+    /// An unowned host pawn the client sees only as a remote, stepped each host
+    /// tick with an idle input so it rides whatever it stands on.
+    pub(crate) host_second_rider: Option<EntityId>,
+    /// The second rider's walk input, idle unless a scenario walks it.
+    pub(crate) host_second_rider_wish: glam::Vec2,
+
+    /// The host seat's delayed presentation of the client's pawn, when a
+    /// scenario draws it: recorded each host tick, restored before each host
+    /// frame, presented on demand ([`Self::host_present`]).
+    pub(crate) host_seat: Option<super::interpolation::RemoteInterpolationBuffer>,
+
     // --- Link conditioners (one per direction) + virtual clock ---
     pub(crate) to_server: PacketConditioner,
     pub(crate) to_client: PacketConditioner,
@@ -327,6 +338,9 @@ impl LoopbackHarness {
             latest_predicted_movement_events: MovementEvents::default(),
             host_bystander,
             client_bystander,
+            host_second_rider: None,
+            host_second_rider_wish: glam::Vec2::ZERO,
+            host_seat: None,
             to_server: PacketConditioner::new(link),
             to_client: PacketConditioner::new(link),
             down_drop: None,
@@ -441,6 +455,14 @@ impl LoopbackHarness {
     /// takes effect from the next tick, whose view is built at its start.
     pub(crate) fn host_frame(&mut self, ticks: u32, mut between_ticks: impl FnMut(&mut Self, u32)) {
         self.host_poll();
+        if let Some(seat) = &self.host_seat {
+            super::host_presentation::restore_client_pawn_authoritative_poses(
+                seat,
+                &self.owners,
+                &self.allocator,
+                &mut self.host_registry,
+            );
+        }
         for tick in 0..ticks {
             self.host_simulate_tick();
             between_ticks(self, tick);
@@ -539,6 +561,12 @@ impl LoopbackHarness {
         let pawn_inputs = resolved_commands
             .iter()
             .map(|resolved| (resolved.pawn, resolved.command.movement.clone()))
+            .chain(self.host_second_rider.map(|rider| {
+                let mut movement =
+                    super::predict_reconcile_harness_test_fixtures::idle_command().movement;
+                movement.wish_dir = self.host_second_rider_wish;
+                (rider, movement)
+            }))
             .collect::<Vec<_>>();
         let trigger_use_edges: HashMap<_, _> = resolved_commands
             .iter()
@@ -592,7 +620,33 @@ impl LoopbackHarness {
             &mut mover_events,
             &mut |_| {},
         );
+        if let Some(seat) = &mut self.host_seat {
+            super::host_presentation::record_client_pawn_poses(
+                seat,
+                &self.owners,
+                &self.allocator,
+                &self.host_registry,
+                &self.host_mover_states,
+                self.server_tick,
+            );
+        }
         self.server_tick = self.server_tick.wrapping_add(1);
+    }
+
+    /// The host seat's render-frame present: the client's pawn at the delayed
+    /// target, `alpha` past the newest tick. The next host frame restores the
+    /// authoritative pose before it ticks.
+    pub(crate) fn host_present(&mut self, alpha: f32) {
+        if let Some(seat) = &self.host_seat {
+            super::host_presentation::present_client_pawns(
+                seat,
+                &self.owners,
+                &self.allocator,
+                &mut self.host_registry,
+                self.server_tick,
+                alpha,
+            );
+        }
     }
 
     fn host_send(&mut self) {
@@ -700,6 +754,11 @@ impl LoopbackHarness {
                 );
             self.latest_mover_corrections
                 .extend(outcome.mover_corrections.iter().copied());
+            let _ = super::settle_mover_correction_snaps(
+                &mut self.client_registry,
+                &outcome.mover_corrections,
+                &self.mover_colliders,
+            );
 
             // Arm BEFORE reconcile (load-bearing ordering). This is the REAL production
             // client path (`client_receive_and_apply`): arm prediction, then materialize
@@ -749,6 +808,10 @@ impl LoopbackHarness {
                     &self.mover_colliders,
                     &self.client_mover_states,
                 );
+                let pawn_before = super::mover_glide::pawn_before_reconcile(
+                    &self.client_registry,
+                    reconcile.entity_id,
+                );
                 let class = reconcile_local_pawn_with_mover_history(
                     &mut self.client_registry,
                     &mut self.prediction,
@@ -762,6 +825,11 @@ impl LoopbackHarness {
                     environment,
                     DT,
                     &self.life_state_tables,
+                );
+                super::mover_glide::exclude_mover_share_from_offset(
+                    &mut self.prediction,
+                    pawn_before,
+                    &outcome.mover_corrections,
                 );
                 self.latest_reconcile_windows
                     .push((reconcile.acked_tick, self.last_sent_client_tick));

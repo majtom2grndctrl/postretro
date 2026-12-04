@@ -96,7 +96,14 @@ fn no_cut(layers: u32, dark_middle: bool) -> (Option<ShadowmaskAtlasSection>, Ow
         // Ordered consumption can migrate workers between every item.
         std::thread::scope(|scope| {
             scope
-                .spawn(|| fill.consume(&owner, &item, &shared))
+                .spawn(|| {
+                    fill.consume(
+                        &owner,
+                        &item,
+                        &shared,
+                        &LayerChartIndex::walk(&shared, item.target_layer),
+                    )
+                })
                 .join()
                 .unwrap()
         });
@@ -197,7 +204,12 @@ fn cut_dumped(
             }
             let mut item = partition(&fixture.atlas, texels);
             item.target_layer = layer;
-            fill.consume(light, &item, &shared);
+            fill.consume(
+                light,
+                &item,
+                &shared,
+                &LayerChartIndex::walk(&shared, item.target_layer),
+            );
         }
     }
     let result = fill.finish(&shared).into_outcome();

@@ -26,7 +26,7 @@ use super::{
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
 use crate::lightmap_bake::CutParent;
-use crate::lightmap_layer::{LightmapLayer, SharedAtlas};
+use crate::lightmap_layer::{LayerCharts, LightmapLayer, SharedAtlas};
 
 /// Shadowmask state prepared before the fused lightmap walk. A memo hit, or a
 /// level with nothing to own, carries its finished outcome and requests no
@@ -55,11 +55,14 @@ impl FusedShadowmaskPlan<'_> {
             && self.eligible_by_source.contains_key(&source_index)
     }
 
+    /// `charts` holds the pass's current layer index; an eligible light's
+    /// partition walks its layer there at most once, shared with the fold.
     pub(crate) fn consume_partition(
         &mut self,
         source_index: usize,
         partition: &LightmapLayer,
         shared: &SharedAtlas<'_>,
+        charts: &mut LayerCharts,
     ) {
         let Some(fill) = self.fill.as_mut() else {
             return;
@@ -74,7 +77,8 @@ impl FusedShadowmaskPlan<'_> {
             self.work_elapsed += started.elapsed();
             return;
         };
-        fill.consume(light, partition, shared);
+        let index = charts.ensure(partition.target_layer, shared);
+        fill.consume(light, partition, shared, index);
         // Ranking a partition into owners is work this build ran, whether
         // the lightmap traced the partition or served it.
         self.control.advance_fresh(1);

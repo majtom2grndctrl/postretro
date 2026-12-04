@@ -892,7 +892,7 @@ fn predicted_peak_charges_one_layer_fill_scratch_and_each_section_once() {
     let layer_texels = u64::from(prepared.atlas_width) * u64::from(prepared.atlas_height);
     let peak = predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 1);
     assert_eq!(peak.shadowmask_fill, 4 * layer_texels);
-    assert_eq!(peak.layer_plane, 58 * layer_texels);
+    assert_eq!(peak.layer_plane, 42 * layer_texels);
     let block_texels: u64 = prepared
         .layout
         .blocks
@@ -901,13 +901,14 @@ fn predicted_peak_charges_one_layer_fill_scratch_and_each_section_once() {
         .sum();
     // BC6H 1 B + direction 2 B / scale² + shadowmask 2 B per texel, once each.
     assert_eq!(peak.sections, block_texels * 3 + block_texels / 4 * 2);
-    assert_eq!(peak.shadowmask_face_map, 4 * layer_texels);
+    assert_eq!(peak.layer_chart_index, 4 * layer_texels);
     assert_eq!(
         peak.total(),
         peak.shadowmask_fill
             + peak.shadowmask_encode_scratch
-            + peak.shadowmask_face_map
+            + peak.layer_chart_index
             + peak.layer_plane
+            + peak.layer_close
             + peak.partitions
             + peak.sections
             + peak.metadata
@@ -930,8 +931,9 @@ fn predicted_peak_charges_window_partitions() {
     let one = predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 1);
     let without_window = one.shadowmask_fill
         + one.shadowmask_encode_scratch
-        + one.shadowmask_face_map
+        + one.layer_chart_index
         + one.layer_plane
+        + one.layer_close
         + one.sections
         + one.metadata
         + one.cache_metadata
@@ -1749,3 +1751,5 @@ mod warm_diff_tests;
 mod light_entry_tests;
 
 mod layer_memo_tests;
+
+mod block_close_tests;

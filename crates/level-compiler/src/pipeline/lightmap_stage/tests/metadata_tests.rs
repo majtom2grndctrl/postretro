@@ -42,9 +42,11 @@ fn metadata_gate_refuses_high_pair_count_before_hashing_or_cache_access() {
     let alpha_lights = AlphaLightsNs::from_lights(&lights);
     let counts = MetadataCounts::new(&static_lights, &alpha_lights, primitives.len());
     let peak = predicted_peak(&prepared, counts, false, LIGHTMAP_PARTITION_WINDOW);
+    // The former estimator's texel terms; the close's scratch term came
+    // later.
     let texel_only = peak.shadowmask_fill
         + peak.shadowmask_encode_scratch
-        + peak.shadowmask_face_map
+        + peak.layer_chart_index
         + peak.layer_plane
         + peak.partitions
         + peak.sections;

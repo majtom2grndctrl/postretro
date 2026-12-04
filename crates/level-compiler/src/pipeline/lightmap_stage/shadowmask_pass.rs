@@ -87,6 +87,8 @@ pub(super) fn feed_after_lightmap_hit(
         stage_reach.as_ref(),
         window,
     );
+    // One chart walk per layer this pass fills.
+    let mut charts = window.layer_charts();
     consume_in_order(
         &source,
         lightmap_control.governor(),
@@ -100,7 +102,12 @@ pub(super) fn feed_after_lightmap_hit(
                 hook(item);
             }
             let (_, light) = items.get(item);
-            shadowmask.consume_partition(layer_lights[light].source_index, &partition, shared);
+            shadowmask.consume_partition(
+                layer_lights[light].source_index,
+                &partition,
+                shared,
+                &mut charts,
+            );
         },
         #[cfg(test)]
         window.probe.clone(),

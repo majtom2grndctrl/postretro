@@ -34,9 +34,9 @@ use crate::texel_step_detector::{CutSites, TexelStepReport};
 /// shadowmask fill each partition as it folds. Returns the section, its
 /// texel-step report and the detector's summed worker time.
 ///
-/// Every bake layer is folded, dilated, encoded, and sliced into its
-/// blocks before the next layer's first partition is folded (that
-/// layer's partitions may already be baking). With no direct
+/// Every bake layer is folded, then dilated and encoded block by block,
+/// before the next layer's first partition is folded (that layer's
+/// partitions may already be baking). With no direct
 /// layer-bearing light (all static lights resolve through the SDF) the
 /// fold is empty and every block encodes zero irradiance and neutral
 /// direction.
@@ -76,6 +76,7 @@ pub(super) fn compose_section(
             lightmap.clone(),
             &prepared.charts,
             &prepared.placements,
+            &prepared.layout,
         ));
     }
     let sites = CutSites::new(&prepared.cut_parents, &prepared.charts);
@@ -149,6 +150,8 @@ pub(super) fn compose_section(
             window,
         );
         let mut open: Option<(u32, lightmap_layer::IncrementalLayerAccumulator)> = None;
+        // One chart walk per layer, shared by the fold and the shadowmask fill.
+        let mut charts = window.layer_charts();
         consume_in_order(
             &source,
             lightmap_control.governor(),
@@ -157,7 +160,7 @@ pub(super) fn compose_section(
             |item, partition| {
                 // The consumer runs on whichever worker holds its lock, beside
                 // up to `permits` chart tasks. Its fold, dilate, and
-                // whole-layer encode are CPU work bounded by `-j`, not ray
+                // per-block encode are CPU work bounded by `-j`, not ray
                 // work; without a permit, `-j 1` would run two busy cores.
                 // It waits only for a free permit, never on a chart task, and
                 // no chart task waits on it; the permit drops on return,
@@ -179,21 +182,24 @@ pub(super) fn compose_section(
                         stage_cache,
                         layer_memo,
                         &mut layer_steps,
+                        window,
                     );
                 }
                 let entry = layer_lights[light];
                 if !served[layer as usize] {
                     let (_, accumulator) = open.get_or_insert_with(|| {
+                        let index = charts.ensure(layer, shared);
                         (
                             layer,
-                            lightmap_layer::IncrementalLayerAccumulator::for_atlas_layer(
-                                shared, layer,
+                            lightmap_layer::IncrementalLayerAccumulator::with_charts(
+                                shared,
+                                index.clone(),
                             ),
                         )
                     });
                     accumulator.fold_partition(entry.light, &partition, shared);
                 }
-                shadowmask.consume_partition(entry.source_index, &partition, shared);
+                shadowmask.consume_partition(entry.source_index, &partition, shared, &mut charts);
             },
             #[cfg(test)]
             window.probe.clone(),
@@ -209,6 +215,7 @@ pub(super) fn compose_section(
                 stage_cache,
                 layer_memo,
                 &mut layer_steps,
+                window,
             );
         }
         drop(source);

@@ -140,7 +140,7 @@ pub(crate) fn start_engine_run(args: &[String]) -> bool {
 /// The argv the run record stores: the launch with its session password
 /// redacted, since a sink file or the live ring outlives the process.
 fn recorded_argv(args: &[String]) -> Vec<String> {
-    postretro_netcode::redact_password_args(args)
+    crate::startup::cli_flags::redact_secrets(args)
 }
 
 /// The live ring exists only in a run whose `events` verb can read it.

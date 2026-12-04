@@ -193,6 +193,50 @@ fn net_flags_carry_netcodes_value_predicates() {
     assert_eq!(check(&launch), Verdict::Run);
 }
 
+// Redaction hides the token netcode reads as the password, in both forms and
+// with an empty value, and keeps every other token, other flags' values included.
+#[test]
+fn redact_secrets_hides_the_password_value_and_nothing_else() {
+    assert!(lookup(PASSWORD_FLAG).unwrap().secret);
+    let cases: &[(&[&str], &[&str])] = &[
+        (
+            &["--host", "--password", "secret", "maps/x.prl"],
+            &["--host", "--password", REDACTED, "maps/x.prl"],
+        ),
+        (
+            &["--password=secret", "--connect", "10.0.0.2"],
+            &["--password=<redacted>", "--connect", "10.0.0.2"],
+        ),
+        (
+            &["--password", "", "maps/x.prl"],
+            &["--password", REDACTED, "maps/x.prl"],
+        ),
+        (
+            &["--host", "--password", "-hunter2", "maps/x.prl"],
+            &["--host", "--password", REDACTED, "maps/x.prl"],
+        ),
+        (&["--password", "--host"], &["--password", "--host"]),
+        (
+            &["--mod", "dev", "--app-name", "secret", "maps/x.prl"],
+            &["--mod", "dev", "--app-name", "secret", "maps/x.prl"],
+        ),
+    ];
+    for (launch, recorded) in cases {
+        let launch = argv(launch);
+        let password = postretro_netcode::parse_net_config(&launch)
+            .ok()
+            .and_then(|config| config.password);
+        let redacted = redact_secrets(&launch);
+        assert_eq!(redacted, argv(recorded), "{launch:?}");
+        if let Some(password) = password.filter(|value| !value.is_empty()) {
+            assert!(
+                redacted.iter().all(|arg| !arg.contains(&password)),
+                "{launch:?}"
+            );
+        }
+    }
+}
+
 /// The registry's `=` flag mirrors each parser it can reach from every build.
 #[test]
 fn equals_forms_the_registry_accepts_are_read_by_their_parsers() {

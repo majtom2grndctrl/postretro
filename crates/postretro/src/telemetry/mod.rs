@@ -289,16 +289,15 @@ mod tests {
 
     #[test]
     fn recorded_argv_holds_no_session_password() {
-        for launch in [
-            [
-                "postretro-engine",
-                "--host",
-                "--password",
-                "secret",
-                "map.prl",
-            ],
-            ["postretro-engine", "--host", "--password=secret", "map.prl"],
-        ] {
+        let split: &[&str] = &[
+            "postretro-engine",
+            "--host",
+            "--password",
+            "secret",
+            "map.prl",
+        ];
+        let inline: &[&str] = &["postretro-engine", "--host", "--password=secret", "map.prl"];
+        for launch in [split, inline] {
             let launch: Vec<String> = launch.iter().map(|arg| arg.to_string()).collect();
             let recorded = recorded_argv(&launch);
             assert!(

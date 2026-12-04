@@ -1,0 +1,92 @@
+# E10 enemy death lifecycle plan of record
+
+mode: resumable
+status: proposed
+read at: d7d4fe907
+
+## Corrections
+
+- The brief expected the separate `updateState` move to land first. The core export is present in the TypeScript SDK, the Luau prelude and the sim parity tests on this base.
+- The legacy movement-only descriptor requirement is enforced in `scripting-core/src/data_descriptors/life_states.rs`; `postretro/src/startup/life_state_validation.rs` validates reaction references. Extend descriptor parsing and staged validation at their sources.
+- `coop--remote-presentation-timeline` is in `done/`. Current netcode has a separate splash-flight march and presentation path. Check both that path's direct contact classification and `apply_valid_hit_record` against the shared shot rule, with the existing world LOS and projectile timing contracts.
+- The host's player tuning currently sends the entire mod-wide name table. Project only player-declared names into the payload with explicit shared IDs, preserving replay and display lookups when an NPC-only name shifts a player ID. The per-entity record carries the resolved rays-pass bit. The current wire version is 44 and EnvironmentVolumes is v2.
+- The local brief claim is commit `3763bc401`, on `codex/e10-enemy-death-lifecycle` in the isolated worktree. Automatic approval review declined the direct push to the shared default branch. `origin/main` was verified at `d7d4fe907` before the claim. The isolated build can proceed after plan approval.
+
+## Delegated answers
+
+- **Event drain.** Capture the state name and tags at entry. Drain entries in order after each host tick and its remote HIT flush, using a separate pass beside player events. Dispatch entries captured by a frame-end script drain the next gameplay frame. Give each event its own reaction dispatch so a store increment can observe its predecessor. Mirror the order in the headless driver.
+- **Settlement and retention.** Extend the host's shared death sweep to produce NPC settlement IDs and maintain bounded, level-owned corpse age. Feed those IDs into the existing progress tracker at the tick boundary. Classify a frame-end removal from the body's last state, retaining necessary removal credit for existing consumers. The progress tracker already deduplicates per placement. Keep the stateless revive refusal at the immediate and deferred impact health landings and the common grant chokepoint.
+- **Ordering and hit rules.** Capture the order when a body becomes dead, including a stateless zero crossing. The sweep decides membership, so a round trip within one sweep interval preserves the age of a corpse already counted. Use the current NPC perception sample for both sweeps and fall back to oldest when a sample is absent. Use the existing inert removal flag to drop an eviction from local casts immediately. Separate AI eligibility, shot contact, splash and timed-removal immunity.
+- **Run order and disk.** Use this worktree's dedicated target with `CARGO_INCREMENTAL=0`. At planning, the filesystem had about 21 GiB available. That supports a limited build with monitoring. A full cold workspace test build needs more headroom under the development guide. Check capacity before preflight and preserve the other checkout's caches.
+- **Performance proof.** Parameterize the horde fixture over candidate corpse budgets. Hold live wave size, inputs and renderer settings constant, capture a same-build baseline, and record frame time and the AI tick separately. Size the default and maximum body count from the observed cost. Give the selected workload's measured costs the required 25% timing margin. Treat this manual result as a landing gate.
+
+## AC-to-proof
+
+Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run variants in the named harness at the public boundary listed here. Confirm every test filter selects tests.
+
+| AC | Proof | Status |
+|---|---|---|
+| 1 | Sim impact → entry → shared store thin slice; two NPCs, same-state writes, manifest/setupLevel registration and unload | Planned |
+| 2 | Sim entry trace for down/alive in one tick and a second down after revive | Planned |
+| 3 | Map placement and repeated spawner fire use the same initial-state probe, including a same-state write | Planned |
+| 4 | Fixed-tick deferred queue trace at 3 s, with a matched health landing and a gib variant | Planned |
+| 5 | Impact snapshot trace across alive/down/dead and binder log capture for unknown and globally known names | Planned |
+| 6 | Staged reload and queued-name landing with IDs reordered and a removed name warning | Planned |
+| 7 | Staged reload test for kept/removed names, same-state no-op and body-profile changes in both directions, including age and progress | Planned |
+| 8 | Down → corpse with pending revive, with and without eviction before the scheduled landings | Planned |
+| 9 | Deferred state and despawn at equal and unequal delays, in both orderings; count, membership and warning assertions | Planned |
+| 10 | Headless and app drain coverage for entry-time tag matching after same-frame removal and next-frame dispatch, with a progress assertion | Planned |
+| 11 | JS/Luau manifest and descriptor parity, whole-value precedence, brainless exclusion, default-only bind and 255-name limit | Planned |
+| 12 | Living zero-HP fixture and full-HP body on a mover, including rejected state writes and AI, steering, carry and blocking assertions | Planned |
+| 13 | JS/Luau descriptor and manifest validation matrix for role, profile keys, rejoin and initial state | Planned |
+| 14 | Restart/unload lifecycle with a queued revival and counted corpse; no warnings/events and empty age/queued state | Planned |
+| 15 | Sweep/removal matrix for deferred down, revivable breakable wreckage, delayed breakable removal, lingering wreckage and player exclusion | Planned |
+| 16 | Despawn ordering matrix across rows and within one row, immediate/deferred-zero distinction and previously counted bodies; log capture by fresh descriptor | Planned |
+| 17 | Full-HP corpse entered and healed in sim; separate AI, hitscan, projectile, splash and budget assertions | Planned |
+| 18 | In-tick and frame-end above-zero corpse-entry gibs with progress, entry, slot and warning assertions | Planned |
+| 19 | Cancelled corpse entry with authored count vs progress, plus last stand in killing hit, later pellet and deferred-zero frame-end paths | Planned |
+| 20 | Refusal matrix for deferred and immediate setHealth and source/reaction/trigger grants, with live and pre-sweep positive controls | Planned |
+| 21 | Progress timing for corpses, zombie frags, re-kills and stateless removal variants; teleporter closet gate in JS and Luau with log capture | Planned |
+| 22 | Combat demo placement and policy harness loads real descriptors/scripts, advances revive ticks, and checks both warnings; source gate for positive setHealth in both runtimes; dev placement inventory | Planned |
+| 23 | Reward trace with different downer/fragger, initial overkill, and non-reviving NPC control | Planned |
+| 24 | Real local pellet sequence across the down-to-frag boundary, asserting awards, ordered entries and cleared deferred writes | Planned |
+| 25 | Sim budget eviction with prior corpses and same-sweep ties, including projectile zeroing before pellet state entry | Planned |
+| 26 | Real NPC perception fixture for mixed visibility, all visible, missing id 51, no pawn and out-of-cell pawns | Planned |
+| 27 | Three fixed ticks followed by one frame-end removal, with ray and age-order assertions between ticks | Planned |
+| 28 | Full budget plus a gib, auditing progress and the existing corpses | Planned |
+| 29 | Age-order test for corpse-to-corpse, unswept living round trip and swept return | Planned |
+| 30 | Live age-order length vs counted membership after gib, timed removal, revival and eviction | Planned |
+| 31 | Level placement and repeated spawner fires with exempt, unset and zero values; separate spawner addressing tags | Planned |
+| 32 | Progress gate whose final member is an exempt placed boss | Planned |
+| 33 | FGD source gate for both approved classes, exact values and absence on other classes | Planned |
+| 34 | prl-build invalid-value test and separately injected malformatted PRL placement through runtime spawn/load | Planned |
+| 35 | Descriptor reload fixture checks a placed corpse, existing spawned corpse and a later spawner firing | Planned |
+| 36 | Manifest/map precedence, zero, ceiling and one warning, defaults, v2 decode, and lowering/raising/reloading budgets under a map override | Planned |
+| 37 | Hit producer matrix over down, zero-HP living-state NPC and stateless timed corpse; overkill pellet and AI refusal | Planned |
+| 38 | Projectile/splash wreckage controls, queued-despawn immunity and stateless zero-HP NPC contrast | Planned |
+| 39 | Shot/splash/crush rule matrix including default, authored switches, queued-removal corpses and a live queued-removal control | Planned |
+| 40 | Client loopback shots through pass and into stop/down, with stop tested during timed removal | Planned |
+| 41 | App loopback hits applied in the post-tick flush at budget zero, comparing stateful and stateless targets against local hits | Planned |
+| 42 | Wire baseline, ack/no-delta and reload-only metadata delta, through a loopback client cast | Planned |
+| 43 | Loopback delayed declarations across both rule changes, asserting no policy on a refused hit | Planned |
+| 44 | Host entry count and connected-client dispatch observation in loopback, with shared store replication | Planned |
+| 45 | Late-join baseline count against capped and exempt host corpse sets | Planned |
+| 46 | Digest invariance and admission with differing mod budgets and NPC state declarations, including defaults | Planned |
+| 47 | Automated horde trace across many waves, checking shared entry count, peak corpse count and registry high-water mark | Planned |
+| 48 | Dev fixture with minted waves.kills identity; compile/evaluate and compare the lowered TypeScript and Luau surfaces | Planned |
+| 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Manual |
+| 50 | Manual dev placement-map inventory, play each to its last kill and check both diagnostics | Manual |
+| 51 | Manual two-player co-op at 150 ms, observing eviction parity, client casts and second player's XP | Manual |
+| 52 | Manual horde benchmark at the selected cap with pinned fixture, inputs, machine, worker count, cache mode, baseline and cleanup; measure frame and AI tick costs | Manual, blocks landing |
+
+## Tasks
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | Thin slice in sim: declare one NPC table, enter a corpse state by impact, dispatch an entry that updates a store, and evict the older body at budget 1 | Integrating executor | — | Proposed |
+| 2 | Complete both scripting surfaces, manifest/level composition, spawn and reload validation, ordered deferred states, discrete dispatch and lifecycle resets | Integrating executor | 1 | Proposed |
+| 3 | Settle progress in the shared sweep and removal path, enforce stateless revive refusal, and integrate budget aging, perception and level lifetime | Integrating executor | 1, 2 | Proposed |
+| 4 | Wire map/mod budget, versioned PRL and placement/spawner exemption, including hot reload and SDK FGD | Integrating executor | 2, 3 | Proposed |
+| 5 | Integrate local hit rules and AI/mover gates, then wire metadata and loopback authority, presentation and admission tests | Integrating executor | 2, 3 | Proposed |
+| 6 | Migrate dev policies, add story and horde fixture coverage, generate SDK types, write recipes, and measure the horde budget | Integrating executor | 4, 5 | Proposed |
+| 7 | Review-readiness checks, review panel and focused fixes, one preflight, and record proof and the manual runbook | Integrating executor and review panel | 6 | Proposed |

@@ -1,7 +1,7 @@
 # E17--mover-relative-rider-presentation — plan of record
 
 mode: resumable
-status: approved (all tasks done; results recorded)
+status: landed (M1 blocked by a follow-up; O3 and O4 open)
 read at: be041cf8
 
 ## Owner rulings
@@ -140,3 +140,10 @@ After the fixes, these pass: netcode lib 1143, sim lib 2227, entities 353, physi
 - **R1 and O2** were resolved by owner ruling; see *Owner rulings*.
 - **O3 — host-seat stage attribution.** Host-seat rebase and probes run in HostSend, not Presentation (see Corrections).
 - **O4 — measurements.** The Presentation CPU stage before/after figures and M1 need an in-engine run.
+
+## Merge and landing
+
+- **Merge (2026-12-04).** Merged `claude/adoring-mendel-y36ygz` (main plus PR #726). Main's new `sample_into_registry` work (presentation gate, emergence, projectile retirement, enemy presentation, eye heights) was ported into `client/remote_presentation.rs`. Foot probes keep main's drawn-body rotation and this brief's allocation-free sampler. After the merge: workspace tests 18,958 pass, 3 fail; all 3 also fail on the PR #726 branch alone (root-owned container, level-compiler goldens). `postretro-engine --features dev-tools`: 3,285 pass. Clippy clean.
+- **M1 play test (owner, 2026-12-04): fail, cause outside this brief.** A connected client sees every kinematic mover jitter, rotating and ping-pong alike, with or without simulated lag. A client standing on the carousel sees its view wobble now and then, and sees the host rider wobble with the deck. Likely cause: each snapshot re-predicts a mover to `floor(estimated_server_tick)`, a wall-clock estimate, while the drawn mover advances on the client's fixed ticks. When they disagree, the apply corrects the mover by whole ticks of its own motion. Evidence: the loopback harness's mover corrections on the mandated profile are exact multiples of one tick's travel (1, 2 and 3 cm on a 0.6 m/s platform), and zero after start-up on a clean link, because the harness steps both clocks together. The target tick predates this branch, so `main` shows the jitter too, stepped rather than glided. Fixing it changes client mover prediction, which this brief's *Presentation never writes authority* rules out.
+- **Owner ruling: land as is.** M1 is blocked by the roadmap item *Client mover clock alignment*, which gets its own draft session. O3 and O4 stay open.
+

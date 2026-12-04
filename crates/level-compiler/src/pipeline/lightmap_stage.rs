@@ -60,14 +60,14 @@ pub(super) use metadata::MetadataCounts;
 use mover_gate::MoverGateDetector;
 pub(crate) use partition_window::PartitionWindow;
 #[cfg(test)]
-pub(crate) use partition_window::{PartitionHooks, RetraceProbe};
+pub(crate) use partition_window::{CloseOracle, PartitionHooks, RetraceProbe};
 #[cfg(test)]
 use partitions::LayerItems;
 #[cfg(test)]
 use partitions::layer_hashes;
 pub(super) use peak::log_predicted_peak;
 #[cfg(test)]
-pub(super) use peak::predicted_peak;
+pub(super) use peak::{predicted_close_peak, predicted_peak};
 pub(crate) use reach::ReachInputs;
 use reach::StageReach;
 #[cfg(test)]

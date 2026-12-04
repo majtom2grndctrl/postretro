@@ -286,7 +286,9 @@ impl LayerEncodeKey {
             .then_some(LayerEncodeHit { blocks, steps })
     }
 
-    /// Write the layer `builder` just encoded, with its steps.
+    /// Write the layer `builder` just encoded, with its steps. The entry
+    /// streams to the cache from the builder's stored planes, so the close
+    /// holds no second copy of the layer's encoded bytes.
     pub(super) fn write(
         &self,
         cache: &StageCache,
@@ -295,39 +297,54 @@ impl LayerEncodeKey {
     ) {
         let light_slot = |light: usize| self.lights.binary_search(&light).ok();
         let chart_slot = |face: usize| self.charts.iter().position(|&chart| chart == face);
-        let mut out = Vec::new();
-        out.extend_from_slice(&(steps.len() as u32).to_le_bytes());
-        for (light, step) in steps {
-            // A step is only ever found on a contributing light's chart of
-            // this layer; anything else would not replay, so keep no entry.
-            let (Some(light), Some(chart)) = (light_slot(*light), chart_slot(step.chart)) else {
-                return;
-            };
-            for word in [
-                light as u32,
-                chart as u32,
-                u32::try_from(step.pairs).unwrap_or(u32::MAX),
-                step.worst_difference.to_bits(),
-                step.first[0],
-                step.first[1],
-                step.position.x.to_bits(),
-                step.position.y.to_bits(),
-                step.position.z.to_bits(),
-            ] {
-                out.extend_from_slice(&word.to_le_bytes());
-            }
+        // A step is only ever found on a contributing light's chart of this
+        // layer; anything else would not replay, so keep no entry.
+        if !steps
+            .iter()
+            .all(|(light, step)| light_slot(*light).is_some() && chart_slot(step.chart).is_some())
+        {
+            return;
         }
-        out.extend_from_slice(&(self.blocks.len() as u32).to_le_bytes());
-        for &id in &self.blocks {
-            let Some(block) = builder.block(id) else {
-                return;
-            };
-            for plane in [&block.irradiance, &block.direction] {
-                out.extend_from_slice(&(plane.len() as u64).to_le_bytes());
-                out.extend_from_slice(plane);
-            }
+        if !self.blocks.iter().all(|&id| builder.block(id).is_some()) {
+            return;
         }
-        cache.put(&self.key, &out);
+        // Checked above; read in place so the write allocates nothing.
+        let planes = || {
+            self.blocks.iter().flat_map(|&id| {
+                let block = builder.block(id).expect("every block is encoded");
+                [&block.irradiance, &block.direction]
+            })
+        };
+        let payload_len = 4
+            + steps.len() as u64 * 9 * 4
+            + 4
+            + planes().map(|plane| 8 + plane.len() as u64).sum::<u64>();
+        cache.put_streamed(&self.key, payload_len, |out| {
+            out.write_all(&(steps.len() as u32).to_le_bytes())?;
+            for (light, step) in steps {
+                let light = light_slot(*light).expect("every step's light has a slot");
+                let chart = chart_slot(step.chart).expect("every step's chart has a slot");
+                for word in [
+                    light as u32,
+                    chart as u32,
+                    u32::try_from(step.pairs).unwrap_or(u32::MAX),
+                    step.worst_difference.to_bits(),
+                    step.first[0],
+                    step.first[1],
+                    step.position.x.to_bits(),
+                    step.position.y.to_bits(),
+                    step.position.z.to_bits(),
+                ] {
+                    out.write_all(&word.to_le_bytes())?;
+                }
+            }
+            out.write_all(&(self.blocks.len() as u32).to_le_bytes())?;
+            for plane in planes() {
+                out.write_all(&(plane.len() as u64).to_le_bytes())?;
+                out.write_all(plane)?;
+            }
+            Ok(())
+        });
     }
 }
 

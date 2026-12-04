@@ -8,6 +8,7 @@ use postretro_level_format::lightmap::LightmapSection;
 mod area_visibility;
 mod atlas_layout;
 mod atlas_pack;
+mod block_close;
 mod block_layout;
 mod cell_blocks;
 mod charts;
@@ -71,6 +72,9 @@ pub(crate) use soft_visibility::{
     soft_visibility_early_out, soft_visibility_one_sample, soft_visibility_with,
 };
 
+pub(crate) use block_close::block_close_scratch_bytes;
+#[cfg(test)]
+pub(crate) use block_close::stored_bound;
 pub use block_layout::{BlockLayout, BlockOrdering, CellBlock};
 pub(crate) use cell_blocks::{BlockSlot, pack_cell_block_reserving};
 #[cfg(test)]

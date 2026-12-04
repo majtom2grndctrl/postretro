@@ -695,6 +695,9 @@ pub(crate) fn visit_light_chart_coverage_controlled(
 
 #[derive(Clone, Copy)]
 pub(crate) struct ChartWalkSample {
+    /// Within-layer atlas index. Only tests read it from a light walk: the
+    /// stage's layer coverage comes from `LayerChartIndex`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub idx: u32,
     /// Interior texel coordinates within the chart.
     pub tx: i32,
@@ -713,35 +716,42 @@ pub(crate) fn for_each_light_layer_chart_texel(
     face_idx: usize,
     mut sample_texel: impl FnMut(ChartWalkSample),
 ) {
+    let chart = &atlas.charts[face_idx];
+    for_each_chart_interior_texel(atlas, face_idx, |tx, ty, idx| {
+        sample_texel(ChartWalkSample {
+            idx,
+            tx,
+            ty,
+            world_p: chart_texel_world_position(chart, tx, ty),
+            surface_normal: chart.normal,
+            seed: chart_texel_seed(chart, tx, ty),
+        });
+    });
+}
+
+/// The chart-interior texels of one chart, `(tx, ty, within-layer index)`,
+/// in chart row-major order whatever the placement's orientation, so every
+/// sequential per-chart state sees the same texel order. A degenerate chart
+/// has none. Both the light walk above and the layer's coverage-only walk
+/// (`LayerChartIndex::walk`) iterate through here, so they cover the same
+/// texels.
+pub(crate) fn for_each_chart_interior_texel(
+    atlas: &SharedAtlas<'_>,
+    face_idx: usize,
+    mut texel: impl FnMut(i32, i32, u32),
+) {
     let placement = &atlas.placements[face_idx];
     let chart = &atlas.charts[face_idx];
     if chart.uv_extent[0] <= 0.0 || chart.uv_extent[1] <= 0.0 {
         return;
     }
-
     let (interior_w, interior_h) = chart_interior_dims(chart);
-    // Chart row-major whatever the placement's orientation, so every
-    // sequential per-chart state sees the same texel order.
     for ty in 0..interior_h {
         for tx in 0..interior_w {
             let (atlas_x, atlas_y) = placement.interior_texel(tx, ty);
             // Within-layer index — the atlas layer lives in the enclosing
             // `LightmapLayer.target_layer`, not folded into `idx`.
-            let idx = atlas_y as u32 * atlas.atlas_width + atlas_x as u32;
-
-            let world_p = chart_texel_world_position(chart, tx, ty);
-            let surface_normal = chart.normal;
-            let seed = chart_texel_seed(chart, tx, ty);
-
-            let sample = ChartWalkSample {
-                idx,
-                tx,
-                ty,
-                world_p,
-                surface_normal,
-                seed,
-            };
-            sample_texel(sample);
+            texel(tx, ty, atlas_y as u32 * atlas.atlas_width + atlas_x as u32);
         }
     }
 }

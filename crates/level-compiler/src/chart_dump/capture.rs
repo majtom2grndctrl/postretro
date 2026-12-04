@@ -80,12 +80,35 @@ fn copy_chart_rect(
     out
 }
 
-/// `BlockSectionBuilder::push_layer`'s capture: every chart on the layer,
-/// from the dilated plane BC6H encodes and the Rg8 direction it slices.
+/// The lightmap close's capture: each chart from the dilated texels BC6H
+/// encodes and the Rg8 direction the block stores. The per-block close
+/// captures a block's charts as it encodes the block and pushes a layer's
+/// charts in face order when the layer ends, as a whole-plane close does, so
+/// the dump files are the same bytes either way.
 pub(crate) struct LightmapCapture<'a> {
     writer: SharedDumpWriter,
     charts: &'a [Chart],
     placements: &'a [ChartPlacement],
+    /// Faces of each cell block, ascending.
+    block_faces: Vec<Vec<u32>>,
+    /// The current layer's captured charts, until `flush_layer`.
+    staged: Vec<StagedChart>,
+}
+
+struct StagedChart {
+    meta: ChartMeta,
+    irradiance: Vec<u8>,
+    direction: Vec<u8>,
+}
+
+/// A rect of one dilated bake layer: its layer-texel origin, its width in
+/// texels, its RGBA f32 irradiance and its Rg8 direction (`width /
+/// direction_texel_scale` texels wide).
+struct PlaneView<'p> {
+    origin: (u32, u32),
+    width: u32,
+    irradiance: &'p [f32],
+    direction: &'p [u8],
 }
 
 impl<'a> LightmapCapture<'a> {
@@ -93,17 +116,24 @@ impl<'a> LightmapCapture<'a> {
         writer: SharedDumpWriter,
         charts: &'a [Chart],
         placements: &'a [ChartPlacement],
+        layout: &BlockLayout,
     ) -> Self {
         debug_assert_eq!(charts.len(), placements.len());
+        let mut block_faces = vec![Vec::new(); layout.blocks.len()];
+        for (face, &block) in layout.chart_blocks.iter().enumerate() {
+            block_faces[block as usize].push(face as u32);
+        }
         Self {
             writer,
             charts,
             placements,
+            block_faces,
+            staged: Vec::new(),
         }
     }
 
-    /// `direction` is the layer's encoded Rg8 plane, `atlas_width /
-    /// direction_texel_scale` texels wide.
+    /// Whole-plane close: every chart on `layer`, from its dilated plane and
+    /// the layer's Rg8 direction plane, pushed in face order.
     pub(crate) fn capture_layer(
         &self,
         layer: u32,
@@ -111,71 +141,121 @@ impl<'a> LightmapCapture<'a> {
         plane: &CompositedAtlas,
         direction: &[u8],
     ) {
-        let scale = layout.direction_texel_scale.max(1);
-        let direction_width = plane.atlas_width / scale;
-        for (face, (chart, placement)) in self.charts.iter().zip(self.placements).enumerate() {
-            if placement.layer != layer {
-                continue;
+        let view = PlaneView {
+            origin: (0, 0),
+            width: plane.atlas_width,
+            irradiance: &plane.irradiance,
+            direction,
+        };
+        for (face, placement) in self.placements.iter().enumerate() {
+            if placement.layer == layer {
+                let staged = self.chart(face, layout, &view);
+                self.push(staged);
             }
-            // The f32 RGBA texels the BC6H encoder reads, little-endian, in
-            // the chart's own row-major order.
-            let row_floats = chart.width_texels as usize * 4;
-            let mut irradiance = Vec::with_capacity(row_floats * 4 * chart.height_texels as usize);
-            for row in 0..chart.height_texels {
-                for column in 0..chart.width_texels {
-                    let (x, y) = placement.padded_texel(column, row);
-                    let start = (y as usize * plane.atlas_width as usize + x as usize) * 4;
-                    for c in &plane.irradiance[start..start + 4] {
-                        irradiance.extend_from_slice(&c.to_le_bytes());
-                    }
+        }
+    }
+
+    /// Per-block close: block `block`'s charts, from its dilated rect and
+    /// its Rg8 direction plane, staged until [`Self::flush_layer`].
+    pub(crate) fn capture_block(
+        &mut self,
+        block: usize,
+        layout: &BlockLayout,
+        rect: &CompositedAtlas,
+        direction: &[u8],
+    ) {
+        let origin = &layout.blocks[block];
+        let view = PlaneView {
+            origin: (origin.x, origin.y),
+            width: rect.atlas_width,
+            irradiance: &rect.irradiance,
+            direction,
+        };
+        for &face in &self.block_faces[block] {
+            let staged = self.chart(face as usize, layout, &view);
+            self.staged.push(staged);
+        }
+    }
+
+    /// Push the closed layer's staged charts in face order.
+    pub(crate) fn flush_layer(&mut self) {
+        let mut staged = std::mem::take(&mut self.staged);
+        staged.sort_by_key(|chart| chart.meta.key);
+        for chart in staged {
+            self.push(chart);
+        }
+    }
+
+    fn push(&self, chart: StagedChart) {
+        self.writer.push(
+            chart.meta,
+            &[
+                (PlaneKind::Irradiance, &chart.irradiance),
+                (PlaneKind::Direction, &chart.direction),
+            ],
+        );
+    }
+
+    fn chart(&self, face: usize, layout: &BlockLayout, view: &PlaneView<'_>) -> StagedChart {
+        let chart = &self.charts[face];
+        let placement = &self.placements[face];
+        let scale = layout.direction_texel_scale.max(1);
+        let (view_x, view_y) = view.origin;
+        // The f32 RGBA texels the BC6H encoder reads, little-endian, in
+        // the chart's own row-major order.
+        let row_floats = chart.width_texels as usize * 4;
+        let mut irradiance = Vec::with_capacity(row_floats * 4 * chart.height_texels as usize);
+        for row in 0..chart.height_texels {
+            for column in 0..chart.width_texels {
+                let (x, y) = placement.padded_texel(column, row);
+                let start =
+                    ((y - view_y) as usize * view.width as usize + (x - view_x) as usize) * 4;
+                for c in &view.irradiance[start..start + 4] {
+                    irradiance.extend_from_slice(&c.to_le_bytes());
                 }
             }
-            // Whole direction texels only: a texel straddling the padded
-            // rect's edge also groups a neighbour's (or empty) texels, so it
-            // is not this chart's value. Found on the placed rect, recorded
-            // in the chart's own orientation.
-            let (placed_w, placed_h) =
-                placement.placed_extent(chart.width_texels, chart.height_texels);
-            let x0 = placement.x.div_ceil(scale);
-            let y0 = placement.y.div_ceil(scale);
-            let x1 = (placement.x + placed_w) / scale;
-            let y1 = (placement.y + placed_h) / scale;
-            let placed_dims = (x1.saturating_sub(x0), y1.saturating_sub(y0));
-            let (dims_w, dims_h) = placement.orient(placed_dims.0, placed_dims.1);
-            let dims = [dims_w, dims_h];
-            let dir = copy_chart_rect(
-                direction,
-                direction_width,
-                2,
-                (x0, y0),
-                (dims_w, dims_h),
-                placement,
-            );
-            let (offset_x, offset_y) =
-                placement.orient(x0 * scale - placement.x, y0 * scale - placement.y);
-            let meta = ChartMeta {
-                key: ChartKey {
-                    face: face as u32,
-                    sub: 0,
-                },
-                chart_fingerprint: chart_fingerprint(chart),
-                width: chart.width_texels,
-                height: chart.height_texels,
-                padding: CHART_PADDING_TEXELS,
-                origin: [0, 0],
-                placement: placement_of(layout, face, placement),
-                direction_texel_scale: scale,
-                direction_offset: [offset_x, offset_y],
-                direction_dims: dims,
-                owners: NO_FACE_OWNERS,
-            };
-            self.writer.push(
-                meta,
-                &[
-                    (PlaneKind::Irradiance, &irradiance),
-                    (PlaneKind::Direction, &dir),
-                ],
-            );
+        }
+        // Whole direction texels only: a texel straddling the padded
+        // rect's edge also groups a neighbour's (or empty) texels, so it
+        // is not this chart's value. Found on the placed rect, recorded
+        // in the chart's own orientation.
+        let (placed_w, placed_h) = placement.placed_extent(chart.width_texels, chart.height_texels);
+        let x0 = placement.x.div_ceil(scale);
+        let y0 = placement.y.div_ceil(scale);
+        let x1 = (placement.x + placed_w) / scale;
+        let y1 = (placement.y + placed_h) / scale;
+        let placed_dims = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+        let (dims_w, dims_h) = placement.orient(placed_dims.0, placed_dims.1);
+        let direction = copy_chart_rect(
+            view.direction,
+            view.width / scale,
+            2,
+            (x0 - view_x / scale, y0 - view_y / scale),
+            (dims_w, dims_h),
+            placement,
+        );
+        let (offset_x, offset_y) =
+            placement.orient(x0 * scale - placement.x, y0 * scale - placement.y);
+        let meta = ChartMeta {
+            key: ChartKey {
+                face: face as u32,
+                sub: 0,
+            },
+            chart_fingerprint: chart_fingerprint(chart),
+            width: chart.width_texels,
+            height: chart.height_texels,
+            padding: CHART_PADDING_TEXELS,
+            origin: [0, 0],
+            placement: placement_of(layout, face, placement),
+            direction_texel_scale: scale,
+            direction_offset: [offset_x, offset_y],
+            direction_dims: [dims_w, dims_h],
+            owners: NO_FACE_OWNERS,
+        };
+        StagedChart {
+            meta,
+            irradiance,
+            direction,
         }
     }
 }

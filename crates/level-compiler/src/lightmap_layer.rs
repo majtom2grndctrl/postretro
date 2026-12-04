@@ -11,6 +11,7 @@ mod chart_records;
 mod chart_walk;
 mod fold;
 mod influence;
+mod layer_charts;
 mod light_directory;
 mod light_keys;
 mod partition;
@@ -31,9 +32,11 @@ pub(crate) use chart_records::{
     ChartRecords, StoredChart, assemble_layer, chart_frame_digest, chart_tile_count,
     decode_partition, encode_partition, records_fit,
 };
+pub(crate) use chart_walk::bake_chart_records;
 #[cfg(test)]
 pub(crate) use chart_walk::bake_light_layer_chart_controlled;
-pub(crate) use chart_walk::{bake_chart_records, for_each_light_layer_chart_texel};
+#[cfg(test)]
+pub(crate) use chart_walk::for_each_light_layer_chart_texel;
 #[cfg(test)]
 pub(crate) use chart_walk::{
     bake_light_layer_chart_without_clip_prepass, visit_light_chart_coverage_controlled,
@@ -45,6 +48,9 @@ pub use influence::{LAYER_AABB_PADDING_METERS, geometry_world_aabb, layer_influe
 pub(crate) use influence::{
     chart_texel_bounds, influence_box_f32, light_may_reach, outward_f32_box,
 };
+#[cfg(test)]
+pub(crate) use layer_charts::ChartWalkProbe;
+pub(crate) use layer_charts::{LayerChartIndex, LayerCharts};
 pub(crate) use light_directory::{DirectoryChart, DirectoryPartition, LightDirectory};
 pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
 pub(crate) use light_keys::{

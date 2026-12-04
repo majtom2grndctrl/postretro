@@ -17,7 +17,7 @@ use crate::chart_raster::{CHART_PADDING_TEXELS, ChartPlacement};
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::{BlockLayout, CellBlock, Chart, CutParent};
 use crate::lightmap_layer;
-use crate::lightmap_layer::{LayerTexel, LightmapLayer, SharedAtlas};
+use crate::lightmap_layer::{LayerChartIndex, LayerTexel, LightmapLayer, SharedAtlas};
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
 use crate::ray_traversal::TRACER_EPOCH;
 use ownership::{DropSite, LIT_TEXEL_FLOOR, OwnerDrop};
@@ -331,7 +331,12 @@ fn run(atlas: &Atlas, arrivals: &[(&EligibleLight<'_>, LightmapLayer)]) -> Fill 
     let shared = atlas.shared();
     let mut fill = OwnershipFill::new(&shared, atlas.layer_count, &[], Vec::new(), None);
     for (light, partition) in arrivals {
-        fill.consume(light, partition, &shared);
+        fill.consume(
+            light,
+            partition,
+            &shared,
+            &LayerChartIndex::walk(&shared, partition.target_layer),
+        );
     }
     let (section, report) = fill.finish(&shared).into_outcome();
     let raw = if section.is_some() {
@@ -1209,7 +1214,12 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     )
     .expect("prepare");
     assert!(plan.needs(0, 0));
-    plan.consume_partition(0, &whole_face(&atlas, 0), &shared);
+    plan.consume_partition(
+        0,
+        &whole_face(&atlas, 0),
+        &shared,
+        &mut crate::lightmap_layer::LayerCharts::default(),
+    );
     let miss = plan.finish(&shared);
     assert!(miss.section.is_some());
     assert_eq!(shadowmask_output_allocation_count(), 1);
@@ -1358,7 +1368,12 @@ impl CutAtlas {
             None,
         );
         for (light, partition) in arrivals {
-            fill.consume(light, partition, &shared);
+            fill.consume(
+                light,
+                partition,
+                &shared,
+                &LayerChartIndex::walk(&shared, partition.target_layer),
+            );
         }
         let (section, report) = fill.finish(&shared).into_outcome();
         let raw = if section.is_some() {

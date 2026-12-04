@@ -4,7 +4,6 @@
 use super::window::LIGHTMAP_PARTITION_WINDOW;
 #[cfg(test)]
 use super::window::WindowProbe;
-#[cfg(test)]
 use crate::lightmap_layer;
 #[cfg(test)]
 use crate::shadowmask_bake;
@@ -40,6 +39,12 @@ pub(crate) struct PartitionWindow {
     /// in for. Writes stay.
     #[cfg(test)]
     pub(crate) skip_layer_memo_reads: bool,
+    /// Records every layer each pass walks for its chart index.
+    #[cfg(test)]
+    pub(crate) chart_walk_probe: Option<lightmap_layer::ChartWalkProbe>,
+    /// Checks every layer close against the whole-plane reference close.
+    #[cfg(test)]
+    pub(crate) close_oracle: Option<CloseOracle>,
 }
 
 impl Default for PartitionWindow {
@@ -62,6 +67,10 @@ impl Default for PartitionWindow {
             retrace_probe: None,
             #[cfg(test)]
             skip_layer_memo_reads: false,
+            #[cfg(test)]
+            chart_walk_probe: None,
+            #[cfg(test)]
+            close_oracle: None,
         }
     }
 }
@@ -88,6 +97,18 @@ impl PartitionWindow {
     pub(super) fn reads_layer_memos(&self) -> bool {
         !self.skip_layer_memo_reads
     }
+
+    /// A pass's chart-index slot: one walk per layer, shared by the fold and
+    /// the shadowmask fill.
+    #[cfg(not(test))]
+    pub(super) fn layer_charts(&self) -> lightmap_layer::LayerCharts {
+        lightmap_layer::LayerCharts::default()
+    }
+
+    #[cfg(test)]
+    pub(super) fn layer_charts(&self) -> lightmap_layer::LayerCharts {
+        lightmap_layer::LayerCharts::probed(self.chart_walk_probe.clone())
+    }
 }
 
 /// A test hold at one chart bake: (light position, layer, chart index).
@@ -102,9 +123,13 @@ pub(crate) type PartitionIoHook = std::sync::Arc<dyn Fn(usize, u32) + Send + Syn
 #[cfg(test)]
 pub(crate) type ConsumeHook = std::sync::Arc<dyn Fn(usize) + Send + Sync>;
 
-/// Test holds at a partition's chart bake and cache I/O, and in the consumer.
-/// The chart and I/O hooks receive the light's position in the stage's
-/// layer-light list and the target layer.
+/// A test hold at either end of one lightmap layer close: (layer).
+#[cfg(test)]
+pub(crate) type CloseHook = std::sync::Arc<dyn Fn(u32) + Send + Sync>;
+
+/// Test holds at a partition's chart bake and cache I/O, in the consumer,
+/// and around each layer close. The chart and I/O hooks receive the light's
+/// position in the stage's layer-light list and the target layer.
 #[cfg(test)]
 #[derive(Clone, Default)]
 pub(crate) struct PartitionHooks {
@@ -112,6 +137,51 @@ pub(crate) struct PartitionHooks {
     pub(crate) before_get: Option<PartitionIoHook>,
     pub(crate) before_put: Option<PartitionIoHook>,
     pub(crate) in_consume: Option<ConsumeHook>,
+    /// Before the close reads its accumulator.
+    pub(crate) before_close: Option<CloseHook>,
+    /// After the close filed its memo and steps.
+    pub(crate) after_close: Option<CloseHook>,
+}
+
+/// Test comparison of every per-block layer close with the whole-plane
+/// reference close of the same folded plane: blocks compared, and each
+/// `(layer, block id)` whose stored planes differ.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub(crate) struct CloseOracle {
+    tally: std::sync::Arc<std::sync::Mutex<OracleTally>>,
+}
+
+/// Blocks compared, and each `(layer, block id)` that differed.
+#[cfg(test)]
+type OracleTally = (usize, Vec<(u32, usize)>);
+
+#[cfg(test)]
+impl CloseOracle {
+    pub(super) fn compare(
+        &self,
+        layer: u32,
+        builder: &crate::lightmap_bake::BlockSectionBuilder<'_>,
+        expected: Vec<(usize, postretro_level_format::lightmap::LightmapBlock)>,
+    ) {
+        let mut tally = self
+            .tally
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for (id, block) in expected {
+            tally.0 += 1;
+            if builder.block(id) != Some(&block) {
+                tally.1.push((layer, id));
+            }
+        }
+    }
+
+    pub(crate) fn tally(&self) -> OracleTally {
+        self.tally
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
 }
 
 /// Test observer of the texels the chart walks re-traced: (light source

@@ -9,6 +9,7 @@ use postretro_level_format::lightmap::{
     f32_to_f16_bits,
 };
 
+use super::block_close;
 use super::block_layout::BlockLayout;
 use super::{CompositedAtlas, MIN_ATLAS_DIMENSION};
 use crate::bc6h;
@@ -18,11 +19,11 @@ use crate::chart_dump::capture::LightmapCapture;
 const BC_EDGE: u32 = 4;
 const BC_BLOCK_BYTES: usize = 16;
 
-/// Assembles a v4 section one bake layer at a time. Each layer is encoded
-/// whole, then every block on it is sliced out: BC6H is per 4×4 block and
-/// block origins are aligned, so a slice equals encoding the block alone.
-/// Each sliced plane is coded at once, so only the current layer's encoded
-/// bytes and the finished blocks' stored planes are held.
+/// Assembles a v4 section one bake layer at a time. The stage closes a layer
+/// block by block ([`Self::close_layer`]): each block's rect is dilated and
+/// encoded alone and its planes coded at once, so the close holds one
+/// block's scratch and the finished blocks' stored planes, never a second
+/// plane. [`Self::push_layer`] is the whole-plane reference it equals.
 pub(crate) struct BlockSectionBuilder<'a> {
     layout: &'a BlockLayout,
     uncompressed_irradiance: bool,
@@ -52,7 +53,48 @@ impl<'a> BlockSectionBuilder<'a> {
         self.chart_dump = Some(capture);
     }
 
-    /// Encode one dilated bake-layer plane and keep its blocks.
+    /// Close one folded, undilated bake layer (`None`: no light lit it) block
+    /// by block in block-id order: each block's rect is cut, dilated and
+    /// encoded alone ([`super::block_close`]), then coded and kept.
+    pub(crate) fn close_layer(&mut self, layer: u32, plane: Option<&CompositedAtlas>) {
+        let layout = self.layout;
+        for (id, block) in layout.blocks.iter().enumerate() {
+            if block.layer == layer {
+                self.close_block(id, plane);
+            }
+        }
+        if let Some(capture) = &mut self.chart_dump {
+            capture.flush_layer();
+        }
+    }
+
+    /// Close block `id` of a folded layer plane: the close's unit.
+    pub(crate) fn close_block(&mut self, id: usize, plane: Option<&CompositedAtlas>) {
+        let layout = self.layout;
+        let block = &layout.blocks[id];
+        let mut rect = block_close::block_rect(plane, block);
+        let (irradiance, direction) = block_close::dilate_and_encode_block(
+            &mut rect,
+            self.uncompressed_irradiance,
+            layout.direction_texel_scale,
+        );
+        if let Some(capture) = &mut self.chart_dump {
+            capture.capture_block(id, layout, &rect, &direction);
+        }
+        drop(rect);
+        self.blocks[id] = Some(LightmapBlock {
+            cell_id: block.cell_id,
+            width: u16::try_from(block.width).expect("blocks fit a pool layer"),
+            height: u16::try_from(block.height).expect("blocks fit a pool layer"),
+            codec: self.codec,
+            irradiance: store_plane(self.codec, irradiance),
+            direction: store_plane(self.codec, direction),
+        });
+    }
+
+    /// Encode one dilated bake-layer plane whole and keep its blocks, each
+    /// sliced from the whole-plane encode: the reference the per-block close
+    /// equals byte for byte, used by the standalone layered bake and tests.
     pub(crate) fn push_layer(&mut self, layer: u32, plane: &CompositedAtlas) {
         let scale = self.layout.direction_texel_scale;
         let (irradiance, direction) =
@@ -90,6 +132,28 @@ impl<'a> BlockSectionBuilder<'a> {
                 direction: store_plane(self.codec, direction),
             });
         }
+    }
+
+    /// The whole-plane reference close of a folded `layer` plane under this
+    /// builder's layout, format and codec: each of the layer's blocks with
+    /// its id, as [`Self::push_layer`] slices them after dilating a copy of
+    /// the whole plane. Test oracle for [`Self::close_layer`].
+    #[cfg(test)]
+    pub(crate) fn whole_plane_close(
+        &self,
+        layer: u32,
+        plane: &CompositedAtlas,
+    ) -> Vec<(usize, LightmapBlock)> {
+        let mut oracle = Self::new(self.layout, self.uncompressed_irradiance, self.codec);
+        let mut dilated = plane.clone();
+        dilated.dilate();
+        oracle.push_layer(layer, &dilated);
+        oracle
+            .blocks
+            .into_iter()
+            .enumerate()
+            .filter_map(|(id, block)| Some((id, block?)))
+            .collect()
     }
 
     /// Block `id` once its layer is encoded or a layer memo supplied it.

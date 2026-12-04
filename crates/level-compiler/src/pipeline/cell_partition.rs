@@ -9,10 +9,10 @@ use postretro_level_format::cells::CellsSection;
 use postretro_level_format::cluster_directory::CanonicalCellPartition;
 use postretro_level_format::portals::PortalsSection;
 
-use super::{pack, portals};
 use crate::cluster_directory_bake::default_cell_partition;
 use crate::map_data::{MapStreamingHintRegion, MapStreamingPriorityRegion};
 use crate::streaming_hints::{ResolvedStreamingHints, resolve_streaming_hints};
+use crate::{pack, portals};
 
 /// The runtime cells, portals, resolved streaming hints, and canonical
 /// partition the cluster directory is built from. Lightmap blocks are stored

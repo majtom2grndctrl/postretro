@@ -1,7 +1,11 @@
 // Compiler pipeline tests: delta working-set gate, SH coarsening dispatch, stage contract, and stage logs.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
+use super::delta_plan::*;
+use super::delta_working_set::*;
+use super::sh_analysis_stage::*;
 use super::*;
+use crate::{direct_sh_bake, partition};
 
 use glam::DVec3;
 use log::Level;

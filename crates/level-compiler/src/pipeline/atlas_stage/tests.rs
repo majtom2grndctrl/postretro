@@ -318,14 +318,13 @@ fn map_without_static_lights_cuts_nothing() {
     );
 }
 
-// P11: a scale region whose minimum irradiance cost exceeds the stage budget
-// fails by name before anything is cut — promptly, even when the region's
-// faces would cut into millions of pieces.
+// P11, amended: a scale region whose minimum irradiance cost passes the stage
+// budget is reported and cut, the build going on; a region whose minimum no
+// block count can hold fails by the block limit's name before anything is
+// cut — promptly, even when its faces would cut into millions of pieces.
 #[test]
-fn scale_region_past_the_working_set_budget_fails_by_name_before_cutting() {
-    for scale in [2000.0, 1.0e6, 1.0e7] {
-        let (mut geometry, _) = three_leaf_fixture();
-        let before = geometry.geometry.vertices.len();
+fn scale_region_past_the_budget_reports_and_one_past_the_block_limit_fails_before_cutting() {
+    let plan = |scale: f32, geometry: &mut GeometryResult| {
         let lights = lit();
         let static_lights = StaticBakedLights::from_lights(&lights);
         let region = crate::map_data::MapLightmapScaleRegion {
@@ -334,26 +333,39 @@ fn scale_region_past_the_working_set_budget_fails_by_name_before_cutting() {
             planes: Vec::new(),
             scale,
         };
-        let started = std::time::Instant::now();
-        let error = match lightmap_bake::plan_cut_charts(
-            &mut geometry,
+        lightmap_bake::plan_cut_charts(
+            geometry,
             &static_lights,
             0.1,
             std::slice::from_ref(&region),
             2048,
             crate::working_set::DEFAULT_MAX_BYTES,
             false,
-        ) {
+        )
+    };
+    let (mut geometry, _) = three_leaf_fixture();
+    let started = std::time::Instant::now();
+    let cut = plan(2000.0, &mut geometry).expect("a budget overrun is reported, not refused");
+    let overrun = cut.floor_overrun.expect("the floor reports its overrun");
+    assert_eq!(overrun.budget, crate::working_set::DEFAULT_MAX_BYTES);
+    assert!(overrun.minimum > overrun.budget, "{overrun:?}");
+    assert!(cut.face_remap.is_some(), "the cut goes on past the floor");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "the reported cut took {:?}",
+        started.elapsed()
+    );
+    for scale in [1.0e6, 1.0e7] {
+        let (mut geometry, _) = three_leaf_fixture();
+        let before = geometry.geometry.vertices.len();
+        let started = std::time::Instant::now();
+        let error = match plan(scale, &mut geometry) {
             Err(error) => error,
-            Ok(_) => panic!("scale {scale}: the region must exceed the working-set budget"),
+            Ok(_) => panic!("scale {scale}: the region must pass the block limit"),
         };
         assert!(
-            matches!(error, crate::lightmap_bake::LightmapBakeError::WorkingSetMinimumExceeded { budget, .. } if budget == crate::working_set::DEFAULT_MAX_BYTES),
+            matches!(error, crate::lightmap_bake::LightmapBakeError::BlockCountOverflow { max, .. } if max == postretro_level_format::lightmap::MAX_LIGHTMAP_BLOCKS),
             "scale {scale}: {error}"
-        );
-        assert!(
-            error.to_string().contains("working-set lower bound"),
-            "{error}"
         );
         assert!(
             geometry.face_index_ranges.len() == 3 && geometry.geometry.vertices.len() >= before

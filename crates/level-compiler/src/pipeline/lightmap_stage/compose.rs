@@ -20,6 +20,7 @@ use super::pass_items::{advance_skipped, still_read};
 use super::reach::StageReach;
 use super::texel_steps::{LayerSteps, StepDetector, merge_layer_steps};
 use super::window::consume_in_order;
+use super::window_admission::WindowAdmission;
 use crate::Args;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
@@ -72,6 +73,7 @@ pub(super) fn compose_section(
     verdicts: Option<&InertVerdicts>,
     embedded_emitters: &EmbeddedEmitters,
     window: &PartitionWindow,
+    admission: &WindowAdmission<'_>,
     step_threshold: f32,
     chart_dump: Option<&SharedDumpWriter>,
     layer_memo: Option<&LayerMemo<'_>>,
@@ -203,6 +205,7 @@ pub(super) fn compose_section(
             Some(&detector),
             gate,
             stage_reach.as_ref(),
+            admission,
             window,
         );
         // The fold's end: the accumulator finishes under a permit (CPU
@@ -233,7 +236,7 @@ pub(super) fn compose_section(
                 &source,
                 governor,
                 items.len(),
-                window.size,
+                window.limit(admission.share()),
                 |item, partition| {
                     let (layer, light) = items.get(item);
                     if open

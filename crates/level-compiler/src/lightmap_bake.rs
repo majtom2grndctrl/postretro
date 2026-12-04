@@ -25,6 +25,8 @@ mod reference;
 mod soft_visibility;
 mod working_set;
 #[cfg(test)]
+pub use working_set::FloorOverrun;
+#[cfg(test)]
 pub(crate) use working_set::minimum_working_set_bytes;
 
 pub(crate) use area_visibility::{

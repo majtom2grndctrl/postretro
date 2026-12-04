@@ -18,6 +18,7 @@ use crate::geometry::GeometryResult;
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::{CutParent, LightmapBakeOutput, LightmapConfig, PreparedAtlas};
 use crate::lightmap_layer::SharedAtlas;
+#[cfg(test)]
 use crate::map_data::ShadowType;
 use crate::mover_light_gate::{GateTally, MoverPoses};
 use crate::shadowmask_bake;
@@ -47,6 +48,7 @@ mod shadowmask_pass;
 mod shadowmask_plan;
 mod texel_steps;
 mod window;
+mod window_admission;
 
 #[cfg(test)]
 use crate::lightmap_bake;
@@ -72,7 +74,7 @@ pub(crate) use partition_window::PartitionWindow;
 pub(crate) use partition_window::{CloseOracle, PartitionHooks, RetraceProbe};
 pub(super) use peak::log_predicted_peak;
 #[cfg(test)]
-pub(super) use peak::{predicted_close_peak, predicted_peak};
+pub(super) use peak::{predicted_close_peak, predicted_other_terms, predicted_peak};
 pub(crate) use reach::ReachInputs;
 use reach::StageReach;
 #[cfg(test)]
@@ -80,9 +82,10 @@ pub(crate) use reach::{LAST_REACH_COUNTS, ReachCounts};
 #[cfg(test)]
 pub(crate) use reach_verify::with_reach_verify;
 use shadowmask_plan::{log_shadowmask_report, plan_shadowmask};
-use window::LIGHTMAP_PARTITION_WINDOW;
 #[cfg(test)]
-pub(crate) use window::WindowProbe;
+pub(crate) use window::{WindowEvent, WindowProbe};
+#[cfg(test)]
+pub(crate) use window_admission::WindowReport;
 
 pub(crate) struct FusedLightingOutput {
     pub lightmap: LightmapBakeOutput,
@@ -102,6 +105,9 @@ pub(crate) struct FusedLightingOutput {
     /// Per light, the partitions served, copied and re-traced and the
     /// texels re-traced: what the warm diff left fresh.
     pub locality: LightmapLocality,
+    /// What the working-set gate predicted and reported.
+    #[cfg(test)]
+    pub working_set: WindowReport,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -206,14 +212,26 @@ pub(crate) fn bake_fused_with_movers(
     mover_poses: Option<&MoverPoses>,
     window: &PartitionWindow,
 ) -> anyhow::Result<FusedLightingOutput> {
-    peak::gate_working_set(
+    let layer_lights = peak::layer_lights(static_lights);
+    let label = |source: usize| {
+        light_source_labels
+            .get(source)
+            .cloned()
+            .unwrap_or_else(|| format!("static light {source}"))
+    };
+    // Reports a predicted overrun by name and never refuses: the window
+    // admits by bytes within the share the stage's other terms leave.
+    let admission = peak::gate_working_set(
         &prepared,
         MetadataCounts::new(static_lights, alpha_lights, primitives.len())
             .with_movers(mover_poses.map_or(0, |poses| poses.analysed.len())),
         config.uncompressed_irradiance,
-        window.size,
+        &layer_lights,
+        label,
         args.working_set_max_bytes,
-    )?;
+    );
+    #[cfg(test)]
+    let working_set = admission.report;
     // An owner index past u16 fails before any lightmap work. The pipeline
     // checks first, before any bake stage; this guards direct callers.
     let static_spec_light_count = shadowmask_bake::static_spec_light_count(alpha_lights);
@@ -248,6 +266,8 @@ pub(crate) fn bake_fused_with_movers(
             cut_parents: prepared.cut_parents,
             mover_light: None,
             locality: LightmapLocality::default(),
+            #[cfg(test)]
+            working_set,
         });
     }
     let density = config.lightmap_density;
@@ -258,11 +278,6 @@ pub(crate) fn bake_fused_with_movers(
         atlas_height: prepared.atlas_height,
         layout: &prepared.layout,
     };
-    let layer_lights: Vec<_> = static_lights
-        .entries()
-        .iter()
-        .filter(|entry| entry.light.shadow_type != ShadowType::Sdf)
-        .collect();
     // Lights whose emitter sphere reaches into geometry skip the all-clear
     // probe early-out. Tested once per light, warm or cold, on the cut
     // geometry this stage bakes: the test reads only the light and geometry
@@ -312,7 +327,6 @@ pub(crate) fn bake_fused_with_movers(
             args.soft_shadow_samples,
             config.penumbra_floor,
             &embedded_emitters,
-            window.size,
             lightmap_control,
         )
     });
@@ -452,6 +466,7 @@ pub(crate) fn bake_fused_with_movers(
             verdicts.as_ref(),
             &embedded_emitters,
             window,
+            &admission,
             step_threshold,
             chart_dump.as_ref().map(|(lightmap, _)| lightmap),
             layer_memo.as_ref(),
@@ -493,6 +508,7 @@ pub(crate) fn bake_fused_with_movers(
             verdicts.as_ref(),
             &embedded_emitters,
             window,
+            &admission,
             gate.as_ref(),
             &mut stage_reach,
             &mut shadowmask,
@@ -515,12 +531,7 @@ pub(crate) fn bake_fused_with_movers(
             primitives,
             geometry,
             lightmap_control,
-            |source| {
-                light_source_labels
-                    .get(source)
-                    .cloned()
-                    .unwrap_or_else(|| format!("static light {source}"))
-            },
+            label,
         ),
         _ => entries.report(&layer_lights),
     };
@@ -577,6 +588,8 @@ pub(crate) fn bake_fused_with_movers(
         cut_parents: prepared.cut_parents,
         mover_light,
         locality,
+        #[cfg(test)]
+        working_set,
     })
 }
 

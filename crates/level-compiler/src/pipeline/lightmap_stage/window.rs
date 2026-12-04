@@ -1,8 +1,8 @@
-//! Bounded sliding window over (layer, light) lightmap partitions, consumed in item order.
-//! See: context/lib/build_pipeline.md §Progress reporting, controls, and logging.
+//! Byte-budgeted sliding window over (layer, light) lightmap partitions, consumed in item order.
+//! See: context/lib/build_pipeline.md §Compiler pipeline (step 12, Fused walk, Working-set gate)
 
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rayon::ScopeFifo;
@@ -10,12 +10,40 @@ use rayon::ScopeFifo;
 use crate::governor::Governor;
 use crate::lightmap_layer::{ChartRecords, LightmapLayer};
 
-/// Lights whose partitions may be in flight or awaiting consumption at once.
-/// Bounds resident partitions; see `lightmap_stage::predicted_peak`.
-pub(crate) const LIGHTMAP_PARTITION_WINDOW: usize = 8;
+/// How many partitions the window may hold: admitted in item order while
+/// the admitted items' predicted costs fit `share`, and always one when none
+/// is admitted, so an item larger than the share is admitted alone and a
+/// share of zero admits singly.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct WindowLimit {
+    pub(super) share: u64,
+    /// Also caps the admitted items at a count: the retired fixed window,
+    /// which tests compare against.
+    #[cfg(test)]
+    pub(super) count: Option<usize>,
+}
+
+impl WindowLimit {
+    /// Whether an item costing `cost` joins `admitted` items charging
+    /// `charged`: always when none is admitted.
+    fn admits(self, admitted: usize, charged: u64, cost: u64) -> bool {
+        if admitted == 0 {
+            return true;
+        }
+        #[cfg(test)]
+        if self.count.is_some_and(|count| admitted >= count) {
+            return false;
+        }
+        charged.saturating_add(cost) <= self.share
+    }
+}
 
 /// Where an item's partition comes from. Every method runs on a Rayon worker.
 pub(super) trait PartitionSource: Sync {
+    /// `item`'s predicted cost, the same with or without a cache: what the
+    /// window charges it from admission to consumption. Runs on whichever
+    /// worker admits it, outside any permit.
+    fn admission_cost(&self, item: usize) -> u64;
     /// Cache read for `item`, outside any permit. `Some` skips the chart bake.
     /// A hit may then take a permit for texel-step detection, which runs before
     /// the window marks the partition resident.
@@ -39,8 +67,28 @@ pub(crate) struct WindowProbe {
     resident: Arc<AtomicUsize>,
     max_resident: Arc<AtomicUsize>,
     consumed: Arc<Mutex<Vec<usize>>>,
+    /// Admissions, ready partitions and consumptions, in the order the
+    /// window saw them.
+    events: Arc<Mutex<Vec<WindowEvent>>>,
     /// Called with the item index when its partition becomes resident.
     on_ready: Option<Arc<dyn Fn(usize) + Send + Sync>>,
+}
+
+/// One ordering the window probe saw.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowEvent {
+    /// `item` was admitted at `cost`, beside `admitted` items admitted and
+    /// not yet consumed.
+    Admitted {
+        item: usize,
+        cost: u64,
+        admitted: usize,
+    },
+    /// `item`'s partition, holding `bytes` of records, joined the ready set.
+    Ready { item: usize, bytes: u64 },
+    /// `item` was consumed; its partition is no longer resident.
+    Consumed { item: usize },
 }
 
 #[cfg(test)]
@@ -64,6 +112,21 @@ impl WindowProbe {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
+
+    /// Every admission, ready partition and consumption, in order.
+    pub(crate) fn events(&self) -> Vec<WindowEvent> {
+        self.events
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn push(&self, event: WindowEvent) {
+        self.events
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(event);
+    }
 }
 
 struct InFlight {
@@ -74,18 +137,36 @@ struct InFlight {
 struct Consumer<F> {
     consume: F,
     next_admit: usize,
+    /// Each admitted, unconsumed item's charge, oldest first: the items
+    /// `next_consume..next_admit`.
+    admitted: VecDeque<u64>,
+    charged: u64,
+    /// The cost of `next_admit`, computed once while it waits.
+    pending_cost: Option<u64>,
+    /// Most items admitted at once, and most bytes charged at once.
+    most_admitted: usize,
+    most_charged: u64,
 }
 
 struct Window<'w, S, F> {
     source: &'w S,
     governor: &'w Governor,
     item_count: usize,
-    window: usize,
+    limit: WindowLimit,
     ready: Mutex<BTreeMap<usize, LightmapLayer>>,
+    /// Record bytes of the partitions ready and not yet consumed, and their
+    /// peak: what the window observed resident, for the stage's log.
+    resident_bytes: AtomicU64,
+    most_resident_bytes: AtomicU64,
     next_consume: AtomicUsize,
     consumer: Mutex<Consumer<F>>,
     #[cfg(test)]
     probe: Option<WindowProbe>,
+}
+
+/// A partition's record bytes, as allocated.
+fn record_bytes(partition: &LightmapLayer) -> u64 {
+    (partition.texels.capacity() * std::mem::size_of::<crate::lightmap_layer::LayerTexel>()) as u64
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -95,7 +176,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Produce one partition per item and hand each to `consume` in item order,
-/// with at most `window` items admitted but not yet consumed.
+/// admitting items in that order while their predicted costs fit `limit`'s
+/// share (one at a time past it), and releasing each item's charge once it
+/// is consumed.
 ///
 /// `consume` folds in strictly ascending item order, so output bytes do not
 /// depend on worker timing. Any worker that finishes an item publishes it to the
@@ -108,39 +191,59 @@ pub(super) fn consume_in_order<S, F>(
     source: &S,
     governor: &Governor,
     item_count: usize,
-    window: usize,
+    limit: WindowLimit,
     consume: F,
     #[cfg(test)] probe: Option<WindowProbe>,
 ) where
     S: PartitionSource,
     F: FnMut(usize, LightmapLayer) + Send,
 {
-    assert!(window > 0, "lightmap partition window must be at least one");
+    #[cfg(test)]
+    assert!(
+        limit.count != Some(0),
+        "lightmap partition window must be at least one"
+    );
     if item_count == 0 {
         return;
     }
-    let first_batch = window.min(item_count);
     let state = Window {
         source,
         governor,
         item_count,
-        window,
+        limit,
         ready: Mutex::new(BTreeMap::new()),
         next_consume: AtomicUsize::new(0),
+        resident_bytes: AtomicU64::new(0),
+        most_resident_bytes: AtomicU64::new(0),
         consumer: Mutex::new(Consumer {
             consume,
-            next_admit: first_batch,
+            next_admit: 0,
+            admitted: VecDeque::new(),
+            charged: 0,
+            pending_cost: None,
+            most_admitted: 0,
+            most_charged: 0,
         }),
         #[cfg(test)]
         probe,
     };
+    // No task runs yet, so the first admissions spawn after the lock drops.
+    let first = state.admit(&mut lock(&state.consumer));
     rayon::scope_fifo(|scope| {
-        for item in 0..first_batch {
+        for item in first {
             let state = &state;
             scope.spawn_fifo(move |scope| state.start(scope, item));
         }
     });
     debug_assert_eq!(state.next_consume.load(Ordering::SeqCst), item_count);
+    let consumer = lock(&state.consumer);
+    log::info!(
+        "[Compiler] lightmap partition window: {item_count} partition(s), at most {} admitted at once charging {} bytes of a {}-byte share; resident partitions peaked at {} record bytes",
+        consumer.most_admitted,
+        consumer.most_charged,
+        limit.share,
+        state.most_resident_bytes.load(Ordering::Relaxed),
+    );
 }
 
 impl<'w, S, F> Window<'w, S, F>
@@ -192,6 +295,14 @@ where
     }
 
     fn ready_marked<'s>(&'s self, scope: &ScopeFifo<'s>, item: usize, partition: LightmapLayer) {
+        let bytes = record_bytes(&partition);
+        let resident = self.resident_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        self.most_resident_bytes
+            .fetch_max(resident, Ordering::Relaxed);
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            probe.push(WindowEvent::Ready { item, bytes });
+        }
         lock(&self.ready).insert(item, partition);
         loop {
             let Ok(mut consumer) = self.consumer.try_lock() else {
@@ -214,17 +325,54 @@ where
                 return;
             };
             self.governor.checkpoint();
+            let bytes = record_bytes(&partition);
             (consumer.consume)(next, partition);
+            self.resident_bytes.fetch_sub(bytes, Ordering::Relaxed);
             self.release_resident(next);
+            let released = consumer
+                .admitted
+                .pop_front()
+                .expect("a consumed item was admitted");
+            consumer.charged = consumer.charged.saturating_sub(released);
             self.next_consume.store(next + 1, Ordering::SeqCst);
-            while consumer.next_admit < self.item_count
-                && consumer.next_admit < next + 1 + self.window
-            {
-                let admitted = consumer.next_admit;
-                consumer.next_admit += 1;
+            for admitted in self.admit(consumer) {
                 scope.spawn_fifo(move |scope| self.start(scope, admitted));
             }
         }
+    }
+
+    /// Admit items in order while the limit takes them, charging each its
+    /// predicted cost; the caller spawns them. The next item never waits
+    /// behind a later one.
+    fn admit(&self, consumer: &mut Consumer<F>) -> std::ops::Range<usize> {
+        let first = consumer.next_admit;
+        while consumer.next_admit < self.item_count {
+            let item = consumer.next_admit;
+            let cost = *consumer
+                .pending_cost
+                .get_or_insert_with(|| self.source.admission_cost(item));
+            if !self
+                .limit
+                .admits(consumer.admitted.len(), consumer.charged, cost)
+            {
+                break;
+            }
+            #[cfg(test)]
+            if let Some(probe) = &self.probe {
+                probe.push(WindowEvent::Admitted {
+                    item,
+                    cost,
+                    admitted: consumer.admitted.len(),
+                });
+            }
+            consumer.pending_cost = None;
+            consumer.admitted.push_back(cost);
+            consumer.charged = consumer.charged.saturating_add(cost);
+            consumer.next_admit += 1;
+            consumer.most_admitted = consumer.most_admitted.max(consumer.admitted.len());
+            consumer.most_charged = consumer.most_charged.max(consumer.charged);
+        }
+        first..consumer.next_admit
     }
 
     #[cfg_attr(not(test), allow(unused_variables))]
@@ -245,6 +393,7 @@ where
         if let Some(probe) = &self.probe {
             probe.resident.fetch_sub(1, Ordering::SeqCst);
             lock(&probe.consumed).push(item);
+            probe.push(WindowEvent::Consumed { item });
         }
     }
 }

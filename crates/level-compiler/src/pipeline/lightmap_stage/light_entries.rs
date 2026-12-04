@@ -33,9 +33,14 @@ pub(crate) struct StageKeys {
     pub(super) embedded: Vec<bool>,
 }
 
-/// Key every layer light. Prefix construction also bounds concurrent
-/// reach-geometry scratch by the partition window, independently of the
-/// Rayon pool's worker count.
+/// Lights keyed at once: [`stage_keys`] builds prefixes in batches of this
+/// width, which bounds concurrent reach-geometry scratch independently of the
+/// Rayon pool's worker count and of the partition window. Priced among the
+/// stage's other predicted terms (`metadata::predicted_metadata`), so it is
+/// the same at every budget.
+pub(crate) const KEY_BATCH_WIDTH: usize = 8;
+
+/// Key every layer light, [`KEY_BATCH_WIDTH`] lights at a time.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage_keys(
     layer_lights: &[&StaticBakedEntry<'_>],
@@ -46,7 +51,6 @@ pub(crate) fn stage_keys(
     area_sample_count: u32,
     penumbra_floor: bool,
     embedded_emitters: &EmbeddedEmitters,
-    window: usize,
     control: &BakeControl,
 ) -> StageKeys {
     use rayon::prelude::*;
@@ -71,8 +75,8 @@ pub(crate) fn stage_keys(
         .collect();
     let mut lights = Vec::with_capacity(layer_lights.len());
     for (chunk, flags) in layer_lights
-        .chunks(window.max(1))
-        .zip(embedded.chunks(window.max(1)))
+        .chunks(KEY_BATCH_WIDTH)
+        .zip(embedded.chunks(KEY_BATCH_WIDTH))
     {
         let mut batch: Vec<_> = chunk
             .par_iter()

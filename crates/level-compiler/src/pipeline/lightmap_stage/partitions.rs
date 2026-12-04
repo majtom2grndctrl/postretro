@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use bvh::bvh::Bvh;
-use glam::Vec3;
 
 use crate::Args;
 use crate::bake_control::BakeControl;
@@ -14,10 +13,7 @@ use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::StaticBakedEntry;
-use crate::lightmap_layer::{
-    self, ExactSkips, ShaftScene, SharedAtlas, chart_texel_bounds, chart_tile_count,
-    light_may_reach,
-};
+use crate::lightmap_layer::{self, ExactSkips, ShaftScene, SharedAtlas, chart_tile_count};
 use crate::texel_footprint::EmbeddedEmitters;
 
 #[cfg(test)]
@@ -29,6 +25,7 @@ use super::light_entries::{LightEntries, StageKeys};
 use super::mover_gate::MoverGateDetector;
 use super::reach::StageReach;
 use super::texel_steps::StepDetector;
+use super::window_admission::WindowAdmission;
 
 mod baseline;
 mod source;
@@ -66,14 +63,12 @@ pub(super) struct LayerPartitions<'a> {
     /// The mover light gate, for the lights its memo did not serve; on
     /// either pass.
     gate: Option<&'a MoverGateDetector<'a>>,
-    /// Each bake layer's charts in placement order, built once.
-    pub(super) layer_charts: Vec<Vec<usize>>,
+    /// The window's admission: each item's predicted cost, and the stage's
+    /// range-only chart reach, built once by the working-set gate.
+    admission: &'a WindowAdmission<'a>,
     /// Each bake layer's shaft-cull tiles over its charts: what one
     /// (layer, light) partition counts in progress units.
     layer_tiles: Vec<usize>,
-    /// Padded world bounds of each chart's texels; `None` for a chart with no
-    /// texels.
-    chart_bounds: Vec<Option<(Vec3, Vec3)>>,
     /// The exact skips this source takes: all of them, outside tests.
     exact_skips: ExactSkips,
     /// The shaft cull's map-wide terms, built inside its permit by the first
@@ -139,17 +134,13 @@ impl<'a> LayerPartitions<'a> {
         steps: Option<&'a StepDetector<'a>>,
         gate: Option<&'a MoverGateDetector<'a>>,
         reach: Option<&'a StageReach<'a>>,
+        admission: &'a WindowAdmission<'a>,
         window: &PartitionWindow,
     ) -> Self {
-        let mut layer_charts = vec![Vec::new(); lightmap_layer::atlas_layer_count(shared) as usize];
-        for (face_idx, placement) in shared.placements.iter().enumerate() {
-            layer_charts[placement.layer as usize].push(face_idx);
-        }
-        let layer_tiles = layer_charts
-            .iter()
-            .map(|charts| tiles_of(shared, charts.iter().copied()))
+        let chart_reach = admission.chart_reach();
+        let layer_tiles = (0..lightmap_layer::atlas_layer_count(shared))
+            .map(|layer| tiles_of(shared, chart_reach.layer_charts(layer).iter().copied()))
             .collect();
-        let chart_bounds = shared.charts.iter().map(chart_texel_bounds).collect();
         let exact_skips = stage_exact_skips(window);
         Self {
             args,
@@ -168,9 +159,8 @@ impl<'a> LayerPartitions<'a> {
             embedded_emitters,
             steps,
             gate,
-            layer_charts,
+            admission,
             layer_tiles,
-            chart_bounds,
             exact_skips,
             shaft_scene: OnceLock::new(),
             reach,
@@ -204,12 +194,8 @@ impl<'a> LayerPartitions<'a> {
             return;
         }
         let map_light = self.layer_lights[light].light;
-        let reached = || {
-            self.layer_charts[layer as usize]
-                .iter()
-                .copied()
-                .filter(move |&chart| light_may_reach(map_light, self.chart_bounds[chart]))
-        };
+        let chart_reach = self.admission.chart_reach();
+        let reached = || chart_reach.reached(map_light, layer);
         let _permit = self.control.governor().enter();
         if let Some(steps) = self.steps {
             steps.detect(light, partition, reached());
@@ -218,7 +204,7 @@ impl<'a> LayerPartitions<'a> {
             gate.detect(
                 light,
                 partition,
-                reached().map(|chart| (chart, self.chart_bounds[chart])),
+                reached().map(|chart| (chart, chart_reach.chart_bounds(chart))),
             );
         }
     }

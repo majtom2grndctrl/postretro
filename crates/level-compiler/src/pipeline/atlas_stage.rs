@@ -93,6 +93,8 @@ pub(super) fn prepare_atlas_stage(
         inputs.config.uncompressed_irradiance,
     )
     .map_err(prepare_error)?;
+    #[cfg(test)]
+    floor_recorded::record(cut.floor_overrun);
     let rebuilt = match &cut.face_remap {
         Some(face_remap) => {
             let cut_faces = face_remap.iter().filter(|range| range.len() != 1).count();
@@ -268,6 +270,8 @@ pub(super) fn run_atlas_preparation(
             )
             .with_movers(mover_poses.analysed.len()),
             lightmap_config.uncompressed_irradiance,
+            static_baked_lights,
+            args.working_set_max_bytes,
         );
     }
     stage_units::whole_stage(
@@ -351,3 +355,26 @@ fn remap_leaf_face_ranges(leaves: &mut BspLeavesSection, face_remap: &[Range<usi
 
 #[cfg(test)]
 mod tests;
+
+/// Test-only: the atlas-preparation floor's report from the last build on
+/// this thread.
+#[cfg(test)]
+pub(super) mod floor_recorded {
+    use std::cell::Cell;
+
+    use crate::lightmap_bake::FloorOverrun;
+
+    thread_local! {
+        static LAST: Cell<Option<Option<FloorOverrun>>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::pipeline) fn record(overrun: Option<FloorOverrun>) {
+        LAST.with(|last| last.set(Some(overrun)));
+    }
+
+    /// `Some` when a build on this thread reached the floor: its overrun,
+    /// if any.
+    pub(in crate::pipeline) fn take() -> Option<Option<FloorOverrun>> {
+        LAST.with(|last| last.take())
+    }
+}

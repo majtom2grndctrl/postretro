@@ -44,7 +44,7 @@ fn bake_residency(cache: &StageCache, cut: bool) -> RawBake {
     let (bvh, prims, _) = build_bvh(&geo).unwrap();
     let probe = RawFillProbe::default();
     let window = PartitionWindow {
-        size: 4,
+        count: Some(4),
         raw_fill_probe: Some(probe.clone()),
         skip_layer_memo_reads: true,
         ..PartitionWindow::default()

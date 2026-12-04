@@ -7,6 +7,8 @@ use crate::light_namespaces::{AlphaLightsNs, StaticBakedEntry, StaticBakedLights
 use crate::lightmap_bake::PreparedAtlas;
 use crate::map_data::ShadowType;
 
+use super::light_entries::KEY_BATCH_WIDTH;
+
 /// Counts read without allocating, before the gate. Keep them independent of
 /// cache mode: uncached and memo-hit builds must have the same admission bound.
 #[derive(Debug, Clone, Copy, Default)]
@@ -88,74 +90,68 @@ pub(super) fn hash_table_bytes(entries: u64, entry_bytes: usize) -> u64 {
         .saturating_add(128)
 }
 
-/// Charts on the most crowded bake layer: the most one partition walks.
-fn largest_layer_charts(prepared: &PreparedAtlas) -> u64 {
-    let mut per_layer: Vec<u64> = Vec::new();
-    for placement in &prepared.placements {
-        let layer = placement.layer as usize;
-        if per_layer.len() <= layer {
-            per_layer.resize(layer + 1, 0);
-        }
-        per_layer[layer] += 1;
-    }
-    per_layer.into_iter().max().unwrap_or(0)
+/// The stage's metadata terms, apart from texel payloads and the window's
+/// per-item costs; none reads the budget or the cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PredictedMetadata {
+    /// Key building's [`KEY_BATCH_WIDTH`] lights in flight: their prefixes
+    /// and reach-geometry scratch.
+    pub(super) key_building: u64,
+    pub(super) stage: u64,
+    pub(super) cache: u64,
+    pub(super) ownership: u64,
 }
 
 pub(super) fn predicted_metadata(
     prepared: &PreparedAtlas,
     counts: MetadataCounts,
-    window: usize,
-) -> (u64, u64, u64) {
+) -> PredictedMetadata {
     let lights = counts.layer_lights as u64;
     let faces = prepared.charts.len() as u64;
     let layers = u64::from(prepared.layer_count);
     let blocks = prepared.layout.blocks.len() as u64;
-    let workers = (window.max(1) as u64).min(lights);
-    let prefixes = lights
-        .saturating_add(workers)
-        .saturating_mul(size_of::<blake3::Hasher>() as u64);
-    // Layer-light references and the selected-light vector may each grow to
-    // twice their length. Key workers gather/sort primitive references; three
-    // copies allow Vec growth and the stable sort's scratch, per bounded worker.
-    let light_lists = lights
-        .saturating_mul((2 * size_of::<&StaticBakedEntry<'_>>() + 2 * size_of::<usize>()) as u64);
-    let key_scratch = workers
-        .saturating_mul(counts.primitives as u64)
-        .saturating_mul((3 * size_of::<usize>()) as u64)
+    // Key building runs at its own fixed batch width, whatever the window.
+    let key_workers = (KEY_BATCH_WIDTH as u64).min(lights);
+    // Key workers gather/sort primitive references; three copies allow Vec
+    // growth and the stable sort's scratch, per bounded worker.
+    let key_building = key_workers
+        .saturating_mul(size_of::<blake3::Hasher>() as u64)
         .saturating_add(
-            workers
+            key_workers
+                .saturating_mul(counts.primitives as u64)
+                .saturating_mul((3 * size_of::<usize>()) as u64),
+        )
+        .saturating_add(
+            key_workers
                 .saturating_mul(counts.largest_light_input as u64)
                 .saturating_mul(3),
         );
+    // Each layer light's retained prefix.
+    let prefixes = lights.saturating_mul(size_of::<blake3::Hasher>() as u64);
+    // Layer-light references and the selected-light vector may each grow to
+    // twice their length.
+    let light_lists = lights
+        .saturating_mul((2 * size_of::<&StaticBakedEntry<'_>>() + 2 * size_of::<usize>()) as u64);
     // Each layer's chart Vec (including minimum capacity and growth), chart
-    // bounds, and window task/slot metadata. Charts occupy at least one texel,
+    // bounds (the chart reach table both passes and the window admission
+    // read) and per-layer progress tiles. Charts occupy at least one texel,
     // but pricing their descriptors separately avoids relying on pixel slack.
     let chart_lists = layers
         .saturating_mul((size_of::<Vec<usize>>() + 4 * size_of::<usize>()) as u64)
         .saturating_add(faces.saturating_mul(
             (3 * size_of::<usize>() + size_of::<Option<(glam::Vec3, glam::Vec3)>>()) as u64,
         ));
-    let task_metadata = faces
-        .saturating_mul(window as u64)
-        .saturating_mul((size_of::<Option<Vec<crate::lightmap_layer::LayerTexel>>>() + 192) as u64);
     // Section builders/indices keep records beside block payloads. Include
     // their output descriptors and the streamed index scratch for both sections.
     let section_metadata = blocks.saturating_mul(512).saturating_add(256);
-    // Each admitted partition may be writing through the cache's 64 KiB
-    // BufWriter beside its serialized payload; section writers also use it.
-    let io_scratch = (window as u64).saturating_add(2).saturating_mul(64 * 1024);
-    let gate = super::mover_gate::predicted_gate_bytes(
-        lights,
-        counts.analysed_movers as u64,
-        workers,
-        largest_layer_charts(prepared),
-    );
+    // Both section writers stream through the cache's 64 KiB BufWriter; each
+    // partition's own get or put is charged per item by the window.
+    let io_scratch = 2 * 64 * 1024;
+    let gate = super::mover_gate::predicted_gate_bytes(lights, counts.analysed_movers as u64);
     let stage = prefixes
         .saturating_add(gate)
         .saturating_add(light_lists)
-        .saturating_add(key_scratch)
         .saturating_add(chart_lists)
-        .saturating_add(task_metadata)
         .saturating_add(section_metadata)
         .saturating_add(io_scratch);
     // Every Cartesian pair is still touched, including empty partitions. The
@@ -182,5 +178,10 @@ pub(super) fn predicted_metadata(
         counts.spec_lights,
         counts.eligible_lights,
     );
-    (stage, cache, ownership)
+    PredictedMetadata {
+        key_building,
+        stage,
+        cache,
+        ownership,
+    }
 }

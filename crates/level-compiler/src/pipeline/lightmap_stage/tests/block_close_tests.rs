@@ -523,7 +523,7 @@ fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
             for step_threshold in [None, Some(0.5)] {
                 closed.0.lock().unwrap().clear();
                 let window = PartitionWindow {
-                    size: 1,
+                    count: Some(1),
                     hooks: hooks.clone(),
                     step_threshold,
                     ..PartitionWindow::default()

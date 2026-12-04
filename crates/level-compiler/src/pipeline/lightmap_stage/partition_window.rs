@@ -45,6 +45,13 @@ pub(crate) struct PartitionWindow {
     /// Checks every layer close against the whole-plane reference close.
     #[cfg(test)]
     pub(crate) close_oracle: Option<CloseOracle>,
+    /// Folds and fills a partition with no visible record too, which the
+    /// consumers otherwise skip, to show the skip moves no byte.
+    #[cfg(test)]
+    pub(crate) consume_invisible: bool,
+    /// Records each partition the consumers folded, filled or skipped.
+    #[cfg(test)]
+    pub(crate) consume_probe: Option<lightmap_layer::ConsumeProbe>,
 }
 
 impl Default for PartitionWindow {
@@ -71,6 +78,10 @@ impl Default for PartitionWindow {
             chart_walk_probe: None,
             #[cfg(test)]
             close_oracle: None,
+            #[cfg(test)]
+            consume_invisible: false,
+            #[cfg(test)]
+            consume_probe: None,
         }
     }
 }
@@ -108,6 +119,19 @@ impl PartitionWindow {
     #[cfg(test)]
     pub(super) fn layer_charts(&self) -> lightmap_layer::LayerCharts {
         lightmap_layer::LayerCharts::probed(self.chart_walk_probe.clone())
+    }
+
+    /// Whether the consumers skip `partition`'s fold and fill: it holds no
+    /// visible record, so neither would change a byte. The mover gate and
+    /// the texel-step detector have already read it.
+    #[cfg(not(test))]
+    pub(super) fn skips_consume(&self, partition: &lightmap_layer::LightmapLayer) -> bool {
+        partition.holds_no_visible_record()
+    }
+
+    #[cfg(test)]
+    pub(super) fn skips_consume(&self, partition: &lightmap_layer::LightmapLayer) -> bool {
+        !self.consume_invisible && partition.holds_no_visible_record()
     }
 }
 

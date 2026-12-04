@@ -1217,6 +1217,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     plan.consume_partition(
         0,
         &whole_face(&atlas, 0),
+        true,
         &shared,
         &mut crate::lightmap_layer::LayerCharts::default(),
     );
@@ -1816,4 +1817,53 @@ fn the_cut_face_estimate_reads_the_visibility_the_walk_bakes() {
             .collect()
     };
     assert_ne!(at(true), at(false));
+}
+
+/// Assert two fills ended in the same section, report and raw mask.
+fn assert_same_fill(skipped: &Fill, consumed: &Fill, case: &str) {
+    assert_eq!(skipped.section, consumed.section, "{case}: section");
+    assert_eq!(skipped.report, consumed.report, "{case}: report");
+    assert_eq!(skipped.raw, consumed.raw, "{case}: raw mask");
+}
+
+// F1: filling a partition with no visible record changes nothing, so the
+// fused walk skips it. On an uncut face it ranks into no face, so it evicts
+// and drops nothing; as an estimated cut owner it writes zero into its own
+// channel of a zeroed layer.
+#[test]
+fn filling_a_partition_with_no_visible_record_leaves_the_fill_unchanged() {
+    let atlas = Atlas::new(2);
+    let lit = light_over(0, 1.0);
+    let occluded = light_over(0, 9.0);
+    let lit_e = eligible(&lit, 0, false);
+    let occluded_e = eligible(&occluded, 1, false);
+    let zeros = |face| partition(&atlas, atlas.lit(face, INTERIOR * INTERIOR, 0.0));
+    let without = run(&atlas, &[(&lit_e, whole_face(&atlas, 0))]);
+    let with = run(
+        &atlas,
+        &[
+            (&occluded_e, zeros(0)),
+            (&lit_e, whole_face(&atlas, 0)),
+            (&occluded_e, zeros(1)),
+        ],
+    );
+    assert!(without.section.is_some());
+    assert_same_fill(&with, &without, "uncut faces");
+
+    let cut = CutAtlas::new();
+    let dark = light_over(0, 1.0);
+    let dark_e = eligible(&dark, 1, false);
+    let without = cut.run(
+        &[lit_e, dark_e],
+        &[(&lit_e, cut_partition(&cut, cut.columns(0..12, 1.0)))],
+    );
+    let with = cut.run(
+        &[lit_e, dark_e],
+        &[
+            (&lit_e, cut_partition(&cut, cut.columns(0..12, 1.0))),
+            (&dark_e, cut_partition(&cut, cut.columns(0..12, 0.0))),
+        ],
+    );
+    assert!(without.section.is_some());
+    assert_same_fill(&with, &without, "an estimated cut owner");
 }

@@ -96,12 +96,22 @@ pub(super) fn compile_map(
             .filter(|record| record.level == log::Level::Info)
             .map(|record| record.message)
             .filter(|message| message.starts_with("[cache]"))
+            .map(without_timing)
             .collect::<Vec<_>>()
     });
     Build {
         prl: out,
         counts,
         cache_lines,
+    }
+}
+
+/// `message` without a trailing wall time (`, in 0.2 ms`), which differs
+/// between otherwise equal builds.
+fn without_timing(message: String) -> String {
+    match message.rsplit_once(", in ") {
+        Some((head, tail)) if tail.ends_with(" ms") => head.to_string(),
+        _ => message,
     }
 }
 

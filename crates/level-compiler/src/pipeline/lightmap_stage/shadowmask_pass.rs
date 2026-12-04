@@ -109,6 +109,7 @@ pub(super) fn feed_after_lightmap_hit(
             shadowmask.consume_partition(
                 layer_lights[light].source_index,
                 &partition,
+                !window.skips_consume(&partition),
                 shared,
                 &mut charts,
             );

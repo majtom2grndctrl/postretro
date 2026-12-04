@@ -190,7 +190,10 @@ pub(super) fn compose_section(
                     );
                 }
                 let entry = layer_lights[light];
+                let visible = !window.skips_consume(&partition);
                 if !served[layer as usize] {
+                    // The layer opens even when none of its partitions
+                    // folds: its coverage comes from the chart walk.
                     let (_, accumulator) = open.get_or_insert_with(|| {
                         let index = charts.ensure(layer, shared);
                         (
@@ -201,9 +204,26 @@ pub(super) fn compose_section(
                             ),
                         )
                     });
-                    accumulator.fold_partition(entry.light, &partition, shared);
+                    if visible {
+                        accumulator.fold_partition(entry.light, &partition, shared);
+                    }
+                    #[cfg(test)]
+                    if let Some(probe) = &window.consume_probe {
+                        let step = if visible {
+                            lightmap_layer::ConsumeStep::Folded
+                        } else {
+                            lightmap_layer::ConsumeStep::FoldSkipped
+                        };
+                        probe.record(step, entry.source_index, &partition);
+                    }
                 }
-                shadowmask.consume_partition(entry.source_index, &partition, shared, &mut charts);
+                shadowmask.consume_partition(
+                    entry.source_index,
+                    &partition,
+                    visible,
+                    shared,
+                    &mut charts,
+                );
             },
             #[cfg(test)]
             window.probe.clone(),

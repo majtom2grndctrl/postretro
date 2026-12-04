@@ -9,6 +9,8 @@ mod cache_keys;
 mod chart_cull;
 mod chart_records;
 mod chart_walk;
+#[cfg(test)]
+mod consume_probe;
 mod fold;
 mod influence;
 mod layer_charts;
@@ -44,6 +46,8 @@ pub(crate) use chart_walk::{
     bake_light_layer_chart_without_clip_prepass, visit_light_chart_coverage_controlled,
 };
 #[cfg(test)]
+pub(crate) use consume_probe::{ConsumeProbe, ConsumeStep, Consumed};
+#[cfg(test)]
 pub(crate) use fold::reconstruct_light_texel;
 pub use fold::{IncrementalLayerAccumulator, composite_layers, empty_composite};
 pub use influence::{LAYER_AABB_PADDING_METERS, geometry_world_aabb, layer_influence_aabb};
@@ -66,6 +70,7 @@ pub(crate) use partition::CoveredChartTexel;
 use partition::LAYER_HEADER_BYTES;
 #[cfg(test)]
 use partition::bake_sparse_layer_texel;
+pub(crate) use partition::record_is_visible;
 pub use partition::{LayerTexel, LightmapLayer};
 pub(crate) use reach_walk::{ReachMismatchSlot, ReachTally, ReachWalk};
 #[cfg(test)]

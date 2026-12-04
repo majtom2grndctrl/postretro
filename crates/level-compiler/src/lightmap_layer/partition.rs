@@ -58,6 +58,13 @@ pub(crate) struct CoveredChartTexel {
 // via bytemuck; any field change that shifts the stride breaks the on-disk format.
 const _: () = assert!(std::mem::size_of::<LayerTexel>() == 8);
 
+/// Whether a raw visibility record is visible: above zero, or NaN, which
+/// the fold reads as visible (`NaN <= 0` is false). A record at or below
+/// zero adds nothing to the fold and admits no shadowmask owner.
+pub(crate) fn record_is_visible(raw_visibility: f32) -> bool {
+    raw_visibility > 0.0 || raw_visibility.is_nan()
+}
+
 /// One light's contribution across the shared atlas.
 ///
 /// Sparse over analytic light reach for exactly one atlas array layer.
@@ -80,6 +87,16 @@ pub struct LightmapLayer {
 pub(super) const LAYER_HEADER_BYTES: usize = 5 * std::mem::size_of::<u32>();
 
 impl LightmapLayer {
+    /// Whether no record on the layer is visible ([`record_is_visible`]):
+    /// folding or filling such a partition changes no byte, so the fused
+    /// walk skips both.
+    pub(crate) fn holds_no_visible_record(&self) -> bool {
+        !self
+            .texels
+            .iter()
+            .any(|texel| record_is_visible(texel.raw_visibility))
+    }
+
     /// Serialize to a fixed-layout native-endian byte blob for the cache.
     ///
     /// A 20-byte header (`atlas_width`, `atlas_height`, `layer_count`,

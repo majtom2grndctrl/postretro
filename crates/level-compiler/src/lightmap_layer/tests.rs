@@ -2993,3 +2993,138 @@ proptest::proptest! {
         }
     }
 }
+
+/// Every bit of a folded plane: irradiance, direction, coverage and the
+/// transposed mask.
+fn plane_bits(atlas: &CompositedAtlas) -> (Vec<u32>, Vec<[u32; 3]>, Vec<bool>, Vec<bool>) {
+    (
+        atlas
+            .irradiance
+            .iter()
+            .map(|value| value.to_bits())
+            .collect(),
+        atlas
+            .direction
+            .iter()
+            .map(|dir| dir.to_array().map(f32::to_bits))
+            .collect(),
+        atlas.coverage.clone(),
+        atlas.transposed.clone(),
+    )
+}
+
+// F1: the fused walk skips a partition whose records are all at or below
+// zero, and only such a one: NaN is visible, as the fold reads it.
+#[test]
+fn a_layer_holds_no_visible_record_only_when_every_record_is_at_or_below_zero() {
+    let layer = |visibilities: &[f32]| LightmapLayer {
+        atlas_width: 4,
+        atlas_height: 4,
+        layer_count: 1,
+        target_layer: 0,
+        texels: visibilities
+            .iter()
+            .enumerate()
+            .map(|(idx, &raw_visibility)| LayerTexel {
+                idx: idx as u32,
+                raw_visibility,
+            })
+            .collect(),
+    };
+    assert!(layer(&[]).holds_no_visible_record(), "no record at all");
+    assert!(layer(&[0.0, -0.0, 0.0]).holds_no_visible_record());
+    assert!(!layer(&[0.0, f32::NAN]).holds_no_visible_record(), "NaN");
+    assert!(!layer(&[0.0, f32::from_bits(1)]).holds_no_visible_record());
+    assert!(!layer(&[1.0]).holds_no_visible_record());
+}
+
+// F1: folding a partition with no visible record leaves every bit of the
+// plane as it was, first in light order or between lit ones, so skipping it
+// changes no byte; a partition whose only nonzero record is NaN changes the
+// plane, so it is still folded.
+#[test]
+fn folding_a_partition_with_no_visible_record_leaves_the_plane_bit_identical() {
+    let mut geo = two_quad_geometry();
+    let lights = vec![
+        point_light([0.5, 1.0, 0.5], 5.0),
+        point_light([3.5, 1.0, 0.5], 5.0),
+        directional_light(),
+    ];
+    let static_lights = crate::light_namespaces::StaticBakedLights::from_lights(&lights);
+    let prepared = prepare_atlas(&mut geo, &static_lights, DENSITY, &[]).unwrap();
+    let (bvh, prims, _) = build_bvh(&geo).unwrap();
+    let shared = SharedAtlas {
+        charts: &prepared.charts,
+        placements: &prepared.placements,
+        atlas_width: prepared.atlas_width,
+        atlas_height: prepared.atlas_height,
+        layout: &prepared.layout,
+    };
+    let partitions: Vec<LightmapLayer> = lights
+        .iter()
+        .map(|light| {
+            bake_light_layer_controlled(
+                light,
+                &shared,
+                &bvh,
+                &prims,
+                &geo,
+                0,
+                AREA_SAMPLES,
+                PENUMBRA_FLOOR_DEFAULT,
+                ExactSkips::ON,
+                &BakeControl::unrestricted(),
+            )
+        })
+        .collect();
+    assert!(
+        partitions
+            .iter()
+            .all(|partition| !partition.texels.is_empty())
+    );
+    // The second light's records, every one occluded.
+    let mut occluded = partitions[1].clone();
+    for (n, texel) in occluded.texels.iter_mut().enumerate() {
+        texel.raw_visibility = if n % 2 == 0 { 0.0 } else { -0.0 };
+    }
+    assert!(occluded.holds_no_visible_record());
+    let fold = |order: &[(&MapLight, &LightmapLayer)]| {
+        let mut accumulator = IncrementalLayerAccumulator::for_atlas_layer(&shared, 0);
+        for (light, partition) in order {
+            accumulator.fold_partition(light, partition, &shared);
+        }
+        plane_bits(&accumulator.finish())
+    };
+    let without = fold(&[(&lights[0], &partitions[0]), (&lights[2], &partitions[2])]);
+    assert_eq!(
+        fold(&[
+            (&lights[0], &partitions[0]),
+            (&lights[1], &occluded),
+            (&lights[2], &partitions[2]),
+        ]),
+        without,
+        "between lit partitions"
+    );
+    assert_eq!(
+        fold(&[
+            (&lights[1], &occluded),
+            (&lights[0], &partitions[0]),
+            (&lights[2], &partitions[2]),
+        ]),
+        without,
+        "first, onto the zeroed plane"
+    );
+
+    let mut nan = occluded.clone();
+    nan.texels[0].raw_visibility = f32::NAN;
+    assert!(!nan.holds_no_visible_record());
+    assert_ne!(
+        fold(&[
+            (&lights[0], &partitions[0]),
+            (&lights[1], &nan),
+            (&lights[2], &partitions[2]),
+        ]),
+        without,
+        "a NaN record reaches the plane, so it is folded"
+    );
+}

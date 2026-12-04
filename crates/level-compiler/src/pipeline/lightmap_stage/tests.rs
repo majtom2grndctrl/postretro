@@ -1755,3 +1755,5 @@ mod layer_memo_tests;
 mod block_close_tests;
 
 mod inert_light_tests;
+
+mod consume_skip_tests;

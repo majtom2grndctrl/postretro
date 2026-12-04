@@ -354,6 +354,8 @@ pub(crate) fn bake_fused_with_movers(
     )?;
     #[cfg(test)]
     shadowmask.set_raw_fill_probe(window.raw_fill_probe.clone());
+    #[cfg(test)]
+    shadowmask.set_consume_probe(window.consume_probe.clone());
     // `--dump-chart-texels`: one writer per record kind, fed at the encode
     // points and finished once both bakes have closed their last layer.
     let chart_dump = args

@@ -31,7 +31,7 @@ pub(super) struct Run<'a> {
 /// One fused bake's outputs and the atlas it baked.
 pub(super) struct Baked {
     lightmap: postretro_level_format::lightmap::LightmapSection,
-    shadowmask: Vec<u8>,
+    pub(super) shadowmask: Vec<u8>,
     mask_section: Option<ShadowmaskAtlasSection>,
     report: TexelStepReport,
     /// Every texel-step warning logged, in order.
@@ -50,6 +50,10 @@ pub(super) struct Baked {
     /// Each probed layer's ShadowmaskAtlas memo probe, before the closure:
     /// `true` where its entry was found.
     pub(super) mask_probe_hits: Vec<(u32, bool)>,
+    /// The lightmap stage's progress: (published total, completed).
+    pub(super) lightmap_progress: (Option<usize>, usize),
+    /// The ShadowmaskAtlas stage's progress: (published total, completed).
+    pub(super) shadowmask_progress: (Option<usize>, usize),
 }
 
 impl Baked {
@@ -98,6 +102,16 @@ impl Baked {
 }
 
 pub(super) fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
+    bake_windowed(quads, lights, run, &PartitionWindow::default())
+}
+
+/// [`bake`] under `window`, with the stage's progress observed.
+pub(super) fn bake_windowed(
+    quads: &[Quad],
+    lights: &[MapLight],
+    run: Run<'_>,
+    window: &PartitionWindow,
+) -> Baked {
     let mut geometry = geometry_of(quads);
     let static_lights = StaticBakedLights::from_lights(lights);
     let alpha_lights = AlphaLightsNs::from_lights(lights);
@@ -127,12 +141,15 @@ pub(super) fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
     let labels: Vec<String> = (0..lights.len())
         .map(|i| format!("entity {} 'light'", 10 + i))
         .collect();
+    let lightmap_progress = StageProgress::indeterminate();
+    let shadowmask_progress = StageProgress::indeterminate();
+    let governor = Arc::new(Governor::new(usize::MAX, false));
     let logs = LogCapture::start();
     let output = bake_fused_windowed(
         &test_args(),
         run.cache,
-        &control,
-        &BakeControl::unrestricted(),
+        &BakeControl::new(Arc::clone(&governor), &lightmap_progress),
+        &BakeControl::new(governor, &shadowmask_progress),
         &mut geometry,
         &static_lights,
         &alpha_lights,
@@ -144,7 +161,7 @@ pub(super) fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
         &config,
         prepared,
         None,
-        &PartitionWindow::default(),
+        window,
     )
     .expect("fixture bake succeeds");
     let records = logs.records();
@@ -190,6 +207,8 @@ pub(super) fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
         encode_hits,
         mask_hits,
         mask_probe_hits,
+        lightmap_progress: (lightmap_progress.total(), lightmap_progress.completed()),
+        shadowmask_progress: (shadowmask_progress.total(), shadowmask_progress.completed()),
     }
 }
 

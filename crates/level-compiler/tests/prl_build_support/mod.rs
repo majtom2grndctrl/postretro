@@ -241,3 +241,26 @@ pub fn cache_entry_payload(file: &[u8]) -> Option<Vec<u8>> {
         _ => None,
     }
 }
+
+/// The Build Summary row `label` as a sub-row of `parent`: among the rows
+/// indented one level past the top-level rows that follow `parent`'s row in
+/// `output`'s Build Summary, before the next top-level row. Panics when the
+/// summary, `parent` or the sub-row is missing (`reporter/timing_rows.rs`).
+pub fn summary_sub_row<'a>(output: &'a str, parent: &str, label: &str) -> &'a str {
+    let row = |line: &str, indent: &str, name: &str| {
+        line.strip_prefix(indent)
+            .and_then(|rest| rest.strip_prefix(name))
+            .is_some_and(|rest| rest.starts_with(' '))
+    };
+    let mut lines = output
+        .lines()
+        .skip_while(|line| *line != "Build Summary:")
+        .skip_while(|line| !row(line, "  ", parent));
+    lines
+        .next()
+        .unwrap_or_else(|| panic!("no Build Summary row `{parent}` in\n{output}"));
+    lines
+        .take_while(|line| line.starts_with("    "))
+        .find(|line| row(line, "    ", label))
+        .unwrap_or_else(|| panic!("no `{label}` sub-row under `{parent}` in\n{output}"))
+}

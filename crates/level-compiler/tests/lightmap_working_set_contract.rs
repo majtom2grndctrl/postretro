@@ -55,8 +55,13 @@ fn command(input: &Path, output: &Path, scratch: &Path) -> Command {
             "--verbose",
             "--sh-probe-spacing",
             "4",
+            // Fine enough that the lightmap stage's other terms stay above
+            // both SH gates' predictions, so a budget at the SH gates
+            // admits partitions one at a time. The SH base gate prices each
+            // worker's probe brick with every sample's hits and its
+            // ray-chunk memo entry.
             "--lightmap-density",
-            "0.25",
+            "0.03125",
             "--soft-shadow-samples",
             "4",
             "--uncompressed-irradiance",

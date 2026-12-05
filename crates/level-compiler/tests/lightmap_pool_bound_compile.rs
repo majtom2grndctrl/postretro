@@ -12,7 +12,7 @@ use std::process::{Command, Output};
 use postretro_level_format::lightmap::LightmapHeader;
 use postretro_level_format::lightmap_pool_bound::LightmapPoolBoundSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
-use prl_build_support::{REACH_VERIFY_ENV, prl_build};
+use prl_build_support::{REACH_VERIFY_ENV, prl_build, summary_sub_row};
 
 const TEXTURE: &str = "50-free-textures/concrete_stone_021";
 const LIGHT: &str = "{\n\"classname\" \"light\"\n\"origin\" \"-128 0 96\"\n\"light\" \"300\"\n\
@@ -183,7 +183,8 @@ fn id_58_is_byte_identical_warm_and_cold() {
         let line = summary_line(output, "Lightmap pool memory:");
         assert!(line.contains("at 16 m lead"), "{line}");
         assert!(line.contains("demand peaks in cell "), "{line}");
-        summary_line(output, "  Lightmap bound");
+        // Timed inside Packing, so a sub-row of it (build_pipeline.md §Progress reporting).
+        summary_sub_row(output, "Packing", "Lightmap bound");
     }
     assert_eq!(
         summary_line(&cold, "Lightmap pool memory:"),

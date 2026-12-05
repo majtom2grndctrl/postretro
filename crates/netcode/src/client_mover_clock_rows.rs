@@ -8,6 +8,7 @@
 
 use glam::Vec3;
 use postretro_entities::{KinematicMoverComponent, MoverCommand, Transform};
+use postretro_net::transport::Channel;
 
 use super::client::MoverCorrection;
 use super::client_mover_clock_harness_test_fixtures::{
@@ -17,7 +18,7 @@ use super::client_mover_clock_harness_test_fixtures::{
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
 use super::command_queue::INPUT_BUFFER_MAX;
 use super::endpoint::{AppliedSnapshotSample, NetEndpoint};
-use super::predict_reconcile_relay_link_test_fixtures::dev_links;
+use super::predict_reconcile_relay_link_test_fixtures::{DatagramDrop, dev_links};
 use super::predict_reconcile_relay_test_fixtures::DrainedControl;
 
 const JOIN_FRAMES_MAX: u64 = 600;
@@ -41,7 +42,7 @@ fn zero_delay() -> ClockHarnessConfig {
 
 fn light_link() -> ClockHarnessConfig {
     let link = super::predict_reconcile_harness_test_fixtures::light_link();
-    ClockHarnessConfig::jittered(link.clone(), link, FRAME_JITTER_US, CLOCK_SEED)
+    ClockHarnessConfig::jittered(link, link, FRAME_JITTER_US, CLOCK_SEED)
 }
 
 fn mandated() -> ClockHarnessConfig {
@@ -556,8 +557,10 @@ fn check_entry(
         .iter()
         .position(|(_, sample)| sample.acked_tick.is_some())
         .unwrap_or(window.len().saturating_sub(1));
-    let ping_pong_retimes = window[..=acked_at.min(window.len().saturating_sub(1))]
+    // Empty when the entry frame itself acked: the set took the ack mapping.
+    let ping_pong_retimes = window
         .iter()
+        .take(acked_at + 1)
         .filter(|(_, sample)| ping_pong(sample).is_some())
         .count();
     for pair in window[acked_at..].windows(2) {
@@ -652,6 +655,64 @@ fn connect_entry_sets_the_clock_silently_and_the_first_ack_retimes_forward_once(
         let row = check_entry(&h, 0, u64::MAX, label);
         println!("{label} connect: {row:?}");
     }
+}
+
+// AC 12, 13 and 1 with an idle pawn. The connect row's pawn rides the moving
+// deck, so its baseline id moves every tick and every snapshot resends it. A
+// pawn standing still on static ground keeps its baseline id while its cursor
+// advances, so the host sends its record only for the cursor: the clock reads
+// a snapshot with no own-pawn record as "the host's cursor is the newest one
+// this client received". The first ack still re-times at most once, forward,
+// and afterwards every correction is a host hold or trim.
+//
+// Each entry loses its first snapshot, so the pawn's first baseline re-pends
+// and goes out again once the stream has resolved: it carries a cursor, and
+// that cursor advances every tick while the baseline is in flight for a round
+// trip. That is where the premise is tested hardest.
+#[test]
+fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
+    for (label, config) in [("zero delay", zero_delay()), ("mandated", mandated())] {
+        let mut config = probed(config);
+        config.idle_pawn = true;
+        let mut h = ClientMoverClockHarness::new(config);
+        h.relay.down_drop = Some(drop_next_snapshot_datagram());
+        h.join(JOIN_FRAMES_MAX);
+        let pawn = h.relay.allocator.stamp(h.relay.host_pawn).0;
+        let settled = h.relay.server_replication.current_baseline_id(pawn);
+        h.run_client_frames(MEASURED_FRAMES);
+        assert_eq!(
+            h.relay.server_replication.current_baseline_id(pawn),
+            settled,
+            "{label}: the pawn stands still, so only its cursor moves"
+        );
+        let row = check_entry(&h, 0, u64::MAX, label);
+        println!("{label} idle-pawn connect: {row:?}");
+
+        let mark = h.probe().events.len();
+        let epoch = h.participation_epoch();
+        h.host_holds();
+        h.run_client_frames(60);
+        assert_ne!(
+            h.participation_epoch(),
+            epoch,
+            "{label}: the client demoted"
+        );
+        h.relay.down_drop = Some(drop_next_snapshot_datagram());
+        h.host_repromotes();
+        h.run_client_frames(MEASURED_FRAMES);
+        let row = check_entry(&h, mark, u64::MAX, label);
+        println!("{label} idle-pawn re-promotion: {row:?}");
+    }
+}
+
+/// Drop the next host datagram on the snapshot channel, once.
+fn drop_next_snapshot_datagram() -> DatagramDrop {
+    let mut dropped = false;
+    Box::new(move |datagram| {
+        let drop = !dropped && datagram.channel == Some(Channel::Snapshot);
+        dropped |= drop;
+        drop
+    })
 }
 
 // AC 12 and 13 across a re-promotion without reload: the clock runs on

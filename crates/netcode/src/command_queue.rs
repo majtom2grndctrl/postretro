@@ -164,8 +164,8 @@ pub fn active_wieldable_for_pawn(registry: &EntityRegistry, pawn: EntityId) -> O
 pub(crate) const INPUT_HOLD_TICKS: u32 = 3;
 
 /// Standing playout depth: both the buildup latch's *disarm depth* and the pending
-/// depth a catch-up fast-forward trims back to while the adaptive playout target sits
-/// at its floor (`playout_target`). ~2 ticks ≈ 33 ms at 60 Hz. The buildup
+/// depth a catch-up fast-forward always trims back to, whatever the adaptive playout
+/// target (`playout_target` moves only the trim trigger). ~2 ticks ≈ 33 ms at 60 Hz. The buildup
 /// latch withholds the first real command until `pending` first reaches this depth;
 /// after the first consume drops one command, the resolved cursor trails the newest
 /// received tick by ~`INPUT_BUFFER_TARGET - 1` ticks (≈ 1 tick / 16 ms) — the standing
@@ -179,8 +179,9 @@ pub(crate) const INPUT_BUFFER_TARGET: usize = 2;
 
 /// Catch-up trigger: the pending depth above which `resolve_tick` fast-forwards,
 /// trimming the buffer back to [`INPUT_BUFFER_TARGET`]. ~8 ticks ≈ 133 ms at 60 Hz.
-/// It is the trigger's floor: a raised playout target raises the trigger and the
-/// depth a trim keeps (`playout_target`). Two constraints pin it:
+/// It is the trigger's floor: a raised playout target raises only the trigger; a
+/// trim still keeps [`INPUT_BUFFER_TARGET`] and resets the target to its floor
+/// (`playout_target`). Two constraints pin it:
 /// - It MUST exceed the largest in-order burst legitimate usage/tests reach, so a
 ///   normal small-gap regime never trips catch-up. The hottest existing tests ingest
 ///   4 (`ordered_input_resolves_each_tick_real`) and 3
@@ -281,7 +282,8 @@ struct ClientCommandState {
     /// `pending.len()` alone, never tick-distance. `Default` is disarmed.
     building_playout: bool,
     /// After-consume depth, arrival jitter and the adaptive target this stream's
-    /// snapshots report; also sets the catch-up trim's trigger and kept depth.
+    /// snapshots report; also sets the catch-up trim's trigger (the kept depth is
+    /// always `INPUT_BUFFER_TARGET`), and a trim resets it to its floor.
     playout: playout_target::PlayoutTarget,
 }
 
@@ -573,7 +575,7 @@ impl HostCommandQueues {
     /// Bounded playout + catch-up: BEFORE picking the expected tick, if the pending
     /// queue has grown past [`INPUT_BUFFER_MAX`] real buffered commands (further, while
     /// the adaptive playout target is above its floor), fast-forward — keep only the
-    /// serially-newest [`INPUT_BUFFER_TARGET`] (the target plus one) and reseat the
+    /// serially-newest [`INPUT_BUFFER_TARGET`] (whatever the target) and reseat the
     /// cursor one serial tick behind the serially-oldest survivor, wrap-correct. Because drain-rate
     /// == produce-rate (both 60 Hz), a backlog that builds
     /// during the accept/spawn handshake window (the client streams on connect before
@@ -631,8 +633,8 @@ impl HostCommandQueues {
         // up faster than the +1-per-tick cursor consumes them — a startup-handshake or
         // hitch backlog. Drop all but the serially newest `keep` so the resolved cursor
         // never sits more than a small bounded buffer behind the newest received
-        // command; the playout target sets the trigger and `keep` (at its floor:
-        // above INPUT_BUFFER_MAX pending, keep INPUT_BUFFER_TARGET). Reload, use, drop,
+        // command; the playout target sets only the trigger (at its floor: above
+        // INPUT_BUFFER_MAX pending), and `keep` is always INPUT_BUFFER_TARGET. Reload, use, drop,
         // and activation edges from the discarded prefix remain in their independent
         // recovery lanes. Wrap-aware throughout: the new oldest's `client_tick - 1`
         // (serial arithmetic) is the cursor the normal exact-tick path then consumes

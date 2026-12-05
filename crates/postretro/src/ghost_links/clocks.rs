@@ -105,8 +105,8 @@ impl PresentationClocks {
         }
     }
 
-    /// The lane clock this machine's script clock presents at this frame: the
-    /// host time a look ramp evaluated at this frame's script time shows. On
+    /// This machine's script clock in host ticks: the host time a look ramp
+    /// evaluated at this frame's script time shows. On
     /// the host and in single player that is the simulated tick its frame
     /// script time stamps commands with; on a client, the estimated host tick,
     /// which its rebased script clock tracks, never the predicted tick its

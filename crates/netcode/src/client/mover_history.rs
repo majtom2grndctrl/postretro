@@ -46,10 +46,16 @@ impl MoverHistoryBuffer {
     }
 
     /// Hold `pending` until the clock reaches it. A mover keeps its lowest
-    /// waiting tick: the reseed at that tick finds any later one.
+    /// waiting tick: the reseed at that tick finds any later one. A sample
+    /// waiting for an earlier binding of the mover is dead, since its reseed
+    /// would find the binding gone, so the current binding's sample replaces
+    /// it whatever its tick.
     pub(super) fn defer(&mut self, mover_id: u32, pending: PendingReseed) {
         match self.pending.get(&mover_id) {
-            Some(existing) if tick_le(existing.server_tick, pending.server_tick) => {}
+            Some(existing)
+                if existing.entity == pending.entity
+                    && existing.network_id == pending.network_id
+                    && tick_le(existing.server_tick, pending.server_tick) => {}
             _ => {
                 self.pending.insert(mover_id, pending);
             }

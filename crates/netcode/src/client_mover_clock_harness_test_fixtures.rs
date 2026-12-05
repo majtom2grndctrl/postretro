@@ -33,7 +33,7 @@ use super::client_mover_clock_probe_test_fixtures::MoverClockProbe;
 use super::command_queue::ResolutionSource;
 use super::endpoint::NetEndpoint;
 use super::predict_reconcile_harness_test_fixtures::{
-    DT, MOVING_PLATFORM_SPEED_MPS, NO_CORRECTION_M, forward_command, idle_command,
+    DT, MOVING_PLATFORM_SPEED_MPS, NO_CORRECTION_M, floor_world, forward_command, idle_command,
 };
 use super::predict_reconcile_relay_link_test_fixtures::{RELAY_FINGERPRINT, RELAY_LEVEL};
 use super::predict_reconcile_relay_test_fixtures::{QueueTickTrace, RelayHarness};
@@ -61,6 +61,9 @@ const ROTATOR_ORIGIN: Vec3 = Vec3::new(0.0, 0.0, -10.0);
 pub(crate) const ROTATOR_RATE_RAD_S: f32 = 0.6;
 /// Where the lift rider stands on the ping-pong deck, in the deck's frame.
 const LIFT_RIDER_OFFSET: Vec3 = Vec3::new(1.0, 1.0, 1.0);
+/// An idle pawn's spot on the static floor, clear of the ping-pong deck's
+/// sweep (|z| ≤ 1.75) and the rotator (z = −10).
+const IDLE_PAWN_START: Vec3 = Vec3::new(0.0, 1.21, 6.0);
 
 /// A correction smaller than this, in metres and radians, is no correction.
 const NONZERO_POSITION_M: f32 = 1.0e-4;
@@ -292,6 +295,11 @@ pub(crate) struct ClockHarnessConfig {
     pub(crate) rotator_spin: (f32, f32, f32),
     /// The client walks back and forth on the deck instead of standing.
     pub(crate) moving_pawn: bool,
+    /// The client's pawn stands still on static ground away from both movers
+    /// instead of riding the deck, so its replicated state, and with it its
+    /// baseline id, never changes: only its resolved cursor moves. Without
+    /// this the deck carries the pawn every tick and every snapshot resends it.
+    pub(crate) idle_pawn: bool,
     /// Run the mover clock probe after every apply and predicted tick.
     pub(crate) probe: bool,
     /// Host decisions, each applied after the movement of the host tick
@@ -394,6 +402,7 @@ impl ClockHarnessConfig {
             ping_pong_end: PING_PONG_END,
             rotator_spin: (ROTATOR_RATE_RAD_S, ROTATOR_RATE_RAD_S, 0.0),
             moving_pawn: false,
+            idle_pawn: false,
             probe: false,
             host_events: Vec::new(),
             time_scale: TimeScaleMode::LeadControl,
@@ -478,7 +487,21 @@ impl ClientMoverClockHarness {
     /// (the enemy-on-lift stand-in).
     pub(crate) fn new(config: ClockHarnessConfig) -> Self {
         let mut relay = RelayHarness::new(config.to_server, config.to_client);
-        relay.world = CollisionWorld::new();
+        if config.idle_pawn {
+            relay.world = floor_world();
+            relay
+                .host_registry
+                .set_component(
+                    relay.host_pawn,
+                    Transform {
+                        position: IDLE_PAWN_START,
+                        ..Transform::default()
+                    },
+                )
+                .expect("host pawn");
+        } else {
+            relay.world = CollisionWorld::new();
+        }
         relay.sample_remotes = true;
 
         let ping_pong_host = spawn_ping_pong(&mut relay.host_registry, config.ping_pong_end);

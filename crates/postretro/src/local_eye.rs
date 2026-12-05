@@ -344,7 +344,7 @@ pub(crate) fn apply_authoritative_mover_corrections(
 }
 
 /// Push a connected client's eye endpoint, keeping the eye still where the
-/// push changes what places it (pins P4, P5, P15, P19). The returned delta
+/// push changes what places it. The returned delta
 /// moves into the world offset, so later endpoints carry it; zero when nothing
 /// was handed off.
 ///
@@ -405,7 +405,7 @@ pub(crate) fn push_eye_endpoint(
         // The glide continues on the offset's per-tick law from the boundary:
         // one step by the new endpoint, two by the next one's read, since this
         // tick's decay has already run. Handing it whole would hold the eye's
-        // residual still for two ticks (AC 18, pin C13).
+        // residual still for two ticks.
         let step = netcode::PRESENTATION_OFFSET_DECAY_PER_TICK;
         shift(&mut timing.previous_state, to_drawn);
         shift(&mut timing.current_state, glide * step);
@@ -420,11 +420,11 @@ pub(crate) fn push_eye_endpoint(
 }
 
 /// Keep the eye still across a snapshot apply that changes what places it.
-/// A deck that snapped under the eye cuts it to the snapped deck (pin P7).
+/// A deck that snapped under the eye cuts it to the snapped deck.
 /// A glide dropped under it, or a mover lost or rebound beneath it, hands the
 /// residual at the eye's point into the world offset and both endpoints, so it
 /// reaches the eye on this frame at any alpha, even with no tick to push a new
-/// endpoint (pins P12, P16).
+/// endpoint.
 pub(crate) fn hand_off_eye_across_apply(
     timing: &mut frame_timing::FrameTiming,
     prediction: &mut netcode::ClientPrediction,
@@ -437,7 +437,7 @@ pub(crate) fn hand_off_eye_across_apply(
     };
     // The apply already cut the eye (a teleport, a teleport-class correction,
     // a composed-offset snap, a first-record hold): it held both endpoints
-    // with no pawn behind them. A cut carries nothing across (pin P6).
+    // with no pawn behind them. A cut carries nothing across.
     if timing.previous_state.body.is_none() && timing.current_state.body.is_none() {
         return;
     }

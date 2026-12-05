@@ -1075,6 +1075,22 @@ impl RelayHarness {
             None => command,
         };
         client_tick_loaded_movers(&mut self.client_registry, &mut self.client_mover_states, DT);
+        // As the engine's live mover tick does: a waiting sample the movers
+        // reached takes over before the pawn predicts against them.
+        let reseeded = super::client_reseed_reached_movers(
+            Some(&mut self.endpoint),
+            &mut self.client_registry,
+            DT,
+        );
+        for correction in &reseeded {
+            self.client_mover_states
+                .publish(correction.mover_id, correction.authoritative_state);
+        }
+        let _ = super::settle_mover_correction_snaps(
+            &mut self.client_registry,
+            &reseeded,
+            &self.mover_colliders,
+        );
         {
             let NetEndpoint::Client {
                 client,

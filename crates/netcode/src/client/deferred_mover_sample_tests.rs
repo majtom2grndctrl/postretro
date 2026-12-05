@@ -2,7 +2,8 @@
 //! Before an entry's first ack, snapshot arrival jitter can deliver a tick
 //! past the clock. The mover keeps stepping on the clock from its older
 //! sample, as replay seeds, and the waiting sample takes over once an apply's
-//! target reaches its tick: a steady mover draws nothing.
+//! target, or a live mover tick, reaches its tick: a steady mover draws
+//! nothing.
 
 use glam::Vec3;
 use postretro_entities::{
@@ -13,8 +14,8 @@ use postretro_net::wire::{
     ComponentPayload, EntityRecord, NetworkId, SnapshotMessage, WireTransform,
 };
 
-use super::ClientReplication;
 use super::tests::spawn_loaded_mover;
+use super::{ClientReplication, PendingReseed};
 use crate::kinematic_mover::advance_mover_phase_one_tick;
 use crate::replication::kinematic_mover_state_to_wire;
 
@@ -282,6 +283,112 @@ fn reseed_takes_the_newest_reached_sample_and_keeps_a_later_one_waiting() {
         Some(106),
         "the sample still ahead keeps waiting"
     );
+}
+
+/// The host's payloads at `tick` for a mover it stopped on that tick.
+fn stopped_payloads_at(tick: u32) -> Vec<ComponentPayload> {
+    let mut payloads = host_payloads_at(tick);
+    for payload in &mut payloads {
+        if let ComponentPayload::KinematicMoverState(state) = payload {
+            state.started = false;
+            state.velocity = [0.0; 3];
+        }
+    }
+    payloads
+}
+
+// AC 3 between applies: live ticks carry the clock past a waiting sample
+// before the next apply. The movers reseed from it on the tick that reaches
+// it, so a host decision it carries (here a stop) takes effect there.
+#[test]
+fn live_ticks_reaching_a_waiting_sample_reseed_from_it() {
+    let (mut registry, mover, mut client) = bound_mover();
+    step_live(&mut registry, mover, 2);
+    client.apply_snapshot_with_mover_target_tick(
+        &mut registry,
+        &snapshot(1, 104, vec![delta(1, stopped_payloads_at(104))]),
+        102,
+        TICK_DT,
+    );
+    assert!(!client.mover_history.pending.is_empty());
+
+    step_live(&mut registry, mover, 1);
+    assert!(
+        client
+            .reseed_reached_movers_on_tick(&mut registry, 103, TICK_DT)
+            .is_empty(),
+        "tick 103 has not reached the sample"
+    );
+    step_live(&mut registry, mover, 1);
+    let corrections = client.reseed_reached_movers_on_tick(&mut registry, 104, TICK_DT);
+    assert_eq!(corrections.len(), 1, "the tick reaching 104 reseeds once");
+    assert!(client.mover_history.pending.is_empty());
+    assert!((live_position(&registry, mover) - host_position_at(104)).length() < EPSILON);
+
+    step_live(&mut registry, mover, 2);
+    assert!(
+        (live_position(&registry, mover) - host_position_at(104)).length() < EPSILON,
+        "the mover steps the stopped sample, not its older moving one: {:?}",
+        live_position(&registry, mover)
+    );
+}
+
+// A sample waiting for an earlier binding of the mover never shadows the
+// current binding's, even at a lower tick: its reseed would find the binding
+// gone and the current binding's sample would be lost.
+#[test]
+fn a_rebound_movers_waiting_sample_replaces_the_old_bindings() {
+    let (mut registry, mover, mut client) = bound_mover();
+    let old = PendingReseed {
+        server_tick: 104,
+        entity: mover,
+        network_id: NetworkId(NET_ID),
+    };
+    client.mover_history.defer(MOVER, old);
+    let rebound = PendingReseed {
+        server_tick: 106,
+        entity: registry.spawn(Transform::default()),
+        network_id: NetworkId(NET_ID + 1),
+    };
+    client.mover_history.defer(MOVER, rebound);
+    assert_eq!(client.mover_history.pending.get(&MOVER), Some(&rebound));
+
+    // One binding keeps its lowest waiting tick.
+    client.mover_history.defer(
+        MOVER,
+        PendingReseed {
+            server_tick: 108,
+            ..rebound
+        },
+    );
+    assert_eq!(client.mover_history.pending.get(&MOVER), Some(&rebound));
+}
+
+// A host tombstone on a mover's identity removes the mover, as the host did;
+// demotion only unbinds it and the level keeps it.
+#[test]
+fn a_tombstone_removes_a_bound_mover_and_demotion_keeps_it() {
+    let (mut registry, mover, mut client) = bound_mover();
+    client.despawn_all_mapped(&mut registry);
+    assert!(registry.exists(mover), "demotion keeps the level's mover");
+    assert!(client.entity_for_network_id(NetworkId(NET_ID)).is_none());
+
+    let (mut registry, mover, mut client) = bound_mover();
+    client.apply_snapshot_with_mover_target_tick(
+        &mut registry,
+        &snapshot(
+            1,
+            BASE_TICK + 1,
+            vec![EntityRecord::Despawn {
+                network_id: NET_ID,
+                tombstone_id: 1,
+                reason: 0,
+            }],
+        ),
+        BASE_TICK + 1,
+        TICK_DT,
+    );
+    assert!(!registry.exists(mover), "the host removed the mover");
 }
 
 #[test]

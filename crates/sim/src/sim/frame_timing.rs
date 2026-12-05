@@ -221,7 +221,7 @@ impl FrameTiming {
         self.accumulator += self.scaled_for_accumulator(elapsed);
 
         // Clamp to prevent spiral-of-death after long stalls. The cap bounds
-        // scaled time, so a scaled frame never advances more than 250 ms of ticks.
+        // scaled time, so a scaled frame never advances more than the accumulator cap of ticks.
         if self.accumulator > MAX_ACCUMULATOR {
             self.accumulator = MAX_ACCUMULATOR;
         }

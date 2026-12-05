@@ -49,8 +49,11 @@ pub(crate) struct PredictedTickClock {
     /// This receive pass applied the current entry's first snapshot: every
     /// newest snapshot it applies sets the clock silently and lands movers whole.
     entry_frame: bool,
-    /// The newest ack this entry's stream has carried. A snapshot with no
-    /// local-pawn record leaves it standing (an idle pawn's frozen cursor).
+    /// The newest ack this entry's stream has carried. A newest snapshot with
+    /// no local-pawn record leaves it standing: the host sends the owner's
+    /// pawn in every snapshot until the owner acks one carrying its current
+    /// cursor, in flight or not, so an omission means the host's cursor is
+    /// still the newest one this client received.
     last_ack: Option<u32>,
 }
 

@@ -24,12 +24,15 @@ use crate::netcode::prediction::client_tick_le;
 /// Arrivals the jitter statistic spans: about 8.5 s of input at 60 Hz.
 const LATENESS_WINDOW: usize = 512;
 
-/// Host ticks between one-tick falls of the target: a third of the client rate
-/// band's drain rate, so the client's depth follows a falling target down.
+/// Host ticks between one-tick falls of the target. The lead controller is
+/// proportional, so it drains at the band's edge rate (3 ticks/s) only at an error of
+/// 5 ticks or more; a one-tick error drains 0.6 ticks/s. During a continuous fall the
+/// depth trails the target by about 1.7 ticks, still inside `TRIM_MARGIN_TICKS`.
 const TARGET_FALL_TICKS: u32 = 60;
 
 /// After-consume ticks the trim trigger stands above the target: one half-rate
-/// client frame (2 commands), one tick of target-fall lag, and one of rounding.
+/// client frame (2 commands) plus the ~1.7 ticks a continuous target fall leaves the
+/// depth trailing the target, rounded up to 2.
 const TRIM_MARGIN_TICKS: usize = 4;
 
 const FLOOR: usize = INPUT_PLAYOUT_TARGET_FLOOR as usize;
@@ -39,7 +42,7 @@ const CEILING: usize = INPUT_PLAYOUT_TARGET_CEILING as usize;
 // `INPUT_BUFFER_TARGET` pending commands and the same tick consumes one.
 const _: () = assert!(INPUT_BUFFER_TARGET - 1 == FLOOR);
 // At the floor the margin stays under today's trigger, so the trigger is today's.
-const _: () = assert!(FLOOR + TRIM_MARGIN_TICKS <= INPUT_BUFFER_MAX - 1);
+const _: () = assert!(FLOOR + TRIM_MARGIN_TICKS < INPUT_BUFFER_MAX);
 
 /// One input-playout record for a snapshot: the mean after-consume depth over the
 /// host ticks since the previous record, and the current target.
@@ -184,9 +187,11 @@ impl PlayoutTarget {
         }
     }
 
-    /// p99 minus minimum lateness over the window, from a fixed histogram of each
+    /// p99 minus minimum lateness over the window, from a histogram of each
     /// sample's distance above the minimum. Distances at or past the ceiling
-    /// share its bucket: only the clamped target reads the statistic.
+    /// share its bucket: only the clamped target reads the statistic. A refresh
+    /// scans the 512-arrival window in two linear passes (minimum, then histogram)
+    /// and runs at most once per host tick per stream, without allocating.
     fn refresh_jitter(&mut self) {
         if !self.jitter_stale {
             return;
@@ -510,8 +515,9 @@ mod tests {
         assert_eq!(playout.trim_keep(64), Some(INPUT_BUFFER_TARGET));
     }
 
-    // At the ceiling a held depth plus one half-rate client frame never trims,
-    // nor does the held depth once the target has fallen by one.
+    // At the ceiling a held depth plus one half-rate client frame never trims.
+    // The last assertion only shows that a pending count of ceiling + 1 does not
+    // trim with the target one below the ceiling.
     #[test]
     fn trim_spares_the_held_ceiling_depth_plus_a_half_rate_frame() {
         let mut playout = target_with_lateness(&[0, 40], LATENESS_WINDOW);

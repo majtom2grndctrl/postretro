@@ -7,10 +7,10 @@ use glam::Vec3;
 use rayon::prelude::*;
 
 use super::patches::{Patch, PatchSet, Side};
-use super::ray_record::RecordSession;
+use super::ray_record::{RecordSession, ResolvedPatchRays};
 use super::sum::PatchRadiance;
 use crate::bake_control::BakeControl;
-use crate::sh_bake::{Hit, RaytracingCtx, bounce_hit, reflected_radiance};
+use crate::sh_bake::{RaytracingCtx, bounce_hit, reflected_radiance};
 
 mod recorded;
 
@@ -127,8 +127,10 @@ pub(crate) fn add_later_bounces(
 ///
 /// With `records`, each bounce takes its patches' hits from the ray records
 /// bucket by bucket ([`RecordSession`]): the first re-evaluates or traces
-/// each ray and leaves the bucket's chunk, the rest re-evaluate from it. The
-/// directions and the hits are the cold bake's, so the result is too.
+/// each ray once, leaves the bucket's chunk and keeps each answer in the
+/// resolved form ([`ResolvedPatchRays`]), which the rest read; it is freed
+/// when the last later bounce ends. The directions and the hits are the
+/// cold bake's, so the result is too.
 pub(crate) fn add_later_bounces_keeping(
     ctx: &RaytracingCtx<'_>,
     patches: &PatchSet,
@@ -175,6 +177,9 @@ fn later_bounce_sum(
 ) -> (Vec<[f32; 3]>, Vec<Vec<[f32; 3]>>) {
     let count = patches.len();
     let marks = records.map(|_| FreshMarks::new(count));
+    // Every patch ray's answer, resolved or traced once at the first later
+    // bounce and read by the rest; dropped with the last of them.
+    let resolved = records.map(|records| ResolvedPatchRays::new(records.patch_items()));
     #[cfg(test)]
     let _marks_held = marks
         .as_ref()
@@ -200,11 +205,12 @@ fn later_bounce_sum(
             control.advance_cached(count * (LATER_BOUNCE_COUNT - bounce) as usize);
             break;
         }
-        match records.zip(marks.as_ref()) {
-            Some((records, marks)) => {
+        match records.zip(marks.as_ref()).zip(resolved.as_ref()) {
+            Some(((records, marks), resolved)) => {
                 let pass = RecordedPass {
                     records,
                     marks,
+                    resolved,
                     bounce,
                 };
                 gather_recorded_bounce(ctx, patches, source, &mut next, &pass, control);
@@ -226,6 +232,7 @@ fn later_bounce_sum(
         }
         std::mem::swap(&mut previous, &mut next);
     }
+    drop(resolved);
     (running, kept)
 }
 
@@ -272,7 +279,7 @@ fn gather_bounce(
             let first = chunk * PATCHES_PER_CHUNK;
             for (patch, slot) in patches.patches()[first..].iter().zip(out.iter_mut()) {
                 *slot = gather_patch(ctx, patches, source, &directions, patch, |_, dir| {
-                    bounce_hit(ctx, patch.centroid, dir)
+                    bounce_hit(ctx, patch.centroid, dir).map(|hit| (hit.triangle, hit.point))
                 })
                 .to_array();
             }
@@ -286,15 +293,16 @@ fn gather_bounce(
 /// ([`reflected_radiance`]). A ray that misses reads black, and a hit reads
 /// the side it arrives at, through the probe gather's bilinear lookup.
 ///
-/// `hit_of(ray, dir)` answers ray `ray` along `dir`: a fresh trace, or the
-/// hit its ray record re-evaluates to. The direction never depends on it.
+/// `hit_of(ray, dir)` answers ray `ray` along `dir` with its hit triangle
+/// and point: a fresh trace, or the ray's resolved answer. The direction
+/// never depends on it.
 fn gather_patch(
     ctx: &RaytracingCtx<'_>,
     patches: &PatchSet,
     source: BounceSource<'_>,
     directions: &[Vec3],
     patch: &Patch,
-    mut hit_of: impl FnMut(usize, Vec3) -> Option<Hit>,
+    mut hit_of: impl FnMut(usize, Vec3) -> Option<(u32, Vec3)>,
 ) -> Vec3 {
     let [tangent, bitangent, normal] = patch_frame(patch.normal, patch.seed_id());
     let mut incoming = Vec3::ZERO;
@@ -307,10 +315,10 @@ fn gather_patch(
             ray as u32,
             dir,
         );
-        let Some(hit) = hit_of(ray, dir) else {
+        let Some((triangle, point)) = hit_of(ray, dir) else {
             continue;
         };
-        if let Some((blend, side)) = patches.lookup_bilinear(hit.triangle, hit.point, dir) {
+        if let Some((blend, side)) = patches.lookup_bilinear(triangle, point, dir) {
             for &(hit_patch, weight) in blend.entries() {
                 incoming += source.read(hit_patch, side) * weight;
             }

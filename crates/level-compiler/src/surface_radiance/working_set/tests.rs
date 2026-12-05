@@ -235,3 +235,71 @@ fn a_budget_one_byte_under_the_prediction_refuses_by_name() {
         "{message}"
     );
 }
+
+// The later-bounce phase prices the resolved form: eight bytes per patch
+// ray and one slot per bucket, none at fill 0, whether or not a cache keeps
+// records. A budget every other term fits refuses when the resolved form
+// does not, by name, with the term in the message.
+#[test]
+fn the_later_bounce_phase_prices_the_resolved_patch_rays_and_refuses_past_them() {
+    let patches = no_patches();
+    let records = RecordCounts {
+        patches: 100_000,
+        patch_buckets: 40,
+        largest_patch_bucket: 2_500,
+        workers: 4,
+        ..RecordCounts::default()
+    };
+    let price = |fill: f32, budget: u64| {
+        project(
+            ProjectionInputs {
+                patches: &patches,
+                patch_build_bytes: Some(0),
+                light_reach: &[],
+                light_reach_triangles: &[],
+                animation_table_bytes: 0,
+                probe_dims: [1, 1, 1],
+                bounce_fill: fill,
+                records,
+            },
+            budget,
+        )
+        .expect("priced")
+    };
+    let lit = price(1.0, u64::MAX);
+    let rays = 100_000 * u64::from(BOUNCE_RAYS_PER_PATCH);
+    assert_eq!(
+        lit.resolved_ray_bytes,
+        crate::surface_radiance::ray_record::resolved_patch_bytes(rays, 40).unwrap()
+    );
+    assert!(lit.resolved_ray_bytes >= 8 * rays);
+    assert_eq!(price(0.0, u64::MAX).resolved_ray_bytes, 0, "fill 0");
+    assert_eq!(lit.estimated_peak_bytes, lit.bounce_phase_bytes);
+
+    let without = [
+        lit.gate_phase_bytes,
+        lit.layer_phase_bytes,
+        lit.sum_phase_bytes,
+        lit.bounce_phase_bytes - lit.resolved_ray_bytes,
+        lit.gather_phase_bytes,
+        lit.volume_entry_phase_bytes,
+    ]
+    .into_iter()
+    .max()
+    .unwrap();
+    assert!(without < lit.estimated_peak_bytes);
+    assert!(price(1.0, lit.estimated_peak_bytes).admit().is_ok());
+    let message = price(1.0, without).admit().unwrap_err().to_string();
+    assert!(
+        message.starts_with(&format!(
+            "SH base working-set gate refused before patch shading: estimated peak {} bytes \
+             exceeds budget {without} bytes",
+            lit.estimated_peak_bytes
+        )),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("(resolved patch rays {})", lit.resolved_ray_bytes)),
+        "{message}"
+    );
+}

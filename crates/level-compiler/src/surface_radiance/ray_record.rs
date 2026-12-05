@@ -16,6 +16,7 @@ mod price;
 mod probe_gather;
 mod record;
 mod resolve;
+mod resolved;
 mod retrace;
 mod session;
 mod stage_records;
@@ -24,13 +25,14 @@ pub(crate) use buckets::{largest_patch_bucket, plan_bytes};
 pub(crate) use locality::{RayRecordLocality, RecordOutcome};
 pub(crate) use price::{RecordCounts, session_bytes};
 pub(crate) use probe_gather::{gather_recorded_probes, gathered_bytes};
+pub(crate) use resolved::{ResolvedPatchRays, ResolvedRay, resolved_patch_bytes};
 pub(crate) use session::RecordSession;
 pub(crate) use stage_records::{StageRecords, mark_listed_manifest};
 
 #[cfg(test)]
 pub(crate) use buckets::{patch_bucket, probe_brick};
 #[cfg(test)]
-pub(crate) use locality::SampleKind;
+pub(crate) use locality::{RayCounts, SampleKind};
 #[cfg(debug_assertions)]
 pub(crate) use record::PatchRays;
 #[cfg(test)]
@@ -38,12 +40,16 @@ pub(crate) use record::ProbeSampleKey;
 #[cfg(test)]
 pub(crate) use record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord};
 #[cfg(test)]
+pub(crate) use resolved::RESOLVED_KIND;
+#[cfg(test)]
 pub(crate) use retrace::RetraceReason;
 #[cfg(test)]
 pub(crate) use session::manifest_identity;
 
 #[cfg(test)]
 mod ceiling_tests;
+#[cfg(test)]
+mod resolved_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]

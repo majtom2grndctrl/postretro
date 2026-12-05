@@ -10,11 +10,11 @@ use rayon::prelude::*;
 use super::super::patches::PatchSet;
 #[cfg(debug_assertions)]
 use super::super::ray_record::PatchRays;
-use super::super::ray_record::RecordSession;
+use super::super::ray_record::{RecordSession, ResolvedPatchRays, ResolvedRay};
 use super::{BOUNCE_RAYS_PER_PATCH, BounceSource, cosine_directions, gather_patch};
 use crate::bake_control::BakeControl;
 use crate::reporter::UnitKind;
-use crate::sh_bake::{Hit, RaytracingCtx};
+use crate::sh_bake::RaytracingCtx;
 
 /// Host bytes the recorded later bounces hold beside [`later_bounce_buffer_bytes`]:
 /// each patch's gathered value collected by bucket before it lands in
@@ -26,9 +26,9 @@ pub(crate) fn recorded_bounce_bytes(patch_count: u64) -> Option<u64> {
 }
 
 /// One bit per patch: whether the first recorded later bounce traced a ray
-/// of it. A later bounce re-evaluates every patch from this build's chunk,
-/// so the bit carries the first bounce's verdict to its progress unit: a
-/// record this build traced is fresh work, a baseline's is not.
+/// of it. A later bounce reads every patch's answers from the resolved
+/// form, so the bit carries the first bounce's verdict to its progress
+/// unit: a record this build traced is fresh work, a baseline's is not.
 pub(super) struct FreshMarks(Vec<AtomicU64>);
 
 impl FreshMarks {
@@ -58,20 +58,22 @@ impl FreshMarks {
 }
 
 /// One recorded later bounce: the session, the first bounce's fresh marks,
-/// and which bounce this is.
+/// the resolved form the first bounce fills and the rest read, and which
+/// bounce this is.
 pub(super) struct RecordedPass<'r, 's> {
     pub(super) records: &'r RecordSession<'s>,
     pub(super) marks: &'r FreshMarks,
+    pub(super) resolved: &'r ResolvedPatchRays,
     pub(super) bounce: u32,
 }
 
 /// [`gather_bounce`] with every hit from the ray records: one work item per
 /// patch bucket, each taking a governor permit and advancing progress by
 /// one unit per patch. Later bounce `bounce` 0 re-evaluates or traces each
-/// ray and leaves the bucket's chunk; each later one re-evaluates from that
-/// chunk. Each patch gathers exactly as the cold bake gathers it, over the
-/// same hits. A patch is fresh when this build traced one of its rays, in
-/// this bounce or the first.
+/// ray once, leaves the bucket's chunk and fills its slot of the resolved
+/// form; each later one reads that slot. Each patch gathers exactly as the
+/// cold bake gathers it, over the same hits. A patch is fresh when this
+/// build traced one of its rays, in this bounce or the first.
 pub(super) fn gather_recorded_bounce(
     ctx: &RaytracingCtx<'_>,
     patches: &PatchSet,
@@ -83,6 +85,7 @@ pub(super) fn gather_recorded_bounce(
     let RecordedPass {
         records,
         marks,
+        resolved,
         bounce,
     } = *pass;
     debug_assert_eq!(out.len(), patches.len());
@@ -101,21 +104,21 @@ pub(super) fn gather_recorded_bounce(
         .map(|item| {
             let _permit = control.governor().enter();
             let mut values = Vec::new();
-            let mut each = |index: u32, hits: &[Option<Hit>], traced: UnitKind| {
+            let mut each = |index: u32, answers: &[ResolvedRay], traced: UnitKind| {
                 let patch = &patches.patches()[index as usize];
-                // The record's hit answers the ray it was traced or
-                // re-evaluated along; the gather weights it by the same
-                // direction, to the bit.
+                // The answer is the ray's it was traced or re-evaluated
+                // along; the gather weights it by the same direction, to
+                // the bit, and rebuilds its point from it.
                 #[cfg(debug_assertions)]
                 let traced_dirs: Vec<Vec3> = traced_rays.of(patch).map(|(_, dir)| dir).collect();
-                let value = gather_patch(ctx, patches, source, &directions, patch, |ray, _dir| {
+                let value = gather_patch(ctx, patches, source, &directions, patch, |ray, dir| {
                     #[cfg(debug_assertions)]
                     debug_assert_eq!(
-                        _dir.to_array().map(f32::to_bits),
+                        dir.to_array().map(f32::to_bits),
                         traced_dirs[ray].to_array().map(f32::to_bits),
                         "ray {ray} of patch {index} accumulates a direction it was not traced along"
                     );
-                    hits[ray]
+                    answers[ray].surface(patch.centroid, dir)
                 });
                 values.push((index, value.to_array()));
                 let kind = match (traced, bounce) {
@@ -129,9 +132,9 @@ pub(super) fn gather_recorded_bounce(
                 control.advance(kind, 1);
             };
             if bounce == 0 {
-                records.first_patch_pass(ctx, patches, item, &mut each);
+                records.first_patch_pass(ctx, patches, item, resolved, &mut each);
             } else {
-                records.later_patch_pass(ctx, patches, item, &mut each);
+                records.later_patch_pass(ctx, patches, item, resolved, &mut each);
             }
             values
         })

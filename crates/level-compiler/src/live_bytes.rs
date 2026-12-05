@@ -193,6 +193,14 @@ pub(crate) fn watch_group(name: &'static str, kinds: &'static [&'static str]) {
     }
 }
 
+/// The bytes of `kind` live on this thread's ledger now; zero with no
+/// ledger.
+pub(crate) fn live_of(kind: &'static str) -> u64 {
+    active().map_or(0, |ledger| {
+        lock(&ledger).by_kind.get(kind).copied().unwrap_or(0)
+    })
+}
+
 /// Mark a phase boundary on this thread's ledger.
 pub(crate) fn phase(label: &'static str) {
     if let Some(ledger) = active() {

@@ -421,6 +421,8 @@ pub(crate) fn bake_sh_base_with_movers(
     let keeps_absent =
         needs_radiance && AbsentLaterBounces::needed_by(movers.jobs.iter(), bounce_fill);
     let id34_resumed = std::time::Instant::now();
+    #[cfg(test)]
+    stage_events::record(stage_events::LATER_BOUNCES_START);
     // The later bounces and the gather read and keep ray records when the
     // gate priced them under the ceiling; the later bounces trace only when
     // bounce one carries light and the fill keeps them.
@@ -442,6 +444,8 @@ pub(crate) fn bake_sh_base_with_movers(
         records.session(),
         control,
     );
+    #[cfg(test)]
+    stage_events::record(stage_events::LATER_BOUNCES_DONE);
     let absent = keeps_absent.then_some(AbsentLaterBounces { layers: kept });
     if let Some(absent) = &absent {
         log::info!(
@@ -555,21 +559,4 @@ pub(crate) fn bake_sh_base_with_movers(
 /// Ordered markers the pipeline's stage boundaries leave on the compiling
 /// thread, so a test can see the patch cache freed before the next stage.
 #[cfg(test)]
-pub(crate) mod stage_events {
-    use std::cell::RefCell;
-
-    pub(crate) const PATCH_CACHE_DROPPED: &str = "surface radiance patch cache dropped";
-    pub(crate) const MOVER_BOUNCE_DONE: &str = "mover probe channel bounce done";
-
-    thread_local! {
-        static EVENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-
-    pub(crate) fn record(event: impl Into<String>) {
-        EVENTS.with(|events| events.borrow_mut().push(event.into()));
-    }
-
-    pub(crate) fn take() -> Vec<String> {
-        EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
-    }
-}
+pub(crate) mod stage_events;

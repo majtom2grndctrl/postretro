@@ -52,7 +52,7 @@ pub(crate) use section::{
 pub(crate) use sh_math::evaluate_sh_rgb;
 pub(crate) use sh_math::pack_octahedral_irradiance_tile;
 pub(crate) use trace::{
-    Hit, bounce_hit, gather_hit, kept_over, lifted_origin, rehit, segment_clear,
+    Hit, bounce_hit, gather_hit, hit_point, kept_over, lifted_origin, rehit, segment_clear,
 };
 
 pub(crate) use animation::animation_descriptor_for_light;

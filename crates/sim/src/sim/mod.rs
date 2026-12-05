@@ -28,6 +28,8 @@ mod layer_lifecycle_tests;
 #[cfg(test)]
 mod layer_stress_tests;
 #[cfg(test)]
+mod npc_hit_tick_tests;
+#[cfg(test)]
 mod script_impact_tick_tests;
 #[cfg(test)]
 mod status_dev_fixture_tests;

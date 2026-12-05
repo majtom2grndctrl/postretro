@@ -451,32 +451,89 @@ fn corpse_of(registry: &mut EntityRegistry, id: EntityId) {
 
 #[test]
 fn a_corpse_rides_a_lift_and_takes_no_steering() {
+    use postretro_entities::components::brain::BrainComponent;
+    use postretro_entities::{
+        BehaviorGraphDescriptor, LifeStatesDescriptor, NpcBody, NpcLifeStateProfile,
+    };
+    use std::collections::BTreeMap;
+
     let world = floor_world();
     let movers = [solid_box(
         Vec3::new(-8.0, -0.5, -8.0),
         Vec3::new(8.0, 0.0, 8.0),
     )];
-    let mut lift = MoverTrack::at(Vec3::new(0.0, 0.5, 0.0));
-    let mut registry = EntityRegistry::new();
-    let id = spawn(
-        &mut registry,
-        Vec3::new(1.0, rest_y(0.5), 0.0),
-        Some(Vec3::new(30.0, rest_y(0.5), 0.0)),
-    );
-    corpse_of(&mut registry, id);
-
-    let mut before = position(&registry, id);
-    for tick_index in 0..120 {
-        let velocity = lift_course(tick_index);
-        lift.advance(velocity);
-        step(&mut registry, &world, &movers, &lift);
-        let at = position(&registry, id);
-        assert_eq!(at.x, 1.0, "tick {tick_index}: no steering");
-        if tick_index > 0 {
-            assert_eq!(agent(&registry, id).ground, GroundRef::Mover(MOVER));
-            assert!(((at.y - before.y) - velocity.y * DT).abs() < CARRY_TOLERANCE);
+    let graph: BehaviorGraphDescriptor = serde_json::from_value(serde_json::json!({
+        "initial": "idle", "activities": {"idle": {"motion": "hold"}},
+        "transitions": {}, "moveSpeed": SPEED,
+    }))
+    .unwrap();
+    for (state, body) in [
+        ("alive", NpcBody::Living),
+        ("down", NpcBody::Down),
+        ("dead", NpcBody::Corpse),
+    ] {
+        let mut lift = MoverTrack::at(Vec3::new(0.0, 0.5, 0.0));
+        let mut registry = EntityRegistry::new();
+        let id = spawn(
+            &mut registry,
+            Vec3::new(1.0, rest_y(0.5), 0.0),
+            Some(Vec3::new(30.0, rest_y(0.5), 0.0)),
+        );
+        corpse_of(&mut registry, id);
+        if body != NpcBody::Living {
+            postretro_entities::components::health::set_health_absolute(&mut registry, id, 100.0);
         }
-        before = at;
+        let mut brain = BrainComponent::from_graph(&graph);
+        brain.time_since_damage_ms = 10.0;
+        registry.set_component(id, brain).unwrap();
+        let mut state_ids = BTreeMap::from([("alive".into(), 0)]);
+        let mut profiles = BTreeMap::from([("alive".into(), NpcLifeStateProfile::default())]);
+        if body != NpcBody::Living {
+            state_ids.insert(state.into(), 1);
+            profiles.insert(
+                state.into(),
+                NpcLifeStateProfile {
+                    body,
+                    ..Default::default()
+                },
+            );
+        }
+        let life = LifeStatesDescriptor {
+            initial: "alive".into(),
+            states: Default::default(),
+            state_ids: state_ids.into(),
+            npc_states: profiles.into(),
+            rejoin: Default::default(),
+            table_revision: 0,
+        };
+        registry.bind_npc_life_states(id, Some(&life), None);
+        assert_eq!(
+            registry.enter_npc_life_state(id, state),
+            body != NpcBody::Living
+        );
+        let mut ai = postretro_ai::AiRuntime::new();
+        let mut before = position(&registry, id);
+        for tick_index in 0..120 {
+            let velocity = lift_course(tick_index);
+            lift.advance(velocity);
+            assert!(postretro_ai::run_ai_tick(&mut registry, &mut ai, DT).is_empty());
+            step(&mut registry, &world, &movers, &lift);
+            let at = position(&registry, id);
+            assert!(
+                (at.x - 1.0).abs() < CARRY_TOLERANCE,
+                "{state} at tick {tick_index} must not steer"
+            );
+            if tick_index > 0 {
+                assert_eq!(agent(&registry, id).ground, GroundRef::Mover(MOVER));
+                assert!(((at.y - before.y) - velocity.y * DT).abs() < CARRY_TOLERANCE);
+            }
+            before = at;
+        }
+        let brain = registry.get_component::<BrainComponent>(id).unwrap();
+        assert!(
+            (brain.time_since_damage_ms - 10.0).abs() < f32::EPSILON,
+            "{state} must skip AI"
+        );
     }
 }
 

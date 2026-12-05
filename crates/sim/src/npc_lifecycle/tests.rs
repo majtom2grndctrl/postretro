@@ -26,6 +26,9 @@ use crate::scripting_systems::health::{
 };
 use crate::scripting_systems::hit_zones::{HitZoneStore, nearest_entity_hit};
 
+#[cfg(debug_assertions)]
+mod reload;
+
 fn states(alive: u8, down: u8, dead: u8) -> LifeStatesDescriptor {
     LifeStatesDescriptor {
         initial: "alive".into(),
@@ -300,6 +303,69 @@ fn stateless_npc_revives_until_the_sweep_then_refuses_positive_writes_and_grants
             .count(),
         1
     );
+}
+
+#[test]
+fn stateless_npc_refuses_a_three_second_health_write_at_landing() {
+    for queue_before_death in [false, true] {
+        let mut r = EntityRegistry::new();
+        let id = spawn(&mut r, None);
+        let mut progress = init_progress(&r, &[("wave", "wave-clear")]);
+        let heal = ImpactEffect::SetHealth {
+            value: 10.0,
+            after_ms: None,
+        };
+        hit(&mut r, id, 2.0);
+        apply_effect(&mut r, id, &heal);
+        assert!((health(&r, id) - 10.0).abs() < f32::EPSILON);
+        let delayed = ImpactEffect::SetHealth {
+            value: 10.0,
+            after_ms: Some(3000.0),
+        };
+        if queue_before_death {
+            apply_effect(&mut r, id, &delayed);
+        }
+        hit(&mut r, id, 10.0);
+        if !queue_before_death {
+            apply_effect(&mut r, id, &delayed);
+        }
+
+        let capture = LogCapture::start();
+        crate::scripting_systems::health::sweep_deaths(&mut r);
+        assert_eq!(sweep(&mut r, &mut progress, None), ["wave-clear"]);
+        assert_eq!(r.counted_corpse_count(), 1);
+        tick_deferred_effects(&mut r, 2.0);
+        capture.assert_not_logged(log::Level::Warn, "cannot revive");
+        tick_deferred_effects(&mut r, 1.0);
+        capture.assert_logged_once(log::Level::Warn, "cannot revive");
+        assert!(health(&r, id).abs() < f32::EPSILON);
+        assert!(sweep(&mut r, &mut progress, None).is_empty());
+        assert_eq!(r.counted_corpse_count(), 1);
+    }
+}
+
+#[test]
+fn npc_body_settlement_excludes_a_dead_player_pawn() {
+    let registry = Rc::new(RefCell::new(EntityRegistry::new()));
+    let (pawn, mut progress) = {
+        let mut r = registry.borrow_mut();
+        let pawn = spawn(&mut r, None);
+        r.remove_component::<BrainComponent>(pawn).unwrap();
+        r.set_component(pawn, crate::trigger_bindings::group_tick_tests::movement())
+            .unwrap();
+        r.mark_local_player_pawn(pawn).unwrap();
+        r.set_mod_corpse_budget(Some(0));
+        let progress = init_progress(&r, &[("wave", "wave-clear")]);
+        hit(&mut r, pawn, 10.0);
+        (pawn, progress)
+    };
+    let (death, npc_progress) =
+        crate::sim::run_death_sweep_with_progress(&registry, &mut progress, None);
+    assert_eq!(death, ["playerDied"]);
+    assert!(npc_progress.is_empty());
+    let r = registry.borrow();
+    assert_eq!(r.counted_corpse_count(), 0);
+    assert!(!r.is_leaving_frame(pawn));
 }
 
 #[test]
@@ -717,19 +783,81 @@ fn npc_budget_changes_take_effect_at_the_sweep_and_preserve_map_precedence() {
 }
 
 #[cfg(debug_assertions)]
+fn staged_escort_manifest(
+    root: &std::path::Path,
+    ctx: &postretro_entities::ScriptCtx,
+    runtime: &mut postretro_scripting_core::runtime::ScriptRuntime,
+    states: serde_json::Value,
+) -> postretro_entities::EntityTypeDescriptor {
+    use postretro_scripting_core::runtime::StagedManifestCommitOutcome;
+    use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
+    use postretro_scripting_core::staged_manifest::StagedManifestBuildStatus;
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    let manifest = json!({
+        "id": "retained-spawner", "name": "Retained spawner", "version": "1",
+        "corpses": { "budget": 0 },
+        "entities": [{
+            "canonicalName": "escort",
+            "components": {
+                "health": { "max": 10 },
+                "behavior": {
+                    "initial": "idle",
+                    "activities": { "idle": { "animation": "idle", "motion": "hold" } },
+                    "transitions": {},
+                    "moveSpeed": 1,
+                },
+                "lifeStates": { "initial": "alive", "states": states },
+            },
+        }],
+    });
+    std::fs::write(
+        root.join("start-script.js"),
+        format!("globalThis.__postretroModManifest = {manifest};"),
+    )
+    .unwrap();
+    let generation = runtime
+        .enqueue_staged_manifest_build(root)
+        .unwrap()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let result = loop {
+        if let Some(result) = runtime
+            .poll_staged_manifest_builds()
+            .into_iter()
+            .find(|result| result.generation == generation)
+        {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "staged manifest did not complete"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert!(
+        matches!(result.status, StagedManifestBuildStatus::Built(_)),
+        "{result:?}"
+    );
+    let outcome =
+        runtime.commit_staged_manifest_result(&result, ctx, &SequencedPrimitiveRegistry::new());
+    assert!(
+        matches!(outcome, StagedManifestCommitOutcome::Committed { .. }),
+        "{outcome:?}"
+    );
+    ctx.data_registry.borrow().entities[0].clone()
+}
+
+#[cfg(debug_assertions)]
 #[test]
 fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_reload() {
     use std::collections::HashSet;
-    use std::time::{Duration, Instant};
 
     use postretro_entities::ScriptCtx;
     use postretro_entities::components::spawner::SpawnerComponent;
     use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
-    use postretro_scripting_core::runtime::{
-        ScriptRuntime, ScriptRuntimeConfig, StagedManifestCommitOutcome,
-    };
-    use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
-    use postretro_scripting_core::staged_manifest::StagedManifestBuildStatus;
+    use postretro_scripting_core::runtime::{ScriptRuntime, ScriptRuntimeConfig};
     use serde_json::json;
 
     use crate::scripting::builtins::data_archetype_test_fixtures::placement;
@@ -744,63 +872,7 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
         &ctx,
     )
     .unwrap();
-    let mut commit = |states| {
-        let manifest = json!({
-            "id": "retained-spawner", "name": "Retained spawner", "version": "1",
-            "corpses": { "budget": 0 },
-            "entities": [{
-                "canonicalName": "escort",
-                "components": {
-                    "health": { "max": 10 },
-                    "behavior": {
-                        "initial": "idle",
-                        "activities": { "idle": { "animation": "idle", "motion": "hold" } },
-                        "transitions": {},
-                        "moveSpeed": 1,
-                    },
-                    "lifeStates": { "initial": "alive", "states": states },
-                },
-            }],
-        });
-        std::fs::write(
-            root.path().join("start-script.js"),
-            format!("globalThis.__postretroModManifest = {manifest};"),
-        )
-        .unwrap();
-        let generation = runtime
-            .enqueue_staged_manifest_build(root.path())
-            .unwrap()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let result = loop {
-            if let Some(result) = runtime
-                .poll_staged_manifest_builds()
-                .into_iter()
-                .find(|result| result.generation == generation)
-            {
-                break result;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "staged manifest did not complete"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        };
-        assert!(
-            matches!(result.status, StagedManifestBuildStatus::Built(_)),
-            "{result:?}"
-        );
-        let outcome = runtime.commit_staged_manifest_result(
-            &result,
-            &ctx,
-            &SequencedPrimitiveRegistry::new(),
-        );
-        assert!(
-            matches!(outcome, StagedManifestCommitOutcome::Committed { .. }),
-            "{outcome:?}"
-        );
-        ctx.data_registry.borrow().entities[0].clone()
-    };
+    let mut commit = |states| staged_escort_manifest(root.path(), &ctx, &mut runtime, states);
 
     let descriptor = commit(json!({ "alive": {}, "dead": { "body": "corpse" } }));
     let context = SpawnContext::default();
@@ -841,7 +913,10 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
             .map(|(id, _)| id)
             .collect();
         assert_eq!(retained.len(), 2);
+        assert!(drain_states(&mut r).is_empty());
         for &id in &retained {
+            assert_eq!(r.npc_body(id), NpcBody::Living);
+            write(&mut r, id, "alive", None);
             write(&mut r, id, "dead", None);
             assert!(r.keep_corpse(id));
             assert!(r.rays_pass(id));

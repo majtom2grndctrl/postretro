@@ -716,7 +716,13 @@ mod tests {
 
     #[test]
     fn keep_corpse_applies_to_every_spawn_from_its_placement() {
-        use crate::scripting::builtins::{data_archetype_test_fixtures::placement, entity_spawner};
+        use crate::scripting::builtins::{
+            apply_data_archetype_dispatch, data_archetype_test_fixtures::placement, entity_spawner,
+        };
+        use postretro_entities::{
+            HealthDescriptor, LifeStatesDescriptor, NpcBody, NpcLifeStateProfile,
+        };
+        use std::collections::{BTreeMap, HashSet};
 
         let mut registry = EntityRegistry::new();
         let place_spawner = |registry: &mut EntityRegistry, key_values: &[(&str, &str)]| {
@@ -734,13 +740,66 @@ mod tests {
         let common = [("archetype", "cultist"), ("count", "2")];
         let exempt = place_spawner(&mut registry, &[common[0], common[1], ("keep_corpse", "1")]);
         let ordinary = place_spawner(&mut registry, &common);
-        let context = context();
+        let mut descriptor = behavior_enemy_descriptor("cultist");
+        descriptor.health = Some(HealthDescriptor {
+            max: 10.0,
+            ..Default::default()
+        });
+        descriptor.life_states = Some(LifeStatesDescriptor {
+            initial: "alive".into(),
+            states: Default::default(),
+            npc_states: BTreeMap::from([
+                ("alive".into(), NpcLifeStateProfile::default()),
+                (
+                    "dead".into(),
+                    NpcLifeStateProfile {
+                        body: NpcBody::Corpse,
+                        shots_pass: true,
+                        splash_pass: false,
+                    },
+                ),
+            ])
+            .into(),
+            state_ids: BTreeMap::from([("alive".into(), 0), ("dead".into(), 1)]).into(),
+            rejoin: Default::default(),
+            table_revision: 0,
+        });
+        let context = context_with_descriptor(descriptor.clone());
+        let map = [None, Some("0"), Some("1")].map(|value| {
+            let args: Vec<_> = value
+                .into_iter()
+                .map(|value| ("keep_corpse", value))
+                .collect();
+            placement("cultist", &args)
+        });
+        apply_data_archetype_dispatch(&map, &[descriptor], &HashSet::new(), &mut registry, None);
+        let [unset, zero, story] = spawned(&registry).try_into().unwrap();
+        let mut progress = ProgressTracker::new();
+        registry.set_map_corpse_budget(Some(2));
+        for id in [unset, zero, story] {
+            assert_eq!(registry.npc_life_state_id(id), Some(0));
+            assert!(!registry.enter_npc_life_state(id, "alive"));
+        }
+        assert!(registry.take_npc_life_state_entries().is_empty());
+        for id in [unset, zero] {
+            assert!(registry.enter_npc_life_state(id, "dead"));
+        }
+        crate::npc_lifecycle::sweep(&mut registry, &mut progress, None);
+        assert_eq!(registry.counted_corpse_count(), 2);
+        assert!(registry.enter_npc_life_state(story, "dead"));
+        crate::npc_lifecycle::sweep(&mut registry, &mut progress, None);
+        assert_eq!(registry.counted_corpse_count(), 2);
+        assert!(!registry.is_leaving_frame(story));
+        assert!(!registry.is_leaving_frame(unset));
+        assert!(!registry.is_leaving_frame(zero));
+        registry.take_npc_life_state_entries();
 
         spawn_from_spawner_member(&mut registry, exempt, &context);
         spawn_from_spawner_member(&mut registry, ordinary, &context);
         spawn_from_spawner_member(&mut registry, exempt, &context);
 
-        let enemies = spawned(&registry);
+        let all = spawned(&registry);
+        let enemies = &all[3..];
         assert_eq!(
             enemies
                 .iter()
@@ -753,6 +812,32 @@ mod tests {
                 .iter()
                 .all(|&enemy| registry.get_tags(enemy).unwrap().is_empty())
         );
+        for &enemy in enemies {
+            assert_eq!(registry.npc_life_state_id(enemy), Some(0));
+            assert!(!registry.enter_npc_life_state(enemy, "alive"));
+        }
+        assert!(registry.take_npc_life_state_entries().is_empty());
+        for &enemy in enemies {
+            assert!(registry.enter_npc_life_state(enemy, "dead"));
+        }
+        crate::npc_lifecycle::sweep(&mut registry, &mut progress, None);
+        assert!(registry.is_leaving_frame(unset));
+        assert!(registry.is_leaving_frame(zero));
+        assert_eq!(registry.counted_corpse_count(), 2);
+        assert!(
+            enemies
+                .iter()
+                .all(|&enemy| !registry.is_leaving_frame(enemy))
+        );
+        registry.set_map_corpse_budget(Some(0));
+        crate::npc_lifecycle::sweep(&mut registry, &mut progress, None);
+        assert_eq!(registry.counted_corpse_count(), 0);
+        assert!(
+            enemies
+                .iter()
+                .all(|&enemy| registry.is_leaving_frame(enemy) != registry.keep_corpse(enemy))
+        );
+        assert!(!registry.is_leaving_frame(story));
     }
 
     #[test]

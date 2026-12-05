@@ -87,6 +87,9 @@ mod held_cues;
 #[cfg(test)]
 mod late_baseline_tests;
 mod late_baselines;
+mod mover_correction_metrics;
+#[cfg(test)]
+mod mover_correction_metrics_tests;
 mod mover_history;
 mod presentation_gate;
 #[cfg(test)]
@@ -746,7 +749,17 @@ pub(crate) struct ApplyOutcome {
 pub struct MoverCorrection {
     pub network_id: NetworkId,
     pub mover_id: u32,
+    /// Position error: how far the correction moved the mover's origin, metres.
     pub magnitude: f32,
+    /// Rotation error: the angle between the pre-correction and corrected
+    /// rotations, radians.
+    pub angle: f32,
+    /// [`Self::magnitude`] in ticks of the mover's own linear motion; `None`
+    /// when the corrected mover is not translating.
+    pub position_ticks: Option<f32>,
+    /// [`Self::angle`] in ticks of the mover's own spin; `None` when the
+    /// corrected mover is not spinning.
+    pub angle_ticks: Option<f32>,
     /// The mover's current pose before this correction.
     pub pre_correction: Transform,
     /// The rigid correction carried to its current pose and blend, when it
@@ -2276,12 +2289,20 @@ impl ClientReplication {
                 registry.correct_transform(id, plan.transform, glide).ok()
             };
             if let Some(current) = pre_correction {
+                let error = mover_correction_metrics::CorrectionError::measure(
+                    current,
+                    plan.transform,
+                    &plan.pose,
+                );
                 outcome.mover_corrections.push(MoverCorrection {
                     pre_correction: current,
                     applied,
                     network_id,
                     mover_id: plan.mover_id,
-                    magnitude: (current.position - plan.transform.position).length(),
+                    magnitude: error.position,
+                    angle: error.angle,
+                    position_ticks: error.position_ticks,
+                    angle_ticks: error.angle_ticks,
                     authoritative_state: crate::kinematic_mover::MoverTickState {
                         entity: id,
                         transform: plan.pose.transform,

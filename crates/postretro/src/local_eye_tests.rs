@@ -308,6 +308,9 @@ fn carry_yaw_view_stays_on_the_drawn_deck_when_a_correction_changes_spin() {
         network_id: postretro_net::wire::NetworkId(1),
         mover_id: MOVER,
         magnitude: 0.0,
+        angle: 0.0,
+        position_ticks: None,
+        angle_ticks: None,
         authoritative_state: state(-0.02, -0.02, mover),
     };
     apply_authoritative_mover_corrections(

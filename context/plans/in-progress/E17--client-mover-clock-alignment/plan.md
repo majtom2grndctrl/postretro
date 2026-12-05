@@ -79,7 +79,21 @@ Rows are numbered in the brief's order. Clock agreement is 1–15, real mispredi
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Dual-clock jittered harness (seeded per-side frame-time series, host-frame-quantized snapshots and echoes, relay link on top) with counters: corrections per snapshot (count, ticks, cm, rad), pawn reconciles, host held/yield/trim, lead, enemy-on-lift offset. `MoverCorrection` gains angle error and ticks-of-motion (AC 15). Record the pre-change baseline for AC 33 and the pre-change half of AC 1 here. | integrating executor | — | |
+| 1 | Dual-clock jittered harness (seeded per-side frame-time series, host-frame-quantized snapshots and echoes, relay link on top) with counters: corrections per snapshot (count, ticks, cm, rad), pawn reconciles, host held/yield/trim, lead, enemy-on-lift offset. `MoverCorrection` gains angle error and ticks-of-motion (AC 15). Record the pre-change baseline for AC 33 and the pre-change half of AC 1 here. | integrating executor | — | done: `client_mover_clock_harness` (determinism row routine; `client_mover_clock_measure_report` and the pre-change AC 1 row `#[ignore]`), `mover_correction_metrics_tests` (AC 15 green). Second client not yet built (needed by AC 21, task 8). |
+
+## Measurements
+
+### Pre-change baseline (task 1, AC 33 and AC 1 pre-change half)
+
+`client_mover_clock_measure_report`: 600 client frames after the first ack. Both sides run at 60 Hz with ±1.5 ms frame jitter, the client origin is offset by 5.3 ms, and the clock seed is 0xE17C. Movers: ping-pong 1 cm/tick and rotator 0.01 rad/tick. The enemy-on-lift stand-in is a replicated Transform-only entity carried on the deck; a remote pawn would be rebased onto the drawn mover and hide the offset.
+
+| Link | Non-zero corrections / snapshots (each mover) | Ticks mean / max | cm or rad max | Pawn non-trivial reconciles | Host held / yield / trims | Lead mean / max (ticks) | Host depth mean / max | Enemy-on-lift offset mean / max (cm) | AC 1 violations |
+|---|---|---|---|---|---|---|---|---|---|
+| zero delay | 53 / 301 | 1.00 / 1.00 | 1 cm, 0.01 rad | 1 | 1 / 0 / 0 | 2.23 / 3 | 1.22 / 2 | 6.41 / 8.19 | 104 of 106 |
+| light_link (32 ms) | 37 / 301 | 1.00 / 1.00 | 1 cm, 0.01 rad | 0 | 0 / 0 / 0 | 4.24 / 5 | 1.29 / 2 | 7.69 / 9.59 | 74 of 74 |
+| mandated (45 + 0..60 ms, 5 % loss) | 42 / 259 | 1.05 / 3.00 | 3 cm, 0.03 rad | 6 (max 4 cm) | 1 / 0 / 0 | 7.62 / 9 | 2.32 / 5 | 12.28 / 14.58 | 82 of 82 |
+
+The AC 1 pre-change half holds: almost every non-zero correction comes with no host hold or trim.
 | 2 | Predicted-tick clock in `ClientPrediction` (connection-scoped, survives `reset_for_level_unload`), rebased by the ack mapping by command tick; `prepare_mover_apply` targets it and records no predicted sample; live mover advance reads it; replay maps entries by command tick and seeds from the highest tick at or before; the estimate stops feeding prediction. Prove AC 1 and 2 first (riskiest premise: ack-axis prediction alone zeroes drift corrections), then 3–7, 9, 11, 16, 17, 19. | integrating executor | 1 | |
 | 3 | Participation entry: expose the transport epoch (or a pending-entry mark set at connect and every demotion); silent set on the entry's first applied snapshot; first-ack bound. AC 12, 13. | integrating executor | 2 | |
 | 4 | Ghost-link clock split (mover lane → predicted tick; `script_now` and remote lane stay on the estimate); reseed/offset isolation. AC 8, 10, 14. | integrating executor | 2 | |

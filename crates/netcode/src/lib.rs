@@ -150,6 +150,10 @@ mod ghost_link_relay_tests;
 // with movers, volumes and teleporters; `RelayHarness` runs the production client
 // endpoint frame by frame.
 #[cfg(test)]
+mod client_mover_clock_harness;
+#[cfg(test)]
+mod client_mover_clock_harness_test_fixtures;
+#[cfg(test)]
 mod predict_reconcile_harness;
 #[cfg(test)]
 mod predict_reconcile_harness_test_fixtures;
@@ -1024,6 +1028,18 @@ pub fn client_receive_and_apply(
             local_script_time,
         );
         presentation_payloads.append(&mut outcome.presentation_payloads);
+        #[cfg(test)]
+        frame_outcome
+            .applied_snapshots
+            .push(endpoint::AppliedSnapshotSample {
+                server_tick: snapshot.server_tick,
+                accepted_newest: outcome.accepted_newest_snapshot,
+                acked_tick: outcome
+                    .local_reconcile
+                    .as_ref()
+                    .and_then(|local| local.acked_tick),
+                mover_corrections: outcome.mover_corrections.clone(),
+            });
         for correction in &outcome.mover_corrections {
             if let Some(existing) = frame_outcome
                 .mover_corrections

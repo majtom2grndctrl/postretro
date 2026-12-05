@@ -7443,6 +7443,9 @@ mod tests {
             network_id: postretro_net::wire::NetworkId(70),
             mover_id: 7,
             magnitude: 0.0,
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: authoritative,
         };
         let mut camera = Camera::new(Vec3::ZERO, 1.0, 0.0);
@@ -7495,6 +7498,9 @@ mod tests {
             network_id: postretro_net::wire::NetworkId(70),
             mover_id: 7,
             magnitude: 0.0,
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: kinematic_mover::MoverTickState {
                 entity,
                 transform: Transform {

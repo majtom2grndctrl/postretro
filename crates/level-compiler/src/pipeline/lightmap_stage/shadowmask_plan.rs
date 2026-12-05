@@ -7,12 +7,13 @@ use bvh::bvh::Bvh;
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
 
 use super::light_entries::StageKeys;
+use super::light_tier::LayerLight;
 use crate::Args;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
-use crate::light_namespaces::{AlphaLightsNs, StaticBakedEntry, StaticBakedLights};
+use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::{LightmapConfig, PreparedAtlas};
 use crate::lightmap_layer::{self, SharedAtlas};
 use crate::shadowmask_bake;
@@ -35,7 +36,7 @@ pub(super) fn plan_shadowmask<'a>(
     config: &LightmapConfig,
     prepared: &PreparedAtlas,
     shared: &SharedAtlas<'_>,
-    layer_lights: &[&StaticBakedEntry<'_>],
+    layer_lights: &[LayerLight<'_>],
     keys: Option<&StageKeys>,
     live: &dyn Fn(usize, u32) -> bool,
     layer_prefixes: &[blake3::Hasher],

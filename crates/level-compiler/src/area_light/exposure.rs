@@ -24,7 +24,8 @@ const UNSPLIT_SIDE_RELATIVE_TOLERANCE: f64 = 1.0e-6;
 /// follows what renders. An emitting face is one whose brush belongs to the
 /// light and whose texture has an `_e` map. Sets each light's `area`, its
 /// `origin` to the area-weighted centroid and its `falloff_range` to the
-/// authored override or the derived reach (O22), and appends the centroid to
+/// authored override or the derived reach (O22), marking a derived reach on
+/// the emitter for the lightmap stage's reach tier, and appends the centroid to
 /// its diagnostic label. Fails, naming the light, when one is left with no
 /// emitting polygon, saying apart a light whose `_e` faces all lie in
 /// exterior leaves from one with no `_e` face. On a leaking map the flood
@@ -50,7 +51,7 @@ pub(crate) fn resolve_area_lights(
             &has_emissive_map,
         );
         let label = &mut map_data.light_source_labels[area.light_index];
-        let Some(emitter) = AreaEmitter::new(polygons) else {
+        let Some(mut emitter) = AreaEmitter::new(polygons) else {
             if e_faces_all_culled(faces, &drawn, &area.brush_indices, &has_emissive_map) {
                 anyhow::bail!(
                     "{label} has `_e` faces, but all are culled as exterior: \
@@ -63,6 +64,7 @@ pub(crate) fn resolve_area_lights(
         let reach = area.reach_override.unwrap_or_else(|| {
             derived_reach(f64::from(light.intensity), emitter.total_area) as f32
         });
+        emitter.reach_derived = area.reach_override.is_none();
         let centroid = emitter.centroid;
         light.origin = centroid;
         light.falloff_range = reach;

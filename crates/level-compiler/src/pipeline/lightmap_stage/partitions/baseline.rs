@@ -35,7 +35,7 @@ impl LayerPartitions<'_> {
                 light,
                 cache,
                 keys,
-                self.layer_lights[light],
+                &self.layer_lights[light],
                 self.shared,
                 self.primitives,
                 self.geometry,

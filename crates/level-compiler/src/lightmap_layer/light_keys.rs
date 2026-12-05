@@ -105,8 +105,8 @@ pub(crate) fn partition_cache_key(input: &[u8; 32]) -> CacheKey {
 
 /// Everything one bake keys for one light.
 pub(crate) struct LightKeys {
-    /// The derived layer hash's prefix: the light key, the light's colour
-    /// and intensity, and the atlas layout. Finished per layer by
+    /// The derived layer hash's prefix: the light key, the light's colour,
+    /// intensity and exact reach, and the atlas layout. Finished per layer by
     /// [`LayerKeyContext::layer_hash`]; the section, ShadowmaskAtlas and
     /// mover-gate memos fold it.
     pub(crate) prefix: blake3::Hasher,
@@ -254,11 +254,18 @@ impl LayerKeyContext {
         crate::reach_geometry::reach_triangles(geometry, primitives, min, max)
     }
 
-    /// Every key for `light`, whose stage embedded-emitter flag is
-    /// `embedded`.
+    /// Every key for a light whose stage embedded-emitter flag is
+    /// `embedded`. `light` is the light as its partitions are traced: its
+    /// reach tier's view where it has one (`pipeline::lightmap_stage::light_tier`).
+    /// The light key, reach geometry, chart sets, partitions and directory
+    /// read it. `exact` is the same light at its exact reach: the derived
+    /// layer prefix folds its colour, intensity and the reach its remap
+    /// applies, so the memos folding the prefix see an exact reach change
+    /// that the tier hides from the partitions.
     pub(crate) fn light_keys(
         &self,
         light: &MapLight,
+        exact: &MapLight,
         embedded: bool,
         primitives: &[BvhPrimitive],
         geometry: &GeometryResult,
@@ -317,12 +324,13 @@ impl LayerKeyContext {
         let directory = *hasher.finalize().as_bytes();
 
         let mut prefix = blake3::Hasher::new();
-        prefix.update(b"postretro lightmap derived layer v1\0");
+        prefix.update(b"postretro lightmap derived layer v2\0");
         prefix.update(&light_key);
-        for c in light.color {
+        for c in exact.color {
             prefix.update(&c.to_bits().to_le_bytes());
         }
-        prefix.update(&light.intensity.to_bits().to_le_bytes());
+        prefix.update(&exact.intensity.to_bits().to_le_bytes());
+        prefix.update(&exact.falloff_range.to_bits().to_le_bytes());
         prefix.update(&self.lightmap_density.to_le_bytes());
         prefix.update(&self.atlas_fingerprint);
         LightKeys {
@@ -332,7 +340,8 @@ impl LayerKeyContext {
         }
     }
 
-    /// The derived layer hash prefix for `light`: [`LightKeys::prefix`].
+    /// The derived layer hash prefix for `light`, keyed at its exact reach:
+    /// [`LightKeys::prefix`].
     pub fn light_prefix(
         &self,
         light: &MapLight,
@@ -340,7 +349,7 @@ impl LayerKeyContext {
         primitives: &[BvhPrimitive],
         geometry: &GeometryResult,
     ) -> blake3::Hasher {
-        self.light_keys(light, embedded, primitives, geometry)
+        self.light_keys(light, light, embedded, primitives, geometry)
             .prefix
     }
 
@@ -403,8 +412,9 @@ impl LayerKeyContext {
 }
 
 /// The derived layer hash of `light` on `target_layer`, for a light the
-/// embedded-emitter test leaves unflagged: what the section, ShadowmaskAtlas
-/// and mover-gate memos fold for it.
+/// embedded-emitter test leaves unflagged and with no reach tier (any light
+/// but an area light whose reach derives from its intensity): what the
+/// section, ShadowmaskAtlas and mover-gate memos fold for it.
 #[allow(clippy::too_many_arguments)]
 pub fn layer_input_hash(
     light: &MapLight,
@@ -455,7 +465,7 @@ pub(crate) fn test_partition_key(
         crate::ray_traversal::TRACER_EPOCH,
     );
     context
-        .light_keys(light, false, primitives, geometry)
+        .light_keys(light, light, false, primitives, geometry)
         .partitions[target_layer as usize]
         .as_ref()
         .map(PartitionKey::cache_key)
@@ -491,7 +501,7 @@ pub(crate) fn test_stored_layer(
     // helper does not test: take whichever flag's entry the stage wrote.
     let mut found = None;
     for embedded in [false, true] {
-        let keys = context.light_keys(light, embedded, primitives, geometry);
+        let keys = context.light_keys(light, light, embedded, primitives, geometry);
         let Some(partition) = keys.partitions[target_layer as usize].clone() else {
             return Some(super::assemble_layer(
                 light,

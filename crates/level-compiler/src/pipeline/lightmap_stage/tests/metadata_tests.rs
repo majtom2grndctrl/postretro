@@ -1,5 +1,6 @@
 //! Admission and byte-order regressions for lazy layer/light metadata.
 use super::*;
+use crate::pipeline::lightmap_stage::light_tier::LayerLight;
 use crate::ray_traversal::TRACER_EPOCH;
 
 fn prepared_at_density(
@@ -92,7 +93,11 @@ fn lazy_pairs_and_streamed_memos_keep_legacy_order_and_keys() {
         layout: &prepared.layout,
     };
     let static_lights = StaticBakedLights::from_lights(&lights);
-    let layer_lights: Vec<_> = static_lights.entries().iter().collect();
+    let layer_lights: Vec<_> = static_lights
+        .entries()
+        .iter()
+        .map(LayerLight::new)
+        .collect();
     let prefixes = super::super::light_entries::stage_keys(
         &layer_lights,
         &shared,

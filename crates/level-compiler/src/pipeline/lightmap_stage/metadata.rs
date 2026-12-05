@@ -3,7 +3,8 @@
 
 use std::mem::size_of;
 
-use crate::light_namespaces::{AlphaLightsNs, StaticBakedEntry, StaticBakedLights};
+use super::light_tier::LayerLight;
+use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::PreparedAtlas;
 use crate::map_data::ShadowType;
 
@@ -19,6 +20,9 @@ pub(in crate::pipeline) struct MetadataCounts {
     pub(in crate::pipeline) eligible_lights: usize,
     pub(in crate::pipeline) primitives: usize,
     largest_light_input: usize,
+    /// Every layer light's reach-tier view, priced for each light that may
+    /// carry one (`light_tier::tier_view_bytes`).
+    tier_view_bytes: u64,
     /// Movers the mover light gate poses; zero leaves the gate out.
     pub(in crate::pipeline) analysed_movers: usize,
 }
@@ -60,6 +64,12 @@ impl MetadataCounts {
                 })
                 .max()
                 .unwrap_or(0),
+            tier_view_bytes: static_lights
+                .entries()
+                .iter()
+                .filter(|entry| entry.light.shadow_type != ShadowType::Sdf)
+                .map(|entry| super::light_tier::tier_view_bytes(entry.light))
+                .sum(),
             analysed_movers: 0,
         }
     }
@@ -131,7 +141,8 @@ pub(super) fn predicted_metadata(
     // Layer-light references and the selected-light vector may each grow to
     // twice their length.
     let light_lists = lights
-        .saturating_mul((2 * size_of::<&StaticBakedEntry<'_>>() + 2 * size_of::<usize>()) as u64);
+        .saturating_mul((2 * size_of::<LayerLight<'_>>() + 2 * size_of::<usize>()) as u64)
+        .saturating_add(counts.tier_view_bytes);
     // Each layer's chart Vec (including minimum capacity and growth), chart
     // bounds (the chart reach table both passes and the window admission
     // read) and per-layer progress tiles. Charts occupy at least one texel,

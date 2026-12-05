@@ -13,6 +13,7 @@ use super::layer_close::{CloseInputs, CloseState, FinishedLayer};
 use super::layer_items::LayerItems;
 use super::layer_memo::LayerMemo;
 use super::light_entries::{LightEntries, StageKeys};
+use super::light_tier::LayerLight;
 use super::mover_gate::MoverGateDetector;
 use super::partition_window::PartitionWindow;
 use super::partitions::LayerPartitions;
@@ -28,7 +29,6 @@ use crate::cache::StageCache;
 use crate::chart_dump::SharedDumpWriter;
 use crate::chart_dump::capture::LightmapCapture;
 use crate::geometry::GeometryResult;
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::{self, LightmapConfig, PreparedAtlas};
 use crate::lightmap_layer::{self, SharedAtlas};
 use crate::shadowmask_bake;
@@ -67,7 +67,7 @@ pub(super) fn compose_section(
     config: &LightmapConfig,
     prepared: &PreparedAtlas,
     shared: &SharedAtlas<'_>,
-    layer_lights: &[&StaticBakedEntry<'_>],
+    layer_lights: &[LayerLight<'_>],
     keys: Option<&StageKeys>,
     entries: &LightEntries,
     verdicts: Option<&InertVerdicts>,
@@ -259,7 +259,7 @@ pub(super) fn compose_section(
                     if let Some(hook) = &window.hooks.in_consume {
                         hook(item);
                     }
-                    let entry = layer_lights[light];
+                    let entry = &layer_lights[light];
                     let visible = !window.skips_consume(&partition);
                     if !served[layer as usize] {
                         // The layer opens even when none of its partitions

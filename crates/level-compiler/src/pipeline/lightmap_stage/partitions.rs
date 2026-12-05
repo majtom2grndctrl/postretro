@@ -7,12 +7,12 @@ use std::sync::{Mutex, OnceLock};
 
 use bvh::bvh::Bvh;
 
+use super::light_tier::LayerLight;
 use crate::Args;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_layer::{self, ExactSkips, ShaftScene, SharedAtlas, chart_tile_count};
 use crate::texel_footprint::EmbeddedEmitters;
 
@@ -43,7 +43,7 @@ pub(super) struct LayerPartitions<'a> {
     bvh: &'a Bvh<f32, 3>,
     primitives: &'a [BvhPrimitive],
     shared: &'a SharedAtlas<'a>,
-    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    layer_lights: &'a [LayerLight<'a>],
     /// Every key of the bake; `None` without a cache.
     keys: Option<&'a StageKeys>,
     /// Per-light baselines and counts, shared by both passes.
@@ -124,7 +124,7 @@ impl<'a> LayerPartitions<'a> {
         bvh: &'a Bvh<f32, 3>,
         primitives: &'a [BvhPrimitive],
         shared: &'a SharedAtlas<'a>,
-        layer_lights: &'a [&'a StaticBakedEntry<'a>],
+        layer_lights: &'a [LayerLight<'a>],
         keys: Option<&'a StageKeys>,
         entries: &'a LightEntries,
         verdicts: Option<&'a InertVerdicts>,
@@ -193,6 +193,8 @@ impl<'a> LayerPartitions<'a> {
         if (self.steps.is_none() && gate.is_none()) || partition.texels.is_empty() {
             return;
         }
+        // The detector and the gate read the remapped partition, which
+        // holds no texel past the light's exact reach.
         let map_light = self.layer_lights[light].light;
         let chart_reach = self.admission.chart_reach();
         let reached = || chart_reach.reached(map_light, layer);

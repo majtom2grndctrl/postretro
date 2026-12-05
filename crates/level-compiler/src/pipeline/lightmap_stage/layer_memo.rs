@@ -9,9 +9,9 @@ use postretro_level_format::coded_plane::CodecIdentity;
 use super::block_memo::{BlockKeyInput, BlockMemo};
 use super::inert_verdicts::InertVerdicts;
 use super::light_entries::StageKeys;
+use super::light_tier::LayerLight;
 use super::texel_steps::LayerSteps;
 use crate::cache::{CacheKey, StageCache};
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::{BlockSectionBuilder, CutParent, LightmapConfig};
 use crate::lightmap_layer::{self, SharedAtlas};
 use crate::texel_step_detector::ChartSteps;
@@ -70,7 +70,7 @@ struct LayerEncodeHit {
 pub(super) struct LayerMemo<'a> {
     layers: Vec<LayerEncodeKey>,
     keys: &'a StageKeys,
-    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    layer_lights: &'a [LayerLight<'a>],
     verdicts: &'a InertVerdicts,
 }
 
@@ -84,7 +84,7 @@ pub(super) fn layer_encode_keys<'a>(
     keys: &'a StageKeys,
     shared: &SharedAtlas<'_>,
     cut_parents: &[CutParent],
-    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    layer_lights: &'a [LayerLight<'a>],
     config: &LightmapConfig,
     step_threshold: f32,
     layer_count: u32,

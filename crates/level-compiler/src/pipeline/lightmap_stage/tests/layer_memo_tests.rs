@@ -54,6 +54,8 @@ pub(super) struct Baked {
     pub(super) lightmap_progress: (Option<usize>, usize),
     /// The ShadowmaskAtlas stage's progress: (published total, completed).
     pub(super) shadowmask_progress: (Option<usize>, usize),
+    /// Reached texels the stage walked this build, over every light.
+    pub(super) traced: u64,
 }
 
 impl Baked {
@@ -238,6 +240,7 @@ pub(super) fn bake_governed(
         mask_probe_hits,
         lightmap_progress: (lightmap_progress.total(), lightmap_progress.completed()),
         shadowmask_progress: (shadowmask_progress.total(), shadowmask_progress.completed()),
+        traced: output.locality.retraced(),
     }
 }
 

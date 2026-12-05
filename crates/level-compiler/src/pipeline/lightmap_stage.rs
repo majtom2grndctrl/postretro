@@ -35,6 +35,7 @@ mod layer_close;
 mod layer_items;
 mod layer_memo;
 mod light_entries;
+mod light_tier;
 mod metadata;
 mod mover_gate;
 mod partition_window;

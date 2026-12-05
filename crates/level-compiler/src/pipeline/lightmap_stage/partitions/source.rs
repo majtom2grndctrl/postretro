@@ -20,7 +20,7 @@ impl PartitionSource for LayerPartitions<'_> {
 
     fn load(&self, item: usize) -> Option<lightmap_layer::LightmapLayer> {
         let (target_layer, light) = self.items.get(item);
-        let entry = self.layer_lights[light];
+        let entry = &self.layer_lights[light];
         let reaches_layer = self
             .keys
             .is_none_or(|keys| keys.lights[light].partitions[target_layer as usize].is_some());
@@ -96,7 +96,9 @@ impl PartitionSource for LayerPartitions<'_> {
 
     fn plan_charts(&self, item: usize) -> Vec<usize> {
         let (layer, light) = self.items.get(item);
-        let map_light = self.layer_lights[light].light;
+        // Planning and the coverage cull read the light's reach tier, as
+        // its partition key does.
+        let map_light = self.layer_lights[light].tiered();
         let chart_cull = self.exact_skips.chart_cull;
         let reached = self.admission.chart_reach().reached(map_light, layer);
         #[cfg(test)]
@@ -133,7 +135,7 @@ impl PartitionSource for LayerPartitions<'_> {
         if let Some(hook) = &self.hooks.before_chart {
             hook(light, _layer, chart);
         }
-        let entry = self.layer_lights[light];
+        let entry = &self.layer_lights[light];
         if let Some(reach) = self.reach {
             ReachTally::add(&reach.tally.pairs_walked, 1);
         }
@@ -151,8 +153,10 @@ impl PartitionSource for LayerPartitions<'_> {
                     records,
                     changed: &light_baseline.changed,
                 });
+        // The walk traces to the light's reach tier; the remap drops what
+        // lies past its exact reach.
         let walk = lightmap_layer::bake_chart_records(
-            entry.light,
+            entry.tiered(),
             self.shared,
             chart,
             self.bvh,
@@ -201,7 +205,7 @@ impl PartitionSource for LayerPartitions<'_> {
         charts: Vec<(usize, ChartRecords)>,
     ) -> lightmap_layer::LightmapLayer {
         let (target_layer, light) = self.items.get(item);
-        let entry = self.layer_lights[light];
+        let entry = &self.layer_lights[light];
         if let Some(reach) = self.reach {
             ReachTally::add(&reach.tally.partitions_baked, 1);
         }

@@ -5,8 +5,8 @@
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use super::light_entries::StageKeys;
+use super::light_tier::LayerLight;
 use crate::cache::{CacheKey, StageCache};
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::light_is_dark;
 use crate::lightmap_layer::{LAYER_FORMAT_VERSION, StoredChart, record_is_visible};
 
@@ -78,7 +78,7 @@ pub(super) struct InertVerdicts {
 
 impl InertVerdicts {
     /// Every verdict unknown, as for a build with nothing stored.
-    fn unread(layer_lights: &[&StaticBakedEntry<'_>], layers: usize) -> Self {
+    fn unread(layer_lights: &[LayerLight<'_>], layers: usize) -> Self {
         Self {
             layers,
             states: (0..layer_lights.len() * layers)
@@ -109,7 +109,7 @@ impl InertVerdicts {
     pub(super) fn probe(
         cache: &StageCache,
         keys: &StageKeys,
-        layer_lights: &[&StaticBakedEntry<'_>],
+        layer_lights: &[LayerLight<'_>],
         layers: u32,
     ) -> Self {
         let started = std::time::Instant::now();

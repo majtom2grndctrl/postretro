@@ -254,6 +254,32 @@ def stage_entries(inventory_path, run, stage):
     return (len(files), sum(x[0] for x in files), sum(x[1] for x in files), big[1], big[0])
 
 
+def parse_faces(text):
+    """Face re-bake figures (M2) from a build's log. Absent lines read as None,
+    except counts whose absence means zero (oversize cuts, coplanar conflicts,
+    ownership drops, cut-group re-bakes)."""
+    text = text or ""
+    f = {}
+    m = re.search(r"Total faces \(after brush-side extraction\): (\d+)", text)
+    f["extracted"] = int(m.group(1)) if m else None  # --verbose only
+    m = re.search(r"prl_build::geometry\] Faces: (\d+)", text)
+    f["drawn"] = int(m.group(1)) if m else None  # --verbose only
+    m = re.search(r"cut (\d+) oversize lightmap face\(s\) into (\d+) sub-faces; (\d+) faces in all", text)
+    f["cuts"] = tuple(int(g) for g in m.groups()) if m else (0, 0, None)
+    m = re.search(r"Watertightness \(edge parity\): (\d+) odd-covered", text)
+    f["odd_spans"] = int(m.group(1)) if m else (0 if "world geometry is closed" in text else None)
+    m = re.search(r"Coplanar dedup resolved (\d+) brush-side conflict", text)
+    f["coplanar"] = int(m.group(1)) if m else 0
+    f["owner_drops"] = len(re.findall(r"lost its specular mask channel on face|is not among the estimated specular mask owners", text))
+    f["cut_group_rebakes"] = len(re.findall(r"shadowmask layer \d+: memo hit, re-baked with its cut group", text))
+    m = re.search(r"OctahedralShVolume: grid (\d+)x(\d+)x(\d+) = (\d+) probes \((\d+) valid, (\d+) invalid\).*?"
+                  r"depth E\[d\] mean ([\d.]+)m / max ([\d.]+)m", text)
+    f["sh_grid"] = (tuple(int(g) for g in m.groups()[:6]) + (float(m.group(7)), float(m.group(8)))) if m else None
+    m = re.search(r"lightmap stage predicted peak (\d+) MiB", text)
+    f["lm_predicted_mib"] = int(m.group(1)) if m else None  # --verbose only
+    return f
+
+
 def load_run(stem):
     out = read(stem + ".out")
     if out is None:
@@ -268,6 +294,7 @@ def load_run(stem):
         "window": parse_window(err),
         "gate_ms": gate_span_ms(read(stem + ".jsonl")),
         "sh_gates": parse_sh_gates(err),
+        "faces": parse_faces(err),
         "tele": parse_telemetry(read(stem + ".jsonl")),
         "samples": read_samples(stem),
         "err": err or "",
@@ -442,6 +469,14 @@ def m3_report(stem, run):
         g = re.search(pat, run["err"])
         if g:
             lines.append("log: " + g.group(0))
+    fc = run["faces"]
+    lines.append(
+        f"faces: {fc['extracted']} extracted, {fc['drawn']} drawn (geometry); oversize cut {fc['cuts'][0]} into {fc['cuts'][1]} sub-faces"
+        f"{'' if fc['cuts'][2] is None else ', %d faces in all' % fc['cuts'][2]}; "
+        f"ownership drops {fc['owner_drops']}; watertight odd spans {fc['odd_spans']}; coplanar conflicts {fc['coplanar']}")
+    if fc["sh_grid"]:
+        g = fc["sh_grid"]
+        lines.append(f"SH base volume: grid {g[0]}x{g[1]}x{g[2]} = {g[3]} probes, {g[4]} valid, {g[5]} invalid; depth E[d] mean {g[6]:.2f} m, max {g[7]:.2f} m")
     for gate, bytes_ in run["sh_gates"].items():
         lines.append(f"{gate} working-set gate: predicted peak {bytes_} bytes ({mib(bytes_)})")
     for stage in ("SH Bake", "Direct SH Bake", "Lightmap Bake"):
@@ -555,8 +590,15 @@ def map_section(label_dir, name, throttled):
         line("direct_sh_section", lambda r: r["cache"].get("direct_sh_section", ""), optional=True)
         for gate in ("SH base", "SH delta"):
             line(f"{gate} gate predicted peak", lambda r, g=gate: mib(r["sh_gates"].get(g)), optional=True)
-        for stage in ("SH Bake", "Direct SH Bake"):
+        for stage in ("SH Bake", "Direct SH Bake", "Lightmap Bake"):
             line(f"peak RSS in {stage} (sampled)", lambda r, st=stage: mib(span_peak_rss(r, st)), optional=True)
+        line("oversize faces cut (into sub-faces)", lambda r: "%d (%d)" % r["faces"]["cuts"][:2], optional=True)
+        line("shadowmask layers re-baked with their cut group",
+             lambda r: str(r["faces"]["cut_group_rebakes"]) if re.search(r"\[cache\] shadowmask layer \d+: memo", r["err"]) else "",
+             optional=True)
+        line("shadowmask ownership drops", lambda r: str(r["faces"]["owner_drops"]), optional=True)
+        line("watertight odd spans", lambda r: "" if r["faces"]["odd_spans"] is None else str(r["faces"]["odd_spans"]), optional=True)
+        line("coplanar conflicts", lambda r: str(r["faces"]["coplanar"]), optional=True)
         out.append("")
         cold = runs.get("cold")
         inv = os.path.join(label_dir, name, "cache-A.inventory")

@@ -381,6 +381,105 @@ The showcase is dev only. Its baseline run (deferred from Task 16) ran in this w
     - Parsing (showcase 22 s).
   - **Hardware note:** batches started at 1-minute load 2.1–2.9, decaying from the previous label's own run. Other sessions' heavy work stopped two showcase labels; each was rerun whole on a quiet machine.
 
+**Total, baseline (cca34a6df) → phase 1 (ccde5d7ea) → phase 2 (17d40972e) → phase 3 (fb7e19813) → phase 4 (4fd125b32): cold / no-op / one-light / one-brush (final figures)**
+
+| map | cold | no-op | light | brush |
+|---|---|---|---|---|
+| e24-environment-test | 22.97 → 21.33 → 17.23 → 17.11 → 17.86 | 1.16 → 1.05 → 1.12 → 0.87 → 0.84 | 13.41 → 12.29 → 5.96 → 5.94 → 5.56 | 17.67 → 16.43 → 11.34 → 11.12 → 8.73 |
+| campaign-test | 49.00 → 48.30 → 38.08 → 37.37 → 38.90 | 5.01 → 4.34 → 4.49 → 3.19 → 3.20 | 30.30 → 29.43 → 25.20 → 24.79 → 25.36 | 34.44 → 33.30 → 27.82 → 27.11 → 28.12 |
+| stress-street | 136.16 → 135.47 → 96.40 → 93.44 → 97.33 | 9.74 → 9.55 → 10.20 → 7.17 → 6.49 | 33.56 → 33.50 → 27.60 → 27.81 → 26.43 | 40.13 → 39.78 → 32.58 → 31.94 → 31.21 |
+| stress-warren-crates | 364.52 → 361.78 → 161.46 → 165.32 → 168.69 | 14.55 → 14.33 → 15.31 → 10.95 → 10.80 | 96.38 → 95.72 → 58.32 → 28.14 → 28.62 | 180.30 → 178.94 → 82.73 → 62.45 → 67.53 |
+| adjacent-game showcase | 382.89 → 368.57 → 350.89 → 360.93 → 362.26 | 77.01 → 73.44 → 76.79 → 54.93 → 53.16 | 152.99 → 149.42 → 148.16 → 141.30 → 141.65 | 255.87 → 251.57 → 225.83 → 206.40 → 206.15 |
+| release: e24 | 15.58 → 16.79 → 13.12 → 13.06 → 14.10 | 0.89 → 0.84 → 0.88 → 0.78 → 0.70 | 8.02 → 7.87 → 4.17 → 4.34 → 4.11 | 11.50 → 11.78 → 8.34 → 7.95 → 6.15 |
+| release: campaign-test | 35.41 → 35.36 → 29.11 → 28.83 → 28.94 | 3.48 → 3.35 → 3.30 → 2.55 → 2.75 | 21.06 → 21.17 → 19.02 → 18.53 → 19.02 | 24.57 → 24.61 → 21.51 → 21.07 → 21.89 |
+| release: stress-street | 109.24 → 108.95 → 78.62 → 78.80 → 79.46 | 7.24 → 6.85 → 6.74 → 5.49 → 5.18 | 23.27 → 22.56 → 19.26 → 20.22 → 19.70 | 29.39 → 28.89 → 22.87 → 23.63 → 23.71 |
+| release: stress-warren-crates | 248.54 → 246.56 → 123.85 → 127.23 → 126.99 | 11.29 → 11.19 → 11.62 → 9.41 → 9.53 | 64.67 → 63.88 → 43.16 → 21.39 → 21.80 | 118.11 → 116.85 → 59.68 → 44.93 → 49.72 |
+
+The showcase is dev only. Every figure is one run.
+
+- **Exactness:**
+  - Dev: 24 of 24 `cmp` identical across the four maps.
+  - Release: 4 of 4 no-op = cold.
+  - Showcase: 6 of 6.
+- **Ceilings:** no phase 4 build crossed a phase 3 ceiling. The closest builds:
+  - warren dev brush at 67.53 s against 78.1 s;
+  - e24 dev cold at 17.86 s against 21.4 s.
+
+  Phase 4 is the last phase, so no new ceilings are set.
+
+- **M2, face re-bake impact, phase 3 → phase 4** (dev). Faces, geometry, probes and working set come from `--verbose` cold builds into an empty cache; edits come from the M1 builds. Details: `measurements/faces-impact.md`.
+
+  | map | faces extracted | faces drawn | oversize cuts | odd spans | coplanar conflicts | ownership drops | SH valid probes | process peak RSS (MiB) |
+  |---|---|---|---|---|---|---|---|---|
+  | e24 | 497 → 379 | 428 → 379 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 23,318 → 23,318 | 1,397 → 1,377 |
+  | campaign-test | 1,352 → 772 | 929 → 772 | 0 → 0 | 13 → 6 | 2 → 0 | 0 → 0 | 62,079 → 62,079 | 1,864 → 1,877 |
+  | stress-street | 9,373 → 8,493 | 9,256 → 8,493 | 0 → 0 | 6 → 2 | 0 → 0 | 5 → 5 | 239,802 → 239,802 | 2,133 → 2,124 |
+  | stress-warren-crates | 7,000 → 5,333 | 6,446 → 5,333 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 651,645 → 651,645 | 4,850 → 4,824 |
+  | hallway | 13,165 → 10,457 | 12,015 → 10,457 | 0 → 0 | **28 → 372** | 324 → 283 | 0 → 0 | 954,575 → 954,575 | 8,364 → 8,763 |
+  | adjacent-game showcase | 33,077 → 20,109 | 24,657 → 20,109 | 0 → 0 | 1,028 → 691 | 1 → 1 | 0 → 0 | 1,125,089 → 1,125,089 | 11,600 → 11,605 |
+
+  - **No map has an oversize face**, so no shadowmask layer re-baked through a shared cut face on any light or brush edit (0 cut-group re-bakes, from the debug lines).
+  - **Derived probes:** compared at grid level. Grid, valid, invalid and mean/max depth are identical everywhere. A per-probe diff was not built, so equal swaps would not show.
+  - **Working set:**
+    - the lightmap stage's predicted peak rises at most 68 MiB;
+    - sampled RSS in Lightmap Bake moves −3% to +1%;
+    - lightmap texels fall 0.3–2.5%, with blocks unchanged.
+  - **Light edits miss fewer layers:**
+
+    | map | lightmap layers missed |
+    |---|---|
+    | e24 | 5 → 4 of 7 |
+    | campaign | 5 of 14 → 3 of 15 |
+    | street | 8 → 6 of 44 |
+    | warren | 3 of 202 → 4 of 211 |
+
+  - **The warren brush edit** misses 106 of 202 → 133 of 214 layers after the atlas repack.
+
+- **M3, hallway, cold dev** (one run; baseline → phase 2 → phase 3 → phase 4):
+
+  | | baseline | phase 2 | phase 3 | phase 4 |
+  |---|---|---|---|---|
+  | Lightmap Bake | 862.1 s | 347.1 s | 340.6 s | 344.3 s |
+  | busy cores (LB window) | 4.00 | 14.55 | 14.73 | 14.74 |
+  | whole-build busy cores | 8.91 | 12.21 | 12.11 | 12.11 |
+  | Total | 2,513.6 s | 2,026.9 s | 2,004.2 s | 2,024.7 s |
+  | peak RSS | 8,570 MiB | 8,835 MiB | 8,364 MiB | 8,763 MiB |
+  | peak resident partition bytes | not observable | 419 MiB | 424 MiB | 415 MiB |
+
+  - Hallway phase 4 runs 278 bake layers (phase 3: 280) and 210,446 partitions (211,960). The largest sampled stage peak is Direct SH Bake, 7,754 MiB.
+  - **stress-warren-crates, cold dev (phase 3 → phase 4), one verbose run each:**
+    - Lightmap Bake wall 54.89 → 53.39 s (M1 cold: 54.73 → 53.63 s);
+    - busy cores in the window 12.99 → 12.92;
+    - peak resident partition bytes 1,216,522,240 (1,160 MiB) → 1,173,903,360 (1,120 MiB);
+    - 2,044 of 7,174 partitions admitted at most, charging its 14,229 MiB share;
+    - process peak 4,850 → 4,824 MiB.
+
+- **Peak RSS, phase 3 → phase 4:**
+  - dev and release four maps: within ±6% on every build kind except e24 brush (dev +9%, release +13%: 1,288 → 1,407 and 1,277 → 1,442 MiB); warren cold 4,810 → 4,967 MiB;
+  - showcase within ±1%: cold 11,564 → 11,611;
+  - hallway 8,364 → 8,763 MiB.
+- **Residuals (telemetry):**
+  - phase 4 dev 36 builds, 13.5–55.6 ms;
+  - phase 4 release 16 builds, 12.8–51.3 ms;
+  - showcase 90–120 ms (over the 64 ms bound, as in phases 1–3);
+  - M3 hallway 290 ms, crates 20 ms.
+- **Notes:**
+  - **Cold builds rise 2–4.4% dev** (e24 +4.4%, campaign +4.1%, street +4.2%, warren +2.0%). Release cold moves −0.2% to +0.8%, except e24 +8%. Release e24's stopped first try read 13.21 s, which would be +1.1% against phase 3. The parts:
+    - **Lightmap Bake rises on campaign and street in every phase 4 run** (dev, release, verbose): street +4–8%, campaign +6–13%, on 0.4–0.6% fewer texels. That is real, and a per-texel cost; its cause was not investigated.
+    - **SH Bake cold rises in dev** (warren +4.6%, campaign +5.0%) **but not in release** (−0.5% to −2.4%). Release doesn't reproduce it, so it reads as single-run drift. The probe grids are identical.
+    - Atlas Preparation falls 0.1–1.3 s on campaign, street and warren (street 1.36 → 0.56 s cold).
+  - **The warren brush edit rises 8.1% dev, 10.7% release** (62.45 → 67.53 s, 44.93 → 49.72 s).
+    - The edit repacks the atlas (211 → 214 layers) and misses 133 layers against phase 3's 106.
+    - Lightmap Bake +2.9 s and ShadowmaskAtlas +1.4 s.
+    - It stays under its 78.1 s ceiling.
+  - **The e24 brush edit falls 21.5% dev, 22.6% release** (Lightmap Bake 4.12 → 2.93 s, ShadowmaskAtlas 3.79 → 2.56 s).
+  - **The hallway's watertight odd spans rise 28 → 372**, the one geometry figure that worsened. Every coverage proof still proves every edge. Every other map's odd spans fall or hold, and coplanar conflicts fall on campaign (2 → 0) and the hallway (324 → 283).
+  - **Showcase phase 4 is within 3.2% of phase 3 on every build** (no-op 54.93 → 53.16 s, the rest within 0.4%). Parsing, which no phase targets, is ~22 s of the no-op's 53.2 s.
+  - **Hardware note:**
+    - batches started at 1-minute load 1.5–2.8;
+    - another session's `cargo test` stopped phase4-release's first try at 08:00, and it was rerun whole on a quiet machine;
+    - `m2-phase4`'s showcase step failed on a harness bug (an extra map's baked clone in `--m3` mode had no parent folder), was fixed in `measure.sh`, and was rerun as its own label.
+
 ## Design: digest-once keys (Tasks 3–4)
 
 Integrating-executor contract; workers build to it.
@@ -476,7 +575,7 @@ Phases follow the brief's Path. Each phase ends with its measurement before the 
 | 22 | Phase 3 measurement (M1), plus the deferred baseline showcase `--exact` run (command in the Task 16 scratch handoff). | delegated (measurement) | 19, 21 || done: `measurements/phase3-{dev,release,m3-dev}.md`, `showcase-ext-dev.md` now baseline → phase 3; tables and phase 3 ceilings under §Measurements. Exactness: dev 24 of 24, release no-op 4 of 4, showcase 6 of 6 per label (baseline through phase 3). No build crossed a phase 2 ceiling. No-op Total −22–30% dev, −11–23% release. Interleaved A/B settles phase 2's SH Bake rise as noise (+1.1%); phase 3 cold SH Bake +3.9% is the chunk memo. SH gates admit warren and hallway at the default budget. Harness: per-second RSS sampling, cache inventory before deletion, new memo and gate log lines |
 | 23 | Split `partition/face_extract.rs`. Own commit. | delegated | 22 || done: `face_extract.rs` 800 → 154-line parent (`extract_faces`, result types, `compact_unlinked_faces`) plus `face_extract/{planes 59, side_record 102, visible_hull 231 (pass 1), leaf_emit 185 (pass 2, coplanar dedup), convex 123}.rs`; move only, nothing wider than `pub(super)`. Proof: code-line multiset of old vs new equal apart from one rustfmt wrap; every comment line kept; `--bin prl-build` 3,222 passed / 41 ignored (unchanged); `--test '*' --no-fail-fast` 169 passed, 2 failed (the stale mover goldens only); clippy -D warnings and fmt clean. For Task 24: `convex_subtract` splits at 1e-4, not the brief's 1e-3 cross-section tolerance, so the subtraction needs a tolerance parameter or a sibling; the helpers are `pub(super)` |
 | 24 | Faces per (side, pre-collapse pocket): pre-collapse pockets, extraction after the flood, consumers rewired, brush cross-section subtraction at 1e-3 in content order, one leaf per pocket; owner drops log at info; `TRACER_EPOCH` 8 in the last commit (G1–G5). | integrating executor | 23 || done: `extract_pocket_faces` (`face_extract.rs`; new `face_extract/{tier_clip,burying,pocket_listing}.rs`, `visible_hull.rs` removed; `convex::subtract_half_spaces` at 1e-3) clips each side through tier nodes only, subtracts burying brushes' cross-sections in content order (brush side-digest order) at 1e-3 inside a subdivided tier leaf, and lists each piece in the leaf naming its pocket (largest fronting area); exterior pieces emit no face and land in `PartitionResult.exterior_sides`. `pipeline/runtime_cells/world_faces.rs`: flood, pre-collapse `interior_pockets`, extraction; all five consumers read these faces. Owner drops log at info. `TRACER_EPOCH` 8, bump rule gains "or the triangle set or ids it answers against" (code and `build_pipeline.md`). Proof: premise `pocket_premise_tests` (gate + partition fixtures; ignored run on measurement maps: e24 64 pockets in 47 cells, campaign 86/72, street 1212/1162, warren 788/674); G1 `every_face_is_convex_and_listed_in_one_leaf_of_its_own_pocket_on_every_gate_fixture` (+ ignored measurement-map companion, 0 bad samples, 0 overlaps); G2/P25 `a_detail_move_that_moves_no_tier_split_recuts_no_untouched_brush` plus three pinned tier-moving cases and the occluder move; G3 P13/P14/P15 tests in `face_pocket_tests.rs` (warm chains = `--no-cache`); G4 `a_resave_reordering_sides_plane_points_and_brushes_moves_no_split` and RW-22 `l18_reversed_resave_*` (ignored, pass); G5 `an_owner_drop_on_a_face_or_a_cut_face_logs_at_info_cold_and_replayed_from_a_memo`. Mutant (clip through all nodes) fails G2 and P13. `--bin prl-build` 3,232 passed / 43 ignored; `--test '*'` 169 passed, 2 failed (stale mover goldens only); clippy and fmt clean. Smoke: e24 and campaign warm no-op = cold; faces extracted/drawn e24 497/428 → 379/379, campaign 1,352/929 → 772/772; coverage 0 unproven; campaign watertight odd spans 13 → 6, coplanar conflicts 2 → 0. Updated expectations: `grid_first_tests` CLOSED_SLICES 70adc8fe6b0aa4b0 → 9cf99795a361d92d (old/new PRLs: Portals, CellLocator equal, Cells equal with face ranges zeroed); `test-fixtures/sh-streaming-hinted-door.prl` regenerated (recipe `--no-cache --sh-probe-spacing 4 --whole-load-sh`, which reproduces the old file with the old binary); multi-leaf cell faces only in pocket leaves; exposure leak test reads `exterior_sides`; `area_glow_compile` glass slab faces 5 → 4; `progress_accounting` detail-crate lift now re-cuts nothing (L3 stays pinned by W3); `reflection_probe_exclusion_compile` cut face 2 → 0; three visible-hull tests removed |
-| 25 | Faces measurement (M1, M2 executor figures; a ceiling breach stops for the owner) and the cross-phase exactness heavy harness (X1–X3). | delegated (measurement) + integrating executor | 24 | |
+| 25 | Faces measurement (M1, M2 executor figures; a ceiling breach stops for the owner) and the cross-phase exactness heavy harness (X1–X3). | delegated (measurement) + integrating executor | 24 || measurement done: `measurements/phase4-{dev,release,m3-dev}.md`, `faces-impact.md` (M2), `showcase-ext-dev.md` to phase 4; tables under §Measurements. Exactness: dev 24 of 24, release no-op 4 of 4, showcase 6 of 6. No build crossed a phase 3 ceiling (closest: warren brush 67.5 of 78.1 s). M2: extracted faces −9–43%, drawn −8–18%, texels −0.3–2.5%; 0 oversize cuts and 0 cut-group re-bakes on every map; ownership drops unchanged (street 5); derived SH grids identical. Open for review: hallway watertight odd spans 28 → 372; campaign and street cold Lightmap Bake +4–13% on fewer texels; warren brush +8–11% (atlas repack misses 133 of 214 layers, phase 3 106 of 202). X1–X3 heavy harness: pending |
 | 26 | Preflight, review panel, fix loop, full gate; AC results. | integrating executor | 25 | |
 - Task 19: each pass's key folds its pass tag, so no two passes share an entry. Source digests are per read face (the Decision's "source radiance each ray reads there, per side"; AC P7 counts by read faces). Bucket key bases are held in memory from the first later bounce to the last; the SH base gate prices them and the list of entries used. The id-34 volume entry (v9) stores each memo entry's 32 B key input only so that a volume hit marks those entries used (P7), as layer and manifest entries already do; it holds no radiance digest on its own and no hit list, and digests are still recomputed each build. Mover memos re-key once. New cache test seams `with_entry_write_hook` and `test_written_entries`; new counters `RayCounts.served` and `later_reevaluated`.
 - Task 19: on campaign-test the memo does not pay yet. A light edit's radiance change spreads to most faces within two or three bounces, so per-face, both-side keys miss almost every chunk by bounce 4 and in the gather. 4.4 M of 6.7 M patch rays are served at the first later bounce, but 4.25 M of those re-evaluate later anyway. Reported, not tuned (Targets are invariants); options for the owner are listed under Follow-ups.
@@ -488,7 +587,7 @@ Phases follow the brief's Path. Each phase ends with its measurement before the 
 - **Hinted-door fixture recipe.** `content/dev/maps/test-fixtures/sh-streaming-hinted-door.prl` regenerates with `prl-build content/dev/maps/sh-streaming-hinted-door.map --no-cache --sh-probe-spacing 4 --whole-load-sh`; the repo records the recipe nowhere. Record it beside the fixture's test.
 - **Mover goldens recapture (owner).** `mover_bounded_bake_goldens` has been stale on `main` since before this branch (see Corrections, gap at Task 21). One owner-approved recapture over all five rows, with a section A/B against a binary from before `c41c33e6f` for the provenance note: `POSTRETRO_CAPTURE_MOVER_GOLDENS=1 cargo test -p postretro-level-compiler --test mover_bounded_bake_goldens -- --nocapture`.
 - **SH base gate pricing after Task 19.** On a 784-patch fixture the SH base prediction rose 7.0 → 21.0 MB against a measured peak under 1 MB (Task 18). Conservative, not wrong; Task 22 checks the SH gates still admit warren and hallway at the default budget. Task 22: both admit; hallway predicts 10,322 MiB against a 3,399 MiB sampled peak, warren's sampled rise runs 6% over its 1,723 MiB prediction (process RSS, not the gate's live-byte measure).
-- **Ray-chunk memo grain (Task 19, owner's call).** Per-face source digests miss chunks once an edit's radiance spreads across faces; campaign-test light-edit SH Bake is unchanged and cold +2.6 s. Options: (a) per-patch source digests, a finer key that would change P7/P24's "read faces" wording; (b) memo only the first later bounce and the gather, dropping passes whose hit rate is near zero; (c) keep as built and judge on warren and the showcase map in Task 22. Task 22: SH Bake light/brush edit warren −72%/−49%, showcase −20%/−32%; campaign −3 to −5%, e24 and street ±4%; cold SH Bake +3.9% (warren A/B) to +4.6% (showcase). (b) would lose most of warren's and the showcase's win, since their later bounces hit too.
+- **Ray-chunk memo grain (Task 19): owner ruled (c), keep as built** (2026-12-05: campaign-test is small and most of its lights are dynamic, so it is no reason to hold the memo). Kept for the record: Per-face source digests miss chunks once an edit's radiance spreads across faces; campaign-test light-edit SH Bake is unchanged and cold +2.6 s. Options: (a) per-patch source digests, a finer key that would change P7/P24's "read faces" wording; (b) memo only the first later bounce and the gather, dropping passes whose hit rate is near zero; (c) keep as built and judge on warren and the showcase map in Task 22. Task 22: SH Bake light/brush edit warren −72%/−49%, showcase −20%/−32%; campaign −3 to −5%, e24 and street ±4%; cold SH Bake +3.9% (warren A/B) to +4.6% (showcase). (b) would lose most of warren's and the showcase's win, since their later bounces hit too.
 - **SH Analysis and Direct SH miss cost (Tasks 20–21).** Every edit misses both memos, so each warm build pays the entries' encode and write: about 1.2 s on warren, 7 s on the showcase (no-op saves 5.5 s and 20 s). Options: a raw codec or an off-thread write for these entries.
 - `--no-cache` builds could hold their traced first-pass answers the same way and skip three later traces (Task 18); outside this brief's Decision.
 - **Leaf crate for the allocator probe.** `alloc_probe` lives in `postretro-sim` only because the IR-eval zero-allocation proof was its first user. Physics, renderer and now the compiler, all at or below sim, dev-depend on sim to reach it, and a compiler-only cold build compiles sim and the script VM for it. Extract it into a leaf test-support crate and move every consumer (about 45 files across sim, ai, physics, renderer and the engine) in one pass, no re-export (owner rule: no compat shims). Moves the approved `unsafe impl GlobalAlloc` unchanged.

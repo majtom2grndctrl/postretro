@@ -1831,6 +1831,10 @@ mod block_memo_tests;
 
 mod inert_light_tests;
 
+mod area_tier_tests;
+
+mod area_tier_pipeline_tests;
+
 mod consume_skip_tests;
 
 mod close_path_tests;

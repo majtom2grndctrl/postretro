@@ -5,9 +5,9 @@ use std::mem::size_of;
 
 use glam::Vec3;
 
+use super::light_tier::LayerLight;
 use crate::cache::StageCache;
 use crate::chart_raster::ChartPlacement;
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::Chart;
 use crate::lightmap_layer::{self, ChartRecords, chart_texel_bounds, light_may_reach};
 
@@ -146,7 +146,7 @@ impl WindowReport {
 pub(crate) struct WindowAdmission<'a> {
     /// `None` when the stage bakes no texel: no item is ever admitted.
     reach: Option<ChartReach<'a>>,
-    lights: &'a [&'a StaticBakedEntry<'a>],
+    lights: &'a [LayerLight<'a>],
     /// Movers the mover light gate poses; each charges its in-flight tally
     /// per item.
     movers: u64,
@@ -175,7 +175,7 @@ impl<'a> WindowAdmission<'a> {
     /// sum and the largest item, never a layer-by-light table.
     pub(super) fn new(
         reach: ChartReach<'a>,
-        lights: &'a [&'a StaticBakedEntry<'a>],
+        lights: &'a [LayerLight<'a>],
         movers: u64,
         other_terms: u64,
         budget: u64,
@@ -238,7 +238,8 @@ impl<'a> WindowAdmission<'a> {
     /// tiny still pays its slots.
     pub(super) fn cost(&self, layer: u32, light: usize) -> u64 {
         let reach = self.chart_reach();
-        let (texels, charts) = reach.reached(self.lights[light].light, layer).fold(
+        // The partition the walk plans, at the light's reach tier.
+        let (texels, charts) = reach.reached(self.lights[light].tiered(), layer).fold(
             (0u64, 0u64),
             |(texels, charts), chart| {
                 let shape = &reach.charts[chart];

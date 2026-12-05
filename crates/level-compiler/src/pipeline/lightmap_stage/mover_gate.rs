@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 
+use super::light_tier::LayerLight;
 use crate::cache::{CacheKey, StageCache};
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_layer::{LAYER_FORMAT_VERSION, LayerKeyContext, LightmapLayer, SharedAtlas};
 use crate::mover_light_gate::{
     CandidateMover, GateMemo, GateTally, MoverPoses, MoverTexels, TEXEL_MEMO, fold_gate_light,
@@ -31,7 +31,7 @@ use crate::mover_light_gate::{
 pub(super) struct MoverGateDetector<'a> {
     poses: &'a MoverPoses,
     shared: &'a SharedAtlas<'a>,
-    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    layer_lights: &'a [LayerLight<'a>],
     /// By position in `layer_lights`.
     candidates: Vec<Vec<CandidateMover>>,
     /// By position: the light's memo key, when the stage caches and the light
@@ -55,7 +55,7 @@ impl<'a> MoverGateDetector<'a> {
     pub(super) fn new(
         poses: Option<&'a MoverPoses>,
         shared: &'a SharedAtlas<'a>,
-        layer_lights: &'a [&'a StaticBakedEntry<'a>],
+        layer_lights: &'a [LayerLight<'a>],
     ) -> Option<Self> {
         let poses = poses.filter(|poses| !poses.analysed.is_empty())?;
         let candidates: Vec<_> = layer_lights
@@ -93,7 +93,7 @@ impl<'a> MoverGateDetector<'a> {
             if candidates.is_empty() {
                 continue;
             }
-            let entry = self.layer_lights[light];
+            let entry = &self.layer_lights[light];
             let mut hasher =
                 texel_key_hasher(LAYER_FORMAT_VERSION, &layer_prefixes[light], layer_count);
             fold_gate_light(&mut hasher, entry.light, self.poses, candidates);

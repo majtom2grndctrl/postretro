@@ -1,8 +1,9 @@
 // Predicted working-set peak of the fused lightmap stage.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
+use super::light_tier::LayerLight;
 use crate::cache::StageCache;
-use crate::light_namespaces::{StaticBakedEntry, StaticBakedLights};
+use crate::light_namespaces::StaticBakedLights;
 use crate::lightmap_bake::PreparedAtlas;
 use crate::map_data::ShadowType;
 
@@ -153,14 +154,16 @@ fn bakes_nothing(prepared: &PreparedAtlas, counts: MetadataCounts) -> bool {
 }
 
 /// The stage's lights that bake layer partitions: every static light but an
-/// SDF-shadowed one, in static order.
+/// SDF-shadowed one, in static order, each with its reach tier's view where
+/// it has one.
 pub(in crate::pipeline) fn layer_lights<'l>(
-    static_lights: &'l StaticBakedLights<'l>,
-) -> Vec<&'l StaticBakedEntry<'l>> {
+    static_lights: &StaticBakedLights<'l>,
+) -> Vec<LayerLight<'l>> {
     static_lights
         .entries()
         .iter()
         .filter(|entry| entry.light.shadow_type != ShadowType::Sdf)
+        .map(LayerLight::new)
         .collect()
 }
 
@@ -192,7 +195,7 @@ fn admission<'a>(
     prepared: &'a PreparedAtlas,
     counts: MetadataCounts,
     uncompressed_irradiance: bool,
-    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    layer_lights: &'a [LayerLight<'a>],
     budget: u64,
 ) -> WindowAdmission<'a> {
     if bakes_nothing(prepared, counts) {
@@ -300,7 +303,7 @@ pub(super) fn gate_working_set<'a>(
     prepared: &'a PreparedAtlas,
     counts: MetadataCounts,
     uncompressed_irradiance: bool,
-    layer_lights: &'a [&'a StaticBakedEntry<'a>],
+    layer_lights: &'a [LayerLight<'a>],
     label: impl Fn(usize) -> String,
     budget: u64,
 ) -> WindowAdmission<'a> {

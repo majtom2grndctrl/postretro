@@ -6,6 +6,7 @@ use bvh::bvh::Bvh;
 use super::inert_verdicts::InertVerdicts;
 use super::layer_items::LayerItems;
 use super::light_entries::{LightEntries, StageKeys};
+use super::light_tier::LayerLight;
 use super::mover_gate::MoverGateDetector;
 use super::partition_window::PartitionWindow;
 use super::partitions::LayerPartitions;
@@ -18,7 +19,6 @@ use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::{LightmapConfig, PreparedAtlas};
 use crate::lightmap_layer::SharedAtlas;
 use crate::shadowmask_bake;
@@ -41,7 +41,7 @@ pub(super) fn feed_after_lightmap_hit(
     config: &LightmapConfig,
     prepared: &PreparedAtlas,
     shared: &SharedAtlas<'_>,
-    layer_lights: &[&StaticBakedEntry<'_>],
+    layer_lights: &[LayerLight<'_>],
     keys: Option<&StageKeys>,
     entries: &LightEntries,
     verdicts: Option<&InertVerdicts>,

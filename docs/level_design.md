@@ -100,7 +100,7 @@ A `changed light` or `changed brush` is one you added, moved or edited, named by
 
 - **An edit inside many lights' reach.** Every light whose `_falloff_range` reaches the edit re-traces the light passing near it. Moving a brush in a room full of lamps costs more than in a dim corridor.
 - **An edit that moves a dividing line.** The summary's `re-partition` line: faces in brushes you didn't touch are re-cut and re-baked. Moving a large wall that divides rooms is the usual cause; a re-save that writes a brush's sides in another order can do it too.
-- **Re-tinting or dimming a light** re-bakes only that light, and reuses its lightmap shadows.
+- **Re-tinting or dimming a light** re-bakes only that light, and reuses its lightmap shadows. A `light_area` with no `_falloff_range` works its reach out from its brightness, so it reuses its shadows only while the reach stays within one of a fixed set of steps, each spanning a doubling of brightness; a change that crosses a step re-bakes it as a moved light does.
 - **An edit that moves or adds many lights at once, or moves the sun.** A moved or added light re-bakes in full, and the sun lights the whole map. Editing a linked group changes every copy, so it costs its lights and brushes once per copy.
 - **Re-saving rotated linked group copies.** TrenchBroom can rewrite the origin of a light inside a rotated copy at slightly lower precision. A light that moves re-bakes, and the summary names it under `changed light`.
 - **Any brush, texture or light edit on a map with movers** re-bakes every mover's bounced light, because a mover's bounce reads the whole level's. `--bake-fidelity low`, the default, keeps that to one bounce per pose; `light_bounces` sets it per mover (see Movers: Lighting).

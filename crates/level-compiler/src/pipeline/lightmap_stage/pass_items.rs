@@ -1,9 +1,9 @@
 // Which (layer, light) items each fused pass lists, and the progress it publishes and skips.
 // See: context/lib/build_pipeline.md §Progress reporting, controls, and logging
 
+use super::light_tier::LayerLight;
 use super::mover_gate::MoverGateDetector;
 use crate::bake_control::BakeControl;
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::PreparedAtlas;
 use crate::lightmap_layer;
 use crate::shadowmask_bake;
@@ -37,7 +37,7 @@ pub(super) fn publish_progress(
 /// The lights a layer the lightmap does not fold still reads: the
 /// shadowmask's, on a layer its own memo did not serve, and the gate's.
 pub(super) fn still_read(
-    layer_lights: &[&StaticBakedEntry<'_>],
+    layer_lights: &[LayerLight<'_>],
     shadowmask: &shadowmask_bake::FusedShadowmaskPlan<'_>,
     gate: Option<&MoverGateDetector<'_>>,
     layer: u32,

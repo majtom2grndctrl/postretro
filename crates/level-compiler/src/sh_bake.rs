@@ -21,8 +21,8 @@ pub(crate) use area_probe::area_sh_projection;
 pub(crate) use bounce::bounce_sample_index;
 pub(crate) use bounce::{reflected_radiance, soft_visibility_seed};
 pub(crate) use depth_tiles::{
-    ProbeDepthTiles, TileRayTable, chebyshev_visibility, depth_tile_bytes, effective_tile_cap,
-    fold_depth_tile_constants, probe_depth_bias, visibility_change,
+    DepthCandidate, ProbeDepthTiles, TileRayTable, chebyshev_visibility, depth_tile_bytes,
+    effective_tile_cap, fold_depth_tile_constants, probe_depth_bias, visibility_change,
 };
 pub(crate) use gather::{GatheredVolume, ProbeGather, bake_sh_volume_over, gather_volume_with};
 pub(crate) use grid::{
@@ -203,6 +203,28 @@ impl Default for BakedProbe {
         Self {
             coefficients: [0.0; 27],
             metadata: OctahedralShProbe::default(),
+        }
+    }
+}
+
+impl BakedProbe {
+    /// A valid probe as its gather leaves it: its coefficients and its depth
+    /// moments' f16 bits. Brick levels and node scales are set later, by the
+    /// SH analysis.
+    pub(crate) fn gathered(
+        coefficients: [f32; 27],
+        mean_distance: u16,
+        mean_sq_distance: u16,
+    ) -> Self {
+        Self {
+            coefficients,
+            metadata: OctahedralShProbe {
+                validity: 1,
+                mean_distance,
+                mean_sq_distance,
+                density_level: 0,
+                node_scale: 0,
+            },
         }
     }
 }

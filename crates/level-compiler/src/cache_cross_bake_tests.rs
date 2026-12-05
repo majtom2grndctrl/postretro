@@ -69,7 +69,7 @@ use crate::reporter::StageProgress;
 use crate::sh_bake::{ShBakeCtx, ShConfig};
 use crate::surface_radiance::{
     SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, SH_PATCH_LAYER_STAGE_ID,
-    SH_PATCH_LAYER_STAGE_VERSION,
+    SH_PATCH_LAYER_STAGE_VERSION, SH_RAY_CHUNK_STAGE_ID,
 };
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -671,7 +671,7 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
     run_pre_atlas_and_fused_cache_fixture(&cache, 0.5, &[]);
     for stage_id in PRE_ATLAS_MEMO_STAGE_IDS
         .into_iter()
-        .chain([SH_PATCH_LAYER_STAGE_ID])
+        .chain(SH_VOLUME_STANDS_IN_FOR)
     {
         let access = cache.test_access(stage_id);
         assert!(
@@ -707,8 +707,13 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What the SH base's gathered volume stands in for on a hit: the per-light
+/// patch layers it sums and the ray-chunk memo entries its gather used. A
+/// hit reads and writes none of them.
+const SH_VOLUME_STANDS_IN_FOR: [&str; 2] = [SH_PATCH_LAYER_STAGE_ID, SH_RAY_CHUNK_STAGE_ID];
+
 /// Pre-atlas memos a lightmap-only edit must hit. The SH base's gathered
-/// volume stands in for the per-light patch layers it sums: a hit reads none.
+/// volume stands in for the stages [`SH_VOLUME_STANDS_IN_FOR`] names.
 const PRE_ATLAS_MEMO_STAGE_IDS: [&str; 8] = [
     SH_BASE_VOLUME_STAGE_ID,
     INDIRECT_DELTA_SH_STAGE_ID,
@@ -721,11 +726,13 @@ const PRE_ATLAS_MEMO_STAGE_IDS: [&str; 8] = [
 ];
 
 fn assert_pre_atlas_memos_hit_without_rewrite(cache: &StageCache, edit: &str) {
-    let layers = cache.test_access(SH_PATCH_LAYER_STAGE_ID);
-    assert!(
-        layers.read_attempts == 0 && layers.writes == 0,
-        "{edit}: the SH base volume hit must read and write no patch layer: {layers:?}"
-    );
+    for stage_id in SH_VOLUME_STANDS_IN_FOR {
+        let access = cache.test_access(stage_id);
+        assert!(
+            access.read_attempts == 0 && access.writes == 0,
+            "{edit}: the SH base volume hit must read and write no {stage_id} entry: {access:?}"
+        );
+    }
     for stage_id in PRE_ATLAS_MEMO_STAGE_IDS {
         let access = cache.test_access(stage_id);
         assert!(access.read_attempts > 0, "{edit} did not probe {stage_id}");
@@ -1629,7 +1636,7 @@ fn lighting_scale_cache_versions_pin_current_epochs() {
     assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
     assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
-    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 8);
+    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 9);
 
     let (dir, cache) = fresh_cache("cone_reach_billboard_epoch");
     let current = CacheKey::new(

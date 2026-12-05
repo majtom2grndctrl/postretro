@@ -443,7 +443,7 @@ fn an_entry_from_before_depth_tiles_does_not_satisfy_a_tiled_build() {
     use crate::bake_control::BakeControl;
     use crate::texel_footprint::NO_EMBEDDED_EMITTERS;
 
-    assert_eq!(super::SH_BASE_VOLUME_STAGE_VERSION, 8);
+    assert_eq!(super::SH_BASE_VOLUME_STAGE_VERSION, 9);
     let scene = Scene::new();
     let lights = room_lights();
     let bake = |cache: Option<&StageCache>| {

@@ -274,6 +274,8 @@ fn the_later_bounce_phase_prices_the_resolved_patch_rays_and_refuses_past_them()
     );
     assert!(lit.resolved_ray_bytes >= 8 * rays);
     assert_eq!(price(0.0, u64::MAX).resolved_ray_bytes, 0, "fill 0");
+    assert!(lit.ray_chunk_memo_bytes > 0);
+    assert_eq!(price(0.0, u64::MAX).ray_chunk_memo_bytes, 0, "fill 0");
     assert_eq!(lit.estimated_peak_bytes, lit.bounce_phase_bytes);
 
     let without = [
@@ -299,7 +301,10 @@ fn the_later_bounce_phase_prices_the_resolved_patch_rays_and_refuses_past_them()
         "{message}"
     );
     assert!(
-        message.contains(&format!("(resolved patch rays {})", lit.resolved_ray_bytes)),
+        message.contains(&format!(
+            "(resolved patch rays {}, ray-chunk memo {})",
+            lit.resolved_ray_bytes, lit.ray_chunk_memo_bytes
+        )),
         "{message}"
     );
 }

@@ -23,7 +23,6 @@ use crate::bake_counters::counted;
 use crate::cache::{RayRecordVerdict, StageCache};
 use crate::live_bytes::{live_of, measured};
 use crate::map_data::MapLight;
-use crate::reporter::UnitKind;
 use crate::sh_bake::{RAYS_PER_PROBE, animation_table_bytes, static_light_refs};
 
 /// Every later-bounce patch ray and every valid probe's gather ray of a
@@ -374,15 +373,15 @@ fn an_empty_slot_resolves_once_from_its_chunk_to_the_first_bounces_answers() {
     let first = ResolvedPatchRays::new(items);
     let lazy = ResolvedPatchRays::new(items);
     for item in 0..items {
-        session.first_patch_pass(&ctx, &patches, item, &first, &mut |_, _, _| {});
+        let state = session.read_patch_chunk(item);
+        session.resolve_patch_bucket(&ctx, &patches, item, state, &first);
     }
     for (pass, resolves) in [(1, patch_rays), (2, 0)] {
         let (fresh, counts) = counted(1, || {
             let mut fresh = 0;
             for item in 0..items {
-                session.later_patch_pass(&ctx, &patches, item, &lazy, &mut |_, _, kind| {
-                    fresh += u64::from(kind == UnitKind::Fresh);
-                });
+                let (_, traced) = session.later_patch_answers(&ctx, &patches, item, &lazy);
+                fresh += traced.iter().filter(|&&traced| traced).count() as u64;
             }
             fresh
         });

@@ -38,6 +38,8 @@ pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
+#[cfg(test)]
+pub(crate) use ray_record::SH_RAY_CHUNK_STAGE_ID;
 pub(crate) use ray_record::{RayRecordLocality, RecordOutcome};
 pub(crate) use reach::PatchReachIndex;
 #[cfg(test)]
@@ -59,6 +61,8 @@ pub(crate) use world_key::{PatchIdentity, patch_identity, patch_identity_order};
 
 #[cfg(test)]
 mod bounce_tests;
+#[cfg(test)]
+mod chunk_memo_tests;
 #[cfg(test)]
 mod cost_tests;
 #[cfg(test)]

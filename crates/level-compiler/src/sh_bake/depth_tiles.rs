@@ -216,6 +216,16 @@ impl TileRayTable {
     }
 }
 
+/// A probe's own depth-tile candidate, apart from the cap: its score and
+/// bordered tile. What the SH ray-chunk memo stores per probe, and serves
+/// back into the bake's selector on a hit, so the cap and the dropped count
+/// rank served and gathered candidates alike.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DepthCandidate {
+    pub(crate) score: f32,
+    pub(crate) tile: [[u16; 2]; PROBE_DEPTH_TILE_TEXELS],
+}
+
 /// One probe whose tile changes its visibility past the threshold.
 struct Candidate {
     /// The largest absolute visibility change toward a valid neighbour.
@@ -350,24 +360,40 @@ impl<'a> DepthTileSelector<'a> {
 
     /// Bin valid probe `probe`'s gather distances into its tile and offer it
     /// when the tile moves its visibility toward a valid neighbour past the
-    /// threshold. `averaged` is its id-34 record, whose f16 moments the
-    /// runtime reads.
-    pub(super) fn consider(&self, probe: usize, averaged: &OctahedralShProbe, distances: &[f32]) {
+    /// threshold; returns what it offered. `averaged` is its id-34 record,
+    /// whose f16 moments the runtime reads.
+    pub(super) fn consider(
+        &self,
+        probe: usize,
+        averaged: &OctahedralShProbe,
+        distances: &[f32],
+    ) -> Option<DepthCandidate> {
         let tile = bordered_tile(&self.rays.interior(distances));
         let averaged = [
             f16_bits_to_f32(averaged.mean_distance),
             f16_bits_to_f32(averaged.mean_sq_distance),
         ];
         let score = self.visibility_change(probe, averaged, &tile);
-        if score > TILE_SELECTION_THRESHOLD {
-            self.offer(Candidate {
+        (score > TILE_SELECTION_THRESHOLD).then(|| {
+            let candidate = DepthCandidate {
                 score,
-                coord: self.layout.lattice_coord(probe),
                 tile: tile
                     .try_into()
                     .expect("a bordered tile has PROBE_DEPTH_TILE_TEXELS texels"),
-            });
-        }
+            };
+            self.offer_stored(probe, &candidate);
+            candidate
+        })
+    }
+
+    /// Offer probe `probe`'s candidate as [`Self::consider`] found it, from
+    /// a build that gathered it: the cap ranks it beside the gathered ones.
+    pub(super) fn offer_stored(&self, probe: usize, candidate: &DepthCandidate) {
+        self.offer(Candidate {
+            score: candidate.score,
+            coord: self.layout.lattice_coord(probe),
+            tile: candidate.tile,
+        });
     }
 
     /// The largest absolute change between averaged and tile visibility over

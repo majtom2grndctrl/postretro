@@ -132,6 +132,15 @@ const KNOWN_KEY_BUILDERS: &[(&str, &str)] = &[
     ("cell_visibility_bake.rs", "cell_visibility_cache_key"),
     ("pack/cluster_sh_payloads/gathered.rs", "digest"),
     ("pipeline/lightmap_stage/block_memo.rs", "block_key_input"),
+    (
+        "surface_radiance/ray_record/chunk_memo/key.rs",
+        "patch_bucket_base",
+    ),
+    (
+        "surface_radiance/ray_record/chunk_memo/key.rs",
+        "probe_brick_base",
+    ),
+    ("surface_radiance/ray_record/chunk_memo/key.rs", "pass_key"),
 ];
 
 /// One scanned file: its path below `src/`, components joined by `/`.

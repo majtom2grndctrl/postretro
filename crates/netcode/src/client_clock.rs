@@ -56,6 +56,7 @@ pub(crate) struct PredictedTickClock {
 
 impl PredictedTickClock {
     /// The base, once the first entry set it.
+    #[cfg(test)]
     pub(crate) fn base(&self) -> Option<ClockBase> {
         self.base
     }

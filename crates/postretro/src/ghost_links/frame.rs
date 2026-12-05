@@ -89,11 +89,13 @@ pub(super) fn frame_sources<'a>(
         Some(NetEndpoint::Client {
             replication,
             time_sync,
+            prediction,
             ..
         }) => (
             ClockSource::Client {
                 render_server_tick,
                 estimated_server_tick: time_sync.estimated_server_tick(),
+                predicted_server_tick: prediction.predicted_server_tick(),
                 latest_snapshot_tick: replication.latest_server_tick(),
             },
             CandidateView::Client(replication),

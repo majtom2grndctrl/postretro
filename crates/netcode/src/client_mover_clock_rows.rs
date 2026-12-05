@@ -12,7 +12,7 @@ use postretro_entities::{KinematicMoverComponent, MoverCommand, Transform};
 use super::client::MoverCorrection;
 use super::client_mover_clock_harness_test_fixtures::{
     Ac1Row, ClientMoverClockHarness, ClockHarnessConfig, HostAction, HostEvent, PING_PONG_ID,
-    ROTATOR_ID, Side, zero_delay_link,
+    ROTATOR_ID, Side, correction_ticks, zero_delay_link,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
 use super::command_queue::INPUT_BUFFER_MAX;
@@ -513,17 +513,59 @@ fn check_entry(
             );
         }
     }
-    let ping_pong_retimes = newest
+    // Up to the first acked snapshot. A later snapshot drained in the same
+    // frame re-times only by the host's holds and trims since the one before
+    // it, as every snapshot after the first ack does.
+    let ping_pong = |sample: &AppliedSnapshotSample| {
+        sample
+            .mover_corrections
+            .iter()
+            .find(|c| c.mover_id == PING_PONG_ID && is_nonzero(c))
+            .map(correction_ticks)
+    };
+    let window: Vec<&(u64, &AppliedSnapshotSample)> = newest
         .iter()
         .filter(|(frame, _)| *frame > entry_frame && *frame <= first_ack_frame)
-        .filter(|(_, sample)| {
-            sample
-                .mover_corrections
-                .iter()
-                .any(|c| c.mover_id == PING_PONG_ID && is_nonzero(c))
-        })
+        .collect();
+    let acked_at = window
+        .iter()
+        .position(|(_, sample)| sample.acked_tick.is_some())
+        .unwrap_or(window.len().saturating_sub(1));
+    let ping_pong_retimes = window[..=acked_at.min(window.len().saturating_sub(1))]
+        .iter()
+        .filter(|(_, sample)| ping_pong(sample).is_some())
         .count();
-    assert!(ping_pong_retimes <= 1, "{label}: the first ack re-times at most once");
+    for pair in window[acked_at..].windows(2) {
+        let (_, before) = pair[0];
+        let (frame, after) = pair[1];
+        if let Some(ticks) = ping_pong(after) {
+            let (held, trimmed) = h.held_and_trimmed_between(before.server_tick, after.server_tick);
+            assert!(
+                (ticks - (held + trimmed) as f32).abs() <= 0.05,
+                "{label}: frame {frame}: a snapshot after the first ack in its frame re-times \
+                 {ticks} ticks, not the {held} held and {trimmed} trimmed since the one before"
+            );
+        }
+    }
+    assert!(
+        ping_pong_retimes <= 1,
+        "{label}: the first ack re-times at most once; entry {entry_frame}, ack {first_ack_frame}: {:?}",
+        newest
+            .iter()
+            .filter(|(frame, _)| *frame >= entry_frame && *frame <= first_ack_frame + 1)
+            .map(|(frame, sample)| (
+                frame,
+                sample.server_tick,
+                sample.acked_tick,
+                sample.predicted_tick,
+                sample
+                    .mover_corrections
+                    .iter()
+                    .map(|c| (c.mover_id, c.position_ticks, c.angle_ticks))
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>()
+    );
 
     let bound = h.rtt_ticks() + INPUT_BUFFER_MAX as u32;
     let (held_to_ack, trimmed_to_ack) = h.held_and_trimmed_between(entry_tick, ack_tick);
@@ -765,7 +807,7 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
     // runs up to two ticks) plus the share of the largest correction the
     // glide releases in that time. A snap would release all of it.
     let dt = super::predict_reconcile_harness_test_fixtures::DT;
-    let glide_share = 1.0 - (-2.0 * dt / crate::mover_glide::MOVER_GLIDE_TAU_SECS).exp();
+    let glide_share = 1.0 - (-2.0 * dt / crate::mover_glide::mover_glide_tau_secs()).exp();
     let largest = |mover_id: u32, measure: fn(&MoverCorrection) -> f32| {
         h.relay
             .applied_snapshots

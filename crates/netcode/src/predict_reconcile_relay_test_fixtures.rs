@@ -96,6 +96,8 @@ pub(crate) struct QueueTickTrace {
     pub(crate) source: Option<super::command_queue::ResolutionSource>,
     /// The client's newest predicted command tick when this host tick ran.
     pub(crate) newest_client_tick: Option<u32>,
+    /// The client stream's playout target and backstop counts after the tick.
+    pub(crate) playout: Option<super::command_queue::PlayoutDiagnostics>,
 }
 
 /// A host and a predicting client joined over a renet relay pair. One frame
@@ -782,6 +784,7 @@ impl RelayHarness {
             pending_after: after.map_or(0, |state| state.pending_ticks.len()),
             source: resolved.first().map(|resolved| resolved.source),
             newest_client_tick: self.last_client_tick,
+            playout: self.command_queues.playout_diagnostics(CLIENT_ID),
         });
         let pawn_inputs = resolved
             .iter()

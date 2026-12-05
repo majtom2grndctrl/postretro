@@ -11,10 +11,13 @@ use crate::MoverCorrection;
 use crate::collision::moving::MoverCollider;
 use crate::prediction::TELEPORT_CORRECTION_MIN_M;
 
-/// Time constant of a mover correction's glide, in seconds. Faster than the
-/// pawn offset's glide (0.7 per 60 Hz tick, about 47 ms), so a deck settles
-/// under a rider before the rider's own residual does.
-pub(crate) const MOVER_GLIDE_TAU_SECS: f32 = 0.025;
+/// Time constant of a mover correction's glide, in seconds: the pawn
+/// presentation offset's, which decays by `DECAY_PER_STEP` (0.7) per 60 Hz
+/// fixed tick, about 46.7 ms. One rate for every discontinuity, so a deck's
+/// glide and the rider's offset hand off at the eye without a step.
+pub(crate) fn mover_glide_tau_secs() -> f32 {
+    crate::prediction::presentation_offset_tau_secs()
+}
 
 /// A glide within this many metres and radians is done.
 pub(crate) const MOVER_GLIDE_SETTLED: f32 = 1.0e-5;
@@ -28,7 +31,7 @@ pub fn advance_mover_correction_glides(registry: &mut EntityRegistry, frame_dt: 
         return;
     }
     let remaining = if frame_dt.is_finite() && frame_dt > 0.0 {
-        (-frame_dt / MOVER_GLIDE_TAU_SECS).exp()
+        (-frame_dt / mover_glide_tau_secs()).exp()
     } else {
         1.0
     };
@@ -168,6 +171,19 @@ mod tests {
         }
         // Converged and dropped well inside half a second.
         assert_eq!(glide_after(60.0, 0.5), 0.0);
+    }
+
+    // AC 18: one glide law. Over one fixed tick of presented time a mover
+    // glide keeps what the pawn presentation offset keeps per tick (0.7), so
+    // a deck-to-world hand-off decays at one rate.
+    #[test]
+    fn mover_glide_decays_at_the_pawn_offset_rate() {
+        let tick = postretro_foundation::TICK_DURATION.as_secs_f32();
+        let tau = super::mover_glide_tau_secs();
+        assert!((tau - 0.046_73).abs() < 1.0e-4, "tau {tau}");
+        assert!(((-tick / tau).exp() - 0.7).abs() < 1.0e-6);
+        let one_tick = glide_after(1.0 / tick, tick);
+        assert!((one_tick - 0.16 * 0.7).abs() < 1.0e-6, "{one_tick}");
     }
 }
 

@@ -47,6 +47,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // constant rate, interpolate for rendering.
     // See: context/lib/rendering_pipeline.md §1
     let now = Instant::now();
+    // Lead control: a client's tick rate follows the host's input-playout
+    // record within ±5%; single player and the host seat stay at exactly 1.
+    // A reveal frame restarts it at 1. See: context/lib/networking.md
+    // §Host input command queue (Lead control).
+    let time_scale = netcode::client_time_scale(
+        app.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
+        app.boot_state == BootState::Settling,
+    );
+    app.frame_timing.set_time_scale(time_scale);
     let frame_result = app.frame_timing.begin_frame(now);
     let tick_dt = app.frame_timing.tick_dt();
     let frame_dt = frame_result.frame_dt;

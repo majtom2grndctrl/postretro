@@ -35,6 +35,7 @@ use std::collections::VecDeque;
 
 mod client;
 mod client_clock;
+pub mod lead_control;
 mod client_spawn_pose_hint;
 mod client_switch;
 mod command_queue;
@@ -90,6 +91,24 @@ pub use mover_glide::{advance_mover_correction_glides, settle_mover_correction_s
 /// of the eye handed between the drawn deck and the world offset.
 pub fn shift_local_presentation_offset(prediction: &mut ClientPrediction, delta: glam::Vec3) {
     prediction.shift_presentation_offset(delta);
+}
+
+/// The fraction of the local presentation offset one predicted tick keeps. A
+/// glide handed into the offset continues on this law, so the eye's residual
+/// decays across the hand-off as before it.
+pub const PRESENTATION_OFFSET_DECAY_PER_TICK: f32 = prediction::DECAY_PER_STEP;
+
+/// Test seam: one predicted tick's decay of the local presentation offset, as
+/// [`client_decay_local_correction`] applies it on a connected client.
+#[cfg(feature = "test-support")]
+pub fn decay_local_presentation_offset(prediction: &mut ClientPrediction) {
+    prediction.decay_presentation_offset();
+}
+
+/// Test seam: the mover correction glide's time constant in seconds.
+#[cfg(feature = "test-support")]
+pub fn mover_glide_tau_secs() -> f32 {
+    mover_glide::mover_glide_tau_secs()
 }
 mod netdiag;
 mod prediction;
@@ -158,6 +177,8 @@ mod client_mover_clock_harness_test_fixtures;
 mod client_mover_clock_probe_test_fixtures;
 #[cfg(test)]
 mod client_mover_clock_rows;
+#[cfg(test)]
+mod client_lead_control_rows;
 #[cfg(test)]
 mod predict_reconcile_harness;
 #[cfg(test)]
@@ -959,10 +980,21 @@ fn player_movement_is_finite(m: &WirePlayerMovementState) -> bool {
 /// the raw envelope (corrupt bytes -> `Err`), then validates it into the typed model
 /// (invalid kinds/version -> `Err`). The full record set — `FullBaseline`, `Delta`,
 /// and `Despawn` — is preserved for the client apply state machine; nothing is
-/// flattened or dropped here.
+/// flattened or dropped here. Production decodes through
+/// [`decode_snapshot_with_playout`]; tests read the snapshot alone.
+#[cfg(test)]
 pub(crate) fn decode_snapshot(bytes: &[u8]) -> Result<SnapshotMessage, SnapshotDecodeError> {
+    decode_snapshot_with_playout(bytes).map(|(snapshot, _)| snapshot)
+}
+
+/// The typed snapshot plus the input-playout record the host sent this
+/// client, which validation has already range-checked.
+pub(crate) fn decode_snapshot_with_playout(
+    bytes: &[u8],
+) -> Result<(SnapshotMessage, Option<wire::WireInputPlayout>), SnapshotDecodeError> {
     let raw: RawSnapshotMessage = wire::decode(bytes).map_err(SnapshotDecodeError::Decode)?;
-    raw.validate().map_err(SnapshotDecodeError::Validate)
+    let snapshot = raw.validate().map_err(SnapshotDecodeError::Validate)?;
+    Ok((snapshot, raw.input_playout))
 }
 
 /// Drive the client's receive + apply + ack path for one frame (game-logic-owned).
@@ -1009,9 +1041,10 @@ pub fn client_receive_and_apply(
     // The predicted-tick clock notes this pass's participation epoch, so the
     // frame applying a new entry's first snapshot sets it silently.
     client_clock::begin_client_receive(prediction, client.participation_epoch());
+    prediction.advance_lead_clock(frame_dt);
     for bytes in client.drain_snapshots() {
-        let snapshot = match decode_snapshot(&bytes) {
-            Ok(snapshot) => snapshot,
+        let (snapshot, input_playout) = match decode_snapshot_with_playout(&bytes) {
+            Ok(decoded) => decoded,
             Err(err) => {
                 log::warn!("[Net] dropping undecodable snapshot: {err}");
                 continue;
@@ -1037,6 +1070,11 @@ pub fn client_receive_and_apply(
             local_script_time,
         );
         presentation_payloads.append(&mut outcome.presentation_payloads);
+        // Lead control reads only the newest snapshot's record; the controller
+        // itself ignores any sequence it has already passed.
+        if outcome.accepted_newest_snapshot {
+            prediction.on_input_playout(snapshot.sequence, input_playout);
+        }
         #[cfg(test)]
         frame_outcome
             .applied_snapshots
@@ -1049,6 +1087,7 @@ pub fn client_receive_and_apply(
                 mover_corrections: outcome.mover_corrections.clone(),
                 predicted_tick: Some(target_tick),
                 entry_set: _rebase == client_clock::Rebase::EntrySet,
+                input_playout,
             });
         for correction in &outcome.mover_corrections {
             if let Some(existing) = frame_outcome
@@ -1473,6 +1512,18 @@ pub fn client_local_presentation_offset(endpoint: Option<&NetEndpoint>) -> Vec3 
     }
 }
 
+/// The fixed-tick time scale for the frame about to begin: lead control's
+/// held scale on a connected client, 1 everywhere else (single player, the
+/// host seat, the frontend, after leaving a session). `reveal` marks a
+/// relevel's reveal frame, which returns the scale to 1. Call before
+/// `FrameTiming::begin_frame`.
+pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, reveal: bool) -> f64 {
+    match endpoint {
+        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(reveal),
+        _ => 1.0,
+    }
+}
+
 /// The connected client's predicted tick: the server tick at which the host
 /// will run its newest command, which live movers and reconcile replay share.
 /// `None` on any other role, and before a participation entry sets the clock.
@@ -1481,6 +1532,14 @@ pub fn client_predicted_server_tick(endpoint: Option<&NetEndpoint>) -> Option<u3
         Some(NetEndpoint::Client { prediction, .. }) => prediction.predicted_server_tick(),
         _ => None,
     }
+}
+
+/// Test seam: stamp one command tick, as each client predicted tick does, for
+/// a fixture whose client sends no input, so its predicted tick advances one
+/// per fixed tick as production's does. Returns the stamped tick.
+#[cfg(feature = "test-support")]
+pub fn client_prediction_stamp_command_tick(prediction: &mut ClientPrediction) -> u32 {
+    prediction.next_client_tick()
 }
 
 pub fn client_peek_next_command_tick(endpoint: Option<&NetEndpoint>) -> Option<u32> {

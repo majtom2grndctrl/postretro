@@ -292,6 +292,9 @@ pub(crate) struct AppliedSnapshotSample {
     pub(crate) predicted_tick: Option<u32>,
     /// Whether it applied in a participation entry's first frame (the silent set).
     pub(crate) entry_set: bool,
+    /// The input-playout record it carried: the depth and target lead control
+    /// reads.
+    pub(crate) input_playout: Option<postretro_net::wire::WireInputPlayout>,
 }
 
 /// One own-pawn reconcile as the receive path ran it: the distance from the

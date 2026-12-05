@@ -125,6 +125,27 @@ fn glide_converges_onto_the_corrected_path_without_drift() {
     });
 }
 
+// Part-way to the next advance a glide draws its share of that advance; one
+// seeded since the last advance stands whole until it, as the advance keeps it.
+#[test]
+fn part_way_correction_matches_the_next_advance() {
+    let (mut registry, id) = mover();
+    registry
+        .correct_transform(id, pose(0.4, 0.35), true)
+        .unwrap();
+    let seeded = registry.presentation_correction(id).unwrap();
+    assert_eq!(
+        registry.presentation_correction_part_way(id, 0.5),
+        Some(seeded)
+    );
+    registry.advance_presentation_corrections(0.9, 1.0e-6);
+    let part_way = registry.presentation_correction_part_way(id, 0.9).unwrap();
+    registry.advance_presentation_corrections(0.9, 1.0e-6);
+    let advanced = registry.presentation_correction(id).unwrap();
+    assert!((part_way.translation - advanced.translation).length() < 1.0e-6);
+    assert!(part_way.rotation.angle_between(advanced.rotation) < 1.0e-5);
+}
+
 // Pin P18: a snap lands whole on the frame it is applied, at any alpha, even on
 // a frame that runs no fixed tick, and drops a glide already in flight.
 #[test]

@@ -587,6 +587,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         let assist_held = snapshot.button(Action::Assist).is_active();
 
         for tick_index in 0..ticks {
+            // Where this tick's eye push presents within the frame: a detach
+            // hands off the glide the deck draws there (`local_eye`).
+            app.frame_timing.enter_tick(tick_index);
             let forward_axis = snapshot.axis_value(Action::MoveForward);
             let right_axis = snapshot.axis_value(Action::MoveRight);
             let up_axis = snapshot.axis_value(Action::MoveUp);

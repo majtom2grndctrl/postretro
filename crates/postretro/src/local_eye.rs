@@ -348,34 +348,54 @@ pub(crate) fn apply_authoritative_mover_corrections(
 /// moves into the world offset, so later endpoints carry it; zero when nothing
 /// was handed off.
 ///
+/// The boundary between the old interval and the new one presents part-way
+/// through this frame ([`frame_timing::FrameTiming::running_tick_boundary_secs`]),
+/// while glides last advanced at the previous frame's end. Both sides of the
+/// hand-off read the deck as drawn at that boundary: its glide decayed by the
+/// time between, so the eye neither jumps nor pauses on the frame it lands.
+///
 /// - Attaching (the new interval rides a deck the old one did not): the gap
 ///   between the old interval's end and the new one's start moves into both
 ///   new endpoints, so the glide still in flight is cancelled at the eye and
 ///   decays with the offset.
-/// - Detaching (leaving, or changing to another deck): the old endpoint takes
-///   the eye the deck drew at the boundary, and the new endpoint and the
-///   offset take the glide's displacement at the eye's point, decaying on from
-///   the boundary at the offset's per-tick rate, so the eye keeps the drawn
-///   deck's place and lands on its world position with no pause in between.
+/// - Detaching (the old interval rode a deck the new one does not): the old
+///   endpoint takes the eye the deck drew at the boundary, and the new
+///   endpoint and the offset take the glide's displacement at the eye's point,
+///   decaying on from the boundary at the offset's per-tick rate (one step at
+///   the new endpoint, two in the offset its successor bakes in, since this
+///   tick's decay has run), so the eye keeps the drawn deck's place and lands
+///   on its world position with no pause in between.
+/// - Changing decks takes both in turn: an interval whose ends stand on
+///   different decks presents in world space, so the old deck detaches at the
+///   push that opens it and the new one attaches at the next.
 pub(crate) fn push_eye_endpoint(
     timing: &mut frame_timing::FrameTiming,
     endpoint: frame_timing::InterpolableState,
     registry: &postretro_entities::EntityRegistry,
 ) -> Vec3 {
+    // The share of a glide left at the boundary; outside a frame's tick, the
+    // glide as it stands.
+    let remaining = timing
+        .running_tick_boundary_secs()
+        .map_or(1.0, netcode::mover_glide_remaining);
     // At the tick boundary the mover's previous slot holds the pose the old
-    // interval ends on and the new one starts from.
-    let drawn = |mover| registry.interpolated_transform(mover, 0.0).ok();
+    // interval ends on and the new one starts from: the deck as simulated
+    // there, and as drawn with its glide at the boundary.
+    let boundary = |mover| {
+        let now = registry.interpolated_transform(mover, 0.0).ok()?;
+        let Some(glide) = registry.presentation_correction(mover) else {
+            return Some((now, now));
+        };
+        let simulated = glide.inverse().apply(&now);
+        let at_boundary = registry
+            .presentation_correction_part_way(mover, remaining)
+            .unwrap_or(glide);
+        Some((at_boundary.apply(&simulated), simulated))
+    };
+    let drawn = |mover| boundary(mover).map(|(drawn, _)| drawn);
+    let simulated = |mover| boundary(mover).map(|(_, simulated)| simulated);
     let old_end =
         frame_timing::present_eye(&timing.previous_state, &timing.current_state, 1.0, drawn);
-    // The same boundary without any glide: the deck as simulated.
-    let simulated = |mover| {
-        let drawn = registry.interpolated_transform(mover, 0.0).ok()?;
-        Some(
-            registry
-                .presentation_correction(mover)
-                .map_or(drawn, |glide| glide.inverse().apply(&drawn)),
-        )
-    };
     let old_end_simulated = frame_timing::present_eye(
         &timing.previous_state,
         &timing.current_state,
@@ -405,7 +425,8 @@ pub(crate) fn push_eye_endpoint(
         // The glide continues on the offset's per-tick law from the boundary:
         // one step by the new endpoint, two by the next one's read, since this
         // tick's decay has already run. Handing it whole would hold the eye's
-        // residual still for two ticks.
+        // residual still for two ticks; handing last frame's glide would hold
+        // it for the part of this frame before the boundary.
         let step = netcode::PRESENTATION_OFFSET_DECAY_PER_TICK;
         shift(&mut timing.previous_state, to_drawn);
         shift(&mut timing.current_state, glide * step);

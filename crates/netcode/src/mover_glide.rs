@@ -30,12 +30,18 @@ pub fn advance_mover_correction_glides(registry: &mut EntityRegistry, frame_dt: 
     if !registry.has_presentation_corrections() {
         return;
     }
-    let remaining = if frame_dt.is_finite() && frame_dt > 0.0 {
-        (-frame_dt / mover_glide_tau_secs()).exp()
+    registry.advance_presentation_corrections(mover_glide_remaining(frame_dt), MOVER_GLIDE_SETTLED);
+}
+
+/// The share of a mover correction glide that `secs` of presented time
+/// leave: what [`advance_mover_correction_glides`] keeps over a frame that
+/// long. 1 for no time or a non-finite one.
+pub fn mover_glide_remaining(secs: f32) -> f32 {
+    if secs.is_finite() && secs > 0.0 {
+        (-secs / mover_glide_tau_secs()).exp()
     } else {
         1.0
-    };
-    registry.advance_presentation_corrections(remaining, MOVER_GLIDE_SETTLED);
+    }
 }
 
 /// Snap every mover correction this frame's apply seeded whose glide would

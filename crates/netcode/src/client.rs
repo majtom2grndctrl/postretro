@@ -771,8 +771,8 @@ pub struct MoverCorrection {
     /// The rigid correction carried to its current pose and blend, when it
     /// went through the registry's presented-pose correction.
     pub applied: Option<postretro_entities::presentation_correction::PoseCorrection>,
-    /// Authoritative/predicted-to-target-tick mover state that replaced the
-    /// client's live phase. App refreshes its live pose table from this before
+    /// The snapshot's mover state stepped to the predicted tick, which replaced
+    /// the client's live phase. App refreshes its live pose table from this before
     /// input carry or render presentation can consume stale angular motion.
     pub authoritative_state: crate::kinematic_mover::MoverTickState,
 }
@@ -1178,6 +1178,9 @@ impl ClientReplication {
         )
     }
 
+    /// `mover_target_tick` is the tick mover records step to: the
+    /// predicted-tick clock after this snapshot's rebase
+    /// ([`crate::client_clock::prepare_snapshot_apply`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_snapshot_with_presentation(
         &mut self,

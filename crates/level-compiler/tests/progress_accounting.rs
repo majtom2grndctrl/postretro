@@ -3,8 +3,8 @@
 //! mostly cached; the plain reporter's lines, the Build Summary's rows and the telemetry
 //! finish events carry the same counts (S5, S6). A moved light, and a retextured crate top
 //! (a one-brush edit that moves no BSP split), are each named alone as the cause of the
-//! re-tracing stages, with their re-traced counts (S8). The crate move moves a split, so it
-//! names the re-partition and the light it bakes whole beside the crate (L3, L3b).
+//! re-tracing stages, with their re-traced counts (S8). The floating crate is detail, so its
+//! move re-cuts no face of room A and names no re-partition.
 //! See: context/lib/build_pipeline.md §Progress reporting, controls, and logging
 
 mod mover_cache_support;
@@ -482,14 +482,10 @@ fn a_no_op_reads_fully_cached_and_every_surface_agrees() {
 
 // S5, S6 and S8 on a crate move: the re-tracing stages read mostly cached,
 // every surface agrees, and the cost causes name the crate's brush alone as
-// changed, with re-traced counts, and no light. Lifting the crate moves a
-// BSP split through room A's walls: the crate's own planes tie on score in
-// room A's region, and the order-free splitter takes a horizontal one, so
-// each stage also names a re-partition (L3), its face count as the
-// telemetry carries it and only room A's unedited brushes. The re-cut
-// covers most of room A's light's reach, so it bakes whole past the
-// dense-change threshold and each stage names it with its share (L3b),
-// the Build Summary line matching the telemetry's raw row.
+// changed, with re-traced counts, and no light. The crate is detail and
+// touches nothing: faces are cut per (side, pre-collapse pocket), so lifting
+// it re-cuts no face of room A and no stage names a re-partition (L3 is
+// pinned by the warm matrix's doorway-wall move).
 #[test]
 fn a_crate_move_reads_mostly_cached_and_names_only_the_crate() {
     let cache = base_cache();
@@ -536,43 +532,13 @@ fn a_crate_move_reads_mostly_cached_and_names_only_the_crate() {
         let heading = format!("  {stage}: {} {noun}{rays} re-traced", si(*samples));
         let block = cost_block(&built.stdout, &heading);
         let (recut_faces, recut_brushes, recut_labels) = built.recut(stage);
-        // The lift re-cuts most of the small room around its one light, so
-        // the light bakes whole past the dense-change threshold (L3b): the
-        // block names it with its share, and still the crate and the
-        // re-partition behind the cost.
+        assert_eq!(
+            (recut_faces, recut_brushes),
+            (0, 0),
+            "{stage}: the lift re-cuts no face of room A: {recut_labels:?}"
+        );
         let mut expected = built.baked_whole_lines(stage);
-        assert!(!expected.is_empty(), "{stage}: the lift is dense");
         expected.push(format!("    changed brush: {crate_label}"));
-        assert!(recut_faces > 0, "{stage}: the lift re-partitions room A");
-        let plural =
-            |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        expected.push(format!(
-            "    re-partition: {} re-cut (in {} unedited {})",
-            plural(recut_faces, "face", "faces"),
-            recut_brushes,
-            if recut_brushes == 1 {
-                "brush"
-            } else {
-                "brushes"
-            }
-        ));
-        expected.extend(
-            recut_labels
-                .iter()
-                .take(5)
-                .map(|label| format!("      re-cut brush: {label}")),
-        );
-        if recut_labels.len() > 5 {
-            expected.push(format!("      and {} more", recut_labels.len() - 5));
-        }
-        let room_a: Vec<String> = (0..6)
-            .map(|brush| format!("entity 0 'worldspawn' brush {brush}"))
-            .collect();
-        assert!(
-            recut_labels.iter().all(|label| room_a.contains(label)),
-            "{stage}: only room A's brushes re-cut: {recut_labels:?}"
-        );
-        assert_eq!(recut_labels.len() as u64, recut_brushes, "{stage}");
         assert_eq!(block, expected, "{}", built.stdout);
     }
     assert!(!built.stdout.contains("changed light:"), "{}", built.stdout);

@@ -222,8 +222,11 @@ pub(crate) struct OwnerReport {
     pub(crate) drops: Vec<OwnerDrop>,
 }
 
-/// Warn once per dropped light, naming the light by its source label and the
-/// face it lost. `--verbose` adds the peak per-face demand.
+/// Log once per dropped light at info, naming the light by its source label
+/// and the face it lost. A drop is an accepted trade, not a fault: faces per
+/// pocket hold more lights than four on dense-light surfaces, and authors
+/// steer owners by brightness, so it never warns. `--verbose` adds the peak
+/// per-face demand.
 ///
 /// An uncut face's drop always lost to four higher-ranked owners. A cut face's
 /// owners are the estimate's, so a light dropped there may have missed every
@@ -239,7 +242,7 @@ pub(crate) fn log_owner_report(
     for drop in &report.drops {
         let label = label_of(drop.spec_index);
         match drop.site {
-            DropSite::Face(face) => log::warn!(
+            DropSite::Face(face) => log::info!(
                 "[ShadowmaskAtlas] {label} lost its specular mask channel on face {face} to \
                  four higher-ranked lights ({} lit texels): no world highlight there",
                 drop.lit_texels,
@@ -248,7 +251,7 @@ pub(crate) fn log_owner_report(
                 parent,
                 first_face,
                 last_face,
-            } => log::warn!(
+            } => log::info!(
                 "[ShadowmaskAtlas] {label} is not among the estimated specular mask owners of \
                  pre-cut face {parent} (now faces {first_face}..={last_face}) ({} lit texels): \
                  no world highlight there",

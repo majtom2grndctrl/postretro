@@ -179,13 +179,12 @@ fn glow_follows_glow_and_colour_and_keys_only_reflection_capture() {
     );
     assert_eq!(light.compose_slot, None, "static");
     // The underside and three sides; the top is flush with the ceiling and
-    // the fourth side meets the frame. One side is two faces: a BSP split
-    // runs through it, moved there by the order-free splitter, which breaks
-    // score ties on the canonical plane (four faces under the file-order
-    // tie-break before it).
+    // the fourth side meets the frame. One face each: faces are cut per
+    // (side, pre-collapse pocket), so the BSP split below the occluder tier
+    // that ran through one side (five faces before) no longer cuts it.
     assert_eq!(
         light.faces.len(),
-        5,
+        4,
         "the slab's exposed glass: {:?}",
         light.faces
     );

@@ -55,6 +55,18 @@
 #   KEEP=1            keep cache A and the PRLs (cache B always goes after its run)
 #   ROOT=dir          output root (default: the session scratchpad's wbfc-measure/)
 #   REPO=dir          repository (default: this file's checkout)
+#   EXTRA_MAPS_CONF=file
+#                     maps from outside the repository, named on the command
+#                     line by label. One map per line, whitespace-separated,
+#                     `#` comments:
+#                       label map-path content-root baked-root
+#                       light-entity light-delta
+#                       brush-entity brush-index brush-axis brush-delta brush-lines
+#                     The map is copied to <label>.map in a scratch content root
+#                     that links every other entry of content-root. baked-root
+#                     is cloned into the map's output folder and the builds use
+#                     the clone, so the compiler's material writes stay in
+#                     scratch; nothing is written under any conf path.
 # The body is one brace group, parsed whole before it runs, so editing this
 # file mid-run cannot change a running batch.
 {
@@ -81,6 +93,7 @@ MIN_FREE_GB=15
 JOBS=${JOBS:-}
 NICE=${NICE:-}
 KEEP=${KEEP:-0}
+EXTRA_MAPS_CONF=${EXTRA_MAPS_CONF:-}
 LOGSPEC="info,prl_build::pipeline::lightmap_stage::layer_memo=debug"
 
 usage() { sed -n 2,24p "$0"; exit 2; }
@@ -176,6 +189,7 @@ write_meta() {
     echo "machine: $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) logical CPUs, $(($(sysctl -n hw.memsize) / 1073741824)) GiB"
     echo "jobs: ${JOBS:-default}  nice: ${NICE:-none}  cache budget: default (4 GiB)  timeout: ${TIMEOUT}s"
     echo "load at start: $(uptime | sed 's/.*load averages*: //')"
+    if [ -n "$EXTRA_MAPS_CONF" ]; then echo "extra maps conf: $EXTRA_MAPS_CONF"; fi
   } >"$OUT/meta.txt"
   rm -f "$OUT/THROTTLED"
   if [ -n "$JOBS" ] || [ -n "$NICE" ]; then
@@ -194,8 +208,43 @@ setup_content() {
   done
 }
 
-# Per-map edit table (see header).
+# extra_map <name>: a map from EXTRA_MAPS_CONF -> XM=(fields after the label).
+extra_map() {
+  local line
+  [ -n "$EXTRA_MAPS_CONF" ] || return 1
+  line=$(awk -v n="$1" '!/^[[:space:]]*(#|$)/ && $1 == n {$1 = ""; print; exit}' "$EXTRA_MAPS_CONF")
+  [ -n "$line" ] || return 1
+  read -r -a XM <<<"$line"
+  [ "${#XM[@]}" -eq 10 ] || die "$1: EXTRA_MAPS_CONF line needs 11 fields"
+}
+
+# map_roots <map>: the content root and baked root its builds read. A repo map
+# uses the shared scratch content root and the repo's baked/; an extra map gets
+# its own content root and a clone of its baked root in its output folder.
+map_roots() {
+  local entry name
+  if ! extra_map "$1"; then
+    MAP_CONTENT=$CONTENT MAP_BAKED=$REPO/baked
+    return 0
+  fi
+  MAP_CONTENT=$OUT/content-$1
+  MAP_BAKED=$OUT/$1/baked
+  mkdir -p "$MAP_CONTENT/maps"
+  for entry in "${XM[1]}"/*; do
+    name=$(basename "$entry")
+    [ "$name" = maps ] && continue
+    ln -sfn "$entry" "$MAP_CONTENT/$name"
+  done
+  rm -rf "$MAP_BAKED"
+  copy_cache "${XM[2]}" "$MAP_BAKED"
+}
+
+# Per-map edit table (see header), or the map's EXTRA_MAPS_CONF line.
 edits_for() {
+  if extra_map "$1"; then
+    L_ENT=${XM[3]} L_DELTA=${XM[4]} B_ENT=${XM[5]} B_IDX=${XM[6]} B_AXIS=${XM[7]} B_DELTA=${XM[8]} B_LINES=${XM[9]}
+    return 0
+  fi
   case "$1" in
   e24-environment-test) L_ENT=14 B_ENT=0 B_IDX=34 B_AXIS=x B_DELTA=8 ;;
   campaign-test) L_ENT=30 B_ENT=0 B_IDX=72 B_AXIS=x B_DELTA=8 ;;
@@ -273,10 +322,11 @@ EOF
 
 make_variants() {
   local map=$1 src=$REPO/content/dev/maps/$1.map
+  if extra_map "$map"; then src=${XM[0]}; fi
   [ -f "$src" ] || die "no map $src"
   cp "$src" "$VARIANTS/$map.base.map"
-  if [ -f "$REPO/content/dev/maps/$map.generated.ts" ]; then
-    ln -sfn "$REPO/content/dev/maps/$map.generated.ts" "$CONTENT/maps/$map.generated.ts"
+  if [ -f "${src%.map}.generated.ts" ]; then
+    ln -sfn "${src%.map}.generated.ts" "$MAP_CONTENT/maps/$map.generated.ts"
   fi
   [ "$MODE" = m3 ] && return 0
   edits_for "$map"
@@ -294,7 +344,7 @@ make_variants() {
 
 # Put variant $2 of map $1 at the map's one scratch path (cache records key
 # on the input path, so every build of a map uses the same path).
-place() { cp "$VARIANTS/$1.$2.map" "$CONTENT/maps/$1.map"; }
+place() { cp "$VARIANTS/$1.$2.map" "$MAP_CONTENT/maps/$1.map"; }
 
 # build_cmd <map> <run path stem> <extra prl-build args...> -> CMD array
 build_cmd() {
@@ -304,8 +354,8 @@ build_cmd() {
   CMD=("$HEAVY/run-heavy.sh" "$HEAVY/with-timeout.sh" "$TIMEOUT")
   if [ -n "$NICE" ]; then CMD+=(nice -n "$NICE"); fi
   CMD+=(/usr/bin/time -l -o "$stem.time" env "PATH=$BIN:$PATH" "RUST_LOG=$LOGSPEC" "POSTRETRO_TELEMETRY=$stem.jsonl"
-    "$BIN/prl-build" "$CONTENT/maps/$map.map" -o "$stem.prl" --no-tui
-    --baked-root "$REPO/baked")
+    "$BIN/prl-build" "$MAP_CONTENT/maps/$map.map" -o "$stem.prl" --no-tui
+    --baked-root "$MAP_BAKED")
   if [ -n "$JOBS" ]; then CMD+=(-j "$JOBS"); fi
   CMD+=("$@")
   printf '%q ' "${CMD[@]}" >"$stem.cmd"
@@ -353,6 +403,7 @@ m1_map() {
   check_disk
   rm -rf "$dir"
   mkdir -p "$dir/runs" "$dir/dumps"
+  map_roots "$map"
   make_variants "$map"
   cp "$VARIANTS/$map.edits.txt" "$dir/edits.txt"
 
@@ -392,6 +443,7 @@ m1_map() {
     rm -rf "$A"
     rm -f "$dir"/runs/*.prl
   fi
+  if [ "$MAP_BAKED" != "$REPO/baked" ] && [ "$KEEP" != 1 ]; then rm -rf "$MAP_BAKED"; fi
   python3 -I "$PARSER" "$OUT" >/dev/null || log "parser failed for $OUT"
 }
 
@@ -422,6 +474,7 @@ m3_map() {
   check_disk
   rm -rf "$dir"
   mkdir -p "$dir/runs"
+  map_roots "$map"
   make_variants "$map"
   place "$map" base
   stem=$dir/runs/m3-cold
@@ -439,6 +492,7 @@ m3_map() {
     rm -rf "$dir/cache-m3"
     rm -f "$stem.prl"
   fi
+  if [ "$MAP_BAKED" != "$REPO/baked" ] && [ "$KEEP" != 1 ]; then rm -rf "$MAP_BAKED"; fi
   python3 -I "$PARSER" "$OUT" >/dev/null || log "parser failed for $OUT"
 }
 

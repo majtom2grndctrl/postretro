@@ -2187,8 +2187,11 @@ impl ClientReplication {
     /// Retire `network_id` from the registry and every cache now. Demotion uses
     /// it directly, so a retiring body never outlives its epoch.
     fn apply_despawn_now(&mut self, registry: &mut EntityRegistry, network_id: NetworkId) {
+        // Movers and regions bind only to level-authored entities, so retiring
+        // their identity unbinds them; the level keeps them.
         let bound = self.bindings.is_presentation_bound(network_id)
-            || self.bindings.region_network_ids.contains_key(&network_id);
+            || self.bindings.region_network_ids.contains_key(&network_id)
+            || self.bindings.mover_network_ids.contains_key(&network_id);
         if let Some(id) = self.clear_identity_state(network_id)
             && !bound
         {

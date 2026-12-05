@@ -237,7 +237,6 @@ impl MoverPoseSource for MoverHistoryBuffer {
 pub(super) struct MoverApplyPlan {
     pub(super) mover_id: u32,
     pub(super) phase: KinematicMoverComponent,
-    pub(super) transform: Transform,
     pub(super) pose: MoverPose,
     /// The snapshot's own sample, the only one an apply records.
     pub(super) history_sample: MoverHistorySample,
@@ -303,7 +302,6 @@ pub(super) fn prepare_mover_apply(
     Some(MoverApplyPlan {
         mover_id: wire.mover_id,
         phase: predicted_phase,
-        transform: predicted_pose.transform,
         pose: predicted_pose,
         history_sample,
         ahead_of_clock: !tick_le(server_tick, predicted_tick),

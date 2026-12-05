@@ -434,6 +434,9 @@ fn the_predicted_tick_crosses_both_wraps_one_per_tick() {
 struct EntryRow {
     entry_frame: u64,
     first_ack_frame: u64,
+    /// The predicted tick's step at the unacked entry frame's close: back by
+    /// the commands the frame sent after its applies.
+    entry_frame_end: i32,
     /// The predicted tick's step on the entry's first ack.
     retime: i32,
     /// Round trip in ticks plus the trim trigger depth.
@@ -478,11 +481,25 @@ fn check_entry(
         unreachable!()
     };
     let mut first_ack = entry_acked.then_some((entry_frame, 0));
+    let mut frame_end_rebase = 0;
     for event in &events[entry + 1..] {
         if first_ack.is_some() {
             break;
         }
         match *event {
+            ProbeEvent::EntryFrameEnd {
+                frame,
+                before,
+                after,
+            } => {
+                // The entry frame's close moves the clock past its own
+                // commands, back to the newest snapshot it applied.
+                assert_eq!(
+                    frame, entry_frame,
+                    "{label}: only the entry frame's close moves the clock"
+                );
+                frame_end_rebase = after.unwrap().wrapping_sub(before.unwrap()) as i32;
+            }
             ProbeEvent::Apply {
                 frame,
                 before,
@@ -508,11 +525,26 @@ fn check_entry(
         }
     }
     let (first_ack_frame, retime) = first_ack.unwrap_or_else(|| panic!("{label}: a first ack"));
+    // The close that moved the clock landed both movers on it.
+    if frame_end_rebase != 0 {
+        let landed: Vec<u32> = h
+            .relay
+            .end_frame_mover_corrections
+            .iter()
+            .filter(|(frame, _)| *frame == entry_frame)
+            .map(|(_, correction)| correction.mover_id)
+            .collect();
+        assert!(
+            landed.contains(&PING_PONG_ID) && landed.contains(&ROTATOR_ID),
+            "{label}: the entry frame's close lands both movers: {landed:?}"
+        );
+    }
     // From the entry on: at connect nothing has set the clock before it.
     assert!(
         events[entry..].iter().all(|event| match event {
             ProbeEvent::Tick { predicted, .. } => predicted.is_some(),
-            ProbeEvent::Apply { after, .. } => after.is_some(),
+            ProbeEvent::Apply { after, .. } | ProbeEvent::EntryFrameEnd { after, .. } =>
+                after.is_some(),
         }),
         "{label}: the clock is never cleared"
     );
@@ -635,7 +667,9 @@ fn check_entry(
         events
             .iter()
             .filter(|event| match event {
-                ProbeEvent::Apply { frame, .. } | ProbeEvent::Tick { frame, .. } =>
+                ProbeEvent::Apply { frame, .. }
+                | ProbeEvent::Tick { frame, .. }
+                | ProbeEvent::EntryFrameEnd { frame, .. } =>
                     *frame + 1 >= entry_frame && *frame <= first_ack_frame,
             })
             .collect::<Vec<_>>(),
@@ -664,6 +698,7 @@ fn check_entry(
     EntryRow {
         entry_frame,
         first_ack_frame,
+        entry_frame_end: frame_end_rebase,
         retime,
         bound,
         held,
@@ -939,21 +974,26 @@ fn relevel_with_holds_a_second_apart_sets_the_clock_silently() {
 // stall below puts a trimmed backlog in the entry frame.
 #[test]
 fn demotion_and_repromotion_in_one_frame_set_the_clock_silently() {
-    demote_and_repromote_in_one_frame("100 ms stall", 100_000);
+    let _ = demote_and_repromote_in_one_frame("100 ms stall", 100_000);
 }
 
 // The 300 ms stall puts a hitch inside the entry frame: the frame applies the
 // entry, then runs 14 catch-up ticks whose commands the host's stream start
-// trims. Those commands were sent after the apply, so the entry rule counts
-// them and the first ack re-times back by about the trimmed count. Owner
-// ruling pending (plan.md, Block).
+// trims. The entry counts only commands sent after the entry frame (owner
+// ruling A, plan.md Block), so the frame's close rebases the clock back to the
+// entry snapshot's tick and lands movers whole there, and the first ack
+// re-times forward, as at every other entry.
 #[test]
-#[ignore = "owner ruling pending: a hitch backlog inside the entry frame (plan.md Block)"]
 fn demotion_and_repromotion_in_one_hitched_frame_keep_a_trimmed_backlog_out() {
-    demote_and_repromote_in_one_frame("300 ms stall, trimmed backlog", 300_000);
+    let label = "300 ms stall, trimmed backlog";
+    let row = demote_and_repromote_in_one_frame(label, 300_000);
+    assert!(
+        row.entry_frame_end < -2,
+        "{label}: the entry frame's close takes back its catch-up commands: {row:?}"
+    );
 }
 
-fn demote_and_repromote_in_one_frame(label: &str, stall_us: u64) {
+fn demote_and_repromote_in_one_frame(label: &str, stall_us: u64) -> EntryRow {
     {
         let mut h = run(probed(zero_delay()), 120);
         while h.step() != Side::Client {}
@@ -989,6 +1029,7 @@ fn demote_and_repromote_in_one_frame(label: &str, stall_us: u64) {
         h.run_client_frames(400);
         let row = check_entry(&h, mark, u64::MAX, label);
         println!("{label} demote+re-promote in one frame: {row:?}");
+        row
     }
 }
 

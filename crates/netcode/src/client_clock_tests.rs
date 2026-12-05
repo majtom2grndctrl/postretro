@@ -156,6 +156,76 @@ fn clock_new_participation_epoch_sets_silently_and_forgets_the_old_ack() {
     assert_eq!(clock.predicted_tick(310), Some(9_018));
 }
 
+// AC 12 (owner ruling A): the end of an unacked entry frame counts only the
+// commands sent after the frame. A frame that hitched while applying the entry
+// sent 14 catch-up commands after its apply; its close takes them back out,
+// so the first ack re-times forward.
+#[test]
+fn clock_unacked_entry_frame_end_counts_only_commands_sent_after_the_frame() {
+    let mut clock = entered(500, 39);
+    assert_eq!(clock.predicted_tick(53), Some(514));
+    assert!(clock.end_frame_rebases(53));
+    assert!(clock.end_frame(53));
+    assert_eq!(
+        clock.base(),
+        Some(ClockBase {
+            server_tick: 500,
+            client_tick: 53
+        })
+    );
+    assert_eq!(clock.predicted_tick(53), Some(500));
+    assert_eq!(clock.predicted_tick(54), Some(501));
+    assert!(!clock.in_entry_frame(), "the close ends the entry frame");
+    assert!(!clock.end_frame(55), "a second close moves nothing");
+    assert_eq!(clock.predicted_tick(55), Some(502));
+    // The host trimmed the burst; its first ack lands forward of the clock.
+    clock.begin_receive(EPOCH);
+    let before = clock.predicted_tick(58).unwrap();
+    assert_eq!(clock.rebase_on_newest(506, Some(55), 58), Rebase::Ack);
+    assert_eq!(clock.predicted_tick(58), Some(before + 4));
+}
+
+#[test]
+fn clock_entry_frame_end_with_no_command_since_the_apply_moves_nothing() {
+    let mut clock = entered(500, 39);
+    assert!(!clock.end_frame_rebases(39));
+    assert!(!clock.end_frame(39));
+    assert_eq!(clock.predicted_tick(39), Some(500));
+}
+
+#[test]
+fn clock_acked_entry_frame_end_keeps_the_ack_mapping() {
+    let mut clock = PredictedTickClock::default();
+    clock.begin_receive(EPOCH);
+    assert_eq!(clock.rebase_on_newest(700, Some(20), 25), Rebase::EntrySet);
+    assert!(!clock.end_frame_rebases(28));
+    assert!(!clock.end_frame(28));
+    assert_eq!(clock.predicted_tick(28), Some(708));
+}
+
+#[test]
+fn clock_frame_end_after_the_entry_frame_moves_nothing() {
+    let mut clock = entered(500, 39);
+    assert!(clock.end_frame(41));
+    // A later pre-ack frame: its snapshot does not rebase, nor does its close.
+    clock.begin_receive(EPOCH);
+    assert_eq!(clock.rebase_on_newest(503, None, 41), Rebase::None);
+    assert!(!clock.end_frame_rebases(43));
+    assert!(!clock.end_frame(43));
+    assert_eq!(
+        clock.base(),
+        Some(ClockBase {
+            server_tick: 500,
+            client_tick: 41
+        })
+    );
+    // A frame after the first ack.
+    clock.begin_receive(EPOCH);
+    clock.rebase_on_newest(510, Some(42), 45);
+    assert!(!clock.end_frame(47));
+    assert_eq!(clock.predicted_tick(47), Some(515));
+}
+
 #[test]
 fn clock_entry_frame_with_an_ack_takes_the_ack_mapping() {
     let mut clock = PredictedTickClock::default();

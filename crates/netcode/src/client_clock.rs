@@ -47,8 +47,11 @@ pub(crate) struct PredictedTickClock {
     entered_epoch: Option<u64>,
     /// The epoch the current receive pass drains under.
     receive_epoch: Option<u64>,
-    /// This receive pass applied the current entry's first snapshot: every
-    /// newest snapshot it applies sets the clock silently and lands movers whole.
+    /// This frame's receive pass applied the current entry's first snapshot:
+    /// every newest snapshot it applies sets the clock silently and lands
+    /// movers whole, and the frame's end ([`Self::end_frame`]) rebases a
+    /// pre-ack set past the frame's own commands. Cleared at the frame's end
+    /// and at the next receive pass.
     entry_frame: bool,
     /// The newest ack this entry's stream has carried. A newest snapshot with
     /// no local-pawn record leaves it standing: the host sends the owner's
@@ -139,7 +142,8 @@ impl PredictedTickClock {
             None if self.entry_frame => {
                 // Before the stream's first ack: the snapshot's tick plus only
                 // the commands sent after this apply, so a handshake backlog never
-                // enters the clock.
+                // enters the clock. The frame's end moves the count past this
+                // frame's own commands too (`end_frame`).
                 self.base = Some(ClockBase {
                     server_tick,
                     client_tick: newest_sent,
@@ -148,6 +152,37 @@ impl PredictedTickClock {
             }
             None => Rebase::None,
         }
+    }
+
+    /// Close a frame, after its fixed ticks. At the end of a participation
+    /// entry's first frame, while the stream is still unacked, the base moves
+    /// to the newest snapshot's tick plus only the commands sent after this
+    /// frame: the catch-up ticks of a frame that hitched while applying the
+    /// entry are trimmed by the host's stream start like a handshake backlog,
+    /// so they never enter the clock, and the first ack re-times only forward.
+    /// Returns whether the base moved; a frame that sent no command since its
+    /// applies, an entry frame that already acked, and every other frame leave
+    /// it.
+    pub(crate) fn end_frame(&mut self, newest_sent: u32) -> bool {
+        if !std::mem::take(&mut self.entry_frame) || self.last_ack.is_some() {
+            return false;
+        }
+        match self.base.as_mut() {
+            Some(base) if base.client_tick != newest_sent => {
+                base.client_tick = newest_sent;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether [`Self::end_frame`] would move the base now.
+    pub(crate) fn end_frame_rebases(&self, newest_sent: u32) -> bool {
+        self.entry_frame
+            && self.last_ack.is_none()
+            && self
+                .base
+                .is_some_and(|base| base.client_tick != newest_sent)
     }
 }
 
@@ -172,6 +207,27 @@ pub(crate) fn local_pawn_ack(snapshot: &SnapshotMessage) -> Option<u32> {
 /// epoch, so the frame applying a new entry's first snapshot sets it.
 pub(crate) fn begin_client_receive(prediction: &mut ClientPrediction, epoch: Option<u64>) {
     prediction.clock_mut().begin_receive(epoch);
+}
+
+/// Close a client frame after its fixed ticks. At the end of an unacked
+/// participation entry's first frame the clock rebases past the frame's own
+/// commands ([`PredictedTickClock::end_frame`]) and every bound mover lands
+/// whole on its newest sample stepped to the rebased tick, as the frame's
+/// applies landed them. Returns the corrections; empty on every other frame.
+pub(crate) fn end_client_frame(
+    prediction: &mut ClientPrediction,
+    replication: &mut ClientReplication,
+    registry: &mut postretro_entities::EntityRegistry,
+    tick_dt: f32,
+) -> Vec<crate::client::MoverCorrection> {
+    let newest_sent = prediction.newest_sent_client_tick();
+    if !prediction.clock_mut().end_frame(newest_sent) {
+        return Vec::new();
+    }
+    let Some(target) = prediction.predicted_server_tick() else {
+        return Vec::new();
+    };
+    replication.land_bound_movers_whole_at(registry, target, tick_dt)
 }
 
 /// Rebase the clock on `snapshot` when it is the newest yet accepted (never

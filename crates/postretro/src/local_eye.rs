@@ -466,7 +466,8 @@ pub(crate) fn frame_presented_eye(
 }
 
 /// Keep the eye still across a mover write that changes what places it: a
-/// snapshot apply, or a live tick's reseed of a waiting sample. A deck that
+/// snapshot apply, a live tick's reseed of a waiting sample, or the movers an
+/// unacked entry frame lands whole at its end. A deck that
 /// snapped under the eye cuts it to the snapped deck. A glide dropped under
 /// it, or a mover lost or rebound beneath it, hands the residual at the eye's
 /// point into the world offset and both endpoints, so it reaches the eye on

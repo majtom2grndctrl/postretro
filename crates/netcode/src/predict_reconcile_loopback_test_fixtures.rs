@@ -798,6 +798,24 @@ impl LoopbackHarness {
     /// exactly as `client_receive_and_apply`), whose acks and refresh requests are
     /// queued on Input. Returns the acks it sent, for inspection.
     pub(crate) fn client_receive(&mut self) -> Vec<wire::AckMessage> {
+        // The previous client frame's close, after the predicted ticks this
+        // step ran (`App::client_end_frame`): the end of an unacked entry frame
+        // rebases the clock and lands movers whole.
+        let landed = super::client_clock::end_client_frame(
+            &mut self.prediction,
+            &mut self.client_replication,
+            &mut self.client_registry,
+            DT,
+        );
+        for correction in &landed {
+            self.client_mover_states
+                .publish(correction.mover_id, correction.authoritative_state);
+        }
+        let _ = super::settle_mover_correction_snaps(
+            &mut self.client_registry,
+            &landed,
+            &self.mover_colliders,
+        );
         self.latest_mover_corrections.clear();
         self.latest_local_corrections.clear();
         self.latest_local_correction_classes.clear();

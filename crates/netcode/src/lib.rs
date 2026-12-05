@@ -1578,6 +1578,42 @@ pub fn client_has_waiting_mover_samples(endpoint: Option<&NetEndpoint>) -> bool 
     }
 }
 
+/// Close a connected client's frame, once, after its fixed ticks and before
+/// anything presents movers. At the end of a participation entry's first
+/// frame, while the stream is unacked, the predicted-tick clock rebases to the
+/// entry snapshot's tick plus only the commands sent after this frame, so the
+/// catch-up ticks of a frame that hitched while applying the entry never enter
+/// it, and every bound mover lands whole on its newest sample stepped to the
+/// rebased tick. Returns the corrections for the caller to publish and settle
+/// as it does an apply's; empty on every other frame and role.
+pub fn client_end_frame(
+    endpoint: Option<&mut NetEndpoint>,
+    registry: &mut EntityRegistry,
+    tick_dt: f32,
+) -> Vec<MoverCorrection> {
+    let Some(NetEndpoint::Client {
+        prediction,
+        replication,
+        ..
+    }) = endpoint
+    else {
+        return Vec::new();
+    };
+    client_clock::end_client_frame(prediction, replication, registry, tick_dt)
+}
+
+/// Whether [`client_end_frame`] will rebase the clock and land movers now:
+/// the end of an unacked entry frame that sent a command since its applies.
+/// Lets the frame loop skip its eye hand-off work on every other frame.
+pub fn client_end_frame_rebases(endpoint: Option<&NetEndpoint>) -> bool {
+    match endpoint {
+        Some(NetEndpoint::Client { prediction, .. }) => prediction
+            .clock()
+            .end_frame_rebases(prediction.newest_sent_client_tick()),
+        _ => false,
+    }
+}
+
 /// Test seam: stamp one command tick, as each client predicted tick does, for
 /// a fixture whose client sends no input, so its predicted tick advances one
 /// per fixed tick as production's does. Returns the stamped tick.

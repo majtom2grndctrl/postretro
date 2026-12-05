@@ -1304,6 +1304,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         }
     }
     app.frame_timing.leave_ticks();
+    // After the frame's ticks, before any mover presents: the end of an
+    // unacked participation entry's first frame rebases the client's
+    // predicted-tick clock past the frame's own commands and lands movers
+    // whole there. A no-op on every other frame and role.
+    app.client_end_frame(tick_dt);
     // Fixed ticks run this frame. A UI-captured frame still ticks
     // (on a neutral snapshot), so this is the accumulator's count.
     let ticks_run = ticks;

@@ -50,6 +50,13 @@ pub(crate) enum ProbeEvent {
         client_tick: u32,
         predicted: Option<u32>,
     },
+    /// The end of an unacked entry frame moved the clock past the frame's
+    /// own commands: the predicted tick before and after.
+    EntryFrameEnd {
+        frame: u64,
+        before: Option<u32>,
+        after: Option<u32>,
+    },
 }
 
 /// The probe's record and its failures. Every check that fails pushes a line;
@@ -74,9 +81,13 @@ pub(crate) struct MoverClockProbe {
     pub(crate) zero_tick_apply_frames: usize,
     /// AC 6: overtaken snapshots applied.
     pub(crate) overtaken_applied: usize,
+    /// Entry frames whose end moved the clock.
+    pub(crate) entry_frame_ends: usize,
     /// The ack the clock maps by, as the probe tracks it from the samples.
     last_ack: Option<u32>,
     last_predicted: Option<u32>,
+    /// The latest entry frame and the tick of the newest snapshot it applied.
+    entry_frame: Option<(u64, u32)>,
 }
 
 impl MoverClockProbe {
@@ -160,6 +171,7 @@ impl MoverClockProbe {
         let entry_set = samples.iter().any(|sample| sample.entry_set);
         if entry_set {
             self.last_ack = None;
+            self.entry_frame = newest.last().map(|sample| (frame, sample.server_tick));
         }
         let acked_now = newest.last().and_then(|sample| sample.acked_tick);
 
@@ -299,8 +311,49 @@ impl MoverClockProbe {
         }
     }
 
+    /// After the frame's close, past its ticks: only the end of an unacked
+    /// entry frame moves the clock, to the newest snapshot it applied (its
+    /// tick plus no command, since every command sent so far was sent in or
+    /// before the entry frame), and every mover stands at its newest sample
+    /// stepped there (AC 3). Every other frame's close leaves the clock.
+    pub(crate) fn on_end_frame_rebase(
+        &mut self,
+        frame: u64,
+        registry: &EntityRegistry,
+        prediction: &ClientPrediction,
+        replication: &ClientReplication,
+    ) {
+        let before = self.last_predicted;
+        let after = prediction.predicted_server_tick();
+        if after == before {
+            return;
+        }
+        let expected = match self.entry_frame {
+            Some((entry, newest_tick)) if entry == frame && self.last_ack.is_none() => {
+                Some(newest_tick)
+            }
+            _ => before,
+        };
+        if after != expected {
+            self.failures.push(format!(
+                "frame {frame}: the frame's close moved the clock {before:?} -> {after:?}, \
+                 expected {expected:?}"
+            ));
+        }
+        self.entry_frame_ends += 1;
+        self.events.push(ProbeEvent::EntryFrameEnd {
+            frame,
+            before,
+            after,
+        });
+        self.last_predicted = after;
+        if let Some(tick) = after {
+            self.check_poses(frame, "entry frame end", registry, replication, tick);
+        }
+    }
+
     /// At a frame's end: the clock and every mover stand where the frame's last
-    /// apply or tick left them (AC 4's zero-tick frame).
+    /// apply, tick or close left them (AC 4's zero-tick frame).
     pub(crate) fn on_frame_end(
         &mut self,
         frame: u64,

@@ -253,8 +253,12 @@ fn no_cache_put_or_prl_writer_reads_the_resolved_form() {
             || name.starts_with("level-compiler/pack")
             || name == "level-compiler/pipeline/finalized_publication.rs"
     };
+    // `.put` and its parenthesis in two pieces: the compiler's persistence
+    // source gate, `tests/coloured_bounce_source_gates.rs`, scans this
+    // file's text for cache-write calls and would parse the whole needle as
+    // one.
     let cache_writes = [
-        ".put(",
+        concat!(".put", "("),
         ".put_",
         "write_chunk(",
         "put_manifest(",

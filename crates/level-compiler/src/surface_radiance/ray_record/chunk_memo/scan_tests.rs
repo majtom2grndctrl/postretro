@@ -98,6 +98,12 @@ fn a_chunk_entry_holds_only_summed_outputs() {
     }
 }
 
+// The call needles are spelled in two pieces: the compiler's persistence
+// source gate, `tests/coloured_bounce_source_gates.rs`, scans this file's
+// text for cache-write calls and would parse a whole needle as one.
+const MEMO_PUT: &str = concat!("memo.put", "(");
+const PUT: &str = concat!(".put", "(");
+
 // Every memo entry the passes file is an encoded payload of values: each
 // `memo.put` passes `encode_patch` or `encode_brick` output, and the memo's
 // one cache write stores the payload it is handed under the key.
@@ -109,7 +115,7 @@ fn every_memo_write_files_an_encoded_payload_of_values() {
         "surface_radiance/ray_record/probe_gather.rs",
     ] {
         for line in code(&read(path)).lines() {
-            if line.contains("memo.put(") {
+            if line.contains(MEMO_PUT) {
                 puts += 1;
                 assert!(
                     line.contains("&encode_patch(") || line.contains("&encode_brick("),
@@ -123,7 +129,7 @@ fn every_memo_write_files_an_encoded_payload_of_values() {
     let memo = code(&read("surface_radiance/ray_record/chunk_memo.rs"));
     let writes: Vec<&str> = memo
         .lines()
-        .filter(|line| line.contains(".put(") || line.contains(".put_"))
+        .filter(|line| line.contains(PUT) || line.contains(".put_"))
         .collect();
     assert_eq!(
         writes,

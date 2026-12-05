@@ -201,25 +201,18 @@ fn run_after_parsing(
         );
     }
 
-    let partition_stage::PartitionedWorld {
-        partition:
-            runtime_cells::OccluderPartition {
-                result,
-                tier,
-                doors,
-                split_hints,
-                pitch_m,
-            },
-        full_exterior_leaves,
+    let runtime_cells::OccluderPartition {
+        result,
+        tier,
+        full_exterior: full_exterior_leaves,
         full_tree_portal_count,
+        doors,
+        split_hints,
+        pitch_m,
     } = partition_stage::run_partitioning(&map_data, args.verbose, &reporter, &mut timings)?;
 
-    let (buried_lights, light_setup_span) = light_setup_stage::resolve_area_and_buried_lights(
-        args,
-        &mut map_data,
-        &result,
-        &full_exterior_leaves,
-    )?;
+    let (buried_lights, light_setup_span) =
+        light_setup_stage::resolve_area_and_buried_lights(args, &mut map_data, &result)?;
     let light_setup_stage::DataScriptStage {
         data_script_section,
         membership_manifest,

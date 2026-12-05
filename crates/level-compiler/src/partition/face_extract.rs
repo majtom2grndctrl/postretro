@@ -1,25 +1,33 @@
-// Brush-side face extraction: two-pass BSP walk that builds per-side visible
-// hulls then distributes them into empty leaves as emitted faces.
+// Brush-side face extraction: faces per (brush side, interior pocket). Each
+// side clips through the occluder tier's nodes only; inside a tier leaf every
+// brush that buries part of it subtracts its cross-section; each convex piece
+// left is listed in one leaf of the pocket in front of it.
 //
 // Plane-equality routing avoids epsilon failures when a polygon sits exactly
 // on a splitting plane. The splitter pool is built from the same brush-side
 // planes the walker compares against, so equivalence is exact rather than
 // approximate.
 //
-// Mirrors id Tech 4 ClipSideByTree_r / PutWindingIntoAreas_r (Doom 3 GPL dmap).
-// See: context/lib/build_pipeline.md §PRL Compilation
+// See: context/lib/build_pipeline.md §Compiler pipeline (step 3)
 
+mod burying;
 mod convex;
 mod leaf_emit;
 mod planes;
+mod pocket_listing;
 mod side_record;
-mod visible_hull;
+mod tier_clip;
 
+use std::collections::{BTreeSet, HashSet};
+
+use super::InteriorPockets;
 use super::types::*;
 use crate::map_data::{BrushVolume, Face};
-use leaf_emit::put_hull_into_areas;
+use burying::BuryingBrushes;
+use leaf_emit::emit_into_leaf;
+use pocket_listing::{Listing, list_piece};
 use side_record::{SideRecord, collect_side_records};
-use visible_hull::clip_side_by_tree;
+use tier_clip::{TierFragment, clip_side_by_tier};
 
 /// Emitted when coplanar dedup drops a brush side with a mismatched texture.
 /// Surfaces overlapping brushes that would otherwise produce non-deterministic z-fighting.
@@ -31,66 +39,130 @@ pub struct CoplanarConflict {
     pub loser_texture: String,
 }
 
+/// A brush and texture with surface that faces only the exterior: extraction
+/// emits no face for it. Area-light exposure reads it to tell a light whose
+/// `_e` faces all face the void from one with none.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExteriorSide {
+    pub brush_index: usize,
+    pub texture: String,
+}
+
 /// Output of `extract_faces`. Callers log conflicts; tests inspect the vec directly.
 #[derive(Debug, Default)]
 pub struct FaceExtractionResult {
     pub faces: Vec<Face>,
     pub coplanar_conflicts: Vec<CoplanarConflict>,
+    /// Brush and texture pairs whose visible surface faces only exterior
+    /// space, ascending, once each.
+    pub exterior_sides: Vec<ExteriorSide>,
 }
 
-/// Extract the final world face list from a completed BSP tree.
-///
-/// Pass 1: walk each brush side through the tree, accumulating a visible hull
-/// from every fragment that survives into an empty leaf.
-/// Pass 2: walk each visible hull back through the tree, emitting one `Face`
-/// per empty-leaf fragment and recording its index on that leaf.
-///
-/// `leaves[i].face_indices` are populated in place; the returned vec owns the faces.
+/// What a face is cut against and listed by: the occluder tier's nodes,
+/// the interior pockets of its leaves, and the exterior flood.
+pub struct PocketScope<'a> {
+    /// Per full-tree node, whether it is an occluder-tier node. Sides clip
+    /// through these alone; below them the tree only classifies.
+    pub node_is_tier: &'a [bool],
+    /// The pocket each interior full-tree leaf belongs to.
+    pub pockets: &'a InteriorPockets,
+    /// Exterior full-tree leaves: a piece facing them emits no face.
+    pub exterior: &'a HashSet<usize>,
+}
+
+/// Extract faces from a one-tier tree: every node is a tier node, every
+/// leaf its own pocket, and nothing is exterior, so each face is a side's
+/// fragment in one open leaf. Unit fixtures and the one-tier partition read
+/// this; the pipeline extracts per pocket ([`extract_pocket_faces`]).
 pub fn extract_faces(tree: &mut BspTree, brushes: &[BrushVolume]) -> FaceExtractionResult {
+    let node_is_tier = vec![true; tree.nodes.len()];
+    let pockets = InteriorPockets::new((0..tree.leaves.len()).collect());
+    let exterior = HashSet::new();
+    extract_pocket_faces(
+        tree,
+        brushes,
+        &PocketScope {
+            node_is_tier: &node_is_tier,
+            pockets: &pockets,
+            exterior: &exterior,
+        },
+    )
+}
+
+/// Extract the world face list per (brush side, interior pocket).
+///
+/// Sides go in content order. Each clips through the tier's nodes only;
+/// inside a tier leaf with a sub-tree, every other brush covering part of the
+/// fragment from the front subtracts its cross-section, in brush content
+/// order, at the BSP's classification tolerance; each convex piece left is
+/// listed in the leaf naming the pocket in front of it, where coplanar dedup
+/// runs. A tier leaf that is a single full-tree leaf needs no subtraction:
+/// its solidity is the tree's answer. Pieces facing exterior space emit no
+/// face. So a face changes only where a tier split, a brush burying it, or
+/// a coplanar neighbour does; pocket membership moves only its listing.
+///
+/// `leaves[i].face_indices` are populated in place; the returned vec owns
+/// the faces, every one listed in exactly one leaf.
+pub fn extract_pocket_faces(
+    tree: &mut BspTree,
+    brushes: &[BrushVolume],
+    scope: &PocketScope<'_>,
+) -> FaceExtractionResult {
     if tree.leaves.is_empty() {
         return FaceExtractionResult::default();
     }
-
-    // Clear prior face assignments so this pass is authoritative.
     for leaf in tree.leaves.iter_mut() {
         leaf.face_indices.clear();
     }
 
-    // Pass 1: build each brush side's visible hull. Sides go in content
-    // order, so which of two coplanar sides arrives first and keeps their
-    // overlap, and the order faces are emitted in, follow the brush set's
-    // geometry and never its brush or side order.
+    // Sides go in content order, so which of two coplanar sides arrives
+    // first and keeps their overlap, and the order faces are emitted in,
+    // follow the brush set's geometry and never its brush or side order.
     let mut side_records = collect_side_records(brushes);
     side_records.sort_by(SideRecord::content_order);
-    for record in side_records.iter_mut() {
-        let polygon = record.source_polygon();
-        clip_side_by_tree(
-            tree,
-            tree_root(tree),
-            &polygon,
-            record.plane_normal,
-            record.plane_distance,
-            &mut record.visible_hull,
-        );
-    }
+    let burying = BuryingBrushes::new(brushes);
 
-    // Pass 2: distribute surviving hulls into empty leaves. Coplanar dedup runs
-    // at leaf emission — non-overlapping coplanar sides land in different leaves
-    // and never collide, so the rule is correctly scoped.
     let mut faces: Vec<Face> = Vec::new();
     let mut coplanar_conflicts: Vec<CoplanarConflict> = Vec::new();
+    let mut exterior_sides: BTreeSet<ExteriorSide> = BTreeSet::new();
+    let mut fragments: Vec<TierFragment> = Vec::new();
     for record in &side_records {
-        if record.visible_hull.is_empty() {
-            continue;
-        }
-        put_hull_into_areas(
+        let plane = (record.plane_normal, record.plane_distance);
+        fragments.clear();
+        clip_side_by_tier(
             tree,
-            tree_root(tree),
-            &record.visible_hull,
-            record,
-            &mut faces,
-            &mut coplanar_conflicts,
+            scope.node_is_tier,
+            &tree_root(tree),
+            record.source_polygon(),
+            plane,
+            &mut fragments,
         );
+        for TierFragment { subtree, polygon } in fragments.drain(..) {
+            let pieces = match subtree {
+                BspChild::Leaf(leaf) if tree.leaves[leaf].is_solid => continue,
+                BspChild::Leaf(_) => vec![polygon],
+                BspChild::Node(_) => burying.subtract(record.brush_index, polygon, plane),
+            };
+            for piece in pieces {
+                match list_piece(tree, &subtree, &piece, plane, scope) {
+                    Listing::Pocket(leaf) => emit_into_leaf(
+                        tree,
+                        leaf,
+                        &piece,
+                        record,
+                        &mut faces,
+                        &mut coplanar_conflicts,
+                    ),
+                    Listing::Exterior => {
+                        exterior_sides.insert(ExteriorSide {
+                            brush_index: record.brush_index,
+                            texture: record.texture.clone(),
+                        });
+                    }
+                    Listing::Buried => {}
+                }
+            }
+        }
     }
 
     let faces = compact_unlinked_faces(tree, faces);
@@ -111,6 +183,7 @@ pub fn extract_faces(tree: &mut BspTree, brushes: &[BrushVolume]) -> FaceExtract
     FaceExtractionResult {
         faces,
         coplanar_conflicts,
+        exterior_sides: exterior_sides.into_iter().collect(),
     }
 }
 

@@ -28,7 +28,10 @@ pub use bsp::find_leaf_for_point;
 pub use cell_hull::{CellHull, HullPiece};
 pub use cell_tree::{CellTree, InteriorPockets};
 pub use door_recognition::{DoorSplitter, recognize_doors};
-pub use face_extract::{CoplanarConflict, FaceExtractionResult, extract_faces};
+pub use face_extract::{
+    CoplanarConflict, ExteriorSide, FaceExtractionResult, PocketScope, extract_faces,
+    extract_pocket_faces,
+};
 pub use manifold::{
     MAX_SAMPLES as OPEN_EDGE_SAMPLE_CAP, OpenEdge, WatertightReport, check_watertight,
 };
@@ -37,35 +40,35 @@ pub use types::*;
 use crate::map_data::{BrushVolume, Face};
 use anyhow::Result;
 
-/// Partition world brushes into a BSP tree with structural solid/empty leaf
-/// classification, then extract world faces from brush sides.
+/// Partition world brushes into a one-tier BSP tree with structural
+/// solid/empty leaf classification, then extract world faces from brush
+/// sides, one per side fragment in each open leaf ([`extract_faces`]).
 ///
 /// Coordinates are expected in engine space (Y-up); the Quake-to-engine
 /// transform is applied at the parse boundary.
 ///
-/// `extract_faces` populates each empty leaf's `face_indices` in place as a
-/// side-effect on the borrowed tree, so the returned `PartitionResult.tree`
-/// and `PartitionResult.faces` are co-owned: a leaf's face index list points
-/// into the same `faces` vector this function returns.
+/// Extraction populates each empty leaf's `face_indices` in place, so the
+/// returned `PartitionResult.tree` and `PartitionResult.faces` are co-owned:
+/// a leaf's face index list points into the same `faces` vector.
 pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
     if brush_volumes.is_empty() {
         return Ok(empty_partition());
     }
-    let tree = build_bsp_from_brushes(brush_volumes)?;
-    Ok(with_faces(tree, brush_volumes))
+    let mut tree = build_bsp_from_brushes(brush_volumes)?;
+    let extracted = extract_faces(&mut tree, brush_volumes);
+    Ok(with_faces(tree, extracted))
 }
 
-/// Partition world brushes into a two-tier BSP tree (`roles[i]` says how
+/// Partition world brushes into a two-tier BSP tree: `roles[i]` says how
 /// brush `i` splits inside the occluder tier, each of `prisms` splits the
 /// tier regions it overlaps on its free end planes, each of `doors` splits the
 /// tier leaf holding its doorway, and `cap` divides tier leaves wider than
 /// the cell-size cap, with the cell pitch also ranking its grid line ahead of
 /// every other plane in a region wider than three pitches; `sections` lists
 /// each occluding cluster section's members, which the occluder rank's score
-/// counts as one unit per section), then extract world faces as `partition`
-/// does.
-/// Solidity and faces read the returned tree exactly as they read
-/// `partition`'s; the tier record groups its leaves into cells.
+/// counts as one unit per section. Faces come later, from the tree, its
+/// exterior flood and the tier's pockets ([`pocket_faces`]); the tier record
+/// groups the tree's leaves into cells.
 pub fn partition_with_occluder_tier(
     brush_volumes: &[BrushVolume],
     roles: &[TierRole],
@@ -73,7 +76,7 @@ pub fn partition_with_occluder_tier(
     prisms: &[ShadowPrism],
     doors: &[DoorSplitter],
     cap: Option<&CellSizeCap<'_>>,
-) -> Result<(PartitionResult, OccluderTier)> {
+) -> Result<(BspTree, OccluderTier)> {
     if brush_volumes.is_empty() {
         let tier = OccluderTier {
             node_is_tier: Vec::new(),
@@ -81,11 +84,20 @@ pub fn partition_with_occluder_tier(
             leaf_tier_leaf: Vec::new(),
             regions: TierRegions::default(),
         };
-        return Ok((empty_partition(), tier));
+        return Ok((empty_partition().tree, tier));
     }
-    let (tree, tier) =
-        build_bsp_with_occluder_tier(brush_volumes, roles, sections, prisms, doors, cap)?;
-    Ok((with_faces(tree, brush_volumes), tier))
+    build_bsp_with_occluder_tier(brush_volumes, roles, sections, prisms, doors, cap)
+}
+
+/// World faces per (brush side, interior pocket) over `tree`, as `scope`
+/// names its tier, pockets and exterior ([`extract_pocket_faces`]).
+pub fn pocket_faces(
+    mut tree: BspTree,
+    brush_volumes: &[BrushVolume],
+    scope: &PocketScope<'_>,
+) -> PartitionResult {
+    let extracted = extract_pocket_faces(&mut tree, brush_volumes, scope);
+    with_faces(tree, extracted)
 }
 
 fn empty_partition() -> PartitionResult {
@@ -95,14 +107,16 @@ fn empty_partition() -> PartitionResult {
             leaves: Vec::new(),
         },
         faces: Vec::new(),
+        exterior_sides: Vec::new(),
     }
 }
 
-fn with_faces(mut tree: BspTree, brush_volumes: &[BrushVolume]) -> PartitionResult {
+fn with_faces(tree: BspTree, extracted: FaceExtractionResult) -> PartitionResult {
     let FaceExtractionResult {
         faces,
         coplanar_conflicts,
-    } = extract_faces(&mut tree, brush_volumes);
+        exterior_sides,
+    } = extracted;
 
     if !coplanar_conflicts.is_empty() {
         log::info!(
@@ -111,7 +125,11 @@ fn with_faces(mut tree: BspTree, brush_volumes: &[BrushVolume]) -> PartitionResu
         );
     }
 
-    PartitionResult { tree, faces }
+    PartitionResult {
+        tree,
+        faces,
+        exterior_sides,
+    }
 }
 
 pub fn log_stats(tree: &BspTree, faces: &[Face]) {

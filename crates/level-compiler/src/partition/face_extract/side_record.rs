@@ -17,9 +17,6 @@ pub(super) struct SideRecord {
     pub(super) texture: String,
     pub(super) tex_projection: crate::map_data::TextureProjection,
     source_vertices: Vec<DVec3>,
-    /// Accumulated convex hull of every fragment that landed in an empty
-    /// leaf during Pass 1.
-    pub(super) visible_hull: Vec<DVec3>,
 }
 
 impl SideRecord {
@@ -94,7 +91,6 @@ pub(super) fn collect_side_records(brushes: &[BrushVolume]) -> Vec<SideRecord> {
                 texture: side.texture.clone(),
                 tex_projection: side.tex_projection.clone(),
                 source_vertices: side.vertices.clone(),
-                visible_hull: Vec::new(),
             });
         }
     }

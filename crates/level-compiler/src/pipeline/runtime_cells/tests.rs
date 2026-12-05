@@ -406,11 +406,25 @@ fn multi_leaf_cell_holds_every_member_leaf_in_each_consumer() {
         .iter()
         .map(|&leaf| cells.full_tree().leaves[leaf].face_indices.len())
         .sum();
-    let faced_members = members
+    // Faces list in one leaf per pre-collapse pocket: the leaf naming it.
+    let pockets = crate::portals::interior_pockets(
+        cells.full_tree(),
+        &cells.partition.tier,
+        &cells.full_exterior,
+    );
+    let faced_members: std::collections::BTreeSet<usize> = members
         .iter()
-        .filter(|&&leaf| !cells.full_tree().leaves[leaf].face_indices.is_empty())
-        .count();
-    assert!(faced_members > 1, "several member leaves own faces");
+        .copied()
+        .filter(|&leaf| !cells.full_tree().leaves[leaf].face_indices.is_empty())
+        .collect();
+    let pocket_leaves: std::collections::BTreeSet<usize> = members
+        .iter()
+        .map(|&leaf| pockets.pocket_of(leaf))
+        .collect();
+    assert!(
+        !faced_members.is_empty() && faced_members.is_subset(&pocket_leaves),
+        "member leaves {faced_members:?} list faces, pockets {pocket_leaves:?}"
+    );
 
     let compiled = compile(&map, COARSE);
     let world = &compiled.world;

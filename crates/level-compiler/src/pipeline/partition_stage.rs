@@ -1,8 +1,8 @@
 //! Partitioning at its pipeline seam: the occluder-tier partition, the full
-//! tree's exterior flood, and the watertightness diagnostic over its faces.
+//! tree's exterior flood and the faces listed by it, and the watertightness
+//! diagnostic over those faces.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::{StageId, begin_stage, finish_stage, runtime_cells, stage_units};
@@ -39,20 +39,16 @@ pub(crate) fn watertight_open_edge_provenance(
     Some(format!("{} ({suffix})", assembly.provenance))
 }
 
-/// The occluder-tier partition and the full tree's exterior flood.
-pub(super) struct PartitionedWorld {
-    pub(super) partition: runtime_cells::OccluderPartition,
-    pub(super) full_exterior_leaves: HashSet<usize>,
-    pub(super) full_tree_portal_count: usize,
-}
-
-/// The Partitioning stage.
+/// The Partitioning stage: the occluder-tier partition, its exterior flood,
+/// and the world faces per (side, pre-collapse pocket). Every face reader
+/// (area-light exposure, the watertightness check, the runtime cells,
+/// geometry and the leaf face counts) reads these faces, after the flood.
 pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
     verbose: bool,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
-) -> anyhow::Result<PartitionedWorld> {
+) -> anyhow::Result<runtime_cells::OccluderPartition> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::Partitioning);
     let cell_pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
     let partition = runtime_cells::partition_with_occluders(
@@ -61,11 +57,6 @@ pub(super) fn run_partitioning(
         cell_pitch_m,
     )?
     .with_split_hints(&map_data.streaming_split_regions);
-    // The full tree's exterior flood over its own portals. It runs here, not
-    // with the runtime cells it also feeds (Visibility), because area-light
-    // exposure below drops the faces only exterior leaves hold.
-    let (full_exterior_leaves, full_tree_portal_count) =
-        runtime_cells::full_exterior_flood(&partition.result.tree);
     stage_units::whole_stage(reporter.as_ref(), StageId::Partitioning, UnitKind::Fresh);
     finish_stage(
         timings,
@@ -77,17 +68,13 @@ pub(super) fn run_partitioning(
     if verbose {
         partition::log_stats(&partition.result.tree, &partition.result.faces);
     }
-    Ok(PartitionedWorld {
-        partition,
-        full_exterior_leaves,
-        full_tree_portal_count,
-    })
+    Ok(partition)
 }
 
-/// Watertightness diagnostic: edge parity over the pre-exterior-cull face
-/// set. Parity flags spans that are not holes and hides narrow cracks, so
-/// it logs at info; the coverage proof (after atlas preparation) owns the
-/// author-facing hole warning.
+/// Watertightness diagnostic: edge parity over the drawn face set, which
+/// holds no face of exterior space. Parity flags spans that are not holes
+/// and hides narrow cracks, so it logs at info; the coverage proof (after
+/// atlas preparation) owns the author-facing hole warning.
 pub(super) fn log_watertightness(
     faces: &[map_data::Face],
     map_data: &map_data::MapData,

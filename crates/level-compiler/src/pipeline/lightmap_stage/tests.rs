@@ -1200,9 +1200,9 @@ fn occluded_lights_and_suns_own_only_the_faces_they_reach() {
     );
 }
 
-// The drop warning names the light and its face, and `--verbose` the peak
-// demand; a warm build that reuses the cached id 42 repeats the cold build's
-// warnings and peak.
+// The drop line names the light and its face at info, never warn, and
+// `--verbose` the peak demand; a warm build that reuses the cached id 42
+// repeats the cold build's lines and peak.
 #[test]
 fn the_drop_report_names_light_and_face_and_repeats_on_a_warm_memo_hit() {
     let args = test_args();
@@ -1243,15 +1243,16 @@ fn the_drop_report_names_light_and_face_and_repeats_on_a_warm_memo_hit() {
         );
         logs.assert_logged_once(Level::Info, expected);
         logs.assert_logged_once(
-            Level::Warn,
+            Level::Info,
             "[ShadowmaskAtlas] light #0 (fixture) lost its specular mask channel on face 0",
         );
+        logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
         logs.assert_logged_once(
             Level::Info,
             "[ShadowmaskAtlas] peak per-face owner demand: 5 candidate light(s) on one face",
         );
         for kept in 1..5 {
-            logs.assert_not_logged(Level::Warn, &format!("light #{kept} (fixture) lost"));
+            logs.assert_not_logged(Level::Info, &format!("light #{kept} (fixture) lost"));
         }
         runs.push(owners_of(&output));
     }
@@ -1577,7 +1578,8 @@ fn cut_face_owners_are_identical_across_workers_windows_and_cache_paths() {
         Level::Info,
         "[ShadowmaskAtlas] cut-face estimate: 1 cut face(s)",
     );
-    logs.assert_logged_once(Level::Warn, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_logged_once(Level::Info, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
     drop(logs);
     assert!(
         crate::shadowmask_bake::estimate_trace_count() > 0,
@@ -1593,7 +1595,8 @@ fn cut_face_owners_are_identical_across_workers_windows_and_cache_paths() {
         "a memo hit traces no estimate sample"
     );
     logs.assert_not_logged(Level::Info, "cut-face estimate");
-    logs.assert_logged_once(Level::Warn, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_logged_once(Level::Info, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
     drop(logs);
     // Membership alone: the lightmap memo hits and id 42 rebuilds from cache.
     let selection = EntityShadowLightsSection {

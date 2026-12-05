@@ -159,8 +159,7 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         crate::area_light::resolve_area_lights(
             &mut map_data,
             &result.faces,
-            &result.tree,
-            &full_exterior,
+            &result.exterior_sides,
             has_emissive_map,
         )
         .unwrap_or_else(|e| panic!("area lights {name}: {e}"));

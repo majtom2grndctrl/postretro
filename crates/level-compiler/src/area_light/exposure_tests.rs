@@ -19,10 +19,8 @@ use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::map_data::{LightType, MapLight};
 use crate::map_format::MapFormat;
 use crate::parse::{parse_map_file, quake_to_engine};
-use crate::partition::{BspTree, find_leaf_for_point};
-use crate::pipeline::runtime_cells::{
-    OccluderPartition, full_exterior_flood, partition_with_occluders, quake_pitch_m,
-};
+use crate::partition::{ExteriorSide, find_leaf_for_point};
+use crate::pipeline::runtime_cells::{OccluderPartition, partition_with_occluders, quake_pitch_m};
 use crate::texel_footprint::has_emitter_sphere;
 
 /// Quake map units to engine metres.
@@ -109,16 +107,15 @@ fn content(map_text: &str) -> Content {
 }
 
 /// Parse, partition and resolve as `pipeline.rs` does, keeping the result.
-fn resolve(map_text: &str) -> anyhow::Result<(MapData, Vec<Face>, BspTree)> {
+fn resolve(map_text: &str) -> anyhow::Result<(MapData, Vec<Face>, Vec<ExteriorSide>)> {
     let content = content(map_text);
     let mut map = parse_map_file(&content.map, MapFormat::IdTech2)?;
     let OccluderPartition { result, .. } =
         partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())?;
     let lookup =
         crate::texture_mips::emissive_map_lookup(&crate::resolve_texture_root(&content.map));
-    let (exterior, _) = full_exterior_flood(&result.tree);
-    resolve_area_lights(&mut map, &result.faces, &result.tree, &exterior, lookup)?;
-    Ok((map, result.faces, result.tree))
+    resolve_area_lights(&mut map, &result.faces, &result.exterior_sides, lookup)?;
+    Ok((map, result.faces, result.exterior_sides))
 }
 
 fn fixture(map_text: &str) -> FixturePipeline {
@@ -299,7 +296,7 @@ fn a_pane_half_sunk_in_a_wall_emits_only_its_exposed_part() {
 // `_e` face.
 #[test]
 fn sliver_pieces_are_dropped_and_a_sliver_only_light_fails() {
-    let (mut map, faces, tree) =
+    let (mut map, faces, exterior_sides) =
         resolve(&ceiling_panel(&[([96, 96, 120], [160, 160, 128])], "")).unwrap();
     let area = map.area_lights[0].clone();
     let is_glass = |texture: &str| texture == GLASS;
@@ -329,8 +326,7 @@ fn sliver_pieces_are_dropped_and_a_sliver_only_light_fails() {
             }
         })
         .collect();
-    let (exterior, _) = full_exterior_flood(&tree);
-    let error = resolve_area_lights(&mut map, &slivered, &tree, &exterior, is_glass)
+    let error = resolve_area_lights(&mut map, &slivered, &exterior_sides, is_glass)
         .expect_err("slivers alone leave no emitter")
         .to_string();
     assert!(
@@ -469,24 +465,27 @@ fn leaking_panel_map() -> String {
     )
 }
 
-// On a leaking map the flood reaches every empty leaf and geometry draws no
-// face, so exposure, which keeps what geometry draws, keeps none: the light
-// fails saying its `_e` faces were culled, not that it has none.
+// On a leaking map the flood reaches every empty leaf, so extraction emits
+// no face and geometry draws none: exposure keeps none, and the light fails
+// saying its `_e` faces were culled, not that it has none. Extraction lists
+// the panel's `_e` side among the sides facing only the exterior.
 #[test]
 fn a_light_in_a_leaking_map_fails_saying_its_e_faces_were_culled() {
     let content = content(&leaking_panel_map());
     let mut map = parse_map_file(&content.map, MapFormat::IdTech2).unwrap();
-    let OccluderPartition { result, .. } =
-        partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())
-            .unwrap();
-    let (exterior, _) = full_exterior_flood(&result.tree);
+    let OccluderPartition {
+        result,
+        full_exterior: exterior,
+        ..
+    } = partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())
+        .unwrap();
     let area = map.area_lights[0].clone();
     assert!(
         result
-            .faces
+            .exterior_sides
             .iter()
-            .any(|face| area.brush_indices.contains(&face.brush_index) && face.texture == GLASS),
-        "the BSP keeps the panel's `_e` faces"
+            .any(|side| area.brush_indices.contains(&side.brush_index) && side.texture == GLASS),
+        "the panel's `_e` side faces only the exterior"
     );
     assert!(
         result
@@ -497,6 +496,7 @@ fn a_light_in_a_leaking_map_fails_saying_its_e_faces_were_culled() {
             .all(|(index, leaf)| leaf.is_solid || exterior.contains(&index)),
         "the flood reaches every empty leaf"
     );
+    assert!(result.faces.is_empty(), "extraction emits no face");
     let (geometry, _) =
         crate::geometry::extract_geometry_with_brushes(&result.faces, &result.tree, &exterior);
     assert!(geometry.geometry.faces.is_empty(), "geometry draws no face");
@@ -504,8 +504,7 @@ fn a_light_in_a_leaking_map_fails_saying_its_e_faces_were_culled() {
     let error = resolve_area_lights(
         &mut map,
         &result.faces,
-        &result.tree,
-        &exterior,
+        &result.exterior_sides,
         |texture: &str| texture == GLASS,
     )
     .expect_err("no `_e` face is drawn")

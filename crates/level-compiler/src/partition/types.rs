@@ -140,5 +140,9 @@ pub struct BspTree {
 #[derive(Debug)]
 pub struct PartitionResult {
     pub tree: BspTree,
+    /// Every face some open leaf lists, each in exactly one leaf.
     pub faces: Vec<Face>,
+    /// Brush and texture pairs whose visible surface faces only the
+    /// exterior, so they emit no face (`ExteriorSide`).
+    pub exterior_sides: Vec<super::ExteriorSide>,
 }

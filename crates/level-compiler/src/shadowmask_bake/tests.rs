@@ -1867,3 +1867,66 @@ fn filling_a_partition_with_no_visible_record_leaves_the_fill_unchanged() {
     assert!(without.section.is_some());
     assert_same_fill(&with, &without, "an estimated cut owner");
 }
+
+// An ownership drop is an accepted trade, never a fault: on a face or a cut
+// face it logs at info and never warns, from the cold build's report and
+// from the report a memo hit replays.
+#[test]
+fn an_owner_drop_on_a_face_or_a_cut_face_logs_at_info_cold_and_replayed_from_a_memo() {
+    use log::Level;
+    use postretro_test_log_capture::LogCapture;
+
+    let atlas = Atlas::new(1);
+    let shared = atlas.shared();
+    let dir = std::env::temp_dir().join(format!(
+        "postretro_shadowmask_owner_drop_log_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = StageCache::new(&dir).expect("drop log cache");
+    let key = CacheKey::new(
+        SHADOWMASK_ATLAS_STAGE_ID,
+        SHADOWMASK_ATLAS_STAGE_VERSION,
+        &[9; 32],
+    );
+    let cold = OwnerReport {
+        peak_face_demand: 5,
+        drops: vec![
+            drop_at(0, 4, 20),
+            OwnerDrop {
+                site: DropSite::CutFace {
+                    parent: 3,
+                    first_face: 5,
+                    last_face: 7,
+                },
+                spec_index: 2,
+                lit_texels: 400,
+            },
+        ],
+    };
+    memo::cache_shadowmask_section(&cache, &key, None, &cold);
+    let bounds = ShadowmaskOwnerBounds {
+        face_count: 1,
+        static_spec_light_count: 8,
+    };
+    let replayed = memo::read_shadowmask_memo(&cache, &key, &shared, bounds)
+        .expect("memo hit")
+        .report;
+    for (case, report) in [("cold", &cold), ("replayed", &replayed)] {
+        let logs = LogCapture::start();
+        log_owner_report(report, |spec_index| format!("light {spec_index}"), true);
+        logs.assert_logged_once(
+            Level::Info,
+            "[ShadowmaskAtlas] light 4 lost its specular mask channel on face 0",
+        );
+        logs.assert_logged_once(
+            Level::Info,
+            "[ShadowmaskAtlas] light 2 is not among the estimated specular mask owners of \
+             pre-cut face 3 (now faces 5..=7)",
+        );
+        logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
+        assert_eq!(report.drops.len(), 2, "{case}: both drops reported");
+    }
+    drop(cache);
+    let _ = std::fs::remove_dir_all(&dir);
+}

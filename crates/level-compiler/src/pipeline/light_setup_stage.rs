@@ -2,7 +2,6 @@
 //! the DataScript stage with its membership manifest, and the light namespaces.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -28,21 +27,19 @@ pub(super) fn resolve_area_and_buried_lights(
     args: &Args,
     map_data: &mut map_data::MapData,
     result: &partition::PartitionResult,
-    full_exterior_leaves: &HashSet<usize>,
 ) -> anyhow::Result<(BuriedLights, WallSpan)> {
     let started = Instant::now();
-    // Area lights take their polygons from the faces that survived the BSP
-    // and that an interior leaf draws, before buried classification, the
-    // script's light table and every bake read their origin and reach
-    // (research.md O11, O18, O22).
+    // Area lights take their polygons from the drawn faces, extracted after
+    // the exterior flood, before buried classification, the script's light
+    // table and every bake read their origin and reach (research.md O11,
+    // O18, O22).
     if !map_data.area_lights.is_empty() {
         let has_emissive_map =
             crate::texture_mips::emissive_map_lookup(&resolve_texture_root(&args.input));
         crate::area_light::resolve_area_lights(
             map_data,
             &result.faces,
-            &result.tree,
-            full_exterior_leaves,
+            &result.exterior_sides,
             has_emissive_map,
         )?;
     }

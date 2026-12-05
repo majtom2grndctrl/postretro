@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::{AreaEmitter, EmitterPolygon, derived_reach};
 use crate::map_data::{BrushVolume, Face, MapData};
-use crate::partition::BspTree;
+use crate::partition::ExteriorSide;
 
 /// Emitting pieces smaller than this (1 mm², as for fluid surface parts) are
 /// slivers: dropped before the light's polygons are fixed (research.md O8).
@@ -16,43 +16,41 @@ pub(crate) const EMITTER_PIECE_AREA_FLOOR_M2: f64 = 1.0e-6;
 /// unsplit winding (research.md O12).
 const UNSPLIT_SIDE_RELATIVE_TOLERANCE: f64 = 1.0e-6;
 
-/// Resolves every area light's emitter from `faces`, the BSP's surviving
-/// world faces, as `tree`'s interior leaves draw them. They already exclude
-/// what lies inside another solid and hold a coplanar overlap once
-/// (research.md O7); a face only solid or `exterior_leaves` hold, such as a
-/// hull side facing the void, is dropped as geometry drops it, so emission
-/// follows what renders. An emitting face is one whose brush belongs to the
-/// light and whose texture has an `_e` map. Sets each light's `area`, its
-/// `origin` to the area-weighted centroid and its `falloff_range` to the
-/// authored override or the derived reach (O22), marking a derived reach on
-/// the emitter for the lightmap stage's reach tier, and appends the centroid to
-/// its diagnostic label. Fails, naming the light, when one is left with no
-/// emitting polygon, saying apart a light whose `_e` faces all lie in
-/// exterior leaves from one with no `_e` face. On a leaking map the flood
-/// reaches every empty leaf, so geometry draws nothing and every area light
-/// fails the first way.
+/// Resolves every area light's emitter from `faces`, the partition's drawn
+/// world faces: extraction already excludes what another solid buries,
+/// holds a coplanar overlap once (research.md O7) and emits no face for
+/// surface facing only exterior space, such as a hull side facing the void,
+/// so emission follows what renders. An emitting face is one whose brush
+/// belongs to the light and whose texture has an `_e` map. Sets each light's
+/// `area`, its `origin` to the area-weighted centroid and its
+/// `falloff_range` to the authored override or the derived reach (O22),
+/// marking a derived reach on the emitter for the lightmap stage's reach
+/// tier, and appends the centroid to its diagnostic label. Fails, naming the
+/// light, when one is left with no emitting polygon, saying apart a light
+/// whose `_e` surface all faces the exterior (`exterior_sides`) from one with
+/// no `_e` face. On a leaking map the flood reaches every empty leaf, so
+/// extraction emits no face and every area light fails the first way.
 pub(crate) fn resolve_area_lights(
     map_data: &mut MapData,
     faces: &[Face],
-    tree: &BspTree,
-    exterior_leaves: &HashSet<usize>,
+    exterior_sides: &[ExteriorSide],
     has_emissive_map: impl Fn(&str) -> bool,
 ) -> anyhow::Result<()> {
-    let drawn = drawn_faces(faces.len(), tree, exterior_leaves);
     for area in &map_data.area_lights {
         let polygons = emitting_polygons(
             &map_data.brush_volumes,
-            faces
-                .iter()
-                .zip(&drawn)
-                .filter(|&(_, &is_drawn)| is_drawn)
-                .map(|(face, _)| face),
+            faces,
             &area.brush_indices,
             &has_emissive_map,
         );
         let label = &mut map_data.light_source_labels[area.light_index];
         let Some(mut emitter) = AreaEmitter::new(polygons) else {
-            if e_faces_all_culled(faces, &drawn, &area.brush_indices, &has_emissive_map) {
+            if e_faces_all_culled(
+                faces,
+                exterior_sides,
+                &area.brush_indices,
+                &has_emissive_map,
+            ) {
                 anyhow::bail!(
                     "{label} has `_e` faces, but all are culled as exterior: \
                      they face the void, or the map leaks"
@@ -77,41 +75,23 @@ pub(crate) fn resolve_area_lights(
     Ok(())
 }
 
-/// Per face index, whether an interior leaf of `tree` draws the face: one
-/// that is neither solid nor in `exterior_leaves`. Geometry extraction emits
-/// exactly these.
-fn drawn_faces(face_count: usize, tree: &BspTree, exterior_leaves: &HashSet<usize>) -> Vec<bool> {
-    let mut drawn = vec![false; face_count];
-    for (index, leaf) in tree.leaves.iter().enumerate() {
-        if leaf.is_solid || exterior_leaves.contains(&index) {
-            continue;
-        }
-        for &face in &leaf.face_indices {
-            if let Some(drawn) = drawn.get_mut(face) {
-                *drawn = true;
-            }
-        }
-    }
-    drawn
-}
-
-/// Whether the light owns `_e` faces and `drawn` holds none of them. A light
-/// with a drawn `_e` face that still has no emitter lost it to the sliver
-/// floor, and fails as having no `_e` face (research.md O8).
+/// Whether the light has `_e` surface facing only the exterior and no drawn
+/// `_e` face. A light with a drawn `_e` face that still has no emitter lost
+/// it to the sliver floor, and fails as having no `_e` face (research.md O8).
 fn e_faces_all_culled(
     faces: &[Face],
-    drawn: &[bool],
+    exterior_sides: &[ExteriorSide],
     brush_indices: &[usize],
     has_emissive_map: &impl Fn(&str) -> bool,
 ) -> bool {
-    let mut own_e_faces = faces
+    let owns_e =
+        |brush: usize, texture: &str| brush_indices.contains(&brush) && has_emissive_map(texture);
+    exterior_sides
         .iter()
-        .zip(drawn)
-        .filter(|(face, _)| {
-            brush_indices.contains(&face.brush_index) && has_emissive_map(&face.texture)
-        })
-        .peekable();
-    own_e_faces.peek().is_some() && own_e_faces.all(|(_, &is_drawn)| !is_drawn)
+        .any(|side| owns_e(side.brush_index, &side.texture))
+        && !faces
+            .iter()
+            .any(|face| owns_e(face.brush_index, &face.texture))
 }
 
 /// The light's emitting polygons: per source side, its unsplit winding when

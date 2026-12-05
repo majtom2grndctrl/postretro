@@ -121,3 +121,63 @@ pub(super) fn polygon_area(poly: &[DVec3], plane_normal: DVec3) -> f64 {
     }
     0.5 * twice.dot(plane_normal).abs()
 }
+
+/// `subject` minus the region inside every one of `planes` (each `(n, d)`
+/// keeping `n·x <= d`), as convex pieces that tile the difference, cut at
+/// `epsilon`. Each plane in turn peels off the part of the remainder
+/// outside it; a remainder within `epsilon` of a plane lies on it, which
+/// counts as inside, and is not cut. What survives every plane is the
+/// overlap, and is dropped. Planes peel in the order given, so a caller
+/// that wants pieces independent of its input order sorts them first.
+pub(super) fn subtract_half_spaces(
+    subject: &[DVec3],
+    planes: &[(DVec3, f64)],
+    plane_normal: DVec3,
+    epsilon: f64,
+) -> Vec<Vec<DVec3>> {
+    let mut pieces = Vec::new();
+    let mut remainder = subject.to_vec();
+    for &(normal, distance) in planes {
+        if remainder
+            .iter()
+            .all(|p| (p.dot(normal) - distance).abs() <= epsilon)
+        {
+            continue;
+        }
+        let (outside, inside) = split_polygon(&remainder, normal, distance, epsilon);
+        if let Some(outside) = outside
+            && polygon_area(&outside, plane_normal) > 1e-12
+        {
+            pieces.push(outside);
+        }
+        match inside {
+            Some(inside) => remainder = inside,
+            None => return pieces,
+        }
+    }
+    pieces
+}
+
+/// Narrowest extent of convex `poly` across any of its edges, in its plane:
+/// how far it reaches past a line it touches. Under a tolerance it is a
+/// sliver along an edge, which is touching, not overlap.
+pub(super) fn convex_width(poly: &[DVec3], plane_normal: DVec3) -> f64 {
+    if poly.len() < 3 {
+        return 0.0;
+    }
+    let mut width = f64::INFINITY;
+    for i in 0..poly.len() {
+        let a = poly[i];
+        let edge = poly[(i + 1) % poly.len()] - a;
+        if edge.length_squared() < 1e-24 {
+            continue;
+        }
+        let across = plane_normal.cross(edge).normalize();
+        let reach = poly
+            .iter()
+            .map(|&p| (p - a).dot(across).abs())
+            .fold(0.0, f64::max);
+        width = width.min(reach);
+    }
+    if width.is_finite() { width } else { 0.0 }
+}

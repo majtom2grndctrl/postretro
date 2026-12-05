@@ -35,13 +35,29 @@ pub(crate) struct PendingReseed {
     pub(crate) hold: bool,
 }
 
+impl PendingReseed {
+    /// `pose`, the mover's at `target`, as the reseed that spends this sample
+    /// publishes it. A hold spent on the tick that reaches its sample stood
+    /// still through that tick, so riders and carry yaw read the deck at rest
+    /// rather than with the motion the host gave the sample's tick.
+    pub(super) fn reseed_pose(&self, target: u32, pose: MoverPose) -> MoverPose {
+        if self.hold && self.server_tick == target {
+            pose.at_rest()
+        } else {
+            pose
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct MoverHistoryBuffer {
     pub(super) samples: HashMap<u32, VecDeque<MoverHistorySample>>,
     /// Bumped by every change to `samples`; keys the replay memo's working phases.
     pub(super) generation: u64,
     pub(super) replay: replay_poses::ReplayPoseMemo,
-    /// Per mover, the lowest-tick sample still ahead of the predicted tick.
+    /// Per mover, the lowest-tick sample the clock has not spent: one ahead of
+    /// the predicted tick, or one a live tick has just reached, until the
+    /// reseed after that tick takes it.
     pub(super) pending: HashMap<u32, PendingReseed>,
 }
 
@@ -78,6 +94,19 @@ impl MoverHistoryBuffer {
             .pending
             .get(&mover_id)
             .is_some_and(|pending| tick_le(pending.server_tick, applied_tick))
+        {
+            self.pending.remove(&mover_id);
+        }
+    }
+
+    /// The binding `network_id` ended: a sample waiting for it, held or not,
+    /// would leave its mover frozen or reseed a mover the host no longer
+    /// replicates. A later binding of the mover keeps its own.
+    pub(super) fn forget_binding(&mut self, mover_id: u32, network_id: NetworkId) {
+        if self
+            .pending
+            .get(&mover_id)
+            .is_some_and(|pending| pending.network_id == network_id)
         {
             self.pending.remove(&mover_id);
         }

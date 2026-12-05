@@ -394,6 +394,11 @@ fn a_first_bind_ahead_of_the_clock_holds_its_sample_until_the_tick_reaches_it() 
         "the held mover already stands at the sample: {}",
         correction.magnitude
     );
+    assert_eq!(
+        correction.authoritative_state.tick_delta,
+        Vec3::ZERO,
+        "the mover stood still through the tick that reached its sample"
+    );
     assert!(client.mover_history.pending.is_empty());
     assert!(client.held_mover_entities(105).is_empty());
 
@@ -491,6 +496,10 @@ fn an_apply_past_the_held_sample_moves_the_mover_forward() {
                 && correction.pre_correction.position.x < host_position_at(107).x,
             "record {with_record}: forward onto the clock: {correction:?}"
         );
+        assert!(
+            correction.authoritative_state.tick_delta.x > 0.0,
+            "record {with_record}: a mover stepped past its hold publishes its motion"
+        );
         assert!(client.mover_history.pending.is_empty());
         assert!(client.held_mover_entities(108).is_empty());
     }
@@ -498,7 +507,7 @@ fn an_apply_past_the_held_sample_moves_the_mover_forward() {
 
 // The end of an unacked entry frame lands every bound mover whole on the
 // rebased tick; a mover held at a sample past it has none at or before it
-// and stays held.
+// and stays held, and one held at it lands at rest.
 #[test]
 fn an_entry_frame_close_leaves_a_mover_held_past_its_tick() {
     let (mut registry, mover, mut client) = first_bound_ahead();
@@ -506,6 +515,39 @@ fn an_entry_frame_close_leaves_a_mover_held_past_its_tick() {
     assert!(corrections.is_empty(), "{corrections:?}");
     assert_eq!(client.mover_history.held_tick(MOVER), Some(104));
     assert!((live_position(&registry, mover) - host_position_at(104)).length() < EPSILON);
+
+    // A close at the held tick spends the hold on a mover that stood still.
+    let corrections = client.land_bound_movers_whole_at(&mut registry, 104, TICK_DT);
+    let [correction] = corrections.as_slice() else {
+        panic!("the close at the held tick lands the mover: {corrections:?}");
+    };
+    assert!(correction.magnitude < EPSILON);
+    assert_eq!(correction.authoritative_state.tick_delta, Vec3::ZERO);
+    assert!(client.mover_history.pending.is_empty());
+}
+
+// A mover the host stops replicating mid-hold leaves no hold behind: the
+// sample waited for a binding that has ended.
+#[test]
+fn a_retired_mover_binding_drops_its_hold() {
+    let (mut registry, _mover, mut client) = first_bound_ahead();
+    assert_eq!(client.mover_history.held_tick(MOVER), Some(104));
+    client.apply_snapshot_with_mover_target_tick(
+        &mut registry,
+        &snapshot(
+            1,
+            103,
+            vec![EntityRecord::Despawn {
+                network_id: NET_ID,
+                tombstone_id: 1,
+                reason: 0,
+            }],
+        ),
+        103,
+        TICK_DT,
+    );
+    assert!(client.mover_history.pending.is_empty());
+    assert!(client.held_mover_entities(103).is_empty());
 }
 
 // A sample waiting for an earlier binding of the mover never shadows the

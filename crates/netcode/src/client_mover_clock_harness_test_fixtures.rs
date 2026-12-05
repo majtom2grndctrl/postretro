@@ -989,6 +989,7 @@ impl ClientMoverClockHarness {
         let mut rows = Vec::new();
         // (server tick, floor gap) of the previous newest snapshot.
         let mut previous: Option<(u32, u32)> = None;
+        let mut entry_frame: Option<u64> = None;
         for (index, (frame, sample)) in self
             .relay
             .applied_snapshots
@@ -998,6 +999,12 @@ impl ClientMoverClockHarness {
         {
             if !sample.accepted_newest {
                 continue;
+            }
+            // A participation entry starts a new stream: the old one's tick
+            // is no baseline for it, as `floor_gaps` forgets the ack.
+            if sample.entry_set && entry_frame != Some(*frame) {
+                previous = None;
+                entry_frame = Some(*frame);
             }
             let floor_after = floors[index];
             let Some((previous_tick, floor_before)) =
@@ -1085,9 +1092,15 @@ impl ClientMoverClockHarness {
         let mut out = Vec::new();
         // (frame, server tick, predicted tick, floor gap)
         let mut previous: Option<(u64, u32, u32, u32)> = None;
+        let mut entry_frame: Option<u64> = None;
         for (index, (frame, sample)) in self.relay.applied_snapshots.iter().enumerate() {
             if !sample.accepted_newest {
                 continue;
+            }
+            // A participation entry starts a new stream, as in `ac1_rows`.
+            if sample.entry_set && entry_frame != Some(*frame) {
+                previous = None;
+                entry_frame = Some(*frame);
             }
             let (Some(&before), Some(predicted)) = (frame_start.get(frame), sample.predicted_tick)
             else {

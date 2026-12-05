@@ -433,10 +433,19 @@ impl LoopbackHarness {
         command: &SimCommand,
         deliver: bool,
     ) {
+        // As `client_held_mover_entities` reads it: the movers step to one
+        // past the clock, leaving a mover held at a first-bound sample still.
+        let held = self
+            .prediction
+            .predicted_server_tick()
+            .map_or_else(Vec::new, |predicted| {
+                self.client_replication
+                    .held_mover_entities(predicted.wrapping_add(1))
+            });
         client_tick_loaded_movers(
             &mut self.client_registry,
             &mut self.client_mover_states,
-            &[],
+            &held,
             DT,
         );
 

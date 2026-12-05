@@ -201,12 +201,20 @@ fn npc_deferred_states_keep_their_names_across_reload_and_drop_on_gib() {
 
 #[test]
 fn npc_deferred_despawn_obeys_order_and_retains_entry_tags_at_removal() {
-    for (state_first, expect_entry) in [(true, true), (false, false)] {
+    for (state_first, despawn_ms, expect_entry) in [
+        (true, 500.0, true),
+        (false, 500.0, false),
+        (true, 250.0, false),
+    ] {
         let mut r = EntityRegistry::new();
-        let id = spawn(&mut r, Some(&states(0, 1, 2)));
+        let table = states(0, 1, 2);
+        let id = spawn(&mut r, Some(&table));
+        let survivor = spawn(&mut r, Some(&table));
+        r.set_tags(id, vec!["wave".into(), "first".into()]).unwrap();
+        let mut progress = init_progress(&r, &[("wave", "wave-clear"), ("first", "first-clear")]);
         hit(&mut r, id, 10.0);
         let despawn = ImpactEffect::Despawn {
-            after_ms: Some(500.0),
+            after_ms: Some(despawn_ms),
         };
         if state_first {
             write(&mut r, id, "dead", Some(500.0));
@@ -215,16 +223,30 @@ fn npc_deferred_despawn_obeys_order_and_retains_entry_tags_at_removal() {
         if !state_first {
             write(&mut r, id, "dead", Some(500.0));
         }
-        tick_deferred_effects(&mut r, 0.5);
+        tick_deferred_effects(&mut r, 0.25);
+        assert_eq!(r.is_leaving_frame(id), despawn_ms == 250.0);
+        tick_deferred_effects(&mut r, 0.25);
         r.set_tags(id, vec!["after-entry".into()]).unwrap();
         let capture = LogCapture::start();
+        let mut fired = Vec::new();
         run_end_of_frame_removal_pass(&mut r, |removal| {
-            assert_eq!(removal.is_kill(), expect_entry)
+            assert_eq!(removal.is_kill(), expect_entry);
+            fired.extend(removal.report_to_progress(&mut progress));
         });
+        assert_eq!(
+            fired,
+            if expect_entry {
+                &["first-clear"][..]
+            } else {
+                &[]
+            }
+        );
+        write(&mut r, survivor, "dead", None);
+        assert_eq!(sweep(&mut r, &mut progress, None), ["wave-clear"]);
         let entries = r.take_npc_life_state_entries();
-        assert_eq!(entries.len(), usize::from(expect_entry));
-        if let Some(entry) = entries.first() {
-            assert_eq!(entry.tags, ["wave"]);
+        assert_eq!(entries.len(), 1 + usize::from(expect_entry));
+        if expect_entry {
+            assert_eq!(entries[0].tags, ["wave", "first"]);
         }
         assert_eq!(
             capture
@@ -732,7 +754,7 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
                     "health": { "max": 10 },
                     "behavior": {
                         "initial": "idle",
-                        "activities": { "idle": { "motion": "hold" } },
+                        "activities": { "idle": { "animation": "idle", "motion": "hold" } },
                         "transitions": {},
                         "moveSpeed": 1,
                     },
@@ -829,9 +851,10 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
         (spawner, retained, previous_state)
     };
 
-    commit(json!({
+    let refreshed = commit(json!({
         "alive": {}, "before": {}, "dead": { "body": "corpse", "shots": "stop" },
     }));
+    context.refresh_npc_life_states(&[refreshed]);
     let mut r = ctx.registry.borrow_mut();
     assert!(drain_states(&mut r).is_empty());
     for &id in &retained {
@@ -848,6 +871,7 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
         .expect("spawner still fires after descriptor reload");
     assert!(r.keep_corpse(later));
     write(&mut r, later, "dead", None);
+    assert!(!r.rays_pass(later));
     sweep(&mut r, &mut ProgressTracker::new(), None);
     assert_eq!(r.counted_corpse_count(), 0);
     assert!(
@@ -857,3 +881,5 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
             .all(|id| !r.is_leaving_frame(id))
     );
 }
+
+mod ordering;

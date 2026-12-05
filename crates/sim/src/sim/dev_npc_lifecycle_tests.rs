@@ -13,6 +13,7 @@ use postretro_entities::components::{
     deferred_effect::DeferredEffectComponent,
     health::{DamageContext, DamageProducer, HealthComponent, apply_damage_with_context},
     inventory::Inventory,
+    map_ordinal::MapOrdinal,
     weapon::WeaponComponent,
 };
 use postretro_entities::{
@@ -110,7 +111,11 @@ impl DevCombat {
         assert!(handled.contains(classname), "dev descriptor {classname}");
         registry
             .iter_with_kind(ComponentKind::Brain)
-            .last()
+            .find(|&(id, _)| {
+                registry
+                    .get_component::<MapOrdinal>(id)
+                    .is_ok_and(|placed| placed.0 == ordinal)
+            })
             .expect("descriptor spawned a brain")
             .0
     }

@@ -35,6 +35,7 @@ Sources:
 - **Watertight odd spans** (a parity diagnostic; every coverage proof, both phases, proves every edge):
   - fall on campaign (13 → 6), street (6 → 2) and the showcase (1,028 → 691);
   - **rise on the hallway, 28 → 372**, the one geometry figure that got worse. The sample spans sit near brushes 939, 1245 and 1246.
+  - **Investigated, benign.** The parity key (direction quantum 1e-6, anchor 1e-4 m, `partition/manifold.rs::check_watertight`) splits coincident edges at the 19 rotated pillars' floor and ceiling contacts. The pillars' raw source corners carry f32 plane-intersection noise of a few µm, so their edge directions differ from the burying subtraction's exact cut by about 2.6e-6. Phase 3's hull rebuild snapped each face onto its own plane, which moved the split keys to the pillars' top edges and corners instead. With the pillars made axis-aligned or removed, both phases report 0. The gap sits far inside the coverage proof's 100 µm weld, which proves every edge in both phases.
 - **Coplanar conflicts** fall on campaign (2 → 0) and the hallway (324 → 283). The mismatched-texture warnings follow (324 → 283).
 - **Derived probes don't move on any map:** grid, valid and invalid counts and mean and max depth are identical in both phases. No probe's validity changed net. Equal swaps, one probe turning valid while another turns invalid, would not show here; a per-probe diff (not built) would settle that.
 - **Peak working set:**

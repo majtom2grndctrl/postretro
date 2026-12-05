@@ -501,6 +501,7 @@ fn snapshot_with_state(
         state_records,
         faction_sentiment_record: None,
         ghost_audio: None,
+        input_playout: None,
         server_script_time: 0.0,
         level_tick: 0,
     }

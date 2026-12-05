@@ -107,6 +107,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: Some(wire),
+            input_playout: None,
             server_script_time: 13.0,
             level_tick: 0,
         };

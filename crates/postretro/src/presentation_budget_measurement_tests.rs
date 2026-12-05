@@ -269,7 +269,7 @@ fn presentation_budget_fresh_stress_map_cpu_install_and_host_capture_measurement
     let mut tracker = ServerReplication::new();
     let owners = MovementOwners::default();
     let weapon_owners = WeaponOwners::default();
-    let queues = HostCommandQueues::default();
+    let mut queues = HostCommandQueues::default();
     let session = app.session.as_ref().unwrap();
     let resolver = PresentationBindings {
         lights: &session.light_bridge,
@@ -340,7 +340,7 @@ fn presentation_budget_fresh_stress_map_cpu_install_and_host_capture_measurement
             &replicable,
             &owners,
             &weapon_owners,
-            &queues,
+            &mut queues,
             None,
             step * 2,
             2.0 + f64::from(step) / 30.0,

@@ -98,11 +98,12 @@ pub(crate) fn host_handle_client_message_inner(
             );
         }
         // Sanitize + queue the input command for this client.
-        // `ingest` rejects non-finite and out-of-window bootstrap commands, drops
+        // `ingest_at` rejects non-finite and out-of-window bootstrap commands, drops
         // stale/duplicate ones, and never mutates any other client's queue. The movement
-        // stage resolves them per tick.
+        // stage resolves them per tick. `server_tick` times the arrival for the
+        // stream's adaptive playout target.
         wire::ClientMessage::Input(input) => {
-            command_queues.ingest(client_id, &input);
+            command_queues.ingest_at(client_id, &input, server_tick);
         }
         wire::ClientMessage::HitDeclaration(declaration) => {
             if !wire_convert::valid_wire_shot_id(declaration.shot_id) {

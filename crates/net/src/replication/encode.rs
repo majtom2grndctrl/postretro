@@ -253,6 +253,8 @@ impl ServerReplication {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            // Per recipient: the host sets it after this encode.
+            input_playout: None,
         })
     }
 }

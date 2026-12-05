@@ -52,7 +52,8 @@ mod source_life_state_tests;
 /// The single consumer of the health chokepoint's impact-dispatch queue.
 ///
 /// The runtime retains raw global and level descriptors, rebuilds their bound
-/// form on registration changes, and evaluates only the in-tick producer arm.
+/// form on registration changes, and evaluates both in-tick and app-drain
+/// producer dispatches.
 /// One [`EntityScope`] is shared by all bound policies so every operand on an
 /// impact fire observes exactly one state/store/fact snapshot.
 pub struct ImpactPolicyRuntime {

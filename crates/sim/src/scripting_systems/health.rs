@@ -1,16 +1,5 @@
-// Per-tick death sweep: latches zero-HP entities after damage settles.
-// Zero HP alone never removes an entity; the player pawn
-// latches at zero and reports `playerDied` exactly once. Component-only state
-// (HP, `death_handled`) lives in `components/health.rs`; this is the system
-// half of that split, mirroring the components/systems separation of
-// `particle_sim`.
-//
-// Brain-bearing enemies are a THIRD case, layered between player and plain
-// non-player: at zero HP they latch (reusing `HealthComponent.death_handled`)
-// and freeze kill credit, but are NOT reported or despawned here. An authored
-// deferred `despawn` owns eventual removal and kill reporting.
-//
-// See: context/lib/entity_model.md §3 (Destruction)
+// Settles player deaths and NPC deaths or corpse states after damage.
+// See: context/lib/entity_model.md §7c (Life states and corpses)
 
 use postretro_entities::components::health::{
     ContributorLedger, ContributorLedgerEntry, ContributorLedgerOverflow, HealthComponent,
@@ -109,19 +98,16 @@ impl ContributorLedgerSnapshot {
     }
 }
 
-/// Resolve every entity at zero HP. Two-pass like `particle_sim`: collect the
-/// dead ids under an immutable borrow, then mutate (latch) so the
-/// registry is never written mid-walk.
+/// Resolve depleted entities and NPCs whose life-state profile is a corpse.
+/// Two-pass: collect ids under an immutable borrow, then mutate the registry.
 ///
-/// - **Player** (carries `PlayerMovement`): never despawn. If `death_handled`
-///   is already set, skip entirely (the one-shot latch). Otherwise set the
-///   latch and report `player_died`.
-/// - **Brain enemy** (carries `Brain`, not `PlayerMovement`): if
-///   `death_handled` is already set, skip. Otherwise set the latch and freeze
-///   its tags plus contributor ledger on the health component.
-/// - **Plain non-player** (neither `PlayerMovement` nor `Brain`): follows the
-///   same latch-and-credit behavior. Neither branch removes the entity; an
-///   authored deferred `despawn` owns removal.
+/// - **Player**: latch zero HP and report `player_died` once.
+/// - **NPC with life states**: settle only in a corpse state, at any HP.
+/// - **Stateless NPC**: settle at zero HP.
+/// - **Other non-player entities**: latch zero HP for removal consumers.
+///
+/// NPC settlement freezes pending kill credit here. The shared death wrapper
+/// reports NPC progress; pending credit remains for removal consumers.
 ///
 /// Frame ordering: runs in the game-logic stage after the weapon fire tick, so
 /// damage applied this frame is resolved before render reads entity state.
@@ -180,8 +166,8 @@ pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
             continue;
         }
 
-        // A brain-bearing enemy latches credit once here. It persists until an
-        // authored deferred despawn removes and reports it.
+        // Life-state NPCs settle only in a corpse state. Stateless NPCs settle
+        // at zero HP; the shared wrapper reports progress after this sweep.
         let is_brain = registry
             .has_component_kind(id, ComponentKind::Brain)
             .unwrap_or(false);
@@ -193,7 +179,7 @@ pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
                 continue;
             };
             if health.death_handled {
-                // Latch holds: do not re-count an entity that persists at zero HP.
+                // The settled state remains latched until removal or revival.
                 continue;
             }
             let mut updated = health.clone();
@@ -211,8 +197,7 @@ pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
             continue;
         }
 
-        // Plain non-player: just like a brain, latch before freezing credit.
-        // It persists at zero HP, so the latch suppresses later changes.
+        // Other zero-HP non-player entities keep pending credit for removal.
         let Ok(health) = registry.get_component::<HealthComponent>(id) else {
             continue;
         };

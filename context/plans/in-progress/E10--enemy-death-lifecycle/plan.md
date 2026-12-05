@@ -132,3 +132,18 @@ The latest sim proof covers staged reload through corpse aging, the three body p
 All 41 conditioned app tests passed after the fixture began passing both peers' committed store identity. The updated restart teardown and three-way compatibility admission tests also passed. The sim and touched-crate readiness reruns are in `npc-proof-fixed.log` and `readiness.log`.
 
 The final readiness rerun passed all 31 lifecycle tests and type-checked the twelve touched Rust crates. The fixed-tick hits, lift ride and placement/spawner checks passed separately. Formatting passed. The display still reported power state 0.
+
+### Review panel progress
+
+Review the branch against `d7d4fe907`. Readiness also passed with `observability,dev-tools` enabled.
+
+| Scope | Review status |
+|---|---|
+| NPC lifecycle and impact dispatch | Correctness, adversarial and hygiene lenses finished. Headless dispatches NPC entry/progress before slot accumulators, while the windowed loop dispatches after them. Removing an entire effective life-state table leaves a full-health former corpse's death latch and credit intact. Both findings require a fix and focused proof. |
+| Hit producers and network authority | Pending. Trace local and remote hit rules, wire metadata and acknowledged changes, including the app-conditioned proof. |
+| Data descriptors and SDK | Pending. Compare TS and Luau parsing, effect lowering, manifest staging, name bindings and generated declarations. |
+| Map compiler, spawner and dev content | Pending. Verify v2/v3 parse/load, `keep_corpse`, digests, author rewards and horde inputs. |
+| Focused test additions | Pending. Audit test-only slices for proof integrity and maintainability. |
+| Cross-slice seams | Pending. Trace descriptor reload into spawner/runtime and replicated state, and host tick settlement into frame-end removal and co-op replication. |
+
+Corrected the stale in-code comments on impact producers, health writes, sweeps and final classification. Reconcile the durable entity, scripting and mover documentation at the planned landing step. The hygiene lens noted allocation and sorting work in each retention sweep. The rendered horde measurement remains the performance proof for that cost.

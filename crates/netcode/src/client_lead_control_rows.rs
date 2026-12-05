@@ -44,8 +44,9 @@ const SETTLE_FRAMES: u64 = 900;
 /// 60 Hz frames of steady state each row judges.
 const MEASURE_FRAMES: u64 = 1_800;
 
-/// The tail the jitter statistic admits: the target is `ceil(p99 − min)` of
-/// arrival lateness, so up to 1 % of arrivals may land past what it buffers.
+/// The tail the jitter statistic admits: the target is the p99 of arrival
+/// lateness above its one-second baseline, so up to 1 % of arrivals may land
+/// past what it buffers.
 const JITTER_TAIL: f64 = 0.01;
 
 /// A steady mean depth within this of the target, in ticks (AC 26's bound).
@@ -128,7 +129,8 @@ struct DepthWindow {
     target_mean: f64,
     target_min: u8,
     target_max: u8,
-    /// The jitter statistic, p99 − min arrival lateness, in ticks.
+    /// The jitter statistic, p99 of arrival lateness above its one-second
+    /// baseline, in ticks.
     jitter_min: u32,
     jitter_max: u32,
     held: u64,
@@ -309,7 +311,7 @@ fn trace_len(h: &ClientMoverClockHarness) -> usize {
 
 // AC 20: on the mandated profile, host input depth converges to the target
 // and holds; in steady state no catch-up trim fires, and held ticks stay
-// within the 1 % tail the jitter statistic (p99 − min lateness) admits.
+// within the 1 % tail the jitter statistic (a p99) admits.
 #[test]
 fn client_lead_control_holds_depth_at_target_on_the_mandated_profile() {
     let started = Instant::now();
@@ -1007,9 +1009,9 @@ fn client_lead_control_recovers_from_a_host_hitch_past_the_accumulator_cap() {
 // AC 23's last clause, for both hitches: once the reported depth comes back
 // within one tick of the target, every later record stays within one tick.
 #[test]
-#[ignore = "fails: after the backstop trim restarts the lateness window, the target re-rises \
-            at once by a tick while depth climbs at most 5 % per tick, so records read \
-            1.5-2.0 ticks off the target after first coming back within one (plan.md Block, AC 23)"]
+#[ignore = "fails: after the backstop trim restarts the lateness window and the target, single \
+            records still read 1.5-2.0 ticks below the target after first coming back within \
+            one (client hitch 2 records, host hitch 8) (plan.md Block, AC 23)"]
 fn client_lead_control_hitch_depth_stays_within_one_tick_once_back() {
     for (label, host) in [("client hitch", false), ("host hitch", true)] {
         let worst_after = hitch_row(label, host);
@@ -1025,7 +1027,8 @@ fn client_lead_control_hitch_depth_stays_within_one_tick_once_back() {
 
 /// AC 25 for one frame clock: the ceiling-holding input jitter drops to none
 /// at 30 s. `expect_floor` asserts the target reaches the floor; every case
-/// asserts it ends where the statistic admits.
+/// asserts it ends where the statistic admits, and where the same run with the
+/// client held at scale 1 ends.
 fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
     const STEP_MS: u64 = 30_000;
     const END_MS: u64 = STEP_MS + 25_000;
@@ -1038,6 +1041,20 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
         to_server: lossless(HEAVY_BASE_MS, 0, 0x7A03),
         to_client: lossless(HEAVY_BASE_MS, 0, 0x7A02),
     });
+    // The twin holds the client at scale 1: its lateness carries the links'
+    // and frames' timing and no controller drift, so the statistic it ends on
+    // is the spread the target exists to cover.
+    let mut twin_config = config.clone();
+    twin_config.time_scale = TimeScaleMode::Forced(1.0);
+    let mut twin = joined(twin_config);
+    run_until_link_ms(&mut twin, END_MS);
+    let unscaled = twin
+        .relay
+        .queue_trace
+        .last()
+        .and_then(|tick| tick.playout)
+        .expect("resolved")
+        .jitter_ticks;
     let mut h = joined(config);
     run_until_link_ms(&mut h, STEP_MS);
     let step_trace = trace_len(&h);
@@ -1063,8 +1080,8 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
     let corrections = mover_corrections_in(&h, step_frame..u64::MAX);
     let (lo, hi) = check_scales(&h, label);
     println!(
-        "AC 25 {label}: target {} (J {}) from {:.1} s after the step; mover corrections after \
-         it {corrections:?}; scale [{lo:.4}, {hi:.4}]; {:.1} s",
+        "AC 25 {label}: target {} (J {}, J at scale 1 {unscaled}) from {:.1} s after the step; \
+         mover corrections after it {corrections:?}; scale [{lo:.4}, {hi:.4}]; {:.1} s",
         last.target,
         last.jitter_ticks,
         settled_at.unwrap_or(0) as f64 / 60.0,
@@ -1107,6 +1124,13 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
             .clamp(u32::from(FLOOR), u32::from(CEILING)),
         "{label}: the target falls all the way to what the statistic admits"
     );
+    // The controller's own drift (lateness moves 60·(1 − s) ticks a second)
+    // must not hold the target above the spread a scale-1 client shows.
+    assert_eq!(
+        u32::from(last.target),
+        unscaled.clamp(u32::from(FLOOR), u32::from(CEILING)),
+        "{label}: the target ends where the client held at scale 1 leaves the statistic"
+    );
     assert_eq!(
         after.trims, 0,
         "{label}: no catch-up trim as the target falls"
@@ -1123,7 +1147,9 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
 // steady, so the link alone carried the jitter. With the harness's ±1.5 ms
 // frame jitter, frames that run 0 or 2 ticks keep a tick or two of genuine
 // lateness spread, so the target falls to what the statistic admits and no
-// lower; that case asserts the fall, no trim and no correction.
+// lower; that case asserts the fall, no trim and no correction. Both cases
+// also end on the target a twin run with the client held at scale 1 gives, so
+// the controller's own drift cannot hold the target up.
 #[test]
 fn client_lead_control_target_falls_to_the_floor_when_jitter_stops() {
     jitter_step_row("steady frames", 0, true);
@@ -1318,7 +1344,7 @@ fn client_lead_control_ceiling_target_trips_no_trim_at_full_rate() {
 #[test]
 #[ignore = "fails: at the ceiling target the trim fires past max(7, 8 + 4) = 12 pending, but \
             with two commands per 30 Hz client frame under 0-200 ms uplink jitter per-tick \
-            depth swings 1-12, so 6 trims (74 commands) land in 30 s (plan.md Block, AC 29)"]
+            depth swings 1-12, so 8 trims (94 commands) land in 30 s (plan.md Block, AC 29)"]
 fn client_lead_control_ceiling_target_trips_no_trim_with_the_client_at_half_rate() {
     ceiling_row("client at 30 Hz", 30);
 }

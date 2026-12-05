@@ -27,7 +27,7 @@ No crate source changed between the brief's `read at` (a6923323) and this commit
 - **Rate band:** scale ∈ [0.95, 1.05]. A ±5 % fixed-tick feel change is below what a player notices, and it still drains a 4-tick excess in about 80 ticks (1.3 s).
 - **Controller law:** proportional, `scale = 1 + clamp(K·(target − depth), −0.05, +0.05)` with K = 0.01 per tick of error, recomputed on each newer accepted record and held between records. The loop delay is about RTT plus depth, at most ~20 ticks at 150 ms, so K·delay ≈ 0.2 < 1/e: no overshoot. The steady error from ±100 ppm skew is 0.01 tick, so no integral term is needed. The host's per-record mean is the only filter.
 - **Stale-report window (pin C11):** 500 ms of wall time with no newer record → scale 1 and controller reset. Snapshot gaps on the mandated profile stay well under this.
-- **Jitter statistic:** per arrival, lateness `o = host server tick at intake − command client tick` (wrap-aware). Over the last 512 arrivals (~8.5 s, fixed ring, no allocation), `J = p99(o) − min(o)` in ticks. p99 rather than p95, because every held tick now re-times every predicted mover.
+- **Jitter statistic:** per arrival, lateness `o = host server tick at intake − command client tick` (wrap-aware), measured above the minimum lateness of the last 60 arrivals (~1 s, itself included). Over the last 512 such distances (~8.5 s, fixed rings, incremental 9-bucket histogram, no allocation), `J = p99` in ticks. p99 rather than p95, because every held tick now re-times every predicted mover. The one-second baseline replaced the first build's `p99(o) − min(o)` over the whole window after review: depth ≈ k − o, so the lead controller's own drift entered J and raised the target with it (+1.7 / +1.7 / +3.0 ticks over the first 10 s after the first ack on zero delay / light / mandated, +0.7–0.8 steady). The one-second baseline matches the drift-free truth (the same links at forced scale 1) within 0.03 tick on every profile. Shorter baselines read low; slow averages and 128 arrivals let drift back in. A sustained 0.6 tick/s slow-down still adds up to one tick.
 - **Adaptive target:** `clamp(ceil(J), floor = 1, ceiling = 8)` after-consume ticks. The floor is today's standing depth (latch disarms at 2 pending, then consumes one; confirmed in task 6). It rises at once and falls at most one tick per 60 host ticks, a third of the band's drain rate (pin C19).
 - **Ceiling:** 8 ticks (133 ms).
 - **Trim rule:** the trigger moves with the target: after-consume depth exceeds `max(today's trigger on the after-consume basis, target + 4)`. The margin of 4 covers one half-rate client frame (2 commands), one tick of target-fall lag and rounding. A trim keeps today's `INPUT_BUFFER_TARGET` (floor depth after the consume) and restarts the target and lateness window at the floor. A trim fires only on a stall's backlog (connect, hitch, outage), whose arrivals are not jitter. Keeping `target + 1` instead was tried first and failed the relay outage row: the returning burst raised the target to the ceiling, the trim kept 9 commands, and with no client controller to drain them, a second trim 4 s later dropped 7 commands (0.87 m pawn correction). The buildup latch keeps its fixed disarm depth.
@@ -85,7 +85,7 @@ Rows are numbered in the brief's order. Clock agreement is 1–15, real mispredi
 - Host snapshot build: a 3-byte option per recipient.
 
 
-## Block (owner rulings needed: AC 12, AC 23, AC 29)
+## Block (owner rulings needed: AC 12, AC 23, AC 29, pre-ack first bind)
 
 ### AC 12
 
@@ -99,6 +99,7 @@ Options:
 
 Two lead-control rows fail for a design reason, not a harness one, and one knob moves them in opposite directions. Both rows are `#[ignore = "fails: …"]` in `client_lead_control_rows.rs`.
 
+- **Update after the review's jitter-baseline fix:** both rows still fail, closer. AC 23 client hitch: worst 1.5, 2 records (depth 0.5 vs target 2) about 4.5 s after recovery, was 5; host hitch: worst 2.0, 8 records (depth 0–0.5 vs target 2), was 11. They now read as single-record depth dips rather than target steps. AC 29 at half rate: 8 trims (94 commands) in 30 s, target 1–8, 4.2 % held, was 6 trims (74). The figures below are from before that fix.
 - **AC 23, last clause ("once depth comes within one tick of the target, it stays within one tick").** The backstop passes: re-times equal held − trimmed, nothing names a tick at or before the newest snapshot's, depth recovers within a quarter tick. But after recovery single records sit up to 2.0 ticks off. A trim restarts the lateness window and the target at the floor, then the refilling window raises the target a whole tick at once, and depth can only follow at the band's 5 % (about 20 ticks per tick of depth). Client hitch: 5 records past one tick after frame 612; host hitch: 11 past it after frame 655.
 - **AC 29 with the client at 30 Hz.** At full rate no trim fires. At half rate under 0–200 ms uplink jitter, two commands per client frame on top of jitter past the clamped ceiling (8) push after-consume depth to the target plus 5, past the `target + 4` trigger: 6 trims (74 commands) in 30 s. Sweep (trims / 30 s, full rate vs 30 Hz): 110 ms 0/1, 130 ms 0/2, 150 ms 0/6, 200 ms 0/6.
 - **Tried and reverted:** a trim margin of 6 passes AC 29 at half rate but stops the client hitch's backlog from trimming at target 3+, so the hitch's late arrivals stay in the window and hold the target up (AC 23 recovery error +0.57 after 10 s). A margin of 5 fails both.
@@ -108,6 +109,15 @@ Options:
 - **B: restate both rows.** AC 23 drops its last clause; AC 29's half-rate case gains "up to one trim a minute". No code change.
 - **C: keep the target through a trim.** Restart the lateness window but hold the pre-stall target until the window refills, which removes most of AC 23's steps. The delegated answer recorded why the target restarts at the floor (the outage row's second trim), so this needs that row re-run and may trade one failure for another.
 
+### Pre-ack first bind ahead of the clock (AC 3, Correction 16's residue)
+
+Review found Correction 16's premise false: "every loaded mover binds in the entry frame". The host admits pending first baselines under `JOIN_BASELINE_BUDGET_BYTES` (16 KiB, `net/src/replication/encode.rs`), with movers sorted among enemies by network id, so on a large level some movers' first baselines arrive in later pre-ack snapshots. One that arrives ahead of the clock lands whole on its own sample (AC 3 fails on that apply); its next record seeds it at the clock, a glided step back of S − P ticks; the first ack then steps it forward. That is the back-then-forward split the owner ruling on Correction 16 rejected. It needs a level whose pending first baselines exceed the budget; whether any current level does is unmeasured.
+
+Options:
+- **A (recommended): movers first in the join budget.** Sort mover-bound entities ahead of enemies and props in the pending order (after the own pawn), so movers bind in the entry snapshot unless the movers alone exceed 16 KiB. Correction 16's premise then holds on any real level. Host-only, no wire change.
+- **B: hold a first-bound mover at its sample.** A mover first bound ahead of the clock does not step until the clock reaches its sample's tick, then runs on. No back-then-forward, but the mover stands still for S − P ticks (one or two on the mandated profile) before the first ack.
+- **C: accept and record it.** Correct the residue note in Correction 16 to say such a mover steps back on its next record; no code change.
+
 ## Resume state
 
 - **2026-12-05, after tasks 4, 5, 7, 8 (checkpoint commit):**
@@ -116,6 +126,11 @@ Options:
   - Lead control wired: `client_time_scale` set before `begin_frame` in `frame_loop::redraw` (reveal = Settling), records fed on each newest apply, `advance_lead_clock` per receive. Glide τ = −TICK / ln 0.7.
   - Lead-control rows in `client_lead_control_rows.rs` (worker, verified): AC 20, 21, 22 (not ignored, ~16 s), 23 backstop, 24 harness half, 25 (floor on steady clocks only), 26, 27, 29 full rate pass. AC 23's last clause and AC 29 at half rate fail and are ignored (Block).
   - The first-ack row counted a host hold in the first-ack frame as a second re-time; it now checks a same-frame follow-up snapshot against the host's held and trimmed ticks.
+- **2026-12-05, review loop round 1 (builds paused by the owner after this):**
+  - Review panel: 10 lenses over 4 slices. Fixed and committed: the host confirms an owner's cursor by ack, so an absent own-pawn record again means an unchanged cursor (an idle pawn's baseline flight and a lost cursor record no longer walk the clock forward and snap it back; failing-first net tests and an idle-pawn harness row); live-tick reseed of reached waiting samples; pending samples keyed by binding; the unreachable ring-index replay branch removed; the mover keep-alive scoped to demotion; the jitter statistic's one-second baseline; comment drift.
+  - Verified: netcode lib 1364 passed, 0 failed, 8 ignored; net 362 passed; clippy and fmt clean on net and netcode.
+  - Remaining review fixes: (a) detach hand-off reads last frame's glide, so the eye still slows on the detach frame (decay the glide to the tick boundary; AC 18 rows at 60 Hz and 30 Hz, detach on each tick index; route a deck-to-deck change through the detach law or narrow its doc); (b) test-row vacuous-pass guards (AC 5 late-command, AC 17 `pawn_after`, AC 20/26 empty windows, probe `assert_clean` minimum checks, AC 7 post-outage replay, AC 1 tolerance 0.05, AC 19 row name, AC 18's redundant assertion and the `E17_EYE_TRACE` block, stale `allow(dead_code)`, AC 12 stall comment, `late_command_advances_between` doc, `level_unload_drops_waiting_samples` name); (c) try the client ghost-link row at `mover_lead` 0; (d) `client_clock.rs` and `client.rs` doc drift (`prepare_snapshot_apply` return, `Rebase::None`, `MoverCorrection::authoritative_state`, a doc line on `mover_target_tick`), `client_predicted_server_tick` gated or documented, `_rebase` naming; (e) full preflight (clippy all targets, workspace tests `--no-fail-fast`, release check, crate graph, Python reducers).
+  - `context/lib` "decided, not yet built" markers (networking.md, rendering_pipeline.md, index.md) flip at landing.
 - **Still to do:**
   1. (done) AC 8: `client_clock_isolation_reseed_moves_remotes_only` and `…_offset_step_moves_remotes_only`. Twin dual-clock runs on the mandated profile; a real `ingest_echo` sample reseeds (−4.48 ticks) or folds an offset step (+6.04 ticks); predicted tick, collision and drawn mover poses and full mover history identical over 600 frames; the remote render tick differs on every frame (max 10.13 / 5.37 ticks), the remote pawn up to 0.20 / 0.11 m apart.
   2. (done) AC 28: `client_clock_isolation_band_edges_refuse_no_shot_or_switch`. Forced 1.0 / 0.95 / 1.05, 40 s of two weapons at their tightest cadence plus slot switches: 170 / 167 / 184 starts all admitted, 15 / 15 / 16 switches all accepted, no refusal of any kind. Forced 1.05 with no controller draining the buffer trims 12 times (145 commands); starts inside trimmed backlogs were delivered late, never refused. Limit: the host side runs the production switch resolver and the real cadence verdict, but the engine's weapon machine (`host_activations.rs`) is a netcode stand-in that repeats `guard_initiation`'s netcode checks; the host's own first-shot cooldown is not exercised.
@@ -161,3 +176,16 @@ Same report, same seeds, lead control on.
 - **AC 1 post-change half holds:** every non-zero correction on the zero-delay link matches a host hold; on light and mandated the single correction is the entry's first-ack re-time, which the window starts on.
 - **Host input depth rose:** +2.03 ticks mean at zero delay and light link, +3.71 mandated. That is input delay the host now plays out on purpose: the adaptive target follows p99 − min arrival lateness, which frame jitter alone puts at 2–3 ticks at zero delay. Options seen: keep it (holds stay rare, AC 20); lower the statistic to p95; or floor-bias the target at zero delay. The owner decides.
 - **Enemy-on-lift stand-in offset roughly doubled** (6.4 → 11.6 cm at zero delay, 12.3 → 25.6 cm mandated). Movers now present at the predicted tick while a Transform-only remote stays at the render tick; this is the brief's non-goal gap, wider by the lead. A remote rider on a replicated deck stays placed (AC 19).
+
+### Post-review (jitter baseline fix and host cursor confirmation), 2026-12-05
+
+Same report, same seeds. Review found the target's statistic read back the controller's own drift (Delegated answers, jitter statistic); with the one-second baseline:
+
+| Link | Non-zero corrections / snapshots (each mover) | Ticks mean / max | cm or rad max | Pawn non-trivial reconciles | Host held / yield / trims | Lead mean / max (ticks) | Host depth mean / max | Enemy-on-lift offset mean / max (cm) | AC 1 violations |
+|---|---|---|---|---|---|---|---|---|---|
+| zero delay | 2 / 301 | 1.50 / 2 | 2 cm, 0.02 rad | 1 (1 cm) | 1 / 0 / 0 | 2.88 / 4 | 1.88 / 3 | 10.21 / 11.68 | 0 of 2 |
+| light_link (32 ms) | 1 / 301 | 7 / 7 | 7 cm, 0.07 rad | 0 | 0 / 0 / 0 | 4.77 / 6 | 1.82 / 3 | 14.38 / 16.06 | 0 of 0 |
+| mandated | 1 / 259 | 12 / 12 | 12 cm, 0.12 rad | 5 (max 4 cm) | 0 / 0 / 0 | 8.95 / 10 | 3.63 / 6 | 23.15 / 25.58 | 0 of 0 |
+
+- **Host depth** is now +0.66 / +0.53 / +1.31 ticks over pre-change (was +2.03 / +1.96 / +3.71). The remainder is real frame-quantization jitter (J = 2 at zero delay, 4 mandated, measured at forced scale 1), so the host-depth question above mostly closes; p95 or a floor bias remain options.
+- **Lift stand-in offset** fell slightly with the lead (11.6 → 10.2 cm zero delay, 25.6 → 23.2 cm mandated); still the non-goal gap.

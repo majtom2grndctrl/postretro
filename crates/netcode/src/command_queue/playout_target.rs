@@ -15,6 +15,21 @@
 //     arrivals are not jitter, and a target they raised would otherwise hold the backlog
 //     as standing latency until it fell far enough for a second trim.
 // At the floor (target 1) the trigger is today's exactly: trim at P > INPUT_BUFFER_MAX (8).
+//
+// Jitter statistic. Each arrival's lateness (host tick at intake minus the command's
+// client tick) is measured above the lowest lateness of the arrivals in the second
+// before it, itself included; the statistic is the 99th percentile of those distances
+// over the window. Lateness alone carries the client's own rate: at time scale s it
+// drifts 60·(1 − s) ticks per second, so the window's plain p99 − min would also count
+// however far the lead controller moved depth over the last 8.5 s. A target raised by
+// that grows depth, which lowers lateness, which raises the spread again; and a fall
+// waits for the drained ticks to age out of the window. Measured on the dual-clock
+// harness, the plain spread read 1.7 to 3 ticks above a scale-1 client's in the first
+// 10 s after joining. Against a one-second baseline, a falling lateness (a client the
+// controller sped up) sets new lows and adds nothing, and a rising one adds at most a
+// second's drift, 0.6 tick per tick of depth error. Per-packet link jitter and frame
+// quantization still show in full. A slower change in link delay is one the
+// controller tracks; a step up shows for a second's arrivals, past the 1 % tail.
 
 use postretro_net::wire::{INPUT_PLAYOUT_TARGET_CEILING, INPUT_PLAYOUT_TARGET_FLOOR};
 
@@ -23,6 +38,10 @@ use crate::netcode::prediction::client_tick_le;
 
 /// Arrivals the jitter statistic spans: about 8.5 s of input at 60 Hz.
 const LATENESS_WINDOW: usize = 512;
+
+/// Arrivals, the newest included, whose lowest lateness each arrival is measured
+/// above: one second of input at 60 Hz.
+const BASELINE_ARRIVALS: usize = 60;
 
 /// Host ticks between one-tick falls of the target. The lead controller is
 /// proportional, so it drains at the band's edge rate (3 ticks/s) only at an error of
@@ -58,8 +77,9 @@ pub struct PlayoutRecord {
 pub struct PlayoutDiagnostics {
     /// The adaptive target, after-consume ticks.
     pub target: u8,
-    /// The jitter statistic behind it: p99 minus minimum arrival lateness over the
-    /// window, in ticks, saturating at the ceiling.
+    /// The jitter statistic behind it: over the window, the p99 of each arrival's
+    /// lateness above the lowest lateness of the second before it, in ticks,
+    /// saturating at the ceiling.
     pub jitter_ticks: u32,
     /// Resolutions that left the resolved cursor where it stood (frontier freeze,
     /// or a buildup withhold after a give-up).
@@ -76,10 +96,16 @@ pub struct PlayoutDiagnostics {
 /// demotion, and a level unload each start it fresh.
 #[derive(Debug)]
 pub(super) struct PlayoutTarget {
-    /// Ring of arrival lateness, `server_tick - client_tick` wrapping.
-    lateness: [u32; LATENESS_WINDOW],
+    /// Ring of the newest arrivals' lateness, `server_tick - client_tick` wrapping.
+    lateness: [u32; BASELINE_ARRIVALS],
     lateness_len: usize,
     lateness_next: usize,
+    /// Ring of each windowed arrival's lateness above its baseline, saturating at
+    /// the ceiling, and the histogram of those distances.
+    distance: [u8; LATENESS_WINDOW],
+    distance_len: usize,
+    distance_next: usize,
+    histogram: [u16; CEILING + 1],
     /// Arrivals since the statistic was last computed.
     jitter_stale: bool,
     jitter_ticks: usize,
@@ -99,9 +125,13 @@ pub(super) struct PlayoutTarget {
 impl Default for PlayoutTarget {
     fn default() -> Self {
         Self {
-            lateness: [0; LATENESS_WINDOW],
+            lateness: [0; BASELINE_ARRIVALS],
             lateness_len: 0,
             lateness_next: 0,
+            distance: [0; LATENESS_WINDOW],
+            distance_len: 0,
+            distance_next: 0,
+            histogram: [0; CEILING + 1],
             jitter_stale: false,
             jitter_ticks: 0,
             target: INPUT_PLAYOUT_TARGET_FLOOR,
@@ -118,10 +148,33 @@ impl Default for PlayoutTarget {
 }
 
 impl PlayoutTarget {
+    /// Record one arrival: its lateness joins the baseline ring, and its
+    /// distance above the lowest lateness there joins the window. Lateness
+    /// values lie well within half the u32 range of each other, so wrapping
+    /// offsets from the new sample order them. At most [`BASELINE_ARRIVALS`]
+    /// comparisons, no allocation.
     fn note_lateness(&mut self, server_tick: u32, client_tick: u32) {
-        self.lateness[self.lateness_next] = server_tick.wrapping_sub(client_tick);
-        self.lateness_next = (self.lateness_next + 1) % LATENESS_WINDOW;
-        self.lateness_len = (self.lateness_len + 1).min(LATENESS_WINDOW);
+        let lateness = server_tick.wrapping_sub(client_tick);
+        self.lateness[self.lateness_next] = lateness;
+        self.lateness_next = (self.lateness_next + 1) % BASELINE_ARRIVALS;
+        self.lateness_len = (self.lateness_len + 1).min(BASELINE_ARRIVALS);
+        let below = self.lateness[..self.lateness_len]
+            .iter()
+            .map(|&other| lateness.wrapping_sub(other) as i32)
+            .max()
+            .unwrap_or(0);
+        // The newest arrival is in the ring, so `below` is at least 0.
+        let distance = (below.max(0) as usize).min(CEILING) as u8;
+
+        if self.distance_len == LATENESS_WINDOW {
+            let evicted = self.distance[self.distance_next];
+            self.histogram[usize::from(evicted)] -= 1;
+        } else {
+            self.distance_len += 1;
+        }
+        self.distance[self.distance_next] = distance;
+        self.histogram[usize::from(distance)] += 1;
+        self.distance_next = (self.distance_next + 1) % LATENESS_WINDOW;
         self.jitter_stale = true;
     }
 
@@ -142,6 +195,9 @@ impl PlayoutTarget {
         self.trimmed_commands += trimmed as u64;
         self.lateness_len = 0;
         self.lateness_next = 0;
+        self.distance_len = 0;
+        self.distance_next = 0;
+        self.histogram = [0; CEILING + 1];
         self.jitter_stale = true;
         self.target = INPUT_PLAYOUT_TARGET_FLOOR;
         self.ticks_since_target_change = 0;
@@ -187,38 +243,24 @@ impl PlayoutTarget {
         }
     }
 
-    /// p99 minus minimum lateness over the window, from a histogram of each
-    /// sample's distance above the minimum. Distances at or past the ceiling
-    /// share its bucket: only the clamped target reads the statistic. A refresh
-    /// scans the 512-arrival window in two linear passes (minimum, then histogram)
-    /// and runs at most once per host tick per stream, without allocating.
+    /// The p99 of the window's distances, read from their histogram (see the
+    /// file header). Distances at or past the ceiling share its bucket: only the
+    /// clamped target reads the statistic. A refresh walks the ceiling's nine
+    /// buckets and runs at most once per host tick per stream, without
+    /// allocating.
     fn refresh_jitter(&mut self) {
         if !self.jitter_stale {
             return;
         }
         self.jitter_stale = false;
-        let samples = &self.lateness[..self.lateness_len];
-        let Some(&reference) = samples.first() else {
+        if self.distance_len == 0 {
             self.jitter_ticks = 0;
             return;
-        };
-        // Lateness values lie well within half the u32 range of each other, so
-        // wrapping offsets from any one sample order them.
-        let offset = |lateness: u32| i64::from(lateness.wrapping_sub(reference) as i32);
-        let min = samples
-            .iter()
-            .map(|&lateness| offset(lateness))
-            .min()
-            .unwrap_or(0);
-        let mut histogram = [0u16; CEILING + 1];
-        for &lateness in samples {
-            let distance = usize::try_from(offset(lateness) - min).unwrap_or(usize::MAX);
-            histogram[distance.min(CEILING)] += 1;
         }
-        let rank = (samples.len() * 99).div_ceil(100);
+        let rank = (self.distance_len * 99).div_ceil(100);
         let mut seen = 0;
         self.jitter_ticks = CEILING;
-        for (distance, &count) in histogram.iter().enumerate() {
+        for (distance, &count) in self.histogram.iter().enumerate() {
             seen += usize::from(count);
             if seen >= rank {
                 self.jitter_ticks = distance;
@@ -442,19 +484,56 @@ mod tests {
 
     // p99 tolerates five late outliers in 512 and no more.
     #[test]
-    fn jitter_statistic_is_p99_above_the_minimum() {
+    fn jitter_statistic_is_p99_above_the_baseline() {
         let mut pattern = vec![3; LATENESS_WINDOW];
-        for late in pattern.iter_mut().take(5) {
+        for late in pattern.iter_mut().skip(100).step_by(50).take(5) {
             *late = 9;
         }
         let mut playout = target_with_lateness(&pattern, LATENESS_WINDOW);
         close_ticks(&mut playout, 1);
         assert_eq!(playout.diagnostics().jitter_ticks, 0);
 
-        pattern[5] = 9;
+        pattern[400] = 9;
         let mut playout = target_with_lateness(&pattern, LATENESS_WINDOW);
         close_ticks(&mut playout, 1);
         assert_eq!(playout.diagnostics().jitter_ticks, 6);
+    }
+
+    /// Alternating 0/`late` jitter on a lateness that moves by `drift` ticks
+    /// every `period` arrivals, over the whole window.
+    fn drifting_target(late: u32, drift: i32, period: usize) -> PlayoutTarget {
+        let mut playout = PlayoutTarget::default();
+        let mut base: i32 = 100;
+        for index in 0..LATENESS_WINDOW {
+            if index > 0 && index % period == 0 {
+                base += drift;
+            }
+            let jitter = if index % 2 == 0 { 0 } else { late as i32 };
+            playout.note_lateness((5000 + base + jitter) as u32, 5000);
+        }
+        close_ticks(&mut playout, 1);
+        playout
+    }
+
+    // A client the lead controller speeds up sends earlier and earlier, so its
+    // lateness falls across the window. The plain window spread would count
+    // that fall as jitter; the statistic counts only the 2-tick jitter. Here
+    // the fall is the band's edge rate, 3 ticks a second, 25 ticks in all.
+    #[test]
+    fn jitter_statistic_ignores_a_controller_speed_up() {
+        let playout = drifting_target(2, -1, 20);
+        assert_eq!(playout.diagnostics().jitter_ticks, 2);
+        assert_eq!(playout.target, 2);
+    }
+
+    // A slowed client's lateness rises: a one-tick depth error's drift, 0.6
+    // ticks a second, shows by at most the second's drift over the jitter.
+    #[test]
+    fn jitter_statistic_bounds_a_controller_slow_down_to_one_seconds_drift() {
+        let playout = drifting_target(2, 1, 100);
+        assert_eq!(playout.diagnostics().jitter_ticks, 3);
+        let still = drifting_target(2, 0, 100);
+        assert_eq!(still.diagnostics().jitter_ticks, 2);
     }
 
     #[test]

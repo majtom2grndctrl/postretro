@@ -573,7 +573,12 @@ Predicted-tick clock).
   controller state from before the exit moves it.
 - **Adaptive target.** The host sees arrival timing, so it owns the target. The target
   follows the client's measured input-arrival jitter, between a floor equal to the
-  standing depth above and a fixed ceiling.
+  standing depth above and a fixed ceiling. Jitter is each arrival's lateness (host
+  tick at intake minus the command's tick) above the lowest lateness of the second
+  before it, taken at the 99th percentile over about 8.5 s of arrivals. Lateness
+  also drifts with the client's time scale, so a spread over the whole window would
+  count the controller's own depth moves as jitter and feed them back into the target;
+  against a one-second baseline that drift adds at most a second's worth.
 - **Backstops.** Gap policy and the catch-up trim stay armed for connect, hitches and
   outages, which stall host and client alike. The trim never fires at a depth the
   controller holds, judged per tick rather than on the mean: a held mean plus one client

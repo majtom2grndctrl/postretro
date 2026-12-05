@@ -14,6 +14,7 @@ use crate::delta_sections::PostBakeDeltaSections;
 use crate::delta_sh_cache::ProbePointCacheCounts;
 use crate::governor::Governor;
 use crate::light_namespaces::AnimatedBakedLights;
+use crate::probe_grid::ProbeGrid;
 use crate::reporter::{Reporter, Timings};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, billboard_direct_scatter_bake, cache, sh_bake};
@@ -24,6 +25,8 @@ pub(super) struct BillboardScatterInputs<'a, 'l> {
     pub(super) sh_ctx: &'a sh_bake::ShBakeCtx<'l>,
     pub(super) sh_config: &'a sh_bake::ShConfig,
     pub(super) runtime: &'a RuntimeCells,
+    /// The build's probe grid and affinity flood.
+    pub(super) probe_grid: &'a ProbeGrid<'a>,
     pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
     pub(super) static_embedded_emitters: &'a EmbeddedEmitters,
     pub(super) animated_embedded_emitters: &'a EmbeddedEmitters,
@@ -51,6 +54,7 @@ pub(super) fn run_billboard_scatter(
         sh_ctx,
         sh_config,
         runtime,
+        probe_grid,
         animated_baked_lights,
         static_embedded_emitters,
         animated_embedded_emitters,
@@ -91,6 +95,7 @@ pub(super) fn run_billboard_scatter(
         .then(|| {
             billboard_direct_scatter_bake::bake_billboard_direct_scatter_volume_with_tally(
                 &scatter_inputs,
+                probe_grid,
                 sh_config,
                 delta_sections
                     .animated_direct
@@ -118,6 +123,7 @@ pub(super) fn run_billboard_scatter(
             delta_sections.animated_direct.as_ref().and_then(|direct_deltas| {
                 billboard_direct_scatter_bake::bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
                     &scatter_inputs,
+                    probe_grid,
                     sh_config,
                     direct_deltas,
                     stage_cache.as_ref(),

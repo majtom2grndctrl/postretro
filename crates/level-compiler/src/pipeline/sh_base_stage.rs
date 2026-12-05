@@ -7,7 +7,6 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::delta_plan::PlannedDeltaBakes;
 use super::delta_working_set::DeltaWorkingSetProjection;
-use super::runtime_cells::RuntimeCells;
 #[cfg(test)]
 use super::window_ledger;
 use super::{
@@ -38,7 +37,8 @@ pub(super) struct ShBaseGateInputs<'a, 'l> {
     pub(super) args: &'a Args,
     pub(super) map_data: &'a map_data::MapData,
     pub(super) geo_result: &'a geometry::GeometryResult,
-    pub(super) runtime: &'a RuntimeCells,
+    /// The build's probe grid.
+    pub(super) probe_layout: &'a sh_bake::ProbeGridLayout,
     pub(super) sh_config: &'a sh_bake::ShConfig,
     pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
     pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
@@ -67,7 +67,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
         args,
         map_data,
         geo_result,
-        runtime,
+        probe_layout,
         sh_config,
         static_baked_lights,
         animated_baked_lights,
@@ -96,16 +96,10 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     // alone, with no ray, so placement reads it ahead of the SH gates:
     // geometry knots sit where a mover's brushes start or stop enclosing a
     // near-field probe. The bounce half reads the same layout.
-    let probe_layout = crate::sh_bake::probe_grid_layout_of(
-        geo_result,
-        &runtime.cells.tree,
-        &runtime.cells.exterior_cells,
-        sh_config.probe_spacing,
-    );
     mover_poses.place_poses(
         &map_data.kinematic_movers,
         sh_config.probe_spacing,
-        &probe_layout,
+        probe_layout,
     )?;
     // Geometry poses first have a count here: every mover's placed poses,
     // automatic ones included, are admitted before each is posed as a solid
@@ -143,7 +137,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
             poses: &mover_poses,
             posed: &posed_movers,
             movers: &map_data.kinematic_movers,
-            layout: &probe_layout,
+            layout: probe_layout,
             probe_spacing: sh_config.probe_spacing,
             bounce_fill: map_data.bounce_fill,
             direct_lights: &direct_lights,
@@ -153,15 +147,13 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
             mode: args.bake_mode(),
         })?
     };
-    // The SH bake lays the grid out again for itself; this copy was only
-    // placement's, the plan's and the ray-record price's, so it holds no
-    // memory past the gates.
+    // The build's one grid, which the SH bake and every later SH reader
+    // read too.
     let valid_probes = probe_layout
         .validity
         .iter()
         .filter(|&&valid| valid != 0)
         .count() as u64;
-    drop(probe_layout);
     // The SH base gate prices the patch cache, the later bounces at the
     // map's `_bounce_fill` and the id-34 volume from the patch set, the
     // static lights' ranges and the probe grid's dimensions, and the mover
@@ -245,6 +237,8 @@ pub(super) struct ShBaseStageInputs<'a, 'c> {
     pub(super) timings: &'a mut Timings,
     pub(super) sh_ctx: &'a sh_bake::ShBakeCtx<'c>,
     pub(super) sh_config: &'a sh_bake::ShConfig,
+    /// The build's probe grid.
+    pub(super) probe_layout: &'a sh_bake::ProbeGridLayout,
     pub(super) sh_base_handoff: surface_radiance::ShBaseHandoff,
     pub(super) bounce_embedded_emitters: &'a EmbeddedEmitters,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
@@ -288,6 +282,7 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         timings,
         sh_ctx,
         sh_config,
+        probe_layout,
         sh_base_handoff,
         bounce_embedded_emitters,
         stage_cache,
@@ -320,6 +315,7 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
     ) = surface_radiance::bake_sh_base_with_movers(
         sh_ctx,
         sh_config,
+        probe_layout,
         sh_base_handoff,
         bounce_embedded_emitters,
         surface_radiance::ShBaseCache::of(stage_cache.as_ref(), pre_atlas_geometry),

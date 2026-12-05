@@ -9,6 +9,7 @@ use std::time::Instant;
 use super::coverage_proof_stage::COVERAGE_PROOF_ROW;
 use super::light_setup_stage::LIGHT_SETUP_ROW;
 use super::packing_stage::BUILD_FINISH_ROW;
+use super::probe_grid_stage::PROBE_GRID_ROW;
 use super::sh_analysis_span::SH_ANALYSIS_ROW;
 use super::sh_gates_stage::SH_GATES_ROW;
 use super::stage_costs::SH_COST_ROW;
@@ -121,6 +122,7 @@ fn assert_summary_structure(name: &str, built: &Built) {
         .collect();
     for label in [
         LIGHT_SETUP_ROW,
+        PROBE_GRID_ROW,
         SH_GATES_ROW,
         SH_COST_ROW,
         SH_ANALYSIS_ROW,

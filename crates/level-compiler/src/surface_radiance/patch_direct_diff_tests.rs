@@ -112,6 +112,7 @@ fn bake(
         let (base, outcome) = bake_sh_base_with_movers(
             ctx,
             &ShConfig { probe_spacing: 1.0 },
+            &crate::sh_bake::probe_grid_layout(ctx, &ShConfig { probe_spacing: 1.0 }),
             handoff,
             embedded,
             crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),

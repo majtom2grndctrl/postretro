@@ -31,18 +31,21 @@ pub(super) fn run_sh_coarsening_if_enabled(
 }
 
 /// Classify id 41 coarsening levels and stamp them in place before valid-probe
-/// compaction consumes the dense payload. Ids 27 and 45 stay uniform L0 because
-/// their runtime animation/script amplitudes have no finite bake-known bound.
+/// compaction consumes the dense payload, inside `protect_aabbs` (the CLI's
+/// boxes, then the map's). Its warnings land in `warnings`, which the span
+/// logs and the SH analysis memo replays on a hit. Ids 27 and 45 stay uniform
+/// L0 because their runtime animation/script amplitudes have no finite
+/// bake-known bound.
 /// Reads the pre-BC6H base indirect (RGBA16F) for composed magnitude + the sole
 /// probe-validity authority. No-op when the base grid is absent/degenerate.
 pub(super) fn apply_coarsen_classification(
-    args: &Args,
-    map_protect_aabbs: &[[f32; 6]],
+    protect_aabbs: &[[f32; 6]],
     base_indirect: Option<&postretro_level_format::sh_volume::OctahedralShVolumeSection>,
     base_direct: Option<&postretro_level_format::direct_sh_volume::DirectShVolumeSection>,
     delta_sections: &mut delta_sections::PostBakeDeltaSections,
     mutable_descriptors: &crate::delta_drop_policy::ScriptMutableDescriptorSlots,
     governor: &Governor,
+    warnings: &mut Vec<String>,
 ) -> anyhow::Result<()> {
     // Enforce the owner-approved section scope even on degenerate/absent-base
     // exits. The bake producers currently initialize these arrays to L0, but
@@ -50,11 +53,14 @@ pub(super) fn apply_coarsen_classification(
     delta_sections.enforce_id41_only_coarsening_policy();
 
     let Some(base) = base_indirect else {
-        log::warn!("[sh-coarsen] no base SH volume produced; coarsening skipped (uniform L0)");
+        warnings.push(
+            "[sh-coarsen] no base SH volume produced; coarsening skipped (uniform L0)".to_owned(),
+        );
         return Ok(());
     };
     if base.grid_dimensions == [0, 0, 0] {
-        log::warn!("[sh-coarsen] degenerate SH grid; coarsening skipped (uniform L0)");
+        warnings
+            .push("[sh-coarsen] degenerate SH grid; coarsening skipped (uniform L0)".to_owned());
         return Ok(());
     }
     let validity: Vec<u8> = base.probes.iter().map(|p| p.validity).collect();
@@ -69,7 +75,6 @@ pub(super) fn apply_coarsen_classification(
     // Both protection sources reach the classifier: the `--sh-protect-aabb` CLI
     // stand-in and the mapper-authored `sh_protect_volume` brush AABBs. Their
     // union forces every intersecting brick to L0 (dense).
-    let protect_aabbs = combined_protect_aabbs(&args.sh_protect_aabbs, map_protect_aabbs);
 
     // The direct classifier still reads all three dense sections for the
     // composed reference magnitude, but produces levels only for id 41.
@@ -81,7 +86,7 @@ pub(super) fn apply_coarsen_classification(
                 base_direct,
                 all,
                 grid,
-                &protect_aabbs,
+                protect_aabbs,
                 &params,
                 governor,
             )
@@ -101,10 +106,10 @@ pub(super) fn apply_coarsen_classification(
             section
                 .cell_levels
                 .fill(postretro_level_format::sh_reconstruct::Level::L0.to_u8());
-            log::warn!(
+            warnings.push(format!(
                 "[sh-coarsen] direct affinity mismatch (levels {} vs {cells} cells); leaving uniform L0",
                 levels.len()
-            );
+            ));
         }
     }
     log::info!(

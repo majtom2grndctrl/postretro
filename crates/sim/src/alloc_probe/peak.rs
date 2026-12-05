@@ -199,9 +199,20 @@ mod tests {
                 let mut refused = Vec::<u8>::new();
                 let snapshot = AllocSnapshot::arm();
                 assert!(refused.try_reserve_exact(isize::MAX as usize).is_err());
-                assert!(snapshot.allocs_since() > 0, "the request must reach the allocator");
-                assert!(window.peak_above_open() < BLOCK, "{:?}", ProcessCounters::read());
-                assert!(window.largest_since_open() < BLOCK, "{:?}", ProcessCounters::read());
+                assert!(
+                    snapshot.allocs_since() > 0,
+                    "the request must reach the allocator"
+                );
+                assert!(
+                    window.peak_above_open() < BLOCK,
+                    "{:?}",
+                    ProcessCounters::read()
+                );
+                assert!(
+                    window.largest_since_open() < BLOCK,
+                    "{:?}",
+                    ProcessCounters::read()
+                );
                 assert_eq!(ProcessCounters::read().live_bytes, window.live_at_open());
             },
         );

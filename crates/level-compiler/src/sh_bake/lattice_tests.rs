@@ -6,9 +6,7 @@ use std::collections::{HashMap, HashSet};
 use glam::DVec3;
 
 use super::*;
-use crate::affinity_grid::{
-    AffinityReachInputs, AffinityReachPolicy, decompose_affinity_for_lights,
-};
+use crate::affinity_grid::{AffinityFlood, AffinityReachPolicy, decompose_affinity_for_lights};
 use crate::geometry::GeometryResult;
 use crate::map_data::FalloffModel;
 use crate::sh_bake::ProbeGridLayout;
@@ -214,13 +212,7 @@ fn growing_the_bounds_moves_no_affinity_cell() {
             let tree = tree_all_empty();
             let exterior = HashSet::new();
             let decomposition = decompose_affinity_for_lights(
-                &AffinityReachInputs {
-                    geometry_vertices: &vertices,
-                    tree: &tree,
-                    exterior_leaves: &exterior,
-                    portals: &[],
-                    probe_spacing: SPACING,
-                },
+                &AffinityFlood::new(&vertices, &tree, &exterior, &[], SPACING),
                 &[&light],
                 AffinityReachPolicy::DIRECT,
             );

@@ -49,7 +49,7 @@ use postretro_level_format::octahedral::{
 use rayon::prelude::*;
 
 use crate::affinity_grid::{
-    AFFINITY_FACTOR, AffinityReachInputs, AffinityReachPolicy, build_csr, csr_entry_cells,
+    AFFINITY_FACTOR, AffinityFlood, AffinityReachPolicy, build_csr, csr_entry_cells,
     decompose_affinity_for_lights,
 };
 use crate::bake_control::BakeControl;
@@ -57,9 +57,10 @@ use crate::cache::StageCache;
 use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::{MapLight, ShadowType};
 use crate::portals::Portal;
+use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::ProbeLight;
 use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
-use crate::sh_bake::{ProbeGridLayout, ShBakeCtx, ShConfig, probe_grid_layout, static_light_refs};
+use crate::sh_bake::{ProbeGridLayout, ShBakeCtx, ShConfig, static_light_refs};
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 
 mod emitters;
@@ -114,8 +115,9 @@ pub(crate) fn probe_direct_tile_constants() -> Vec<u8> {
 
 /// Inputs for the direct-at-probe SH bake. Mirrors `delta_sh_bake::DeltaBakeInputs`
 /// (same BVH/geometry/BSP tree + the portal graph the reach cull floods over),
-/// but carries the FULL `ShBakeCtx` so the probe grid is byte-identical in
-/// position/validity to the indirect bake (NO second grid).
+/// but carries the FULL `ShBakeCtx`. A build hands its bakes the one probe
+/// grid and flood it lays out ([`ProbeGrid`]); a bake run alone lays out its
+/// own from this context and `portals`.
 pub struct DirectBakeInputs<'a, 'b> {
     pub sh_ctx: &'a ShBakeCtx<'b>,
     pub portals: &'a [Portal],
@@ -123,6 +125,13 @@ pub struct DirectBakeInputs<'a, 'b> {
     /// position in `sh_ctx.static_lights` (the global index the seeds use):
     /// [`probe_point_emitters`]. Flagged lights trace their full sample set.
     pub(crate) embedded_emitters: &'a EmbeddedEmitters,
+}
+
+impl<'b> DirectBakeInputs<'_, 'b> {
+    /// The probe grid a bake run outside a build lays out for itself.
+    pub(crate) fn own_grid(&self, config: &ShConfig) -> ProbeGrid<'b> {
+        ProbeGrid::of_ctx(self.sh_ctx, self.portals, config)
+    }
 }
 
 /// Build the empty (`grid_dimensions == [0,0,0]`) direct section for empty
@@ -206,23 +215,9 @@ pub(crate) fn build_reach_index(
     direct_lights: &[&MapLight],
     probe_spacing: f32,
 ) -> ReachIndex {
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .sh_ctx
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|v| v.position)
-        .collect();
-    let reach = AffinityReachInputs {
-        geometry_vertices: &geometry_vertices,
-        tree: inputs.sh_ctx.tree,
-        exterior_leaves: inputs.sh_ctx.exterior_leaves,
-        portals: inputs.portals,
-        probe_spacing,
-    };
+    let grid = ProbeGrid::of_ctx(inputs.sh_ctx, inputs.portals, &ShConfig { probe_spacing });
     let decomposition =
-        decompose_affinity_for_lights(&reach, direct_lights, AffinityReachPolicy::DIRECT);
+        decompose_affinity_for_lights(&grid.flood, direct_lights, AffinityReachPolicy::DIRECT);
     let cell_count = decomposition.affinity_cell_count();
 
     // Invert per_light_cells (light → cells) into cell → lights, once. Iterating
@@ -254,27 +249,11 @@ pub(crate) struct DirectReachCsr {
 }
 
 pub(crate) fn direct_reach_csr(
-    inputs: &DirectBakeInputs<'_, '_>,
+    flood: &AffinityFlood<'_>,
     direct_lights: &[&MapLight],
-    probe_spacing: f32,
 ) -> DirectReachCsr {
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .sh_ctx
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|v| v.position)
-        .collect();
-    let reach = AffinityReachInputs {
-        geometry_vertices: &geometry_vertices,
-        tree: inputs.sh_ctx.tree,
-        exterior_leaves: inputs.sh_ctx.exterior_leaves,
-        portals: inputs.portals,
-        probe_spacing,
-    };
     let decomposition =
-        decompose_affinity_for_lights(&reach, direct_lights, AffinityReachPolicy::DIRECT);
+        decompose_affinity_for_lights(flood, direct_lights, AffinityReachPolicy::DIRECT);
     let (offsets, lights) = build_csr(
         &decomposition.per_light_cells,
         decomposition.affinity_cell_count(),
@@ -334,7 +313,7 @@ pub fn bake_direct_sh_volume_controlled(
     config: &ShConfig,
     control: &BakeControl,
 ) -> DirectShVolumeSection {
-    bake_direct_sh_volume_with_tally(inputs, config, None, control).0
+    bake_direct_sh_volume_with_tally(inputs, &inputs.own_grid(config), config, None, control).0
 }
 
 pub fn bake_direct_sh_volume_cached(
@@ -355,37 +334,22 @@ pub fn bake_direct_sh_volume_cached_controlled(
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> DirectShVolumeSection {
-    bake_direct_sh_volume_with_tally(inputs, config, cache, control).0
+    bake_direct_sh_volume_with_tally(inputs, &inputs.own_grid(config), config, cache, control).0
 }
 
 /// Log a per-light cull-savings summary mirroring `delta_sh_bake::log_per_light_culling`:
 /// for each static-direct light, the probe count reachable through the cull (its
 /// affinity cells × probes-per-cell) vs the full probe grid. Returns the number of
 /// lights culled to zero probes for the portal/falloff regression test.
-pub fn log_cull_savings(inputs: &DirectBakeInputs<'_, '_>, config: &ShConfig) -> usize {
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
+pub(crate) fn log_cull_savings(inputs: &DirectBakeInputs<'_, '_>, grid: &ProbeGrid<'_>) -> usize {
+    let layout = &grid.layout;
     if layout.is_empty() {
         return 0;
     }
     let static_lights = static_light_refs(inputs.sh_ctx);
     let (direct_lights, _) = static_direct_lights(&static_lights);
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .sh_ctx
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|v| v.position)
-        .collect();
-    let reach = AffinityReachInputs {
-        geometry_vertices: &geometry_vertices,
-        tree: inputs.sh_ctx.tree,
-        exterior_leaves: inputs.sh_ctx.exterior_leaves,
-        portals: inputs.portals,
-        probe_spacing: config.probe_spacing,
-    };
     let decomposition =
-        decompose_affinity_for_lights(&reach, &direct_lights, AffinityReachPolicy::DIRECT);
+        decompose_affinity_for_lights(&grid.flood, &direct_lights, AffinityReachPolicy::DIRECT);
 
     let total_cells = decomposition.affinity_cell_count();
     let probes_per_cell = (AFFINITY_FACTOR * AFFINITY_FACTOR * AFFINITY_FACTOR) as usize;

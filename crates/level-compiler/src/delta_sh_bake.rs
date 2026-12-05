@@ -48,7 +48,7 @@ use postretro_level_format::octahedral::{
 };
 
 use crate::affinity_grid::{
-    AFFINITY_FACTOR, AffinityInputs, build_csr, csr_entry_cells, decompose_affinity,
+    AFFINITY_FACTOR, AffinityFlood, build_csr, csr_entry_cells, decompose_affinity,
 };
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
@@ -111,6 +111,20 @@ pub struct DeltaBakeInputs<'a> {
     pub animated_lights: &'a AnimatedBakedLights<'a>,
 }
 
+impl<'a> DeltaBakeInputs<'a> {
+    /// The flood a bake run outside a build builds for itself; a build hands
+    /// every bake its one [`AffinityFlood`].
+    pub(crate) fn own_flood(&self, config: &crate::sh_bake::ShConfig) -> AffinityFlood<'a> {
+        AffinityFlood::new(
+            &vertex_positions(self),
+            self.tree,
+            self.exterior_leaves,
+            self.portals,
+            config.probe_spacing,
+        )
+    }
+}
+
 /// Bake the sparse delta SH section. Returns `None` when the envelope is empty —
 /// the caller should omit the `DeltaShVolumes` section entirely in that case (an
 /// empty section is wasted bytes).
@@ -131,7 +145,14 @@ pub fn bake_delta_sh_volumes_controlled(
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> Option<DeltaShVolumesSection> {
-    bake_delta_sh_volumes_controlled_with_tally(inputs, config, cache, control).0
+    bake_delta_sh_volumes_controlled_with_tally(
+        inputs,
+        &inputs.own_flood(config),
+        config,
+        cache,
+        control,
+    )
+    .0
 }
 
 /// Test-facing cache accounting for the indirect delta bake. The public bake
@@ -139,12 +160,14 @@ pub fn bake_delta_sh_volumes_controlled(
 /// cache-locality data, while the cross-bake regression suite does.
 pub(crate) fn bake_delta_sh_volumes_controlled_with_tally(
     inputs: &DeltaBakeInputs<'_>,
+    flood: &AffinityFlood<'_>,
     config: &crate::sh_bake::ShConfig,
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> (Option<DeltaShVolumesSection>, ProbeEntryTally) {
     bake_delta_sh_volumes_with_visibility(
         inputs,
+        flood,
         config,
         cache,
         control,
@@ -157,6 +180,7 @@ pub(crate) fn bake_delta_sh_volumes_controlled_with_tally(
 /// mode ever reaches the cache, and every other mode must pass `cache: None`.
 pub(crate) fn bake_delta_sh_volumes_with_visibility(
     inputs: &DeltaBakeInputs<'_>,
+    flood: &AffinityFlood<'_>,
     config: &crate::sh_bake::ShConfig,
     cache: Option<&StageCache>,
     control: &BakeControl,
@@ -184,15 +208,7 @@ pub(crate) fn bake_delta_sh_volumes_with_visibility(
     // Affinity decomposition: per-light affinity-cell lists + grid dims. Shares
     // the same world AABB / spacing as the base grid (the `geometry_vertices`
     // and `probe_spacing` are identical to `probe_grid_layout`'s).
-    let geometry_vertices = vertex_positions(inputs);
-    let decomposition = decompose_affinity(&AffinityInputs {
-        geometry_vertices: &geometry_vertices,
-        tree: inputs.tree,
-        exterior_leaves: inputs.exterior_leaves,
-        portals: inputs.portals,
-        animated_lights: inputs.animated_lights,
-        probe_spacing,
-    });
+    let decomposition = decompose_affinity(flood, inputs.animated_lights);
     let affinity_dims = decomposition.affinity_dims;
     let affinity_cell_count = decomposition.affinity_cell_count();
 

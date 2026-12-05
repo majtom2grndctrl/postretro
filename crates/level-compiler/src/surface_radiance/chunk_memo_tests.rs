@@ -113,6 +113,12 @@ fn bake_at(
             &ShConfig {
                 probe_spacing: spacing,
             },
+            &crate::sh_bake::probe_grid_layout(
+                ctx,
+                &ShConfig {
+                    probe_spacing: spacing,
+                },
+            ),
             handoff,
             &NO_EMBEDDED_EMITTERS,
             ShBaseCache::of(cache, digests.as_ref()),

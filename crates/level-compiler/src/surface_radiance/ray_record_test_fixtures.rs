@@ -130,6 +130,12 @@ pub(super) fn bake_with(
             &ShConfig {
                 probe_spacing: SPACING,
             },
+            &crate::sh_bake::probe_grid_layout(
+                ctx,
+                &ShConfig {
+                    probe_spacing: SPACING,
+                },
+            ),
             handoff,
             &NO_EMBEDDED_EMITTERS,
             crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),

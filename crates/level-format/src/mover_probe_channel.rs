@@ -521,6 +521,11 @@ impl MoverProbeChannelSection {
         wire::to_bytes(self)
     }
 
+    /// Stream the bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        wire::write_to(self, writer)
+    }
+
     /// Structural decode: epoch first, then every count, order, mask,
     /// reserved field and length the layout pins. Checks against other
     /// sections (id 34's grid and validity, id 43's movers, light namespaces,

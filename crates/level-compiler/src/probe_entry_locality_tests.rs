@@ -236,17 +236,19 @@ fn bake(scene: &Scene, lights: &[MapLight], cache: Option<&StageCache>) -> Bake 
     let config = ShConfig { probe_spacing: 1.0 };
     let control = BakeControl::unrestricted();
 
+    let indirect_inputs = DeltaBakeInputs {
+        bounce_materials: None,
+        bvh: &scene.bvh,
+        primitives: &scene.primitives,
+        geometry: &scene.geometry,
+        tree: &scene.tree,
+        exterior_leaves: &scene.exterior,
+        portals: &[],
+        animated_lights: &animated_lights,
+    };
     let (indirect, indirect_tally) = bake_delta_sh_volumes_controlled_with_tally(
-        &DeltaBakeInputs {
-            bounce_materials: None,
-            bvh: &scene.bvh,
-            primitives: &scene.primitives,
-            geometry: &scene.geometry,
-            tree: &scene.tree,
-            exterior_leaves: &scene.exterior,
-            portals: &[],
-            animated_lights: &animated_lights,
-        },
+        &indirect_inputs,
+        &indirect_inputs.own_flood(&config),
         &config,
         cache,
         &control,
@@ -257,10 +259,16 @@ fn bake(scene: &Scene, lights: &[MapLight], cache: Option<&StageCache>) -> Bake 
         portals: &[],
         embedded_emitters: &NO_EMBEDDED_EMITTERS,
     };
-    let (volume, volume_tally) =
-        bake_direct_sh_volume_with_tally(&direct_inputs, &config, cache, &control);
+    let (volume, volume_tally) = bake_direct_sh_volume_with_tally(
+        &direct_inputs,
+        &direct_inputs.own_grid(&config),
+        &config,
+        cache,
+        &control,
+    );
     let (direct, direct_tally) = bake_direct_sh_delta_volumes_controlled_with_tally(
         &direct_inputs,
+        &direct_inputs.own_grid(&config),
         &config,
         &alpha_lights,
         &EntityShadowLightsSection {
@@ -270,14 +278,16 @@ fn bake(scene: &Scene, lights: &[MapLight], cache: Option<&StageCache>) -> Bake 
         &control,
     );
     let (direct, _) = direct.expect("selected static lights bake id 41");
+    let animated_inputs = AnimatedDirectShBakeInputs {
+        sh_ctx: &sh_ctx,
+        portals: &[],
+        animated_lights: &animated_lights,
+        mutable_descriptors: &ScriptMutableDescriptorSlots::empty(animated_lights.len()),
+        embedded_emitters: &NO_EMBEDDED_EMITTERS,
+    };
     let (animated, animated_tally) = bake_animated_direct_sh_delta_volumes_controlled_with_tally(
-        &AnimatedDirectShBakeInputs {
-            sh_ctx: &sh_ctx,
-            portals: &[],
-            animated_lights: &animated_lights,
-            mutable_descriptors: &ScriptMutableDescriptorSlots::empty(animated_lights.len()),
-            embedded_emitters: &NO_EMBEDDED_EMITTERS,
-        },
+        &animated_inputs,
+        &animated_inputs.own_grid(&config),
         &config,
         cache,
         &control,
@@ -292,6 +302,7 @@ fn bake(scene: &Scene, lights: &[MapLight], cache: Option<&StageCache>) -> Bake 
     };
     let (scatter, scatter_tally) = bake_billboard_direct_scatter_volume_with_tally(
         &scatter_inputs,
+        &scatter_inputs.own_grid(&config),
         &config,
         true,
         cache,
@@ -301,6 +312,7 @@ fn bake(scene: &Scene, lights: &[MapLight], cache: Option<&StageCache>) -> Bake 
     let (animated_scatter, animated_scatter_tally) =
         bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
             &scatter_inputs,
+            &scatter_inputs.own_grid(&config),
             &config,
             &animated,
             cache,

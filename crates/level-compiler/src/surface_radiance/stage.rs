@@ -23,8 +23,8 @@ use crate::mover_probe_channel::{
     PosedRadianceSource, SlotRadiance, StaticBounce, bake_mover_bounce, poses_progress_units,
 };
 use crate::sh_bake::{
-    GatheredVolume, RadianceSource, ShBakeCtx, ShConfig, animation_tables, bake_sh_volume_over,
-    gather_volume_with, probe_grid_layout, static_light_refs,
+    GatheredVolume, ProbeGridLayout, RadianceSource, ShBakeCtx, ShConfig, animation_tables,
+    bake_sh_volume_over, gather_volume_with, static_light_refs,
 };
 use crate::texel_footprint::EmbeddedEmitters;
 
@@ -71,6 +71,7 @@ pub(crate) fn bake_sh_base(
     let base = bake_sh_base_with_movers(
         ctx,
         config,
+        &crate::sh_bake::probe_grid_layout(ctx, config),
         handoff,
         embedded,
         ShBaseCache::of(cache, digests.as_ref()),
@@ -165,11 +166,15 @@ fn hold_absent(absent: Option<&AbsentLaterBounces>) -> Option<crate::live_bytes:
 /// and records that time under the volume's key ([`BakeTimeRecord`]); a
 /// volume hit reads the recorded time. Either is handed on for the Build
 /// Summary's `--release` projection.
+///
+/// `layout` is the build's one probe grid, laid out over `ctx` at
+/// `config`'s spacing.
 // `bake_sh_base`'s inputs plus the request.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn bake_sh_base_with_movers(
     ctx: &ShBakeCtx<'_>,
     config: &ShConfig,
+    layout: &ProbeGridLayout,
     handoff: ShBaseHandoff,
     embedded: &EmbeddedEmitters,
     cache: Option<ShBaseCache<'_>>,
@@ -185,7 +190,6 @@ pub(crate) fn bake_sh_base_with_movers(
     } = handoff;
     let lights = static_light_refs(ctx);
     let plan = LayerPlan::new(&lights, &light_reach, embedded);
-    let layout = probe_grid_layout(ctx, config);
     #[cfg(test)]
     let _held = [
         crate::live_bytes::hold_vec("per-light metadata", &lights),
@@ -217,7 +221,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 key: volume_key(
                     &keys,
                     &plan,
-                    &layout,
+                    layout,
                     config.probe_spacing,
                     bounce_fill,
                     tracer_epoch,
@@ -228,7 +232,7 @@ pub(crate) fn bake_sh_base_with_movers(
                     materials: ctx.bounce_materials,
                     layer_keys: &keys,
                     plan: &plan,
-                    layout: &layout,
+                    layout,
                     probe_spacing: config.probe_spacing,
                     bounce_fill,
                     tile_cap,
@@ -242,7 +246,7 @@ pub(crate) fn bake_sh_base_with_movers(
             depth_tiles,
             layers: inputs,
             listing,
-        }) = volume.load(&layout, plan.layers.len())
+        }) = volume.load(layout, plan.layers.len())
     {
         let ray_records = mark_listed_manifest(volume.cache, &listing);
         drop(listing);
@@ -277,7 +281,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 volume.cache,
                 &volume.world,
                 movers.uncompressed,
-                &layout,
+                layout,
                 &ctx.geometry.texture_names.names,
             )),
             ctx.bounce_materials,
@@ -341,7 +345,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 lights: &lights,
                 plan: &plan,
                 bounce_fill,
-                layout: &layout,
+                layout,
                 base: &section,
                 depth_tiles: &depth_tiles,
             },
@@ -405,7 +409,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 volume.cache,
                 &volume.world,
                 movers.uncompressed,
-                &layout,
+                layout,
                 &ctx.geometry.texture_names.names,
             )
         }),
@@ -436,7 +440,7 @@ pub(crate) fn bake_sh_base_with_movers(
         ray_record_verdict,
         &ctx.ray_ctx(),
         &patches,
-        &layout,
+        layout,
         config.probe_spacing,
         bounce_fill != 0.0 && !radiance.is_zero(),
     );
@@ -475,19 +479,19 @@ pub(crate) fn bake_sh_base_with_movers(
             PatchLookup::PRODUCTION,
         );
         match records.session() {
-            Some(session) => gather_volume_with(ctx, &layout, tile_cap, |probes| {
-                gather_recorded_probes(session, &ctx.ray_ctx(), &layout, probes, &gather, control)
+            Some(session) => gather_volume_with(ctx, layout, tile_cap, |probes| {
+                gather_recorded_probes(session, &ctx.ray_ctx(), layout, probes, &gather, control)
             }),
             None => bake_sh_volume_over(
                 ctx,
-                &layout,
+                layout,
                 control,
                 RadianceSource::Patches(&gather),
                 tile_cap,
             ),
         }
     };
-    let (ray_records, listing) = records.finish(&ctx.ray_ctx(), &layout, config.probe_spacing);
+    let (ray_records, listing) = records.finish(&ctx.ray_ctx(), layout, config.probe_spacing);
     #[cfg(test)]
     let _section = [
         crate::live_bytes::hold(
@@ -518,7 +522,7 @@ pub(crate) fn bake_sh_base_with_movers(
             lights: &lights,
             plan: &plan,
             bounce_fill,
-            layout: &layout,
+            layout,
             base: &section,
             depth_tiles: &depth_tiles,
         },

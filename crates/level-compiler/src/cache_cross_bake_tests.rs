@@ -308,6 +308,7 @@ fn bake_deltas_with_controls(
     };
     let (indirect, indirect_tally) = bake_delta_sh_volumes_controlled_with_tally(
         &indirect_inputs,
+        &indirect_inputs.own_flood(&config),
         &config,
         cache,
         indirect_control,
@@ -315,12 +316,14 @@ fn bake_deltas_with_controls(
     let (animated_direct, animated_direct_tally) =
         bake_animated_direct_sh_delta_volumes_controlled_with_tally(
             &animated_inputs,
+            &animated_inputs.own_grid(&config),
             &config,
             cache,
             animated_control,
         );
     let (direct, direct_tally) = bake_direct_sh_delta_volumes_controlled_with_tally(
         &direct_inputs,
+        &direct_inputs.own_grid(&config),
         &config,
         &alpha_lights,
         &selected,
@@ -383,11 +386,17 @@ fn bake_animated_delta_pair(
         embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
     };
     let config = ShConfig { probe_spacing: 1.0 };
-    let (indirect, indirect_tally) =
-        bake_delta_sh_volumes_controlled_with_tally(&indirect_inputs, &config, cache, &control());
+    let (indirect, indirect_tally) = bake_delta_sh_volumes_controlled_with_tally(
+        &indirect_inputs,
+        &indirect_inputs.own_flood(&config),
+        &config,
+        cache,
+        &control(),
+    );
     let (animated_direct, animated_direct_tally) =
         bake_animated_direct_sh_delta_volumes_controlled_with_tally(
             &animated_inputs,
+            &animated_inputs.own_grid(&config),
             &config,
             cache,
             &control(),
@@ -429,13 +438,16 @@ fn bake_direct_delta_only(
         animated_lights: &animated_lights,
         total_light_count: lights.len(),
     };
+    let inputs = DirectBakeInputs {
+        sh_ctx: &sh_ctx,
+        portals: &[],
+        embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
+    };
+    let config = ShConfig { probe_spacing: 1.0 };
     bake_direct_sh_delta_volumes_controlled_with_tally(
-        &DirectBakeInputs {
-            sh_ctx: &sh_ctx,
-            portals: &[],
-            embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
-        },
-        &ShConfig { probe_spacing: 1.0 },
+        &inputs,
+        &inputs.own_grid(&config),
+        &config,
         &alpha_lights,
         selected,
         None,
@@ -838,6 +850,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
         };
         let (indirect, _) = bake_delta_sh_volumes_controlled_with_tally(
             &indirect_inputs,
+            &indirect_inputs.own_flood(&sh_config),
             &sh_config,
             Some(cache),
             &control(),
@@ -868,6 +881,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
         };
         let (animated_direct, _) = bake_animated_direct_sh_delta_volumes_controlled_with_tally(
             &animated_inputs,
+            &animated_inputs.own_grid(&sh_config),
             &sh_config,
             Some(cache),
             &control(),
@@ -877,6 +891,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
 
         let (direct_delta, _) = bake_direct_sh_delta_volumes_controlled_with_tally(
             &direct_inputs,
+            &direct_inputs.own_grid(&sh_config),
             &sh_config,
             &alpha_lights,
             &selection,
@@ -1153,6 +1168,7 @@ fn bake_deltas_empty_animated(
     };
     bake_delta_sh_volumes_controlled_with_tally(
         &inputs,
+        &inputs.own_flood(&ShConfig { probe_spacing: 1.0 }),
         &ShConfig { probe_spacing: 1.0 },
         cache,
         &control(),
@@ -1637,6 +1653,22 @@ fn lighting_scale_cache_versions_pin_current_epochs() {
     assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
     assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 9);
+    assert_eq!(crate::pipeline::SH_ANALYSIS_STAGE_VERSION, 1);
+    // Every SH memo files under its own stage id.
+    let sh_stage_ids = [
+        SH_PATCH_LAYER_STAGE_ID,
+        SH_RAY_CHUNK_STAGE_ID,
+        SH_BASE_VOLUME_STAGE_ID,
+        INDIRECT_DELTA_SH_STAGE_ID,
+        DIRECT_SH_STAGE_ID,
+        DIRECT_SH_DELTA_STAGE.id,
+        ANIMATED_DIRECT_DELTA_SH_STAGE.id,
+        BILLBOARD_DIRECT_SCATTER_STAGE_ID,
+        ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_ID,
+        crate::pipeline::SH_ANALYSIS_STAGE_ID,
+    ];
+    let distinct: HashSet<&str> = sh_stage_ids.into_iter().collect();
+    assert_eq!(distinct.len(), sh_stage_ids.len(), "{sh_stage_ids:?}");
 
     let (dir, cache) = fresh_cache("cone_reach_billboard_epoch");
     let current = CacheKey::new(

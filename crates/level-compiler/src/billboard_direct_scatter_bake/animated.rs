@@ -22,11 +22,12 @@ use crate::direct_sh_bake::for_each_cell_slot;
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::{MapLight, ShadowType};
+use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::{
     ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
 };
 use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
-use crate::sh_bake::{RaytracingCtx, ShConfig, probe_grid_layout, vec3_from};
+use crate::sh_bake::{RaytracingCtx, ShConfig, vec3_from};
 use crate::texel_footprint::ProbeEarlyOut;
 
 /// The animated scatter's per-light memo.
@@ -82,6 +83,7 @@ pub fn bake_animated_billboard_direct_scatter_delta_volumes_cached_controlled(
 ) -> Option<AnimatedBillboardDirectScatterDeltaVolumesSection> {
     bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
         inputs,
+        &inputs.own_grid(config),
         config,
         direct_deltas,
         cache,
@@ -95,6 +97,7 @@ pub fn bake_animated_billboard_direct_scatter_delta_volumes_cached_controlled(
 /// are one memo entry ([`ANIMATED_SCATTER_STAGE`]).
 pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
     inputs: &BillboardDirectScatterBakeInputs<'_, '_>,
+    grid: &ProbeGrid<'_>,
     config: &ShConfig,
     direct_deltas: &AnimatedDirectShDeltaVolumesSection,
     cache: Option<&StageCache>,
@@ -110,7 +113,11 @@ pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
         );
         return None;
     }
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
+    debug_assert!(
+        grid.fits(config),
+        "the build's grid is laid out at this spacing"
+    );
+    let layout = &grid.layout;
     if layout.is_empty() {
         return None;
     }
@@ -165,14 +172,14 @@ pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
             reach: match (&reach_scene, light_cells[index].is_empty()) {
                 (Some(scene), false) => scene.light_reach(
                     &unit_lights[index],
-                    cells_probe_bounds(&layout, affinity_dims, &light_cells[index]),
+                    cells_probe_bounds(layout, affinity_dims, &light_cells[index]),
                 ),
                 _ => [0; 32],
             },
         })
         .collect();
     let memo = cache.map(|cache| {
-        ProbeLightMemo::new(cache, ANIMATED_SCATTER_STAGE, &layout, affinity_dims, &[])
+        ProbeLightMemo::new(cache, ANIMATED_SCATTER_STAGE, layout, affinity_dims, &[])
     });
     let ray_ctx = RaytracingCtx {
         // Direct-light visibility rays never bounce, so they stay colour-blind.
@@ -195,7 +202,7 @@ pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
                 BILLBOARD_DIRECT_SCATTER_PROBES_PER_AFFINITY_ENTRY
                     * BILLBOARD_DIRECT_SCATTER_DELTA_RGBA_F16_COUNT,
             );
-            for_each_cell_slot(&layout, affinity_dims, affinity_cell, |probe| {
+            for_each_cell_slot(layout, affinity_dims, affinity_cell, |probe| {
                 let rgba =
                     probe
                         .filter(|&probe| layout.validity[probe] != 0)

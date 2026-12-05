@@ -1087,10 +1087,16 @@ fn bounce_parity_on_real_maps() {
         };
         let delta = |mode| {
             let started = std::time::Instant::now();
-            let section =
-                bake_delta_sh_volumes_with_visibility(&delta_inputs, &config, None, &control, mode)
-                    .0
-                    .expect("animated lights bake a delta section");
+            let section = bake_delta_sh_volumes_with_visibility(
+                &delta_inputs,
+                &delta_inputs.own_flood(&config),
+                &config,
+                None,
+                &control,
+                mode,
+            )
+            .0
+            .expect("animated lights bake a delta section");
             (section, started.elapsed())
         };
         let (one_delta, one_time) = delta(BounceVisibility::OneSample);

@@ -179,7 +179,7 @@ fn bake_single_selected_spot(
 
     bake_direct_sh_delta_volumes_with_reach_policy(
         &inputs,
-        &ShConfig { probe_spacing: 0.5 },
+        &inputs.own_grid(&ShConfig { probe_spacing: 0.5 }),
         &alpha_lights,
         &selected,
         None,
@@ -517,7 +517,7 @@ fn direct_sh_culled_equals_unculled_and_culls_at_least_one_light() {
         embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
     };
 
-    let culled_count = log_cull_savings(&inputs_culled, &config);
+    let culled_count = log_cull_savings(&inputs_culled, &inputs_culled.own_grid(&config));
     assert!(
         culled_count > 0,
         "portal/falloff regression requires a provably-zero light to be culled",
@@ -857,6 +857,7 @@ fn direct_sh_delta_all_culled_publishes_zero_progress() {
 
     let (section, tally) = bake_direct_sh_delta_volumes_controlled_with_tally(
         &inputs,
+        &inputs.own_grid(&ShConfig { probe_spacing: 1.0 }),
         &ShConfig { probe_spacing: 1.0 },
         &alpha_lights,
         &selected,
@@ -1404,7 +1405,7 @@ fn direct_sh_padded_physical_sample_matches_logical_reconstruction() {
     // logical-divisor read lands on a different physical pixel there. Light is
     // overhead at x=8, z=1.5; pick the valid probe nearest a point just
     // above the floor under it.
-    let layout = probe_grid_layout(&sh_ctx, &config);
+    let layout = crate::sh_bake::probe_grid_layout(&sh_ctx, &config);
     let under_light = DVec3::new(8.0, 0.25, 1.5);
     let probe = (0..layout.total_probes())
         .filter(|&p| layout.validity[p] != 0)
@@ -1485,9 +1486,20 @@ fn direct_sh_cache_key_changes_when_keyed_input_mutates() {
     let cache = StageCache::new(dir.path()).expect("cache dir");
     let control = BakeControl::unrestricted();
 
-    let (bake_a, _) = bake_direct_sh_volume_with_tally(&inputs, &config_a, Some(&cache), &control);
-    let (bake_b, tally_b) =
-        bake_direct_sh_volume_with_tally(&inputs, &config_b, Some(&cache), &control);
+    let (bake_a, _) = bake_direct_sh_volume_with_tally(
+        &inputs,
+        &inputs.own_grid(&config_a),
+        &config_a,
+        Some(&cache),
+        &control,
+    );
+    let (bake_b, tally_b) = bake_direct_sh_volume_with_tally(
+        &inputs,
+        &inputs.own_grid(&config_b),
+        &config_b,
+        Some(&cache),
+        &control,
+    );
 
     assert_eq!(
         tally_b.hits, 0,

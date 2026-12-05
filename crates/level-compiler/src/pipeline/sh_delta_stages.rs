@@ -24,6 +24,7 @@ use crate::delta_sh_cache::ProbePointCacheCounts;
 use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::lightmap_bake::LightmapConfig;
+use crate::probe_grid::ProbeGrid;
 use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{
@@ -38,6 +39,8 @@ pub(super) struct ShDeltaStagesInputs<'a, 'l> {
     pub(super) bvh_primitives: &'a [BvhPrimitive],
     pub(super) geo_result: &'a geometry::GeometryResult,
     pub(super) runtime: &'a RuntimeCells,
+    /// The build's probe grid and affinity flood.
+    pub(super) probe_grid: &'a ProbeGrid<'a>,
     pub(super) sh_ctx: &'a sh_bake::ShBakeCtx<'l>,
     pub(super) sh_config: &'a sh_bake::ShConfig,
     pub(super) lightmap_config: &'a LightmapConfig,
@@ -87,6 +90,7 @@ pub(super) fn run_sh_delta_stages(
         bvh_primitives,
         geo_result,
         runtime,
+        probe_grid,
         sh_ctx,
         sh_config,
         lightmap_config,
@@ -126,6 +130,7 @@ pub(super) fn run_sh_delta_stages(
         };
         let (section, tally) = delta_sh_bake::bake_delta_sh_volumes_controlled_with_tally(
             &inputs,
+            &probe_grid.flood,
             sh_config,
             stage_cache.as_ref(),
             &delta_sh_control,
@@ -201,13 +206,14 @@ pub(super) fn run_sh_delta_stages(
         // is byte-identical regardless of path.
         let (raw, tally) = direct_sh_bake::bake_direct_sh_volume_with_tally(
             &inputs,
+            probe_grid,
             sh_config,
             stage_cache.as_ref(),
             &direct_sh_control,
         );
         probe_point_counts.direct_volume = tally;
         if args.verbose {
-            direct_sh_bake::log_cull_savings(&inputs, sh_config);
+            direct_sh_bake::log_cull_savings(&inputs, probe_grid);
         }
         direct_sh_present = raw.grid_dimensions != [0, 0, 0];
         sh_analyze_base_direct = Some(raw.clone());
@@ -249,6 +255,7 @@ pub(super) fn run_sh_delta_stages(
         let (section, tally) =
             animated_direct_sh_bake::bake_animated_direct_sh_delta_volumes_controlled_with_tally(
                 &inputs,
+                probe_grid,
                 sh_config,
                 stage_cache.as_ref(),
                 &animated_direct_sh_control,
@@ -320,6 +327,7 @@ pub(super) fn run_sh_delta_stages(
                 let (section, tally) =
                     direct_sh_bake::bake_direct_sh_delta_volumes_controlled_with_tally(
                         &inputs,
+                        probe_grid,
                         sh_config,
                         alpha_lights_ns,
                         section,

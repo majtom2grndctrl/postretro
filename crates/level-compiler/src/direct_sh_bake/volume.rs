@@ -17,13 +17,13 @@ use crate::affinity_grid::AFFINITY_FACTOR;
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::delta_sh_cache::ProbeEntryTally;
+use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::{
     ProbeLightMemo, ProbeLightStage, bake_or_load_light_blocks, f32_from_halves, push_f32_halves,
 };
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShConfig, pack_octahedral_irradiance_tile,
-    probe_direct_light_term, probe_direct_sh, probe_grid_layout, sh_atlas_array_layout,
-    static_light_refs, vec3_from,
+    probe_direct_light_term, probe_direct_sh, sh_atlas_array_layout, static_light_refs, vec3_from,
 };
 
 /// The direct SH volume's per-light memo: each static-direct light's raw
@@ -47,11 +47,16 @@ const SLOTS: usize = (AFFINITY_FACTOR * AFFINITY_FACTOR * AFFINITY_FACTOR) as us
 /// geometry yields the empty-section degradation path.
 pub(crate) fn bake_direct_sh_volume_with_tally(
     inputs: &DirectBakeInputs<'_, '_>,
+    grid: &ProbeGrid<'_>,
     config: &ShConfig,
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> (DirectShVolumeSection, ProbeEntryTally) {
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
+    debug_assert!(
+        grid.fits(config),
+        "the build's grid is laid out at this spacing"
+    );
+    let layout = &grid.layout;
     if layout.is_empty() {
         control.publish_total(0);
         return (empty_section(), ProbeEntryTally::default());
@@ -60,19 +65,19 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
     let static_lights = static_light_refs(inputs.sh_ctx);
     let (direct_lights, global_indices) = static_direct_lights(&static_lights);
     let early_outs = direct_early_outs(inputs.embedded_emitters, &global_indices);
-    let csr = direct_reach_csr(inputs, &direct_lights, config.probe_spacing);
+    let csr = direct_reach_csr(&grid.flood, &direct_lights);
     control.publish_total(csr.lights.len());
 
     let lights = static_probe_lights(
         inputs,
-        &layout,
+        layout,
         &csr,
         &direct_lights,
         &early_outs,
         cache.is_some(),
     );
     let memo = cache
-        .map(|cache| ProbeLightMemo::new(cache, DIRECT_SH_STAGE, &layout, csr.affinity_dims, &[]));
+        .map(|cache| ProbeLightMemo::new(cache, DIRECT_SH_STAGE, layout, csr.affinity_dims, &[]));
     let ctx = RaytracingCtx {
         // Direct-light visibility rays never bounce, so they stay colour-blind.
         bounce_materials: None,
@@ -90,7 +95,7 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
         |light, cell| {
             let light = light as usize;
             let mut block = Vec::with_capacity(SLOTS * TERM_HALVES);
-            for_each_cell_slot(&layout, csr.affinity_dims, cell, |probe| {
+            for_each_cell_slot(layout, csr.affinity_dims, cell, |probe| {
                 match probe.filter(|&probe| layout.validity[probe] != 0) {
                     Some(probe) => push_f32_halves(
                         &mut block,
@@ -116,9 +121,9 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
     let cell_tiles = blocks.map_cells(&csr.offsets, &csr.lights, |cell, terms| {
         let mut tiles = Vec::new();
         let mut slot = 0;
-        for_each_cell_slot(&layout, csr.affinity_dims, cell, |probe| {
+        for_each_cell_slot(layout, csr.affinity_dims, cell, |probe| {
             if let Some(probe) = probe {
-                tiles.push((probe, probe_tile(&layout, probe, slot, terms)));
+                tiles.push((probe, probe_tile(layout, probe, slot, terms)));
             }
             slot += 1;
         });

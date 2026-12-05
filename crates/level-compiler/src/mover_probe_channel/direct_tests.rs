@@ -29,7 +29,7 @@ use super::lights::{ChannelLightSources, channel_lights};
 use super::posed_solid::PosedMovers;
 use super::section::{EmittedDirectEntries, MoverRecords, channel_section};
 use super::visibility::{PosedOccluder, joint_soft_visibility};
-use crate::affinity_grid::{AffinityReachInputs, AffinityReachPolicy};
+use crate::affinity_grid::{AffinityFlood, AffinityReachPolicy};
 use crate::bake_control::BakeControl;
 use crate::bake_counters::counted;
 use crate::bvh_build::{BvhPrimitive, build_bvh};
@@ -285,28 +285,25 @@ impl World {
         }
     }
 
-    fn scene<'a>(&'a self, vertices: &'a [[f32; 3]]) -> DirectScene<'a> {
+    fn scene<'a>(&'a self, flood: &'a AffinityFlood<'a>) -> DirectScene<'a> {
         DirectScene {
             ctx: self.ctx(),
             layout: &self.layout,
             cells: &self.cells,
-            reach: AffinityReachInputs {
-                geometry_vertices: vertices,
-                tree: &self.tree,
-                exterior_leaves: &self.exterior,
-                portals: &[],
-                probe_spacing: 1.0,
-            },
+            flood,
         }
     }
 
-    fn vertices(&self) -> Vec<[f32; 3]> {
-        self.geometry
+    /// The affinity flood over this world, as a build lays it out once.
+    fn flood(&self) -> AffinityFlood<'_> {
+        let vertices: Vec<[f32; 3]> = self
+            .geometry
             .geometry
             .vertices
             .iter()
             .map(|vertex| vertex.position)
-            .collect()
+            .collect();
+        AffinityFlood::new(&vertices, &self.tree, &self.exterior, &[], 1.0)
     }
 
     fn probe_at(&self, point: [f64; 3]) -> usize {
@@ -318,11 +315,11 @@ impl World {
     }
 
     fn bake(&self, poses: &PosedMovers, lights: &[ChannelLight<'_>]) -> MoverDirectBake {
-        let vertices = self.vertices();
+        let flood = self.flood();
         bake_direct(
             poses,
             lights,
-            &self.scene(&vertices),
+            &self.scene(&flood),
             None,
             &BakeControl::unrestricted(),
         )

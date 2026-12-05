@@ -22,7 +22,7 @@ use super::edge_copy::copy_direct_edges;
 use super::posed_solid::PosedMovers;
 use super::visibility::{PosedOccluder, joint_soft_visibility};
 use crate::affinity_grid::{
-    AFFINITY_FACTOR, AffinityReachInputs, AffinityReachPolicy,
+    AFFINITY_FACTOR, AffinityFlood, AffinityReachPolicy,
     decompose_affinity_for_lights_with_policies,
 };
 use crate::bake_control::BakeControl;
@@ -248,12 +248,12 @@ fn cell_probes(
 }
 
 /// What the direct bake traces: the static world id 35 traces, the probe
-/// grid, and the reach decomposition's inputs.
+/// grid, and the build's affinity flood the reach decomposition reads.
 pub(crate) struct DirectScene<'a> {
     pub(crate) ctx: RaytracingCtx<'a>,
     pub(crate) layout: &'a ProbeGridLayout,
     pub(crate) cells: &'a ProbeCells,
-    pub(crate) reach: AffinityReachInputs<'a>,
+    pub(crate) flood: &'a AffinityFlood<'a>,
 }
 
 /// Bake every light's entries, from the per-light memo where it holds them.
@@ -395,7 +395,7 @@ fn reached_cells(
     scene: &DirectScene<'_>,
 ) -> anyhow::Result<Vec<Vec<u32>>> {
     let reach = decompose_affinity_for_lights_with_policies(
-        &scene.reach,
+        scene.flood,
         &slots
             .iter()
             .map(|&slot| lights[slot].authored)

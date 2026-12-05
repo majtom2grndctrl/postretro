@@ -42,6 +42,8 @@ mod switch_lane;
 #[cfg(test)]
 mod switch_timing_tests;
 pub use activation_cadence::CadenceVerdict;
+#[cfg(test)]
+pub(crate) use playout_target::TRIM_MARGIN_TICKS;
 pub use playout_target::{PlayoutDiagnostics, PlayoutRecord};
 use press_edges::Press;
 pub use switch_lane::SwitchDelivery;

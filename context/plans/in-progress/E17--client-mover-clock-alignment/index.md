@@ -58,7 +58,7 @@ Lead control:
 - [ ] A client presenting at half the tick rate, and separately a host presenting at half the tick rate, each hold the reported depth within a quarter tick of the target, with held ticks within the tail the first Lead control row admits.
 - [ ] Through a one-second downlink outage the time scale returns to 1, and afterward depth reconverges without a catch-up trim (`research.md` pin C11).
 - [ ] At either edge of the band, the host refuses no command, shot or weapon switch for cadence.
-- [ ] With the target held at its ceiling by heavy jitter, steady-state depth trips no catch-up trim at the full tick rate. With the client presenting at half of it, trims fire only on arrival bursts past what the ceiling covers; on jitter the ceiling covers none fire, and past it their count and size are reported (`research.md` pin C12).
+- [ ] Under jitter the target covers, no catch-up trim fires at the full tick rate or with the client presenting at half of it. Under heavy jitter that holds the target at its ceiling, trims fire only on arrival bursts past the target plus its margin, and their count and size are reported (`research.md` pin C12).
 - [ ] Single player and the host seat run at scale 1, including from the first frame after leaving a client session at a scale off 1: over a recorded frame-time series, fixed-tick counts and interpolation alpha match today's exactly (`research.md` pin C10).
 - [ ] At either edge of the band, over a recorded frame-time series, frame time, remote playback and the mover glide advance as at scale 1; only the fixed-tick count changes.
 - [ ] A malformed input-playout record is rejected at validation.

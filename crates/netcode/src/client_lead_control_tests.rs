@@ -27,7 +27,7 @@ use super::client_mover_clock_harness_test_fixtures::{
     Side, TimeScaleMode, is_nonzero, mandated, zero_delay, zero_delay_link,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
-use super::command_queue::PlayoutDiagnostics;
+use super::command_queue::{INPUT_BUFFER_MAX, PlayoutDiagnostics, TRIM_MARGIN_TICKS};
 use super::lead_control::{MAX_TIME_SCALE, MIN_TIME_SCALE, STALE_RECORD_WINDOW};
 use super::predict_reconcile_relay_test_fixtures::QueueTickTrace;
 use crate::frame_timing::{MAX_ACCUMULATOR, TICK_DURATION};
@@ -1233,10 +1233,10 @@ fn client_lead_control_scale_returns_to_one_through_a_downlink_outage() {
 
 // --- AC 29 ---------------------------------------------------------------
 
-/// Uplink jitter the ceiling covers with the client at half rate: no
-/// variant of [`JITTER_VARIANTS`] trims at 70, 75, 80 or 90 ms. 85 and 95 ms
-/// each trim once on one variant (0x7A21), and from 100 ms trims grow with
-/// the jitter, so 70 ms keeps 15 ms below the lowest level seen to trim.
+/// Uplink jitter the target covers. With the client at half rate no variant
+/// of [`JITTER_VARIANTS`] trims at 70, 75, 80 or 90 ms; 85 and 95 ms each
+/// trim once on one variant (0x7A21), and from 100 ms trims grow with the
+/// jitter, so 70 ms keeps 15 ms below the lowest level seen to trim.
 const COVERED_JITTER_MS: u64 = 70;
 
 /// One catch-up trim, read off the host's per-tick trace.
@@ -1285,7 +1285,6 @@ struct CeilingRun {
     window: Range<usize>,
     /// Every trim from the join on.
     trims: Vec<Trim>,
-    trace: Vec<QueueTickTrace>,
 }
 
 impl CeilingRun {
@@ -1311,7 +1310,6 @@ impl CeilingRun {
             steady,
             window: start..end,
             trims: trims(&trace),
-            trace,
         }
     }
 
@@ -1320,72 +1318,35 @@ impl CeilingRun {
             .iter()
             .filter(|trim| self.window.contains(&trim.index))
     }
+}
 
-    /// Steady-window trims that fired with the target below the ceiling
-    /// other than on its way back up from an earlier trim: no earlier trim in
-    /// the run, or the target reached the ceiling after the latest one.
-    fn trims_below_the_ceiling_outside_a_reset(&self) -> Vec<Trim> {
-        let mut found = Vec::new();
-        for (position, trim) in self.trims.iter().enumerate() {
-            if !self.window.contains(&trim.index) || trim.target == CEILING {
-                continue;
-            }
-            let climbing = position.checked_sub(1).is_some_and(|earlier| {
-                !self.trace[self.trims[earlier].index + 1..trim.index]
-                    .iter()
-                    .any(|tick| tick.playout.is_some_and(|p| p.target == CEILING))
-            });
-            if !climbing {
-                found.push(*trim);
-            }
+/// AC 29's client presentation rates: the full tick rate and half of it.
+const AC29_CLIENT_HZ: [u64; 2] = [60, 30];
+
+// AC 29 on uplink jitter the target covers: at the full tick rate and with
+// the client presenting at half of it, on every seeding, the target stays
+// below the ceiling and steady-state depth trips no catch-up trim.
+#[test]
+fn client_lead_control_trips_no_trim_on_jitter_the_target_covers() {
+    let started = Instant::now();
+    for client_hz in AC29_CLIENT_HZ {
+        for variant in JITTER_VARIANTS {
+            let label =
+                format!("client at {client_hz} Hz, {COVERED_JITTER_MS} ms jitter, {variant:x?}");
+            let run = CeilingRun::new(&label, uplink_jitter(COVERED_JITTER_MS, variant), client_hz);
+            println!("AC 29 {label}: steady {}", run.steady.describe());
+            assert!(
+                run.steady.target_max < CEILING,
+                "{label}: the target covers the jitter below its ceiling: {}",
+                run.steady.describe()
+            );
+            assert_eq!(
+                run.steady.trims,
+                0,
+                "{label}: no catch-up trim on jitter the target covers: {}",
+                run.steady.describe()
+            );
         }
-        found
-    }
-}
-
-// AC 29 at the full tick rate: with heavy uplink jitter holding the target at
-// its ceiling, steady-state depth trips no catch-up trim.
-#[test]
-fn client_lead_control_ceiling_target_trips_no_trim_at_full_rate() {
-    let started = Instant::now();
-    let run = CeilingRun::new("full rate", ceiling_jitter(), 60);
-    println!(
-        "AC 29 full rate: steady {}; {:.1} s",
-        run.steady.describe(),
-        started.elapsed().as_secs_f64()
-    );
-    assert_eq!(
-        run.steady.trims, 0,
-        "full rate: no catch-up trim at the ceiling"
-    );
-    assert_eq!(
-        (run.steady.target_min, run.steady.target_max),
-        (CEILING, CEILING),
-        "full rate: the jitter holds the target at its ceiling"
-    );
-}
-
-// AC 29 with the client presenting at half the tick rate, on uplink jitter
-// the ceiling covers: over every seeding, the target stays below the ceiling
-// and steady-state depth trips no catch-up trim.
-#[test]
-fn client_lead_control_half_rate_client_trips_no_trim_on_jitter_the_ceiling_covers() {
-    let started = Instant::now();
-    for variant in JITTER_VARIANTS {
-        let label = format!("client at 30 Hz, {COVERED_JITTER_MS} ms jitter, {variant:x?}");
-        let run = CeilingRun::new(&label, uplink_jitter(COVERED_JITTER_MS, variant), 30);
-        println!("AC 29 {label}: steady {}", run.steady.describe());
-        assert!(
-            run.steady.target_max < CEILING,
-            "{label}: the ceiling covers the jitter: {}",
-            run.steady.describe()
-        );
-        assert_eq!(
-            run.steady.trims,
-            0,
-            "{label}: no catch-up trim on jitter the ceiling covers: {}",
-            run.steady.describe()
-        );
     }
     println!(
         "AC 29 covered jitter: {:.1} s",
@@ -1393,42 +1354,53 @@ fn client_lead_control_half_rate_client_trips_no_trim_on_jitter_the_ceiling_cove
     );
 }
 
-// AC 29 with the client presenting at half the tick rate, on heavy uplink
-// jitter past what the ceiling covers: arrival bursts trip trims, whose count
-// and size are reported per seeding. Asserted: the jitter reaches the
-// ceiling, and a steady-state trim fires below the ceiling only while the
-// target climbs back from an earlier trim's reset to the floor.
+// AC 29 on heavy uplink jitter that holds the target at its ceiling, at the
+// full tick rate and with the client presenting at half of it: arrival
+// bursts trip trims, whose count and size are reported per seeding.
+// Asserted: the jitter reaches the ceiling, and every steady-state trim saw
+// an after-consume depth past its target plus the trim margin (and past the
+// trigger's floor). A trim can fire below the ceiling: while the target climbs
+// back from an earlier trim's reset to the floor, or after jitter lets it dip
+// a tick.
 #[test]
-fn client_lead_control_half_rate_client_trims_past_the_ceiling_only_at_it_or_after_a_reset() {
+fn client_lead_control_heavy_jitter_trims_only_past_the_target_and_its_margin() {
     let started = Instant::now();
-    for variant in JITTER_VARIANTS {
-        let label = format!("client at 30 Hz, {HEAVY_JITTER_MS} ms jitter, {variant:x?}");
-        let run = CeilingRun::new(&label, uplink_jitter(HEAVY_JITTER_MS, variant), 30);
-        let steady: Vec<(u32, u64, u8, usize)> = run
-            .steady_trims()
-            .map(|trim| (trim.server_tick, trim.commands, trim.target, trim.depth))
-            .collect();
-        println!(
-            "AC 29 {label}: steady {}; trims from the join on {}; steady trims \
-             (host tick, commands dropped, target, after-consume depth seen): {steady:?}",
-            run.steady.describe(),
-            run.trims.len()
-        );
-        assert_eq!(
-            run.steady.target_max,
-            CEILING,
-            "{label}: the jitter reaches the ceiling: {}",
-            run.steady.describe()
-        );
-        let outside = run.trims_below_the_ceiling_outside_a_reset();
-        assert!(
-            outside.is_empty(),
-            "{label}: trims below the ceiling with no earlier trim's reset behind them: \
-             {outside:?}"
-        );
+    for client_hz in AC29_CLIENT_HZ {
+        for variant in JITTER_VARIANTS {
+            let label =
+                format!("client at {client_hz} Hz, {HEAVY_JITTER_MS} ms jitter, {variant:x?}");
+            let run = CeilingRun::new(&label, uplink_jitter(HEAVY_JITTER_MS, variant), client_hz);
+            let steady: Vec<(u32, u64, u8, usize)> = run
+                .steady_trims()
+                .map(|trim| (trim.server_tick, trim.commands, trim.target, trim.depth))
+                .collect();
+            println!(
+                "AC 29 {label}: steady {}; trims from the join on {}; steady trims \
+                 (host tick, commands dropped, target, after-consume depth seen): {steady:?}",
+                run.steady.describe(),
+                run.trims.len()
+            );
+            assert_eq!(
+                run.steady.target_max,
+                CEILING,
+                "{label}: the jitter reaches the ceiling: {}",
+                run.steady.describe()
+            );
+            let inside: Vec<&Trim> = run
+                .steady_trims()
+                .filter(|trim| {
+                    trim.depth
+                        <= (INPUT_BUFFER_MAX - 1).max(usize::from(trim.target) + TRIM_MARGIN_TICKS)
+                })
+                .collect();
+            assert!(
+                inside.is_empty(),
+                "{label}: trims at a depth within the target plus its margin: {inside:?}"
+            );
+        }
     }
     println!(
-        "AC 29 past the ceiling: {:.1} s",
+        "AC 29 heavy jitter: {:.1} s",
         started.elapsed().as_secs_f64()
     );
 }

@@ -52,7 +52,7 @@ const TARGET_FALL_TICKS: u32 = 60;
 /// After-consume ticks the trim trigger stands above the target: one half-rate
 /// client frame (2 commands) plus the ~1.7 ticks a continuous target fall leaves the
 /// depth trailing the target, rounded up to 2.
-const TRIM_MARGIN_TICKS: usize = 4;
+pub(crate) const TRIM_MARGIN_TICKS: usize = 4;
 
 const FLOOR: usize = INPUT_PLAYOUT_TARGET_FLOOR as usize;
 const CEILING: usize = INPUT_PLAYOUT_TARGET_CEILING as usize;

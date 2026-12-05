@@ -1245,8 +1245,8 @@ impl ClientReplication {
     /// every mover whole, so nothing the frame draws came from the earlier
     /// pose. A waiting sample `target` reaches is spent, as a live tick's
     /// reseed spends it. A mover held at a first-bound sample past `target`
-    /// has no sample at or before it and stays held. Returns the corrections,
-    /// in mover id order.
+    /// has no sample at or before it and stays held; one held at `target`
+    /// lands at rest, as it stood. Returns the corrections, in mover id order.
     pub(crate) fn land_bound_movers_whole_at(
         &mut self,
         registry: &mut EntityRegistry,
@@ -1269,10 +1269,14 @@ impl ClientReplication {
             else {
                 continue;
             };
-            let Some((phase, pose)) = self.mover_history.seeded_at_tick(mover_id, target, tick_dt)
+            let Some((phase, mut pose)) =
+                self.mover_history.seeded_at_tick(mover_id, target, tick_dt)
             else {
                 continue;
             };
+            if let Some(&(_, pending)) = reached.iter().find(|(reached, _)| *reached == mover_id) {
+                pose = pending.reseed_pose(target, pose);
+            }
             self.write_mover_pose(
                 registry,
                 entity,
@@ -1306,9 +1310,9 @@ impl ClientReplication {
     /// it: a steady mover's pose is unchanged, and a host-decided change the
     /// waiting sample carried corrects through the ordinary glide. A mover
     /// held at its first-bound sample already stands there when `target`
-    /// reaches the sample's tick, so it reseeds onto its own pose and steps
-    /// on from the next tick; an apply that re-times the clock past the
-    /// sample moves it forward through the glide.
+    /// reaches the sample's tick, so it reseeds onto its own pose at rest, the
+    /// tick it stood still, and steps on from the next tick; an apply that
+    /// re-times the clock past the sample moves it forward through the glide.
     fn reseed_reached_movers(
         &mut self,
         registry: &mut EntityRegistry,
@@ -1325,6 +1329,7 @@ impl ClientReplication {
             if let Some((phase, pose)) =
                 self.mover_history.seeded_at_tick(mover_id, target, tick_dt)
             {
+                let pose = pending.reseed_pose(target, pose);
                 self.write_mover_pose(
                     registry,
                     pending.entity,
@@ -2344,7 +2349,9 @@ impl ClientReplication {
         self.active_weapon_archetypes.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
-        self.bindings.mover_network_ids.remove(&network_id);
+        if let Some(mover_id) = self.bindings.mover_network_ids.remove(&network_id) {
+            self.mover_history.forget_binding(mover_id, network_id);
+        }
         self.bindings.region_network_ids.remove(&network_id);
         if self.local_pawn == Some(network_id) {
             self.local_pawn = None;

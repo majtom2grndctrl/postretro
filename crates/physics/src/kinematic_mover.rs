@@ -235,10 +235,8 @@ pub fn run_kinematic_mover_tick(
     run_kinematic_mover_tick_holding(registry, side_table, tick_dt, &[]);
 }
 
-/// [`run_kinematic_mover_tick`], leaving every mover in `held` where it
-/// stands: its phase and transform are untouched and it publishes its pose at
-/// rest. A connected client holds a mover first bound by a snapshot sample
-/// ahead of its predicted tick until that tick reaches the sample.
+/// [`run_kinematic_mover_tick`], except that movers in `held` stand still this
+/// tick: phase and transform unchanged, pose published at rest.
 pub fn run_kinematic_mover_tick_holding(
     registry: &mut EntityRegistry,
     side_table: &mut MoverTickStateTable,
@@ -257,37 +255,21 @@ pub fn run_kinematic_mover_tick_holding(
         let Ok(mut transform) = registry.get_component::<Transform>(entity).copied() else {
             continue;
         };
-        if held.contains(&entity) {
-            let Ok(ComponentValue::KinematicMover(mover)) =
-                registry.get_component_value_mut(entity, ComponentKind::KinematicMover)
-            else {
-                continue;
-            };
-            side_table.docks.update(mover);
-            let (mover_id, carry_yaw) = (mover.mover_id, mover.carry_yaw);
-            side_table.publish(
-                mover_id,
-                MoverTickState {
-                    entity,
-                    transform,
-                    linear_velocity: Vec3::ZERO,
-                    tick_delta: Vec3::ZERO,
-                    angular_velocity: Vec3::ZERO,
-                    tick_rotation_delta: Quat::IDENTITY,
-                    carry_yaw,
-                    tick_dt,
-                },
-            );
-            continue;
-        }
         let (mover_id, carry_yaw, pose, endpoint_arrivals, translation_legs) = {
             let Ok(ComponentValue::KinematicMover(mover)) =
                 registry.get_component_value_mut(entity, ComponentKind::KinematicMover)
             else {
                 continue;
             };
-            let (pose, endpoint_arrivals, translation_legs) =
-                advance_mover_phase_one_tick_with_arrivals(mover, &mut transform, tick_dt);
+            let (pose, endpoint_arrivals, translation_legs) = if held.contains(&entity) {
+                let pose = MoverPose {
+                    transform,
+                    ..mover_pose_for_current_phase(transform, mover, tick_dt)
+                };
+                (pose.at_rest(), MoverEndpointArrivals::default(), Vec::new())
+            } else {
+                advance_mover_phase_one_tick_with_arrivals(mover, &mut transform, tick_dt)
+            };
             side_table.docks.update(mover);
             (
                 mover.mover_id,

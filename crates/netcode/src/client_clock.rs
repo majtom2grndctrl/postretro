@@ -50,8 +50,8 @@ pub(crate) struct PredictedTickClock {
     /// This frame's receive pass applied the current entry's first snapshot:
     /// every newest snapshot it applies sets the clock silently and lands
     /// movers whole, and the frame's end ([`Self::end_frame`]) rebases a
-    /// pre-ack set past the frame's own commands. Cleared at the frame's end
-    /// and at the next receive pass.
+    /// pre-ack set past the frame's own commands. Cleared at the next receive
+    /// pass, and by [`Self::end_frame`] where the engine calls it.
     entry_frame: bool,
     /// The newest ack this entry's stream has carried. A newest snapshot with
     /// no local-pawn record leaves it standing: the host sends the owner's

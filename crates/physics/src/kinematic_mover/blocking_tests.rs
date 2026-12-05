@@ -2680,31 +2680,105 @@ fn corpse_pinned_by_a_crusher_takes_hits_and_raises_impact_facts_at_the_cadence(
 }
 
 #[test]
-fn agent_with_a_queued_despawn_is_still_crushed_as_a_corpse() {
-    let mover_id = 42;
-    let mut registry = EntityRegistry::new();
-    let mover_entity = registry.spawn(Transform::default());
-    let mut mover = mover(mover_id);
-    mover.block_policy = BlockPolicy::Crush;
-    mover.crush_damage = 10.0;
-    registry.set_component(mover_entity, mover).unwrap();
-    let enemy = add_enemy(&mut registry, Some(100.0));
-    postretro_sim::impact_effects::despawn(&mut registry, enemy, Some(500.0));
+fn crusher_reaches_delayed_npc_bodies_and_spares_the_living_target() {
+    use postretro_entities::{
+        LifeStatesDescriptor, NpcBody, NpcLifeStateProfile, components::brain::BrainComponent,
+    };
+    use postretro_foundation::{BehaviorGraphDescriptor, BehaviorGraphEnvelope};
+    use std::collections::BTreeMap;
 
-    let mut events = Vec::new();
-    run_mover_blocking_pass(
-        &mut registry,
-        &blocking_static_wall(),
-        std::slice::from_ref(&swept_wall(mover_id)),
-        &moving_contact_pose(mover_id),
-        &mut MoverBlockingState::default(),
-        0.1,
-        &mut events,
-        &mut |_| {},
-    );
+    let graph = BehaviorGraphDescriptor {
+        envelope: BehaviorGraphEnvelope {
+            initial: "idle".into(),
+            activities: Default::default(),
+            transitions: Default::default(),
+        },
+        move_speed: 1.0,
+        ai: Default::default(),
+        knockback: Default::default(),
+        attacks: Default::default(),
+        candidate_filter: None,
+        engagement_radius: None,
+        patrol: None,
+        retaliation: None,
+    };
+    let alive = NpcLifeStateProfile::default();
+    let down = NpcLifeStateProfile {
+        body: NpcBody::Down,
+        ..alive
+    };
+    let dead = NpcLifeStateProfile {
+        body: NpcBody::Corpse,
+        shots_pass: true,
+        splash_pass: false,
+    };
+    let solid = NpcLifeStateProfile {
+        shots_pass: false,
+        splash_pass: true,
+        ..dead
+    };
+    for (state, health, hits) in [
+        (None, 100.0_f32, false),
+        (None, 0.0, true),
+        (Some(("alive", alive)), 0.0, true),
+        (Some(("down", down)), 100.0, true),
+        (Some(("dead", dead)), 100.0, true),
+        (Some(("solid", solid)), 100.0, true),
+    ] {
+        let mover_id = 42;
+        let mut registry = EntityRegistry::new();
+        let mover_entity = registry.spawn(Transform::default());
+        let mut mover = mover(mover_id);
+        mover.block_policy = BlockPolicy::Crush;
+        mover.crush_damage = 10.0;
+        registry.set_component(mover_entity, mover).unwrap();
+        let enemy = add_enemy(&mut registry, Some(health));
+        registry
+            .set_component(enemy, BrainComponent::from_graph(&graph))
+            .unwrap();
+        if let Some((name, profile)) = state {
+            let mut block = LifeStatesDescriptor {
+                initial: "alive".into(),
+                states: Default::default(),
+                npc_states: BTreeMap::from([("alive".into(), alive)]).into(),
+                state_ids: BTreeMap::from([("alive".into(), 0)]).into(),
+                rejoin: Default::default(),
+                table_revision: 0,
+            };
+            if name != "alive" {
+                std::sync::Arc::make_mut(&mut block.npc_states).insert(name.into(), profile);
+                std::sync::Arc::make_mut(&mut block.state_ids).insert(name.into(), 1);
+            }
+            registry.bind_npc_life_states(enemy, Some(&block), None);
+            registry.enter_npc_life_state(enemy, name);
+        }
+        postretro_sim::impact_effects::despawn(&mut registry, enemy, Some(500.0));
+        let mut events = Vec::new();
+        let mut facts = Vec::new();
+        run_mover_blocking_pass(
+            &mut registry,
+            &blocking_static_wall(),
+            std::slice::from_ref(&swept_wall(mover_id)),
+            &moving_contact_pose(mover_id),
+            &mut MoverBlockingState::default(),
+            0.1,
+            &mut events,
+            &mut |registry| facts.extend(registry.take_impact_dispatches()),
+        );
 
-    assert_eq!(health_of(&registry, enemy), 90.0);
-    assert_eq!(events, vec![(MoverEventKind::Crushed, mover_id)]);
+        let expected = if hits {
+            (health - 10.0).max(0.0)
+        } else {
+            health
+        };
+        assert_eq!(health_of(&registry, enemy), expected);
+        assert_eq!(facts.len(), usize::from(hits));
+        assert_eq!(events.len(), usize::from(hits));
+        if let Some(fact) = facts.first() {
+            assert_eq!(fact.target, enemy);
+        }
+        assert!(!is_blocked(&registry, mover_entity));
+    }
 }
 
 #[test]

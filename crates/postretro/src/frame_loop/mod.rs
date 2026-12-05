@@ -957,7 +957,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             let camera = &mut app.camera;
             #[cfg(feature = "dev-tools")]
             let debug_chase_agent = app.debug_chase_agent;
-            let tick_events = sim::simulate_started_tick_with_presentation_aim(
+            let mut tick_events = sim::simulate_started_tick_with_presentation_aim(
                 started_tick,
                 script_ctx.registry.clone(),
                 collision_world,
@@ -1192,7 +1192,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             if let Some(session) = app.session.as_ref() {
                 session.scripting.dispatch_npc_life_state_entries();
                 session.scripting.dispatch_npc_progress(
-                    tick_events.npc_progress.into_iter().chain(remote_progress),
+                    std::mem::take(&mut tick_events.npc_progress)
+                        .into_iter()
+                        .chain(remote_progress),
                 );
             }
             // The tick has settled: every hit this tick authorized, its death

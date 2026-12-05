@@ -1022,8 +1022,6 @@ fn build_scripting_core(
 }
 
 impl ScriptingCore {
-    /// Evaluate one damage call's pending impacts against engine state published
-    /// from the same post-damage registry borrow.
     pub(crate) fn dispatch_npc_life_state_entries(&self) {
         postretro_sim::npc_lifecycle::dispatch_entries(
             &self.script_ctx,
@@ -1049,6 +1047,8 @@ impl ScriptingCore {
         );
     }
 
+    /// Evaluate one damage call's pending impacts against engine state published
+    /// from the same post-damage registry borrow.
     pub(crate) fn evaluate_pending_in_tick_impacts(
         &mut self,
         registry: &mut postretro_entities::EntityRegistry,

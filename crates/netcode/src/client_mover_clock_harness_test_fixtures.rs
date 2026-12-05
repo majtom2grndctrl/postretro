@@ -683,9 +683,9 @@ impl ClientMoverClockHarness {
     }
 
     /// Where the client's fixed-tick time scale comes from, from its next
-    /// frame on.
-    pub(crate) fn set_time_scale_mode(&mut self, mode: TimeScaleMode) {
-        self.time_scale = mode;
+    /// frame on. Returns where it came from until now.
+    pub(crate) fn set_time_scale_mode(&mut self, mode: TimeScaleMode) -> TimeScaleMode {
+        std::mem::replace(&mut self.time_scale, mode)
     }
 
     /// Step until `frames` more client frames have run.

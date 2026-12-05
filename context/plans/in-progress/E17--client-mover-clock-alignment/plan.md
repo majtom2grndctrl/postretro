@@ -1,7 +1,7 @@
 # E17--client-mover-clock-alignment — plan of record
 
 mode: resumable
-status: blocked
+status: approved
 read at: c2f888689
 
 No crate source changed between the brief's `read at` (a6923323) and this commit; every symbol the Decisions and Path cite was re-read and holds.
@@ -13,6 +13,7 @@ No crate source changed between the brief's `read at` (a6923323) and this commit
 - Ghost-link clocks → `ClockSource::Client`'s `script_now()` returns the mover lane itself, an unfloored `estimated_server_tick()`. The Path's split stands: `script_now` and the remote lane keep the estimate; only the mover lane reads the predicted tick.
 - `FrameTiming::accumulate` → `frame_dt` is the unclamped elapsed time, taken before the 250 ms accumulator cap. The time scale applies only to the accumulator input; `frame_dt` stays the unclamped wall elapsed it is today. A scale of exactly 1 takes today's code path, so single player and the host seat stay bit-identical.
 - Clock floor (AC 23, pin C7: "never names a tick at or before the newest snapshot's") → with the unacked count floored at zero, the clock equals the snapshot's tick exactly when no command is outstanding: the cursor reached or passed the newest sent command, as after a client hitch. Clarification, same meaning: at every predicted tick (where movers and pawn are predicted) the clock names a tick after the newest snapshot's, and it is never before it. AC 23's proof checks it at predicted ticks.
+- Pre-ack samples ahead of the clock (owner ruling 2026-12-05: the brief stands as written) → before an entry's first ack, snapshot arrival jitter can deliver a tick past the predicted tick (harness, mandated: S = 17 against P = 16). That is not a false Decision premise; the first mover apply stepped toward the snapshot's tick and, unable to step back, landed the mover ahead of the clock. Planning around it by the seeding rule Decision 3 already sets for replay: such a sample waits in history (`MoverHistoryBuffer::defer`), the mover keeps stepping on the clock from its older sample, and the first apply whose target reaches the waiting tick reseeds from the newest sample at or before the target (`ClientReplication::reseed_reached_movers`). A steady mover draws nothing; a host-decided change in the waiting sample corrects through the glide. Residue: a mover first bound by a pre-ack snapshot ahead of the clock has no older sample and still lands whole on its own sample, leading the clock until the first ack re-times it. Every loaded mover binds in the entry frame (the host replicates all movers, no relevance culling), so only a mover that becomes replicable inside the pre-ack window takes this path. The forward catch-up and movers-may-lead alternatives were rejected: both split the same correction into several pre-ack nudges, and the second makes live and replay disagree.
 - Tasks 2 and 3 run as one slice: the entry set is part of the clock's base rule, not a separate seam.
 - Large files → `main.rs` is 13 206 lines and `client.rs` 8 065. New logic lands in new modules (`netcode::client_clock`, `netcode::lead_control`, `command_queue::playout_target`); touched regions in the two large files only call into them.
 
@@ -78,20 +79,11 @@ Rows are numbered in the brief's order. Clock agreement is 1–15, real mispredi
 - Host snapshot build: a 3-byte option per recipient.
 
 
-## Block (owner ruling needed)
+## Resume state (builds paused at owner request since 2026-12-04)
 
-**Pre-ack rule for the predicted tick.** The Decision says the entry frame sets the clock to the snapshot's tick plus the commands sent after that apply, and that before the entry's first ack nothing else re-times it. On a jittered link that premise fails. A later snapshot, still before the first ack, can carry a tick ahead of the clock, because snapshot arrival jitter moves S while the clock advances one step per client tick.
+No cargo command is running. The checkpoint commits hold all work below; nothing has compiled or run since the last runs listed.
 
-Evidence, from the dual-clock harness on the mandated profile: the entry set gave P = S = 11 at frame 16. At frame 21 a pre-ack snapshot arrived with S = 17 while P = 16. A mover cannot step backward from its authoritative sample, so it lands at S, one tick ahead of the clock. That breaks AC 3 (pose = newest authoritative sample stepped to P after every apply) and draws a one-tick glide before the first ack, which AC 12 forbids. The first ack then re-timed 21 → 33, forward. Zero delay showed no such step. After the first ack the floor keeps P ≥ S, so this only happens before it. No backward first-ack re-time has been seen (+2 at zero delay, +12 on mandated).
-
-Options:
-- **A (recommended): forward-only catch-up before the first ack.** Each newest pre-ack snapshot sets P := max(P, S). Commands are counted after it as usual. Movers never sit ahead of the clock, and the pre-ack steps are forward-only, glided, and bounded by snapshot arrival jitter (a few ticks on mandated). It also shrinks the first ack's re-time. Needs a wording change: AC 12 and the Decision would read "before and at the entry's first ack the clock re-times only forward, by no more than the round trip plus the trim trigger depth in total, never back" instead of "the first ack re-times it at most once".
-- **B: let movers lead the clock before the first ack.** A mover whose snapshot is ahead of P lands at S and keeps stepping. AC 3 is exempt before the first ack, and AC 12 accepts those glides. A rider whose stream starts under it (Epic 25's seamless seam) would collide with a mover one or more ticks off the clock until the ack.
-- **C: pad the entry set.** Add a margin to the entry value, for example the time-sync jitter estimate in ticks. It reduces the steps but cannot eliminate them, still needs A or B for the residue, and changes the Decision's entry value.
-
-## Resume state (paused at owner request, 2026-12-04)
-
-No cargo command is running. The checkpoint commit holds all work below; nothing has compiled or run since the last runs listed.
+- **Pre-ack deferred samples (written 2026-12-05, never compiled):** `PendingReseed` and `defer` / `settle_pending_through` / `take_reached` / `first_tick_after` / `seeded_at_tick` on `MoverHistoryBuffer`; `MoverApplyPlan::ahead_of_clock`; the apply block in `ClientReplication::apply_components_to` defers instead of writing; `reseed_reached_movers` runs after every snapshot's records; the correction write moved into `write_mover_pose`. Four tests in `client/deferred_mover_sample_tests.rs`. See Corrections.
 
 - **Verified core (tasks 2+3):** `cargo test -p postretro-netcode --lib` gave 1315 passed, 0 failed, 5 ignored.
   - New `netcode::client_clock`: connection-scoped. P = base.S + (newest_sent − base.client), wrapping. It rebases on each newest snapshot (ack mapping; the last ack stands with no record; unacked count floored at 0). Entry set keyed on `NetClient::participation_epoch()`.
@@ -115,9 +107,9 @@ No cargo command is running. The checkpoint commit holds all work below; nothing
   - The frame_timing.rs non-test code did compile as part of netcode's dependency build.
 - **Warnings to clean:** the unused `applies()` in the probe; unread `EntryRow` fields; the unused loopback `host_mover_position` / `client_mover_position`.
 
-Next steps after the ruling:
-1. Implement the ruling in `client_clock.rs` with a unit test in `client_clock_tests.rs`.
-2. Run `cargo test -p postretro-netcode --lib client_mover_clock`, then work the failing rows one at a time.
+Next steps when builds resume:
+1. Run `cargo test -p postretro-netcode --lib deferred_mover_sample`, then fix what the first compile finds.
+2. Run `cargo test -p postretro-netcode --lib client_mover_clock`, then work the failing rows one at a time. The probe's AC 3 check must compare a mover with a waiting sample against its newest sample at or before the clock.
 3. Run the full netcode lib.
 4. Run `cargo test -p postretro-engine --bin postretro-engine -- mover local_eye ghost_link rider` (first build of the postretro call sites).
 5. Run `client_mover_clock_measure_report -- --ignored --nocapture`.
@@ -134,8 +126,8 @@ Next steps after the ruling:
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | Dual-clock jittered harness (seeded per-side frame-time series, host-frame-quantized snapshots and echoes, relay link on top) with counters: corrections per snapshot (count, ticks, cm, rad), pawn reconciles, host held/yield/trim, lead, enemy-on-lift offset. `MoverCorrection` gains angle error and ticks-of-motion (AC 15). Record the pre-change baseline for AC 33 and the pre-change half of AC 1 here. | integrating executor | — | done: `client_mover_clock_harness` (determinism row routine; `client_mover_clock_measure_report` `#[ignore]`), `mover_correction_metrics_tests` (AC 15 green). Second client not yet built (needed by AC 21, task 8). |
-| 2 | Predicted-tick clock in `ClientPrediction` (connection-scoped, survives `reset_for_level_unload`), rebased by the ack mapping by command tick; `prepare_mover_apply` targets it and records no predicted sample; live mover advance reads it; replay maps entries by command tick and seeds from the highest tick at or before; the estimate stops feeding prediction. Prove AC 1 and 2 first (riskiest premise: ack-axis prediction alone zeroes drift corrections), then 3–7, 9, 11, 16, 17, 19. | integrating executor | 1 | in progress: core verified, AC 1 and 11 green; remaining rows blocked (see Block, Resume state) |
-| 3 | Participation entry: expose the transport epoch (or a pending-entry mark set at connect and every demotion); silent set on the entry's first applied snapshot; first-ack bound. AC 12, 13. | integrating executor | 2 | in progress: epoch exposed and entry set built; AC 12/13 rows blocked on the pre-ack ruling |
+| 2 | Predicted-tick clock in `ClientPrediction` (connection-scoped, survives `reset_for_level_unload`), rebased by the ack mapping by command tick; `prepare_mover_apply` targets it and records no predicted sample; live mover advance reads it; replay maps entries by command tick and seeds from the highest tick at or before; the estimate stops feeding prediction. Prove AC 1 and 2 first (riskiest premise: ack-axis prediction alone zeroes drift corrections), then 3–7, 9, 11, 16, 17, 19. | integrating executor | 1 | in progress: core verified, AC 1 and 11 green; pre-ack deferred samples written, uncompiled (Corrections, Resume state) |
+| 3 | Participation entry: expose the transport epoch (or a pending-entry mark set at connect and every demotion); silent set on the entry's first applied snapshot; first-ack bound. AC 12, 13. | integrating executor | 2 | in progress: epoch exposed and entry set built; AC 12/13 rows await the deferred-sample build |
 | 4 | Ghost-link clock split (mover lane → predicted tick; `script_now` and remote lane stay on the estimate); reseed/offset isolation. AC 8, 10, 14. | integrating executor | 2 | |
 | 5 | One glide law: `MOVER_GLIDE_TAU_SECS` derived from `DECAY_PER_STEP` (τ ≈ 46.7 ms); hand-off rows at scale 1 and band edges. AC 18. | integrating executor | 2 | |
 | 6 | Host: per-client after-consume depth mean, arrival-lateness ring and p99 statistic, adaptive target with slow fall, trim trigger and trim depth moved with the target; `WireInputPlayout` on `RawSnapshotMessage` built per recipient, validated; `WIRE_VERSION` 45, `SNAPSHOT_VERSION` 28. AC 32 and the host half of 21. | worker (worktree) | — | done: `input_playout` wire tests (AC 32 green), 15 `playout_target` tests (host halves of AC 21 and 29). The protocol pin tests moved to wire 45. The trim restarts at the floor (Delegated answers). net lib 360 passed; netcode lib 1305 passed. The typed `SnapshotMessage` does not carry the record yet. |

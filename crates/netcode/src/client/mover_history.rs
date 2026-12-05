@@ -16,19 +16,105 @@ pub(crate) struct MoverHistorySample {
     pub(crate) phase: KinematicMoverComponent,
 }
 
+/// A mover sample that arrived ahead of the predicted tick. Before an entry's
+/// first ack, snapshot arrival jitter can deliver a tick past the clock. The
+/// sample waits in history and the mover keeps stepping from its older sample
+/// on the clock, as replay seeds, until an apply's target reaches this tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PendingReseed {
+    pub(crate) server_tick: u32,
+    pub(crate) entity: EntityId,
+    pub(crate) network_id: NetworkId,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct MoverHistoryBuffer {
     pub(super) samples: HashMap<u32, VecDeque<MoverHistorySample>>,
     /// Bumped by every change to `samples`; keys the replay memo's working phases.
     pub(super) generation: u64,
     pub(super) replay: replay_poses::ReplayPoseMemo,
+    /// Per mover, the lowest-tick sample still ahead of the predicted tick.
+    pub(super) pending: HashMap<u32, PendingReseed>,
 }
 
 impl MoverHistoryBuffer {
     pub(super) fn clear(&mut self) {
         self.samples.clear();
+        self.pending.clear();
         self.generation = self.generation.wrapping_add(1);
         self.replay = replay_poses::ReplayPoseMemo::default();
+    }
+
+    /// Hold `pending` until the clock reaches it. A mover keeps its lowest
+    /// waiting tick: the reseed at that tick finds any later one.
+    pub(super) fn defer(&mut self, mover_id: u32, pending: PendingReseed) {
+        match self.pending.get(&mover_id) {
+            Some(existing) if tick_le(existing.server_tick, pending.server_tick) => {}
+            _ => {
+                self.pending.insert(mover_id, pending);
+            }
+        }
+    }
+
+    /// An ordinary apply seeded `mover_id` from a sample at `applied_tick`:
+    /// every waiting sample at or before it is spent.
+    pub(super) fn settle_pending_through(&mut self, mover_id: u32, applied_tick: u32) {
+        if self
+            .pending
+            .get(&mover_id)
+            .is_some_and(|pending| tick_le(pending.server_tick, applied_tick))
+        {
+            self.pending.remove(&mover_id);
+        }
+    }
+
+    /// Remove and return every waiting sample the clock at `target` has
+    /// reached. Allocates only while samples wait, which happens only before
+    /// an entry's first ack.
+    pub(super) fn take_reached(&mut self, target: u32) -> Vec<(u32, PendingReseed)> {
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
+        let reached: Vec<(u32, PendingReseed)> = self
+            .pending
+            .iter()
+            .filter(|(_, pending)| tick_le(pending.server_tick, target))
+            .map(|(&mover_id, &pending)| (mover_id, pending))
+            .collect();
+        for (mover_id, _) in &reached {
+            self.pending.remove(mover_id);
+        }
+        reached
+    }
+
+    /// The lowest sample tick of `mover_id` after `server_tick`.
+    pub(super) fn first_tick_after(&self, mover_id: u32, server_tick: u32) -> Option<u32> {
+        self.samples
+            .get(&mover_id)?
+            .iter()
+            .map(|sample| sample.server_tick)
+            .filter(|&tick| !tick_le(tick, server_tick))
+            .reduce(|lowest, tick| if tick_le(tick, lowest) { tick } else { lowest })
+    }
+
+    /// The phase and pose of `mover_id` at `server_tick`: its newest sample at
+    /// or before the tick, stepped to it with the live driver. `None` when no
+    /// retained sample reaches back that far.
+    pub(super) fn seeded_at_tick(
+        &self,
+        mover_id: u32,
+        server_tick: u32,
+        tick_dt: f32,
+    ) -> Option<(KinematicMoverComponent, MoverPose)> {
+        let samples = self.samples.get(&mover_id)?;
+        let seed = &samples[seed_index(samples, server_tick)?];
+        let mut phase = seed.phase.clone();
+        let mut transform = seed.pose.transform;
+        let mut pose = seed.pose;
+        for _ in 0..ticks_between(seed.server_tick, server_tick) {
+            pose = advance_mover_phase_one_tick(&mut phase, &mut transform, tick_dt);
+        }
+        Some((phase, pose))
     }
 
     pub(crate) fn record(&mut self, mover_id: u32, sample: MoverHistorySample) {
@@ -155,6 +241,9 @@ pub(super) struct MoverApplyPlan {
     pub(super) pose: MoverPose,
     /// The snapshot's own sample, the only one an apply records.
     pub(super) history_sample: MoverHistorySample,
+    /// The snapshot's tick is after the predicted tick. A mover cannot step
+    /// back, so the plan's pose is the sample's own, not the clock's.
+    pub(super) ahead_of_clock: bool,
 }
 
 /// Seed a mover's phase from its snapshot record and step it, with the
@@ -217,6 +306,7 @@ pub(super) fn prepare_mover_apply(
         transform: predicted_pose.transform,
         pose: predicted_pose,
         history_sample,
+        ahead_of_clock: !tick_le(server_tick, predicted_tick),
     })
 }
 

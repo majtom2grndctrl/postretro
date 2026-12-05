@@ -1124,8 +1124,6 @@ impl Loopback {
             &self.volumes,
             TICK_SECONDS,
             Duration::from_secs_f32(TICK_SECONDS),
-            // Movers re-simulate to the host tick the harness clock estimates.
-            Some(self.tick),
             None,
             None,
             false,

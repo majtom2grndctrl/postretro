@@ -127,23 +127,32 @@ fn client_mover_clock_measure_report() {
     }
 }
 
-// AC 1, pre-change baseline: on the jittered harness the client's movers take
-// whole-tick corrections that no host hold or trim explains, because each apply
-// re-predicts them to the wall-clock server-tick estimate while between applies
-// they advance on the client's own ticks. Task 2's predicted-tick clock flips
-// this row: it then asserts no violations.
+// AC 1: on the jittered harness, after the snapshot that first acks the
+// client's input and through 600 steps, at zero delay and at the mandated
+// profile, every non-zero correction of the ping-pong mover and the rotator, in
+// position and angle, equals the ticks the host held or trimmed since the
+// previous applied snapshot (pins C4, C6).
+//
+// Pre-change record (task 1, before the predicted-tick clock): each apply
+// re-predicted movers to the wall-clock server-tick estimate while between
+// applies they advanced on the client's own ticks, so 104 of 106 non-zero
+// corrections at zero delay and 82 of 82 on the mandated profile had no host
+// hold or trim behind them.
 #[test]
-#[ignore = "pre-change baseline; flipped by task 2"]
-fn pre_change_client_mover_corrections_include_ones_no_host_hold_or_trim_explains() {
-    let mut violations = 0;
+fn client_mover_corrections_equal_host_holds_and_trims() {
     for (label, config) in [("zero delay", zero_delay()), ("mandated", mandated())] {
         let harness = run(config, MEASURED_FRAMES);
         let report = harness.report();
-        print_report(label, &report);
-        violations += harness.ac1_violations().len();
+        let violations = harness.ac1_violations();
+        assert!(
+            violations.is_empty(),
+            "{label}: every mover correction is a host hold or trim; {} violations, first {:?}\n{report}",
+            violations.len(),
+            violations.iter().take(8).collect::<Vec<_>>()
+        );
+        assert!(
+            report.ping_pong.applied > 200 && report.rotator.applied > 200,
+            "{label}: both movers replicate through the window\n{report}"
+        );
     }
-    assert!(
-        violations > 0,
-        "the pre-change client corrects movers with no host hold or trim behind them"
-    );
 }

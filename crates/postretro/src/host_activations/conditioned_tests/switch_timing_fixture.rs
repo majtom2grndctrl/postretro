@@ -354,7 +354,6 @@ impl Fixture {
             Duration::from_secs_f32(DT),
             None,
             None,
-            None,
             false,
             &mut receive_alternate::NoBindings,
             f64::from(self.tick) * f64::from(DT),

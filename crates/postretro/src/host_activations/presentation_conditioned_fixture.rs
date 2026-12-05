@@ -271,7 +271,6 @@ impl Peer {
             Duration::from_secs_f64(DT),
             None,
             None,
-            None,
             false,
             &mut resolver,
             self.clock,

@@ -1805,6 +1805,15 @@ impl NetClient {
         self.active_participation_epoch.is_some()
     }
 
+    /// The participation generation whose snapshots are accepted now, or
+    /// `None` while held. A new value marks a participation entry, including a
+    /// demotion and re-promotion drained in one frame, which
+    /// [`Self::is_participating`] alone cannot tell apart from no change.
+    #[must_use]
+    pub fn participation_epoch(&self) -> Option<u64> {
+        self.active_participation_epoch
+    }
+
     #[must_use]
     pub fn admission_sent(&self) -> bool {
         self.admission_sent

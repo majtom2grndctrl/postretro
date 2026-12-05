@@ -34,6 +34,7 @@ extern crate self as netcode;
 use std::collections::VecDeque;
 
 mod client;
+mod client_clock;
 mod client_spawn_pose_hint;
 mod client_switch;
 mod command_queue;
@@ -153,6 +154,10 @@ mod ghost_link_relay_tests;
 mod client_mover_clock_harness;
 #[cfg(test)]
 mod client_mover_clock_harness_test_fixtures;
+#[cfg(test)]
+mod client_mover_clock_probe_test_fixtures;
+#[cfg(test)]
+mod client_mover_clock_rows;
 #[cfg(test)]
 mod predict_reconcile_harness;
 #[cfg(test)]
@@ -991,7 +996,6 @@ pub fn client_receive_and_apply(
     environment_volumes: &EnvironmentVolumes,
     tick_dt: f32,
     frame_dt: Duration,
-    mover_target_tick: Option<u32>,
     host_movement_tuning: Option<&postretro_foundation::PlayerMovementDescriptor>,
     host_tuning: Option<&TuningPayload>,
     rebuild_movement_tuning: bool,
@@ -1002,6 +1006,9 @@ pub fn client_receive_and_apply(
 ) -> ClientApplyFrameOutcome {
     let mut frame_outcome = ClientApplyFrameOutcome::default();
     let mut presentation_payloads = Vec::new();
+    // The predicted-tick clock notes this pass's participation epoch, so the
+    // frame applying a new entry's first snapshot sets it silently.
+    client_clock::begin_client_receive(prediction, client.participation_epoch());
     for bytes in client.drain_snapshots() {
         let snapshot = match decode_snapshot(&bytes) {
             Ok(snapshot) => snapshot,
@@ -1017,9 +1024,10 @@ pub fn client_receive_and_apply(
             );
             continue;
         }
-        let target_tick = mover_target_tick
-            .unwrap_or(snapshot.server_tick)
-            .max(snapshot.server_tick);
+        // Rebase the clock on a newest snapshot before any of its records
+        // apply; its movers step to the clock's tick (`client_clock`).
+        let (target_tick, _rebase) =
+            client_clock::prepare_snapshot_apply(prediction, replication, &snapshot);
         let mut outcome = replication.apply_snapshot_with_presentation(
             registry,
             &snapshot,
@@ -1040,6 +1048,8 @@ pub fn client_receive_and_apply(
                     .as_ref()
                     .and_then(|local| local.acked_tick),
                 mover_corrections: outcome.mover_corrections.clone(),
+                predicted_tick: Some(target_tick),
+                entry_set: _rebase == client_clock::Rebase::EntrySet,
             });
         for correction in &outcome.mover_corrections {
             if let Some(existing) = frame_outcome
@@ -1207,6 +1217,8 @@ pub fn client_receive_and_apply(
             client.send_input(buffer);
         }
     }
+
+    replication.set_movers_land_whole(false);
 
     // Apply once after every drained snapshot has materialized, using the newest
     // accepted header clock. Empty drains still release pre-sync deferred state.
@@ -1459,6 +1471,16 @@ pub fn client_local_presentation_offset(endpoint: Option<&NetEndpoint>) -> Vec3 
     match endpoint {
         Some(NetEndpoint::Client { prediction, .. }) => prediction.presentation_offset(),
         _ => Vec3::ZERO,
+    }
+}
+
+/// The connected client's predicted tick: the server tick at which the host
+/// will run its newest command, which live movers and reconcile replay share.
+/// `None` on any other role, and before a participation entry sets the clock.
+pub fn client_predicted_server_tick(endpoint: Option<&NetEndpoint>) -> Option<u32> {
+    match endpoint {
+        Some(NetEndpoint::Client { prediction, .. }) => prediction.predicted_server_tick(),
+        _ => None,
     }
 }
 

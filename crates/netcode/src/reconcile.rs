@@ -198,7 +198,16 @@ pub(crate) fn reconcile_local_pawn_with_mover_history(
                 &entry.command,
                 component.teleport.accumulated_yaw,
             );
-            let server_tick = authoritative_server_tick.wrapping_add(index as u32 + 1);
+            // Each retained command maps by its own tick through the ack, as the
+            // predicted-tick clock this snapshot rebased to maps it, so a ring
+            // that lost entries (cap, teleport-floor clear, unrecorded commands
+            // before the first merge) still replays each input against the mover
+            // tick live prediction gave it.
+            let server_tick = match acked_tick {
+                Some(ack) => authoritative_server_tick
+                    .wrapping_add(entry.client_tick.wrapping_sub(ack)),
+                None => authoritative_server_tick.wrapping_add(index as u32 + 1),
+            };
             // Resolve every mover once for this tick; the replayed movement's
             // queries then read the memo instead of re-extrapolating per cast.
             if let Some(history) = mover_history.as_deref_mut() {
@@ -1337,7 +1346,6 @@ mod tests {
         history.record(
             42,
             MoverHistorySample {
-                authoritative: true,
                 server_tick: 11,
                 pose: MoverPose {
                     transform: Transform::default(),
@@ -1427,7 +1435,6 @@ mod tests {
         history.record(
             42,
             MoverHistorySample {
-                authoritative: true,
                 server_tick: 11,
                 pose: MoverPose {
                     transform: Transform::default(),

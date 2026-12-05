@@ -287,6 +287,11 @@ pub(crate) struct AppliedSnapshotSample {
     /// The input tick its own-pawn record acked, if it carried one.
     pub(crate) acked_tick: Option<u32>,
     pub(crate) mover_corrections: Vec<client::MoverCorrection>,
+    /// The predicted tick its mover records stepped to: the clock after this
+    /// snapshot's rebase.
+    pub(crate) predicted_tick: Option<u32>,
+    /// Whether it applied in a participation entry's first frame (the silent set).
+    pub(crate) entry_set: bool,
 }
 
 /// One own-pawn reconcile as the receive path ran it: the distance from the

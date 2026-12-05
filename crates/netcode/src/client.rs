@@ -575,6 +575,10 @@ pub struct ClientReplication {
     /// Test A/B switch: write a mover correction to the current pose only, as
     /// before smoothing, so the drawn mover steps. Off in production.
     legacy_mover_corrections: bool,
+    /// Set by the predicted-tick clock for a participation entry's first frame:
+    /// every mover record that frame applies lands whole, so two snapshots
+    /// drained there leave movers as the newer alone would, with no glide.
+    movers_land_whole: bool,
 }
 
 /// The authoritative local-pawn record this snapshot delivered, captured for the
@@ -2284,7 +2288,9 @@ impl ClientReplication {
                 // The baseline path binds before this runs, so the binding
                 // cannot tell a first bind; a mover with no history yet has
                 // never been drawn from a snapshot.
-                let glide = bound_mover_id == Some(plan.mover_id)
+                // A participation entry's first frame lands every mover whole.
+                let glide = !self.movers_land_whole
+                    && bound_mover_id == Some(plan.mover_id)
                     && self.mover_history.has_samples(plan.mover_id);
                 registry.correct_transform(id, plan.transform, glide).ok()
             };
@@ -2319,9 +2325,8 @@ impl ClientReplication {
                 .mover_network_ids
                 .insert(network_id, plan.mover_id);
             self.interp.forget(network_id);
-            for sample in &plan.history_samples {
-                self.mover_history.record(plan.mover_id, sample.clone());
-            }
+            self.mover_history
+                .record(plan.mover_id, plan.history_sample.clone());
         }
 
         for payload in components {
@@ -2668,6 +2673,18 @@ impl ClientReplication {
     #[cfg(test)]
     pub(crate) fn set_legacy_mover_corrections(&mut self, legacy: bool) {
         self.legacy_mover_corrections = legacy;
+    }
+
+    /// Whether a snapshot with `sequence` would apply as the newest yet
+    /// accepted: not a duplicate and not overtaken.
+    pub(crate) fn would_accept_as_newest(&self, sequence: u32) -> bool {
+        self.latest_sequence.is_none_or(|latest| sequence > latest)
+    }
+
+    /// Land every mover record whole (no glide) until cleared; the clock sets
+    /// it for a participation entry's first frame.
+    pub(crate) fn set_movers_land_whole(&mut self, whole: bool) {
+        self.movers_land_whole = whole;
     }
 
     /// Remotes this frame's presentation placed on a mover.
@@ -3740,8 +3757,9 @@ mod tests {
     }
 
     // Regression: a received mover phase is fast-forwarded to the caller's target
-    // tick before becoming live, and the fast-forwarded history sample carries the
-    // mover tick delta replay needs for carry.
+    // tick (the predicted tick) before becoming live. History keeps only the
+    // snapshot's own sample (pin C16); replay stepping from it to the target
+    // reproduces the fast-forward, carry delta included.
     #[test]
     fn mover_snapshot_fast_forwards_and_records_nonzero_advanced_tick_delta() {
         let mut registry = EntityRegistry::new();
@@ -3764,11 +3782,18 @@ mod tests {
         );
 
         assert!((entity_pos(&registry, mover_entity).x - 0.5).abs() < EPSILON);
-        assert_eq!(client.mover_history_sample_count(42), 2);
+        assert_eq!(client.mover_history_sample_count(42), 1);
+        assert!(
+            client
+                .mover_history()
+                .samples(42)
+                .all(|sample| sample.server_tick == 100),
+            "history holds only the snapshot-delivered sample"
+        );
         let advanced = client
             .mover_history()
             .pose_at_tick(42, 102, 0.25)
-            .expect("advanced mover history sample");
+            .expect("replayed mover pose at the target tick");
         assert!(
             (advanced.tick_delta - Vec3::new(0.25, 0.0, 0.0)).length() < EPSILON,
             "advanced mover sample stores replay carry delta"

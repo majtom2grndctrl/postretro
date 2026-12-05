@@ -1,0 +1,768 @@
+// The client mover clock's rows on the dual-clock jittered harness: live and
+// replay agreement, the pose invariant, frame shapes, host holds, ring
+// overflow, wraps, participation entries, host-decided events and the outage.
+// See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
+// §Acceptance · context/lib/networking.md §Testing the conditioned link
+
+#![cfg(test)]
+
+use glam::Vec3;
+use postretro_entities::{KinematicMoverComponent, MoverCommand, Transform};
+
+use super::client::MoverCorrection;
+use super::client_mover_clock_harness_test_fixtures::{
+    Ac1Row, ClientMoverClockHarness, ClockHarnessConfig, HostAction, HostEvent, PING_PONG_ID,
+    ROTATOR_ID, Side, zero_delay_link,
+};
+use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
+use super::command_queue::INPUT_BUFFER_MAX;
+use super::endpoint::{AppliedSnapshotSample, NetEndpoint};
+use super::predict_reconcile_relay_link_test_fixtures::dev_links;
+use super::predict_reconcile_relay_test_fixtures::DrainedControl;
+
+const JOIN_FRAMES_MAX: u64 = 600;
+const MEASURED_FRAMES: u64 = 600;
+const FRAME_JITTER_US: u64 = 1_500;
+const MANDATED_SEED: u64 = 0x1502;
+const CLOCK_SEED: u64 = 0xE17C;
+
+/// A correction smaller than this, in metres and radians, is no correction.
+const NONZERO_POSITION_M: f32 = 1.0e-4;
+const NONZERO_ANGLE_RAD: f32 = 1.0e-5;
+
+fn zero_delay() -> ClockHarnessConfig {
+    ClockHarnessConfig::jittered(
+        zero_delay_link(0x2E50),
+        zero_delay_link(0x2E51),
+        FRAME_JITTER_US,
+        CLOCK_SEED,
+    )
+}
+
+fn mandated() -> ClockHarnessConfig {
+    let (to_server, to_client) = dev_links(MANDATED_SEED);
+    ClockHarnessConfig::jittered(to_server, to_client, FRAME_JITTER_US, CLOCK_SEED)
+}
+
+fn probed(mut config: ClockHarnessConfig) -> ClockHarnessConfig {
+    config.probe = true;
+    config
+}
+
+fn run(config: ClockHarnessConfig, frames: u64) -> ClientMoverClockHarness {
+    let mut harness = ClientMoverClockHarness::new(config);
+    harness.join(JOIN_FRAMES_MAX);
+    harness.run_client_frames(frames);
+    harness
+}
+
+fn is_nonzero(correction: &MoverCorrection) -> bool {
+    correction.magnitude > NONZERO_POSITION_M || correction.angle > NONZERO_ANGLE_RAD
+}
+
+fn tick_le(a: u32, b: u32) -> bool {
+    (a.wrapping_sub(b) as i32) <= 0
+}
+
+/// Every newest snapshot the client applied, with its frame.
+fn newest(h: &ClientMoverClockHarness) -> Vec<(u64, &AppliedSnapshotSample)> {
+    h.relay
+        .applied_snapshots
+        .iter()
+        .filter(|(_, sample)| sample.accepted_newest)
+        .map(|(frame, sample)| (*frame, sample))
+        .collect()
+}
+
+fn close(a: &Transform, b: &Transform) -> bool {
+    (a.position - b.position).length() <= 1.0e-4 && 1.0 - a.rotation.dot(b.rotation).abs() <= 1.0e-8
+}
+
+// AC 2, AC 3 and design D: with a short ping-pong path that reverses every
+// 2.5 s and a rotator ramping its spin through the whole run, at zero delay
+// and the mandated profile, every retained unacked input replays at the tick
+// the live clock gives it and against the pose live stepping holds there (the
+// newest against the live mover itself); after every apply and every
+// predicted tick each mover stands at its newest sample stepped to the
+// predicted tick; each predicted tick advances the clock by exactly one.
+#[test]
+fn live_and_replay_resolve_the_same_mover_tick_and_pose_through_reversals_and_a_spin_ramp() {
+    for (label, config) in [("zero delay", zero_delay()), ("mandated", mandated())] {
+        let mut config = probed(config);
+        config.ping_pong_end = Vec3::new(1.5, 0.0, 0.0);
+        config.rotator_spin = (0.0, 1.5, 0.1);
+        let h = run(config, MEASURED_FRAMES);
+        let probe = h.probe();
+        probe.assert_clean(label);
+        assert!(
+            probe.replay_checks > 1_000 && probe.replay_live_checks > 200 && probe.pose_checks > 2_000,
+            "{label}: the checks ran: {} replay, {} replay-vs-live, {} pose",
+            probe.replay_checks,
+            probe.replay_live_checks,
+            probe.pose_checks
+        );
+
+        let side = h.host_side.borrow();
+        let mut reversals = 0;
+        let mut previous_dx = 0.0_f32;
+        for pair in side.poses.windows(2) {
+            let dx = pair[1].1.position.x - pair[0].1.position.x;
+            if dx * previous_dx < 0.0 {
+                reversals += 1;
+            }
+            if dx != 0.0 {
+                previous_dx = dx;
+            }
+        }
+        assert!(reversals >= 3, "{label}: the run crosses reversals ({reversals})");
+        let rate = h
+            .relay
+            .host_registry
+            .get_component::<KinematicMoverComponent>(h.rotator.host)
+            .unwrap()
+            .spin_rate_rad_s;
+        assert!(
+            rate > 0.5 && rate < 1.5,
+            "{label}: the rotator is still ramping at the end ({rate} rad/s)"
+        );
+
+        // AC 19: every sample the client keeps is one a snapshot delivered,
+        // at that snapshot's tick.
+        let NetEndpoint::Client { replication, .. } = &h.relay.endpoint else {
+            unreachable!("the relay endpoint is a client");
+        };
+        let delivered: std::collections::HashSet<u32> = h
+            .relay
+            .applied_snapshots
+            .iter()
+            .map(|(_, sample)| sample.server_tick)
+            .collect();
+        for mover_id in [PING_PONG_ID, ROTATOR_ID] {
+            let samples: Vec<u32> = replication
+                .mover_history()
+                .samples(mover_id)
+                .map(|sample| sample.server_tick)
+                .collect();
+            assert!(!samples.is_empty());
+            assert!(
+                samples.iter().all(|tick| delivered.contains(tick)),
+                "{label}: mover {mover_id} history holds only snapshot ticks: {samples:?}"
+            );
+            let mut sorted = samples.clone();
+            sorted.dedup();
+            assert_eq!(sorted.len(), samples.len(), "{label}: one sample per snapshot tick");
+        }
+    }
+}
+
+// AC 4: with the client at 30 Hz most frames apply two snapshots, from the
+// entry's first frames before the first ack; each such frame leaves the clock
+// and every mover where the newer alone would. At 120 Hz most frames run no
+// fixed tick; a frame that applied and ran none leaves both where the apply
+// put them.
+#[test]
+fn two_snapshots_in_one_frame_land_as_the_newer_alone_and_a_tickless_frame_keeps_the_apply() {
+    let mut config = probed(zero_delay());
+    config.client = config.client.clone().at_frame_rate_hz(30);
+    let h = run(config, 300);
+    let probe = h.probe();
+    probe.assert_clean("30 Hz client");
+    assert!(
+        probe.multi_newest_frames > 100 && probe.multi_newest_pre_ack_frames >= 1,
+        "two newest snapshots in one frame: {} frames, {} before the first ack",
+        probe.multi_newest_frames,
+        probe.multi_newest_pre_ack_frames
+    );
+
+    let mut config = probed(zero_delay());
+    config.client = config.client.clone().at_frame_rate_hz(120);
+    let h = run(config, 600);
+    let probe = h.probe();
+    probe.assert_clean("120 Hz client");
+    assert!(
+        probe.zero_tick_apply_frames > 50,
+        "frames that applied and ran no tick: {}",
+        probe.zero_tick_apply_frames
+    );
+}
+
+/// AC 5's late-command windows: newest snapshot pairs whose window holds a
+/// host tick that advanced past a command not yet arrived and no hold or
+/// trim, with whether either mover took a correction on the later one.
+fn late_command_windows(h: &ClientMoverClockHarness) -> (usize, usize) {
+    let start = h.first_ack_snapshot().expect("joined");
+    let mut previous: Option<u32> = None;
+    let (mut windows, mut corrected) = (0, 0);
+    for (_, sample) in &h.relay.applied_snapshots[start..] {
+        if !sample.accepted_newest {
+            continue;
+        }
+        let Some(from) = previous.replace(sample.server_tick) else {
+            continue;
+        };
+        if h.late_command_advances_between(from, sample.server_tick) == 0
+            || h.held_and_trimmed_between(from, sample.server_tick) != (0, 0)
+        {
+            continue;
+        }
+        windows += 1;
+        if sample.mover_corrections.iter().any(is_nonzero) {
+            corrected += 1;
+        }
+    }
+    (windows, corrected)
+}
+
+// AC 5: a host tick on which the client's cursor stood still re-times the
+// predicted tick by exactly one on the next snapshot, for an idle pawn and a
+// moving one, and each mover's correction is one tick of its motion. Client
+// stalls of three ticks starve the host queue. A host tick that advanced past
+// a late command re-times nothing.
+#[test]
+fn a_held_host_tick_retimes_by_one_tick_of_motion_and_a_late_command_advance_by_none() {
+    for moving in [false, true] {
+        let label = if moving { "moving pawn" } else { "idle pawn" };
+        let mut config = probed(zero_delay());
+        config.moving_pawn = moving;
+        for frame in [150, 230, 310, 390, 470] {
+            config.client = config.client.clone().with_hitch(frame, 50_000);
+        }
+        let h = run(config, MEASURED_FRAMES);
+        h.probe().assert_clean(label);
+        let violations = h.ac1_violations();
+        assert!(violations.is_empty(), "{label}: {violations:?}");
+        let rows = h.ac1_rows();
+        let held_one: Vec<&Ac1Row> = rows
+            .iter()
+            .filter(|row| row.held == 1 && row.trimmed == 0)
+            .collect();
+        assert!(
+            held_one.len() >= 4,
+            "{label}: single held ticks re-time both movers: {rows:?}"
+        );
+        for row in held_one {
+            assert!(
+                (row.correction_ticks - 1.0).abs() < 0.02,
+                "{label}: one held tick corrects one tick of motion: {row:?}"
+            );
+        }
+    }
+
+    let mut config = probed(mandated());
+    config.moving_pawn = true;
+    let h = run(config, MEASURED_FRAMES);
+    h.probe().assert_clean("mandated, moving");
+    assert!(h.ac1_violations().is_empty());
+    let (windows, corrected) = late_command_windows(&h);
+    println!("late-command windows on the mandated profile: {windows}, corrected {corrected}");
+    assert!(windows > 0, "the mandated profile advances past late commands");
+    assert_eq!(corrected, 0, "an advance past a late command re-times nothing");
+}
+
+// AC 6: on the mandated profile snapshots overtake each other; an overtaken
+// snapshot leaves the predicted tick unchanged and its movers land at it (the
+// probe's per-sample check). The late first mover baseline is
+// `late_first_mover_baseline_binds_and_advances_after_newer_empty`.
+#[test]
+fn an_overtaken_snapshot_leaves_the_predicted_tick() {
+    let h = run(probed(mandated()), MEASURED_FRAMES);
+    let probe = h.probe();
+    probe.assert_clean("mandated");
+    assert!(
+        probe.overtaken_applied > 0,
+        "the mandated profile reorders snapshots"
+    );
+}
+
+// AC 7: a teleport-floor correction of the pawn, and a 1.5 s downlink outage
+// that stalls the ack past the 64-input ring, leave the clock advancing one
+// per tick and every mover at its newest sample stepped to it; after the
+// outage live and replay agree per retained input, and every mover
+// correction is a host hold or trim.
+#[test]
+fn a_teleport_floor_correction_and_ring_overflow_leave_the_clock_and_movers() {
+    let mut config = probed(zero_delay());
+    config.host_events = vec![HostEvent {
+        at_counter: 300,
+        action: HostAction::TeleportPawn(Vec3::new(0.0, 4.0, 0.0)),
+    }];
+    config.downlink_outage = Some((9_000, 10_500));
+    let h = run(config, 900);
+    let probe = h.probe();
+    probe.assert_clean("teleport and outage");
+    assert!(
+        h.relay
+            .corrections
+            .iter()
+            .any(|correction| correction.sample.magnitude >= 3.0),
+        "the host teleport reaches the client as a teleport-floor correction"
+    );
+    let violations = h.ac1_violations();
+    assert!(violations.is_empty(), "{violations:?}");
+    let longest_gap = newest(&h)
+        .windows(2)
+        .map(|pair| pair[1].1.server_tick.wrapping_sub(pair[0].1.server_tick))
+        .max()
+        .unwrap();
+    assert!(
+        longest_gap > 64,
+        "the outage stalls the ack past the ring ({longest_gap} ticks)"
+    );
+    assert!(probe.replay_checks > 0);
+}
+
+// AC 9: across the command-tick wrap and the server-tick wrap the predicted
+// tick advances one per tick and movers take no correction but holds and
+// trims.
+#[test]
+fn the_predicted_tick_crosses_both_wraps_one_per_tick() {
+    let mut h = ClientMoverClockHarness::new(probed(zero_delay()));
+    h.relay.host_tick = u32::MAX - 500;
+    {
+        let NetEndpoint::Client { prediction, .. } = &mut h.relay.endpoint else {
+            unreachable!("the relay endpoint is a client");
+        };
+        prediction.set_next_client_tick_for_test(u32::MAX - 300);
+    }
+    h.join(JOIN_FRAMES_MAX);
+    h.run_client_frames(MEASURED_FRAMES);
+    let probe = h.probe();
+    probe.assert_clean("wraps");
+    let violations = h.ac1_violations();
+    assert!(violations.is_empty(), "{violations:?}");
+    let ticks: Vec<(u32, u32)> = probe
+        .events
+        .iter()
+        .filter_map(|event| match *event {
+            ProbeEvent::Tick {
+                client_tick,
+                predicted: Some(predicted),
+                ..
+            } => Some((client_tick, predicted)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        ticks.windows(2).any(|pair| pair[1].0 < pair[0].0),
+        "the command tick wraps"
+    );
+    assert!(
+        ticks.windows(2).any(|pair| pair[1].1 < pair[0].1),
+        "the predicted tick wraps"
+    );
+    assert!(h.report().ping_pong.applied > 200);
+}
+
+/// One participation entry as the client saw it.
+#[derive(Debug)]
+struct EntryRow {
+    entry_frame: u64,
+    first_ack_frame: u64,
+    /// The predicted tick's step on the entry's first ack.
+    retime: i32,
+    /// Round trip in ticks plus the trim trigger depth.
+    bound: u32,
+    /// Host held ticks and trimmed commands from entry to first ack.
+    held: u32,
+    trimmed: u32,
+}
+
+/// Check the entry after probe event `from_event`: the entry frame sets the
+/// clock and draws no glide; nothing re-times until the first ack; the first
+/// ack re-times each mover at most once, forward within the bound; then
+/// every correction until `until_frame` is a host hold or trim. The clock is
+/// never cleared.
+fn check_entry(
+    h: &ClientMoverClockHarness,
+    from_event: usize,
+    until_frame: u64,
+    label: &str,
+) -> EntryRow {
+    let probe = h.probe();
+    probe.assert_clean(label);
+    let events = &probe.events[from_event..];
+    let entry = events
+        .iter()
+        .position(|event| matches!(event, ProbeEvent::Apply { entry_set: true, .. }))
+        .unwrap_or_else(|| panic!("{label}: an entry"));
+    let ProbeEvent::Apply {
+        frame: entry_frame,
+        acked: entry_acked,
+        ..
+    } = events[entry]
+    else {
+        unreachable!()
+    };
+    let mut first_ack = entry_acked.then_some((entry_frame, 0));
+    for event in &events[entry + 1..] {
+        if first_ack.is_some() {
+            break;
+        }
+        match *event {
+            ProbeEvent::Apply {
+                frame,
+                before,
+                after,
+                acked,
+                entry_set,
+                ..
+            } => {
+                assert!(!entry_set, "{label}: one entry");
+                let step = after.unwrap().wrapping_sub(before.unwrap()) as i32;
+                if acked {
+                    first_ack = Some((frame, step));
+                } else {
+                    assert_eq!(step, 0, "{label}: frame {frame} re-timed before the first ack");
+                }
+            }
+            ProbeEvent::Tick { predicted, .. } => {
+                assert!(predicted.is_some(), "{label}: the clock is never cleared")
+            }
+        }
+    }
+    let (first_ack_frame, retime) = first_ack.unwrap_or_else(|| panic!("{label}: a first ack"));
+    assert!(
+        probe.events[from_event..].iter().all(|event| match event {
+            ProbeEvent::Tick { predicted, .. } => predicted.is_some(),
+            ProbeEvent::Apply { after, .. } => after.is_some(),
+        }),
+        "{label}: the clock is never cleared"
+    );
+
+    // The entry frame lands every mover whole.
+    let drawn = h
+        .drawn
+        .iter()
+        .find(|drawn| drawn.client_frame == entry_frame)
+        .unwrap_or_else(|| panic!("{label}: drawn at the entry frame"));
+    assert!(
+        drawn.ping_pong_glide_m < 1.0e-6 && drawn.rotator_glide_rad < 1.0e-6,
+        "{label}: the entry frame draws no correction: {drawn:?}"
+    );
+
+    let newest = newest(h);
+    let entry_tick = newest
+        .iter()
+        .find(|(frame, _)| *frame == entry_frame)
+        .unwrap()
+        .1
+        .server_tick;
+    let ack_tick = newest
+        .iter()
+        .rev()
+        .find(|(frame, _)| *frame == first_ack_frame)
+        .unwrap()
+        .1
+        .server_tick;
+    for (frame, sample) in &newest {
+        if *frame > entry_frame && *frame < first_ack_frame {
+            assert!(
+                !sample.mover_corrections.iter().any(is_nonzero),
+                "{label}: frame {frame}: no mover correction before the first ack"
+            );
+        }
+    }
+    let ping_pong_retimes = newest
+        .iter()
+        .filter(|(frame, _)| *frame > entry_frame && *frame <= first_ack_frame)
+        .filter(|(_, sample)| {
+            sample
+                .mover_corrections
+                .iter()
+                .any(|c| c.mover_id == PING_PONG_ID && is_nonzero(c))
+        })
+        .count();
+    assert!(ping_pong_retimes <= 1, "{label}: the first ack re-times at most once");
+
+    let bound = h.rtt_ticks() + INPUT_BUFFER_MAX as u32;
+    assert!(
+        retime >= 0 && retime as u32 <= bound,
+        "{label}: the first ack re-times forward within {bound} ticks, not {retime}"
+    );
+    let violations: Vec<Ac1Row> = h
+        .ac1_rows()
+        .into_iter()
+        .filter(|row| row.client_frame > first_ack_frame && row.client_frame <= until_frame)
+        .filter(Ac1Row::is_violation)
+        .collect();
+    assert!(
+        violations.is_empty(),
+        "{label}: after the first ack only holds and trims re-time: {violations:?}"
+    );
+    let (held, trimmed) = h.held_and_trimmed_between(entry_tick, ack_tick);
+    EntryRow {
+        entry_frame,
+        first_ack_frame,
+        retime,
+        bound,
+        held,
+        trimmed,
+    }
+}
+
+fn run_until_frame_with(h: &mut ClientMoverClockHarness, frames: u64) {
+    h.run_client_frames(frames);
+}
+
+// AC 12 and 13 at connect: the entry's first frame sets the clock with no
+// drawn correction; the first ack re-times forward within the round trip
+// plus the trim depth, once; then only holds and trims.
+#[test]
+fn connect_entry_sets_the_clock_silently_and_the_first_ack_retimes_forward_once() {
+    for (label, config) in [("zero delay", zero_delay()), ("mandated", mandated())] {
+        let h = run(probed(config), MEASURED_FRAMES);
+        let row = check_entry(&h, 0, u64::MAX, label);
+        println!("{label} connect: {row:?}");
+    }
+}
+
+// AC 12 and 13 across a re-promotion without reload: the clock runs on
+// through the hold, the new entry sets it silently, and the boarding client
+// sees the first ack's re-time and then only holds and trims.
+#[test]
+fn repromotion_without_reload_sets_the_clock_silently() {
+    for (label, config) in [("zero delay", zero_delay()), ("mandated", mandated())] {
+        let mut h = run(probed(config), 120);
+        let mark = h.probe().events.len();
+        let epoch = h.participation_epoch();
+        h.host_holds();
+        run_until_frame_with(&mut h, 60);
+        assert_ne!(h.participation_epoch(), epoch, "{label}: the client demoted");
+        h.host_repromotes();
+        h.run_client_frames(400);
+        let row = check_entry(&h, mark, u64::MAX, label);
+        println!("{label} re-promotion: {row:?}");
+    }
+}
+
+// AC 12 and 13 across a relevel whose client side stalls 1.4 s while held,
+// so host ticks and client commands across the hold differ by over a second.
+#[test]
+fn relevel_with_holds_a_second_apart_sets_the_clock_silently() {
+    for (label, config) in [("zero delay", zero_delay()), ("mandated", mandated())] {
+        let mut h = run(probed(config), 120);
+        let mark = h.probe().events.len();
+        h.host_relevels();
+        h.run_client_frames(20);
+        h.client_clock.hitch_next_frame(1_400_000);
+        h.run_client_frames(3);
+        h.client_follows_relevel();
+        h.run_client_frames(400);
+        let row = check_entry(&h, mark, u64::MAX, label);
+        println!("{label} relevel: {row:?}");
+    }
+}
+
+// AC 12: a demotion and a re-promotion drained in one client frame. The
+// client stalls while the host holds and re-promotes; with a 250 ms stall the
+// client sends a burst on entry the host trims.
+#[test]
+fn demotion_and_repromotion_in_one_frame_set_the_clock_silently() {
+    for (label, stall_us) in [("100 ms stall", 100_000), ("300 ms stall, trimmed backlog", 300_000)] {
+        let mut h = run(probed(zero_delay()), 120);
+        while h.step() != Side::Client {}
+        h.client_clock.hitch_next_frame(stall_us);
+        while h.step() != Side::Client {}
+        let mark = h.probe().events.len();
+        let drained_mark = h.relay.drained_controls.len();
+        let epoch = h.participation_epoch();
+        h.host_holds();
+        while h.step() != Side::Host {}
+        h.host_repromotes();
+        while h.step() != Side::Host {}
+        while h.step() != Side::Client {}
+        let holding_frames: Vec<u64> = h.relay.drained_controls[drained_mark..]
+            .iter()
+            .filter(|(_, control)| *control == DrainedControl::Holding)
+            .map(|(frame, _)| *frame)
+            .collect();
+        assert_eq!(
+            holding_frames,
+            vec![h.client_frames],
+            "{label}: the Holding drained in the stalled frame"
+        );
+        assert!(
+            !holding_frames.is_empty(),
+            "{label}: the Holding drained ({holding_frames:?})"
+        );
+        let new_epoch = h.participation_epoch();
+        assert!(
+            new_epoch.is_some() && new_epoch != epoch,
+            "{label}: demoted and re-promoted in one frame ({epoch:?} -> {new_epoch:?})"
+        );
+        h.run_client_frames(400);
+        let row = check_entry(&h, mark, u64::MAX, label);
+        println!("{label} demote+re-promote in one frame: {row:?}");
+    }
+}
+
+/// The first newest snapshot at or after `label` and the frame it applied in.
+fn first_snapshot_showing(h: &ClientMoverClockHarness, label: u32) -> (u64, &AppliedSnapshotSample) {
+    let start = h.first_ack_snapshot().expect("joined");
+    h.relay.applied_snapshots[start..]
+        .iter()
+        .find(|(_, sample)| sample.accepted_newest && tick_le(label, sample.server_tick))
+        .map(|(frame, sample)| (*frame, sample))
+        .expect("a snapshot carries the event")
+}
+
+// AC 16 and 17: a host block reversal, a stop hold, a trigger start from
+// rest and a spin-rate change each correct the client's mover; on every apply
+// the collision pose equals the host's pose at the predicted tick unless the
+// host decided something between the snapshot's tick and it; the drawn pose
+// stays continuous and converges; and the riding pawn's replay against the
+// corrected path leaves the next snapshots nothing to correct.
+#[test]
+fn host_decided_events_correct_once_and_land_on_the_host_pose() {
+    let events = [
+        (220, HostAction::PingPong(MoverCommand::Reverse), PING_PONG_ID),
+        (320, HostAction::PingPong(MoverCommand::Stop), PING_PONG_ID),
+        (420, HostAction::PingPong(MoverCommand::Start), PING_PONG_ID),
+        (520, HostAction::Rotator(MoverCommand::SetSpinRate(60.0)), ROTATOR_ID),
+    ];
+    let mut config = probed(zero_delay());
+    config.host_events = events
+        .iter()
+        .map(|(at_counter, action, _)| HostEvent {
+            at_counter: *at_counter,
+            action: action.clone(),
+        })
+        .collect();
+    let h = run(config, 700);
+    h.probe().assert_clean("events");
+    let side = h.host_side.borrow();
+    assert_eq!(side.event_labels.len(), events.len(), "every event ran after the join");
+
+    // Collision pose = host pose at the predicted tick.
+    let mut compared = 0;
+    for pose in &h.apply_poses {
+        if side
+            .event_labels
+            .iter()
+            .any(|&label| !tick_le(label, pose.server_tick) && tick_le(label, pose.predicted_tick))
+        {
+            continue;
+        }
+        let Some((ping_pong, rotator)) = side.pose_at_label(pose.predicted_tick) else {
+            continue;
+        };
+        compared += 1;
+        assert!(
+            close(&pose.ping_pong, &ping_pong) && close(&pose.rotator, &rotator),
+            "frame {}: the client's collision pose at tick {} is the host's: {pose:?} vs {ping_pong:?} {rotator:?}",
+            pose.client_frame,
+            pose.predicted_tick
+        );
+    }
+    assert!(compared > 300, "compared {compared} applies");
+
+    let start_frame = h.relay.applied_snapshots[h.first_ack_snapshot().unwrap()].0;
+    for ((_, _, mover_id), &label) in events.iter().zip(&side.event_labels) {
+        let (frame, sample) = first_snapshot_showing(&h, label);
+        let correction = sample
+            .mover_corrections
+            .iter()
+            .find(|c| c.mover_id == *mover_id)
+            .expect("the mover is in the snapshot");
+        assert!(
+            is_nonzero(correction),
+            "the event at label {label} corrects mover {mover_id} on frame {frame}"
+        );
+        // Converges: a second later nothing is left to glide.
+        let later = h
+            .drawn
+            .iter()
+            .find(|drawn| drawn.client_frame == frame + 60)
+            .expect("drawn a second later");
+        assert!(
+            later.ping_pong_glide_m < 1.0e-3 && later.rotator_glide_rad < 1.0e-3,
+            "the correction at frame {frame} converges: {later:?}"
+        );
+    }
+
+    // Continuous: no drawn step larger than a few ticks of motion.
+    let max_angle_per_tick = 60.0_f32.to_radians() * super::predict_reconcile_harness_test_fixtures::DT;
+    for pair in h.drawn.windows(2) {
+        if pair[0].client_frame < start_frame {
+            continue;
+        }
+        let step_m = (pair[1].ping_pong.position - pair[0].ping_pong.position).length();
+        let step_rad = pair[1].rotator.rotation.angle_between(pair[0].rotator.rotation);
+        assert!(
+            step_m < 0.04 && step_rad < 4.0 * max_angle_per_tick,
+            "frame {}: drawn step {step_m} m, {step_rad} rad",
+            pair[1].client_frame
+        );
+    }
+
+    // AC 17: after the reversal's correction, the riding pawn's next
+    // reconciles find nothing to correct, and the next snapshot brings no
+    // second mover correction beyond a host hold or trim.
+    let (reverse_frame, reverse_sample) = first_snapshot_showing(&h, side.event_labels[0]);
+    let next = newest(&h)
+        .into_iter()
+        .find(|(frame, sample)| *frame > reverse_frame && sample.server_tick != reverse_sample.server_tick)
+        .expect("a snapshot after the reversal's");
+    let (held, trimmed) = h.held_and_trimmed_between(reverse_sample.server_tick, next.1.server_tick);
+    for correction in &next.1.mover_corrections {
+        if correction.mover_id == PING_PONG_ID && held == 0 && trimmed == 0 {
+            assert!(
+                !is_nonzero(correction),
+                "no second correction for the reversal: {correction:?}"
+            );
+        }
+    }
+    let pawn_after: Vec<f32> = h
+        .relay
+        .corrections
+        .iter()
+        .filter(|c| c.frame > reverse_frame && c.frame <= reverse_frame + 30)
+        .map(|c| c.sample.magnitude)
+        .collect();
+    let pawn_at: Vec<f32> = h
+        .relay
+        .corrections
+        .iter()
+        .filter(|c| c.frame == reverse_frame)
+        .map(|c| c.sample.magnitude)
+        .collect();
+    println!("pawn corrections at the reversal's frame {pawn_at:?}, after {pawn_after:?}");
+    assert!(
+        pawn_after.iter().all(|m| *m < 1.0e-3),
+        "the rider's replay against the corrected path leaves nothing: {pawn_after:?}"
+    );
+}
+
+// AC 19: through a one-second snapshot outage the client draws the
+// enemy-on-lift rider on its deck as before it.
+#[test]
+fn a_remote_rider_stays_on_its_deck_through_a_one_second_outage() {
+    let mut config = zero_delay();
+    config.downlink_outage = Some((8_000, 9_000));
+    let mut h = ClientMoverClockHarness::new(config);
+    h.join(JOIN_FRAMES_MAX);
+    let mut frames_in_outage = Vec::new();
+    while h.client_frames < 900 {
+        if h.step() == Side::Client {
+            let now = h.relay.to_client.now();
+            if (8_000..9_300).contains(&now) {
+                frames_in_outage.push(h.client_frames);
+            }
+        }
+    }
+    assert!(frames_in_outage.len() > 55);
+    let (first, last) = (frames_in_outage[0], *frames_in_outage.last().unwrap());
+    let (mut during, mut outside) = (0.0_f32, 0.0_f32);
+    for sample in &h.lift_samples {
+        if sample.client_frame >= first && sample.client_frame <= last {
+            during = during.max(sample.offset_m);
+        } else if sample.client_frame > 120 {
+            outside = outside.max(sample.offset_m);
+        }
+    }
+    println!("lift offset max during outage {during} m, outside {outside} m");
+    assert!(
+        during <= outside + 0.01,
+        "the rider stays on its deck through the outage: {during} m vs {outside} m"
+    );
+}

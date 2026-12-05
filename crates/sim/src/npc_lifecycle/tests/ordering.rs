@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::impact_policy::ImpactPolicyRuntime;
 
+mod provisional_recovery;
+
 fn declare_states(ctx: &ScriptCtx) -> LifeStatesDescriptor {
     let mut data = ctx.data_registry.borrow_mut();
     data.default_npc_life_states = Some(states(0, 1, 2));

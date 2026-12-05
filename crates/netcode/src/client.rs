@@ -887,7 +887,10 @@ impl ClientReplication {
     pub(crate) fn despawn_all_mapped(&mut self, registry: &mut EntityRegistry) {
         let network_ids: Vec<NetworkId> = self.map.keys().copied().collect();
         for network_id in network_ids {
-            self.apply_despawn_now(registry, network_id);
+            // A mover record binds only to a level-loaded mover. Demotion ends
+            // the binding, not the level: a hold that recovers without a
+            // reload must find its movers still there.
+            self.retire_identity(registry, network_id, true);
         }
     }
 
@@ -1197,6 +1200,25 @@ impl ClientReplication {
         // A projectile whose identity this apply cleared ends its blend here.
         self.flush_ended_emergence(registry);
         outcome
+    }
+
+    /// After a live mover tick, spend every waiting sample the movers reached
+    /// at `target`, the tick they now stand at. Live ticks can carry the clock
+    /// past a waiting sample before the next apply; without this the mover
+    /// would keep stepping its older sample while replay and the ghost-link
+    /// mover lane already read the newer one. Returns the corrections.
+    pub(crate) fn reseed_reached_movers_on_tick(
+        &mut self,
+        registry: &mut EntityRegistry,
+        target: u32,
+        tick_dt: f32,
+    ) -> Vec<MoverCorrection> {
+        if self.mover_history.pending.is_empty() {
+            return Vec::new();
+        }
+        let mut outcome = ApplyOutcome::default();
+        self.reseed_reached_movers(registry, target, tick_dt, &mut outcome);
+        outcome.mover_corrections
     }
 
     /// Hand each waiting mover sample the clock has reached to its mover. The
@@ -2184,14 +2206,27 @@ impl ClientReplication {
         }
     }
 
-    /// Retire `network_id` from the registry and every cache now. Demotion uses
-    /// it directly, so a retiring body never outlives its epoch.
+    /// Retire `network_id` from the registry and every cache now. Demotion
+    /// retires every identity directly too, so a retiring body never outlives
+    /// its epoch.
     fn apply_despawn_now(&mut self, registry: &mut EntityRegistry, network_id: NetworkId) {
-        // Movers and regions bind only to level-authored entities, so retiring
-        // their identity unbinds them; the level keeps them.
+        // A host tombstone on a mover means the host removed it: the client
+        // follows rather than keep a mover only it can collide with.
+        self.retire_identity(registry, network_id, false);
+    }
+
+    /// Retire `network_id`. Presentation and region bindings unbind and leave
+    /// their level-authored entity; `keep_level_movers` treats a mover binding
+    /// the same way.
+    fn retire_identity(
+        &mut self,
+        registry: &mut EntityRegistry,
+        network_id: NetworkId,
+        keep_level_movers: bool,
+    ) {
         let bound = self.bindings.is_presentation_bound(network_id)
             || self.bindings.region_network_ids.contains_key(&network_id)
-            || self.bindings.mover_network_ids.contains_key(&network_id);
+            || (keep_level_movers && self.bindings.mover_network_ids.contains_key(&network_id));
         if let Some(id) = self.clear_identity_state(network_id)
             && !bound
         {

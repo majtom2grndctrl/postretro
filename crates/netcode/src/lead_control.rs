@@ -18,7 +18,9 @@ pub const MAX_TIME_SCALE: f64 = 1.0 + SCALE_BAND;
 pub const GAIN_PER_TICK: f64 = 0.01;
 
 /// Wall time without a newer record after which the scale returns to 1 and the
-/// controller forgets what it held (`research.md` pin C11).
+/// controller forgets what it held. Snapshot gaps on the supported link profile
+/// never reach 500 ms; only a downlink outage does, and a stale report must not
+/// hold the client off scale 1.
 pub const STALE_RECORD_WINDOW: Duration = Duration::from_millis(500);
 
 /// The time scale for one record: `1 + clamp(K·(target − depth), −band, +band)`.
@@ -60,7 +62,8 @@ impl LeadController {
 
     /// Feed the record one applied snapshot carried. `sequence` is the
     /// snapshot's sequence; one no newer than every sequence fed before is a
-    /// reorder or duplicate and changes nothing (`research.md` pin C5).
+    /// reorder or duplicate and changes nothing: an overtaken snapshot never feeds
+    /// the controller.
     /// `record` is its depth in ticks and the host's target, or `None` when the
     /// snapshot carries no record (no owned pawn, or no resolved stream), which
     /// returns the scale to 1. A non-finite depth is ignored. `now` is monotonic
@@ -104,15 +107,16 @@ impl LeadController {
     }
 
     /// Return to scale 1 and forget the held record: at every participation
-    /// exit, at session end and on a relevel's reveal frame (`research.md` pins
-    /// C10, C17). The sequence cursor survives, so no snapshot from before the
+    /// exit, at session end and on a relevel's reveal frame, so a host seat or a new
+    /// stream never inherits the previous stream's scale. The sequence cursor survives, so no snapshot from before the
     /// reset moves the scale after it; the next newer one does.
     pub fn reset(&mut self) {
         self.held = None;
     }
 
-    /// [`Self::reset`] that also forgets the sequence cursor: at connect, where
-    /// a new connection numbers its snapshots afresh.
+    /// [`Self::reset`] that also forgets the sequence cursor, for a new connection,
+    /// which numbers its snapshots afresh. Production gets this from a fresh
+    /// `ClientPrediction` (`Default`) per endpoint; only tests call it.
     pub fn reset_for_connection(&mut self) {
         *self = Self::new();
     }

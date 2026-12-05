@@ -1,3 +1,6 @@
+// Lead controller unit rows: the record-to-scale mapping, sequence ordering, the stale window and resets.
+// See: context/lib/networking.md §Host input command queue (Lead control)
+
 use std::collections::VecDeque;
 use std::time::Duration;
 

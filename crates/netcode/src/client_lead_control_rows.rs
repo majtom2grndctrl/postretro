@@ -1009,7 +1009,7 @@ fn client_lead_control_recovers_from_a_host_hitch_past_the_accumulator_cap() {
 #[test]
 #[ignore = "fails: after the backstop trim restarts the lateness window, the target re-rises \
             at once by a tick while depth climbs at most 5 % per tick, so records read \
-            1.5-2.0 ticks off the target after first coming back within one (see the report)"]
+            1.5-2.0 ticks off the target after first coming back within one (plan.md Block, AC 23)"]
 fn client_lead_control_hitch_depth_stays_within_one_tick_once_back() {
     for (label, host) in [("client hitch", false), ("host hitch", true)] {
         let worst_after = hitch_row(label, host);
@@ -1180,7 +1180,7 @@ fn client_lead_control_holds_depth_with_either_side_at_half_the_tick_rate() {
 
 // --- AC 27 ---------------------------------------------------------------
 
-// AC 27 and AC 24's outage half: through a one-second downlink outage the
+// AC 27: through a one-second downlink outage the
 // time scale returns to exactly 1 once the stale window passes; afterward
 // depth reconverges without a catch-up trim.
 #[test]
@@ -1318,7 +1318,7 @@ fn client_lead_control_ceiling_target_trips_no_trim_at_full_rate() {
 #[test]
 #[ignore = "fails: at the ceiling target the trim fires past max(7, 8 + 4) = 12 pending, but \
             with two commands per 30 Hz client frame under 0-200 ms uplink jitter per-tick \
-            depth swings 1-12, so 6 trims (74 commands) land in 30 s (see the report)"]
+            depth swings 1-12, so 6 trims (74 commands) land in 30 s (plan.md Block, AC 29)"]
 fn client_lead_control_ceiling_target_trips_no_trim_with_the_client_at_half_rate() {
     ceiling_row("client at 30 Hz", 30);
 }

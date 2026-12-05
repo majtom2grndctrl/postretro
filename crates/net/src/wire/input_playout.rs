@@ -17,7 +17,8 @@ const DEPTH_STEPS_PER_TICK: f32 = 256.0;
 
 /// The recipient's input depth and target on the host, both counted after each
 /// tick's consume. `depth` is the mean over the host ticks since this
-/// recipient's previous record; the client's lead controller drives it toward
+/// recipient's previous record; with no host tick since that record it repeats
+/// the latest after-consume depth. The client's lead controller drives it toward
 /// `target`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Encode, Decode)]
 pub struct WireInputPlayout {

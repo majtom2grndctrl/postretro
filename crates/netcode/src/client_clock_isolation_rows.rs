@@ -229,6 +229,9 @@ impl IsolationRun {
     }
 }
 
+/// Both movers' drawn poses, `(position, rotation)` each.
+type DrawnPoses = ([f32; 3], [f32; 4], [f32; 3], [f32; 4]);
+
 /// What one client frame left of everything AC 8 names.
 #[derive(Debug, Clone, PartialEq)]
 struct FrameObservation {
@@ -238,7 +241,7 @@ struct FrameObservation {
     ping_pong: ([f32; 3], [f32; 4]),
     rotator: ([f32; 3], [f32; 4]),
     /// The frame's drawn poses of both movers, glide included.
-    drawn: Option<([f32; 3], [f32; 4], [f32; 3], [f32; 4])>,
+    drawn: Option<DrawnPoses>,
     /// Mover history, `(tick, position, rotation)` per sample in recording order.
     ping_pong_history: Vec<(u32, [f32; 3], [f32; 4])>,
     rotator_history: Vec<(u32, [f32; 3], [f32; 4])>,

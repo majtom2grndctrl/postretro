@@ -3424,7 +3424,8 @@ mod tests {
     // cause, a PRLE peer the session-password challenge, a PRLF or
     // wire-40 peer the carried loadout, a wire-41 peer the status-presence
     // component payload, a wire-42 peer the emissive presentation record, and
-    // a wire-43 peer the observer weapon cue's host tick.
+    // a wire-43 peer the observer weapon cue's host tick, and a wire-44 peer the
+    // snapshot's input-playout record.
     // The admission gate refuses each declaration with a typed cause, logging
     // the protocol mismatch, and admits a PRLG / 45 one.
     #[test]

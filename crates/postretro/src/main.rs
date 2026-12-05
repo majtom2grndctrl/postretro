@@ -6249,6 +6249,28 @@ impl App {
             &mut self.kinematic_mover_tick_states,
             tick_dt,
         );
+        // A sample that waited ahead of the clock takes over once the movers
+        // reach its tick, before the pawn predicts against them.
+        let corrections = netcode::client_reseed_reached_movers(
+            self.session
+                .as_mut()
+                .and_then(|session| session.net_endpoint.as_mut()),
+            &mut registry,
+            tick_dt,
+        );
+        if !corrections.is_empty() {
+            apply_authoritative_mover_corrections(
+                &mut self.camera,
+                self.mover_yaw_carry_ground,
+                &mut self.kinematic_mover_tick_states,
+                &corrections,
+            );
+            let _ = netcode::settle_mover_correction_snaps(
+                &mut registry,
+                &corrections,
+                &self.kinematic_mover_colliders,
+            );
+        }
     }
 
     /// Accumulate one frame onto the animation clock: `prev + dt × scale`.

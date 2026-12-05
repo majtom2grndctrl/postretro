@@ -294,14 +294,14 @@ fn authority_digest(h: &LoopbackHarness) -> String {
         )
     };
     format!(
-        "{} {} {} {} {} {} {:?} {:?} {}",
+        "{} {} {} {} {} {:?} {:?} {:?} {}",
         body(&h.host_registry, h.host_pawn),
         body(&h.host_registry, h.host_second_rider.unwrap()),
         mover(&h.host_registry, h.host_mover.unwrap()),
         h.client_pawn
             .map_or(String::new(), |pawn| body(&h.client_registry, pawn)),
         mover(&h.client_registry, h.client_mover.unwrap()),
-        format!("{:?}", h.client_replication.mover_history()),
+        h.client_replication.mover_history(),
         h.last_sent_client_tick,
         h.client_replication.latest_sequence(),
         h.server_tick,

@@ -1536,6 +1536,32 @@ pub fn client_predicted_server_tick(endpoint: Option<&NetEndpoint>) -> Option<u3
     }
 }
 
+/// After a connected client's live mover tick, before its pawn predicts
+/// against the movers: a mover sample that arrived ahead of the predicted tick
+/// takes over once the movers reach its tick, as replay already seeds from
+/// it. The movers have stepped and this tick's command is not yet stamped, so
+/// they stand one tick past the clock. Returns the corrections for the caller
+/// to publish and settle as it does an apply's; empty almost always, since
+/// samples wait only before an entry's first ack.
+pub fn client_reseed_reached_movers(
+    endpoint: Option<&mut NetEndpoint>,
+    registry: &mut EntityRegistry,
+    tick_dt: f32,
+) -> Vec<MoverCorrection> {
+    let Some(NetEndpoint::Client {
+        prediction,
+        replication,
+        ..
+    }) = endpoint
+    else {
+        return Vec::new();
+    };
+    let Some(predicted) = prediction.predicted_server_tick() else {
+        return Vec::new();
+    };
+    replication.reseed_reached_movers_on_tick(registry, predicted.wrapping_add(1), tick_dt)
+}
+
 /// Test seam: stamp one command tick, as each client predicted tick does, for
 /// a fixture whose client sends no input, so its predicted tick advances one
 /// per fixed tick as production's does. Returns the stamped tick.

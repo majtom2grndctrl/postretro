@@ -102,7 +102,9 @@ pub(crate) use mover_history::MoverHistoryBuffer;
 pub(crate) use mover_history::MoverHistorySample;
 #[cfg(test)]
 use mover_history::{MOVER_HISTORY_LIMIT, seed_kinematic_mover_phase};
-use mover_history::{prepare_mover_apply, tick_le, ticks_between};
+use mover_history::{PendingReseed, prepare_mover_apply, tick_le, ticks_between};
+#[cfg(test)]
+mod deferred_mover_sample_tests;
 #[cfg(test)]
 mod rider_history_tests;
 #[cfg(test)]
@@ -1183,7 +1185,7 @@ impl ClientReplication {
         resolver: &mut dyn PresentationBindingResolver,
         local_script_time: f64,
     ) -> ApplyOutcome {
-        let outcome = self.apply_snapshot_records(
+        let mut outcome = self.apply_snapshot_records(
             registry,
             snapshot,
             mover_target_tick,
@@ -1191,9 +1193,103 @@ impl ClientReplication {
             resolver,
             local_script_time,
         );
+        self.reseed_reached_movers(registry, mover_target_tick, mover_tick_dt, &mut outcome);
         // A projectile whose identity this apply cleared ends its blend here.
         self.flush_ended_emergence(registry);
         outcome
+    }
+
+    /// Hand each waiting mover sample the clock has reached to its mover. The
+    /// mover reseeds from its newest sample at or before `target`, stepped to
+    /// it: a steady mover's pose is unchanged, and a host-decided change the
+    /// waiting sample carried corrects through the ordinary glide.
+    fn reseed_reached_movers(
+        &mut self,
+        registry: &mut EntityRegistry,
+        target: u32,
+        tick_dt: f32,
+        outcome: &mut ApplyOutcome,
+    ) {
+        for (mover_id, pending) in self.mover_history.take_reached(target) {
+            let still_bound = registry.exists(pending.entity)
+                && self.bindings.mover_network_ids.get(&pending.network_id) == Some(&mover_id);
+            if !still_bound {
+                continue;
+            }
+            if let Some((phase, pose)) =
+                self.mover_history.seeded_at_tick(mover_id, target, tick_dt)
+            {
+                self.write_mover_pose(
+                    registry,
+                    pending.entity,
+                    pending.network_id,
+                    mover_id,
+                    phase,
+                    pose,
+                    !self.movers_land_whole,
+                    outcome,
+                );
+            }
+            if let Some(next) = self.mover_history.first_tick_after(mover_id, target) {
+                self.mover_history.defer(
+                    mover_id,
+                    PendingReseed {
+                        server_tick: next,
+                        ..pending
+                    },
+                );
+            }
+        }
+    }
+
+    /// Write a mover's phase and pose and report the correction. `glide`
+    /// presents the change through the render-only glide; otherwise the mover
+    /// lands whole. `settle_mover_correction_snaps` snaps a glide that would
+    /// move the deck by the teleport floor.
+    #[allow(clippy::too_many_arguments)]
+    fn write_mover_pose(
+        &self,
+        registry: &mut EntityRegistry,
+        id: EntityId,
+        network_id: NetworkId,
+        mover_id: u32,
+        phase: KinematicMoverComponent,
+        pose: MoverPose,
+        glide: bool,
+        outcome: &mut ApplyOutcome,
+    ) {
+        let pre_correction = registry.get_component::<Transform>(id).ok().copied();
+        let _ = registry.set_component(id, phase);
+        let applied = if self.legacy_mover_corrections {
+            let _ = registry.set_component(id, pose.transform);
+            None
+        } else {
+            registry.correct_transform(id, pose.transform, glide).ok()
+        };
+        if let Some(current) = pre_correction {
+            let error =
+                mover_correction_metrics::CorrectionError::measure(current, pose.transform, &pose);
+            outcome.mover_corrections.push(MoverCorrection {
+                pre_correction: current,
+                applied,
+                network_id,
+                mover_id,
+                magnitude: error.position,
+                angle: error.angle,
+                position_ticks: error.position_ticks,
+                angle_ticks: error.angle_ticks,
+                authoritative_state: crate::kinematic_mover::MoverTickState {
+                    entity: id,
+                    transform: pose.transform,
+                    linear_velocity: pose.linear_velocity,
+                    tick_delta: pose.tick_delta,
+                    angular_velocity: pose.angular_velocity,
+                    tick_rotation_delta: pose.tick_rotation_delta,
+                    carry_yaw: pose.carry_yaw,
+                    tick_dt: pose.tick_dt,
+                },
+            });
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2275,51 +2371,45 @@ impl ClientReplication {
         }
 
         if let Some(plan) = &mover_apply {
-            let pre_correction = registry.get_component::<Transform>(id).ok().copied();
-            let _ = registry.set_component(id, plan.phase.clone());
-            let applied = if self.legacy_mover_corrections {
-                let _ = registry.set_component(id, plan.transform);
-                None
-            } else {
-                // A correction to a mover this binding already drew glides
-                // onto the corrected pose; a first bind or a rebind lands
-                // whole. `settle_mover_correction_snaps` snaps a glide that
-                // would move the deck by the teleport floor.
-                // The baseline path binds before this runs, so the binding
-                // cannot tell a first bind; a mover with no history yet has
-                // never been drawn from a snapshot.
-                // A participation entry's first frame lands every mover whole.
-                let glide = !self.movers_land_whole
-                    && bound_mover_id == Some(plan.mover_id)
-                    && self.mover_history.has_samples(plan.mover_id);
-                registry.correct_transform(id, plan.transform, glide).ok()
-            };
-            if let Some(current) = pre_correction {
-                let error = mover_correction_metrics::CorrectionError::measure(
-                    current,
-                    plan.transform,
-                    &plan.pose,
-                );
-                outcome.mover_corrections.push(MoverCorrection {
-                    pre_correction: current,
-                    applied,
-                    network_id,
-                    mover_id: plan.mover_id,
-                    magnitude: error.position,
-                    angle: error.angle,
-                    position_ticks: error.position_ticks,
-                    angle_ticks: error.angle_ticks,
-                    authoritative_state: crate::kinematic_mover::MoverTickState {
+            // A correction to a mover this binding already drew glides onto
+            // the corrected pose; a first bind or a rebind lands whole.
+            // The baseline path binds before this runs, so the binding cannot
+            // tell a first bind; a mover with no history yet has never been
+            // drawn from a snapshot. A participation entry's first frame lands
+            // every mover whole.
+            let drawn_before = !self.movers_land_whole
+                && bound_mover_id == Some(plan.mover_id)
+                && self.mover_history.has_samples(plan.mover_id);
+            if plan.ahead_of_clock && drawn_before {
+                // Before an entry's first ack a snapshot can carry a tick past
+                // the clock. Its sample waits in history; the mover keeps
+                // stepping on the clock from its older sample, and nothing is
+                // drawn until an apply's target reaches the waiting tick.
+                self.mover_history.defer(
+                    plan.mover_id,
+                    PendingReseed {
+                        server_tick: plan.history_sample.server_tick,
                         entity: id,
-                        transform: plan.pose.transform,
-                        linear_velocity: plan.pose.linear_velocity,
-                        tick_delta: plan.pose.tick_delta,
-                        angular_velocity: plan.pose.angular_velocity,
-                        tick_rotation_delta: plan.pose.tick_rotation_delta,
-                        carry_yaw: plan.pose.carry_yaw,
-                        tick_dt: plan.pose.tick_dt,
+                        network_id,
                     },
-                });
+                );
+            } else {
+                // A first bind ahead of the clock still lands whole on its own
+                // sample: there is no older sample to step from. Only a mover
+                // that becomes replicable inside an entry's pre-ack window can
+                // take this path; every loaded mover binds in the entry frame.
+                self.mover_history
+                    .settle_pending_through(plan.mover_id, plan.history_sample.server_tick);
+                self.write_mover_pose(
+                    registry,
+                    id,
+                    network_id,
+                    plan.mover_id,
+                    plan.phase.clone(),
+                    plan.pose,
+                    drawn_before,
+                    outcome,
+                );
             }
             self.bindings
                 .mover_network_ids

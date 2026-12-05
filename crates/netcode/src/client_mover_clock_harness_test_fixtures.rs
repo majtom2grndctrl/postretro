@@ -682,6 +682,12 @@ impl ClientMoverClockHarness {
         }
     }
 
+    /// Where the client's fixed-tick time scale comes from, from its next
+    /// frame on.
+    pub(crate) fn set_time_scale_mode(&mut self, mode: TimeScaleMode) {
+        self.time_scale = mode;
+    }
+
     /// Step until `frames` more client frames have run.
     pub(crate) fn run_client_frames(&mut self, frames: u64) {
         let target = self.client_frames + frames;

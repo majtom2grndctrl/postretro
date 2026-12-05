@@ -1568,6 +1568,16 @@ pub fn client_reseed_reached_movers(
     replication.reseed_reached_movers_on_tick(registry, predicted.wrapping_add(1), tick_dt)
 }
 
+/// Whether a connected client holds a mover sample waiting ahead of its
+/// predicted tick, so [`client_reseed_reached_movers`] may correct a mover.
+/// Lets the live tick skip its eye hand-off work on the usual empty case.
+pub fn client_has_waiting_mover_samples(endpoint: Option<&NetEndpoint>) -> bool {
+    match endpoint {
+        Some(NetEndpoint::Client { replication, .. }) => replication.has_waiting_mover_samples(),
+        _ => false,
+    }
+}
+
 /// Test seam: stamp one command tick, as each client predicted tick does, for
 /// a fixture whose client sends no input, so its predicted tick advances one
 /// per fixed tick as production's does. Returns the stamped tick.

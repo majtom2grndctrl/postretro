@@ -405,7 +405,7 @@ pub(crate) fn push_eye_endpoint(
             .iter()
             .flatten()
             .find(|(entity, _)| *entity == mover)
-            .map_or_else(|| boundary(mover), |(_, poses)| *poses)
+            .map_or_else(|| boundary(mover), |(_, resolved_poses)| *resolved_poses)
     };
     let drawn = |mover| poses(mover).map(|(drawn, _)| drawn);
     let simulated = |mover| poses(mover).map(|(_, simulated)| simulated);
@@ -455,12 +455,23 @@ pub(crate) fn push_eye_endpoint(
     delta
 }
 
-/// Keep the eye still across a snapshot apply that changes what places it.
-/// A deck that snapped under the eye cuts it to the snapped deck.
-/// A glide dropped under it, or a mover lost or rebound beneath it, hands the
-/// residual at the eye's point into the world offset and both endpoints, so it
-/// reaches the eye on this frame at any alpha, even with no tick to push a new
-/// endpoint.
+/// The eye `timing` presents this frame, each deck as drawn at its alpha:
+/// what [`hand_off_eye_across_apply`] reads before and after a mover write.
+pub(crate) fn frame_presented_eye(
+    timing: &frame_timing::FrameTiming,
+    registry: &postretro_entities::EntityRegistry,
+) -> frame_timing::PresentedEye {
+    let alpha = timing.alpha();
+    timing.presented_eye(|mover| registry.interpolated_transform(mover, alpha).ok())
+}
+
+/// Keep the eye still across a mover write that changes what places it: a
+/// snapshot apply, or a live tick's reseed of a waiting sample. A deck that
+/// snapped under the eye cuts it to the snapped deck. A glide dropped under
+/// it, or a mover lost or rebound beneath it, hands the residual at the eye's
+/// point into the world offset and both endpoints, so it reaches the eye on
+/// this frame at any alpha, whether or not a tick pushes a new endpoint after
+/// the write.
 pub(crate) fn hand_off_eye_across_apply(
     timing: &mut frame_timing::FrameTiming,
     prediction: &mut netcode::ClientPrediction,

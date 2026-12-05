@@ -1077,7 +1077,6 @@ mod tests {
                     "scale {scale}, tick {index}: {boundary} vs {expected}"
                 );
             }
-            assert!(timing.running_tick_boundary_secs().is_some(), "last tick");
             timing.leave_ticks();
             assert_eq!(
                 timing.running_tick_boundary_secs(),

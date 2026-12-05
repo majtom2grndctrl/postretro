@@ -134,6 +134,87 @@ fn number(ctx: &ScriptCtx, slot: &str) -> f32 {
     }
 }
 
+#[test]
+fn e10_frame_end_kill_dispatches_the_entry_with_its_original_tags_next_frame() {
+    use postretro_entities::components::health::{
+        DamageContext, DamageProducer, apply_damage_with_context,
+    };
+    use postretro_foundation::DamagePayload;
+
+    let _hook = set_install_hook(|_, scripting, ctx| {
+        add_enemies(&mut ctx.data_registry.borrow_mut());
+        install_slots(ctx);
+        ctx.owner_slot_writes_enabled.set(true);
+        let policy = ImpactEventDescriptor {
+            id: "script-gib".into(),
+            is_override: false,
+            levels: Vec::new(),
+            filter_tag: Some(STATEFUL.into()),
+            policy: vec![json!({"do": [
+                {"primitive":"setLifeState","target":"@impact.target","args":{"state":"dead"}},
+                {"primitive":"despawn","target":"@impact.target","args":{}}
+            ]})],
+        };
+        scripting
+            .impact_policy_runtime
+            .replace_global_events(vec![policy]);
+    });
+    let mut world = level_world("npc-frame-end", 1);
+    world.environment_volumes.corpse_budget = Some(0);
+    world.map_entities.push(MapEntityRecord {
+        classname: STATEFUL.into(),
+        tags: vec![STATEFUL.into()],
+        ..Default::default()
+    });
+    let mut app = installed_with_reactions(&world, false, reactions());
+    let ctx = script_ctx(&app);
+    ctx.data_registry
+        .borrow_mut()
+        .level_npc_events
+        .push(NpcEventDescriptor {
+            tag: Some(STATEFUL.into()),
+            source: NpcEventSource::EntersLifeState {
+                state: "dead".into(),
+            },
+            fire: vec!["countEntry".into()],
+        });
+    let target = tagged(&ctx, STATEFUL);
+
+    assert!(apply_damage_with_context(
+        &mut ctx.registry.borrow_mut(),
+        target,
+        &DamagePayload {
+            amount: 1.0,
+            impulse: Vec3::ZERO,
+            damage_type: None
+        },
+        DamageContext::new("script", DamageProducer::AppDrain),
+    ));
+    app.evaluate_pending_script_impacts();
+    assert_eq!(number(&ctx, KILLS), 0.0);
+    let session = app.session.as_mut().unwrap();
+    let mut progress = Vec::new();
+    {
+        let mut registry = ctx.registry.borrow_mut();
+        assert_eq!(registry.counted_corpse_count(), 0);
+        registry.set_tags(target, vec!["later-tag".into()]).unwrap();
+        postretro_sim::impact_effects::run_end_of_frame_removal_pass(&mut registry, |removal| {
+            assert_eq!(removal.entity, target);
+            progress.extend(removal.report_to_progress(&mut session.progress_tracker));
+        });
+        assert!(!registry.exists(target));
+    }
+    assert_eq!(progress, [STATEFUL_PROGRESS]);
+    assert_eq!(number(&ctx, KILLS), 0.0);
+
+    session.scripting.dispatch_npc_life_state_entries();
+    assert_eq!(number(&ctx, KILLS), 1.0);
+    session.scripting.dispatch_npc_life_state_entries();
+    assert_eq!(number(&ctx, KILLS), 1.0);
+    app.unload_level();
+    assert!(ctx.data_registry.borrow().level_npc_events.is_empty());
+}
+
 /// Run the app's actual flush against the relay fixture's already-participating
 /// peers and their received HITs. Return the transport and shot state to the
 /// fixture for later snapshot publication.

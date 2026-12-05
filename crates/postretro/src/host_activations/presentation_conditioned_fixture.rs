@@ -333,6 +333,7 @@ fn installed_with_reactions(
     reactions: Vec<NamedReaction>,
 ) -> App {
     let mut app = test_app();
+    app.install_environment_volumes(world);
     let ctx = script_ctx(&app);
     ctx.data_registry.borrow_mut().entities = descriptors();
     ctx.data_registry.borrow_mut().replace_global_reactions(

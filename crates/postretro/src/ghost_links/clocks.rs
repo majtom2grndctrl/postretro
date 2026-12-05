@@ -14,11 +14,13 @@ pub(crate) enum ClockSource {
     /// Listen host: the endpoint's post-increment authoritative tick.
     Host { tick: u32 },
     /// Connected client: the tick remotes were sampled at this frame, the
-    /// estimated host tick movers re-simulate to, and the newest snapshot as the
-    /// fallback before time sync names either.
+    /// estimated host tick its script clock tracks, the predicted tick its
+    /// movers stand at (post-increment, as the host's tick), and the newest
+    /// snapshot as the fallback before time sync names either.
     Client {
         render_server_tick: Option<f64>,
         estimated_server_tick: Option<f64>,
+        predicted_server_tick: Option<u32>,
         latest_snapshot_tick: Option<u32>,
     },
 }
@@ -43,6 +45,8 @@ pub(crate) struct PresentationClocks {
     simulated: f64,
     remote: f64,
     mover: f64,
+    /// This machine's script clock in host ticks; see [`Self::script_now`].
+    script: f64,
 }
 
 impl PresentationClocks {
@@ -54,6 +58,7 @@ impl PresentationClocks {
                     simulated: now,
                     remote: now,
                     mover: now,
+                    script: now,
                 }
             }
             ClockSource::Host { tick } => {
@@ -64,22 +69,29 @@ impl PresentationClocks {
                     simulated: now,
                     remote: crate::netcode::host_presented_client_pawn_tick(tick, alpha),
                     mover: now,
+                    script: now,
                 }
             }
             ClockSource::Client {
                 render_server_tick,
                 estimated_server_tick,
+                predicted_server_tick,
                 latest_snapshot_tick,
             } => {
                 // Before time sync, remotes hold their newest applied snapshot.
                 let held = latest_snapshot_tick.map_or(0.0, f64::from);
-                let mover = estimated_server_tick.unwrap_or(held);
+                let script = estimated_server_tick.unwrap_or(held);
+                // Movers stand at the predicted tick and blend toward it as the
+                // host's do toward its tick. Before a participation entry sets
+                // the clock, they read the script clock.
+                let mover = predicted_server_tick.map_or(script, |tick| sub_tick(tick, alpha));
                 Self {
                     // A client simulates nothing that ghosts: its own pawn and
                     // shots never ghost for it. Host-now is the defined fallback.
-                    simulated: mover,
+                    simulated: script,
                     remote: render_server_tick.unwrap_or(held),
                     mover,
+                    script,
                 }
             }
         }
@@ -97,9 +109,10 @@ impl PresentationClocks {
     /// host time a look ramp evaluated at this frame's script time shows. On
     /// the host and in single player that is the simulated tick its frame
     /// script time stamps commands with; on a client, the estimated host tick,
-    /// which its rebased script clock tracks.
+    /// which its rebased script clock tracks, never the predicted tick its
+    /// movers stand at.
     pub(crate) fn script_now(&self) -> f64 {
-        self.mover
+        self.script
     }
 
     /// How far behind [`Self::script_now`] a member presents: its link-state

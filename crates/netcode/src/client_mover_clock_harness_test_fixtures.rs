@@ -220,6 +220,15 @@ impl SideClock {
         });
     }
 
+    /// The fixed-tick time scale the next frame's accumulator applies.
+    pub(crate) fn set_time_scale(&mut self, scale: f64) {
+        self.timing.set_time_scale(scale);
+    }
+
+    pub(crate) fn time_scale(&self) -> f64 {
+        self.timing.time_scale()
+    }
+
     /// Begin the next frame: accumulate the local time since the previous
     /// one, drain whole ticks, and schedule the frame after.
     pub(crate) fn begin_frame(&mut self) -> SideFrame {
@@ -288,6 +297,18 @@ pub(crate) struct ClockHarnessConfig {
     /// Host decisions, each applied after the movement of the host tick
     /// whose in-tick counter it names.
     pub(crate) host_events: Vec<HostEvent>,
+    /// The client's fixed-tick time scale: lead control's, as production runs
+    /// it, or a forced value (AC 28's band edges), or 1 throughout.
+    pub(crate) time_scale: TimeScaleMode,
+}
+
+/// Where the harness client's fixed-tick time scale comes from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum TimeScaleMode {
+    /// `client_time_scale` before every client frame, as the frame loop does.
+    LeadControl,
+    /// A fixed scale every frame.
+    Forced(f64),
 }
 
 /// A host decision the harness scripts: a block reaction, spin-rate change,
@@ -375,6 +396,7 @@ impl ClockHarnessConfig {
             moving_pawn: false,
             probe: false,
             host_events: Vec::new(),
+            time_scale: TimeScaleMode::LeadControl,
         }
     }
 }
@@ -443,6 +465,9 @@ pub(crate) struct ClientMoverClockHarness {
     moving_pawn: bool,
     pub(crate) apply_poses: Vec<ApplyPose>,
     pub(crate) drawn: Vec<DrawnPose>,
+    time_scale: TimeScaleMode,
+    /// The time scale each client frame's accumulator applied, by frame.
+    pub(crate) client_scales: Vec<f64>,
 }
 
 impl ClientMoverClockHarness {
@@ -564,6 +589,8 @@ impl ClientMoverClockHarness {
             moving_pawn: config.moving_pawn,
             apply_poses: Vec::new(),
             drawn: Vec::new(),
+            time_scale: config.time_scale,
+            client_scales: Vec::new(),
         }
     }
 
@@ -580,6 +607,15 @@ impl ClientMoverClockHarness {
             Side::Host
         } else {
             self.advance_link_to(client_us);
+            // As the frame loop does: the scale for this frame before it begins.
+            let scale = match self.time_scale {
+                TimeScaleMode::LeadControl => {
+                    super::client_time_scale(Some(&mut self.relay.endpoint), false)
+                }
+                TimeScaleMode::Forced(scale) => scale,
+            };
+            self.client_clock.set_time_scale(scale);
+            self.client_scales.push(self.client_clock.time_scale());
             let frame = self.client_clock.begin_frame();
             debug_assert_eq!((frame.index, frame.now_us), (self.client_frames, client_us));
             self.relay.set_client_clock_us(frame.local_us);
@@ -969,7 +1005,7 @@ fn is_nonzero(correction: &MoverCorrection) -> bool {
 }
 
 /// A correction in ticks of its mover's own motion: travel, else spin.
-fn correction_ticks(correction: &MoverCorrection) -> f32 {
+pub(crate) fn correction_ticks(correction: &MoverCorrection) -> f32 {
     correction
         .position_ticks
         .into_iter()

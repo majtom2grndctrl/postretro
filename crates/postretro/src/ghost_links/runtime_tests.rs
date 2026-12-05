@@ -620,6 +620,7 @@ fn late_joiners_first_record_arming_a_link_ramps_its_members_in_from_zero() {
             ClockSource::Client {
                 render_server_tick: Some(204.5),
                 estimated_server_tick: Some(208.5),
+                predicted_server_tick: None,
                 latest_snapshot_tick: Some(205),
             },
             0.0,
@@ -652,6 +653,7 @@ fn client_presents_spawn_state_until_a_received_record_and_again_after_reset() {
             ClockSource::Client {
                 render_server_tick: Some(render_server_tick),
                 estimated_server_tick: Some(render_server_tick + 4.0),
+                predicted_server_tick: None,
                 latest_snapshot_tick: None,
             },
             0.0,

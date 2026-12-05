@@ -53,6 +53,9 @@ pub(super) const FRAME_SECONDS: f32 = TICK_SECONDS / FRAMES_PER_TICK as f32;
 /// link's one-way delay and jitter plus snapshot spacing, with margin, the role
 /// the adaptive interpolation delay plays in production.
 const CLIENT_RENDER_DELAY_TICKS: f64 = 9.0;
+/// How far the client's predicted tick leads host-now, in ticks: the input
+/// buffer's target over a link whose uplink delivers within the tick.
+const CLIENT_COMMAND_LEAD_TICKS: u32 = 2;
 const FINGERPRINT: [u8; 32] = [0x6b; 32];
 
 /// Copy A spans x in [-10, 10]; copy B is the same room at x + 100.
@@ -1094,7 +1097,21 @@ impl Loopback {
             }
         }
         // The client's fixed tick predicts its loaded movers, as production's
-        // `client_predict_loaded_movers_tick` does, before applying snapshots.
+        // `client_predict_loaded_movers_tick` does, before applying snapshots,
+        // and stamps one command, so its predicted tick advances one per tick.
+        netcode::client_prediction_stamp_command_tick(&mut self.prediction);
+        // This client sends the host no input, so no ack ever re-times its
+        // predicted tick past its entry snapshot's. Production's leads host-now
+        // by the uplink and the input buffer once the entry's first ack lands:
+        // stamp that lead once per entry, so the mover lane presents where
+        // production's does, at or ahead of the script clock.
+        while let Some(predicted) = self.prediction.predicted_server_tick() {
+            let led = self.tick.wrapping_add(CLIENT_COMMAND_LEAD_TICKS);
+            if (predicted.wrapping_sub(led) as i32) >= 0 {
+                break;
+            }
+            netcode::client_prediction_stamp_command_tick(&mut self.prediction);
+        }
         {
             let mut registry = self.client_ctx.registry.borrow_mut();
             if let Some(barrier) = self.client_barrier {
@@ -1255,6 +1272,7 @@ impl Loopback {
             ClockSource::Client {
                 render_server_tick: Some(render_tick),
                 estimated_server_tick: Some(f64::from(self.tick) + f64::from(alpha)),
+                predicted_server_tick: self.prediction.predicted_server_tick(),
                 latest_snapshot_tick: self.client_replication.latest_server_tick(),
             },
             alpha,

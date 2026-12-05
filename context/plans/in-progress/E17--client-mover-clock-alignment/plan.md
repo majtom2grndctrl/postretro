@@ -17,6 +17,9 @@ No crate source changed between the brief's `read at` (a6923323) and this commit
 - Demotion despawned level movers (`ClientReplication::apply_despawn_now`) → a mover's network id maps the level-loaded entity, and only presentation and region bindings counted as authored, so `despawn_all_mapped` removed every loaded mover at demotion. A content-parity hold that recovers without a reload left the client with no movers. The Decision already assumes an exit unbinds them; planning around it by counting a mover binding as authored, as regions are (a mover record binds only to an existing loaded mover).
 - Harness corrections found while working the rows: the probe and `close` compared rotations by `1 − |q·q'|`, which is below f32 resolution and fails a slightly non-unit quaternion against itself (now the relative rotation's angle, 1e-4 rad); the applied-snapshot sample read the ack from reconcile, which does not run before the pawn arms (now the record's own ack, as the clock reads it); the harness's trim counter misses a trim at stream start, where the cursor is unset. The Transform-only enemy-on-lift stand-in is no rider; AC 19's outage row checks rider history instead, and the stand-in's figure joins AC 33.
 - AC 5's late-command clause → an advance past a late command needs a later command to arrive first; input resends ride the next datagram with the following command, so on the harness links a loss arrives as a delay and none occurred in 600 mandated frames or with scripted uplink drops. Proof: `clock_a_gap_filled_advance_retimes_nothing_and_a_hold_retimes_one` (the ack mapping cannot tell a filled step from a real one), plus the harness row asserting any such window draws nothing.
+- Eye hand-off on detach (`local_eye::push_eye_endpoint`, AC 18) → the new endpoint took the whole boundary glide and the offset took it again after the tick's decay, so the eye's residual held still for two ticks, then decayed: an eye-speed drop at every detach, at scale 1 too. The detach now hands the glide on the offset's per-tick law: the new endpoint carries it one step decayed and the offset two (`netcode::PRESENTATION_OFFSET_DECAY_PER_TICK`). The attach path and the apply-time hand-off keep their whole-delta shifts; AC 18 names only detaching.
+- Ghost-link replication fixture → its client sends the host no input, so after the clock change nothing acked it, its predicted tick trailed host-now by the downlink, and every mover sample waited ahead of the clock. The fixture now stamps one command per tick and a lead of 2 ticks once per entry (`CLIENT_COMMAND_LEAD_TICKS`), where production's first ack puts it.
+- Ghost-link clocks (task 4) → the client mover lane is `predicted_server_tick − 1 + alpha`, the host's own post-increment form; `script_now` and the simulated lane keep the estimate (new `script` field). Before an entry sets the clock the mover lane reads the script clock.
 - Tasks 2 and 3 run as one slice: the entry set is part of the clock's base rule, not a separate seam.
 - Large files → `main.rs` is 13 206 lines and `client.rs` 8 065. New logic lands in new modules (`netcode::client_clock`, `netcode::lead_control`, `command_queue::playout_target`); touched regions in the two large files only call into them.
 
@@ -82,7 +85,9 @@ Rows are numbered in the brief's order. Clock agreement is 1–15, real mispredi
 - Host snapshot build: a 3-byte option per recipient.
 
 
-## Block (owner ruling needed, AC 12 only)
+## Block (owner rulings needed: AC 12, AC 23, AC 29)
+
+### AC 12
 
 **A hitch inside the entry frame.** The Decision sets the entry clock to "the snapshot's tick plus only the commands sent after that apply, so a handshake backlog never enters it", and AC 12 says the first ack re-times "never back, with or without a handshake backlog the host trimmed". When the client hitches in the very frame that applies the entry, the frame applies the entry and then runs its catch-up ticks: up to 15 commands sent after the apply. The host's stream start trims that burst to its newest two, exactly as it trims a handshake backlog, but the entry rule counts it. Harness (demote and re-promote in one 300 ms stalled frame, zero delay): entry at S = 147 with 14 catch-up commands after it, P = 161 at frame end; the first ack (S = 151, ack 141) put P at 155, a re-time of −10. A 100 ms stall stays under the trim trigger and re-times +2. The row is `#[ignore]`d pending this ruling.
 
@@ -90,47 +95,33 @@ Options:
 - **A (recommended): the entry counts commands sent after the entry frame.** At the end of the entry frame, after its ticks, the clock rebases to the snapshot's tick plus nothing, and movers land whole again on their samples stepped to it. Nothing is drawn before then, since the entry frame lands movers whole. The first ack then re-times forward in every case. Wording: the Decision's "after that apply" becomes "after that frame". It needs a frame-end call from the engine's frame loop and the harnesses.
 - **B: treat it as AC 23's hitch backstop.** A hitch in the entry frame re-times back at the first ack by the trimmed commands less the forward lead, as any hitch trim does. AC 12 gains "except by commands a hitch in the entry frame sent and the host trimmed".
 
+### AC 23 and AC 29: the trim margin cannot serve both
+
+Two lead-control rows fail for a design reason, not a harness one, and one knob moves them in opposite directions. Both rows are `#[ignore = "fails: …"]` in `client_lead_control_rows.rs`.
+
+- **AC 23, last clause ("once depth comes within one tick of the target, it stays within one tick").** The backstop passes: re-times equal held − trimmed, nothing names a tick at or before the newest snapshot's, depth recovers within a quarter tick. But after recovery single records sit up to 2.0 ticks off. A trim restarts the lateness window and the target at the floor, then the refilling window raises the target a whole tick at once, and depth can only follow at the band's 5 % (about 20 ticks per tick of depth). Client hitch: 5 records past one tick after frame 612; host hitch: 11 past it after frame 655.
+- **AC 29 with the client at 30 Hz.** At full rate no trim fires. At half rate under 0–200 ms uplink jitter, two commands per client frame on top of jitter past the clamped ceiling (8) push after-consume depth to the target plus 5, past the `target + 4` trigger: 6 trims (74 commands) in 30 s. Sweep (trims / 30 s, full rate vs 30 Hz): 110 ms 0/1, 130 ms 0/2, 150 ms 0/6, 200 ms 0/6.
+- **Tried and reverted:** a trim margin of 6 passes AC 29 at half rate but stops the client hitch's backlog from trimming at target 3+, so the hitch's late arrivals stay in the window and hold the target up (AC 23 recovery error +0.57 after 10 s). A margin of 5 fails both.
+
+Options:
+- **A (recommended): separate the two triggers.** Keep `target + 4` for the steady trigger, but judge it on the depth after the client's frame batch: the host counts a datagram's commands as one arrival group and trims only on a group that leaves depth past the trigger, so a half-rate client's second command never trips it. AC 23's clause is then restated as "stays within one tick of the target, apart from the target's own one-tick steps", since a whole-tick target step against a 5 % band cannot be followed inside a tick. Untested: it needs the AC 20–29 rows re-run.
+- **B: restate both rows.** AC 23 drops its last clause; AC 29's half-rate case gains "up to one trim a minute". No code change.
+- **C: keep the target through a trim.** Restart the lateness window but hold the pre-stall target until the window refills, which removes most of AC 23's steps. The delegated answer recorded why the target restarts at the floor (the outage row's second trim), so this needs that row re-run and may trade one failure for another.
+
 ## Resume state
 
-- **Pre-ack deferred samples (2026-12-05):** `PendingReseed` and `defer` / `settle_pending_through` / `take_reached` / `first_tick_after` / `seeded_at_tick` on `MoverHistoryBuffer`; `MoverApplyPlan::ahead_of_clock`; the apply block in `ClientReplication::apply_components_to` defers instead of writing; `reseed_reached_movers` runs after every snapshot's records; the correction write moved into `write_mover_pose`. Four tests in `client/deferred_mover_sample_tests.rs`, passing. See Corrections.
-- **Clock rows (2026-12-05):** `cargo test -p postretro-netcode --lib` gives 1332 passed, 0 failed, 6 ignored, no warnings. All `client_mover_clock` rows pass except the ignored entry-frame hitch row (Block). Entry re-times at the first ack: zero delay +2 (connect), +3 (relevel, re-promotion), +2 (100 ms stall); mandated +12, +13, +10, all within the round trip plus trim depth.
-
-- **Verified core (tasks 2+3):** `cargo test -p postretro-netcode --lib` gave 1315 passed, 0 failed, 5 ignored.
-  - New `netcode::client_clock`: connection-scoped. P = base.S + (newest_sent − base.client), wrapping. It rebases on each newest snapshot (ack mapping; the last ack stands with no record; unacked count floored at 0). Entry set keyed on `NetClient::participation_epoch()`.
-  - `prepare_mover_apply` steps to P and records only the snapshot's sample.
-  - The estimate is removed from `client_receive_and_apply` and from main.rs.
-  - Replay maps each input to S + (ct − ack) and seeds from the highest-tick sample at or before.
-  - Accessors: `predicted_server_tick` and `client_predicted_server_tick`.
-  - **AC 1 green:** `client_mover_corrections_equal_host_holds_and_trims`, 0 violations at zero delay and mandated.
-  - **AC 11 green:** the rotating-platform loopback row compares at the predicted tick, tolerances unchanged.
-  - Post-change measurement, partial: zero delay 2 of 301 corrections per mover, lift offset mean 9.57 cm; mandated 2 of 259, lift mean 21.84 cm.
-- **Compiled but failing (rows written, blocked on the ruling above and on tuning):**
-  - `client_mover_clock_probe_test_fixtures.rs` checks AC 2/3/4/6 and the +1 per tick after every apply, tick and frame end.
-  - `client_mover_clock_rows.rs` holds the rows for AC 2/3, 4, 5, 6, 7, 9, 12/13, 16/17 and 19.
-  - Last focused run, `client_mover_clock`: 2 passed, 12 failed. The probe was the first failure in 11 of them; the outage row failed its own offset assertion, cause unread.
-  - The AC 16 continuity bound (4 cm) and the AC 19 outage threshold are first guesses to set from printed figures. AC 4 needs a confirmed two-snapshot pre-ack frame. AC 5's late-command windows may be empty on mandated.
-- **Never compiled:**
-  - The postretro-crate call sites from the clock change, including the ghost_links fixture losing `Some(self.tick)`.
-  - Task 7 parts (edit-only agent):
-    - `FrameTiming::set_time_scale` / `time_scale` in `crates/sim/src/sim/frame_timing.rs`, with 4 tests;
-    - `crates/netcode/src/lead_control.rs` and `lead_control_tests.rs` (13 tests), not registered in lib.rs.
-  - The frame_timing.rs non-test code did compile as part of netcode's dependency build.
-- **Warnings to clean:** the unused `applies()` in the probe; unread `EntryRow` fields; the unused loopback `host_mover_position` / `client_mover_position`.
-
-Next steps:
-1. (done) deferred-sample tests.
-2. (done) clock rows, except the Block.
-3. (done) full netcode lib.
-4. Run `cargo test -p postretro-engine --bin postretro-engine -- mover local_eye ghost_link rider` (first build of the postretro call sites).
-5. Run `client_mover_clock_measure_report -- --ignored --nocapture`.
-6. Wire task 7:
-   - `pub mod lead_control;` in lib.rs;
-   - `input_playout` on the typed `SnapshotMessage`;
-   - feed `on_record` on each newest apply;
-   - set the scale before `begin_frame` (1.0 outside a client session);
-   - resets at unload, demotion, leave/end/drop and the reveal frame, and `reset_for_connection` at connect.
-7. Then tasks 4, 5 and 8.
-
+- **2026-12-05, after tasks 4, 5, 7, 8 (checkpoint commit):**
+  - `cargo test -p postretro-netcode --lib`: 1355 passed, 0 failed, 8 ignored, no warnings.
+  - Engine, focused: `-- ghost_links` 146 passed; `-- mover local_eye rider` 111 passed, 1 ignored; `-- local_eye` 9 passed (with the AC 18 row).
+  - Lead control wired: `client_time_scale` set before `begin_frame` in `frame_loop::redraw` (reveal = Settling), records fed on each newest apply, `advance_lead_clock` per receive. Glide τ = −TICK / ln 0.7.
+  - Lead-control rows in `client_lead_control_rows.rs` (worker, verified): AC 20, 21, 22 (not ignored, ~16 s), 23 backstop, 24 harness half, 25 (floor on steady clocks only), 26, 27, 29 full rate pass. AC 23's last clause and AC 29 at half rate fail and are ignored (Block).
+  - The first-ack row counted a host hold in the first-ack frame as a second re-time; it now checks a same-frame follow-up snapshot against the host's held and trimmed ticks.
+- **Still to do:**
+  1. AC 10 row (time-sync reseed and offset step leave the clock, movers and history alone): twin relay runs, one with an estimator step via a test seam.
+  2. AC 28 row (band edges: the host refuses no command, shot or switch for cadence): relay at `TimeScaleMode::Forced(0.95 / 1.05)` with fire and switch lanes.
+  3. AC 30's session-exit half: `client_time_scale` is 1 for no endpoint and the host seat (structural: the frame loop sets it every frame).
+  4. AC 33 post-change measurement: `client_mover_clock_measure_report -- --ignored --nocapture`.
+  5. Preflight, review loop, AC results table; owner rulings on the Block.
 ## Tasks
 
 | # | Task | Owner | Depends on | Status |
@@ -138,11 +129,11 @@ Next steps:
 | 1 | Dual-clock jittered harness (seeded per-side frame-time series, host-frame-quantized snapshots and echoes, relay link on top) with counters: corrections per snapshot (count, ticks, cm, rad), pawn reconciles, host held/yield/trim, lead, enemy-on-lift offset. `MoverCorrection` gains angle error and ticks-of-motion (AC 15). Record the pre-change baseline for AC 33 and the pre-change half of AC 1 here. | integrating executor | — | done: `client_mover_clock_harness` (determinism row routine; `client_mover_clock_measure_report` `#[ignore]`), `mover_correction_metrics_tests` (AC 15 green). Second client not yet built (needed by AC 21, task 8). |
 | 2 | Predicted-tick clock in `ClientPrediction` (connection-scoped, survives `reset_for_level_unload`), rebased by the ack mapping by command tick; `prepare_mover_apply` targets it and records no predicted sample; live mover advance reads it; replay maps entries by command tick and seeds from the highest tick at or before; the estimate stops feeding prediction. Prove AC 1 and 2 first (riskiest premise: ack-axis prediction alone zeroes drift corrections), then 3–7, 9, 11, 16, 17, 19. | integrating executor | 1 | in progress: core verified, AC 1 and 11 green; pre-ack deferred samples written, uncompiled (Corrections, Resume state) |
 | 3 | Participation entry: expose the transport epoch (or a pending-entry mark set at connect and every demotion); silent set on the entry's first applied snapshot; first-ack bound. AC 12, 13. | integrating executor | 2 | in progress: epoch exposed and entry set built; AC 12/13 rows await the deferred-sample build |
-| 4 | Ghost-link clock split (mover lane → predicted tick; `script_now` and remote lane stay on the estimate); reseed/offset isolation. AC 8, 10, 14. | integrating executor | 2 | |
-| 5 | One glide law: `MOVER_GLIDE_TAU_SECS` derived from `DECAY_PER_STEP` (τ ≈ 46.7 ms); hand-off rows at scale 1 and band edges. AC 18. | integrating executor | 2 | |
+| 4 | Ghost-link clock split (mover lane → predicted tick; `script_now` and remote lane stay on the estimate); reseed/offset isolation. AC 8, 10, 14. | integrating executor | 2 | done: mover lane on the predicted tick, script and remote lanes on the estimate; AC 8, 14 rows in `clocks_tests`; AC 10 row still to write |
+| 5 | One glide law: `MOVER_GLIDE_TAU_SECS` derived from `DECAY_PER_STEP` (τ ≈ 46.7 ms); hand-off rows at scale 1 and band edges. AC 18. | integrating executor | 2 | done: τ from DECAY_PER_STEP; detach hand-off continues the decay; AC 18 row passes at 0.95, 1, 1.05 |
 | 6 | Host: per-client after-consume depth mean, arrival-lateness ring and p99 statistic, adaptive target with slow fall, trim trigger and trim depth moved with the target; `WireInputPlayout` on `RawSnapshotMessage` built per recipient, validated; `WIRE_VERSION` 45, `SNAPSHOT_VERSION` 28. AC 32 and the host half of 21. | worker (worktree) | — | done: `input_playout` wire tests (AC 32 green), 15 `playout_target` tests (host halves of AC 21 and 29). The protocol pin tests moved to wire 45. The trim restarts at the floor (Delegated answers). net lib 360 passed; netcode lib 1305 passed. The typed `SnapshotMessage` does not carry the record yet. |
-| 7 | Client lead controller (`netcode::lead_control`) and `FrameTiming` time scale (policy-free; a scale of exactly 1 takes today's path); resets at participation exit and session end; stale window. AC 24, 27, 28, 30, 31. | integrating executor | 3, 6 | in progress: scale and controller written, not compiled or wired (Resume state) |
-| 8 | Lead-control harness rows: AC 20–23, 25, 26, 29; post-change measurement for AC 33 and the post-change half of AC 1. | integrating executor | 1, 7 | |
+| 7 | Client lead controller (`netcode::lead_control`) and `FrameTiming` time scale (policy-free; a scale of exactly 1 takes today's path); resets at participation exit and session end; stale window. AC 24, 27, 28, 30, 31. | integrating executor | 3, 6 | done: wired in netcode and the frame loop; AC 28 row still to write |
+| 8 | Lead-control harness rows: AC 20–23, 25, 26, 29; post-change measurement for AC 33 and the post-change half of AC 1. | integrating executor | 1, 7 | done except the Block rows (AC 23 last clause, AC 29 half rate) and the AC 33 report |
 
 ## Measurements
 

@@ -354,8 +354,9 @@ pub(crate) fn apply_authoritative_mover_corrections(
 ///   decays with the offset.
 /// - Detaching (leaving, or changing to another deck): the old endpoint takes
 ///   the eye the deck drew at the boundary, and the new endpoint and the
-///   offset take the glide's displacement at the eye's point, so the eye keeps
-///   the drawn deck's place and lands on its world position as that decays.
+///   offset take the glide's displacement at the eye's point, decaying on from
+///   the boundary at the offset's per-tick rate, so the eye keeps the drawn
+///   deck's place and lands on its world position with no pause in between.
 pub(crate) fn push_eye_endpoint(
     timing: &mut frame_timing::FrameTiming,
     endpoint: frame_timing::InterpolableState,
@@ -401,9 +402,14 @@ pub(crate) fn push_eye_endpoint(
         if !glide.is_finite() || !to_drawn.is_finite() {
             return Vec3::ZERO;
         }
+        // The glide continues on the offset's per-tick law from the boundary:
+        // one step by the new endpoint, two by the next one's read, since this
+        // tick's decay has already run. Handing it whole would hold the eye's
+        // residual still for two ticks (AC 18, pin C13).
+        let step = netcode::PRESENTATION_OFFSET_DECAY_PER_TICK;
         shift(&mut timing.previous_state, to_drawn);
-        shift(&mut timing.current_state, glide);
-        return glide;
+        shift(&mut timing.current_state, glide * step);
+        return glide * (step * step);
     }
     let delta = old_end.eye - new_start.eye;
     if delta == Vec3::ZERO || !delta.is_finite() {

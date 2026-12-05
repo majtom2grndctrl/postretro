@@ -7,7 +7,7 @@ use glam::Vec3;
 use rayon::prelude::*;
 
 use super::patches::{Patch, PatchSet, Side};
-use super::ray_record::{RecordSession, ResolvedPatchRays};
+use super::ray_record::{BucketKeys, RecordSession, ResolvedPatchRays};
 use super::sum::PatchRadiance;
 use crate::bake_control::BakeControl;
 use crate::sh_bake::{RaytracingCtx, bounce_hit, reflected_radiance};
@@ -129,8 +129,9 @@ pub(crate) fn add_later_bounces(
 /// bucket by bucket ([`RecordSession`]): the first re-evaluates or traces
 /// each ray once, leaves the bucket's chunk and keeps each answer in the
 /// resolved form ([`ResolvedPatchRays`]), which the rest read; it is freed
-/// when the last later bounce ends. The directions and the hits are the
-/// cold bake's, so the result is too.
+/// when the last later bounce ends. A bucket whose ray-chunk memo entry for
+/// a bounce holds takes that bounce's values from it ([`BucketKeys`]). The
+/// directions and the hits are the cold bake's, so the result is too.
 pub(crate) fn add_later_bounces_keeping(
     ctx: &RaytracingCtx<'_>,
     patches: &PatchSet,
@@ -180,6 +181,9 @@ fn later_bounce_sum(
     // Every patch ray's answer, resolved or traced once at the first later
     // bounce and read by the rest; dropped with the last of them.
     let resolved = records.map(|records| ResolvedPatchRays::new(records.patch_items()));
+    // Each bucket's ray-chunk memo key, built at the first later bounce and
+    // read by the rest; dropped with them.
+    let keys = records.map(|records| BucketKeys::new(records.patch_items()));
     #[cfg(test)]
     let _marks_held = marks
         .as_ref()
@@ -205,12 +209,17 @@ fn later_bounce_sum(
             control.advance_cached(count * (LATER_BOUNCE_COUNT - bounce) as usize);
             break;
         }
-        match records.zip(marks.as_ref()).zip(resolved.as_ref()) {
-            Some(((records, marks), resolved)) => {
+        match records
+            .zip(marks.as_ref())
+            .zip(resolved.as_ref())
+            .zip(keys.as_ref())
+        {
+            Some((((records, marks), resolved), keys)) => {
                 let pass = RecordedPass {
                     records,
                     marks,
                     resolved,
+                    keys,
                     bounce,
                 };
                 gather_recorded_bounce(ctx, patches, source, &mut next, &pass, control);
@@ -233,6 +242,7 @@ fn later_bounce_sum(
         std::mem::swap(&mut previous, &mut next);
     }
     drop(resolved);
+    drop(keys);
     (running, kept)
 }
 

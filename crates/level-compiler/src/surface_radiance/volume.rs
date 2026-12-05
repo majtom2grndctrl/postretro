@@ -11,6 +11,7 @@ use super::bounce::{BOUNCE_RAYS_PER_PATCH, LATER_BOUNCE_COUNT};
 use super::gather::PatchLookup;
 use super::layer::{LayerKeys, SH_PATCH_LAYER_STAGE_VERSION};
 use super::layer_set::LayerPlan;
+use super::ray_record::VolumeListing;
 use crate::cache::{CacheKey, StageCache};
 use crate::sh_bake::{
     ProbeDepthTiles, ProbeGridLayout, fold_depth_tile_constants, fold_gather_constants,
@@ -33,7 +34,9 @@ pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// 8: the key folds the pre-atlas geometry's component digests, taken once
 /// per build, in place of its own field-wise geometry hash. The mover pose
 /// and absent-bounce memos fold this version, so they re-key too.
-pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 8;
+/// 9: the entry lists the key input of every SH ray-chunk memo entry its
+/// gather used, so a hit marks them used. The mover memos re-key once.
+pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 9;
 
 /// The key of the gathered volume: every input the sum, the later bounces
 /// and the probe gather read.
@@ -125,8 +128,9 @@ pub(crate) struct VolumeCache<'a> {
 impl VolumeCache<'_> {
     /// The cached volume over `layout`, without its animation tables, its
     /// depth tiles, the key input of each of the `layers` layers it sums, in
-    /// plan order, and the key input of the ray-record manifest its gather
-    /// left, when it left one; or `None` on a miss. An entry that does not
+    /// plan order, and what its gather's records listed (the ray-record
+    /// manifest it left, when it left one, and every ray-chunk memo entry it
+    /// used); or `None` on a miss. An entry that does not
     /// decode, decodes to another grid, names a tile no valid probe of
     /// `layout` holds, or lists another layer count, is a miss. Runs
     /// outside any permit.
@@ -139,14 +143,18 @@ impl VolumeCache<'_> {
             // The decoded copies beside the raw payload; the stage holds
             // them once it returns.
             #[cfg(test)]
-            let _decoded = loaded.as_ref().map(|(section, tiles, inputs, _)| {
+            let _decoded = loaded.as_ref().map(|entry| {
                 [
                     crate::live_bytes::hold(
                         "id-34 section",
-                        crate::sh_bake::section_heap_bytes(section),
+                        crate::sh_bake::section_heap_bytes(&entry.section),
                     ),
-                    crate::live_bytes::hold("probe depth tiles", tiles.heap_bytes()),
-                    crate::live_bytes::hold_vec("per-light metadata", inputs),
+                    crate::live_bytes::hold("probe depth tiles", entry.depth_tiles.heap_bytes()),
+                    crate::live_bytes::hold_vec("per-light metadata", &entry.layers),
+                    crate::live_bytes::hold_vec(
+                        super::ray_record::MEMO_KIND,
+                        &entry.listing.chunks,
+                    ),
                 ]
             });
             if loaded.is_none() {
@@ -164,14 +172,14 @@ impl VolumeCache<'_> {
     /// Write the gathered volume with its animation tables left out, so a
     /// later build rebuilds them from its own light set, then its depth
     /// tiles, then the key input of each layer it summed (`layers`, in
-    /// plan order) and of the ray-record manifest its gather left
-    /// (`manifest`). Runs outside any permit.
+    /// plan order) and what its gather's records list (`listing`). Runs
+    /// outside any permit.
     pub(crate) fn store(
         &self,
         section: &mut OctahedralShVolumeSection,
         tiles: &ProbeDepthTiles,
         layers: &[[u8; 32]],
-        manifest: Option<[u8; 32]>,
+        listing: &VolumeListing,
     ) {
         note_cache_io();
         let descriptors = std::mem::take(&mut section.animation_descriptors);
@@ -190,17 +198,12 @@ impl VolumeCache<'_> {
                     + 8
                     + tile_bytes.len()
                     + 1
-                    + manifest.map_or(0, |_| 32)
+                    + listing.manifest.map_or(0, |_| 32)
+                    + 8
+                    + 32 * listing.chunks.len()
                     + 32 * layers.len();
                 self.cache.put_streamed(&self.key, len as u64, |writer| {
-                    write_entry(
-                        writer,
-                        &volume,
-                        tiles.dropped,
-                        &tile_bytes,
-                        manifest,
-                        layers,
-                    )
+                    write_entry(writer, &volume, tiles.dropped, &tile_bytes, listing, layers)
                 });
             }
             Err(error) => log::warn!("[cache] sh_base_volume not cached: {error}"),
@@ -211,24 +214,25 @@ impl VolumeCache<'_> {
 }
 
 /// A decoded volume entry: id 34 without animation tables, its depth tiles,
-/// each summed layer's key input, and the ray-record manifest's key input.
-type VolumeEntry = (
-    OctahedralShVolumeSection,
-    ProbeDepthTiles,
-    Vec<[u8; 32]>,
-    Option<[u8; 32]>,
-);
+/// each summed layer's key input, and what its gather's records listed.
+pub(crate) struct VolumeEntry {
+    pub(crate) section: OctahedralShVolumeSection,
+    pub(crate) depth_tiles: ProbeDepthTiles,
+    pub(crate) layers: Vec<[u8; 32]>,
+    pub(crate) listing: VolumeListing,
+}
 
 /// The entry: `u64` id-34 length, the id-34 bytes, `u64` dropped count,
 /// `u64` id-59 length, the id-59 bytes, a byte saying whether a ray-record
-/// manifest follows and its 32-byte key input when one does, then each
+/// manifest follows and its 32-byte key input when one does, a `u64` count
+/// of ray-chunk memo entries and each one's 32-byte key input, then each
 /// summed layer's 32-byte key input to the end.
 fn write_entry(
     writer: &mut dyn Write,
     volume: &[u8],
     dropped: u64,
     tiles: &[u8],
-    manifest: Option<[u8; 32]>,
+    listing: &VolumeListing,
     layers: &[[u8; 32]],
 ) -> std::io::Result<()> {
     writer.write_all(&(volume.len() as u64).to_le_bytes())?;
@@ -236,9 +240,13 @@ fn write_entry(
     writer.write_all(&dropped.to_le_bytes())?;
     writer.write_all(&(tiles.len() as u64).to_le_bytes())?;
     writer.write_all(tiles)?;
-    writer.write_all(&[u8::from(manifest.is_some())])?;
-    if let Some(manifest) = manifest {
+    writer.write_all(&[u8::from(listing.manifest.is_some())])?;
+    if let Some(manifest) = listing.manifest {
         writer.write_all(&manifest)?;
+    }
+    writer.write_all(&(listing.chunks.len() as u64).to_le_bytes())?;
+    for input in &listing.chunks {
+        writer.write_all(input)?;
     }
     for input in layers {
         writer.write_all(input)?;
@@ -274,19 +282,26 @@ fn decode_entry(bytes: &[u8], layout: &ProbeGridLayout, layers: usize) -> Option
         }
         _ => return None,
     };
-    if rest.len() != layers.checked_mul(32)? {
+    let (chunk_count, rest) = rest.split_first_chunk::<8>()?;
+    let chunk_bytes = usize::try_from(u64::from_le_bytes(*chunk_count))
+        .ok()?
+        .checked_mul(32)?;
+    if rest.len() != chunk_bytes.checked_add(layers.checked_mul(32)?)? {
         return None;
     }
-    let inputs = rest.as_chunks::<32>().0.to_vec();
-    Some((
+    let (chunks, rest) = rest.split_at(chunk_bytes);
+    Some(VolumeEntry {
         section,
-        ProbeDepthTiles {
+        depth_tiles: ProbeDepthTiles {
             section: tiles,
             dropped,
         },
-        inputs,
-        manifest,
-    ))
+        layers: rest.as_chunks::<32>().0.to_vec(),
+        listing: VolumeListing {
+            manifest,
+            chunks: chunks.as_chunks::<32>().0.to_vec(),
+        },
+    })
 }
 
 /// Whether a decoded entry is the pre-encode volume of `layout`'s grid, with

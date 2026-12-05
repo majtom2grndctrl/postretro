@@ -52,6 +52,16 @@ impl<'a> PatchGather<'a> {
         }
     }
 
+    /// The patches a hit reads.
+    pub(crate) fn patches(&self) -> &'a PatchSet {
+        self.patches
+    }
+
+    /// The radiance a hit reads, both sides of every patch.
+    pub(crate) fn radiance(&self) -> &'a PatchRadiance {
+        self.radiance
+    }
+
     /// One gather ray's outgoing radiance and hit distance. The hit is the
     /// per-hit estimator's ([`gather_hit`]), so a miss returns `SKY_COLOR`
     /// and `far_sentinel` and a hit its own distance: the depth moments do

@@ -16,6 +16,7 @@ mod keys;
 use std::sync::{Mutex, OnceLock};
 
 use super::buckets::Bucket;
+use super::chunk_memo::ChunkMemo;
 use super::locality::{RayCounts, RayRecordLocality, RecordOutcome};
 use super::manifest_body::ManifestBody;
 use super::record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchRays, ProbeRays};
@@ -34,7 +35,7 @@ use keys::{current_geometry, manifest_input};
 pub(crate) use keys::{manifest_identity, manifest_key, write_past_ceiling_manifest};
 
 /// A chunk's records as one work item reads them.
-pub(super) enum ChunkState {
+pub(crate) enum ChunkState {
     Served(RayRecordChunk),
     /// No record to read: why its rays trace.
     Unusable(RetraceReason),
@@ -89,6 +90,8 @@ pub(crate) struct RecordSession<'a> {
     pub(super) probe_refs: Vec<OnceLock<Option<ChunkRef>>>,
     pub(super) patch_rays: PatchRays,
     pub(super) probe_rays: ProbeRays,
+    /// The ray-chunk memo this build's passes read and write.
+    pub(crate) memo: ChunkMemo<'a>,
     pub(super) tally: Mutex<Tally>,
     #[cfg(test)]
     _held: Vec<crate::live_bytes::Held>,
@@ -247,6 +250,7 @@ impl<'a> RecordSession<'a> {
             baseline,
             patch_refs: refs(patch_plan.len()),
             probe_refs: refs(probe_plan.len()),
+            memo: ChunkMemo::new(cache, patch_plan.len(), probe_plan.len()),
             patch_plan,
             probe_plan,
             patch_rays: PatchRays::new(),
@@ -271,6 +275,36 @@ impl<'a> RecordSession<'a> {
     /// Probe work items: one per probe brick.
     pub(crate) fn probe_items(&self) -> usize {
         self.probe_plan.len()
+    }
+
+    /// The probe spacing this build gathers at.
+    pub(super) fn probe_spacing(&self) -> f32 {
+        self.probe_spacing
+    }
+
+    /// Patch bucket `item`'s members, patch indices ascending.
+    pub(crate) fn patch_members(&self, item: usize) -> &[u32] {
+        &self.patch_plan[item].members
+    }
+
+    /// Patch bucket `item`'s world cell.
+    pub(crate) fn patch_coord(&self, item: usize) -> [i32; 3] {
+        self.patch_plan[item].coord
+    }
+
+    /// Probe brick `item`'s members, probe indices ascending.
+    pub(crate) fn probe_members(&self, item: usize) -> &[u32] {
+        &self.probe_plan[item].members
+    }
+
+    /// Probe brick `item`'s brick coordinate.
+    pub(crate) fn probe_coord(&self, item: usize) -> [i32; 3] {
+        self.probe_plan[item].coord
+    }
+
+    /// Rays per patch and per probe.
+    pub(crate) fn rays_per_sample(&self) -> (usize, usize) {
+        (self.patch_rays.per_patch(), self.probe_rays.per_probe())
     }
 
     /// Whether `chunk` holds samples of this build's key width and ray
@@ -298,8 +332,9 @@ impl<'a> RecordSession<'a> {
 
     /// Write the build's manifest (unless its own manifest served and every
     /// chunk it references is unchanged), note what eviction cost, and
-    /// return the build's counts.
-    pub(crate) fn finish(self, layout: &ProbeGridLayout) -> RayRecordLocality {
+    /// return the build's counts with the key input of every ray-chunk memo
+    /// entry it used.
+    pub(crate) fn finish(self, layout: &ProbeGridLayout) -> (RayRecordLocality, Vec<[u8; 32]>) {
         let Self {
             cache,
             input,
@@ -317,9 +352,11 @@ impl<'a> RecordSession<'a> {
             probe_plan,
             patch_refs,
             probe_refs,
+            memo,
             tally,
             ..
         } = self;
+        let (chunk_memo, memo_inputs) = memo.finish();
         drop(resolver);
         let changed_triangles = (changed.added() + changed.removed()) as u64;
         let changed_faces = changed.added_faces().to_vec();
@@ -388,7 +425,7 @@ impl<'a> RecordSession<'a> {
         if baseline.present {
             cache.note_ray_eviction_cost(eviction);
         }
-        RayRecordLocality {
+        let locality = RayRecordLocality {
             outcome: RecordOutcome::Recorded {
                 exact,
                 baseline: baseline.present,
@@ -401,13 +438,15 @@ impl<'a> RecordSession<'a> {
             chunks_written: tally.chunks_written,
             chunks_carried: tally.chunks_carried,
             eviction,
+            chunks: chunk_memo,
             #[cfg(test)]
             traced: {
                 let mut traced = tally.traced;
                 traced.sort_unstable();
                 traced
             },
-        }
+        };
+        (locality, memo_inputs)
     }
 }
 

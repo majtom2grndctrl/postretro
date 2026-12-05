@@ -3,7 +3,6 @@
 
 use glam::Vec3;
 use postretro_level_format::lightmap::f32_to_f16_bits;
-use postretro_level_format::sh_volume::OctahedralShProbe;
 
 use super::area_probe::accumulate_area_direct;
 use super::bounce::{sample_radiance_rgb, soft_visibility_seed};
@@ -399,14 +398,9 @@ pub(crate) fn bake_probe_with_source(
     // are exact divisions by the constant.
     let mean_distance = sum_d / RAYS_PER_PROBE as f32;
     let mean_sq_distance = sum_d2 / RAYS_PER_PROBE as f32;
-    BakedProbe {
+    BakedProbe::gathered(
         coefficients,
-        metadata: OctahedralShProbe {
-            validity: 1,
-            mean_distance: f32_to_f16_bits(mean_distance),
-            mean_sq_distance: f32_to_f16_bits(mean_sq_distance),
-            density_level: 0,
-            node_scale: 0,
-        },
-    }
+        f32_to_f16_bits(mean_distance),
+        f32_to_f16_bits(mean_sq_distance),
+    )
 }

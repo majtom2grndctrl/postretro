@@ -10,7 +10,7 @@ use super::layer_set::{LayerCache, LayerPlan, ResolvedLayers, resolve_layers};
 use super::patches::PatchSet;
 use super::ray_record::{StageRecords, gather_recorded_probes, mark_listed_manifest};
 use super::sum::PatchRadiance;
-use super::volume::{VolumeCache, volume_key};
+use super::volume::{VolumeCache, VolumeEntry, volume_key};
 use super::working_set::ShBaseHandoff;
 use super::world_key::{WorldKeyInputs, mover_world_key};
 use crate::bake_control::BakeControl;
@@ -237,10 +237,15 @@ pub(crate) fn bake_sh_base_with_movers(
             (LayerCache { cache, keys }, volume)
         });
     if let Some((layers, volume)) = &caches
-        && let Some((mut section, depth_tiles, inputs, manifest)) =
-            volume.load(&layout, plan.layers.len())
+        && let Some(VolumeEntry {
+            mut section,
+            depth_tiles,
+            layers: inputs,
+            listing,
+        }) = volume.load(&layout, plan.layers.len())
     {
-        let ray_records = mark_listed_manifest(volume.cache, manifest);
+        let ray_records = mark_listed_manifest(volume.cache, &listing);
+        drop(listing);
         for (planned, input) in plan.layers.iter().zip(&inputs) {
             layers.cache.mark_used_identified(
                 &layer_cache_key(input),
@@ -482,7 +487,7 @@ pub(crate) fn bake_sh_base_with_movers(
             ),
         }
     };
-    let (ray_records, manifest) = records.finish(&ctx.ray_ctx(), &layout, config.probe_spacing);
+    let (ray_records, listing) = records.finish(&ctx.ray_ctx(), &layout, config.probe_spacing);
     #[cfg(test)]
     let _section = [
         crate::live_bytes::hold(
@@ -534,7 +539,7 @@ pub(crate) fn bake_sh_base_with_movers(
     drop(bounce_one);
     drop(patch_cache);
     if let Some((_, volume)) = &caches {
-        volume.store(&mut section, &depth_tiles, &layer_inputs, manifest);
+        volume.store(&mut section, &depth_tiles, &layer_inputs, &listing);
     }
     drop(layer_inputs);
     let outcome = outcome(

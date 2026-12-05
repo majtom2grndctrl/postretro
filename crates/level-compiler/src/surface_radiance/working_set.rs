@@ -15,7 +15,8 @@ use super::light_reach::{
 };
 use super::patches::{PatchCountExceeded, PatchSet, Side};
 use super::ray_record::{
-    RecordCounts, gathered_bytes, largest_patch_bucket, resolved_patch_bytes, session_bytes,
+    RecordCounts, gathered_bytes, largest_patch_bucket, memo_bounce_bytes, memo_gather_bytes,
+    resolved_patch_bytes, session_bytes, used_list_bytes,
 };
 use super::reach::{PatchReachIndex, REACH_INDEX_BYTES_PER_PATCH};
 use crate::cache::{RayRecordPrice, RayRecordVerdict};
@@ -64,6 +65,12 @@ pub(crate) struct ShBaseWorkingSetProjection {
     /// traces no later bounce; priced whether or not a cache keeps records,
     /// as [`Self::ray_record_bytes`] is.
     pub(crate) resolved_ray_bytes: u64,
+    /// The SH ray-chunk memo through the later bounces: one pass's face
+    /// sources, each patch bucket's key and the list of entries the build
+    /// used ([`super::ray_record::memo_bounce_bytes`]). Zero at fill 0;
+    /// priced whether or not a cache keeps records, as
+    /// [`Self::ray_record_bytes`] is.
+    pub(crate) ray_chunk_memo_bytes: u64,
     /// The gate: the patch set's build, then the reach index that counts
     /// each light's patches.
     pub(crate) gate_phase_bytes: u64,
@@ -130,8 +137,8 @@ impl fmt::Display for ShBaseWorkingSetProjection {
         write!(
             f,
             "{} patches, {} static lights: peak of gate {}, layers {}, sum {}, later bounces {} \
-             (resolved patch rays {}), probe gather {}, id-34 entry {}, mover bounce {}, \
-             mover direct {} bytes",
+             (resolved patch rays {}, ray-chunk memo {}), probe gather {}, id-34 entry {}, \
+             mover bounce {}, mover direct {} bytes",
             self.patch_count,
             self.static_light_count,
             self.gate_phase_bytes,
@@ -139,6 +146,7 @@ impl fmt::Display for ShBaseWorkingSetProjection {
             self.sum_phase_bytes,
             self.bounce_phase_bytes,
             self.resolved_ray_bytes,
+            self.ray_chunk_memo_bytes,
             self.gather_phase_bytes,
             self.volume_entry_phase_bytes,
             self.mover_bounce_phase_bytes,
@@ -431,6 +439,31 @@ fn project(
     };
     let recorded_gather = gathered_bytes(inputs.records.probes)
         .ok_or_else(|| overflow("recorded gather projection"))?;
+    // The ray-chunk memo: face sources per pass, the buckets' keys from the
+    // first later bounce to the last, and the list of entries used, which
+    // stands until the volume's entry lists it.
+    let records = inputs.records;
+    let ray_chunk_memo_bytes = if inputs.bounce_fill == 0.0 {
+        0
+    } else {
+        records
+            .patches
+            .checked_mul(u64::from(BOUNCE_RAYS_PER_PATCH))
+            .and_then(|rays| {
+                memo_bounce_bytes(
+                    records.faces,
+                    records.patch_buckets,
+                    records.patches,
+                    rays,
+                    records.probe_bricks,
+                )
+            })
+            .ok_or_else(|| overflow("ray-chunk memo projection"))?
+    };
+    let memo_gather = memo_gather_bytes(records.faces, records.patch_buckets, records.probe_bricks)
+        .ok_or_else(|| overflow("ray-chunk memo projection"))?;
+    let memo_list = used_list_bytes(records.patch_buckets, records.probe_bricks)
+        .ok_or_else(|| overflow("ray-chunk memo projection"))?;
     let bounce_phase_bytes = sum(
         "SH base later-bounce phase projection",
         &[
@@ -440,6 +473,7 @@ fn project(
             ray_record_bytes,
             resolved_ray_bytes,
             recorded_bounce,
+            ray_chunk_memo_bytes,
         ],
     )?;
     let gather_phase_bytes = sum(
@@ -454,6 +488,7 @@ fn project(
             tiles,
             ray_record_bytes,
             recorded_gather,
+            memo_gather,
         ],
     )?;
     // A miss writes the section serialized whole: the serializer reserves
@@ -473,6 +508,7 @@ fn project(
             encoded_buffer,
             tiles,
             layer_list,
+            memo_list,
         ],
     )?
     .max(sum(
@@ -484,6 +520,7 @@ fn project(
             volume.encoded,
             tiles,
             layer_list,
+            memo_list,
         ],
     )?);
 
@@ -507,6 +544,7 @@ fn project(
         bounce_buffer_bytes,
         ray_record_bytes,
         resolved_ray_bytes,
+        ray_chunk_memo_bytes,
         gate_phase_bytes,
         layer_phase_bytes,
         sum_phase_bytes,

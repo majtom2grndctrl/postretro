@@ -65,42 +65,58 @@ impl<'a> StageRecords<'a> {
 
     /// Write what the build keeps and log its counts: the session's
     /// manifest, or past the ceiling the manifest with no chunk. Returns the
-    /// counts and the key input of the manifest written, which the gathered
-    /// volume lists.
+    /// counts and what the gathered volume lists: the key input of the
+    /// manifest written and of every ray-chunk memo entry the build used.
     pub(crate) fn finish(
         self,
         ctx: &RaytracingCtx<'_>,
         layout: &ProbeGridLayout,
         probe_spacing: f32,
-    ) -> (RayRecordLocality, Option<[u8; 32]>) {
-        let (locality, input) = match self {
-            Self::Off => (RayRecordLocality::default(), None),
+    ) -> (RayRecordLocality, VolumeListing) {
+        let (locality, listing) = match self {
+            Self::Off => (RayRecordLocality::default(), VolumeListing::default()),
             Self::PastCeiling(cache) => (
                 RayRecordLocality::with_outcome(RecordOutcome::PastCeiling),
-                Some(write_past_ceiling_manifest(
-                    cache,
-                    ctx.geometry,
-                    layout,
-                    probe_spacing,
-                )),
+                VolumeListing {
+                    manifest: Some(write_past_ceiling_manifest(
+                        cache,
+                        ctx.geometry,
+                        layout,
+                        probe_spacing,
+                    )),
+                    chunks: Vec::new(),
+                },
             ),
             Self::Session(session) => {
-                let input = session.manifest_input();
-                (session.finish(layout), Some(input))
+                let manifest = Some(session.manifest_input());
+                let (locality, chunks) = session.finish(layout);
+                (locality, VolumeListing { manifest, chunks })
             }
         };
         locality.log();
-        (locality, input)
+        (locality, listing)
     }
 }
 
+/// What the gathered volume's entry lists of the records its gather used:
+/// the key input of the ray-record manifest it left, and of every ray-chunk
+/// memo entry it read or wrote, sorted, once each. A volume hit marks them
+/// used, so the next edit finds them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct VolumeListing {
+    pub(crate) manifest: Option<[u8; 32]>,
+    pub(crate) chunks: Vec<[u8; 32]>,
+}
+
 /// On a volume hit, count the manifest the volume lists as this build's
-/// use, so its chunks stay this map's newest references.
+/// use, so its chunks stay this map's newest references, and every
+/// ray-chunk memo entry it lists, so the next edit's chunks hit.
 pub(crate) fn mark_listed_manifest(
     cache: &StageCache,
-    input: Option<[u8; 32]>,
+    listing: &VolumeListing,
 ) -> RayRecordLocality {
-    if let Some(input) = input {
+    super::chunk_memo::mark_listed(cache, &listing.chunks);
+    if let Some(input) = listing.manifest {
         cache.mark_manifest_used(
             &manifest_key(&input),
             &manifest_identity(cache, crate::ray_traversal::TRACER_EPOCH),

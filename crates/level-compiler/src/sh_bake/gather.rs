@@ -12,7 +12,7 @@ use postretro_level_format::sh_volume::{
 };
 use rayon::prelude::*;
 
-use super::depth_tiles::DepthTileSelector;
+use super::depth_tiles::{DepthCandidate, DepthTileSelector};
 use super::sh_math::pack_octahedral_irradiance_atlas;
 use super::{
     BakedProbe, ProbeDepthTiles, ProbeGridLayout, RAYS_PER_PROBE, RadianceSource, ShBakeCtx,
@@ -64,6 +64,7 @@ pub(crate) struct ProbeGather<'g> {
     directions: &'g [glam::Vec3],
     static_lights: &'g [&'g MapLight],
     selector: &'g DepthTileSelector<'g>,
+    tile_cap: u32,
 }
 
 impl ProbeGather<'_> {
@@ -71,6 +72,16 @@ impl ProbeGather<'_> {
     /// its distances binned into its depth tile when it is valid. An
     /// invalid probe traces nothing and reads no source.
     pub(crate) fn bake(&self, probe: usize, source: RadianceSource<'_>) -> BakedProbe {
+        self.bake_keeping(probe, source).0
+    }
+
+    /// [`Self::bake`], also returning the depth-tile candidate the probe
+    /// offered the selector, if any.
+    pub(crate) fn bake_keeping(
+        &self,
+        probe: usize,
+        source: RadianceSource<'_>,
+    ) -> (BakedProbe, Option<DepthCandidate>) {
         let valid = self.layout.validity[probe] != 0;
         let mut distances = [0.0f32; RAYS_PER_PROBE as usize];
         let baked = bake_probe_with_source(
@@ -86,10 +97,24 @@ impl ProbeGather<'_> {
             source,
             &mut distances,
         );
-        if valid {
-            self.selector.consider(probe, &baked.metadata, &distances);
-        }
-        baked
+        let candidate = if valid {
+            self.selector.consider(probe, &baked.metadata, &distances)
+        } else {
+            None
+        };
+        (baked, candidate)
+    }
+
+    /// Probe `probe`'s depth-tile candidate, as a build that gathered it
+    /// found it, offered to this bake's selector: a served probe joins the
+    /// cap's ranking as a gathered one does.
+    pub(crate) fn serve_candidate(&self, probe: usize, candidate: &DepthCandidate) {
+        self.selector.offer_stored(probe, candidate);
+    }
+
+    /// The tile cap this gather's selector keeps.
+    pub(crate) fn tile_cap(&self) -> u32 {
+        self.tile_cap
     }
 }
 
@@ -156,6 +181,7 @@ pub(crate) fn gather_volume_with(
         directions: &directions,
         static_lights: &static_lights,
         selector: &selector,
+        tile_cap,
     });
     debug_assert_eq!(
         baked_probes.len(),

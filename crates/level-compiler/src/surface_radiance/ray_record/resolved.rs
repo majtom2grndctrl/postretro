@@ -81,16 +81,6 @@ impl ItemAnswers {
     pub(crate) fn push(&mut self, ray: ResolvedRay) {
         self.rays.push(ray);
     }
-
-    pub(crate) fn len(&self) -> usize {
-        self.rays.len()
-    }
-
-    /// The answers pushed from `start` on: one member's, when `start` is
-    /// where it began.
-    pub(crate) fn since(&self, start: usize) -> &[ResolvedRay] {
-        &self.rays[start..]
-    }
 }
 
 /// One patch bucket's kept answers.
@@ -106,7 +96,7 @@ struct ItemRays {
 /// slot as it resolves or traces the bucket's rays; every later bounce
 /// reads it. A slot the first bounce left empty is resolved once, from the
 /// bucket's chunk, by the first later bounce that needs it
-/// (`RecordSession::later_patch_pass`).
+/// (`RecordSession::later_patch_answers`).
 pub(crate) struct ResolvedPatchRays {
     items: Vec<OnceLock<ItemRays>>,
     #[cfg(test)]

@@ -419,6 +419,9 @@ pub(crate) mod tests {
         registry.replace_fluids(manifest.fluids.clone());
         registry.replace_ghost_styles(manifest.ghost_styles.clone());
         registry.attack_budgets = std::sync::Arc::new(manifest.attack_budgets.clone());
+        registry.default_npc_life_states = manifest.default_npc_life_states.clone();
+        registry.corpse_budget = manifest.corpse_budget;
+        registry.rebuild_life_state_table();
         mod_compatibility_digest_from_registry(&registry)
     }
 
@@ -922,10 +925,22 @@ pub(crate) mod tests {
 
     #[test]
     fn compatibility_digest_ignores_npc_life_states_and_corpse_budget() {
-        use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
+        use std::{
+            collections::BTreeSet,
+            net::{Ipv4Addr, UdpSocket},
+            time::Duration,
+        };
 
-        let baseline = manifest();
-        let mut changed = baseline.clone();
+        use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
+        use postretro_net::{
+            transport::{HandshakeOutcome, NetClient, NetServer},
+            wire::{ConnectClaim, PlayerClaimId, RevealedLevel, encode_connect_claim},
+        };
+
+        let mut baseline = manifest();
+        let mut npc = entity_descriptor();
+        npc.behavior = Some(behavior_descriptor());
+        baseline.entities = vec![npc];
         let life_states = LifeStatesDescriptor {
             initial: "alive".into(),
             states: Default::default(),
@@ -945,15 +960,80 @@ pub(crate) mod tests {
             state_ids: Default::default(),
             table_revision: 0,
         };
-        changed.corpse_budget = Some(1);
-        changed.default_npc_life_states = Some(life_states.clone());
-        let mut npc = entity_descriptor();
-        npc.behavior = Some(behavior_descriptor());
-        let mut base_npc = baseline;
-        base_npc.entities = vec![npc.clone()];
-        npc.life_states = Some(life_states);
-        changed.entities = vec![npc];
-        assert_eq!(manifest_digest(&base_npc), manifest_digest(&changed));
+        let mut budget = baseline.clone();
+        budget.corpse_budget = Some(1);
+        let mut descriptor = baseline.clone();
+        descriptor.entities[0].life_states = Some(life_states.clone());
+        let mut defaults = baseline.clone();
+        defaults.default_npc_life_states = Some(life_states);
+
+        let level = "e10-compatibility";
+        let level_digest = [7; 32];
+        let start = Duration::from_secs(1);
+        let step = Duration::from_millis(16);
+        let host_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = host_socket.local_addr().unwrap();
+        let digest = manifest_digest(&baseline);
+        let mut server = NetServer::new(host_socket, address, 3, start, None).unwrap();
+        server.set_mod_identity(baseline.id, baseline.version);
+        server.set_mod_digest(Some(digest));
+        server.set_level_parity(Some((level.into(), level_digest)));
+        server.set_revealed_level(Some(level.into()));
+        let mut clients = [
+            (1_u8, "corpse budget", budget),
+            (2, "descriptor NPC life states", descriptor),
+            (3, "mod default NPC life states", defaults),
+        ]
+        .map(|(id, lane, manifest)| {
+            let client_digest = manifest_digest(&manifest);
+            assert_eq!(digest, client_digest, "{lane} is host-only");
+            let mut client = NetClient::new(
+                UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
+                address,
+                u64::from(id),
+                start,
+                None,
+                Some(encode_connect_claim(&ConnectClaim {
+                    player_id: PlayerClaimId([id; 16]),
+                    display_name: format!("Runner {id}"),
+                })),
+            )
+            .unwrap();
+            client.set_mod_identity(manifest.id, manifest.version);
+            client.set_mod_digest(Some(client_digest));
+            client.set_level_parity(Some((level.into(), level_digest)));
+            client.set_revealed_level(Some(RevealedLevel::new(level, None)));
+            (u64::from(id), lane, client)
+        });
+
+        let mut admitted = BTreeSet::new();
+        for _ in 0..128 {
+            for (_, _, client) in &mut clients {
+                client.update(step).unwrap();
+            }
+            let poll = server.update(step).unwrap();
+            for outcome in poll.handshakes {
+                match outcome {
+                    HandshakeOutcome::Admitted { client_id } => {
+                        admitted.insert(client_id);
+                    }
+                    HandshakeOutcome::Rejected { client_id, cause } => {
+                        panic!("peer {client_id} was rejected: {cause:?}");
+                    }
+                    HandshakeOutcome::ParityHeld { .. } => {}
+                }
+            }
+            if clients
+                .iter()
+                .all(|(id, _, _)| server.is_participating(*id))
+            {
+                break;
+            }
+        }
+        for (id, lane, _) in clients {
+            assert!(admitted.contains(&id), "peer differs only in {lane}");
+            assert!(server.is_participating(id), "parity holds despite {lane}");
+        }
     }
 
     // B39: two manifests differing only in `attackTokens`, `attackBudgets`

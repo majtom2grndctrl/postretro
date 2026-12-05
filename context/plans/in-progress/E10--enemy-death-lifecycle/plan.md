@@ -26,52 +26,52 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 
 | AC | Proof | Status |
 |---|---|---|
-| 1 | Sim impact → entry → shared store thin slice; two NPCs, same-state writes, manifest/setupLevel registration and unload | Passed the `setupLevel` thin slice with ordered independent dispatches. Manifest host registration and level unload have app coverage awaiting execution. |
+| 1 | Sim impact → entry → shared store thin slice; two NPCs, same-state writes, manifest/setupLevel registration and unload | Passed the `setupLevel` thin slice and app manifest dispatch and level event unload. |
 | 2 | Sim entry trace for down/alive in one tick and a second down after revive | Passed the ordered `down`, `alive`, `down` trace. |
-| 3 | Map placement and repeated spawner fire use the same initial-state probe, including a same-state write | Spawn and reload checks passed. The actual dev placement test with both initial-state and no-entry assertions awaits the SDK delay rerun. |
+| 3 | Map placement and repeated spawner fire use the same initial-state probe, including a same-state write | Passed the placed and repeatedly spawned initial-state and entry suppression checks. |
 | 4 | Fixed-tick deferred queue trace at 3 s, with a matched health landing and a gib variant | Passed the deferred queue trace and the authored dummy, zombie and shotgun scenarios after correcting the delay key. |
 | 5 | Impact snapshot trace across alive/down/dead and binder log capture for unknown and globally known names | Passed the pre-effect snapshot, known-unavailable state and unknown-name bind diagnostics. |
 | 6 | Staged reload and queued-name landing with IDs reordered and a removed name warning | Passed the reordered-ID landing and removed-name warning. |
-| 7 | Staged reload test for kept/removed names, same-state no-op and body-profile changes in both directions, including age and progress | Remap, body restamping, no-entry and age tests passed. A combined staged-reload age and progress assertion remains open. |
+| 7 | Staged reload test for kept/removed names, same-state no-op and body-profile changes in both directions, including age and progress | Passed a staged commit through the next sweeps, including retained credit, defaulting a removed state, and the new body's age. |
 | 8 | Down → corpse with pending revive, with and without eviction before the scheduled landings | Passed both outcomes, including the second death's lack of duplicate progress. |
 | 9 | Deferred state and despawn at equal and unequal delays, in both orderings; count, membership and warning assertions | Passed the equal-delay orderings and earlier-despawn case, including progress membership and the diagnostic. |
 | 10 | Headless and app drain coverage for entry-time tag matching after same-frame removal and next-frame dispatch, with a progress assertion | Passed the app drain, removal, entry-time tag, next-frame dispatch and level event unload assertions. The sim probe exercises the shared drain/removal components. |
 | 11 | JS/Luau manifest and descriptor parity, whole-value precedence, brainless exclusion, default-only bind and 255-name limit | Passed parser parity, name limit, table precedence, brainless exclusion and the default-only impact policy bind. |
-| 12 | Living zero-HP fixture and full-HP body on a mover, including rejected state writes and AI, steering, carry and blocking assertions | Planned |
+| 12 | Living zero-HP fixture and full-HP body on a mover, including rejected state writes and AI, steering, carry and blocking assertions | Passed AI quiescence and lift carry with zero-HP living and full-HP down/corpse profiles, plus state-write and crush checks. |
 | 13 | JS/Luau descriptor and manifest validation matrix for role, profile keys, rejoin and initial state | Passed parser tests for both runtime profiles and the mod-wide name limit |
-| 14 | Restart/unload lifecycle with a queued revival and counted corpse; no warnings/events and empty age/queued state | Passed the shared level teardown for all three body states. The app unload drops level events. An end-to-end restart remains open. |
-| 15 | Sweep/removal matrix for deferred down, revivable breakable wreckage, delayed breakable removal, lingering wreckage and player exclusion | Passed deferred down and revival, breakable healing and removal-only wreckage credit. An explicit player control remains open. |
+| 14 | Restart/unload lifecycle with a queued revival and counted corpse; no warnings/events and empty age/queued state | Passed the app unload and restart teardown, including three body states, the silent entry drain and the replacement load request. |
+| 15 | Sweep/removal matrix for deferred down, revivable breakable wreckage, delayed breakable removal, lingering wreckage and player exclusion | Passed deferred down and revival, breakable healing, removal-only wreckage credit and player exclusion. |
 | 16 | Despawn ordering matrix across rows and within one row, immediate/deferred-zero distinction and previously counted bodies; log capture by fresh descriptor | Passed both drains and the ordered, undeclared, previously credited and stateless removal cases with warning assertions. |
 | 17 | Full-HP corpse entered and healed in sim; separate AI, hitscan, projectile, splash and budget assertions | Passed settlement, heal-without-revival, budget, targeting eligibility and projectile/splash checks. |
 | 18 | In-tick and frame-end above-zero corpse-entry gibs with progress, entry, slot and warning assertions | Passed both drains, both immediate orderings and zero budget occupancy. |
-| 19 | Cancelled corpse entry with authored count vs progress, plus last stand in killing hit, later pellet and deferred-zero frame-end paths | The ordered entries and cancelled settlements passed. The authored count and later-pellet cases remain open. |
+| 19 | Cancelled corpse entry with authored count vs progress, plus last stand in killing hit, later pellet and deferred-zero frame-end paths | All four scenarios passed with authored Luau policies, including a real blast followed by a pellet. |
 | 20 | Refusal matrix for deferred and immediate setHealth and source/reaction/trigger grants, with live and pre-sweep positive controls | Passed immediate/deferred health and source/reaction/trigger grant refusals with one warning. The pre-sweep grant control revived successfully. |
-| 21 | Progress timing for corpses, zombie frags, re-kills and stateless removal variants; teleporter closet gate in JS and Luau with log capture | The dual-runtime teleporter closet and the sim death settlement, revival and removal checks passed. Conditioned post-tick progress awaits the fixture rerun. |
+| 21 | Progress timing for corpses, zombie frags, re-kills and stateless removal variants; teleporter closet gate in JS and Luau with log capture | Passed both runtimes' closet gates, sim death settlement and removal cases, and conditioned post-tick progress. |
 | 22 | Combat demo placement and policy harness loads real descriptors/scripts, advances revive ticks, and checks both warnings; source gate for positive setHealth in both runtimes; dev placement inventory | Passed the authored three-second dummy and zombie recoveries and all dev placement/source checks. |
 | 23 | Reward trace with different downer/fragger, initial overkill, and non-reviving NPC control | Passed separate 5 and 15 XP recipients, the initial overkill and the single 10 XP reward. |
 | 24 | Real local pellet sequence across the down-to-frag boundary, asserting awards, ordered entries and cleared deferred writes | Passed both awards from one shell, ordered entries and cancellation of the deferred revive. |
-| 25 | Sim budget eviction with prior corpses and same-sweep ties, including projectile zeroing before pellet state entry | The ordered zero-crossing/entry seam and existing-corpse eviction passed. Producer-specific ordering is still open. |
+| 25 | Sim budget eviction with prior corpses and same-sweep ties, including projectile zeroing before pellet state entry | Passed the age and eviction matrix plus real projectile and pellet landings in one fixed tick. |
 | 26 | Real NPC perception fixture for mixed visibility, all visible, missing id 51, no pawn and out-of-cell pawns | Passed the real perception/fallback matrix. |
 | 27 | Three fixed ticks followed by one frame-end removal, with ray and age-order assertions between ticks | Passed the three-sweep, immediate ray and single removal assertions. |
 | 28 | Full budget plus a gib, auditing progress and the existing corpses | Passed alongside the exempt boss control. |
 | 29 | Age-order test for corpse-to-corpse, unswept living round trip and swept return | Passed all three age variants. |
 | 30 | Live age-order length vs counted membership after gib, timed removal, revival and eviction | Passed the age-order accounting assertions. |
-| 31 | Level placement and repeated spawner fires with exempt, unset and zero values; separate spawner addressing tags | Planned |
+| 31 | Level placement and repeated spawner fires with exempt, unset and zero values; separate spawner addressing tags | Passed placed and repeated-spawn exemption and eviction at two slots and at zero. |
 | 32 | Progress gate whose final member is an exempt placed boss | Passed final-member progress and exemption from the count. |
 | 33 | FGD source gate for both approved classes, exact values and absence on other classes | Passed the FGD source check |
 | 34 | prl-build invalid-value test and separately injected malformatted PRL placement through runtime spawn/load | Passed compiler rejection and the runtime malformed-placement check |
 | 35 | Descriptor reload fixture checks a placed corpse, existing spawned corpse and a later spawner firing | Passed the actual staged commit and level-owned spawner refresh, including newer shot behavior and all three exemptions. |
 | 36 | Manifest/map precedence, zero, ceiling and one warning, defaults, v2 decode, and lowering/raising/reloading budgets under a map override | Passed the fixed-tick matrix and the production level install, including original digest, unload and v2 header fallback. |
-| 37 | Hit producer matrix over down, zero-HP living-state NPC and stateless timed corpse; overkill pellet and AI refusal | Projectile, splash, crush and eligibility assertions passed. The final pellet variant is pending. |
+| 37 | Hit producer matrix over down, zero-HP living-state NPC and stateless timed corpse; overkill pellet and AI refusal | Passed all producer checks, including the local pellet policies and a gib during timed removal. |
 | 38 | Projectile/splash wreckage controls, queued-despawn immunity and stateless zero-HP NPC contrast | Passed the real projectile and splash producer matrix with impact policy probes. |
 | 39 | Shot/splash/crush rule matrix including default, authored switches, queued-removal corpses and a live queued-removal control | Projectile, splash, crush and timed-removal eligibility passed, with local and replicated ray probes for the corpse profiles. |
-| 40 | Client loopback shots through pass and into stop/down, with stop tested during timed removal | Planned |
-| 41 | App loopback hits applied in the post-tick flush at budget zero, comparing stateful and stateless targets against local hits | Planned |
+| 40 | Client loopback shots through pass and into stop/down, with stop tested during timed removal | Passed client casts and validated host hit/dispatch for pass, stop, timed stop and down. |
+| 41 | App loopback hits applied in the post-tick flush at budget zero, comparing stateful and stateless targets against local hits | Passed host progress and same-frame removal for both targets, consistent with the local sweep. |
 | 42 | Wire baseline, ack/no-delta and reload-only metadata delta, through a loopback client cast | Passed the late-join, stationary metadata delta and ack checks alongside the reload remap test |
 | 43 | Loopback delayed declarations across both rule changes, asserting no policy on a refused hit | Passed both directions in the stale-HIT harness |
-| 44 | Host entry count and connected-client dispatch observation in loopback, with shared store replication | Planned |
-| 45 | Late-join baseline count against capped and exempt host corpse sets | Planned |
-| 46 | Digest invariance and admission with differing mod budgets and NPC state declarations, including defaults | Passed application digest invariance for explicit and default tables and the budget. Conditioned engine verification is in progress. |
+| 44 | Host entry count and connected-client dispatch observation in loopback, with shared store replication | Passed one host entry, no independent client entry and one shared kill on both peers. |
+| 45 | Late-join baseline count against capped and exempt host corpse sets | Passed the late peer baseline at budget two with two additional exempt bodies. |
+| 46 | Digest invariance and admission with differing mod budgets and NPC state declarations, including defaults | Passed digest invariance and UDP participation when each peer differs independently in one of the three host-only declarations. |
 | 47 | Automated horde trace across many waves, checking shared entry count, peak corpse count and registry high-water mark | Passed the 384-death integration run |
 | 48 | Dev fixture with minted waves.kills identity; compile/evaluate and compare the lowered TypeScript and Luau surfaces | Passed horde fixture parity and SDK builder parity |
 | 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Manual |
@@ -84,11 +84,11 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | Thin slice in sim: declare one NPC table, enter a corpse state by impact, dispatch an entry that updates a store, and evict the older body at budget 1 | Integrating executor | — | Passed focused integration test |
-| 2 | Complete both scripting surfaces, manifest/level composition, spawn and reload validation, ordered deferred states, discrete dispatch and lifecycle resets | Integrating executor | 1 | Implemented. Authored delay, frame-end dispatch and unload checks queued. |
-| 3 | Settle progress in the shared sweep and removal path, enforce stateless revive refusal, and integrate budget aging, perception and level lifetime | Integrating executor | 1, 2 | Implemented. Budget and timed ordering matrix passed. Additional grant and removal checks queued. |
-| 4 | Wire map/mod budget, versioned PRL and placement/spawner exemption, including hot reload and SDK FGD | Integrating executor | 2, 3 | Compiler, FGD and staged spawner checks passed. Legacy level install check queued. |
-| 5 | Integrate local hit rules and AI/mover gates, then wire metadata and loopback authority, presentation and admission tests | Integrating executor | 2, 3 | Projectile, crush, late-join metadata and stale-HIT checks passed. Full engine and conditioned loopback checks queued. |
-| 6 | Migrate dev policies, add story and horde fixture coverage, generate SDK types, write recipes, and measure the horde budget | Integrating executor | 4, 5 | Horde scale and SDK snapshots passed. Authored rewards rerun queued. Benchmark requires an awake display. |
+| 2 | Complete both scripting surfaces, manifest/level composition, spawn and reload validation, ordered deferred states, discrete dispatch and lifecycle resets | Integrating executor | 1 | Passed runtime parity, staged reload, app dispatch and restart. |
+| 3 | Settle progress in the shared sweep and removal path, enforce stateless revive refusal, and integrate budget aging, perception and level lifetime | Integrating executor | 1, 2 | Passed the budget, ordering, grants, removal and last-stand matrices. Three-second refusal rerun in progress. |
+| 4 | Wire map/mod budget, versioned PRL and placement/spawner exemption, including hot reload and SDK FGD | Integrating executor | 2, 3 | Passed compiler, FGD, legacy install and staged spawner checks. |
+| 5 | Integrate local hit rules and AI/mover gates, then wire metadata and loopback authority, presentation and admission tests | Integrating executor | 2, 3 | Passed producer and mover checks, verified co-op HIT and entry replication, capped late join and digest admission. |
+| 6 | Migrate dev policies, add story and horde fixture coverage, generate SDK types, write recipes, and measure the horde budget | Integrating executor | 4, 5 | Horde scale, authored rewards and SDK snapshots passed. Benchmark requires an awake display. |
 | 7 | Review-readiness checks, review panel and focused fixes, one preflight, and record proof and the manual runbook | Integrating executor and review panel | 6 | Formatting and engine type-check passed. Focused reruns are in progress. |
 
 ## Implementation checkpoint
@@ -124,3 +124,9 @@ The app test passed for a frame-end kill with tags changed after entry, removal 
 After correcting the delay key, all 24 lifecycle tests, all three authored combat tests and both full SDK snapshots passed. The standalone SDK builder parity rerun is queued. Telemetry CPU timing windows now supply the documented timing procedure without polling the running renderer during measurement.
 
 The horde rerun and the cold-baked teleporter closet tests passed with the revised SDK in both runtimes. For the next automated step, rebuild the engine binary tests with `cargo test --offline -p postretro-engine --bin postretro-engine --no-run`, then run its `e10_` cases with localhost access. Check `scripting-current.log` and `hit-authority.log` for the latest focused results. The last disk check showed 18 GiB available. The manual horde benchmark, review panel and preflight are still pending.
+
+### Integrated acceptance follow-up
+
+The latest sim proof covers staged reload through corpse aging, the three body profiles on a lift, death cancellation and last stand, a real projectile and shotgun landing in one tick, and map and spawner exemption through eviction. The timing probe for refused stateless recovery now runs the same health latch and retention sweeps as the fixed tick. The app unload/restart, capped late-join and compatibility admission tests passed. The post-tick loopback host assertions passed. Its conditioned fixture now uses the production slot identity inputs on both peers, including the dev ledger's minted `waves.kills` key. Rerun the full `e10_` group after this fixture change. Disk had 40 GiB available.
+
+All 41 conditioned app tests passed after the fixture began passing both peers' committed store identity. The updated restart teardown and three-way compatibility admission tests also passed. The sim and touched-crate readiness reruns are in `npc-proof-fixed.log` and `readiness.log`.

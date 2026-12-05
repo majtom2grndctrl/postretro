@@ -69,7 +69,19 @@ fn add_enemies(data: &mut DataRegistry) {
     data.rebuild_life_state_table();
 }
 
-fn install_slots(ctx: &ScriptCtx) {
+fn install_slots(scripting: &mut crate::session::ScriptingCore, ctx: &ScriptCtx) {
+    use postretro_scripting_core::store_identity::StoreIdentityLedger;
+
+    let identity =
+        StoreIdentityLedger::parse(include_str!("../../../../content/dev/identity.json"))
+            .expect("the dev identity ledger is valid");
+    assert!(identity.slots.contains_key(KILLS));
+    scripting
+        .script_runtime
+        .commit_mod_identity_for_test("presentation.fixture", "1");
+    scripting
+        .script_runtime
+        .commit_store_identity_for_test(identity, [KILLS.into(), LOCAL_ENTRIES.into()].into());
     for (slot, network) in [
         (KILLS, ReplicationScope::SharedGlobal),
         (LOCAL_ENTRIES, ReplicationScope::None),
@@ -143,7 +155,7 @@ fn e10_frame_end_kill_dispatches_the_entry_with_its_original_tags_next_frame() {
 
     let _hook = set_install_hook(|_, scripting, ctx| {
         add_enemies(&mut ctx.data_registry.borrow_mut());
-        install_slots(ctx);
+        install_slots(scripting, ctx);
         ctx.owner_slot_writes_enabled.set(true);
         let policy = ImpactEventDescriptor {
             id: "script-gib".into(),
@@ -270,7 +282,7 @@ fn flush_pending_hits(h: &mut Harness, authority: postretro_combat_model::Author
 
 #[test]
 fn e10_loopback_post_tick_hits_settle_both_npcs_and_publish_one_host_entry() {
-    let _hook = set_install_hook(|index, _, ctx| {
+    let _hook = set_install_hook(|index, scripting, ctx| {
         ctx.owner_slot_writes_enabled.set(index == 0);
         let mut data = ctx.data_registry.borrow_mut();
         add_enemies(&mut data);
@@ -281,7 +293,7 @@ fn e10_loopback_post_tick_hits_settle_both_npcs_and_publish_one_host_entry() {
             },
             fire: vec!["countEntry".into()],
         });
-        install_slots(ctx);
+        install_slots(scripting, ctx);
     });
     let mut world = level_world("npc-loopback", 1);
     world.environment_volumes.corpse_budget = Some(0);

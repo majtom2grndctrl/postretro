@@ -9,9 +9,12 @@
 // consumes exactly one command: its after-consume depth is P - 1. Hence:
 //   - trim fires when P - 1 > max(INPUT_BUFFER_MAX - 1, target + TRIM_MARGIN_TICKS),
 //     i.e. P > max(INPUT_BUFFER_MAX, target + TRIM_MARGIN_TICKS + 1);
-//   - a trim keeps the newest target + 1 commands, leaving `target` after the consume.
-// At the floor (target 1) that is today's rule exactly: trim at P > INPUT_BUFFER_MAX (8),
-// keep INPUT_BUFFER_TARGET (2), standing at 1 after the consume.
+//   - a trim keeps the newest INPUT_BUFFER_TARGET (2) commands, today's rule, leaving the
+//     floor after the consume, and restarts the target at the floor with the lateness
+//     window. A trim fires only on a stall's backlog (connect, hitch, outage); the stall's
+//     arrivals are not jitter, and a target they raised would otherwise hold the backlog
+//     as standing latency until it fell far enough for a second trim.
+// At the floor (target 1) the trigger is today's exactly: trim at P > INPUT_BUFFER_MAX (8).
 
 use postretro_net::wire::{INPUT_PLAYOUT_TARGET_CEILING, INPUT_PLAYOUT_TARGET_FLOOR};
 
@@ -125,17 +128,20 @@ impl PlayoutTarget {
     pub(super) fn trim_keep(&self, pending: usize) -> Option<usize> {
         let target = usize::from(self.target);
         let trigger = (INPUT_BUFFER_MAX - 1).max(target + TRIM_MARGIN_TICKS);
-        (pending.saturating_sub(1) > trigger).then_some(target + 1)
+        (pending.saturating_sub(1) > trigger).then_some(INPUT_BUFFER_TARGET)
     }
 
     /// A trim dropped `trimmed` commands. Arrivals before it straddle the host or
-    /// link stall it repaired, which is not arrival jitter, so the window restarts.
+    /// link stall it repaired, which is not arrival jitter, so the window and the
+    /// target restart at the floor the trim left.
     pub(super) fn note_trim(&mut self, trimmed: usize) {
         self.trims += 1;
         self.trimmed_commands += trimmed as u64;
         self.lateness_len = 0;
         self.lateness_next = 0;
         self.jitter_stale = true;
+        self.target = INPUT_PLAYOUT_TARGET_FLOOR;
+        self.ticks_since_target_change = 0;
     }
 
     /// Close one resolved host tick: count a held or yielded cursor, record the
@@ -508,8 +514,8 @@ mod tests {
         assert_eq!(playout.trim_keep(ceiling + TRIM_MARGIN_TICKS + 1), None);
         assert_eq!(
             playout.trim_keep(ceiling + TRIM_MARGIN_TICKS + 2),
-            Some(ceiling + 1),
-            "a trim leaves the target after the consume"
+            Some(INPUT_BUFFER_TARGET),
+            "a trim leaves the floor after the consume"
         );
 
         playout.target = INPUT_PLAYOUT_TARGET_CEILING - 1;
@@ -646,9 +652,13 @@ mod tests {
         queues.resolve_tick(CLIENT).unwrap();
         let diagnostics = queues.playout_diagnostics(CLIENT).unwrap();
         assert_eq!(diagnostics.trims, 1);
-        let keep = usize::from(diagnostics.target) + 1;
+        let keep = INPUT_BUFFER_TARGET;
         assert_eq!(diagnostics.trimmed_commands, (before - keep) as u64);
         assert_eq!(pending_len(&queues, CLIENT), keep - 1);
         assert_eq!(diagnostics.jitter_ticks, 0, "the stall's arrivals are gone");
+        assert_eq!(
+            diagnostics.target, INPUT_PLAYOUT_TARGET_FLOOR,
+            "the target restarts at the floor the trim left"
+        );
     }
 }

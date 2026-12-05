@@ -107,7 +107,9 @@ fn live_and_replay_resolve_the_same_mover_tick_and_pose_through_reversals_and_a_
         let probe = h.probe();
         probe.assert_clean(label);
         assert!(
-            probe.replay_checks > 1_000 && probe.replay_live_checks > 200 && probe.pose_checks > 2_000,
+            probe.replay_checks > 1_000
+                && probe.replay_live_checks > 200
+                && probe.pose_checks > 2_000,
             "{label}: the checks ran: {} replay, {} replay-vs-live, {} pose",
             probe.replay_checks,
             probe.replay_live_checks,
@@ -126,7 +128,10 @@ fn live_and_replay_resolve_the_same_mover_tick_and_pose_through_reversals_and_a_
                 previous_dx = dx;
             }
         }
-        assert!(reversals >= 3, "{label}: the run crosses reversals ({reversals})");
+        assert!(
+            reversals >= 3,
+            "{label}: the run crosses reversals ({reversals})"
+        );
         let rate = h
             .relay
             .host_registry
@@ -162,7 +167,11 @@ fn live_and_replay_resolve_the_same_mover_tick_and_pose_through_reversals_and_a_
             );
             let mut sorted = samples.clone();
             sorted.dedup();
-            assert_eq!(sorted.len(), samples.len(), "{label}: one sample per snapshot tick");
+            assert_eq!(
+                sorted.len(),
+                samples.len(),
+                "{label}: one sample per snapshot tick"
+            );
         }
     }
 }
@@ -290,7 +299,10 @@ fn a_held_host_tick_retimes_by_one_tick_of_motion_and_a_late_command_advance_by_
     assert!(h.ac1_violations().is_empty());
     let (windows, corrected) = late_command_windows(&h);
     println!("late-command windows on the mandated profile: {windows}, corrected {corrected}");
-    assert_eq!(corrected, 0, "an advance past a late command re-times nothing");
+    assert_eq!(
+        corrected, 0,
+        "an advance past a late command re-times nothing"
+    );
 }
 
 // AC 6: on the mandated profile snapshots overtake each other; an overtaken
@@ -418,7 +430,15 @@ fn check_entry(
     let events = &probe.events[from_event..];
     let entry = events
         .iter()
-        .position(|event| matches!(event, ProbeEvent::Apply { entry_set: true, .. }))
+        .position(|event| {
+            matches!(
+                event,
+                ProbeEvent::Apply {
+                    entry_set: true,
+                    ..
+                }
+            )
+        })
         .unwrap_or_else(|| panic!("{label}: an entry"));
     let ProbeEvent::Apply {
         frame: entry_frame,
@@ -447,7 +467,10 @@ fn check_entry(
                 if acked {
                     first_ack = Some((frame, step));
                 } else {
-                    assert_eq!(step, 0, "{label}: frame {frame} re-timed before the first ack");
+                    assert_eq!(
+                        step, 0,
+                        "{label}: frame {frame} re-timed before the first ack"
+                    );
                 }
             }
             ProbeEvent::Tick { predicted, .. } => {
@@ -483,7 +506,9 @@ fn check_entry(
                  ping-pong exists {} -> {:?}",
                 h.drawn.last().map(|d| d.client_frame),
                 registry.exists(h.ping_pong.client),
-                registry.presentation().interpolated_transform(h.ping_pong.client, 0.5)
+                registry
+                    .presentation()
+                    .interpolated_transform(h.ping_pong.client, 0.5)
             )
         });
     assert!(
@@ -584,7 +609,12 @@ fn check_entry(
         newest
             .iter()
             .filter(|(frame, _)| *frame + 1 >= entry_frame && *frame <= first_ack_frame)
-            .map(|(frame, sample)| (frame, sample.server_tick, sample.acked_tick, sample.predicted_tick))
+            .map(|(frame, sample)| (
+                frame,
+                sample.server_tick,
+                sample.acked_tick,
+                sample.predicted_tick
+            ))
             .collect::<Vec<_>>()
     );
     let violations: Vec<Ac1Row> = h
@@ -635,7 +665,11 @@ fn repromotion_without_reload_sets_the_clock_silently() {
         let epoch = h.participation_epoch();
         h.host_holds();
         run_until_frame_with(&mut h, 60);
-        assert_ne!(h.participation_epoch(), epoch, "{label}: the client demoted");
+        assert_ne!(
+            h.participation_epoch(),
+            epoch,
+            "{label}: the client demoted"
+        );
         h.host_repromotes();
         h.run_client_frames(400);
         let row = check_entry(&h, mark, u64::MAX, label);
@@ -720,7 +754,10 @@ fn demote_and_repromote_in_one_frame(label: &str, stall_us: u64) {
 }
 
 /// The first newest snapshot at or after `label` and the frame it applied in.
-fn first_snapshot_showing(h: &ClientMoverClockHarness, label: u32) -> (u64, &AppliedSnapshotSample) {
+fn first_snapshot_showing(
+    h: &ClientMoverClockHarness,
+    label: u32,
+) -> (u64, &AppliedSnapshotSample) {
     let start = h.first_ack_snapshot().expect("joined");
     h.relay.applied_snapshots[start..]
         .iter()
@@ -738,10 +775,18 @@ fn first_snapshot_showing(h: &ClientMoverClockHarness, label: u32) -> (u64, &App
 #[test]
 fn host_decided_events_correct_once_and_land_on_the_host_pose() {
     let events = [
-        (220, HostAction::PingPong(MoverCommand::Reverse), PING_PONG_ID),
+        (
+            220,
+            HostAction::PingPong(MoverCommand::Reverse),
+            PING_PONG_ID,
+        ),
         (320, HostAction::PingPong(MoverCommand::Stop), PING_PONG_ID),
         (420, HostAction::PingPong(MoverCommand::Start), PING_PONG_ID),
-        (520, HostAction::Rotator(MoverCommand::SetSpinRate(60.0)), ROTATOR_ID),
+        (
+            520,
+            HostAction::Rotator(MoverCommand::SetSpinRate(60.0)),
+            ROTATOR_ID,
+        ),
     ];
     let mut config = probed(zero_delay());
     config.host_events = events
@@ -754,7 +799,11 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
     let h = run(config, 700);
     h.probe().assert_clean("events");
     let side = h.host_side.borrow();
-    assert_eq!(side.event_labels.len(), events.len(), "every event ran after the join");
+    assert_eq!(
+        side.event_labels.len(),
+        events.len(),
+        "every event ran after the join"
+    );
 
     // Collision pose = host pose at the predicted tick.
     let mut compared = 0;
@@ -817,11 +866,10 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
             .map(measure)
             .fold(0.0_f32, f32::max)
     };
-    let step_m_bound = 2.0
-        * super::predict_reconcile_harness_test_fixtures::MOVING_PLATFORM_SPEED_MPS
-        * dt
-        + glide_share * largest(PING_PONG_ID, |c| c.magnitude)
-        + 1.0e-3;
+    let step_m_bound =
+        2.0 * super::predict_reconcile_harness_test_fixtures::MOVING_PLATFORM_SPEED_MPS * dt
+            + glide_share * largest(PING_PONG_ID, |c| c.magnitude)
+            + 1.0e-3;
     let step_rad_bound =
         2.0 * 60.0_f32.to_radians() * dt + glide_share * largest(ROTATOR_ID, |c| c.angle) + 1.0e-3;
     println!("continuity bounds: {step_m_bound} m, {step_rad_bound} rad per frame");
@@ -830,7 +878,10 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
             continue;
         }
         let step_m = (pair[1].ping_pong.position - pair[0].ping_pong.position).length();
-        let step_rad = pair[1].rotator.rotation.angle_between(pair[0].rotator.rotation);
+        let step_rad = pair[1]
+            .rotator
+            .rotation
+            .angle_between(pair[0].rotator.rotation);
         assert!(
             step_m <= step_m_bound && step_rad <= step_rad_bound,
             "frame {}: drawn step {step_m} m, {step_rad} rad",
@@ -844,9 +895,12 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
     let (reverse_frame, reverse_sample) = first_snapshot_showing(&h, side.event_labels[0]);
     let next = newest(&h)
         .into_iter()
-        .find(|(frame, sample)| *frame > reverse_frame && sample.server_tick != reverse_sample.server_tick)
+        .find(|(frame, sample)| {
+            *frame > reverse_frame && sample.server_tick != reverse_sample.server_tick
+        })
         .expect("a snapshot after the reversal's");
-    let (held, trimmed) = h.held_and_trimmed_between(reverse_sample.server_tick, next.1.server_tick);
+    let (held, trimmed) =
+        h.held_and_trimmed_between(reverse_sample.server_tick, next.1.server_tick);
     for correction in &next.1.mover_corrections {
         if correction.mover_id == PING_PONG_ID && held == 0 && trimmed == 0 {
             assert!(
@@ -927,7 +981,11 @@ fn a_remote_rider_stays_on_its_deck_through_a_one_second_outage() {
             );
         }
     }
-    assert!(frames_in_outage.len() > 55, "{} frames in the outage", frames_in_outage.len());
+    assert!(
+        frames_in_outage.len() > 55,
+        "{} frames in the outage",
+        frames_in_outage.len()
+    );
     let (first, last) = (frames_in_outage[0], *frames_in_outage.last().unwrap());
     let (mut during, mut outside) = (0.0_f32, 0.0_f32);
     for sample in &h.lift_samples {

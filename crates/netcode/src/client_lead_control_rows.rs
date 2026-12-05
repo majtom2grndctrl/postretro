@@ -271,7 +271,9 @@ fn check_scales(h: &ClientMoverClockHarness, label: &str) -> (f64, f64) {
         .map(|record| record.frame as usize)
         .unwrap_or_else(|| panic!("{label}: a record reached the client"));
     assert!(
-        scales[..first.min(scales.len())].iter().all(|scale| *scale == 1.0),
+        scales[..first.min(scales.len())]
+            .iter()
+            .all(|scale| *scale == 1.0),
         "{label}: the scale is exactly 1 before the first record (frames 0..{first})"
     );
     scales[first.min(scales.len())..]
@@ -413,8 +415,10 @@ impl Phantom {
         for index in ticks {
             let tick = h.relay.queue_trace[index].server_tick;
             let late = self.next_late();
-            self.in_flight
-                .push((tick.wrapping_add(late), PHANTOM_TICK_BASE.wrapping_add(tick)));
+            self.in_flight.push((
+                tick.wrapping_add(late),
+                PHANTOM_TICK_BASE.wrapping_add(tick),
+            ));
             let queues = &mut h.relay.command_queues;
             self.in_flight.retain(|&(arrives, client_tick)| {
                 if (arrives.wrapping_sub(tick) as i32) > 0 {
@@ -436,7 +440,9 @@ impl Phantom {
 }
 
 fn target_range(targets: impl Iterator<Item = u8>) -> (u8, u8) {
-    targets.fold((u8::MAX, 0), |(lo, hi), target| (lo.min(target), hi.max(target)))
+    targets.fold((u8::MAX, 0), |(lo, hi), target| {
+        (lo.min(target), hi.max(target))
+    })
 }
 
 /// One two-client run: the relay client (its uplink gaining 60 ms of jitter
@@ -475,7 +481,11 @@ fn two_client_run(raise_real: bool, raise_second: bool) -> TwoClientRun {
     let mut marks = Vec::new();
     let mut second_records = Vec::new();
     let raised = if raise_second { 20 } else { 3 };
-    for (phase_end, next_late) in [(PHASE_B_MS, 3), (PHASE_C_MS, raised), (PHASES_END_MS, raised)] {
+    for (phase_end, next_late) in [
+        (PHASE_B_MS, 3),
+        (PHASE_C_MS, raised),
+        (PHASES_END_MS, raised),
+    ] {
         marks.push((trace_len(&h), second.ticks.len()));
         while h.relay.to_server.now() < phase_end {
             let before = trace_len(&h);
@@ -561,7 +571,10 @@ fn client_lead_control_two_clients_get_their_own_depth_and_target() {
     both.describe("both rise");
     real_only.describe("relay client rises");
     second_only.describe("second client rises");
-    println!("AC 21: three 60 s runs in {:.1} s", started.elapsed().as_secs_f64());
+    println!(
+        "AC 21: three 60 s runs in {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
     assert_eq!(both.marks, real_only.marks);
     assert_eq!(both.marks, second_only.marks);
 
@@ -575,7 +588,12 @@ fn client_lead_control_two_clients_get_their_own_depth_and_target() {
                 .filter_map(|tick| tick.playout)
                 .all(|playout| playout.target <= CEILING)
         );
-        assert!(run.second.ticks.iter().all(|(target, _)| *target <= CEILING));
+        assert!(
+            run.second
+                .ticks
+                .iter()
+                .all(|(target, _)| *target <= CEILING)
+        );
     }
 
     // Raising the relay client's jitter raises its target ...
@@ -596,7 +614,10 @@ fn client_lead_control_two_clients_get_their_own_depth_and_target() {
     // no further ...
     assert_eq!(both.tail(2).1, (CEILING, CEILING));
     let (_, unraised, _) = real_only.tail(2);
-    assert!(unraised.1 < CEILING, "the second client unraised: {unraised:?}");
+    assert!(
+        unraised.1 < CEILING,
+        "the second client unraised: {unraised:?}"
+    );
     // ... and nothing of the relay client's.
     assert_eq!(
         both.real_series(),
@@ -778,8 +799,7 @@ fn retimes(h: &ClientMoverClockHarness) -> Vec<Retime> {
                 before
             };
             if let Some(clock_before) = clock_before {
-                let (held, trimmed) =
-                    h.held_and_trimmed_between(previous_tick, sample.server_tick);
+                let (held, trimmed) = h.held_and_trimmed_between(previous_tick, sample.server_tick);
                 out.push(Retime {
                     frame: *frame,
                     server_tick: sample.server_tick,
@@ -833,7 +853,10 @@ fn hitch_row(label: &str, host: bool) -> f32 {
         }
         let most = ticks_per_frame.values().copied().max().unwrap_or(0);
         let capped = (MAX_ACCUMULATOR.as_micros() / TICK_DURATION.as_micros()) as usize;
-        assert_eq!(most, capped, "{label}: the hitched frame runs the capped ticks");
+        assert_eq!(
+            most, capped,
+            "{label}: the hitched frame runs the capped ticks"
+        );
     }
 
     let before = DepthWindow::of(trace, hitch_trace - 600..hitch_trace);
@@ -867,7 +890,11 @@ fn hitch_row(label: &str, host: bool) -> f32 {
         hitched.iter().any(|r| r.held > 0 || r.trimmed > 0),
         "{label}: the hitch re-timed the clock"
     );
-    assert_eq!(sum_step, sum_held - sum_trimmed, "{label}: net re-time over the hitch");
+    assert_eq!(
+        sum_step,
+        sum_held - sum_trimmed,
+        "{label}: net re-time over the hitch"
+    );
 
     // No predicted tick at or before the newest snapshot's tick.
     let mut newest_by_frame = std::collections::HashMap::<u64, u32>::new();
@@ -914,7 +941,9 @@ fn hitch_row(label: &str, host: bool) -> f32 {
         .into_iter()
         .filter(|record| record.frame > hitch_frame)
         .collect();
-    let left = received.iter().position(|record| record.error().abs() > 1.0);
+    let left = received
+        .iter()
+        .position(|record| record.error().abs() > 1.0);
     let back = left.and_then(|left| {
         received[left..]
             .iter()
@@ -934,8 +963,16 @@ fn hitch_row(label: &str, host: bool) -> f32 {
     println!(
         "AC 23 {label}: reported depth left the band at {:?}, back within one tick at {:?}, \
          worst afterwards {worst_after:.3}; scale [{lo:.4}, {hi:.4}]; {:.1} s",
-        left.map(|index| (received[index].frame, received[index].depth, received[index].target)),
-        back.map(|index| (received[index].frame, received[index].depth, received[index].target)),
+        left.map(|index| (
+            received[index].frame,
+            received[index].depth,
+            received[index].target
+        )),
+        back.map(|index| (
+            received[index].frame,
+            received[index].depth,
+            received[index].target
+        )),
         started.elapsed().as_secs_f64()
     );
     println!(
@@ -1011,7 +1048,10 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
 
     let held_at_ceiling = DepthWindow::of(trace, step_trace - 300..step_trace);
     let after = DepthWindow::of(trace, step_trace..end);
-    println!("AC 25 {label}: 5 s before the step {}", held_at_ceiling.describe());
+    println!(
+        "AC 25 {label}: 5 s before the step {}",
+        held_at_ceiling.describe()
+    );
     println!("AC 25 {label}: after the step {}", after.describe());
     for window in chunk_windows(trace, step_trace..end, 300) {
         println!("  {}", window.describe());
@@ -1056,15 +1096,25 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
         targets[fall_end..].iter().max().unwrap(),
     );
     if expect_floor {
-        assert!(first_floor.is_some(), "{label}: the target falls to the floor");
+        assert!(
+            first_floor.is_some(),
+            "{label}: the target falls to the floor"
+        );
     }
     assert_eq!(
         u32::from(last.target),
-        last.jitter_ticks.clamp(u32::from(FLOOR), u32::from(CEILING)),
+        last.jitter_ticks
+            .clamp(u32::from(FLOOR), u32::from(CEILING)),
         "{label}: the target falls all the way to what the statistic admits"
     );
-    assert_eq!(after.trims, 0, "{label}: no catch-up trim as the target falls");
-    assert!(corrections.is_empty(), "{label}: no mover takes a correction");
+    assert_eq!(
+        after.trims, 0,
+        "{label}: no catch-up trim as the target falls"
+    );
+    assert!(
+        corrections.is_empty(),
+        "{label}: no mover takes a correction"
+    );
 }
 
 // AC 25: input jitter that holds the target at its ceiling drops to none in
@@ -1181,7 +1231,8 @@ fn client_lead_control_scale_returns_to_one_through_a_downlink_outage() {
             let next_relay_frame = pair[1].0;
             let scale = h.client_scales[(next_relay_frame - 1) as usize];
             assert_eq!(
-                scale, 1.0,
+                scale,
+                1.0,
                 "relay frame {next_relay_frame}: {} ms without a record runs at 1",
                 (local_us - last) / 1000
             );
@@ -1211,8 +1262,14 @@ fn client_lead_control_scale_returns_to_one_through_a_downlink_outage() {
         longest_gap_us >= 900_000,
         "the outage held records back about a second"
     );
-    assert!(stale_frames >= 25, "{stale_frames} frames past the stale window");
-    assert!(off_one_before > 0, "the controller steered before the outage");
+    assert!(
+        stale_frames >= 25,
+        "{stale_frames} frames past the stale window"
+    );
+    assert!(
+        off_one_before > 0,
+        "the controller steered before the outage"
+    );
     assert_eq!(since.trims, 0, "no catch-up trim from the outage on");
     assert!(
         last_10s.error().abs() <= QUARTER_TICK,

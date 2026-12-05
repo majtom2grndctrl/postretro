@@ -907,7 +907,10 @@ mod tests {
             let runs = [("untouched", &mut untouched), ("set to 1", &mut set_to_one)];
             for (label, timing) in runs {
                 let result = timing.accumulate(elapsed);
-                assert_eq!(result.ticks, expected_ticks, "{label}: ticks at frame {frame}");
+                assert_eq!(
+                    result.ticks, expected_ticks,
+                    "{label}: ticks at frame {frame}"
+                );
                 assert_eq!(
                     result.alpha.to_bits(),
                     reference.alpha().to_bits(),
@@ -918,7 +921,10 @@ mod tests {
                     elapsed.as_secs_f32().to_bits(),
                     "{label}: frame_dt at frame {frame}"
                 );
-                assert_eq!(timing.accumulator, reference.accumulator, "{label}: frame {frame}");
+                assert_eq!(
+                    timing.accumulator, reference.accumulator,
+                    "{label}: frame {frame}"
+                );
             }
         }
     }
@@ -928,8 +934,10 @@ mod tests {
         let series = jittered_frame_series(3_600, 0x5EED, false);
         let wall: Duration = series.iter().sum();
         let mut unit = ticking_timing();
-        let unit_results: Vec<FrameTickResult> =
-            series.iter().map(|&elapsed| unit.accumulate(elapsed)).collect();
+        let unit_results: Vec<FrameTickResult> = series
+            .iter()
+            .map(|&elapsed| unit.accumulate(elapsed))
+            .collect();
         let unit_ticks: u64 = unit_results.iter().map(|r| u64::from(r.ticks)).sum();
 
         for scale in [0.95, 1.05] {
@@ -950,7 +958,10 @@ mod tests {
                     (scaled.accumulator.as_secs_f32() / TICK_DURATION.as_secs_f32()).to_bits(),
                     "scale {scale}: alpha formula at frame {frame}"
                 );
-                assert!(result.ticks <= 2, "a jittered 60 Hz frame runs at most two ticks");
+                assert!(
+                    result.ticks <= 2,
+                    "a jittered 60 Hz frame runs at most two ticks"
+                );
                 total_ticks += u64::from(result.ticks);
             }
             // Short of the exact count only by the remainder left in the
@@ -987,7 +998,11 @@ mod tests {
         };
         for (frame, &elapsed) in after.iter().enumerate() {
             let result = timing.accumulate(elapsed);
-            assert_eq!(result.ticks, reference.accumulate(elapsed), "ticks at frame {frame}");
+            assert_eq!(
+                result.ticks,
+                reference.accumulate(elapsed),
+                "ticks at frame {frame}"
+            );
             assert_eq!(
                 result.alpha.to_bits(),
                 reference.alpha().to_bits(),
@@ -1005,8 +1020,14 @@ mod tests {
         let mut reference = UnscaledReference {
             accumulator: Duration::ZERO,
         };
-        assert_eq!(result.ticks, reference.accumulate(Duration::from_secs(3_600)));
+        assert_eq!(
+            result.ticks,
+            reference.accumulate(Duration::from_secs(3_600))
+        );
         assert_eq!(timing.accumulator, reference.accumulator);
-        assert_eq!(result.frame_dt, 3_600.0, "frame time stays unclamped wall time");
+        assert_eq!(
+            result.frame_dt, 3_600.0,
+            "frame time stays unclamped wall time"
+        );
     }
 }

@@ -200,7 +200,11 @@ impl PlayoutTarget {
         // Lateness values lie well within half the u32 range of each other, so
         // wrapping offsets from any one sample order them.
         let offset = |lateness: u32| i64::from(lateness.wrapping_sub(reference) as i32);
-        let min = samples.iter().map(|&lateness| offset(lateness)).min().unwrap_or(0);
+        let min = samples
+            .iter()
+            .map(|&lateness| offset(lateness))
+            .min()
+            .unwrap_or(0);
         let mut histogram = [0u16; CEILING + 1];
         for &lateness in samples {
             let distance = usize::try_from(offset(lateness) - min).unwrap_or(usize::MAX);
@@ -327,7 +331,9 @@ mod tests {
     fn clean_stream(queues: &mut HostCommandQueues, client: u64, from: u32, ticks: u32) -> u32 {
         for host_tick in from..from + ticks {
             assert!(queues.ingest_at(client, &command(1000 + host_tick), host_tick));
-            queues.resolve_tick(client).expect("a streaming client resolves");
+            queues
+                .resolve_tick(client)
+                .expect("a streaming client resolves");
         }
         from + ticks
     }
@@ -344,7 +350,9 @@ mod tests {
         for host_tick in from..from + ticks {
             let delay = if host_tick.is_multiple_of(2) { 0 } else { late };
             assert!(queues.ingest_at(client, &command(1000 + host_tick), host_tick + delay));
-            queues.resolve_tick(client).expect("a streaming client resolves");
+            queues
+                .resolve_tick(client)
+                .expect("a streaming client resolves");
         }
         from + ticks
     }

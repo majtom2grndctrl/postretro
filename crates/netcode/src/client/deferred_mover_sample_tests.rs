@@ -123,7 +123,9 @@ fn step_live(registry: &mut EntityRegistry, mover: EntityId, ticks: u32) {
             .get_component::<KinematicMoverComponent>(mover)
             .expect("mover phase")
             .clone();
-        let mut transform = *registry.get_component::<Transform>(mover).expect("mover pose");
+        let mut transform = *registry
+            .get_component::<Transform>(mover)
+            .expect("mover pose");
         advance_mover_phase_one_tick(&mut phase, &mut transform, TICK_DT);
         registry.set_component(mover, phase).unwrap();
         registry.set_component(mover, transform).unwrap();
@@ -172,7 +174,11 @@ fn sample_ahead_of_clock_waits_and_steady_mover_draws_nothing() {
     assert!((before - host_position_at(102)).length() < EPSILON);
     assert_eq!(client.mover_history_sample_count(MOVER), 2);
     assert_eq!(
-        client.mover_history.pending.get(&MOVER).map(|p| p.server_tick),
+        client
+            .mover_history
+            .pending
+            .get(&MOVER)
+            .map(|p| p.server_tick),
         Some(104)
     );
 
@@ -185,7 +191,10 @@ fn sample_ahead_of_clock_waits_and_steady_mover_draws_nothing() {
         TICK_DT,
     );
     let [correction] = outcome.mover_corrections.as_slice() else {
-        panic!("the reached sample reseeds once: {:?}", outcome.mover_corrections);
+        panic!(
+            "the reached sample reseeds once: {:?}",
+            outcome.mover_corrections
+        );
     };
     assert_eq!(correction.network_id, NetworkId(NET_ID));
     assert!(
@@ -218,7 +227,10 @@ fn ordinary_apply_at_or_after_the_waiting_tick_spends_it() {
     );
     assert!(client.mover_history.pending.is_empty());
     let [correction] = outcome.mover_corrections.as_slice() else {
-        panic!("only the ordinary apply corrects: {:?}", outcome.mover_corrections);
+        panic!(
+            "only the ordinary apply corrects: {:?}",
+            outcome.mover_corrections
+        );
     };
     assert!(correction.magnitude < EPSILON);
     assert!((live_position(&registry, mover) - host_position_at(106)).length() < EPSILON);
@@ -242,7 +254,11 @@ fn reseed_takes_the_newest_reached_sample_and_keeps_a_later_one_waiting() {
         TICK_DT,
     );
     assert_eq!(
-        client.mover_history.pending.get(&MOVER).map(|p| p.server_tick),
+        client
+            .mover_history
+            .pending
+            .get(&MOVER)
+            .map(|p| p.server_tick),
         Some(104),
         "a mover waits on its lowest tick"
     );
@@ -258,7 +274,11 @@ fn reseed_takes_the_newest_reached_sample_and_keeps_a_later_one_waiting() {
     assert!(outcome.mover_corrections[0].magnitude < EPSILON);
     assert!((live_position(&registry, mover) - host_position_at(105)).length() < EPSILON);
     assert_eq!(
-        client.mover_history.pending.get(&MOVER).map(|p| p.server_tick),
+        client
+            .mover_history
+            .pending
+            .get(&MOVER)
+            .map(|p| p.server_tick),
         Some(106),
         "the sample still ahead keeps waiting"
     );

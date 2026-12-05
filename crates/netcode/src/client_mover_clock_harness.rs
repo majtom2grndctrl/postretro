@@ -77,7 +77,10 @@ fn client_mover_clock_harness_same_seed_gives_same_counters() {
             Side::Client => client += 1,
         }
     }
-    assert!(host > 100 && client > 100, "both clocks run: {host} host, {client} client");
+    assert!(
+        host > 100 && client > 100,
+        "both clocks run: {host} host, {client} client"
+    );
 
     let different = run(
         ClockHarnessConfig::jittered(
@@ -109,7 +112,10 @@ fn client_mover_clock_measure_report() {
     for (label, config) in [
         ("zero delay", zero_delay()),
         ("light_link (32 ms one-way, no jitter or loss)", light()),
-        ("mandated (dev profile 45 ms + 0..60 ms, 5% loss, seed 0x1502)", mandated()),
+        (
+            "mandated (dev profile 45 ms + 0..60 ms, 5% loss, seed 0x1502)",
+            mandated(),
+        ),
     ] {
         let harness = run(config, MEASURED_FRAMES);
         print_report(label, &harness.report());

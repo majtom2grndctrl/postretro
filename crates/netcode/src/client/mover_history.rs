@@ -195,7 +195,10 @@ impl MoverHistoryBuffer {
 /// samples at that tick, the most recently recorded. Recording order never
 /// matters: a late first baseline from an overtaken snapshot records after
 /// newer ticks.
-pub(super) fn seed_index(samples: &VecDeque<MoverHistorySample>, server_tick: u32) -> Option<usize> {
+pub(super) fn seed_index(
+    samples: &VecDeque<MoverHistorySample>,
+    server_tick: u32,
+) -> Option<usize> {
     let mut best: Option<usize> = None;
     for (index, sample) in samples.iter().enumerate() {
         if !tick_le(sample.server_tick, server_tick) {
@@ -223,12 +226,13 @@ impl MoverPoseSource for MoverHistoryBuffer {
     /// The newest authoritative sample's pose.
     fn pose(&self, mover_id: u32) -> Option<MoverPose> {
         let samples = self.samples.get(&mover_id)?;
-        let newest = samples.iter().enumerate().fold(None, |best: Option<usize>, (index, sample)| {
-            match best {
+        let newest = samples.iter().enumerate().fold(
+            None,
+            |best: Option<usize>, (index, sample)| match best {
                 Some(best) if !tick_le(samples[best].server_tick, sample.server_tick) => Some(best),
                 _ => Some(index),
-            }
-        })?;
+            },
+        )?;
         Some(samples[newest].pose)
     }
 }

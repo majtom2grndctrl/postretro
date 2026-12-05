@@ -95,7 +95,10 @@ fn client_mover_lane_reads_the_predicted_tick_and_nothing_else_moves() {
         after.lane(MemberLane::Simulated),
         before.lane(MemberLane::Simulated)
     );
-    assert_eq!(after.lane(MemberLane::Remote), before.lane(MemberLane::Remote));
+    assert_eq!(
+        after.lane(MemberLane::Remote),
+        before.lane(MemberLane::Remote)
+    );
     assert_close(after.script_now(), 55.7);
     // A remote member's lag, and with it its look ramps' script time, is
     // unchanged.
@@ -161,7 +164,7 @@ fn member_lane_delays_slot_pawns_on_the_host_and_every_remote_on_a_client() {
     );
 }
 
-// AC 8 (pin C8). On a connected client, a link arm and a mover phase change
+// AC 10 (pin C8). On a connected client, a link arm and a mover phase change
 // applied on one host tick ride one snapshot, stamped S. The mover steps from
 // that phase to the predicted tick, at or past S, on the frame the snapshot
 // applies; the mover lane reads link state at that same tick, so the arm

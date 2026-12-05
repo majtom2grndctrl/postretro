@@ -411,14 +411,20 @@ fn detach_run(scale: f64, frame_dt: f32, detach_tick: u32, frames: usize) -> Det
             let handed = push_eye_endpoint(&mut timing, next, &registry);
             if detaching {
                 boundary.1 = eye_at(&timing, &registry, 0.0).0;
-                assert!(handed.length() > 0.01, "scale {scale}: the glide was in flight");
+                assert!(
+                    handed.length() > 0.01,
+                    "scale {scale}: the glide was in flight"
+                );
                 detach_frame = Some(frame);
             }
             crate::netcode::shift_local_presentation_offset(&mut prediction, handed);
         }
         crate::netcode::advance_mover_correction_glides(&mut registry, frame_dt);
         let eye = eye_at(&timing, &registry, result.alpha).0;
-        residuals.push((f64::from(frame_dt) * (frame + 1) as f64, (eye - settled).length()));
+        residuals.push((
+            f64::from(frame_dt) * (frame + 1) as f64,
+            (eye - settled).length(),
+        ));
     }
     DetachRun {
         residuals,
@@ -455,7 +461,10 @@ fn detaching_mid_glide_keeps_the_eye_still_and_its_speed_within_the_band() {
             (after - before).length()
         );
         let d = run.detach_frame;
-        assert!(d > WINDOW, "scale {scale}: room before the detach frame {d}");
+        assert!(
+            d > WINDOW,
+            "scale {scale}: room before the detach frame {d}"
+        );
         let glide_rate = decay_rate(&run.residuals, d - WINDOW, d - 1);
         let offset_rate = decay_rate(&run.residuals, d + 1, d + 1 + 2 * WINDOW);
         let tau = f64::from(crate::netcode::mover_glide_tau_secs());

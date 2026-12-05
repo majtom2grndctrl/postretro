@@ -79,19 +79,35 @@ fn lead_controller_depth_below_target_speeds_up_and_above_slows_down() {
     controller.on_record(1, Some((2.0, target)), at_ms(0));
     let below = controller.tick(at_ms(0));
     assert!(below > 1.0, "short of the target runs faster: {below}");
-    assert!((below - 1.02).abs() < SCALE_EPSILON, "two ticks short is +2 %");
+    assert!(
+        (below - 1.02).abs() < SCALE_EPSILON,
+        "two ticks short is +2 %"
+    );
 
     controller.on_record(2, Some((7.0, target)), at_ms(16));
     let above = controller.tick(at_ms(16));
     assert!(above < 1.0, "past the target runs slower: {above}");
-    assert!((above - 0.97).abs() < SCALE_EPSILON, "three ticks over is −3 %");
+    assert!(
+        (above - 0.97).abs() < SCALE_EPSILON,
+        "three ticks over is −3 %"
+    );
 
     controller.on_record(3, Some((4.0, target)), at_ms(33));
-    assert_eq!(controller.tick(at_ms(33)), 1.0, "on target runs at wall time");
+    assert_eq!(
+        controller.tick(at_ms(33)),
+        1.0,
+        "on target runs at wall time"
+    );
 
     // Far from the target the scale sits on the band's edges.
-    assert_eq!(scale_for_record(0.0, INPUT_PLAYOUT_TARGET_CEILING), MAX_TIME_SCALE);
-    assert_eq!(scale_for_record(200.0, INPUT_PLAYOUT_TARGET_FLOOR), MIN_TIME_SCALE);
+    assert_eq!(
+        scale_for_record(0.0, INPUT_PLAYOUT_TARGET_CEILING),
+        MAX_TIME_SCALE
+    );
+    assert_eq!(
+        scale_for_record(200.0, INPUT_PLAYOUT_TARGET_FLOOR),
+        MIN_TIME_SCALE
+    );
 }
 
 #[test]
@@ -112,18 +128,33 @@ fn lead_controller_ignores_duplicate_and_reordered_records() {
     let held = controller.tick(at_ms(0));
 
     controller.on_record(10, Some((8.0, 4)), at_ms(16));
-    assert_eq!(controller.tick(at_ms(16)), held, "a duplicate changes nothing");
+    assert_eq!(
+        controller.tick(at_ms(16)),
+        held,
+        "a duplicate changes nothing"
+    );
     controller.on_record(9, Some((8.0, 4)), at_ms(33));
-    assert_eq!(controller.tick(at_ms(33)), held, "an overtaken snapshot changes nothing");
+    assert_eq!(
+        controller.tick(at_ms(33)),
+        held,
+        "an overtaken snapshot changes nothing"
+    );
     controller.on_record(9, None, at_ms(50));
-    assert_eq!(controller.tick(at_ms(50)), held, "an overtaken empty one neither");
+    assert_eq!(
+        controller.tick(at_ms(50)),
+        held,
+        "an overtaken empty one neither"
+    );
 
     // Nor does an old record refresh the stale window.
     controller.on_record(8, Some((2.0, 4)), at_ms(450));
     assert_eq!(controller.tick(at_ms(501)), 1.0);
 
     controller.on_record(11, Some((8.0, 4)), at_ms(520));
-    assert!(controller.tick(at_ms(520)) < 1.0, "the next newer record moves it");
+    assert!(
+        controller.tick(at_ms(520)) < 1.0,
+        "the next newer record moves it"
+    );
 }
 
 #[test]
@@ -169,7 +200,11 @@ fn lead_controller_reset_returns_to_one_and_ignores_records_from_before_the_exit
     assert_eq!(controller.tick(at_ms(16)), 1.0);
     for sequence in [3, 19, 20] {
         controller.on_record(sequence, Some((0.0, 8)), at_ms(33));
-        assert_eq!(controller.tick(at_ms(33)), 1.0, "snapshot {sequence} predates the exit");
+        assert_eq!(
+            controller.tick(at_ms(33)),
+            1.0,
+            "snapshot {sequence} predates the exit"
+        );
     }
 
     controller.on_record(21, Some((2.0, 4)), at_ms(50));
@@ -185,7 +220,10 @@ fn lead_controller_reset_for_connection_accepts_a_restarted_sequence() {
     assert_eq!(controller.tick(at_ms(16)), 1.0);
 
     controller.on_record(0, Some((2.0, 4)), at_ms(33));
-    assert!(controller.tick(at_ms(33)) > 1.0, "a new connection numbers from 0");
+    assert!(
+        controller.tick(at_ms(33)) > 1.0,
+        "a new connection numbers from 0"
+    );
 }
 
 #[test]

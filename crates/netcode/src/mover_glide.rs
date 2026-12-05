@@ -211,6 +211,9 @@ mod snap_tests {
             network_id: NetworkId(1),
             mover_id: MOVER,
             magnitude: corrected.position.length(),
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: MoverTickState {
                 entity: mover,
                 transform: corrected,
@@ -343,6 +346,9 @@ mod share_tests {
             network_id: NetworkId(2),
             mover_id: MOVER,
             magnitude: applied.translation.length(),
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: MoverTickState {
                 entity,
                 transform: Transform::default(),

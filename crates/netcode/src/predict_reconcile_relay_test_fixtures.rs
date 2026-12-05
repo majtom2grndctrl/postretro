@@ -30,11 +30,13 @@ use postretro_net::slots::SlotEvent;
 use postretro_net::transport::{Channel, NetServer};
 use postretro_net::wire::{ClientMessage, DivergenceReason, ServerControlMessage, ServerMessage};
 
-use super::client::{ClientReplication, NoPresentationBindings};
+use super::client::{ClientReplication, MoverCorrection, NoPresentationBindings};
 use super::command_queue::{
     HostCommandQueues, MovementOwners, WeaponOwners, host_resolve_remote_commands_in_registry,
 };
-use super::endpoint::{ClientSessionStatus, ClientTimeSync, LocalCorrectionSample, NetEndpoint};
+use super::endpoint::{
+    AppliedSnapshotSample, ClientSessionStatus, ClientTimeSync, LocalCorrectionSample, NetEndpoint,
+};
 use super::interpolation::InterpolationDelayState;
 use super::predict_reconcile_harness_test_fixtures::{
     CLIENT_ID, DT, GRAVITY, HostTickTrace, START, client_tick_loaded_movers, component,
@@ -81,6 +83,20 @@ pub(crate) struct ClientCorrection {
 /// Test-only player-event boundary: movement has completed, serialization has not.
 pub(crate) type HostPostMovement = Box<dyn FnMut(&mut EntityRegistry, EntityId, u32)>;
 
+/// The client's host command queue around one host fixed tick's resolution.
+#[derive(Debug, Clone)]
+pub(crate) struct QueueTickTrace {
+    /// The host's in-tick counter (`host_tick` before the tick completes).
+    pub(crate) server_tick: u32,
+    pub(crate) cursor_before: Option<u32>,
+    pub(crate) cursor_after: Option<u32>,
+    /// Commands still buffered after the resolution.
+    pub(crate) pending_after: usize,
+    pub(crate) source: Option<super::command_queue::ResolutionSource>,
+    /// The client's newest predicted command tick when this host tick ran.
+    pub(crate) newest_client_tick: Option<u32>,
+}
+
 /// A host and a predicting client joined over a renet relay pair. One frame
 /// ([`Self::frame`]) runs the host's frame then the client's at the same
 /// virtual time, each polling its endpoint first; what a frame sends leaves at
@@ -102,8 +118,8 @@ pub(crate) struct RelayHarness {
     pub(crate) command_queues: HostCommandQueues,
     pub(crate) owners: MovementOwners,
     weapon_owners: WeaponOwners,
-    replicable: ReplicableSet,
-    allocator: NetworkIdAllocator,
+    pub(crate) replicable: ReplicableSet,
+    pub(crate) allocator: NetworkIdAllocator,
     pub(crate) server_replication: ServerReplication,
     server_state: HostStateReplication,
     pending_hit_declarations: PendingHitDeclarations,
@@ -117,6 +133,9 @@ pub(crate) struct RelayHarness {
     /// One record per host fixed tick: how the client's command resolved and
     /// the pawn's state after the tick.
     pub(crate) host_trace: Vec<HostTickTrace>,
+    /// One record per host fixed tick: the client's queue around its
+    /// resolution, read through the queue's test surface.
+    pub(crate) queue_trace: Vec<QueueTickTrace>,
     pub(crate) post_movement: Option<HostPostMovement>,
 
     // --- Client ---
@@ -138,6 +157,10 @@ pub(crate) struct RelayHarness {
     client_bystander: EntityId,
     /// Every own-pawn reconcile, in order.
     pub(crate) corrections: Vec<ClientCorrection>,
+    /// Every snapshot the client applied, with the frame that applied it.
+    pub(crate) applied_snapshots: Vec<(u64, AppliedSnapshotSample)>,
+    /// The latest receive's final mover correction per mover.
+    pub(crate) latest_mover_corrections: Vec<MoverCorrection>,
     /// Every (acknowledged tick, assist-progress sample) the receive loop
     /// reported, in order.
     pub(crate) assist_samples: Vec<crate::AssistProgressSample>,
@@ -263,6 +286,7 @@ impl RelayHarness {
             host_tick: 0,
             last_emitted_snapshot_tick: None,
             host_trace: Vec::new(),
+            queue_trace: Vec::new(),
             post_movement: None,
             endpoint,
             client_registry,
@@ -275,6 +299,8 @@ impl RelayHarness {
             host_bystander,
             client_bystander,
             corrections: Vec::new(),
+            applied_snapshots: Vec::new(),
+            latest_mover_corrections: Vec::new(),
             assist_samples: Vec::new(),
             last_client_tick: None,
             to_server: PacketConditioner::new(to_server),
@@ -624,6 +650,19 @@ impl RelayHarness {
     /// The host frame in `net_poll_and_apply` → fixed tick →
     /// `net_serialize_and_send` order.
     fn host_frame(&mut self) {
+        self.host_frame_with_ticks(1);
+    }
+
+    /// A host frame that runs `ticks` fixed ticks, as a host frame whose
+    /// accumulator drained that many does: one poll and Input drain (the
+    /// time-sync echo reads the tick count at the poll), the ticks, then one
+    /// send. `frame_dt` is the time since the host's previous poll.
+    pub(crate) fn host_frame_with_dt(&mut self, ticks: u32, frame_dt: Duration) {
+        self.frame_dt = frame_dt;
+        self.host_frame_with_ticks(ticks);
+    }
+
+    fn host_frame_with_ticks(&mut self, ticks: u32) {
         // Poll: the relay half of `NetServer::update`, which flushes everything
         // queued since the previous poll.
         self.server.update_connections(self.frame_dt);
@@ -681,11 +720,13 @@ impl RelayHarness {
         }
 
         let mut snapshot_due = false;
-        self.host_fixed_tick();
-        if let Some(post_movement) = self.post_movement.as_mut() {
-            post_movement(&mut self.host_registry, self.host_pawn, self.host_tick);
+        for _ in 0..ticks {
+            self.host_fixed_tick();
+            if let Some(post_movement) = self.post_movement.as_mut() {
+                post_movement(&mut self.host_registry, self.host_pawn, self.host_tick);
+            }
+            complete_host_fixed_tick(&mut self.host_tick, &mut snapshot_due);
         }
-        complete_host_fixed_tick(&mut self.host_tick, &mut snapshot_due);
 
         // Serialize: changed tuning queues ahead of the snapshot it shapes, for
         // a participating slot only, as `host_resend_changed_tuning` sends it.
@@ -722,11 +763,21 @@ impl RelayHarness {
     fn host_fixed_tick(&mut self) {
         self.host_registry.snapshot_transforms();
         run_kinematic_mover_tick(&mut self.host_registry, &mut self.host_mover_states, DT);
+        let before = self.command_queues.queue_state_for_test(CLIENT_ID);
         let resolved = host_resolve_remote_commands_in_registry(
             &self.owners,
             &mut self.command_queues,
             &self.host_registry,
         );
+        let after = self.command_queues.queue_state_for_test(CLIENT_ID);
+        self.queue_trace.push(QueueTickTrace {
+            server_tick: self.host_tick,
+            cursor_before: before.as_ref().and_then(|state| state.resolved_cursor),
+            cursor_after: after.as_ref().and_then(|state| state.resolved_cursor),
+            pending_after: after.map_or(0, |state| state.pending_ticks.len()),
+            source: resolved.first().map(|resolved| resolved.source),
+            newest_client_tick: self.last_client_tick,
+        });
         let pawn_inputs = resolved
             .iter()
             .map(|resolved| (resolved.pawn, resolved.command.movement.clone()))
@@ -797,9 +848,56 @@ impl RelayHarness {
         self.client_fixed_tick(command);
     }
 
+    /// A client frame in the engine's `frame_loop::redraw` order, for a frame
+    /// whose accumulator drained `ticks`: the poll and snapshot apply, then
+    /// production's snap settle for the movers it corrected, `ticks` fixed
+    /// ticks predicting `command(i)`, then the mover glides advance by
+    /// `frame_dt` and, while `sample_remotes` is on, remotes sample at the
+    /// frame's `alpha`. `frame_dt` is the time since the client's previous
+    /// poll; the frame counter, the client's local tick, advances by one.
+    pub(crate) fn client_frame_with_ticks(
+        &mut self,
+        ticks: u32,
+        frame_dt: Duration,
+        alpha: f32,
+        mut command: impl FnMut(u32) -> SimCommand,
+    ) {
+        self.frame += 1;
+        self.frame_dt = frame_dt;
+        self.client_poll_and_receive();
+        let _ = super::settle_mover_correction_snaps(
+            &mut self.client_registry,
+            &self.latest_mover_corrections,
+            &self.mover_colliders,
+        );
+        for tick in 0..ticks {
+            self.client_fixed_tick(&command(tick));
+        }
+        super::advance_mover_correction_glides(
+            &mut self.client_registry,
+            frame_dt.as_secs_f32(),
+        );
+        if self.sample_remotes {
+            self.client_sample_remotes_at(alpha);
+        }
+    }
+
+    /// Set the client's monotonic clock, which its time sync reads, to
+    /// `local_us` past its origin.
+    pub(crate) fn set_client_clock_us(&self, local_us: u64) {
+        self.client_clock_us
+            .store(CLIENT_CLOCK_ORIGIN_US + local_us, Ordering::Relaxed);
+    }
+
     /// The engine's `net_sample_remote_interpolation`: present every remote at
     /// the render tick time sync and the interpolation delay name this frame.
     fn client_sample_remotes(&mut self) {
+        self.client_sample_remotes_at(1.0);
+    }
+
+    /// [`Self::client_sample_remotes`] with riders placed through movers'
+    /// presented poses at `mover_alpha`.
+    fn client_sample_remotes_at(&mut self, mover_alpha: f32) {
         let NetEndpoint::Client {
             replication,
             time_sync,
@@ -816,7 +914,7 @@ impl RelayHarness {
             interpolation_delay,
             self.frame_dt.as_secs_f64(),
             self.frame as f64 / 60.0,
-            1.0,
+            mover_alpha,
         );
         self.render_ticks.push(presented.render_server_tick);
         let mut released = Vec::new();
@@ -1008,8 +1106,15 @@ impl RelayHarness {
         }
         self.assist_samples
             .extend_from_slice(&outcome.assist_progress_samples);
-        let movement_state = self.client_movement_state();
         let frame = self.frame;
+        self.applied_snapshots.extend(
+            outcome
+                .applied_snapshots
+                .iter()
+                .map(|sample| (frame, sample.clone())),
+        );
+        self.latest_mover_corrections = outcome.mover_corrections.clone();
+        let movement_state = self.client_movement_state();
         self.corrections.extend(
             outcome
                 .local_corrections

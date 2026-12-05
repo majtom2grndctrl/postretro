@@ -270,6 +270,23 @@ pub struct ClientApplyFrameOutcome {
     /// harness: production reads only the offset it seeds.
     #[cfg(test)]
     pub(crate) local_corrections: Vec<LocalCorrectionSample>,
+    /// Every snapshot this frame applied, in apply order, with the mover
+    /// corrections it made, for the relay harness: [`Self::mover_corrections`]
+    /// keeps only the last per mover.
+    #[cfg(test)]
+    pub(crate) applied_snapshots: Vec<AppliedSnapshotSample>,
+}
+
+/// One applied snapshot as the receive path ran it.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct AppliedSnapshotSample {
+    pub(crate) server_tick: u32,
+    /// Whether it was the newest snapshot yet accepted (not overtaken).
+    pub(crate) accepted_newest: bool,
+    /// The input tick its own-pawn record acked, if it carried one.
+    pub(crate) acked_tick: Option<u32>,
+    pub(crate) mover_corrections: Vec<client::MoverCorrection>,
 }
 
 /// One own-pawn reconcile as the receive path ran it: the distance from the

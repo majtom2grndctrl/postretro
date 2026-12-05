@@ -16,6 +16,8 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 - **U2 Landmark level change** — the seam author surface and a classic transition through it: loading screen, landmark-relative arrival, carried state, co-op arrival.
 - **U3 Seamless seam** — prefetch, background load during play, blind swap, door wait and its events. Co-op clients take the classic path.
 - **U4 Co-op seamless seam** — clients prefetch on host instruction, and a ready client inside the seam crosses with no loading screen and no movement hold, predicting through the swap; any other client takes the classic relevel.
+- **U5 Seam movers** — a seam that rides: an elevator, lift or chasm platform swaps maps while players ride it, the mover carrying its state onto its twin in the next map.
+- **U6 Scripted transitions** — a scripted sequence ends by dropping players into a new map at a chosen spot, behind an author-drawn cover (a white-out or fade) rather than a seam.
 
 ### Out of scope
 
@@ -78,7 +80,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
   - **Evaluation point.** Activation is a fixed-tick trigger event; the swap is a redraw-boundary commit. Once per frame, in Game logic after its last fixed tick and before the frame's post-tick event drains, the host builds blocked-portal state (Prior commitments, doors) and evaluates each seam activated that frame or holding an open wait (D7). It reads the walks from every inside player's eye at that tick's pose and mover state, the bundle state polled at this frame's redraw boundary, and the pre-commit settle's answer for U3's settle set. A passing evaluation queues the swap, which commits at the next redraw boundary's request drain, before that frame's Input stage. No fixed tick runs between evaluation and commit, so the commit carries exactly the poses and door state the check passed. A frame that runs no fixed tick still evaluates.
   - **Events from the evaluation.** The **waiting** and **ready** events an evaluation fires, and a D8 request it raises, drain with that frame's post-tick events, outside any tick. Their reactions and queued commands therefore run against the current map before the commit's unload discards undispatched commands. A script level request drained after them replaces a D8 request, since one load is queued at a time.
   - **Compiler warnings.** prl-build warns when no cell of a seam can ever be blind with its sealing movers closed, and when a seam's sealing mover does not spawn docked closed.
-  - Mover and light state do not cross the swap: the destination installs its copy at its spawn state, and a light the **waiting** reaction set does not carry.
+  - Mover and light state do not cross the swap: the destination installs its copy at its spawn state, and a light the **waiting** reaction set does not carry. U5 makes one exception: a seam mover's twin takes the carried state.
   - U3's brief pins the walk's form and its cost on the host.
 - **D7 — The door waits, and says so.** Activating a seamless seam before its prefetch is ready, or while it is not blind, holds the swap in the seam's one **wait**. Each D6 evaluation applies the table below, first matching row first. Activations while a wait is open join it, so a wait fires **waiting** once and **ready** at most once, on the evaluation that ends it in a swap. Presentation is the author's: a pulsing light is two reactions through the shipped `setLightAnimation`. Wiring nothing means the door simply waits. Waits are counted in diagnostics.
 
@@ -195,7 +197,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 
   The frame's last tick's target is requested at the next redraw boundary, so a frame starts at most one prefetch. An activation on the tick that first targets its seam waits (D7) and never takes D8.
 - Player options during a held prefetch. U1 snapshots tiers at dispatch and keeps a Running-frame change out of the bundle. A shadow-tier change cancels and restarts the prefetch. A Surface Depth change applies live to the active level only, because its live path rewrites installed materials' uniforms and B's are not installed. The swap commit compares the tier B's materials were written under with the current one. When they differ, it rewrites B's material uniforms in place, by that same rewrite, before B's first frame draws.
-- Pre-commit settle: the next map's SH and lightmap settle set is read into the prefetched level before the swap, so the first frame after the swap draws settled light. The set is every view this machine draws on that frame: every cell of the next map's seam, plus, for each local player outside the seam, the all-directions view from the player start ordinary placement gives it. It is asked from the frame the bundle is polled ready. A swap needs every arrival eye blind in the next map (D6), so no arrival view from inside the seam reaches a cell outside the set, however the player turns or moves; and a touch seam's activation frame finds the set already answered once the prefetch has stood long enough. A remote pawn's eye joins the blind check but never this machine's settle set; under U4 each client settles its own. A pose the swap frame's own ticks carry out of the seam streams its new cells as in play. The prefetched level's streaming runs beside the active level's, which today's streaming does not allow: SH worker-pool generations never overlap (`boot_sequence.md` §4), and SH and lightmap reads share one issuer and drain budget (`rendering_pipeline.md` §4). The U3 brief decides whether the two levels share that pool and issuer or each run their own; either way, the active level's in-play drains keep their budget.
+- Pre-commit settle: the next map's SH, lightmap and reflection-probe settle set is read into the prefetched level before the swap, so the first frame after the swap draws settled light. The set is every view this machine draws on that frame: every cell of the next map's seam, plus, for each local player outside the seam, the all-directions view from the player start ordinary placement gives it. It is asked from the frame the bundle is polled ready. A swap needs every arrival eye blind in the next map (D6), so no arrival view from inside the seam reaches a cell outside the set, however the player turns or moves; and a touch seam's activation frame finds the set already answered once the prefetch has stood long enough. A remote pawn's eye joins the blind check but never this machine's settle set; under U4 each client settles its own. A pose the swap frame's own ticks carry out of the seam streams its new cells as in play. The prefetched level's streaming runs beside the active level's, which today's streaming does not allow: SH worker-pool generations never overlap (`boot_sequence.md` §4), and SH and lightmap reads share one issuer and drain budget (`rendering_pipeline.md` §4). The U3 brief decides whether the two levels share that pool and issuer or each run their own; either way, the active level's in-play drains keep their budget.
 - Blind check, its evaluation point and the prl-build warnings (D6).
 - Swap commit on one frame: harvest, unload A, commit B, arrival by D4 and D5, latch by D11, Settling exit effects per the Prior-commitments table.
 - Door wait and **waiting** / **ready** events (D7); failure and timeout fallback (D8). A prefetched level with no seam matching its seam's name fails at bundle-ready, because D6's walk in it has no mapped eye. The activation takes D8, and the classic arrival falls back to player starts (D4) under that one warning.
@@ -204,7 +206,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 - Co-op: clients take the classic relevel (loading screen) at a host swap until U4.
 - Dev-mod content: a door airlock pair and a bent-hallway pair, plus a reference door that pulses a light while waiting.
 
-**Depends on.** U1 (off-main pipeline), U2 (seam surface and arrival).
+**Depends on.** U1 (off-main pipeline), U2 (seam surface and arrival). Sequenced after reflection-probe streaming (owner, 2026-12-05; roadmap Epic 25 sequence): higher-resolution probe arrays are too large to hold whole for two levels.
 
 **Key acceptance.** AC 10–21.
 
@@ -278,6 +280,44 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 **Key acceptance.** AC 22–30.
 
 **Brief form.** Resumable brief; it widens the participation predicate's inputs, adds Control messages and bends the join-time prediction rules for one case, but adds no lifecycle edge.
+
+### U5 — Seam movers
+
+**Purpose.** A seam that rides. Elevators, lifts and platforms confine players, give a feeling of forward progress, and swap the map ahead of them while they are out of combat with nowhere to walk (owner, 2026-12-05). Under U3 a mover inside a seam installs in B at its spawn state (D6), so a swap mid-ride would jump the deck under its riders.
+
+**Contents.**
+- **Seam mover.** A mover whose whole path lies inside a seam, paired by name with a twin in the next map's seam. At the swap the twin takes the mover's runtime state along its path instead of its spawn state, so the ride continues in B without a jump. Every other mover and every light still installs at spawn state (D6). A mover is level geometry B already holds; only its state crosses, so non-player entities still do not cross (Out of scope).
+- **Blind check.** D6's walk in B reads seam movers at the carried state, not spawn state.
+- **Riders.** Arrival stays landmark-relative (D4). Twin and landmark sit alike in both maps, so a rider stays on the deck; velocity carries the base's motion (`movement.md` §6 Moving bases).
+- **Twin check.** A twin that does not match the active mover (Open questions, Seam mover state) fails at bundle-ready and takes D8.
+- **Chasm seams.** A chasm is a large, mostly empty seam room, built identically in both maps, with the platform's path inside it. Its exits are sealed or bent like any seam's, so no level outside it is drawn (I2 holds). Costs grow with seam size: the room is resident twice at the two-level peak, every seam cell joins the pre-commit settle set, and the blind walk covers more cells. Lighting parity (Open questions) matters more, and a sky seen from the room must match in both maps.
+- **When to swap is the author's.** The seam arms by script (D5), for example as the ride starts with the room clear of hostiles; the blind check is unchanged. Hostile actors riding along follow U3's ruling on non-player entities in a seam.
+- **Without U5.** Under U3 alone, an elevator swaps while docked with its doors shut.
+- Co-op: client riders cross by U4, the mover drawn continuously across the swap.
+- Dev-mod content: an elevator pair and a chasm-platform pair.
+
+**Depends on.** U3. Its co-op half also needs U4 and Epic 17's client mover clock alignment.
+
+**Brief form.** Decided at drafting.
+
+### U6 — Scripted transitions
+
+**Purpose.** A scripted event ends by dropping players into a new map at a spot the author chose: the screen whites out at the climax of a set piece and players wake somewhere else (owner, 2026-12-05). Nothing about the two maps matches, so there is no seam and no blind check; the author's cover hides the cut.
+
+**What exists.** A reaction's `loadLevel(map)` already changes level behind the target's catalog `loadingTree`, carries the session-state ledger and arrives at the next map's player starts (`scripting.md` §10.4, `boot_sequence.md` §1 Loading screen). So a white-out can already end in a white loading tree and a hard reveal at the default start.
+
+**Contents.** Two halves, built apart.
+- **Classic half, no dependency.**
+  - Arrival choice: `loadLevel` names a spawn set (`entity_model.md` §7b, checkpoint spawn sets) in the next map, so a map entered several ways drops players where this sequence intends.
+  - Cover choice: `loadLevel` names the loading tree for this call, overriding the catalog's, so one map can be entered behind a white-out from one sequence and a plain loading screen from another.
+  - Reveal from the cover: the first Running frame fades in from the cover's colour over an author duration, instead of cutting from the loading tree.
+  - Covered start: the cover goes up on the outgoing level and holds unbroken into the loading tree, so the flash at the climax never shows the world between it and the load. A white-out obeys the flash limiter (`rendering_pipeline.md` §7.8).
+- **Prefetched half, after U3.** A script asks the next map to prefetch when the sequence starts (D1 seam order, D3's one prefetched level), and `loadLevel` to that map commits from the prefetch behind the cover with no loading screen. The cover stands in for D6's blind check. The swap waits only on prefetch and pre-commit settle, through D7's wait and D8's fallback. The settle set is the arrival spawn's view. Co-op clients take the classic relevel until U4's instruction carries the prefetch to them.
+- The landmark-carrying `loadLevel` seam argument U2 deferred (`done/E25--landmark-level-change/`) stays separate: it keeps the player's place across a seam, which a scripted drop discards.
+
+**Depends on.** Classic half: none. Prefetched half: U3; its co-op form, U4.
+
+**Brief form.** Classic half: compact. Prefetched half: folds into U3's brief or follows it, decided at U3 drafting.
 
 ## Acceptance criteria
 
@@ -433,4 +473,6 @@ Leanings, pinned by the U2 brief.
 - **How long a prefetched level stays.** The Pinned orderings default keeps it until superseded, so the two-level peak can last the rest of the map. A release on leaving the prefetch region, with hysteresis, is the alternative — U3 brief, against AC 19.
 - **Two-level peak memory.** Unmeasured. World textures alone are about 80–96 MiB per level (`done/level-load-pipeline/research.md`).
 - **Pre-commit settle in the loading-screen order.** Post-commit streaming errors (Settling and in-play) still exit the process; U1 leaves them (`done/level-load-pipeline/` Non-goals). U3's pre-commit settle moves those reads before commit in the seam order. If the loading-screen order also settled before its commit, behind the loading tree, that exit path would leave both orders and the pipeline would stay one. Lean: yes — U3 brief; if declined, the exit becomes its own roadmap item.
+- **Seam mover state.** What a twin must match (path, brushes, speed, script bindings), which runtime state carries (path position, travel direction, wait timers, queued commands), and whether a mover whose path leaves the seam may still be a seam mover when it is inside the seam at the swap — U5 brief.
+- **UI across the swap.** Mod-tier trees and the state store outlive a level (`ui.md` §1.1, `scripting.md` §5 Durable State Store). A swap has no loading screen to hide what the level tier loses. On the commit frame A's level-tier trees and their pushed instances drop, and B's register: a level-tier HUD shadow pops, an open level dialog closes, and presentation tied to A's entities (damaged-enemy roster, entity-bound notices) ends mid-display. The U3 brief states what survives a swap untouched, what ends, and whether player counts and rows read empty on the commit frame. Candidates to survive: mod-tier always-on and pushed trees with their tweens and local cells, notices tied to no entity, and a dialog or subtitle running through an elevator ride. Lean: the mod tier carries everything continuous, the level tier stays level-scoped, and a prl-build or load warning flags a seam pair whose level-tier trees differ. U6's cover asks the same of a tree that must outlive A's unload.
 - **Audio across the swap.** Level sounds reload per level; ambient loops cut at a swap unless carried or crossfaded — U3 brief.

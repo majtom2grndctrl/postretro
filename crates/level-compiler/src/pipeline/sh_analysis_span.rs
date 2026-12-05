@@ -1,6 +1,9 @@
 //! The SH analysis span, from the id-41 stage to billboard scatter: delta
-//! finalisation, id 57's finish, base density and the id-34/35 encode.
-//! See: context/lib/build_pipeline.md §Compiler pipeline
+//! finalisation, id 57's finish, base density and the id-34/35 encode,
+//! served whole from its memo when what it reads is unchanged.
+//! See: context/lib/build_pipeline.md §Compiler pipeline · §Build Cache (SH analysis)
+
+mod memo;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -13,6 +16,9 @@ use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
 use postretro_level_format::mover_probe_channel::MoverProbeChannelSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
+use self::memo::{AnalysisKeyInputs, AnalysisMemo, AnalysisOutputRefs, AnalysisSettings};
+#[cfg(test)]
+pub(crate) use self::memo::{SH_ANALYSIS_STAGE_ID, SH_ANALYSIS_STAGE_VERSION};
 use super::mover_probe_stage::DirectHalf;
 use super::sh_analysis_stage::{
     apply_coarsen_classification, combined_protect_aabbs, run_sh_analysis,
@@ -20,6 +26,7 @@ use super::sh_analysis_stage::{
 };
 #[cfg(test)]
 use super::window_ledger;
+use crate::cache::StageCache;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
 use crate::governor::Governor;
 use crate::lightmap_bake::LightmapConfig;
@@ -39,6 +46,9 @@ pub(super) struct ShAnalysisSpanInputs<'a> {
     pub(super) lightmap_config: &'a LightmapConfig,
     pub(super) script_mutable_descriptor_slots: &'a ScriptMutableDescriptorSlots,
     pub(super) governor: &'a Arc<Governor>,
+    /// The build cache: the memo serves the span whole when it holds what
+    /// the span reads. `None`, or analysis output requested, runs it.
+    pub(super) stage_cache: &'a Option<StageCache>,
     /// Id 34 as the SH base baked it, before its stored-set pack.
     pub(super) sh_volume_section: OctahedralShVolumeSection,
     /// The dense RGBA16F indirect source id 34 packs from.
@@ -75,18 +85,224 @@ pub(super) struct ShAnalysisSpan {
 }
 
 /// Finalize the delta sections and id 57, classify and pack the shared base
-/// levels, and encode ids 34 and 35.
+/// levels, and encode ids 34 and 35: served from the memo on a hit, and run
+/// (then stored) on a miss. `--sh-analyze` bypasses the memo and runs the
+/// pass as it always has, dense-delta retention included. The mover
+/// channel's direct finish runs outside the memo on both paths.
 pub(super) fn run_sh_analysis_span(
     inputs: ShAnalysisSpanInputs<'_>,
 ) -> anyhow::Result<ShAnalysisSpan> {
+    let started = Instant::now();
+    let settings = AnalysisSettings {
+        coarsening_enabled: inputs.sh_coarsening_enabled,
+        protect_aabbs: combined_protect_aabbs(
+            &inputs.args.sh_protect_aabbs,
+            &inputs.map_data.sh_protect_aabbs,
+        ),
+        cli_density_fidelity: inputs.args.sh_density_fidelity,
+        map_density_fidelity: inputs.map_data.sh_density_fidelity,
+        density_fidelity: resolve_sh_density_fidelity(
+            inputs.args.sh_density_fidelity,
+            inputs.map_data.sh_density_fidelity,
+        ),
+        force_level: inputs
+            .args
+            .sh_density_force_level
+            .map(|level| level.to_u8()),
+        force_scale: inputs.args.sh_density_force_scale,
+        uncompressed_indirect: inputs.args.uncompressed_irradiance,
+        uncompressed_direct: inputs.lightmap_config.uncompressed_irradiance,
+        max_payload_bytes: inputs.args.delta_section_config.max_payload_bytes,
+    };
+    let memo = inputs
+        .stage_cache
+        .as_ref()
+        .filter(|_| !inputs.args.sh_analyze)
+        .and_then(|cache| {
+            AnalysisMemo::open(
+                cache,
+                &AnalysisKeyInputs {
+                    sh_volume: &inputs.sh_volume_section,
+                    base_indirect: inputs.sh_analyze_base_indirect.as_ref(),
+                    direct_volume: inputs.direct_sh_volume_section.as_ref(),
+                    base_direct: inputs.sh_analyze_base_direct.as_ref(),
+                    indirect_deltas: inputs.delta_sh_volumes_section.as_ref(),
+                    entity_shadow_lights: inputs.entity_shadow_lights_section.as_ref(),
+                    direct_deltas: inputs.direct_sh_delta_volumes_section.as_ref(),
+                    animated_direct_deltas: inputs
+                        .animated_direct_sh_delta_volumes_section
+                        .as_ref(),
+                    provisional_mover_channel: inputs.provisional_mover_channel.as_ref(),
+                    mutable_descriptors: inputs.script_mutable_descriptor_slots,
+                    settings: &settings,
+                },
+            )
+        });
+    let served = memo
+        .as_ref()
+        .and_then(|memo| memo.load(inputs.sh_volume_section.grid_dimensions));
+    let (span, timings) = match served {
+        Some(outputs) => serve_analysis(inputs, outputs)?,
+        None => run_analysis(inputs, &settings, memo.as_ref())?,
+    };
+    // The key, the memo's read or the pass, the mover finish and, on a miss,
+    // the memo's write.
+    timings.row(SH_ANALYSIS_ROW, WallSpan::since(started));
+    Ok(span)
+}
+
+/// A finished span, and the timings its Build Summary row goes in.
+type FinishedSpan<'a> = (ShAnalysisSpan, &'a mut Timings);
+
+/// The served path: the memo's sections in place of the pass, its warnings
+/// replayed, the payload cap's line logged again, then the mover finish.
+fn serve_analysis(
+    inputs: ShAnalysisSpanInputs<'_>,
+    outputs: memo::AnalysisOutputs,
+) -> anyhow::Result<FinishedSpan<'_>> {
     let ShAnalysisSpanInputs {
         args,
-        map_data,
+        sh_volume_section,
+        sh_analyze_base_indirect,
+        direct_sh_volume_section,
+        sh_analyze_base_direct,
+        delta_sh_volumes_section,
+        entity_shadow_lights_section,
+        direct_sh_delta_volumes_section,
+        animated_direct_sh_delta_volumes_section,
+        provisional_mover_channel,
+        mover_direct_half,
+        timings,
+        #[cfg(test)]
+        mut windows,
+        ..
+    } = inputs;
+    // The served sections stand in for the pass's inputs, which go now
+    // rather than at the span's end.
+    drop((
+        sh_volume_section,
+        sh_analyze_base_indirect,
+        direct_sh_volume_section,
+        sh_analyze_base_direct,
+    ));
+    drop((
+        delta_sh_volumes_section,
+        entity_shadow_lights_section,
+        direct_sh_delta_volumes_section,
+        animated_direct_sh_delta_volumes_section,
+    ));
+    let memo::AnalysisOutputs {
+        indirect_deltas,
+        entity_shadow_lights,
+        direct_deltas,
+        animated_direct_deltas,
+        packed_sh_volume,
+        sh_volume,
+        packed_direct,
+        direct_volume,
+        warnings,
+    } = outputs;
+    for warning in &warnings {
+        log::warn!("{warning}");
+    }
+    let mut delta_sections = delta_sections::PostBakeDeltaSections::new(
+        args.delta_section_config,
+        indirect_deltas,
+        entity_shadow_lights,
+        direct_deltas,
+        animated_direct_deltas,
+    );
+    delta_sections.mover_channel = provisional_mover_channel;
+    #[cfg(test)]
+    {
+        windows.mover_channel("id-57 section", delta_sections.mover_channel.as_ref());
+        windows.delta("id-27 section", delta_sections.indirect.as_ref());
+        windows.direct_delta("id-41 section", delta_sections.direct.as_ref());
+        windows.animated_delta("id-45 section", delta_sections.animated_direct.as_ref());
+    }
+    // The served sections passed the cap when they were stored; checking
+    // again logs its line and authoring-budget warning as a cold build does.
+    delta_sections.enforce_payload_cap()?;
+    ensure_selection_covered(&delta_sections)?;
+    let mover_placement_summary = finish_mover_channel(
+        mover_direct_half,
+        &mut delta_sections,
+        #[cfg(test)]
+        windows,
+    )?;
+    let span = ShAnalysisSpan {
+        delta_sections,
+        sh_volume_section: sh_volume,
+        direct_sh_volume_section: direct_volume,
+        packed_sh_volume,
+        packed_direct,
+        mover_placement_summary,
+    };
+    Ok((span, timings))
+}
+
+/// Id 41 still covers every EntityShadowLights selection after the drop.
+fn ensure_selection_covered(
+    delta_sections: &delta_sections::PostBakeDeltaSections,
+) -> anyhow::Result<()> {
+    if let (Some(selection), Some(deltas)) = (
+        delta_sections.entity_shadow_lights.as_ref(),
+        delta_sections.direct.as_ref(),
+    ) {
+        anyhow::ensure!(
+            pack::direct_sh_delta_covers_selection(deltas, selection.light_indices.len()),
+            "DirectShDeltaVolumes lost coverage for an EntityShadowLights selection after delta dropping"
+        );
+    }
+    Ok(())
+}
+
+/// Settle id 57's own-tile flags against the final ids 41 and 45, then drop
+/// the direct half. Runs where the pass always ran it, over served or fresh
+/// sections alike. The Build Summary's placement line, when id 57 ships.
+fn finish_mover_channel(
+    mover_direct_half: Option<DirectHalf>,
+    delta_sections: &mut delta_sections::PostBakeDeltaSections,
+    #[cfg(test)] mut windows: window_ledger::Windows,
+) -> anyhow::Result<Option<String>> {
+    let mut mover_placement_summary = None;
+    if let Some(half) = mover_direct_half.as_ref() {
+        half.finish_section(delta_sections)?;
+        #[cfg(test)]
+        windows.mover_channel("id-57 section", delta_sections.mover_channel.as_ref());
+        mover_placement_summary = delta_sections
+            .mover_channel
+            .as_ref()
+            .map(|section| half.summary_line(section));
+    }
+    drop(mover_direct_half);
+    // The direct half ends: what the SH base gate's direct phase prices.
+    #[cfg(test)]
+    {
+        windows.release("mover direct entries");
+        crate::live_bytes::phase("mover direct");
+        drop(windows);
+    }
+    Ok(mover_placement_summary)
+}
+
+/// The pass: drop, coarsening, envelope, base levels, compaction, cap, the
+/// mover finish, `--sh-analyze` when requested, then the packs and the
+/// id-34/35 encode; stored in `memo` when one is open.
+fn run_analysis<'a>(
+    inputs: ShAnalysisSpanInputs<'a>,
+    settings: &AnalysisSettings,
+    memo: Option<&AnalysisMemo<'_>>,
+) -> anyhow::Result<FinishedSpan<'a>> {
+    let ShAnalysisSpanInputs {
+        args,
+        map_data: _,
         sh_coarsening_enabled,
         retain_sh_analyze_dense_deltas,
         lightmap_config,
         script_mutable_descriptor_slots,
         governor,
+        stage_cache: _,
         mut sh_volume_section,
         mut sh_analyze_base_indirect,
         mut direct_sh_volume_section,
@@ -101,7 +317,9 @@ pub(super) fn run_sh_analysis_span(
         #[cfg(test)]
         mut windows,
     } = inputs;
-    let started = Instant::now();
+    #[cfg(test)]
+    crate::bake_counters::bump(|counts| counts.sh_analyses += 1);
+    let mut warnings = Vec::new();
 
     // The three delta bakes meet at one owned compiler-only seam. Exact-zero
     // drop observes the dense bake output; valid-probe compaction then rewrites
@@ -144,15 +362,18 @@ pub(super) fn run_sh_analysis_span(
     // path remains byte-identical to the pre-activation uniform bake.
     run_sh_coarsening_if_enabled(sh_coarsening_enabled, || {
         apply_coarsen_classification(
-            args,
-            &map_data.sh_protect_aabbs,
+            &settings.protect_aabbs,
             sh_analyze_base_indirect.as_ref(),
             sh_analyze_base_direct.as_ref(),
             &mut delta_sections,
             script_mutable_descriptor_slots,
             governor,
+            &mut warnings,
         )
     })?;
+    for warning in &warnings {
+        log::warn!("{warning}");
+    }
 
     // The base stored-density classifier consumes the same dense composed
     // receiver tiles as id 41, but it runs only after that classifier and its
@@ -160,12 +381,10 @@ pub(super) fn run_sh_analysis_span(
     // still before valid-probe compaction: DeltaView walks dense 64-probe
     // payloads here. The map opt-out is a hard all-L0 short-circuit even when a
     // measurement force flag is present.
-    let protect_aabbs = combined_protect_aabbs(&args.sh_protect_aabbs, &map_data.sh_protect_aabbs);
-    let density_fidelity =
-        resolve_sh_density_fidelity(args.sh_density_fidelity, map_data.sh_density_fidelity);
+    let protect_aabbs: &[[f32; 6]] = &settings.protect_aabbs;
     let mut density_params = sh_coarsen::CoarsenParams::default();
-    density_params.rel_p95_max *= density_fidelity;
-    density_params.rel_max_max *= density_fidelity;
+    density_params.rel_p95_max *= settings.density_fidelity;
+    density_params.rel_max_max *= settings.density_fidelity;
     let all_deltas = delta_sections.refs();
     let density_classification = if !sh_coarsening_enabled {
         let levels = sh_density::uniform_l0_levels(sh_volume_section.grid_dimensions)
@@ -197,14 +416,14 @@ pub(super) fn run_sh_analysis_span(
                     anyhow::anyhow!("base SH delta pin attribution failed: {error}")
                 })?;
         let protection_pins =
-            sh_density::protection_pin_count(&levels, &sh_volume_section, &protect_aabbs).map_err(
+            sh_density::protection_pin_count(&levels, &sh_volume_section, protect_aabbs).map_err(
                 |error| anyhow::anyhow!("base SH protection pin attribution failed: {error}"),
             )?;
         sh_density::apply_forced_level_constraints(
             &mut levels,
             &sh_volume_section,
             &ceilings,
-            &protect_aabbs,
+            protect_aabbs,
         )
         .map_err(|error| anyhow::anyhow!("base SH forced-level constraints failed: {error}"))?;
         let forced_scale = args
@@ -215,7 +434,7 @@ pub(super) fn run_sh_analysis_span(
             &mut levels,
             &sh_volume_section,
             all_deltas,
-            &protect_aabbs,
+            protect_aabbs,
             forced_scale,
         )
         .map_err(|error| anyhow::anyhow!("base SH forced-scale constraints failed: {error}"))?;
@@ -231,7 +450,7 @@ pub(super) fn run_sh_analysis_span(
             &sh_volume_section,
             direct_sh_volume_section.as_ref(),
             all_deltas,
-            &protect_aabbs,
+            protect_aabbs,
             &density_params,
             governor,
         )
@@ -244,7 +463,7 @@ pub(super) fn run_sh_analysis_span(
                 &mut classification.levels,
                 &sh_volume_section,
                 all_deltas,
-                &protect_aabbs,
+                protect_aabbs,
                 forced_scale,
             )
             .map_err(|error| anyhow::anyhow!("base SH forced-scale constraints failed: {error}"))?;
@@ -261,33 +480,13 @@ pub(super) fn run_sh_analysis_span(
         windows.animated_delta("id-45 section", delta_sections.animated_direct.as_ref());
     }
     delta_sections.enforce_payload_cap()?;
-    if let (Some(selection), Some(deltas)) = (
-        delta_sections.entity_shadow_lights.as_ref(),
-        delta_sections.direct.as_ref(),
-    ) {
-        anyhow::ensure!(
-            pack::direct_sh_delta_covers_selection(deltas, selection.light_indices.len()),
-            "DirectShDeltaVolumes lost coverage for an EntityShadowLights selection after delta dropping"
-        );
-    }
-    let mut mover_placement_summary = None;
-    if let Some(half) = mover_direct_half.as_ref() {
-        half.finish_section(&mut delta_sections)?;
+    ensure_selection_covered(&delta_sections)?;
+    let mover_placement_summary = finish_mover_channel(
+        mover_direct_half,
+        &mut delta_sections,
         #[cfg(test)]
-        windows.mover_channel("id-57 section", delta_sections.mover_channel.as_ref());
-        mover_placement_summary = delta_sections
-            .mover_channel
-            .as_ref()
-            .map(|section| half.summary_line(section));
-    }
-    drop(mover_direct_half);
-    // The direct half ends: what the SH base gate's direct phase prices.
-    #[cfg(test)]
-    {
-        windows.release("mover direct entries");
-        crate::live_bytes::phase("mover direct");
-        drop(windows);
-    }
+        windows,
+    )?;
 
     // Output-preserving SH coarsenability analysis (`--sh-analyze`). Runs AFTER
     // the delta sections are finalized — post EntityShadowLights static-light
@@ -302,7 +501,7 @@ pub(super) fn run_sh_analysis_span(
     if args.sh_analyze {
         run_sh_analysis(
             args,
-            &protect_aabbs,
+            protect_aabbs,
             &density_params,
             sh_analyze_base_indirect.as_ref(),
             sh_analyze_base_direct.as_ref(),
@@ -354,12 +553,11 @@ pub(super) fn run_sh_analysis_span(
         )
     });
     let indirect_section_bytes = sh_volume_section
-        .try_to_bytes()
-        .map_err(|error| anyhow::anyhow!("OctahedralShVolume v11 serialization failed: {error}"))?
-        .len();
+        .try_byte_len()
+        .map_err(|error| anyhow::anyhow!("OctahedralShVolume v11 serialization failed: {error}"))?;
     let direct_section_bytes = direct_sh_volume_section
         .as_ref()
-        .map(|section| section.try_to_bytes().map(|bytes| bytes.len()))
+        .map(|section| section.try_byte_len())
         .transpose()
         .map_err(|error| anyhow::anyhow!("DirectShVolume v4 serialization failed: {error}"))?;
     sh_density::log_density_summary(
@@ -369,14 +567,30 @@ pub(super) fn run_sh_analysis_span(
         direct_section_bytes,
         sh_volume_section.irradiance_format,
     );
-    timings.row(SH_ANALYSIS_ROW, WallSpan::since(started));
+    if let Some(memo) = memo {
+        memo.store(&AnalysisOutputRefs {
+            indirect_deltas: delta_sections.indirect.as_ref(),
+            entity_shadow_lights: delta_sections.entity_shadow_lights.as_ref(),
+            direct_deltas: delta_sections.direct.as_ref(),
+            animated_direct_deltas: delta_sections.animated_direct.as_ref(),
+            packed_sh_volume: &packed_sh_volume,
+            sh_volume: &sh_volume_section,
+            packed_direct: packed_direct.as_ref(),
+            direct_volume: direct_sh_volume_section.as_ref(),
+            warnings: &warnings,
+        });
+    }
 
-    Ok(ShAnalysisSpan {
+    let span = ShAnalysisSpan {
         delta_sections,
         sh_volume_section,
         direct_sh_volume_section,
         packed_sh_volume,
         packed_direct,
         mover_placement_summary,
-    })
+    };
+    Ok((span, timings))
 }
+
+#[cfg(test)]
+mod tests;

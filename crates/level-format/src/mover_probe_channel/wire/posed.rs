@@ -34,21 +34,28 @@ pub(super) fn depth_record_bytes(pose_count: usize) -> usize {
     DEPTH_RECORD_HEAD_BYTES + 4 * pose_count.div_ceil(MARKS_PER_WORD)
 }
 
-pub(super) fn put_mover_records(out: &mut Vec<u8>, records: &[MoverRecord]) {
-    out.extend_from_slice(&(records.len() as u32).to_le_bytes());
+pub(super) fn put_mover_records(
+    out: &mut (impl std::io::Write + ?Sized),
+    records: &[MoverRecord],
+) -> std::io::Result<()> {
+    out.write_all(&(records.len() as u32).to_le_bytes())?;
     for record in records {
-        out.extend_from_slice(&record.mover_id.to_le_bytes());
-        out.extend_from_slice(&record.ramp_start.to_le_bytes());
-        out.extend_from_slice(&record.ramp_end.to_le_bytes());
-        out.extend_from_slice(&(record.pose_count() as u32).to_le_bytes());
+        out.write_all(&record.mover_id.to_le_bytes())?;
+        out.write_all(&record.ramp_start.to_le_bytes())?;
+        out.write_all(&record.ramp_end.to_le_bytes())?;
+        out.write_all(&(record.pose_count() as u32).to_le_bytes())?;
         for knot in &record.knots {
-            out.extend_from_slice(&knot.to_le_bytes());
+            out.write_all(&knot.to_le_bytes())?;
         }
     }
+    Ok(())
 }
 
 /// The entry byte offsets, then each entry.
-pub(super) fn put_bounce_entries(out: &mut Vec<u8>, entries: &[MoverBounceEntry]) {
+pub(super) fn put_bounce_entries(
+    out: &mut (impl std::io::Write + ?Sized),
+    entries: &[MoverBounceEntry],
+) -> std::io::Result<()> {
     let mut offset = 0u32;
     let mut offsets = Vec::with_capacity(entries.len() + 1);
     offsets.push(offset);
@@ -60,22 +67,26 @@ pub(super) fn put_bounce_entries(out: &mut Vec<u8>, entries: &[MoverBounceEntry]
             .expect("the bounce entries' bytes fit u32");
         offsets.push(offset);
     }
-    put_u32s(out, &offsets);
+    put_u32s(out, &offsets)?;
     for entry in entries {
-        out.extend_from_slice(&entry.mover_id.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
+        out.write_all(&entry.mover_id.to_le_bytes())?;
+        out.write_all(&0u32.to_le_bytes())?;
         for pose in &entry.poses {
-            out.extend_from_slice(&pose.stored.to_le_bytes());
-            out.extend_from_slice(&pose.base.to_le_bytes());
+            out.write_all(&pose.stored.to_le_bytes())?;
+            out.write_all(&pose.base.to_le_bytes())?;
         }
     }
+    Ok(())
 }
 
-pub(super) fn put_depth_records(out: &mut Vec<u8>, records: &[MoverDepthRecord]) {
-    out.extend_from_slice(&(records.len() as u32).to_le_bytes());
+pub(super) fn put_depth_records(
+    out: &mut (impl std::io::Write + ?Sized),
+    records: &[MoverDepthRecord],
+) -> std::io::Result<()> {
+    out.write_all(&(records.len() as u32).to_le_bytes())?;
     for record in records {
-        out.extend_from_slice(&record.mover_id.to_le_bytes());
-        out.extend_from_slice(&record.probe_index.to_le_bytes());
+        out.write_all(&record.mover_id.to_le_bytes())?;
+        out.write_all(&record.probe_index.to_le_bytes())?;
         let mut words = vec![0u32; record.pose_count().div_ceil(MARKS_PER_WORD)];
         for (pose, mark) in record.marks.iter().enumerate() {
             let bits = match mark {
@@ -85,8 +96,9 @@ pub(super) fn put_depth_records(out: &mut Vec<u8>, records: &[MoverDepthRecord])
             };
             words[pose / MARKS_PER_WORD] |= bits << (2 * (pose % MARKS_PER_WORD));
         }
-        put_u32s(out, &words);
+        put_u32s(out, &words)?;
     }
+    Ok(())
 }
 
 /// Mover records: ascending by id, each with a valid ramp, at least two

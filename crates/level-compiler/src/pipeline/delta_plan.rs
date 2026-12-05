@@ -7,13 +7,12 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use crate::affinity_grid::{
-    AffinityInputs, AffinityReachInputs, AffinityReachPolicy, build_csr, decompose_affinity,
+    AffinityFlood, AffinityReachPolicy, build_csr, decompose_affinity,
     decompose_affinity_for_lights,
 };
 use crate::reporter::WallSpan;
 use crate::{
     animated_direct_sh_bake, bvh_build, entity_shadow_select, geometry, light_namespaces, map_data,
-    partition, portals,
 };
 
 /// Cheap plan-phase CSR data. Its dense f16 payload remains intentionally absent.
@@ -51,14 +50,12 @@ pub(super) struct DeltaBakePlanInputs<'a, 'lights> {
     pub(super) bvh: &'a bvh::bvh::Bvh<f32, 3>,
     pub(super) bvh_primitives: &'a [bvh_build::BvhPrimitive],
     pub(super) geometry: &'a geometry::GeometryResult,
-    pub(super) tree: &'a partition::BspTree,
-    pub(super) exterior_leaves: &'a std::collections::HashSet<usize>,
-    pub(super) portals: &'a [portals::Portal],
+    /// The build's affinity flood, which the bakes then read.
+    pub(super) flood: &'a AffinityFlood<'a>,
     pub(super) static_baked_lights: &'a light_namespaces::StaticBakedLights<'lights>,
     pub(super) animated_baked_lights: &'a light_namespaces::AnimatedBakedLights<'lights>,
     pub(super) alpha_lights: &'a light_namespaces::AlphaLightsNs<'lights>,
     pub(super) entity_shadow_params: map_data::EntityShadowParams,
-    pub(super) probe_spacing: f32,
     pub(super) mutable_descriptors: &'a crate::delta_drop_policy::ScriptMutableDescriptorSlots,
 }
 
@@ -113,24 +110,11 @@ pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDe
     };
     let entity_shadow_lights_span = WallSpan::since(entity_shadow_lights_started);
 
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|vertex| vertex.position)
-        .collect();
-    let indirect = if inputs.animated_baked_lights.is_empty() || geometry_vertices.is_empty() {
+    let no_geometry = inputs.geometry.geometry.vertices.is_empty();
+    let indirect = if inputs.animated_baked_lights.is_empty() || no_geometry {
         DeltaCsrPlan::empty()
     } else {
-        let decomposition = decompose_affinity(&AffinityInputs {
-            geometry_vertices: &geometry_vertices,
-            tree: inputs.tree,
-            exterior_leaves: inputs.exterior_leaves,
-            portals: inputs.portals,
-            animated_lights: inputs.animated_baked_lights,
-            probe_spacing: inputs.probe_spacing,
-        });
+        let decomposition = decompose_affinity(inputs.flood, inputs.animated_baked_lights);
         let (affinity_offsets, affinity_lights) = build_csr(
             &decomposition.per_light_cells,
             decomposition.affinity_cell_count(),
@@ -138,8 +122,7 @@ pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDe
         DeltaCsrPlan::from_csr(affinity_offsets, affinity_lights)
     };
 
-    let animated_direct = if inputs.animated_baked_lights.is_empty() || geometry_vertices.is_empty()
-    {
+    let animated_direct = if inputs.animated_baked_lights.is_empty() || no_geometry {
         DeltaCsrPlan::empty()
     } else {
         let animated_lights: Vec<_> = inputs
@@ -148,19 +131,12 @@ pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDe
             .iter()
             .map(|entry| entry.light)
             .collect();
-        let reach = AffinityReachInputs {
-            geometry_vertices: &geometry_vertices,
-            tree: inputs.tree,
-            exterior_leaves: inputs.exterior_leaves,
-            portals: inputs.portals,
-            probe_spacing: inputs.probe_spacing,
-        };
         let policies = animated_direct_sh_bake::animated_direct_reach_policies(
             animated_lights.len(),
             inputs.mutable_descriptors,
         );
         let decomposition = crate::affinity_grid::decompose_affinity_for_lights_with_policies(
-            &reach,
+            inputs.flood,
             &animated_lights,
             &policies,
         );
@@ -171,7 +147,7 @@ pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDe
         DeltaCsrPlan::from_csr(affinity_offsets, affinity_lights)
     };
 
-    let (direct, direct_static_indices) = if geometry_vertices.is_empty() {
+    let (direct, direct_static_indices) = if no_geometry {
         (DeltaCsrPlan::empty(), Vec::new())
     } else if let Some(selection) = entity_shadow_lights.as_ref() {
         // Id 41's CSR uses selection-slot indices. Preserve the parallel static
@@ -206,15 +182,8 @@ pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDe
             .iter()
             .map(|(_, static_index)| *static_index)
             .collect();
-        let reach = AffinityReachInputs {
-            geometry_vertices: &geometry_vertices,
-            tree: inputs.tree,
-            exterior_leaves: inputs.exterior_leaves,
-            portals: inputs.portals,
-            probe_spacing: inputs.probe_spacing,
-        };
         let decomposition = decompose_affinity_for_lights(
-            &reach,
+            inputs.flood,
             &selected_lights,
             AffinityReachPolicy::SELECTED_DIRECT,
         );

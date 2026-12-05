@@ -11,8 +11,7 @@ use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
 
 use super::{DirectBakeInputs, TILE_BORDER, TILE_DIMENSION, probe_direct_tile_constants};
 use crate::affinity_grid::{
-    AFFINITY_FACTOR, AffinityReachInputs, AffinityReachPolicy, build_csr, csr_entry_cells,
-    decompose_affinity_for_lights,
+    AFFINITY_FACTOR, AffinityReachPolicy, build_csr, csr_entry_cells, decompose_affinity_for_lights,
 };
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
@@ -20,13 +19,14 @@ use crate::delta_sh_cache::ProbeEntryTally;
 use crate::light_namespaces::AlphaLightsNs;
 use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::{MapLight, ShadowType};
+use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::{
     ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
 };
 use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShConfig, bake_probe_direct_rgb,
-    pack_octahedral_irradiance_tile, probe_grid_layout, vec3_from,
+    pack_octahedral_irradiance_tile, vec3_from,
 };
 use crate::texel_footprint::ProbeEarlyOut;
 
@@ -91,6 +91,7 @@ pub fn bake_direct_sh_delta_volumes_controlled(
 ) -> Option<(DirectShDeltaVolumesSection, DirectDeltaBakeStats)> {
     bake_direct_sh_delta_volumes_controlled_with_tally(
         inputs,
+        &inputs.own_grid(config),
         config,
         alpha_lights,
         entity_shadow_lights,
@@ -105,6 +106,7 @@ pub fn bake_direct_sh_delta_volumes_controlled(
 /// every CSR entry as a miss.
 pub(crate) fn bake_direct_sh_delta_volumes_controlled_with_tally(
     inputs: &DirectBakeInputs<'_, '_>,
+    grid: &ProbeGrid<'_>,
     config: &ShConfig,
     alpha_lights: &AlphaLightsNs<'_>,
     entity_shadow_lights: &EntityShadowLightsSection,
@@ -114,9 +116,13 @@ pub(crate) fn bake_direct_sh_delta_volumes_controlled_with_tally(
     Option<(DirectShDeltaVolumesSection, DirectDeltaBakeStats)>,
     ProbeEntryTally,
 ) {
+    debug_assert!(
+        grid.fits(config),
+        "the build's grid is laid out at this spacing"
+    );
     bake_direct_sh_delta_volumes_with_reach_policy(
         inputs,
-        config,
+        grid,
         alpha_lights,
         entity_shadow_lights,
         cache,
@@ -127,7 +133,7 @@ pub(crate) fn bake_direct_sh_delta_volumes_controlled_with_tally(
 
 pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
     inputs: &DirectBakeInputs<'_, '_>,
-    config: &ShConfig,
+    grid: &ProbeGrid<'_>,
     alpha_lights: &AlphaLightsNs<'_>,
     entity_shadow_lights: &EntityShadowLightsSection,
     cache: Option<&StageCache>,
@@ -143,7 +149,7 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
         return (None, ProbeEntryTally::default());
     }
 
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
+    let layout = &grid.layout;
     if layout.is_empty() {
         return (None, ProbeEntryTally::default());
     }
@@ -154,22 +160,7 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
     }
     let selected_lights: Vec<&MapLight> = selected.iter().map(|entry| entry.light).collect();
 
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .sh_ctx
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|v| v.position)
-        .collect();
-    let reach = AffinityReachInputs {
-        geometry_vertices: &geometry_vertices,
-        tree: inputs.sh_ctx.tree,
-        exterior_leaves: inputs.sh_ctx.exterior_leaves,
-        portals: inputs.portals,
-        probe_spacing: config.probe_spacing,
-    };
-    let decomposition = decompose_affinity_for_lights(&reach, &selected_lights, reach_policy);
+    let decomposition = decompose_affinity_for_lights(&grid.flood, &selected_lights, reach_policy);
     let affinity_dims = decomposition.affinity_dims;
     let affinity_cell_count = decomposition.affinity_cell_count();
     let (affinity_offsets, affinity_lights) =
@@ -197,7 +188,7 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
             reach: reach_scene.as_ref().map_or([0; 32], |scene| {
                 scene.light_reach(
                     entry.light,
-                    cells_probe_bounds(&layout, affinity_dims, cells),
+                    cells_probe_bounds(layout, affinity_dims, cells),
                 )
             }),
         })
@@ -206,7 +197,7 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
         ProbeLightMemo::new(
             cache,
             DIRECT_SH_DELTA_STAGE,
-            &layout,
+            layout,
             affinity_dims,
             &probe_direct_tile_constants(),
         )
@@ -224,7 +215,7 @@ pub(super) fn bake_direct_sh_delta_volumes_with_reach_policy(
             let light = memo_lights
                 .get(selection_slot)
                 .expect("direct SH delta CSR entry must index the selected-light slice");
-            bake_direct_delta_subblock(inputs, &layout, light, cell)
+            bake_direct_delta_subblock(inputs, layout, light, cell)
         },
     );
 

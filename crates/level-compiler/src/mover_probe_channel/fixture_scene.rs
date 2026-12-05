@@ -4,7 +4,7 @@
 
 use super::direct::{ChannelLight, DirectScene, MoverDirectBake, ProbeCells, bake_direct};
 use super::posed_solid::PosedMovers;
-use crate::affinity_grid::{AffinityReachInputs, AffinityReachPolicy};
+use crate::affinity_grid::{AffinityFlood, AffinityReachPolicy};
 use crate::bake_control::BakeControl;
 use crate::fixture_pipeline::FixturePipeline;
 use crate::light_namespaces::{AnimatedBakedLights, StaticBakedLights};
@@ -116,17 +116,18 @@ impl Scene {
             .map(|vertex| vertex.position)
             .collect();
         let poses = self.poses();
+        let flood = AffinityFlood::new(
+            &vertices,
+            &self.fixture.tree,
+            &self.fixture.exterior_leaves,
+            &self.fixture.portals,
+            SPACING,
+        );
         let scene = DirectScene {
             ctx: self.ctx(),
             layout: &self.layout,
             cells,
-            reach: AffinityReachInputs {
-                geometry_vertices: &vertices,
-                tree: &self.fixture.tree,
-                exterior_leaves: &self.fixture.exterior_leaves,
-                portals: &self.fixture.portals,
-                probe_spacing: SPACING,
-            },
+            flood: &flood,
         };
         bake_direct(&poses, lights, &scene, None, &BakeControl::unrestricted())
             .expect("direct bake")

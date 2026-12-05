@@ -26,7 +26,7 @@ use crate::mover_light_gate::{
 };
 use crate::probe_reach::ProbeReachScene;
 use crate::reporter::{Reporter, Timings};
-use crate::sh_bake::{self, ProbeGridLayout, ShBakeCtx, ShConfig};
+use crate::sh_bake::{ProbeGridLayout, ShBakeCtx};
 
 /// Gate the analysed lights' probes over the SH probe grid, as the SH
 /// family lays it out and traces it: before atlas preparation, on the
@@ -44,7 +44,7 @@ pub(super) fn probe_gate(
     poses: &MoverPoses,
     lights: &GateLights<'_>,
     sh_ctx: &ShBakeCtx<'_>,
-    sh_config: &ShConfig,
+    layout: &ProbeGridLayout,
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> Option<GateTally> {
@@ -54,13 +54,12 @@ pub(super) fn probe_gate(
     }
     control.publish_total(lights.analysed.len());
     let started = Instant::now();
-    let layout = sh_bake::probe_grid_layout(sh_ctx, sh_config);
     let mut tally = GateTally::default();
     let mut to_gate: Vec<GateLight<'_>> = lights.analysed.clone();
     let mut keys: Vec<(usize, CacheKey)> = Vec::new();
     if let Some(cache) = cache.filter(|_| !layout.is_empty()) {
         let memo = GateMemo::new(cache, PROBE_MEMO);
-        let prefix = probe_key_prefix(&layout);
+        let prefix = probe_key_prefix(layout);
         let reach = ProbeReachScene::new(sh_ctx.geometry, sh_ctx.primitives);
         let (mut probed, mut hits) = (0, 0);
         to_gate.clear();
@@ -70,7 +69,7 @@ pub(super) fn probe_gate(
                 continue;
             }
             let mut hasher = prefix.clone();
-            fold_light_probe_reach(&mut hasher, gate_light.light, &reach, &layout);
+            fold_light_probe_reach(&mut hasher, gate_light.light, &reach, layout);
             fold_gate_light(&mut hasher, gate_light.light, poses, &candidates);
             let key = memo.key(&hasher);
             probed += 1;
@@ -96,7 +95,7 @@ pub(super) fn probe_gate(
         poses,
         &to_gate,
         &ProbeScene {
-            layout: &layout,
+            layout,
             bvh: sh_ctx.bvh,
             primitives: sh_ctx.primitives,
             geometry: sh_ctx.geometry,
@@ -319,7 +318,8 @@ pub(super) struct ProbeShadowsInputs<'a, 'l> {
     pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
     pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
     pub(super) sh_ctx: &'a ShBakeCtx<'a>,
-    pub(super) sh_config: &'a ShConfig,
+    /// The build's probe grid.
+    pub(super) probe_layout: &'a ProbeGridLayout,
     pub(super) stage_cache: &'a Option<StageCache>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
@@ -338,7 +338,7 @@ pub(super) fn run_probe_shadows<'l>(
         static_baked_lights,
         animated_baked_lights,
         sh_ctx,
-        sh_config,
+        probe_layout,
         stage_cache,
         governor,
         reporter,
@@ -355,7 +355,7 @@ pub(super) fn run_probe_shadows<'l>(
         mover_poses,
         &mover_gate_lights,
         sh_ctx,
-        sh_config,
+        probe_layout,
         stage_cache.as_ref(),
         &BakeControl::new(
             Arc::clone(governor),

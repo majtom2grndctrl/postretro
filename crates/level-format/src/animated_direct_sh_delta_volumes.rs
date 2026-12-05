@@ -6,6 +6,7 @@ use crate::SectionId;
 use crate::delta_sh_volumes::{
     DELTA_TILE_TEXEL_F16_COUNT, delta_probe_f16_stride, valid_probe_mask_payload_f16_count,
 };
+use crate::le_records::{write_records, write_u32s};
 use crate::octahedral::{DEFAULT_IRRADIANCE_TILE_BORDER, RUNTIME_SUPPORTED_TILE_DIMENSION};
 use crate::sh_body::{ShBodyPresence, require_sh_body};
 use crate::sh_reconstruct::Level;
@@ -136,37 +137,48 @@ impl AnimatedDirectShDeltaVolumesSection {
     /// every table the payload length derives from; only the tiles are absent.
     pub fn try_to_bytes_with_body(&self, body: ShBodyPresence) -> crate::Result<Vec<u8>> {
         let mut buf = Vec::with_capacity(self.try_byte_len_with_body(body)?);
-        buf.push(ANIMATED_DIRECT_SH_DELTA_VOLUMES_VERSION);
-        buf.push(self.affinity_factor);
-        for value in &self.affinity_dims {
-            buf.extend_from_slice(&value.to_le_bytes());
-        }
-
-        buf.extend_from_slice(&(self.animation_descriptor_indices.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&self.tile_dimension.to_le_bytes());
-        buf.extend_from_slice(&self.tile_border.to_le_bytes());
-        buf.push(body.flag());
-        for index in &self.animation_descriptor_indices {
-            buf.extend_from_slice(&index.to_le_bytes());
-        }
-        for mask in &self.valid_probe_masks {
-            buf.extend_from_slice(&mask.to_le_bytes());
-        }
-        for level in &self.cell_levels {
-            buf.push(*level);
-        }
-        for offset in &self.affinity_offsets {
-            buf.extend_from_slice(&offset.to_le_bytes());
-        }
-        for light in &self.affinity_lights {
-            buf.extend_from_slice(&light.to_le_bytes());
-        }
-        if body.is_present() {
-            for half in &self.delta_subblocks {
-                buf.extend_from_slice(&half.to_le_bytes());
-            }
-        }
+        self.write_validated(&mut buf, body)
+            .expect("writing to a Vec cannot fail");
         Ok(buf)
+    }
+
+    /// Stream the wire bytes [`Self::try_to_bytes`] returns, refusing what it
+    /// refuses before writing anything.
+    pub fn try_write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> crate::Result<()> {
+        self.validate_wire_contract()?;
+        self.write_validated(writer, ShBodyPresence::Present)?;
+        Ok(())
+    }
+
+    /// The wire bytes of a section whose contract is already checked.
+    fn write_validated(
+        &self,
+        writer: &mut (impl std::io::Write + ?Sized),
+        body: ShBodyPresence,
+    ) -> std::io::Result<()> {
+        writer.write_all(&[
+            ANIMATED_DIRECT_SH_DELTA_VOLUMES_VERSION,
+            self.affinity_factor,
+        ])?;
+        write_u32s(writer, &self.affinity_dims)?;
+        write_u32s(
+            writer,
+            &[
+                self.animation_descriptor_indices.len() as u32,
+                self.tile_dimension,
+                self.tile_border,
+            ],
+        )?;
+        writer.write_all(&[body.flag()])?;
+        write_u32s(writer, &self.animation_descriptor_indices)?;
+        write_records(writer, &self.valid_probe_masks, |mask| mask.to_le_bytes())?;
+        writer.write_all(&self.cell_levels)?;
+        write_u32s(writer, &self.affinity_offsets)?;
+        write_u32s(writer, &self.affinity_lights)?;
+        if body.is_present() {
+            write_records(writer, &self.delta_subblocks, |half| half.to_le_bytes())?;
+        }
+        Ok(())
     }
 
     fn validate_wire_contract(&self) -> crate::Result<()> {

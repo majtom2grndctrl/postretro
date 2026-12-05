@@ -367,6 +367,13 @@ fn every_subject() -> Vec<DigestSubject> {
                 DigestSubject::Geometry(GeometryState::Prepared),
                 DigestSubject::Geometry(GeometryState::PreCut),
                 DigestSubject::Geometry(GeometryState::Stamped),
+                DigestSubject::PreAnalysisShVolume,
+                DigestSubject::PreAnalysisDirectShVolume,
+                DigestSubject::PreAnalysisDeltaShVolumes,
+                DigestSubject::PreAnalysisEntityShadowLights,
+                DigestSubject::PreAnalysisDirectShDeltaVolumes,
+                DigestSubject::PreAnalysisAnimatedDirectShDeltaVolumes,
+                DigestSubject::ProvisionalMoverProbeChannel,
             ][slot]
         })
         .collect();
@@ -404,7 +411,8 @@ fn assert_digested_once(map: &str, read: &[DigestSubject]) {
 // state a key reads exactly once, whether the stages miss or hit; an
 // uncached build digests nothing. The reflection-probe fixture reads every
 // state but the pre-cut copy (no face is cut) and every section but the
-// shipped id 24, which only the mover gate's animated tier reads.
+// shipped id 24, which only the mover gate's animated tier reads; the SH
+// analysis memo's key digests the span's inputs, all but id 57 (no mover).
 #[test]
 fn a_build_digests_each_section_and_geometry_state_once() {
     use DigestSubject::*;
@@ -424,6 +432,12 @@ fn a_build_digests_each_section_and_geometry_state_once() {
             Geometry(GeometryState::PreAtlas),
             Geometry(GeometryState::Prepared),
             Geometry(GeometryState::Stamped),
+            PreAnalysisShVolume,
+            PreAnalysisDirectShVolume,
+            PreAnalysisDeltaShVolumes,
+            PreAnalysisEntityShadowLights,
+            PreAnalysisDirectShDeltaVolumes,
+            PreAnalysisAnimatedDirectShDeltaVolumes,
         ],
     );
 }
@@ -444,6 +458,13 @@ fn a_mover_build_digests_the_shipped_animated_sections_once() {
             Geometry(GeometryState::PreAtlas),
             Geometry(GeometryState::Prepared),
             Geometry(GeometryState::Stamped),
+            PreAnalysisShVolume,
+            PreAnalysisDirectShVolume,
+            PreAnalysisDeltaShVolumes,
+            PreAnalysisEntityShadowLights,
+            PreAnalysisDirectShDeltaVolumes,
+            PreAnalysisAnimatedDirectShDeltaVolumes,
+            ProvisionalMoverProbeChannel,
         ],
     );
 }

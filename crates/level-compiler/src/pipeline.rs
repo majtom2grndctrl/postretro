@@ -37,6 +37,7 @@ mod mover_probe_stage;
 mod mover_window_tests;
 mod packing_stage;
 mod partition_stage;
+mod probe_grid_stage;
 pub(crate) mod runtime_cells;
 mod sdf_stage;
 mod sh_analysis_span;
@@ -63,6 +64,8 @@ use finalized_publication::{
     FinalizedClusterMetadataInputs, FinalizedPrlPackInputs, build_finalized_cluster_metadata,
 };
 pub(crate) use partition_stage::watertight_open_edge_provenance;
+#[cfg(test)]
+pub(crate) use sh_analysis_span::{SH_ANALYSIS_STAGE_ID, SH_ANALYSIS_STAGE_VERSION};
 #[cfg(test)]
 pub(crate) use sh_analysis_stage::log_direct_sh_delta_stats_for_test;
 pub(crate) use stage_registry::ORDERED_STAGES;
@@ -320,6 +323,11 @@ fn run_after_parsing(
         anyhow::bail!("light animation validation failed: {msg}");
     }
 
+    // The probe grid and affinity flood every SH reader below shares, laid
+    // out once.
+    let probe_grid =
+        probe_grid_stage::lay_out_probe_grid(&geo_result, &runtime, &sh_config, &mut timings);
+
     let sh_gates_stage::ShGates {
         mover_poses,
         posed_movers,
@@ -339,7 +347,7 @@ fn run_after_parsing(
         bvh: &bvh,
         bvh_primitives: &bvh_primitives,
         geo_result: &geo_result,
-        runtime: &runtime,
+        probe_grid: &probe_grid,
         sh_config: &sh_config,
         lightmap_config: &lightmap_config,
         static_baked_lights: &static_baked_lights,
@@ -392,6 +400,7 @@ fn run_after_parsing(
         timings: &mut timings,
         sh_ctx: &sh_ctx,
         sh_config: &sh_config,
+        probe_layout: &probe_grid.layout,
         sh_base_handoff,
         bounce_embedded_emitters: &bounce_embedded_emitters,
         stage_cache: &stage_cache,
@@ -435,6 +444,7 @@ fn run_after_parsing(
         bvh_primitives: &bvh_primitives,
         geo_result: &geo_result,
         runtime: &runtime,
+        probe_grid: &probe_grid,
         sh_ctx: &sh_ctx,
         sh_config: &sh_config,
         lightmap_config: &lightmap_config,
@@ -468,8 +478,7 @@ fn run_after_parsing(
         posed_movers,
         mover_poses: &mover_poses,
         sh_ctx: &sh_ctx,
-        sh_config: &sh_config,
-        runtime: &runtime,
+        probe_grid: &probe_grid,
         alpha_lights_ns: &alpha_lights_ns,
         animated_baked_lights: &animated_baked_lights,
         static_embedded_emitters: &static_embedded_emitters,
@@ -500,6 +509,7 @@ fn run_after_parsing(
         lightmap_config: &lightmap_config,
         script_mutable_descriptor_slots: &script_mutable_descriptor_slots,
         governor: &governor,
+        stage_cache: &stage_cache,
         sh_volume_section,
         sh_analyze_base_indirect,
         direct_sh_volume_section,
@@ -526,6 +536,7 @@ fn run_after_parsing(
             sh_ctx: &sh_ctx,
             sh_config: &sh_config,
             runtime: &runtime,
+            probe_grid: &probe_grid,
             animated_baked_lights: &animated_baked_lights,
             static_embedded_emitters: &static_embedded_emitters,
             animated_embedded_emitters: &animated_embedded_emitters,
@@ -561,12 +572,14 @@ fn run_after_parsing(
             static_baked_lights: &static_baked_lights,
             animated_baked_lights: &animated_baked_lights,
             sh_ctx: &sh_ctx,
-            sh_config: &sh_config,
+            probe_layout: &probe_grid.layout,
             stage_cache: &stage_cache,
             governor: &governor,
             reporter: &reporter,
             timings: &mut timings,
         });
+    // The mover light gate was the probe grid's last reader.
+    drop(probe_grid);
 
     let (mut fragment_centroids, centroids_span) =
         emissive_stage::fragment_centroids(&map_data, &geo_result);

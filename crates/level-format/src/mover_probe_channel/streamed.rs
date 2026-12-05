@@ -166,10 +166,12 @@ impl MoverProbeChannelSection {
             let slices = &slices[position];
             if lens.direct > 0 {
                 out.extend_from_slice(&self.visibility[slices.visibility.clone()]);
-                put_halves(&mut out, &self.own_tiles[slices.own_tiles.clone()]);
+                put_halves(&mut out, &self.own_tiles[slices.own_tiles.clone()])
+                    .expect("writing to a Vec cannot fail");
             }
             if lens.bounce > 0 {
-                put_halves(&mut out, &self.bounce_tiles[slices.bounce_tiles.clone()]);
+                put_halves(&mut out, &self.bounce_tiles[slices.bounce_tiles.clone()])
+                    .expect("writing to a Vec cannot fail");
             }
         }
         debug_assert_eq!(out.len(), streamed_block_len(rows));

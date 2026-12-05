@@ -25,9 +25,11 @@ pub(crate) use depth_tiles::{
     effective_tile_cap, fold_depth_tile_constants, probe_depth_bias, visibility_change,
 };
 pub(crate) use gather::{GatheredVolume, ProbeGather, bake_sh_volume_over, gather_volume_with};
+#[cfg(test)]
+pub(crate) use grid::probe_grid_layout;
 pub(crate) use grid::{
-    ProbeGridLayout, probe_grid_dims, probe_grid_layout, probe_grid_layout_of, probe_is_valid_pub,
-    probe_lattice, vec3_from,
+    ProbeGridLayout, probe_grid_dims, probe_grid_layout_of, probe_is_valid_pub, probe_lattice,
+    vec3_from,
 };
 pub(crate) use lattice::{ProbeLattice, ProbeLatticeCoord, validity_diff};
 pub(crate) use light_eval::{

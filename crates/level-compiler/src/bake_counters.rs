@@ -49,6 +49,20 @@ pub(crate) struct BakeCounts {
     pub(crate) gather_trace: TraceCounts,
     /// Stage-key digests taken (`crate::digest`), by subject.
     pub(crate) digests: DigestCounts,
+    /// Probe grids laid out (`sh_bake::probe_grid_layout_of`).
+    pub(crate) probe_grid_layouts: u64,
+    /// Portal graphs the affinity flood built (`AffinityFlood::new`).
+    pub(crate) portal_graphs: u64,
+    /// Lights the affinity flood flooded through the portal graph.
+    pub(crate) light_floods: u64,
+    /// Affinity cells the flood located in the BSP.
+    pub(crate) cells_located: u64,
+    /// Affinity decompositions run, and the lights they decomposed: what
+    /// built a portal graph and flooded each light before the shared flood.
+    pub(crate) decompositions: u64,
+    pub(crate) decomposed_lights: u64,
+    /// SH analysis passes run in full (not served by the memo).
+    pub(crate) sh_analyses: u64,
 }
 
 /// Digests taken, by what they were taken of.
@@ -144,6 +158,13 @@ impl Add for BakeCounts {
             shadow_trace: self.shadow_trace + other.shadow_trace,
             gather_trace: self.gather_trace + other.gather_trace,
             digests: self.digests + other.digests,
+            probe_grid_layouts: self.probe_grid_layouts + other.probe_grid_layouts,
+            portal_graphs: self.portal_graphs + other.portal_graphs,
+            light_floods: self.light_floods + other.light_floods,
+            cells_located: self.cells_located + other.cells_located,
+            decompositions: self.decompositions + other.decompositions,
+            decomposed_lights: self.decomposed_lights + other.decomposed_lights,
+            sh_analyses: self.sh_analyses + other.sh_analyses,
         }
     }
 }
@@ -167,6 +188,13 @@ thread_local! {
             shadow_trace: TraceCounts::ZERO,
             gather_trace: TraceCounts::ZERO,
             digests: DigestCounts::ZERO,
+            probe_grid_layouts: 0,
+            portal_graphs: 0,
+            light_floods: 0,
+            cells_located: 0,
+            decompositions: 0,
+            decomposed_lights: 0,
+            sh_analyses: 0,
         })
     };
     static RAY_KIND: Cell<RayKind> = const { Cell::new(RayKind::Shadow) };

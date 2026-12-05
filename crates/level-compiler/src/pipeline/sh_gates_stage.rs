@@ -12,7 +12,6 @@ use super::delta_plan::{DeltaBakePlanInputs, DeltaCsrPlan, plan_delta_bakes};
 use super::delta_working_set::{
     DeltaCsrProjectionInput, delta_working_set_copy_chain_factor, project_delta_working_set,
 };
-use super::runtime_cells::RuntimeCells;
 use super::{mover_bounce_stage, sh_base_stage};
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
@@ -22,6 +21,7 @@ use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLig
 use crate::lightmap_bake::LightmapConfig;
 use crate::mover_light_gate::MoverPoses;
 use crate::mover_probe_channel::PosedMovers;
+use crate::probe_grid::ProbeGrid;
 use crate::reporter::{Timings, WallSpan};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, direct_sh_bake, geometry, map_data, sh_bake, surface_radiance};
@@ -33,7 +33,8 @@ pub(super) struct ShGatesInputs<'a, 'l> {
     pub(super) bvh: &'a bvh::bvh::Bvh<f32, 3>,
     pub(super) bvh_primitives: &'a [BvhPrimitive],
     pub(super) geo_result: &'a geometry::GeometryResult,
-    pub(super) runtime: &'a RuntimeCells,
+    /// The build's probe grid and affinity flood.
+    pub(super) probe_grid: &'a ProbeGrid<'a>,
     pub(super) sh_config: &'a sh_bake::ShConfig,
     pub(super) lightmap_config: &'a LightmapConfig,
     pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
@@ -76,7 +77,7 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
         bvh,
         bvh_primitives,
         geo_result,
-        runtime,
+        probe_grid,
         sh_config,
         lightmap_config,
         static_baked_lights,
@@ -96,14 +97,11 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
         bvh,
         bvh_primitives,
         geometry: geo_result,
-        tree: &runtime.cells.tree,
-        exterior_leaves: &runtime.cells.exterior_cells,
-        portals: &runtime.portals,
+        flood: &probe_grid.flood,
         static_baked_lights,
         animated_baked_lights,
         alpha_lights: alpha_lights_ns,
         entity_shadow_params: map_data.entity_shadow_params,
-        probe_spacing: sh_config.probe_spacing,
         mutable_descriptors: script_mutable_descriptor_slots,
     });
     let subblock_f16_len = PROBES_PER_CELL
@@ -141,7 +139,7 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
         args,
         map_data,
         geo_result,
-        runtime,
+        probe_layout: &probe_grid.layout,
         sh_config,
         static_baked_lights,
         animated_baked_lights,

@@ -57,6 +57,7 @@ fn an_edit_then_its_revert_hits_every_stage_as_a_no_op_does() {
         "sdf_atlas",
         "animated_lm_weight_maps",
         "sh_base_volume",
+        "sh_analysis",
         "reflection_probes",
     ] {
         assert!(
@@ -92,7 +93,7 @@ fn a_density_edit_misses_the_prepared_readers_and_hits_the_pre_atlas_ones() {
     );
     compile_map(root, "base", &map, true, DENSITY);
     let denser = compile_map(root, "denser", &map, true, "0.2");
-    for stage in ["navmesh", "chunk_light_list", "sdf_atlas"] {
+    for stage in ["navmesh", "chunk_light_list", "sdf_atlas", "sh_analysis"] {
         assert!(
             denser.logged(stage, "hit"),
             "{stage} hits: {:#?}",

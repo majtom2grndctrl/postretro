@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use glam::{DVec3, Vec3};
 
 use super::lattice::{ProbeLattice, ProbeLatticeCoord, coord_of, linear_of};
+#[cfg(test)]
 use super::{ShBakeCtx, ShConfig};
 use crate::geometry::GeometryResult;
 use crate::partition::{BspTree, find_leaf_for_point};
@@ -86,7 +87,9 @@ impl ProbeGridLayout {
 }
 
 /// Build the probe-grid layout from geometry + probe spacing: the grid every
-/// whole-volume bake gathers over.
+/// whole-volume bake gathers over. A build lays it out once
+/// ([`crate::probe_grid::ProbeGrid`]); tests lay out their own.
+#[cfg(test)]
 pub(crate) fn probe_grid_layout(inputs: &ShBakeCtx<'_>, config: &ShConfig) -> ProbeGridLayout {
     probe_grid_layout_of(
         inputs.geometry,
@@ -106,6 +109,8 @@ pub(crate) fn probe_grid_layout_of(
     exterior_leaves: &HashSet<usize>,
     probe_spacing_meters: f32,
 ) -> ProbeGridLayout {
+    #[cfg(test)]
+    crate::bake_counters::bump(|counts| counts.probe_grid_layouts += 1);
     let cell_size = [probe_spacing_meters; 3];
     // Sky-miss rays contribute this distance to the depth moments. Cell-relative
     // (4× the full 3D cell diagonal) so it reads as "fully open" at the

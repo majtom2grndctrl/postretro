@@ -131,11 +131,25 @@ pub(crate) enum DigestSubject {
     CellLocator,
     Teleporters,
     Geometry(GeometryState),
+    /// Id 34 as the SH base baked it, before the SH analysis packs it.
+    PreAnalysisShVolume,
+    /// Id 35 as its bake left it, before the SH analysis packs it.
+    PreAnalysisDirectShVolume,
+    /// Id 27 as its bake left it, before the exact-zero drop.
+    PreAnalysisDeltaShVolumes,
+    /// Id 40 as the plan selected it and the id-41 bake kept it.
+    PreAnalysisEntityShadowLights,
+    /// Id 41 as its bake left it, before the exact-zero drop.
+    PreAnalysisDirectShDeltaVolumes,
+    /// Id 45 as its bake left it, before the exact-zero drop.
+    PreAnalysisAnimatedDirectShDeltaVolumes,
+    /// Id 57 with its own-tile flags clear, as the storage classifiers read it.
+    ProvisionalMoverProbeChannel,
 }
 
 impl DigestSubject {
     #[cfg(test)]
-    pub(crate) const COUNT: usize = 15;
+    pub(crate) const COUNT: usize = 22;
 
     #[cfg(test)]
     pub(crate) fn slot(self) -> usize {
@@ -155,6 +169,13 @@ impl DigestSubject {
             Self::Geometry(GeometryState::Prepared) => 12,
             Self::Geometry(GeometryState::PreCut) => 13,
             Self::Geometry(GeometryState::Stamped) => 14,
+            Self::PreAnalysisShVolume => 15,
+            Self::PreAnalysisDirectShVolume => 16,
+            Self::PreAnalysisDeltaShVolumes => 17,
+            Self::PreAnalysisEntityShadowLights => 18,
+            Self::PreAnalysisDirectShDeltaVolumes => 19,
+            Self::PreAnalysisAnimatedDirectShDeltaVolumes => 20,
+            Self::ProvisionalMoverProbeChannel => 21,
         }
     }
 }

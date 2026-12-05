@@ -69,6 +69,7 @@ pub mod parse;
 pub mod partition;
 pub mod pipeline;
 pub mod portals;
+pub(crate) mod probe_grid;
 pub(crate) mod probe_light_memo;
 pub(crate) mod probe_reach;
 pub mod ray_traversal;

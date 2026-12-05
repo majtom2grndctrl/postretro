@@ -577,6 +577,7 @@ fn mover_bake_window(
             let (base, outcome) = crate::surface_radiance::bake_sh_base_with_movers(
                 ctx,
                 &super::CONFIG,
+                &crate::sh_bake::probe_grid_layout(ctx, &super::CONFIG),
                 handoff,
                 &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
                 crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),
@@ -682,6 +683,7 @@ fn progress_of(
         crate::surface_radiance::bake_sh_base_with_movers(
             ctx,
             &super::CONFIG,
+            &crate::sh_bake::probe_grid_layout(ctx, &super::CONFIG),
             handoff,
             &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
             crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),

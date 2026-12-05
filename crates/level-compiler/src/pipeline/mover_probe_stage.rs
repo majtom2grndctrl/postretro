@@ -11,12 +11,10 @@ use postretro_level_format::mover_probe_channel::{
 };
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
-use super::runtime_cells::RuntimeCells;
 #[cfg(test)]
 use super::window_ledger;
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::Args;
-use crate::affinity_grid::AffinityReachInputs;
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
@@ -30,9 +28,9 @@ use crate::mover_probe_channel::{
     MoverPayloadBars, MoverRecords, PosedMovers, ProbeCells, bake_direct, channel_lights,
     channel_section, mid_pose_only_lights,
 };
-use crate::portals::Portal;
+use crate::probe_grid::ProbeGrid;
 use crate::reporter::{Reporter, Timings};
-use crate::sh_bake::{self, RaytracingCtx, ShBakeCtx, ShConfig};
+use crate::sh_bake::{RaytracingCtx, ShBakeCtx};
 use crate::texel_footprint::EmbeddedEmitters;
 
 /// What the direct half reads from the pipeline.
@@ -45,8 +43,8 @@ pub(super) struct DirectHalfInputs<'a> {
     pub(super) poses: &'a MoverPoses,
     pub(super) movers: &'a [MapKinematicMover],
     pub(super) sh_ctx: &'a ShBakeCtx<'a>,
-    pub(super) sh_config: &'a ShConfig,
-    pub(super) portals: &'a [Portal],
+    /// The build's probe grid and affinity flood.
+    pub(super) grid: &'a ProbeGrid<'a>,
     pub(super) alpha_lights: &'a AlphaLightsNs<'a>,
     pub(super) animated_lights: &'a AnimatedBakedLights<'a>,
     /// Keyed by position in `sh_ctx.static_lights`, as id 35 reads it.
@@ -85,7 +83,7 @@ pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<O
         inputs.control.publish_total(0);
         return Ok(None);
     }
-    let layout = sh_bake::probe_grid_layout(inputs.sh_ctx, inputs.sh_config);
+    let layout = &inputs.grid.layout;
     if layout.is_empty() {
         inputs.control.publish_total(0);
         return Ok(None);
@@ -99,15 +97,7 @@ pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<O
         animated_embedded: inputs.animated_embedded,
         mutable_descriptors: inputs.mutable_descriptors,
     });
-    let cells = ProbeCells::of_layout(&layout);
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .sh_ctx
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|vertex| vertex.position)
-        .collect();
+    let cells = ProbeCells::of_layout(layout);
     let scene = DirectScene {
         ctx: RaytracingCtx {
             // Direct visibility rays never bounce, so they stay colour-blind.
@@ -116,15 +106,9 @@ pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<O
             primitives: inputs.sh_ctx.primitives,
             geometry: inputs.sh_ctx.geometry,
         },
-        layout: &layout,
+        layout,
         cells: &cells,
-        reach: AffinityReachInputs {
-            geometry_vertices: &geometry_vertices,
-            tree: inputs.sh_ctx.tree,
-            exterior_leaves: inputs.sh_ctx.exterior_leaves,
-            portals: inputs.portals,
-            probe_spacing: inputs.sh_config.probe_spacing,
-        },
+        flood: &inputs.grid.flood,
     };
     let bake = bake_direct(inputs.posed, &lights, &scene, inputs.cache, inputs.control)?;
     let bake_only =
@@ -288,8 +272,8 @@ pub(super) struct MoverPoseLightInputs<'a> {
     pub(super) posed_movers: PosedMovers,
     pub(super) mover_poses: &'a MoverPoses,
     pub(super) sh_ctx: &'a ShBakeCtx<'a>,
-    pub(super) sh_config: &'a ShConfig,
-    pub(super) runtime: &'a RuntimeCells,
+    /// The build's probe grid and affinity flood.
+    pub(super) probe_grid: &'a ProbeGrid<'a>,
     pub(super) alpha_lights_ns: &'a AlphaLightsNs<'a>,
     pub(super) animated_baked_lights: &'a AnimatedBakedLights<'a>,
     pub(super) static_embedded_emitters: &'a EmbeddedEmitters,
@@ -327,8 +311,7 @@ pub(super) fn run_mover_pose_light(
         posed_movers,
         mover_poses,
         sh_ctx,
-        sh_config,
-        runtime,
+        probe_grid,
         alpha_lights_ns,
         animated_baked_lights,
         static_embedded_emitters,
@@ -366,8 +349,7 @@ pub(super) fn run_mover_pose_light(
         poses: mover_poses,
         movers: &map_data.kinematic_movers,
         sh_ctx,
-        sh_config,
-        portals: &runtime.portals,
+        grid: probe_grid,
         alpha_lights: alpha_lights_ns,
         animated_lights: animated_baked_lights,
         static_embedded: static_embedded_emitters,

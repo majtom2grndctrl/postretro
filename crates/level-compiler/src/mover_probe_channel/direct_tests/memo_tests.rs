@@ -91,8 +91,8 @@ fn the_memo_serves_a_warm_bake_without_tracing_and_keys_on_occlusion_only() {
     let poses = poses_of(&[slab_mover()]);
     let dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(dir.path()).expect("cache");
-    let vertices = world.vertices();
-    let scene = world.scene(&vertices);
+    let flood = world.flood();
+    let scene = world.scene(&flood);
     let control = BakeControl::unrestricted();
 
     let cold = world.bake(&poses, &lights);
@@ -116,16 +116,17 @@ fn the_memo_serves_a_warm_bake_without_tracing_and_keys_on_occlusion_only() {
     let mut retextured = world_with(&world, |geometry| {
         geometry.texture_names.names = vec!["other".into()];
     });
-    let retextured_scene = retextured.0.scene(&retextured.1);
+    let retextured_flood = retextured.flood();
+    let retextured_scene = retextured.scene(&retextured_flood);
     assert_eq!(
         key(&retextured_scene, &lights[0], &poses),
         base,
         "retexture hits"
     );
-    retextured.0.geometry.geometry.vertices[0].position[0] = -0.2;
-    let moved = world_of(retextured.0.geometry.clone());
-    let moved_vertices = moved.vertices();
-    let moved_scene = moved.scene(&moved_vertices);
+    retextured.geometry.geometry.vertices[0].position[0] = -0.2;
+    let moved = world_of(retextured.geometry.clone());
+    let moved_flood = moved.flood();
+    let moved_scene = moved.scene(&moved_flood);
     assert_ne!(
         key(&moved_scene, &lights[0], &poses),
         base,
@@ -152,13 +153,11 @@ fn the_memo_serves_a_warm_bake_without_tracing_and_keys_on_occlusion_only() {
     );
 }
 
-/// A copy of `world` with its geometry edited, and that copy's vertices.
-fn world_with(world: &World, edit: impl FnOnce(&mut GeometryResult)) -> (World, Vec<[f32; 3]>) {
+/// A copy of `world` with its geometry edited.
+fn world_with(world: &World, edit: impl FnOnce(&mut GeometryResult)) -> World {
     let mut geometry = world.geometry.clone();
     edit(&mut geometry);
-    let copy = world_of(geometry);
-    let vertices = copy.vertices();
-    (copy, vertices)
+    world_of(geometry)
 }
 
 // Direct half: the bake does not depend on the worker count.
@@ -298,11 +297,11 @@ fn a_far_face_ahead_growing_the_grid_keeps_every_direct_entry() {
     let dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(dir.path()).expect("cache");
     let control = BakeControl::unrestricted();
-    let vertices = world.vertices();
+    let flood = world.flood();
     bake_direct(
         &poses,
         &lights,
-        &world.scene(&vertices),
+        &world.scene(&flood),
         Some(&cache),
         &control,
     )
@@ -316,12 +315,12 @@ fn a_far_face_ahead_growing_the_grid_keeps_every_direct_entry() {
         far.layout.lattice_min,
         world.layout.lattice_min
     );
-    let far_vertices = far.vertices();
-    let far_scene = far.scene(&far_vertices);
+    let far_flood = far.flood();
+    let far_scene = far.scene(&far_flood);
     for light in &lights {
         assert_eq!(
             memo_key(&cache, light, &poses, &far_scene).as_filename(),
-            memo_key(&cache, light, &poses, &world.scene(&vertices)).as_filename(),
+            memo_key(&cache, light, &poses, &world.scene(&flood)).as_filename(),
             "a renumbering far from the light keeps its key"
         );
     }
@@ -362,8 +361,8 @@ fn an_edit_in_one_lights_reach_rebakes_only_that_lights_direct_entry() {
     let dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(dir.path()).expect("cache");
     let control = BakeControl::unrestricted();
-    let vertices = world.vertices();
-    let scene = world.scene(&vertices);
+    let flood = world.flood();
+    let scene = world.scene(&flood);
     let filled = bake_direct(&poses, &lights, &scene, Some(&cache), &control).unwrap();
     assert!(
         filled
@@ -375,10 +374,11 @@ fn an_edit_in_one_lights_reach_rebakes_only_that_lights_direct_entry() {
 
     // The occluding triangle's −z corner moves: inside the slab light's
     // reach, outside the other's.
-    let (edited, edited_vertices) = world_with(&world, |geometry| {
+    let edited = world_with(&world, |geometry| {
         geometry.geometry.vertices[0].position[0] -= 0.1;
     });
-    let edited_scene = edited.scene(&edited_vertices);
+    let edited_flood = edited.flood();
+    let edited_scene = edited.scene(&edited_flood);
     assert_ne!(
         memo_key(&cache, &lights[0], &poses, &edited_scene).as_filename(),
         memo_key(&cache, &lights[0], &poses, &scene).as_filename(),

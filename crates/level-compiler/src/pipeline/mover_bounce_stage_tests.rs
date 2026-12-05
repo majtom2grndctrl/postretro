@@ -159,6 +159,7 @@ fn bake_base(
     let (base, outcome) = bake_sh_base_with_movers(
         ctx,
         &CONFIG,
+        &crate::sh_bake::probe_grid_layout(ctx, &CONFIG),
         handoff,
         &NO_EMBEDDED_EMITTERS,
         crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),
@@ -560,6 +561,7 @@ fn progress_at(
         bake_sh_base_with_movers(
             ctx,
             &CONFIG,
+            &crate::sh_bake::probe_grid_layout(ctx, &CONFIG),
             handoff,
             &NO_EMBEDDED_EMITTERS,
             crate::surface_radiance::ShBaseCache::of(cache, digests.as_ref()),

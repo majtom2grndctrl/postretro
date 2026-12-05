@@ -31,12 +31,16 @@ impl EntityShadowLightsSection {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(4 + self.light_indices.len() * 4);
-        bytes.extend_from_slice(&(self.light_indices.len() as u32).to_le_bytes());
-        for index in &self.light_indices {
-            bytes.extend_from_slice(&index.to_le_bytes());
-        }
+        let mut bytes = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut bytes)
+            .expect("writing to a Vec cannot fail");
         bytes
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        writer.write_all(&(self.light_indices.len() as u32).to_le_bytes())?;
+        crate::le_records::write_u32s(writer, &self.light_indices)
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, EntityShadowLightsError> {

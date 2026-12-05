@@ -719,17 +719,23 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// What the SH base's gathered volume stands in for on a hit: the per-light
-/// patch layers it sums and the ray-chunk memo entries its gather used. A
-/// hit reads and writes none of them.
-const SH_VOLUME_STANDS_IN_FOR: [&str; 2] = [SH_PATCH_LAYER_STAGE_ID, SH_RAY_CHUNK_STAGE_ID];
+/// What the section memos stand in for on a hit: the SH base's gathered
+/// volume, the per-light patch layers it sums and the ray-chunk memo entries
+/// its gather used; the direct SH section, its per-light entries. A hit
+/// reads and writes none of them.
+const SH_VOLUME_STANDS_IN_FOR: [&str; 3] = [
+    SH_PATCH_LAYER_STAGE_ID,
+    SH_RAY_CHUNK_STAGE_ID,
+    DIRECT_SH_STAGE_ID,
+];
 
 /// Pre-atlas memos a lightmap-only edit must hit. The SH base's gathered
-/// volume stands in for the stages [`SH_VOLUME_STANDS_IN_FOR`] names.
+/// volume and the direct SH section stand in for the stages
+/// [`SH_VOLUME_STANDS_IN_FOR`] names.
 const PRE_ATLAS_MEMO_STAGE_IDS: [&str; 8] = [
     SH_BASE_VOLUME_STAGE_ID,
     INDIRECT_DELTA_SH_STAGE_ID,
-    DIRECT_SH_STAGE_ID,
+    crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_ID,
     DIRECT_SH_DELTA_STAGE.id,
     ANIMATED_DIRECT_DELTA_SH_STAGE.id,
     BILLBOARD_DIRECT_SCATTER_STAGE_ID,
@@ -742,7 +748,7 @@ fn assert_pre_atlas_memos_hit_without_rewrite(cache: &StageCache, edit: &str) {
         let access = cache.test_access(stage_id);
         assert!(
             access.read_attempts == 0 && access.writes == 0,
-            "{edit}: the SH base volume hit must read and write no {stage_id} entry: {access:?}"
+            "{edit}: a section memo hit must read and write no {stage_id} entry: {access:?}"
         );
     }
     for stage_id in PRE_ATLAS_MEMO_STAGE_IDS {
@@ -1654,6 +1660,7 @@ fn lighting_scale_cache_versions_pin_current_epochs() {
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
     assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 9);
     assert_eq!(crate::pipeline::SH_ANALYSIS_STAGE_VERSION, 1);
+    assert_eq!(crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_VERSION, 1);
     // Every SH memo files under its own stage id.
     let sh_stage_ids = [
         SH_PATCH_LAYER_STAGE_ID,
@@ -1666,6 +1673,7 @@ fn lighting_scale_cache_versions_pin_current_epochs() {
         BILLBOARD_DIRECT_SCATTER_STAGE_ID,
         ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_ID,
         crate::pipeline::SH_ANALYSIS_STAGE_ID,
+        crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_ID,
     ];
     let distinct: HashSet<&str> = sh_stage_ids.into_iter().collect();
     assert_eq!(distinct.len(), sh_stage_ids.len(), "{sh_stage_ids:?}");

@@ -1,10 +1,11 @@
-// Every probe-point light's blocks, read from the memo or baked, copied out in CSR order.
+// Every probe-point light's blocks, planned and keyed once, read from the memo or baked, copied out in CSR order.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 use rayon::prelude::*;
 
 use super::{ProbeLight, ProbeLightMemo, SLOTS};
 use crate::bake_control::BakeControl;
+use crate::cache::CacheKey;
 use crate::delta_sh_cache::{
     DeltaShCachedSubblocks, ProbeEntryTally, bake_delta_subblocks_uncached,
 };
@@ -111,6 +112,66 @@ impl LightBlocks {
     }
 }
 
+/// Each light's cells and entry key, planned once over the CSR: what a
+/// stage probes its per-light entries with, and what a section memo over
+/// them keys on and marks used.
+pub(crate) struct LightEntries {
+    /// By light index: its cells, ascending, the order its payload stores
+    /// them in. The CSR walks cells in ascending order.
+    cells: Vec<Vec<u32>>,
+    /// For each CSR entry, its block's position in its light's payload.
+    ordinals: Vec<usize>,
+    /// By light index: its entry key, or `None` with no memo or for a light
+    /// that reaches no cell (which has no entry).
+    keys: Vec<Option<CacheKey>>,
+}
+
+impl LightEntries {
+    /// Group the CSR `affinity_lights` / `csr_entry_cells` by light and key
+    /// each light that reaches a cell (light-parallel) when `memo` is set.
+    /// `lights` is indexed by the CSR light index.
+    pub(crate) fn plan(
+        memo: Option<&ProbeLightMemo<'_>>,
+        lights: &[ProbeLight<'_>],
+        affinity_lights: &[u32],
+        csr_entry_cells: &[u32],
+    ) -> Self {
+        assert_eq!(
+            affinity_lights.len(),
+            csr_entry_cells.len(),
+            "probe light CSR lights and cells must stay entry-parallel"
+        );
+        let mut cells: Vec<Vec<u32>> = vec![Vec::new(); lights.len()];
+        let mut ordinals = Vec::with_capacity(affinity_lights.len());
+        for (&light_index, &cell) in affinity_lights.iter().zip(csr_entry_cells) {
+            let light_cells = cells
+                .get_mut(light_index as usize)
+                .expect("probe light CSR light index must be in the keyed light table");
+            ordinals.push(light_cells.len());
+            light_cells.push(cell);
+        }
+        let keys = cells
+            .par_iter()
+            .enumerate()
+            .map(|(light_index, cells)| {
+                let memo = memo.filter(|_| !cells.is_empty())?;
+                Some(memo.key(&lights[light_index], cells))
+            })
+            .collect();
+        Self {
+            cells,
+            ordinals,
+            keys,
+        }
+    }
+
+    /// Each keyed light's entry key, in light order: a light that reaches no
+    /// cell has none.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &CacheKey> {
+        self.keys.iter().flatten()
+    }
+}
+
 /// Bake or read every light's blocks over the CSR `affinity_lights` /
 /// `csr_entry_cells` (entry-parallel). `lights` is indexed by the CSR light
 /// index; the closure receives `(light_index, cell)` and returns one dense
@@ -134,37 +195,49 @@ pub(crate) fn bake_or_load_light_blocks<F>(
 where
     F: Fn(u32, u32) -> Vec<u16> + Sync,
 {
-    assert_eq!(
-        affinity_lights.len(),
-        csr_entry_cells.len(),
-        "probe light CSR lights and cells must stay entry-parallel"
-    );
+    let entries = LightEntries::plan(memo, lights, affinity_lights, csr_entry_cells);
+    bake_or_load_planned(
+        memo,
+        &entries,
+        affinity_lights,
+        block_len,
+        control,
+        bake_block,
+    )
+}
+
+/// [`bake_or_load_light_blocks`] over entries already planned with `memo`.
+pub(crate) fn bake_or_load_planned<F>(
+    memo: Option<&ProbeLightMemo<'_>>,
+    entries: &LightEntries,
+    affinity_lights: &[u32],
+    block_len: usize,
+    control: &BakeControl,
+    bake_block: F,
+) -> LightBlocks
+where
+    F: Fn(u32, u32) -> Vec<u16> + Sync,
+{
     assert_eq!(
         block_len % SLOTS,
         0,
         "a probe light block holds one run of halves per probe of its affinity cell"
     );
+    assert_eq!(
+        entries.ordinals.len(),
+        affinity_lights.len(),
+        "the entries were planned over this CSR"
+    );
 
-    // The CSR walks cells in ascending order, so each light's cells come out
-    // ascending: the order its payload stores them in.
-    let mut light_cells: Vec<Vec<u32>> = vec![Vec::new(); lights.len()];
-    let mut ordinals = Vec::with_capacity(affinity_lights.len());
-    for (&light_index, &cell) in affinity_lights.iter().zip(csr_entry_cells) {
-        let cells = light_cells
-            .get_mut(light_index as usize)
-            .expect("probe light CSR light index must be in the keyed light table");
-        ordinals.push(cells.len());
-        cells.push(cell);
-    }
-
-    let payloads: Vec<Option<(LightPayload, bool)>> = light_cells
+    let payloads: Vec<Option<(LightPayload, bool)>> = entries
+        .cells
         .par_iter()
+        .zip(&entries.keys)
         .enumerate()
-        .map(|(light_index, cells)| {
+        .map(|(light_index, (cells, key))| {
             if cells.is_empty() {
                 return None;
             }
-            let key = memo.map(|memo| memo.key(&lights[light_index], cells));
             if let (Some(memo), Some(key)) = (memo, key.as_ref())
                 && let Some(bytes) = memo.cache.get(key)
             {
@@ -229,7 +302,7 @@ where
 
     LightBlocks {
         payloads,
-        ordinals,
+        ordinals: entries.ordinals.clone(),
         len: block_len,
         tally,
     }

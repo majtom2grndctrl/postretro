@@ -63,6 +63,8 @@ pub(crate) struct BakeCounts {
     pub(crate) decomposed_lights: u64,
     /// SH analysis passes run in full (not served by the memo).
     pub(crate) sh_analyses: u64,
+    /// Direct SH (id 35) probe tiles packed (not served by the section memo).
+    pub(crate) direct_sh_probe_packs: u64,
 }
 
 /// Digests taken, by what they were taken of.
@@ -165,6 +167,7 @@ impl Add for BakeCounts {
             decompositions: self.decompositions + other.decompositions,
             decomposed_lights: self.decomposed_lights + other.decomposed_lights,
             sh_analyses: self.sh_analyses + other.sh_analyses,
+            direct_sh_probe_packs: self.direct_sh_probe_packs + other.direct_sh_probe_packs,
         }
     }
 }
@@ -195,6 +198,7 @@ thread_local! {
             decompositions: 0,
             decomposed_lights: 0,
             sh_analyses: 0,
+            direct_sh_probe_packs: 0,
         })
     };
     static RAY_KIND: Cell<RayKind> = const { Cell::new(RayKind::Shadow) };

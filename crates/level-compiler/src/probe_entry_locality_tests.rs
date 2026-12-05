@@ -41,7 +41,7 @@ use crate::sh_bake::{ShBakeCtx, ShConfig, probe_grid_layout};
 use crate::texel_footprint::NO_EMBEDDED_EMITTERS;
 
 /// A quad facing +Y at height `y` over `[x, x + w] × [z, z + d]`.
-fn floor(x: f32, z: f32, w: f32, d: f32, y: f32) -> Vec<Vec3> {
+pub(crate) fn floor(x: f32, z: f32, w: f32, d: f32, y: f32) -> Vec<Vec3> {
     [[x, y, z], [x, y, z + d], [x + w, y, z + d], [x + w, y, z]]
         .into_iter()
         .map(Vec3::from)
@@ -51,7 +51,7 @@ fn floor(x: f32, z: f32, w: f32, d: f32, y: f32) -> Vec<Vec3> {
 /// Hand geometry over `polygons`, each face's stable id taken from its
 /// corners as extraction takes it from the fragment: an edit changes only
 /// the edited face's id, and renumbering changes none.
-fn geometry_of(polygons: &[Vec<Vec3>]) -> GeometryResult {
+pub(crate) fn geometry_of(polygons: &[Vec<Vec3>]) -> GeometryResult {
     let (mut vertices, mut indices, mut faces, mut ranges, mut ids) =
         (vec![], vec![], vec![], vec![], vec![]);
     for polygon in polygons {
@@ -106,7 +106,7 @@ fn geometry_of(polygons: &[Vec<Vec3>]) -> GeometryResult {
 /// floor 30 m east. Each room holds one static and one animated light whose
 /// reach holds that room alone. `prefix` faces come first, renumbering the
 /// rest.
-fn two_rooms(crate_y: f32, prefix: &[Vec<Vec3>]) -> Scene {
+pub(crate) fn two_rooms(crate_y: f32, prefix: &[Vec<Vec3>]) -> Scene {
     let mut polygons = prefix.to_vec();
     polygons.extend([
         floor(0.0, 0.0, 6.0, 6.0, 0.0),
@@ -119,11 +119,11 @@ fn two_rooms(crate_y: f32, prefix: &[Vec<Vec3>]) -> Scene {
 /// A far face, 11 m past light A's reach and 14 m short of light B's, 4 m
 /// below every other face's z: one affinity brick of bounds growth on the
 /// low side.
-fn far_face() -> Vec<Vec3> {
+pub(crate) fn far_face() -> Vec<Vec3> {
     floor(15.0, -4.0, 1.0, 0.5, 0.0)
 }
 
-fn point(origin: [f64; 3]) -> MapLight {
+pub(crate) fn point(origin: [f64; 3]) -> MapLight {
     MapLight {
         origin: DVec3::from(origin),
         carrier: String::new(),
@@ -163,17 +163,17 @@ fn lights() -> Vec<MapLight> {
     ]
 }
 
-struct Scene {
-    geometry: GeometryResult,
-    bvh: Bvh<f32, 3>,
-    primitives: Vec<BvhPrimitive>,
-    tree: BspTree,
-    exterior: HashSet<usize>,
+pub(crate) struct Scene {
+    pub(crate) geometry: GeometryResult,
+    pub(crate) bvh: Bvh<f32, 3>,
+    pub(crate) primitives: Vec<BvhPrimitive>,
+    pub(crate) tree: BspTree,
+    pub(crate) exterior: HashSet<usize>,
 }
 
 impl Scene {
     /// A scene over `geometry`, one open leaf holding every probe.
-    fn of(geometry: GeometryResult) -> Self {
+    pub(crate) fn of(geometry: GeometryResult) -> Self {
         let (bvh, primitives, _) = build_bvh(&geometry).expect("bvh");
         let tree = BspTree {
             nodes: Vec::new(),

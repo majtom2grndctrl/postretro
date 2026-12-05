@@ -94,6 +94,12 @@ def parse_cache(text):
         m = re.match(r"(lightmap_section|shadowmask_atlas|sh_base_volume) (hit|miss)", msg)
         if m:
             c[m.group(1)] = m.group(2)
+        m = re.match(r"lightmap inert verdict: (\d+) of (\d+) partition\(s\) read, (\d+) inert, (\d+) live, in ([\d.]+) ms", msg)
+        if m:
+            c["verdict"] = tuple(int(g) for g in m.groups()[:4]) + (float(m.group(5)),)
+        m = re.match(r"lightmap block memo: (\d+) of (\d+) block\(s\) hit, keyed in ([\d.]+) ms", msg)
+        if m:
+            c["blocks"] = (int(m.group(1)), int(m.group(2)), float(m.group(3)))
         if msg.startswith("sh_ray_records"):
             c["sh_raw"] = msg
             for kind in ("patch", "probe"):
@@ -109,9 +115,40 @@ def parse_cache(text):
             or msg.startswith("sh_ray_records")
             or msg.startswith("lightmap_section")
             or msg.startswith("shadowmask_atlas")
+            or re.match(r"lightmap inert verdict: \d+ of", msg)
+            or msg.startswith("lightmap block memo")
         ):
             c["raw"].append(msg)
     return c
+
+
+# From Task 14: one line per partition window (the fused pass, and the
+# shadowmask-only pass when it runs), and the gate's admission line.
+WINDOW = re.compile(
+    r"lightmap partition window: (\d+) partition\(s\), at most (\d+) admitted at once charging (\d+) bytes "
+    r"of a (\d+)-byte share; resident partitions peaked at (\d+) record bytes"
+)
+
+
+def parse_window(text):
+    """[(partitions, most admitted, most charged, share, resident peak)]."""
+    return [tuple(int(g) for g in m.groups()) for m in WINDOW.finditer(text or "")]
+
+
+def gate_span_ms(jsonl):
+    """Telemetry ms from the Lightmap Bake begin event to the working-set gate's
+    log line: the gate's admission survey plus whatever precedes it in the
+    stage (the survey is not timed on its own). None without both events."""
+    begin = gate = None
+    for line in (jsonl or "").splitlines():
+        if begin is None and '"stage":"Lightmap Bake","transition":"begin"' in line:
+            m = re.search(r'"t_ms":(\d+)', line)
+            begin = int(m.group(1)) if m else None
+        elif begin is not None and "Lightmap working-set gate" in line:
+            m = re.search(r'"t_ms":(\d+)', line)
+            gate = int(m.group(1)) if m else None
+            break
+    return None if begin is None or gate is None else gate - begin
 
 
 def load_run(stem):
@@ -125,6 +162,8 @@ def load_run(stem):
         "total": total,
         "time": parse_time(read(stem + ".time")),
         "cache": parse_cache(err),
+        "window": parse_window(err),
+        "gate_ms": gate_span_ms(read(stem + ".jsonl")),
         "err": err or "",
     }
 
@@ -302,7 +341,14 @@ def m3_report(stem, run):
         g = re.search(pat, run["err"])
         if g:
             lines.append("log: " + g.group(0))
-    lines.append("peak resident partition bytes: not exposed by the baseline's logs (the --verbose predicted peak above prices a fixed window of partitions; no observed figure is logged)")
+    if run["window"]:
+        for parts, admitted, charged, share, resident in run["window"]:
+            lines.append(f"partition window: {parts} partitions, at most {admitted} admitted at once charging {charged} bytes "
+                         f"({mib(charged)}) of a {share}-byte share ({mib(share)}); peak resident partition bytes {resident} ({mib(resident)})")
+        if run["gate_ms"] is not None:
+            lines.append(f"gate span (Lightmap Bake begin to gate line, telemetry): {run['gate_ms']} ms")
+    else:
+        lines.append("peak resident partition bytes: not exposed by the baseline's logs (the --verbose predicted peak above prices a fixed window of partitions; no observed figure is logged)")
     return lines
 
 
@@ -351,8 +397,11 @@ def map_section(label_dir, name, throttled):
                 cells.append(fmt_s(v))
             out.append(f"| {'· ' * d}{l} | " + " | ".join(cells) + " |")
 
-        def line(title, fn):
-            out.append(f"| **{title}** | " + " | ".join(fn(runs[k]) if runs[k] else "" for k, _ in cols) + " |")
+        def line(title, fn, optional=False):
+            cells = [fn(runs[k]) if runs[k] else "" for k, _ in cols]
+            if optional and not any(cells):
+                return  # a row a pre-Task-10/14 binary never logs
+            out.append(f"| **{title}** | " + " | ".join(cells) + " |")
 
         line("Total", lambda r: fmt_s(r["total"]))
         line("Σ top-level (bounds in Packing)", lambda r: fmt_s(top_sums(r)[1]))
@@ -366,6 +415,16 @@ def map_section(label_dir, name, throttled):
         line("lightmap layers missed", lambda r: (",".join(map(str, r["cache"]["lm_missed"])) or "none") if "lm_layers" in r["cache"] else "")
         line("shadowmask_atlas", lambda r: r["cache"].get("shadowmask_atlas", ""))
         line("shadowmask layers hit", lambda r: "%d of %d" % r["cache"]["sm_layers"] if "sm_layers" in r["cache"] else "")
+        line("lightmap blocks hit / probed", lambda r: "%d / %d" % r["cache"]["blocks"][:2] if "blocks" in r["cache"] else "", optional=True)
+        line("block memo keying (ms)", lambda r: "%.1f" % r["cache"]["blocks"][2] if "blocks" in r["cache"] else "", optional=True)
+        line("inert verdicts read / partitions", lambda r: "%d / %d" % r["cache"]["verdict"][:2] if "verdict" in r["cache"] else "", optional=True)
+        line("inert / live", lambda r: "%d / %d" % r["cache"]["verdict"][2:4] if "verdict" in r["cache"] else "", optional=True)
+        line("verdict probe (ms)", lambda r: "%.1f" % r["cache"]["verdict"][4] if "verdict" in r["cache"] else "", optional=True)
+        line("gate span (ms, telemetry)", lambda r: "" if r["gate_ms"] is None else str(r["gate_ms"]), optional=True)
+        line("window partitions", lambda r: ", ".join(str(w[0]) for w in r["window"]), optional=True)
+        line("window most admitted", lambda r: ", ".join(str(w[1]) for w in r["window"]), optional=True)
+        line("window most charged / share", lambda r: ", ".join(f"{mib(w[2])} / {mib(w[3])}" for w in r["window"]), optional=True)
+        line("resident partitions peak", lambda r: ", ".join(mib(w[4]) for w in r["window"]), optional=True)
         line("sh_base_volume", lambda r: r["cache"].get("sh_base_volume", ""))
         for kind in ("patch", "probe"):
             line(f"SH {kind} rays re-traced", lambda r, k=kind: str(r["cache"][k][0]) if k in r["cache"] else "")

@@ -107,6 +107,124 @@ Machine: i9-9980HK, 16 logical CPUs, 32 GiB, macOS; default `-j`, no nice, defau
 - M3 baseline, cold dev Lightmap Bake window: stress-warren-crates 247.5 s at 2.08 average busy cores (whole build 4.15); stress-warren-hallway-inspection 862.1 s at 4.00 (whole build 8.91; Total 2,513.6 s, peak RSS 8,570 MiB). Peak resident partition bytes are not observable at baseline (only the predicted 8-partition window, 512 MiB, is logged).
 - **Ceilings (testing_guide §Resource bounds):** each phase's measured Total per map and build kind, plus 25%, binds the next phase's measurement. Phase 1 dev ceilings: e24 26.7 / 1.31 / 15.4 / 20.5; campaign-test 60.4 / 5.43 / 36.8 / 41.6; stress-street 169.3 / 11.9 / 41.9 / 49.7; stress-warren-crates 452.2 / 17.9 / 119.7 / 223.7. A build over its ceiling stops for the owner.
 
+**Total, baseline (cca34a6df) → phase 1 (ccde5d7ea) → phase 2 (17d40972e): cold / no-op / one-light / one-brush**
+
+| map | cold | no-op | light | brush |
+|---|---|---|---|---|
+| e24-environment-test | 22.97 → 21.33 → 17.23 | 1.16 → 1.05 → 1.12 | 13.41 → 12.29 → 5.96 | 17.67 → 16.43 → 11.34 |
+| campaign-test | 49.00 → 48.30 → 38.08 | 5.01 → 4.34 → 4.49 | 30.30 → 29.43 → 25.20 | 34.44 → 33.30 → 27.82 |
+| stress-street | 136.16 → 135.47 → 96.40 | 9.74 → 9.55 → 10.20 | 33.56 → 33.50 → 27.60 | 40.13 → 39.78 → 32.58 |
+| stress-warren-crates | 364.52 → 361.78 → 161.46 | 14.55 → 14.33 → 15.31 | 96.38 → 95.72 → 58.32 | 180.30 → 178.94 → 82.73 |
+| release: e24 | 15.58 → 16.79 → 13.12 | 0.89 → 0.84 → 0.88 | 8.02 → 7.87 → 4.17 | 11.50 → 11.78 → 8.34 |
+| release: campaign-test | 35.41 → 35.36 → 29.11 | 3.48 → 3.35 → 3.30 | 21.06 → 21.17 → 19.02 | 24.57 → 24.61 → 21.51 |
+| release: stress-street | 109.24 → 108.95 → 78.62 | 7.24 → 6.85 → 6.74 | 23.27 → 22.56 → 19.26 | 29.39 → 28.89 → 22.87 |
+| release: stress-warren-crates | 248.54 → 246.56 → 123.85 | 11.29 → 11.19 → 11.62 | 64.67 → 63.88 → 43.16 | 118.11 → 116.85 → 59.68 |
+
+- Phase 2 against its targets: Lightmap Bake + ShadowmaskAtlas, phase 1 → phase 2, dev:
+
+  | map | cold | light | brush |
+  |---|---|---|---|
+  | e24 | 17.66 → 13.49 | 9.58 → 3.12 | 13.37 → 8.11 |
+  | campaign-test | 17.87 → 6.10 | 7.27 → 1.86 | 9.20 → 2.78 |
+  | stress-street | 96.05 → 55.56 | 9.66 → 2.54 | 15.32 → 6.45 |
+  | stress-warren-crates | 275.64 → 70.81 | 42.78 → 2.20 | 122.85 → 23.24 |
+
+  The rest of each build is unchanged within noise; SH Bake is phase 3's.
+- Exactness: dev, all four maps, 24 of 24 warm/no-cache, no-op/cold and dump/timed `cmp` identical.
+- Residuals: telemetry residuals over all 52 phase 2 dev and release builds are 12.7–58.5 ms, within the 64 ms bound.
+- Single runs. The batch was paused for the owner during stress-street, which was rerun whole. e24, campaign-test and warren started at load 8.3, decaying from the pilot; phase 1 started at 2.4. stress-street, release and M3 started at load 2.6–2.9.
+- Layers missed vs changed, baseline → phase 2, dev; "changed" = chart records differ from the base dump. Lightmap and shadowmask each show missed / changed:
+
+  | map | light edit: lightmap | light edit: shadowmask | brush edit: lightmap | brush edit: shadowmask |
+  |---|---|---|---|---|
+  | e24-environment-test | 7 / 5 → 5 / 5 | 7 / 0 → 5 / 0 | 7 / 1 → 7 / 1 | 7 / 1 → 7 / 1 |
+  | campaign-test | 7 of 14 / 5 → 5 of 14 / 5 | 7 / 1 → 5 / 1 | 8 of 14 / 2 → 8 of 14 / 2 | 8 / 2 → 8 / 2 |
+  | stress-street | 9 of 44 / 8 → 8 of 44 / 8 | 9 / 0 → 8 / 0 | 9 of 44 / 1 → 9 of 44 / 1 | 9 / 1 → 9 / 1 |
+  | stress-warren-crates | 40 of 202 / 3 → 3 of 202 / 3 | 40 / 0 → 3 / 0 | 106 of 202 / 2 → 106 of 202 / 2 | 106 / 2 → 106 / 2 |
+
+  A light edit now misses exactly the changed lightmap layers on every map. A brush edit still misses the same layers; the block memo carries it instead (below).
+- Lightmap blocks hit / probed, dev:
+
+  | map | cold | light | brush |
+  |---|---|---|---|
+  | e24 | 0 / 48 | 37 / 44 | 47 / 48 |
+  | campaign-test | 0 / 73 | 22 / 30 | 44 / 46 |
+  | stress-street | 160 / 1,148 | 245 / 305 | 328 / 337 |
+  | stress-warren-crates | 73 / 675 | 0 / 5 | 381 / 383 |
+
+  Cold hits are identical blocks keyed once. Block keying, serial: warren cold 5.3 s and brush 2.5 s; street cold 1.2 s; e24 and campaign-test 0.1–0.3 s.
+- Inert-verdict probe (Task 10), dev, partitions read, then inert / live, then time:
+
+  | map | no-op | light edit | brush edit |
+  |---|---|---|---|
+  | e24 | 62, 20 / 42, 12.7 ms | 33.5 ms | 23 read, 11.4 ms |
+  | campaign-test | 55, 14 / 41, 29.6 ms | 30.0 ms | 21 read, 11.3 ms |
+  | stress-street | 264, 66 / 198, 80.7 ms | 64.9 ms | 246 read, 62.2 ms |
+  | stress-warren-crates | 1,407, 1,257 / 150, 318.8 ms | 290.3 ms | 981 read, 211.8 ms |
+
+  Release warren no-op: 279 ms. The no-op's Lightmap Bake row rose by about the probe: warren 0.08 → 0.41 s dev and 0.07 → 0.36 s release; street 0.06 → 0.16 s.
+- Window gate (Task 14): the gate span (Lightmap Bake begin to the gate's log line, telemetry; the survey is not timed alone) is 0–2 ms on every M1 build, 2 ms on crates M3 and 18 ms on hallway (211,960 items). The survey's cost is negligible.
+- M3, cold dev, baseline → phase 2:
+
+  | map | Lightmap Bake | busy cores (LB window) | busy cores (whole build) | Total | peak RSS |
+  |---|---|---|---|---|---|
+  | stress-warren-crates | 247.5 → 55.0 s | 2.08 → 12.98 | 4.15 → 11.03 | 366.3 → 162.9 s | 3,036 → 4,636 MiB |
+  | stress-warren-hallway-inspection | 862.1 → 347.1 s | 4.00 → 14.55 | 8.91 → 12.21 | 2,513.6 → 2,026.9 s | 8,570 → 8,835 MiB |
+
+  Peak resident partition bytes are now observable:
+
+  | map | admitted at once | charged | share | peak resident partition bytes |
+  |---|---|---|---|---|
+  | crates | 2,031 of 6,868 | 14,212 MiB | 14,212 MiB | 1,160 MiB |
+  | hallway | 2,581 of 211,960 | 13,166 MiB | 13,166 MiB | 419 MiB |
+
+  On both maps the predicted stage total equals the 16 GiB budget. Hallway's SH Bake 1,503 → 1,555 s is untouched by phase 2.
+- Peak RSS, phase 1 → phase 2, MiB:
+
+  | map | cold | no-op | light | brush |
+  |---|---|---|---|---|
+  | dev: e24 | 933 → 1,402 | 271 → 285 | 822 → 1,146 | 896 → 1,267 |
+  | dev: campaign-test | 1,507 → 1,874 | 808 → 829 | 1,129 → 1,214 | 1,462 → 1,653 |
+  | dev: stress-street | 1,562 → 2,101 | 1,098 → 1,075 | 1,528 → 1,594 | 1,544 → 1,562 |
+  | dev: stress-warren-crates | 3,028 → 4,873 | 2,279 → 2,214 | 2,502 → 2,636 | 2,604 → 4,220 |
+
+  Release follows dev: warren cold 3,026 → 4,748 and brush 2,662 → 4,103.
+- **Ceilings, phase 2 dev** (measured Total + 25%; bind phase 3):
+
+  | map | cold | no-op | light | brush |
+  |---|---|---|---|---|
+  | e24 | 21.5 | 1.40 | 7.45 | 14.2 |
+  | campaign-test | 47.6 | 5.61 | 31.5 | 34.8 |
+  | stress-street | 120.5 | 12.8 | 34.5 | 40.7 |
+  | stress-warren-crates | 201.8 | 19.1 | 72.9 | 103.4 |
+
+  No phase 2 build crossed a phase 1 ceiling.
+- Adjacent-game showcase (`measurements/showcase-ext-dev.md`): real content, ~640 lights, fog, reflection and fluid volumes. Run through `EXTRA_MAPS_CONF`; its paths and edits live outside the repository. The baseline column comes in Task 22.
+  - Total, dev, phase 1 → phase 2:
+
+    | | cold | no-op | light | brush |
+    |---|---|---|---|---|
+    | Total | 368.57 → 350.89 | 73.44 → 76.79 | 149.42 → 148.16 | 251.57 → 225.83 |
+    | Lightmap Bake + ShadowmaskAtlas | 95.38 → 75.06 | 0.47 → 1.06 | 6.56 → 3.19 | 46.45 → 17.54 |
+
+  - Exactness: 6 of 6 `cmp` identical for each label.
+  - Peak RSS: about 11.8 GB cold in both phases.
+  - The no-op is dominated by phase 3's targets: Parsing ~22 s, Direct SH ~15 s and SH Analysis ~12 s.
+  - Phase 2 ceilings, the first for this map: 438.6 / 96.0 / 185.2 / 282.3 s.
+- Notes:
+  - **No-op rose against phase 1:** dev e24 +6.7%, campaign-test +3.5%, stress-street +6.8%, warren +6.8%; release e24 +4.8%, warren +3.8%; showcase +4.6%.
+    - Attributable: the inert-verdict probe every cached build pays (Task 10), up to 0.33 s on warren and 0.54 s on the showcase.
+    - The remainder sits in rows phase 2 did not touch: SH Analysis, Direct SH Bake, Atlas Preparation and SH Gates, +3–10% each. Read it as run noise or machine state, consistent with the next note.
+    - The plan's cheaper fallback (layer keys stored in the section memo entries) would remove the probe from the no-op.
+  - **SH Bake rose 3–6% on every map and build kind** (warren cold 71.1 → 75.2 s, hallway 1,503 → 1,555 s), though phase 2 left it unchanged. Single runs at a higher start load; recheck in phase 3's measurement before reading it as a regression.
+  - **Task 14 RSS growth.** At the default budget the window fills its whole share on warren and hallway, admitting 2,031 and 2,581 items at once against 8 before. The stage's predicted total is then exactly the budget.
+    - Peak RSS rose 61–62% on warren cold and brush (+1.8 GB), 24–50% on the smaller maps' cold builds, and 3% on hallway, whose peak sits in the SH stages.
+    - Charged bytes run 12–31× the observed resident partition bytes: 5–7 MiB charged per item, mostly the per-item stream buffer and zstd coder.
+    - Reported, not tuned. Admission is byte-safe by construction, but with this charge model the share governs, not memory pressure.
+  - **The brush edit still misses whole layers** (e24 7 of 7 for 1 changed; warren 106 of 202 for 2). Phase 2's block memo turns those misses into block hits (warren 381 of 383), so the layer-miss count is no longer the cost driver for brush edits.
+  - **Block keying is serial** and reaches 5.3 s on warren cold and 2.5 s on the warren brush edit. That is 7.5% and 11% of the respective Lightmap Bake + ShadowmaskAtlas time (70.8 and 23.2 s).
+  - **No measurement map has an area light** (Task 15); its tier is unmeasured here.
+
 ## Design: digest-once keys (Tasks 3–4)
 
 Integrating-executor contract; workers build to it.
@@ -193,13 +311,13 @@ Phases follow the brief's Path. Each phase ends with its measurement before the 
 | 13 | Off-permit close: dedicated close path with the parallel encoder, at most one in flight, joined without a permit, pause-aware (F5, F6). | integrating executor | 9 | done: `pipeline/lightmap_stage/close_path.rs` (`with_close_path`, `ClosePath::hand_off`); at a layer boundary the consumer finishes the accumulator under a permit, drops every permit, waits for the close in flight, hands off, then retakes its fold permit; pause checkpoints before each block's cache get and put, the close start and the layer-entry write; `peak.rs` adds `closing_plane` (30 B/texel). Proof: `tests/close_path_tests.rs` (F5: overlap at one permit, close held past the next fold with the consumer waiting permit-free, pause parks the close, `-j` bounds bands with exact permit counts, no permit held during a close; 60 s deadlock timeouts; mutants caught); F6 own-process on a two-layer fixture with the next fold held: cold 416,652 B, all-served 282,629 B ≤ predicted 4,698,522 B, largest allocation 112,896 B; X2 for verdicts (`a_build_stopped_after_a_verdict_entry_reruns_equal_to_cold`); X3 on all 7 gate fixtures at `-j 1` and many, cold and warm; `--bin prl-build` 3,173 passed / 40 ignored twice; clippy clean; e24 and campaign `--no-cache` byte-identical to Task 12 at default `-j` and `-j 1`; campaign base, no-op, light and brush edits warm = cold. Campaign cold `--no-cache` Lightmap Bake 10.45 → 6.71 s (dev, one run) |
 | 14 | Byte-budgeted window admission; key-batch width split out; lightmap gate and atlas-prep floor report instead of refusing (W1, W2). | integrating executor | 13 | done: `KEY_BATCH_WIDTH = 8` in `light_entries.rs` (step 1, alone); `window_admission.rs` (`ChartReach`, `WindowAdmission`, `WindowReport`); `consume_in_order` admits in item order while charge + next cost fits the share, always when empty; `LIGHTMAP_PARTITION_WINDOW` retired (test-only `count` cap is the reference); `peak::predicted_other_terms` budget-independent; `gate_working_set` and `report_minimum_working_set` report and complete; `WorkingSetMinimumExceeded` removed. Proof: `tests/window_admission_tests.rs` (W1 fold-order admission, resident ≤ share, lone over-share admitted alone, report identical cold/populate/warm/served, bytes = fixed window at counts 8 and 1; W2 own-process slot charging with peak 845,589 ≤ predicted 17,872,774 B; budget sweep 0…ample with other terms constant, singly below them, = cold; atlas floor below budget reports and equals ample); gate tests rewritten to report; mutant caught; X3 gate fixtures pass; pinned id 22/42 digests unchanged; `--bin prl-build` 3,177 passed / 40 ignored twice; clippy and fmt clean; e24 and campaign `--no-cache` byte-identical to Task 13 at default `-j` and `-j 1`; campaign base, no-op, light and brush warm = cold; campaign at the SH-base-peak budget and e24 at 200 MB (overrun, singly) equal default. Campaign cold Lightmap Bake 6.81 → 4.06 s (dev, one run) |
 | 15 | Area-light reach tiers: tier view on the layer-light entry; tier readers only at identity, partition key, planning, cull, walk, flood, reach geometry; tier ratio constant; traced-texel report (T1–T4). | integrating executor | 10 | done: `pipeline/lightmap_stage/light_tier.rs` (`REACH_TIER_RATIO` = √2; `reach_tier_top` as an f64 multiplication chain from 1, no `powi`/`ln`; `LayerLight` with exact light and private tier view); tier readers: light identity, partition key, reach geometry, texel-diff dense signal, chart planning and cull, chart walk, flood radius, window admission cost; exact readers: remap, fold, texel steps, mover gate, layer encode key, derived layer prefix. Proof: `tests/area_tier_tests.rs` (fixture band premise; T1 in-tier hits partitions and directory with K5 misses; T1 crossing re-partitions, no-op hits, revert writes nothing; T1 override hits; T3 add and remove; T4) and `tests/area_tier_pipeline_tests.rs` (T2: tiered hall PRL byte-equal to exact-reach build with a mover in the band, warnings and `[MoverLight]` lines equal, in-tier edit warm = cold with 0 partition writes); mutants caught; X3 passes with `area-light-panel` tiered; `--bin prl-build` 3,185 passed / 41 ignored; clippy clean; e24 and campaign `--no-cache` byte-identical to Task 14 at default `-j` and `-j 1`; campaign base, no-op, light and brush warm = cold. No measurement map has an area light; on `area-light-panel` an in-tier edit re-walks 0 partitions (Task 14: 1) |
-| 16 | Phase 2 measurement (M1, M3). | delegated (measurement) | 11–15 | |
+| 16 | Phase 2 measurement (M1, M3). | delegated (measurement) | 11–15 || done: `measurements/phase2-{dev,release,m3-dev}.md` and `showcase-ext-dev.md` (phase 1 → phase 2; its baseline run moves to Task 22). Binaries at 17d40972e (dev sha256 61dedd6e…, release b4b739af…). Dev 24 of 24 and showcase 6 of 6 `cmp` identical per label; no phase 1 ceiling crossed; phase 2 ceilings above bind Task 22. `measure.sh` gains a generic `EXTRA_MAPS_CONF` for maps outside the repository; `measure_summary.py` reports the verdict probe, block memo, partition window and gate time |
 | 17 | Splits needed by the SH phase (`sh_analyze.rs` / `delta_sections.rs` seams the memo touches, `ray_record/session.rs` if it grows). Own commit. | delegated | 16 | done: pure move. `delta_sections.rs` 2,137 → 343 + `compaction.rs`, `emitted.rs`, `tests.rs`; `ray_record/session.rs` 717 → 419 + `keys.rs`, `baseline.rs`; `working_set.rs` 708 → 509 + `movers.rs`; `stage.rs` 679 → 575 + `output.rs`, `emitter_warnings.rs`; `bounce.rs` 485 → 361 + `recorded.rs`; `sh_bake.rs` 640 → 457 + `gather.rs`; `probe_light_memo.rs` 560 → 299 + `blocks.rs`. Child modules, old paths re-exported. Proof: per-group item-multiset check (identical, control catches a one-token change) and `--color-moved=blocks` (5,839 moved, the rest imports, headers, wrappers, visibility); two source-scanning gates repointed at the moved files; `--bin prl-build` 3,185 passed / 41 ignored; clippy and fmt clean; e24 and campaign `--no-cache` byte-identical to the phase 2 binary |
 | 18 | Resolve-once for patch rays; resolved form priced in the SH base gate; freed at stage end (S1). | integrating executor | 17, 8 | done: `surface_radiance/ray_record/resolved.rs` (`ResolvedRay { triangle: u32, distance: f32 }`, 8 B; `ResolvedPatchRays`, one `OnceLock` slot per patch bucket in plan order); `first_patch_pass` fills it, `later_patch_pass` reads it (empty slot → `resolve_from_chunk` once, the Task 19 seam); `later_bounce_sum` drops it after the last later pass, before the gather; `resolved_ray_bytes` term in the later-bounce phase (campaign 53.7 MB, warren ≈ 638.6 MB computed, peak phase unchanged on both). Proof: `resolve_once_tests` (S1 resolves ≤ once cold, light and brush, each = cold; held and freed, high-water = gate term; own-process later-bounce peak ≤ prediction: 916,286 / 357,658 / 438,946 B ≤ 7,010,213 B; empty slot resolves once from its chunk); gate refuses past the term by name; `resolved_tests` (exactness of triangle, point bits, patches and side against rehit and fresh trace incl. back sides; S8 source scans: two fields only, no serialiser, no cache put or PRL writer names it); mutant caught; X3 passes; `--bin prl-build` 3,194 passed / 41 ignored; clippy and fmt clean; e24 and campaign `--no-cache` byte-identical to Task 17; campaign base, no-op, light and brush warm = cold. Campaign resolves: light edit 42.7 M → 22.6 M, cold-with-cache 20.1 M → 0; SH Bake seconds within throttled noise |
 | 19 | SH ray-chunk memo: new stage id; per-pass side digests; brick entry with depth-tile candidates, spacing and neighbour validity; P28 ref filing on a hit; IP source scans (S2–S8). | integrating executor | 18 || done: stage `sh_ray_chunk` v1 in `surface_radiance/ray_record/chunk_memo{,/key,/entry}.rs` (probe items in `ray_record/items/probe.rs`). Key per pass folds tracer epoch, ray constants, patch-lookup tag, pass tag, the chunk's records, each distinct record's current triangles by stable id, and per read face a 32 B bit digest of that pass's source (bounce 1 both sides in the first later bounce; previous bounce front sides in later ones; final sum both sides in the gather); patch buckets add members' sample keys and resolved albedo; probe bricks add spacing, cell size, far sentinel, depth-tile constants and cap, and per probe coordinate, position, validity and a 26-bit neighbour-validity mask. Entries: patch 4 B + 12 B/patch; probe per member flag, 27 f32, two u16 moments, optional depth-tile candidate (`Option<Box<DepthCandidate>>`). Volume entry v9 lists chunk key inputs so a volume hit marks them used (P7). Proof: `chunk_memo_tests` 16 passed (12 fixtures incl. S2–S7, X2, P24, P27, P28; 4 S8 source scans: no per-light value, hit list or digest in an entry; resolved form never cached; no PRL writer reads either); `--bin prl-build` 3,209 passed / 41 ignored; clippy -D warnings and fmt clean; e24 and campaign `--no-cache` byte-identical to Task 18; campaign base, no-op, light and brush warm = cold. Campaign (dev, unthrottled, foreign load present), later bounces 1–4 hit/missed and gather hit/missed: light 747/475, 409/813, 235/987, 37/1185, gather 60/1324; brush 863/359, 406/816, 302/920, 121/1101, gather 135/1249. SH Bake Task 18 → 19: cold 30.42 → 33.07 s, light 18.43 → 18.87 s, brush 24.09 → 26.71 s; key CPU 1.8–3.2 s summed, face digests 49–75 ms wall; cold writes 6,272 entries. Measure-and-report; payoff reported in Task 22 |
 | 20 | SH analysis memo; probe grid laid out once and affinity flood once per build, passed to every reader; `--sh-analyze` bypass incl. dense-delta retention; mover direct finish outside (D1). | integrating executor | 17 | |
 | 21 | Direct SH section memo (D2, D3). | integrating executor | 20 | |
-| 22 | Phase 3 measurement (M1). | delegated (measurement) | 19, 21 | |
+| 22 | Phase 3 measurement (M1), plus the deferred baseline showcase `--exact` run (command in the Task 16 scratch handoff). | delegated (measurement) | 19, 21 | |
 | 23 | Split `partition/face_extract.rs`. Own commit. | delegated | 22 | |
 | 24 | Faces per (side, pre-collapse pocket): pre-collapse pockets, extraction after the flood, consumers rewired, brush cross-section subtraction at 1e-3 in content order, one leaf per pocket; owner drops log at info; `TRACER_EPOCH` 8 in the last commit (G1–G5). | integrating executor | 23 | |
 | 25 | Faces measurement (M1, M2 executor figures; a ceiling breach stops for the owner) and the cross-phase exactness heavy harness (X1–X3). | delegated (measurement) + integrating executor | 24 | |

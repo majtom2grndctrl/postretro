@@ -20,7 +20,7 @@ use super::client_mover_clock_harness_test_fixtures::{
     mandated, retime_ticks, zero_delay,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
-use super::command_queue::INPUT_BUFFER_MAX;
+use super::command_queue::{INPUT_BUFFER_MAX, INPUT_HOLD_TICKS, ResolutionSource};
 use super::endpoint::{AppliedSnapshotSample, NetEndpoint};
 use super::predict_reconcile_relay_link_test_fixtures::DatagramDrop;
 use super::predict_reconcile_relay_test_fixtures::DrainedControl;
@@ -698,15 +698,14 @@ fn connect_entry_sets_the_clock_silently_and_the_first_ack_retimes_forward_once(
 // omitting snapshots' included.
 //
 // Lead control keeps the host's buffer deep enough that the cursor never
-// stands for a round trip, so the connect entry starves the host of commands
-// for a few frames that still apply and ack snapshots. The host spends its
-// buffer, holds through its grace and gives up; its re-armed buildup then
-// holds the next cursor until the client's ack of it lands, and the host
-// omits the record. The starve ends before the host's walk passes the
-// client's newest command: past that, the clock's floor re-times by ticks AC
-// 1's hold and trim count does not see. A cursor stands at most
-// `INPUT_HOLD_TICKS` + 1 host ticks, under the mandated round trip, so only
-// the zero-delay run must omit.
+// stands for a round trip, so 120 frames after the first ack the row starves
+// the host of commands until it omits the record at its frontier freeze, or
+// holds through its grace (`stand_idle_pawns_cursor`). The client resumes
+// before the host's give-up could pass its newest command: past that, the
+// clock's zero floor re-times by ticks AC 1's hold and trim count does not
+// see, so the row asserts the host never resolves past it. On the mandated
+// link the ack lands after the freeze ends, so only the zero-delay run must
+// omit; the mandated run reports its count.
 //
 // Each entry loses its first snapshot, so the pawn's first baseline re-pends
 // and goes out again once the stream has resolved: it carries a cursor, and
@@ -724,11 +723,26 @@ fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
         let connect_dropped = Rc::new(Cell::new(false));
         h.relay.down_drop = Some(drop_next_snapshot_datagram(connect_dropped.clone()));
         h.join(JOIN_FRAMES_MAX);
+        let joined = h.client_frames;
         let pawn = h.relay.allocator.stamp(h.relay.host_pawn).0;
         let settled = h.relay.server_replication.current_baseline_id(pawn);
         h.run_client_frames(STARVE_AFTER_FRAMES);
-        starve_host_of_commands(&mut h);
-        h.run_client_frames(MEASURED_FRAMES - STARVE_AFTER_FRAMES - STARVED_FRAMES);
+        let stand_from = h.relay.queue_trace.len();
+        let starved = stand_idle_pawns_cursor(&mut h);
+        h.run_client_frames(MEASURED_FRAMES.saturating_sub(h.client_frames - joined));
+        let past_newest: Vec<u32> = h.relay.queue_trace[stand_from..]
+            .iter()
+            .filter(|t| match (t.cursor_after, t.newest_client_tick) {
+                (Some(cursor), Some(newest)) => !tick_le(cursor, newest),
+                _ => false,
+            })
+            .map(|t| t.server_tick)
+            .collect();
+        assert!(
+            past_newest.is_empty(),
+            "{label}: the host resolves past the client's newest command at host ticks \
+             {past_newest:?}, where the clock's zero floor re-times"
+        );
         assert_eq!(
             h.relay.server_replication.current_baseline_id(pawn),
             settled,
@@ -744,7 +758,10 @@ fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
             !must_omit || omitted > 0,
             "{label}: the host omitted the idle pawn's record after the first ack"
         );
-        println!("{label} idle-pawn connect: {row:?}; {omitted} omitted after the first ack");
+        println!(
+            "{label} idle-pawn connect: {row:?}; {omitted} omitted after the first ack, \
+             {starved} client frames starved"
+        );
 
         let mark = h.probe().events.len();
         let epoch = h.participation_epoch();
@@ -771,19 +788,86 @@ fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
 
 /// Client frames after the idle-pawn row's join before it starves the host.
 const STARVE_AFTER_FRAMES: u64 = 120;
-/// Client frames the idle-pawn row runs no fixed tick in: past the host's
-/// buffered depth plus its frontier grace, and short of the walk passing the
-/// client's newest command (12 frames pass it, and the clock's zero floor
-/// then re-times a snapshot by a tick no host hold accounts for).
-const STARVED_FRAMES: u64 = 6;
+/// The host's fixed-tick time scale while the idle-pawn row starves it. A
+/// frontier freeze stands a cursor for at most `INPUT_HOLD_TICKS` + 1 host
+/// ticks. The client's ack of the snapshot that first carries it reaches the
+/// host about three frames later: the snapshot leaves at the host's next poll,
+/// the ack at the client's poll after the frame that applied it. At 60 Hz
+/// frames on both sides that misses the next snapshot, two ticks on, unless
+/// frame jitter lines up. A fixed starve of 2 to 6 frames omitted in at most 4
+/// of 19 starve phases and frame seeds; from 5 frames some runs walked past
+/// the client's newest command, and from 6 some failed AC 1. Slowed ticks
+/// leave the host's frames polling, reading acks and sending, so the ack
+/// lands inside the freeze, as on frames well above the tick rate. Every
+/// scale from 0.5 to 0.1 omitted once, at the freeze, in all 59 zero-delay
+/// phase and seed variants measured, with no walk; this is the middle.
+const HOST_STAND_TIME_SCALE: f64 = 0.25;
+/// Client frames the stand may take before the row fails: the zero-delay run
+/// measured 17 to 32, the mandated run up to 59.
+const STAND_FRAMES_MAX: u64 = 120;
 
-/// Run [`STARVED_FRAMES`] client frames at a time scale too small to drain a
-/// tick: they still receive, apply and ack snapshots but send no command, so
-/// the host spends its buffered depth and then holds the cursor.
-fn starve_host_of_commands(h: &mut ClientMoverClockHarness) {
-    h.set_time_scale_mode(TimeScaleMode::Forced(0.01));
-    h.run_client_frames(STARVED_FRAMES);
-    h.set_time_scale_mode(TimeScaleMode::LeadControl);
+/// Starve the host of the idle pawn's commands until it omits the pawn's
+/// record, and resume before its give-up can pass the client's newest command.
+/// Returns the client frames starved.
+///
+/// The client runs at a time scale too small to drain a tick: its frames still
+/// receive, apply and ack snapshots, and its accumulator drains at most the
+/// tick it had left. The host, at [`HOST_STAND_TIME_SCALE`], spends its
+/// buffered depth and freezes the cursor at the frontier. The client resumes
+/// once it applies a snapshot without the record, or once the host has held
+/// through its grace, so it stamps a command before any give-up snapshot
+/// reaches it. The host's scale returns once its cursor moves on.
+fn stand_idle_pawns_cursor(h: &mut ClientMoverClockHarness) -> u64 {
+    let frontier_holds = |h: &ClientMoverClockHarness, from: usize| {
+        h.relay.queue_trace[from..]
+            .iter()
+            .rev()
+            .take_while(|t| {
+                t.source == Some(ResolutionSource::Held)
+                    && t.cursor_before.is_some()
+                    && t.cursor_before == t.cursor_after
+                    && t.pending_after == 0
+            })
+            .count() as u32
+    };
+    let omitted = |h: &ClientMoverClockHarness, from: usize| {
+        h.relay.applied_snapshots[from..]
+            .iter()
+            .any(|(_, sample)| sample.accepted_newest && sample.acked_tick.is_none())
+    };
+    let cursor = |h: &ClientMoverClockHarness| {
+        h.relay
+            .queue_trace
+            .last()
+            .and_then(|trace| trace.cursor_after)
+    };
+    let (trace_from, applied_from, frames_from) = (
+        h.relay.queue_trace.len(),
+        h.relay.applied_snapshots.len(),
+        h.client_frames,
+    );
+    let host_scale = h.host_clock.time_scale();
+    let resume = h.set_time_scale_mode(TimeScaleMode::Forced(0.01));
+    h.host_clock.set_time_scale(HOST_STAND_TIME_SCALE);
+    while !omitted(h, applied_from) && frontier_holds(h, trace_from) < INPUT_HOLD_TICKS {
+        assert!(
+            h.client_frames - frames_from < STAND_FRAMES_MAX,
+            "the host omits the record or holds through its grace"
+        );
+        h.step();
+    }
+    let starved = h.client_frames - frames_from;
+    let stood = cursor(h);
+    h.set_time_scale_mode(resume);
+    while cursor(h) == stood {
+        assert!(
+            h.client_frames - frames_from < STAND_FRAMES_MAX,
+            "the host's cursor moves on once the client resumes"
+        );
+        h.step();
+    }
+    h.host_clock.set_time_scale(host_scale);
+    starved
 }
 
 /// Newest snapshots applied after `first_ack_frame` with no own-pawn record,

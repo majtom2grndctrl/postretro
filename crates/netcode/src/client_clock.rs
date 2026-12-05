@@ -32,7 +32,8 @@ pub(crate) enum Rebase {
     EntrySet,
     /// The ack mapping moved the base.
     Ack,
-    /// A pre-ack snapshot after the entry frame: the clock runs on.
+    /// The clock runs on: a pre-ack snapshot after the entry frame, or a
+    /// snapshot that is not the newest accepted (overtaken or duplicate).
     None,
 }
 
@@ -176,8 +177,9 @@ pub(crate) fn begin_client_receive(prediction: &mut ClientPrediction, epoch: Opt
 /// Rebase the clock on `snapshot` when it is the newest yet accepted (never
 /// an overtaken or duplicate one), before any of its records apply, and return
 /// the tick its mover records step to: the clock after the rebase. Within an
-/// entry's first frame movers land whole. `None` before any entry has set the
-/// clock (an overtaken snapshot ahead of every newest one).
+/// entry's first frame movers land whole. Before any entry has set the clock
+/// (an overtaken snapshot ahead of every newest one) the target is the
+/// snapshot's own tick, with [`Rebase::None`].
 pub(crate) fn prepare_snapshot_apply(
     prediction: &mut ClientPrediction,
     replication: &mut ClientReplication,

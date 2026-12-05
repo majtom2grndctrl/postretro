@@ -85,7 +85,9 @@ mod lag_seed;
 mod lifecycle;
 mod movement_state;
 mod mover_glide;
-pub use mover_glide::{advance_mover_correction_glides, settle_mover_correction_snaps};
+pub use mover_glide::{
+    advance_mover_correction_glides, mover_glide_remaining, settle_mover_correction_snaps,
+};
 
 /// Move `delta` into the local pawn's render-only presentation offset: a share
 /// of the eye handed between the drawn deck and the world offset.
@@ -1061,7 +1063,9 @@ pub fn client_receive_and_apply(
         }
         // Rebase the clock on a newest snapshot before any of its records
         // apply; its movers step to the clock's tick (`client_clock`).
-        let (target_tick, _rebase) =
+        // Only the test frame record reads the rebase.
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let (target_tick, rebase) =
             client_clock::prepare_snapshot_apply(prediction, replication, &snapshot);
         let mut outcome = replication.apply_snapshot_with_presentation(
             registry,
@@ -1088,7 +1092,7 @@ pub fn client_receive_and_apply(
                 acked_tick: client_clock::local_pawn_ack(&snapshot),
                 mover_corrections: outcome.mover_corrections.clone(),
                 predicted_tick: Some(target_tick),
-                entry_set: _rebase == client_clock::Rebase::EntrySet,
+                entry_set: rebase == client_clock::Rebase::EntrySet,
                 input_playout,
             });
         for correction in &outcome.mover_corrections {
@@ -1529,7 +1533,9 @@ pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, reveal: bool) -> f6
 /// The connected client's predicted tick: the server tick at which the host
 /// will run its newest command, which live movers and reconcile replay share.
 /// `None` on any other role, and before a participation entry sets the clock.
-pub fn client_predicted_server_tick(endpoint: Option<&NetEndpoint>) -> Option<u32> {
+/// Test rows read it; the engine reads the clock through the mover seams.
+#[cfg(test)]
+pub(crate) fn client_predicted_server_tick(endpoint: Option<&NetEndpoint>) -> Option<u32> {
     match endpoint {
         Some(NetEndpoint::Client { prediction, .. }) => prediction.predicted_server_tick(),
         _ => None,

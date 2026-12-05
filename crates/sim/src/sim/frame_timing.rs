@@ -161,6 +161,11 @@ pub struct FrameTiming {
     /// Multiplier on the wall time fed to the accumulator; see
     /// [`Self::set_time_scale`].
     time_scale: f64,
+    /// This frame's wall seconds and fixed-tick count, and the tick of it
+    /// running now; see [`Self::running_tick_boundary_secs`].
+    frame_dt: f32,
+    frame_ticks: u32,
+    running_tick: Option<u32>,
 }
 
 impl FrameTiming {
@@ -176,6 +181,9 @@ impl FrameTiming {
             last_frame: Instant::now(),
             first_tick_done: false,
             time_scale: 1.0,
+            frame_dt: 0.0,
+            frame_ticks: 0,
+            running_tick: None,
         }
     }
 
@@ -208,6 +216,9 @@ impl FrameTiming {
     /// `begin_frame` for testability with deterministic durations.
     pub fn accumulate(&mut self, elapsed: Duration) -> FrameTickResult {
         let frame_dt = elapsed.as_secs_f32();
+        self.frame_dt = frame_dt;
+        self.frame_ticks = 0;
+        self.running_tick = None;
 
         // Zero-time frame: skip ticking, render with previous alpha.
         if elapsed.is_zero() {
@@ -231,6 +242,7 @@ impl FrameTiming {
             self.accumulator -= self.tick_duration;
             ticks += 1;
         }
+        self.frame_ticks = ticks;
 
         FrameTickResult {
             ticks,
@@ -298,6 +310,29 @@ impl FrameTiming {
     /// The current alpha, for presenting outside the frame's render pass.
     pub fn alpha(&self) -> f32 {
         self.current_alpha()
+    }
+
+    /// Mark fixed tick `index` (from 0) of this frame's ticks as running. The
+    /// frame loop calls it at the top of each tick; the next frame clears it.
+    pub fn enter_tick(&mut self, index: u32) {
+        self.running_tick = Some(index);
+    }
+
+    /// Wall seconds from the previous frame's presented instant to the
+    /// instant at which this frame presents the running tick's push at alpha
+    /// 0: the boundary between the interval that push ends and the one it
+    /// opens. The frame presents its last tick's boundary `alpha` ticks before
+    /// its own instant, each earlier tick's one tick before that, a tick
+    /// lasting `tick_duration / time_scale` of wall time. Within
+    /// `0..=frame_dt`; `None` outside a tick of this frame.
+    pub fn running_tick_boundary_secs(&self) -> Option<f32> {
+        let index = self
+            .running_tick
+            .filter(|&index| index < self.frame_ticks)?;
+        let ticks_after = (self.frame_ticks - 1 - index) as f32;
+        let tick_wall_secs = self.tick_dt() / self.time_scale as f32;
+        let before_frame_end = (self.current_alpha() + ticks_after) * tick_wall_secs;
+        Some((self.frame_dt - before_frame_end).clamp(0.0, self.frame_dt.max(0.0)))
     }
 
     /// The eye and pawn body to present this frame; see [`present_eye`].
@@ -1009,6 +1044,36 @@ mod tests {
                 "alpha at frame {frame}"
             );
             assert_eq!(timing.accumulator, reference.accumulator, "frame {frame}");
+        }
+    }
+
+    // A tick's boundary presents where the accumulator crossed it: one tick
+    // past the frame's leftover, each in `tick / scale` of wall time.
+    #[test]
+    fn running_tick_boundary_falls_where_the_accumulator_crossed_it() {
+        let tick = TICK_DURATION.as_secs_f64();
+        for scale in [1.0, 0.95, 1.05] {
+            let mut timing = ticking_timing();
+            timing.set_time_scale(scale);
+            let leftover = Duration::from_secs_f64(0.3 * tick);
+            timing.accumulator = leftover;
+            let elapsed = Duration::from_micros(36_000);
+            let result = timing.accumulate(elapsed);
+            assert_eq!(timing.running_tick_boundary_secs(), None, "no tick running");
+            assert!(result.ticks >= 2, "scale {scale}: {} ticks", result.ticks);
+            for index in 0..result.ticks {
+                timing.enter_tick(index);
+                let expected = ((f64::from(index) + 1.0) * tick - leftover.as_secs_f64()) / scale;
+                let boundary = f64::from(timing.running_tick_boundary_secs().unwrap());
+                assert!(
+                    (boundary - expected).abs() < 1.0e-6,
+                    "scale {scale}, tick {index}: {boundary} vs {expected}"
+                );
+            }
+            timing.enter_tick(result.ticks);
+            assert_eq!(timing.running_tick_boundary_secs(), None, "past the frame");
+            timing.accumulate(elapsed);
+            assert_eq!(timing.running_tick_boundary_secs(), None, "a new frame");
         }
     }
 

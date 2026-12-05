@@ -1,7 +1,7 @@
 # E17--client-mover-clock-alignment — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: c2f888689
 
 No crate source changed between the brief's `read at` (a6923323) and this commit; every symbol the Decisions and Path cite was re-read and holds.

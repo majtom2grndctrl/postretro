@@ -1346,26 +1346,6 @@ impl LoopbackHarness {
         Some(interpolated.position + Vec3::new(0.0, eye_height, 0.0))
     }
 
-    pub(crate) fn host_mover_position(&self) -> Option<Vec3> {
-        let id = self.host_mover?;
-        Some(
-            self.host_registry
-                .get_component::<Transform>(id)
-                .ok()?
-                .position,
-        )
-    }
-
-    pub(crate) fn client_mover_position(&self) -> Option<Vec3> {
-        let id = self.client_mover?;
-        Some(
-            self.client_registry
-                .get_component::<Transform>(id)
-                .ok()?
-                .position,
-        )
-    }
-
     /// The client mover's distance from the host's pose at the client's
     /// predicted tick ([`Self::mover_pair_at_predicted_tick`]).
     pub(crate) fn mover_position_error(&self) -> f32 {

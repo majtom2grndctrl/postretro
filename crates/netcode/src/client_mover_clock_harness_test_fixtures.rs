@@ -273,6 +273,9 @@ pub(crate) struct ClockHarnessConfig {
     pub(crate) to_client: LinkConfig,
     /// Every host datagram flushed in `[start, end)` of link time is lost.
     pub(crate) downlink_outage: Option<(VirtualMillis, VirtualMillis)>,
+    /// Every client datagram enqueued in each `[start, end)` of link time is
+    /// lost: short windows make single commands arrive late.
+    pub(crate) uplink_drops: Vec<(VirtualMillis, VirtualMillis)>,
     pub(crate) link_step: Option<LinkStep>,
     /// The ping-pong path's far end; a short path reverses within a run.
     pub(crate) ping_pong_end: Vec3,
@@ -365,6 +368,7 @@ impl ClockHarnessConfig {
             to_server,
             to_client,
             downlink_outage: None,
+            uplink_drops: Vec::new(),
             link_step: None,
             ping_pong_end: PING_PONG_END,
             rotator_spin: (ROTATOR_RATE_RAD_S, ROTATOR_RATE_RAD_S, 0.0),
@@ -526,6 +530,11 @@ impl ClientMoverClockHarness {
         if let Some((start, end)) = config.downlink_outage {
             relay
                 .to_client
+                .script_drop(ScriptedDrop::Window { start, end });
+        }
+        for &(start, end) in &config.uplink_drops {
+            relay
+                .to_server
                 .script_drop(ScriptedDrop::Window { start, end });
         }
 

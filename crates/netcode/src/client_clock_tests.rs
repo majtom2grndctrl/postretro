@@ -72,6 +72,26 @@ fn clock_snapshot_without_a_local_record_keeps_the_last_ack() {
     assert_eq!(clock.predicted_tick(60), Some(before + 2));
 }
 
+// AC 5 / pin C4: a host tick that advanced its cursor past a command that had
+// not arrived (the gap policy filled it) moves the ack by one, as a tick that
+// ran the command does. The ack mapping cannot tell them apart, so the clock
+// does not re-time; only a tick that held the cursor does.
+#[test]
+fn clock_a_gap_filled_advance_retimes_nothing_and_a_hold_retimes_one() {
+    let mut clock = entered(500, 39);
+    clock.begin_receive(EPOCH);
+    clock.rebase_on_newest(520, Some(50), 58);
+    let before = clock.predicted_tick(62).unwrap();
+    // Three host ticks: 51 real, 52 late (filled), 53 real. The ack moves 3.
+    clock.begin_receive(EPOCH);
+    clock.rebase_on_newest(523, Some(53), 62);
+    assert_eq!(clock.predicted_tick(62), Some(before), "a filled advance re-times nothing");
+    // Three host ticks, one of which held the cursor: the ack moves 2.
+    clock.begin_receive(EPOCH);
+    clock.rebase_on_newest(526, Some(55), 62);
+    assert_eq!(clock.predicted_tick(62), Some(before + 1), "a hold re-times by one");
+}
+
 // Pin C7: a host cursor past the newest sent command names the snapshot's own
 // tick, and every predicted tick after it names a later one.
 #[test]

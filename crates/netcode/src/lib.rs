@@ -1043,10 +1043,9 @@ pub fn client_receive_and_apply(
             .push(endpoint::AppliedSnapshotSample {
                 server_tick: snapshot.server_tick,
                 accepted_newest: outcome.accepted_newest_snapshot,
-                acked_tick: outcome
-                    .local_reconcile
-                    .as_ref()
-                    .and_then(|local| local.acked_tick),
+                // The record's own ack, as the clock reads it: reconcile does
+                // not run on a record that arrives before its pawn arms.
+                acked_tick: client_clock::local_pawn_ack(&snapshot),
                 mover_corrections: outcome.mover_corrections.clone(),
                 predicted_tick: Some(target_tick),
                 entry_set: _rebase == client_clock::Rebase::EntrySet,

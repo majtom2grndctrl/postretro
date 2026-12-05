@@ -18,9 +18,10 @@ use super::endpoint::AppliedSnapshotSample;
 use super::predict_reconcile_harness_test_fixtures::DT;
 use super::prediction::ClientPrediction;
 
-/// A pose is the same pose within this, in metres and in `1 − |q·q'|`.
+/// A pose is the same pose within this, in metres and in radians. The angle is
+/// a hundredth of one tick of the harness rotator (0.01 rad per tick).
 const SAME_POSITION_M: f32 = 1.0e-5;
-const SAME_ROTATION: f32 = 1.0e-7;
+const SAME_ANGLE_RAD: f32 = 1.0e-4;
 
 /// One clock event the probe saw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -334,15 +335,13 @@ impl MoverClockProbe {
         }
     }
 
-    /// The predicted tick after each frame's apply and before its ticks.
-    pub(crate) fn applies(&self) -> impl Iterator<Item = &ProbeEvent> {
-        self.events
-            .iter()
-            .filter(|event| matches!(event, ProbeEvent::Apply { .. }))
-    }
 }
 
 pub(crate) fn same_pose(a: &Transform, b: &Transform) -> bool {
+    // The relative rotation's vector part is half the angle between the
+    // poses, precise for small angles. `1 − |q·q'|` is not: it falls below
+    // f32 resolution, and a slightly non-unit quaternion differs from itself.
+    let relative = a.rotation.normalize().inverse() * b.rotation.normalize();
     (a.position - b.position).length() <= SAME_POSITION_M
-        && 1.0 - a.rotation.dot(b.rotation).abs() <= SAME_ROTATION
+        && 2.0 * relative.xyz().length() <= SAME_ANGLE_RAD
 }

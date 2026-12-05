@@ -23,8 +23,8 @@ use postretro_net::wire::{
 };
 
 use super::client_mover_clock_harness_test_fixtures::{
-    CLOCK_SEED, ClientMoverClockHarness, ClockHarnessConfig, FRAME_JITTER_US, LinkStep, Side,
-    TimeScaleMode, is_nonzero, mandated, zero_delay, zero_delay_link,
+    CLOCK_SEED, ClientMoverClockHarness, ClockHarnessConfig, FRAME_JITTER_US, LinkStep, Retime,
+    Side, TimeScaleMode, is_nonzero, mandated, zero_delay, zero_delay_link,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
 use super::command_queue::PlayoutDiagnostics;
@@ -714,97 +714,6 @@ fn client_lead_control_holds_depth_through_a_hundred_ppm_skew_for_ten_minutes() 
 
 // --- AC 23 ---------------------------------------------------------------
 
-/// One newest snapshot's re-time of the predicted tick against the host's
-/// cursor since the previous newest snapshot.
-#[derive(Debug, Clone, Copy)]
-struct Retime {
-    frame: u64,
-    /// Read through Debug in the printed rows.
-    #[allow(dead_code, reason = "read through Debug in the printed rows")]
-    server_tick: u32,
-    /// Predicted tick after the rebase minus the clock just before it.
-    step: i64,
-    /// Host ticks the cursor stood still.
-    held: u32,
-    /// Commands a catch-up trim skipped (the cursor's jump past one).
-    trimmed: u32,
-    /// How far the ack stood past the newest sent command, floored out of
-    /// the clock (`max(0, ack − newest sent)`), before and after.
-    floored_before: i64,
-    floored_after: i64,
-}
-
-impl Retime {
-    /// The clock's mapping `S + max(0, sent − ack)`: its step is the held
-    /// ticks less the trimmed commands, plus the change in the floored part.
-    fn expected(&self) -> i64 {
-        i64::from(self.held) - i64::from(self.trimmed) + self.floored_after - self.floored_before
-    }
-}
-
-/// Every newest snapshot's re-time, from the probe's clock events.
-fn retimes(h: &ClientMoverClockHarness) -> Vec<Retime> {
-    // Per frame: the clock before its applies and the newest command sent.
-    let mut frame_start = std::collections::HashMap::new();
-    let mut last_sent: Option<u32> = None;
-    for event in &h.probe().events {
-        match *event {
-            ProbeEvent::Tick { client_tick, .. } => last_sent = Some(client_tick),
-            ProbeEvent::Apply { frame, before, .. } => {
-                frame_start.insert(frame, (before, last_sent));
-            }
-            ProbeEvent::EntryFrameEnd { .. } => {}
-        }
-    }
-    let mut out = Vec::new();
-    let mut ack: Option<u32> = None;
-    // (frame, server tick, predicted tick, floored part)
-    let mut previous: Option<(u64, u32, u32, i64)> = None;
-    for (frame, sample) in &h.relay.applied_snapshots {
-        if !sample.accepted_newest {
-            continue;
-        }
-        if let Some(acked) = sample.acked_tick {
-            ack = Some(acked);
-        }
-        let (Some(&(before, sent)), Some(predicted)) =
-            (frame_start.get(frame), sample.predicted_tick)
-        else {
-            continue;
-        };
-        let floored = match (ack, sent) {
-            (Some(ack), Some(sent)) => i64::from((ack.wrapping_sub(sent) as i32).max(0)),
-            _ => 0,
-        };
-        if let Some((previous_frame, previous_tick, previous_predicted, previous_floored)) =
-            previous
-            && sample.acked_tick.is_some()
-        {
-            let clock_before = if previous_frame == *frame {
-                Some(previous_predicted)
-            } else {
-                before
-            };
-            if let Some(clock_before) = clock_before {
-                let (held, trimmed) = h.held_and_trimmed_between(previous_tick, sample.server_tick);
-                out.push(Retime {
-                    frame: *frame,
-                    server_tick: sample.server_tick,
-                    step: i64::from(predicted.wrapping_sub(clock_before) as i32),
-                    held,
-                    trimmed,
-                    floored_before: previous_floored,
-                    floored_after: floored,
-                });
-            }
-        }
-        if sample.acked_tick.is_some() || previous.is_some() {
-            previous = Some((*frame, sample.server_tick, predicted, floored));
-        }
-    }
-    out
-}
-
 /// AC 23 for one hitch: the backstop recovers depth; every re-time is the
 /// host's held ticks less its trimmed commands (through the clock's floor
 /// when the cursor passed the newest command sent); no predicted tick names
@@ -853,8 +762,9 @@ fn hitch_row(label: &str, host: bool) -> f32 {
     println!("AC 23 {label}: 10 s from the hitch {}", episode.describe());
     println!("AC 23 {label}: last 10 s {}", after.describe());
 
-    // Re-times equal held ticks less trimmed commands.
-    let all = retimes(&h);
+    // Re-times equal held ticks less trimmed commands, plus the floor's gap
+    // moved on and given back.
+    let all = h.retimes();
     let bad: Vec<&Retime> = all.iter().filter(|r| r.step != r.expected()).collect();
     let hitched: Vec<&Retime> = all
         .iter()

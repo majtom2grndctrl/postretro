@@ -59,6 +59,18 @@ fn newest(h: &ClientMoverClockHarness) -> Vec<(u64, &AppliedSnapshotSample)> {
         .collect()
 }
 
+/// [`newest`], each with the clock's floor gap on it
+/// ([`ClientMoverClockHarness::floor_gaps`]).
+fn newest_with_floor_gaps(h: &ClientMoverClockHarness) -> Vec<(u64, &AppliedSnapshotSample, u32)> {
+    h.relay
+        .applied_snapshots
+        .iter()
+        .zip(h.floor_gaps())
+        .filter(|((_, sample), _)| sample.accepted_newest)
+        .map(|((frame, sample), floor)| (*frame, sample, floor))
+        .collect()
+}
+
 fn close(a: &Transform, b: &Transform) -> bool {
     (a.position - b.position).length() <= 1.0e-4
         && super::client_mover_clock_probe_test_fixtures::same_pose(
@@ -305,6 +317,216 @@ fn a_held_host_tick_retimes_by_one_tick_of_motion_and_a_late_command_advance_by_
     assert_eq!(
         corrected, 0,
         "an advance past a late command re-times nothing"
+    );
+}
+
+/// What the clock's floor did over one stalled run, from the first ack.
+#[derive(Debug)]
+#[allow(dead_code, reason = "read through Debug in the printed rows")]
+struct FloorRun {
+    /// Newest snapshots whose ack passed the newest command sent.
+    floored: usize,
+    largest_gap: u32,
+    /// The largest gap a snapshot gave back: the previous snapshot's.
+    largest_give_back: u32,
+    /// The most negative net re-time on a snapshot that gave a gap back: the
+    /// backward correction the give-back draws when no hold offsets it.
+    most_backward: i64,
+    /// AC 1 rows, and those whose correction the floor's gap moved.
+    ac1_rows: usize,
+    floor_rows: usize,
+    /// Every floored or give-back snapshot.
+    trace: Vec<FloorStep>,
+}
+
+/// One newest snapshot the floor moved or gave back on.
+#[derive(Debug)]
+#[allow(dead_code, reason = "read through Debug in the printed rows")]
+struct FloorStep {
+    frame: u64,
+    server_tick: u32,
+    ack: Option<u32>,
+    newest_sent: u32,
+    /// Since the previous newest snapshot.
+    held: u32,
+    trimmed: u32,
+    /// The floor's gap on the previous newest snapshot and on this one.
+    gap_before: u32,
+    gap_after: u32,
+    /// The ping-pong mover's correction, in ticks of its motion.
+    ping_pong_ticks: Option<f32>,
+}
+
+/// Run `config` with client stalls of `stall_us` every 51 frames from frame
+/// 100, probed, 600 frames past the join; assert the probe, AC 1 and every
+/// re-time's direction, and return what the floor did.
+fn stalled_floor_run(label: &str, config: ClockHarnessConfig, stall_us: u64) -> FloorRun {
+    let mut config = probed(config);
+    for frame in (100..1200).step_by(51) {
+        config.client = config.client.clone().with_hitch(frame, stall_us);
+    }
+    let h = run(config, MEASURED_FRAMES);
+    h.probe().assert_clean(label);
+
+    let start = h.first_ack_snapshot().expect("joined");
+    let floors = h.floor_gaps();
+    let mut floor = FloorRun {
+        floored: 0,
+        largest_gap: 0,
+        largest_give_back: 0,
+        most_backward: 0,
+        ac1_rows: 0,
+        floor_rows: 0,
+        trace: Vec::new(),
+    };
+    let mut previous: Option<(u32, u32)> = None;
+    for (index, (frame, sample)) in h.relay.applied_snapshots.iter().enumerate().skip(start) {
+        if !sample.accepted_newest {
+            continue;
+        }
+        let gap = floors[index];
+        if gap > 0 {
+            floor.floored += 1;
+            floor.largest_gap = floor.largest_gap.max(gap);
+        }
+        let Some((previous_tick, previous_gap)) = previous.replace((sample.server_tick, gap))
+        else {
+            continue;
+        };
+        if gap == 0 && previous_gap == 0 {
+            continue;
+        }
+        let (held, trimmed) = h.held_and_trimmed_between(previous_tick, sample.server_tick);
+        if previous_gap > 0 {
+            floor.largest_give_back = floor.largest_give_back.max(previous_gap);
+            floor.most_backward =
+                floor
+                    .most_backward
+                    .min(retime_ticks(held, trimmed, previous_gap, gap));
+        }
+        floor.trace.push(FloorStep {
+            frame: *frame,
+            server_tick: sample.server_tick,
+            ack: sample.acked_tick,
+            newest_sent: sample.newest_sent,
+            held,
+            trimmed,
+            gap_before: previous_gap,
+            gap_after: gap,
+            ping_pong_ticks: sample
+                .mover_corrections
+                .iter()
+                .find(|c| c.mover_id == PING_PONG_ID && is_nonzero(c))
+                .map(correction_ticks),
+        });
+    }
+
+    let rows = h.ac1_rows();
+    floor.ac1_rows = rows.len();
+    floor.floor_rows = rows
+        .iter()
+        .filter(|row| row.floor_before != row.floor_after)
+        .count();
+    println!(
+        "{label}: floored {} snapshots (largest gap {}), largest give-back {}, most backward \
+         re-time {}, {} AC 1 rows ({} moved by the floor)",
+        floor.floored,
+        floor.largest_gap,
+        floor.largest_give_back,
+        floor.most_backward,
+        floor.ac1_rows,
+        floor.floor_rows
+    );
+    for entry in &floor.trace {
+        println!("    {entry:?}");
+    }
+    let violations = h.ac1_violations();
+    assert!(
+        violations.is_empty(),
+        "{label}: every correction is the held and trimmed ticks plus the floor's gap moved on \
+         and given back; {} violations: {violations:#?}",
+        violations.len()
+    );
+    // A correction reports only its size; the clock's own step carries the
+    // direction.
+    let first_ack_frame = h.relay.applied_snapshots[start].0;
+    let wrong_way: Vec<_> = h
+        .retimes()
+        .into_iter()
+        .filter(|r| r.frame > first_ack_frame && r.step != r.expected())
+        .collect();
+    assert!(
+        wrong_way.is_empty(),
+        "{label}: every re-time steps the clock by held − trimmed + gap − previous gap: \
+         {wrong_way:#?}"
+    );
+    floor
+}
+
+// AC 1 with the clock's floor (owner ruling A, plan.md Block "AC 1 against
+// AC 23's floor"). A 200 ms client stall outlasts the host's hold grace; at
+// zero delay the host then neutral-walks its cursor past the newest command
+// the client has sent, so a snapshot's ack passes it. The clock never names a
+// tick before that snapshot's: it moves on by the gap there and the next
+// snapshot gives it back. Every correction equals the held and trimmed ticks
+// plus that pair, and the floor fires.
+//
+// Measured 2026-12-05 (seed `CLOCK_SEED`): the floor fired on 2 snapshots,
+// each by a gap of 1 (ack one past the newest sent), each re-timing 2 ticks
+// where the host held 1; the next snapshot, a frame or two later, gave the 1
+// back and re-timed 1 where 2 were held. Largest give-back 1 tick,
+// and no give-back drew a backward re-time: a hold beside it always outweighed
+// it. 84 AC 1 rows, 8 of them moved by the floor (both movers, 4 snapshots).
+#[test]
+fn a_stall_past_the_hold_grace_at_zero_delay_floors_the_clock_and_the_next_snapshot_gives_it_back()
+{
+    let run = stalled_floor_run("zero delay, 200 ms stalls", zero_delay(), 200_000);
+    assert!(
+        run.floored > 0,
+        "the host's cursor passes the client's newest command: {run:?}"
+    );
+    assert!(
+        run.floor_rows > 0,
+        "the floor's gap reaches a mover correction: {run:?}"
+    );
+    // The owner's concern: the forward-then-back split stays small. Each
+    // give-back is one or two ticks, drawn through the correction glide.
+    assert!(
+        run.largest_give_back <= 2,
+        "a give-back is at most two ticks: {run:?}"
+    );
+}
+
+// The mandated twin: with the command in flight the ack stays at or below the
+// newest command sent, so AC 1 holds; whether the floor fires is reported
+// (2026-12-05: on no snapshot of 144 AC 1 rows).
+#[test]
+fn a_stall_past_the_hold_grace_on_the_mandated_profile_retimes_by_holds_trims_and_the_floor() {
+    let run = stalled_floor_run("mandated, 200 ms stalls", mandated(), 200_000);
+    println!(
+        "mandated, 200 ms stalls: the floor fired on {} snapshots",
+        run.floored
+    );
+}
+
+// 300 ms stalls at zero delay: the longer stall walks further past the newest
+// command sent. Under the old accounting (held − trimmed alone) these stalls
+// gave 20 AC 1 violations, every one a floored snapshot or the one after it,
+// and a probe without the floor gave 12 untraced ones (plan.md Block "AC 1
+// against AC 23's floor"); with the floor's gap counted, none.
+// Measured 2026-12-05: the floor fired on 26 snapshots, gaps up to 3, often on
+// several snapshots drained in one frame after a stall, the gap growing to 2
+// or 3 across them before a later frame gives it back; largest give-back 3
+// ticks, but
+// the holds beside each give-back offset all but at most 1 tick of it: the
+// most backward net re-time was 1 tick. 152 AC 1 rows, 42 moved by the floor.
+#[test]
+fn a_300_ms_stall_at_zero_delay_floors_the_clock_and_the_next_snapshot_gives_it_back() {
+    let run = stalled_floor_run("zero delay, 300 ms stalls", zero_delay(), 300_000);
+    assert!(run.floored > 0, "the floor fires: {run:?}");
+    assert!(
+        run.most_backward >= -2,
+        "a give-back draws a backward correction of at most two ticks: {run:?}"
     );
 }
 
@@ -609,31 +831,32 @@ fn check_entry(
             .find(|c| c.mover_id == PING_PONG_ID && is_nonzero(c))
             .map(correction_ticks)
     };
-    let window: Vec<&(u64, &AppliedSnapshotSample)> = newest
-        .iter()
-        .filter(|(frame, _)| *frame > entry_frame && *frame <= first_ack_frame)
+    let window: Vec<(u64, &AppliedSnapshotSample, u32)> = newest_with_floor_gaps(h)
+        .into_iter()
+        .filter(|(frame, _, _)| *frame > entry_frame && *frame <= first_ack_frame)
         .collect();
     let acked_at = window
         .iter()
-        .position(|(_, sample)| sample.acked_tick.is_some())
+        .position(|(_, sample, _)| sample.acked_tick.is_some())
         .unwrap_or(window.len().saturating_sub(1));
     // Empty when the entry frame itself acked: the set took the ack mapping.
     let ping_pong_retimes = window
         .iter()
         .take(acked_at + 1)
-        .filter(|(_, sample)| ping_pong(sample).is_some())
+        .filter(|(_, sample, _)| ping_pong(sample).is_some())
         .count();
     for pair in window[acked_at..].windows(2) {
-        let (_, before) = pair[0];
-        let (frame, after) = pair[1];
+        let (_, before, floor_before) = pair[0];
+        let (frame, after, floor_after) = pair[1];
         if let Some(ticks) = ping_pong(after) {
             let (held, trimmed) = h.held_and_trimmed_between(before.server_tick, after.server_tick);
+            let expected = retime_ticks(held, trimmed, floor_before, floor_after);
             assert!(
-                (ticks - retime_ticks(held, trimmed) as f32).abs() <= 0.05,
+                (ticks - expected.unsigned_abs() as f32).abs() <= 0.05,
                 "{label}: frame {frame}: a snapshot after the first ack in its frame re-times \
                  {ticks} ticks, not the {} that the {held} held and {trimmed} trimmed since the \
-                 one before give",
-                retime_ticks(held, trimmed)
+                 one before give, with the floor gap {floor_before} then {floor_after}",
+                expected.unsigned_abs()
             );
         }
     }
@@ -737,8 +960,9 @@ fn connect_entry_sets_the_clock_silently_and_the_first_ack_retimes_forward_once(
 // the host of commands until it omits the record at its frontier freeze, or
 // holds through its grace (`stand_idle_pawns_cursor`). The client resumes
 // before the host's give-up could pass its newest command: past that, the
-// clock's zero floor re-times by ticks AC 1's hold and trim count does not
-// see, so the row asserts the host never resolves past it. On the mandated
+// clock's zero floor re-times too, and this row tests the omission, not the
+// floor (the floor's rows are `a_stall_past_the_hold_grace_…` above), so it
+// asserts the host never resolves past it. On the mandated
 // link the ack lands after the freeze ends, so only the zero-delay run must
 // omit; the mandated run reports its count.
 //

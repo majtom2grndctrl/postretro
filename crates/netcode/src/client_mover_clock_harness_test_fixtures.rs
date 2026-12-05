@@ -29,7 +29,7 @@ use postretro_net::harness::{LinkConfig, ScriptedDrop, VirtualMillis};
 
 use super::NetworkId;
 use super::client::MoverCorrection;
-use super::client_mover_clock_probe_test_fixtures::MoverClockProbe;
+use super::client_mover_clock_probe_test_fixtures::{MoverClockProbe, ProbeEvent};
 use super::command_queue::ResolutionSource;
 use super::endpoint::NetEndpoint;
 use super::predict_reconcile_harness_test_fixtures::{
@@ -964,20 +964,32 @@ impl ClientMoverClockHarness {
 
     /// AC 1's rows: every non-zero correction of either mover on a newest
     /// snapshot after the first ack, beside the host ticks held and the
-    /// commands trimmed since the previous applied snapshot.
+    /// commands trimmed since the previous applied snapshot, and the clock's
+    /// floor gap on that snapshot and on the previous one.
     pub(crate) fn ac1_rows(&self) -> Vec<Ac1Row> {
         let start = self.measure_start.expect("join() starts the counters");
         let trace = &self.relay.queue_trace;
+        let floors = self.floor_gaps();
         let mut rows = Vec::new();
-        let mut previous_tick: Option<u32> = None;
-        for (frame, sample) in &self.relay.applied_snapshots[start.applied_snapshot..] {
+        // (server tick, floor gap) of the previous newest snapshot.
+        let mut previous: Option<(u32, u32)> = None;
+        for (index, (frame, sample)) in self
+            .relay
+            .applied_snapshots
+            .iter()
+            .enumerate()
+            .skip(start.applied_snapshot)
+        {
             if !sample.accepted_newest {
                 continue;
             }
-            let Some(previous) = previous_tick.replace(sample.server_tick) else {
+            let floor_after = floors[index];
+            let Some((previous_tick, floor_before)) =
+                previous.replace((sample.server_tick, floor_after))
+            else {
                 continue;
             };
-            let window = host_ticks_between_snapshots(trace, previous, sample.server_tick);
+            let window = host_ticks_between_snapshots(trace, previous_tick, sample.server_tick);
             let (held, trimmed) = window.fold((0, 0), |(held, trimmed), tick| {
                 let (h, t) = hold_and_trim(tick);
                 (held + h, trimmed + t)
@@ -993,6 +1005,8 @@ impl ClientMoverClockHarness {
                     correction_ticks: correction_ticks(correction),
                     held,
                     trimmed,
+                    floor_before,
+                    floor_after,
                 });
             }
         }
@@ -1000,14 +1014,136 @@ impl ClientMoverClockHarness {
     }
 
     /// AC 1's check: the rows whose correction, in whole ticks of the mover's
-    /// own motion, differs from the net ticks the host re-timed the client by
-    /// (held minus trimmed) since the previous applied snapshot.
+    /// own motion, differs from the net ticks the clock re-timed by since the
+    /// previous applied snapshot (held minus trimmed, plus the floor's gap
+    /// moved on and given back: [`retime_ticks`]).
     pub(crate) fn ac1_violations(&self) -> Vec<Ac1Row> {
         self.ac1_rows()
             .into_iter()
             .filter(Ac1Row::is_violation)
             .collect()
     }
+
+    /// The clock's floor gap on each applied snapshot, by index into
+    /// `relay.applied_snapshots` (0 on an overtaken one): how far the ack the
+    /// clock maps by stood past the newest command sent at the apply,
+    /// [`floor_gap`]. The ack is tracked from the samples as the clock keeps
+    /// it: a snapshot with no own-pawn record leaves the last one standing,
+    /// and a participation entry's first frame forgets it.
+    pub(crate) fn floor_gaps(&self) -> Vec<u32> {
+        let mut ack: Option<u32> = None;
+        let mut entry_frame: Option<u64> = None;
+        self.relay
+            .applied_snapshots
+            .iter()
+            .map(|(frame, sample)| {
+                if !sample.accepted_newest {
+                    return 0;
+                }
+                if sample.entry_set && entry_frame != Some(*frame) {
+                    ack = None;
+                    entry_frame = Some(*frame);
+                }
+                if sample.acked_tick.is_some() {
+                    ack = sample.acked_tick;
+                }
+                floor_gap(ack, sample.newest_sent)
+            })
+            .collect()
+    }
+
+    /// Every acked newest snapshot's signed re-time of the predicted tick,
+    /// from the probe's clock events, beside the host's held ticks and
+    /// trimmed commands since the previous newest snapshot and the clock's
+    /// floor gap on both. AC 1's rows see only a correction's size; this
+    /// sees its direction.
+    pub(crate) fn retimes(&self) -> Vec<Retime> {
+        // The clock at the start of each frame that applied.
+        let mut frame_start = std::collections::HashMap::new();
+        for event in &self.probe().events {
+            if let ProbeEvent::Apply { frame, before, .. } = *event {
+                frame_start.insert(frame, before);
+            }
+        }
+        let floors = self.floor_gaps();
+        let mut out = Vec::new();
+        // (frame, server tick, predicted tick, floor gap)
+        let mut previous: Option<(u64, u32, u32, u32)> = None;
+        for (index, (frame, sample)) in self.relay.applied_snapshots.iter().enumerate() {
+            if !sample.accepted_newest {
+                continue;
+            }
+            let (Some(&before), Some(predicted)) = (frame_start.get(frame), sample.predicted_tick)
+            else {
+                continue;
+            };
+            let floor = floors[index];
+            if let Some((previous_frame, previous_tick, previous_predicted, previous_floor)) =
+                previous
+                && sample.acked_tick.is_some()
+            {
+                let clock_before = if previous_frame == *frame {
+                    Some(previous_predicted)
+                } else {
+                    before
+                };
+                if let Some(clock_before) = clock_before {
+                    let (held, trimmed) =
+                        self.held_and_trimmed_between(previous_tick, sample.server_tick);
+                    out.push(Retime {
+                        frame: *frame,
+                        server_tick: sample.server_tick,
+                        step: i64::from(predicted.wrapping_sub(clock_before) as i32),
+                        held,
+                        trimmed,
+                        floor_before: previous_floor,
+                        floor_after: floor,
+                    });
+                }
+            }
+            if sample.acked_tick.is_some() || previous.is_some() {
+                previous = Some((*frame, sample.server_tick, predicted, floor));
+            }
+        }
+        out
+    }
+}
+
+/// One acked newest snapshot's re-time of the predicted tick against the
+/// host's cursor since the previous newest snapshot.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Retime {
+    pub(crate) frame: u64,
+    #[allow(dead_code, reason = "read through Debug in the printed rows")]
+    pub(crate) server_tick: u32,
+    /// Predicted tick after the rebase minus the clock just before it.
+    pub(crate) step: i64,
+    /// Host ticks the cursor stood still.
+    pub(crate) held: u32,
+    /// Commands a catch-up trim skipped (the cursor's jump past one).
+    pub(crate) trimmed: u32,
+    /// The clock's floor gap on the previous newest snapshot and on this one.
+    pub(crate) floor_before: u32,
+    pub(crate) floor_after: u32,
+}
+
+impl Retime {
+    /// The step the clock's mapping gives: [`retime_ticks`].
+    pub(crate) fn expected(&self) -> i64 {
+        retime_ticks(self.held, self.trimmed, self.floor_before, self.floor_after)
+    }
+}
+
+/// The clock's floor gap on a newest snapshot: how far `ack`, the ack the
+/// clock maps by, stands past `newest_sent`, the newest command sent at the
+/// apply; 0 when it does not (wrapping, as the clock compares). The clock then
+/// bases on `(S, newest sent)` rather than `(S, ack)`, naming the snapshot's
+/// own tick: it moves on by the gap on this snapshot and gives it back on the
+/// next (`PredictedTickClock::rebase_on_newest`).
+pub(crate) fn floor_gap(ack: Option<u32>, newest_sent: u32) -> u32 {
+    ack.map_or(0, |ack| {
+        (ack.wrapping_sub(newest_sent) as i32).max(0) as u32
+    })
 }
 
 /// The host ticks a snapshot stamped `to` covers past one stamped `from`. A
@@ -1290,20 +1426,37 @@ pub(crate) struct Ac1Row {
     pub(crate) correction_ticks: f32,
     pub(crate) held: u32,
     pub(crate) trimmed: u32,
+    /// The clock's floor gap on the previous newest snapshot and on this one
+    /// ([`floor_gap`]).
+    pub(crate) floor_before: u32,
+    pub(crate) floor_after: u32,
 }
 
 impl Ac1Row {
+    /// The clock's signed re-time on this snapshot: [`retime_ticks`].
+    pub(crate) fn expected(&self) -> i64 {
+        retime_ticks(self.held, self.trimmed, self.floor_before, self.floor_after)
+    }
+
+    /// The correction's size differs from the re-time's by more than a
+    /// twentieth of a tick. A correction reports only its size, so it is
+    /// compared with the re-time's magnitude; an expected 0 still requires
+    /// no correction. The re-time's direction is checked on the clock itself
+    /// ([`ClientMoverClockHarness::retimes`]).
     pub(crate) fn is_violation(&self) -> bool {
-        (self.correction_ticks - retime_ticks(self.held, self.trimmed) as f32).abs() > 0.05
+        (self.correction_ticks - self.expected().unsigned_abs() as f32).abs() > 0.05
     }
 }
 
-/// The size, in ticks of a mover's own motion, of the correction a host
-/// re-time gives a steadily moving mover. A held tick re-times the client
-/// forward by one and a trim back by the commands it dropped, so they net to
-/// `held − trimmed`; a correction reports only its size.
-pub(crate) fn retime_ticks(held: u32, trimmed: u32) -> u32 {
-    held.abs_diff(trimmed)
+/// The signed re-time, in ticks of a steadily moving mover's own motion, the
+/// clock takes on a newest snapshot. A held tick re-times the client forward
+/// by one and a trim back by the commands it dropped, so they net to
+/// `held − trimmed`. When a snapshot's ack passes the newest command sent the
+/// clock never names a tick before the snapshot's, so it moves on by that gap
+/// (`floor_after`) and the next snapshot gives it back (`floor_before`, the
+/// previous snapshot's gap): `held − trimmed + floor_after − floor_before`.
+pub(crate) fn retime_ticks(held: u32, trimmed: u32, floor_before: u32, floor_after: u32) -> i64 {
+    i64::from(held) - i64::from(trimmed) + i64::from(floor_after) - i64::from(floor_before)
 }
 
 /// The counters of one run, from the first ack.

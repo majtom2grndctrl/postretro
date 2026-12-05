@@ -103,13 +103,16 @@ fn client_mover_clock_measure_report() {
         print_report(label, &harness.report());
         for row in harness.ac1_violations().iter().take(12) {
             println!(
-                "    AC1 violation: frame {} tick {} mover {} correction {:.2} ticks, host held {} trimmed {}",
+                "    AC1 violation: frame {} tick {} mover {} correction {:.2} ticks, host held {} \
+                 trimmed {}, floor gap {} then {}",
                 row.client_frame,
                 row.server_tick,
                 row.mover_id,
                 row.correction_ticks,
                 row.held,
-                row.trimmed
+                row.trimmed,
+                row.floor_before,
+                row.floor_after
             );
         }
     }
@@ -119,7 +122,9 @@ fn client_mover_clock_measure_report() {
 // client's input and through 600 steps, at zero delay and at the mandated
 // profile, every non-zero correction of the ping-pong mover and the rotator, in
 // position and angle, equals the ticks the host held or trimmed since the
-// previous applied snapshot (pins C4, C6).
+// previous applied snapshot, plus the gap by which a snapshot's ack passes the
+// newest command sent, which the next snapshot gives back (pins C4, C6). The
+// floor's own rows: `client_mover_clock_tests.rs`, `a_stall_past_the_hold_grace_…`.
 //
 // Pre-change record (task 1, before the predicted-tick clock): each apply
 // re-predicted movers to the wall-clock server-tick estimate while between

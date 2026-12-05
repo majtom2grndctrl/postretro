@@ -392,8 +392,23 @@ pub(crate) fn push_eye_endpoint(
             .unwrap_or(glide);
         Some((at_boundary.apply(&simulated), simulated))
     };
-    let drawn = |mover| boundary(mover).map(|(drawn, _)| drawn);
-    let simulated = |mover| boundary(mover).map(|(_, simulated)| simulated);
+    // `present_eye` places through the later endpoint's deck only, so the old
+    // interval reads the current endpoint's deck and the new one the pushed
+    // endpoint's: resolve each once for the three reads below.
+    let resolve = |state: &frame_timing::InterpolableState| {
+        let entity = state.body?.mover?.entity;
+        Some((entity, boundary(entity)))
+    };
+    let resolved = [resolve(&timing.current_state), resolve(&endpoint)];
+    let poses = |mover| {
+        resolved
+            .iter()
+            .flatten()
+            .find(|(entity, _)| *entity == mover)
+            .map_or_else(|| boundary(mover), |(_, poses)| *poses)
+    };
+    let drawn = |mover| poses(mover).map(|(drawn, _)| drawn);
+    let simulated = |mover| poses(mover).map(|(_, simulated)| simulated);
     let old_end =
         frame_timing::present_eye(&timing.previous_state, &timing.current_state, 1.0, drawn);
     let old_end_simulated = frame_timing::present_eye(

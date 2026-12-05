@@ -1288,9 +1288,16 @@ pub(crate) struct Ac1Row {
 
 impl Ac1Row {
     pub(crate) fn is_violation(&self) -> bool {
-        let expected = (i64::from(self.held) - i64::from(self.trimmed)).unsigned_abs();
-        (self.correction_ticks - expected as f32).abs() > 0.05
+        (self.correction_ticks - retime_ticks(self.held, self.trimmed) as f32).abs() > 0.05
     }
+}
+
+/// The size, in ticks of a mover's own motion, of the correction a host
+/// re-time gives a steadily moving mover. A held tick re-times the client
+/// forward by one and a trim back by the commands it dropped, so they net to
+/// `held − trimmed`; a correction reports only its size.
+pub(crate) fn retime_ticks(held: u32, trimmed: u32) -> u32 {
+    held.abs_diff(trimmed)
 }
 
 /// The counters of one run, from the first ack.

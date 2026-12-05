@@ -1303,6 +1303,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             app.host_register_descriptor_entities_after_fixed_sim_tick();
         }
     }
+    app.frame_timing.leave_ticks();
     // Fixed ticks run this frame. A UI-captured frame still ticks
     // (on a neutral snapshot), so this is the accumulator's count.
     let ticks_run = ticks;

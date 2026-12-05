@@ -172,9 +172,9 @@ mod ghost_link_relay_tests;
 // with movers, volumes and teleporters; `RelayHarness` runs the production client
 // endpoint frame by frame.
 #[cfg(test)]
-mod client_clock_isolation_rows;
+mod client_clock_isolation_tests;
 #[cfg(test)]
-mod client_lead_control_rows;
+mod client_lead_control_tests;
 #[cfg(test)]
 mod client_mover_clock_harness;
 #[cfg(test)]
@@ -182,7 +182,7 @@ mod client_mover_clock_harness_test_fixtures;
 #[cfg(test)]
 mod client_mover_clock_probe_test_fixtures;
 #[cfg(test)]
-mod client_mover_clock_rows;
+mod client_mover_clock_tests;
 #[cfg(test)]
 mod predict_reconcile_harness;
 #[cfg(test)]

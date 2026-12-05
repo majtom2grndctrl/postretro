@@ -18,7 +18,7 @@ type ImpactEffectWire =
   | { primitive: "playAnim"; target: "@impact.target"; args: { clip: string } }
   | { primitive: "present"; target: "@impact.target"; args: { template: string; value: RuntimeValue } }
   | { primitive: "setHealth"; target: "@impact.target"; args: { value: RuntimeValue; afterMs?: number } }
-  | { primitive: "setLifeState"; target: "@impact.target"; args: { state: string; after_ms?: number } }
+  | { primitive: "setLifeState"; target: "@impact.target"; args: { state: string; afterMs?: number } }
   | { primitive: "setState"; target: "@impact.target"; args: { name: string; value: RuntimeValue } }
   | { primitive: "grantHealth"; target: "@impact.source"; args: { amount: RuntimeValue } }
   | { primitive: "grantAmmo"; target: "@impact.source"; args: { type: string; amount: RuntimeValue } }
@@ -235,7 +235,7 @@ const IMPACT_TARGET: TargetHandle = Object.freeze({
   },
   setLifeState(state, opts) {
     const afterMs = opts?.afterMs;
-    return impactEffect("setLifeState", afterMs === undefined ? { state } : { state, after_ms: afterMs });
+    return impactEffect("setLifeState", afterMs === undefined ? { state } : { state, afterMs });
   },
   adjustSentimentToward(toward, delta) {
     return sentimentImpactEffect("@impact.target", toward, delta);

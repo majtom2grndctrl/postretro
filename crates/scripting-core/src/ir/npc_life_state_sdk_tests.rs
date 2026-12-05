@@ -57,8 +57,8 @@ fn npc_life_state_builders_lower_identically_across_runtimes() {
                 "when": { "op": "input", "name": "@impact.target.inLifeState:down" },
                 "do": [
                     { "primitive": "setLifeState", "target": "@impact.target", "args": { "state": "dead" } },
-                    { "primitive": "setLifeState", "target": "@impact.target", "args": { "state": "alive", "after_ms": 0 } },
-                    { "primitive": "setLifeState", "target": "@impact.target", "args": { "state": "alive", "after_ms": 3000 } },
+                    { "primitive": "setLifeState", "target": "@impact.target", "args": { "state": "alive", "afterMs": 0 } },
+                    { "primitive": "setLifeState", "target": "@impact.target", "args": { "state": "alive", "afterMs": 3000 } },
                 ],
             }],
             "npcEvents": [

@@ -40,7 +40,8 @@
 # Every build: prl-build <map> -o <out> --no-tui --baked-root <repo>/baked with
 # --cache-dir <private> (or --no-cache), default -j, no nice, default 4 GiB
 # cache budget, RUST_LOG=info plus debug for the lightmap layer memo (one
-# hit/miss line per layer). Wrapped as run-heavy.sh with-timeout.sh <secs>
+# hit/miss line per layer) and the shadowmask cut groups (one line per layer,
+# naming layers re-baked with their cut group). Wrapped as run-heavy.sh with-timeout.sh <secs>
 # /usr/bin/time -l, which gives wall time and max RSS (reported as peak RSS).
 # A timed build (and M3) is sampled once a second for CPU time and RSS, which
 # gives per-stage peaks against telemetry's stage spans. Before cache A (or the
@@ -98,7 +99,7 @@ JOBS=${JOBS:-}
 NICE=${NICE:-}
 KEEP=${KEEP:-0}
 EXTRA_MAPS_CONF=${EXTRA_MAPS_CONF:-}
-LOGSPEC="info,prl_build::pipeline::lightmap_stage::layer_memo=debug"
+LOGSPEC="info,prl_build::pipeline::lightmap_stage::layer_memo=debug,prl_build::shadowmask_bake::cut_groups=debug"
 
 usage() { sed -n 2,24p "$0"; exit 2; }
 
@@ -240,6 +241,7 @@ map_roots() {
     ln -sfn "$entry" "$MAP_CONTENT/$name"
   done
   rm -rf "$MAP_BAKED"
+  mkdir -p "$(dirname "$MAP_BAKED")"   # M3 writes under m3-<map>, so <map>/ may not exist yet
   copy_cache "${XM[2]}" "$MAP_BAKED"
 }
 

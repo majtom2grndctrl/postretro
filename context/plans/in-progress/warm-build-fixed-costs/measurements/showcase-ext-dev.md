@@ -1,20 +1,20 @@
 # showcase-ext-dev
 
-The adjacent-game showcase map (real content from the adjacent game project: ~640 lights, fog, reflection and fluid volumes), measured with the baseline, phase 1, phase 2 and phase 3 dev binaries through `measure.sh --exact` with `EXTRA_MAPS_CONF` (the map's paths and edits live in a scratch conf outside the repository). Same machine, flags and harness as the other labels; single runs. Binaries: baseline cca34a6df, phase 1 ccde5d7ea, phase 2 17d40972e, phase 3 fb7e19813 (each label's header pins the sha256). The baseline run was deferred from Task 16 to Task 22.
+The adjacent-game showcase map (real content from the adjacent game project: ~640 lights, fog, reflection and fluid volumes), measured with the baseline, phase 1, phase 2, phase 3 and phase 4 dev binaries through `measure.sh --exact` with `EXTRA_MAPS_CONF` (the map's paths and edits live in a scratch conf outside the repository). Same machine, flags and harness as the other labels; single runs. Binaries: baseline cca34a6df, phase 1 ccde5d7ea, phase 2 17d40972e, phase 3 fb7e19813, phase 4 4fd125b32 (each label's header pins the sha256). The baseline run was deferred from Task 16 to Task 22.
 
-## Total, baseline → phase 1 → phase 2 → phase 3 (seconds)
+## Total, baseline → phase 1 → phase 2 → phase 3 → phase 4 (seconds)
 
 | | cold | no-op | light | brush |
 |---|---|---|---|---|
-| Total | 382.89 → 368.57 → 350.89 → 360.93 | 77.01 → 73.44 → 76.79 → 54.93 | 152.99 → 149.42 → 148.16 → 141.30 | 255.87 → 251.57 → 225.83 → 206.40 |
-| Lightmap Bake + ShadowmaskAtlas | 95.17 → 95.38 → 75.06 → 73.47 | 0.44 → 0.47 → 1.06 → 0.99 | 6.63 → 6.56 → 3.19 → 3.35 | 46.77 → 46.45 → 17.54 → 17.86 |
-| SH Bake | 134.88 → 131.21 → 132.47 → 138.60 | 5.37 → 5.29 → 5.33 → 5.28 | 71.61 → 70.58 → 71.77 → 57.53 | 77.05 → 76.89 → 78.18 → 53.28 |
-| SH Analysis | – → 12.23 → 12.41 → 17.58 | – → 11.99 → 12.32 → 2.72 | – → 12.04 → 12.12 → 17.74 | – → 11.91 → 12.16 → 17.63 |
-| Direct SH Bake | 22.66 → 19.85 → 20.71 → 22.31 | 14.08 → 13.87 → 14.58 → 4.05 | 14.63 → 13.86 → 14.51 → 16.67 | 16.32 → 15.66 → 16.51 → 18.25 |
-| Parsing | 20.35 → 19.10 → 19.15 → 19.70 | 21.40 → 20.57 → 22.06 → 22.20 | 20.79 → 20.37 → 20.74 → 20.52 | 21.01 → 20.07 → 20.09 → 20.02 |
-| peak RSS (MiB) | 11,823 → 11,786 → 11,827 → 11,564 | 8,738 → 8,722 → 8,720 → 6,847 | 9,508 → 9,442 → 9,503 → 9,394 | 10,193 → 10,330 → 10,272 → 10,487 |
+| Total | 382.89 → 368.57 → 350.89 → 360.93 → 362.26 | 77.01 → 73.44 → 76.79 → 54.93 → 53.16 | 152.99 → 149.42 → 148.16 → 141.30 → 141.65 | 255.87 → 251.57 → 225.83 → 206.40 → 206.15 |
+| Lightmap Bake + ShadowmaskAtlas | 95.17 → 95.38 → 75.06 → 73.47 → 75.47 | 0.44 → 0.47 → 1.06 → 0.99 → 0.91 | 6.63 → 6.56 → 3.19 → 3.35 → 3.43 | 46.77 → 46.45 → 17.54 → 17.86 → 17.41 |
+| SH Bake | 134.88 → 131.21 → 132.47 → 138.60 → 136.24 | 5.37 → 5.29 → 5.33 → 5.28 → 5.22 | 71.61 → 70.58 → 71.77 → 57.53 → 57.30 | 77.05 → 76.89 → 78.18 → 53.28 → 52.83 |
+| SH Analysis | – → 12.23 → 12.41 → 17.58 → 18.63 | – → 11.99 → 12.32 → 2.72 → 2.73 | – → 12.04 → 12.12 → 17.74 → 18.17 | – → 11.91 → 12.16 → 17.63 → 18.11 |
+| Direct SH Bake | 22.66 → 19.85 → 20.71 → 22.31 → 22.79 | 14.08 → 13.87 → 14.58 → 4.05 → 4.08 | 14.63 → 13.86 → 14.51 → 16.67 → 18.03 | 16.32 → 15.66 → 16.51 → 18.25 → 18.44 |
+| Parsing | 20.35 → 19.10 → 19.15 → 19.70 → 19.99 | 21.40 → 20.57 → 22.06 → 22.20 → 22.09 | 20.79 → 20.37 → 20.74 → 20.52 → 21.24 | 21.01 → 20.07 → 20.09 → 20.02 → 20.24 |
+| peak RSS (MiB) | 11,823 → 11,786 → 11,827 → 11,564 → 11,611 | 8,738 → 8,722 → 8,720 → 6,847 → 6,856 | 9,508 → 9,442 → 9,503 → 9,394 → 9,359 | 10,193 → 10,330 → 10,272 → 10,487 → 10,407 |
 
-Phase 2 ceilings: cold 438.6, no-op 96.0, light 185.2, brush 282.3 s (no phase 3 build crossed). Phase 3 ceilings (Total + 25%, bind phase 4): cold 451.2, no-op 68.7, light 176.6, brush 258.0 s.
+Ceilings: phase 2 cold 438.6, no-op 96.0, light 185.2, brush 282.3 s (no phase 3 build crossed); phase 3 cold 451.2, no-op 68.7, light 176.6, brush 258.0 s (no phase 4 build crossed). Phase 4 is the last phase.
 
 Notes:
 - Exactness: 6 of 6 `cmp` identical for every label (no-op vs cold, dumps vs timed, warm light and brush vs `--no-cache`). Phase 1's `nocache-brush` and the baseline label were rerun after other sessions' heavy work stopped a batch; every timed build ran on a quiet machine.
@@ -35,7 +35,13 @@ Notes:
     - Direct SH +1.6–2.1 s;
     - cold SH Bake +6.1 s (78,676 chunk entries written, 60.8 s of key CPU summed over workers).
 - Peak RSS is about 11.6–11.8 GB cold in every phase; the phase 3 no-op peak falls 8.7 → 6.8 GB. Phase 2's window admits 2,863 of 7,040 partitions at once, filling its 15,427 MiB share, with 432 MiB peak resident partition bytes; phase 1 held a fixed 8-partition window.
-- Telemetry residuals on this map run 87–150 ms in phases 1–3, over the 64 ms bound set on the four measurement maps.
+- Telemetry residuals on this map run 87–150 ms in phases 1–3 and 90–120 ms in phase 4, over the 64 ms bound set on the four measurement maps.
+- Phase 4 (faces per brush side and pre-collapse pocket):
+  - Totals move cold +1.33 s (+0.4%), no-op −1.77 s (−3.2%), light +0.35 s, brush −0.25 s. Faces move nothing past single-run noise on this map.
+  - No oversize face is cut, so no shadowmask layer re-bakes with a cut group. No shadowmask ownership drop is logged.
+  - The brush edit now packs 11 bake layers, the same count as cold; phase 3 repacked to 12. All 11 still miss.
+  - Faces fall: 33,077 extracted and 24,657 drawn → 20,109 and 20,109. Lightmap texels fall 2.5%.
+  - Geometry checks on every phase 4 build: watertight odd spans 1,028 → 691, coplanar conflicts 1 → 1. SH probe validity is unchanged (`faces-impact.md`).
 
 ## baseline: `showcase-ext-baseline-dev`
 
@@ -635,6 +641,220 @@ brush:
   lightmap_section miss
   lightmap layer encode: 0 of 12 layer(s) hit
   lightmap block memo: 1619 of 1644 block(s) hit, keyed in 417.7 ms
+```
+
+</details>
+
+## phase 4: `showcase-ext-phase4-dev`
+
+```
+label: showcase-ext-phase4-dev
+mode: m1 (exact=1 dumps=1)
+date: 2026-12-05 08:33:10 PST
+bin: /private/tmp/claude-501/s/731747656565/scratchpad/wbfc-phase4/bin/dev
+prl-build sha256: 5aed0946643e19435b1fd167409e4042ce179c0e5c36f7bb6106486850f7bf58
+repo HEAD: 4fd125b32
+machine: Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz, 16 logical CPUs, 32 GiB
+jobs: default  nice: none  cache budget: default (4 GiB)  timeout: 7200s
+load at start: 2.74 5.88 6.14
+extra maps conf: /private/tmp/claude-501/s/731747656565/scratchpad/task16/external-maps.conf
+```
+
+
+Edits: light: entity 1098 "light" +10; brush: entity 940 brush 0 +8 x
+
+| row | cold | no-op | light | brush |
+|---|---:|---:|---:|---:|
+| Cache Open | 0.03 | 0.87 | 0.86 | 0.88 |
+| Parsing | 19.99 | 22.09 | 21.24 | 20.24 |
+| Partitioning | 5.09 | 5.30 | 5.26 | 5.52 |
+| DataScript | 0.00 | 0.00 | 0.00 | 0.00 |
+| Light Setup | 0.00 | 0.00 | 0.00 | 0.00 |
+| Visibility | 0.22 | 0.22 | 0.23 | 0.23 |
+| Geometry | 0.03 | 0.03 | 0.03 | 0.03 |
+| BVH Build | 0.03 | 0.03 | 0.03 | 0.03 |
+| Cell Visibility | 0.22 | 0.01 | 0.01 | 0.21 |
+| NavMesh | 49.13 | 0.00 | 0.00 | 49.04 |
+| Probe Grid | 1.02 | 1.02 | 1.02 | 1.02 |
+| SH Gates | 1.79 | 1.84 | 1.83 | 1.78 |
+| TexValidation | 0.12 | 0.13 | 0.02 | 0.13 |
+| Materials | 0.10 | 0.10 | 0.10 | 0.10 |
+| · materials.toml | 0.00 | 0.00 | 0.00 | 0.00 |
+| SH Bake | 136.24 | 5.22 | 57.30 | 52.83 |
+| SH Cost Accounting | 0.06 | 0.05 | 0.06 | 0.06 |
+| Delta SH Bake | 0.00 | 0.00 | 0.00 | 0.00 |
+| Direct SH Bake | 22.79 | 4.08 | 18.03 | 18.44 |
+| Animated Direct SH Bake | 0.00 | 0.00 | 0.00 | 0.00 |
+| EntityShadowLights | 0.01 | 0.01 | 0.01 | 0.01 |
+| Direct SH Delta Bake | 0.77 | 0.30 | 0.23 | 0.65 |
+| SH Analysis | 18.63 | 2.73 | 18.17 | 18.11 |
+| Billboard Direct Scatter Bake | 5.55 | 0.43 | 0.49 | 2.00 |
+| ChunkLightList | 3.24 | 0.01 | 0.01 | 2.56 |
+| Atlas Preparation | 1.78 | 1.66 | 1.88 | 1.86 |
+| Coverage Proof | 0.37 | 0.36 | 0.33 | 0.34 |
+| Cell Residency Set | 5.26 | 0.06 | 0.06 | 0.45 |
+| Lightmap Bake | 72.49 | 0.89 | 3.42 | 14.71 |
+| · TexelSteps (CPU sum) | 12.42 | 0.00 | 3.61 | 12.13 |
+| ShadowmaskAtlas | 2.98 | 0.02 | 0.01 | 2.70 |
+| Light & Fog Encode | 0.00 | 0.00 | 0.00 | 0.00 |
+| AnimLightChunks | 0.00 | 0.00 | 0.00 | 0.00 |
+| AnimWeightMaps | 0.00 | 0.00 | 0.00 | 0.00 |
+| · TexelSteps (CPU sum) | 0.00 | 0.00 | 0.00 | 0.00 |
+| Anim Atlas Layout | 0.00 | 0.00 | 0.00 | 0.00 |
+| TextureMips | 0.00 | 0.00 | 0.00 | 0.00 |
+| Emissive Membership | 0.00 | 0.00 | 0.00 | 0.00 |
+| Reflection Probes | 2.00 | 0.20 | 1.86 | 1.86 |
+| ClusterDirectory | 0.38 | 0.39 | 0.37 | 0.37 |
+| Packing | 11.74 | 4.90 | 8.57 | 9.79 |
+| · SH bound | 0.10 | 0.09 | 0.09 | 0.10 |
+| · Lightmap bound | 0.03 | 0.03 | 0.03 | 0.03 |
+| Build Finish | 0.10 | 0.10 | 0.10 | 0.11 |
+| **Total** | 362.26 | 53.16 | 141.65 | 206.15 |
+| **Σ top-level (bounds in Packing)** | 362.16 | 53.05 | 141.53 | 206.06 |
+| **residual (Total − Σ)** | 0.10 | 0.11 | 0.12 | 0.09 |
+| **residual rounding (±)** | 0.195 | 0.195 | 0.195 | 0.195 |
+| **Σ top-level as printed** | 362.16 | 53.05 | 141.53 | 206.06 |
+| **wall (time)** | 362.88 | 53.41 | 142.05 | 206.61 |
+| **peak RSS** | 11611 MiB | 6856 MiB | 9359 MiB | 10407 MiB |
+| **lightmap_section** | miss | hit | miss | miss |
+| **lightmap layers hit** | 0 of 11 |  | 7 of 11 | 0 of 11 |
+| **lightmap layers missed** | 0,1,2,3,4,5,6,7,8,9,10 |  | 7,8,9,10 | 0,1,2,3,4,5,6,7,8,9,10 |
+| **shadowmask_atlas** | miss | hit | hit | miss |
+| **shadowmask layers hit** | 0 of 11 |  |  | 0 of 11 |
+| **lightmap blocks hit / probed** | 5 / 1644 |  | 495 / 515 | 1619 / 1644 |
+| **block memo keying (ms)** | 484.8 |  | 102.3 | 442.5 |
+| **inert verdicts read / partitions** | 0 / 2158 | 2158 / 2158 | 2158 / 2158 | 1495 / 2176 |
+| **inert / live** | 0 / 0 | 719 / 1439 | 719 / 1439 | 453 / 1042 |
+| **verdict probe (ms)** | 26.3 | 498.0 | 479.7 | 356.5 |
+| **gate span (ms, telemetry)** | 52 | 35 | 31 | 37 |
+| **window partitions** | 7040 |  | 2560 | 7040 |
+| **window most admitted** | 2800 |  | 2560 | 2802 |
+| **window most charged / share** | 15512 MiB / 15512 MiB |  | 14099 MiB / 15512 MiB | 15512 MiB / 15512 MiB |
+| **resident partitions peak** | 480 MiB |  | 301 MiB | 493 MiB |
+| **sh_base_volume** | miss | hit | miss | miss |
+| **SH patch rays re-traced** | 0 |  | 0 | 255364 |
+| **SH patch rays re-evaluated / of** | 0 / 75767616 |  | 15496576 / 75767616 | 75514812 / 75770176 |
+| **SH patch rays also traced** | 75767616 |  |  |  |
+| **SH patch rays served by chunk memo (re-evaluated later)** | 0 (0) |  | 60271040 (35789632) | 0 (0) |
+| **SH probe rays re-traced** | 0 |  | 0 | 327838 |
+| **SH probe rays re-evaluated / of** | 0 / 288022784 |  | 198464512 / 288022784 | 287694946 / 288022784 |
+| **SH probe rays also traced** | 288022784 |  |  |  |
+| **SH probe rays served by chunk memo (re-evaluated later)** | 0 (0) |  | 89558272 (0) | 0 (0) |
+| **sh_ray_chunk later bounce 1 hit / missed** | 0 / 13958 |  | 11189 / 2769 | 13377 / 581 |
+| **sh_ray_chunk later bounce 2 hit / missed** | 0 / 13958 |  | 8080 / 5878 | 12872 / 1086 |
+| **sh_ray_chunk later bounce 3 hit / missed** | 0 / 13958 |  | 7241 / 6717 | 11806 / 2152 |
+| **sh_ray_chunk later bounce 4 hit / missed** | 0 / 13958 |  | 4744 / 9214 | 9620 / 4338 |
+| **sh_ray_chunk probe gather hit / missed** | 0 / 22844 |  | 7976 / 14868 | 14732 / 8112 |
+| **sh_ray_chunk entries written** | 78676 |  | 39446 | 16269 |
+| **sh_ray_chunk keys (CPU ms, summed)** | 57357.8 |  | 50866.3 | 52008.4 |
+| **sh_ray_chunk face sources (wall ms)** | 105.4 |  | 109.0 | 115.8 |
+| **sh_analysis** | miss | hit | miss | miss |
+| **direct_sh_section** | miss | hit | miss | miss |
+| **SH base gate predicted peak** | 8791 MiB | 8791 MiB | 8791 MiB | 8791 MiB |
+| **SH delta gate predicted peak** | 778 MiB | 778 MiB | 778 MiB | 778 MiB |
+| **peak RSS in SH Bake (sampled)** | 4997 MiB | 1335 MiB | 4583 MiB | 5028 MiB |
+| **peak RSS in Direct SH Bake (sampled)** | 11586 MiB | 4223 MiB | 9170 MiB | 10292 MiB |
+| **peak RSS in Lightmap Bake (sampled)** | 6269 MiB | 2400 MiB | 4395 MiB | 5243 MiB |
+| **oversize faces cut (into sub-faces)** | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| **shadowmask layers re-baked with their cut group** | 0 |  |  | 0 |
+| **shadowmask ownership drops** | 0 | 0 | 0 | 0 |
+| **watertight odd spans** | 691 | 691 | 691 | 691 |
+| **coplanar conflicts** | 1 | 1 | 1 | 1 |
+
+### Cache entries the cold build wrote, by stage
+
+From cache A's inventory, matched to telemetry stage spans by write time.
+
+| stage | entries | stored | raw | largest raw / stored |
+|---|---:|---:|---:|---:|
+| SH Bake | 116763 | 1083 MiB | 1342 MiB | 362 MiB / 152 MiB |
+| SH Analysis | 1 | 192 MiB | 523 MiB | 523 MiB / 192 MiB |
+| Direct SH Bake | 641 | 472 MiB | 3405 MiB | 2047 MiB / 114 MiB |
+
+### Layers missed vs changed
+
+Changed: bake layers whose dumped chart records (content and placement in the layer) differ from the base dump. Missed: the timed warm run's per-layer lightmap memo lines; the shadowmask logs only a count.
+
+| edit | lightmap missed | lightmap changed | missed but unchanged | shadowmask missed | shadowmask (mask records) changed |
+|---|---|---|---|---|---|
+| light | 4 of 11 (7,8,9,10) | 4 (7,8,9,10; 73 charts) | 0 |  of  | 0 () |
+| brush | 11 of 11 (0,1,2,3,4,5,6,7,8,9,10) | 4 (4,5,6,7; 6220 charts) | 7 | 11 of 11 | 4 (4,5,6,7) |
+
+### Exactness (cmp)
+
+```
+noop vs cold: identical (307837495 / 307837495 bytes)
+dump-base vs cold: identical (307837495 / 307837495 bytes)
+dump-light vs light: identical (307850548 / 307850548 bytes)
+dump-brush vs brush: identical (307799255 / 307799255 bytes)
+light vs nocache-light: identical (307850548 / 307850548 bytes)
+brush vs nocache-brush: identical (307799255 / 307799255 bytes)
+```
+
+<details><summary>[cache] lines</summary>
+
+```
+cold:
+  sh_ray_records: no baseline; patch rays 0 re-traced (re-trace set, 0 of 1183869 samples), 0 re-evaluated of 75767616, 0 served by the chunk memo; also traced: 75767616 for no baseline record; probe rays 0 re-traced (re-trace set, 0 of 1125089 samples), 0 re-evaluated of 288022784, 0 served by the chunk memo; also traced: 288022784 for no baseline record; 0 changed triangles; chunks 36802 written, 0 carried
+  sh_ray_chunk: later bounce 1 0 hit, 13958 missed; later bounce 2 0 hit, 13958 missed; later bounce 3 0 hit, 13958 missed; later bounce 4 0 hit, 13958 missed; probe gather 0 hit, 22844 missed; 78676 entries written; keys 57357.8 ms (CPU, summed over workers), face sources 105.4 ms (wall)
+  direct_sh_section miss
+  sh_analysis miss
+  lightmap inert verdict: 0 of 2158 partition(s) read, 0 inert, 0 live, in 26.3 ms
+  shadowmask_atlas miss
+  shadowmask layer 0: memo miss
+  shadowmask layer 1: memo miss
+  shadowmask layer 2: memo miss
+  shadowmask layer 3: memo miss
+  shadowmask layer 4: memo miss
+  shadowmask layer 5: memo miss
+  shadowmask layer 6: memo miss
+  shadowmask layer 7: memo miss
+  shadowmask layer 8: memo miss
+  shadowmask layer 9: memo miss
+  shadowmask layer 10: memo miss
+  shadowmask layer: 0 of 11 layer(s) hit
+  lightmap_section miss
+  lightmap layer encode: 0 of 11 layer(s) hit
+  lightmap block memo: 5 of 1644 block(s) hit, keyed in 484.8 ms
+no-op:
+  sh_ray_records: volume hit, no SH ray traced or re-evaluated
+  direct_sh_section hit
+  sh_analysis hit
+  lightmap inert verdict: 2158 of 2158 partition(s) read, 719 inert, 1439 live, in 498.0 ms
+  shadowmask_atlas hit
+  lightmap_section hit
+light:
+  sh_ray_records: own manifest; patch rays 0 re-traced (re-trace set, 0 of 1183869 samples), 15496576 re-evaluated of 75767616, 60271040 served by the chunk memo (35789632 of the served re-evaluated at a later bounce); probe rays 0 re-traced (re-trace set, 0 of 1125089 samples), 198464512 re-evaluated of 288022784, 89558272 served by the chunk memo; 0 changed triangles; chunks 0 written, 36802 carried
+  sh_ray_chunk: later bounce 1 11189 hit, 2769 missed; later bounce 2 8080 hit, 5878 missed; later bounce 3 7241 hit, 6717 missed; later bounce 4 4744 hit, 9214 missed; probe gather 7976 hit, 14868 missed; 39446 entries written; keys 50866.3 ms (CPU, summed over workers), face sources 109.0 ms (wall)
+  direct_sh_section miss
+  sh_analysis miss
+  lightmap inert verdict: 2158 of 2158 partition(s) read, 719 inert, 1439 live, in 479.7 ms
+  shadowmask_atlas hit
+  lightmap_section miss
+  lightmap layer encode: 7 of 11 layer(s) hit
+  lightmap block memo: 495 of 515 block(s) hit, keyed in 102.3 ms
+brush:
+  sh_ray_records: diffed against the nearest baseline; patch rays 255364 re-traced (re-trace set, 36067 of 1183909 samples), 75514812 re-evaluated of 75770176, 0 served by the chunk memo; probe rays 327838 re-traced (re-trace set, 28263 of 1125089 samples), 287694946 re-evaluated of 288022784, 0 served by the chunk memo; 146 changed triangles; chunks 1271 written, 35531 carried
+  sh_ray_chunk: later bounce 1 13377 hit, 581 missed; later bounce 2 12872 hit, 1086 missed; later bounce 3 11806 hit, 2152 missed; later bounce 4 9620 hit, 4338 missed; probe gather 14732 hit, 8112 missed; 16269 entries written; keys 52008.4 ms (CPU, summed over workers), face sources 115.8 ms (wall)
+  direct_sh_section miss
+  sh_analysis miss
+  lightmap inert verdict: 1495 of 2176 partition(s) read, 453 inert, 1042 live, in 356.5 ms
+  shadowmask_atlas miss
+  shadowmask layer 0: memo miss
+  shadowmask layer 1: memo miss
+  shadowmask layer 2: memo miss
+  shadowmask layer 3: memo miss
+  shadowmask layer 4: memo miss
+  shadowmask layer 5: memo miss
+  shadowmask layer 6: memo miss
+  shadowmask layer 7: memo miss
+  shadowmask layer 8: memo miss
+  shadowmask layer 9: memo miss
+  shadowmask layer 10: memo miss
+  shadowmask layer: 0 of 11 layer(s) hit
+  lightmap_section miss
+  lightmap layer encode: 0 of 11 layer(s) hit
+  lightmap block memo: 1619 of 1644 block(s) hit, keyed in 442.5 ms
 ```
 
 </details>

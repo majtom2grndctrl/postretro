@@ -279,11 +279,13 @@ fn function(source: &str, name: &str) -> String {
 fn no_gather_direction_source_reads_cache_radiance() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let read = |path: &str| std::fs::read_to_string(src.join(path)).expect(path);
-    let (trace, probe, sh_bake, bounce, patches) = (
+    let (trace, probe, sh_bake, gather, bounce, recorded, patches) = (
         read("sh_bake/trace.rs"),
         read("sh_bake/probe.rs"),
         read("sh_bake.rs"),
+        read("sh_bake/gather.rs"),
         read("surface_radiance/bounce.rs"),
+        read("surface_radiance/bounce/recorded.rs"),
         read("surface_radiance/patches.rs"),
     );
     let sources = [
@@ -339,14 +341,16 @@ fn no_gather_direction_source_reads_cache_radiance() {
         );
     }
     assert_eq!(
-        calls(&sh_bake, "probe_gather_directions("),
+        calls(&gather, "probe_gather_directions("),
         ["let directions = probe_gather_directions();"]
     );
     // The traced later bounce and the recorded one each make the set.
-    assert_eq!(
-        calls(&bounce, "cosine_directions("),
-        ["let directions = cosine_directions(BOUNCE_RAYS_PER_PATCH);"; 2]
-    );
+    for source in [&bounce, &recorded] {
+        assert_eq!(
+            calls(source, "cosine_directions("),
+            ["let directions = cosine_directions(BOUNCE_RAYS_PER_PATCH);"]
+        );
+    }
     assert_eq!(
         calls(&bounce, "patch_frame("),
         ["let [tangent, bitangent, normal] = patch_frame(patch.normal, patch.seed_id());"]

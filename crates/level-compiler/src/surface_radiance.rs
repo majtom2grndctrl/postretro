@@ -3,6 +3,7 @@
 
 mod bake_time;
 mod bounce;
+mod emitter_warnings;
 mod gather;
 mod layer;
 mod layer_diff;
@@ -24,6 +25,7 @@ pub(crate) use bounce::{
 };
 #[cfg(test)]
 pub(crate) use bounce::{add_later_bounces, add_later_bounces_keeping};
+pub(crate) use emitter_warnings::warn_bounce_only_emitters;
 pub(crate) use gather::{PatchGather, PatchLookup};
 pub(crate) use layer::shade_patch_side;
 #[cfg(test)]
@@ -46,7 +48,7 @@ pub(crate) use stage::MoverBounceOutcome;
 pub(crate) use stage::bake_sh_base;
 #[cfg(test)]
 pub(crate) use stage::stage_events;
-pub(crate) use stage::{ShBase, ShBaseCache, bake_sh_base_with_movers, warn_bounce_only_emitters};
+pub(crate) use stage::{ShBase, ShBaseCache, bake_sh_base_with_movers};
 pub(crate) use sum::PatchRadiance;
 #[cfg(test)]
 pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, volume_key};

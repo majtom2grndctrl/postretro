@@ -155,6 +155,10 @@ fn the_patch_gather_path_calls_no_visibility_routine() {
         ("patch arm", patch_arms[0].to_owned()),
         ("bounce.rs", code(&read("surface_radiance/bounce.rs"))),
         (
+            "bounce/recorded.rs",
+            code(&read("surface_radiance/bounce/recorded.rs")),
+        ),
+        (
             "bounce_hit",
             function(&read("sh_bake/trace.rs"), "bounce_hit"),
         ),

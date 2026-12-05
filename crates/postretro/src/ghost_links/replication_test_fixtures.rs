@@ -1043,7 +1043,7 @@ impl Loopback {
             &self.replicable,
             &self.owners,
             &self.weapons,
-            &self.queues,
+            &mut self.queues,
             None,
             self.tick,
             f64::from(self.tick) * f64::from(TICK_SECONDS),

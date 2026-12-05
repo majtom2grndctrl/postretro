@@ -243,8 +243,9 @@ pub use client_switch::{
 #[cfg(any(test, feature = "test-support"))]
 pub use command_queue::host_resolve_remote_commands;
 pub use command_queue::{
-    CadenceVerdict, HostCommandQueues, MovementOwners, ResolutionSource, ResolvedPawnCommand,
-    WeaponOwners, active_wieldable_for_pawn, host_resolve_remote_commands_in_registry,
+    CadenceVerdict, HostCommandQueues, MovementOwners, PlayoutDiagnostics, PlayoutRecord,
+    ResolutionSource, ResolvedPawnCommand, WeaponOwners, active_wieldable_for_pawn,
+    host_resolve_remote_commands_in_registry,
 };
 #[cfg(feature = "dev-tools")]
 pub use endpoint::LagProfile;
@@ -3850,7 +3851,7 @@ mod tests {
         owners.set(pawn, CLIENT_ID);
         let weapon_owners = WeaponOwners::new();
         set_active_inventory(&mut registry, pawn, weapon_id);
-        let command_queues = HostCommandQueues::new();
+        let mut command_queues = HostCommandQueues::new();
         let slot_table = SlotTable::new();
         let faction_sentiment = postretro_entities::FactionSentimentState::default();
         let mut replication = ServerReplication::new();
@@ -3885,7 +3886,7 @@ mod tests {
             &replicable,
             &owners,
             &weapon_owners,
-            &command_queues,
+            &mut command_queues,
             None,
             tick,
             SERVER_SCRIPT_TIME,
@@ -3924,7 +3925,7 @@ mod tests {
             &replicable,
             &owners,
             &weapon_owners,
-            &command_queues,
+            &mut command_queues,
             None,
             tick,
             0.0,
@@ -3980,7 +3981,7 @@ mod tests {
             &replicable,
             &owners,
             &weapon_owners,
-            &command_queues,
+            &mut command_queues,
             None,
             tick,
             0.0,

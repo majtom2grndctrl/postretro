@@ -6,8 +6,9 @@
 //
 // Freeze/trim depth-ordering — the one coupling worth stating in-file, because the two
 // depth-keyed mechanisms live in the same function and must not fight. The gap-policy
-// freeze fires only at `pending.is_empty()` (the frontier); the catch-up trim only at
-// `pending.len() > INPUT_BUFFER_MAX`. A freeze holds at depth 0, so it can never grow the
+// freeze fires only at `pending.is_empty()` (the frontier); the catch-up trim only above
+// a depth of at least `INPUT_BUFFER_MAX`, raised with the adaptive playout target
+// (`playout_target`). A freeze holds at depth 0, so it can never grow the
 // buffer into the trim, and a lossy backlog buffered behind a hole ADVANCES (the
 // "deep-buffer yield") rather than freezing the ack cursor behind a lost tick and driving
 // the client's reconcile lead unbounded. Per-path detail lives on `resolve_tick` and the
@@ -35,11 +36,13 @@ mod activation_cadence;
 #[cfg(test)]
 mod assist_level_tests;
 mod departed_weapons;
+mod playout_target;
 mod press_edges;
 mod switch_lane;
 #[cfg(test)]
 mod switch_timing_tests;
 pub use activation_cadence::CadenceVerdict;
+pub use playout_target::{PlayoutDiagnostics, PlayoutRecord};
 use press_edges::Press;
 pub use switch_lane::SwitchDelivery;
 
@@ -161,7 +164,8 @@ pub fn active_wieldable_for_pawn(registry: &EntityRegistry, pawn: EntityId) -> O
 pub(crate) const INPUT_HOLD_TICKS: u32 = 3;
 
 /// Standing playout depth: both the buildup latch's *disarm depth* and the pending
-/// depth a catch-up fast-forward trims back to. ~2 ticks ≈ 33 ms at 60 Hz. The buildup
+/// depth a catch-up fast-forward trims back to while the adaptive playout target sits
+/// at its floor (`playout_target`). ~2 ticks ≈ 33 ms at 60 Hz. The buildup
 /// latch withholds the first real command until `pending` first reaches this depth;
 /// after the first consume drops one command, the resolved cursor trails the newest
 /// received tick by ~`INPUT_BUFFER_TARGET - 1` ticks (≈ 1 tick / 16 ms) — the standing
@@ -175,7 +179,8 @@ pub(crate) const INPUT_BUFFER_TARGET: usize = 2;
 
 /// Catch-up trigger: the pending depth above which `resolve_tick` fast-forwards,
 /// trimming the buffer back to [`INPUT_BUFFER_TARGET`]. ~8 ticks ≈ 133 ms at 60 Hz.
-/// Two constraints pin it:
+/// It is the trigger's floor: a raised playout target raises the trigger and the
+/// depth a trim keeps (`playout_target`). Two constraints pin it:
 /// - It MUST exceed the largest in-order burst legitimate usage/tests reach, so a
 ///   normal small-gap regime never trips catch-up. The hottest existing tests ingest
 ///   4 (`ordered_input_resolves_each_tick_real`) and 3
@@ -275,6 +280,9 @@ struct ClientCommandState {
     /// tick proactively (not only reactively via catch-up). Depth-keyed on
     /// `pending.len()` alone, never tick-distance. `Default` is disarmed.
     building_playout: bool,
+    /// After-consume depth, arrival jitter and the adaptive target this stream's
+    /// snapshots report; also sets the catch-up trim's trigger and kept depth.
+    playout: playout_target::PlayoutTarget,
 }
 
 impl ClientCommandState {
@@ -486,13 +494,42 @@ impl HostCommandQueues {
     /// leaves reload observation untouched. A strictly newer stale command may still
     /// contribute a reload rising edge to the recovery lane; its movement, look, and
     /// fire fields remain dropped.
+    ///
+    /// Takes no intake tick, so it samples no arrival lateness and the stream's
+    /// playout target stays at its floor; production intake is [`Self::ingest_at`].
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn ingest(&mut self, client_id: u64, raw: &InputCommand) -> bool {
+        self.ingest_arrival(client_id, raw, None)
+    }
+
+    /// [`Self::ingest`] for a command arriving while the host's sim tick reads
+    /// `server_tick`: it also samples the command's arrival lateness for the
+    /// stream's adaptive playout target.
+    pub(crate) fn ingest_at(
+        &mut self,
+        client_id: u64,
+        raw: &InputCommand,
+        server_tick: u32,
+    ) -> bool {
+        self.ingest_arrival(client_id, raw, Some(server_tick))
+    }
+
+    fn ingest_arrival(
+        &mut self,
+        client_id: u64,
+        raw: &InputCommand,
+        server_tick: Option<u32>,
+    ) -> bool {
         let Some(sanitized) = sanitize_input_command(raw) else {
             // Non-finite: never touch any queue or cursor. The client's state is not
             // even created on a rejected first command.
             return false;
         };
         let state = self.clients.entry(client_id).or_default();
+        if let Some(server_tick) = server_tick {
+            // Before `enqueue`, which advances the newest observed tick.
+            state.note_arrival(sanitized.client_tick, server_tick);
+        }
         state.enqueue(sanitized)
     }
 
@@ -534,9 +571,10 @@ impl HostCommandQueues {
     /// received tick by ~[`INPUT_BUFFER_TARGET`] − 1 ticks.
     ///
     /// Bounded playout + catch-up: BEFORE picking the expected tick, if the pending
-    /// queue has grown past [`INPUT_BUFFER_MAX`] real buffered commands, fast-forward —
-    /// keep only the serially-newest [`INPUT_BUFFER_TARGET`] and reseat the cursor one
-    /// serial tick behind the serially-oldest survivor, wrap-correct. Because drain-rate
+    /// queue has grown past [`INPUT_BUFFER_MAX`] real buffered commands (further, while
+    /// the adaptive playout target is above its floor), fast-forward — keep only the
+    /// serially-newest [`INPUT_BUFFER_TARGET`] (the target plus one) and reseat the
+    /// cursor one serial tick behind the serially-oldest survivor, wrap-correct. Because drain-rate
     /// == produce-rate (both 60 Hz), a backlog that builds
     /// during the accept/spawn handshake window (the client streams on connect before
     /// the host can drain) or a mid-session host hitch would otherwise become permanent
@@ -549,6 +587,29 @@ impl HostCommandQueues {
     }
 
     pub(crate) fn resolve_tick_with_switches(
+        &mut self,
+        client_id: u64,
+        apply: Option<&mut crate::host_switch_timing::SwitchApply<'_>>,
+    ) -> Option<ResolvedCommand> {
+        let cursor_before = self
+            .clients
+            .get(&client_id)
+            .and_then(|state| state.resolved_cursor);
+        let resolved = self.resolve_tick_by_gap_policy(client_id, apply)?;
+        // Every path above has consumed (or held) by now, so `pending` is the
+        // tick's after-consume depth.
+        if let Some(state) = self.clients.get_mut(&client_id) {
+            state.playout.end_tick(
+                state.pending.len(),
+                cursor_before,
+                state.resolved_cursor,
+                resolved.source,
+            );
+        }
+        Some(resolved)
+    }
+
+    fn resolve_tick_by_gap_policy(
         &mut self,
         client_id: u64,
         apply: Option<&mut crate::host_switch_timing::SwitchApply<'_>>,
@@ -568,13 +629,15 @@ impl HostCommandQueues {
 
         // Catch-up fast-forward: a deep pending queue means real commands are stacking
         // up faster than the +1-per-tick cursor consumes them — a startup-handshake or
-        // hitch backlog. Drop all but the serially newest INPUT_BUFFER_TARGET so the resolved
-        // cursor never sits more than a small bounded buffer behind the newest received
-        // command. Reload, use, drop, and activation edges from the discarded prefix
-        // remain in their independent recovery lanes. Wrap-aware throughout: the new
-        // oldest's `client_tick - 1` (serial arithmetic) is the cursor the normal
-        // exact-tick path then consumes as `Real`.
-        if state.pending.len() > INPUT_BUFFER_MAX {
+        // hitch backlog. Drop all but the serially newest `keep` so the resolved cursor
+        // never sits more than a small bounded buffer behind the newest received
+        // command; the playout target sets the trigger and `keep` (at its floor:
+        // above INPUT_BUFFER_MAX pending, keep INPUT_BUFFER_TARGET). Reload, use, drop,
+        // and activation edges from the discarded prefix remain in their independent
+        // recovery lanes. Wrap-aware throughout: the new oldest's `client_tick - 1`
+        // (serial arithmetic) is the cursor the normal exact-tick path then consumes
+        // as `Real`.
+        if let Some(keep) = state.playout.trim_keep(state.pending.len()) {
             diag_trims = 1;
             let (_, newest_index) = state
                 .serial_bounds()
@@ -589,10 +652,10 @@ impl HostCommandQueues {
             serial_ranks.sort_unstable_by_key(|(_, distance)| *distance);
 
             let mut survivors = vec![false; state.pending.len()];
-            for &(index, _) in serial_ranks.iter().take(INPUT_BUFFER_TARGET) {
+            for &(index, _) in serial_ranks.iter().take(keep) {
                 survivors[index] = true;
             }
-            let oldest_survivor = serial_ranks[INPUT_BUFFER_TARGET - 1].0;
+            let oldest_survivor = serial_ranks[keep - 1].0;
             let oldest_survivor_tick = state.pending[oldest_survivor].client_tick;
             diag_trimmed_jump = state
                 .pending
@@ -600,11 +663,12 @@ impl HostCommandQueues {
                 .enumerate()
                 .filter(|(index, command)| !survivors[*index] && command.movement.jump_pressed)
                 .count() as u32;
+            state.playout.note_trim(state.pending.len() - keep);
             let mut index = 0;
             state.pending.retain(|_| {
-                let keep = survivors[index];
+                let survives = survivors[index];
                 index += 1;
-                keep
+                survives
             });
             state.resolved_cursor = Some(oldest_survivor_tick.wrapping_sub(1));
             // The trajectory jumped; any held intent is stale. Reset the hold so the
@@ -922,6 +986,23 @@ impl HostCommandQueues {
     /// authority metadata. `None` until the first command resolves.
     pub(crate) fn resolved_cursor(&self, client_id: u64) -> Option<u32> {
         self.clients.get(&client_id).and_then(|s| s.resolved_cursor)
+    }
+
+    /// The input-playout record for the next snapshot to `client_id`: its mean
+    /// after-consume depth over the host ticks since the previous record, and its
+    /// target. Taking it restarts the mean, so call it once per snapshot sent.
+    /// `None` until the client's stream first resolves a tick.
+    pub fn take_playout_record(&mut self, client_id: u64) -> Option<PlayoutRecord> {
+        self.clients
+            .get_mut(&client_id)
+            .and_then(|state| state.playout.take_record())
+    }
+
+    /// `client_id`'s playout target, jitter statistic and backstop counts.
+    pub fn playout_diagnostics(&self, client_id: u64) -> Option<PlayoutDiagnostics> {
+        self.clients
+            .get(&client_id)
+            .map(|state| state.playout.diagnostics())
     }
 
     /// Whether `client_id`'s command for `tick` has arrived and waits in the

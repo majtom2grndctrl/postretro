@@ -1231,12 +1231,22 @@ impl ClientReplication {
         !self.mover_history.pending.is_empty()
     }
 
+    /// The movers a live mover tick to `target` must leave where they stand:
+    /// each holds the first-bound sample `target` has not passed. Empty,
+    /// without allocating, unless a mover is held, which happens only before
+    /// an entry's first ack.
+    pub(crate) fn held_mover_entities(&self, target: u32) -> Vec<EntityId> {
+        self.mover_history.held_entities(target)
+    }
+
     /// Land every bound mover whole on its newest sample at or before
     /// `target`, stepped to it, with no glide: the end of an unacked entry
     /// frame rebased the clock to `target`, and its applies already landed
     /// every mover whole, so nothing the frame draws came from the earlier
     /// pose. A waiting sample `target` reaches is spent, as a live tick's
-    /// reseed spends it. Returns the corrections, in mover id order.
+    /// reseed spends it. A mover held at a first-bound sample past `target`
+    /// has no sample at or before it and stays held. Returns the corrections,
+    /// in mover id order.
     pub(crate) fn land_bound_movers_whole_at(
         &mut self,
         registry: &mut EntityRegistry,
@@ -1275,13 +1285,14 @@ impl ClientReplication {
             );
         }
         // A sample past `target` keeps waiting, as a live tick's reseed
-        // re-defers it.
+        // re-defers it; a reached hold ends with it.
         for (mover_id, pending) in reached {
             if let Some(next) = self.mover_history.first_tick_after(mover_id, target) {
                 self.mover_history.defer(
                     mover_id,
                     PendingReseed {
                         server_tick: next,
+                        hold: false,
                         ..pending
                     },
                 );
@@ -1293,7 +1304,11 @@ impl ClientReplication {
     /// Hand each waiting mover sample the clock has reached to its mover. The
     /// mover reseeds from its newest sample at or before `target`, stepped to
     /// it: a steady mover's pose is unchanged, and a host-decided change the
-    /// waiting sample carried corrects through the ordinary glide.
+    /// waiting sample carried corrects through the ordinary glide. A mover
+    /// held at its first-bound sample already stands there when `target`
+    /// reaches the sample's tick, so it reseeds onto its own pose and steps
+    /// on from the next tick; an apply that re-times the clock past the
+    /// sample moves it forward through the glide.
     fn reseed_reached_movers(
         &mut self,
         registry: &mut EntityRegistry,
@@ -1326,6 +1341,7 @@ impl ClientReplication {
                     mover_id,
                     PendingReseed {
                         server_tick: next,
+                        hold: false,
                         ..pending
                     },
                 );
@@ -2499,13 +2515,10 @@ impl ClientReplication {
                         server_tick: plan.history_sample.server_tick,
                         entity: id,
                         network_id,
+                        hold: false,
                     },
                 );
             } else {
-                // A first bind ahead of the clock still lands whole on its own
-                // sample: there is no older sample to step from. Only a mover
-                // that becomes replicable inside an entry's pre-ack window can
-                // take this path; every loaded mover binds in the entry frame.
                 self.mover_history
                     .settle_pending_through(plan.mover_id, plan.history_sample.server_tick);
                 self.write_mover_pose(
@@ -2518,6 +2531,25 @@ impl ClientReplication {
                     drawn_before,
                     outcome,
                 );
+                if plan.ahead_of_clock {
+                    // A first bind ahead of the clock has no older sample to
+                    // step from: the mover lands whole on its own sample and
+                    // holds there, unstepped by the live mover tick, until the
+                    // clock reaches the sample's tick, then runs on from it.
+                    // Movers lead the join budget, so this takes a mover that
+                    // becomes replicable inside an entry's pre-ack window, or
+                    // one past the budget on a level whose movers alone
+                    // exceed it.
+                    self.mover_history.defer(
+                        plan.mover_id,
+                        PendingReseed {
+                            server_tick: plan.history_sample.server_tick,
+                            entity: id,
+                            network_id,
+                            hold: true,
+                        },
+                    );
+                }
             }
             self.bindings
                 .mover_network_ids

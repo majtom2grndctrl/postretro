@@ -184,6 +184,8 @@ mod client_mover_clock_probe_test_fixtures;
 #[cfg(test)]
 mod client_mover_clock_tests;
 #[cfg(test)]
+mod client_mover_first_bind_tests;
+#[cfg(test)]
 mod predict_reconcile_harness;
 #[cfg(test)]
 mod predict_reconcile_harness_test_fixtures;
@@ -1567,6 +1569,30 @@ pub fn client_reseed_reached_movers(
         return Vec::new();
     };
     replication.reseed_reached_movers_on_tick(registry, predicted.wrapping_add(1), tick_dt)
+}
+
+/// Before a connected client's live mover tick: the movers it must not step.
+/// A mover first bound by a sample ahead of the predicted tick holds that
+/// sample's pose until the tick reaches it, then runs on from it, so the live
+/// tick leaves it still (publishing it at rest) while the tick it advances to
+/// has not passed the sample's. Collision then reads the held pose, as replay
+/// does at those ticks. Empty, without allocating, almost always: holds
+/// happen only before an entry's first ack.
+pub fn client_held_mover_entities(endpoint: Option<&NetEndpoint>) -> Vec<EntityId> {
+    let Some(NetEndpoint::Client {
+        prediction,
+        replication,
+        ..
+    }) = endpoint
+    else {
+        return Vec::new();
+    };
+    let Some(predicted) = prediction.predicted_server_tick() else {
+        return Vec::new();
+    };
+    // The tick has not stamped its command yet: the movers step to one past
+    // the clock, as [`client_reseed_reached_movers`] reads it.
+    replication.held_mover_entities(predicted.wrapping_add(1))
 }
 
 /// Whether a connected client holds a mover sample waiting ahead of its

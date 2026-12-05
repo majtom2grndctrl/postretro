@@ -21,11 +21,18 @@ pub(crate) struct MoverHistorySample {
 /// sample waits in history and the mover keeps stepping from its older sample
 /// on the clock, as replay seeds, until an apply's target or a live tick
 /// (`reseed_reached_movers_on_tick`) reaches this tick.
+///
+/// A mover first bound by such a sample has no older one to step from: it
+/// lands whole on the sample and holds there (`hold`), unstepped by the live
+/// mover tick, until the clock reaches the sample's tick, then runs on from
+/// it. Replay at a tick before it resolves the same still pose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PendingReseed {
     pub(crate) server_tick: u32,
     pub(crate) entity: EntityId,
     pub(crate) network_id: NetworkId,
+    /// The mover stands at this sample's pose until the clock reaches it.
+    pub(crate) hold: bool,
 }
 
 #[derive(Debug, Default)]
@@ -47,10 +54,11 @@ impl MoverHistoryBuffer {
     }
 
     /// Hold `pending` until the clock reaches it. A mover keeps its lowest
-    /// waiting tick: the reseed at that tick finds any later one. A sample
-    /// waiting for an earlier binding of the mover is dead, since its reseed
-    /// would find the binding gone, so the current binding's sample replaces
-    /// it whatever its tick.
+    /// waiting tick: the reseed at that tick finds any later one. A first
+    /// bind's held sample is always the lowest, so a later sample never ends
+    /// the hold early. A sample waiting for an earlier binding of the mover is
+    /// dead, since its reseed would find the binding gone, so the current
+    /// binding's sample replaces it whatever its tick.
     pub(super) fn defer(&mut self, mover_id: u32, pending: PendingReseed) {
         match self.pending.get(&mover_id) {
             Some(existing)
@@ -92,6 +100,31 @@ impl MoverHistoryBuffer {
             self.pending.remove(mover_id);
         }
         reached
+    }
+
+    /// The movers a live mover tick to `target` must not step: each stands
+    /// held at its first-bound sample, which `target` has not passed. On the
+    /// tick that reaches the sample the mover already stands there; the
+    /// reseed after the tick spends the hold. Allocates only while a mover is
+    /// held, which happens only before an entry's first ack.
+    pub(super) fn held_entities(&self, target: u32) -> Vec<EntityId> {
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
+        self.pending
+            .values()
+            .filter(|pending| pending.hold && tick_le(target, pending.server_tick))
+            .map(|pending| pending.entity)
+            .collect()
+    }
+
+    /// The tick of the sample `mover_id` stands held at, if it is held.
+    #[cfg(test)]
+    pub(crate) fn held_tick(&self, mover_id: u32) -> Option<u32> {
+        self.pending
+            .get(&mover_id)
+            .filter(|pending| pending.hold)
+            .map(|pending| pending.server_tick)
     }
 
     /// The lowest sample tick of `mover_id` after `server_tick`.
@@ -174,7 +207,9 @@ impl MoverHistoryBuffer {
 
     /// Reference extrapolation the replay memo must reproduce exactly; see
     /// `replay_poses`. Production replay reads `replay_pose` instead; this stays
-    /// as the oracle the memo and snapshot tests compare against.
+    /// as the oracle the memo and snapshot tests compare against. A tick
+    /// before every sample resolves the oldest sample's pose at rest, as a
+    /// mover first bound ahead of the clock stands held there.
     #[cfg(test)]
     pub(crate) fn pose_at_tick(
         &self,
@@ -186,6 +221,10 @@ impl MoverHistoryBuffer {
         let seed = &samples[seed_index(samples, server_tick).or_else(|| oldest_index(samples))?];
         if seed.server_tick == server_tick {
             return Some(seed.pose);
+        }
+        if !tick_le(seed.server_tick, server_tick) {
+            // Before every sample: the mover stands held at its first one.
+            return Some(seed.pose.at_rest());
         }
         let mut phase = seed.phase.clone();
         let mut transform = seed.pose.transform;

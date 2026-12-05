@@ -74,8 +74,10 @@ impl MoverHistoryBuffer {
             let entry = &mut memo.entries[index];
 
             // The seed `pose_at_tick` picks: the highest-tick sample at or before
-            // the tick (an exact one resolves as is), else the lowest-tick one.
-            // Recording order never matters.
+            // the tick (an exact one resolves as is), else the lowest-tick one,
+            // at rest: a tick before every sample is one a mover first bound
+            // ahead of the clock stood held through. Recording order never
+            // matters.
             let Some(seed_index) =
                 seed_index(samples, server_tick).or_else(|| oldest_index(samples))
             else {
@@ -84,6 +86,10 @@ impl MoverHistoryBuffer {
             let seed_sample = &samples[seed_index];
             if seed_sample.server_tick == server_tick {
                 entry.resolved = Some(seed_sample.pose);
+                continue;
+            }
+            if !tick_le(seed_sample.server_tick, server_tick) {
+                entry.resolved = Some(seed_sample.pose.at_rest());
                 continue;
             }
 

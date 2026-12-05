@@ -167,6 +167,9 @@ pub(crate) struct RelayHarness {
     /// Every mover the end of an unacked entry frame landed whole, with the
     /// frame that landed it (`client_end_frame`).
     pub(crate) end_frame_mover_corrections: Vec<(u64, MoverCorrection)>,
+    /// Every mover a live tick reseeded from a sample it reached, with the
+    /// frame (`client_reseed_reached_movers`).
+    pub(crate) tick_mover_corrections: Vec<(u64, MoverCorrection)>,
     /// Every (acknowledged tick, assist-progress sample) the receive loop
     /// reported, in order.
     pub(crate) assist_samples: Vec<crate::AssistProgressSample>,
@@ -334,6 +337,7 @@ impl RelayHarness {
             applied_snapshots: Vec::new(),
             latest_mover_corrections: Vec::new(),
             end_frame_mover_corrections: Vec::new(),
+            tick_mover_corrections: Vec::new(),
             assist_samples: Vec::new(),
             last_client_tick: None,
             to_server: PacketConditioner::new(to_server),
@@ -1115,9 +1119,16 @@ impl RelayHarness {
             }
             None => command,
         };
-        client_tick_loaded_movers(&mut self.client_registry, &mut self.client_mover_states, DT);
-        // As the engine's live mover tick does: a waiting sample the movers
-        // reached takes over before the pawn predicts against them.
+        // As the engine's live mover tick does: a mover held at a first-bound
+        // sample stands still, and a waiting sample the movers reached takes
+        // over before the pawn predicts against them.
+        let held = super::client_held_mover_entities(Some(&self.endpoint));
+        client_tick_loaded_movers(
+            &mut self.client_registry,
+            &mut self.client_mover_states,
+            &held,
+            DT,
+        );
         let reseeded = super::client_reseed_reached_movers(
             Some(&mut self.endpoint),
             &mut self.client_registry,
@@ -1132,6 +1143,9 @@ impl RelayHarness {
             &reseeded,
             &self.mover_colliders,
         );
+        let frame = self.frame;
+        self.tick_mover_corrections
+            .extend(reseeded.into_iter().map(|correction| (frame, correction)));
         {
             let NetEndpoint::Client {
                 client,

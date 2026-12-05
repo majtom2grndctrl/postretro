@@ -185,18 +185,30 @@ impl ServerReplication {
                 (!force_full).then_some(acked),
             ));
         }
+        // The joiner's own pawn, then movers, then every other unbound entity,
+        // then bound presentation records, each in network-id order. Movers
+        // come before enemies and props so they bind in the entry snapshot
+        // unless the movers alone exceed the budget: a mover first bound by a
+        // later pre-ack snapshot can carry a tick past the client's predicted
+        // tick, and then stands still until that tick reaches it.
         pending.sort_unstable_by_key(|(network_id, entity)| {
             let own_pawn = entity.owner_client_id == Some(client_id)
                 && entity
                     .components
                     .iter()
                     .any(|c| matches!(c, ComponentPayload::PlayerMovementState(_)));
+            let mover = entity
+                .components
+                .iter()
+                .any(|c| matches!(c, ComponentPayload::KinematicMoverState(_)));
             let group = if own_pawn {
                 0
-            } else if entity.presentation_binding.is_none() {
+            } else if mover {
                 1
-            } else {
+            } else if entity.presentation_binding.is_none() {
                 2
+            } else {
+                3
             };
             (group, *network_id)
         });
@@ -205,7 +217,8 @@ impl ServerReplication {
         let mut budget_bytes = 0;
         for (network_id, entity) in pending {
             let record = entity_record(network_id, entity, client_id, None);
-            // The first pending baseline is exempt, even if it is oversized.
+            // The first pending baseline in this order is exempt, even if it
+            // is oversized.
             // Measure RawEntityRecord with the production wire codec, not an
             // estimate from component sizes. Other traffic never draws this budget.
             if admitted != 0 {

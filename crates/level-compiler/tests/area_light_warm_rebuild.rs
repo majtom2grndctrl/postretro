@@ -85,10 +85,11 @@ fn bake(fixture: &Fixture, label: &str, samples: &str) -> Bake {
 
 /// Probe-side stage families every warm rebuild below must read from the
 /// cache: one of each group must hit. SH bounce reads its gathered volume or
-/// its patch layers; the rest log one entry or memo line per build.
+/// its patch layers, direct SH its section memo or its per-light entries;
+/// the rest log one entry or memo line per build.
 const PROBE_STAGES: [&[&str]; 7] = [
     &["sh_base_volume", "sh_patch_layer"],
-    &["direct_sh_volume"],
+    &["direct_sh_section", "direct_sh_volume"],
     &[
         "billboard_direct_scatter",
         "animated_billboard_direct_scatter",

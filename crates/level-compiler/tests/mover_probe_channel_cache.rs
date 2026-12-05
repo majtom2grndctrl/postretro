@@ -92,7 +92,7 @@ fn moving_a_movers_last_waypoint_rebakes_only_the_lights_reaching_its_poses() {
         ..Scene::default()
     });
     assert_logged(&warm, "[cache] sh_base_volume hit");
-    assert_logged(&warm, "[cache] direct_sh_volume hit");
+    assert_logged(&warm, "[cache] direct_sh_section hit");
     assert_all_hit(&warm, ENTITY_SHADOW_DIRECT);
     assert_all_hit(&warm, ANIMATED_DIRECT);
     assert_eq!(
@@ -267,7 +267,7 @@ fn edits_and_their_revert_over_one_cache_build_warm_equal_to_cold() {
     assert_eq!(bounce_share(&warm), (MOVERS, MOVERS), "{warm}");
     let warm = warm_over(&Scene::default(), cache.path());
     assert_logged(&warm, "[cache] sh_base_volume hit");
-    assert_logged(&warm, "[cache] direct_sh_volume hit");
+    assert_logged(&warm, "[cache] direct_sh_section hit");
     for stage in [MOVER_DIRECT, ENTITY_SHADOW_DIRECT, ANIMATED_DIRECT] {
         assert_all_hit(&warm, stage);
     }

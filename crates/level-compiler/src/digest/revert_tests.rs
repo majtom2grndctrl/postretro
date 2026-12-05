@@ -19,8 +19,9 @@ fn prl_bytes(build: &Build) -> Vec<u8> {
 // AC Y2 (P12, P18): sections served from memos and the same sections built
 // fresh fold the same digests, so after an edit and its revert every stage
 // hits as on a no-op, the stages downstream of a served section (the
-// reflection probes over ids 25, 27, 34 and 59) included, and the revert
-// equals a cold build. AC Y1: the edit itself still misses every stage that
+// reflection probes over ids 25, 27, 34 and 59, and the SH analysis over the
+// direct SH section memo's id 35) included, and the revert equals a cold
+// build. AC Y1: the edit itself still misses every stage that
 // folds the moved geometry or a changed section's digest.
 #[test]
 fn an_edit_then_its_revert_hits_every_stage_as_a_no_op_does() {
@@ -58,6 +59,7 @@ fn an_edit_then_its_revert_hits_every_stage_as_a_no_op_does() {
         "animated_lm_weight_maps",
         "sh_base_volume",
         "sh_analysis",
+        "direct_sh_section",
         "reflection_probes",
     ] {
         assert!(
@@ -93,7 +95,13 @@ fn a_density_edit_misses_the_prepared_readers_and_hits_the_pre_atlas_ones() {
     );
     compile_map(root, "base", &map, true, DENSITY);
     let denser = compile_map(root, "denser", &map, true, "0.2");
-    for stage in ["navmesh", "chunk_light_list", "sdf_atlas", "sh_analysis"] {
+    for stage in [
+        "navmesh",
+        "chunk_light_list",
+        "sdf_atlas",
+        "sh_analysis",
+        "direct_sh_section",
+    ] {
         assert!(
             denser.logged(stage, "hit"),
             "{stage} hits: {:#?}",

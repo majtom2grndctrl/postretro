@@ -85,6 +85,13 @@ impl CacheKey {
         }
     }
 
+    /// The key's blake3 digest: what a memo over other entries folds to
+    /// name each one it summarizes.
+    #[allow(dead_code)] // Read by the binary's direct SH section memo, not the library.
+    pub(crate) fn digest_bytes(&self) -> &[u8; HASH_BYTES] {
+        &self.digest
+    }
+
     /// Hex-encoded blake3 digest, used as the on-disk filename.
     pub fn as_filename(&self) -> String {
         hex_encode(&self.digest)

@@ -142,6 +142,7 @@ const KNOWN_KEY_BUILDERS: &[(&str, &str)] = &[
     ),
     ("surface_radiance/ray_record/chunk_memo/key.rs", "pass_key"),
     ("pipeline/sh_analysis_span/memo/key.rs", "analysis_key"),
+    ("direct_sh_bake/section_memo.rs", "section_key"),
 ];
 
 /// One scanned file: its path below `src/`, components joined by `/`.

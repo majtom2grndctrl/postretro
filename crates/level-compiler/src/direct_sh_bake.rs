@@ -66,6 +66,7 @@ use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 mod emitters;
 mod encode;
 mod entity_deltas;
+mod section_memo;
 mod volume;
 
 pub(crate) use emitters::{
@@ -83,6 +84,8 @@ pub use entity_deltas::{
     DirectDeltaBakeStats, DirectDeltaBakeStatsRow, bake_direct_sh_delta_volumes,
     bake_direct_sh_delta_volumes_controlled,
 };
+#[cfg(test)]
+pub(crate) use section_memo::{DIRECT_SH_SECTION_STAGE_ID, DIRECT_SH_SECTION_STAGE_VERSION};
 pub(crate) use volume::{bake_direct_sh_volume_with_tally, for_each_cell_slot};
 
 /// Cache stage id for the direct SH bake's per-light memo on the shared

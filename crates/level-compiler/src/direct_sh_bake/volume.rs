@@ -1,5 +1,5 @@
 // The direct SH volume (id 35): each static-direct light's raw term per probe, cached per
-// light over its reach, then summed per probe in light order and packed.
+// light over its reach, then summed per probe in light order and packed; the packed section memoised whole.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
@@ -9,6 +9,7 @@ use postretro_level_format::octahedral::{
 };
 use postretro_level_format::sh_volume::OctahedralAtlasTexel;
 
+use super::section_memo::SectionMemo;
 use super::{
     DIRECT_SH_STAGE_ID, DIRECT_SH_STAGE_VERSION, DirectBakeInputs, TILE_BORDER, TILE_DIMENSION,
     direct_early_outs, direct_reach_csr, empty_section, static_direct_lights, static_probe_lights,
@@ -19,7 +20,8 @@ use crate::cache::StageCache;
 use crate::delta_sh_cache::ProbeEntryTally;
 use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::{
-    ProbeLightMemo, ProbeLightStage, bake_or_load_light_blocks, f32_from_halves, push_f32_halves,
+    LightEntries, ProbeLightMemo, ProbeLightStage, bake_or_load_planned, f32_from_halves,
+    push_f32_halves,
 };
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShConfig, pack_octahedral_irradiance_tile,
@@ -37,11 +39,18 @@ pub(crate) const DIRECT_SH_STAGE: ProbeLightStage = ProbeLightStage {
 const TERM_HALVES: usize = 27 * 2;
 /// Probe slots per affinity cell.
 const SLOTS: usize = (AFFINITY_FACTOR * AFFINITY_FACTOR * AFFINITY_FACTOR) as usize;
+/// Progress units beside the CSR entries: the section's assembly (sum,
+/// lobe and pack), fresh when it runs and cached on a section hit.
+const ASSEMBLY_UNITS: usize = 1;
 
 /// Bake id 35, reading and writing each light's entry when `cache` is
 /// present, and its per-entry tally. Each light's terms are its own (a probe
 /// sums its lights' terms in light order, which reproduces the multi-light
 /// bake bit for bit), so a warm build that re-bakes one light equals cold.
+/// With a cache the assembled section is memoised whole ([`SectionMemo`]):
+/// a hit, which needs every entry's key but none of its bytes, reads no
+/// entry and re-packs no probe. Progress counts each CSR entry and one unit
+/// for the assembly, cached on a section hit.
 /// The section is the lossless `IRRADIANCE_FORMAT_RGBA16F` form; BC6H
 /// encoding happens at emit ([`super::encode_direct_section_bc6h`]). Empty
 /// geometry yields the empty-section degradation path.
@@ -66,7 +75,7 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
     let (direct_lights, global_indices) = static_direct_lights(&static_lights);
     let early_outs = direct_early_outs(inputs.embedded_emitters, &global_indices);
     let csr = direct_reach_csr(&grid.flood, &direct_lights);
-    control.publish_total(csr.lights.len());
+    control.publish_total(csr.lights.len() + ASSEMBLY_UNITS);
 
     let lights = static_probe_lights(
         inputs,
@@ -78,6 +87,19 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
     );
     let memo = cache
         .map(|cache| ProbeLightMemo::new(cache, DIRECT_SH_STAGE, layout, csr.affinity_dims, &[]));
+    let entries = LightEntries::plan(memo.as_ref(), &lights, &csr.lights, &csr.cells);
+    let section_memo =
+        cache.map(|cache| SectionMemo::new(cache, &entries, layout, csr.affinity_dims));
+    if let Some(section) = section_memo.as_ref().and_then(|memo| memo.load(layout)) {
+        // A section hit checkpoints without a bake permit.
+        control.governor().checkpoint();
+        control.advance_cached(csr.lights.len() + ASSEMBLY_UNITS);
+        let tally = ProbeEntryTally {
+            hits: csr.lights.len(),
+            misses: 0,
+        };
+        return (section, tally);
+    }
     let ctx = RaytracingCtx {
         // Direct-light visibility rays never bounce, so they stay colour-blind.
         bounce_materials: None,
@@ -85,11 +107,10 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
         primitives: inputs.sh_ctx.primitives,
         geometry: inputs.sh_ctx.geometry,
     };
-    let blocks = bake_or_load_light_blocks(
+    let blocks = bake_or_load_planned(
         memo.as_ref(),
-        &lights,
+        &entries,
         &csr.lights,
-        &csr.cells,
         SLOTS * TERM_HALVES,
         control,
         |light, cell| {
@@ -159,6 +180,10 @@ pub(crate) fn bake_direct_sh_volume_with_tally(
         irradiance_format: IRRADIANCE_FORMAT_RGBA16F,
         atlas,
     };
+    control.advance_fresh(ASSEMBLY_UNITS);
+    if let Some(memo) = &section_memo {
+        memo.store(&section);
+    }
     (section, blocks.tally)
 }
 
@@ -197,6 +222,8 @@ fn probe_tile(
     slot: usize,
     terms: &[Vec<u16>],
 ) -> Vec<OctahedralAtlasTexel> {
+    #[cfg(test)]
+    crate::bake_counters::bump(|counts| counts.direct_sh_probe_packs += 1);
     if layout.validity[probe] == 0 {
         return pack_octahedral_irradiance_tile(&[0.0; 27], false, TILE_DIMENSION, TILE_BORDER);
     }

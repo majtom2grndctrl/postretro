@@ -130,11 +130,12 @@ fn only_capture_misses(bake: &Bake, case: &str) {
         bake.log
     );
     // The lightmap reads its whole-section memo or its layers; SH its
-    // gathered volume or its patch layers; each hits the cache.
+    // gathered volume or its patch layers; direct SH its section memo or its
+    // per-light entries; each hits the cache.
     for stages in [
         &["lightmap_section", "lightmap_layer"][..],
         &["sh_base_volume", "sh_patch_layer"],
-        &["direct_sh_volume"],
+        &["direct_sh_section", "direct_sh_volume"],
         &["billboard_direct_scatter"],
     ] {
         assert!(

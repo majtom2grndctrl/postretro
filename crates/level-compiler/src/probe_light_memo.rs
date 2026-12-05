@@ -20,7 +20,9 @@ mod blocks;
 
 #[cfg(test)]
 pub(crate) use blocks::LightBlocks;
-pub(crate) use blocks::{bake_or_load_light_blocks, bake_or_load_light_subblocks};
+pub(crate) use blocks::{
+    LightEntries, bake_or_load_light_blocks, bake_or_load_light_subblocks, bake_or_load_planned,
+};
 
 /// One stage's memo. Stages whose payloads share a shape must differ in id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

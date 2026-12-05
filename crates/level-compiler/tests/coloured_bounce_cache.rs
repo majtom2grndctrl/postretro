@@ -21,10 +21,10 @@ const LABEL: &str = "room";
 /// Every stage that caches an entry for the red-wall room. Coloured bounce
 /// added none; the SH base's patch layers and gathered volume have since
 /// replaced its grouped entries, and the colour-blind direct delta bakes
-/// (ids 41 and 45) gained per-light memos. The cell residency set is absent:
-/// the room is one cell with no portals, so that stage omits id 51 before it
-/// reads or writes the cache.
-const CACHED_STAGES: [&str; 16] = [
+/// (ids 41 and 45) gained per-light memos, and id 35 its section memo. The
+/// cell residency set is absent: the room is one cell with no portals, so
+/// that stage omits id 51 before it reads or writes the cache.
+const CACHED_STAGES: [&str; 17] = [
     "animated_billboard_direct_scatter",
     "animated_direct_sh_delta_light",
     "animated_lm_weight_maps",
@@ -32,6 +32,7 @@ const CACHED_STAGES: [&str; 16] = [
     "cell_visibility",
     "chunk_light_list",
     "direct_sh_delta_light",
+    "direct_sh_section",
     "direct_sh_volume",
     "indirect_delta_sh_subblock",
     "lightmap_layer",
@@ -464,8 +465,9 @@ fn cold_and_warm_builds_cache_entries_only_for_pre_change_stages() {
     }
     for stage in CACHED_STAGES {
         // A lightmap section hit serves the layer without reading partitions,
-        // and a gathered-volume hit the SH base's patch layers.
-        if !["lightmap_layer", "sh_patch_layer"].contains(&stage) {
+        // a gathered-volume hit the SH base's patch layers, and a direct SH
+        // section hit its per-light entries.
+        if !["lightmap_layer", "sh_patch_layer", "direct_sh_volume"].contains(&stage) {
             assert!(warm_tally.contains_key(stage), "{stage} must be read warm");
         }
     }

@@ -42,6 +42,10 @@
 # cache budget, RUST_LOG=info plus debug for the lightmap layer memo (one
 # hit/miss line per layer). Wrapped as run-heavy.sh with-timeout.sh <secs>
 # /usr/bin/time -l, which gives wall time and max RSS (reported as peak RSS).
+# A timed build (and M3) is sampled once a second for CPU time and RSS, which
+# gives per-stage peaks against telemetry's stage spans. Before cache A (or the
+# M3 cache) goes, <map>/cache-A.inventory lists each entry's stored and raw
+# bytes and write time, which sizes a stage's entries.
 # A cache copy is an APFS clone (cp -c), falling back to cp -R; contents are
 # identical. Before each timed build the harness waits while a guest job runs
 # (guest-active.sh) and logs the wait; before each map it stops if free disk is
@@ -381,8 +385,39 @@ run_build() {
   build_cmd "$map" "$stem" "$@"
   log "  $run: building"
   started=$(date +%s)
-  "${CMD[@]}" >"$stem.out" 2>"$stem.err" </dev/null || rc=$?
+  if [ "$timed" = 1 ]; then
+    # Sampled once a second (CPU and RSS), as M3 does, for per-stage peaks.
+    local t0 pid
+    t0=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
+    "${CMD[@]}" >"$stem.out" 2>"$stem.err" </dev/null &
+    pid=$!
+    sample_cpu "$pid" "$stem.samples" "$t0"
+    wait "$pid" || rc=$?
+  else
+    "${CMD[@]}" >"$stem.out" 2>"$stem.err" </dev/null || rc=$?
+  fi
   finish_build "$stem" "$rc" "$started"
+}
+
+# cache_inventory <cache dir> <file>: one line per entry file (path, stored
+# bytes, raw payload bytes from the entry header or -, mtime in ns), so the
+# parser can size a stage's entries by when the build wrote them.
+cache_inventory() {
+  [ -d "$1" ] || return 0
+  python3 -I - "$1" >"$2" <<'PY'
+import os, struct, sys
+root = sys.argv[1]
+for base, _, files in os.walk(root):
+    for name in files:
+        path = os.path.join(base, name)
+        st = os.stat(path)
+        raw = "-"
+        with open(path, "rb") as f:
+            head = f.read(12)
+        if len(head) == 12 and head[:4] in (b"PRC3", b"PRZ3"):
+            raw = str(struct.unpack("<Q", head[4:12])[0])
+        print(os.path.relpath(path, root), st.st_size, raw, st.st_mtime_ns)
+PY
 }
 
 # cmp two PRLs; record the verdict.
@@ -439,6 +474,7 @@ m1_map() {
   fi
 
   place "$map" base
+  cache_inventory "$A" "$dir/cache-A.inventory"
   if [ "$KEEP" != 1 ]; then
     rm -rf "$A"
     rm -f "$dir"/runs/*.prl
@@ -447,14 +483,15 @@ m1_map() {
   python3 -I "$PARSER" "$OUT" >/dev/null || log "parser failed for $OUT"
 }
 
-# One sample a second of every process under the build: pid, %cpu, cputime.
+# One sample a second of every process under the build: pid, %cpu, cputime,
+# RSS (KiB).
 sample_cpu() {
   local root=$1 file=$2 t0=$3 now pids
   while kill -0 "$root" 2>/dev/null; do
     pids=$(descendants "$root" | tr '\n' ',' | sed 's/,$//')
     now=$(perl -MTime::HiRes=time -e "printf '%.3f', time - $t0")
     if [ -n "$pids" ]; then
-      ps -o pid=,%cpu=,time=,comm= -p "$pids" 2>/dev/null | awk -v t="$now" '{print t, $0}' >>"$file" || true
+      ps -o pid=,%cpu=,time=,rss=,comm= -p "$pids" 2>/dev/null | awk -v t="$now" '{print t, $0}' >>"$file" || true
     fi
     sleep 1
   done
@@ -488,6 +525,7 @@ m3_map() {
   sample_cpu "$pid" "$stem.samples" "$t0"
   wait "$pid" || rc=$?
   finish_build "$stem" "$rc" "$started"
+  cache_inventory "$dir/cache-m3" "$dir/cache-m3.inventory"
   if [ "$KEEP" != 1 ]; then
     rm -rf "$dir/cache-m3"
     rm -f "$stem.prl"

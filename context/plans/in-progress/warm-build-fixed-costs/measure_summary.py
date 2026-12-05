@@ -91,7 +91,7 @@ def parse_cache(text):
         m = re.match(r"shadowmask layer: (\d+) of (\d+) layer", msg)
         if m:
             c["sm_layers"] = (int(m.group(1)), int(m.group(2)))
-        m = re.match(r"(lightmap_section|shadowmask_atlas|sh_base_volume) (hit|miss)", msg)
+        m = re.match(r"(lightmap_section|shadowmask_atlas|sh_base_volume|sh_analysis|direct_sh_section) (hit|miss)$", msg)
         if m:
             c[m.group(1)] = m.group(2)
         m = re.match(r"lightmap inert verdict: (\d+) of (\d+) partition\(s\) read, (\d+) inert, (\d+) live, in ([\d.]+) ms", msg)
@@ -109,6 +109,20 @@ def parse_cache(text):
                 m = re.search(kind + r" rays .*?also traced: (\d+)", msg)
                 if m:
                     c[kind + "_also"] = int(m.group(1))
+                # From Task 19: rays the chunk memo served, and of those the
+                # patch rays re-evaluated at a later bounce anyway.
+                seg = msg.split(kind + " rays", 1)[1].split("; probe rays", 1)[0] if kind + " rays" in msg else ""
+                m = re.search(r"(\d+) served by the chunk memo(?: \((\d+) of the served re-evaluated at a later bounce\))?", seg)
+                if m:
+                    c[kind + "_served"] = (int(m.group(1)), int(m.group(2) or 0))
+        m = re.match(r"sh_ray_chunk: (.*); (\d+) entries written; keys ([\d.]+) ms \(CPU, summed over workers\), "
+                     r"face sources ([\d.]+) ms \(wall\)", msg)
+        if m:
+            passes = {}
+            for name, hit, miss in re.findall(r"(later bounce \d|probe gather) (\d+) hit, (\d+) missed", m.group(1)):
+                passes[name] = (int(hit), int(miss))
+            c["chunk"] = {"passes": passes, "written": int(m.group(2)), "keys_ms": float(m.group(3)),
+                          "faces_ms": float(m.group(4))}
         if (
             msg.startswith("lightmap layer encode")
             or msg.startswith("shadowmask layer")
@@ -117,6 +131,9 @@ def parse_cache(text):
             or msg.startswith("shadowmask_atlas")
             or re.match(r"lightmap inert verdict: \d+ of", msg)
             or msg.startswith("lightmap block memo")
+            or msg.startswith("sh_ray_chunk")
+            or msg.startswith("sh_analysis")
+            or msg.startswith("direct_sh_section")
         ):
             c["raw"].append(msg)
     return c
@@ -151,6 +168,92 @@ def gate_span_ms(jsonl):
     return None if begin is None or gate is None else gate - begin
 
 
+SH_GATE = re.compile(r"\[Compiler\] (SH [\w ]+?) working-set gate: estimated peak (\d+) bytes")
+
+
+def parse_sh_gates(text):
+    """{gate name: predicted peak bytes} from the SH working-set gate lines."""
+    return {m.group(1): int(m.group(2)) for m in SH_GATE.finditer(text or "")}
+
+
+def parse_telemetry(jsonl):
+    """Launch epoch (ms), stage spans {stage: (begin ms, finish ms)}, and the
+    time of the `[cache] sh_analysis` line, from the run's telemetry."""
+    tele = {"epoch": None, "spans": {}, "sh_analysis_ms": None, "begins": []}
+    for line in (jsonl or "").splitlines():
+        t = re.search(r'"t_ms":(\d+)', line)
+        t = int(t.group(1)) if t else None
+        if '"kind":"run_start"' in line:
+            m = re.search(r'"epoch_ms":(\d+)', line)
+            tele["epoch"] = int(m.group(1)) if m else None
+        m = re.search(r'"stage":"([^"]+)","transition":"(begin|finish)"', line)
+        if m and t is not None:
+            span = tele["spans"].setdefault(m.group(1), [None, None])
+            if m.group(2) == "begin":
+                span[0] = t if span[0] is None else span[0]
+                tele["begins"].append(t)
+            else:
+                span[1] = t
+        if '[cache] sh_analysis ' in line and t is not None:
+            tele["sh_analysis_ms"] = t
+    return tele
+
+
+def read_samples(stem):
+    """[(t s, pid, %cpu, cputime s, rss KiB or None, comm)] from <stem>.samples.
+    Samples before RSS was sampled have five fields."""
+    out = []
+    for line in (read(stem + ".samples") or "").splitlines():
+        f = line.split(None, 5)
+        if len(f) == 6 and f[4].isdigit():
+            out.append((float(f[0]), int(f[1]), float(f[2]), cputime(f[3]), int(f[4]), os.path.basename(f[5])))
+        else:
+            f = line.split(None, 4)
+            if len(f) == 5:
+                out.append((float(f[0]), int(f[1]), float(f[2]), cputime(f[3]), None, os.path.basename(f[4])))
+    return out
+
+
+def span_peak_rss(run, stage):
+    """Peak sampled prl-build RSS (bytes) inside a stage's telemetry span."""
+    span = run["tele"]["spans"].get(stage)
+    if not span or span[0] is None or span[1] is None:
+        return None
+    lo, hi = span[0] / 1000.0, span[1] / 1000.0
+    vals = [rss for t, _, _, _, rss, comm in run["samples"] if comm == "prl-build" and rss and lo <= t <= hi]
+    return max(vals) * 1024 if vals else None
+
+
+def stage_entries(inventory_path, run, stage):
+    """Entries the cold build wrote during a stage: (count, stored, raw, largest
+    raw, its stored). SH Analysis has no stage event: its window runs from its
+    [cache] line to the next stage's begin."""
+    inv = read(inventory_path)
+    tele = run["tele"]
+    if not inv or tele["epoch"] is None:
+        return None
+    if stage == "SH Analysis":
+        lo = tele["sh_analysis_ms"]
+        later = [b for b in tele["begins"] if lo is not None and b > lo]
+        hi = min(later) if later else None
+    else:
+        lo, hi = tele["spans"].get(stage, (None, None))
+    if lo is None or hi is None:
+        return None
+    files = []
+    for line in inv.splitlines():
+        f = line.split()
+        if len(f) != 4:
+            continue
+        t = int(f[3]) / 1e6 - tele["epoch"]
+        if lo <= t <= hi + 50:  # ms clock rounding; stages run back to back
+            files.append((int(f[1]), int(f[2]) if f[2] != "-" else int(f[1])))
+    if not files:
+        return (0, 0, 0, 0, 0)
+    big = max(files, key=lambda x: x[1])
+    return (len(files), sum(x[0] for x in files), sum(x[1] for x in files), big[1], big[0])
+
+
 def load_run(stem):
     out = read(stem + ".out")
     if out is None:
@@ -164,6 +267,9 @@ def load_run(stem):
         "cache": parse_cache(err),
         "window": parse_window(err),
         "gate_ms": gate_span_ms(read(stem + ".jsonl")),
+        "sh_gates": parse_sh_gates(err),
+        "tele": parse_telemetry(read(stem + ".jsonl")),
+        "samples": read_samples(stem),
         "err": err or "",
     }
 
@@ -298,12 +404,7 @@ def cputime(text):
 
 
 def m3_report(stem, run):
-    samples = []
-    for line in (read(stem + ".samples") or "").splitlines():
-        f = line.split(None, 4)
-        if len(f) < 5:
-            continue
-        samples.append((float(f[0]), int(f[1]), float(f[2]), cputime(f[3]), os.path.basename(f[4])))
+    samples = [(t, pid, pc, ct, comm) for t, pid, pc, ct, _, comm in read_samples(stem)]
     m = re.search(r"^\s*([\d.]+)s\s+Lightmap bake\.\.\.", run["err"], re.M)
     row = next((s for d, l, s, _ in run["rows"] if d == 0 and l == "Lightmap Bake"), None)
     lines = []
@@ -341,6 +442,17 @@ def m3_report(stem, run):
         g = re.search(pat, run["err"])
         if g:
             lines.append("log: " + g.group(0))
+    for gate, bytes_ in run["sh_gates"].items():
+        lines.append(f"{gate} working-set gate: predicted peak {bytes_} bytes ({mib(bytes_)})")
+    for stage in ("SH Bake", "Direct SH Bake", "Lightmap Bake"):
+        peak = span_peak_rss(run, stage)
+        if peak:
+            lines.append(f"peak sampled RSS in {stage}: {mib(peak)}")
+    inv = os.path.join(os.path.dirname(os.path.dirname(stem)), "cache-m3.inventory")
+    for stage in ("SH Bake", "SH Analysis", "Direct SH Bake"):
+        e = stage_entries(inv, run, stage) if os.path.exists(inv) else None
+        if e:
+            lines.append(f"cache entries written in {stage}: {e[0]}, stored {mib(e[1])}, raw {mib(e[2])}; largest raw {mib(e[3])}, stored {mib(e[4])}")
     if run["window"]:
         for parts, admitted, charged, share, resident in run["window"]:
             lines.append(f"partition window: {parts} partitions, at most {admitted} admitted at once charging {charged} bytes "
@@ -430,7 +542,33 @@ def map_section(label_dir, name, throttled):
             line(f"SH {kind} rays re-traced", lambda r, k=kind: str(r["cache"][k][0]) if k in r["cache"] else "")
             line(f"SH {kind} rays re-evaluated / of", lambda r, k=kind: "%d / %d" % r["cache"][k][1:] if k in r["cache"] else "")
             line(f"SH {kind} rays also traced", lambda r, k=kind: str(r["cache"].get(k + "_also", "")))
+            line(f"SH {kind} rays served by chunk memo (re-evaluated later)",
+                 lambda r, k=kind: "%d (%d)" % r["cache"][k + "_served"] if k + "_served" in r["cache"] else "", optional=True)
+        for pname in ("later bounce 1", "later bounce 2", "later bounce 3", "later bounce 4", "probe gather"):
+            line(f"sh_ray_chunk {pname} hit / missed",
+                 lambda r, n=pname: "%d / %d" % r["cache"]["chunk"]["passes"][n]
+                 if "chunk" in r["cache"] and n in r["cache"]["chunk"]["passes"] else "", optional=True)
+        line("sh_ray_chunk entries written", lambda r: str(r["cache"]["chunk"]["written"]) if "chunk" in r["cache"] else "", optional=True)
+        line("sh_ray_chunk keys (CPU ms, summed)", lambda r: "%.1f" % r["cache"]["chunk"]["keys_ms"] if "chunk" in r["cache"] else "", optional=True)
+        line("sh_ray_chunk face sources (wall ms)", lambda r: "%.1f" % r["cache"]["chunk"]["faces_ms"] if "chunk" in r["cache"] else "", optional=True)
+        line("sh_analysis", lambda r: r["cache"].get("sh_analysis", ""), optional=True)
+        line("direct_sh_section", lambda r: r["cache"].get("direct_sh_section", ""), optional=True)
+        for gate in ("SH base", "SH delta"):
+            line(f"{gate} gate predicted peak", lambda r, g=gate: mib(r["sh_gates"].get(g)), optional=True)
+        for stage in ("SH Bake", "Direct SH Bake"):
+            line(f"peak RSS in {stage} (sampled)", lambda r, st=stage: mib(span_peak_rss(r, st)), optional=True)
         out.append("")
+        cold = runs.get("cold")
+        inv = os.path.join(label_dir, name, "cache-A.inventory")
+        if cold and os.path.exists(inv):
+            out += ["### Cache entries the cold build wrote, by stage", "",
+                    "From cache A's inventory, matched to telemetry stage spans by write time.", "",
+                    "| stage | entries | stored | raw | largest raw / stored |", "|---|---:|---:|---:|---:|"]
+            for stage in ("SH Bake", "SH Analysis", "Direct SH Bake"):
+                e = stage_entries(inv, cold, stage)
+                if e:
+                    out.append(f"| {stage} | {e[0]} | {mib(e[1])} | {mib(e[2])} | {mib(e[3])} / {mib(e[4])} |")
+            out.append("")
         residuals = [r["total"] - top_sums(r)[1] for r in runs.values() if r and r["total"] is not None]
         if residuals and min(residuals) < 0:
             out += [f"**Negative residual: {min(residuals):.2f} s.**", ""]

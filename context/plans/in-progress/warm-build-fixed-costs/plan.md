@@ -199,7 +199,7 @@ Machine: i9-9980HK, 16 logical CPUs, 32 GiB, macOS; default `-j`, no nice, defau
   | stress-warren-crates | 201.8 | 19.1 | 72.9 | 103.4 |
 
   No phase 2 build crossed a phase 1 ceiling.
-- Adjacent-game showcase (`measurements/showcase-ext-dev.md`): real content, ~640 lights, fog, reflection and fluid volumes. Run through `EXTRA_MAPS_CONF`; its paths and edits live outside the repository. The baseline column comes in Task 22.
+- Adjacent-game showcase (`measurements/showcase-ext-dev.md`): real content, ~640 lights, fog, reflection and fluid volumes. Run through `EXTRA_MAPS_CONF`; its paths and edits live outside the repository. The baseline column ran in Task 22; phase 3 figures are in the phase 3 block below.
   - Total, dev, phase 1 → phase 2:
 
     | | cold | no-op | light | brush |
@@ -224,6 +224,161 @@ Machine: i9-9980HK, 16 logical CPUs, 32 GiB, macOS; default `-j`, no nice, defau
   - **The brush edit still misses whole layers** (e24 7 of 7 for 1 changed; warren 106 of 202 for 2). Phase 2's block memo turns those misses into block hits (warren 381 of 383), so the layer-miss count is no longer the cost driver for brush edits.
   - **Block keying is serial** and reaches 5.3 s on warren cold and 2.5 s on the warren brush edit. That is 7.5% and 11% of the respective Lightmap Bake + ShadowmaskAtlas time (70.8 and 23.2 s).
   - **No measurement map has an area light** (Task 15); its tier is unmeasured here.
+
+**Total, baseline (cca34a6df) → phase 1 (ccde5d7ea) → phase 2 (17d40972e) → phase 3 (fb7e19813): cold / no-op / one-light / one-brush**
+
+| map | cold | no-op | light | brush |
+|---|---|---|---|---|
+| e24-environment-test | 22.97 → 21.33 → 17.23 → 17.11 | 1.16 → 1.05 → 1.12 → 0.87 | 13.41 → 12.29 → 5.96 → 5.94 | 17.67 → 16.43 → 11.34 → 11.12 |
+| campaign-test | 49.00 → 48.30 → 38.08 → 37.37 | 5.01 → 4.34 → 4.49 → 3.19 | 30.30 → 29.43 → 25.20 → 24.79 | 34.44 → 33.30 → 27.82 → 27.11 |
+| stress-street | 136.16 → 135.47 → 96.40 → 93.44 | 9.74 → 9.55 → 10.20 → 7.17 | 33.56 → 33.50 → 27.60 → 27.81 | 40.13 → 39.78 → 32.58 → 31.94 |
+| stress-warren-crates | 364.52 → 361.78 → 161.46 → 165.32 | 14.55 → 14.33 → 15.31 → 10.95 | 96.38 → 95.72 → 58.32 → 28.14 | 180.30 → 178.94 → 82.73 → 62.45 |
+| adjacent-game showcase | 382.89 → 368.57 → 350.89 → 360.93 | 77.01 → 73.44 → 76.79 → 54.93 | 152.99 → 149.42 → 148.16 → 141.30 | 255.87 → 251.57 → 225.83 → 206.40 |
+| release: e24 | 15.58 → 16.79 → 13.12 → 13.06 | 0.89 → 0.84 → 0.88 → 0.78 | 8.02 → 7.87 → 4.17 → 4.34 | 11.50 → 11.78 → 8.34 → 7.95 |
+| release: campaign-test | 35.41 → 35.36 → 29.11 → 28.83 | 3.48 → 3.35 → 3.30 → 2.55 | 21.06 → 21.17 → 19.02 → 18.53 | 24.57 → 24.61 → 21.51 → 21.07 |
+| release: stress-street | 109.24 → 108.95 → 78.62 → 78.80 | 7.24 → 6.85 → 6.74 → 5.49 | 23.27 → 22.56 → 19.26 → 20.22 | 29.39 → 28.89 → 22.87 → 23.63 |
+| release: stress-warren-crates | 248.54 → 246.56 → 123.85 → 127.23 | 11.29 → 11.19 → 11.62 → 9.41 | 64.67 → 63.88 → 43.16 → 21.39 | 118.11 → 116.85 → 59.68 → 44.93 |
+
+The showcase is dev only. Its baseline run (deferred from Task 16) ran in this window.
+
+- **Exactness:** 24 of 24 `cmp` identical (dev, four maps); release 4 of 4 no-op = cold; showcase 6 of 6 for each of baseline, phase 1, phase 2 and phase 3. No build crossed a phase 2 ceiling.
+- **No-op floor (phase 3's target), dev, phase 2 → phase 3:**
+
+  | map | no-op Total | SH Analysis | Direct SH Bake |
+  |---|---|---|---|
+  | e24 | 1.12 → 0.87 (−22%) | 0.34 → 0.09 | 0.07 → 0.03 |
+  | campaign-test | 4.49 → 3.19 (−29%) | 0.72 → 0.23 | 0.74 → 0.18 |
+  | stress-street | 10.20 → 7.17 (−30%) | 2.10 → 0.41 | 0.81 → 0.19 |
+  | warren | 15.31 → 10.95 (−28%) | 4.59 → 0.79 | 2.25 → 0.54 |
+  | showcase | 76.79 → 54.93 (−28%) | 12.32 → 2.72 | 14.58 → 4.05 |
+
+  - Release no-ops fell 11–23%.
+  - What remains:
+
+    | map | no-op Total | largest rows |
+    |---|---|---|
+    | warren | 10.95 s | SH Bake 3.72 (the volume hit), SH Gates 1.70, Packing 0.89, SH Analysis 0.79, Cache Open 0.74 |
+    | stress-street | 7.17 s | Packing 1.47, Atlas Preparation 1.25, SH Bake 0.92 |
+    | showcase | 54.9 s | Parsing ~22 s |
+
+- **SH Analysis and Direct SH Bake on a miss** (cold, light and brush; every edit misses both):
+  - SH Analysis rises 20–46% dev and 27–64% release: warren +0.9–1.1 s, street +0.6 s, campaign +0.35 s, showcase +5.4 s.
+  - Direct SH rises 2–43%: warren +0.25 s, showcase +1.6–2.1 s.
+  - The cost is the entries' encode and write. Entry sizes (cold, from the cache inventory, matched to stage spans by write time), raw / stored:
+
+    | map | SH Analysis | Direct SH section | SH Bake writes |
+    |---|---|---|---|
+    | e24 | 16 / 5 MiB | 10 / 2 MiB | 3,636 entries, 39 / 22 MiB |
+    | campaign | 43 / 11 MiB | 119 / 3 MiB | 8,962 entries, 70 / 44 MiB |
+    | street | 102 / 28 MiB | 124 / 5 MiB | 23,680 entries, 191 / 146 MiB |
+    | warren | 104 / 29 MiB | 341 / 14 MiB | 106,626 entries, 507 / 379 MiB |
+
+- **Ray-chunk memo (Task 19): hit / missed per pass, later bounces 1–4 and the probe gather; phase 3 dev**
+
+  | map | edit | LB1 | LB2 | LB3 | LB4 | gather | patch rays served (of them re-evaluated later) / re-evaluated / total | key CPU (summed) | face sources (wall) | SH Bake p2 → p3 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | e24 | light | 235/273 | 2/506 | 0/508 | 0/508 | 0/529 | 1.12 M (1.12 M) / 1.97 M / 3.09 M | 0.66 s | 19 ms | 1.37 → 1.33 |
+  | e24 | brush | 370/138 | 191/317 | 1/507 | 0/508 | 0/529 | 0 / 3.01 M / 3.09 M | 0.69 s | 19 ms | 1.51 → 1.37 |
+  | campaign | light | 747/475 | 409/813 | 235/987 | 37/1185 | 60/1324 | 4.44 M (4.25 M) / 2.28 M / 6.71 M | 1.72 s | 49 ms | 19.15 → 18.49 |
+  | campaign | brush | 863/359 | 406/816 | 302/920 | 121/1101 | 135/1249 | 0 / 6.69 M / 6.71 M | 1.73 s | 44 ms | 19.05 → 18.02 |
+  | street | light | 1641/1338 | 144/2835 | 0/2979 | 0/2979 | 0/4367 | 10.99 M (10.99 M) / 8.89 M / 19.89 M | 10.4 s | 44 ms | 14.49 → 14.21 |
+  | street | brush | 2244/735 | 223/2756 | 0/2979 | 0/2979 | 0/4367 | 0 / 19.88 M / 19.89 M | 10.3 s | 48 ms | 15.09 → 14.51 |
+  | warren | light | 14341/307 | 14341/307 | 14341/307 | 14341/307 | 16444/210 | 78.04 M (0) / 1.73 M / 79.77 M | 17.0 s | 107 ms | **43.98 → 12.09** |
+  | warren | brush | 14346/302 | 14181/467 | 13209/1439 | 11228/3420 | 12883/3771 | 0 / 79.46 M / 79.77 M | 20.8 s | 115 ms | **45.45 → 23.30** |
+  | showcase | light | 11198/2760 | 8097/5861 | 7239/6719 | 4806/9152 | 7476/15368 | 61.7 M (36.5 M) / – / – | – | – | **71.77 → 57.53** |
+  | showcase | brush | 13374/584 | 12873/1085 | 11794/2164 | 9718/4240 | 14646/8198 | – | – | – | **78.18 → 53.28** |
+  | cold, all maps | | all miss | | | | | entries written: e24 2,561; campaign 6,272; street 16,283; warren 75,246; showcase 78,676 | key CPU warren 22.3 s, showcase 60.8 s | | e24 −0.5%, campaign −1.4%, street +0.8%, warren +2.9%, showcase +4.6% |
+
+  - **Pays where an edit's radiance stays local:**
+    - warren light −72% dev, −70% release (a whole-pass hit rate of 98%);
+    - warren brush −49%;
+    - showcase light −20%, brush −32%.
+  - **Doesn't pay where radiance spreads** (Task 19's finding holds):
+    - campaign −3 to −5%;
+    - e24 and street within ±4% on light edits; on e24 and street, LB3 onward miss everything.
+  - **Cold builds pay for the keys and writes:** warren +2.9% dev (+4.1% release), showcase +4.6%.
+  - **No-op:** the volume hit costs SH Bake +0.1–0.7 s; warren 3.04 → 3.72 s, likely marking the ~75k chunk entries the v9 volume lists.
+- **The phase 2 SH Bake +3–6% question.** SH Bake, dev, phase 1 → phase 2 → phase 3:
+
+  | map | cold | light | brush |
+  |---|---|---|---|
+  | campaign-test | 20.27 → 20.72 → 20.42 | 18.13 → 19.15 → 18.49 | 18.21 → 19.05 → 18.02 |
+  | stress-street | 22.38 → 22.94 → 23.12 | 13.77 → 14.49 → 14.21 | 13.92 → 15.09 → 14.51 |
+  | warren | 71.08 → 75.19 → 77.38 | 41.34 → 43.98 → 12.09 | 42.61 → 45.45 → 23.30 |
+
+  - On campaign and e24, phase 3 is back within ~2% of phase 1.
+  - On street and warren cold, the rise persists: +3% and +9% against phase 1. Release follows: warren cold 56.79 → 60.63 → 63.11.
+  - Phase 2 did not touch SH code. An interleaved A/B settles it: warren cold through `measure.sh --m3`, fresh cache, phase 1 → 2 → 3 binaries, two rounds.
+
+    | binary | SH Bake round 1 | round 2 | Total round 1 | round 2 |
+    |---|---|---|---|---|
+    | phase 1 | 72.44 s | 73.32 s | 366.6 s | 368.4 s |
+    | phase 2 | 73.26 s | 74.14 s | 160.3 s | 160.2 s |
+    | phase 3 | 76.55 s | 76.57 s | 163.8 s | 164.1 s |
+
+    - Phase 2 adds +1.1%, within the ~1% spread between repeat runs of one binary, so the earlier +5.8% was single-run noise.
+    - Phase 3's +3.9% on cold is real: the chunk memo's key CPU (22 s summed) and its 75k entry writes.
+    - SH Analysis on a miss: 4.5 → 5.5 s, repeatable.
+- **Peak RSS, phase 2 → phase 3:**
+  - dev four maps: within ±8% on every build kind; warren cold 4,873 → 4,810 MiB, brush 4,220 → 4,318 MiB;
+  - showcase: cold 11,827 → 11,564, no-op 8,720 → 6,847, light 9,503 → 9,394, brush 10,272 → 10,487.
+  - The Direct SH section's double hold shows only on Direct SH Bake's sampled peak: warren cold 2,799 MiB, against 1,942 MiB in SH Bake. The process peak stays in the lightmap stage.
+  - Hallway: 8,835 → 8,364 MiB. Its sampled peak, 7,704 MiB, sits in Direct SH Bake, which writes a 1,024 MiB-raw (79 MiB stored) section entry. SH Bake peaks at 3,399 MiB and Lightmap Bake at 6,693 MiB.
+- **SH gates, predicted vs sampled RSS inside SH Bake (dev):**
+
+  | map, build | SH base predicted | delta predicted | RSS rise over SH Bake | Direct SH Bake peak |
+  |---|---|---|---|---|
+  | warren cold | 1,723 MiB | 1,596 MiB | 1,821 MiB (120 → 1,942) | 2,799 MiB |
+  | warren brush | 1,723 MiB | 1,596 MiB | 1,737 MiB | 2,584 MiB |
+  | street cold | 661 MiB | 320 MiB | 636 MiB | 816 MiB |
+  | campaign cold | 1,465 MiB | 753 MiB | 468 MiB | 641 MiB |
+
+  - Process RSS isn't the gate's live-byte measure (allocator retention, other stages' residents), so warren's rise 6% over the base prediction is a flag, not a breach. Its own-process peak tests remain the proof.
+  - Every gate admits at the default budget, hallway included. Hallway's SH base gate predicts 10,322 MiB and its delta gate 7,189 MiB, against 3,399 MiB sampled inside SH Bake: Task 19's pricing is conservative there, not tight.
+- **Residuals (telemetry):**
+  - phase 3 release: 16 builds, 13.3–45.0 ms.
+  - phase 3 dev: 36 builds, 12.8–58 ms except stress-street cold at 111.0 ms (phase 2: 46.8 ms). Its unrowed time sits in the gap that SH Analysis spans, which phase 3 lengthened.
+  - The showcase runs 87–133 ms in phase 3 and 115–150 ms in phases 1–2: over the 64 ms bound since the bound was set on the four maps.
+- **Ceilings, phase 3 dev** (measured Total + 25%; bind phase 4):
+
+  | map | cold | no-op | light | brush |
+  |---|---|---|---|---|
+  | e24 | 21.4 | 1.09 | 7.43 | 13.9 |
+  | campaign-test | 46.7 | 3.99 | 31.0 | 33.9 |
+  | stress-street | 116.8 | 8.96 | 34.8 | 39.9 |
+  | stress-warren-crates | 206.7 | 13.7 | 35.2 | 78.1 |
+  | adjacent-game showcase | 451.2 | 68.7 | 176.6 | 258.0 |
+
+- **M3, hallway, cold dev** (one run; baseline → phase 2 → phase 3):
+
+  | | baseline | phase 2 | phase 3 |
+  |---|---|---|---|
+  | Lightmap Bake | 862.1 s | 347.1 s | 340.6 s |
+  | busy cores (LB window) | 4.00 | 14.55 | 14.73 |
+  | whole-build busy cores | 8.91 | 12.21 | 12.11 |
+  | Total | 2,513.6 s | 2,026.9 s | 2,004.2 s |
+  | peak RSS | 8,570 MiB | 8,835 MiB | 8,364 MiB |
+  | peak resident partition bytes | not observable | 419 MiB | 424 MiB |
+
+  - SH Bake 1,555 → 1,540 s; SH Analysis on a miss 11.0 → 16.1 s; Direct SH 13.5 → 13.2 s; Probe Grid 0.40 s.
+  - Cold entry writes: SH Bake 167,269 entries (2,300 MiB raw, 1,695 MiB stored), SH Analysis 608 / 191 MiB, Direct SH section 1,024 / 79 MiB.
+- **Notes:**
+  - **The chunk memo is the owner's call** (Follow-ups, Task 19).
+    - It pays big on warren (light edit −52% Total, from 58.3 to 28.1 s) and on the showcase (brush −9% Total, SH Bake −32%).
+    - It doesn't pay on campaign, e24 or street light edits, and it costs 1–5% of cold SH Bake on large maps.
+    - Option (b), memo only the first later bounce and the gather, would lose most of warren's and the showcase's win: their later bounces hit too.
+  - **Every edit misses SH Analysis and Direct SH**, so the memo's encode and write cost lands on each warm build: about 1.2 s on warren, about 7 s on the showcase.
+    - Task 20's raw-codec or off-thread write option would address it.
+    - The no-op saving is far larger: warren 5.5 s, showcase about 20 s.
+  - **The phase 2 SH Bake +3–6% question is resolved:** the interleaved A/B shows phase 2 at +1.1%, within noise. Phase 3's cold SH Bake +3.9% is real (chunk-memo keys and writes).
+  - **Release light Totals rose on e24 and street** (+4–5%, single runs): SH Analysis +0.1–0.7 s, plus SH Bake +0.4 s on street.
+  - **The remaining no-op floor sits outside phase 3:**
+    - SH Bake's volume-hit path, which now marks chunk entries;
+    - SH Gates (warren 1.7 s);
+    - Packing;
+    - Cache Open;
+    - Parsing (showcase 22 s).
+  - **Hardware note:** batches started at 1-minute load 2.1–2.9, decaying from the previous label's own run. Other sessions' heavy work stopped two showcase labels; each was rerun whole on a quiet machine.
 
 ## Design: digest-once keys (Tasks 3–4)
 
@@ -317,7 +472,7 @@ Phases follow the brief's Path. Each phase ends with its measurement before the 
 | 19 | SH ray-chunk memo: new stage id; per-pass side digests; brick entry with depth-tile candidates, spacing and neighbour validity; P28 ref filing on a hit; IP source scans (S2–S8). | integrating executor | 18 || done: stage `sh_ray_chunk` v1 in `surface_radiance/ray_record/chunk_memo{,/key,/entry}.rs` (probe items in `ray_record/items/probe.rs`). Key per pass folds tracer epoch, ray constants, patch-lookup tag, pass tag, the chunk's records, each distinct record's current triangles by stable id, and per read face a 32 B bit digest of that pass's source (bounce 1 both sides in the first later bounce; previous bounce front sides in later ones; final sum both sides in the gather); patch buckets add members' sample keys and resolved albedo; probe bricks add spacing, cell size, far sentinel, depth-tile constants and cap, and per probe coordinate, position, validity and a 26-bit neighbour-validity mask. Entries: patch 4 B + 12 B/patch; probe per member flag, 27 f32, two u16 moments, optional depth-tile candidate (`Option<Box<DepthCandidate>>`). Volume entry v9 lists chunk key inputs so a volume hit marks them used (P7). Proof: `chunk_memo_tests` 16 passed (12 fixtures incl. S2–S7, X2, P24, P27, P28; 4 S8 source scans: no per-light value, hit list or digest in an entry; resolved form never cached; no PRL writer reads either); `--bin prl-build` 3,209 passed / 41 ignored; clippy -D warnings and fmt clean; e24 and campaign `--no-cache` byte-identical to Task 18; campaign base, no-op, light and brush warm = cold. Campaign (dev, unthrottled, foreign load present), later bounces 1–4 hit/missed and gather hit/missed: light 747/475, 409/813, 235/987, 37/1185, gather 60/1324; brush 863/359, 406/816, 302/920, 121/1101, gather 135/1249. SH Bake Task 18 → 19: cold 30.42 → 33.07 s, light 18.43 → 18.87 s, brush 24.09 → 26.71 s; key CPU 1.8–3.2 s summed, face digests 49–75 ms wall; cold writes 6,272 entries. Measure-and-report; payoff reported in Task 22 |
 | 20 | SH analysis memo; probe grid laid out once and affinity flood once per build, passed to every reader; `--sh-analyze` bypass incl. dense-delta retention; mover direct finish outside (D1). | integrating executor | 17 || done: stage `sh_analysis` v1 (`pipeline/sh_analysis_span/memo{,/key,/entry}.rs`). Key folds, through digest-once subjects (7 new, 22 total): id 34 before its pack, id 35 raw, ids 27/40/41/45 before the drop, each dense copy (tag when equal to its source, else its digest), id 57 provisional wire plus streamed payloads, both script-mutable slot flags, `_sh_coarsen`, protect boxes (CLI then map), density fidelity (CLI, worldspawn, resolved), force level and scale, both uncompressed flags, the delta payload cap and `BC6H_CODEC_VERSION`. Entry: the span's output sections (final 27/40/41/45, packed and encoded 34/35) plus its warnings; campaign 45.6 MB raw, 11.0 MB stored. Hit replays warnings, re-runs the pure payload-cap and coverage checks, then the mover direct finish over the served sections (P26); `--sh-analyze` reads and writes nothing. One `ProbeGrid` (layout + `AffinityFlood`, `probe_grid.rs`, `affinity_grid/flood.rs`) laid out in a new Probe Grid stage row before the SH gates and passed to every reader: mover-gate fixture layouts up to 9 → 1, portal graphs 9 → 1, light floods 20 → 4. Proof: `pipeline/sh_analysis_span/tests.rs` (D1 matrix: no-op hit; light colour, CLI and worldspawn fidelity, `_sh_coarsen`, force level and scale, protect box, delta cap, `--uncompressed-irradiance` each miss = cold; Luau retarget of the curve light misses = cold; mover waypoint move misses = cold with cold id 57, hit yields cold id 57; `--sh-analyze` on the mover map = cold PRL, JSON and warnings; grid/flood counters; X2 via the entry-write hook); `digest/revert_tests` lists `sh_analysis` (P12, P18); `summary_rows_tests` requires Probe Grid (Y3); `--bin prl-build` 3,215 passed / 41 ignored; clippy -D warnings and fmt clean; e24 and campaign `--no-cache` = Task 19; campaign base, no-op, light and brush warm = cold. Campaign SH Analysis Task 19 → 20: no-op 0.70 → 0.23 s (hit), misses 0.77 → 1.13 s; no-op Total 4.47 → 3.63 s |
 | 21 | Direct SH section memo (D2, D3). | integrating executor | 20 || done: stage `direct_sh_section` v1 (`direct_sh_bake/section_memo.rs`). Key: each per-light entry's key digest in light order (lights reaching no cell have no entry), the grid (origin f64 bits, lattice_min, dimensions, affinity dimensions, cell size, every probe's validity byte), `probe_direct_tile_constants()`, `IRRADIANCE_FORMAT_RGBA16F`, `DIRECT_SH_VOLUME_VERSION`. Entry: the pre-BC6H id-35 wire bytes only; campaign 125.1 MB raw, 2.69 MB stored. A hit marks every per-light key used and skips per-light reads, per-probe sums, lobe, tile and atlas pack; it still computes reach over the build's one flood and digests occluders for the keys. `LightEntries::plan` forms block keys once. Proof: `section_memo` tests (7: all-hit zero packs; changed entry, shared-probe swap, grid grown away, validity change in an unreached cell each miss = cold; section hit, sweep, one-light edit re-bakes only that light (D3, P7); X2 via the entry-write hook); `revert_tests` covers the stage (P12, P18); mutants (no marking, sorted keys, no validity) each caught; `--bin prl-build` 3,222 passed / 41 ignored; clippy -D warnings and `fmt --all` clean; e24 and campaign `--no-cache` = Task 20; campaign base, no-op, light and brush warm = cold. Campaign Direct SH Bake Task 20 → 21: no-op 0.70 → 0.18 s (hit), misses +0.1 s (zstd of the entry); no-op Total 3.76 → 3.07 s. Five integration targets now accept the section hit line |
-| 22 | Phase 3 measurement (M1), plus the deferred baseline showcase `--exact` run (command in the Task 16 scratch handoff). | delegated (measurement) | 19, 21 | |
+| 22 | Phase 3 measurement (M1), plus the deferred baseline showcase `--exact` run (command in the Task 16 scratch handoff). | delegated (measurement) | 19, 21 || done: `measurements/phase3-{dev,release,m3-dev}.md`, `showcase-ext-dev.md` now baseline → phase 3; tables and phase 3 ceilings under §Measurements. Exactness: dev 24 of 24, release no-op 4 of 4, showcase 6 of 6 per label (baseline through phase 3). No build crossed a phase 2 ceiling. No-op Total −22–30% dev, −11–23% release. Interleaved A/B settles phase 2's SH Bake rise as noise (+1.1%); phase 3 cold SH Bake +3.9% is the chunk memo. SH gates admit warren and hallway at the default budget. Harness: per-second RSS sampling, cache inventory before deletion, new memo and gate log lines |
 | 23 | Split `partition/face_extract.rs`. Own commit. | delegated | 22 | |
 | 24 | Faces per (side, pre-collapse pocket): pre-collapse pockets, extraction after the flood, consumers rewired, brush cross-section subtraction at 1e-3 in content order, one leaf per pocket; owner drops log at info; `TRACER_EPOCH` 8 in the last commit (G1–G5). | integrating executor | 23 | |
 | 25 | Faces measurement (M1, M2 executor figures; a ceiling breach stops for the owner) and the cross-phase exactness heavy harness (X1–X3). | delegated (measurement) + integrating executor | 24 | |
@@ -330,7 +485,8 @@ Phases follow the brief's Path. Each phase ends with its measurement before the 
 
 ## Follow-ups
 - **Mover goldens recapture (owner).** `mover_bounded_bake_goldens` has been stale on `main` since before this branch (see Corrections, gap at Task 21). One owner-approved recapture over all five rows, with a section A/B against a binary from before `c41c33e6f` for the provenance note: `POSTRETRO_CAPTURE_MOVER_GOLDENS=1 cargo test -p postretro-level-compiler --test mover_bounded_bake_goldens -- --nocapture`.
-- **SH base gate pricing after Task 19.** On a 784-patch fixture the SH base prediction rose 7.0 → 21.0 MB against a measured peak under 1 MB (Task 18). Conservative, not wrong; Task 22 checks the SH gates still admit warren and hallway at the default budget.
-- **Ray-chunk memo grain (Task 19, owner's call).** Per-face source digests miss chunks once an edit's radiance spreads across faces; campaign-test light-edit SH Bake is unchanged and cold +2.6 s. Options: (a) per-patch source digests, a finer key that would change P7/P24's "read faces" wording; (b) memo only the first later bounce and the gather, dropping passes whose hit rate is near zero; (c) keep as built and judge on warren and the showcase map in Task 22.
+- **SH base gate pricing after Task 19.** On a 784-patch fixture the SH base prediction rose 7.0 → 21.0 MB against a measured peak under 1 MB (Task 18). Conservative, not wrong; Task 22 checks the SH gates still admit warren and hallway at the default budget. Task 22: both admit; hallway predicts 10,322 MiB against a 3,399 MiB sampled peak, warren's sampled rise runs 6% over its 1,723 MiB prediction (process RSS, not the gate's live-byte measure).
+- **Ray-chunk memo grain (Task 19, owner's call).** Per-face source digests miss chunks once an edit's radiance spreads across faces; campaign-test light-edit SH Bake is unchanged and cold +2.6 s. Options: (a) per-patch source digests, a finer key that would change P7/P24's "read faces" wording; (b) memo only the first later bounce and the gather, dropping passes whose hit rate is near zero; (c) keep as built and judge on warren and the showcase map in Task 22. Task 22: SH Bake light/brush edit warren −72%/−49%, showcase −20%/−32%; campaign −3 to −5%, e24 and street ±4%; cold SH Bake +3.9% (warren A/B) to +4.6% (showcase). (b) would lose most of warren's and the showcase's win, since their later bounces hit too.
+- **SH Analysis and Direct SH miss cost (Tasks 20–21).** Every edit misses both memos, so each warm build pays the entries' encode and write: about 1.2 s on warren, 7 s on the showcase (no-op saves 5.5 s and 20 s). Options: a raw codec or an off-thread write for these entries.
 - `--no-cache` builds could hold their traced first-pass answers the same way and skip three later traces (Task 18); outside this brief's Decision.
 - **Leaf crate for the allocator probe.** `alloc_probe` lives in `postretro-sim` only because the IR-eval zero-allocation proof was its first user. Physics, renderer and now the compiler, all at or below sim, dev-depend on sim to reach it, and a compiler-only cold build compiles sim and the script VM for it. Extract it into a leaf test-support crate and move every consumer (about 45 files across sim, ai, physics, renderer and the engine) in one pass, no re-export (owner rule: no compat shims). Moves the approved `unsafe impl GlobalAlloc` unchanged.

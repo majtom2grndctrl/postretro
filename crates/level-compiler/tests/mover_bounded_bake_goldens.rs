@@ -92,18 +92,25 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// 51, 54 and 58, all keyed on cells or their face order; the SH and light
 /// sections (ids 16, 21, 23, 29, 30, 32, 34, 35, 36, 40, 41, 47, 50, 52, 57,
 /// 59, 60) kept their bytes.
+/// Recaptured on `warm-build-fixed-costs` (owner-approved): stale on `main`
+/// since `39e37836d` edited `mover-closet.map`, and the branch moves bytes
+/// too. Faces are emitted per (brush side, interior pocket) after the
+/// exterior flood, with `TRACER_EPOCH` 8. A section A/B of the closet at low
+/// and high against main's compiler (cca34a6df) moved ids 16 (the same five
+/// texture names in a new first-use order), 17, 19, 37, 50, 54 and 57, all
+/// read from the face set or its order; every other section kept its bytes.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "9dc5b56ca8470f7668660f99bd7959cc50f0524ac40db54233588bfe92eee440",
-        ("closet", "high") => "72df02c933d256ec2b57c0a96cf8fb2779ccb0d03febe536c229386109a0ce0b",
+        ("closet", "low") => "8de674721ae31ef10afae88c900b50bfcb17fc60bfb143b20a58684ddebbd23c",
+        ("closet", "high") => "ea6b5fa1d1cc460633330f46a08ee44caf9334d97ffd71842f451d99fece05ba",
         ("closet-two-doors", "low") => {
-            "9b377b4e92defcb7afe2a9f2517cf666c42d3b0583c29d8ef7d9566c25ab6eb8"
+            "4116f29f7a6562480d653ab7a23f16340adcfd780cb7dd4a29ac38ac50b38cf8"
         }
         ("closet-two-doors", "high") => {
-            "066ee6857578cba303ead249af245bc3b2e0ed4e3179346ab3121ef734358d77"
+            "b0ee7ffab741d7cdca99c850452e1e53594e46b0f61d84afff2151dfaa894b49"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "992039b3c47896bf6c3f24b65ef0e5665c09e5581d6a0bfffeba039de7fe6a35"
+            "16b00429872946c15ad805a42b91d78041cceeb9299da6b0c58542ee1def8d5a"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

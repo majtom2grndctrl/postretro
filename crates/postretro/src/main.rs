@@ -4604,15 +4604,7 @@ impl App {
                 }
                 // The eye this frame would draw before the snapshot lands, so a
                 // glide the apply drops under it hands off instead of stepping.
-                let eye_before = {
-                    let alpha = self.frame_timing.alpha();
-                    frame_timing::present_eye(
-                        &self.frame_timing.previous_state,
-                        &self.frame_timing.current_state,
-                        alpha,
-                        |mover| registry.interpolated_transform(mover, alpha).ok(),
-                    )
-                };
+                let eye_before = local_eye::frame_presented_eye(&self.frame_timing, &registry);
                 let apply_outcome = {
                     let combined_collision = collision::moving::CombinedCollisionWorld::new(
                         collision_world,
@@ -4746,15 +4738,7 @@ impl App {
                     &apply_outcome.mover_corrections,
                     &self.kinematic_mover_colliders,
                 );
-                let eye_after = {
-                    let alpha = self.frame_timing.alpha();
-                    frame_timing::present_eye(
-                        &self.frame_timing.previous_state,
-                        &self.frame_timing.current_state,
-                        alpha,
-                        |mover| registry.interpolated_transform(mover, alpha).ok(),
-                    )
-                };
+                let eye_after = local_eye::frame_presented_eye(&self.frame_timing, &registry);
                 local_eye::hand_off_eye_across_apply(
                     &mut self.frame_timing,
                     prediction,
@@ -6250,20 +6234,29 @@ impl App {
             tick_dt,
         );
         // A sample that waited ahead of the clock takes over once the movers
-        // reach its tick, before the pawn predicts against them. The eye hands
-        // off across it as across a snapshot apply: a snapped ridden deck cuts
-        // the eye, a lost or rebound mover hands its residual to the offset.
-        let presented_eye = |registry: &postretro_entities::EntityRegistry,
-                             timing: &FrameTiming| {
-            let alpha = timing.alpha();
-            frame_timing::present_eye(
-                &timing.previous_state,
-                &timing.current_state,
-                alpha,
-                |mover| registry.interpolated_transform(mover, alpha).ok(),
-            )
-        };
-        let eye_before = presented_eye(&registry, &self.frame_timing);
+        // reach its tick, before the pawn predicts against them. Samples wait
+        // only before an entry's first ack, so the eye reads are skipped
+        // unless one does.
+        if !netcode::client_has_waiting_mover_samples(
+            self.session
+                .as_ref()
+                .and_then(|session| session.net_endpoint.as_ref()),
+        ) {
+            return;
+        }
+        // The eye hands off across the reseed as across a snapshot apply. Only
+        // still-bound movers reseed, so a snapped ridden deck cuts the eye and
+        // a glided correction hands any residual at the eye's point to the
+        // offset; no mover is lost or rebound here.
+        //
+        // Known limitation: the cut puts the eye on the snapped deck, but
+        // nothing carries the pawn with it (only a snapshot apply reconciles
+        // the pawn), so the presented interval blends back toward the pawn
+        // over one tick. Reachable only before an entry's first ack, with a
+        // correction at or past the teleport floor. The deck has also already
+        // stepped to this tick, so the hold point is off by up to α(1−α) ticks
+        // of deck motion.
+        let eye_before = local_eye::frame_presented_eye(&self.frame_timing, &registry);
         let corrections = netcode::client_reseed_reached_movers(
             self.session
                 .as_mut()
@@ -6285,7 +6278,7 @@ impl App {
             &corrections,
             &self.kinematic_mover_colliders,
         );
-        let eye_after = presented_eye(&registry, &self.frame_timing);
+        let eye_after = local_eye::frame_presented_eye(&self.frame_timing, &registry);
         if let Some(netcode::NetEndpoint::Client { prediction, .. }) = self
             .session
             .as_mut()

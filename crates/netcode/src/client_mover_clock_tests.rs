@@ -16,8 +16,8 @@ use postretro_net::transport::Channel;
 use super::client::MoverCorrection;
 use super::client_mover_clock_harness_test_fixtures::{
     Ac1Row, CLOCK_SEED, ClientMoverClockHarness, ClockHarnessConfig, FRAME_JITTER_US, HostAction,
-    HostEvent, PING_PONG_ID, ROTATOR_ID, Side, correction_ticks, is_nonzero, mandated,
-    retime_ticks, zero_delay,
+    HostEvent, PING_PONG_ID, ROTATOR_ID, Side, TimeScaleMode, correction_ticks, is_nonzero,
+    mandated, retime_ticks, zero_delay,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
 use super::command_queue::INPUT_BUFFER_MAX;
@@ -599,7 +599,9 @@ fn check_entry(
             assert!(
                 (ticks - retime_ticks(held, trimmed) as f32).abs() <= 0.05,
                 "{label}: frame {frame}: a snapshot after the first ack in its frame re-times \
-                 {ticks} ticks, not the {held} held and {trimmed} trimmed since the one before"
+                 {ticks} ticks, not the {} that the {held} held and {trimmed} trimmed since the \
+                 one before give",
+                retime_ticks(held, trimmed)
             );
         }
     }
@@ -687,11 +689,24 @@ fn connect_entry_sets_the_clock_silently_and_the_first_ack_retimes_forward_once(
 
 // AC 12, 13 and 1 with an idle pawn. The connect row's pawn rides the moving
 // deck, so its baseline id moves every tick and every snapshot resends it. A
-// pawn standing still on static ground keeps its baseline id while its cursor
-// advances, so the host sends its record only for the cursor: the clock reads
-// a snapshot with no own-pawn record as "the host's cursor is the newest one
-// this client received". The first ack still re-times at most once, forward,
-// and afterwards every correction is a host hold or trim.
+// pawn standing still on static ground keeps its baseline id, so the host
+// sends its record only while its cursor is unconfirmed: once the client acks
+// a snapshot carrying the cursor and the cursor still stands, the host omits
+// the record, and the clock reads that omission as "the host's cursor is the
+// newest one this client received". The first ack still re-times at most
+// once, forward, and afterwards every correction is a host hold or trim, the
+// omitting snapshots' included.
+//
+// Lead control keeps the host's buffer deep enough that the cursor never
+// stands for a round trip, so the connect entry starves the host of commands
+// for a few frames that still apply and ack snapshots. The host spends its
+// buffer, holds through its grace and gives up; its re-armed buildup then
+// holds the next cursor until the client's ack of it lands, and the host
+// omits the record. The starve ends before the host's walk passes the
+// client's newest command: past that, the clock's floor re-times by ticks AC
+// 1's hold and trim count does not see. A cursor stands at most
+// `INPUT_HOLD_TICKS` + 1 host ticks, under the mandated round trip, so only
+// the zero-delay run must omit.
 //
 // Each entry loses its first snapshot, so the pawn's first baseline re-pends
 // and goes out again once the stream has resolved: it carries a cursor, and
@@ -699,28 +714,37 @@ fn connect_entry_sets_the_clock_silently_and_the_first_ack_retimes_forward_once(
 // trip. That is where the premise is tested hardest.
 #[test]
 fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
-    for (label, config) in [("zero delay", zero_delay()), ("mandated", mandated())] {
+    for (label, config, must_omit) in [
+        ("zero delay", zero_delay(), true),
+        ("mandated", mandated(), false),
+    ] {
         let mut config = probed(config);
         config.idle_pawn = true;
         let mut h = ClientMoverClockHarness::new(config);
-        let connect_drops = Rc::new(Cell::new(0));
-        h.relay.down_drop = Some(drop_next_snapshot_datagram(connect_drops.clone()));
+        let connect_dropped = Rc::new(Cell::new(false));
+        h.relay.down_drop = Some(drop_next_snapshot_datagram(connect_dropped.clone()));
         h.join(JOIN_FRAMES_MAX);
         let pawn = h.relay.allocator.stamp(h.relay.host_pawn).0;
         let settled = h.relay.server_replication.current_baseline_id(pawn);
-        h.run_client_frames(MEASURED_FRAMES);
+        h.run_client_frames(STARVE_AFTER_FRAMES);
+        starve_host_of_commands(&mut h);
+        h.run_client_frames(MEASURED_FRAMES - STARVE_AFTER_FRAMES - STARVED_FRAMES);
         assert_eq!(
             h.relay.server_replication.current_baseline_id(pawn),
             settled,
             "{label}: the pawn stands still, so only its cursor moves"
         );
         assert!(
-            connect_drops.get() >= 1,
+            connect_dropped.get(),
             "{label}: the connect entry lost a snapshot"
         );
         let row = check_entry(&h, 0, u64::MAX, label);
-        let unacked = unacked_after(&h, row.first_ack_frame);
-        println!("{label} idle-pawn connect: {row:?}; {unacked} unacked after the first ack");
+        let omitted = own_pawn_omissions_after(&h, row.first_ack_frame);
+        assert!(
+            !must_omit || omitted > 0,
+            "{label}: the host omitted the idle pawn's record after the first ack"
+        );
+        println!("{label} idle-pawn connect: {row:?}; {omitted} omitted after the first ack");
 
         let mark = h.probe().events.len();
         let epoch = h.participation_epoch();
@@ -731,37 +755,53 @@ fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
             epoch,
             "{label}: the client demoted"
         );
-        let repromotion_drops = Rc::new(Cell::new(0));
-        h.relay.down_drop = Some(drop_next_snapshot_datagram(repromotion_drops.clone()));
+        let repromotion_dropped = Rc::new(Cell::new(false));
+        h.relay.down_drop = Some(drop_next_snapshot_datagram(repromotion_dropped.clone()));
         h.host_repromotes();
         h.run_client_frames(MEASURED_FRAMES);
         assert!(
-            repromotion_drops.get() >= 1,
+            repromotion_dropped.get(),
             "{label}: the re-promotion entry lost a snapshot"
         );
         let row = check_entry(&h, mark, u64::MAX, label);
-        let unacked = unacked_after(&h, row.first_ack_frame);
-        println!("{label} idle-pawn re-promotion: {row:?}; {unacked} unacked after the first ack");
+        let omitted = own_pawn_omissions_after(&h, row.first_ack_frame);
+        println!("{label} idle-pawn re-promotion: {row:?}; {omitted} omitted after the first ack");
     }
 }
 
-/// Newest snapshots applied after `first_ack_frame` that carried no own-pawn
-/// ack, reported beside the idle-pawn row. Its runs show none: the host still
-/// sends the idle pawn's record for its cursor, so every snapshot acks.
-fn unacked_after(h: &ClientMoverClockHarness, first_ack_frame: u64) -> usize {
+/// Client frames after the idle-pawn row's join before it starves the host.
+const STARVE_AFTER_FRAMES: u64 = 120;
+/// Client frames the idle-pawn row runs no fixed tick in: past the host's
+/// buffered depth plus its frontier grace, and short of the walk passing the
+/// client's newest command (12 frames pass it, and the clock's zero floor
+/// then re-times a snapshot by a tick no host hold accounts for).
+const STARVED_FRAMES: u64 = 6;
+
+/// Run [`STARVED_FRAMES`] client frames at a time scale too small to drain a
+/// tick: they still receive, apply and ack snapshots but send no command, so
+/// the host spends its buffered depth and then holds the cursor.
+fn starve_host_of_commands(h: &mut ClientMoverClockHarness) {
+    h.set_time_scale_mode(TimeScaleMode::Forced(0.01));
+    h.run_client_frames(STARVED_FRAMES);
+    h.set_time_scale_mode(TimeScaleMode::LeadControl);
+}
+
+/// Newest snapshots applied after `first_ack_frame` with no own-pawn record,
+/// so no reconcile ack: the host had the client's ack of its standing cursor.
+fn own_pawn_omissions_after(h: &ClientMoverClockHarness, first_ack_frame: u64) -> usize {
     newest(h)
         .iter()
         .filter(|(frame, sample)| *frame > first_ack_frame && sample.acked_tick.is_none())
         .count()
 }
 
-/// Drop the next host datagram on the snapshot channel, once, counting it in
+/// Drop the next host datagram on the snapshot channel, once, marking
 /// `dropped`.
-fn drop_next_snapshot_datagram(dropped: Rc<Cell<u32>>) -> DatagramDrop {
+fn drop_next_snapshot_datagram(dropped: Rc<Cell<bool>>) -> DatagramDrop {
     Box::new(move |datagram| {
-        let drop = dropped.get() == 0 && datagram.channel == Some(Channel::Snapshot);
+        let drop = !dropped.get() && datagram.channel == Some(Channel::Snapshot);
         if drop {
-            dropped.set(1);
+            dropped.set(true);
         }
         drop
     })

@@ -1217,12 +1217,18 @@ impl ClientReplication {
         target: u32,
         tick_dt: f32,
     ) -> Vec<MoverCorrection> {
-        if self.mover_history.pending.is_empty() {
+        if !self.has_waiting_mover_samples() {
             return Vec::new();
         }
         let mut outcome = ApplyOutcome::default();
         self.reseed_reached_movers(registry, target, tick_dt, &mut outcome);
         outcome.mover_corrections
+    }
+
+    /// Whether any mover sample waits ahead of the predicted tick, which
+    /// happens only before an entry's first ack.
+    pub(crate) fn has_waiting_mover_samples(&self) -> bool {
+        !self.mover_history.pending.is_empty()
     }
 
     /// Hand each waiting mover sample the clock has reached to its mover. The

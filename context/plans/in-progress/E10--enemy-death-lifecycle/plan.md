@@ -139,11 +139,13 @@ Review the branch against `d7d4fe907`. Readiness also passed with `observability
 
 | Scope | Review status |
 |---|---|
-| NPC lifecycle and impact dispatch | Correctness, adversarial and hygiene lenses finished. Headless dispatches NPC entry/progress before slot accumulators, while the windowed loop dispatches after them. Removing an entire effective life-state table leaves a full-health former corpse's death latch and credit intact. Both findings require a fix and focused proof. |
-| Hit producers and network authority | Pending. Trace local and remote hit rules, wire metadata and acknowledged changes, including the app-conditioned proof. |
-| Data descriptors and SDK | Pending. Compare TS and Luau parsing, effect lowering, manifest staging, name bindings and generated declarations. |
+| NPC lifecycle and impact dispatch | Correctness, adversarial and hygiene lenses finished. The staged reload regression passed for positive-health credit reset and depleted stateless credit retention. Headless now dispatches after slot accumulators, as the windowed loop does. The timer regression is building. |
+| Hit producers and network authority | Correctness, protocol and hygiene lenses finished. Local and remote hit rules, wire metadata, acknowledged changes, sparse player names and compatibility gates traced cleanly. Corrected the splash contact comment. Network documentation drift is recorded for landing. |
+| Data descriptors and SDK | Contract lens confirmed that raw `setLifeState` must accept the brief's `after_ms`. The public TypeScript and Luau option stays `afterMs`. Repair and hygiene review are pending. |
 | Map compiler, spawner and dev content | Pending. Verify v2/v3 parse/load, `keep_corpse`, digests, author rewards and horde inputs. |
 | Focused test additions | Pending. Audit test-only slices for proof integrity and maintainability. |
 | Cross-slice seams | Pending. Trace descriptor reload into spawner/runtime and replicated state, and host tick settlement into frame-end removal and co-op replication. |
 
 Corrected the stale in-code comments on impact producers, health writes, sweeps and final classification. Reconcile the durable entity, scripting and mover documentation at the planned landing step. The hygiene lens noted allocation and sorting work in each retention sweep. The rendered horde measurement remains the performance proof for that cost.
+
+The network documentation refresh at landing should also record wire 45, snapshot 28 and tuning epoch 19 with explicit sparse player-name IDs. The existing splash march still validates path and detonation under the original timing contract. The new current-body rule gates its direct target, while the host selects splash receivers independently.

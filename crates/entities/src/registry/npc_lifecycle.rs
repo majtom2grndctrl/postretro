@@ -144,11 +144,15 @@ impl EntityRegistry {
             self.npc_lifecycle.declared.remove(&id);
             return;
         }
+        let old_body = self.npc_body(id);
         let Some(block) = block
             .or(self.npc_lifecycle.default_states.as_ref())
             .filter(|block| !block.npc_states.is_empty())
         else {
             self.npc_lifecycle.declared.remove(&id);
+            if old_body == NpcBody::Corpse && !self.npc_is_dead(id) {
+                self.clear_npc_death_latch(id);
+            }
             if let Some(name) = old_name {
                 log::warn!(
                     "[LifeState] NPC {id:?} descriptor no longer declares state `{name}`; clearing state"
@@ -156,7 +160,6 @@ impl EntityRegistry {
             }
             return;
         };
-        let old_body = self.npc_body(id);
         let name = match old_name {
             Some(name) if block.npc_states.contains_key(name) => name,
             Some(name) => {

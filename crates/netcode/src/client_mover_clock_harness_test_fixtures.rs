@@ -35,7 +35,9 @@ use super::endpoint::NetEndpoint;
 use super::predict_reconcile_harness_test_fixtures::{
     DT, MOVING_PLATFORM_SPEED_MPS, NO_CORRECTION_M, floor_world, forward_command, idle_command,
 };
-use super::predict_reconcile_relay_link_test_fixtures::{RELAY_FINGERPRINT, RELAY_LEVEL};
+use super::predict_reconcile_relay_link_test_fixtures::{
+    RELAY_FINGERPRINT, RELAY_LEVEL, dev_links,
+};
 use super::predict_reconcile_relay_test_fixtures::{QueueTickTrace, RelayHarness};
 use super::replication::host_register_loaded_movers;
 use crate::collision::CollisionWorld;
@@ -120,19 +122,16 @@ impl SideClockConfig {
     }
 
     /// Frames at `hz` instead of 60 (the tick rate stays 60 Hz).
-    #[allow(dead_code)]
     pub(crate) fn at_frame_rate_hz(mut self, hz: u64) -> Self {
         self.frame_us = 1_000_000 / hz;
         self
     }
 
-    #[allow(dead_code)]
     pub(crate) fn with_skew_ppm(mut self, skew_ppm: f64) -> Self {
         self.skew_ppm = skew_ppm;
         self
     }
 
-    #[allow(dead_code)]
     pub(crate) fn with_hitch(mut self, after_frame: u64, extra_us: u64) -> Self {
         self.hitches.push(Hitch {
             after_frame,
@@ -416,6 +415,29 @@ pub(crate) fn zero_delay_link(seed: u64) -> LinkConfig {
         seed,
         ..LinkConfig::perfect()
     }
+}
+
+/// Each side's frame period draws from 16.667 ms ± this in the rows' runs.
+pub(crate) const FRAME_JITTER_US: u64 = 1_500;
+/// The mandated profile's seed (`predict_reconcile_harness_test_fixtures::mandated_link`).
+pub(crate) const MANDATED_SEED: u64 = 0x1502;
+/// The rows' frame-clock seed.
+pub(crate) const CLOCK_SEED: u64 = 0xE17C;
+
+/// The rows' zero-delay run: lossless links, jittered frames.
+pub(crate) fn zero_delay() -> ClockHarnessConfig {
+    ClockHarnessConfig::jittered(
+        zero_delay_link(0x2E50),
+        zero_delay_link(0x2E51),
+        FRAME_JITTER_US,
+        CLOCK_SEED,
+    )
+}
+
+/// The rows' mandated-profile run: the dev links, jittered frames.
+pub(crate) fn mandated() -> ClockHarnessConfig {
+    let (to_server, to_client) = dev_links(MANDATED_SEED);
+    ClockHarnessConfig::jittered(to_server, to_client, FRAME_JITTER_US, CLOCK_SEED)
 }
 
 /// Which side a step ran.
@@ -859,9 +881,9 @@ impl ClientMoverClockHarness {
         )
     }
 
-    /// Whether a host tick in the window a snapshot stamped `to` covers past
+    /// How many host ticks in the window a snapshot stamped `to` covers past
     /// one stamped `from` advanced past a command that had not arrived (the
-    /// gap policy filled it), with no hold or trim.
+    /// gap policy filled it), each with no hold or trim of its own.
     pub(crate) fn late_command_advances_between(&self, from: u32, to: u32) -> usize {
         host_ticks_between_snapshots(&self.relay.queue_trace, from, to)
             .filter(|tick| {
@@ -1024,7 +1046,9 @@ fn lead_ticks(trace: &QueueTickTrace) -> Option<i32> {
     Some(trace.newest_client_tick?.wrapping_sub(trace.cursor_after?) as i32)
 }
 
-fn is_nonzero(correction: &MoverCorrection) -> bool {
+/// Whether a mover correction is one: past a tenth of a millimetre or a
+/// hundred-thousandth of a radian.
+pub(crate) fn is_nonzero(correction: &MoverCorrection) -> bool {
     correction.magnitude > NONZERO_POSITION_M || correction.angle > NONZERO_ANGLE_RAD
 }
 
@@ -1265,7 +1289,7 @@ pub(crate) struct Ac1Row {
 impl Ac1Row {
     pub(crate) fn is_violation(&self) -> bool {
         let expected = (i64::from(self.held) - i64::from(self.trimmed)).unsigned_abs();
-        self.correction_ticks.round() as u64 != expected
+        (self.correction_ticks - expected as f32).abs() > 0.05
     }
 }
 

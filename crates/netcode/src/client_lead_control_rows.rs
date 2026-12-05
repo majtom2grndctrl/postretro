@@ -22,27 +22,27 @@ use postretro_net::wire::{
     WireFireButtonState, WireMovementInput,
 };
 
-use super::client::MoverCorrection;
 use super::client_mover_clock_harness_test_fixtures::{
-    ClientMoverClockHarness, ClockHarnessConfig, LinkStep, Side, TimeScaleMode, zero_delay_link,
+    CLOCK_SEED, ClientMoverClockHarness, ClockHarnessConfig, FRAME_JITTER_US, LinkStep, Side,
+    TimeScaleMode, is_nonzero, mandated, zero_delay, zero_delay_link,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
 use super::command_queue::PlayoutDiagnostics;
 use super::lead_control::{MAX_TIME_SCALE, MIN_TIME_SCALE, STALE_RECORD_WINDOW};
-use super::predict_reconcile_relay_link_test_fixtures::dev_links;
 use super::predict_reconcile_relay_test_fixtures::QueueTickTrace;
 use crate::frame_timing::{MAX_ACCUMULATOR, TICK_DURATION};
 
 const JOIN_FRAMES_MAX: u64 = 600;
-const FRAME_JITTER_US: u64 = 1_500;
-const MANDATED_SEED: u64 = 0x1502;
-const CLOCK_SEED: u64 = 0xE17C;
 
 /// 60 Hz frames from the first ack until steady state is judged: the
 /// controller drains a few ticks of error at up to 5 % in a few seconds.
 const SETTLE_FRAMES: u64 = 900;
 /// 60 Hz frames of steady state each row judges.
 const MEASURE_FRAMES: u64 = 1_800;
+/// Resolved host ticks a steady window must hold: 30 s is 1 800 host ticks,
+/// each resolving the stream (1 797-1 799 measured), so an empty or short
+/// window cannot pass on its default zero error.
+const STEADY_HOST_TICKS_MIN: usize = 1_700;
 
 /// The tail the jitter statistic admits: the target is the p99 of arrival
 /// lateness above its one-second baseline, so up to 1 % of arrivals may land
@@ -55,28 +55,10 @@ const QUARTER_TICK: f64 = 0.25;
 /// A hitch past the 250 ms accumulator cap.
 const HITCH_US: u64 = 400_000;
 
-/// A correction smaller than this, in metres and radians, is no correction.
-const NONZERO_POSITION_M: f32 = 1.0e-4;
-const NONZERO_ANGLE_RAD: f32 = 1.0e-5;
-
 const CEILING: u8 = INPUT_PLAYOUT_TARGET_CEILING;
 const FLOOR: u8 = INPUT_PLAYOUT_TARGET_FLOOR;
 
 // --- Configurations ------------------------------------------------------
-
-fn zero_delay() -> ClockHarnessConfig {
-    ClockHarnessConfig::jittered(
-        zero_delay_link(0x2E50),
-        zero_delay_link(0x2E51),
-        FRAME_JITTER_US,
-        CLOCK_SEED,
-    )
-}
-
-fn mandated() -> ClockHarnessConfig {
-    let (to_server, to_client) = dev_links(MANDATED_SEED);
-    ClockHarnessConfig::jittered(to_server, to_client, FRAME_JITTER_US, CLOCK_SEED)
-}
 
 /// A lossless link of `delay` ms plus up to `jitter` ms.
 fn lossless(delay: u64, jitter: u64, seed: u64) -> LinkConfig {
@@ -285,10 +267,6 @@ fn check_scales(h: &ClientMoverClockHarness, label: &str) -> (f64, f64) {
         })
 }
 
-fn is_nonzero(correction: &MoverCorrection) -> bool {
-    correction.magnitude > NONZERO_POSITION_M || correction.angle > NONZERO_ANGLE_RAD
-}
-
 /// Newest applied snapshots in relay frames `frames` that corrected a mover.
 fn mover_corrections_in(h: &ClientMoverClockHarness, frames: Range<u64>) -> Vec<(u64, u32)> {
     h.relay
@@ -338,6 +316,12 @@ fn client_lead_control_holds_depth_at_target_on_the_mandated_profile() {
         started.elapsed().as_secs_f64()
     );
 
+    assert!(
+        steady.host_ticks >= STEADY_HOST_TICKS_MIN && seconds.len() >= 14,
+        "the steady window resolves every host tick: {}; {} two-second windows",
+        steady.describe(),
+        seconds.len()
+    );
     assert_eq!(steady.trims, 0, "no catch-up trim in steady state");
     assert!(
         steady.error().abs() <= QUARTER_TICK,
@@ -1097,20 +1081,36 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
         .iter()
         .filter_map(|tick| tick.playout.map(|p| p.target))
         .collect();
-    // The fall: from the step until the target first reaches the floor. After
-    // it, the statistic's own one- or two-tick spread may lift it again.
+    // The fall: from the step until the target first reaches where it ends
+    // (the floor when the jitter stops entirely). After it, the statistic's
+    // own one- or two-tick spread may lift it again.
     let first_floor = targets.iter().position(|target| *target == FLOOR);
-    let fall_end = first_floor.unwrap_or(targets.len() - 1);
+    let fall_end = targets
+        .iter()
+        .position(|target| *target == last.target)
+        .expect("the last target is in the series");
     let rises = targets[..=fall_end]
         .windows(2)
         .filter(|pair| pair[1] > pair[0])
         .count();
     println!(
-        "AC 25 {label}: floor first reached {:?} s after the step; {rises} one-tick rises on \
-         the way down; targets after it [{}, {}]",
+        "AC 25 {label}: floor first reached {:?} s after the step; fall to {} took {:.1} s with \
+         {rises} rises on the way down; targets after it [{}, {}]",
         first_floor.map(|index| index as f64 / 60.0),
+        last.target,
+        fall_end as f64 / 60.0,
         targets[fall_end..].iter().min().unwrap(),
         targets[fall_end..].iter().max().unwrap(),
+    );
+    assert!(
+        fall_end > 0 && targets[0] > last.target,
+        "{label}: the target falls after the step ({} to {})",
+        targets[0],
+        last.target
+    );
+    assert_eq!(
+        rises, 0,
+        "{label}: the target falls without rising on the way down"
     );
     if expect_floor {
         assert!(
@@ -1142,8 +1142,8 @@ fn jitter_step_row(label: &str, frame_jitter_us: u64, expect_floor: bool) {
 }
 
 // AC 25: input jitter that holds the target at its ceiling drops to none in
-// one step. The target falls to the floor with no catch-up trim, and no mover
-// takes a correction. "None" is the steady-frames case: both frame clocks
+// one step. The target falls to the floor, never rising on the way down, with
+// no catch-up trim, and no mover takes a correction. "None" is the steady-frames case: both frame clocks
 // steady, so the link alone carried the jitter. With the harness's ±1.5 ms
 // frame jitter, frames that run 0 or 2 ticks keep a tick or two of genuine
 // lateness spread, so the target falls to what the statistic admits and no
@@ -1175,6 +1175,11 @@ fn half_rate_row(label: &str, config: ClockHarnessConfig, client_hz: u64) {
         steady.describe(),
         worst_error(&chunk_windows(trace, start..end, 120)),
         started.elapsed().as_secs_f64()
+    );
+    assert!(
+        steady.host_ticks >= STEADY_HOST_TICKS_MIN,
+        "{label}: the steady window resolves every host tick: {}",
+        steady.describe()
     );
     assert!(
         steady.error().abs() <= QUARTER_TICK,

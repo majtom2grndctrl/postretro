@@ -391,17 +391,36 @@ fn a_tombstone_removes_a_bound_mover_and_demotion_keeps_it() {
     assert!(!registry.exists(mover), "the host removed the mover");
 }
 
+// A level unload and a demotion each end every mover binding, so a sample
+// waiting for one must not outlive it.
 #[test]
-fn level_unload_drops_waiting_samples() {
-    let (mut registry, mover, mut client) = bound_mover();
-    step_live(&mut registry, mover, 2);
-    client.apply_snapshot_with_mover_target_tick(
-        &mut registry,
-        &snapshot(1, 104, vec![delta(1, host_payloads_at(104))]),
-        102,
-        TICK_DT,
-    );
-    assert!(!client.mover_history.pending.is_empty());
-    client.mover_history.clear();
-    assert!(client.mover_history.pending.is_empty());
+fn level_unload_and_demotion_drop_waiting_samples() {
+    for (label, demotion) in [("level unload", false), ("demotion", true)] {
+        let (mut registry, mover, mut client) = bound_mover();
+        step_live(&mut registry, mover, 2);
+        client.apply_snapshot_with_mover_target_tick(
+            &mut registry,
+            &snapshot(1, 104, vec![delta(1, host_payloads_at(104))]),
+            102,
+            TICK_DT,
+        );
+        assert!(
+            !client.mover_history.pending.is_empty(),
+            "{label}: a sample waits"
+        );
+        if demotion {
+            client.reset_for_demotion();
+        } else {
+            client.reset_for_level_unload();
+        }
+        assert!(
+            client.mover_history.pending.is_empty(),
+            "{label}: the waiting sample is dropped"
+        );
+        assert_eq!(
+            client.mover_history_sample_count(MOVER),
+            0,
+            "{label}: history is dropped"
+        );
+    }
 }

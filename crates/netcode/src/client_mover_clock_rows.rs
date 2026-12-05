@@ -12,42 +12,21 @@ use postretro_net::transport::Channel;
 
 use super::client::MoverCorrection;
 use super::client_mover_clock_harness_test_fixtures::{
-    Ac1Row, ClientMoverClockHarness, ClockHarnessConfig, HostAction, HostEvent, PING_PONG_ID,
-    ROTATOR_ID, Side, correction_ticks, zero_delay_link,
+    Ac1Row, CLOCK_SEED, ClientMoverClockHarness, ClockHarnessConfig, FRAME_JITTER_US, HostAction,
+    HostEvent, PING_PONG_ID, ROTATOR_ID, Side, correction_ticks, is_nonzero, mandated, zero_delay,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
 use super::command_queue::INPUT_BUFFER_MAX;
 use super::endpoint::{AppliedSnapshotSample, NetEndpoint};
-use super::predict_reconcile_relay_link_test_fixtures::{DatagramDrop, dev_links};
+use super::predict_reconcile_relay_link_test_fixtures::DatagramDrop;
 use super::predict_reconcile_relay_test_fixtures::DrainedControl;
 
 const JOIN_FRAMES_MAX: u64 = 600;
 const MEASURED_FRAMES: u64 = 600;
-const FRAME_JITTER_US: u64 = 1_500;
-const MANDATED_SEED: u64 = 0x1502;
-const CLOCK_SEED: u64 = 0xE17C;
-
-/// A correction smaller than this, in metres and radians, is no correction.
-const NONZERO_POSITION_M: f32 = 1.0e-4;
-const NONZERO_ANGLE_RAD: f32 = 1.0e-5;
-
-fn zero_delay() -> ClockHarnessConfig {
-    ClockHarnessConfig::jittered(
-        zero_delay_link(0x2E50),
-        zero_delay_link(0x2E51),
-        FRAME_JITTER_US,
-        CLOCK_SEED,
-    )
-}
 
 fn light_link() -> ClockHarnessConfig {
     let link = super::predict_reconcile_harness_test_fixtures::light_link();
     ClockHarnessConfig::jittered(link, link, FRAME_JITTER_US, CLOCK_SEED)
-}
-
-fn mandated() -> ClockHarnessConfig {
-    let (to_server, to_client) = dev_links(MANDATED_SEED);
-    ClockHarnessConfig::jittered(to_server, to_client, FRAME_JITTER_US, CLOCK_SEED)
 }
 
 fn probed(mut config: ClockHarnessConfig) -> ClockHarnessConfig {
@@ -60,10 +39,6 @@ fn run(config: ClockHarnessConfig, frames: u64) -> ClientMoverClockHarness {
     harness.join(JOIN_FRAMES_MAX);
     harness.run_client_frames(frames);
     harness
-}
-
-fn is_nonzero(correction: &MoverCorrection) -> bool {
-    correction.magnitude > NONZERO_POSITION_M || correction.angle > NONZERO_ANGLE_RAD
 }
 
 fn tick_le(a: u32, b: u32) -> bool {
@@ -221,9 +196,10 @@ fn two_snapshots_in_one_frame_land_as_the_newer_alone_and_a_tickless_frame_keeps
     );
 }
 
-/// AC 5's late-command windows: newest snapshot pairs whose window holds a
-/// host tick that advanced past a command not yet arrived and no hold or
-/// trim, with whether either mover took a correction on the later one.
+/// AC 5's late-command windows: the count of newest snapshot pairs whose
+/// window holds a host tick that advanced past a command not yet arrived and
+/// no hold or trim, and the count of those whose later snapshot corrected
+/// either mover.
 fn late_command_windows(h: &ClientMoverClockHarness) -> (usize, usize) {
     let start = h.first_ack_snapshot().expect("joined");
     let mut previous: Option<u32> = None;
@@ -286,20 +262,42 @@ fn a_held_host_tick_retimes_by_one_tick_of_motion_and_a_late_command_advance_by_
         }
     }
 
-    // An advance past a late command needs a later command to arrive first.
-    // Input resends ride the next datagram with the following command, so on
-    // this harness's in-order links a loss arrives as a delay, and the
-    // adaptive target absorbs the mandated link's reordering: none occurred in
-    // 600 frames. The clock half is proved in
-    // `clock_a_gap_filled_advance_retimes_nothing_and_a_hold_retimes_one`;
-    // here any such window that does occur must draw nothing.
+    // The mandated profile with a moving pawn and no stall: only holds and
+    // trims re-time.
     let mut config = probed(mandated());
     config.moving_pawn = true;
     let h = run(config, MEASURED_FRAMES);
     h.probe().assert_clean("mandated, moving");
     assert!(h.ac1_violations().is_empty());
+
+    // An advance past a late command. Input resends ride the next datagram
+    // with the following command, so on this harness's links a loss or a
+    // reorder arrives as a delay and the adaptive target absorbs it: no
+    // deep-buffer yield occurs. A client stall past the hold grace does it:
+    // the host holds three ticks, then gives up and advances past the stalled
+    // command, which arrives late. The give-up advances the cursor by one, as
+    // a real command does, so the ack mapping re-times nothing. With 117 ms
+    // stalls on the mandated profile one give-up lands in a snapshot window
+    // with no hold; the other give-ups share a window with the holds before
+    // them. The clock half is
+    // `clock_a_gap_filled_advance_retimes_nothing_and_a_hold_retimes_one`.
+    let mut config = probed(mandated());
+    config.moving_pawn = true;
+    for frame in (150..560).step_by(40) {
+        config.client = config.client.clone().with_hitch(frame, 117_000);
+    }
+    let h = run(config, MEASURED_FRAMES);
+    h.probe()
+        .assert_clean("mandated, moving, stalls past the hold grace");
+    assert!(h.ac1_violations().is_empty());
     let (windows, corrected) = late_command_windows(&h);
-    println!("late-command windows on the mandated profile: {windows}, corrected {corrected}");
+    println!(
+        "late-command windows with stalls past the hold grace: {windows}, corrected {corrected}"
+    );
+    assert!(
+        windows > 0,
+        "a host tick advances past a late command with no hold or trim beside it"
+    );
     assert_eq!(
         corrected, 0,
         "an advance past a late command re-times nothing"
@@ -328,13 +326,40 @@ fn an_overtaken_snapshot_leaves_the_predicted_tick() {
 // correction is a host hold or trim.
 #[test]
 fn a_teleport_floor_correction_and_ring_overflow_leave_the_clock_and_movers() {
+    const OUTAGE: (u64, u64) = (9_000, 10_500);
     let mut config = probed(zero_delay());
     config.host_events = vec![HostEvent {
         at_counter: 300,
         action: HostAction::TeleportPawn(Vec3::new(0.0, 4.0, 0.0)),
     }];
-    config.downlink_outage = Some((9_000, 10_500));
-    let h = run(config, 900);
+    config.downlink_outage = Some(OUTAGE);
+    let mut h = ClientMoverClockHarness::new(config);
+    h.join(JOIN_FRAMES_MAX);
+    let end_frame = h.client_frames + 900;
+    // Through the outage, then to the frame that applies its first snapshot
+    // after it: the ack it carries is the first past the overflowed ring.
+    while h.relay.to_client.now() < OUTAGE.1 {
+        h.step();
+    }
+    let applied = h.relay.applied_snapshots.len();
+    let before_resume = h.probe().replay_checks;
+    while h.relay.applied_snapshots.len() == applied {
+        h.step();
+    }
+    let on_resume = h.probe().replay_checks - before_resume;
+    h.run_client_frames(end_frame - h.client_frames);
+    let after_outage = h.probe().replay_checks - before_resume;
+    println!(
+        "replay checks on the first apply after the outage {on_resume}, after it {after_outage}"
+    );
+    assert!(
+        on_resume > 0,
+        "the first apply after the outage replays its retained inputs against live"
+    );
+    assert!(
+        after_outage > on_resume,
+        "later applies keep replaying against live"
+    );
     let probe = h.probe();
     probe.assert_clean("teleport and outage");
     assert!(
@@ -355,7 +380,6 @@ fn a_teleport_floor_correction_and_ring_overflow_leave_the_clock_and_movers() {
         longest_gap > 64,
         "the outage stalls the ack past the ring ({longest_gap} ticks)"
     );
-    assert!(probe.replay_checks > 0);
 }
 
 // AC 9: across the command-tick wrap and the server-tick wrap the predicted
@@ -757,8 +781,10 @@ fn relevel_with_holds_a_second_apart_sets_the_clock_silently() {
 }
 
 // AC 12: a demotion and a re-promotion drained in one client frame. The
-// client stalls while the host holds and re-promotes; with a 250 ms stall the
-// client sends a burst on entry the host trims.
+// client stalls 100 ms while the host holds and re-promotes, so the Holding
+// and the re-promotion land in one frame; its catch-up burst stays under the
+// trim trigger, and the host trims nothing before the first ack. The 300 ms
+// stall below puts a trimmed backlog in the entry frame.
 #[test]
 fn demotion_and_repromotion_in_one_frame_set_the_clock_silently() {
     demote_and_repromote_in_one_frame("100 ms stall", 100_000);
@@ -951,8 +977,8 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
     }
 
     // AC 17: after the reversal's correction, the riding pawn's next
-    // reconciles find nothing to correct, and the next snapshot brings no
-    // second mover correction beyond a host hold or trim.
+    // reconciles find nothing to correct, and the next snapshot, with no host
+    // hold or trim before it, brings no second mover correction.
     let (reverse_frame, reverse_sample) = first_snapshot_showing(&h, side.event_labels[0]);
     let next = newest(&h)
         .into_iter()
@@ -962,14 +988,22 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
         .expect("a snapshot after the reversal's");
     let (held, trimmed) =
         h.held_and_trimmed_between(reverse_sample.server_tick, next.1.server_tick);
-    for correction in &next.1.mover_corrections {
-        if correction.mover_id == PING_PONG_ID && held == 0 && trimmed == 0 {
-            assert!(
-                !is_nonzero(correction),
-                "no second correction for the reversal: {correction:?}"
-            );
-        }
-    }
+    assert_eq!(
+        (held, trimmed),
+        (0, 0),
+        "the host neither holds nor trims between the reversal's snapshot and the next, so \
+         any correction there would be a second one for the reversal"
+    );
+    let second = next
+        .1
+        .mover_corrections
+        .iter()
+        .find(|correction| correction.mover_id == PING_PONG_ID)
+        .expect("the next snapshot carries the ping-pong mover");
+    assert!(
+        !is_nonzero(second),
+        "no second correction for the reversal: {second:?}"
+    );
     let pawn_after: Vec<f32> = h
         .relay
         .corrections
@@ -986,21 +1020,26 @@ fn host_decided_events_correct_once_and_land_on_the_host_pose() {
         .collect();
     println!("pawn corrections at the reversal's frame {pawn_at:?}, after {pawn_after:?}");
     assert!(
+        !pawn_after.is_empty(),
+        "the riding pawn reconciles in the 30 frames after the reversal"
+    );
+    assert!(
         pawn_after.iter().all(|m| *m < 1.0e-3),
         "the rider's replay against the corrected path leaves nothing: {pawn_after:?}"
     );
 }
 
-// AC 19: through a one-second snapshot outage a remote rider stays placed on
-// its deck. Rider presentation places a remote rider's last samples in the
-// drawn mover's frame through the mover samples at those samples' ticks
-// (`rider_rebase::rebase_rider`), so it stays on the deck while history still
-// holds them. History gains nothing while no snapshot arrives, so nothing
-// evicts them. The Transform-only enemy-on-lift stand-in is no rider: its
-// drift through the outage is the non-goal's drawn-past gap, printed here
-// and reported with AC 33.
+// AC 19's outage clause, through the history it rests on: across a
+// one-second snapshot outage the mover history gains no sample and still
+// resolves the newest sample from before it. Rider presentation places a
+// remote rider's last samples in the drawn mover's frame through the mover
+// samples at those samples' ticks (`rider_rebase::rebase_rider`), so the
+// rider stays on the deck while history still holds them; this row proves
+// the retention, not the drawn rider. The Transform-only enemy-on-lift
+// stand-in is no rider: its drift through the outage is the non-goal's
+// drawn-past gap, printed here and reported with AC 33.
 #[test]
-fn a_remote_rider_stays_on_its_deck_through_a_one_second_outage() {
+fn mover_history_retains_a_remote_riders_samples_through_a_one_second_outage() {
     let mut config = zero_delay();
     config.downlink_outage = Some((8_000, 9_000));
     let mut h = ClientMoverClockHarness::new(config);

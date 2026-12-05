@@ -509,12 +509,14 @@ fn a_color_filter_presents_with_its_members_motion_at_each_members_clock() {
 
     let recoloured =
         |look: Option<GhostLook>| look.is_some_and(|look| close(look.opacity, 0.9, EPS));
-    // `mover_lead`: frames a mover's state may lead its drawn motion. A client
-    // reads mover state at `sub_tick(predicted_server_tick, alpha)`, blended by
-    // alpha as the host's movers are, while its registry blends toward the
-    // re-simulated pose by alpha; a mover's link state, its look included, may
-    // land one frame before the first drawn motion: the gap, measured and
-    // accepted as imperceptible (one frame, under 17 ms).
+    // `mover_lead`: frames a mover's look may lead its drawn motion. Measured
+    // on the client: the look lands on the frame presenting at alpha exactly 0
+    // on the tick boundary, where the barrier still draws its previous pose,
+    // and the motion one frame later. The look reads the link state at the
+    // script clock less the member's lag, the drawn pose blends on the
+    // predicted-tick lane, and `LinkHistory::state_at`'s leading-sample read
+    // breaks that alpha-0 tie toward the new state. Accepted as imperceptible:
+    // one frame, under 17 ms, and only when a frame lands on the boundary.
     let check = |frames: &[PresentedFrame], who: &str, pawns: &[usize], mover_lead: usize| {
         let rest = frames[start - 1].barrier.unwrap().1;
         let moved = first_frame(frames, start, |frame| {

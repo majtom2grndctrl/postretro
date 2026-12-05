@@ -17,6 +17,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 - **U3 Seamless seam** — prefetch, background load during play, blind swap, door wait and its events. Co-op clients take the classic path.
 - **U4 Co-op seamless seam** — clients prefetch on host instruction, and a ready client inside the seam crosses with no loading screen and no movement hold, predicting through the swap; any other client takes the classic relevel.
 - **U5 Seam movers** — a seam that rides: an elevator, lift or chasm platform swaps maps while players ride it, the mover carrying its state onto its twin in the next map.
+- **U6 Scripted transitions** — a scripted sequence ends by dropping players into a new map at a chosen spot, behind an author-drawn cover (a white-out or fade) rather than a seam.
 
 ### Out of scope
 
@@ -298,6 +299,25 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 **Depends on.** U3. Its co-op half also needs U4 and Epic 17's client mover clock alignment.
 
 **Brief form.** Decided at drafting.
+
+### U6 — Scripted transitions
+
+**Purpose.** A scripted event ends by dropping players into a new map at a spot the author chose: the screen whites out at the climax of a set piece and players wake somewhere else (owner, 2026-12-05). Nothing about the two maps matches, so there is no seam and no blind check; the author's cover hides the cut.
+
+**What exists.** A reaction's `loadLevel(map)` already changes level behind the target's catalog `loadingTree`, carries the session-state ledger and arrives at the next map's player starts (`scripting.md` game-flow helpers, `boot_sequence.md` §1 Loading screen). So a white-out can already end in a white loading tree and a hard reveal at the default start.
+
+**Contents.** Two halves, built apart.
+- **Classic half, no dependency.**
+  - Arrival choice: `loadLevel` names a spawn set (`entity_model.md` checkpoint spawn sets) in the next map, so a map entered several ways drops players where this sequence means.
+  - Cover choice: `loadLevel` names the loading tree for this call, overriding the catalog's, so one map can be entered behind a white-out from one sequence and a plain loading screen from another.
+  - Reveal from the cover: the first Running frame fades in from the cover's colour over an author duration, instead of cutting from the loading tree. Reduce motion follows `player_options.md` §5.
+  - Covered start: the cover goes up on the outgoing level and holds unbroken into the loading tree, so the flash at the climax never shows the world between it and the load.
+- **Prefetched half, after U3.** A script asks the next map to prefetch when the sequence starts (D1 seam order, D3's one prefetched level), and `loadLevel` to that map commits from the prefetch behind the cover with no loading screen. The cover stands in for D6: the swap waits on prefetch and pre-commit settle only, through D7's wait and D8's fallback, and the settle set is the arrival spawn's view. Co-op clients take the classic relevel until U4's instruction carries the prefetch to them.
+- The landmark-carrying `loadLevel` seam argument U2 deferred (`done/E25--landmark-level-change/`) stays separate: it keeps the player's place across a seam, which a scripted drop discards.
+
+**Depends on.** Classic half: none. Prefetched half: U3; its co-op form, U4.
+
+**Brief form.** Classic half: compact. Prefetched half: folds into U3's brief or follows it, decided at U3 drafting.
 
 ## Acceptance criteria
 

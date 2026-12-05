@@ -23,6 +23,14 @@ use super::prediction::ClientPrediction;
 const SAME_POSITION_M: f32 = 1.0e-5;
 const SAME_ANGLE_RAD: f32 = 1.0e-4;
 
+/// The fewest checks of each kind a probed run must make. About half the
+/// smallest count any probed row made (2026-12-05): the 120 Hz client's 600
+/// frames made 2 108 pose, 644 replay and 300 replay-vs-live checks. A row
+/// probing a much shorter run needs a lower floor of its own.
+const MIN_POSE_CHECKS: usize = 1_000;
+const MIN_REPLAY_CHECKS: usize = 300;
+const MIN_REPLAY_LIVE_CHECKS: usize = 150;
+
 /// One clock event the probe saw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProbeEvent {
@@ -79,12 +87,25 @@ impl MoverClockProbe {
         }
     }
 
+    /// No check failed, and enough checks ran that "no failure" means
+    /// something: each check skips a mover it cannot resolve, so a run that
+    /// resolved none would otherwise pass.
     pub(crate) fn assert_clean(&self, label: &str) {
         assert!(
             self.failures.is_empty(),
             "{label}: {} probe failures, first {:#?}",
             self.failures.len(),
             &self.failures[..self.failures.len().min(8)]
+        );
+        assert!(
+            self.pose_checks >= MIN_POSE_CHECKS
+                && self.replay_checks >= MIN_REPLAY_CHECKS
+                && self.replay_live_checks >= MIN_REPLAY_LIVE_CHECKS,
+            "{label}: too few probe checks ran: {} pose (min {MIN_POSE_CHECKS}), {} replay \
+             (min {MIN_REPLAY_CHECKS}), {} replay-vs-live (min {MIN_REPLAY_LIVE_CHECKS})",
+            self.pose_checks,
+            self.replay_checks,
+            self.replay_live_checks
         );
     }
 

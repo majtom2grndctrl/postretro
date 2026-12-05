@@ -6,7 +6,8 @@
 #![cfg(test)]
 
 use super::client_mover_clock_harness_test_fixtures::{
-    ClientMoverClockHarness, ClockHarnessConfig, ClockRunReport, Side, zero_delay_link,
+    CLOCK_SEED, ClientMoverClockHarness, ClockHarnessConfig, ClockRunReport, FRAME_JITTER_US,
+    MANDATED_SEED, Side, mandated, zero_delay,
 };
 use super::predict_reconcile_harness_test_fixtures::light_link;
 use super::predict_reconcile_relay_link_test_fixtures::dev_links;
@@ -15,11 +16,6 @@ use super::predict_reconcile_relay_link_test_fixtures::dev_links;
 const JOIN_FRAMES_MAX: u64 = 600;
 /// The measured window after the first ack: AC 1's 600 steps.
 const MEASURED_FRAMES: u64 = 600;
-/// Each side's frame period draws from 16.667 ms ± this.
-const FRAME_JITTER_US: u64 = 1_500;
-/// The mandated profile's seed (`predict_reconcile_harness_test_fixtures::mandated_link`).
-const MANDATED_SEED: u64 = 0x1502;
-const CLOCK_SEED: u64 = 0xE17C;
 
 fn run(config: ClockHarnessConfig, frames: u64) -> ClientMoverClockHarness {
     let mut harness = ClientMoverClockHarness::new(config);
@@ -28,22 +24,8 @@ fn run(config: ClockHarnessConfig, frames: u64) -> ClientMoverClockHarness {
     harness
 }
 
-fn zero_delay() -> ClockHarnessConfig {
-    ClockHarnessConfig::jittered(
-        zero_delay_link(0x2E50),
-        zero_delay_link(0x2E51),
-        FRAME_JITTER_US,
-        CLOCK_SEED,
-    )
-}
-
 fn light() -> ClockHarnessConfig {
     ClockHarnessConfig::jittered(light_link(), light_link(), FRAME_JITTER_US, CLOCK_SEED)
-}
-
-fn mandated() -> ClockHarnessConfig {
-    let (to_server, to_client) = dev_links(MANDATED_SEED);
-    ClockHarnessConfig::jittered(to_server, to_client, FRAME_JITTER_US, CLOCK_SEED)
 }
 
 // The harness is deterministic: the same seeds give the same frame grids, the

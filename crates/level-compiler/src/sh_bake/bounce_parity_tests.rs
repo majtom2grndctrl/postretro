@@ -11,6 +11,7 @@ use postretro_level_format::delta_sh_volumes::{
 use postretro_level_format::lightmap::f32_to_f16_bits;
 use postretro_level_format::octahedral::irradiance_array_tile_location;
 use postretro_render_cpu::sh_compose::{AnimatedLightScaleDescriptor, animated_light_scale};
+use rayon::prelude::*;
 
 use super::*;
 use crate::buried_lights::BuriedLights;

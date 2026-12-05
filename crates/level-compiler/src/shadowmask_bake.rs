@@ -36,6 +36,8 @@ use fill::*;
 pub(crate) use fused_plan::{FusedShadowmaskOutput, FusedShadowmaskPlan, prepare_fused_shadowmask};
 pub(crate) use layer_memo::LayerKeyInputs;
 #[cfg(test)]
+pub(crate) use layer_memo::SHADOWMASK_LAYER_VERSION;
+#[cfg(test)]
 pub(crate) use memo::shadowmask_atlas_input_hash;
 pub(crate) use metadata::metadata_bytes;
 pub(crate) use ownership::{OwnerReport, log_owner_report};

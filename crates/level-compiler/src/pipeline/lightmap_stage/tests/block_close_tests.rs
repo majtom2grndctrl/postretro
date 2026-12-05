@@ -269,7 +269,7 @@ fn four_layer_cut(
         cache,
         &BakeControl::unrestricted(),
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         selection,
@@ -353,7 +353,7 @@ fn block_rect_close_equals_whole_plane_close_on_every_gate_fixture() {
             None,
             &BakeControl::unrestricted(),
             &BakeControl::unrestricted(),
-            &mut geometry,
+            &geometry,
             &static_lights,
             &alpha_lights,
             None,
@@ -529,13 +529,13 @@ fn a_layer_close_allocates_no_full_plane_and_stays_within_its_prediction() {
                     ..PartitionWindow::default()
                 };
                 cache.clear_test_accesses();
-                let (mut geometry, prepared) = prepare();
+                let (geometry, prepared) = prepare();
                 bake_fused_windowed(
                     &test_args(),
                     Some(&cache),
                     &BakeControl::unrestricted(),
                     &BakeControl::unrestricted(),
-                    &mut geometry,
+                    &geometry,
                     &static_lights,
                     &alpha_lights,
                     None,

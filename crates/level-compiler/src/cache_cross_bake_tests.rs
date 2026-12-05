@@ -978,7 +978,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
         Some(cache),
         &control(),
         &control(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         Some(&selection),
@@ -1661,6 +1661,10 @@ fn lighting_scale_cache_versions_pin_current_epochs() {
     assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 9);
     assert_eq!(crate::pipeline::SH_ANALYSIS_STAGE_VERSION, 1);
     assert_eq!(crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_VERSION, 1);
+    assert_eq!(crate::surface_radiance::SH_RAY_CHUNK_STAGE_VERSION, 1);
+    assert_eq!(lightmap_stage::INERT_VERDICT_VERSION, 1);
+    assert_eq!(lightmap_stage::BLOCK_MEMO_VERSION, 1);
+    assert_eq!(crate::shadowmask_bake::SHADOWMASK_LAYER_VERSION, 3);
     // Every SH memo files under its own stage id.
     let sh_stage_ids = [
         SH_PATCH_LAYER_STAGE_ID,

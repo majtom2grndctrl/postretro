@@ -54,7 +54,7 @@ pub(crate) fn fold_soft_visibility_constants(hasher: &mut blake3::Hasher) {
 /// fully-lit / fully-shadowed common case (where every probe agrees) stay cheap;
 /// only a penumbra (probes disagree) pays for the full set. Fixed constant — the
 /// adaptive-escalation threshold must not vary, so the bake stays deterministic
-/// regardless of the caller's `full_samples` knob (Task 6).
+/// regardless of the caller's `full_samples` knob.
 ///
 /// The probe positions are a spread **subset** of the full lattice (each probe
 /// snapped to the full-lattice index nearest one of [`SOFT_PROBE_SAMPLES`]
@@ -75,7 +75,7 @@ pub(crate) const DEFAULT_AREA_SAMPLE_COUNT: u32 = 32;
 /// chosen so the probes spread across the **whole** emitter (both poles and all
 /// azimuths), while remaining a strict **subset** of the `full_samples` lattice.
 ///
-/// Why not the first N contiguous indices (the old behaviour): on the Fibonacci
+/// Why not the first N contiguous indices: on the Fibonacci
 /// sphere/cone lattice the low indices `0,1,2,3` all cluster at the emitter's top
 /// pole / hug the cone axis — they spread in azimuth but not in polar angle. An
 /// occluder edge crossing the *lower* hemisphere of the emitter then leaves all
@@ -177,7 +177,7 @@ pub(super) fn probe_indices(
 /// for texels, or probe/ray/light indices) so the same inputs yield
 /// byte-identical output.
 ///
-/// `full_samples` is the area-sample-count bake knob (Task 6): the escalated
+/// `full_samples` is the area-sample-count bake knob: the escalated
 /// (penumbra) sample target. The fixed `SOFT_PROBE_SAMPLES` probe set is a spread
 /// **subset** of the full lattice (see [`probe_indices`]), so `full_samples` is
 /// clamped to at least the probe count. The escalation DECISION threshold (the
@@ -325,9 +325,7 @@ pub(crate) fn soft_visibility_with(
     let origin = surface_point + surface_normal * RAY_EPSILON;
 
     // An author's explicit `0` is a hard edge: collapse to the single hard ray so
-    // the result is 1.0 clear / 0.0 occluded. (`shadow_visible` was the prior
-    // hard-gate function, removed when soft visibility subsumed it; its behavior is
-    // preserved here in the `radius <= 0` hard-ray branch.)
+    // the result is 1.0 clear / 0.0 occluded.
     if emitter_radius(light) <= 0.0 {
         let target = hard_ray_target(surface_point, light);
         return if trace(origin, target) { 1.0 } else { 0.0 };

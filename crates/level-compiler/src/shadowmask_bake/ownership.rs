@@ -231,7 +231,7 @@ pub(crate) struct OwnerReport {
 /// An uncut face's drop always lost to four higher-ranked owners. A cut face's
 /// owners are the estimate's, so a light dropped there may have missed every
 /// sample, or stayed out beside a channel freed after the walk by an owner that
-/// baked nothing; its warning says only that the estimate left it out. The cut
+/// baked nothing; its info log says only that the estimate left it out. The cut
 /// face is named by its pre-cut index, which is not an id-17 face index, beside
 /// the id-17 faces it became.
 pub(crate) fn log_owner_report(

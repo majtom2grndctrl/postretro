@@ -1,5 +1,5 @@
 // Point-to-leaf descent for compiled BSP trees. Tree construction lives in
-// `brush_bsp.rs` and face emission in `face_extract.rs`; this module owns
+// `brush_bsp.rs` and face emission in `face_extract/`; this module owns
 // only the runtime point lookup that tests and diagnostics share.
 // See: context/lib/build_pipeline.md §PRL Compilation
 

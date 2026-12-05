@@ -17,13 +17,17 @@ use super::layer::{LayerKeys, SH_PATCH_LAYER_STAGE_VERSION};
 use super::layer_set::LayerPlan;
 use super::patches::{Patch, PatchSet};
 use super::volume::SH_BASE_VOLUME_STAGE_VERSION;
+use crate::digest::{GeometryDigests, GeometryState, fold};
 use crate::geometry::{GeometryResult, StableFaceId};
 use crate::sh_bake::{ProbeGridLayout, fold_depth_tile_constants, fold_gather_constants};
 use crate::surface_materials::stats::BounceMaterials;
 
 /// What the mover memos' whole-world key reads beside the layer plan.
 pub(crate) struct WorldKeyInputs<'a> {
+    /// The pre-atlas geometry, whose texture table names each albedo.
     pub(crate) geometry: &'a GeometryResult,
+    /// Its digests, whose stable-faces view the key folds.
+    pub(crate) digests: &'a GeometryDigests,
     pub(crate) materials: Option<&'a BounceMaterials>,
     pub(crate) layer_keys: &'a LayerKeys,
     pub(crate) plan: &'a LayerPlan,
@@ -35,16 +39,18 @@ pub(crate) struct WorldKeyInputs<'a> {
 
 /// The stable-content digest of everything id 34's field reads: the layer
 /// plan's lights by content, every static face by stable identity with its
-/// triangles' corners and its texture's name and resolved albedo, the bounce
+/// triangles' corners and its texture's name (the pre-atlas digests'
+/// stable-faces view), each texture's resolved albedo by name and the bounce
 /// materials' saturation, the patch and shading constants with the tracer
 /// epoch, id 34's layer and volume stage versions, the probe spacing and
 /// every valid probe's world-lattice coordinate, the fill and the bounce,
 /// gather and depth-tile constants.
-/// Faces fold in stable-id order and probes in lattice order, so a
-/// renumbering that changes no content keeps it.
+/// Faces fold in stable-id order, albedos in name order and probes in
+/// lattice order, so a renumbering that changes no content keeps it.
 pub(crate) fn mover_world_key(inputs: &WorldKeyInputs<'_>) -> [u8; 32] {
     let WorldKeyInputs {
         geometry,
+        digests,
         materials,
         layer_keys,
         plan,
@@ -54,7 +60,9 @@ pub(crate) fn mover_world_key(inputs: &WorldKeyInputs<'_>) -> [u8; 32] {
         tile_cap,
     } = *inputs;
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"mover stable world v1\0");
+    // v2: faces fold as the pre-atlas digests' stable-faces view and albedos
+    // by texture name, not walked per face here.
+    hasher.update(b"mover stable world v2\0");
     hasher.update(&layer_keys.constants());
     // Id 34's own epochs: what its layers and its gather compute that no key
     // input names, which every pose's bars and later bounces read.
@@ -67,7 +75,12 @@ pub(crate) fn mover_world_key(inputs: &WorldKeyInputs<'_>) -> [u8; 32] {
         hasher.update(&planned.occurrences.to_le_bytes());
     }
 
-    fold_stable_faces(&mut hasher, geometry, materials);
+    debug_assert_eq!(digests.state, GeometryState::PreAtlas);
+    let stable_faces = digests
+        .stable_faces
+        .expect("the pre-atlas digests hold the stable faces");
+    fold(&mut hasher, "stable faces", stable_faces);
+    fold_albedos(&mut hasher, &geometry.texture_names.names, materials);
 
     hasher.update(&probe_spacing.to_bits().to_le_bytes());
     for size in layout.cell_size {
@@ -96,60 +109,41 @@ pub(crate) fn mover_world_key(inputs: &WorldKeyInputs<'_>) -> [u8; 32] {
     *hasher.finalize().as_bytes()
 }
 
-/// Every static face in stable-id order: its id, its triangles' corners in
-/// emission order (a canonical fan), its texture's name and, with bounce
-/// materials, that texture's resolved albedo, after the saturation the
-/// materials apply.
-fn fold_stable_faces(
+/// The bounce materials' saturation, then, with materials, every texture
+/// the table names, in name order, with its resolved albedo. A face reads
+/// its texture's albedo by the name the stable faces fold, so the pair
+/// keys each face's albedo without walking the faces. A name no face uses
+/// costs a spurious miss at most.
+fn fold_albedos(
     hasher: &mut blake3::Hasher,
-    geometry: &GeometryResult,
+    texture_names: &[String],
     materials: Option<&BounceMaterials>,
 ) {
-    match materials {
-        Some(materials) => {
-            hasher.update(&[1]);
-            hasher.update(&materials.saturation().to_bits().to_le_bytes());
-        }
-        None => {
-            hasher.update(&[0]);
-        }
-    }
-    let section = &geometry.geometry;
-    let mut faces: Vec<(StableFaceId, usize)> = (0..geometry.face_index_ranges.len())
-        .map(|face| (geometry.face_id(face), face))
+    let Some(materials) = materials else {
+        hasher.update(&[0]);
+        return;
+    };
+    hasher.update(&[1]);
+    hasher.update(&materials.saturation().to_bits().to_le_bytes());
+    let mut named: Vec<(&str, u32)> = texture_names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| (name.as_str(), index as u32))
         .collect();
-    faces.sort_unstable();
-    hasher.update(&(faces.len() as u64).to_le_bytes());
-    for (id, face) in faces {
-        hasher.update(&id.geometry.to_le_bytes());
-        hasher.update(&id.variant.to_le_bytes());
-        let range = geometry.face_index_ranges[face];
-        hasher.update(&range.index_count.to_le_bytes());
-        let first = range.index_offset as usize;
-        for &index in &section.indices[first..first + range.index_count as usize] {
-            for c in section.vertices[index as usize].position {
-                hasher.update(&c.to_bits().to_le_bytes());
-            }
-        }
-        let texture = section.faces[face].texture_index;
-        let name = geometry
-            .texture_names
-            .names
-            .get(texture as usize)
-            .map_or("", String::as_str);
+    named.sort_unstable();
+    hasher.update(&(named.len() as u64).to_le_bytes());
+    for (name, texture) in named {
         hasher.update(&(name.len() as u64).to_le_bytes());
         hasher.update(name.as_bytes());
-        if let Some(materials) = materials {
-            match materials.resolved_albedo(texture) {
-                Some(albedo) => {
-                    hasher.update(&[1]);
-                    for c in albedo.to_array() {
-                        hasher.update(&c.to_bits().to_le_bytes());
-                    }
+        match materials.resolved_albedo(texture) {
+            Some(albedo) => {
+                hasher.update(&[1]);
+                for c in albedo.to_array() {
+                    hasher.update(&c.to_bits().to_le_bytes());
                 }
-                None => {
-                    hasher.update(&[0]);
-                }
+            }
+            None => {
+                hasher.update(&[0]);
             }
         }
     }

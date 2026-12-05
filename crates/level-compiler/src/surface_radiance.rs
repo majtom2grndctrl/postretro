@@ -38,9 +38,9 @@ pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
-#[cfg(test)]
-pub(crate) use ray_record::SH_RAY_CHUNK_STAGE_ID;
 pub(crate) use ray_record::{RayRecordLocality, RecordOutcome};
+#[cfg(test)]
+pub(crate) use ray_record::{SH_RAY_CHUNK_STAGE_ID, SH_RAY_CHUNK_STAGE_VERSION};
 pub(crate) use reach::PatchReachIndex;
 #[cfg(test)]
 pub(crate) use reach::REACH_INDEX_BYTES_PER_PATCH;
@@ -52,8 +52,9 @@ pub(crate) use stage::bake_sh_base;
 pub(crate) use stage::stage_events;
 pub(crate) use stage::{ShBase, ShBaseCache, bake_sh_base_with_movers};
 pub(crate) use sum::PatchRadiance;
+pub(crate) use volume::SH_BASE_VOLUME_STAGE_VERSION;
 #[cfg(test)]
-pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, volume_key};
+pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, volume_key};
 pub(crate) use working_set::{
     DirectWindow, ShBaseHandoff, ShBaseWorkingSetProjection, plan_sh_base, ray_record_price,
 };

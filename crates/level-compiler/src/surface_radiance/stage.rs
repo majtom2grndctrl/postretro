@@ -229,6 +229,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 ),
                 world: mover_world_key(&WorldKeyInputs {
                     geometry: ctx.geometry,
+                    digests: geometry,
                     materials: ctx.bounce_materials,
                     layer_keys: &keys,
                     plan: &plan,

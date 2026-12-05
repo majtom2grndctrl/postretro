@@ -1,5 +1,6 @@
 // The resolved form against a rehit: same triangle, distance, point and side, back sides
-// included; and the IP fences on it, as source-scanning gates.
+// included; and source-scanning gates that the resolved form stores only a triangle and a
+// distance per ray: no hit list, no per-sample array, and no serialisation or cache path.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 
 use std::path::{Path, PathBuf};

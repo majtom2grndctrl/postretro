@@ -4,9 +4,10 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::{StageId, begin_stage, finish_stage, runtime_cells, stage_units};
-use crate::reporter::{Reporter, Timings, UnitKind};
+use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
 use crate::{map_data, partition};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
@@ -71,15 +72,28 @@ pub(super) fn run_partitioning(
     Ok(partition)
 }
 
+/// The watertightness diagnostic's Build Summary row: an edge-parity pass
+/// over every world face, whose cost grows with the map.
+pub(super) const WATERTIGHTNESS_ROW: &str = "Watertightness";
+
 /// Watertightness diagnostic: edge parity over the drawn face set, which
-/// holds no face of exterior space. Parity flags spans that are not holes
-/// and hides narrow cracks, so it logs at info; the coverage proof (after
-/// atlas preparation) owns the author-facing hole warning.
+/// holds no face of exterior space. Edges that stay within the coverage
+/// proof's weld (100 µm) of each other cancel, so a crack wider than the
+/// weld reads open and a narrower one passes; a parity span is not always a
+/// visible hole, so it logs at info. The coverage proof (after atlas
+/// preparation) owns the author-facing hole warning.
 pub(super) fn log_watertightness(
     faces: &[map_data::Face],
     map_data: &map_data::MapData,
     verbose: bool,
+    timings: &mut Timings,
 ) {
+    let started = Instant::now();
+    log_parity(faces, map_data, verbose);
+    timings.row(WATERTIGHTNESS_ROW, WallSpan::since(started));
+}
+
+fn log_parity(faces: &[map_data::Face], map_data: &map_data::MapData, verbose: bool) {
     let watertight = partition::check_watertight(faces);
     if watertight.open_edge_count > 0 {
         log::info!(

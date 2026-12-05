@@ -37,7 +37,9 @@ pub(crate) use pad::{box_pad, pad_box};
 /// or closest-hit answer. Every cached stage whose computation reaches the
 /// tracer takes it as a key input, as the residency stage folds
 /// `PORTAL_WALK_EPOCH`, so one bump re-keys them all (`build_pipeline.md`
-/// §Build Cache). 8: faces per (brush side, pre-collapse pocket).
+/// §Build Cache).
+///
+/// Current version: 8, faces per (brush side, pre-collapse pocket).
 pub(crate) const TRACER_EPOCH: u32 = 8;
 
 /// The first index-buffer offsets of a BVH primitive's triangles.

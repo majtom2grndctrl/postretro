@@ -30,10 +30,13 @@ use key::{key_base_heap_bytes, patch_bucket_base, probe_brick_base};
 
 /// Build-cache stage id of one record chunk's evaluated outputs for one pass.
 pub(crate) const SH_RAY_CHUNK_STAGE_ID: &str = "sh_ray_chunk";
-/// Bump when an entry's layout changes, or a pass's output can change
-/// without its key changing. The key folds the tracer epoch, the fixed rays
-/// and their constants (`ray_record::record::ray_constants_digest`), the
-/// patch lookup and, for a probe brick, the depth tiles' constants.
+/// Bump when an entry's layout or the chunk key's own construction changes.
+/// A change to the gather code a key does not fold bumps
+/// `SH_BASE_VOLUME_STAGE_VERSION` instead; the key folds that, so the chunk
+/// memo re-keys with the volume. The key folds the tracer epoch, the fixed
+/// rays and their constants (`ray_record::record::ray_constants_digest`), the
+/// patch lookup, the volume stage version and, for a probe brick, the depth
+/// tiles' constants.
 ///
 /// v1: a patch bucket's gathered value per patch for one later bounce; a
 /// probe brick's coefficients, moments and depth-tile candidate per probe.

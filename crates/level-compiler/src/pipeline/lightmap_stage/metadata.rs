@@ -1,5 +1,5 @@
 //! Metadata retained or buffered by the fused walk, apart from texel payloads.
-//! See: context/lib/development_guide.md §1.4 (full resource lifetime).
+//! See: context/lib/build_pipeline.md §Compiler pipeline (step 12, Working-set gate)
 
 use std::mem::size_of;
 

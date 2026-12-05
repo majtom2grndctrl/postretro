@@ -878,7 +878,7 @@ fn multi_block_fused_outputs(workers: usize, uncompressed: bool) -> (Vec<u8>, Ve
                 None,
                 &control,
                 &BakeControl::unrestricted(),
-                &mut geometry,
+                &geometry,
                 &static_lights,
                 &alpha_lights,
                 Some(&selection),
@@ -1286,7 +1286,7 @@ fn too_many_static_spec_lights_fail_before_any_lightmap_work() {
         None,
         &control,
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,
@@ -1422,7 +1422,7 @@ fn bake_cut_geometry(
             run.cache,
             &control,
             &BakeControl::unrestricted(),
-            &mut geometry,
+            &geometry,
             &static_lights,
             &alpha_lights,
             run.selection,
@@ -1833,6 +1833,8 @@ mod block_close_tests;
 mod block_memo_tests;
 
 mod inert_light_tests;
+
+mod inert_cache_history_tests;
 
 mod area_tier_tests;
 

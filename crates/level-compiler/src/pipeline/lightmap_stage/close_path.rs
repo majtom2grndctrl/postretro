@@ -20,14 +20,33 @@ pub(super) fn with_close_path<'env, R>(
     inputs: &'env CloseInputs<'env>,
     body: impl FnOnce(&mut ClosePath<'_, 'env>) -> R,
 ) -> anyhow::Result<(CloseState<'env>, R)> {
-    let pool = rayon::ThreadPoolBuilder::new()
+    let pool = match rayon::ThreadPoolBuilder::new()
         .num_threads(rayon::current_num_threads())
         .thread_name(|index| format!("{CLOSE_THREAD_PREFIX}{index}"))
         .build()
-        .map_err(|error| anyhow::anyhow!("lightmap close pool: {error}"))?;
+    {
+        Ok(pool) => pool,
+        Err(error) => {
+            // No pool: close each layer serially on the consumer, which holds
+            // no permit while it does. Same order, same bytes.
+            log::warn!(
+                "[LightmapBake] lightmap close pool unavailable ({error}); closing layers serially"
+            );
+            let mut path = ClosePath {
+                scope: None,
+                inputs,
+                idle: Some(state),
+                in_flight: None,
+            };
+            let result = body(&mut path);
+            path.join();
+            let state = path.idle.take().expect("no close is in flight");
+            return Ok((state, result));
+        }
+    };
     Ok(pool.in_place_scope(|scope: &rayon::Scope<'env>| {
         let mut path = ClosePath {
-            scope,
+            scope: Some(scope),
             inputs,
             idle: Some(state),
             in_flight: None,
@@ -46,7 +65,8 @@ pub(super) const CLOSE_THREAD_PREFIX: &str = "lightmap-close-";
 /// Hands finished layers to the close, one in flight at a time, in the order
 /// handed: closes run in layer order, so output never depends on overlap.
 pub(super) struct ClosePath<'scope, 'env> {
-    scope: &'scope rayon::Scope<'env>,
+    /// `None` when the close pool could not be built: closes then run inline.
+    scope: Option<&'scope rayon::Scope<'env>>,
     inputs: &'env CloseInputs<'env>,
     /// The close state while no close is in flight.
     idle: Option<CloseState<'env>>,
@@ -74,8 +94,17 @@ impl<'env> ClosePath<'_, 'env> {
         let inputs = self.inputs;
         #[cfg(test)]
         let layer = finished.layer;
+        let Some(scope) = self.scope else {
+            close_layer(&mut state, inputs, finished);
+            self.idle = Some(state);
+            #[cfg(test)]
+            if let Some(hook) = &self.inputs.window.hooks.after_hand_off {
+                hook(layer);
+            }
+            return;
+        };
         let (done, ended) = mpsc::sync_channel(1);
-        self.scope.spawn(move |_| {
+        scope.spawn(move |_| {
             close_layer(&mut state, inputs, finished);
             // The receiver is gone only when the stage is unwinding.
             let _ = done.send(state);

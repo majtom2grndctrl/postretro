@@ -1,6 +1,6 @@
 // The per-layer ShadowmaskAtlas memo: one bake layer's owners, mask offsets, encoded
 // mask blocks and drop report, keyed on its placements, its cut faces and their estimates,
-// its live eligible lights, and the live eligible lights' indices across its cut group.
+// its live eligible lights, and the live eligible lights across its cut group.
 // See: context/lib/build_pipeline.md §Build Cache (ShadowmaskAtlas — per-layer output)
 
 use postretro_level_format::coded_plane::{BlockCodec, CodecIdentity};
@@ -27,7 +27,9 @@ pub(crate) const SHADOWMASK_LAYER_STAGE: &str = "shadowmask_layer";
 /// v1: owners, mask offsets, mask blocks, drops and demand of one layer.
 /// v2: the key folds live lights only, its own with their exact reach, and
 /// its whole cut group's live lights' indices.
-pub(crate) const SHADOWMASK_LAYER_VERSION: u32 = 2;
+/// v3: the cut-group digest also folds every live light's colour, intensity
+/// and exact reach.
+pub(crate) const SHADOWMASK_LAYER_VERSION: u32 = 3;
 
 /// What the per-layer keys read from the lightmap stage's keys.
 pub(crate) struct LayerKeyInputs<'k> {
@@ -98,9 +100,10 @@ pub(super) struct LayerOutcome<'s> {
 }
 
 /// Key every bake layer. A layer's key folds its own live eligible lights
-/// with their photometric fields, and the spec index and partition of every
-/// live eligible light across its cut group: owners name lights by file-order
-/// spec index, and a miss anywhere in the group re-bakes the group whole. A
+/// with their photometric fields, and the spec index, partition and
+/// photometric fields of every live eligible light across its cut group:
+/// owners name lights by file-order spec index, and a miss anywhere in the
+/// group re-bakes the group whole, so every member's key moves with it. A
 /// light inert across a layer's whole cut group, with no live light's index
 /// shifting, leaves the key alone.
 #[allow(clippy::too_many_arguments)]
@@ -217,12 +220,28 @@ pub(super) fn shadowmask_layer_keys(
     keys
 }
 
+impl KeyedLight {
+    /// Colour, intensity and the exact reach the remap applies.
+    fn fold_photometric(&self, hasher: &mut blake3::Hasher) {
+        for c in self.color {
+            hasher.update(&c.to_bits().to_le_bytes());
+        }
+        hasher.update(&self.intensity.to_bits().to_le_bytes());
+        hasher.update(&self.reach.to_bits().to_le_bytes());
+    }
+}
+
 impl ShadowmaskLayerKeys {
     /// Every layer's key over the lights `live` holds live now.
     pub(super) fn keys_with(&self, live: &dyn Fn(usize, u32) -> bool) -> Vec<CacheKey> {
         // One digest per cut group over each member layer's live eligible
-        // lights, by spec index and partition: what a cut face's counts and
-        // the owners' file-order indices read across the group.
+        // lights, by spec index, partition and photometrics: what a cut
+        // face's counts and the owners' file-order indices read across the
+        // group. A cut's exact counts sum past the remap's colour- and
+        // intensity-dependent floor on every member, and the group re-bakes
+        // whole but files per member: a member key blind to another
+        // member's photometrics would let an edit then its revert serve the
+        // group from two builds.
         let group_digests: Vec<[u8; 32]> = self
             .groups
             .groups()
@@ -239,6 +258,7 @@ impl ShadowmaskLayerKeys {
                     for light in lights {
                         hasher.update(&light.spec_index.to_le_bytes());
                         hasher.update(&light.input);
+                        light.fold_photometric(&mut hasher);
                     }
                 }
                 *hasher.finalize().as_bytes()
@@ -259,11 +279,7 @@ impl ShadowmaskLayerKeys {
                     hasher.update(&light.spec_index.to_le_bytes());
                     hasher.update(&[u8::from(light.promoted)]);
                     hasher.update(&light.input);
-                    for c in light.color {
-                        hasher.update(&c.to_bits().to_le_bytes());
-                    }
-                    hasher.update(&light.intensity.to_bits().to_le_bytes());
-                    hasher.update(&light.reach.to_bits().to_le_bytes());
+                    light.fold_photometric(&mut hasher);
                 }
                 hasher.update(&group_digests[self.groups.group(layer)]);
                 CacheKey::new(

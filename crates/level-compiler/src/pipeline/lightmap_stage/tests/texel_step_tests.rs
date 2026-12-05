@@ -230,7 +230,7 @@ fn bake(
         run.cache,
         &control,
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         run.selection,

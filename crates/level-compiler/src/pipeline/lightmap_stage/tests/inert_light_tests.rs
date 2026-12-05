@@ -21,7 +21,7 @@ const PARTITION: &str = "lightmap_layer";
 const ENCODE: &str = "lightmap_layer_encode";
 
 // The rooms fixture's lights, in file order.
-const X: usize = 0;
+pub(super) const X: usize = 0;
 const A: usize = 1;
 const Y: usize = 2;
 const C: usize = 4;
@@ -31,7 +31,7 @@ const W: usize = 5;
 /// under a 2 m plate resting 5 mm above it at `plate_x`, whose hard shadow
 /// steps; room 1 (cell 1) a 12 m floor 60 m east; room 2 (cell 2) a 12 m
 /// floor 6 m up, north of both.
-fn rooms(plate_x: f32) -> Vec<Quad> {
+pub(super) fn rooms(plate_x: f32) -> Vec<Quad> {
     vec![
         floor(0.0, 0.0, 12.0, 12.0, 0.0, 0),
         floor(plate_x, 5.0, 2.0, 2.0, 0.005, 0),
@@ -48,7 +48,7 @@ fn rooms(plate_x: f32) -> Vec<Quad> {
 ///   room 2, whose floor faces away from it;
 /// - B over room 1 and C over room 2, each reaching its own room alone;
 /// - W, below every floor like X but last in file order.
-fn room_lights() -> Vec<MapLight> {
+pub(super) fn room_lights() -> Vec<MapLight> {
     vec![
         hard([36.0, -1.0, 6.0], 40.0),
         hard([6.0, 3.0, 6.0], 12.0),
@@ -59,7 +59,7 @@ fn room_lights() -> Vec<MapLight> {
     ]
 }
 
-fn run_in(cache: Option<&StageCache>) -> Run<'_> {
+pub(super) fn run_in(cache: Option<&StageCache>) -> Run<'_> {
     Run {
         cache,
         selection: &[],
@@ -68,7 +68,7 @@ fn run_in(cache: Option<&StageCache>) -> Run<'_> {
     }
 }
 
-fn tinted(mut light: MapLight) -> MapLight {
+pub(super) fn tinted(mut light: MapLight) -> MapLight {
     light.color = [0.3, 0.9, 0.5];
     light
 }
@@ -78,7 +78,7 @@ fn fresh_dir(label: &str) -> PathBuf {
 }
 
 /// Each room's bake layer, by room; the rooms sit on distinct layers.
-fn room_layers(baked: &Baked) -> [u32; 3] {
+pub(super) fn room_layers(baked: &Baked) -> [u32; 3] {
     let layers = [
         baked.placements[0].layer,
         baked.placements[2].layer,
@@ -99,7 +99,7 @@ fn room_layers(baked: &Baked) -> [u32; 3] {
 
 /// The layers whose memo missed, out of `outcomes`; every layer must have
 /// been probed.
-fn missed(outcomes: &[(u32, bool)], layer_count: u32, what: &str) -> BTreeSet<u32> {
+pub(super) fn missed(outcomes: &[(u32, bool)], layer_count: u32, what: &str) -> BTreeSet<u32> {
     let probed: BTreeSet<u32> = outcomes.iter().map(|(layer, _)| *layer).collect();
     assert_eq!(
         probed,
@@ -115,7 +115,7 @@ fn missed(outcomes: &[(u32, bool)], layer_count: u32, what: &str) -> BTreeSet<u3
 
 /// Assert which layers the warm build missed, in the lightmap encode memo
 /// and in the ShadowmaskAtlas layer memo after its cut-group closure.
-fn assert_missed(baked: &Baked, case: &str, encode: &[u32], mask: &[u32]) {
+pub(super) fn assert_missed(baked: &Baked, case: &str, encode: &[u32], mask: &[u32]) {
     assert_eq!(
         missed(&baked.encode_hits, baked.layer_count, "lightmap"),
         encode.iter().copied().collect(),
@@ -130,7 +130,7 @@ fn assert_missed(baked: &Baked, case: &str, encode: &[u32], mask: &[u32]) {
 
 /// Bake `quads` under `lights` warm through `cache` and cold, assert they
 /// are equal, and return the warm build.
-fn warm_equals_cold(
+pub(super) fn warm_equals_cold(
     cache: &StageCache,
     quads: &[Quad],
     lights: &[MapLight],
@@ -159,16 +159,16 @@ fn based_as(
 }
 
 /// [`based_as`] at the production pool edge.
-fn based(label: &str, quads: &[Quad], lights: &[MapLight]) -> (PathBuf, StageCache) {
+pub(super) fn based(label: &str, quads: &[Quad], lights: &[MapLight]) -> (PathBuf, StageCache) {
     based_as(label, quads, lights, run_in)
 }
 
-fn remove(dir: &Path, cache: StageCache) {
+pub(super) fn remove(dir: &Path, cache: StageCache) {
     drop(cache);
     let _ = std::fs::remove_dir_all(dir);
 }
 
-fn verdicts(cache: &StageCache) -> CacheTestAccess {
+pub(super) fn verdicts(cache: &StageCache) -> CacheTestAccess {
     cache.test_access(INERT_VERDICT_STAGE)
 }
 
@@ -319,7 +319,7 @@ fn ceiling(x: f32, z: f32, size: f32, y: f32, leaf: u32) -> Quad {
     quad
 }
 
-// K2 (P2, P3): X moved within its reach from below the floors to above them
+// Moving or unhiding a light: X moved within its reach from below the floors to above them
 // misses every layer it then sees. A light hidden from room 1's floor by a
 // plate in a cell of its own is inert there: a re-tint hits room 1. Removing
 // the plate re-keys its partition through its reach geometry, so room 1
@@ -459,7 +459,7 @@ fn a_light_edit_and_a_brush_edit_together_miss_the_union_of_their_misses() {
 /// ends sit on the near layer, both strips' middles on the middle layer,
 /// strip 2's ends on the far layer: the near and far layers share no cut
 /// face, only a cut group.
-fn strips() -> Vec<Quad> {
+pub(super) fn strips() -> Vec<Quad> {
     vec![
         floor(0.0, 0.0, 30.0, 5.0, 0.0, 0),
         floor(0.0, 7.0, 30.0, 5.0, 0.0, 0),
@@ -469,7 +469,7 @@ fn strips() -> Vec<Quad> {
 /// M lights both strips; V sits below them, inert on every layer; F reaches
 /// only strip 2's first sub-face, on the far layer; W sits below them,
 /// inert everywhere, last in file order.
-fn strip_lights() -> Vec<MapLight> {
+pub(super) fn strip_lights() -> Vec<MapLight> {
     let mut m = hard([15.0, 6.0, 6.0], 40.0);
     m.intensity = 5.0;
     vec![
@@ -480,7 +480,7 @@ fn strip_lights() -> Vec<MapLight> {
     ]
 }
 
-fn strip_run(cache: Option<&StageCache>) -> Run<'_> {
+pub(super) fn strip_run(cache: Option<&StageCache>) -> Run<'_> {
     Run {
         cache,
         selection: &[],
@@ -491,12 +491,12 @@ fn strip_run(cache: Option<&StageCache>) -> Run<'_> {
 
 // K6: three shadowmask layers chained by cut faces. Re-tinting F, live only
 // on the far layer, misses the far lightmap layer alone, and re-bakes the
-// whole chain in the ShadowmaskAtlas: the near layer's probe hits and is
-// never served. Re-tinting or deleting W, inert on all three and
-// last in file order, hits all three in both. Deleting V, inert everywhere
-// but ahead of F, hits every lightmap layer and shifts F's owner index:
-// every shadowmask layer misses its probe, the near one included, which
-// shares no cut face with F's layer, only a cut group. Each equals cold.
+// whole chain in the ShadowmaskAtlas: every layer's key folds its cut
+// group's live lights' photometrics, so even the near probe misses.
+// Re-tinting or deleting W, inert on all three and last in file order, hits
+// all three in both. Deleting V, inert everywhere but ahead of F, hits every
+// lightmap layer and shifts F's owner index: every shadowmask layer misses
+// its probe, the near one included. Each equals cold.
 #[test]
 fn a_cut_group_chain_rebakes_whole_and_folds_its_live_lights_indices() {
     let quads = strips();
@@ -533,12 +533,11 @@ fn a_cut_group_chain_rebakes_whole_and_folds_its_live_lights_indices() {
     edit[2] = tinted(lights[2].clone());
     let warm = warm_equals_cold(&cache, &quads, &edit, strip_run, "F re-tinted");
     assert_missed(&warm, "F re-tinted", &[far], &[near, middle, far]);
-    // The middle layer shares strip 2's cut face, whose owner estimate
-    // reads F; the near layer shares no cut face with F's layer.
-    let probe_missed = missed(&warm.mask_probe_hits, 3, "shadowmask probe");
-    assert!(
-        probe_missed.contains(&far) && !probe_missed.contains(&near),
-        "the near entry is found and still re-baked: {probe_missed:?}"
+    // The near layer shares no cut face with F's layer, only a cut group.
+    assert_eq!(
+        missed(&warm.mask_probe_hits, 3, "shadowmask probe"),
+        BTreeSet::from([near, middle, far]),
+        "a group re-bake re-keys every member, so none is served stale"
     );
 
     let mut edit = lights.clone();

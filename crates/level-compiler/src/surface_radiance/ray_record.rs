@@ -38,7 +38,7 @@ pub(crate) use stage_records::{StageRecords, VolumeListing, mark_listed_manifest
 #[cfg(test)]
 pub(crate) use buckets::{patch_bucket, probe_brick};
 #[cfg(test)]
-pub(crate) use chunk_memo::{MEMO_KIND, SH_RAY_CHUNK_STAGE_ID};
+pub(crate) use chunk_memo::{MEMO_KIND, SH_RAY_CHUNK_STAGE_ID, SH_RAY_CHUNK_STAGE_VERSION};
 #[cfg(test)]
 pub(crate) use locality::{RayCounts, SampleKind};
 #[cfg(debug_assertions)]

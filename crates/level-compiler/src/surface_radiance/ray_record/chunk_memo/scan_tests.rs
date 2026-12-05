@@ -1,4 +1,4 @@
-// Source gates (S8): a ray-chunk memo entry holds summed outputs only, no PRL writer or cache
+// Source gates: a ray-chunk memo entry holds summed outputs only, no PRL writer or cache
 // module reads the memo, and nothing it stores names a light, a record, a hit or a digest.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality) · context/lib/testing_guide.md §3
 

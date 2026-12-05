@@ -4,10 +4,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
-
 use crate::bake_control::BakeControl;
-use crate::digest::{Digested, GeometryDigests, GeometryState};
+use crate::digest::{Digested, GeometryState, LazyGeometryDigests};
 use crate::governor::Governor;
 use crate::reporter::{ProgressLedger, Reporter, Timings, UnitKind, WallSpan};
 use crate::{Args, lightmap_config, resolve_data_script_source};
@@ -49,6 +47,7 @@ mod sh_working_set_gates;
 mod stage_costs;
 mod stage_registry;
 mod stage_units;
+mod stamp_encode_stage;
 #[cfg(test)]
 mod summary_rows_tests;
 mod texture_stage;
@@ -56,8 +55,7 @@ mod texture_stage;
 mod window_ledger;
 mod world_stages;
 use crate::{
-    cache, cell_draw_index_bake, chunk_light_list_bake, environment_volumes, fog_cell_masks,
-    map_data, pack, parse, reflection_probes, sh_bake,
+    cache, chunk_light_list_bake, fog_cell_masks, map_data, pack, parse, reflection_probes, sh_bake,
 };
 use delta_working_set::retains_sh_analyze_dense_deltas;
 use finalized_publication::{
@@ -237,7 +235,7 @@ fn run_after_parsing(
         &mut timings,
     )?;
 
-    partition_stage::log_watertightness(&result.faces, &map_data, args.verbose);
+    partition_stage::log_watertightness(&result.faces, &map_data, args.verbose, &mut timings);
 
     let (runtime, mut vis_result) = world_stages::run_visibility(
         world_stages::VisibilityInputs {
@@ -267,14 +265,23 @@ fn run_after_parsing(
         &reporter,
         &mut timings,
     );
-    // Geometry state 0, pre-atlas, is final here; only a keyed build digests
-    // it. The navmesh, the SH base and the chunk light list read it.
+    // Geometry state 0, pre-atlas, is final here. A keyed build digests it in
+    // the row of its first reader: the navmesh, the SH base or the chunk list.
     let pre_atlas_geometry = stage_cache
         .as_ref()
-        .map(|_| GeometryDigests::of(&geo_result, GeometryState::PreAtlas))
-        .transpose()?;
-    let (mut bvh, mut bvh_primitives, mut bvh_section) =
-        world_stages::run_bvh_build(&geo_result, args.verbose, &reporter, &mut timings)?;
+        .map(|_| LazyGeometryDigests::new(&geo_result, GeometryState::PreAtlas));
+    let world_stages::BvhStage {
+        mut bvh,
+        primitives: mut bvh_primitives,
+        section: mut bvh_section,
+        cell_draw_index: mut cell_draw_index_section,
+    } = world_stages::run_bvh_build(
+        &geo_result,
+        &vis_result.leaves_section.leaves,
+        args.verbose,
+        &reporter,
+        &mut timings,
+    )?;
     let cell_visibility_section = world_stages::run_cell_visibility(
         &runtime,
         &stage_cache,
@@ -283,16 +290,6 @@ fn run_after_parsing(
         &mut timings,
     )?;
 
-    // Cell draw index (id 37): per-cell BVH-leaf spans for the runtime visible-cell
-    // candidate cull. Derived from the already-sorted flat BVH leaves joined into
-    // the encoded cell records (BVH leaf cell_id is its face's cell). Uncached — it is a
-    // cheap CSR pass over data the (uncached) BVH stage just produced. Omitted for
-    // zero-leaf maps; emission is independent of portal presence.
-    let mut cell_draw_index_section = cell_draw_index_bake::bake_cell_draw_index(
-        &bvh_section.leaves,
-        &vis_result.leaves_section.leaves,
-    );
-
     let navmesh_section = world_stages::run_navmesh(
         &geo_result,
         pre_atlas_geometry.as_ref(),
@@ -300,7 +297,7 @@ fn run_after_parsing(
         &stage_cache,
         &reporter,
         &mut timings,
-    );
+    )?;
 
     let static_light_count = map_data
         .lights
@@ -602,16 +599,12 @@ fn run_after_parsing(
         reporter: &reporter,
         timings: &mut timings,
     })?;
-    // Geometry state 1, prepared, is final here. A keyed build digests it
-    // when a key reads it: the weight maps, or the SDF when no face was cut.
+    // Geometry state 1, prepared, is final here. A keyed build digests it in
+    // the row of the first key that reads it: the weight maps, or the SDF
+    // when no face was cut. Its borrow holds the state until the SDF.
     let prepared_geometry = stage_cache
         .as_ref()
-        .filter(|_| {
-            !animated_baked_lights.is_empty()
-                || (crate::map_needs_sdf_atlas(&map_data.lights) && pre_cut_geometry.is_none())
-        })
-        .map(|_| GeometryDigests::of(&geo_result, GeometryState::Prepared))
-        .transpose()?;
+        .map(|_| LazyGeometryDigests::new(&geo_result, GeometryState::Prepared));
     let final_lightmap_density = lightmap_config.lightmap_density;
     let coverage_start = Instant::now();
     let coverage = coverage_proof_stage::run_coverage_proof(&geo_result, &face_brushes, &governor);
@@ -649,7 +642,7 @@ fn run_after_parsing(
     } = fused_lighting_stage::run_fused_lighting(fused_lighting_stage::FusedLightingInputs {
         args,
         map_data: &map_data,
-        geo_result: &mut geo_result,
+        geo_result: &geo_result,
         face_brushes: &face_brushes,
         static_baked_lights: &static_baked_lights,
         alpha_lights_ns: &alpha_lights_ns,
@@ -763,30 +756,18 @@ fn run_after_parsing(
         timings: &mut timings,
     })?;
 
-    // Stamp animated block ids. The SDF key above reads no block ids, so this
-    // order is not load-bearing for its cache.
-    animated_atlas_stage::stamp_animated_blocks(&mut geo_result, animated_face_blocks.as_ref());
-
-    let push_forces_section =
-        environment_volumes::encode_push_forces_section(&map_data.environment_volumes);
-    // Fluid surfaces intern their textures here, after geometry and movers and
-    // just before the mip bake reads the table: a fluid-only texture appends
-    // past every world entry, and no earlier stage's cache key sees it.
-    let environment_volumes_section = EnvironmentVolumesSection {
-        ai_wake_lead: map_data.ai_wake_lead,
-        ..environment_volumes::encode_environment_volumes_section(
-            &map_data.environment_volumes,
-            map_data.initial_gravity,
-            &map_data.brush_volumes,
-            &mut geo_result.texture_names,
-        )
-    };
+    // Geometry state 2, stamped, is final after this; the reflection-probe
+    // key digests it in its own row, when the map places a probe.
+    let stamp_encode_stage::VolumeSections {
+        push_forces: push_forces_section,
+        environment_volumes: environment_volumes_section,
+    } = stamp_encode_stage::stamp_and_encode(
+        &mut geo_result,
+        animated_face_blocks.as_ref(),
+        &map_data,
+        &mut timings,
+    );
     let digested_environment_volumes = Digested::new(&environment_volumes_section);
-    // Geometry state 2 is final here; only a keyed build digests it.
-    let stamped_geometry = stage_cache
-        .as_ref()
-        .map(|_| GeometryDigests::of(&geo_result, GeometryState::Stamped))
-        .transpose()?;
 
     let texture_stage::TextureTail {
         emissive_textures,
@@ -830,7 +811,7 @@ fn run_after_parsing(
             bvh: &bvh,
             primitives: &bvh_primitives,
             geometry: &geo_result,
-            geometry_digests: stamped_geometry.as_ref(),
+            geometry_digests: None,
             environment_volumes: &digested_environment_volumes,
             reflection_volumes: &map_data.reflection_volumes,
             brush_volumes: &map_data.brush_volumes,

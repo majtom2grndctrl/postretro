@@ -9,10 +9,12 @@ use std::time::Instant;
 use super::coverage_proof_stage::COVERAGE_PROOF_ROW;
 use super::light_setup_stage::LIGHT_SETUP_ROW;
 use super::packing_stage::BUILD_FINISH_ROW;
+use super::partition_stage::WATERTIGHTNESS_ROW;
 use super::probe_grid_stage::PROBE_GRID_ROW;
 use super::sh_analysis_span::SH_ANALYSIS_ROW;
 use super::sh_gates_stage::SH_GATES_ROW;
 use super::stage_costs::SH_COST_ROW;
+use super::stamp_encode_stage::STAMP_ENCODE_ROW;
 use super::{CACHE_OPEN_ROW, LIGHT_FOG_ENCODE_ROW, StageId};
 use crate::coloured_bounce_test_fixtures::{
     Appearance, mover_entity, room_map, without_fluid, write_texture, write_textures,
@@ -110,7 +112,7 @@ fn top_level<'a>(summary: &'a BuildSummary, label: &str) -> Option<&'a TimingRow
 }
 
 /// The rows every build carries, as Y3 states them: the SH rows and the
-/// formerly unrowed spans each have a top-level row, the bounds sit under
+/// spans that had no row each have a top-level row, the bounds sit under
 /// Packing, no top-level span holds another, every top-level span lies
 /// inside Total, and Total less the top-level rows is glue within its bound.
 fn assert_summary_structure(name: &str, built: &Built) {
@@ -122,12 +124,14 @@ fn assert_summary_structure(name: &str, built: &Built) {
         .collect();
     for label in [
         LIGHT_SETUP_ROW,
+        WATERTIGHTNESS_ROW,
         PROBE_GRID_ROW,
         SH_GATES_ROW,
         SH_COST_ROW,
         SH_ANALYSIS_ROW,
         COVERAGE_PROOF_ROW,
         LIGHT_FOG_ENCODE_ROW,
+        STAMP_ENCODE_ROW,
         BUILD_FINISH_ROW,
         StageId::EntityShadowLights.label(),
         StageId::LightmapBake.label(),

@@ -8,7 +8,7 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::cache::StageCache;
-use crate::digest::{GeometryDigests, GeometryState, SurfaceDigests};
+use crate::digest::{GeometryDigests, GeometryState, LazyGeometryDigests, SurfaceDigests};
 use crate::geometry::GeometryResult;
 use crate::map_data::MapData;
 use crate::partition::BspTree;
@@ -24,7 +24,7 @@ pub(super) struct SdfStageInputs<'a> {
     pub(super) pre_cut_geometry: Option<GeometryResult>,
     pub(super) geo_result: &'a GeometryResult,
     /// `geo_result`'s digests, the prepared state, on a keyed build.
-    pub(super) prepared_geometry: Option<&'a GeometryDigests>,
+    pub(super) prepared_geometry: Option<&'a LazyGeometryDigests<'a>>,
     /// The full tree.
     pub(super) tree: &'a BspTree,
     pub(super) stage_cache: &'a Option<StageCache>,
@@ -54,9 +54,9 @@ pub(super) fn run_sdf_atlas(inputs: SdfStageInputs<'_>) -> anyhow::Result<Option
         // The SDF describes the surface, which the cut leaves unchanged: it
         // bakes from the pre-cut geometry so density edits keep its key. It
         // reads only solidity, so it takes the full tree and cell grouping
-        // never re-keys it. Without a cut it reads the prepared state, whose
-        // surface digests the build already holds; the pre-cut copy, read by
-        // no other key, is digested here.
+        // never re-keys it. Without a cut it reads the prepared state's
+        // surface digests, shared with the weight maps; the pre-cut copy, read
+        // by no other key, is digested here.
         let geometry = pre_cut_geometry.as_ref().unwrap_or(geo_result);
         let keyed = stage_cache
             .as_ref()
@@ -88,16 +88,20 @@ pub(super) fn run_sdf_atlas(inputs: SdfStageInputs<'_>) -> anyhow::Result<Option
 
 /// The surface digests of the geometry the SDF bakes: the pre-cut copy when
 /// a face was cut, digested here since no other key reads it, else the
-/// prepared state's, which the build already holds.
+/// prepared state's, taken by whichever of this and the weight maps reads
+/// them first.
 fn sdf_surface(
     pre_cut: Option<&GeometryResult>,
-    prepared: Option<&GeometryDigests>,
+    prepared: Option<&LazyGeometryDigests<'_>>,
 ) -> anyhow::Result<SurfaceDigests> {
     match pre_cut {
         Some(pre_cut) => SurfaceDigests::of(pre_cut, GeometryState::PreCut),
-        None => prepared.map(GeometryDigests::surface).ok_or_else(|| {
-            anyhow::anyhow!("a keyed SDF bake needs the prepared geometry's digests")
-        }),
+        None => prepared
+            .ok_or_else(|| {
+                anyhow::anyhow!("a keyed SDF bake needs the prepared geometry's digests")
+            })?
+            .get()
+            .map(GeometryDigests::surface),
     }
 }
 

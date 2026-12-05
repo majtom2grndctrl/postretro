@@ -137,7 +137,7 @@ fn bake_on_pool(
         run.cache,
         &control,
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,

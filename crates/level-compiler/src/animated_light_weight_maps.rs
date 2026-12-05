@@ -142,8 +142,9 @@ pub struct WeightMapInputs<'a> {
     /// Bake layers, for the bake log.
     pub static_atlas_layer_count: u32,
     /// Area-sample count for soft-shadow penumbra visibility.
-    /// `pipeline.rs` folds this value into the `animated_lm_weight_maps` cache
-    /// key's input hash, so changing it produces a cache miss and full re-bake.
+    /// `weight_map_cache_key` (`pipeline/animated_atlas_stage/weight_map_key.rs`)
+    /// folds this value into the `animated_lm_weight_maps` cache key's input hash,
+    /// so changing it produces a cache miss and full re-bake.
     /// Defaults to `lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT`.
     pub area_sample_count: u32,
     /// Cut faces' parents, so the texel-step detector checks pairs across a

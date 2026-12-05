@@ -6,7 +6,7 @@ use std::sync::Arc;
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
 
 use super::{StageId, begin_stage, finish_stage, stage_units};
-use crate::digest::GeometryDigests;
+use crate::digest::LazyGeometryDigests;
 use crate::reporter::{Reporter, Timings};
 use crate::{cache, chunk_light_list_bake};
 
@@ -16,11 +16,14 @@ use crate::{cache, chunk_light_list_bake};
 pub(super) fn run_chunk_light_list(
     inputs: &chunk_light_list_bake::ChunkLightListInputs<'_>,
     stage_cache: &Option<cache::StageCache>,
-    pre_atlas_geometry: Option<&GeometryDigests>,
+    pre_atlas_geometry: Option<&LazyGeometryDigests<'_>>,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
 ) -> anyhow::Result<ChunkLightListSection> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::ChunkLightList);
+    let pre_atlas_geometry = pre_atlas_geometry
+        .map(LazyGeometryDigests::get)
+        .transpose()?;
     let chunk_light_list_section = {
         chunk_light_list_bake::bake_chunk_light_list_counted(
             inputs,

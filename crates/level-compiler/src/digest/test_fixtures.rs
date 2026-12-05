@@ -1,4 +1,4 @@
-// In-process fixture builds for the digest-once tests: the PRL, the digests taken, the `[cache]` lines.
+// In-process fixture builds for the digest-once tests: the PRL, the digests taken, the `[cache]` lines, each stage's entry reads and writes.
 // See: context/lib/testing_guide.md §3 (Log assertions)
 
 use std::path::{Path, PathBuf};
@@ -8,6 +8,7 @@ use std::time::Instant;
 use postretro_test_log_capture::LogCapture;
 
 use crate::bake_counters::{BakeCounts, counted};
+use crate::cache::{CacheTestAccess, StageCache};
 
 /// A sealed hall with a pool under animated lights: it places a reflection
 /// probe, bakes the SDF atlas for an animated sdf light and ships ids 22,
@@ -30,9 +31,28 @@ pub(super) struct Build {
     pub(super) counts: BakeCounts,
     /// The orchestrator thread's `[cache]` info lines, in order.
     pub(super) cache_lines: Vec<String>,
+    /// The build's own cache handle, when cached: what each stage read and
+    /// wrote, whatever thread it ran on.
+    cache: Option<StageCache>,
 }
 
 impl Build {
+    /// What this build read and wrote of `stage`'s entries.
+    pub(super) fn access(&self, stage: &str) -> CacheTestAccess {
+        self.cache
+            .as_ref()
+            .expect("a cached build")
+            .test_access(stage)
+    }
+
+    /// The file names of the `stage` entries this build wrote.
+    pub(super) fn written(&self, stage: &str) -> Vec<String> {
+        self.cache
+            .as_ref()
+            .expect("a cached build")
+            .test_written_entries(stage)
+    }
+
     /// Whether some `[cache]` line names `stage` with `outcome` (`hit` or
     /// `miss`) right after it.
     pub(super) fn logged(&self, stage: &str, outcome: &str) -> bool {
@@ -69,12 +89,14 @@ pub(super) fn compile_map(
         density.to_owned(),
     ];
     if cached {
-        argv.extend(["--cache-dir".to_owned(), path(&root.join("cache"))]);
+        argv.extend(["--cache-dir".to_owned(), path(&cache_dir(root))]);
     } else {
         argv.push("--no-cache".to_owned());
     }
     let args = crate::parse_args_from(argv.into_iter()).expect("arguments parse");
     let cache = crate::construct_stage_cache(&args);
+    // Clones share the test seams' tallies, so this one sees the build's.
+    let handle = cache.clone();
     let (cache_lines, counts) = counted(2, || {
         // The pipeline orchestrates on this worker; its stage lines log here.
         let logs = LogCapture::start();
@@ -103,7 +125,25 @@ pub(super) fn compile_map(
         prl: out,
         counts,
         cache_lines,
+        cache: handle,
     }
+}
+
+/// The cache directory every cached [`compile_map`] under `root` shares.
+fn cache_dir(root: &Path) -> PathBuf {
+    root.join("cache")
+}
+
+/// Delete every `stage` entry `build` wrote under `root`, as a sweep evicting
+/// them would, leaving the rest of the cache as it stands; returns how many.
+pub(super) fn remove_written(root: &Path, build: &Build, stage: &str) -> usize {
+    // An entry two equal keys wrote is listed twice and stored once.
+    let names: std::collections::BTreeSet<String> = build.written(stage).into_iter().collect();
+    for name in &names {
+        std::fs::remove_file(cache_dir(root).join(name))
+            .unwrap_or_else(|error| panic!("{stage} entry {name} is stored: {error}"));
+    }
+    names.len()
 }
 
 /// `message` without a trailing wall time (`, in 0.2 ms`), which differs

@@ -534,7 +534,7 @@ fn gate_bake(
         cache,
         &control,
         &control,
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,

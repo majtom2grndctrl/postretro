@@ -1,6 +1,8 @@
 // Per-component digests of one geometry state, and the whole digest folded from them.
 // See: context/lib/build_pipeline.md §Build Cache (Key inputs)
 
+use std::sync::OnceLock;
+
 use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use serde::{Serialize, Serializer};
 
@@ -49,6 +51,11 @@ pub(crate) struct GeometryDigests {
     pub(crate) face_geometry_ids: Digest,
     /// Each face's stable id, variant part.
     pub(crate) face_variants: Digest,
+    /// The pre-atlas state only: every face by stable id, with its
+    /// triangles' corners and its texture's name, in stable-id order
+    /// (`stable_faces`). A view of the components above, not one of them,
+    /// so [`Self::whole`] leaves it out.
+    pub(crate) stable_faces: Option<Digest>,
 }
 
 impl GeometryDigests {
@@ -80,6 +87,7 @@ impl GeometryDigests {
             face_ranges: postcard_digest(face_index_ranges)?,
             face_geometry_ids: per_item(face_ids, |id| face_id_parts(id).0)?,
             face_variants: per_item(face_ids, |id| face_id_parts(id).1)?,
+            stable_faces: (state == GeometryState::PreAtlas).then(|| stable_faces(geometry)),
         })
     }
 
@@ -116,6 +124,36 @@ impl GeometryDigests {
     }
 }
 
+/// One geometry state's [`GeometryDigests`], taken when a key first reads
+/// them and kept for every later reader. It borrows the geometry until its
+/// last reader, so no stage can change the state between the digest and a
+/// key that folds it.
+pub(crate) struct LazyGeometryDigests<'g> {
+    geometry: &'g GeometryResult,
+    state: GeometryState,
+    digests: OnceLock<Result<GeometryDigests, String>>,
+}
+
+impl<'g> LazyGeometryDigests<'g> {
+    pub(crate) fn new(geometry: &'g GeometryResult, state: GeometryState) -> Self {
+        Self {
+            geometry,
+            state,
+            digests: OnceLock::new(),
+        }
+    }
+
+    /// The digests, taken on the first call.
+    pub(crate) fn get(&self) -> anyhow::Result<&GeometryDigests> {
+        self.digests
+            .get_or_init(|| {
+                GeometryDigests::of(self.geometry, self.state).map_err(|error| format!("{error:#}"))
+            })
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("{error}"))
+    }
+}
+
 /// One geometry state's vertex positions and index buffer: the triangles,
 /// without any attribute. Each is the matching [`GeometryDigests`]
 /// component.
@@ -136,6 +174,42 @@ impl SurfaceDigests {
             indices: postcard_digest(&section.indices)?,
         })
     }
+}
+
+/// Every face in stable-id order: its id, its index count, its triangles'
+/// corners in emission order (a canonical fan) and its texture's name. A
+/// renumbering of faces, vertices or textures that keeps content keeps it:
+/// the mover memos' whole-world key reads it
+/// (`surface_radiance::world_key::mover_world_key`).
+fn stable_faces(geometry: &GeometryResult) -> Digest {
+    let section = &geometry.geometry;
+    let mut faces: Vec<(StableFaceId, usize)> = (0..geometry.face_index_ranges.len())
+        .map(|face| (geometry.face_id(face), face))
+        .collect();
+    faces.sort_unstable();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&(faces.len() as u64).to_le_bytes());
+    for (id, face) in faces {
+        hasher.update(&id.geometry.to_le_bytes());
+        hasher.update(&id.variant.to_le_bytes());
+        let range = geometry.face_index_ranges[face];
+        hasher.update(&range.index_count.to_le_bytes());
+        let first = range.index_offset as usize;
+        for &index in &section.indices[first..first + range.index_count as usize] {
+            for c in section.vertices[index as usize].position {
+                hasher.update(&c.to_bits().to_le_bytes());
+            }
+        }
+        let texture = section.faces[face].texture_index;
+        let name = geometry
+            .texture_names
+            .names
+            .get(texture as usize)
+            .map_or("", String::as_str);
+        hasher.update(&(name.len() as u64).to_le_bytes());
+        hasher.update(name.as_bytes());
+    }
+    Digest(*hasher.finalize().as_bytes())
 }
 
 /// A vertex's fields, grouped by the component that reads them. Destructured

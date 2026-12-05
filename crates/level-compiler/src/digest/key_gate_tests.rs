@@ -128,7 +128,7 @@ const KNOWN_KEY_BUILDERS: &[(&str, &str)] = &[
     ("surface_radiance/layer.rs", "layer_geometry_digest"),
     ("surface_radiance/volume.rs", "volume_key"),
     ("reflection_probes/stage_key.rs", "cache_key_from"),
-    ("reflection_probes/stage_key.rs", "placement_prefix"),
+    ("reflection_probes/stage_key.rs", "placement_prefix_with"),
     ("cell_visibility_bake.rs", "cell_visibility_cache_key"),
     ("pack/cluster_sh_payloads/gathered.rs", "digest"),
     ("pipeline/lightmap_stage/block_memo.rs", "block_key_input"),

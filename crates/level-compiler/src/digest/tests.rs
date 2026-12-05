@@ -301,6 +301,38 @@ fn geometry_components_digest_as_blake3_of_their_postcard_bytes() {
     assert_eq!(surface.indices, digests.indices);
 }
 
+// The mover world key's stable-faces view keys content, not numbering: a
+// face reorder keeps it, a moved corner misses it, and only the pre-atlas
+// state takes it.
+#[test]
+fn stable_faces_keep_a_face_reorder_and_miss_a_moved_corner() {
+    let base = crate::fixture_pipeline::load_fixture("test_animated_weight_maps_mixed").geometry;
+    assert!(!base.face_ids.is_empty(), "the fixture carries stable ids");
+    let stable = |geometry: &crate::geometry::GeometryResult| {
+        GeometryDigests::of(geometry, GeometryState::PreAtlas)
+            .unwrap()
+            .stable_faces
+            .expect("the pre-atlas state takes the stable faces")
+    };
+    let reference = stable(&base);
+
+    let mut reordered = base.clone();
+    let last = reordered.face_index_ranges.len() - 1;
+    assert!(last > 0, "the fixture has faces to reorder");
+    reordered.face_index_ranges.swap(0, last);
+    reordered.geometry.faces.swap(0, last);
+    reordered.face_ids.swap(0, last);
+    assert_eq!(stable(&reordered), reference, "a face reorder keeps it");
+
+    let mut moved = base.clone();
+    let corner = moved.geometry.indices[0] as usize;
+    moved.geometry.vertices[corner].position[1] += 0.5;
+    assert_ne!(stable(&moved), reference, "a moved corner misses it");
+
+    let stamped = GeometryDigests::of(&base, GeometryState::Stamped).unwrap();
+    assert!(stamped.stable_faces.is_none());
+}
+
 // The whole digest moves with every byte `postcard(geometry)` holds: one
 // edit per component, each vertex field its own.
 #[test]
@@ -445,7 +477,8 @@ fn a_build_digests_each_section_and_geometry_state_once() {
 // AC Y1: with movers, the gate's animated tier reads the shipped ids 24 and
 // 25, each digested once beside the placed chunks the weight maps read. The
 // fixture places no reflection probe and has no usable portal, so the keys
-// over the other sections never run and nothing digests those.
+// over the other sections never run and nothing digests those, the stamped
+// geometry, which only the reflection-probe keys read, among them.
 #[test]
 fn a_mover_build_digests_the_shipped_animated_sections_once() {
     use DigestSubject::*;
@@ -457,7 +490,6 @@ fn a_mover_build_digests_the_shipped_animated_sections_once() {
             PlacedAnimatedLightChunks,
             Geometry(GeometryState::PreAtlas),
             Geometry(GeometryState::Prepared),
-            Geometry(GeometryState::Stamped),
             PreAnalysisShVolume,
             PreAnalysisDirectShVolume,
             PreAnalysisDeltaShVolumes,

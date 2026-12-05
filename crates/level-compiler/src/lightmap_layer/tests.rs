@@ -2105,7 +2105,8 @@ fn lightmap_composite_equals_monolithic_on_fixtures() {
 
 use postretro_level_format::lightmap::LightmapSection;
 
-/// Build the section cache key the same way the `pipeline.rs` warm path does:
+/// Build the section cache key the same way the lightmap stage's section memo
+/// (`pipeline/lightmap_stage/section_memo.rs`) does:
 /// fold the ordered per-light `layer_input_hash` set through
 /// `section_input_hash`, then `CacheKey::new("lightmap_section", ...)`.
 /// Mirrors the existing `layer_key` helper so the section tests assert on
@@ -2612,7 +2613,7 @@ fn single_light_edit_changes_section_key_but_not_unedited_layer_key() {
 /// treated as a miss, so the pipeline recomposes. Asserts the recovered
 /// section equals the originally-composited one. Mirror of
 /// `corrupt_layer_entry_is_discarded_and_rebaked`, exercising the
-/// `get`-succeeds-but-`from_bytes`-fails branch guarded by `pipeline.rs`.
+/// `get`-succeeds-but-`from_bytes`-fails branch guarded by `pipeline/lightmap_stage/section_memo.rs`.
 #[test]
 fn corrupt_section_entry_is_discarded_and_recomposed() {
     let mut geo = two_quad_geometry();
@@ -2697,8 +2698,8 @@ fn cache_dir_override_places_section_entry_under_override() {
 
 /// `--no-cache` bypass (section level): the section key is only ever
 /// consulted when a `StageCache` exists. With no cache, the warm branch is
-/// not entered at all (`pipeline.rs` gates the section-cache block behind
-/// `if let Some(ref cache) = stage_cache`), so no section entry is created.
+/// not entered at all (`pipeline/lightmap_stage/section_memo.rs` derives the section key only
+/// when a `StageCache` exists), so no section entry is created.
 /// A clean unit assertion for "no cache → no entry" is to open a cache dir,
 /// derive the key WITHOUT putting anything (modeling the no-cache control
 /// flow that never reaches `put`), and confirm the entry does not exist.

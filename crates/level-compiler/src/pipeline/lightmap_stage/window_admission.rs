@@ -11,10 +11,18 @@ use crate::chart_raster::ChartPlacement;
 use crate::lightmap_bake::Chart;
 use crate::lightmap_layer::{self, ChartRecords, chart_texel_bounds, light_may_reach};
 
-/// One resident light partition, per texel of the charts its light may reach
-/// on its layer: at most one 8-byte record per texel (charts never overlap),
-/// held twice at its peak — the per-chart buffers beside the assembled
-/// records, or the records beside their decoded or encoded cache copy.
+/// One resident light partition, per padded texel of the charts its light
+/// may reach on its layer: two copies of at most 8 bytes per texel. Each
+/// copy holds at most one 8-byte record per interior texel: a chart walk
+/// reserves its chart's interior texels once, a cache payload and its
+/// decoded records are sized exactly, and `assemble_layer` reserves the
+/// summed record count, so none grows by doubling. At most two copies are
+/// live at once: the walked records beside the encoded payload while a miss
+/// is put, the read payload beside its decoded records on a hit, then the
+/// records beside the assembled partition on every path, with or without a
+/// cache. The padding texels, charged but never recorded, cover each chart's
+/// payload header and its tile verdicts held twice; the cache's file buffer
+/// and coder are slot costs.
 const PARTITION_BYTES_PER_TEXEL: u64 = 2 * size_of::<lightmap_layer::LayerTexel>() as u64;
 /// Per planned chart of an item: its in-flight slot and its spawned task.
 const CHART_SLOT_BYTES: u64 = (size_of::<Option<(usize, ChartRecords)>>() + 192) as u64;

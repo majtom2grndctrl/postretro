@@ -41,7 +41,7 @@ pub(crate) enum MemoUse {
 }
 
 /// What placement reads: `scene`, the geometry its tracer and box fit read
-/// with the BVH primitives and id 52 (`stage_key::placement_prefix`), then
+/// with the BVH primitives and id 52 (`stage_key::placement_prefix_with`), then
 /// the authored boxes, the glossy world faces (their geometry, texture keys,
 /// `.prm` and the gate already decided them), the compiler BSP and its
 /// exterior leaves (the capture-point classifier) and the cap.

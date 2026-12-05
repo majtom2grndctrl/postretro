@@ -1068,3 +1068,103 @@ fn a_brush_within_the_classification_tolerance_buries_nothing() {
     let (_, result) = extract_below_one_tier_leaf(&[floor, beside]);
     assert_eq!(floor_tops(&result.faces).len(), 1, "the top stays one face");
 }
+
+/// One node splitting at x = 1 (front x > 1 into leaf 1, back into leaf 0),
+/// two open leaves, each its own pocket.
+fn split_at_x_one_tree() -> BspTree {
+    let leaf = || BspLeaf {
+        face_indices: Vec::new(),
+        bounds: Aabb {
+            min: DVec3::splat(-8.0),
+            max: DVec3::splat(8.0),
+        },
+        is_solid: false,
+        defining_planes: Vec::new(),
+    };
+    BspTree {
+        nodes: vec![BspNode {
+            plane_normal: DVec3::X,
+            plane_distance: 1.0,
+            front: BspChild::Leaf(1),
+            back: BspChild::Leaf(0),
+            parent: None,
+        }],
+        leaves: vec![leaf(), leaf()],
+    }
+}
+
+/// A floor quad at z = 0 spanning x in [0, `x_max`], y in [0, 1].
+fn floor_strip(x_max: f64) -> Vec<DVec3> {
+    vec![
+        DVec3::new(0.0, 0.0, 0.0),
+        DVec3::new(x_max, 0.0, 0.0),
+        DVec3::new(x_max, 1.0, 0.0),
+        DVec3::new(0.0, 1.0, 0.0),
+    ]
+}
+
+fn list_strip(tree: &BspTree, x_max: f64, exterior: &HashSet<usize>) -> pocket_listing::Listing {
+    let node_is_tier = vec![false; tree.nodes.len()];
+    let pockets = InteriorPockets::new(vec![0, 1]);
+    pocket_listing::list_piece(
+        tree,
+        &BspChild::Node(0),
+        &floor_strip(x_max),
+        (DVec3::Z, 0.0),
+        &PocketScope {
+            node_is_tier: &node_is_tier,
+            pockets: &pockets,
+            exterior,
+        },
+    )
+}
+
+#[test]
+fn list_piece_fronting_two_pockets_lists_in_the_larger_area_pocket() {
+    let tree = split_at_x_one_tree();
+    let none = HashSet::new();
+    // x in [0, 4]: area 3 in front of the split (leaf 1), area 1 behind it.
+    assert_eq!(
+        list_strip(&tree, 4.0, &none),
+        pocket_listing::Listing::Pocket(1)
+    );
+    // Mirror: the same strip but mostly behind, via a plane the other way.
+    let mut flipped = split_at_x_one_tree();
+    flipped.nodes[0].front = BspChild::Leaf(0);
+    flipped.nodes[0].back = BspChild::Leaf(1);
+    assert_eq!(
+        list_strip(&flipped, 4.0, &none),
+        pocket_listing::Listing::Pocket(0)
+    );
+}
+
+#[test]
+fn list_piece_with_equal_area_in_two_pockets_lists_in_the_lower_pocket() {
+    let tree = split_at_x_one_tree();
+    let none = HashSet::new();
+    // x in [0, 2]: area 1 each side of the split.
+    assert_eq!(
+        list_strip(&tree, 2.0, &none),
+        pocket_listing::Listing::Pocket(0)
+    );
+}
+
+#[test]
+fn list_piece_with_equal_area_in_a_pocket_and_the_exterior_lists_in_the_pocket() {
+    let tree = split_at_x_one_tree();
+    // Leaf 0 (back) is exterior, leaf 1 an interior pocket; areas tie, and
+    // the interior beats the exterior though the exterior leaf is lower.
+    let exterior: HashSet<usize> = [0].into_iter().collect();
+    assert_eq!(
+        list_strip(&tree, 2.0, &exterior),
+        pocket_listing::Listing::Pocket(1)
+    );
+    // The exterior wins with more area: flipped, leaf 0 takes the x > 1 side.
+    let mut flipped = split_at_x_one_tree();
+    flipped.nodes[0].front = BspChild::Leaf(0);
+    flipped.nodes[0].back = BspChild::Leaf(1);
+    assert_eq!(
+        list_strip(&flipped, 4.0, &exterior),
+        pocket_listing::Listing::Exterior
+    );
+}

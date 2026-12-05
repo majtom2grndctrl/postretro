@@ -47,8 +47,9 @@ pub(crate) fn reach_tier_top(reach: f32, ratio: f64) -> f32 {
 /// (no `_falloff_range`) also carries a tier view: a clone with only
 /// `falloff_range` replaced by its reach tier's top. Only the light's
 /// identity, partition keys, chart planning, the chart coverage cull, the
-/// chart walk, the reach cull's flood radius, reach geometry, and the window
-/// admission that prices the partitions they plan read it, through
+/// chart walk, the reach cull's flood radius, reach geometry, the dense-signal
+/// tile share (`flagged_tile_share`), and the window admission that prices the
+/// partitions they plan read it, through
 /// [`Self::tiered`]. Every other reader (the remap, fold, shadowmask fill,
 /// texel steps, the mover gate, the inert verdicts' dark test and every layer
 /// key) reads the exact reach, so the tier moves no output byte, and an
@@ -94,9 +95,11 @@ fn tiers_reach(light: &MapLight) -> bool {
         .is_some_and(|emitter| emitter.reach_derived)
 }
 
-/// Upper bound on the heap and inline bytes `light`'s tier view holds: a
-/// `MapLight` and its emitter's polygons, priced for every light that may
-/// carry one, so the bound reads no ratio.
+/// Bytes `light`'s tier view holds, priced for every light that may carry one
+/// so the bound reads no ratio: one inline `MapLight` plus its emitter's
+/// polygons. The view's clone also copies the light's `carrier` and `tags`
+/// heap, which this does not price; the inline `MapLight` term is the only
+/// allowance for it.
 pub(super) fn tier_view_bytes(light: &MapLight) -> u64 {
     let Some(emitter) = light.area.as_ref().filter(|_| tiers_reach(light)) else {
         return 0;

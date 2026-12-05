@@ -15,7 +15,7 @@ use crate::animated_light_weight_maps::{WeightMapBake, WeightMapInputs};
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::chart_raster::ChartPlacement;
-use crate::digest::{DigestSubject, Digested, GeometryDigests};
+use crate::digest::{DigestSubject, Digested, LazyGeometryDigests};
 use crate::governor::Governor;
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::lightmap_bake::{BlockLayout, Chart, CutParent, LightmapConfig};
@@ -57,7 +57,7 @@ pub(super) struct AnimatedLightInputs<'a, 'l> {
     pub(super) final_lightmap_density: f32,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     /// `geo_result`'s digests, the prepared state, on a keyed build.
-    pub(super) prepared_geometry: Option<&'a GeometryDigests>,
+    pub(super) prepared_geometry: Option<&'a LazyGeometryDigests<'a>>,
     pub(super) governor: &'a Arc<Governor>,
     pub(super) reporter: &'a Arc<dyn Reporter>,
     pub(super) timings: &'a mut Timings,
@@ -169,9 +169,13 @@ pub(super) fn run_animated_light_stages(
         let keyed = stage_cache
             .as_ref()
             .map(|cache| {
-                let geometry = prepared_geometry.ok_or_else(|| {
-                    anyhow::anyhow!("a keyed weight-map bake needs the prepared geometry's digests")
-                })?;
+                let geometry = prepared_geometry
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "a keyed weight-map bake needs the prepared geometry's digests"
+                        )
+                    })?
+                    .get()?;
                 anyhow::Ok(WeightMapCache { cache, geometry })
             })
             .transpose()?;

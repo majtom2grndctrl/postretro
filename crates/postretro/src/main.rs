@@ -6250,7 +6250,20 @@ impl App {
             tick_dt,
         );
         // A sample that waited ahead of the clock takes over once the movers
-        // reach its tick, before the pawn predicts against them.
+        // reach its tick, before the pawn predicts against them. The eye hands
+        // off across it as across a snapshot apply: a snapped ridden deck cuts
+        // the eye, a lost or rebound mover hands its residual to the offset.
+        let presented_eye = |registry: &postretro_entities::EntityRegistry,
+                             timing: &FrameTiming| {
+            let alpha = timing.alpha();
+            frame_timing::present_eye(
+                &timing.previous_state,
+                &timing.current_state,
+                alpha,
+                |mover| registry.interpolated_transform(mover, alpha).ok(),
+            )
+        };
+        let eye_before = presented_eye(&registry, &self.frame_timing);
         let corrections = netcode::client_reseed_reached_movers(
             self.session
                 .as_mut()
@@ -6258,17 +6271,32 @@ impl App {
             &mut registry,
             tick_dt,
         );
-        if !corrections.is_empty() {
-            apply_authoritative_mover_corrections(
-                &mut self.camera,
-                self.mover_yaw_carry_ground,
-                &mut self.kinematic_mover_tick_states,
-                &corrections,
-            );
-            let _ = netcode::settle_mover_correction_snaps(
-                &mut registry,
-                &corrections,
-                &self.kinematic_mover_colliders,
+        if corrections.is_empty() {
+            return;
+        }
+        apply_authoritative_mover_corrections(
+            &mut self.camera,
+            self.mover_yaw_carry_ground,
+            &mut self.kinematic_mover_tick_states,
+            &corrections,
+        );
+        let snapped = netcode::settle_mover_correction_snaps(
+            &mut registry,
+            &corrections,
+            &self.kinematic_mover_colliders,
+        );
+        let eye_after = presented_eye(&registry, &self.frame_timing);
+        if let Some(netcode::NetEndpoint::Client { prediction, .. }) = self
+            .session
+            .as_mut()
+            .and_then(|session| session.net_endpoint.as_mut())
+        {
+            local_eye::hand_off_eye_across_apply(
+                &mut self.frame_timing,
+                prediction,
+                eye_before,
+                eye_after,
+                &snapped,
             );
         }
     }

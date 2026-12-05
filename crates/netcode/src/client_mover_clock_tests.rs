@@ -6,6 +6,9 @@
 
 #![cfg(test)]
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use glam::Vec3;
 use postretro_entities::{KinematicMoverComponent, MoverCommand, Transform};
 use postretro_net::transport::Channel;
@@ -13,7 +16,8 @@ use postretro_net::transport::Channel;
 use super::client::MoverCorrection;
 use super::client_mover_clock_harness_test_fixtures::{
     Ac1Row, CLOCK_SEED, ClientMoverClockHarness, ClockHarnessConfig, FRAME_JITTER_US, HostAction,
-    HostEvent, PING_PONG_ID, ROTATOR_ID, Side, correction_ticks, is_nonzero, mandated, zero_delay,
+    HostEvent, PING_PONG_ID, ROTATOR_ID, Side, correction_ticks, is_nonzero, mandated,
+    retime_ticks, zero_delay,
 };
 use super::client_mover_clock_probe_test_fixtures::ProbeEvent;
 use super::command_queue::INPUT_BUFFER_MAX;
@@ -593,7 +597,7 @@ fn check_entry(
         if let Some(ticks) = ping_pong(after) {
             let (held, trimmed) = h.held_and_trimmed_between(before.server_tick, after.server_tick);
             assert!(
-                (ticks - (held + trimmed) as f32).abs() <= 0.05,
+                (ticks - retime_ticks(held, trimmed) as f32).abs() <= 0.05,
                 "{label}: frame {frame}: a snapshot after the first ack in its frame re-times \
                  {ticks} ticks, not the {held} held and {trimmed} trimmed since the one before"
             );
@@ -699,7 +703,8 @@ fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
         let mut config = probed(config);
         config.idle_pawn = true;
         let mut h = ClientMoverClockHarness::new(config);
-        h.relay.down_drop = Some(drop_next_snapshot_datagram());
+        let connect_drops = Rc::new(Cell::new(0));
+        h.relay.down_drop = Some(drop_next_snapshot_datagram(connect_drops.clone()));
         h.join(JOIN_FRAMES_MAX);
         let pawn = h.relay.allocator.stamp(h.relay.host_pawn).0;
         let settled = h.relay.server_replication.current_baseline_id(pawn);
@@ -709,8 +714,13 @@ fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
             settled,
             "{label}: the pawn stands still, so only its cursor moves"
         );
+        assert!(
+            connect_drops.get() >= 1,
+            "{label}: the connect entry lost a snapshot"
+        );
         let row = check_entry(&h, 0, u64::MAX, label);
-        println!("{label} idle-pawn connect: {row:?}");
+        let unacked = unacked_after(&h, row.first_ack_frame);
+        println!("{label} idle-pawn connect: {row:?}; {unacked} unacked after the first ack");
 
         let mark = h.probe().events.len();
         let epoch = h.participation_epoch();
@@ -721,20 +731,38 @@ fn idle_pawn_entry_retimes_once_forward_and_then_only_by_holds_and_trims() {
             epoch,
             "{label}: the client demoted"
         );
-        h.relay.down_drop = Some(drop_next_snapshot_datagram());
+        let repromotion_drops = Rc::new(Cell::new(0));
+        h.relay.down_drop = Some(drop_next_snapshot_datagram(repromotion_drops.clone()));
         h.host_repromotes();
         h.run_client_frames(MEASURED_FRAMES);
+        assert!(
+            repromotion_drops.get() >= 1,
+            "{label}: the re-promotion entry lost a snapshot"
+        );
         let row = check_entry(&h, mark, u64::MAX, label);
-        println!("{label} idle-pawn re-promotion: {row:?}");
+        let unacked = unacked_after(&h, row.first_ack_frame);
+        println!("{label} idle-pawn re-promotion: {row:?}; {unacked} unacked after the first ack");
     }
 }
 
-/// Drop the next host datagram on the snapshot channel, once.
-fn drop_next_snapshot_datagram() -> DatagramDrop {
-    let mut dropped = false;
+/// Newest snapshots applied after `first_ack_frame` that carried no own-pawn
+/// ack, reported beside the idle-pawn row. Its runs show none: the host still
+/// sends the idle pawn's record for its cursor, so every snapshot acks.
+fn unacked_after(h: &ClientMoverClockHarness, first_ack_frame: u64) -> usize {
+    newest(h)
+        .iter()
+        .filter(|(frame, sample)| *frame > first_ack_frame && sample.acked_tick.is_none())
+        .count()
+}
+
+/// Drop the next host datagram on the snapshot channel, once, counting it in
+/// `dropped`.
+fn drop_next_snapshot_datagram(dropped: Rc<Cell<u32>>) -> DatagramDrop {
     Box::new(move |datagram| {
-        let drop = !dropped && datagram.channel == Some(Channel::Snapshot);
-        dropped |= drop;
+        let drop = dropped.get() == 0 && datagram.channel == Some(Channel::Snapshot);
+        if drop {
+            dropped.set(1);
+        }
         drop
     })
 }

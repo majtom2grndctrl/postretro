@@ -232,7 +232,7 @@ impl FrameTiming {
         self.accumulator += self.scaled_for_accumulator(elapsed);
 
         // Clamp to prevent spiral-of-death after long stalls. The cap bounds
-        // scaled time, so a scaled frame never advances more than the accumulator cap of ticks.
+        // scaled time, so a scaled frame never runs more ticks than the cap holds.
         if self.accumulator > MAX_ACCUMULATOR {
             self.accumulator = MAX_ACCUMULATOR;
         }
@@ -313,9 +313,16 @@ impl FrameTiming {
     }
 
     /// Mark fixed tick `index` (from 0) of this frame's ticks as running. The
-    /// frame loop calls it at the top of each tick; the next frame clears it.
+    /// frame loop calls it at the top of each tick and [`Self::leave_ticks`]
+    /// once its ticks are done.
     pub fn enter_tick(&mut self, index: u32) {
         self.running_tick = Some(index);
+    }
+
+    /// Mark that no tick of this frame is running: the frame loop's ticks
+    /// are done, so a push after them presents at no tick's boundary.
+    pub fn leave_ticks(&mut self) {
+        self.running_tick = None;
     }
 
     /// Wall seconds from the previous frame's presented instant to the
@@ -1070,6 +1077,13 @@ mod tests {
                     "scale {scale}, tick {index}: {boundary} vs {expected}"
                 );
             }
+            assert!(timing.running_tick_boundary_secs().is_some(), "last tick");
+            timing.leave_ticks();
+            assert_eq!(
+                timing.running_tick_boundary_secs(),
+                None,
+                "after the frame's ticks"
+            );
             timing.enter_tick(result.ticks);
             assert_eq!(timing.running_tick_boundary_secs(), None, "past the frame");
             timing.accumulate(elapsed);

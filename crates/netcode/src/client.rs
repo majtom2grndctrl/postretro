@@ -1179,7 +1179,8 @@ impl ClientReplication {
     }
 
     /// `mover_target_tick` is the tick mover records step to: the
-    /// predicted-tick clock after this snapshot's rebase
+    /// predicted-tick clock after this snapshot's rebase, or, before any
+    /// entry has set the clock, the snapshot's own tick
     /// ([`crate::client_clock::prepare_snapshot_apply`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_snapshot_with_presentation(
@@ -2425,7 +2426,8 @@ impl ClientReplication {
                 // Before an entry's first ack a snapshot can carry a tick past
                 // the clock. Its sample waits in history; the mover keeps
                 // stepping on the clock from its older sample, and nothing is
-                // drawn until an apply's target reaches the waiting tick.
+                // drawn until an apply's target, or a live tick
+                // (`reseed_reached_movers_on_tick`), reaches the waiting tick.
                 self.mover_history.defer(
                     plan.mover_id,
                     PendingReseed {

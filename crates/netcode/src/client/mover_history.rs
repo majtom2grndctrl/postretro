@@ -19,7 +19,8 @@ pub(crate) struct MoverHistorySample {
 /// A mover sample that arrived ahead of the predicted tick. Before an entry's
 /// first ack, snapshot arrival jitter can deliver a tick past the clock. The
 /// sample waits in history and the mover keeps stepping from its older sample
-/// on the clock, as replay seeds, until an apply's target reaches this tick.
+/// on the clock, as replay seeds, until an apply's target or a live tick
+/// (`reseed_reached_movers_on_tick`) reaches this tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PendingReseed {
     pub(crate) server_tick: u32,

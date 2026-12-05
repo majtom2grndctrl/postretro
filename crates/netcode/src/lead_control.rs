@@ -117,7 +117,8 @@ impl LeadController {
     /// [`Self::reset`] that also forgets the sequence cursor, for a new connection,
     /// which numbers its snapshots afresh. Production gets this from a fresh
     /// `ClientPrediction` (`Default`) per endpoint; only tests call it.
-    pub fn reset_for_connection(&mut self) {
+    #[cfg(test)]
+    pub(crate) fn reset_for_connection(&mut self) {
         *self = Self::new();
     }
 }

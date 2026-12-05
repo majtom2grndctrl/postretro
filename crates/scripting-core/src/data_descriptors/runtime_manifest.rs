@@ -572,10 +572,12 @@ pub struct LevelManifest {
     /// for the shared descriptor contract, but level-local pools always apply
     /// to the level that declared them.
     pub trigger_pools: Vec<TriggerPoolDescriptor>,
+    /// NPC life-state entry events (`npcs().on`) from the `npcEvents` field.
+    /// These fire when a matching NPC enters the declared state.
+    pub npc_events: Vec<postretro_entities::NpcEventDescriptor>,
     /// Level player events (`players().on`) from the `playerEvents` field. An
     /// entry carrying `levels` is skipped with a warning (its siblings install);
     /// it belongs in `ModManifest`.
-    pub npc_events: Vec<postretro_entities::NpcEventDescriptor>,
     pub player_events: Vec<PlayerEventDescriptor>,
     /// Per-level UI trees declared via the `uiTrees` field. A malformed entry is
     /// logged and skipped rather than aborting level load (`ui.md` §1.1).

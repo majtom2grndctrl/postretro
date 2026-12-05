@@ -138,7 +138,7 @@ IMPACT_TARGET = table.freeze({
     return boolRef({ op = "input", name = "@impact.target.inLifeState:" .. name })
   end,
   setLifeState = function(_self: TargetHandle, state: string, opts: { afterMs: number? }?): Effect
-    return impactEffect("setLifeState", { state = state, afterMs = if opts ~= nil then opts.afterMs else nil })
+    return impactEffect("setLifeState", { state = state, after_ms = if opts ~= nil then opts.afterMs else nil })
   end,
   adjustSentimentToward = function(_self: TargetHandle, toward: TargetHandle | SourceHandle, delta: NumberValue): Effect
     return sentimentImpactEffect("@impact.target", toward, delta)

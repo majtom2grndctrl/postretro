@@ -2691,7 +2691,7 @@ declare module "postretro" {
     readonly maxHealth: NumberRef;
     despawn(opts?: { afterMs?: number }): Effect;
     playAnim(clip: string): Effect;
-    /** Clamp to the health range. Only a positive stored result recovers and re-arms; zero stays down. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
+    /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
     setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;
     /** Whether the target NPC already occupies this state when the impact is evaluated. */
     inLifeState(name: string): BoolRef;

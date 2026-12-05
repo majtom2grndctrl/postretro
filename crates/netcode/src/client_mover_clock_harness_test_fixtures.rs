@@ -301,6 +301,11 @@ pub(crate) struct ClockHarnessConfig {
     pub(crate) idle_pawn: bool,
     /// Run the mover clock probe after every apply and predicted tick.
     pub(crate) probe: bool,
+    /// The host withholds the rotator from replication until
+    /// [`ClientMoverClockHarness::release_rotator`], as a mover that becomes
+    /// replicable late, or one the join budget defers, binds by a later
+    /// snapshot than the entry's.
+    pub(crate) late_rotator: bool,
     /// Host decisions, each applied after the movement of the host tick
     /// whose in-tick counter it names.
     pub(crate) host_events: Vec<HostEvent>,
@@ -403,6 +408,7 @@ impl ClockHarnessConfig {
             moving_pawn: false,
             idle_pawn: false,
             probe: false,
+            late_rotator: false,
             host_events: Vec::new(),
             time_scale: TimeScaleMode::LeadControl,
         }
@@ -540,6 +546,9 @@ impl ClientMoverClockHarness {
         );
         relay.allocator.stamp(ping_pong_host);
         relay.allocator.stamp(rotator_host);
+        if config.late_rotator {
+            relay.replicable.unregister(rotator_host);
+        }
 
         let (host_lift_rider, lift_rider_network_id) =
             relay.spawn_replicated_host_entity(Transform {
@@ -815,6 +824,13 @@ impl ClientMoverClockHarness {
                 rotator_glide_rad: rotator_glide.rotation.angle_between(Quat::IDENTITY),
             });
         }
+    }
+
+    /// The host starts replicating the rotator it withheld
+    /// ([`ClockHarnessConfig::late_rotator`]): its first baseline goes out
+    /// with the host's next snapshot.
+    pub(crate) fn release_rotator(&mut self) {
+        self.relay.replicable.register(self.rotator.host);
     }
 
     /// Hold the slot on the host's next poll, as a parity change does; the

@@ -870,9 +870,13 @@ fn poll_gamepad(
 /// Client-side tick path for static PRL-loaded movers. The host replicates
 /// mover *phase*, not a transform or carried-light pose; render consumers read
 /// the transform reconstructed here through the same interpolation accessor.
+/// Movers in `held` stand still this tick, published at rest: each holds a
+/// first-bound sample the predicted tick has not reached
+/// (`netcode::client_held_mover_entities`).
 fn client_predict_loaded_movers_tick(
     registry: &mut postretro_entities::EntityRegistry,
     mover_tick_states: &mut kinematic_mover::MoverTickStateTable,
+    held: &[postretro_entities::EntityId],
     tick_dt: f32,
 ) {
     let mover_entities: Vec<_> = registry
@@ -882,7 +886,7 @@ fn client_predict_loaded_movers_tick(
     for entity in mover_entities {
         registry.snapshot_transform(entity);
     }
-    kinematic_mover::run_kinematic_mover_tick(registry, mover_tick_states, tick_dt);
+    kinematic_mover::run_kinematic_mover_tick_holding(registry, mover_tick_states, tick_dt, held);
 }
 
 // --- Application state ---
@@ -6228,9 +6232,15 @@ impl App {
             return;
         };
         let mut registry = script_ctx.registry.borrow_mut();
+        let held = netcode::client_held_mover_entities(
+            self.session
+                .as_ref()
+                .and_then(|session| session.net_endpoint.as_ref()),
+        );
         client_predict_loaded_movers_tick(
             &mut registry,
             &mut self.kinematic_mover_tick_states,
+            &held,
             tick_dt,
         );
         // A sample that waited ahead of the clock takes over once the movers
@@ -6758,7 +6768,7 @@ mod tests {
         registry.set_component(light_entity, component).unwrap();
 
         let mut mover_tick_states = kinematic_mover::MoverTickStateTable::default();
-        client_predict_loaded_movers_tick(&mut registry, &mut mover_tick_states, 0.25);
+        client_predict_loaded_movers_tick(&mut registry, &mut mover_tick_states, &[], 0.25);
         let alpha = 0.4;
         let expected_mover = registry.interpolated_transform(mover, alpha).unwrap();
         let expected_light = expected_mover.position + Vec3::new(0.0, 2.0, 0.0);

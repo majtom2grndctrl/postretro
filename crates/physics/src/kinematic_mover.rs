@@ -232,6 +232,19 @@ pub fn run_kinematic_mover_tick(
     side_table: &mut MoverTickStateTable,
     tick_dt: f32,
 ) {
+    run_kinematic_mover_tick_holding(registry, side_table, tick_dt, &[]);
+}
+
+/// [`run_kinematic_mover_tick`], leaving every mover in `held` where it
+/// stands: its phase and transform are untouched and it publishes its pose at
+/// rest. A connected client holds a mover first bound by a snapshot sample
+/// ahead of its predicted tick until that tick reaches the sample.
+pub fn run_kinematic_mover_tick_holding(
+    registry: &mut EntityRegistry,
+    side_table: &mut MoverTickStateTable,
+    tick_dt: f32,
+    held: &[EntityId],
+) {
     side_table.begin_tick();
     side_table.mover_entities.extend(
         registry
@@ -244,6 +257,29 @@ pub fn run_kinematic_mover_tick(
         let Ok(mut transform) = registry.get_component::<Transform>(entity).copied() else {
             continue;
         };
+        if held.contains(&entity) {
+            let Ok(ComponentValue::KinematicMover(mover)) =
+                registry.get_component_value_mut(entity, ComponentKind::KinematicMover)
+            else {
+                continue;
+            };
+            side_table.docks.update(mover);
+            let (mover_id, carry_yaw) = (mover.mover_id, mover.carry_yaw);
+            side_table.publish(
+                mover_id,
+                MoverTickState {
+                    entity,
+                    transform,
+                    linear_velocity: Vec3::ZERO,
+                    tick_delta: Vec3::ZERO,
+                    angular_velocity: Vec3::ZERO,
+                    tick_rotation_delta: Quat::IDENTITY,
+                    carry_yaw,
+                    tick_dt,
+                },
+            );
+            continue;
+        }
         let (mover_id, carry_yaw, pose, endpoint_arrivals, translation_legs) = {
             let Ok(ComponentValue::KinematicMover(mover)) =
                 registry.get_component_value_mut(entity, ComponentKind::KinematicMover)
@@ -894,6 +930,53 @@ mod tests {
             (actual.dot(expected).abs() - 1.0).abs() < EPS,
             "expected {expected:?}, got {actual:?}"
         );
+    }
+
+    #[test]
+    fn a_held_mover_keeps_its_phase_and_pose_and_publishes_at_rest() {
+        let mut registry = EntityRegistry::new();
+        let held = registry.spawn(transform_at(Vec3::ZERO));
+        registry
+            .set_component(held, sample_mover(KinematicMoverMode::PingPong, 0.0))
+            .unwrap();
+        let mut moving_phase = sample_mover(KinematicMoverMode::PingPong, 0.0);
+        moving_phase.mover_id = 8;
+        let moving = registry.spawn(transform_at(Vec3::ZERO));
+        registry.set_component(moving, moving_phase).unwrap();
+        let phase_before = registry
+            .get_component::<KinematicMoverComponent>(held)
+            .unwrap()
+            .clone();
+
+        let mut table = MoverTickStateTable::default();
+        run_kinematic_mover_tick_holding(&mut registry, &mut table, 0.25, &[held]);
+
+        let phase_after = registry
+            .get_component::<KinematicMoverComponent>(held)
+            .unwrap();
+        assert_eq!(
+            phase_after.segment_elapsed_ms,
+            phase_before.segment_elapsed_ms
+        );
+        assert_vec3_approx(
+            registry.get_component::<Transform>(held).unwrap().position,
+            Vec3::ZERO,
+        );
+        let state = table.get(7).expect("the held mover publishes");
+        assert_eq!(state.entity, held);
+        assert_vec3_approx(state.transform.position, Vec3::ZERO);
+        assert_eq!(state.tick_delta, Vec3::ZERO);
+        assert_eq!(state.linear_velocity, Vec3::ZERO);
+        assert_eq!(state.tick_rotation_delta, Quat::IDENTITY);
+
+        assert_vec3_approx(
+            registry
+                .get_component::<Transform>(moving)
+                .unwrap()
+                .position,
+            Vec3::new(0.25, 0.0, 0.0),
+        );
+        assert_vec3_approx(table.get(8).unwrap().tick_delta, Vec3::new(0.25, 0.0, 0.0));
     }
 
     fn pure_rotator(

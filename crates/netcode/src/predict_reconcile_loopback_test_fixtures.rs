@@ -433,7 +433,12 @@ impl LoopbackHarness {
         command: &SimCommand,
         deliver: bool,
     ) {
-        client_tick_loaded_movers(&mut self.client_registry, &mut self.client_mover_states, DT);
+        client_tick_loaded_movers(
+            &mut self.client_registry,
+            &mut self.client_mover_states,
+            &[],
+            DT,
+        );
 
         // The production predicted tick: stamp + send, then (once armed and tuned)
         // predict with the registry's bound teleporter armed state and write back.

@@ -1,7 +1,7 @@
 // An opt-in probe the relay harness runs after every snapshot apply and every
 // predicted tick: it checks the client mover clock's invariants as the frame
-// loop runs them (E17--client-mover-clock-alignment AC 2, 3, 4, 6 and the
-// one-tick live advance).
+// loop runs them (E17--client-mover-clock-alignment AC 2, 3 with its
+// first-bind hold, 4, 6 and the one-tick live advance).
 // See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
 // §Acceptance · context/lib/networking.md §Snapshot apply ordering
 //
@@ -69,6 +69,9 @@ pub(crate) struct MoverClockProbe {
     pub(crate) failures: Vec<String>,
     /// AC 3: poses compared with the newest sample stepped to the predicted tick.
     pub(crate) pose_checks: usize,
+    /// AC 3: of those, a mover first bound ahead of the clock, held at its
+    /// sample while the predicted tick has not reached it.
+    pub(crate) held_checks: usize,
     /// AC 2: retained inputs whose replay tick and pose were compared with live.
     pub(crate) replay_checks: usize,
     /// AC 2: of those, the newest input, compared with the live mover itself.
@@ -380,7 +383,8 @@ impl MoverClockProbe {
     }
 
     /// AC 3: each mover with history stands at its newest authoritative sample
-    /// stepped to `predicted`.
+    /// stepped to `predicted`, or, first bound by a sample ahead of it, holds
+    /// that sample until `predicted` reaches it, and nothing else.
     fn check_poses(
         &mut self,
         frame: u64,
@@ -401,6 +405,28 @@ impl MoverClockProbe {
                 continue;
             };
             self.pose_checks += 1;
+            // Standing before every sample is a hold: only a mover first bound
+            // by a sample ahead of the predicted tick may, and only at that
+            // sample (`expected` is then its pose, unstepped).
+            if history
+                .authoritative_transform_at_or_before(mover_id, predicted)
+                .is_none()
+            {
+                let first = history
+                    .samples(mover_id)
+                    .map(|sample| sample.server_tick)
+                    .min_by_key(|tick| tick.wrapping_sub(predicted));
+                if history.held_tick(mover_id).is_none() || history.held_tick(mover_id) != first {
+                    self.failures.push(format!(
+                        "frame {frame} after {when}: mover {mover_id} stands before its every \
+                         sample at tick {predicted} but is not held at its first one ({:?}, held \
+                         {:?})",
+                        first,
+                        history.held_tick(mover_id)
+                    ));
+                }
+                self.held_checks += 1;
+            }
             if !same_pose(live, &expected.transform) {
                 self.failures.push(format!(
                     "frame {frame} after {when}: mover {mover_id} at {live:?}, its newest sample \

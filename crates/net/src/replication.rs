@@ -828,6 +828,7 @@ mod tests {
     const CLIENT_B: u64 = 2;
 
     mod baseline_resend_tests;
+    mod join_budget_mover_order_tests;
 
     #[test]
     fn forgetting_bound_entity_clears_all_delivery_state_without_tombstone() {

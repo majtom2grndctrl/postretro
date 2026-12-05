@@ -364,9 +364,11 @@ impl ScriptRuntime {
             let Some(descriptors) = self.deferred_mesh_descriptors.take() else {
                 return false;
             };
-            ctx.data_registry
+            let mut data = ctx.data_registry.borrow_mut();
+            data.replace_entity_types(descriptors);
+            ctx.registry
                 .borrow_mut()
-                .replace_entity_types(descriptors);
+                .set_default_npc_life_states(data.default_npc_life_states.clone());
             true
         }
         #[cfg(not(debug_assertions))]

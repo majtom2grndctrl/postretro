@@ -370,7 +370,7 @@ fn life_state_parser_rejects_explicit_js_null_with_its_path() {
 fn npc_life_state_parser_twins_validate_body_profiles_and_initial_state() {
     let behavior = json!({
         "initial": "idle",
-        "activities": { "idle": { "motion": "hold" } },
+        "activities": { "idle": { "animation": "idle", "motion": "hold" } },
         "transitions": {},
         "moveSpeed": 1,
     });

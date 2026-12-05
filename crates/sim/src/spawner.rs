@@ -102,6 +102,18 @@ impl SpawnContext {
         };
     }
 
+    /// Rebind the host-only state tables while the level's already-preloaded
+    /// presentation, spawn ordinals and queued mesh work stay in use.
+    pub fn refresh_npc_life_states(&self, descriptors: &[EntityTypeDescriptor]) {
+        let mut state = self.state.borrow_mut();
+        for (name, cached) in &mut state.resolved_enemy_descriptors {
+            cached.life_states = descriptors
+                .iter()
+                .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
+                .and_then(|descriptor| descriptor.life_states.clone());
+        }
+    }
+
     pub fn clear(&self) {
         let can_materialize_runtime_spawns = self.state.borrow().can_materialize_runtime_spawns;
         *self.state.borrow_mut() = SpawnContextState {
@@ -741,6 +753,48 @@ mod tests {
                 .iter()
                 .all(|&enemy| registry.get_tags(enemy).unwrap().is_empty())
         );
+    }
+
+    #[test]
+    fn spawner_refresh_uses_the_new_life_state_ids_and_preserves_exemption_and_draw_count() {
+        use postretro_entities::{LifeStatesDescriptor, NpcLifeStateProfile};
+
+        let mut registry = EntityRegistry::new();
+        let spawner = add_spawner(&mut registry, TAG, 1, true, Transform::default());
+        let mut component = registry
+            .get_component::<SpawnerComponent>(spawner)
+            .unwrap()
+            .clone();
+        component.keep_corpse = true;
+        registry.set_component(spawner, component).unwrap();
+        let context = context();
+        let mut descriptor = context.resolved_enemy_descriptors_for_test()["cultist"].clone();
+        let state = |name: &str, id: u8| LifeStatesDescriptor {
+            initial: name.to_owned(),
+            states: Default::default(),
+            npc_states: std::collections::BTreeMap::from([(
+                name.to_owned(),
+                NpcLifeStateProfile::default(),
+            )])
+            .into(),
+            state_ids: std::collections::BTreeMap::from([(name.to_owned(), id)]).into(),
+            rejoin: Default::default(),
+            table_revision: 0,
+        };
+        descriptor.life_states = Some(state("alive", 0));
+        context.refresh_npc_life_states(std::slice::from_ref(&descriptor));
+        spawn_from_spawner_member(&mut registry, spawner, &context);
+        let first = spawned(&registry)[0];
+        assert_eq!(registry.npc_life_state_id(first), Some(0));
+
+        descriptor.life_states = Some(state("ready", 3));
+        context.refresh_npc_life_states(&[descriptor]);
+        spawn_from_spawner_member(&mut registry, spawner, &context);
+        let second = spawned(&registry)[1];
+        assert_eq!(registry.npc_life_state_id(second), Some(3));
+        assert!(registry.keep_corpse(first) && registry.keep_corpse(second));
+        assert_eq!(context.state().spawn_counts[&spawner], 2);
+        assert!(registry.take_npc_life_state_entries().is_empty());
     }
 
     // A spawner tagged `x` with no `spawned_tags` spawns untagged NPCs; its

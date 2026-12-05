@@ -72,8 +72,8 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 | 44 | Host entry count and connected-client dispatch observation in loopback, with shared store replication | Planned |
 | 45 | Late-join baseline count against capped and exempt host corpse sets | Planned |
 | 46 | Digest invariance and admission with differing mod budgets and NPC state declarations, including defaults | Planned |
-| 47 | Automated horde trace across many waves, checking shared entry count, peak corpse count and registry high-water mark | Planned |
-| 48 | Dev fixture with minted waves.kills identity; compile/evaluate and compare the lowered TypeScript and Luau surfaces | Planned |
+| 47 | Automated horde trace across many waves, checking shared entry count, peak corpse count and registry high-water mark | Passed the 384-death integration run |
+| 48 | Dev fixture with minted waves.kills identity; compile/evaluate and compare the lowered TypeScript and Luau surfaces | Passed horde fixture parity and SDK builder parity |
 | 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Manual |
 | 50 | Manual dev placement-map inventory, play each to its last kill and check both diagnostics | Manual |
 | 51 | Manual two-player co-op at 150 ms, observing eviction parity, client casts and second player's XP | Manual |
@@ -98,3 +98,11 @@ Work is isolated on `codex/e10-enemy-death-lifecycle`. Approval is commit `e2d23
 Runtime foundations, authoring APIs, versioned map/wire data, and the dev horde fixture are in the worktree. The horde fixture has TypeScript/Luau twins, a minted `waves.kills` key, an automated 384-death integration test, and a map README for repeatable timing. The implementation includes immediate host-tick progress dispatch and separates queued-removal immunity from NPC body hit rules. The 48/128 budget constants remain benchmark candidates.
 
 Resume by checking the generator log at `/private/tmp/postretro-e10-types.log` and rebuilding generated SDK copies and full typedef snapshots if needed. Run the horde integration test, focused scripting-core and app runtime checks, net/netcode loopbacks and level-format/compiler tests, then map all proofs. Finish the automated scenarios whose current proofs cover only part of an acceptance item. Run the pinned horde benchmark and remaining manual checks, then the review panel and final preflight per the workflow's ordering. Disk was about 41 GiB free at this checkpoint.
+
+### Follow-up checkpoint
+
+The 384-death horde test passed using the patched dev descriptors. The test caught missing idle-brain graph fields and a Luau method-call mismatch. The TypeScript/Luau declaration test, the net rays-pass filter and all three dev placement/source tests passed. Both generated SDK declaration files and their full snapshots have been refreshed. A separate initial body-profile parser test failed because its dummy graph omitted the required animation; the test fixture is corrected and awaits a rerun.
+
+Staged reload now refreshes explicit NPC life-state tables on resolved spawners while preserving their level-owned spawn count and exemption, and promotion of retained presentation descriptors refreshes the lowered default state table. Budget, reload, XP and conditioned-loopback tests have been added and need current Cargo results.
+
+Check `/private/tmp/postretro-e10-verification/results` and the per-check logs for the first focused pass. Run `/private/tmp/postretro-e10-verification/run-next-checks.zsh` from this worktree for the new focused tests after the first dev-profile batch releases its lock. Use a local-socket-enabled rerun if loopback bind is denied. The profiling build logs to `profiling-build.log` in the same directory. After that build, `prepare-benchmark.py` prepares the three budget variants and a common fixed camera route; use the fixture README for actual timing runs. Avoid building during timing. Disk was 26 GiB free at this checkpoint. The budget values, full automated proof, review/preflight and manual performance measurements remain open.

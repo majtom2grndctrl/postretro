@@ -20,6 +20,8 @@ mod defense_layers_tests;
 pub(crate) mod defense_parameter_tests;
 pub mod defense_parameters;
 #[cfg(test)]
+mod dev_npc_lifecycle_tests;
+#[cfg(test)]
 mod grant_layer_tests;
 #[cfg(test)]
 mod layer_lifecycle_tests;

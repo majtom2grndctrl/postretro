@@ -35,6 +35,53 @@ fn despawn_now() -> Value {
     json!({"primitive":"despawn", "target":"@impact.target","args":{}})
 }
 
+// Regression: raw `after_ms` was ignored, making delayed NPC states immediate.
+#[test]
+fn npc_life_state_raw_after_ms_preserves_immediate_zero_and_positive_delays() {
+    for delay_ms in [None, Some(0), Some(3000)] {
+        let ctx = ScriptCtx::new();
+        let block = declare_states(&ctx);
+        let id = spawn(&mut ctx.registry.borrow_mut(), Some(&block));
+        let mut effect = set_state("down");
+        if let Some(delay_ms) = delay_ms {
+            effect["args"]["after_ms"] = json!(delay_ms);
+        }
+        let capture = LogCapture::start();
+        let mut impact = ImpactPolicyRuntime::new(ctx.clone());
+        impact.replace_global_events(vec![policy("delayed-down", "wave", vec![effect])]);
+
+        let mut registry = ctx.registry.borrow_mut();
+        hit(&mut registry, id, 1.0);
+        impact.evaluate_pending_in_registry(&mut registry);
+        if delay_ms.is_none() {
+            assert_eq!(drain_states(&mut registry), ["down"]);
+        } else {
+            assert_eq!(
+                registry.npc_life_state_id(id),
+                block.state_ids.get("alive").copied()
+            );
+            assert!(drain_states(&mut registry).is_empty());
+            if delay_ms == Some(3000) {
+                tick_deferred_effects(&mut registry, 2.0);
+                assert_eq!(
+                    registry.npc_life_state_id(id),
+                    block.state_ids.get("alive").copied()
+                );
+                assert!(drain_states(&mut registry).is_empty());
+                tick_deferred_effects(&mut registry, 1.0);
+            } else {
+                tick_deferred_effects(&mut registry, 0.0);
+            }
+            assert_eq!(drain_states(&mut registry), ["down"]);
+        }
+        assert_eq!(
+            registry.npc_life_state_id(id),
+            block.state_ids.get("down").copied()
+        );
+        capture.assert_nothing_above(log::Level::Info);
+    }
+}
+
 #[test]
 fn npc_life_state_reads_the_snapshot_and_missing_names_fail_the_policy_bind() {
     let ctx = ScriptCtx::new();

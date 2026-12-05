@@ -2955,7 +2955,7 @@ type ImpactEffectWire =
   | { primitive: "playAnim", target: "@impact.target", args: { clip: string } }
   | { primitive: "present", target: "@impact.target", args: { template: string, value: any } }
   | { primitive: "setHealth", target: "@impact.target", args: { value: any, afterMs: number? } }
-  | { primitive: "setLifeState", target: "@impact.target", args: { state: string, afterMs: number? } }
+  | { primitive: "setLifeState", target: "@impact.target", args: { state: string, after_ms: number? } }
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
@@ -2978,9 +2978,10 @@ export type TargetHandle = {
   maxHealth: NumberRef,
   despawn: (self: TargetHandle, opts: { afterMs: number? }?) -> Effect,
   playAnim: (self: TargetHandle, clip: string) -> Effect,
-  --- Clamp to the health range. Only a positive stored result recovers and
-  --- re-arms; zero stays down. Literals must be finite, and non-finite IR
-  --- arithmetic resolves to zero.
+  --- Clamp to the health range. A positive stored result re-arms HP death
+  --- detection; zero preserves its latch. A settled stateless NPC refuses revival.
+  --- Health writes preserve named life states. Literals must be finite, and
+  --- non-finite IR arithmetic resolves to zero.
   setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,
   --- Whether the target NPC already occupies this state when the impact is evaluated.
   inLifeState: (self: TargetHandle, name: string) -> BoolRef,

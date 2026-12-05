@@ -139,10 +139,10 @@ Review the branch against `d7d4fe907`. Readiness also passed with `observability
 
 | Scope | Review status |
 |---|---|
-| NPC lifecycle and impact dispatch | Correctness, adversarial and hygiene lenses finished. The staged reload regression passed for positive-health credit reset and depleted stateless credit retention. Headless now dispatches after slot accumulators, as the windowed loop does. The timer regression is building. |
+| NPC lifecycle and impact dispatch | Correctness, adversarial and hygiene lenses finished. Reload proof passed for positive-health credit reset and depleted stateless credit retention. Headless dispatch now follows slot accumulators, and the timer start/reset regression passed with `observability`. |
 | Hit producers and network authority | Correctness, protocol and hygiene lenses finished. Local and remote hit rules, wire metadata, acknowledged changes, sparse player names and compatibility gates traced cleanly. Corrected the splash contact comment. Network documentation drift is recorded for landing. |
-| Data descriptors and SDK | Contract lens confirmed that raw `setLifeState` must accept the brief's `after_ms`. The public TypeScript and Luau option stays `afterMs`. Repair and hygiene review are pending. |
-| Map compiler, spawner and dev content | Pending. Verify v2/v3 parse/load, `keep_corpse`, digests, author rewards and horde inputs. |
+| Data descriptors and SDK | Both lenses finished. Repairing the raw `setLifeState` key to match the brief's `after_ms`, while keeping the public TypeScript and Luau option `afterMs`. Also correcting manifest field comments and SDK health guidance. |
+| Map compiler, spawner and dev content | The production trace passed v1/v2/v3 compatibility, budget precedence and malformed input, placement/spawner exemption, and staged descriptor refresh. Hygiene review is in progress. |
 | Focused test additions | Pending. Audit test-only slices for proof integrity and maintainability. |
 | Cross-slice seams | Pending. Trace descriptor reload into spawner/runtime and replicated state, and host tick settlement into frame-end removal and co-op replication. |
 

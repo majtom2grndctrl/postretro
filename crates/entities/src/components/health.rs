@@ -68,8 +68,7 @@ impl DamageContext {
 
 /// The engine arm that applied a damage payload at the health chokepoint.
 ///
-/// Impact policies will evaluate only the in-tick arm in v1; the app-drain arm
-/// remains observable so later work has the same authoritative source.
+/// Impact policies evaluate hits from both the in-tick and app-drain arms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DamageProducer {
     InTick,
@@ -95,10 +94,12 @@ pub struct HealthComponent {
     pub max: f32,
     pub current: f32,
     pub hitbox: Option<Hitbox>,
-    /// One-shot latch set on a first zero-HP sweep. It makes `playerDied`
-    /// one-shot for players and freezes non-player kill credit until an authored
-    /// removal or an absolute-health write stores positive HP and re-arms the
-    /// entity.
+    /// One-shot latch set when a player's health first reaches zero or an NPC's
+    /// death settles. Corpse state can also set it at positive HP. It makes
+    /// `playerDied` one-shot for players and freezes non-player kill credit.
+    /// Positive absolute health clears it for players and non-corpse NPCs;
+    /// leaving corpse status through an NPC state change governs re-arming for
+    /// a corpse.
     #[serde(default)]
     pub death_handled: bool,
     /// Transient non-player credit frozen with `death_handled`. The deferred
@@ -286,9 +287,10 @@ pub fn apply_damage_with_context(
 /// Like damage, a stale id or entity without `HealthComponent` is a no-op. The
 /// write is immediate and clamps to `[0, max]`; it deliberately does not
 /// publish a damage impact. A finite, positive stored result re-arms the death
-/// latch and discards all credit from the recovered down. A zero, negative, or
-/// NaN result preserves the one-shot death state. Raising a depleted entity is
-/// its revive: its brain's damage clock restarts as if never hit.
+/// latch and discards all credit from a recovered player or non-corpse NPC. A
+/// corpse keeps its latch and credit at positive health; its NPC state change
+/// governs leaving corpse status. Zero, negative, or NaN preserves the latch.
+/// Raising a depleted entity restarts its brain's damage clock as if never hit.
 pub fn set_health_absolute(registry: &mut EntityRegistry, id: EntityId, value: f32) {
     let Ok(health) = registry.get_component::<HealthComponent>(id) else {
         return;

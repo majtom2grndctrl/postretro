@@ -405,17 +405,22 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameEndRemoval {
     pub entity: EntityId,
-    /// Non-player credit the death sweep latched while the entity was down.
+    /// Non-player credit observed at removal. Used by the brainless fallback;
+    /// NPC death classification uses the current body instead.
     pub kill_credit: Option<KillReportCredit>,
-    /// Health was depleted (zero or non-finite) at removal. A drain that runs
-    /// after the fixed tick can zero health and despawn in one pass, before any
-    /// sweep latches credit, so depletion without credit is still a kill.
+    /// Health was depleted (zero or non-finite) at removal. This remains an
+    /// observation for all removals, but only classifies brainless bodies. A
+    /// post-tick drain can zero health and despawn before a sweep observes it.
     pub depleted: bool,
     npc_death: Option<bool>,
 }
 
 impl FrameEndRemoval {
     /// Whether this removal is a death rather than a despawn above zero HP.
+    /// NPCs use their current body state (zero HP for stateless NPCs); declared
+    /// living/down bodies removed at zero HP are not deaths, while authored
+    /// corpses count even at full health. Brainless bodies use stored credit or
+    /// depletion as the legacy classification.
     pub fn is_kill(&self) -> bool {
         self.npc_death
             .unwrap_or(self.kill_credit.is_some() || self.depleted)
@@ -436,8 +441,8 @@ impl FrameEndRemoval {
 
 /// Reap all terminally marked entities exactly once at the app's frame-end
 /// stage. The callback observes successful removals only, each carrying the
-/// non-player credit snapshot and depletion state captured before `despawn`
-/// drops the components.
+/// non-player credit snapshot, depletion observation, and NPC body
+/// classification captured before `despawn` drops the components.
 pub fn run_end_of_frame_removal_pass(
     registry: &mut EntityRegistry,
     mut on_removed: impl FnMut(FrameEndRemoval),

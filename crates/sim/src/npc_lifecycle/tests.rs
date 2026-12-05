@@ -795,7 +795,7 @@ fn staged_escort_manifest(
     use serde_json::json;
     use std::time::{Duration, Instant};
 
-    let manifest = json!({
+    let mut manifest = json!({
         "id": "retained-spawner", "name": "Retained spawner", "version": "1",
         "corpses": { "budget": 0 },
         "entities": [{
@@ -812,6 +812,12 @@ fn staged_escort_manifest(
             },
         }],
     });
+    if states.is_null() {
+        manifest["entities"][0]["components"]
+            .as_object_mut()
+            .unwrap()
+            .remove("lifeStates");
+    }
     std::fs::write(
         root.join("start-script.js"),
         format!("globalThis.__postretroModManifest = {manifest};"),

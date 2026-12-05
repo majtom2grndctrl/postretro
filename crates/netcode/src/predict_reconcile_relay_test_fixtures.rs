@@ -746,7 +746,7 @@ impl RelayHarness {
             &self.replicable,
             &self.owners,
             &self.weapon_owners,
-            &self.command_queues,
+            &mut self.command_queues,
             None,
             production_snapshot_stamp(self.host_tick),
             0.0,

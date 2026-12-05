@@ -673,6 +673,7 @@ impl TimedAlarmHarness {
             state_records: records,
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
             server_script_time: 0.0,
             level_tick: 0,
         };

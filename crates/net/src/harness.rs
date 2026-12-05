@@ -726,6 +726,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         }
     }
 

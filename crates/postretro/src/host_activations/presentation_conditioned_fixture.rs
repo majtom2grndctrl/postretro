@@ -744,7 +744,7 @@ impl Harness {
             &self.set,
             &self.owners,
             &self.weapons,
-            &self.queues,
+            &mut self.queues,
             None,
             self.tick,
             self.clock,

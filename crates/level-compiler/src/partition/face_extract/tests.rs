@@ -1,3 +1,8 @@
+use glam::DVec3;
+
+use super::convex::{convex_contains, convex_overlaps, convex_subtract, polygon_area};
+use super::planes::planes_match_oriented;
+use super::visible_hull::{hull_union_into, monotone_chain_hull};
 use super::*;
 use crate::map_data::{BrushPlane, BrushSide, Face, TextureProjection};
 use crate::partition::brush_bsp::build_bsp_from_brushes;

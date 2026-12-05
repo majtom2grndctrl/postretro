@@ -42,7 +42,7 @@ const CANDIDATE_ROUTING_EPSILON: f64 = 1e-6;
 /// within it of a brush's planes is inside the brush, so brush-side
 /// projection treats brushes this close as touching and cuts both facing
 /// faces; reflection-probe capture exclusion derives its contact tests from it.
-/// Face extraction's split tolerance (`face_extract::SPLIT_EPSILON`) derives
+/// Face extraction's split tolerance (`face_extract::planes::SPLIT_EPSILON`) derives
 /// from it too, so only a strip narrower than this tolerance can go unbounded
 /// by a face.
 /// A change here changes capture output, so it needs a bump of the

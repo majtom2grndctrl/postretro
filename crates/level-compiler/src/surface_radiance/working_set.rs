@@ -14,7 +14,9 @@ use super::light_reach::{
     reach_triangle_bounds,
 };
 use super::patches::{PatchCountExceeded, PatchSet, Side};
-use super::ray_record::{RecordCounts, gathered_bytes, largest_patch_bucket, session_bytes};
+use super::ray_record::{
+    RecordCounts, gathered_bytes, largest_patch_bucket, resolved_patch_bytes, session_bytes,
+};
 use super::reach::{PatchReachIndex, REACH_INDEX_BYTES_PER_PATCH};
 use crate::cache::{RayRecordPrice, RayRecordVerdict};
 use crate::geometry::GeometryResult;
@@ -56,6 +58,12 @@ pub(crate) struct ShBaseWorkingSetProjection {
     /// records, so the bound is the same cold and warm (a budget a cold build
     /// admits, a warm one admits) and conservative past the ceiling.
     pub(crate) ray_record_bytes: u64,
+    /// The resolved form of the recorded patch rays: every patch ray's
+    /// triangle and distance, held from the first later bounce to the last
+    /// ([`super::ray_record::ResolvedPatchRays`]). Zero at fill 0, which
+    /// traces no later bounce; priced whether or not a cache keeps records,
+    /// as [`Self::ray_record_bytes`] is.
+    pub(crate) resolved_ray_bytes: u64,
     /// The gate: the patch set's build, then the reach index that counts
     /// each light's patches.
     pub(crate) gate_phase_bytes: u64,
@@ -121,14 +129,16 @@ impl fmt::Display for ShBaseWorkingSetProjection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} patches, {} static lights: peak of gate {}, layers {}, sum {}, later bounces {}, \
-             probe gather {}, id-34 entry {}, mover bounce {}, mover direct {} bytes",
+            "{} patches, {} static lights: peak of gate {}, layers {}, sum {}, later bounces {} \
+             (resolved patch rays {}), probe gather {}, id-34 entry {}, mover bounce {}, \
+             mover direct {} bytes",
             self.patch_count,
             self.static_light_count,
             self.gate_phase_bytes,
             self.layer_phase_bytes,
             self.sum_phase_bytes,
             self.bounce_phase_bytes,
+            self.resolved_ray_bytes,
             self.gather_phase_bytes,
             self.volume_entry_phase_bytes,
             self.mover_bounce_phase_bytes,
@@ -407,6 +417,18 @@ fn project(
         session_bytes(inputs.records).ok_or_else(|| overflow("ray-record session projection"))?;
     let recorded_bounce = recorded_bounce_bytes(patch_count)
         .ok_or_else(|| overflow("recorded later-bounce projection"))?;
+    // Every patch ray's answer, resolved once at the first later bounce and
+    // dropped with the last: not held through the gather.
+    let resolved_ray_bytes = if inputs.bounce_fill == 0.0 {
+        0
+    } else {
+        inputs
+            .records
+            .patches
+            .checked_mul(u64::from(BOUNCE_RAYS_PER_PATCH))
+            .and_then(|rays| resolved_patch_bytes(rays, inputs.records.patch_buckets))
+            .ok_or_else(|| overflow("resolved patch ray projection"))?
+    };
     let recorded_gather = gathered_bytes(inputs.records.probes)
         .ok_or_else(|| overflow("recorded gather projection"))?;
     let bounce_phase_bytes = sum(
@@ -416,6 +438,7 @@ fn project(
             sum_bytes,
             bounce_buffer_bytes,
             ray_record_bytes,
+            resolved_ray_bytes,
             recorded_bounce,
         ],
     )?;
@@ -483,6 +506,7 @@ fn project(
         sum_bytes,
         bounce_buffer_bytes,
         ray_record_bytes,
+        resolved_ray_bytes,
         gate_phase_bytes,
         layer_phase_bytes,
         sum_phase_bytes,

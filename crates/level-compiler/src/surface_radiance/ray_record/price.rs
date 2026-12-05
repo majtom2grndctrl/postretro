@@ -51,7 +51,9 @@ impl RecordCounts {
 ///   counts plus 64 of each, and the change against it;
 /// - both bucket plans and the chunk each bucket leaves;
 /// - one item per worker, up to the phase's items: a chunk read, the
-///   records built and the chunk written, and one sample's hits;
+///   records built and the chunk written, and for a probe brick one
+///   sample's hits (a patch bucket's answers are the resolved form, priced
+///   apart by [`super::resolved_patch_bytes`]);
 /// - the manifest this build writes, its body raw and stored.
 pub(crate) fn session_bytes(counts: RecordCounts) -> Option<u64> {
     let RecordCounts {
@@ -109,17 +111,12 @@ pub(crate) fn session_bytes(counts: RecordCounts) -> Option<u64> {
     // The later bounces run patch items and the gather probe items, never
     // both at once; each phase holds at most one item per worker, and no
     // more items than it has.
-    let hit = size_of::<Option<Hit>>() as u64;
-    let patch_hits = u64::from(super::super::bounce::BOUNCE_RAYS_PER_PATCH) * hit;
-    let probe_hits = u64::from(crate::sh_bake::RAYS_PER_PROBE) * hit;
-    let items = workers
-        .min(patch_buckets)
-        .checked_mul(patch_item.checked_add(patch_hits)?)?
-        .max(
-            workers
-                .min(probe_bricks)
-                .checked_mul(probe_item.checked_add(probe_hits)?)?,
-        );
+    let probe_hits = u64::from(crate::sh_bake::RAYS_PER_PROBE) * size_of::<Option<Hit>>() as u64;
+    let items = workers.min(patch_buckets).checked_mul(patch_item)?.max(
+        workers
+            .min(probe_bricks)
+            .checked_mul(probe_item.checked_add(probe_hits)?)?,
+    );
 
     let written_raw = ManifestBody::raw_bytes(faces, triangles, probes, buckets)?;
     let written = written_raw.checked_mul(2)?.checked_add(baseline_manifest)?;

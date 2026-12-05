@@ -14,6 +14,7 @@ use super::locality::RayCounts;
 use super::locality::SampleKind;
 use super::record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, ProbeSampleKey, RayRecord};
 use super::resolve::reevaluate;
+use super::resolved::{ItemAnswers, ResolvedPatchRays, ResolvedRay};
 use super::retrace::{RetraceReason, judge};
 use super::session::{ChunkState, RecordSession, lookup};
 use crate::cache::{ChunkRef, RayRecordChunk};
@@ -64,22 +65,24 @@ fn item_bytes(samples: usize, key: usize, rays: usize) -> u64 {
     2 * RayRecordChunk::resident_bytes_bound(samples as u64, key as u32, rays as u32)
 }
 
-/// A patch pass's callback: each patch's hits in ray order, and whether a
-/// ray of it traced (fresh) or every ray re-evaluated (cached).
-pub(crate) type EachPatch<'f> = dyn FnMut(u32, &[Option<Hit>], UnitKind) + 'f;
+/// A patch pass's callback: each patch's answers in ray order, and whether
+/// a ray of it traced (fresh) or every ray re-evaluated (cached).
+pub(crate) type EachPatch<'f> = dyn FnMut(u32, &[ResolvedRay], UnitKind) + 'f;
 
 impl RecordSession<'_> {
     /// The first later bounce of patch bucket `item`: each patch's rays
     /// re-evaluated from the baseline's records, or traced where the edit's
-    /// re-trace set or a missing record names them. `each` takes every
-    /// patch's hits in ray order, and whether a ray of it traced. The
-    /// bucket's chunk for this build is written when a ray traced, else the
-    /// baseline's is carried.
+    /// re-trace set or a missing record names them, each once. Their answers
+    /// fill the bucket's slot in `resolved`, which every later bounce reads.
+    /// `each` takes every patch's answers in ray order, and whether a ray of
+    /// it traced. The bucket's chunk for this build is written when a ray
+    /// traced, else the baseline's is carried.
     pub(crate) fn first_patch_pass(
         &self,
         ctx: &RaytracingCtx<'_>,
         patches: &PatchSet,
         item: usize,
+        resolved: &ResolvedPatchRays,
         each: &mut EachPatch<'_>,
     ) {
         let bucket: &Bucket = &self.patch_plan[item];
@@ -95,11 +98,11 @@ impl RecordSession<'_> {
             ChunkState::Unusable(self.missing_reason())
         };
         let mut built = ItemRecords::<PATCH_KEY_BYTES>::new(bucket.members.len(), per);
+        let mut answers = ItemAnswers::with_capacity(bucket.members.len() * per);
         let mut counts = RayCounts::default();
         let mut traced_any = !matches!(state, ChunkState::Served(_));
         #[cfg(test)]
         let mut traced = Vec::new();
-        let mut hits: Vec<Option<Hit>> = Vec::with_capacity(per);
         for &index in &bucket.members {
             let patch = &patches.patches()[index as usize];
             let key = PatchSampleKey::of(self.geometry, patch);
@@ -111,7 +114,7 @@ impl RecordSession<'_> {
             } else {
                 state.records(&bytes)
             };
-            hits.clear();
+            let start = answers.len();
             let mut in_set = false;
             let mut kind = UnitKind::Cached;
             for (ray, (origin, dir)) in self.patch_rays.of(patch).enumerate() {
@@ -136,16 +139,17 @@ impl RecordSession<'_> {
                         (hit, RayRecord::of_hit(self.geometry, hit.as_ref()))
                     }
                 };
-                hits.push(hit);
+                answers.push(ResolvedRay::of(hit.as_ref()));
                 built.records.push(record.0);
             }
             built.keys.push(bytes);
             counts.samples += 1;
             counts.rays += per as u64;
             counts.retraced_samples += u64::from(in_set);
-            each(index, &hits, kind);
+            each(index, answers.since(start), kind);
         }
         drop(state);
+        resolved.fill(item, answers);
         let chunk = self.settle(
             false,
             bucket.coord,
@@ -158,18 +162,49 @@ impl RecordSession<'_> {
         tally.traced.extend(traced);
     }
 
-    /// A later bounce past the first over patch bucket `item`: every ray
-    /// re-evaluated from the chunk the first pass left, which answers for
-    /// this geometry. A ray whose chunk does not read back at this build's
-    /// key width and ray count traces, and `each` hears whether one of the
-    /// patch's did.
+    /// A later bounce past the first over patch bucket `item`: every patch's
+    /// answers read from the bucket's slot in `resolved`, with no record
+    /// read and no ray resolved again. A slot the first bounce left empty is
+    /// resolved here, once, from the chunk the first bounce filed for this
+    /// build; a ray whose chunk does not read back at this build's key width
+    /// and ray count, or whose record no current triangle accepts, traces,
+    /// and `each` hears whether one of the patch's did.
     pub(crate) fn later_patch_pass(
         &self,
         ctx: &RaytracingCtx<'_>,
         patches: &PatchSet,
         item: usize,
+        resolved: &ResolvedPatchRays,
         each: &mut EachPatch<'_>,
     ) {
+        let bucket: &Bucket = &self.patch_plan[item];
+        let per = self.patch_rays.per_patch();
+        let (answers, fresh) = match resolved.item(item) {
+            Some(answers) => (answers, Vec::new()),
+            None => {
+                let (answers, fresh) = self.resolve_from_chunk(ctx, patches, item);
+                (resolved.fill(item, answers), fresh)
+            }
+        };
+        for (member, &index) in bucket.members.iter().enumerate() {
+            let kind = if fresh.get(member).copied().unwrap_or(false) {
+                UnitKind::Fresh
+            } else {
+                UnitKind::Cached
+            };
+            each(index, &answers[member * per..(member + 1) * per], kind);
+        }
+    }
+
+    /// Patch bucket `item`'s answers resolved from the chunk filed for it
+    /// this build, and per member whether a ray of it traced: the one
+    /// resolve of a bucket whose slot the first later bounce left empty.
+    fn resolve_from_chunk(
+        &self,
+        ctx: &RaytracingCtx<'_>,
+        patches: &PatchSet,
+        item: usize,
+    ) -> (ItemAnswers, Vec<bool>) {
         let bucket: &Bucket = &self.patch_plan[item];
         let per = self.patch_rays.per_patch();
         #[cfg(test)]
@@ -184,31 +219,30 @@ impl RecordSession<'_> {
             .and_then(|chunk| self.cache.read_chunk(&chunk).served())
             .filter(|chunk| self.fits_rays(false, chunk));
         let mut later_traced = 0u64;
-        let mut hits: Vec<Option<Hit>> = Vec::with_capacity(per);
+        let mut answers = ItemAnswers::with_capacity(bucket.members.len() * per);
+        let mut fresh = Vec::with_capacity(bucket.members.len());
         for &index in &bucket.members {
             let patch = &patches.patches()[index as usize];
             let bytes = PatchSampleKey::of(self.geometry, patch).to_bytes();
             let records = chunk.as_ref().and_then(|chunk| lookup(chunk, &bytes));
-            hits.clear();
-            let mut kind = UnitKind::Cached;
+            let mut traced = false;
             for (ray, (origin, dir)) in self.patch_rays.of(patch).enumerate() {
                 let kept = records.and_then(|records| {
                     reevaluate(ctx, &self.resolver, RayRecord(records[ray]), origin, dir).ok()
                 });
-                hits.push(match kept {
-                    Some(hit) => hit,
-                    None => {
-                        later_traced += 1;
-                        kind = UnitKind::Fresh;
-                        bounce_hit(ctx, origin, dir)
-                    }
+                let hit = kept.unwrap_or_else(|| {
+                    later_traced += 1;
+                    traced = true;
+                    bounce_hit(ctx, origin, dir)
                 });
+                answers.push(ResolvedRay::of(hit.as_ref()));
             }
-            each(index, &hits, kind);
+            fresh.push(traced);
         }
         if later_traced > 0 {
             self.lock().patch.later_traced += later_traced;
         }
+        (answers, fresh)
     }
 
     /// The gather of probe brick `item`: each valid probe's rays

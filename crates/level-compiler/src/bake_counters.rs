@@ -16,6 +16,9 @@ pub(crate) struct BakeCounts {
     pub(crate) gather_rays: u64,
     /// Later-bounce gather rays from patches (`sh_bake::bounce_hit`).
     pub(crate) bounce_rays: u64,
+    /// Ray records resolved in the current geometry
+    /// (`surface_radiance::ray_record::resolve::reevaluate`), patch and probe.
+    pub(crate) record_resolves: u64,
     /// Gather hits that read the surface radiance cache's patches.
     pub(crate) patch_lookups: u64,
     /// Patch-direct light evaluations: one per (patch, light) a layer shades.
@@ -126,6 +129,7 @@ impl Add for BakeCounts {
             shadow_rays: self.shadow_rays + other.shadow_rays,
             gather_rays: self.gather_rays + other.gather_rays,
             bounce_rays: self.bounce_rays + other.bounce_rays,
+            record_resolves: self.record_resolves + other.record_resolves,
             patch_lookups: self.patch_lookups + other.patch_lookups,
             patch_light_evaluations: self.patch_light_evaluations + other.patch_light_evaluations,
             layers_shaded: self.layers_shaded + other.layers_shaded,
@@ -150,6 +154,7 @@ thread_local! {
             shadow_rays: 0,
             gather_rays: 0,
             bounce_rays: 0,
+            record_resolves: 0,
             patch_lookups: 0,
             patch_light_evaluations: 0,
             layers_shaded: 0,

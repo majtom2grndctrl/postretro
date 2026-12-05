@@ -80,6 +80,8 @@ mod ray_record_test_fixtures;
 #[cfg(test)]
 mod ray_record_tests;
 #[cfg(test)]
+mod resolve_once_tests;
+#[cfg(test)]
 mod test_scene;
 #[cfg(test)]
 mod tests;

@@ -142,8 +142,8 @@ pub(crate) fn classify(brushes: &[BrushVolume]) -> Result<OccluderClassification
     })
 }
 
-/// The partition and runtime cells `pipeline.rs` builds across its
-/// partition and visibility stages, for tests that must exercise what ships.
+/// The partition and runtime cells the pipeline builds across
+/// `pipeline/partition_stage.rs` and `pipeline/world_stages.rs`, for tests that must exercise what ships.
 #[cfg(test)]
 pub(crate) struct ShippedCells {
     /// The partition as the tier build left it, before the collapse.

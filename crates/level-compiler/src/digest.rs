@@ -17,7 +17,7 @@ use std::io::{self, Write};
 use std::ops::Deref;
 use std::sync::OnceLock;
 
-pub(crate) use geometry::{GeometryDigests, GeometryState, SurfaceDigests};
+pub(crate) use geometry::{GeometryDigests, GeometryState, LazyGeometryDigests, SurfaceDigests};
 
 /// Bytes the writer gathers before feeding the hasher, so record-sized
 /// writes reach blake3 as large, SIMD-friendly updates.

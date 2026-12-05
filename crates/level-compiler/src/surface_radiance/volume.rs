@@ -20,7 +20,8 @@ use crate::sh_bake::{
 /// Build-cache stage id of the gathered id-34 volume.
 pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// Epoch of the entry's payload and of everything the gather computes that
-/// its key does not fold; bump when either changes.
+/// its key does not fold; bump when either changes. The SH ray-chunk memo's
+/// key folds this version, so a bump re-keys it too.
 /// 3: the entry carries the probe depth tiles and their dropped count.
 /// 4: closest-hit ties break by stable triangle id and patch seeds key on
 /// the face's stable id; the key folds face ids in place of cell ids.

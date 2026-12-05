@@ -1389,7 +1389,7 @@ With `--linked-groups`, a merge is made only when every copy of the group can ma
 
 ### Shadow masks on merged faces
 
-Each lit face can hold precise shadows for the highlights of up to four lights. Merging makes faces larger, so a merged face can fall within reach of more than four. The compiler then warns that a light `lost its specular mask channel` on that face: that light then casts no highlight on that face. On the level measured above, merging added two such warnings. If you see one where it matters, split that brush again in TrenchBroom, or shorten a light's `_falloff_range`.
+Each lit face can hold precise shadows for the highlights of up to four lights. Merging makes faces larger, so a merged face can fall within reach of more than four. The compiler then drops the lowest-ranked light from that face's owners and logs that a light `lost its specular mask channel` on that face: that light then casts no highlight on that face. This message is info-level, not a warning: it appears only with `-v` (`--verbose`) and does not count in the warning tally. Faces are cut per brush side and interior pocket, so which lights own a face can shift on any surface lit by more than four lights; four per face is the limit. On the level measured above, merging added two such drops. If you see one where it matters, split that brush again in TrenchBroom, or shorten a light's `_falloff_range`.
 
 ---
 

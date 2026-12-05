@@ -58,7 +58,11 @@ use crate::lightmap_layer::{self, chart_texel_bounds};
 #[cfg(test)]
 use crate::texel_step_detector::StepSite;
 use crate::texel_step_detector::TexelStepReport;
+#[cfg(test)]
+pub(crate) use block_memo::BLOCK_MEMO_VERSION;
 use emitter_warnings::warn_embedded_emitters;
+#[cfg(test)]
+pub(crate) use inert_verdicts::INERT_VERDICT_VERSION;
 use inert_verdicts::InertVerdicts;
 #[cfg(test)]
 use layer_items::LayerItems;
@@ -117,7 +121,7 @@ pub(crate) fn bake_fused_prepared(
     stage_cache: Option<&StageCache>,
     lightmap_control: &BakeControl,
     shadowmask_control: &BakeControl,
-    geometry: &mut GeometryResult,
+    geometry: &GeometryResult,
     static_lights: &StaticBakedLights<'_>,
     alpha_lights: &AlphaLightsNs<'_>,
     shadow_selection: Option<&EntityShadowLightsSection>,
@@ -159,7 +163,7 @@ pub(crate) fn bake_fused_windowed(
     stage_cache: Option<&StageCache>,
     lightmap_control: &BakeControl,
     shadowmask_control: &BakeControl,
-    geometry: &mut GeometryResult,
+    geometry: &GeometryResult,
     static_lights: &StaticBakedLights<'_>,
     alpha_lights: &AlphaLightsNs<'_>,
     shadow_selection: Option<&EntityShadowLightsSection>,
@@ -199,7 +203,7 @@ pub(crate) fn bake_fused_with_movers(
     stage_cache: Option<&StageCache>,
     lightmap_control: &BakeControl,
     shadowmask_control: &BakeControl,
-    geometry: &mut GeometryResult,
+    geometry: &GeometryResult,
     static_lights: &StaticBakedLights<'_>,
     alpha_lights: &AlphaLightsNs<'_>,
     shadow_selection: Option<&EntityShadowLightsSection>,

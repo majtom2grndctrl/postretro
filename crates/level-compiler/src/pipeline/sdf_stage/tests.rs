@@ -27,7 +27,7 @@ fn the_sdf_keys_the_surface_it_bakes() {
     )
     .expect("the charts plan");
     let pre_cut = cut.pre_cut.expect("a face is cut");
-    let prepared = GeometryDigests::of(&geometry, GeometryState::Prepared).unwrap();
+    let prepared = crate::digest::LazyGeometryDigests::new(&geometry, GeometryState::Prepared);
     assert_ne!(
         pre_cut.geometry.vertices, geometry.geometry.vertices,
         "the cut adds vertices"
@@ -48,7 +48,7 @@ fn the_sdf_keys_the_surface_it_bakes() {
     );
     assert_ne!(
         sdf_bake::cache_key(&surface, tree, &config).as_filename(),
-        sdf_bake::cache_key(&prepared.surface(), tree, &config).as_filename(),
+        sdf_bake::cache_key(&prepared.get().unwrap().surface(), tree, &config).as_filename(),
     );
     // The surface digests are blake3 of the bytes the legacy key serialised
     // for positions and indices (`postcard` of each, in order).

@@ -362,16 +362,6 @@ pub(super) fn run_mover_pose_light(
             args.mover_payload_resident_bar,
         ),
     })?;
-    if let Some((started, _, progress)) = mover_direct_stage {
-        stage_units::close(&progress);
-        finish_stage(
-            timings,
-            reporter.as_ref(),
-            StageId::MoverPoseLight,
-            started,
-            mover_direct_half.is_some(),
-        );
-    }
     #[cfg(test)]
     if let Some(half) = mover_direct_half.as_ref() {
         windows.hold("mover direct entries", half.heap_bytes());
@@ -390,6 +380,17 @@ pub(super) fn run_mover_pose_light(
         .map(|half| half.provisional_section(sh_volume_section))
         .transpose()?
         .flatten();
+    // The provisional section is this stage's last work, inside its row.
+    if let Some((started, _, progress)) = mover_direct_stage {
+        stage_units::close(&progress);
+        finish_stage(
+            timings,
+            reporter.as_ref(),
+            StageId::MoverPoseLight,
+            started,
+            mover_direct_half.is_some(),
+        );
+    }
     Ok(MoverPoseLight {
         mover_direct_half,
         mover_mid_pose_only,

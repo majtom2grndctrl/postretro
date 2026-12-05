@@ -1,4 +1,4 @@
-// The SH ray-chunk memo (S2–S7, X2): per pass and per chunk, hits where the records and the
+// The SH ray-chunk memo: per pass and per chunk, hits where the records and the
 // source their faces hold stand, misses where either moves, each build equal to cold.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 //

@@ -361,6 +361,7 @@ impl PatchSet {
     /// cell centres surround the point, with bilinear weights over the cell
     /// grid, renormalized over the cells that hold a patch. A point no
     /// surrounding cell covers takes the face's nearest patch at weight 1.
+    // A change here needs a `SH_BASE_VOLUME_STAGE_VERSION` bump (it re-keys the chunk memo too).
     pub(crate) fn lookup_bilinear(
         &self,
         triangle: u32,

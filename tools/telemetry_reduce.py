@@ -563,6 +563,7 @@ def new_bake(run_id, first_line):
         "success": None,
         "stages": [],
         "non_stage": [],
+        "sub_rows": [],
         "total_ms": None,
         "began": [],
         "skipped": [],
@@ -587,6 +588,13 @@ def add_bake_event(bake, kind, payload):
     timings = payload.get("timings")
     # Durations come from the summary alone. A failed bake carries none.
     for row in timings or []:
+        # A row with a `parent` details that top-level row (its time is part of
+        # the parent's, or a CPU sum), so it never joins the top-level lists.
+        # Older summaries carry no `parent`: every row there is top-level.
+        parent = row.get("parent")
+        if parent:
+            bake["sub_rows"].append({"parent": parent, "name": row["name"], "ms": row["ms"]})
+            continue
         target = bake["stages"] if row.get("stage") else bake["non_stage"]
         target.append({"name": row["name"], "ms": row["ms"]})
 
@@ -761,6 +769,12 @@ def render_text(summary: dict) -> str:
                 out.append("    non-stage rows:")
                 out += table(["row", "ms"],
                              [[s["name"].strip(), fmt_ms(s["ms"])] for s in bake["non_stage"]],
+                             "      ")
+            if bake["sub_rows"]:
+                out.append("    sub-rows (inside their parent's time, or CPU sums):")
+                out += table(["parent / row", "ms"],
+                             [[f"{s['parent']} / {s['name'].strip()}", fmt_ms(s["ms"])]
+                              for s in bake["sub_rows"]],
                              "      ")
             if bake["skipped"]:
                 out.append(f"    skipped: {', '.join(bake['skipped'])}")

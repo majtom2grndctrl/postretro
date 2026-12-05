@@ -5,11 +5,8 @@
 use std::time::{Duration, Instant};
 
 /// The most Total may exceed the top-level rows' sum by on a build: glue
-/// between stages, never a stage's work.
-///
-/// The largest residual measured over 52 builds of four dev maps (dev and
-/// release, cold, no-op, one-light and one-brush; 51.1 ms on a release cold
-/// build of stress-street), plus 25%.
+/// between stages, never a stage's work, so work that grows with the map
+/// takes a row. Checked on fixture builds (`pipeline/summary_rows_tests.rs`).
 #[cfg(test)]
 pub(crate) const SUMMARY_RESIDUAL_BOUND: Duration = Duration::from_millis(64);
 

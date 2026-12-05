@@ -21,7 +21,8 @@ use recorded::{FreshMarks, RecordedPass, gather_recorded_bounce};
 /// about 1.6% of bounce one.
 /// Folded into the id-34 volume key, so changing it re-keys the volume; a
 /// change to `cosine_directions` or `patch_frame` needs a
-/// `SH_BASE_VOLUME_STAGE_VERSION` bump.
+/// `SH_BASE_VOLUME_STAGE_VERSION` bump (which re-keys the SH ray-chunk memo
+/// too).
 pub(crate) const LATER_BOUNCE_COUNT: u32 = 4;
 
 /// Cosine-distributed rays a patch's front side gathers per later bounce.

@@ -60,7 +60,7 @@ pub(super) fn bake_in(
         cache,
         &BakeControl::new(governor, &progress),
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,

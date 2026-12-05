@@ -117,7 +117,7 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::StageCache;
-use crate::digest::{Digested, GeometryDigests};
+use crate::digest::{Digested, GeometryDigests, GeometryState};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapReflectionVolume, ReflectionCapture};
 use crate::partition::BspTree;
@@ -155,7 +155,8 @@ use share::log_negative_references;
 #[cfg(test)]
 use stage_key::cache_key;
 use stage_key::{
-    cache_key_from, cache_payload, parse_cache_payload, placement_prefix, world_prefix,
+    TracedScene, cache_key_from, cache_payload, parse_cache_payload, placement_prefix_with,
+    world_prefix_with,
 };
 
 /// Cache stage identity for the whole id-54 section.
@@ -205,8 +206,9 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     pub bvh: &'a Bvh<f32, 3>,
     pub primitives: &'a [BvhPrimitive],
     pub geometry: &'a GeometryResult,
-    /// `geometry`'s digests, on a build with a stage cache: the stamped state
-    /// the capture reads.
+    /// `geometry`'s digests, the stamped state the capture reads. Without
+    /// them a build with a stage cache digests that state here, once a key
+    /// reads it, so a map that asks for no probe never hashes it.
     pub geometry_digests: Option<&'a GeometryDigests>,
     /// Id 52, whose up-facing fluid faces bind the probes and whose fluid
     /// brushes drop a capture point inside them.
@@ -440,11 +442,31 @@ fn bake_or_load_with(
         inputs.exterior_leaves,
         inputs.environment_volumes,
     );
-    let world = stage_cache.map(|_| world_prefix(inputs)).transpose()?;
+    // The stamped state's digests, taken where a key first reads them; both
+    // prefixes share one BVH-primitive buffer.
+    let stamped;
+    let keyed_inputs;
+    let inputs = match (stage_cache, inputs.geometry_digests) {
+        (Some(_), None) => {
+            stamped = GeometryDigests::of(inputs.geometry, GeometryState::Stamped)?;
+            keyed_inputs = ReflectionProbeInputs {
+                geometry_digests: Some(&stamped),
+                ..*inputs
+            };
+            &keyed_inputs
+        }
+        _ => inputs,
+    };
+    let scene = stage_cache.map(|_| TracedScene::of(inputs)).transpose()?;
+    let world = scene
+        .as_ref()
+        .map(|scene| world_prefix_with(inputs, scene))
+        .transpose()?;
     let placement_memo = stage_cache
-        .map(|cache| {
+        .zip(scene.as_ref())
+        .map(|(cache, scene)| {
             let key = placement_key(
-                &placement_prefix(inputs)?,
+                &placement_prefix_with(inputs, scene)?,
                 inputs.reflection_volumes,
                 &world_faces,
                 inputs.tree,

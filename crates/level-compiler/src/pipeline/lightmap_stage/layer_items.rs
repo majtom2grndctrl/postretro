@@ -51,7 +51,9 @@ impl<'a> LayerItems<'a> {
     }
 }
 
-/// Exact legacy layer-major hash order, with no hash matrix.
+/// Per-item layer hashes in layer-major order, the order the section memo key
+/// folds in, produced lazily without materializing a hash matrix. Tests compare
+/// it against a dense layer-major hash of every item.
 pub(super) fn layer_hashes(
     prefixes: &[blake3::Hasher],
     layer_count: u32,

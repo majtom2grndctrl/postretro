@@ -220,10 +220,10 @@ fn coverage_proof_reports_a_crack_wider_than_tau_between_its_quarter_points() {
     }
 }
 
-// Past a few hundred metres the parity weld's direction and anchor quanta
-// put a crack's two edge lines on one key, so their coverage cancels.
+// A crack just over τ, a few hundred metres out: both checks find it. Parity
+// links two edges only within the weld δ, so the crack's lines stay apart.
 #[test]
-fn coverage_proof_finds_a_far_crack_the_watertightness_weld_hides() {
+fn coverage_proof_and_parity_both_find_a_far_crack() {
     let (start, length) = (320.0, 8.0);
     // Two lines through nearly the same anchor near the origin, apart by
     // 0.535–0.545 mm (just over τ) along the edges.
@@ -256,10 +256,11 @@ fn coverage_proof_finds_a_far_crack_the_watertightness_weld_hides() {
         |p: DVec3| p.x >= start && p.x <= start + length && p.y.abs() < 1e-3 && p.z.abs() < 1e-3;
     let parity = check_watertight(&faces);
     assert_eq!(
-        parity.open_edge_count, 4,
-        "only the triangles' outer edges read open"
+        parity.open_edge_count, 6,
+        "the triangles' outer edges and both crack edges read open"
     );
-    assert!(parity.samples.iter().all(|edge| !crack(edge.midpoint)));
+    let on_crack = parity.samples.iter().filter(|edge| crack(edge.midpoint));
+    assert_eq!(on_crack.count(), 2);
 
     let report = prove(
         &triangles

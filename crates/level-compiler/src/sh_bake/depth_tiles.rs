@@ -274,6 +274,7 @@ impl Eq for Candidate {}
 /// `before` maps the offset toward a neighbour to the moments the probe reads
 /// without `tile`: its averaged id-34 pair, or its own id-59 tile there.
 /// Id 59's selection score, and the mover probe channel's significance score.
+// A change to this scoring needs a `SH_BASE_VOLUME_STAGE_VERSION` bump (it re-keys the chunk memo too).
 pub(crate) fn visibility_change(
     dims: [u32; 3],
     cell_size: [f32; 3],

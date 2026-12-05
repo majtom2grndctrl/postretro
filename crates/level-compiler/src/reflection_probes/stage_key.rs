@@ -69,12 +69,24 @@ pub(super) fn parse_cache_payload(
 /// The capture key's first sections: the geometry, the BVH primitives over
 /// it and id 52. Geometry carries the positions the BVH is built over, the
 /// UVs and the lightmap UVs and block ids the capture interpolates; it folds
-/// as the stamped state's whole digest.
+/// as the stamped state's whole digest. Tests only: a build calls
+/// [`world_prefix_with`] with the scene it shares with placement.
+#[cfg(test)]
 pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> anyhow::Result<blake3::Hasher> {
+    world_prefix_with(inputs, &TracedScene::of(inputs)?)
+}
+
+/// [`world_prefix`] over a [`TracedScene`] the caller also hands
+/// [`placement_prefix_with`], so a build builds and hashes the BVH
+/// primitives once. The folded bytes are the same.
+pub(super) fn world_prefix_with(
+    inputs: &ReflectionProbeInputs<'_>,
+    scene: &TracedScene,
+) -> anyhow::Result<blake3::Hasher> {
     let geometry = stamped_digests(inputs)?;
     let mut hasher = blake3::Hasher::new();
     fold(&mut hasher, "geometry", geometry.whole());
-    fold_traced_scene(&mut hasher, inputs)?;
+    scene.fold_into(&mut hasher);
     Ok(hasher)
 }
 
@@ -86,15 +98,19 @@ pub(super) fn world_prefix(inputs: &ReflectionProbeInputs<'_>) -> anyhow::Result
 /// blocks stay out: only the capture reads them, so an edit that moves only
 /// them, such as an animated light's move re-packing its blocks, still hits
 /// placement.
-pub(super) fn placement_prefix(
+///
+/// Takes a [`TracedScene`] shared with [`world_prefix_with`], so a build
+/// builds and hashes the BVH primitives once.
+pub(super) fn placement_prefix_with(
     inputs: &ReflectionProbeInputs<'_>,
+    scene: &TracedScene,
 ) -> anyhow::Result<blake3::Hasher> {
     let mut hasher = placement_geometry(stamped_digests(inputs)?);
-    fold_traced_scene(&mut hasher, inputs)?;
+    scene.fold_into(&mut hasher);
     Ok(hasher)
 }
 
-/// The geometry [`placement_prefix`] folds, by component digest.
+/// The geometry [`placement_prefix_with`] folds, by component digest.
 pub(super) fn placement_geometry(geometry: &GeometryDigests) -> blake3::Hasher {
     let mut hasher = blake3::Hasher::new();
     for (label, digest) in [
@@ -120,24 +136,30 @@ fn stamped_digests<'a>(inputs: &ReflectionProbeInputs<'a>) -> anyhow::Result<&'a
 }
 
 /// The BVH primitives over the geometry, then id 52: what both prefixes
-/// fold after their geometry.
-fn fold_traced_scene(
-    hasher: &mut blake3::Hasher,
-    inputs: &ReflectionProbeInputs<'_>,
-) -> anyhow::Result<()> {
-    let primitives: Vec<u8> = inputs
-        .primitives
-        .iter()
-        .flat_map(|p| [p.index_offset, p.index_count])
-        .flat_map(u32::to_le_bytes)
-        .collect();
-    fold_section(hasher, "bvh primitives", &primitives);
-    fold(
-        hasher,
-        "environment volumes",
-        inputs.environment_volumes.digest()?,
-    );
-    Ok(())
+/// fold after their geometry. Built once per build.
+pub(super) struct TracedScene {
+    primitives: Vec<u8>,
+    environment_volumes: crate::digest::Digest,
+}
+
+impl TracedScene {
+    pub(super) fn of(inputs: &ReflectionProbeInputs<'_>) -> anyhow::Result<Self> {
+        let primitives: Vec<u8> = inputs
+            .primitives
+            .iter()
+            .flat_map(|p| [p.index_offset, p.index_count])
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        Ok(Self {
+            primitives,
+            environment_volumes: inputs.environment_volumes.digest()?,
+        })
+    }
+
+    fn fold_into(&self, hasher: &mut blake3::Hasher) {
+        fold_section(hasher, "bvh primitives", &self.primitives);
+        fold(hasher, "environment volumes", self.environment_volumes);
+    }
 }
 
 /// One labelled, length-prefixed section of a key.

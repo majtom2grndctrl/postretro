@@ -228,13 +228,21 @@ pub(crate) fn remap_chart(
 }
 
 /// An atlas-layer partition for `target_layer` from per-chart records.
+///
+/// The texels are reserved once at the charts' summed record count, the most
+/// the remap keeps, so the partition never grows beside its source records:
+/// a doubling `Vec`'s last move holds its old block and one twice that, up
+/// to 24 bytes per record beside the source's 8, past the window's charge
+/// (`window_admission`, `PARTITION_BYTES_PER_TEXEL`). Only capacity
+/// changes; the texels and their order do not.
 pub(crate) fn assemble_layer<'r>(
     light: &MapLight,
     atlas: &SharedAtlas<'_>,
     target_layer: u32,
-    charts: impl Iterator<Item = (usize, &'r [ChartTexel])>,
+    charts: impl Iterator<Item = (usize, &'r [ChartTexel])> + Clone,
 ) -> LightmapLayer {
-    let mut texels = Vec::new();
+    let records = charts.clone().map(|(_, records)| records.len()).sum();
+    let mut texels = Vec::with_capacity(records);
     for (face_idx, records) in charts {
         remap_chart(light, atlas, face_idx, records, &mut texels);
     }

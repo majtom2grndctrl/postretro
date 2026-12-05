@@ -66,7 +66,7 @@ fn bake_residency(cache: &StageCache, cut: bool) -> RawBake {
                 Some(cache),
                 &control,
                 &BakeControl::unrestricted(),
-                &mut geo,
+                &geo,
                 &static_lights,
                 &AlphaLightsNs::from_lights(&lights),
                 None,

@@ -105,7 +105,11 @@ impl InertVerdicts {
 
     /// Read the verdict of every partition the stage keys, except a dark
     /// light's. Each read is cache I/O outside any permit, and counts as
-    /// use, so the next prune keeps the verdicts a hit relies on.
+    /// use, so the next prune keeps the verdicts a hit relies on. An inert
+    /// verdict holds only while its partition entry is stored too: a sweep
+    /// can evict the partition and spare its verdict, and an evicted light
+    /// counts as live. That check marks the partition used, as a layer hit
+    /// standing in for it would.
     pub(super) fn probe(
         cache: &StageCache,
         keys: &StageKeys,
@@ -114,7 +118,7 @@ impl InertVerdicts {
     ) -> Self {
         let started = std::time::Instant::now();
         let verdicts = Self::unread(layer_lights, layers as usize);
-        let (mut partitions, mut inert, mut live) = (0usize, 0usize, 0usize);
+        let (mut partitions, mut inert, mut live, mut evicted) = (0usize, 0usize, 0usize, 0usize);
         for (light, light_keys) in keys.lights.iter().enumerate() {
             if verdicts.dark[light] {
                 continue;
@@ -125,7 +129,11 @@ impl InertVerdicts {
                 };
                 partitions += 1;
                 let state = match cache.get(&verdict_cache_key(&partition.input)).as_deref() {
-                    Some([1]) => INERT,
+                    Some([1]) if cache.mark_used_if_present(&partition.cache_key()) => INERT,
+                    Some([1]) => {
+                        evicted += 1;
+                        continue;
+                    }
                     Some([0]) => LIVE,
                     _ => continue,
                 };
@@ -138,8 +146,8 @@ impl InertVerdicts {
             }
         }
         log::info!(
-            "[cache] lightmap inert verdict: {} of {partitions} partition(s) read, {inert} inert, {live} live, in {:.1} ms",
-            inert + live,
+            "[cache] lightmap inert verdict: {} of {partitions} partition(s) read, {inert} inert, {live} live, {evicted} inert without a stored partition, in {:.1} ms",
+            inert + live + evicted,
             started.elapsed().as_secs_f64() * 1000.0
         );
         verdicts
@@ -180,7 +188,9 @@ impl InertVerdicts {
             return;
         }
         if was != UNKNOWN {
-            log::debug!(
+            // A partition's records are a pure function of its key, so a
+            // verdict that disagrees with them means that premise broke.
+            log::warn!(
                 "[cache] lightmap inert verdict for light {light} on layer {layer} disagrees with its stored records; re-filing"
             );
         }

@@ -150,15 +150,19 @@ impl ChunkKeyBase {
     }
 }
 
-/// What every chunk's base folds first: the memo's kind, and the tracer's
+/// What every chunk's base folds first: the memo's kind, the tracer's
 /// identity (the epoch, the fixed rays and every constant that places one,
-/// and the patch lookup a hit reads through).
+/// and the patch lookup a hit reads through), and the id-34 volume's stage
+/// version, which stands for the gather code a key does not fold (lookup,
+/// reflected radiance, SH accumulation, depth-tile scoring). Bumping it
+/// re-keys the chunk memo with the volume.
 fn tracer_prefix(kind: &[u8]) -> blake3::Hasher {
     let mut hasher = blake3::Hasher::new();
     hasher.update(kind);
     hasher.update(&crate::ray_traversal::TRACER_EPOCH.to_le_bytes());
     hasher.update(&ray_constants_digest());
     hasher.update(&[PatchLookup::PRODUCTION.key_tag()]);
+    hasher.update(&crate::surface_radiance::SH_BASE_VOLUME_STAGE_VERSION.to_le_bytes());
     hasher
 }
 

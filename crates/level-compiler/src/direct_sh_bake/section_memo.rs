@@ -96,7 +96,7 @@ fn lies_on(section: &DirectShVolumeSection, layout: &ProbeGridLayout) -> bool {
 /// The memo's key: each keyed light's entry key in light order, which names
 /// its payload, its cells by world lattice with their valid probes, and so
 /// the CSR the sum walks; the grid the section lies on, every probe's
-/// validity included (an unreached valid probe packs a zero tile an invalid
+/// validity included (an unreached valid probe packs a zero tile, while an invalid
 /// one does not); the affinity grid the cells index; and the tile constants.
 /// The entry keys fold the tracer epoch and every per-light input, so the
 /// memo re-keys through them. A light reaching no cell adds nothing to the

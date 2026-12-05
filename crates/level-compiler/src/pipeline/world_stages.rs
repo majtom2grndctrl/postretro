@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use bvh::bvh::Bvh;
+use postretro_level_format::bsp::BspLeafRecord;
 use postretro_level_format::bvh::BvhSection;
+use postretro_level_format::cell_draw_index::CellDrawIndexSection;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::cell_visibility::CellVisibilitySection;
 use postretro_level_format::kinematic_geometry::KinematicGeometrySection;
@@ -18,15 +20,15 @@ use super::runtime_cells::{self, RuntimeCells};
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
-use crate::digest::GeometryDigests;
+use crate::digest::LazyGeometryDigests;
 use crate::governor::Governor;
 use crate::light_namespaces::AlphaLightsNs;
 use crate::map_data::MapStreamingHintRegion;
 use crate::partition::{BspTree, OccluderTier};
 use crate::reporter::{Reporter, Timings, UnitKind};
 use crate::{
-    bvh_build, cache, cell_residency_bake, cell_visibility_bake, geometry, kinematic_geometry,
-    map_data, navmesh_bake, pack, trigger_volumes, visibility,
+    bvh_build, cache, cell_draw_index_bake, cell_residency_bake, cell_visibility_bake, geometry,
+    kinematic_geometry, map_data, navmesh_bake, pack, trigger_volumes, visibility,
 };
 
 /// What the Visibility stage reads: the full tree, the uncollapsed occluder
@@ -163,16 +165,31 @@ pub(super) fn run_geometry(
     }
 }
 
-/// The BvhBuild stage.
+/// What the BVH Build stage hands on: the BVH, its primitives and id 21,
+/// and the cell draw index (id 37) derived from its leaves.
+pub(super) struct BvhStage {
+    pub(super) bvh: Bvh<f32, 3>,
+    pub(super) primitives: Vec<BvhPrimitive>,
+    pub(super) section: BvhSection,
+    pub(super) cell_draw_index: Option<CellDrawIndexSection>,
+}
+
+/// The BVH Build stage, with the cell draw index (id 37): per-cell BVH-leaf
+/// spans for the runtime visible-cell candidate cull, joined from the sorted
+/// flat leaves and `cell_leaves`' encoded records (a leaf's cell is its
+/// face's). Uncached, a cheap CSR pass over the leaves just built, so it
+/// shares the row. `None` for a zero-leaf map, whatever its portals.
 pub(super) fn run_bvh_build(
     geo_result: &geometry::GeometryResult,
+    cell_leaves: &[BspLeafRecord],
     verbose: bool,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
-) -> anyhow::Result<(Bvh<f32, 3>, Vec<BvhPrimitive>, BvhSection)> {
+) -> anyhow::Result<BvhStage> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::BvhBuild);
-    let (bvh, bvh_primitives, bvh_section) =
+    let (bvh, primitives, section) =
         bvh_build::build_bvh(geo_result).map_err(|e| anyhow::anyhow!("BVH build failed: {e}"))?;
+    let cell_draw_index = cell_draw_index_bake::bake_cell_draw_index(&section.leaves, cell_leaves);
     stage_units::whole_stage(reporter.as_ref(), StageId::BvhBuild, UnitKind::Fresh);
     finish_stage(
         timings,
@@ -182,9 +199,14 @@ pub(super) fn run_bvh_build(
         true,
     );
     if verbose {
-        bvh_build::log_stats(&bvh_section);
+        bvh_build::log_stats(&section);
     }
-    Ok((bvh, bvh_primitives, bvh_section))
+    Ok(BvhStage {
+        bvh,
+        primitives,
+        section,
+        cell_draw_index,
+    })
 }
 
 /// The CellVisibility stage.
@@ -219,13 +241,17 @@ pub(super) fn run_cell_visibility(
 /// The NavMesh stage.
 pub(super) fn run_navmesh(
     geo_result: &geometry::GeometryResult,
-    pre_atlas_geometry: Option<&GeometryDigests>,
+    pre_atlas_geometry: Option<&LazyGeometryDigests<'_>>,
     map_data: &map_data::MapData,
     stage_cache: &Option<cache::StageCache>,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
-) -> Option<NavMeshSection> {
+) -> anyhow::Result<Option<NavMeshSection>> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::NavMesh);
+    // The first key to read the pre-atlas state digests it, in this row.
+    let pre_atlas_geometry = pre_atlas_geometry
+        .map(LazyGeometryDigests::get)
+        .transpose()?;
     // Walkable navigation graph baked from the extracted geometry's triangles
     // (already filtered to empty, non-exterior leaf faces), plus mover gates and
     // links from the kinematic movers and waypoints. `None` when no walkable
@@ -257,7 +283,7 @@ pub(super) fn run_navmesh(
         stage_start,
         navmesh_section.is_some(),
     );
-    navmesh_section
+    Ok(navmesh_section)
 }
 
 /// The CellResidencySet stage, over the canonical cell partition.

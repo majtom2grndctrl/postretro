@@ -178,7 +178,7 @@ fn layer_budget_sections_match_pre_change_cold_and_warm() {
         Some(&cache),
         &BakeControl::unrestricted(),
         &BakeControl::unrestricted(),
-        &mut geo,
+        &geo,
         &static_lights,
         &AlphaLightsNs::from_lights(&lights),
         None,

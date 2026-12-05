@@ -181,7 +181,7 @@ pub(super) fn bake_governed(
         run.cache,
         &BakeControl::new(Arc::clone(&governor), &lightmap_progress),
         &BakeControl::new(governor, &shadowmask_progress),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         Some(&selection),

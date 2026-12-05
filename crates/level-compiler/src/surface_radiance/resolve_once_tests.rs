@@ -1,4 +1,4 @@
-// Recorded SH rays resolve once per build (S1): resolve counts cold and warm, the resolved
+// Recorded SH rays resolve once per build: resolve counts cold and warm, the resolved
 // form held through the later bounces and freed when they end, and the observed later-bounce
 // peak against the SH base gate's prediction, alone in its process.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality) · context/lib/testing_guide.md §Resource bounds
@@ -344,7 +344,7 @@ fn copy_cache_after_seed(
     )
 }
 
-// Task 19's seam onto the resolved form: a bucket whose slot the first
+// The seam a ray-chunk memo hit leaves on the resolved form: a bucket whose slot the first
 // later bounce left empty (as a ray-chunk memo hit will) resolves once,
 // from the chunk the first bounce filed for it this build, in the first
 // later bounce that needs it, to the answers the first bounce held; the

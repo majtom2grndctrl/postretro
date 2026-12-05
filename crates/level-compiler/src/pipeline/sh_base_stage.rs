@@ -14,7 +14,7 @@ use super::{
     sh_working_set_gates,
 };
 use crate::bake_control::BakeControl;
-use crate::digest::GeometryDigests;
+use crate::digest::LazyGeometryDigests;
 use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::mover_light_gate::MoverPoses;
@@ -243,7 +243,7 @@ pub(super) struct ShBaseStageInputs<'a, 'c> {
     pub(super) bounce_embedded_emitters: &'a EmbeddedEmitters,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     /// The pre-atlas geometry's digests, held exactly when `stage_cache` is.
-    pub(super) pre_atlas_geometry: Option<&'a GeometryDigests>,
+    pub(super) pre_atlas_geometry: Option<&'a LazyGeometryDigests<'a>>,
     pub(super) probe_depth_tile_cap: u32,
     pub(super) bounce_plan: mover_bounce_stage::BounceHalfPlan,
     #[cfg(test)]
@@ -296,6 +296,9 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         raw_slot_for_map_light,
     } = inputs;
     let stage_start = begin_stage(reporter.as_ref(), StageId::ShBake);
+    let pre_atlas_geometry = pre_atlas_geometry
+        .map(LazyGeometryDigests::get)
+        .transpose()?;
     let sh_progress = super::stage_units::declare(reporter.as_ref(), StageId::ShBake);
     let sh_control = BakeControl::new(Arc::clone(governor), &sh_progress);
     // Warm and cold bake id 34 through one path: the whole volume gathers

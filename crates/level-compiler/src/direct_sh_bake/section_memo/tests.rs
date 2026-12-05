@@ -1,4 +1,4 @@
-// Direct SH section memo (D2, D3, X2): served whole with no re-pack, missed on entry, order and grid change, marking.
+// Direct SH section memo: served whole with no re-pack, missed on entry, order and grid change, marking.
 // See: context/lib/build_pipeline.md §Build Cache (Direct probe-point bakes) · context/lib/testing_guide.md §3
 
 use std::collections::HashSet;

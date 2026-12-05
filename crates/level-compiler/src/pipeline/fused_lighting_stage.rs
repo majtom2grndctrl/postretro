@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::lightmap::LightmapSection;
@@ -11,8 +12,7 @@ use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
 
 use super::stage_costs::recut::BrushSources;
 use super::{
-    StageId, TEXEL_STEPS_ROW, begin_stage, lightmap_pool_gate, lightmap_stage, stage_costs,
-    stage_units,
+    StageId, TEXEL_STEPS_ROW, lightmap_pool_gate, lightmap_stage, stage_costs, stage_units,
 };
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
@@ -32,7 +32,7 @@ use crate::{Args, cache, geometry, lightmap_bake, map_data};
 pub(super) struct FusedLightingInputs<'a, 'l> {
     pub(super) args: &'a Args,
     pub(super) map_data: &'a map_data::MapData,
-    pub(super) geo_result: &'a mut geometry::GeometryResult,
+    pub(super) geo_result: &'a geometry::GeometryResult,
     pub(super) face_brushes: &'a [Option<u32>],
     pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
     pub(super) alpha_lights_ns: &'a AlphaLightsNs<'l>,
@@ -105,6 +105,9 @@ pub(super) fn run_fused_lighting(
         reporter,
         timings,
     } = inputs;
+    // The runtime pool gate is LightmapBake's time: the row starts here, and
+    // the stage's begin event still follows the gate.
+    let stage_start = Instant::now();
     let runtime_pool_layers = lightmap_pool_gate::gate_runtime_pool(
         &prepared_atlas,
         !static_baked_lights.is_empty(),
@@ -116,7 +119,7 @@ pub(super) fn run_fused_lighting(
         );
     }
 
-    let stage_start = begin_stage(reporter.as_ref(), StageId::LightmapBake);
+    reporter.begin_stage(StageId::LightmapBake);
     let lightmap_progress = stage_units::declare(reporter.as_ref(), StageId::LightmapBake);
     let lightmap_control = BakeControl::new(Arc::clone(governor), &lightmap_progress);
 

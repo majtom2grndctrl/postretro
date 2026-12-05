@@ -7,6 +7,13 @@ use postretro_sim::alloc_probe::{PeakWindow, run_alone_in_process};
 
 use super::window_tests::Gate;
 use super::*;
+use crate::chart_raster::{CHART_PADDING_TEXELS, ChartPlacement};
+use crate::geometry::StableFaceId;
+use crate::lightmap_bake::{BlockLayout, Chart};
+use crate::lightmap_layer::{
+    ChartRecords, ChartTexel, StoredChart, assemble_layer, chart_frame_digest, chart_tile_count,
+    decode_partition, encode_partition,
+};
 use crate::pipeline::lightmap_stage::window_admission::item_cost;
 
 /// The admission fixture's quads: 12 m each, in one cell, on one bake layer.
@@ -99,7 +106,7 @@ fn bake_at(
                 cache,
                 &control,
                 &BakeControl::unrestricted(),
-                &mut geometry,
+                &geometry,
                 &static_lights,
                 &alpha_lights,
                 None,
@@ -614,4 +621,155 @@ fn a_budget_sweep_keeps_the_other_terms_and_bytes_and_admits_singly_below_them()
         assert_eq!(built.bytes(), fixed.bytes(), "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The dense partition's chart interior, texels a side: 363² = 131,769
+/// records, just past 2¹⁷, where a partition grown by doubling would peak
+/// near 32 bytes per record, its source records included.
+const DENSE_SIDE: u32 = 363;
+const _: () = assert!(DENSE_SIDE * DENSE_SIDE > 1 << 17);
+
+/// One chart of `DENSE_SIDE`² interior texels alone on its bake layer, and
+/// a light over its middle that covers every texel, so the remap keeps
+/// every record.
+fn dense_chart() -> (Chart, ChartPlacement, MapLight) {
+    let padded = DENSE_SIDE + 2 * CHART_PADDING_TEXELS;
+    let side = DENSE_SIDE as f32 * 0.025;
+    let chart = Chart {
+        origin: Vec3::ZERO,
+        u_axis: Vec3::X,
+        v_axis: Vec3::Z,
+        uv_min: [0.0, 0.0],
+        uv_extent: [side, side],
+        normal: Vec3::Y,
+        width_texels: padded,
+        height_texels: padded,
+        leaf_index: 0,
+        window: None,
+    };
+    let middle = f64::from(side) / 2.0;
+    let mut light = point_light(DVec3::new(middle, 4.0, middle), [1.0, 0.8, 0.6]);
+    light.falloff_range = 200.0;
+    (chart, ChartPlacement::at(0, 0, 0), light)
+}
+
+/// The chart's records as its walk leaves them: one record per interior
+/// texel, in a buffer reserved once at the interior's size.
+fn dense_records(chart: &Chart) -> ChartRecords {
+    let interior = (DENSE_SIDE * DENSE_SIDE) as usize;
+    let mut texels = Vec::with_capacity(interior);
+    texels.extend((0..interior as u32).map(|local| ChartTexel {
+        local,
+        raw_visibility: 1.0,
+    }));
+    ChartRecords {
+        texels,
+        // An untested verdict per shaft tile; its value moves no byte count.
+        tiles: vec![0; chart_tile_count(chart)],
+    }
+}
+
+// W1 (P8): a lone partition is admitted on its own predicted cost, so its
+// observed peak must stay inside it. One light densely covering one chart,
+// alone in its process: on each path a partition takes (no cache; a miss
+// put to the cache; a hit read from it) the peak above the live bytes
+// before its records exist stays at or under the item's charge for its
+// texels, its slot costs left out. A partition grown by doubling would
+// pass it: the last move holds 2¹⁷ and 2¹⁸ texels beside the records.
+#[test]
+fn a_dense_lone_partition_peaks_within_its_texel_charge_on_every_path() {
+    run_alone_in_process(
+        module_path!(),
+        "a_dense_lone_partition_peaks_within_its_texel_charge_on_every_path",
+        || {
+            let (chart, placement, light) = dense_chart();
+            let layout = BlockLayout::default();
+            let shared = SharedAtlas {
+                charts: std::slice::from_ref(&chart),
+                placements: std::slice::from_ref(&placement),
+                atlas_width: chart.width_texels,
+                atlas_height: chart.height_texels,
+                layout: &layout,
+            };
+            let padded = u64::from(chart.width_texels) * u64::from(chart.height_texels);
+            // What admission charges the item past its slots: its texels and
+            // its one chart.
+            let charge = item_cost(padded, 1, 0, 1) - item_cost(0, 0, 0, 1);
+            let record_count = (DENSE_SIDE * DENSE_SIDE) as usize;
+            let id = StableFaceId {
+                geometry: 1,
+                variant: 0,
+            };
+            let frame = chart_frame_digest(&chart);
+            let stored_payload = encode_partition(&[StoredChart {
+                id,
+                frame,
+                records: dense_records(&chart),
+            }]);
+            // The partition's texel count, remapped from `stored` as the
+            // stage remaps a cached or baked partition.
+            let assemble = |stored: &[StoredChart]| {
+                assemble_layer(
+                    &light,
+                    &shared,
+                    0,
+                    stored
+                        .iter()
+                        .map(|stored_chart| (0, stored_chart.records.texels.as_slice())),
+                )
+                .texels
+                .len()
+            };
+            // No cache: the walked records remapped as they are.
+            let no_cache = || {
+                let walked = dense_records(&chart);
+                assemble_layer(
+                    &light,
+                    &shared,
+                    0,
+                    std::iter::once((0, walked.texels.as_slice())),
+                )
+                .texels
+                .len()
+            };
+            // A miss: the walked records filed, their put payload dropped
+            // before the remap.
+            let miss = || {
+                let stored = vec![StoredChart {
+                    id,
+                    frame,
+                    records: dense_records(&chart),
+                }];
+                drop(encode_partition(&stored));
+                assemble(&stored)
+            };
+            // A hit: the get's payload, sized exactly, dropped once decoded.
+            let hit = || {
+                let payload = stored_payload.clone();
+                let stored = decode_partition(&payload).expect("the payload decodes");
+                drop(payload);
+                assemble(&stored)
+            };
+            let paths: [(&str, &dyn Fn() -> usize); 3] =
+                [("no cache", &no_cache), ("miss", &miss), ("hit", &hit)];
+            for (name, path) in paths {
+                let peak = PeakWindow::open();
+                let kept = path();
+                let observed = peak.peak_above_open() as u64;
+                drop(peak);
+                println!("DENSE PEAK {name}: observed {observed} B, charged {charge} B");
+                assert_eq!(kept, record_count, "{name}: the light covers every texel");
+                // Two copies of 8 bytes a record are live at once, so the
+                // probe saw the partition.
+                assert!(
+                    observed >= 16 * record_count as u64,
+                    "{name}: observed {observed} under two copies"
+                );
+                assert!(
+                    observed <= charge,
+                    "{name}: observed {observed} past the charge {charge}"
+                );
+            }
+        },
+    );
 }

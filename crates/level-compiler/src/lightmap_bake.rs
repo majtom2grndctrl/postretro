@@ -1,4 +1,4 @@
-// Directional lightmap baker.
+// Directional lightmap baker: re-exports the bake from its submodules and owns the shared config types.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use bvh::bvh::Bvh;

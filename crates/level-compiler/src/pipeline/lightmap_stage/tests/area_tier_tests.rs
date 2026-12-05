@@ -457,7 +457,7 @@ fn fixture_bake(
         None,
         &control,
         &control,
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,

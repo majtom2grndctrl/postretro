@@ -19,7 +19,7 @@ Each frame runs five stages in fixed order.
 | **Render** | Determine visible set, draw visible geometry, dynamic lights, sprites, post-processing |
 | **Present** | Swap buffers |
 
-Game logic runs at a fixed timestep decoupled from render rate. Renderer interpolates between the last two game states for smooth visuals at variable framerates. Simulation is deterministic at any refresh rate.
+Game logic runs at a fixed timestep decoupled from render rate. Renderer interpolates between the last two game states for smooth visuals at variable framerates. Simulation is deterministic at any refresh rate. Decided, not yet built: a connected client may scale the wall time feeding its fixed-tick accumulator within a bounded band (`networking.md` §Host input command queue, Lead control). Tick `dt` and frame time never scale. Frame timing applies the scale it is given and decides none.
 
 **View vs. sim split.** View angles (yaw, pitch) update at render rate from raw input; player position updates inside the fixed-tick loop and is interpolated between tick states. Evanescent inputs (mouse delta) are consumed at render rate so they are never lost on zero-tick frames. See `input.md §3`.
 

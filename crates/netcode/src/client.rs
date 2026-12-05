@@ -1231,6 +1231,65 @@ impl ClientReplication {
         !self.mover_history.pending.is_empty()
     }
 
+    /// Land every bound mover whole on its newest sample at or before
+    /// `target`, stepped to it, with no glide: the end of an unacked entry
+    /// frame rebased the clock to `target`, and its applies already landed
+    /// every mover whole, so nothing the frame draws came from the earlier
+    /// pose. A waiting sample `target` reaches is spent, as a live tick's
+    /// reseed spends it. Returns the corrections, in mover id order.
+    pub(crate) fn land_bound_movers_whole_at(
+        &mut self,
+        registry: &mut EntityRegistry,
+        target: u32,
+        tick_dt: f32,
+    ) -> Vec<MoverCorrection> {
+        let mut outcome = ApplyOutcome::default();
+        let reached = self.mover_history.take_reached(target);
+        let mut bound: Vec<(u32, NetworkId)> = self
+            .bindings
+            .mover_network_ids
+            .iter()
+            .map(|(&network_id, &mover_id)| (mover_id, network_id))
+            .collect();
+        bound.sort_unstable_by_key(|&(mover_id, network_id)| (mover_id, network_id.0));
+        for (mover_id, network_id) in bound {
+            let Some(entity) = self
+                .entity_for_network_id(network_id)
+                .filter(|&entity| registry.exists(entity))
+            else {
+                continue;
+            };
+            let Some((phase, pose)) = self.mover_history.seeded_at_tick(mover_id, target, tick_dt)
+            else {
+                continue;
+            };
+            self.write_mover_pose(
+                registry,
+                entity,
+                network_id,
+                mover_id,
+                phase,
+                pose,
+                false,
+                &mut outcome,
+            );
+        }
+        // A sample past `target` keeps waiting, as a live tick's reseed
+        // re-defers it.
+        for (mover_id, pending) in reached {
+            if let Some(next) = self.mover_history.first_tick_after(mover_id, target) {
+                self.mover_history.defer(
+                    mover_id,
+                    PendingReseed {
+                        server_tick: next,
+                        ..pending
+                    },
+                );
+            }
+        }
+        outcome.mover_corrections
+    }
+
     /// Hand each waiting mover sample the clock has reached to its mover. The
     /// mover reseeds from its newest sample at or before `target`, stepped to
     /// it: a steady mover's pose is unchanged, and a host-decided change the

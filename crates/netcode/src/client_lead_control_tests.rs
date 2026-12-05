@@ -753,6 +753,7 @@ fn retimes(h: &ClientMoverClockHarness) -> Vec<Retime> {
             ProbeEvent::Apply { frame, before, .. } => {
                 frame_start.insert(frame, (before, last_sent));
             }
+            ProbeEvent::EntryFrameEnd { .. } => {}
         }
     }
     let mut out = Vec::new();
@@ -917,7 +918,9 @@ fn hitch_row(label: &str, host: bool) -> f32 {
                     );
                 }
             }
-            ProbeEvent::Tick { .. } => {}
+            // An entry frame's close names the newest snapshot's own tick, as
+            // the entry's apply did.
+            ProbeEvent::Tick { .. } | ProbeEvent::EntryFrameEnd { .. } => {}
         }
     }
     assert!(checked > 1_000);

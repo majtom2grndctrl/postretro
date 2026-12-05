@@ -6294,6 +6294,78 @@ impl App {
         }
     }
 
+    /// Close a connected client's frame after its fixed ticks, before the
+    /// mover glides advance and anything presents a mover. At the end of an
+    /// unacked participation entry's first frame the predicted-tick clock
+    /// rebases past the frame's own commands and every bound mover lands
+    /// whole on the rebased tick (`netcode::client_end_frame`); the
+    /// corrections publish, settle and hand the eye off as an apply's do. A
+    /// no-op on every other frame.
+    ///
+    /// Known limitation, shared with the live tick's reseed: nothing carries
+    /// the pawn with a deck that landed under it. Only a snapshot apply
+    /// reconciles the pawn, and before the first ack each one resets it to
+    /// the host's record, so a pawn spawned on a moving deck stands off it by
+    /// the frame's catch-up ticks of deck motion until the next snapshot.
+    pub(crate) fn client_end_frame(&mut self, tick_dt: f32) {
+        // Skipping the close on every other frame changes nothing: it would
+        // leave the clock as it is, and the next receive pass starts a new
+        // frame's entry flag anyway.
+        if !netcode::client_end_frame_rebases(
+            self.session
+                .as_ref()
+                .and_then(|session| session.net_endpoint.as_ref()),
+        ) {
+            return;
+        }
+        let Some(script_ctx) = self
+            .session
+            .as_ref()
+            .map(|session| session.scripting.script_ctx.clone())
+        else {
+            return;
+        };
+        let mut registry = script_ctx.registry.borrow_mut();
+        let eye_before = local_eye::frame_presented_eye(&self.frame_timing, &registry);
+        let corrections = netcode::client_end_frame(
+            self.session
+                .as_mut()
+                .and_then(|session| session.net_endpoint.as_mut()),
+            &mut registry,
+            tick_dt,
+        );
+        if corrections.is_empty() {
+            return;
+        }
+        apply_authoritative_mover_corrections(
+            &mut self.camera,
+            self.mover_yaw_carry_ground,
+            &mut self.kinematic_mover_tick_states,
+            &corrections,
+        );
+        // The movers landed whole, so nothing glides and nothing snaps; settled
+        // anyway, as every mover write is, so the hand-off reads the same way.
+        let snapped = netcode::settle_mover_correction_snaps(
+            &mut registry,
+            &corrections,
+            &self.kinematic_mover_colliders,
+        );
+        let eye_after = local_eye::frame_presented_eye(&self.frame_timing, &registry);
+        if let Some(netcode::NetEndpoint::Client { prediction, .. }) = self
+            .session
+            .as_mut()
+            .and_then(|session| session.net_endpoint.as_mut())
+        {
+            local_eye::hand_off_eye_across_apply(
+                &mut self.frame_timing,
+                prediction,
+                eye_before,
+                eye_after,
+                &snapped,
+            );
+        }
+    }
+
     /// Accumulate one frame onto the animation clock: `prev + dt × scale`.
     /// Pure so the accumulation contract (scale 0.5 halves advancement; a
     /// mid-accumulation scale change never jumps the clock because we add scaled

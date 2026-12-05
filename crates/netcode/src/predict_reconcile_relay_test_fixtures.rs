@@ -164,6 +164,9 @@ pub(crate) struct RelayHarness {
     pub(crate) applied_snapshots: Vec<(u64, AppliedSnapshotSample)>,
     /// The latest receive's final mover correction per mover.
     pub(crate) latest_mover_corrections: Vec<MoverCorrection>,
+    /// Every mover the end of an unacked entry frame landed whole, with the
+    /// frame that landed it (`client_end_frame`).
+    pub(crate) end_frame_mover_corrections: Vec<(u64, MoverCorrection)>,
     /// Every (acknowledged tick, assist-progress sample) the receive loop
     /// reported, in order.
     pub(crate) assist_samples: Vec<crate::AssistProgressSample>,
@@ -330,6 +333,7 @@ impl RelayHarness {
             corrections: Vec::new(),
             applied_snapshots: Vec::new(),
             latest_mover_corrections: Vec::new(),
+            end_frame_mover_corrections: Vec::new(),
             assist_samples: Vec::new(),
             last_client_tick: None,
             to_server: PacketConditioner::new(to_server),
@@ -898,6 +902,42 @@ impl RelayHarness {
             self.client_sample_remotes();
         }
         self.client_fixed_tick(command);
+        self.client_end_frame();
+    }
+
+    /// The engine's frame close after the fixed ticks
+    /// (`App::client_end_frame`): the end of an unacked entry frame rebases
+    /// the clock and lands movers whole; their corrections publish and settle
+    /// as an apply's do.
+    fn client_end_frame(&mut self) {
+        let corrections =
+            super::client_end_frame(Some(&mut self.endpoint), &mut self.client_registry, DT);
+        for correction in &corrections {
+            self.client_mover_states
+                .publish(correction.mover_id, correction.authoritative_state);
+        }
+        let _ = super::settle_mover_correction_snaps(
+            &mut self.client_registry,
+            &corrections,
+            &self.mover_colliders,
+        );
+        let frame = self.frame;
+        self.end_frame_mover_corrections.extend(
+            corrections
+                .into_iter()
+                .map(|correction| (frame, correction)),
+        );
+        if let Some(probe) = self.mover_probe.as_mut() {
+            let NetEndpoint::Client {
+                replication,
+                prediction,
+                ..
+            } = &self.endpoint
+            else {
+                unreachable!("the relay endpoint is a client");
+            };
+            probe.on_end_frame_rebase(self.frame, &self.client_registry, prediction, replication);
+        }
     }
 
     /// A client frame in the engine's `frame_loop::redraw` order, for a frame
@@ -925,6 +965,7 @@ impl RelayHarness {
         for tick in 0..ticks {
             self.client_fixed_tick(&command(tick));
         }
+        self.client_end_frame();
         super::advance_mover_correction_glides(&mut self.client_registry, frame_dt.as_secs_f32());
         if self.sample_remotes {
             self.client_sample_remotes_at(alpha);

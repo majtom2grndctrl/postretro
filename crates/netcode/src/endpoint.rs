@@ -286,6 +286,9 @@ pub(crate) struct AppliedSnapshotSample {
     pub(crate) accepted_newest: bool,
     /// The input tick its own-pawn record acked, if it carried one.
     pub(crate) acked_tick: Option<u32>,
+    /// The newest command the client had stamped when it applied: the clock
+    /// floors its unacked count at zero against this when the ack passes it.
+    pub(crate) newest_sent: u32,
     pub(crate) mover_corrections: Vec<client::MoverCorrection>,
     /// The predicted tick its mover records stepped to: the clock after this
     /// snapshot's rebase.

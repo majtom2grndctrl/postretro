@@ -1090,6 +1090,7 @@ pub fn client_receive_and_apply(
                 // The record's own ack, as the clock reads it: reconcile does
                 // not run on a record that arrives before its pawn arms.
                 acked_tick: client_clock::local_pawn_ack(&snapshot),
+                newest_sent: prediction.newest_sent_client_tick(),
                 mover_corrections: outcome.mover_corrections.clone(),
                 predicted_tick: Some(target_tick),
                 entry_set: rebase == client_clock::Rebase::EntrySet,

@@ -61,6 +61,8 @@ export const coopPresentationEntities = [
     behavior: {
       initial: "idle",
       activities: { idle: { animation: "idle", motion: "hold" } },
+      transitions: {},
+      moveSpeed: 1,
     },
   } }),
   defineEntity({ canonicalName: "coop_invisible_target", components: {

@@ -432,3 +432,84 @@ fn life_state_host_remap_runs_when_movement_refresh_keeps_old_or_skips_missing_s
         assert!((after.capsule.half_height - before.capsule.half_height).abs() < f32::EPSILON);
     }
 }
+
+#[test]
+fn npc_life_state_remap_retains_names_restamps_body_rules_and_emits_no_entries() {
+    use postretro_entities::{NpcBody, NpcLifeStateProfile, components::brain::BrainComponent};
+
+    let ctx = ScriptCtx::new();
+    let life = |dead: Option<NpcLifeStateProfile>| LifeStatesDescriptor {
+        initial: "alive".into(),
+        states: Default::default(),
+        npc_states: std::iter::once(("alive".into(), NpcLifeStateProfile::default()))
+            .chain(dead.map(|profile| ("dead".into(), profile)))
+            .collect::<BTreeMap<_, _>>()
+            .into(),
+        rejoin: Default::default(),
+        state_ids: Default::default(),
+        table_revision: 0,
+    };
+    let corpse = NpcLifeStateProfile {
+        body: NpcBody::Corpse,
+        shots_pass: true,
+        splash_pass: false,
+    };
+    {
+        let mut data = ctx.data_registry.borrow_mut();
+        data.default_npc_life_states = Some(life(Some(corpse)));
+        data.rebuild_life_state_table();
+    }
+    remap_live_life_states(&ctx, &[]);
+    let id = {
+        let graph: BehaviorGraphDescriptor = serde_json::from_value(serde_json::json!({
+            "initial":"idle", "activities":{"idle":{"motion":"hold"}},
+            "transitions":{}, "moveSpeed":1,
+        }))
+        .unwrap();
+        let mut r = ctx.registry.borrow_mut();
+        let id = r.spawn(Transform::default());
+        r.set_component(id, BrainComponent::from_graph(&graph))
+            .unwrap();
+        r.bind_npc_life_states(id, None, None);
+        assert!(r.enter_npc_life_state(id, "dead"));
+        assert!(r.rays_pass(id));
+        assert_eq!(r.take_npc_life_state_entries().len(), 1);
+        id
+    };
+    let old = ctx.data_registry.borrow().life_state_names.clone();
+    {
+        let mut data = ctx.data_registry.borrow_mut();
+        data.default_npc_life_states = Some(life(Some(NpcLifeStateProfile {
+            shots_pass: false,
+            ..corpse
+        })));
+        data.replace_entity_types(vec![descriptor("player", Some(&["aaa"]))]);
+    }
+    remap_live_life_states(&ctx, &old);
+    {
+        let mut r = ctx.registry.borrow_mut();
+        assert_eq!(r.npc_life_state_id(id), Some(2));
+        assert_eq!(r.npc_body(id), NpcBody::Corpse);
+        assert!(!r.rays_pass(id));
+        assert!(!r.enter_npc_life_state(id, "dead"));
+        assert!(r.take_npc_life_state_entries().is_empty());
+    }
+    let capture = postretro_test_log_capture::LogCapture::start();
+    let old = ctx.data_registry.borrow().life_state_names.clone();
+    {
+        let mut data = ctx.data_registry.borrow_mut();
+        data.default_npc_life_states = Some(life(None));
+        data.rebuild_life_state_table();
+    }
+    remap_live_life_states(&ctx, &old);
+    let mut r = ctx.registry.borrow_mut();
+    assert_eq!(r.npc_life_state_id(id), Some(1));
+    assert_eq!(r.npc_body(id), NpcBody::Living);
+    assert!(r.take_npc_life_state_entries().is_empty());
+    assert!(
+        capture
+            .records()
+            .iter()
+            .any(|line| line.message.contains("state `dead` removed by reload"))
+    );
+}

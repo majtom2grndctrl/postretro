@@ -151,6 +151,13 @@ impl App {
         // session borrow, scoped tight like the recompose borrow below.
         if let Some(session) = self.session.as_ref() {
             session.scripting.scheduler.clear_for_hot_reload();
+            if session.scripting.spawn_context.runtime_spawn_authority() {
+                let data = session.scripting.script_ctx.data_registry.borrow();
+                session
+                    .scripting
+                    .spawn_context
+                    .refresh_npc_life_states(&data.entities);
+            }
         }
         if let Some(session) = self.session.as_ref() {
             session

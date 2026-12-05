@@ -920,6 +920,42 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn compatibility_digest_ignores_npc_life_states_and_corpse_budget() {
+        use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
+
+        let baseline = manifest();
+        let mut changed = baseline.clone();
+        let life_states = LifeStatesDescriptor {
+            initial: "alive".into(),
+            states: Default::default(),
+            npc_states: std::collections::BTreeMap::from([
+                ("alive".into(), NpcLifeStateProfile::default()),
+                (
+                    "dead".into(),
+                    NpcLifeStateProfile {
+                        body: NpcBody::Corpse,
+                        shots_pass: true,
+                        splash_pass: false,
+                    },
+                ),
+            ])
+            .into(),
+            rejoin: Default::default(),
+            state_ids: Default::default(),
+            table_revision: 0,
+        };
+        changed.corpse_budget = Some(1);
+        changed.default_npc_life_states = Some(life_states.clone());
+        let mut npc = entity_descriptor();
+        npc.behavior = Some(behavior_descriptor());
+        let mut base_npc = baseline;
+        base_npc.entities = vec![npc.clone()];
+        npc.life_states = Some(life_states);
+        changed.entities = vec![npc];
+        assert_eq!(manifest_digest(&base_npc), manifest_digest(&changed));
+    }
+
     // B39: two manifests differing only in `attackTokens`, `attackBudgets`
     // or an attack's `draws` produce the same compatibility digest.
     #[test]

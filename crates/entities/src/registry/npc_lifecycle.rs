@@ -149,6 +149,11 @@ impl EntityRegistry {
             .filter(|block| !block.npc_states.is_empty())
         else {
             self.npc_lifecycle.declared.remove(&id);
+            if let Some(name) = old_name {
+                log::warn!(
+                    "[LifeState] NPC {id:?} descriptor no longer declares state `{name}`; clearing state"
+                );
+            }
             return;
         };
         let old_body = self.npc_body(id);

@@ -40,6 +40,8 @@ export const targetDummyEntity = defineEntity({
     behavior: {
       initial: "idle",
       activities: { idle: { animation: "idle", motion: "hold" } },
+      transitions: {},
+      moveSpeed: 1,
     },
   },
 });

@@ -1956,3 +1956,6 @@ mod emissive_coop;
 
 #[path = "presentation_area_light_coop_tests.rs"]
 mod area_light_coop;
+
+#[path = "e10_corpse_loopback_tests.rs"]
+mod e10_corpse_loopback;

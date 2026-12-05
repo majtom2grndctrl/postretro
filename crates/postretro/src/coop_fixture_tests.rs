@@ -299,10 +299,16 @@ pub(crate) fn initialize_dev_mod(
     );
     {
         let mut data = ctx.data_registry.borrow_mut();
+        data.default_npc_life_states = manifest.default_npc_life_states.clone();
+        data.corpse_budget = manifest.corpse_budget;
+        data.npc_events = manifest.npc_events.clone();
         data.replace_entity_types(manifest.entities.clone());
         data.replace_global_reactions(manifest.reactions.clone());
         data.replace_global_crossings(manifest.crossings.clone());
         data.replace_global_player_events(manifest.player_events.clone());
+        let mut registry = ctx.registry.borrow_mut();
+        registry.set_default_npc_life_states(data.default_npc_life_states.clone());
+        registry.set_mod_corpse_budget(data.corpse_budget);
     }
     app.session
         .as_mut()

@@ -24,7 +24,7 @@ local waveDeath = enemyDeath:override({ tag = "e10-wave" }, function(impact)
   local target, source = impact.target, impact.source
   local alreadyDead = target:inLifeState("dead")
   local killed = both(both(target.healthBefore:gt(0), target.healthAfter:le(0)), alreadyDead["not"](alreadyDead))
-  local benchmarkRetest = both(alreadyDead, impact:type(corrosive))
+  local benchmarkRetest = both(alreadyDead, impact.type(corrosive))
   local gibbed = both(target.healthAfter:le(-3), benchmarkRetest["not"](benchmarkRetest))
   return {
     { when = both(killed, gibbed["not"](gibbed)), ["do"] = { target:playAnim("death") } },

@@ -1,7 +1,7 @@
 # E10 enemy death lifecycle plan of record
 
 mode: resumable
-status: approved
+status: test-ready
 read at: d7d4fe907
 
 ## Corrections
@@ -74,10 +74,10 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 | 46 | Digest invariance and admission with differing mod budgets and NPC state declarations, including defaults | Passed digest invariance and UDP participation when each peer differs independently in one of the three host-only declarations. |
 | 47 | Automated horde trace across many waves, checking shared entry count, peak corpse count and registry high-water mark | Passed the 384-death integration run |
 | 48 | Dev fixture with minted waves.kills identity; compile/evaluate and compare the lowered TypeScript and Luau surfaces | Passed horde fixture parity and SDK builder parity |
-| 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Manual |
-| 50 | Manual dev placement-map inventory, play each to its last kill and check both diagnostics | Manual |
-| 51 | Manual two-player co-op at 150 ms, observing eviction parity, client casts and second player's XP | Manual |
-| 52 | Manual horde benchmark at the selected cap with pinned fixture, inputs, machine, worker count, cache mode, baseline and cleanup; measure frame and AI tick costs | Manual, blocks landing |
+| 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Outstanding single-player playtest. |
+| 50 | Manual dev placement-map inventory, play each to its last kill and check both diagnostics | Outstanding walkthrough. |
+| 51 | Manual two-player co-op at 150 ms, observing eviction parity, client casts and second player's XP | Outstanding two-player playtest. |
+| 52 | Manual horde benchmark at the selected cap with pinned fixture, inputs, machine, worker count, cache mode, baseline and cleanup. Measure frame and AI tick costs. | Outstanding rendered benchmark. Blocks landing. |
 
 ## Tasks
 
@@ -89,7 +89,7 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 | 4 | Wire map/mod budget, versioned PRL and placement/spawner exemption, including hot reload and SDK FGD | Integrating executor | 2, 3 | Passed compiler, FGD, legacy install and staged spawner checks. |
 | 5 | Integrate local hit rules and AI/mover gates, then wire metadata and loopback authority, presentation and admission tests | Integrating executor | 2, 3 | Passed producer and mover checks, verified co-op HIT and entry replication, capped late join and digest admission. |
 | 6 | Migrate dev policies, add story and horde fixture coverage, generate SDK types, write recipes, and measure the horde budget | Integrating executor | 4, 5 | Horde scale, authored rewards and SDK snapshots passed. Benchmark requires an awake display. |
-| 7 | Review-readiness checks, review panel and focused fixes, one preflight, and record proof and the manual runbook | Integrating executor and review panel | 6 | Formatting, touched-crate check and focused tests passed. Review and preflight remain. |
+| 7 | Review-readiness checks, review panel and focused fixes, one preflight, and record proof and the manual runbook | Integrating executor and review panel | 6 | Review, formatting and Clippy passed. Focused reruns resolved every workspace failure that can run without a window. Two windowed telemetry tests await an unlocked display. |
 
 ## Implementation checkpoint
 
@@ -143,9 +143,21 @@ Review the branch against `d7d4fe907`. Readiness also passed with `observability
 | Hit producers and network authority | Correctness, protocol and hygiene lenses finished. Local and remote hit rules, wire metadata, acknowledged changes, sparse player names and compatibility gates traced cleanly. Corrected the splash contact comment. Network documentation drift is recorded for landing. |
 | Data descriptors and SDK | Both lenses finished. Restored raw `after_ms` and retained the public `afterMs` option in TypeScript and Luau. Corrected manifest and SDK health guidance. All 33 lifecycle tests, 3 authored combat tests, 2 snapshots and 4 scripting-core parity and descriptor tests passed. |
 | Map compiler, spawner and dev content | The production trace and hygiene review found no action items. Verified v1/v2/v3 compatibility, budget precedence and malformed input, placement/spawner exemption, staged descriptor refresh, dev rewards and horde inputs. All three Python source gates passed. |
-| Focused test additions | Budget and staged-reload assertions passed the proof audit. Remaining slice covers authored entry ordering, hit producers and the horde fixture. |
-| Cross-slice seams | Pending. Trace descriptor reload into spawner/runtime and replicated state, and host tick settlement into frame-end removal and co-op replication. |
+| Focused test additions | Proof audit complete. Verified budget and staged reload, authored entry ordering, actual damage producers and 32-wave scripted spawning through settlement and removal. Rendered timing is separate. |
+| Cross-slice seams | Both traces completed without additional findings. Verified descriptor reload through live and cached spawner state and replicated rays-pass changes. Verified host tick and delayed-HIT settlement through frame-end removals, co-op replication and headless output. |
 
 Corrected the stale in-code comments on impact producers, health writes, sweeps and final classification. Reconcile the durable entity, scripting and mover documentation at the planned landing step. The hygiene lens noted allocation and sorting work in each retention sweep. The rendered horde measurement remains the performance proof for that cost.
 
 The network documentation refresh at landing should also record wire 45, snapshot 28 and tuning epoch 19 with explicit sparse player-name IDs. The existing splash march still validates path and detonation under the original timing contract. The new current-body rule gates its direct target, while the host selects splash receivers independently.
+
+## Preflight and remaining playtests
+
+Formatting and default-profile Clippy with warnings denied passed. The full offline workspace run recorded 18,958 passes, 11 failures and 169 ignored tests. Two windowed telemetry tests timed out while the macOS session was locked. The section 58 lightmap and section 59 probe-depth checks passed on focused reruns with `RUST_LOG=info`, which emits the cache-hit diagnostics they assert.
+
+Both co-op and loading fixtures passed after updating their E10 assertions. The co-op fixture checks the ordered death clip, corpse state and four-second removal, and aims the pistol cast using the authored hitbox. The horde uses the shared plain loading screen until it has a map-specific capture. The two live UDP handshake checks passed at wire 45, including refusal of the immediately preceding wire version in both directions.
+
+The generated impact surface assertion now pins the new target state builder and read. The status presentation harness installs the manifest's state vocabulary and stores before binding combat policies. All three status tests and the impact surface assertion passed. The 33 NPC lifecycle tests and three authored combat tests also passed on the rebuilt sim binary.
+
+The five mover hash pins now reflect EnvironmentVolumes v3. The E10 base compiler already differed from the previous pins. A comparison covering 25 cold, warm and corrupt-cache builds at one or four workers matched the base whole-file digest when section 52 was restored to v2 and the container offsets were recomputed. Both mover golden tests passed with the new pins.
+
+Read the [horde runbook](../../../../content/dev/maps/e10-enemy-death-horde.README.md) for the single-player and timing routes. For co-op, substitute the horde map in the [host and join commands](../../../../content/dev/maps/coop-presentation-test.README.md) and set `POSTRETRO_NET_LAG=75` on the joining peer for roughly 150 ms round-trip. Play each dev map with enemies to its last kill and check the host log for undeclared-death and stateless-revive warnings. With the display awake and unlocked, rerun `cargo test --offline -p postretro-engine --test telemetry_run`. The existing 48/128 settings are candidates pending a baseline and measured margin.

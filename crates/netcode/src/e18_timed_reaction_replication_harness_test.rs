@@ -827,7 +827,6 @@ impl ReplicatedStateFrame for TimedAlarmHarness {
                 Duration::from_secs_f32(frame_dt),
                 None,
                 None,
-                None,
                 false,
                 &mut crate::netcode::client::NoPresentationBindings,
                 0.0,

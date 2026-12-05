@@ -4602,9 +4602,6 @@ impl App {
                         }
                     }
                 }
-                let mover_target_tick = time_sync
-                    .estimated_server_tick()
-                    .map(|tick| tick.floor().clamp(0.0, f64::from(u32::MAX)) as u32);
                 // The eye this frame would draw before the snapshot lands, so a
                 // glide the apply drops under it hands off instead of stepping.
                 let eye_before = {
@@ -4650,7 +4647,6 @@ impl App {
                         environment_volumes,
                         crate::frame_timing::TICK_DURATION.as_secs_f32(),
                         dt,
-                        mover_target_tick,
                         tuning
                             .as_deref()
                             .and_then(|payload| payload.movement.as_ref()),

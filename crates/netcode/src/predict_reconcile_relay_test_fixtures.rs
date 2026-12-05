@@ -31,6 +31,7 @@ use postretro_net::transport::{Channel, NetServer};
 use postretro_net::wire::{ClientMessage, DivergenceReason, ServerControlMessage, ServerMessage};
 
 use super::client::{ClientReplication, MoverCorrection, NoPresentationBindings};
+use super::client_mover_clock_probe_test_fixtures::MoverClockProbe;
 use super::command_queue::{
     HostCommandQueues, MovementOwners, WeaponOwners, host_resolve_remote_commands_in_registry,
 };
@@ -203,6 +204,9 @@ pub(crate) struct RelayHarness {
     /// sampling and cue release while `sample_remotes` is on. `None` runs no
     /// emergence pass, as a build without the offset.
     pub(crate) launch_point: Option<HarnessLaunchPoint>,
+    /// The mover clock probe, run after every snapshot apply and predicted
+    /// tick while set.
+    pub(crate) mover_probe: Option<MoverClockProbe>,
 }
 
 /// A synthetic launch point for the relay client's emergence pass.
@@ -320,6 +324,7 @@ impl RelayHarness {
             flash_frames: Vec::new(),
             flash_points: Vec::new(),
             launch_point: None,
+            mover_probe: None,
         }
     }
 
@@ -880,6 +885,17 @@ impl RelayHarness {
         if self.sample_remotes {
             self.client_sample_remotes_at(alpha);
         }
+        if let Some(probe) = self.mover_probe.as_mut() {
+            let NetEndpoint::Client {
+                replication,
+                prediction,
+                ..
+            } = &self.endpoint
+            else {
+                unreachable!("the relay endpoint is a client");
+            };
+            probe.on_frame_end(self.frame, &self.client_registry, prediction, replication);
+        }
     }
 
     /// Set the client's monotonic clock, which its time sync reads, to
@@ -1005,6 +1021,7 @@ impl RelayHarness {
             let NetEndpoint::Client {
                 client,
                 prediction,
+                replication,
                 tuning,
                 ..
             } = &mut self.endpoint
@@ -1029,6 +1046,15 @@ impl RelayHarness {
                 },
             );
             self.last_client_tick = Some(result.client_tick);
+            if let Some(probe) = self.mover_probe.as_mut() {
+                probe.on_tick(
+                    self.frame,
+                    &self.client_registry,
+                    prediction,
+                    replication,
+                    result.client_tick,
+                );
+            }
         }
         client_decay_local_correction(Some(&mut self.endpoint));
     }
@@ -1053,9 +1079,6 @@ impl RelayHarness {
         };
         // The client's local tick is its frame counter, as the engine's is.
         let _shot_facts = client_drive_time_sync(client, time_sync, self.frame as u32);
-        let mover_target_tick = time_sync
-            .estimated_server_tick()
-            .map(|tick| tick.floor().clamp(0.0, f64::from(u32::MAX)) as u32);
         let collision = CombinedCollisionWorld::new(
             &self.world,
             &self.mover_colliders,
@@ -1078,7 +1101,6 @@ impl RelayHarness {
             &self.client_environment_volumes,
             DT,
             self.frame_dt,
-            mover_target_tick,
             tuning
                 .as_deref()
                 .and_then(|payload| payload.movement.as_ref()),
@@ -1125,5 +1147,22 @@ impl RelayHarness {
                     movement_state,
                 }),
         );
+        if let Some(probe) = self.mover_probe.as_mut() {
+            let NetEndpoint::Client {
+                replication,
+                prediction,
+                ..
+            } = &mut self.endpoint
+            else {
+                unreachable!("the relay endpoint is a client");
+            };
+            probe.on_apply(
+                frame,
+                &self.client_registry,
+                prediction,
+                replication,
+                &outcome.applied_snapshots,
+            );
+        }
     }
 }

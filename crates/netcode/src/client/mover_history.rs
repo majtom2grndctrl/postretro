@@ -1,20 +1,19 @@
-// Client mover history: authoritative and predicted mover samples from each
-// snapshot apply, read by reconcile replay and rider presentation.
+// Client mover history: the authoritative mover samples snapshots delivered,
+// read by reconcile replay and rider presentation.
 // See: context/lib/networking.md §Snapshot apply ordering
 
 use super::*;
 
 pub(super) const MOVER_HISTORY_LIMIT: usize = 128;
 
+/// One snapshot-delivered mover sample: the tick and pose of the snapshot
+/// that carried it. Nothing a client predicts is ever recorded here, so no
+/// prediction goes stale in history or evicts what rider presentation reads.
 #[derive(Debug, Clone)]
 pub(crate) struct MoverHistorySample {
     pub(crate) server_tick: u32,
     pub(crate) pose: MoverPose,
     pub(crate) phase: KinematicMoverComponent,
-    /// The pose a snapshot delivered, as opposed to the client's prediction at
-    /// the fast-forward tick recorded beside it. Rider presentation reads only
-    /// these; replay reads both.
-    pub(crate) authoritative: bool,
 }
 
 #[derive(Debug, Default)]
@@ -56,26 +55,28 @@ impl MoverHistoryBuffer {
 
     /// The newest authoritative pose at or before `server_tick`. A mover the
     /// host did not resend has not changed, so an older sample still holds. `None`
-    /// when no retained authoritative sample reaches back that far, never the
-    /// oldest sample in its place (rider rebase treats it as missing history).
-    /// Samples are not tick-sorted (a predicted sample interleaves each apply),
-    /// so this scans the mover's bounded history; it never allocates.
+    /// when no retained sample reaches back that far, never the oldest sample in
+    /// its place (rider rebase treats it as missing history). A late first
+    /// baseline from an overtaken snapshot records out of tick order, so this
+    /// scans the mover's bounded history; it never allocates.
     pub(crate) fn authoritative_transform_at_or_before(
         &self,
         mover_id: u32,
         server_tick: u32,
     ) -> Option<Transform> {
-        self.samples
-            .get(&mover_id)?
-            .iter()
-            .filter(|sample| sample.authoritative && tick_le(sample.server_tick, server_tick))
-            .min_by_key(|sample| ticks_between(sample.server_tick, server_tick))
-            .map(|sample| sample.pose.transform)
+        let samples = self.samples.get(&mover_id)?;
+        seed_index(samples, server_tick).map(|index| samples[index].pose.transform)
     }
 
     #[cfg(test)]
     pub(crate) fn sample_count(&self, mover_id: u32) -> usize {
         self.samples.get(&mover_id).map_or(0, VecDeque::len)
+    }
+
+    /// Every sample held for `mover_id`, in recording order.
+    #[cfg(test)]
+    pub(crate) fn samples(&self, mover_id: u32) -> impl Iterator<Item = &MoverHistorySample> {
+        self.samples.get(&mover_id).into_iter().flatten()
     }
 
     /// Reference extrapolation the replay memo must reproduce exactly; see
@@ -89,18 +90,10 @@ impl MoverHistoryBuffer {
         tick_dt: f32,
     ) -> Option<MoverPose> {
         let samples = self.samples.get(&mover_id)?;
-        if let Some(exact) = samples
-            .iter()
-            .rev()
-            .find(|sample| sample.server_tick == server_tick)
-        {
-            return Some(exact.pose);
+        let seed = &samples[seed_index(samples, server_tick).or_else(|| oldest_index(samples))?];
+        if seed.server_tick == server_tick {
+            return Some(seed.pose);
         }
-        let seed = samples
-            .iter()
-            .rev()
-            .find(|sample| tick_le(sample.server_tick, server_tick))
-            .or_else(|| samples.front())?;
         let mut phase = seed.phase.clone();
         let mut transform = seed.pose.transform;
         let mut pose = seed.pose;
@@ -112,12 +105,45 @@ impl MoverHistoryBuffer {
     }
 }
 
+/// The index of the highest-tick sample at or before `server_tick`; among
+/// samples at that tick, the most recently recorded. Recording order never
+/// matters: a late first baseline from an overtaken snapshot records after
+/// newer ticks.
+pub(super) fn seed_index(samples: &VecDeque<MoverHistorySample>, server_tick: u32) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    for (index, sample) in samples.iter().enumerate() {
+        if !tick_le(sample.server_tick, server_tick) {
+            continue;
+        }
+        if best.is_none_or(|best| tick_le(samples[best].server_tick, sample.server_tick)) {
+            best = Some(index);
+        }
+    }
+    best
+}
+
+/// The index of the lowest-tick sample, for a tick before every sample.
+pub(super) fn oldest_index(samples: &VecDeque<MoverHistorySample>) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    for (index, sample) in samples.iter().enumerate() {
+        if best.is_none_or(|best| !tick_le(samples[best].server_tick, sample.server_tick)) {
+            best = Some(index);
+        }
+    }
+    best
+}
+
 impl MoverPoseSource for MoverHistoryBuffer {
+    /// The newest authoritative sample's pose.
     fn pose(&self, mover_id: u32) -> Option<MoverPose> {
-        self.samples
-            .get(&mover_id)
-            .and_then(|samples| samples.back())
-            .map(|sample| sample.pose)
+        let samples = self.samples.get(&mover_id)?;
+        let newest = samples.iter().enumerate().fold(None, |best: Option<usize>, (index, sample)| {
+            match best {
+                Some(best) if !tick_le(samples[best].server_tick, sample.server_tick) => Some(best),
+                _ => Some(index),
+            }
+        })?;
+        Some(samples[newest].pose)
     }
 }
 
@@ -127,9 +153,14 @@ pub(super) struct MoverApplyPlan {
     pub(super) phase: KinematicMoverComponent,
     pub(super) transform: Transform,
     pub(super) pose: MoverPose,
-    pub(super) history_samples: Vec<MoverHistorySample>,
+    /// The snapshot's own sample, the only one an apply records.
+    pub(super) history_sample: MoverHistorySample,
 }
 
+/// Seed a mover's phase from its snapshot record and step it, with the
+/// driver live prediction uses, from the snapshot's tick to `predicted_tick`
+/// (the predicted-tick clock after this snapshot's rebase). Records only the
+/// snapshot's own sample.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_mover_apply(
     registry: &EntityRegistry,
@@ -138,7 +169,7 @@ pub(super) fn prepare_mover_apply(
     bound_mover_id: Option<u32>,
     wire: WireKinematicMoverState,
     server_tick: u32,
-    mover_target_tick: u32,
+    predicted_tick: u32,
     anchor_transform: Transform,
     tick_dt: f32,
 ) -> Option<MoverApplyPlan> {
@@ -166,28 +197,18 @@ pub(super) fn prepare_mover_apply(
             wire.mover_id
         );
     }
-    let mut history_samples = vec![MoverHistorySample {
+    let history_sample = MoverHistorySample {
         server_tick,
         pose: server_pose,
         phase: phase.clone(),
-        authoritative: true,
-    }];
+    };
 
-    let mut predicted_phase = phase.clone();
+    let mut predicted_phase = phase;
     let mut predicted_transform = server_pose.transform;
     let mut predicted_pose = server_pose;
-    let advance_ticks = ticks_between(server_tick, mover_target_tick);
-    for _ in 0..advance_ticks {
+    for _ in 0..ticks_between(server_tick, predicted_tick) {
         predicted_pose =
             advance_mover_phase_one_tick(&mut predicted_phase, &mut predicted_transform, tick_dt);
-    }
-    if advance_ticks > 0 {
-        history_samples.push(MoverHistorySample {
-            server_tick: server_tick.wrapping_add(advance_ticks),
-            pose: predicted_pose,
-            phase: predicted_phase.clone(),
-            authoritative: false,
-        });
     }
 
     Some(MoverApplyPlan {
@@ -195,7 +216,7 @@ pub(super) fn prepare_mover_apply(
         phase: predicted_phase,
         transform: predicted_pose.transform,
         pose: predicted_pose,
-        history_samples,
+        history_sample,
     })
 }
 

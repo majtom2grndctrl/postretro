@@ -395,7 +395,6 @@ impl Fixture {
             &no_volumes,
             DT,
             Duration::from_secs_f32(DT),
-            None,
             tuning
                 .as_deref()
                 .and_then(|payload| payload.movement.as_ref()),

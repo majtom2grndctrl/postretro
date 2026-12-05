@@ -3,6 +3,7 @@
 
 use postretro_entities::{KinematicMoverComponent, Transform};
 
+use super::mover_history::{oldest_index, seed_index};
 use super::{MoverHistoryBuffer, tick_le, ticks_between};
 use crate::collision::moving::{MoverPose, MoverTranslationLeg};
 use crate::kinematic_mover::advance_mover_phase_one_tick_reusing_legs;
@@ -72,28 +73,19 @@ impl MoverHistoryBuffer {
             };
             let entry = &mut memo.entries[index];
 
-            // One reverse pass finds both candidates `pose_at_tick` would pick:
-            // the newest-recorded exact sample, else the newest-recorded sample
-            // at or before the tick, else the oldest sample.
-            let mut exact = None;
-            let mut seed = None;
-            for (index, sample) in samples.iter().enumerate().rev() {
-                if sample.server_tick == server_tick {
-                    exact = Some(index);
-                    break;
-                }
-                if seed.is_none() && tick_le(sample.server_tick, server_tick) {
-                    seed = Some(index);
-                }
-            }
-            if let Some(index) = exact {
-                entry.resolved = Some(samples[index].pose);
-                continue;
-            }
-            let Some(seed_index) = seed.or((!samples.is_empty()).then_some(0)) else {
+            // The seed `pose_at_tick` picks: the highest-tick sample at or before
+            // the tick (an exact one resolves as is), else the lowest-tick one.
+            // Recording order never matters.
+            let Some(seed_index) =
+                seed_index(samples, server_tick).or_else(|| oldest_index(samples))
+            else {
                 continue;
             };
             let seed_sample = &samples[seed_index];
+            if seed_sample.server_tick == server_tick {
+                entry.resolved = Some(seed_sample.pose);
+                continue;
+            }
 
             let tick_dt_bits = tick_dt.to_bits();
             let continues = entry.working.as_ref().is_some_and(|working| {

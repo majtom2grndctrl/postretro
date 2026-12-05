@@ -13,29 +13,39 @@
 
 #![cfg(test)]
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fmt;
+use std::rc::Rc;
 use std::time::Duration;
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use postretro_entities::{
     EntityId, EntityRegistry, KinematicMoverComponent, KinematicMoverConfig, KinematicMoverMode,
-    Transform,
+    MoverCommand, Transform,
 };
+use postretro_entities::presentation_correction::PoseCorrection;
 use postretro_net::harness::{LinkConfig, ScriptedDrop, VirtualMillis};
 
 use super::NetworkId;
 use super::client::MoverCorrection;
+use super::client_mover_clock_probe_test_fixtures::MoverClockProbe;
 use super::command_queue::ResolutionSource;
 use super::endpoint::NetEndpoint;
 use super::predict_reconcile_harness_test_fixtures::{
-    DT, MOVING_PLATFORM_SPEED_MPS, NO_CORRECTION_M, idle_command,
+    DT, MOVING_PLATFORM_SPEED_MPS, NO_CORRECTION_M, forward_command, idle_command,
 };
+use super::predict_reconcile_relay_link_test_fixtures::{RELAY_FINGERPRINT, RELAY_LEVEL};
 use super::predict_reconcile_relay_test_fixtures::{QueueTickTrace, RelayHarness};
 use super::replication::host_register_loaded_movers;
 use crate::collision::CollisionWorld;
 use crate::collision::moving::MoverCollider;
 use crate::frame_timing::{FrameTiming, InterpolableState};
+use crate::kinematic_mover::apply_mover_command;
+use crate::sim::SimCommand;
+
+/// The level a relevel moves both peers to.
+const NEXT_LEVEL: &str = "test-level-2";
 
 /// The ping-pong mover the client's pawn and the lift rider stand on.
 pub(crate) const PING_PONG_ID: u32 = 77;
@@ -202,6 +212,14 @@ impl SideClock {
         self.next_us
     }
 
+    /// Stall the frame after the next one by `extra_us`, from now.
+    pub(crate) fn hitch_next_frame(&mut self, extra_us: u64) {
+        self.config.hitches.push(Hitch {
+            after_frame: self.next_index,
+            extra_us,
+        });
+    }
+
     /// Begin the next frame: accumulate the local time since the previous
     /// one, drain whole ticks, and schedule the frame after.
     pub(crate) fn begin_frame(&mut self) -> SideFrame {
@@ -256,6 +274,79 @@ pub(crate) struct ClockHarnessConfig {
     /// Every host datagram flushed in `[start, end)` of link time is lost.
     pub(crate) downlink_outage: Option<(VirtualMillis, VirtualMillis)>,
     pub(crate) link_step: Option<LinkStep>,
+    /// The ping-pong path's far end; a short path reverses within a run.
+    pub(crate) ping_pong_end: Vec3,
+    /// The rotator's spin: initial rate, target rate and ramp (rad/s, rad/s²).
+    pub(crate) rotator_spin: (f32, f32, f32),
+    /// The client walks back and forth on the deck instead of standing.
+    pub(crate) moving_pawn: bool,
+    /// Run the mover clock probe after every apply and predicted tick.
+    pub(crate) probe: bool,
+    /// Host decisions, each applied after the movement of the host tick
+    /// whose in-tick counter it names.
+    pub(crate) host_events: Vec<HostEvent>,
+}
+
+/// A host decision the harness scripts: a block reaction, spin-rate change,
+/// trigger start or pawn teleport.
+#[derive(Debug, Clone)]
+pub(crate) struct HostEvent {
+    pub(crate) at_counter: u32,
+    pub(crate) action: HostAction,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum HostAction {
+    /// A mover command on the ping-pong mover (block reversal, stop, start).
+    PingPong(MoverCommand),
+    /// A mover command on the rotator (spin-rate change).
+    Rotator(MoverCommand),
+    /// Move the client's host pawn by this much (a teleport-floor correction).
+    TeleportPawn(Vec3),
+}
+
+/// The host's mover poses by snapshot label, and its scripted decisions.
+#[derive(Default)]
+pub(crate) struct HostSide {
+    /// `(label, ping-pong, rotator)`: the poses a snapshot stamped `label`
+    /// carries, which the client predicts at predicted tick `label`.
+    pub(crate) poses: Vec<(u32, Transform, Transform)>,
+    events: Vec<HostEvent>,
+    /// The labels from which each applied event first shows.
+    pub(crate) event_labels: Vec<u32>,
+}
+
+impl HostSide {
+    pub(crate) fn pose_at_label(&self, label: u32) -> Option<(Transform, Transform)> {
+        self.poses
+            .iter()
+            .rev()
+            .find(|(at, _, _)| *at == label)
+            .map(|(_, ping_pong, rotator)| (*ping_pong, *rotator))
+    }
+}
+
+/// What the client held of one mover right after a frame's apply.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ApplyPose {
+    pub(crate) client_frame: u64,
+    /// The newest snapshot the frame applied.
+    pub(crate) server_tick: u32,
+    pub(crate) predicted_tick: u32,
+    pub(crate) ping_pong: Transform,
+    pub(crate) rotator: Transform,
+}
+
+/// What the client drew of both movers at the end of a frame.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DrawnPose {
+    pub(crate) client_frame: u64,
+    pub(crate) ping_pong: Transform,
+    pub(crate) rotator: Transform,
+    /// The ping-pong's presentation correction still to glide out, metres.
+    pub(crate) ping_pong_glide_m: f32,
+    /// The rotator's presentation correction still to glide out, radians.
+    pub(crate) rotator_glide_rad: f32,
 }
 
 impl ClockHarnessConfig {
@@ -275,6 +366,11 @@ impl ClockHarnessConfig {
             to_client,
             downlink_outage: None,
             link_step: None,
+            ping_pong_end: PING_PONG_END,
+            rotator_spin: (ROTATOR_RATE_RAD_S, ROTATOR_RATE_RAD_S, 0.0),
+            moving_pawn: false,
+            probe: false,
+            host_events: Vec::new(),
         }
     }
 }
@@ -307,6 +403,7 @@ pub(crate) struct MoverPair {
 pub(crate) struct LiftSample {
     /// `|(drawn rider − drawn deck) − (host rider − host deck)|`, metres.
     pub(crate) offset_m: f32,
+    pub(crate) client_frame: u64,
 }
 
 /// Where the counters start: the snapshot that first acked the client's
@@ -338,6 +435,10 @@ pub(crate) struct ClientMoverClockHarness {
     pub(crate) client_frames: u64,
     pub(crate) lift_samples: Vec<LiftSample>,
     measure_start: Option<MeasureStart>,
+    pub(crate) host_side: Rc<RefCell<HostSide>>,
+    moving_pawn: bool,
+    pub(crate) apply_poses: Vec<ApplyPose>,
+    pub(crate) drawn: Vec<DrawnPose>,
 }
 
 impl ClientMoverClockHarness {
@@ -351,10 +452,10 @@ impl ClientMoverClockHarness {
         relay.world = CollisionWorld::new();
         relay.sample_remotes = true;
 
-        let ping_pong_host = spawn_ping_pong(&mut relay.host_registry);
-        let ping_pong_client = spawn_ping_pong(&mut relay.client_registry);
-        let rotator_host = spawn_rotator(&mut relay.host_registry);
-        let rotator_client = spawn_rotator(&mut relay.client_registry);
+        let ping_pong_host = spawn_ping_pong(&mut relay.host_registry, config.ping_pong_end);
+        let ping_pong_client = spawn_ping_pong(&mut relay.client_registry, config.ping_pong_end);
+        let rotator_host = spawn_rotator(&mut relay.host_registry, config.rotator_spin);
+        let rotator_client = spawn_rotator(&mut relay.client_registry, config.rotator_spin);
         relay.mover_colliders.push(deck_collider(PING_PONG_ID));
         relay.mover_colliders.push(deck_collider(ROTATOR_ID));
         host_register_loaded_movers(
@@ -371,11 +472,56 @@ impl ClientMoverClockHarness {
                 position: LIFT_RIDER_OFFSET,
                 ..Transform::default()
             });
+        let host_side = Rc::new(RefCell::new(HostSide {
+            events: config.host_events.clone(),
+            ..HostSide::default()
+        }));
+        let side = Rc::clone(&host_side);
         relay.post_movement = Some(Box::new(
-            move |registry: &mut EntityRegistry, _: EntityId, _: u32| {
+            move |registry: &mut EntityRegistry, pawn: EntityId, counter: u32| {
+                let mut side = side.borrow_mut();
+                let due: Vec<HostAction> = side
+                    .events
+                    .iter()
+                    .filter(|event| event.at_counter == counter)
+                    .map(|event| event.action.clone())
+                    .collect();
+                for action in due {
+                    match action {
+                        HostAction::PingPong(command) => {
+                            command_mover(registry, ping_pong_host, &command)
+                        }
+                        HostAction::Rotator(command) => {
+                            command_mover(registry, rotator_host, &command)
+                        }
+                        HostAction::TeleportPawn(offset) => {
+                            let mut transform =
+                                *registry.get_component::<Transform>(pawn).expect("pawn");
+                            transform.position += offset;
+                            registry.set_component(pawn, transform).expect("pawn");
+                        }
+                    }
+                    side.event_labels.push(counter.wrapping_add(2));
+                }
                 carry_on_deck(registry, ping_pong_host, host_lift_rider);
+                // The snapshot sent after this tick is stamped `counter + 2`
+                // (see `host_ticks_between_snapshots`).
+                let ping_pong = *registry
+                    .get_component::<Transform>(ping_pong_host)
+                    .expect("ping-pong");
+                let rotator = *registry
+                    .get_component::<Transform>(rotator_host)
+                    .expect("rotator");
+                side.poses
+                    .push((counter.wrapping_add(2), ping_pong, rotator));
             },
         ));
+        if config.probe {
+            relay.mover_probe = Some(MoverClockProbe::new(vec![
+                (PING_PONG_ID, ping_pong_client),
+                (ROTATOR_ID, rotator_client),
+            ]));
+        }
 
         if let Some((start, end)) = config.downlink_outage {
             relay
@@ -405,6 +551,10 @@ impl ClientMoverClockHarness {
             client_frames: 0,
             lift_samples: Vec::new(),
             measure_start: None,
+            host_side,
+            moving_pawn: config.moving_pawn,
+            apply_poses: Vec::new(),
+            drawn: Vec::new(),
         }
     }
 
@@ -424,12 +574,20 @@ impl ClientMoverClockHarness {
             let frame = self.client_clock.begin_frame();
             debug_assert_eq!((frame.index, frame.now_us), (self.client_frames, client_us));
             self.relay.set_client_clock_us(frame.local_us);
+            let applied_before = self.relay.applied_snapshots.len();
+            let moving = self.moving_pawn;
+            let client_frame = self.client_frames;
             self.relay
-                .client_frame_with_ticks(frame.ticks, frame.elapsed, frame.alpha, |_| {
-                    idle_command()
+                .client_frame_with_ticks(frame.ticks, frame.elapsed, frame.alpha, |tick| {
+                    if moving {
+                        pacing_command(client_frame, tick)
+                    } else {
+                        idle_command()
+                    }
                 });
             self.client_frames += 1;
             self.sample_lift(frame.alpha);
+            self.record_poses(applied_before, frame.alpha);
             Side::Client
         }
     }
@@ -506,7 +664,150 @@ impl ClientMoverClockHarness {
         let host_relative = position(host, self.host_lift_rider) - position(host, self.ping_pong.host);
         self.lift_samples.push(LiftSample {
             offset_m: ((rider.position - deck.position) - host_relative).length(),
+            client_frame: self.client_frames,
         });
+    }
+
+    /// After a client frame: the movers' collision poses as the frame's last
+    /// newest snapshot left them (its sample stepped to the predicted tick it
+    /// named, which the probe's AC 3 check proves the registry held), and what
+    /// the frame drew of both movers.
+    fn record_poses(&mut self, applied_before: usize, alpha: f32) {
+        let NetEndpoint::Client { replication, .. } = &self.relay.endpoint else {
+            unreachable!("the relay endpoint is a client");
+        };
+        let newest = self.relay.applied_snapshots[applied_before..]
+            .iter()
+            .rev()
+            .find(|(_, sample)| sample.accepted_newest);
+        if let Some((_, sample)) = newest
+            && let Some(predicted_tick) = sample.predicted_tick
+        {
+            let history = replication.mover_history();
+            if let (Some(ping_pong), Some(rotator)) = (
+                history.pose_at_tick(PING_PONG_ID, predicted_tick, DT),
+                history.pose_at_tick(ROTATOR_ID, predicted_tick, DT),
+            ) {
+                self.apply_poses.push(ApplyPose {
+                    client_frame: self.client_frames,
+                    server_tick: sample.server_tick,
+                    predicted_tick,
+                    ping_pong: ping_pong.transform,
+                    rotator: rotator.transform,
+                });
+            }
+        }
+        let registry = &self.relay.client_registry;
+        let presented = registry.presentation();
+        if let (Ok(ping_pong), Ok(rotator)) = (
+            presented.interpolated_transform(self.ping_pong.client, alpha),
+            presented.interpolated_transform(self.rotator.client, alpha),
+        ) {
+            let glide = |id| {
+                registry
+                    .presentation_correction(id)
+                    .unwrap_or(PoseCorrection::IDENTITY)
+            };
+            let ping_pong_glide = glide(self.ping_pong.client);
+            let rotator_glide = glide(self.rotator.client);
+            self.drawn.push(DrawnPose {
+                client_frame: self.client_frames,
+                ping_pong,
+                rotator,
+                ping_pong_glide_m: ping_pong_glide.translation.length(),
+                rotator_glide_rad: rotator_glide.rotation.angle_between(Quat::IDENTITY),
+            });
+        }
+    }
+
+    /// Hold the slot on the host's next poll, as a parity change does; the
+    /// client demotes when the Holding lands.
+    pub(crate) fn host_holds(&mut self) {
+        self.relay.server.set_level_parity(None);
+    }
+
+    /// Restore the host's parity: the slot re-promotes without a reload.
+    pub(crate) fn host_repromotes(&mut self) {
+        self.relay
+            .server
+            .set_level_parity(Some((RELAY_LEVEL.to_string(), RELAY_FINGERPRINT)));
+    }
+
+    /// The host installs and reveals another level, which holds every slot.
+    pub(crate) fn host_relevels(&mut self) {
+        self.relay
+            .server
+            .set_level_parity(Some((NEXT_LEVEL.to_string(), RELAY_FINGERPRINT)));
+        self.relay
+            .server
+            .set_revealed_level(Some(NEXT_LEVEL.to_string()));
+    }
+
+    /// The client unloads and follows the host to its new level. Its movers
+    /// stay spawned, as the same level content loads again.
+    pub(crate) fn client_follows_relevel(&mut self) {
+        let relay = &mut self.relay;
+        relay
+            .endpoint
+            .reset_level_scoped_client_state(&mut relay.client_registry);
+        let NetEndpoint::Client { client, .. } = &mut relay.endpoint else {
+            unreachable!("the relay endpoint is a client");
+        };
+        client.set_level_parity(Some((NEXT_LEVEL.to_string(), RELAY_FINGERPRINT)));
+        client.set_revealed_level(Some(postretro_net::wire::RevealedLevel::new(
+            NEXT_LEVEL, None,
+        )));
+    }
+
+    /// The client's participation epoch.
+    pub(crate) fn participation_epoch(&self) -> Option<u64> {
+        let NetEndpoint::Client { client, .. } = &self.relay.endpoint else {
+            unreachable!("the relay endpoint is a client");
+        };
+        client.participation_epoch()
+    }
+
+    /// Client RTT in whole ticks, rounded up.
+    pub(crate) fn rtt_ticks(&self) -> u32 {
+        let micros = self.relay.time_sync().rtt_micros().unwrap_or(0.0);
+        (micros / (f64::from(DT) * 1.0e6)).ceil() as u32
+    }
+
+    /// The probe, which `ClockHarnessConfig::probe` turned on.
+    pub(crate) fn probe(&self) -> &MoverClockProbe {
+        self.relay.mover_probe.as_ref().expect("probe on")
+    }
+
+    /// The host ticks held and commands trimmed in the window a snapshot
+    /// stamped `to` covers past one stamped `from`.
+    pub(crate) fn held_and_trimmed_between(&self, from: u32, to: u32) -> (u32, u32) {
+        host_ticks_between_snapshots(&self.relay.queue_trace, from, to).fold(
+            (0, 0),
+            |(held, trimmed), tick| {
+                let (h, t) = hold_and_trim(tick);
+                (held + h, trimmed + t)
+            },
+        )
+    }
+
+    /// Whether a host tick in the window a snapshot stamped `to` covers past
+    /// one stamped `from` advanced past a command that had not arrived (the
+    /// gap policy filled it), with no hold or trim.
+    pub(crate) fn late_command_advances_between(&self, from: u32, to: u32) -> usize {
+        host_ticks_between_snapshots(&self.relay.queue_trace, from, to)
+            .filter(|tick| {
+                matches!(
+                    tick.source,
+                    Some(ResolutionSource::Held | ResolutionSource::Neutral)
+                ) && hold_and_trim(tick) == (0, 0)
+                    && tick.cursor_before.is_some()
+            })
+            .count()
+    }
+
+    /// The first-ack index the counters start at.
+    pub(crate) fn first_ack_snapshot(&self) -> Option<usize> {
+        self.first_ack_index()
     }
 
     // --- Counters ---
@@ -621,14 +922,18 @@ fn host_ticks_between_snapshots(
     from: u32,
     to: u32,
 ) -> impl Iterator<Item = &QueueTickTrace> {
-    // One trace per host tick from counter 0, so a counter is its index.
-    let first = from.saturating_sub(1) as usize;
-    let last = to.saturating_sub(2) as usize;
-    trace
-        .iter()
-        .skip(first)
-        .take((last + 1).saturating_sub(first))
-        .inspect(move |tick| debug_assert!((tick.server_tick as usize) >= first))
+    // One trace per host tick from the first traced counter, so a counter's
+    // wrapping offset from that one is its index.
+    let origin = trace.first().map_or(0, |tick| tick.server_tick);
+    let index = |counter: u32| counter.wrapping_sub(origin) as i32;
+    let first = index(from.wrapping_sub(1)).max(0) as usize;
+    let last = index(to.wrapping_sub(2));
+    let take = if last < 0 {
+        0
+    } else {
+        (last as usize + 1).saturating_sub(first)
+    };
+    trace.iter().skip(first).take(take)
 }
 
 /// A host tick's re-time of the client's input axis: 1 held when its cursor
@@ -685,12 +990,33 @@ fn carry_on_deck(registry: &mut EntityRegistry, deck: EntityId, rider: EntityId)
         .expect("lift rider");
 }
 
-fn spawn_ping_pong(registry: &mut EntityRegistry) -> EntityId {
+/// Host: one mover command, as a script or block reaction issues it.
+fn command_mover(registry: &mut EntityRegistry, mover: EntityId, command: &MoverCommand) {
+    let mut phase = registry
+        .get_component::<KinematicMoverComponent>(mover)
+        .expect("mover")
+        .clone();
+    apply_mover_command(&mut phase, command);
+    registry.set_component(mover, phase).expect("mover");
+}
+
+/// The client walking back and forth across the deck: eight frames forward,
+/// eight back, at a walk.
+fn pacing_command(client_frame: u64, tick: u32) -> SimCommand {
+    let mut command = forward_command(false);
+    command.movement.running = false;
+    if ((client_frame + u64::from(tick)) / 8) % 2 == 1 {
+        command.movement.wish_dir = glam::Vec2::new(0.0, -1.0);
+    }
+    command
+}
+
+fn spawn_ping_pong(registry: &mut EntityRegistry, end: Vec3) -> EntityId {
     spawn_mover(
         registry,
         PING_PONG_ID,
         KinematicMoverConfig {
-            waypoints: vec![Vec3::ZERO, PING_PONG_END],
+            waypoints: vec![Vec3::ZERO, end],
             waypoint_names: vec!["start".to_string(), "finish".to_string()],
             speed_mps: MOVING_PLATFORM_SPEED_MPS,
             wait_ms: 0.0,
@@ -704,8 +1030,8 @@ fn spawn_ping_pong(registry: &mut EntityRegistry) -> EntityId {
     )
 }
 
-fn spawn_rotator(registry: &mut EntityRegistry) -> EntityId {
-    spawn_mover(
+fn spawn_rotator(registry: &mut EntityRegistry, (initial, target, accel): (f32, f32, f32)) -> EntityId {
+    let id = spawn_mover(
         registry,
         ROTATOR_ID,
         KinematicMoverConfig {
@@ -716,11 +1042,18 @@ fn spawn_rotator(registry: &mut EntityRegistry) -> EntityId {
             mode: KinematicMoverMode::Once,
             started: true,
             spin_axis: Vec3::Y,
-            initial_spin_rate_rad_s: ROTATOR_RATE_RAD_S,
-            spin_accel_rad_s2: 0.0,
+            initial_spin_rate_rad_s: initial,
+            spin_accel_rad_s2: accel,
             carry_yaw: false,
         },
-    )
+    );
+    let mut phase = registry
+        .get_component::<KinematicMoverComponent>(id)
+        .expect("rotator")
+        .clone();
+    phase.spin_target_rate_rad_s = target;
+    registry.set_component(id, phase).expect("rotator");
+    id
 }
 
 fn spawn_mover(
@@ -858,7 +1191,7 @@ pub(crate) struct Ac1Row {
 }
 
 impl Ac1Row {
-    fn is_violation(&self) -> bool {
+    pub(crate) fn is_violation(&self) -> bool {
         let expected = (i64::from(self.held) - i64::from(self.trimmed)).unsigned_abs();
         self.correction_ticks.round() as u64 != expected
     }

@@ -241,6 +241,10 @@ pub struct ClientPrediction {
     /// Off-by-default client input send-rate diagnostics (see `netdiag`). Inert
     /// unless `postretro::netdiag=debug`; observability only.
     send_diag: crate::netcode::netdiag::ClientSendDiag,
+    /// The predicted-tick clock. Connection-scoped like `next_client_tick`: a
+    /// level unload leaves it, and only a participation entry's first frame sets
+    /// it outside the ack mapping.
+    clock: crate::netcode::client_clock::PredictedTickClock,
 }
 
 impl ClientPrediction {
@@ -307,6 +311,33 @@ impl ClientPrediction {
 
     pub(crate) fn peek_next_client_tick(&self) -> u32 {
         self.next_client_tick
+    }
+
+    /// The newest command tick stamped so far (`u32::MAX` before the first,
+    /// which the clock's wrapping arithmetic reads as one before command 0).
+    pub(crate) fn newest_sent_client_tick(&self) -> u32 {
+        self.next_client_tick.wrapping_sub(1)
+    }
+
+    pub(crate) fn clock(&self) -> &crate::netcode::client_clock::PredictedTickClock {
+        &self.clock
+    }
+
+    pub(crate) fn clock_mut(&mut self) -> &mut crate::netcode::client_clock::PredictedTickClock {
+        &mut self.clock
+    }
+
+    /// The predicted tick: the server tick at which the host will run the
+    /// newest command sent. Advances by one per predicted tick; `None` until a
+    /// participation entry's first snapshot sets the clock.
+    pub fn predicted_server_tick(&self) -> Option<u32> {
+        self.clock.predicted_tick(self.newest_sent_client_tick())
+    }
+
+    /// Seed the command tick, for wrap tests.
+    #[cfg(test)]
+    pub(crate) fn set_next_client_tick_for_test(&mut self, tick: u32) {
+        self.next_client_tick = tick;
     }
 
     /// Diagnostics: one per-fixed-tick predicted `Input` send (`client_predict_tick`).

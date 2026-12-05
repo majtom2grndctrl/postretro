@@ -132,8 +132,10 @@ impl MoverClockProbe {
         }
         let before = self.last_predicted;
         let after = prediction.predicted_server_tick();
-        let newest: Vec<&AppliedSnapshotSample> =
-            samples.iter().filter(|sample| sample.accepted_newest).collect();
+        let newest: Vec<&AppliedSnapshotSample> = samples
+            .iter()
+            .filter(|sample| sample.accepted_newest)
+            .collect();
         let entry_set = samples.iter().any(|sample| sample.entry_set);
         if entry_set {
             self.last_ack = None;
@@ -334,7 +336,6 @@ impl MoverClockProbe {
             }
         }
     }
-
 }
 
 pub(crate) fn same_pose(a: &Transform, b: &Transform) -> bool {

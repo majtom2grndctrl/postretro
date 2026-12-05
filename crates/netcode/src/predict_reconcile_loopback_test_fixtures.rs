@@ -79,7 +79,11 @@ pub(crate) struct MoverAtTick {
 /// Ticks of mover samples each side keeps for the comparison.
 const MOVER_BY_TICK_LIMIT: usize = 256;
 
-fn mover_at_tick(registry: &EntityRegistry, mover: Option<EntityId>, tick: u32) -> Option<MoverAtTick> {
+fn mover_at_tick(
+    registry: &EntityRegistry,
+    mover: Option<EntityId>,
+    tick: u32,
+) -> Option<MoverAtTick> {
     let mover = mover?;
     Some(MoverAtTick {
         tick,
@@ -682,9 +686,11 @@ impl LoopbackHarness {
 
     /// Record the client mover at the client's predicted tick.
     fn record_client_mover(&mut self) {
-        if let Some(sample) = self.prediction.predicted_server_tick().and_then(|tick| {
-            mover_at_tick(&self.client_registry, self.client_mover, tick)
-        }) {
+        if let Some(sample) = self
+            .prediction
+            .predicted_server_tick()
+            .and_then(|tick| mover_at_tick(&self.client_registry, self.client_mover, tick))
+        {
             push_bounded(&mut self.client_mover_by_tick, sample);
         }
     }

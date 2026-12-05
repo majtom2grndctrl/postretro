@@ -209,11 +209,34 @@ pub(crate) struct RelayHarness {
     /// The mover clock probe, run after every snapshot apply and predicted
     /// tick while set.
     pub(crate) mover_probe: Option<MoverClockProbe>,
+    /// Rewrites each client command before it is predicted and sent, given the
+    /// client tick it will be stamped with; it may send on the endpoint first,
+    /// as a switch declaration rides Input ahead of its own command.
+    pub(crate) client_command_hook: Option<ClientCommandHook>,
+    /// While set, the host resolves through the production switch resolver
+    /// (`host_resolve_remote_commands_with_switches`) and hands each tick's
+    /// resolutions to this stand-in for the engine's host weapon machine.
+    pub(crate) host_combat_hook: Option<HostCombatHook>,
 }
 
 /// A synthetic launch point for the relay client's emergence pass.
 pub(crate) type HarnessLaunchPoint =
     Box<dyn FnMut(&EntityRegistry, super::LaunchShooter) -> Option<glam::Vec3>>;
+
+/// See [`RelayHarness::client_command_hook`]: the endpoint, the client tick
+/// the command will carry, and the command to rewrite.
+pub(crate) type ClientCommandHook = Box<dyn FnMut(&mut NetEndpoint, u32, &mut SimCommand)>;
+
+/// See [`RelayHarness::host_combat_hook`]: the host registry, the command
+/// queues, this tick's resolutions and the host's in-tick counter.
+pub(crate) type HostCombatHook = Box<
+    dyn FnMut(
+        &EntityRegistry,
+        &mut HostCommandQueues,
+        &[super::command_queue::ResolvedPawnCommand],
+        u32,
+    ),
+>;
 
 impl RelayHarness {
     /// A host whose pawn stands at [`START`] on [`floor_world`], and a client
@@ -327,6 +350,8 @@ impl RelayHarness {
             flash_points: Vec::new(),
             launch_point: None,
             mover_probe: None,
+            client_command_hook: None,
+            host_combat_hook: None,
         }
     }
 
@@ -771,11 +796,30 @@ impl RelayHarness {
         self.host_registry.snapshot_transforms();
         run_kinematic_mover_tick(&mut self.host_registry, &mut self.host_mover_states, DT);
         let before = self.command_queues.queue_state_for_test(CLIENT_ID);
-        let resolved = host_resolve_remote_commands_in_registry(
-            &self.owners,
-            &mut self.command_queues,
-            &self.host_registry,
-        );
+        let resolved = if let Some(combat) = self.host_combat_hook.as_mut() {
+            let resolved = super::host_resolve_remote_commands_with_switches(
+                &mut self.host_registry,
+                &mut self.server,
+                &self.owners,
+                &mut self.command_queues,
+                &mut self.weapon_owners,
+                false,
+                DT,
+            );
+            combat(
+                &self.host_registry,
+                &mut self.command_queues,
+                &resolved,
+                self.host_tick,
+            );
+            resolved
+        } else {
+            host_resolve_remote_commands_in_registry(
+                &self.owners,
+                &mut self.command_queues,
+                &self.host_registry,
+            )
+        };
         let after = self.command_queues.queue_state_for_test(CLIENT_ID);
         self.queue_trace.push(QueueTickTrace {
             server_tick: self.host_tick,
@@ -881,10 +925,7 @@ impl RelayHarness {
         for tick in 0..ticks {
             self.client_fixed_tick(&command(tick));
         }
-        super::advance_mover_correction_glides(
-            &mut self.client_registry,
-            frame_dt.as_secs_f32(),
-        );
+        super::advance_mover_correction_glides(&mut self.client_registry, frame_dt.as_secs_f32());
         if self.sample_remotes {
             self.client_sample_remotes_at(alpha);
         }
@@ -1019,6 +1060,20 @@ impl RelayHarness {
     /// The client's fixed tick: movers, then the predicted tick that sends
     /// `command`, then one presentation-offset decay.
     fn client_fixed_tick(&mut self, command: &SimCommand) {
+        let hooked;
+        let command = match self.client_command_hook.as_mut() {
+            Some(hook) => {
+                let NetEndpoint::Client { prediction, .. } = &self.endpoint else {
+                    unreachable!("the relay endpoint is a client");
+                };
+                let client_tick = prediction.peek_next_client_tick();
+                let mut rewritten = command.clone();
+                hook(&mut self.endpoint, client_tick, &mut rewritten);
+                hooked = rewritten;
+                &hooked
+            }
+            None => command,
+        };
         client_tick_loaded_movers(&mut self.client_registry, &mut self.client_mover_states, DT);
         {
             let NetEndpoint::Client {

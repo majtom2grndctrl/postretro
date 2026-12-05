@@ -33,7 +33,13 @@ fn clock_later_pre_ack_snapshots_do_not_rebase() {
     clock.begin_receive(EPOCH);
     assert_eq!(clock.rebase_on_newest(503, None, 42), Rebase::None);
     assert_eq!(clock.predicted_tick(42), Some(503));
-    assert_eq!(clock.base(), Some(ClockBase { server_tick: 500, client_tick: 39 }));
+    assert_eq!(
+        clock.base(),
+        Some(ClockBase {
+            server_tick: 500,
+            client_tick: 39
+        })
+    );
 }
 
 #[test]
@@ -85,11 +91,19 @@ fn clock_a_gap_filled_advance_retimes_nothing_and_a_hold_retimes_one() {
     // Three host ticks: 51 real, 52 late (filled), 53 real. The ack moves 3.
     clock.begin_receive(EPOCH);
     clock.rebase_on_newest(523, Some(53), 62);
-    assert_eq!(clock.predicted_tick(62), Some(before), "a filled advance re-times nothing");
+    assert_eq!(
+        clock.predicted_tick(62),
+        Some(before),
+        "a filled advance re-times nothing"
+    );
     // Three host ticks, one of which held the cursor: the ack moves 2.
     clock.begin_receive(EPOCH);
     clock.rebase_on_newest(526, Some(55), 62);
-    assert_eq!(clock.predicted_tick(62), Some(before + 1), "a hold re-times by one");
+    assert_eq!(
+        clock.predicted_tick(62),
+        Some(before + 1),
+        "a hold re-times by one"
+    );
 }
 
 // Pin C7: a host cursor past the newest sent command names the snapshot's own

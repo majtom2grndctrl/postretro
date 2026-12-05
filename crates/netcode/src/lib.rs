@@ -35,10 +35,10 @@ use std::collections::VecDeque;
 
 mod client;
 mod client_clock;
-pub mod lead_control;
 mod client_spawn_pose_hint;
 mod client_switch;
 mod command_queue;
+pub mod lead_control;
 #[cfg(any(test, feature = "test-support"))]
 pub use command_queue::CommandQueueTestState;
 mod descriptor_class;
@@ -170,6 +170,10 @@ mod ghost_link_relay_tests;
 // with movers, volumes and teleporters; `RelayHarness` runs the production client
 // endpoint frame by frame.
 #[cfg(test)]
+mod client_clock_isolation_rows;
+#[cfg(test)]
+mod client_lead_control_rows;
+#[cfg(test)]
 mod client_mover_clock_harness;
 #[cfg(test)]
 mod client_mover_clock_harness_test_fixtures;
@@ -177,8 +181,6 @@ mod client_mover_clock_harness_test_fixtures;
 mod client_mover_clock_probe_test_fixtures;
 #[cfg(test)]
 mod client_mover_clock_rows;
-#[cfg(test)]
-mod client_lead_control_rows;
 #[cfg(test)]
 mod predict_reconcile_harness;
 #[cfg(test)]

@@ -66,7 +66,10 @@ impl LeadController {
     /// returns the scale to 1. A non-finite depth is ignored. `now` is monotonic
     /// wall time, on the clock [`Self::tick`] reads.
     pub fn on_record(&mut self, sequence: u32, record: Option<(f32, u8)>, now: Duration) {
-        if self.newest_sequence.is_some_and(|newest| sequence <= newest) {
+        if self
+            .newest_sequence
+            .is_some_and(|newest| sequence <= newest)
+        {
             return;
         }
         let held = match record {

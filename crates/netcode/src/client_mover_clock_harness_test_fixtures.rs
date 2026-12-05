@@ -20,11 +20,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use glam::{Quat, Vec3};
+use postretro_entities::presentation_correction::PoseCorrection;
 use postretro_entities::{
     EntityId, EntityRegistry, KinematicMoverComponent, KinematicMoverConfig, KinematicMoverMode,
     MoverCommand, Transform,
 };
-use postretro_entities::presentation_correction::PoseCorrection;
 use postretro_net::harness::{LinkConfig, ScriptedDrop, VirtualMillis};
 
 use super::NetworkId;
@@ -706,7 +706,8 @@ impl ClientMoverClockHarness {
             return;
         };
         let host = &self.relay.host_registry;
-        let host_relative = position(host, self.host_lift_rider) - position(host, self.ping_pong.host);
+        let host_relative =
+            position(host, self.host_lift_rider) - position(host, self.ping_pong.host);
         self.lift_samples.push(LiftSample {
             offset_m: ((rider.position - deck.position) - host_relative).length(),
             client_frame: self.client_frames,
@@ -1075,7 +1076,10 @@ fn spawn_ping_pong(registry: &mut EntityRegistry, end: Vec3) -> EntityId {
     )
 }
 
-fn spawn_rotator(registry: &mut EntityRegistry, (initial, target, accel): (f32, f32, f32)) -> EntityId {
+fn spawn_rotator(
+    registry: &mut EntityRegistry,
+    (initial, target, accel): (f32, f32, f32),
+) -> EntityId {
     let id = spawn_mover(
         registry,
         ROTATOR_ID,

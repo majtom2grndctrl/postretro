@@ -56,6 +56,8 @@ pub struct StagedManifest {
     /// The author's optional `input` block; `None` when the manifest has none.
     pub input: Option<ModInputBlock>,
     pub switching: SwitchingDescriptor,
+    pub default_npc_life_states: Option<postretro_entities::LifeStatesDescriptor>,
+    pub corpse_budget: Option<u32>,
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
     pub entities: Vec<EntityTypeDescriptor>,
     pub factions: FactionRegistry,
@@ -79,6 +81,7 @@ pub struct StagedManifest {
     pub events: Vec<ImpactEventDescriptor>,
     pub trigger_events: Vec<super::super::data_descriptors::TriggerEventDescriptor>,
     pub trigger_pools: Vec<TriggerPoolDescriptor>,
+    pub npc_events: Vec<postretro_entities::NpcEventDescriptor>,
     pub player_events: Vec<super::super::data_descriptors::PlayerEventDescriptor>,
     pub ui_trees: Vec<RegisteredUiTree>,
     pub presentation_templates: Vec<PresentationTemplate>,

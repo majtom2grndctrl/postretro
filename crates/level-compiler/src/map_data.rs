@@ -914,6 +914,8 @@ pub struct MapData {
     /// Worldspawn `ai_wake_lead` (metres, finite, >= 0). `None` when absent;
     /// the runtime then uses its default AI lead.
     pub ai_wake_lead: Option<f32>,
+    /// Worldspawn `corpse_budget` overrides the mod's budget when present.
+    pub corpse_budget: Option<u32>,
     /// Worldspawn `_lightmap_density` (meters per texel). `None` when the KVP
     /// is absent or invalid (non-finite/≤0 are logged and discarded at parse
     /// time per `build_pipeline.md` §Built-in Classname Routing). The compiler

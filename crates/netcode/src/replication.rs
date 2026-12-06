@@ -233,6 +233,7 @@ pub fn produce_owned_snapshots_with_host_aim(
             active_weapon_archetype,
             projectile_presentation: set.projectile_presentations.get(&id).copied(),
             presentation_binding: binding,
+            rays_pass: registry.rays_pass(id),
         });
     }
     snapshots

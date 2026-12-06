@@ -597,6 +597,12 @@ pub(crate) fn attach_descriptor_components(
             );
             let _ = registry.set_component(id, brain);
         }
+        if registry.is_npc(id) {
+            registry.bind_npc_life_states(id, descriptor.life_states.as_ref(), None);
+            if keep_corpse_on_spawn(entity) {
+                registry.set_keep_corpse(id);
+            }
+        }
         let state = registry
             .entity_state_mut(id)
             .expect("newly spawned descriptor entity carries entity state");
@@ -736,6 +742,24 @@ fn always_active_on_spawn(
         );
         AlwaysActive::FromArchetype
     })
+}
+
+/// Read the corpse-budget exemption shared by enemies and spawners.
+pub(super) fn keep_corpse_on_spawn(entity: &MapEntity) -> bool {
+    let Some(raw) = entity.key_values.get("keep_corpse") else {
+        return false;
+    };
+    match raw.trim() {
+        "1" => true,
+        "0" => false,
+        _ => {
+            log::error!(
+                "[Loader] {}: `keep_corpse` value `{raw}` is not 0 or 1; counting corpses toward the budget",
+                entity.diagnostic_origin(),
+            );
+            false
+        }
+    }
 }
 
 /// Seed an AI brain's aggro gate from a map placement.
@@ -3568,6 +3592,41 @@ mod tests {
                 AlwaysActive::Off,
                 AlwaysActive::FromArchetype,
             ]
+        );
+    }
+
+    #[test]
+    fn placed_enemy_exempts_only_an_authored_keep_corpse_one() {
+        let capture = postretro_test_log_capture::LogCapture::start();
+        let descriptors = vec![behavior_enemy_descriptor("escort")];
+        let placements = vec![
+            placement("escort", &[]),
+            placement("escort", &[("keep_corpse", "1")]),
+            placement("escort", &[("keep_corpse", "0")]),
+            placement("escort", &[("keep_corpse", "2")]),
+        ];
+        let mut registry = EntityRegistry::new();
+        apply_data_archetype_dispatch(
+            &placements,
+            &descriptors,
+            &HashSet::new(),
+            &mut registry,
+            None,
+        );
+
+        let exemptions: Vec<_> = registry
+            .iter_with_kind(ComponentKind::Brain)
+            .map(|(id, _)| registry.keep_corpse(id))
+            .collect();
+        assert_eq!(exemptions, [false, true, false, false]);
+        assert_eq!(
+            capture
+                .records()
+                .iter()
+                .filter(|record| record.level == log::Level::Error
+                    && record.message.contains("`keep_corpse` value `2`"))
+                .count(),
+            1
         );
     }
 

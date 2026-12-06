@@ -1243,6 +1243,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                 archetype_name: ENEMY_CLASS.to_string(),
                 count: 1,
                 spawned_tags: Vec::new(),
+                keep_corpse: false,
                 resolved: true,
             },
         )
@@ -1446,6 +1447,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [0.0, 0.0, 0.0],
@@ -2015,6 +2017,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [5.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -2216,6 +2219,9 @@ fn despawn_for_unmapped_network_id_is_a_clean_noop() {
 
 #[path = "descriptor_world_harness_tests.rs"]
 mod descriptor_world_harness_tests;
+
+#[path = "enemy_corpse_replication_tests.rs"]
+mod enemy_corpse_replication_tests;
 
 #[path = "enemy_walk_rate_loopback_tests.rs"]
 mod enemy_walk_rate_loopback_tests;

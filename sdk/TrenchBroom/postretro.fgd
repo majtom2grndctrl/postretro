@@ -24,6 +24,7 @@
     // default 16 m; a present-but-empty value fails the build. Capped at the
     // level's baked visibility lead. 0 = only what players' cells can see.
     ai_wake_lead(float) : "AI wake lead (m)" : "" : "Optional. Leave unset (remove the key) for the default 16 m; an empty value fails the build. How far past each player's cell, in metres, NPCs still count as seen and keep full-rate AI. A value above the level's baked visibility reach is capped with a warning. 0 keeps only the cells players can see. A negative or non-finite value fails the build."
+    corpse_budget(integer) : "Corpse budget (optional)" : "" : "Maximum ordinary enemy corpses left in the level. Remove the key to use the mod or engine budget. 0 removes each ordinary corpse as soon as its death settles. Values above the engine ceiling are capped at load."
     // Per-map lightmap density opt-in (meters per texel). Smaller = finer
     // shadows but larger atlas. Default 0.025 m/texel; only fidelity-critical
     // maps need to author this. Non-finite / <= 0 values are warned and the
@@ -83,6 +84,11 @@
     [
         0 : "Off (may go dormant unseen)"
         1 : "On (full rate unseen)"
+    ]
+    keep_corpse(choices) : "Exempt this enemy from the corpse budget" : 0 =
+    [
+        0 : "Count toward the budget"
+        1 : "Exempt"
     ]
 ]
 
@@ -382,6 +388,11 @@
     archetype(string) : "AI enemy archetype canonical name" : ""
     count(integer) : "Enemies spawned per fire (0 disables)" : 0
     spawned_tags(string) : "Space-delimited tags each spawned NPC carries (the spawner's own _tags never pass to its spawns)" : ""
+    keep_corpse(choices) : "Exempt every spawned enemy from the corpse budget" : 0 =
+    [
+        0 : "Count toward the budget"
+        1 : "Exempt"
+    ]
 ]
 
 // Bodiless projectile trap: fires its weapon from its origin along its facing

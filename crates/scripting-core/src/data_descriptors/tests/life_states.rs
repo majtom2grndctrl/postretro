@@ -365,3 +365,108 @@ fn life_state_parser_rejects_explicit_js_null_with_its_path() {
         );
     }
 }
+
+#[test]
+fn npc_life_state_parser_twins_validate_body_profiles_and_initial_state() {
+    let behavior = json!({
+        "initial": "idle",
+        "activities": { "idle": { "animation": "idle", "motion": "hold" } },
+        "transitions": {},
+        "moveSpeed": 1,
+    });
+    let parse_npc = |block: &Value| {
+        let entity = json!({ "components": { "behavior": behavior, "lifeStates": block } });
+        (
+            eval_js(&format!("({entity})"), entity_descriptor_from_js),
+            eval_lua(
+                &format!("return {}", lua_value(&entity)),
+                entity_descriptor_from_lua,
+            ),
+        )
+    };
+    let (js, lua) = parse_npc(&json!({
+        "initial": "alive",
+        "states": {
+            "alive": {}, "down": { "body": "down" }, "dead": { "body": "corpse" },
+            "solid": { "body": "corpse", "shots": "stop", "splash": "pass" },
+        }
+    }));
+    let block = js.unwrap().life_states.unwrap();
+    assert_eq!(block, lua.unwrap().life_states.unwrap());
+    assert!(block.npc_states["dead"].shots_pass);
+    assert!(!block.npc_states["dead"].splash_pass);
+    assert!(!block.npc_states["solid"].shots_pass);
+    assert!(block.npc_states["solid"].splash_pass);
+
+    for (block, path) in [
+        (
+            json!({"initial":"down","states":{"down":{"body":"down"}}}),
+            "initial",
+        ),
+        (
+            json!({"initial":"dead","states":{"dead":{"body":"corpse"}}}),
+            "initial",
+        ),
+        (
+            json!({"initial":"alive","states":{"alive":{}},"rejoin":{}}),
+            "rejoin",
+        ),
+        (
+            json!({"initial":"alive","states":{"alive":{"fire":false}}}),
+            "states.alive.fire",
+        ),
+        (
+            json!({"initial":"alive","states":{"alive":{"shots":"pass"}}}),
+            "states.alive.shots",
+        ),
+        (
+            json!({"initial":"alive","states":{"alive":{},"down":{"body":"down","splash":"pass"}}}),
+            "states.down.splash",
+        ),
+    ] {
+        let (js, lua) = parse_npc(&block);
+        let js = js.unwrap_err().to_string();
+        assert_eq!(js, lua.unwrap_err().to_string());
+        assert!(js.contains(path), "{js}");
+    }
+
+    let block = json!({"initial":"alive","states":{"alive":{},"dead":{"body":"corpse"}}});
+    let (js, lua) = parse(&block.to_string(), &lua_value(&block), true);
+    assert!(js.unwrap_err().to_string().contains("states.dead.body"));
+    assert!(lua.unwrap_err().to_string().contains("states.dead.body"));
+}
+
+#[test]
+fn npc_life_state_defaults_use_the_shared_name_limit_and_reject_player_keys() {
+    let max_names = Value::Object((0..255).map(|i| (format!("alive{i}"), json!({}))).collect());
+    let defaults = json!({"initial":"alive0","states":max_names});
+    let eval_defaults = |block: &Value| {
+        let manifest = json!({ "corpses": { "budget": 0 }, "defaultNpcLifeStates": block });
+        (
+            eval_js(&format!("({manifest})"), |ctx, value| {
+                super::super::npc_manifest::drain_npc_mod_js(ctx, value.as_object().unwrap())
+            }),
+            eval_lua(&format!("return {}", lua_value(&manifest)), |value| {
+                super::super::npc_manifest::drain_npc_mod_lua(value.as_table().unwrap())
+            }),
+        )
+    };
+    let (js, lua) = eval_defaults(&defaults);
+    let js = js.unwrap();
+    assert_eq!(js, lua.unwrap());
+    assert_eq!(js.1, Some(0));
+    let player = json!({"initial":"different","states":{"different":{}}});
+    let (player, _) = parse(&player.to_string(), &lua_value(&player), true);
+    let player = player.unwrap();
+    assert!(super::super::validate_life_state_name_limit(&[player], js.0.as_ref()).is_err());
+    for block in [
+        json!({"initial":"alive","states":{"alive":{"look":true}}}),
+        json!({"initial":"alive","states":{"alive":{}},"rejoin":{}}),
+        json!({"initial":"down","states":{"down":{"body":"down"}}}),
+    ] {
+        let (js, lua) = eval_defaults(&block);
+        let js = js.unwrap_err().to_string();
+        assert_eq!(js, lua.unwrap_err().to_string());
+        assert!(js.contains("defaultNpcLifeStates"), "{js}");
+    }
+}

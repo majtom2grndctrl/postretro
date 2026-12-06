@@ -12,6 +12,7 @@ pub enum GrantOutcome {
     Applied,
     SkippedNoComponent,
     SkippedInvalidAmount,
+    SkippedRevive,
 }
 
 /// Add health to a recipient that already carries [`HealthComponent`].
@@ -40,8 +41,11 @@ pub fn grant_health(
         return GrantOutcome::Applied;
     }
 
-    let current = health.current;
-    set_health_absolute(registry, recipient, current + amount);
+    let value = health.current + amount;
+    if registry.refuses_stateless_revive(recipient, value) {
+        return GrantOutcome::SkippedRevive;
+    }
+    set_health_absolute(registry, recipient, value);
     GrantOutcome::Applied
 }
 

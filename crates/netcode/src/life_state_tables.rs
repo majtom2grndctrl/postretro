@@ -12,11 +12,16 @@ use postretro_foundation::{
 #[derive(Debug, Clone)]
 pub struct LifeStateTable {
     pub revision: u8,
-    pub names: Vec<String>,
+    pub names: Vec<(u8, String)>,
     pub profiles: Vec<(u8, LifeStateProfile)>,
 }
 
 impl LifeStateTable {
+    fn name(&self, id: u8) -> Option<&str> {
+        let index = self.names.binary_search_by_key(&id, |(id, _)| *id).ok()?;
+        Some(self.names[index].1.as_str())
+    }
+
     pub fn profile(&self, id: u8) -> Option<&LifeStateProfile> {
         self.profiles
             .iter()
@@ -56,8 +61,8 @@ impl LifeStateTables {
 
     pub fn name(&self, pawn: &PlayerMovementComponent) -> &str {
         self.table(pawn.life_state_table_revision)
-            .and_then(|table| table.names.get(usize::from(pawn.life_state)))
-            .map_or("", String::as_str)
+            .and_then(|table| table.name(pawn.life_state))
+            .unwrap_or("")
     }
 
     pub fn clear(&mut self) {
@@ -119,7 +124,7 @@ mod tests {
                 status_names: Vec::new(),
             },
         );
-        payload.life_state_names = vec!["alive".into(), "down".into(), "x".into()];
+        payload.life_state_names = vec![(0, "alive".into()), (1, "down".into()), (2, "x".into())];
         payload.life_state_table_revision = revision;
         payload.life_state_profiles = profiles;
         payload
@@ -135,6 +140,26 @@ mod tests {
         enter_life_state(&mut pawn, id, profile, revision);
         pawn.life_state_elapsed_ticks = elapsed;
         pawn
+    }
+
+    #[test]
+    fn sparse_life_state_names_resolve_by_host_id_for_hud_and_replay() {
+        let down = LifeStateProfile {
+            fire: false,
+            ..Default::default()
+        };
+        let mut latest = payload(7, vec![(0, LifeStateProfile::default()), (2, down.clone())]);
+        latest.life_state_names = vec![(0, "alive".into()), (2, "down".into())];
+        let mut tables = LifeStateTables::default();
+        tables.install(&latest, None);
+
+        let mut incoming = pawn(2, 7, 4, &LifeStateProfile::default());
+        let previous = pawn(0, 7, 8, &LifeStateProfile::default());
+        tables.gate_merged(&mut incoming, &previous, 0);
+        assert_eq!(tables.name(&incoming), "down");
+        assert!(!incoming.life_fire);
+        assert_eq!(incoming.life_state_elapsed_ticks, 4);
+        assert_eq!(tables.name(&pawn(1, 7, 0, &down)), "");
     }
 
     #[test]

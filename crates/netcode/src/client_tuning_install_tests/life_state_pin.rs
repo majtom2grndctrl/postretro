@@ -12,7 +12,7 @@ fn life_payload(revision: u8, profiles: Vec<(u8, LifeStateProfile)>) -> TuningPa
         std::array::from_fn(|_| None),
         environment(),
     );
-    payload.life_state_names = vec!["alive".into(), "down".into(), "x".into()];
+    payload.life_state_names = vec![(0, "alive".into()), (1, "down".into()), (2, "x".into())];
     payload.life_state_profiles = profiles;
     payload.life_state_table_revision = revision;
     payload

@@ -14,18 +14,16 @@ pub struct PendingEffect {
     /// Integer time avoids large finite script delays becoming stuck when a
     /// floating-point subtraction is smaller than the value's ULP.
     pub remaining_us: u64,
-    /// The absolute health value carried by a deferred `setHealth` write.
-    /// `despawn` has no payload.
-    pub value: Option<f32>,
 }
 
 /// Closed deferred-effect vocabulary. Immediate presentation work does not
 /// enter this queue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeferredEffectKind {
     Despawn,
-    SetHealth,
+    SetHealth(f32),
+    SetNpcLifeState(String),
 }
 
 /// Runtime state for impact effects that outlive the current dispatch.

@@ -141,10 +141,11 @@ fn encode_section(
             started.elapsed().as_secs_f64() * 1000.0,
         );
     }
-    // The AI lead is a worldspawn key, not a volume: the pipeline sets it.
+    // The pipeline supplies the worldspawn AI lead and corpse budget.
     EnvironmentVolumesSection {
         level_gravity,
         ai_wake_lead: None,
+        corpse_budget: None,
         volumes: records,
     }
 }

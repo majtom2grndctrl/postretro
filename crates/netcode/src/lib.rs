@@ -349,6 +349,7 @@ use postretro_combat_model::{
 use postretro_combat_model::{
     MAX_OPEN_SHOT_AGE_TICKS, TUNING_PAYLOAD_EPOCH, projectile_timeout_budget_ticks,
 };
+#[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::inventory::{Inventory, WIELDABLE_SLOT_CAPACITY};
 use postretro_entities::components::weapon::WeaponComponent;
@@ -1805,7 +1806,8 @@ pub fn tuning_payload_for_pawn(
         .map_or(0, |inventory| inventory.spawn_active_slot);
     let mut payload = TuningPayload::new(movement, wieldables, environment.clone())
         .with_spawn_active_slot(spawn_active_slot);
-    payload.life_state_names = life_state_names.to_vec();
+    payload.life_state_names =
+        tuning_payload::project_player_life_state_names(descriptors, life_state_names);
     payload.life_state_table_revision = life_state_table_revision;
     payload.life_state_profiles = descriptor
         .and_then(|descriptor| descriptor.life_states.as_ref())
@@ -2464,23 +2466,7 @@ fn apply_valid_hit_record(
     let Some(target) = allocator.entity_for_network_id(NetworkId(record.target)) else {
         return false;
     };
-    // Touch acquisition precedes ready/pending HIT application; the registration
-    // sweep may not have forgotten this item's former NetworkId yet.
-    if registry.is_inventory_owned(target)
-        || crate::scripting_systems::health::is_terminally_committed_to_removal(registry, target)
-    {
-        return false;
-    }
-    let Ok(_) = registry.get_component::<HealthComponent>(target) else {
-        return false;
-    };
-    // Every resolution rejects a target already committed to removal above.
-    // A direct projectile also shares the local projectile's spatial
-    // eligibility, including declared player life capabilities: an ineligible
-    // impact is spent without damage. Hitscan and pellet declarations keep the
-    // common impact dispatch that authored zero-HP policies rely on.
-    if shot.is_projectile
-        && !crate::scripting_systems::health::is_damage_target_eligible(registry, target)
+    if !crate::scripting_systems::health::shot_damage_eligible(registry, target, shot.is_projectile)
     {
         return false;
     }
@@ -2944,6 +2930,94 @@ mod tests {
         replace_client_tuning(tuning, generation, &encoded, &mut Default::default(), None)
             .expect("valid tuning installs");
         encoded
+    }
+
+    #[test]
+    fn tuning_payload_omits_npc_only_names_and_keeps_shared_ids() {
+        use postretro_entities::{
+            DataRegistry, LifeStatesDescriptor, NpcBody, NpcLifeStateProfile,
+        };
+        use postretro_foundation::LifeStateProfile;
+
+        let mut player = host_player_descriptor();
+        player.life_states = Some(LifeStatesDescriptor {
+            initial: "alive".into(),
+            states: [
+                ("alive".into(), LifeStateProfile::default()),
+                (
+                    "down".into(),
+                    LifeStateProfile {
+                        fire: false,
+                        ..Default::default()
+                    },
+                ),
+            ]
+            .into(),
+            npc_states: Default::default(),
+            rejoin: Default::default(),
+            state_ids: Default::default(),
+            table_revision: 0,
+        });
+        let mut data = DataRegistry::new();
+        data.replace_entity_types(vec![player]);
+        data.default_npc_life_states = Some(LifeStatesDescriptor {
+            initial: "alive".into(),
+            states: Default::default(),
+            npc_states: std::sync::Arc::new(
+                [
+                    ("alive".into(), NpcLifeStateProfile::default()),
+                    (
+                        "corpse".into(),
+                        NpcLifeStateProfile {
+                            body: NpcBody::Corpse,
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        "down".into(),
+                        NpcLifeStateProfile {
+                            body: NpcBody::Down,
+                            ..Default::default()
+                        },
+                    ),
+                ]
+                .into(),
+            ),
+            rejoin: Default::default(),
+            state_ids: Default::default(),
+            table_revision: 0,
+        });
+        data.rebuild_life_state_table();
+        assert_eq!(data.life_state_names, ["alive", "corpse", "down"]);
+
+        let mut registry = EntityRegistry::new();
+        let pawn = registry.spawn(Transform::default());
+        let payload = tuning_payload_for_pawn(
+            &registry,
+            pawn,
+            &data.entities,
+            None,
+            &test_environment(),
+            &data.life_state_names,
+            data.life_state_table_revision,
+        );
+        assert_eq!(
+            payload.life_state_names,
+            [(0, String::from("alive")), (2, String::from("down"))]
+        );
+        assert!(
+            !payload
+                .life_state_profiles
+                .iter()
+                .find(|(id, _)| *id == 2)
+                .unwrap()
+                .1
+                .fire
+        );
+        assert_eq!(
+            decode_tuning_payload(&tuning_payload::encode_tuning_payload(&payload)).unwrap(),
+            payload,
+        );
     }
 
     #[test]
@@ -7256,6 +7330,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
@@ -7268,6 +7343,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
 
@@ -7463,6 +7539,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -7552,6 +7629,7 @@ mod tests {
                     active_weapon_archetype: None,
                     projectile_presentation: None,
                     presentation_binding: None,
+                    rays_pass: false,
                     components: vec![ComponentPayload::Transform(WireTransform {
                         position: [4.0, 0.0, 0.0],
                         rotation: [0.0, 0.0, 0.0, 1.0],
@@ -7671,6 +7749,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [transform_x, 0.0, 0.0],
@@ -8257,6 +8336,7 @@ mod tests {
                             active_weapon_archetype: None,
                             projectile_presentation: None,
                             presentation_binding: None,
+                            rays_pass: false,
                             components: vec![
                                 ComponentPayload::Transform(WireTransform {
                                     position: [3.0, 0.0, 0.0],
@@ -8298,6 +8378,7 @@ mod tests {
                             active_weapon_archetype: None,
                             projectile_presentation: None,
                             presentation_binding: None,
+                            rays_pass: false,
                             components: vec![ComponentPayload::Transform(WireTransform {
                                 position: [9.0, 0.0, 0.0],
                                 rotation: [0.0, 0.0, 0.0, 1.0],

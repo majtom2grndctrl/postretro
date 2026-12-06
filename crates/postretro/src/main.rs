@@ -5942,12 +5942,17 @@ impl App {
         )
     }
 
-    fn host_run_remote_hit_death_sweep(&mut self) -> Vec<String> {
+    fn host_run_remote_hit_death_sweep(&mut self) -> (Vec<String>, Vec<String>) {
         let Some(session) = self.session.as_mut() else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let registry = session.scripting.script_ctx.registry.clone();
-        sim::run_death_sweep(&registry)
+        let schedule = self
+            .level
+            .as_ref()
+            .zip(self.npc_scheduler.as_mut())
+            .map(|(level, scheduler)| postretro_sim::npc_tiers::ScheduleInput { level, scheduler });
+        sim::run_death_sweep_with_progress(&registry, &mut session.progress_tracker, schedule)
     }
 
     /// Advance the listen host's authoritative fixed-simulation tick after one
@@ -11697,6 +11702,9 @@ mod tests {
                     events: Vec::new(),
                     trigger_events: Vec::new(),
                     trigger_pools: Vec::new(),
+                    default_npc_life_states: None,
+                    corpse_budget: None,
+                    npc_events: Vec::new(),
                     player_events: Vec::new(),
                     ui_trees: vec![staged_tree("hud")],
                     presentation_templates: Vec::new(),
@@ -12302,6 +12310,7 @@ mod tests {
                     archetype_name: "spawner_only".to_string(),
                     count: 1,
                     spawned_tags: Vec::new(),
+                    keep_corpse: false,
                     resolved: true,
                 },
             )

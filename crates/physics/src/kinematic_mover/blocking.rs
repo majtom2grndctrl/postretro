@@ -643,7 +643,12 @@ fn resolve_blocking(
 
         if snapshot.policy == BlockPolicy::Crush {
             for &(crush_mover, victim) in &pinned_crush_contacts {
-                if crush_mover != snapshot.entity || registry.is_inventory_owned(victim) {
+                if crush_mover != snapshot.entity
+                    || registry.is_inventory_owned(victim)
+                    || registry.is_leaving_frame(victim)
+                    || (!registry.npc_is_body(victim)
+                        && postretro_entities::components::health::is_terminally_committed_to_removal(registry, victim))
+                {
                     continue;
                 }
                 if !crush_hit_is_due(

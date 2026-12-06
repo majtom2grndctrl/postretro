@@ -87,6 +87,8 @@ pub struct EntitySnapshot {
     pub active_weapon_archetype: Option<String>,
     pub projectile_presentation: Option<WireProjectilePresentation>,
     pub presentation_binding: Option<WirePresentationBinding>,
+    /// A change advances the baseline even when the body's pose is unchanged.
+    pub rays_pass: bool,
 }
 
 impl EntitySnapshot {
@@ -104,6 +106,7 @@ impl EntitySnapshot {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }
     }
 }
@@ -140,6 +143,7 @@ struct EntityState {
     active_weapon_archetype: Option<String>,
     projectile_presentation: Option<WireProjectilePresentation>,
     presentation_binding: Option<WirePresentationBinding>,
+    rays_pass: bool,
 }
 
 /// A despawned entity awaiting per-client tombstone acks. Held until every client
@@ -391,7 +395,8 @@ impl ServerReplication {
                     if existing.components == snap.components
                         && existing.active_weapon_archetype == snap.active_weapon_archetype
                         && existing.projectile_presentation == snap.projectile_presentation
-                        && existing.presentation_binding == snap.presentation_binding =>
+                        && existing.presentation_binding == snap.presentation_binding
+                        && existing.rays_pass == snap.rays_pass =>
                 {
                     // Unchanged pose/movement mirrors: keep the baseline id so acked
                     // clients are omitted (the owner's pawn is still resent when its
@@ -418,6 +423,7 @@ impl ServerReplication {
                     existing.active_weapon_archetype = snap.active_weapon_archetype;
                     existing.projectile_presentation = snap.projectile_presentation;
                     existing.presentation_binding = snap.presentation_binding;
+                    existing.rays_pass = snap.rays_pass;
                     self.next_baseline_id = self.next_baseline_id.wrapping_add(1);
                 }
                 None => {
@@ -434,6 +440,7 @@ impl ServerReplication {
                             active_weapon_archetype: snap.active_weapon_archetype,
                             projectile_presentation: snap.projectile_presentation,
                             presentation_binding: snap.presentation_binding,
+                            rays_pass: snap.rays_pass,
                         },
                     );
                 }
@@ -932,6 +939,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }
     }
 
@@ -1066,6 +1074,65 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn rays_pass_dirties_a_stationary_body_and_is_omitted_after_ack() {
+        let mut server = ServerReplication::new();
+        let mut body = entity(1, vec![transform(0.0)]);
+        body.rays_pass = true;
+        server.ingest_tick(vec![body.clone()]);
+        server.register_client(CLIENT_A);
+        let first = server.encode_for_client(CLIENT_A, 1).unwrap();
+        let Some(EntityRecord::FullBaseline {
+            baseline_id,
+            rays_pass: true,
+            ..
+        }) = record_for(&first, 1)
+        else {
+            panic!("a late join receives the current shot rule");
+        };
+        server.apply_ack(CLIENT_A, first.sequence, &[(1, baseline_id)], &[]);
+
+        server.ingest_tick(vec![body.clone()]);
+        assert!(
+            server
+                .encode_for_client(CLIENT_A, 2)
+                .unwrap()
+                .records
+                .is_empty()
+        );
+
+        body.rays_pass = false;
+        server.ingest_tick(vec![body]);
+        let changed = server.encode_for_client(CLIENT_A, 3).unwrap();
+        let Some(EntityRecord::Delta {
+            baseline_ref,
+            new_baseline_id,
+            rays_pass: false,
+            ..
+        }) = record_for(&changed, 1)
+        else {
+            panic!("changing the shot rule alone emits a delta");
+        };
+        assert_eq!(baseline_ref, baseline_id);
+        assert!(new_baseline_id > baseline_id);
+        server.apply_ack(CLIENT_A, changed.sequence, &[(1, new_baseline_id)], &[]);
+        assert!(
+            server
+                .encode_for_client(CLIENT_A, 4)
+                .unwrap()
+                .records
+                .is_empty()
+        );
+
+        server.ingest_tick(Vec::new());
+        let removed = server.encode_for_client(CLIENT_A, 5).unwrap();
+        assert!(matches!(
+            record_for(&removed, 1),
+            Some(EntityRecord::Despawn { .. })
+        ));
+        assert!(!removed.records[0].rays_pass);
     }
 
     // First snapshot for a fresh client is a FullBaseline for every entity.
@@ -1988,6 +2055,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }
     }
 
@@ -2051,6 +2119,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();
@@ -2168,6 +2237,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();

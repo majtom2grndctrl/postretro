@@ -6,7 +6,7 @@ use postretro_foundation::{Assistable, IrNode, LifeStateProfile, NumberOrIr};
 
 fn with_down(assistable: Assistable) -> TuningPayload {
     let mut payload = full_payload();
-    payload.life_state_names = vec!["alive".into(), "down".into()];
+    payload.life_state_names = vec![(0, "alive".into()), (1, "down".into())];
     payload.life_state_profiles = vec![
         (0, LifeStateProfile::default()),
         (

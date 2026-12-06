@@ -193,6 +193,7 @@ pub(crate) fn volumes(records: Vec<EnvironmentVolumeRecord>) -> EnvironmentVolum
     EnvironmentVolumesSection {
         level_gravity: -9.81,
         ai_wake_lead: None,
+        corpse_budget: None,
         volumes: records,
     }
 }

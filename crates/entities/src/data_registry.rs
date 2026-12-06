@@ -760,6 +760,11 @@ pub struct DataRegistry {
     pub entities: Vec<EntityTypeDescriptor>,
     /// Sorted engine-global name table, retained across level unload.
     pub life_state_names: Vec<String>,
+    pub default_npc_life_states: Option<crate::LifeStatesDescriptor>,
+    pub corpse_budget: Option<u32>,
+    /// Mod-wide subscriptions survive level unload.
+    pub npc_events: Vec<crate::NpcEventDescriptor>,
+    pub level_npc_events: Vec<crate::NpcEventDescriptor>,
     pub life_state_table_revision: u8,
     /// Generation identity for the committed entity-descriptor snapshot.
     /// Consumers of derived descriptor data use this to refresh once per
@@ -1165,6 +1170,7 @@ impl DataRegistry {
         self.level_seam_events.clear();
         self.level_trigger_pools.clear();
         self.level_player_events.clear();
+        self.level_npc_events.clear();
     }
 
     /// Returns `true` only when every registry collection is empty. After level
@@ -1196,6 +1202,10 @@ impl DataRegistry {
             && self.ghost_styles.is_empty()
             && self.maps.is_empty()
             && self.default_weapon_placement.is_none()
+            && self.npc_events.is_empty()
+            && self.level_npc_events.is_empty()
+            && self.default_npc_life_states.is_none()
+            && self.corpse_budget.is_none()
     }
 }
 

@@ -2052,6 +2052,9 @@ mod assist_sdk;
 #[path = "assist_source_sdk_tests.rs"]
 mod assist_source_sdk;
 
+#[path = "npc_life_state_sdk_tests.rs"]
+mod npc_life_state_sdk;
+
 #[path = "presentation_overlay_sdk_tests.rs"]
 mod presentation_overlay_sdk;
 

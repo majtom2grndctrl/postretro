@@ -693,6 +693,7 @@ mod tests {
                 active_weapon_archetype: String::new(),
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![RawComponentPayload {
                     teleporter: None,
                     component_kind: COMPONENT_KIND_TRANSFORM,

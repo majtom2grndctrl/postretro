@@ -4458,7 +4458,6 @@ dependencies = [
  "glam 0.33.12",
  "postretro-entities",
  "postretro-foundation",
- "postretro-net",
  "serde",
 ]
 

@@ -1,7 +1,7 @@
 # E26--map-cli-read-surface — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 5fa1991bd
 
 ## Corrections

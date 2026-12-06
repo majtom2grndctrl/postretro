@@ -80,7 +80,7 @@ A spike is not a route. Build-to-learn work takes the brief route with the AC sh
 
 Routing is provisional. `/validate-plan` can still return *Not a brief* or *Under-scoped* once an artifact exists; surface that verdict, never act on it unilaterally.
 
-**Brief loop.** `/draft-brief` drafts; it may run in a subagent. The orchestrating session owns what follows. Once `/validate-plan` returns *Direction sound*, run the `/review-brief` loop yourself: review → fix → self-review → re-review, until its stop rule or an owner item. Promotion waits for the loop and the owner's sign-off. Planning authorization covers the loop; it edits the draft, not source.
+**Brief loop.** `/draft-brief` drafts; it may run in a subagent. The orchestrating session owns what follows. Once `/validate-plan` returns *Direction sound*, run the `/review-brief` loop yourself: review → fix → self-review → re-review, until its stop rule or an owner item. Promotion waits for the loop and the owner's sign-off, then follows `/draft-brief` §Promoting to `ready/`: it starts by merging `origin/main` and ends by pushing `main`. Planning authorization covers the loop; it edits the draft, not source.
 
 **Direct build loop.** `/build-brief` assumes a promoted brief and lifecycle directories; a direct build has neither, so its loop is stated here. The session is the integrating executor:
 
@@ -92,7 +92,7 @@ Routing is provisional. `/validate-plan` can still return *Not a brief* or *Unde
 6. Run `/review-panel` → `/fix-review-findings` → focused retest until no new finding appears.
 7. Run `/preflight` once as the final gate.
 8. Record each proof row's result and any outstanding manual proof in the PR body, under the handoff block. No silent gaps.
-9. Land durable decisions in `context/lib/` with the change. A direct build defers the record; it does not skip it.
+9. Land durable decisions in `context/lib/` with the change. A direct build defers the record; it does not skip it. Hold each edit to `context/lib/context_style_guide.md`: edit, self-review the changed text against the guide, and repeat until a review finds no issue. Review it yourself, not with a reviewer agent.
 
 ## Handoff
 

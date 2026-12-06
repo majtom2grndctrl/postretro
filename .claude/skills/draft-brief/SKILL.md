@@ -188,9 +188,11 @@ A brief is ready when:
 - The owner signs off
 
 At promotion:
-1. Capture durable decisions in `context/lib/` — new constraints, subsystem contracts, pipeline topology.
-2. `git mv context/plans/drafts/<name> context/plans/ready/<name>`
-3. Commit the move and the `context/lib/` updates together.
+1. Fetch `origin` and merge `origin/main` into the current branch, so capture reads current `context/lib/`.
+2. Capture durable decisions in `context/lib/` — new constraints, subsystem contracts, pipeline topology. Hold each edit to `context/lib/context_style_guide.md`: edit, self-review the changed text against the guide, and repeat until a review finds no issue. Review it yourself, not with a reviewer agent.
+3. `git mv context/plans/drafts/<name> context/plans/ready/<name>`
+4. Commit the move and the `context/lib/` updates together.
+5. Merge the branch into `main` and push `main` to `origin`.
 
 ## What happens after
 

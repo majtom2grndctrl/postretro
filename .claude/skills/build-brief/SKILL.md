@@ -158,7 +158,7 @@ Commit the plan. Report the branch, landing table, review loop, and outstanding 
 
 When the owner says "land the plane":
 
-1. Update durable `context/lib/` contracts.
+1. Update durable `context/lib/` contracts. Hold each edit to `context/lib/context_style_guide.md`: edit, self-review the changed text against the guide, and repeat until a review finds no issue. Review it yourself, not with a reviewer agent.
 2. Move the brief to `context/plans/done/`. Mark it done in `context/plans/roadmap.md` when listed.
 3. Commit the move, plan, and context updates together.
 4. Remove session worktrees, their dedicated target dirs, and session-owned temporary files.

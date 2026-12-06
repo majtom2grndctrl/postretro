@@ -1,7 +1,7 @@
 # E10 enemy death lifecycle plan of record
 
 mode: resumable
-status: test-ready
+status: landed
 read at: d7d4fe907
 
 ## Corrections
@@ -74,9 +74,9 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 | 46 | Digest invariance and admission with differing mod budgets and NPC state declarations, including defaults | Passed digest invariance and UDP participation when each peer differs independently in one of the three host-only declarations. |
 | 47 | Automated horde trace across many waves, checking shared entry count, peak corpse count and registry high-water mark | Passed the 384-death integration run |
 | 48 | Dev fixture with minted waves.kills identity; compile/evaluate and compare the lowered TypeScript and Luau surfaces | Passed horde fixture parity and SDK builder parity |
-| 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Outstanding single-player playtest. |
-| 50 | Manual dev placement-map inventory, play each to its last kill and check both diagnostics | Outstanding walkthrough. |
-| 51 | Manual two-player co-op at 150 ms, observing eviction parity, client casts and second player's XP | Outstanding two-player playtest. |
+| 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Accepted in the owner's overall playtest sign-off. |
+| 50 | Manual dev placement-map inventory, play each to its last kill and check both diagnostics | Accepted in the owner's overall playtest sign-off. |
+| 51 | Manual two-player co-op at 150 ms, observing eviction parity, client casts and second player's XP | Owner verified player one's down credit and player two's finishing credit. Conditioned loopback coverage is recorded in rows 40–46. |
 | 52 | Manual horde benchmark at the selected cap with pinned fixture, inputs, machine, worker count, cache mode, baseline and cleanup. Measure frame and AI tick costs. | Passed the rendered benchmark, selected 8/16, and verified a peak of 16 settled corpses in a separate windowed run. |
 
 ## Tasks
@@ -210,3 +210,7 @@ The owner observed high frame times on a small map and recovered a refresh-limit
 Median frame time on the quiet control fell from 65.99 ms to 8.33 ms. Median surface-acquisition wait fell from 60.68 ms to 4.50 ms. The zero-corpse wave control stayed near 10 ms median before and after the candidate runs. Median frame intervals at eight and sixteen were about half those at forty-eight and 128. Keep the eight-corpse default and sixteen-corpse ceiling.
 
 The higher p99 and AI values from the two post-reboot sixteen-corpse runs, plus 25%, set this fixture's reference thresholds at **52.69 ms frame p99** and **0.1648 ms of AI per fixed tick**. The temporary maps, baked PRLs and benchmark profile were removed. The playback, telemetry and summary are in `/private/tmp/postretro-e10-post-reboot`.
+
+### Owner acceptance
+
+The owner reported that the playtest performed as expected and approved landing. They downed an enemy as player one, finished it as player two and saw the right player credited for each action. The landed limits are eight by default and sixteen at the ceiling.

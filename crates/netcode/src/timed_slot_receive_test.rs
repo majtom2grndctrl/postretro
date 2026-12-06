@@ -99,7 +99,6 @@ impl Receiver {
             Duration::ZERO,
             None,
             None,
-            None,
             false,
             &mut NoPresentationBindings,
             0.0,
@@ -155,6 +154,7 @@ impl Receiver {
             server_script_time: f64::from(tick) / 60.0,
             level_tick: 0,
             ghost_audio: None,
+            input_playout: None,
         }
     }
 

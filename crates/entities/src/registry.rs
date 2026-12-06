@@ -2166,6 +2166,27 @@ impl EntityRegistry {
             .map(|entry| entry.correction)
     }
 
+    /// The correction `id` draws at an instant part-way to the next
+    /// [`advance_presentation_corrections`](Self::advance_presentation_corrections),
+    /// `remaining` being the share a glide keeps by then. One seeded since the
+    /// last advance, or a pinned one, stands whole until that advance, as the
+    /// advance keeps it.
+    pub fn presentation_correction_part_way(
+        &self,
+        id: EntityId,
+        remaining: f32,
+    ) -> Option<PoseCorrection> {
+        let entry = self
+            .presentation_corrections
+            .iter()
+            .find(|entry| entry.entity == id)?;
+        Some(if entry.fresh || entry.pinned {
+            entry.correction
+        } else {
+            entry.correction.scaled(remaining)
+        })
+    }
+
     /// Correct `id`'s current `Transform` to `corrected`, carrying its previous
     /// slot by the same rigid correction so the blend between them keeps its
     /// own motion. With `glide`, the inverse composes into its presentation

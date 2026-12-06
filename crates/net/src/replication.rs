@@ -14,8 +14,9 @@
 // `FullBaseline` waits for the pending-byte budget, then stays in flight until an
 // ack covers one of its sends; while in flight a moved entity is resent as a
 // `FullBaseline` outside the budget and an unchanged one is not. An entity whose acked baseline matches the current one
-// is omitted, except an owner's movement pawn whose resolved cursor advanced: the
-// owner gets it again at the held baseline, to reconcile a still pawn. Despawn tombstones resend until acked. Acks advance per-client state
+// is omitted, except an owner's movement pawn whose resolved cursor is not the
+// newest one the owner acked: the owner gets it again at the held baseline (or
+// as an in-flight resend), to reconcile a still pawn. Despawn tombstones resend until acked. Acks advance per-client state
 // monotonically: newer baseline ids advance, older ones are ignored, and omitted
 // entries leave prior state unchanged. Stale or malformed ack/refresh ids are
 // ignored without panicking.
@@ -32,6 +33,7 @@ use crate::wire::{
 mod presentation_budget_tests;
 
 mod assist_facts;
+mod cursor_delivery;
 mod encode;
 use encode::ClientReplicationState;
 
@@ -232,7 +234,7 @@ impl ServerReplication {
             client.pending_refreshes.retain(|(id, _)| *id != network_id);
             client.excluded_entities.remove(&network_id);
             client.in_flight_baselines.remove(&network_id);
-            client.sent_cursors.remove(&network_id);
+            client.cursors.remove(&network_id);
         }
     }
 
@@ -371,7 +373,7 @@ impl ServerReplication {
             self.tombstones.remove(&network_id);
             for client in self.clients.values_mut() {
                 client.excluded_entities.remove(&network_id);
-                client.sent_cursors.remove(&network_id);
+                client.cursors.remove(&network_id);
             }
         }
     }
@@ -399,8 +401,9 @@ impl ServerReplication {
                         && existing.rays_pass == snap.rays_pass =>
                 {
                     // Unchanged pose/movement mirrors: keep the baseline id so acked
-                    // clients are omitted (the owner's pawn is still resent when its
-                    // cursor advances, `encode::own_cursor_advanced`). The authority
+                    // clients are omitted (the owner's pawn is still sent until its
+                    // owner acks its current cursor,
+                    // `cursor_delivery::own_cursor_unconfirmed`). The authority
                     // metadata still refreshes —
                     // the resolved cursor advances every tick a command resolves even
                     // when the pawn did not visibly move, and the metadata rides the
@@ -501,6 +504,9 @@ impl ServerReplication {
             state.last_acked_sequence = latest_snapshot_sequence;
         }
         state.assist.confirm(latest_snapshot_sequence);
+        for delivery in state.cursors.values_mut() {
+            delivery.confirm(latest_snapshot_sequence);
+        }
         // A client cannot legitimately ack an id the server never issued. The
         // allocators name the *next* id to hand out, so the highest issued id is
         // `next_* - 1`; anything strictly above that is a forged or buggy ack.
@@ -829,6 +835,7 @@ mod tests {
     const CLIENT_B: u64 = 2;
 
     mod baseline_resend_tests;
+    mod join_budget_mover_order_tests;
 
     #[test]
     fn forgetting_bound_entity_clears_all_delivery_state_without_tombstone() {
@@ -1956,7 +1963,9 @@ mod tests {
             other => panic!("expected a metadata-only Delta, got {other:?}"),
         }
 
-        // The same cursor again: nothing new to stamp, so the pawn is omitted.
+        // The same cursor again, and the owner acked the snapshot carrying it:
+        // nothing new to stamp, so the pawn is omitted.
+        server.apply_ack(CLIENT_A, snap2.sequence, &[], &[]);
         server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 1.0)]);
         let repeat = server.encode_for_client(CLIENT_A, 61).unwrap();
         assert!(

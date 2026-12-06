@@ -47,6 +47,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // constant rate, interpolate for rendering.
     // See: context/lib/rendering_pipeline.md §1
     let now = Instant::now();
+    // Lead control: a client's tick rate follows the host's input-playout
+    // record within ±5%; single player and the host seat stay at exactly 1.
+    // A reveal frame restarts it at 1. See: context/lib/networking.md
+    // §Host input command queue (Lead control).
+    let time_scale = netcode::client_time_scale(
+        app.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
+        app.boot_state == BootState::Settling,
+    );
+    app.frame_timing.set_time_scale(time_scale);
     let frame_result = app.frame_timing.begin_frame(now);
     let tick_dt = app.frame_timing.tick_dt();
     let frame_dt = frame_result.frame_dt;
@@ -581,6 +590,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         let assist_held = snapshot.button(Action::Assist).is_active();
 
         for tick_index in 0..ticks {
+            // Where this tick's eye push presents within the frame: a detach
+            // hands off the glide the deck draws there (`local_eye`).
+            app.frame_timing.enter_tick(tick_index);
             let forward_axis = snapshot.axis_value(Action::MoveForward);
             let right_axis = snapshot.axis_value(Action::MoveRight);
             let up_axis = snapshot.axis_value(Action::MoveUp);
@@ -1306,6 +1318,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             app.host_register_descriptor_entities_after_fixed_sim_tick();
         }
     }
+    app.frame_timing.leave_ticks();
+    // After the frame's ticks, before any mover presents: the end of an
+    // unacked participation entry's first frame rebases the client's
+    // predicted-tick clock past the frame's own commands and lands movers
+    // whole there. A no-op on every other frame and role.
+    app.client_end_frame(tick_dt);
     // Fixed ticks run this frame. A UI-captured frame still ticks
     // (on a neutral snapshot), so this is the accumulator's count.
     let ticks_run = ticks;

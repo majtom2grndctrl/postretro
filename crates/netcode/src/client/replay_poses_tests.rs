@@ -100,7 +100,6 @@ fn record_host_ticks(history: &mut MoverHistoryBuffer, start_tick: u32, recorded
             history.record(
                 phase.mover_id,
                 MoverHistorySample {
-                    authoritative: true,
                     server_tick: *tick,
                     pose,
                     phase,
@@ -192,9 +191,20 @@ fn memo_matches_reference_for_out_of_order_and_duplicate_samples() {
 #[test]
 fn memo_matches_reference_before_the_oldest_sample() {
     // Every replayed tick precedes the history: the reference falls back to the
-    // oldest sample unadvanced.
+    // oldest sample unadvanced and at rest, as a mover first bound ahead of
+    // the clock stands held there.
     let mut history = host_history(0, &[40, 41]);
     assert_replay_matches(&mut history, 30..=45);
+    history.resolve_replay_tick(35, DT);
+    let held = history.replay_pose(3).expect("mover 3 has history");
+    let oldest = history.pose_at_tick(3, 40, DT).unwrap();
+    assert_eq!(held.transform, oldest.transform);
+    assert_ne!(oldest.tick_delta, Vec3::ZERO, "the lift travels at tick 40");
+    assert_eq!(
+        held,
+        oldest.at_rest(),
+        "a tick before every sample is at rest"
+    );
 }
 
 #[test]
@@ -316,7 +326,6 @@ fn replay_pose_cost() {
             history.record(
                 id,
                 MoverHistorySample {
-                    authoritative: true,
                     server_tick: tick,
                     pose: MoverPose {
                         transform: Transform::default(),

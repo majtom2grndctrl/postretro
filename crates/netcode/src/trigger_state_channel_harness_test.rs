@@ -607,6 +607,7 @@ impl PersistentAtmosphereHarness {
             state_records: records,
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
             server_script_time: 0.0,
             level_tick: 0,
         };
@@ -818,7 +819,6 @@ impl ReplicatedStateFrame for PersistentAtmosphereHarness {
                 &postretro_collision::EnvironmentVolumes::empty(),
                 1.0 / 60.0,
                 Duration::from_secs_f32(frame_dt),
-                None,
                 None,
                 None,
                 false,

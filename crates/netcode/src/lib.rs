@@ -34,9 +34,11 @@ extern crate self as netcode;
 use std::collections::VecDeque;
 
 mod client;
+mod client_clock;
 mod client_spawn_pose_hint;
 mod client_switch;
 mod command_queue;
+pub mod lead_control;
 #[cfg(any(test, feature = "test-support"))]
 pub use command_queue::CommandQueueTestState;
 mod descriptor_class;
@@ -83,12 +85,32 @@ mod lag_seed;
 mod lifecycle;
 mod movement_state;
 mod mover_glide;
-pub use mover_glide::{advance_mover_correction_glides, settle_mover_correction_snaps};
+pub use mover_glide::{
+    advance_mover_correction_glides, mover_glide_remaining, settle_mover_correction_snaps,
+};
 
 /// Move `delta` into the local pawn's render-only presentation offset: a share
 /// of the eye handed between the drawn deck and the world offset.
 pub fn shift_local_presentation_offset(prediction: &mut ClientPrediction, delta: glam::Vec3) {
     prediction.shift_presentation_offset(delta);
+}
+
+/// The fraction of the local presentation offset one predicted tick keeps. A
+/// glide handed into the offset continues on this law, so the eye's residual
+/// decays across the hand-off as before it.
+pub const PRESENTATION_OFFSET_DECAY_PER_TICK: f32 = prediction::DECAY_PER_STEP;
+
+/// Test seam: one predicted tick's decay of the local presentation offset, as
+/// [`client_decay_local_correction`] applies it on a connected client.
+#[cfg(feature = "test-support")]
+pub fn decay_local_presentation_offset(prediction: &mut ClientPrediction) {
+    prediction.decay_presentation_offset();
+}
+
+/// Test seam: the mover correction glide's time constant in seconds.
+#[cfg(feature = "test-support")]
+pub fn mover_glide_tau_secs() -> f32 {
+    mover_glide::mover_glide_tau_secs()
 }
 mod netdiag;
 mod prediction;
@@ -149,6 +171,20 @@ mod ghost_link_relay_tests;
 // introduce no production runtime state. `LoopbackHarness` steps one tick at a time
 // with movers, volumes and teleporters; `RelayHarness` runs the production client
 // endpoint frame by frame.
+#[cfg(test)]
+mod client_clock_isolation_tests;
+#[cfg(test)]
+mod client_lead_control_tests;
+#[cfg(test)]
+mod client_mover_clock_harness;
+#[cfg(test)]
+mod client_mover_clock_harness_test_fixtures;
+#[cfg(test)]
+mod client_mover_clock_probe_test_fixtures;
+#[cfg(test)]
+mod client_mover_clock_tests;
+#[cfg(test)]
+mod client_mover_first_bind_tests;
 #[cfg(test)]
 mod predict_reconcile_harness;
 #[cfg(test)]
@@ -243,8 +279,9 @@ pub use client_switch::{
 #[cfg(any(test, feature = "test-support"))]
 pub use command_queue::host_resolve_remote_commands;
 pub use command_queue::{
-    CadenceVerdict, HostCommandQueues, MovementOwners, ResolutionSource, ResolvedPawnCommand,
-    WeaponOwners, active_wieldable_for_pawn, host_resolve_remote_commands_in_registry,
+    CadenceVerdict, HostCommandQueues, MovementOwners, PlayoutDiagnostics, PlayoutRecord,
+    ResolutionSource, ResolvedPawnCommand, WeaponOwners, active_wieldable_for_pawn,
+    host_resolve_remote_commands_in_registry,
 };
 #[cfg(feature = "dev-tools")]
 pub use endpoint::LagProfile;
@@ -950,10 +987,21 @@ fn player_movement_is_finite(m: &WirePlayerMovementState) -> bool {
 /// the raw envelope (corrupt bytes -> `Err`), then validates it into the typed model
 /// (invalid kinds/version -> `Err`). The full record set — `FullBaseline`, `Delta`,
 /// and `Despawn` — is preserved for the client apply state machine; nothing is
-/// flattened or dropped here.
+/// flattened or dropped here. Production decodes through
+/// [`decode_snapshot_with_playout`]; tests read the snapshot alone.
+#[cfg(test)]
 pub(crate) fn decode_snapshot(bytes: &[u8]) -> Result<SnapshotMessage, SnapshotDecodeError> {
+    decode_snapshot_with_playout(bytes).map(|(snapshot, _)| snapshot)
+}
+
+/// The typed snapshot plus the input-playout record the host sent this
+/// client, which validation has already range-checked.
+pub(crate) fn decode_snapshot_with_playout(
+    bytes: &[u8],
+) -> Result<(SnapshotMessage, Option<wire::WireInputPlayout>), SnapshotDecodeError> {
     let raw: RawSnapshotMessage = wire::decode(bytes).map_err(SnapshotDecodeError::Decode)?;
-    raw.validate().map_err(SnapshotDecodeError::Validate)
+    let snapshot = raw.validate().map_err(SnapshotDecodeError::Validate)?;
+    Ok((snapshot, raw.input_playout))
 }
 
 /// Drive the client's receive + apply + ack path for one frame (game-logic-owned).
@@ -987,7 +1035,6 @@ pub fn client_receive_and_apply(
     environment_volumes: &EnvironmentVolumes,
     tick_dt: f32,
     frame_dt: Duration,
-    mover_target_tick: Option<u32>,
     host_movement_tuning: Option<&postretro_foundation::PlayerMovementDescriptor>,
     host_tuning: Option<&TuningPayload>,
     rebuild_movement_tuning: bool,
@@ -998,9 +1045,13 @@ pub fn client_receive_and_apply(
 ) -> ClientApplyFrameOutcome {
     let mut frame_outcome = ClientApplyFrameOutcome::default();
     let mut presentation_payloads = Vec::new();
+    // The predicted-tick clock notes this pass's participation epoch, so the
+    // frame applying a new entry's first snapshot sets it silently.
+    client_clock::begin_client_receive(prediction, client.participation_epoch());
+    prediction.advance_lead_clock(frame_dt);
     for bytes in client.drain_snapshots() {
-        let snapshot = match decode_snapshot(&bytes) {
-            Ok(snapshot) => snapshot,
+        let (snapshot, input_playout) = match decode_snapshot_with_playout(&bytes) {
+            Ok(decoded) => decoded,
             Err(err) => {
                 log::warn!("[Net] dropping undecodable snapshot: {err}");
                 continue;
@@ -1013,9 +1064,12 @@ pub fn client_receive_and_apply(
             );
             continue;
         }
-        let target_tick = mover_target_tick
-            .unwrap_or(snapshot.server_tick)
-            .max(snapshot.server_tick);
+        // Rebase the clock on a newest snapshot before any of its records
+        // apply; its movers step to the clock's tick (`client_clock`).
+        // Only the test frame record reads the rebase.
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let (target_tick, rebase) =
+            client_clock::prepare_snapshot_apply(prediction, replication, &snapshot);
         let mut outcome = replication.apply_snapshot_with_presentation(
             registry,
             &snapshot,
@@ -1025,6 +1079,26 @@ pub fn client_receive_and_apply(
             local_script_time,
         );
         presentation_payloads.append(&mut outcome.presentation_payloads);
+        // Lead control reads only the newest snapshot's record; the controller
+        // itself ignores any sequence it has already passed.
+        if outcome.accepted_newest_snapshot {
+            prediction.on_input_playout(snapshot.sequence, input_playout);
+        }
+        #[cfg(test)]
+        frame_outcome
+            .applied_snapshots
+            .push(endpoint::AppliedSnapshotSample {
+                server_tick: snapshot.server_tick,
+                accepted_newest: outcome.accepted_newest_snapshot,
+                // The record's own ack, as the clock reads it: reconcile does
+                // not run on a record that arrives before its pawn arms.
+                acked_tick: client_clock::local_pawn_ack(&snapshot),
+                newest_sent: prediction.newest_sent_client_tick(),
+                mover_corrections: outcome.mover_corrections.clone(),
+                predicted_tick: Some(target_tick),
+                entry_set: rebase == client_clock::Rebase::EntrySet,
+                input_playout,
+            });
         for correction in &outcome.mover_corrections {
             if let Some(existing) = frame_outcome
                 .mover_corrections
@@ -1191,6 +1265,8 @@ pub fn client_receive_and_apply(
             client.send_input(buffer);
         }
     }
+
+    replication.set_movers_land_whole(false);
 
     // Apply once after every drained snapshot has materialized, using the newest
     // accepted header clock. Empty drains still release pre-sync deferred state.
@@ -1444,6 +1520,134 @@ pub fn client_local_presentation_offset(endpoint: Option<&NetEndpoint>) -> Vec3 
         Some(NetEndpoint::Client { prediction, .. }) => prediction.presentation_offset(),
         _ => Vec3::ZERO,
     }
+}
+
+/// The fixed-tick time scale for the frame about to begin: lead control's
+/// held scale on a connected client, 1 everywhere else (single player, the
+/// host seat, the frontend, after leaving a session). `reveal` marks a
+/// relevel's reveal frame, which returns the scale to 1. Call before
+/// `FrameTiming::begin_frame`.
+pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, reveal: bool) -> f64 {
+    match endpoint {
+        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(reveal),
+        _ => 1.0,
+    }
+}
+
+/// The connected client's predicted tick: the server tick at which the host
+/// will run its newest command, which live movers and reconcile replay share.
+/// `None` on any other role, and before a participation entry sets the clock.
+/// Test rows read it; the engine reads the clock through the mover seams.
+#[cfg(test)]
+pub(crate) fn client_predicted_server_tick(endpoint: Option<&NetEndpoint>) -> Option<u32> {
+    match endpoint {
+        Some(NetEndpoint::Client { prediction, .. }) => prediction.predicted_server_tick(),
+        _ => None,
+    }
+}
+
+/// After a connected client's live mover tick, before its pawn predicts
+/// against the movers: a mover sample that arrived ahead of the predicted tick
+/// takes over once the movers reach its tick, as replay already seeds from
+/// it. The movers have stepped and this tick's command is not yet stamped, so
+/// they stand one tick past the clock. Returns the corrections for the caller
+/// to publish and settle as it does an apply's; empty almost always, since
+/// samples wait only before an entry's first ack.
+pub fn client_reseed_reached_movers(
+    endpoint: Option<&mut NetEndpoint>,
+    registry: &mut EntityRegistry,
+    tick_dt: f32,
+) -> Vec<MoverCorrection> {
+    let Some(NetEndpoint::Client {
+        prediction,
+        replication,
+        ..
+    }) = endpoint
+    else {
+        return Vec::new();
+    };
+    let Some(predicted) = prediction.predicted_server_tick() else {
+        return Vec::new();
+    };
+    replication.reseed_reached_movers_on_tick(registry, predicted.wrapping_add(1), tick_dt)
+}
+
+/// Before a connected client's live mover tick: the movers it must not step.
+/// A mover first bound by a sample ahead of the predicted tick holds that
+/// sample's pose until the tick reaches it, then runs on from it, so the live
+/// tick leaves it still (publishing it at rest) while the tick it advances to
+/// has not passed the sample's. Collision then reads the held pose, as replay
+/// does at those ticks. Empty, without allocating, almost always: holds
+/// happen only before an entry's first ack.
+pub fn client_held_mover_entities(endpoint: Option<&NetEndpoint>) -> Vec<EntityId> {
+    let Some(NetEndpoint::Client {
+        prediction,
+        replication,
+        ..
+    }) = endpoint
+    else {
+        return Vec::new();
+    };
+    let Some(predicted) = prediction.predicted_server_tick() else {
+        return Vec::new();
+    };
+    // The tick has not stamped its command yet: the movers step to one past
+    // the clock, as [`client_reseed_reached_movers`] reads it.
+    replication.held_mover_entities(predicted.wrapping_add(1))
+}
+
+/// Whether a connected client holds a mover sample waiting ahead of its
+/// predicted tick, so [`client_reseed_reached_movers`] may correct a mover.
+/// Lets the live tick skip its eye hand-off work on the usual empty case.
+pub fn client_has_waiting_mover_samples(endpoint: Option<&NetEndpoint>) -> bool {
+    match endpoint {
+        Some(NetEndpoint::Client { replication, .. }) => replication.has_waiting_mover_samples(),
+        _ => false,
+    }
+}
+
+/// Close a connected client's frame, once, after its fixed ticks and before
+/// anything presents movers. At the end of a participation entry's first
+/// frame, while the stream is unacked, the predicted-tick clock rebases to the
+/// entry snapshot's tick plus only the commands sent after this frame, so the
+/// catch-up ticks of a frame that hitched while applying the entry never enter
+/// it, and every bound mover lands whole on its newest sample stepped to the
+/// rebased tick. Returns the corrections for the caller to publish and settle
+/// as it does an apply's; empty on every other frame and role.
+pub fn client_end_frame(
+    endpoint: Option<&mut NetEndpoint>,
+    registry: &mut EntityRegistry,
+    tick_dt: f32,
+) -> Vec<MoverCorrection> {
+    let Some(NetEndpoint::Client {
+        prediction,
+        replication,
+        ..
+    }) = endpoint
+    else {
+        return Vec::new();
+    };
+    client_clock::end_client_frame(prediction, replication, registry, tick_dt)
+}
+
+/// Whether [`client_end_frame`] will rebase the clock and land movers now:
+/// the end of an unacked entry frame that sent a command since its applies.
+/// Lets the frame loop skip its eye hand-off work on every other frame.
+pub fn client_end_frame_rebases(endpoint: Option<&NetEndpoint>) -> bool {
+    match endpoint {
+        Some(NetEndpoint::Client { prediction, .. }) => prediction
+            .clock()
+            .end_frame_rebases(prediction.newest_sent_client_tick()),
+        _ => false,
+    }
+}
+
+/// Test seam: stamp one command tick, as each client predicted tick does, for
+/// a fixture whose client sends no input, so its predicted tick advances one
+/// per fixed tick as production's does. Returns the stamped tick.
+#[cfg(feature = "test-support")]
+pub fn client_prediction_stamp_command_tick(prediction: &mut ClientPrediction) -> u32 {
+    prediction.next_client_tick()
 }
 
 pub fn client_peek_next_command_tick(endpoint: Option<&NetEndpoint>) -> Option<u32> {
@@ -3924,7 +4128,7 @@ mod tests {
         owners.set(pawn, CLIENT_ID);
         let weapon_owners = WeaponOwners::new();
         set_active_inventory(&mut registry, pawn, weapon_id);
-        let command_queues = HostCommandQueues::new();
+        let mut command_queues = HostCommandQueues::new();
         let slot_table = SlotTable::new();
         let faction_sentiment = postretro_entities::FactionSentimentState::default();
         let mut replication = ServerReplication::new();
@@ -3959,7 +4163,7 @@ mod tests {
             &replicable,
             &owners,
             &weapon_owners,
-            &command_queues,
+            &mut command_queues,
             None,
             tick,
             SERVER_SCRIPT_TIME,
@@ -3998,7 +4202,7 @@ mod tests {
             &replicable,
             &owners,
             &weapon_owners,
-            &command_queues,
+            &mut command_queues,
             None,
             tick,
             0.0,
@@ -4054,7 +4258,7 @@ mod tests {
             &replicable,
             &owners,
             &weapon_owners,
-            &command_queues,
+            &mut command_queues,
             None,
             tick,
             0.0,

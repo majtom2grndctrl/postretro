@@ -39,6 +39,7 @@ pub use assist::{
 };
 mod ghost;
 mod ghost_audio;
+mod input_playout;
 mod teleport;
 pub use components::{
     COMPONENT_KIND_AGENT, COMPONENT_KIND_AMMO_RESERVE, COMPONENT_KIND_ATTACK_POOL,
@@ -66,6 +67,9 @@ pub use ghost::{
 pub use ghost_audio::{
     GHOST_AUDIO_DRIVE, GHOST_AUDIO_FIELD_BITS, GHOST_AUDIO_HIGH_PASS, GHOST_AUDIO_LOW_PASS,
     GHOST_AUDIO_VOLUME, GhostAudioFault, WireGhostAudioState,
+};
+pub use input_playout::{
+    INPUT_PLAYOUT_TARGET_CEILING, INPUT_PLAYOUT_TARGET_FLOOR, InputPlayoutFault, WireInputPlayout,
 };
 pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
@@ -408,7 +412,8 @@ impl WeaponCuesMessage {
 /// Bumped to 27 for emissive volumes: component payloads gained the emissive
 /// presentation record, and bindings the emissive-volume kind.
 /// Bumped to 28 for the rays-pass bit on entity records.
-pub const SNAPSHOT_VERSION: u16 = 28;
+/// Bumped to 29 for the envelope's per-recipient input-playout record.
+pub const SNAPSHOT_VERSION: u16 = 29;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -534,6 +539,11 @@ pub struct RawSnapshotMessage {
     /// set in every snapshot; `None` means this envelope carries no record (an
     /// envelope a harness or tracker built without one), never "no fields set".
     pub ghost_audio: Option<WireGhostAudioState>,
+    /// The recipient's input depth and the host's target for it. `None` when
+    /// the recipient has no resolved input stream (no owned pawn, or none
+    /// resolved yet); the client then holds its time scale at 1. Per
+    /// recipient, so the host sets it after encoding each client's envelope.
+    pub input_playout: Option<WireInputPlayout>,
     pub server_script_time: f64,
     /// The host scheduler's level tick when this snapshot was assembled: the
     /// fixed ticks it has evaluated since the current level's clock started
@@ -730,6 +740,9 @@ pub enum ValidationError {
     /// field bit, a mask disagreeing with its ramps, or a non-finite value or
     /// duration.
     InvalidGhostAudioState(GhostAudioFault),
+    /// The per-recipient input-playout record named a target outside the
+    /// host's floor and ceiling.
+    InvalidInputPlayout(InputPlayoutFault),
     InvalidProjectilePresentation,
     NonFinitePresentationState(u16),
     InvalidPresentationState(u16),
@@ -770,6 +783,9 @@ impl std::fmt::Display for ValidationError {
             }
             ValidationError::InvalidGhostAudioState(fault) => {
                 write!(f, "invalid ghost audio state: {fault:?}")
+            }
+            ValidationError::InvalidInputPlayout(fault) => {
+                write!(f, "invalid input playout record: {fault:?}")
             }
             ValidationError::VersionMismatch { expected, received } => write!(
                 f,
@@ -1126,6 +1142,11 @@ impl RawSnapshotMessage {
             ghost_audio
                 .validate()
                 .map_err(ValidationError::InvalidGhostAudioState)?;
+        }
+        if let Some(input_playout) = &self.input_playout {
+            input_playout
+                .validate()
+                .map_err(ValidationError::InvalidInputPlayout)?;
         }
         let records = self
             .records
@@ -1734,6 +1755,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         }
     }
 
@@ -1843,6 +1865,7 @@ mod tests {
                 }],
             }),
             ghost_audio: None,
+            input_playout: None,
         };
         assert!(round_trips(&raw));
         // The state fields survive a decode and reach the typed apply model.
@@ -2396,6 +2419,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let typed = raw.validate().expect("well-formed snapshot validates");
         assert_eq!(typed.sequence, 4);
@@ -2441,6 +2465,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let typed = raw.validate().expect("well-formed delta validates");
         assert_eq!(
@@ -2475,6 +2500,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let typed = raw.validate().expect("tombstone-only despawn validates");
         assert_eq!(
@@ -2532,6 +2558,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let truncated = &bytes[..bytes.len() - 1];
@@ -2567,6 +2594,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         // Decodes cleanly into the raw envelope...
         let bytes = encode(&raw);
@@ -2611,6 +2639,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("invalid kind still decodes");
@@ -2716,6 +2745,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         assert_eq!(
             raw.validate(),
@@ -2751,6 +2781,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         assert_eq!(raw.validate(), Err(ValidationError::UnknownRecordKind(77)));
     }
@@ -2952,6 +2983,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -3208,6 +3240,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -4687,6 +4720,54 @@ mod tests {
                 Err(ValidationError::InvalidGhostAudioState(fault))
             );
         }
+    }
+
+    // The per-recipient input-playout record rides the envelope under the
+    // SNAPSHOT_VERSION 29 bump: present or absent, it survives the codec, and a
+    // target outside the host's floor and ceiling rejects the whole envelope.
+    #[test]
+    fn input_playout_record_rides_the_envelope_and_an_out_of_range_target_rejects_it() {
+        const { assert!(SNAPSHOT_VERSION >= 29) };
+        let mut raw = raw_snapshot(3, 40, Vec::new());
+        for record in [
+            WireInputPlayout::new(1.5, INPUT_PLAYOUT_TARGET_FLOOR),
+            WireInputPlayout::new(9.75, INPUT_PLAYOUT_TARGET_CEILING),
+            WireInputPlayout::new(1_000.0, 4),
+        ] {
+            raw.input_playout = Some(record);
+            let decoded: RawSnapshotMessage = decode(&encode(&raw)).expect("snapshot decodes");
+            assert_eq!(decoded, raw);
+            assert_eq!(decoded.input_playout, Some(record));
+            assert!(decoded.validate().is_ok());
+        }
+        raw.input_playout = None;
+        let decoded: RawSnapshotMessage = decode(&encode(&raw)).expect("snapshot decodes");
+        assert_eq!(decoded.input_playout, None);
+        assert!(decoded.validate().is_ok());
+
+        for target in [0, INPUT_PLAYOUT_TARGET_CEILING + 1] {
+            raw.input_playout = Some(WireInputPlayout::new(2.0, target));
+            let decoded: RawSnapshotMessage = decode(&encode(&raw)).expect("snapshot decodes");
+            assert_eq!(
+                decoded.validate(),
+                Err(ValidationError::InvalidInputPlayout(
+                    InputPlayoutFault::TargetOutOfRange(target)
+                )),
+                "target {target}"
+            );
+        }
+
+        const PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION: u16 = 28;
+        const { assert!(SNAPSHOT_VERSION > PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION) };
+        raw.input_playout = None;
+        raw.version = PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION;
+        assert_eq!(
+            raw.validate(),
+            Err(ValidationError::VersionMismatch {
+                expected: SNAPSHOT_VERSION,
+                received: PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION,
+            })
+        );
     }
 
     #[test]

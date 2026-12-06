@@ -344,37 +344,73 @@ pub(crate) fn apply_authoritative_mover_corrections(
 }
 
 /// Push a connected client's eye endpoint, keeping the eye still where the
-/// push changes what places it (pins P4, P5, P15, P19). The returned delta
+/// push changes what places it. The returned delta
 /// moves into the world offset, so later endpoints carry it; zero when nothing
 /// was handed off.
+///
+/// The boundary between the old interval and the new one presents part-way
+/// through this frame ([`frame_timing::FrameTiming::running_tick_boundary_secs`]),
+/// while glides last advanced at the previous frame's end. Both sides of the
+/// hand-off read the deck as drawn at that boundary: its glide decayed by the
+/// time between, so the eye neither jumps nor pauses on the frame it lands.
 ///
 /// - Attaching (the new interval rides a deck the old one did not): the gap
 ///   between the old interval's end and the new one's start moves into both
 ///   new endpoints, so the glide still in flight is cancelled at the eye and
 ///   decays with the offset.
-/// - Detaching (leaving, or changing to another deck): the old endpoint takes
-///   the eye the deck drew at the boundary, and the new endpoint and the
-///   offset take the glide's displacement at the eye's point, so the eye keeps
-///   the drawn deck's place and lands on its world position as that decays.
+/// - Detaching (the old interval rode a deck the new one does not): the old
+///   endpoint takes the eye the deck drew at the boundary, and the new
+///   endpoint and the offset take the glide's displacement at the eye's point,
+///   decaying on from the boundary at the offset's per-tick rate (one step at
+///   the new endpoint, two in the offset its successor bakes in, since this
+///   tick's decay has run), so the eye keeps the drawn deck's place and lands
+///   on its world position with no pause in between.
+/// - Changing decks takes both in turn: an interval whose ends stand on
+///   different decks presents in world space, so the old deck detaches at the
+///   push that opens it and the new one attaches at the next.
 pub(crate) fn push_eye_endpoint(
     timing: &mut frame_timing::FrameTiming,
     endpoint: frame_timing::InterpolableState,
     registry: &postretro_entities::EntityRegistry,
 ) -> Vec3 {
+    // The share of a glide left at the boundary; outside a frame's tick, the
+    // glide as it stands.
+    let remaining = timing
+        .running_tick_boundary_secs()
+        .map_or(1.0, netcode::mover_glide_remaining);
     // At the tick boundary the mover's previous slot holds the pose the old
-    // interval ends on and the new one starts from.
-    let drawn = |mover| registry.interpolated_transform(mover, 0.0).ok();
+    // interval ends on and the new one starts from: the deck as simulated
+    // there, and as drawn with its glide at the boundary.
+    let boundary = |mover| {
+        let now = registry.interpolated_transform(mover, 0.0).ok()?;
+        let Some(glide) = registry.presentation_correction(mover) else {
+            return Some((now, now));
+        };
+        let simulated = glide.inverse().apply(&now);
+        let at_boundary = registry
+            .presentation_correction_part_way(mover, remaining)
+            .unwrap_or(glide);
+        Some((at_boundary.apply(&simulated), simulated))
+    };
+    // `present_eye` places through the later endpoint's deck only, so the old
+    // interval reads the current endpoint's deck and the new one the pushed
+    // endpoint's: resolve each once for the three reads below.
+    let resolve = |state: &frame_timing::InterpolableState| {
+        let entity = state.body?.mover?.entity;
+        Some((entity, boundary(entity)))
+    };
+    let resolved = [resolve(&timing.current_state), resolve(&endpoint)];
+    let poses = |mover| {
+        resolved
+            .iter()
+            .flatten()
+            .find(|(entity, _)| *entity == mover)
+            .map_or_else(|| boundary(mover), |(_, resolved_poses)| *resolved_poses)
+    };
+    let drawn = |mover| poses(mover).map(|(drawn, _)| drawn);
+    let simulated = |mover| poses(mover).map(|(_, simulated)| simulated);
     let old_end =
         frame_timing::present_eye(&timing.previous_state, &timing.current_state, 1.0, drawn);
-    // The same boundary without any glide: the deck as simulated.
-    let simulated = |mover| {
-        let drawn = registry.interpolated_transform(mover, 0.0).ok()?;
-        Some(
-            registry
-                .presentation_correction(mover)
-                .map_or(drawn, |glide| glide.inverse().apply(&drawn)),
-        )
-    };
     let old_end_simulated = frame_timing::present_eye(
         &timing.previous_state,
         &timing.current_state,
@@ -401,9 +437,15 @@ pub(crate) fn push_eye_endpoint(
         if !glide.is_finite() || !to_drawn.is_finite() {
             return Vec3::ZERO;
         }
+        // The glide continues on the offset's per-tick law from the boundary:
+        // one step by the new endpoint, two by the next one's read, since this
+        // tick's decay has already run. Handing it whole would hold the eye's
+        // residual still for two ticks; handing last frame's glide would hold
+        // it for the part of this frame before the boundary.
+        let step = netcode::PRESENTATION_OFFSET_DECAY_PER_TICK;
         shift(&mut timing.previous_state, to_drawn);
-        shift(&mut timing.current_state, glide);
-        return glide;
+        shift(&mut timing.current_state, glide * step);
+        return glide * (step * step);
     }
     let delta = old_end.eye - new_start.eye;
     if delta == Vec3::ZERO || !delta.is_finite() {
@@ -413,12 +455,24 @@ pub(crate) fn push_eye_endpoint(
     delta
 }
 
-/// Keep the eye still across a snapshot apply that changes what places it.
-/// A deck that snapped under the eye cuts it to the snapped deck (pin P7).
-/// A glide dropped under it, or a mover lost or rebound beneath it, hands the
-/// residual at the eye's point into the world offset and both endpoints, so it
-/// reaches the eye on this frame at any alpha, even with no tick to push a new
-/// endpoint (pins P12, P16).
+/// The eye `timing` presents this frame, each deck as drawn at its alpha:
+/// what [`hand_off_eye_across_apply`] reads before and after a mover write.
+pub(crate) fn frame_presented_eye(
+    timing: &frame_timing::FrameTiming,
+    registry: &postretro_entities::EntityRegistry,
+) -> frame_timing::PresentedEye {
+    let alpha = timing.alpha();
+    timing.presented_eye(|mover| registry.interpolated_transform(mover, alpha).ok())
+}
+
+/// Keep the eye still across a mover write that changes what places it: a
+/// snapshot apply, a live tick's reseed of a waiting sample, or the movers an
+/// unacked entry frame lands whole at its end. A deck that
+/// snapped under the eye cuts it to the snapped deck. A glide dropped under
+/// it, or a mover lost or rebound beneath it, hands the residual at the eye's
+/// point into the world offset and both endpoints, so it reaches the eye on
+/// this frame at any alpha, whether or not a tick pushes a new endpoint after
+/// the write.
 pub(crate) fn hand_off_eye_across_apply(
     timing: &mut frame_timing::FrameTiming,
     prediction: &mut netcode::ClientPrediction,
@@ -431,7 +485,7 @@ pub(crate) fn hand_off_eye_across_apply(
     };
     // The apply already cut the eye (a teleport, a teleport-class correction,
     // a composed-offset snap, a first-record hold): it held both endpoints
-    // with no pawn behind them. A cut carries nothing across (pin P6).
+    // with no pawn behind them. A cut carries nothing across.
     if timing.previous_state.body.is_none() && timing.current_state.body.is_none() {
         return;
     }

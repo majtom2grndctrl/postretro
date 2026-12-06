@@ -83,7 +83,7 @@ Ordering pins cited by Acceptance.
 | C9 | The mover lane moves to the predicted tick | Per-frame ghost-link clocks | Script clock and remote lane keep reading the estimate; only the mover lane reads the predicted tick |
 | C10 | A client leaves, ends or is dropped, then plays single player or hosts | Next frame | Scale 1; a host seat never inherits a client's scale |
 | C11 | No depth record arrives for longer than the controller's stale-report window, which snapshot gaps on the mandated profile never reach (downlink outage) | Frames keep running | Scale returns to 1; never holds an off-1 value on a stale report |
-| C12 | Arrival jitter drives the target to its ceiling | Steady state | Steady depth at the ceiling target never trips the catch-up trim |
+| C12 | Arrival jitter the target covers, or jitter that drives it to its ceiling | Steady state | Jitter the target covers trips no catch-up trim; at the ceiling a trim fires only on an arrival burst past the target plus its margin, reported (ruled 2026-12-05) |
 | C13 | A rider detaches mid-glide while the scale is off 1 | Hand-off | Position-continuous; the two decay rates differ by at most the band |
 | C14 | Existing lockstep rows comparing the client's mover with the host's current pose | After this change | Compared against the host's pose at the client's predicted tick; tolerances not widened |
 | C15 | The command tick or the server tick wraps between the ack and the newest command | Rebase | Wrap-aware; nothing re-times at the wrap |

@@ -103,18 +103,24 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// and high against main's compiler (cca34a6df) moved ids 16 (the same five
 /// texture names in a new first-use order), 17, 19, 37, 50, 54 and 57, all
 /// read from the face set or its order; every other section kept its bytes.
+/// Recaptured on `warm-build-fixed-costs` for merged E17 (156fad5be): a
+/// section A/B of the closet and its two-door edit, at low and high on one
+/// worker and four, against 0a0c0235c moved only id 52 (EnvironmentVolumes
+/// v3: the version word, then an absent `corpse_budget`'s five zero bytes
+/// after the AI lead; every other id-52 byte kept). The corrupt-high row was
+/// recaptured but not A/B'd.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "8de674721ae31ef10afae88c900b50bfcb17fc60bfb143b20a58684ddebbd23c",
-        ("closet", "high") => "ea6b5fa1d1cc460633330f46a08ee44caf9334d97ffd71842f451d99fece05ba",
+        ("closet", "low") => "0e55e15f087bb0410d1f71c63a5a56ec7e45d24187d706d3106049e7842d4f67",
+        ("closet", "high") => "f40e9227f3ccd1e3100f664c8e7900d725b7106dce5a638487ec30d09131808b",
         ("closet-two-doors", "low") => {
-            "4116f29f7a6562480d653ab7a23f16340adcfd780cb7dd4a29ac38ac50b38cf8"
+            "08c0b7bf580718cb6833a227e02f3d33052d018d5101c9c56e5fe9fedb0aef77"
         }
         ("closet-two-doors", "high") => {
-            "b0ee7ffab741d7cdca99c850452e1e53594e46b0f61d84afff2151dfaa894b49"
+            "f11811a389cf45a4b669351e0c759ec98f178f714a1054772d311f7411fdb90b"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "16b00429872946c15ad805a42b91d78041cceeb9299da6b0c58542ee1def8d5a"
+            "9a589dc6f633c9606f4504037754ec00a5e519ced19ca3f42f4966c1ac43e0c2"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

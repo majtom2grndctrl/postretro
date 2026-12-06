@@ -6,6 +6,8 @@
 pub(crate) mod descriptor;
 pub(crate) mod number;
 #[cfg(test)]
+mod pin_tests;
+#[cfg(test)]
 mod tests;
 
 use std::borrow::Cow;

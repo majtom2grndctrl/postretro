@@ -1,7 +1,8 @@
 // Lead control's rows on the dual-clock jittered harness: the host's input
 // depth held at its adaptive target through link jitter, two clients, clock
-// skew, hitches, a jitter step, half-rate frames, an outage and a ceiling
-// target; and the client's time scale inside its band throughout.
+// skew, hitches, a jitter step, half-rate frames, an outage, and jitter the
+// target covers or pins at its ceiling; and the client's time scale inside
+// its band throughout.
 // See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
 // §Acceptance (Lead control) · context/lib/networking.md §Host input command
 // queue (Lead control)
@@ -1249,7 +1250,8 @@ struct Trim {
     commands: u64,
     /// The target it judged against: the previous tick's.
     target: u8,
-    /// After-consume depth the trim saw: what it left plus what it dropped.
+    /// The tick's after-consume pending plus what the trim dropped: P − 1 for
+    /// a pre-consume depth P, the depth `trim_keep` compares.
     depth: usize,
 }
 
@@ -1279,7 +1281,7 @@ fn trims(trace: &[QueueTickTrace]) -> Vec<Trim> {
 }
 
 /// One AC 29 run: joined, settled, then 30 s of steady state.
-struct CeilingRun {
+struct JitterRun {
     steady: DepthWindow,
     /// The steady window's trace range.
     window: Range<usize>,
@@ -1287,7 +1289,7 @@ struct CeilingRun {
     trims: Vec<Trim>,
 }
 
-impl CeilingRun {
+impl JitterRun {
     /// Runs `config` with the client presenting `client_hz` frames.
     fn new(label: &str, mut config: ClockHarnessConfig, client_hz: u64) -> Self {
         if client_hz != 60 {
@@ -1333,7 +1335,7 @@ fn client_lead_control_trips_no_trim_on_jitter_the_target_covers() {
         for variant in JITTER_VARIANTS {
             let label =
                 format!("client at {client_hz} Hz, {COVERED_JITTER_MS} ms jitter, {variant:x?}");
-            let run = CeilingRun::new(&label, uplink_jitter(COVERED_JITTER_MS, variant), client_hz);
+            let run = JitterRun::new(&label, uplink_jitter(COVERED_JITTER_MS, variant), client_hz);
             println!("AC 29 {label}: steady {}", run.steady.describe());
             assert!(
                 run.steady.target_max < CEILING,
@@ -1357,11 +1359,13 @@ fn client_lead_control_trips_no_trim_on_jitter_the_target_covers() {
 // AC 29 on heavy uplink jitter that holds the target at its ceiling, at the
 // full tick rate and with the client presenting at half of it: arrival
 // bursts trip trims, whose count and size are reported per seeding.
-// Asserted: the jitter reaches the ceiling, and every steady-state trim saw
-// an after-consume depth past its target plus the trim margin (and past the
-// trigger's floor). A trim can fire below the ceiling: while the target climbs
-// back from an earlier trim's reset to the floor, or after jitter lets it dip
-// a tick.
+// Asserted: the jitter reaches the ceiling, and the trims read off the trace
+// agree in count with the stream's own trim counter. The per-trim depth check
+// (past the target plus the margin, and past the trigger's floor) guards the
+// trace wiring; `trim_keep`'s formula is pinned by `playout_target`'s unit
+// tests. A trim can fire below the ceiling: while the target climbs back
+// from an earlier trim's reset to the floor, or after jitter lets it dip a
+// tick.
 #[test]
 fn client_lead_control_heavy_jitter_trims_only_past_the_target_and_its_margin() {
     let started = Instant::now();
@@ -1369,7 +1373,7 @@ fn client_lead_control_heavy_jitter_trims_only_past_the_target_and_its_margin() 
         for variant in JITTER_VARIANTS {
             let label =
                 format!("client at {client_hz} Hz, {HEAVY_JITTER_MS} ms jitter, {variant:x?}");
-            let run = CeilingRun::new(&label, uplink_jitter(HEAVY_JITTER_MS, variant), client_hz);
+            let run = JitterRun::new(&label, uplink_jitter(HEAVY_JITTER_MS, variant), client_hz);
             let steady: Vec<(u32, u64, u8, usize)> = run
                 .steady_trims()
                 .map(|trim| (trim.server_tick, trim.commands, trim.target, trim.depth))
@@ -1385,6 +1389,11 @@ fn client_lead_control_heavy_jitter_trims_only_past_the_target_and_its_margin() 
                 CEILING,
                 "{label}: the jitter reaches the ceiling: {}",
                 run.steady.describe()
+            );
+            assert_eq!(
+                run.steady_trims().count() as u64,
+                run.steady.trims,
+                "{label}: every counted trim is read off the trace"
             );
             let inside: Vec<&Trim> = run
                 .steady_trims()

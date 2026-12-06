@@ -11,9 +11,11 @@
 //     i.e. P > max(INPUT_BUFFER_MAX, target + TRIM_MARGIN_TICKS + 1);
 //   - a trim keeps the newest INPUT_BUFFER_TARGET (2) commands, today's rule, leaving the
 //     floor after the consume, and restarts the target at the floor with the lateness
-//     window. A trim fires only on a stall's backlog (connect, hitch, outage); the stall's
-//     arrivals are not jitter, and a target they raised would otherwise hold the backlog
-//     as standing latency until it fell far enough for a second trim.
+//     window. A trim fires on a stall's backlog (connect, hitch, outage), whose arrivals
+//     are not jitter: a target they raised would otherwise hold the backlog as standing
+//     latency until it fell far enough for a second trim. Under jitter past what the
+//     target covers, an arrival burst past the target plus the margin trims too; the
+//     restart applies the same way, and the target climbs back from the floor.
 // At the floor (target 1) the trigger is today's exactly: trim at P > INPUT_BUFFER_MAX (8).
 //
 // Jitter statistic. Each arrival's lateness (host tick at intake minus the command's
@@ -187,9 +189,11 @@ impl PlayoutTarget {
         (pending.saturating_sub(1) > trigger).then_some(INPUT_BUFFER_TARGET)
     }
 
-    /// A trim dropped `trimmed` commands. Arrivals before it straddle the host or
-    /// link stall it repaired, which is not arrival jitter, so the window and the
-    /// target restart at the floor the trim left.
+    /// A trim dropped `trimmed` commands. After a stall's backlog, the arrivals
+    /// before it straddle the host or link stall it repaired, which is not arrival
+    /// jitter, so the window and the target restart at the floor the trim left. A
+    /// trim on a jitter burst restarts them the same way; the target then climbs
+    /// back as the window refills.
     pub(super) fn note_trim(&mut self, trimmed: usize) {
         self.trims += 1;
         self.trimmed_commands += trimmed as u64;

@@ -2,7 +2,7 @@
 // or offset step moves remote presentation only (AC 8), and a fixed-tick time
 // scale at either edge of lead control's band trips none of the host's cadence
 // rules for shots and switches (AC 28).
-// See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
+// See: context/plans/done/E17--client-mover-clock-alignment/index.md
 // §Acceptance · context/lib/networking.md §Current contract (Predicted-tick
 // clock), §Time sync, §Host input command queue (Lead control), §Combat authority
 //

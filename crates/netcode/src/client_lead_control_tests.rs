@@ -3,7 +3,7 @@
 // skew, hitches, a jitter step, half-rate frames, an outage, and jitter the
 // target covers or pins at its ceiling; and the client's time scale inside
 // its band throughout.
-// See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
+// See: context/plans/done/E17--client-mover-clock-alignment/index.md
 // §Acceptance (Lead control) · context/lib/networking.md §Host input command
 // queue (Lead control)
 //

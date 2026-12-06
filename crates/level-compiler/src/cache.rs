@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod entry;
 mod entry_file;
@@ -85,6 +85,13 @@ impl CacheKey {
         }
     }
 
+    /// The key's blake3 digest: what a memo over other entries folds to
+    /// name each one it summarizes.
+    #[allow(dead_code)] // Read by the binary's direct SH section memo, not the library.
+    pub(crate) fn digest_bytes(&self) -> &[u8; HASH_BYTES] {
+        &self.digest
+    }
+
     /// Hex-encoded blake3 digest, used as the on-disk filename.
     pub fn as_filename(&self) -> String {
         hex_encode(&self.digest)
@@ -108,6 +115,9 @@ pub struct StageCache {
     /// This build's ray-record account: chunks referenced, the footprint
     /// check, eviction cost, and the map's eviction log.
     ray_records: Arc<ray_records::BuildState>,
+    /// When [`Self::open_for_build`] began and ended: the build-start prune
+    /// and the journal's start, which the Build Summary rows.
+    opened: Option<(Instant, Instant)>,
     #[cfg(test)]
     test_accesses: Arc<Mutex<HashMap<String, CacheTestAccess>>>,
     #[cfg(test)]
@@ -117,6 +127,10 @@ pub struct StageCache {
 /// Runs before a chunk read (test only).
 #[cfg(test)]
 type ChunkReadHook = Arc<dyn Fn(&ChunkRef) + Send + Sync>;
+
+/// Runs after an entry is published, with its stage id (test only).
+#[cfg(test)]
+type EntryWriteHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Test-only seams the cache contract's proofs drive.
 #[cfg(test)]
@@ -136,6 +150,12 @@ struct TestSeams {
     dense_change: Option<f64>,
     /// Chunks this cache published, in write order.
     chunk_writes: Arc<Mutex<Vec<[u8; HASH_BYTES]>>>,
+    /// Runs after each entry is published: lets a test stop a build right
+    /// after a given stage files an entry.
+    after_entry_write: Option<EntryWriteHook>,
+    /// Entries this cache published, as (stage id, file name), in write
+    /// order.
+    entry_writes: Arc<Mutex<Vec<(String, String)>>>,
     /// Chunks read and not yet dropped, and the most ever at once.
     chunk_residency: Arc<ray_records::ChunkResidency>,
 }
@@ -169,6 +189,7 @@ impl StageCache {
             journal: None,
             map_identity: Arc::from(&[][..]),
             ray_records: Arc::new(ray_records::BuildState::default()),
+            opened: None,
             #[cfg(test)]
             test_accesses: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]
@@ -186,6 +207,7 @@ impl StageCache {
         input: &Path,
         max_bytes: u64,
     ) -> io::Result<Self> {
+        let started = Instant::now();
         let mut cache = Self::new(path)?;
         cache.prune_to_budget(max_bytes);
         match Journal::begin(cache.dir.as_path(), input) {
@@ -201,7 +223,14 @@ impl StageCache {
             ),
         }
         cache.map_identity = Arc::from(map_identity_of(input));
+        cache.opened = Some((started, Instant::now()));
         Ok(cache)
+    }
+
+    /// When [`Self::open_for_build`] began and ended; `None` for a cache
+    /// opened for no build.
+    pub fn opened(&self) -> Option<(Instant, Instant)> {
+        self.opened
     }
 
     /// The map this cache was opened for, as a stage folds it into a
@@ -257,6 +286,33 @@ impl StageCache {
     ) -> Self {
         self.test_seams.before_chunk_read = Some(Arc::new(hook));
         self
+    }
+
+    /// Test only: run `hook` with the stage id after every entry this
+    /// handle publishes, as a build stopped right after a write would see.
+    #[cfg(test)]
+    #[allow(dead_code)] // Consumed by binary-only cache tests, not the library test target.
+    pub(crate) fn with_entry_write_hook(
+        mut self,
+        hook: impl Fn(&str) + Send + Sync + 'static,
+    ) -> Self {
+        self.test_seams.after_entry_write = Some(Arc::new(hook));
+        self
+    }
+
+    /// Test only: the file names of the entries of `stage_id` this handle
+    /// published, in write order.
+    #[cfg(test)]
+    #[allow(dead_code)] // Consumed by binary-only cache tests, not the library test target.
+    pub(crate) fn test_written_entries(&self, stage_id: &str) -> Vec<String> {
+        self.test_seams
+            .entry_writes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .filter(|(stage, _)| stage == stage_id)
+            .map(|(_, name)| name.clone())
+            .collect()
     }
 
     /// Test only: replace the dense-change threshold every warm diff on this

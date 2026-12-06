@@ -2,7 +2,7 @@
 // See: context/lib/build_pipeline.md §PRL section IDs
 
 use crate::affinity_grid::{
-    AFFINITY_FACTOR, AffinityReachInputs, AffinityReachPolicy, build_csr, csr_entry_cells,
+    AFFINITY_FACTOR, AffinityReachPolicy, build_csr, csr_entry_cells,
     decompose_affinity_for_lights_with_policies,
 };
 use crate::bake_control::BakeControl;
@@ -14,13 +14,14 @@ use crate::light_namespaces::AnimatedBakedLights;
 use crate::light_seed_axis::light_seed_axis;
 use crate::map_data::MapLight;
 use crate::portals::Portal;
+use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::{
     ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
 };
 use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShBakeCtx, ShConfig, bake_probe_direct_rgb,
-    pack_octahedral_irradiance_tile, probe_grid_layout, vec3_from,
+    pack_octahedral_irradiance_tile, vec3_from,
 };
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
@@ -60,6 +61,13 @@ pub struct AnimatedDirectShBakeInputs<'a, 'b> {
     /// position in `animated_lights`: [`embedded_emitters`]. Flagged lights
     /// trace their full sample set at every probe.
     pub(crate) embedded_emitters: &'a EmbeddedEmitters,
+}
+
+impl<'b> AnimatedDirectShBakeInputs<'_, 'b> {
+    /// The probe grid a bake run outside a build lays out for itself.
+    pub(crate) fn own_grid(&self, config: &ShConfig) -> ProbeGrid<'b> {
+        ProbeGrid::of_ctx(self.sh_ctx, self.portals, config)
+    }
 }
 
 /// The animated lights' emitter tests, keyed by position in
@@ -133,13 +141,21 @@ pub fn bake_animated_direct_sh_delta_volumes_controlled(
     cache: Option<&StageCache>,
     control: &BakeControl,
 ) -> Option<AnimatedDirectShDeltaVolumesSection> {
-    bake_animated_direct_sh_delta_volumes_controlled_with_tally(inputs, config, cache, control).0
+    bake_animated_direct_sh_delta_volumes_controlled_with_tally(
+        inputs,
+        &inputs.own_grid(config),
+        config,
+        cache,
+        control,
+    )
+    .0
 }
 
 /// The stage bake plus its per-entry tally. With no cache the tally reports
 /// every CSR entry as a miss.
 pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
     inputs: &AnimatedDirectShBakeInputs<'_, '_>,
+    grid: &ProbeGrid<'_>,
     config: &ShConfig,
     cache: Option<&StageCache>,
     control: &BakeControl,
@@ -148,7 +164,11 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
         return (None, ProbeEntryTally::default());
     }
 
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
+    debug_assert!(
+        grid.fits(config),
+        "the build's grid is laid out at this spacing"
+    );
+    let layout = &grid.layout;
     if layout.is_empty() {
         return (None, ProbeEntryTally::default());
     }
@@ -160,26 +180,12 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
         .iter()
         .map(|entry| entry.light)
         .collect();
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .sh_ctx
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|vertex| vertex.position)
-        .collect();
-    let reach = AffinityReachInputs {
-        geometry_vertices: &geometry_vertices,
-        tree: inputs.sh_ctx.tree,
-        exterior_leaves: inputs.sh_ctx.exterior_leaves,
-        portals: inputs.portals,
-        probe_spacing: config.probe_spacing,
-    };
     // Immutable animated slots use the authored rest-direction cone evaluated
     // by this bake. Script-mutable slots keep historical cube reach because the
     // exact-zero policy reserves their records for future curve replacement.
     let policies = animated_direct_reach_policies(lights.len(), inputs.mutable_descriptors);
-    let decomposition = decompose_affinity_for_lights_with_policies(&reach, &lights, &policies);
+    let decomposition =
+        decompose_affinity_for_lights_with_policies(&grid.flood, &lights, &policies);
     let affinity_dims = decomposition.affinity_dims;
     let (affinity_offsets, affinity_lights) = build_csr(
         &decomposition.per_light_cells,
@@ -231,7 +237,7 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
                 seed_axis,
                 early_out,
                 reach: reach_scene.as_ref().map_or([0; 32], |scene| {
-                    scene.light_reach(light, cells_probe_bounds(&layout, affinity_dims, cells))
+                    scene.light_reach(light, cells_probe_bounds(layout, affinity_dims, cells))
                 }),
             },
         )
@@ -240,7 +246,7 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
         ProbeLightMemo::new(
             cache,
             ANIMATED_DIRECT_DELTA_SH_STAGE,
-            &layout,
+            layout,
             affinity_dims,
             &probe_direct_tile_constants(),
         )
@@ -256,7 +262,7 @@ pub(crate) fn bake_animated_direct_sh_delta_volumes_controlled_with_tally(
             let index = animated_index as usize;
             bake_direct_subblock(
                 inputs,
-                &layout,
+                layout,
                 &unit_lights[index],
                 seed_axes[index],
                 early_outs[index],

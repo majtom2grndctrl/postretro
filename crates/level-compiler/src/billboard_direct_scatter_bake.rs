@@ -18,12 +18,13 @@ use crate::light_namespaces::AnimatedBakedLights;
 use crate::lightmap_bake::{DEFAULT_AREA_SAMPLE_COUNT, soft_visibility_early_out};
 use crate::map_data::MapLight;
 use crate::portals::Portal;
+use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::{
     ProbeLightMemo, ProbeLightStage, bake_or_load_light_blocks, f32_from_halves, push_f32_halves,
 };
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShBakeCtx, ShConfig, incident_radiance_at_point,
-    probe_grid_layout, static_light_refs, vec3_from,
+    static_light_refs, vec3_from,
 };
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 
@@ -80,6 +81,13 @@ pub struct BillboardDirectScatterBakeInputs<'a, 'b> {
     pub(crate) animated_embedded_emitters: &'a EmbeddedEmitters,
 }
 
+impl<'b> BillboardDirectScatterBakeInputs<'_, 'b> {
+    /// The probe grid a bake run outside a build lays out for itself.
+    pub(crate) fn own_grid(&self, config: &ShConfig) -> ProbeGrid<'b> {
+        ProbeGrid::of_ctx(self.sh_ctx, self.portals, config)
+    }
+}
+
 /// Bake the normal-free direct-scatter base. A zero-RGB base is emitted only
 /// when an animated scatter section with entries needs section 47 as its grid
 /// and validity anchor. Static-only maps with no contributing
@@ -93,6 +101,7 @@ pub fn bake_billboard_direct_scatter_volume_cached_controlled(
 ) -> Option<BillboardDirectScatterVolumeSection> {
     bake_billboard_direct_scatter_volume_with_tally(
         inputs,
+        &inputs.own_grid(config),
         config,
         animated_anchor_required,
         cache,
@@ -108,6 +117,7 @@ pub fn bake_billboard_direct_scatter_volume_cached_controlled(
 /// for bit.
 pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
     inputs: &BillboardDirectScatterBakeInputs<'_, '_>,
+    grid: &ProbeGrid<'_>,
     config: &ShConfig,
     animated_anchor_required: bool,
     cache: Option<&StageCache>,
@@ -119,7 +129,11 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
         return None;
     }
 
-    let layout = probe_grid_layout(inputs.sh_ctx, config);
+    debug_assert!(
+        grid.fits(config),
+        "the build's grid is laid out at this spacing"
+    );
+    let layout = &grid.layout;
     if layout.is_empty() {
         return None;
     }
@@ -130,18 +144,18 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
         embedded_emitters: inputs.static_embedded_emitters,
     };
     let early_outs = direct_early_outs(inputs.static_embedded_emitters, &global_indices);
-    let csr = direct_reach_csr(&direct_inputs, &direct_lights, config.probe_spacing);
+    let csr = direct_reach_csr(&grid.flood, &direct_lights);
     control.publish_total(csr.lights.len());
     let lights = static_probe_lights(
         &direct_inputs,
-        &layout,
+        layout,
         &csr,
         &direct_lights,
         &early_outs,
         cache.is_some(),
     );
     let memo = cache.map(|cache| {
-        ProbeLightMemo::new(cache, STATIC_SCATTER_STAGE, &layout, csr.affinity_dims, &[])
+        ProbeLightMemo::new(cache, STATIC_SCATTER_STAGE, layout, csr.affinity_dims, &[])
     });
     let ray_ctx = RaytracingCtx {
         // Direct-light visibility rays never bounce, so they stay colour-blind.
@@ -160,7 +174,7 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
         |light, cell| {
             let light = light as usize;
             let mut block = Vec::with_capacity(SLOTS * RADIANCE_HALVES);
-            for_each_cell_slot(&layout, csr.affinity_dims, cell, |probe| {
+            for_each_cell_slot(layout, csr.affinity_dims, cell, |probe| {
                 let radiance = probe
                     .filter(|&probe| layout.validity[probe] != 0)
                     .and_then(|probe| {
@@ -185,9 +199,9 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
     let cell_probes = blocks.map_cells(&csr.offsets, &csr.lights, |cell, radiance| {
         let mut probes = Vec::new();
         let mut slot = 0;
-        for_each_cell_slot(&layout, csr.affinity_dims, cell, |probe| {
+        for_each_cell_slot(layout, csr.affinity_dims, cell, |probe| {
             if let Some(probe) = probe {
-                probes.push((probe, probe_scatter(&layout, probe, slot, radiance)));
+                probes.push((probe, probe_scatter(layout, probe, slot, radiance)));
             }
             slot += 1;
         });

@@ -146,6 +146,8 @@ pub(crate) fn reevaluate(
     origin: Vec3,
     dir: Vec3,
 ) -> Result<Option<Hit>, Unresolved> {
+    #[cfg(test)]
+    crate::bake_counters::bump(|counts| counts.record_resolves += 1);
     if record.is_miss() {
         return Ok(None);
     }

@@ -60,29 +60,36 @@ impl TeleportersSection {
             .sum::<usize>()
     }
     pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, out: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
         assert!(
             self.teleporters.len() <= MAX_TELEPORTERS,
             "teleporter count exceeds index space"
         );
-        let mut out = Vec::with_capacity(self.byte_len());
-        out.extend_from_slice(&TELEPORTERS_VERSION.to_le_bytes());
-        write_count(&mut out, self.teleporters.len());
+        out.write_all(&TELEPORTERS_VERSION.to_le_bytes())?;
+        write_count(out, self.teleporters.len())?;
         for t in &self.teleporters {
-            out.extend_from_slice(&t.source_entity.to_le_bytes());
-            out.extend_from_slice(&[t.mode as u8, u8::from(t.enabled_on_spawn)]);
-            write_brushes(&mut out, &t.brushes);
-            write_vec3(&mut out, t.destination_origin);
-            write_f32(&mut out, t.destination_yaw);
+            out.write_all(&t.source_entity.to_le_bytes())?;
+            out.write_all(&[t.mode as u8, u8::from(t.enabled_on_spawn)])?;
+            write_brushes(out, &t.brushes)?;
+            write_vec3(out, t.destination_origin)?;
+            write_f32(out, t.destination_yaw)?;
             let (origin, yaw) = match t.mode {
                 TeleportMode::Classic => ([0.0; 3], 0.0),
                 TeleportMode::Seamless => (t.landmark_origin, t.landmark_yaw),
             };
-            write_vec3(&mut out, origin);
-            write_f32(&mut out, yaw);
-            write_string(&mut out, &t.arrival_sound);
-            write_string(&mut out, &t.on_teleport);
+            write_vec3(out, origin)?;
+            write_f32(out, yaw)?;
+            write_string(out, &t.arrival_sound)?;
+            write_string(out, &t.on_teleport)?;
         }
-        out
+        Ok(())
     }
     /// Validate all nested counts before allocating and all floats on read.
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {

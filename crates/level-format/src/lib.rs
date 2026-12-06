@@ -71,6 +71,7 @@ mod prm_test_fixtures;
 
 mod container;
 mod convex_leaf_codec;
+mod le_records;
 mod section_registry;
 
 pub use container::{

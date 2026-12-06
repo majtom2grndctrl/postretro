@@ -117,9 +117,15 @@ class SampleSummaryTests(unittest.TestCase):
             ("NavMesh", 0.4), ("SH Bake", 2410.7), ("Lightmap Bake", 5120.9),
             ("Packing", 205.1),
         ])
-        self.assertEqual([(s["name"], s["ms"]) for s in bake["non_stage"]],
-                         [("  TexelSteps", 840.2), ("SH bound", 12.6),
-                          ("Lightmap bound", 9.4)])
+        self.assertEqual(bake["non_stage"], [])
+        self.assertEqual([(s["parent"], s["name"], s["ms"]) for s in bake["sub_rows"]], [
+            ("SH Bake", "TexelSteps (CPU sum)", 310.0), ("Packing", "SH bound", 12.6),
+            ("Lightmap Bake", "TexelSteps (CPU sum)", 840.2),
+            ("Packing", "Lightmap bound", 9.4),
+        ])
+        text = REDUCER.render_text(self.summary)
+        self.assertIn("SH Bake / TexelSteps (CPU sum)", text)
+        self.assertIn("Lightmap Bake / TexelSteps (CPU sum)", text)
         self.assertEqual(bake["total_ms"], 5778.3)
         self.assertEqual(bake["skipped"], ["NavMesh"])
         self.assertEqual(bake["background"], ["Lightmap Bake"])
@@ -302,6 +308,25 @@ class EdgeCaseTests(unittest.TestCase):
         self.assertEqual(load["status"], "not revealed")
         self.assertEqual(summary["runs"][0]["producers"]["gpu_timing"]["reason"],
                          "no timestamp queries")
+
+    def test_summary_without_parent_field_treats_every_row_as_top_level(self):
+        source = "prl-build"
+        summary = REDUCER.reduce_lines([
+            run_start("bb-3", source),
+            envelope("bb-3", 1, "bake_summary",
+                     {"success": True, "source": "/m/a.map", "output": "/m/a.prl",
+                      "timings": [
+                          {"name": "Parsing", "ms": 5.0, "stage": True},
+                          {"name": "  TexelSteps", "ms": 840.2, "stage": False},
+                          {"name": "SH bound", "ms": 12.6, "stage": False}],
+                      "total_ms": 5.0}, source),
+            envelope("bb-3", 2, "run_end", {"reason": "exit", "detail": None}, source),
+        ])
+        (bake,) = summary["bakes"]
+        self.assertEqual([s["name"] for s in bake["stages"]], ["Parsing"])
+        self.assertEqual([(s["name"], s["ms"]) for s in bake["non_stage"]],
+                         [("  TexelSteps", 840.2), ("SH bound", 12.6)])
+        self.assertEqual(bake["sub_rows"], [])
 
     def test_failed_bake_reports_stages_begun_and_no_durations(self):
         source = "prl-build"

@@ -9,20 +9,22 @@ use postretro_level_format::lightmap::{
     f32_to_f16_bits,
 };
 
+use super::block_close;
 use super::block_layout::BlockLayout;
 use super::{CompositedAtlas, MIN_ATLAS_DIMENSION};
 use crate::bc6h;
 use crate::chart_dump::capture::LightmapCapture;
+use crate::governor::Governor;
 
 /// BC texel block edge and bytes per BC6H/BC5 block.
 const BC_EDGE: u32 = 4;
 const BC_BLOCK_BYTES: usize = 16;
 
-/// Assembles a v4 section one bake layer at a time. Each layer is encoded
-/// whole, then every block on it is sliced out: BC6H is per 4×4 block and
-/// block origins are aligned, so a slice equals encoding the block alone.
-/// Each sliced plane is coded at once, so only the current layer's encoded
-/// bytes and the finished blocks' stored planes are held.
+/// Assembles a v4 section one bake layer at a time. The stage closes a layer
+/// block by block ([`Self::close_layer_with`]): each block's rect is dilated
+/// and encoded alone and its planes coded at once, so the close holds one
+/// block's scratch and the finished blocks' stored planes, never a second
+/// plane. [`Self::push_layer`] is the whole-plane reference it equals.
 pub(crate) struct BlockSectionBuilder<'a> {
     layout: &'a BlockLayout,
     uncompressed_irradiance: bool,
@@ -52,7 +54,119 @@ impl<'a> BlockSectionBuilder<'a> {
         self.chart_dump = Some(capture);
     }
 
-    /// Encode one dilated bake-layer plane and keep its blocks.
+    /// Close one folded, undilated bake layer (`None`: no light lit it) block
+    /// by block in block-id order, under an unbounded governor: the test
+    /// reference of the stage's [`Self::close_layer_with`].
+    #[cfg(test)]
+    pub(crate) fn close_layer(&mut self, layer: u32, plane: Option<&CompositedAtlas>) {
+        self.close_layer_with(layer, plane, &Governor::new(usize::MAX, false));
+    }
+
+    /// Close one folded, undilated bake layer (`None`: no light lit it) block
+    /// by block in block-id order, holding no permit: each block's rect is
+    /// cut under a `governor` permit, then dilated and encoded alone
+    /// ([`super::block_close`]), then coded and kept.
+    pub(crate) fn close_layer_with(
+        &mut self,
+        layer: u32,
+        plane: Option<&CompositedAtlas>,
+        governor: &Governor,
+    ) {
+        for id in self.layer_blocks(layer) {
+            let rect = {
+                let _permit = governor.enter();
+                self.cut_block(id, plane)
+            };
+            self.encode_block_with(id, rect, governor);
+        }
+        self.end_layer();
+    }
+
+    /// The block ids of `layer`, ascending: the close's order.
+    pub(crate) fn layer_blocks(&self, layer: u32) -> Vec<usize> {
+        let layout = self.layout;
+        (0..layout.blocks.len())
+            .filter(|&id| layout.blocks[id].layer == layer)
+            .collect()
+    }
+
+    /// Block `id`'s rect of a folded, undilated layer plane (`None`: a
+    /// zeroed rect): the close's input, and the block memo's key.
+    pub(crate) fn cut_block(&self, id: usize, plane: Option<&CompositedAtlas>) -> CompositedAtlas {
+        block_close::block_rect(plane, &self.layout.blocks[id])
+    }
+
+    /// Close block `id` from its undilated rect, holding no permit: dilate
+    /// and encode it, then code and keep its planes, each CPU phase under a
+    /// `governor` permit.
+    pub(crate) fn encode_block_with(
+        &mut self,
+        id: usize,
+        mut rect: CompositedAtlas,
+        governor: &Governor,
+    ) {
+        let (irradiance, direction) = self.dilate_and_capture(id, &mut rect, governor);
+        let _permit = governor.enter();
+        drop(rect);
+        self.insert_block(
+            id,
+            store_plane(self.codec, irradiance),
+            store_plane(self.codec, direction),
+        );
+    }
+
+    /// Close block `id` from its stored planes, which a block memo encoded
+    /// from a rect equal to `rect` under this builder's format and codec.
+    /// With a chart dump attached the rect is still dilated and encoded, for
+    /// the capture alone, so a served block dumps what its encode would.
+    pub(crate) fn serve_block_with(
+        &mut self,
+        id: usize,
+        mut rect: CompositedAtlas,
+        irradiance: Vec<u8>,
+        direction: Vec<u8>,
+        governor: &Governor,
+    ) {
+        if self.chart_dump.is_some() {
+            self.dilate_and_capture(id, &mut rect, governor);
+        }
+        drop(rect);
+        self.insert_block(id, irradiance, direction);
+    }
+
+    /// Finish a closed layer: its captured charts go to the dump in face
+    /// order.
+    pub(crate) fn end_layer(&mut self) {
+        if let Some(capture) = &mut self.chart_dump {
+            capture.flush_layer();
+        }
+    }
+
+    /// Dilate and encode block `id`'s rect in place, capturing its charts
+    /// when a dump is attached; returns the raw irradiance and Rg8 planes.
+    fn dilate_and_capture(
+        &mut self,
+        id: usize,
+        rect: &mut CompositedAtlas,
+        governor: &Governor,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let layout = self.layout;
+        let (irradiance, direction) = block_close::dilate_and_encode_block(
+            rect,
+            self.uncompressed_irradiance,
+            layout.direction_texel_scale,
+            governor,
+        );
+        if let Some(capture) = &mut self.chart_dump {
+            let _permit = governor.enter();
+            capture.capture_block(id, layout, rect, &direction);
+        }
+        (irradiance, direction)
+    }
+
+    /// Encode one dilated bake-layer plane whole and keep its blocks, each
+    /// sliced from the whole-plane encode: the reference the per-block close
+    /// equals byte for byte, used by the standalone layered bake and tests.
     pub(crate) fn push_layer(&mut self, layer: u32, plane: &CompositedAtlas) {
         let scale = self.layout.direction_texel_scale;
         let (irradiance, direction) =
@@ -90,6 +204,28 @@ impl<'a> BlockSectionBuilder<'a> {
                 direction: store_plane(self.codec, direction),
             });
         }
+    }
+
+    /// The whole-plane reference close of a folded `layer` plane under this
+    /// builder's layout, format and codec: each of the layer's blocks with
+    /// its id, as [`Self::push_layer`] slices them after dilating a copy of
+    /// the whole plane. Test oracle for [`Self::close_layer`].
+    #[cfg(test)]
+    pub(crate) fn whole_plane_close(
+        &self,
+        layer: u32,
+        plane: &CompositedAtlas,
+    ) -> Vec<(usize, LightmapBlock)> {
+        let mut oracle = Self::new(self.layout, self.uncompressed_irradiance, self.codec);
+        let mut dilated = plane.clone();
+        dilated.dilate();
+        oracle.push_layer(layer, &dilated);
+        oracle
+            .blocks
+            .into_iter()
+            .enumerate()
+            .filter_map(|(id, block)| Some((id, block?)))
+            .collect()
     }
 
     /// Block `id` once its layer is encoded or a layer memo supplied it.
@@ -197,9 +333,20 @@ pub(crate) fn encode_atlas_layer(
     uncompressed_irradiance: bool,
     direction_texel_scale: u32,
 ) -> (Vec<u8>, Vec<u8>) {
-    debug_assert_eq!(atlas.layer_count, 1);
+    (
+        encode_irradiance_plane(atlas, uncompressed_irradiance),
+        encode_direction_plane(atlas, direction_texel_scale),
+    )
+}
 
-    let irradiance = if uncompressed_irradiance {
+/// One dilated plane's irradiance, serially: BC6H, or RGBA16F when
+/// `uncompressed_irradiance`.
+pub(super) fn encode_irradiance_plane(
+    atlas: &CompositedAtlas,
+    uncompressed_irradiance: bool,
+) -> Vec<u8> {
+    debug_assert_eq!(atlas.layer_count, 1);
+    if uncompressed_irradiance {
         encode_irradiance_rgba16f(&atlas.irradiance)
     } else {
         bc6h::encode_bc6h_rgb_from_f32_rgba(
@@ -207,9 +354,16 @@ pub(crate) fn encode_atlas_layer(
             atlas.atlas_width,
             atlas.atlas_height,
         )
-    };
+    }
+}
 
-    let direction = if direction_texel_scale == 1 {
+/// One dilated plane's Rg8 direction, reduced to `direction_texel_scale`.
+pub(super) fn encode_direction_plane(
+    atlas: &CompositedAtlas,
+    direction_texel_scale: u32,
+) -> Vec<u8> {
+    debug_assert_eq!(atlas.layer_count, 1);
+    if direction_texel_scale == 1 {
         encode_direction_rg8(&atlas.direction, &atlas.coverage)
     } else {
         let (direction, coverage) = reduce_direction_atlas(
@@ -222,9 +376,7 @@ pub(crate) fn encode_atlas_layer(
             direction_texel_scale,
         );
         encode_direction_rg8(&direction, &coverage)
-    };
-
-    (irradiance, direction)
+    }
 }
 
 fn encode_irradiance_rgba16f(data: &[f32]) -> Vec<u8> {

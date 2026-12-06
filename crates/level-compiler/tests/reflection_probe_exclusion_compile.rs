@@ -307,14 +307,14 @@ fn prl_build_captures_the_wall_behind_a_pillar_the_rule_excludes() {
 fn prl_build_captures_through_an_excluded_pillar_with_the_oversize_cut_forced() {
     let height = oversize_room_height();
     let (filtered, log) = compile(&pool_room_map(height, ""), 4);
-    // The floor and the ceiling output first and stay whole; the first wall,
-    // face 2, is cut, so every face after it renumbers, the pillar's
+    // The first face output, a wall (faces list per pocket in side content
+    // order), is cut, so every face after it renumbers, the pillar's
     // included, and the pillar's own sides are cut too.
     assert!(
         log.contains("oversize lightmap face(s)"),
         "the cut runs\n{log}"
     );
-    assert!(log.contains("cutting face 2 "), "{log}");
+    assert!(log.contains("cutting face 0 "), "{log}");
     assert!(
         log.contains("probe 0: 1 brush(es) excluded from its capture"),
         "{log}"

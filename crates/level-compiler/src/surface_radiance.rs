@@ -3,6 +3,7 @@
 
 mod bake_time;
 mod bounce;
+mod emitter_warnings;
 mod gather;
 mod layer;
 mod layer_diff;
@@ -24,6 +25,7 @@ pub(crate) use bounce::{
 };
 #[cfg(test)]
 pub(crate) use bounce::{add_later_bounces, add_later_bounces_keeping};
+pub(crate) use emitter_warnings::warn_bounce_only_emitters;
 pub(crate) use gather::{PatchGather, PatchLookup};
 pub(crate) use layer::shade_patch_side;
 #[cfg(test)]
@@ -37,6 +39,8 @@ pub(crate) use layer_set::LayerPlan;
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
 pub(crate) use ray_record::{RayRecordLocality, RecordOutcome};
+#[cfg(test)]
+pub(crate) use ray_record::{SH_RAY_CHUNK_STAGE_ID, SH_RAY_CHUNK_STAGE_VERSION};
 pub(crate) use reach::PatchReachIndex;
 #[cfg(test)]
 pub(crate) use reach::REACH_INDEX_BYTES_PER_PATCH;
@@ -46,10 +50,11 @@ pub(crate) use stage::MoverBounceOutcome;
 pub(crate) use stage::bake_sh_base;
 #[cfg(test)]
 pub(crate) use stage::stage_events;
-pub(crate) use stage::{ShBase, bake_sh_base_with_movers, warn_bounce_only_emitters};
+pub(crate) use stage::{ShBase, ShBaseCache, bake_sh_base_with_movers};
 pub(crate) use sum::PatchRadiance;
+pub(crate) use volume::SH_BASE_VOLUME_STAGE_VERSION;
 #[cfg(test)]
-pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, volume_key};
+pub(crate) use volume::{SH_BASE_VOLUME_STAGE_ID, volume_key};
 pub(crate) use working_set::{
     DirectWindow, ShBaseHandoff, ShBaseWorkingSetProjection, plan_sh_base, ray_record_price,
 };
@@ -58,6 +63,8 @@ pub(crate) use world_key::{PatchIdentity, patch_identity, patch_identity_order};
 #[cfg(test)]
 mod bounce_tests;
 #[cfg(test)]
+mod chunk_memo_tests;
+#[cfg(test)]
 mod cost_tests;
 #[cfg(test)]
 mod determinism_tests;
@@ -65,6 +72,8 @@ mod determinism_tests;
 mod layer_cache_tests;
 #[cfg(test)]
 mod layer_cap_tests;
+#[cfg(test)]
+mod layer_geometry_key_tests;
 #[cfg(test)]
 mod patch_direct_diff_tests;
 #[cfg(test)]
@@ -75,6 +84,8 @@ mod ray_record_chain_tests;
 mod ray_record_test_fixtures;
 #[cfg(test)]
 mod ray_record_tests;
+#[cfg(test)]
+mod resolve_once_tests;
 #[cfg(test)]
 mod test_scene;
 #[cfg(test)]

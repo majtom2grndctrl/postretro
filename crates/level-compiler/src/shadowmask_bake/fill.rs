@@ -14,7 +14,7 @@ use postretro_level_format::shadowmask_atlas::{
 use crate::bake_control::BakeControl;
 use crate::chart_raster::{CHART_PADDING_TEXELS, chart_texel_world_position};
 use crate::lightmap_bake::{CellBlock, CutParent, light_contribution_and_direction};
-use crate::lightmap_layer::{LightmapLayer, SharedAtlas, for_each_light_layer_chart_texel};
+use crate::lightmap_layer::{LayerChartIndex, LightmapLayer, SharedAtlas};
 
 use super::SHADOWMASK_FILL_CHECKPOINT_TEXELS;
 use super::eligibility::EligibleLight;
@@ -31,40 +31,6 @@ pub(super) fn quantize_visibility(raw_visibility: f32) -> Option<u8> {
     raw_visibility
         .is_finite()
         .then(|| (raw_visibility.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
-}
-
-/// Which face owns each chart-interior texel of one bake layer. Partitions
-/// arrive layer-major, so one layer's map is live at a time.
-struct LayerFaceMap {
-    layer: Option<u32>,
-    faces: Vec<u32>,
-}
-
-impl LayerFaceMap {
-    const NONE: u32 = u32::MAX;
-
-    fn ensure(&mut self, layer: u32, shared: &SharedAtlas<'_>) {
-        if self.layer == Some(layer) {
-            return;
-        }
-        self.layer = Some(layer);
-        let plane = shared.atlas_width as usize * shared.atlas_height as usize;
-        self.faces.clear();
-        self.faces.resize(plane, Self::NONE);
-        for face in 0..shared.placements.len() {
-            if shared.placements[face].layer != layer {
-                continue;
-            }
-            for_each_light_layer_chart_texel(shared, face, |sample| {
-                self.faces[sample.idx as usize] = face as u32;
-            });
-        }
-    }
-
-    fn face(&self, idx: u32) -> Option<usize> {
-        let face = *self.faces.get(idx as usize)?;
-        (face != Self::NONE).then_some(face as usize)
-    }
 }
 
 /// One cut face: owners fixed by its estimate before the walk, and the exact
@@ -143,7 +109,6 @@ pub(super) struct OwnershipFill<'a> {
     /// Per face, the cut it belongs to.
     cut_of: Vec<Option<usize>>,
     drops: Vec<OwnerDrop>,
-    face_map: LayerFaceMap,
     control: Option<&'a BakeControl>,
     /// `--dump-chart-texels`: reads each block's final values as it goes to
     /// BC5; `None` costs nothing.
@@ -227,10 +192,6 @@ impl<'a> OwnershipFill<'a> {
             cuts,
             cut_of,
             drops: Vec::new(),
-            face_map: LayerFaceMap {
-                layer: None,
-                faces: Vec::new(),
-            },
             control,
             chart_dump: None,
         }
@@ -244,20 +205,22 @@ impl<'a> OwnershipFill<'a> {
 
     /// Rank `light` on every face its partition lights, then write its mask
     /// values into the channels it holds. The whole partition is summed before
-    /// any face decides, so no admission rests on a partial sum.
+    /// any face decides, so no admission rests on a partial sum. `charts` is
+    /// the partition's layer's chart index, shared with the lightmap fold.
     pub(super) fn consume(
         &mut self,
         light: &EligibleLight<'_>,
         partition: &LightmapLayer,
         shared: &SharedAtlas<'_>,
+        charts: &LayerChartIndex,
     ) {
+        debug_assert_eq!(charts.layer(), partition.target_layer);
         self.advance_layer(partition.target_layer, shared);
-        self.face_map.ensure(partition.target_layer, shared);
         let mut sums: BTreeMap<usize, (u32, f64)> = BTreeMap::new();
         for chunk in partition.texels.chunks(SHADOWMASK_FILL_CHECKPOINT_TEXELS) {
             self.checkpoint();
             for texel in chunk {
-                let Some(face) = self.face_map.face(texel.idx) else {
+                let Some(face) = charts.face(texel.idx) else {
                     continue;
                 };
                 let Some(visibility) = quantize_visibility(texel.raw_visibility) else {
@@ -313,7 +276,7 @@ impl<'a> OwnershipFill<'a> {
         for chunk in partition.texels.chunks(SHADOWMASK_FILL_CHECKPOINT_TEXELS) {
             self.checkpoint();
             for texel in chunk {
-                let Some(face) = self.face_map.face(texel.idx) else {
+                let Some(face) = charts.face(texel.idx) else {
                     continue;
                 };
                 let channel = match self.cut_of[face] {

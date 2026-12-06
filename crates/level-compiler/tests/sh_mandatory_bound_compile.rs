@@ -11,7 +11,7 @@ use postretro_level_format::cluster_directory::{
     ClusterDirectorySection, ShMandatoryBoundEntry, WHOLE_MAP_WORST_CELL,
 };
 use postretro_level_format::{SectionId, read_container, read_section_data};
-use prl_build_support::prl_build;
+use prl_build_support::{prl_build, summary_sub_row};
 
 const TEXTURE: &str = "50-free-textures/concrete_stone_021";
 
@@ -99,7 +99,8 @@ fn a_level_without_portals_stores_and_reports_the_whole_map() {
     assert!(bound[0].worst_dense_slots > 0);
     let line = summary_line(&stdout, "SH mandatory memory:");
     assert!(line.contains("the whole map"), "{line}");
-    summary_line(&stdout, "  SH bound");
+    // Timed inside Packing, so a sub-row of it (build_pipeline.md §Progress reporting).
+    summary_sub_row(&stdout, "Packing", "SH bound");
 }
 
 #[test]

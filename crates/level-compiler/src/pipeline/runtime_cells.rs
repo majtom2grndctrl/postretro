@@ -26,12 +26,19 @@ use crate::portals::{self, Portal};
 use crate::visibility;
 
 /// The two-tier partition: the full tree with its faces, the record of
-/// which of its leaves each occluder-tier leaf holds, and what the collapse
-/// pass reads beside them: the doors' planes, the authored split hints and
-/// the cell-grid pitch the tier was capped at.
+/// which of its leaves each occluder-tier leaf holds, the full tree's
+/// exterior flood the faces were listed by, and what the collapse pass reads
+/// beside them: the doors' planes, the authored split hints and the
+/// cell-grid pitch the tier was capped at.
 pub(crate) struct OccluderPartition {
     pub(crate) result: PartitionResult,
+    /// The uncollapsed tier: faces clip through its nodes and list by its
+    /// pockets.
     pub(crate) tier: OccluderTier,
+    /// The full tree's exterior leaves, flooded over its own portals.
+    pub(crate) full_exterior: HashSet<usize>,
+    /// The full tree's portal count, for the runtime-cells log.
+    pub(crate) full_tree_portal_count: usize,
     /// Each recognised door's planes and closed bounds: the collapse never
     /// undoes a split on a door's plane whose sides' open leaves reach it.
     pub(crate) doors: Vec<collapse::DoorPlanes>,
@@ -53,8 +60,9 @@ impl OccluderPartition {
 
 /// Classify every static brush and recognise the doors among `movers`, then
 /// build the two-tier tree on the verdicts, the shadow prisms of the
-/// occluding wall faces, the door splitters and the cell-size cap, and extract
-/// world faces. Classification, prisms and doors are logged at info.
+/// occluding wall faces, the door splitters and the cell-size cap, flood it
+/// from outside, and extract world faces per (side, pre-collapse pocket)
+/// ([`world_faces`]). Classification, prisms and doors are logged at info.
 /// `pitch_m` is the resolved cell-grid pitch (`partition::resolve_cell_pitch`).
 pub(crate) fn partition_with_occluders(
     brushes: &[BrushVolume],
@@ -82,7 +90,7 @@ pub(crate) fn partition_with_occluders(
         .map(|first_pass| shadow_prisms(brushes, &classification, &first_pass.space()))
         .unwrap_or_default();
     log_prisms(&prisms);
-    let (result, tier) = partition::partition_with_occluder_tier(
+    let (tree, tier) = partition::partition_with_occluder_tier(
         brushes,
         &classification.tier_roles(),
         &classification.occluding_sections(),
@@ -90,6 +98,11 @@ pub(crate) fn partition_with_occluders(
         &doors,
         cap.as_ref(),
     )?;
+    let world_faces::WorldFaces {
+        result,
+        full_exterior,
+        full_tree_portal_count,
+    } = world_faces::extract_world_faces(tree, &tier, brushes);
     let doors = doors
         .iter()
         .map(|door| collapse::DoorPlanes {
@@ -111,6 +124,8 @@ pub(crate) fn partition_with_occluders(
     Ok(OccluderPartition {
         result,
         tier,
+        full_exterior,
+        full_tree_portal_count,
         doors,
         split_hints: Vec::new(),
         pitch_m,
@@ -127,8 +142,8 @@ pub(crate) fn classify(brushes: &[BrushVolume]) -> Result<OccluderClassification
     })
 }
 
-/// The partition and runtime cells `pipeline.rs` builds across its
-/// partition and visibility stages, for tests that must exercise what ships.
+/// The partition and runtime cells the pipeline builds across
+/// `pipeline/partition_stage.rs` and `pipeline/world_stages.rs`, for tests that must exercise what ships.
 #[cfg(test)]
 pub(crate) struct ShippedCells {
     /// The partition as the tier build left it, before the collapse.
@@ -302,14 +317,15 @@ impl RuntimeCells {
     /// The runtime cells of a two-tier partition as the pipeline ships them,
     /// the collapsed tier they group by, and the full tree's exterior flood
     /// over its own portals, which the readers of exact sub-leaf solidity
-    /// take: [`full_exterior_flood`], then [`collapse::collapse`], then
-    /// [`Self::build`], in one call. The pipeline makes the calls apart.
+    /// take: [`collapse::collapse`], then [`Self::build`], in one call. The
+    /// pipeline makes the calls apart.
     #[cfg(test)]
     pub(crate) fn of_partition(
         partition: &OccluderPartition,
     ) -> (Self, OccluderTier, HashSet<usize>) {
         let tree = &partition.result.tree;
-        let (full_exterior, full_tree_portal_count) = full_exterior_flood(tree);
+        let full_exterior = partition.full_exterior.clone();
+        let full_tree_portal_count = partition.full_tree_portal_count;
         let tier = collapse::collapse(
             tree,
             partition.tier.clone(),
@@ -395,8 +411,8 @@ pub(crate) const PARTITION_DIGEST_TARGET: &str = "partition_digest";
 
 /// The full tree's exterior leaves, flooded over its own portals, and their
 /// portal count for the runtime-cells log; the portals feed only the flood.
-/// The pipeline runs it apart from [`RuntimeCells::build`] because area-light
-/// exposure reads the flood before the light table forms, ahead of the cells.
+/// It runs with the partition, apart from [`RuntimeCells::build`], because
+/// face extraction lists faces by it, ahead of the cells.
 pub(crate) fn full_exterior_flood(tree: &BspTree) -> (HashSet<usize>, usize) {
     let full_tree_portals = portals::generate_portals(tree);
     let full_exterior = visibility::find_exterior_leaves(tree, &full_tree_portals);
@@ -404,6 +420,7 @@ pub(crate) fn full_exterior_flood(tree: &BspTree) -> (HashSet<usize>, usize) {
 }
 
 pub(crate) mod collapse;
+mod world_faces;
 
 #[cfg(test)]
 mod test_fixtures;
@@ -434,6 +451,15 @@ mod prism_tests;
 
 #[cfg(test)]
 mod pocket_tests;
+
+#[cfg(test)]
+mod pocket_premise_tests;
+
+#[cfg(test)]
+mod face_pocket_test_fixtures;
+
+#[cfg(test)]
+mod face_pocket_tests;
 
 #[cfg(test)]
 mod collapse_tests;

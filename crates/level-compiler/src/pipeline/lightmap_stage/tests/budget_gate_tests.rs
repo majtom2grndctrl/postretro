@@ -26,32 +26,26 @@ fn budget_gate_compiles_over_256_layers_and_pre_cut_area_above_the_retired_cap()
     for uncompressed in [false, true] {
         let minimum =
             lightmap_bake::minimum_working_set_bytes(&geometry, &prepared.charts, 64, uncompressed);
+        // The floor bounds the other terms alone, at any budget.
         assert!(
             minimum
-                <= predicted_peak(
+                <= predicted_other_terms(
                     &prepared,
                     metadata_counts(&prepared, &lights),
-                    uncompressed,
-                    LIGHTMAP_PARTITION_WINDOW
+                    uncompressed
                 )
                 .total()
         );
     }
     let (bvh, primitives, _) = build_bvh(&geometry).unwrap();
     let mut args = test_args();
-    args.working_set_max_bytes = predicted_peak(
-        &prepared,
-        metadata_counts(&prepared, &lights),
-        false,
-        LIGHTMAP_PARTITION_WINDOW,
-    )
-    .total();
+    args.working_set_max_bytes = peak_at(&prepared, &lights, false, AMPLE_BUDGET).total();
     let out = bake_fused_prepared(
         &args,
         None,
         &BakeControl::unrestricted(),
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &StaticBakedLights::from_lights(&lights),
         &AlphaLightsNs::from_lights(&lights),
         None,
@@ -69,8 +63,12 @@ fn budget_gate_compiles_over_256_layers_and_pre_cut_area_above_the_retired_cap()
     assert_eq!(out.lightmap.section.blocks.len(), 257);
 }
 
+// The gate reports, never refuses: at the other terms plus the largest item
+// the stage predicts no overrun; one byte under, it reports the overrun from
+// the prediction, the same report cold, filling a cache and warm, and every
+// build completes, equal to cold, reading its lighting memos as usual.
 #[test]
-fn budget_gate_exact_boundary_compiles_but_one_below_reads_no_lighting_memo() {
+fn budget_gate_one_below_the_boundary_reports_and_completes_equal_to_cold() {
     let lights = vec![point_light(DVec3::new(6.0, 3.0, 6.0), [1.0; 3])];
     let dir = tempfile::tempdir().unwrap();
     let cache = StageCache::new(dir.path()).unwrap();
@@ -85,7 +83,7 @@ fn budget_gate_exact_boundary_compiles_but_one_below_reads_no_lighting_memo() {
             cache,
             &BakeControl::unrestricted(),
             &BakeControl::unrestricted(),
-            &mut geometry,
+            &geometry,
             &StaticBakedLights::from_lights(&lights),
             &AlphaLightsNs::from_lights(&lights),
             None,
@@ -98,38 +96,44 @@ fn budget_gate_exact_boundary_compiles_but_one_below_reads_no_lighting_memo() {
             None,
             None,
         )
+        .expect("the lightmap stage never refuses")
     };
-    let prepared = prepare(&mut quads_in_one_cell(3), &lights, 0.25);
-    let prediction = predicted_peak(
-        &prepared,
-        metadata_counts(&prepared, &lights),
-        false,
-        LIGHTMAP_PARTITION_WINDOW,
-    )
-    .total();
-    let cold = run(prediction, None).unwrap();
-    let populated = run(prediction, Some(&cache)).unwrap();
-    let warm = run(prediction, Some(&cache)).unwrap();
-    assert_eq!(cold.lightmap.section, populated.lightmap.section);
-    assert_eq!(cold.lightmap.section, warm.lightmap.section);
-    assert_eq!(cold.shadowmask, warm.shadowmask);
-    let before_lm = cache.test_access("lightmap_section");
-    let before_sm = cache.test_access("shadowmask_atlas");
-    let before_partitions = cache.test_access("lightmap_layer");
-    let cold_error = run(prediction - 1, None).err().unwrap().to_string();
-    let warm_error = run(prediction - 1, Some(&cache)).err().unwrap().to_string();
-    assert_eq!(cold_error, warm_error);
-    for required in [
-        prediction.to_string(),
-        (prediction - 1).to_string(),
-        prepared.layer_count.to_string(),
-        "--working-set-max-size".into(),
-    ] {
-        assert!(warm_error.contains(&required), "{warm_error}");
+    let mut geometry = quads_in_one_cell(3);
+    let prepared = prepare(&mut geometry, &lights, 0.25);
+    // The stage counts the BVH's primitives.
+    let (_, primitives, _) = build_bvh(&geometry).unwrap();
+    let counts = MetadataCounts::new(
+        &StaticBakedLights::from_lights(&lights),
+        &AlphaLightsNs::from_lights(&lights),
+        primitives.len(),
+    );
+    let ample = gate_at(&prepared, &lights, counts, false, AMPLE_BUDGET);
+    let boundary = ample.other_terms + ample.largest.expect("one item at least").bytes;
+    let at = gate_at(&prepared, &lights, counts, false, boundary);
+    assert!(!at.overrun());
+    assert_eq!(at.predicted_total(), boundary);
+    let under = gate_at(&prepared, &lights, counts, false, boundary - 1);
+    assert!(under.overrun());
+    assert_eq!(under.predicted_total(), boundary);
+
+    let reference = run(AMPLE_BUDGET, None);
+    let cold = run(boundary - 1, None);
+    let populated = run(boundary - 1, Some(&cache));
+    let warm = run(boundary - 1, Some(&cache));
+    for (name, built) in [("cold", &cold), ("populated", &populated), ("warm", &warm)] {
+        assert_eq!(
+            built.working_set, under,
+            "{name}: the report is the prediction's"
+        );
+        assert_eq!(built.lightmap.section, reference.lightmap.section, "{name}");
+        assert_eq!(built.shadowmask, reference.shadowmask, "{name}");
     }
-    assert_eq!(cache.test_access("lightmap_section"), before_lm);
-    assert_eq!(cache.test_access("shadowmask_atlas"), before_sm);
-    assert_eq!(cache.test_access("lightmap_layer"), before_partitions);
+    assert_eq!(reference.working_set, ample);
+    assert_eq!(
+        cache.test_access("lightmap_section").read_hits,
+        1,
+        "warm served its section"
+    );
 }
 
 #[test]
@@ -138,15 +142,19 @@ fn budget_gate_no_static_or_no_placed_chart_costs_zero() {
     let no_static = prepare(&mut geometry, &[], 0.001);
     assert!(no_static.placements.is_empty());
     assert!(no_static.layout.blocks.is_empty());
-    assert_eq!(
-        predicted_peak(&no_static, metadata_counts(&no_static, &[]), false, 8).total(),
-        0
-    );
-    assert_eq!(
-        predicted_peak(&no_static, metadata_counts(&no_static, &[]), true, 8).total(),
-        0
-    );
-    peak::gate_working_set(&no_static, metadata_counts(&no_static, &[]), true, 8, 0).unwrap();
+    for budget in [0, AMPLE_BUDGET] {
+        assert_eq!(peak_at(&no_static, &[], false, budget).total(), 0);
+        assert_eq!(peak_at(&no_static, &[], true, budget).total(), 0);
+        let report = gate_at(
+            &no_static,
+            &[],
+            metadata_counts(&no_static, &[]),
+            true,
+            budget,
+        );
+        assert_eq!(report.predicted_total(), 0);
+        assert!(!report.overrun());
+    }
     let lights = vec![point_light(DVec3::new(0.0, 3.0, 0.0), [1.0; 3])];
     let mut empty = geometry.clone();
     empty.geometry.vertices.clear();
@@ -154,22 +162,28 @@ fn budget_gate_no_static_or_no_placed_chart_costs_zero() {
     empty.geometry.faces.clear();
     empty.face_index_ranges.clear();
     let prepared = prepare(&mut empty, &lights, 0.25);
-    assert_eq!(
-        predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 8).total(),
-        0
+    assert_eq!(peak_at(&prepared, &lights, false, 0).total(), 0);
+    let report = gate_at(
+        &prepared,
+        &lights,
+        metadata_counts(&prepared, &lights),
+        false,
+        0,
     );
-    peak::gate_working_set(&prepared, metadata_counts(&prepared, &lights), false, 8, 0).unwrap();
+    assert_eq!(report.predicted_total(), 0);
+    assert!(!report.overrun());
 }
 
 #[test]
 fn budget_gate_shadowmask_term_counts_one_layer_plus_cut_carry_and_encode_scratch() {
     let lights = broad_and_corner();
     let mut prepared = prepare(&mut quads_in_one_cell(3), &lights, 0.25);
-    let before = predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 8);
+    let before = predicted_other_terms(&prepared, metadata_counts(&prepared, &lights), false);
     prepared.layer_count += 100;
     assert_eq!(
         before.shadowmask_fill,
-        predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 8).shadowmask_fill
+        predicted_other_terms(&prepared, metadata_counts(&prepared, &lights), false)
+            .shadowmask_fill
     );
     assert_eq!(
         before.shadowmask_encode_scratch,
@@ -192,7 +206,7 @@ fn budget_gate_shadowmask_term_counts_one_layer_plus_cut_carry_and_encode_scratc
         .unwrap()
         .charts;
         let minimum = lightmap_bake::minimum_working_set_bytes(&parent, &charts, 64, uncompressed);
-        let peak = predicted_peak(&cut, metadata_counts(&cut, &lights), uncompressed, 8);
+        let peak = predicted_other_terms(&cut, metadata_counts(&cut, &lights), uncompressed);
         assert!(minimum <= peak.total());
         assert_eq!(
             peak.shadowmask_fill,

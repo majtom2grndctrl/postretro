@@ -441,6 +441,48 @@ fn metadata_counts(prepared: &PreparedAtlas, lights: &[MapLight]) -> MetadataCou
     )
 }
 
+/// The default stage budget, which leaves every fixture's window a share
+/// past all its items.
+const AMPLE_BUDGET: u64 = crate::working_set::DEFAULT_MAX_BYTES;
+
+/// The stage's predicted peak over `lights` at `budget`.
+fn peak_at(
+    prepared: &PreparedAtlas,
+    lights: &[MapLight],
+    uncompressed: bool,
+    budget: u64,
+) -> peak::PredictedLightmapPeak {
+    predicted_peak(
+        prepared,
+        metadata_counts(prepared, lights),
+        uncompressed,
+        &StaticBakedLights::from_lights(lights),
+        budget,
+    )
+}
+
+/// What the working-set gate reports over `lights` at `budget`, from the
+/// caller's thread.
+fn gate_at(
+    prepared: &PreparedAtlas,
+    lights: &[MapLight],
+    counts: MetadataCounts,
+    uncompressed: bool,
+    budget: u64,
+) -> WindowReport {
+    let static_lights = StaticBakedLights::from_lights(lights);
+    let layer_lights = peak::layer_lights(&static_lights);
+    peak::gate_working_set(
+        prepared,
+        counts,
+        uncompressed,
+        &layer_lights,
+        |source| format!("static light {source}"),
+        budget,
+    )
+    .report
+}
+
 #[test]
 fn fused_cold_warm_and_lightmap_reuse_paths_match_cold_bytes() {
     let args = test_args();
@@ -836,7 +878,7 @@ fn multi_block_fused_outputs(workers: usize, uncompressed: bool) -> (Vec<u8>, Ve
                 None,
                 &control,
                 &BakeControl::unrestricted(),
-                &mut geometry,
+                &geometry,
                 &static_lights,
                 &alpha_lights,
                 Some(&selection),
@@ -890,9 +932,11 @@ fn predicted_peak_charges_one_layer_fill_scratch_and_each_section_once() {
     )
     .expect("multi-block fixture must prepare");
     let layer_texels = u64::from(prepared.atlas_width) * u64::from(prepared.atlas_height);
-    let peak = predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 1);
+    let peak = peak_at(&prepared, &lights, false, AMPLE_BUDGET);
     assert_eq!(peak.shadowmask_fill, 4 * layer_texels);
-    assert_eq!(peak.layer_plane, 58 * layer_texels);
+    assert_eq!(peak.layer_plane, 42 * layer_texels);
+    // One close in flight beside the next fold: its finished plane alone.
+    assert_eq!(peak.closing_plane, 30 * layer_texels);
     let block_texels: u64 = prepared
         .layout
         .blocks
@@ -901,53 +945,83 @@ fn predicted_peak_charges_one_layer_fill_scratch_and_each_section_once() {
         .sum();
     // BC6H 1 B + direction 2 B / scale² + shadowmask 2 B per texel, once each.
     assert_eq!(peak.sections, block_texels * 3 + block_texels / 4 * 2);
-    assert_eq!(peak.shadowmask_face_map, 4 * layer_texels);
+    assert_eq!(peak.layer_chart_index, 4 * layer_texels);
     assert_eq!(
         peak.total(),
         peak.shadowmask_fill
             + peak.shadowmask_encode_scratch
-            + peak.shadowmask_face_map
+            + peak.layer_chart_index
             + peak.layer_plane
+            + peak.closing_plane
+            + peak.layer_close
             + peak.partitions
             + peak.sections
+            + peak.key_building
             + peak.metadata
             + peak.cache_metadata
             + peak.ownership_metadata
     );
 }
 
-// The window's resident partitions are charged, growing with the window;
-// a window of one adds exactly one partition to the old terms.
+// The window term is the share the other terms leave, never more than every
+// item at once and never less than the largest item: at an ample budget it
+// charges every item; between the other terms plus the largest item and the
+// ample budget it charges the share; at or below the other terms alone it
+// charges the largest item, which is admitted alone. The other terms, key
+// building included, are the same at every budget.
 #[test]
-fn predicted_peak_charges_window_partitions() {
+fn predicted_window_is_the_share_bounded_by_every_item_and_the_largest() {
     let mut geometry = quads_in_one_cell(3);
-    let lights = vec![point_light(DVec3::new(20.0, 6.0, 6.0), [1.0; 3])];
+    let lights = vec![
+        point_light(DVec3::new(20.0, 6.0, 6.0), [1.0; 3]),
+        point_light(DVec3::new(6.0, 4.0, 6.0), [0.5; 3]),
+    ];
     let static_lights = StaticBakedLights::from_lights(&lights);
     let prepared = lightmap_bake::prepare_atlas(&mut geometry, &static_lights, 0.25, &[]).unwrap();
-    let layer_texels = u64::from(prepared.atlas_width) * u64::from(prepared.atlas_height);
-    let one_partition = 2 * 8 * layer_texels;
-
-    let one = predicted_peak(&prepared, metadata_counts(&prepared, &lights), false, 1);
-    let without_window = one.shadowmask_fill
-        + one.shadowmask_encode_scratch
-        + one.shadowmask_face_map
-        + one.layer_plane
-        + one.sections
-        + one.metadata
-        + one.cache_metadata
-        + one.ownership_metadata;
-    assert_eq!(one.total(), without_window + one_partition);
-    let mut previous = one.total();
-    for window in [2, LIGHTMAP_PARTITION_WINDOW, 4 * LIGHTMAP_PARTITION_WINDOW] {
-        let peak = predicted_peak(
-            &prepared,
-            metadata_counts(&prepared, &lights),
-            false,
-            window,
+    let counts = metadata_counts(&prepared, &lights);
+    let other = predicted_other_terms(&prepared, counts, false);
+    assert_eq!(other.partitions, 0);
+    let ample = gate_at(&prepared, &lights, counts, false, AMPLE_BUDGET);
+    let largest = ample.largest.expect("the fixture has items").bytes;
+    assert!(
+        ample.total_item_bytes > largest,
+        "two lights, more than one item"
+    );
+    assert_eq!(ample.other_terms, other.total());
+    assert_eq!(ample.predicted_window(), ample.total_item_bytes);
+    for budget in [
+        0,
+        1,
+        other.total() / 2,
+        other.total(),
+        other.total() + largest - 1,
+        other.total() + largest,
+        other.total() + ample.total_item_bytes - 1,
+        AMPLE_BUDGET,
+    ] {
+        let peak = peak_at(&prepared, &lights, false, budget);
+        let report = gate_at(&prepared, &lights, counts, false, budget);
+        let share = budget.saturating_sub(other.total());
+        assert_eq!(report.share, share, "budget {budget}");
+        assert_eq!(
+            peak.partitions,
+            largest.max(share.min(ample.total_item_bytes)),
+            "budget {budget}"
         );
-        assert!(peak.total() > previous, "window {window}");
-        assert_eq!(peak.partitions, window as u64 * one_partition);
-        previous = peak.total();
+        assert_eq!(peak.total(), other.total() + peak.partitions);
+        assert_eq!(peak.other_terms(), other.total(), "budget {budget}");
+        assert_eq!(
+            peak::PredictedLightmapPeak {
+                partitions: 0,
+                ..peak
+            },
+            other,
+            "every other term, key building included, at budget {budget}"
+        );
+        assert_eq!(report.overrun(), share < largest, "budget {budget}");
+        assert_eq!(report.overrun(), peak.total() > budget, "budget {budget}");
+        assert_eq!(report.total_item_bytes, ample.total_item_bytes);
+        assert_eq!(report.largest, ample.largest);
     }
 }
 
@@ -1126,9 +1200,9 @@ fn occluded_lights_and_suns_own_only_the_faces_they_reach() {
     );
 }
 
-// The drop warning names the light and its face, and `--verbose` the peak
-// demand; a warm build that reuses the cached id 42 repeats the cold build's
-// warnings and peak.
+// The drop line names the light and its face at info, never warn, and
+// `--verbose` the peak demand; a warm build that reuses the cached id 42
+// repeats the cold build's lines and peak.
 #[test]
 fn the_drop_report_names_light_and_face_and_repeats_on_a_warm_memo_hit() {
     let args = test_args();
@@ -1169,15 +1243,16 @@ fn the_drop_report_names_light_and_face_and_repeats_on_a_warm_memo_hit() {
         );
         logs.assert_logged_once(Level::Info, expected);
         logs.assert_logged_once(
-            Level::Warn,
+            Level::Info,
             "[ShadowmaskAtlas] light #0 (fixture) lost its specular mask channel on face 0",
         );
+        logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
         logs.assert_logged_once(
             Level::Info,
             "[ShadowmaskAtlas] peak per-face owner demand: 5 candidate light(s) on one face",
         );
         for kept in 1..5 {
-            logs.assert_not_logged(Level::Warn, &format!("light #{kept} (fixture) lost"));
+            logs.assert_not_logged(Level::Info, &format!("light #{kept} (fixture) lost"));
         }
         runs.push(owners_of(&output));
     }
@@ -1211,7 +1286,7 @@ fn too_many_static_spec_lights_fail_before_any_lightmap_work() {
         None,
         &control,
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,
@@ -1284,7 +1359,8 @@ impl CutBake {
 #[derive(Clone, Copy)]
 struct CutRun<'a> {
     workers: usize,
-    window: usize,
+    /// A count cap beside the byte share; `None` admits by bytes alone.
+    window: Option<usize>,
     cache: Option<&'a StageCache>,
     selection: Option<&'a EntityShadowLightsSection>,
     exact_skips: lightmap_layer::ExactSkips,
@@ -1294,7 +1370,7 @@ impl Default for CutRun<'_> {
     fn default() -> Self {
         Self {
             workers: 1,
-            window: LIGHTMAP_PARTITION_WINDOW,
+            window: None,
             cache: None,
             selection: None,
             exact_skips: lightmap_layer::ExactSkips::ON,
@@ -1337,7 +1413,7 @@ fn bake_cut_geometry(
             .clone();
         let (bvh, primitives, _) = build_bvh(&geometry).expect("cut fixture BVH");
         let window = PartitionWindow {
-            size: run.window,
+            count: run.window,
             exact_skips: run.exact_skips,
             ..PartitionWindow::default()
         };
@@ -1346,7 +1422,7 @@ fn bake_cut_geometry(
             run.cache,
             &control,
             &BakeControl::unrestricted(),
-            &mut geometry,
+            &geometry,
             &static_lights,
             &alpha_lights,
             run.selection,
@@ -1471,7 +1547,7 @@ fn cut_sub_faces_share_one_owner_set_ranked_over_the_whole_face() {
 fn cut_face_owners_are_identical_across_workers_windows_and_cache_paths() {
     let lights = broad_and_corner();
     let cold = bake_cut(&[FLOOR], &lights, CutRun::default());
-    for (workers, window) in [(4, LIGHTMAP_PARTITION_WINDOW), (1, 1), (4, 2)] {
+    for (workers, window) in [(4, None), (1, Some(1)), (4, Some(2))] {
         let other = bake_cut(
             &[FLOOR],
             &lights,
@@ -1483,7 +1559,7 @@ fn cut_face_owners_are_identical_across_workers_windows_and_cache_paths() {
         );
         assert_eq!(
             other.section, cold.section,
-            "workers {workers}, window {window}"
+            "workers {workers}, window {window:?}"
         );
     }
     let dir = fresh_cache_dir("cut_face_paths");
@@ -1502,7 +1578,8 @@ fn cut_face_owners_are_identical_across_workers_windows_and_cache_paths() {
         Level::Info,
         "[ShadowmaskAtlas] cut-face estimate: 1 cut face(s)",
     );
-    logs.assert_logged_once(Level::Warn, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_logged_once(Level::Info, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
     drop(logs);
     assert!(
         crate::shadowmask_bake::estimate_trace_count() > 0,
@@ -1518,7 +1595,8 @@ fn cut_face_owners_are_identical_across_workers_windows_and_cache_paths() {
         "a memo hit traces no estimate sample"
     );
     logs.assert_not_logged(Level::Info, "cut-face estimate");
-    logs.assert_logged_once(Level::Warn, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_logged_once(Level::Info, "of pre-cut face 0 (now faces 0..=3)");
+    logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
     drop(logs);
     // Membership alone: the lightmap memo hits and id 42 rebuilds from cache.
     let selection = EntityShadowLightsSection {
@@ -1749,3 +1827,21 @@ mod warm_diff_tests;
 mod light_entry_tests;
 
 mod layer_memo_tests;
+
+mod block_close_tests;
+
+mod block_memo_tests;
+
+mod inert_light_tests;
+
+mod inert_cache_history_tests;
+
+mod area_tier_tests;
+
+mod area_tier_pipeline_tests;
+
+mod consume_skip_tests;
+
+mod close_path_tests;
+
+mod window_admission_tests;

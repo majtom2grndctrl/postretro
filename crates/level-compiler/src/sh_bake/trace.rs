@@ -91,11 +91,19 @@ fn kept_hit(
     let dist = hit.t as f32;
     Hit {
         texture_index,
-        point: ray.origin() + ray.direction() * dist,
+        point: hit_point(ray.origin(), ray.direction(), dist),
         normal: facing_normal(points, hit.front),
         distance: dist,
         triangle,
     }
+}
+
+/// The point `distance` along `direction` from a traced ray's (lifted)
+/// `origin`: every kept hit's point, and the resolved form's
+/// (`surface_radiance::ray_record::ResolvedRay`), so the two agree bit for bit.
+#[inline]
+pub(crate) fn hit_point(origin: Vec3, direction: Vec3, distance: f32) -> Vec3 {
+    origin + direction * distance
 }
 
 /// Whether triangle `challenger` beats `holder` at an equal hit distance:

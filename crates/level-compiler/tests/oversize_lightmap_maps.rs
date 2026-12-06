@@ -292,7 +292,7 @@ fn density_edit_that_moves_a_cut_keeps_the_pre_atlas_caches() {
         );
         for stage in [
             "sh_base_volume",
-            "direct_sh_volume",
+            "direct_sh_section",
             "chunk_light_list",
             "navmesh",
             "cell_visibility",

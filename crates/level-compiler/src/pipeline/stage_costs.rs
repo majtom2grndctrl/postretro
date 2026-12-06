@@ -3,12 +3,15 @@
 // See: context/lib/build_pipeline.md §Progress reporting, controls, and logging
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use super::lightmap_stage::LightmapLocality;
+use crate::cache::StageCache;
 use crate::geometry::{GeometryResult, StableFaceId};
 use crate::light_namespaces::StaticBakedLights;
+use crate::map_data::MapData;
 use crate::reach_geometry::ChangedShare;
-use crate::reporter::{BakedWhole, BakedWholeReason, StageCost};
+use crate::reporter::{BakedWhole, BakedWholeReason, CostCauses, StageCost, Timings, WallSpan};
 use crate::surface_radiance::{
     LayerOutcome, PatchDirectLocality, RayRecordLocality, RecordOutcome, WholeReason,
 };
@@ -199,6 +202,45 @@ pub(super) fn lightmap_cost(
         rays: None,
         baked_whole: whole,
     })
+}
+
+/// The SH cost accounting's Build Summary row: reading the brush sources
+/// and naming the SH base's cost causes.
+pub(super) const SH_COST_ROW: &str = "SH Cost Accounting";
+
+/// The SH base's cost causes, named against the pre-cut world it traced,
+/// and the brush sources the lightmap's cost reads too. Both cost stages
+/// tell edited brushes from re-cut ones by the nearest earlier build's
+/// brush record; this build files its own at success.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sh_base_causes(
+    stage_cache: &Option<StageCache>,
+    map_data: &MapData,
+    sh_patch_direct: PatchDirectLocality,
+    sh_ray_records: RayRecordLocality,
+    static_baked_lights: &StaticBakedLights<'_>,
+    geo_result: &GeometryResult,
+    face_brushes: &[Option<u32>],
+    timings: &mut Timings,
+) -> (recut::BrushSources, CostCauses) {
+    let started = Instant::now();
+    let brush_sources = recut::brush_sources(stage_cache.as_ref(), map_data);
+    let mut cost_causes = CostCauses::default();
+    cost_causes.extend(sh_cost(
+        &sh_patch_direct,
+        &sh_ray_records,
+        static_baked_lights,
+        &CostNames {
+            geometry: geo_result,
+            face_brushes,
+            brush_labels: &map_data.brush_source_labels,
+            light_labels: &map_data.light_source_labels,
+            edits: brush_sources.edits(),
+        },
+    ));
+    drop((sh_patch_direct, sh_ray_records));
+    timings.row(SH_COST_ROW, WallSpan::since(started));
+    (brush_sources, cost_causes)
 }
 
 /// The SH base's cost: patch-direct samples, and the patches and probes

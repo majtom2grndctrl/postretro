@@ -49,6 +49,9 @@ pub(super) struct Measured {
     pub(super) report: Report,
     pub(super) delta: DeltaWorkingSetProjection,
     pub(super) base: ShBaseWorkingSetProjection,
+    /// Atlas preparation's floor: `Some` when the build reached it, holding
+    /// its reported overrun, if any.
+    pub(super) floor: Option<Option<crate::lightmap_bake::FloorOverrun>>,
 }
 
 /// Compile `map` in process on `threads` workers under one ledger.
@@ -99,16 +102,21 @@ pub(super) fn try_compile_measured(
             reporter,
             Arc::new(crate::governor::Governor::new(threads, false)),
         );
-        (result, recorded::take())
+        (
+            result,
+            recorded::take(),
+            super::atlas_stage::floor_recorded::take(),
+        )
     });
     match projections {
-        (Ok(()), Some((delta, base))) => Ok(Measured {
+        (Ok(()), Some((delta, base)), floor) => Ok(Measured {
             report,
             delta,
             base,
+            floor,
         }),
-        (Ok(()), None) => panic!("the gates checked no projection"),
-        (Err(error), recorded) => Err((error, recorded)),
+        (Ok(()), None, _) => panic!("the gates checked no projection"),
+        (Err(error), recorded, _) => Err((error, recorded)),
     }
 }
 
@@ -487,8 +495,9 @@ fn a_delta_cap_below_dense_still_prices_the_dense_window() {
 // On the two-door closet the SH-delta gate's projection sits under the SH
 // base gate's peak, so the delta gate checks first. One byte under the SH
 // base peak refuses by the SH base gate's name, before any SH ray; at the
-// peak both SH gates admit, and only the lightmap stage's own gate, which
-// reads the same budget after them, may still refuse (G1).
+// peak both SH gates admit, and the build completes: the lightmap stage's
+// gate, which reads the same budget after them, reports an overrun and never
+// refuses (G1).
 #[test]
 fn one_byte_under_the_sh_base_peak_refuses_by_its_name_through_gate_order() {
     let root = tempfile::tempdir().expect("root");
@@ -519,20 +528,17 @@ fn one_byte_under_the_sh_base_peak_refuses_by_its_name_through_gate_order() {
         "{message}"
     );
     assert!(recorded.is_some(), "refused at the gates");
-    // At the peak both SH gates admit. The lightmap stage's own gate reads
-    // the same budget later, with its own estimator, and may refuse there.
+    // At the peak both SH gates admit. The lightmap stage's gate reads the
+    // same budget later, with its own estimator, and reports rather than
+    // refuses.
     let at = peak.to_string();
-    if let Err((error, recorded)) = try_compile_measured(
+    if let Err((error, _)) = try_compile_measured(
         &map,
         out.path(),
         &["--no-cache", "--working-set-max-size", &at],
         4,
     ) {
-        let message = format!("{error:#}");
-        assert!(
-            message.contains("Lightmap working-set gate refused") && recorded.is_some(),
-            "at the peak, only a later gate may refuse: {message}"
-        );
+        panic!("at the peak no later gate refuses: {error:#}");
     }
 }
 

@@ -6,12 +6,12 @@ use crate::fixture_pipeline::{FixturePipeline, load_fixture};
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::mover_light_gate::{GateLights, log_rows};
 
-const FIXTURE: &str = "test_mover_light_gate";
+pub(super) const FIXTURE: &str = "test_mover_light_gate";
 
-struct GateBake {
-    output: FusedLightingOutput,
-    lightmap_total: Option<usize>,
-    lightmap_completed: usize,
+pub(super) struct GateBake {
+    pub(super) output: FusedLightingOutput,
+    pub(super) lightmap_total: Option<usize>,
+    pub(super) lightmap_completed: usize,
 }
 
 /// Bake the fixture's lights with `poses` under a `window`-light window,
@@ -21,6 +21,26 @@ fn bake(
     lights: &[MapLight],
     poses: &MoverPoses,
     window: usize,
+    cache: Option<&StageCache>,
+) -> GateBake {
+    bake_in(
+        fx,
+        lights,
+        poses,
+        &PartitionWindow {
+            count: Some(window),
+            ..PartitionWindow::default()
+        },
+        cache,
+    )
+}
+
+/// [`bake`] under `window`.
+pub(super) fn bake_in(
+    fx: &FixturePipeline,
+    lights: &[MapLight],
+    poses: &MoverPoses,
+    window: &PartitionWindow,
     cache: Option<&StageCache>,
 ) -> GateBake {
     let mut geometry = fx.geometry.clone();
@@ -40,7 +60,7 @@ fn bake(
         cache,
         &BakeControl::new(governor, &progress),
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,
@@ -52,10 +72,7 @@ fn bake(
         prepared,
         None,
         Some(poses),
-        &PartitionWindow {
-            size: window,
-            ..PartitionWindow::default()
-        },
+        window,
     )
     .expect("gate fixture bake must succeed");
     GateBake {
@@ -65,18 +82,22 @@ fn bake(
     }
 }
 
-fn poses_of(fx: &FixturePipeline) -> MoverPoses {
+pub(super) fn poses_of(fx: &FixturePipeline) -> MoverPoses {
     MoverPoses::resolve(&fx.kinematic_movers, &fx.kinematic_waypoints)
 }
 
 /// Every static row, as text.
-fn rows_text(output: &FusedLightingOutput) -> String {
+pub(super) fn rows_text(output: &FusedLightingOutput) -> String {
     let tally = output.mover_light.as_ref().expect("the gate ran");
     format!("{:?}", tally.rows().collect::<Vec<_>>())
 }
 
 /// The gate's `[MoverLight]` report over `output`'s static rows.
-fn report(fx: &FixturePipeline, poses: &MoverPoses, output: &FusedLightingOutput) -> Vec<String> {
+pub(super) fn report(
+    fx: &FixturePipeline,
+    poses: &MoverPoses,
+    output: &FusedLightingOutput,
+) -> Vec<String> {
     let static_lights = StaticBakedLights::from_lights(&fx.lights);
     let animated_lights = AnimatedBakedLights::from_lights(&fx.lights);
     let lights = GateLights::resolve(&static_lights, &animated_lights);
@@ -339,9 +360,10 @@ fn a_gate_miss_rebakes_a_partition_whose_layer_entry_is_gone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// The gate's bytes enter the peak only with an analysed mover, and its
-// per-partition lists are charged over the most crowded layer's charts, since
-// a partition walks one layer.
+// The gate's bytes enter the peak only with an analysed mover: its retained
+// tallies among the other terms, and its per-partition lists charged to each
+// window item over that item's layer's charts, since a partition walks one
+// layer.
 #[test]
 fn predicted_peak_charges_the_gate_only_when_a_mover_is_analysed() {
     let fx = load_fixture(FIXTURE);
@@ -350,26 +372,31 @@ fn predicted_peak_charges_the_gate_only_when_a_mover_is_analysed() {
     let prepared = lightmap_bake::prepare_atlas(&mut geometry, &static_lights, 0.25, &[])
         .expect("fixture atlas must prepare");
     let counts = metadata_counts(&prepared, &fx.lights);
-    let without = predicted_peak(&prepared, counts, false, LIGHTMAP_PARTITION_WINDOW);
-    let with = predicted_peak(
-        &prepared,
-        counts.with_movers(2),
-        false,
-        LIGHTMAP_PARTITION_WINDOW,
-    );
+    let peak = |counts| predicted_peak(&prepared, counts, false, &static_lights, AMPLE_BUDGET);
+    let without = peak(counts);
+    let with = peak(counts.with_movers(2));
     let mut layer_charts = vec![0u64; prepared.layer_count as usize];
     for placement in &prepared.placements {
         layer_charts[placement.layer as usize] += 1;
     }
-    let largest_layer = layer_charts.into_iter().max().unwrap_or(0);
     let lights = counts.layer_lights as u64;
-    let workers = (LIGHTMAP_PARTITION_WINDOW as u64).min(lights);
-    let gate = super::super::mover_gate::predicted_gate_bytes(lights, 2, workers, largest_layer);
-    assert!(gate > 0, "the gate's tallies and lists");
+    let gate = super::super::mover_gate::predicted_gate_bytes(lights, 2);
+    assert!(gate > 0, "the gate's tallies");
     assert_eq!(
         with.metadata - without.metadata,
         gate,
-        "the gate's bound, over the largest layer's charts"
+        "the gate's retained bound"
+    );
+    // An ample budget's window charges every item.
+    let in_flight: u64 = layer_charts
+        .iter()
+        .map(|&charts| lights * super::super::mover_gate::predicted_gate_item_bytes(2, charts))
+        .sum();
+    assert!(in_flight > 0, "the gate's per-partition lists");
+    assert_eq!(
+        with.partitions - without.partitions,
+        in_flight,
+        "each item's lists, over its own layer's charts"
     );
     assert!(
         with.cache_metadata > without.cache_metadata,
@@ -377,7 +404,9 @@ fn predicted_peak_charges_the_gate_only_when_a_mover_is_analysed() {
     );
     assert_eq!(
         with.total() - without.total(),
-        (with.metadata - without.metadata) + (with.cache_metadata - without.cache_metadata),
+        (with.metadata - without.metadata)
+            + (with.cache_metadata - without.cache_metadata)
+            + (with.partitions - without.partitions),
         "nothing else moves"
     );
 }

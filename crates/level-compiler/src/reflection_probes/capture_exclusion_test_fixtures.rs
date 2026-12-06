@@ -33,6 +33,7 @@ use super::reflection_probes_test_fixtures::dense_sh_volume;
 use super::sdf_lights::SdfLights;
 use super::sh_sample::{PRODUCTION_PROBE_OCCLUSION, ShVolumeSampler};
 use super::shading::CaptureScene;
+use crate::digest::{Digested, GeometryDigests, GeometryState};
 use crate::surface_materials::SurfaceMaterials;
 
 pub(super) const WALL_TEXTURE: &str = "test/wall";
@@ -386,22 +387,26 @@ impl CaptureFixture {
     /// overrides as parsed.
     pub(super) fn with_inputs<R>(&self, f: impl FnOnce(&ReflectionProbeInputs<'_>) -> R) -> R {
         let world = &self.world;
+        let geometry_digests = GeometryDigests::of(&world.geometry, GeometryState::Stamped)
+            .expect("the fixture geometry digests");
+        let no_depth_tiles = ProbeDepthTilesSection::default();
         f(&ReflectionProbeInputs {
             bvh: &world.bvh,
             primitives: &world.primitives,
             geometry: &world.geometry,
-            environment_volumes: &world.environment,
+            geometry_digests: Some(&geometry_digests),
+            environment_volumes: &Digested::new(&world.environment),
             reflection_volumes: &world.authored,
             brush_volumes: &world.brushes,
             face_brushes: &world.face_brushes,
             capture_override: &world.capture_override,
             tree: &world.tree,
             exterior_leaves: &world.exterior,
-            lightmap: &self.lightmap,
-            sh_volume: &self.sh,
-            depth_tiles: &ProbeDepthTilesSection::default(),
-            delta_sh: None,
-            animated_weight_maps: self.weight_maps.as_ref(),
+            lightmap: &Digested::new(&self.lightmap),
+            sh_volume: &Digested::new(&self.sh),
+            depth_tiles: &Digested::new(&no_depth_tiles),
+            delta_sh: &Digested::new(&None),
+            animated_weight_maps: &Digested::new(&self.weight_maps),
             animated_direct_sh: None,
             alpha_lights: &self.alpha_lights,
             chunk_light_list: &self.chunk_list,

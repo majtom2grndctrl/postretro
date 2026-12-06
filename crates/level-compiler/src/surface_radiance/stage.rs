@@ -1,8 +1,6 @@
 // SH base stage over the patch cache: layers cached or shaded, summed, gathered, then freed.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
-use postretro_level_format::sh_volume::OctahedralShVolumeSection;
-
 use super::bake_time::BakeTimeRecord;
 use super::bounce::{add_later_bounces_keeping, later_bounce_progress_units};
 use super::gather::{PatchGather, PatchLookup};
@@ -10,35 +8,32 @@ use super::layer::{LayerKeys, layer_cache_key};
 use super::layer_diff::{LayerLocality, PatchDirectLocality};
 use super::layer_set::{LayerCache, LayerPlan, ResolvedLayers, resolve_layers};
 use super::patches::PatchSet;
-use super::ray_record::{
-    RayRecordLocality, StageRecords, gather_recorded_probes, mark_listed_manifest,
-};
+use super::ray_record::{StageRecords, gather_recorded_probes, mark_listed_manifest};
 use super::sum::PatchRadiance;
-use super::volume::{VolumeCache, volume_key};
+use super::volume::{VolumeCache, VolumeEntry, volume_key};
 use super::working_set::ShBaseHandoff;
 use super::world_key::{WorldKeyInputs, mover_world_key};
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
-use crate::light_namespaces::StaticBakedLights;
+use crate::digest::GeometryDigests;
 #[cfg(test)]
-use crate::mover_probe_channel::MoverBounceStates;
-#[cfg(test)]
-use crate::mover_probe_channel::PosedBounce;
+use crate::digest::GeometryState;
 use crate::mover_probe_channel::{
-    AbsentBounceMemo, AbsentLaterBounces, BounceBlocks, MoverBounceBake, MoverBounceJob,
-    MoverBounceRefusal, MoverBounceRequest, MoverPoseBounces, PoseLookup, PoseMemo,
-    PosedRadianceSource, SkipCounts, SlotRadiance, StaticBounce, bake_mover_bounce,
-    poses_progress_units,
+    AbsentBounceMemo, AbsentLaterBounces, MoverBounceJob, MoverBounceRequest, PoseLookup, PoseMemo,
+    PosedRadianceSource, SlotRadiance, StaticBounce, bake_mover_bounce, poses_progress_units,
 };
 use crate::sh_bake::{
-    GatheredVolume, ProbeDepthTiles, RadianceSource, ShBakeCtx, ShConfig, animation_tables,
-    bake_sh_volume_over, gather_volume_with, probe_grid_layout, static_light_refs,
+    GatheredVolume, ProbeGridLayout, RadianceSource, ShBakeCtx, ShConfig, animation_tables,
+    bake_sh_volume_over, gather_volume_with, static_light_refs,
 };
 use crate::texel_footprint::EmbeddedEmitters;
 
 mod hit_radiance;
+mod output;
 
 use hit_radiance::HitRadiance;
+use output::outcome;
+pub(crate) use output::{MoverBounceOutcome, ShBase};
 
 /// The bake-only cache one SH base bake builds: the gate's patches and
 /// the radiance the probe gather reads over them, every static light's
@@ -58,50 +53,6 @@ impl Drop for PatchCache {
     }
 }
 
-/// What the SH base stage hands on: id 34 and, from the same gather, the
-/// probe depth tiles (id 59).
-#[derive(Debug, PartialEq)]
-pub(crate) struct ShBase {
-    pub(crate) section: OctahedralShVolumeSection,
-    pub(crate) depth_tiles: ProbeDepthTiles,
-}
-
-/// What the mover probe channel's bounce bake hands on beside id 34.
-#[derive(Default)]
-pub(crate) struct MoverBounceOutcome {
-    /// Id 57's bounce and depth blocks, every mover finished into them.
-    pub(crate) blocks: BounceBlocks,
-    /// Each finished mover with mid poses and what its skips kept.
-    pub(crate) skips: Vec<(u32, SkipCounts)>,
-    /// The movers' depth passed the tile range, or their blocks the payload
-    /// cap: the build fails by this name. The bake stopped at the mover
-    /// that passed it.
-    pub(crate) refused: Option<MoverBounceRefusal>,
-    /// One per production job, in request order: the posed bounces each
-    /// pose holds, served or baked.
-    pub(crate) pose_bounces: Vec<MoverPoseBounces>,
-    /// Id 34's bake time: this build's own when it baked id 34, else the
-    /// time recorded under its volume key, else `None`.
-    pub(crate) sh_base_bake_time: Option<std::time::Duration>,
-    /// Id 34's patch-direct layers: per layer, hit, diffed or shaded whole,
-    /// with the patches and samples it traced and copied. A volume hit
-    /// reports every layer hit. The stage logs it; the build's progress
-    /// and the Build Summary's cost causes read it.
-    pub(crate) patch_direct: PatchDirectLocality,
-    /// Id 34's later-bounce and gather rays against their records: re-traced
-    /// by reason, re-evaluated, chunks written and carried. A volume hit
-    /// traces none. The stage logs it; the Build Summary's cost causes read
-    /// it.
-    pub(crate) ray_records: RayRecordLocality,
-    /// Each pose's re-bake, when the request keeps them: the full re-bake.
-    #[cfg(test)]
-    pub(crate) poses: Vec<PosedBounce>,
-    /// Each finished mover's reduced states before its skips, when the
-    /// request keeps them.
-    #[cfg(test)]
-    pub(crate) reduced: Vec<MoverBounceStates>,
-}
-
 /// [`bake_sh_base_with_movers`] with no mover poses: id 34 and id 59 alone,
 /// with the depth tiles' once-per-build line.
 #[cfg(test)]
@@ -114,12 +65,16 @@ pub(crate) fn bake_sh_base(
     control: &BakeControl,
     tile_cap: u32,
 ) -> ShBase {
+    let digests = cache.map(|_| {
+        GeometryDigests::of(ctx.geometry, GeometryState::PreAtlas).expect("the geometry digests")
+    });
     let base = bake_sh_base_with_movers(
         ctx,
         config,
+        &crate::sh_bake::probe_grid_layout(ctx, config),
         handoff,
         embedded,
-        cache,
+        ShBaseCache::of(cache, digests.as_ref()),
         control,
         tile_cap,
         &MoverBounceRequest::default(),
@@ -129,27 +84,25 @@ pub(crate) fn bake_sh_base(
     base
 }
 
-/// The bake's outcome as the stage hands it on.
-fn outcome(
-    lookup: &PoseLookup<'_, '_>,
-    movers: &MoverBounceRequest,
-    baked: MoverBounceBake,
-    sh_base_bake_time: Option<std::time::Duration>,
-    patch_direct: PatchDirectLocality,
-    ray_records: RayRecordLocality,
-) -> MoverBounceOutcome {
-    MoverBounceOutcome {
-        patch_direct,
-        ray_records,
-        blocks: baked.blocks,
-        skips: baked.skips,
-        refused: baked.refused,
-        pose_bounces: lookup.pose_bounces(movers),
-        sh_base_bake_time,
-        #[cfg(test)]
-        poses: baked.poses,
-        #[cfg(test)]
-        reduced: baked.reduced,
+/// The build cache as the SH base bake keys it: the cache, and the digests
+/// of the pre-atlas geometry the bake reads, taken once per build.
+#[derive(Clone, Copy)]
+pub(crate) struct ShBaseCache<'a> {
+    pub(crate) cache: &'a StageCache,
+    pub(crate) geometry: &'a GeometryDigests,
+}
+
+impl<'a> ShBaseCache<'a> {
+    /// `cache` keyed by `geometry`; a build holds the digests exactly when it
+    /// holds a cache.
+    pub(crate) fn of(
+        cache: Option<&'a StageCache>,
+        geometry: Option<&'a GeometryDigests>,
+    ) -> Option<Self> {
+        debug_assert_eq!(cache.is_some(), geometry.is_some());
+        cache
+            .zip(geometry)
+            .map(|(cache, geometry)| Self { cache, geometry })
     }
 }
 
@@ -213,14 +166,18 @@ fn hold_absent(absent: Option<&AbsentLaterBounces>) -> Option<crate::live_bytes:
 /// and records that time under the volume's key ([`BakeTimeRecord`]); a
 /// volume hit reads the recorded time. Either is handed on for the Build
 /// Summary's `--release` projection.
+///
+/// `layout` is the build's one probe grid, laid out over `ctx` at
+/// `config`'s spacing.
 // `bake_sh_base`'s inputs plus the request.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn bake_sh_base_with_movers(
     ctx: &ShBakeCtx<'_>,
     config: &ShConfig,
+    layout: &ProbeGridLayout,
     handoff: ShBaseHandoff,
     embedded: &EmbeddedEmitters,
-    cache: Option<&StageCache>,
+    cache: Option<ShBaseCache<'_>>,
     control: &BakeControl,
     tile_cap: u32,
     movers: &MoverBounceRequest,
@@ -233,7 +190,6 @@ pub(crate) fn bake_sh_base_with_movers(
     } = handoff;
     let lights = static_light_refs(ctx);
     let plan = LayerPlan::new(&lights, &light_reach, embedded);
-    let layout = probe_grid_layout(ctx, config);
     #[cfg(test)]
     let _held = [
         crate::live_bytes::hold_vec("per-light metadata", &lights),
@@ -255,38 +211,46 @@ pub(crate) fn bake_sh_base_with_movers(
     control.publish_total(miss_total);
 
     // An empty grid gathers nothing, so it caches nothing either.
-    let caches = cache.filter(|_| !layout.is_empty()).map(|cache| {
-        let tracer_epoch = crate::ray_traversal::TRACER_EPOCH;
-        let keys = LayerKeys::new(ctx.geometry, ctx.bounce_materials, tracer_epoch);
-        let volume = VolumeCache {
-            cache,
-            key: volume_key(
-                &keys,
-                &plan,
-                &layout,
-                config.probe_spacing,
-                bounce_fill,
-                tracer_epoch,
-                tile_cap,
-            ),
-            world: mover_world_key(&WorldKeyInputs {
-                geometry: ctx.geometry,
-                materials: ctx.bounce_materials,
-                layer_keys: &keys,
-                plan: &plan,
-                layout: &layout,
-                probe_spacing: config.probe_spacing,
-                bounce_fill,
-                tile_cap,
-            }),
-        };
-        (LayerCache { cache, keys }, volume)
-    });
+    let caches = cache
+        .filter(|_| !layout.is_empty())
+        .map(|ShBaseCache { cache, geometry }| {
+            let tracer_epoch = crate::ray_traversal::TRACER_EPOCH;
+            let keys = LayerKeys::new(ctx.geometry, geometry, ctx.bounce_materials, tracer_epoch);
+            let volume = VolumeCache {
+                cache,
+                key: volume_key(
+                    &keys,
+                    &plan,
+                    layout,
+                    config.probe_spacing,
+                    bounce_fill,
+                    tracer_epoch,
+                    tile_cap,
+                ),
+                world: mover_world_key(&WorldKeyInputs {
+                    geometry: ctx.geometry,
+                    digests: geometry,
+                    materials: ctx.bounce_materials,
+                    layer_keys: &keys,
+                    plan: &plan,
+                    layout,
+                    probe_spacing: config.probe_spacing,
+                    bounce_fill,
+                    tile_cap,
+                }),
+            };
+            (LayerCache { cache, keys }, volume)
+        });
     if let Some((layers, volume)) = &caches
-        && let Some((mut section, depth_tiles, inputs, manifest)) =
-            volume.load(&layout, plan.layers.len())
+        && let Some(VolumeEntry {
+            mut section,
+            depth_tiles,
+            layers: inputs,
+            listing,
+        }) = volume.load(layout, plan.layers.len())
     {
-        let ray_records = mark_listed_manifest(volume.cache, manifest);
+        let ray_records = mark_listed_manifest(volume.cache, &listing);
+        drop(listing);
         for (planned, input) in plan.layers.iter().zip(&inputs) {
             layers.cache.mark_used_identified(
                 &layer_cache_key(input),
@@ -318,7 +282,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 volume.cache,
                 &volume.world,
                 movers.uncompressed,
-                &layout,
+                layout,
                 &ctx.geometry.texture_names.names,
             )),
             ctx.bounce_materials,
@@ -382,7 +346,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 lights: &lights,
                 plan: &plan,
                 bounce_fill,
-                layout: &layout,
+                layout,
                 base: &section,
                 depth_tiles: &depth_tiles,
             },
@@ -446,7 +410,7 @@ pub(crate) fn bake_sh_base_with_movers(
                 volume.cache,
                 &volume.world,
                 movers.uncompressed,
-                &layout,
+                layout,
                 &ctx.geometry.texture_names.names,
             )
         }),
@@ -467,6 +431,8 @@ pub(crate) fn bake_sh_base_with_movers(
     let keeps_absent =
         needs_radiance && AbsentLaterBounces::needed_by(movers.jobs.iter(), bounce_fill);
     let id34_resumed = std::time::Instant::now();
+    #[cfg(test)]
+    stage_events::record(stage_events::LATER_BOUNCES_START);
     // The later bounces and the gather read and keep ray records when the
     // gate priced them under the ceiling; the later bounces trace only when
     // bounce one carries light and the fill keeps them.
@@ -475,7 +441,7 @@ pub(crate) fn bake_sh_base_with_movers(
         ray_record_verdict,
         &ctx.ray_ctx(),
         &patches,
-        &layout,
+        layout,
         config.probe_spacing,
         bounce_fill != 0.0 && !radiance.is_zero(),
     );
@@ -488,6 +454,8 @@ pub(crate) fn bake_sh_base_with_movers(
         records.session(),
         control,
     );
+    #[cfg(test)]
+    stage_events::record(stage_events::LATER_BOUNCES_DONE);
     let absent = keeps_absent.then_some(AbsentLaterBounces { layers: kept });
     if let Some(absent) = &absent {
         log::info!(
@@ -512,19 +480,19 @@ pub(crate) fn bake_sh_base_with_movers(
             PatchLookup::PRODUCTION,
         );
         match records.session() {
-            Some(session) => gather_volume_with(ctx, &layout, tile_cap, |probes| {
-                gather_recorded_probes(session, &ctx.ray_ctx(), &layout, probes, &gather, control)
+            Some(session) => gather_volume_with(ctx, layout, tile_cap, |probes| {
+                gather_recorded_probes(session, &ctx.ray_ctx(), layout, probes, &gather, control)
             }),
             None => bake_sh_volume_over(
                 ctx,
-                &layout,
+                layout,
                 control,
                 RadianceSource::Patches(&gather),
                 tile_cap,
             ),
         }
     };
-    let (ray_records, manifest) = records.finish(&ctx.ray_ctx(), &layout, config.probe_spacing);
+    let (ray_records, listing) = records.finish(&ctx.ray_ctx(), layout, config.probe_spacing);
     #[cfg(test)]
     let _section = [
         crate::live_bytes::hold(
@@ -555,7 +523,7 @@ pub(crate) fn bake_sh_base_with_movers(
             lights: &lights,
             plan: &plan,
             bounce_fill,
-            layout: &layout,
+            layout,
             base: &section,
             depth_tiles: &depth_tiles,
         },
@@ -576,7 +544,7 @@ pub(crate) fn bake_sh_base_with_movers(
     drop(bounce_one);
     drop(patch_cache);
     if let Some((_, volume)) = &caches {
-        volume.store(&mut section, &depth_tiles, &layer_inputs, manifest);
+        volume.store(&mut section, &depth_tiles, &layer_inputs, &listing);
     }
     drop(layer_inputs);
     let outcome = outcome(
@@ -598,52 +566,7 @@ pub(crate) fn bake_sh_base_with_movers(
     )
 }
 
-/// Warn once for each static light only the bounce family's test flags:
-/// an `sdf`-shadowed light, whose direct shadow bakes no texel or probe, so
-/// the lightmap stage never names it. Lights the probe-point set flags, a
-/// subset of the bounce set
-/// ([`crate::direct_sh_bake::probe_point_emitters`]), keep that stage's
-/// line. Both sets are keyed by position in `static_lights`.
-/// Called on the caller thread every compile, cold or warm.
-pub(crate) fn warn_bounce_only_emitters(
-    bounce: &EmbeddedEmitters,
-    probes: &EmbeddedEmitters,
-    static_lights: &StaticBakedLights<'_>,
-    light_source_labels: &[String],
-) {
-    let entries = static_lights.entries();
-    EmbeddedEmitters::warn_bounce_only(
-        "static",
-        bounce,
-        probes,
-        |position| entries.get(position).map(|entry| entry.light),
-        |position| {
-            entries
-                .get(position)
-                .and_then(|entry| light_source_labels.get(entry.source_index))
-                .map(String::as_str)
-        },
-    );
-}
-
 /// Ordered markers the pipeline's stage boundaries leave on the compiling
 /// thread, so a test can see the patch cache freed before the next stage.
 #[cfg(test)]
-pub(crate) mod stage_events {
-    use std::cell::RefCell;
-
-    pub(crate) const PATCH_CACHE_DROPPED: &str = "surface radiance patch cache dropped";
-    pub(crate) const MOVER_BOUNCE_DONE: &str = "mover probe channel bounce done";
-
-    thread_local! {
-        static EVENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-
-    pub(crate) fn record(event: impl Into<String>) {
-        EVENTS.with(|events| events.borrow_mut().push(event.into()));
-    }
-
-    pub(crate) fn take() -> Vec<String> {
-        EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
-    }
-}
+pub(crate) mod stage_events;

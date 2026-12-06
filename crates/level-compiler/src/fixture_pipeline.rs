@@ -60,7 +60,7 @@ pub const GATE_FIXTURES: &[&str] = &[
 
 /// The products compile-pipeline fixture tests need. Owns the shared pipeline
 /// outputs, including partition faces for regression coverage. Like
-/// `pipeline.rs`, it carries two trees: every bake that reads cell ids takes
+/// the pipeline, it carries two trees: every bake that reads cell ids takes
 /// the cell view, `tree`; readers of exact sub-leaf solidity (buried lights,
 /// reflection-probe placement) take `full_tree`.
 pub struct FixturePipeline {
@@ -138,7 +138,7 @@ pub fn load_fixture(name: &str) -> FixturePipeline {
 }
 
 /// Run parse → occluder partition → runtime cells → geometry → BVH on a
-/// `.map`, as `pipeline.rs` runs those stages.
+/// `.map`, as the pipeline runs those stages.
 pub fn load_map(path: &Path) -> FixturePipeline {
     let name = path.display();
     let mut map_data = parse::parse_map_file(path, MapFormat::IdTech2)
@@ -159,8 +159,7 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         crate::area_light::resolve_area_lights(
             &mut map_data,
             &result.faces,
-            &result.tree,
-            &full_exterior,
+            &result.exterior_sides,
             has_emissive_map,
         )
         .unwrap_or_else(|e| panic!("area lights {name}: {e}"));

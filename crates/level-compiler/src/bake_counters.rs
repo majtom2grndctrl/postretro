@@ -4,6 +4,8 @@
 use std::cell::Cell;
 use std::ops::Add;
 
+use crate::digest::DigestSubject;
+
 /// What one bake spent, by unit of work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BakeCounts {
@@ -14,6 +16,9 @@ pub(crate) struct BakeCounts {
     pub(crate) gather_rays: u64,
     /// Later-bounce gather rays from patches (`sh_bake::bounce_hit`).
     pub(crate) bounce_rays: u64,
+    /// Ray records resolved in the current geometry
+    /// (`surface_radiance::ray_record::resolve::reevaluate`), patch and probe.
+    pub(crate) record_resolves: u64,
     /// Gather hits that read the surface radiance cache's patches.
     pub(crate) patch_lookups: u64,
     /// Patch-direct light evaluations: one per (patch, light) a layer shades.
@@ -42,6 +47,48 @@ pub(crate) struct BakeCounts {
     /// BVH tracing cost of closest-hit rays: SH gather and bounce rays and
     /// reflection-probe primary rays.
     pub(crate) gather_trace: TraceCounts,
+    /// Stage-key digests taken (`crate::digest`), by subject.
+    pub(crate) digests: DigestCounts,
+    /// Probe grids laid out (`sh_bake::probe_grid_layout_of`).
+    pub(crate) probe_grid_layouts: u64,
+    /// Portal graphs the affinity flood built (`AffinityFlood::new`).
+    pub(crate) portal_graphs: u64,
+    /// Lights the affinity flood flooded through the portal graph.
+    pub(crate) light_floods: u64,
+    /// Affinity cells the flood located in the BSP.
+    pub(crate) cells_located: u64,
+    /// Affinity decompositions run, and the lights they decomposed: what
+    /// built a portal graph and flooded each light before the shared flood.
+    pub(crate) decompositions: u64,
+    pub(crate) decomposed_lights: u64,
+    /// SH analysis passes run in full (not served by the memo).
+    pub(crate) sh_analyses: u64,
+    /// Direct SH (id 35) probe tiles packed (not served by the section memo).
+    pub(crate) direct_sh_probe_packs: u64,
+}
+
+/// Digests taken, by what they were taken of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DigestCounts([u32; DigestSubject::COUNT]);
+
+impl DigestCounts {
+    const ZERO: Self = Self([0; DigestSubject::COUNT]);
+
+    pub(crate) fn add(&mut self, subject: DigestSubject) {
+        self.0[subject.slot()] += 1;
+    }
+
+    pub(crate) fn of(&self, subject: DigestSubject) -> u32 {
+        self.0[subject.slot()]
+    }
+}
+
+impl Add for DigestCounts {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self(std::array::from_fn(|slot| self.0[slot] + other.0[slot]))
+    }
 }
 
 /// What tracing one kind of ray cost, by unit of work.
@@ -98,6 +145,7 @@ impl Add for BakeCounts {
             shadow_rays: self.shadow_rays + other.shadow_rays,
             gather_rays: self.gather_rays + other.gather_rays,
             bounce_rays: self.bounce_rays + other.bounce_rays,
+            record_resolves: self.record_resolves + other.record_resolves,
             patch_lookups: self.patch_lookups + other.patch_lookups,
             patch_light_evaluations: self.patch_light_evaluations + other.patch_light_evaluations,
             layers_shaded: self.layers_shaded + other.layers_shaded,
@@ -111,6 +159,15 @@ impl Add for BakeCounts {
                 + other.volume_cache_io_under_permit,
             shadow_trace: self.shadow_trace + other.shadow_trace,
             gather_trace: self.gather_trace + other.gather_trace,
+            digests: self.digests + other.digests,
+            probe_grid_layouts: self.probe_grid_layouts + other.probe_grid_layouts,
+            portal_graphs: self.portal_graphs + other.portal_graphs,
+            light_floods: self.light_floods + other.light_floods,
+            cells_located: self.cells_located + other.cells_located,
+            decompositions: self.decompositions + other.decompositions,
+            decomposed_lights: self.decomposed_lights + other.decomposed_lights,
+            sh_analyses: self.sh_analyses + other.sh_analyses,
+            direct_sh_probe_packs: self.direct_sh_probe_packs + other.direct_sh_probe_packs,
         }
     }
 }
@@ -121,6 +178,7 @@ thread_local! {
             shadow_rays: 0,
             gather_rays: 0,
             bounce_rays: 0,
+            record_resolves: 0,
             patch_lookups: 0,
             patch_light_evaluations: 0,
             layers_shaded: 0,
@@ -132,6 +190,15 @@ thread_local! {
             volume_cache_io_under_permit: 0,
             shadow_trace: TraceCounts::ZERO,
             gather_trace: TraceCounts::ZERO,
+            digests: DigestCounts::ZERO,
+            probe_grid_layouts: 0,
+            portal_graphs: 0,
+            light_floods: 0,
+            cells_located: 0,
+            decompositions: 0,
+            decomposed_lights: 0,
+            sh_analyses: 0,
+            direct_sh_probe_packs: 0,
         })
     };
     static RAY_KIND: Cell<RayKind> = const { Cell::new(RayKind::Shadow) };

@@ -11,6 +11,7 @@ use postretro_level_format::delta_sh_volumes::{
 use postretro_level_format::lightmap::f32_to_f16_bits;
 use postretro_level_format::octahedral::irradiance_array_tile_location;
 use postretro_render_cpu::sh_compose::{AnimatedLightScaleDescriptor, animated_light_scale};
+use rayon::prelude::*;
 
 use super::*;
 use crate::buried_lights::BuriedLights;
@@ -1086,10 +1087,16 @@ fn bounce_parity_on_real_maps() {
         };
         let delta = |mode| {
             let started = std::time::Instant::now();
-            let section =
-                bake_delta_sh_volumes_with_visibility(&delta_inputs, &config, None, &control, mode)
-                    .0
-                    .expect("animated lights bake a delta section");
+            let section = bake_delta_sh_volumes_with_visibility(
+                &delta_inputs,
+                &delta_inputs.own_flood(&config),
+                &config,
+                None,
+                &control,
+                mode,
+            )
+            .0
+            .expect("animated lights bake a delta section");
             (section, started.elapsed())
         };
         let (one_delta, one_time) = delta(BounceVisibility::OneSample);

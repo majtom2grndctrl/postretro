@@ -168,7 +168,7 @@ fn bake(quads: &[Quad], lights: &[MapLight], cache: Option<&StageCache>) -> Bake
         cache,
         &BakeControl::unrestricted(),
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         Some(&selection),

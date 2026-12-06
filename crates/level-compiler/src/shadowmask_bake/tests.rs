@@ -2,16 +2,22 @@
 // channel order, the drop report, and the memo entry.
 // See: context/lib/build_pipeline.md §PRL (ShadowmaskAtlas ownership)
 
+use std::collections::HashMap;
+
 use glam::{DVec3, Vec3};
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
-use postretro_level_format::shadowmask_atlas::{NO_FACE_OWNERS, SHADOWMASK_OWNER_EMPTY};
+use postretro_level_format::shadowmask_atlas::{
+    NO_FACE_OWNERS, SHADOWMASK_OWNER_EMPTY, ShadowmaskAtlasSection, ShadowmaskOwnerBounds,
+};
 
 use super::*;
+use crate::bake_control::BakeControl;
+use crate::cache::{CacheKey, StageCache};
 use crate::chart_raster::{CHART_PADDING_TEXELS, ChartPlacement};
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::lightmap_bake::{BlockLayout, CellBlock, Chart, CutParent};
 use crate::lightmap_layer;
-use crate::lightmap_layer::LayerTexel;
+use crate::lightmap_layer::{LayerChartIndex, LayerTexel, LightmapLayer, SharedAtlas};
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
 use crate::ray_traversal::TRACER_EPOCH;
 use ownership::{DropSite, LIT_TEXEL_FLOOR, OwnerDrop};
@@ -325,7 +331,12 @@ fn run(atlas: &Atlas, arrivals: &[(&EligibleLight<'_>, LightmapLayer)]) -> Fill 
     let shared = atlas.shared();
     let mut fill = OwnershipFill::new(&shared, atlas.layer_count, &[], Vec::new(), None);
     for (light, partition) in arrivals {
-        fill.consume(light, partition, &shared);
+        fill.consume(
+            light,
+            partition,
+            &shared,
+            &LayerChartIndex::walk(&shared, partition.target_layer),
+        );
     }
     let (section, report) = fill.finish(&shared).into_outcome();
     let raw = if section.is_some() {
@@ -1203,8 +1214,14 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     )
     .expect("prepare");
     assert!(plan.needs(0, 0));
-    plan.consume_partition(0, &whole_face(&atlas, 0), &shared);
-    let miss = plan.finish(&shared);
+    plan.consume_partition(
+        0,
+        &whole_face(&atlas, 0),
+        true,
+        &shared,
+        &mut crate::lightmap_layer::LayerCharts::default(),
+    );
+    let miss = plan.finish(&shared, &|_, _| true);
     assert!(miss.section.is_some());
     assert_eq!(shadowmask_output_allocation_count(), 1);
     assert_eq!(shadowmask_streamed_cache_write_count(), 1);
@@ -1246,7 +1263,7 @@ fn the_raw_fill_is_released_before_the_memo_write_and_encode_scratch_stays_bound
     )
     .expect("prepare");
     assert!(!plan.needs(0, 0), "a memo hit needs no partition");
-    let hit = plan.finish(&shared);
+    let hit = plan.finish(&shared, &|_, _| true);
     assert_eq!(hit.section, miss.section);
     assert_eq!(hit.report, miss.report);
     assert_eq!(shadowmask_output_allocation_count(), 0);
@@ -1352,7 +1369,12 @@ impl CutAtlas {
             None,
         );
         for (light, partition) in arrivals {
-            fill.consume(light, partition, &shared);
+            fill.consume(
+                light,
+                partition,
+                &shared,
+                &LayerChartIndex::walk(&shared, partition.target_layer),
+            );
         }
         let (section, report) = fill.finish(&shared).into_outcome();
         let raw = if section.is_some() {
@@ -1795,4 +1817,116 @@ fn the_cut_face_estimate_reads_the_visibility_the_walk_bakes() {
             .collect()
     };
     assert_ne!(at(true), at(false));
+}
+
+/// Assert two fills ended in the same section, report and raw mask.
+fn assert_same_fill(skipped: &Fill, consumed: &Fill, case: &str) {
+    assert_eq!(skipped.section, consumed.section, "{case}: section");
+    assert_eq!(skipped.report, consumed.report, "{case}: report");
+    assert_eq!(skipped.raw, consumed.raw, "{case}: raw mask");
+}
+
+// F1: filling a partition with no visible record changes nothing, so the
+// fused walk skips it. On an uncut face it ranks into no face, so it evicts
+// and drops nothing; as an estimated cut owner it writes zero into its own
+// channel of a zeroed layer.
+#[test]
+fn filling_a_partition_with_no_visible_record_leaves_the_fill_unchanged() {
+    let atlas = Atlas::new(2);
+    let lit = light_over(0, 1.0);
+    let occluded = light_over(0, 9.0);
+    let lit_e = eligible(&lit, 0, false);
+    let occluded_e = eligible(&occluded, 1, false);
+    let zeros = |face| partition(&atlas, atlas.lit(face, INTERIOR * INTERIOR, 0.0));
+    let without = run(&atlas, &[(&lit_e, whole_face(&atlas, 0))]);
+    let with = run(
+        &atlas,
+        &[
+            (&occluded_e, zeros(0)),
+            (&lit_e, whole_face(&atlas, 0)),
+            (&occluded_e, zeros(1)),
+        ],
+    );
+    assert!(without.section.is_some());
+    assert_same_fill(&with, &without, "uncut faces");
+
+    let cut = CutAtlas::new();
+    let dark = light_over(0, 1.0);
+    let dark_e = eligible(&dark, 1, false);
+    let without = cut.run(
+        &[lit_e, dark_e],
+        &[(&lit_e, cut_partition(&cut, cut.columns(0..12, 1.0)))],
+    );
+    let with = cut.run(
+        &[lit_e, dark_e],
+        &[
+            (&lit_e, cut_partition(&cut, cut.columns(0..12, 1.0))),
+            (&dark_e, cut_partition(&cut, cut.columns(0..12, 0.0))),
+        ],
+    );
+    assert!(without.section.is_some());
+    assert_same_fill(&with, &without, "an estimated cut owner");
+}
+
+// An ownership drop is an accepted trade, never a fault: on a face or a cut
+// face it logs at info and never warns, from the cold build's report and
+// from the report a memo hit replays.
+#[test]
+fn an_owner_drop_on_a_face_or_a_cut_face_logs_at_info_cold_and_replayed_from_a_memo() {
+    use log::Level;
+    use postretro_test_log_capture::LogCapture;
+
+    let atlas = Atlas::new(1);
+    let shared = atlas.shared();
+    let dir = std::env::temp_dir().join(format!(
+        "postretro_shadowmask_owner_drop_log_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = StageCache::new(&dir).expect("drop log cache");
+    let key = CacheKey::new(
+        SHADOWMASK_ATLAS_STAGE_ID,
+        SHADOWMASK_ATLAS_STAGE_VERSION,
+        &[9; 32],
+    );
+    let cold = OwnerReport {
+        peak_face_demand: 5,
+        drops: vec![
+            drop_at(0, 4, 20),
+            OwnerDrop {
+                site: DropSite::CutFace {
+                    parent: 3,
+                    first_face: 5,
+                    last_face: 7,
+                },
+                spec_index: 2,
+                lit_texels: 400,
+            },
+        ],
+    };
+    memo::cache_shadowmask_section(&cache, &key, None, &cold);
+    let bounds = ShadowmaskOwnerBounds {
+        face_count: 1,
+        static_spec_light_count: 8,
+    };
+    let replayed = memo::read_shadowmask_memo(&cache, &key, &shared, bounds)
+        .expect("memo hit")
+        .report;
+    for (case, report) in [("cold", &cold), ("replayed", &replayed)] {
+        let logs = LogCapture::start();
+        log_owner_report(report, |spec_index| format!("light {spec_index}"), true);
+        logs.assert_logged_once(
+            Level::Info,
+            "[ShadowmaskAtlas] light 4 lost its specular mask channel on face 0",
+        );
+        logs.assert_logged_once(
+            Level::Info,
+            "[ShadowmaskAtlas] light 2 is not among the estimated specular mask owners of \
+             pre-cut face 3 (now faces 5..=7)",
+        );
+        logs.assert_not_logged(Level::Warn, "[ShadowmaskAtlas]");
+        assert_eq!(report.drops.len(), 2, "{case}: both drops reported");
+    }
+    drop(cache);
+    let _ = std::fs::remove_dir_all(&dir);
 }

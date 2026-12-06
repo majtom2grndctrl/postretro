@@ -100,28 +100,35 @@ impl GhostLinksSection {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.byte_len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, out: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
         assert!(
             self.links.len() <= MAX_GHOST_LINKS,
             "ghost link count exceeds index space"
         );
-        let mut out = Vec::with_capacity(self.byte_len());
-        out.extend_from_slice(&GHOST_LINKS_VERSION.to_le_bytes());
-        write_count(&mut out, self.links.len());
+        out.write_all(&GHOST_LINKS_VERSION.to_le_bytes())?;
+        write_count(out, self.links.len())?;
         for link in &self.links {
-            out.extend_from_slice(&link.source_entity.to_le_bytes());
-            out.extend_from_slice(&[u8::from(link.enabled_on_spawn), link.members.bits()]);
-            write_string(&mut out, &link.style);
-            write_brushes(&mut out, &link.brushes);
-            write_vec3(&mut out, link.landmark_origin);
-            write_f32(&mut out, link.landmark_yaw);
-            write_vec3(&mut out, link.target_origin);
-            write_f32(&mut out, link.target_yaw);
-            write_count(&mut out, link.ghost_tags.len());
+            out.write_all(&link.source_entity.to_le_bytes())?;
+            out.write_all(&[u8::from(link.enabled_on_spawn), link.members.bits()])?;
+            write_string(out, &link.style)?;
+            write_brushes(out, &link.brushes)?;
+            write_vec3(out, link.landmark_origin)?;
+            write_f32(out, link.landmark_yaw)?;
+            write_vec3(out, link.target_origin)?;
+            write_f32(out, link.target_yaw)?;
+            write_count(out, link.ghost_tags.len())?;
             for tag in &link.ghost_tags {
-                write_string(&mut out, tag);
+                write_string(out, tag)?;
             }
         }
-        out
+        Ok(())
     }
 
     /// Validate all nested counts before allocating and all floats on read.

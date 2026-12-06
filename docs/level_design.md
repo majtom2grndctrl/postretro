@@ -100,7 +100,7 @@ A `changed light` or `changed brush` is one you added, moved or edited, named by
 
 - **An edit inside many lights' reach.** Every light whose `_falloff_range` reaches the edit re-traces the light passing near it. Moving a brush in a room full of lamps costs more than in a dim corridor.
 - **An edit that moves a dividing line.** The summary's `re-partition` line: faces in brushes you didn't touch are re-cut and re-baked. Moving a large wall that divides rooms is the usual cause; a re-save that writes a brush's sides in another order can do it too.
-- **Re-tinting or dimming a light** re-bakes only that light, and reuses its lightmap shadows.
+- **Re-tinting or dimming a light** re-bakes only that light, and reuses its lightmap shadows. A `light_area` with no `_falloff_range` works its reach out from its brightness, so it reuses its shadows only while the reach stays within one of a fixed set of steps, each spanning a doubling of brightness; a change that crosses a step re-bakes it as a moved light does.
 - **An edit that moves or adds many lights at once, or moves the sun.** A moved or added light re-bakes in full, and the sun lights the whole map. Editing a linked group changes every copy, so it costs its lights and brushes once per copy.
 - **Re-saving rotated linked group copies.** TrenchBroom can rewrite the origin of a light inside a rotated copy at slightly lower precision. A light that moves re-bakes, and the summary names it under `changed light`.
 - **Any brush, texture or light edit on a map with movers** re-bakes every mover's bounced light, because a mover's bounce reads the whole level's. `--bake-fidelity low`, the default, keeps that to one bounce per pose; `light_bounces` sets it per mover (see Movers: Lighting).
@@ -1389,7 +1389,7 @@ With `--linked-groups`, a merge is made only when every copy of the group can ma
 
 ### Shadow masks on merged faces
 
-Each lit face can hold precise shadows for the highlights of up to four lights. Merging makes faces larger, so a merged face can fall within reach of more than four. The compiler then warns that a light `lost its specular mask channel` on that face: that light then casts no highlight on that face. On the level measured above, merging added two such warnings. If you see one where it matters, split that brush again in TrenchBroom, or shorten a light's `_falloff_range`.
+Each lit face can hold precise shadows for the highlights of up to four lights. Merging makes faces larger, so a merged face can fall within reach of more than four. The compiler then drops the lowest-ranked light from that face's owners and logs that a light `lost its specular mask channel` on that face: that light then casts no highlight on that face. This message is info-level, not a warning: it appears only with `-v` (`--verbose`) and does not count in the warning tally. Faces are cut per brush side and interior pocket, so which lights own a face can shift on any surface lit by more than four lights; four per face is the limit. On the level measured above, merging added two such drops. If you see one where it matters, split that brush again in TrenchBroom, or shorten a light's `_falloff_range`.
 
 ---
 

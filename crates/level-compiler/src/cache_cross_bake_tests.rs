@@ -41,7 +41,7 @@ use crate::cell_visibility_bake::{
 };
 use crate::chunk_light_list_bake::{
     CHUNK_LIGHT_LIST_STAGE_ID, CHUNK_LIGHT_LIST_STAGE_VERSION, ChunkLightListInputs,
-    bake_chunk_light_list_cached, chunk_light_list_cache_key,
+    bake_chunk_light_list_cached, chunk_light_list_cache_key_of,
     chunk_light_list_cache_key_with_version,
 };
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
@@ -69,7 +69,7 @@ use crate::reporter::StageProgress;
 use crate::sh_bake::{ShBakeCtx, ShConfig};
 use crate::surface_radiance::{
     SH_BASE_VOLUME_STAGE_ID, SH_BASE_VOLUME_STAGE_VERSION, SH_PATCH_LAYER_STAGE_ID,
-    SH_PATCH_LAYER_STAGE_VERSION,
+    SH_PATCH_LAYER_STAGE_VERSION, SH_RAY_CHUNK_STAGE_ID,
 };
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -308,6 +308,7 @@ fn bake_deltas_with_controls(
     };
     let (indirect, indirect_tally) = bake_delta_sh_volumes_controlled_with_tally(
         &indirect_inputs,
+        &indirect_inputs.own_flood(&config),
         &config,
         cache,
         indirect_control,
@@ -315,12 +316,14 @@ fn bake_deltas_with_controls(
     let (animated_direct, animated_direct_tally) =
         bake_animated_direct_sh_delta_volumes_controlled_with_tally(
             &animated_inputs,
+            &animated_inputs.own_grid(&config),
             &config,
             cache,
             animated_control,
         );
     let (direct, direct_tally) = bake_direct_sh_delta_volumes_controlled_with_tally(
         &direct_inputs,
+        &direct_inputs.own_grid(&config),
         &config,
         &alpha_lights,
         &selected,
@@ -383,11 +386,17 @@ fn bake_animated_delta_pair(
         embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
     };
     let config = ShConfig { probe_spacing: 1.0 };
-    let (indirect, indirect_tally) =
-        bake_delta_sh_volumes_controlled_with_tally(&indirect_inputs, &config, cache, &control());
+    let (indirect, indirect_tally) = bake_delta_sh_volumes_controlled_with_tally(
+        &indirect_inputs,
+        &indirect_inputs.own_flood(&config),
+        &config,
+        cache,
+        &control(),
+    );
     let (animated_direct, animated_direct_tally) =
         bake_animated_direct_sh_delta_volumes_controlled_with_tally(
             &animated_inputs,
+            &animated_inputs.own_grid(&config),
             &config,
             cache,
             &control(),
@@ -429,13 +438,16 @@ fn bake_direct_delta_only(
         animated_lights: &animated_lights,
         total_light_count: lights.len(),
     };
+    let inputs = DirectBakeInputs {
+        sh_ctx: &sh_ctx,
+        portals: &[],
+        embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
+    };
+    let config = ShConfig { probe_spacing: 1.0 };
     bake_direct_sh_delta_volumes_controlled_with_tally(
-        &DirectBakeInputs {
-            sh_ctx: &sh_ctx,
-            portals: &[],
-            embedded_emitters: &crate::texel_footprint::NO_EMBEDDED_EMITTERS,
-        },
-        &ShConfig { probe_spacing: 1.0 },
+        &inputs,
+        &inputs.own_grid(&config),
+        &config,
         &alpha_lights,
         selected,
         None,
@@ -617,8 +629,8 @@ fn p4_p5_p9_chunk_light_dynamic_edits_and_empty_static_cache_contract() {
         "ChunkLightList warm output matches --no-cache"
     );
     assert_eq!(
-        chunk_light_list_cache_key(&base_inputs, 8.0, 64).as_filename(),
-        chunk_light_list_cache_key(&inserted_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&base_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&inserted_inputs, 8.0, 64).as_filename(),
         "P4: dynamic insertion cannot perturb compacted static slots"
     );
     assert_eq!(
@@ -628,8 +640,8 @@ fn p4_p5_p9_chunk_light_dynamic_edits_and_empty_static_cache_contract() {
             .to_bytes()
     );
     assert_eq!(
-        chunk_light_list_cache_key(&base_inputs, 8.0, 64).as_filename(),
-        chunk_light_list_cache_key(&edited_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&base_inputs, 8.0, 64).as_filename(),
+        chunk_light_list_cache_key_of(&edited_inputs, 8.0, 64).as_filename(),
         "P5: dynamic parameters cannot perturb static-only cache identity"
     );
     assert_eq!(
@@ -654,7 +666,7 @@ fn p4_p5_p9_chunk_light_dynamic_edits_and_empty_static_cache_contract() {
             .expect("P9 warm empty-static hit"),
         placeholder
     );
-    let empty_key = chunk_light_list_cache_key(&empty_inputs, 8.0, 64);
+    let empty_key = chunk_light_list_cache_key_of(&empty_inputs, 8.0, 64);
     cache.put(&empty_key, b"invalid chunk list");
     assert_eq!(
         bake_chunk_light_list_cached(&empty_inputs, 8.0, 64, Some(&cache))
@@ -671,7 +683,7 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
     run_pre_atlas_and_fused_cache_fixture(&cache, 0.5, &[]);
     for stage_id in PRE_ATLAS_MEMO_STAGE_IDS
         .into_iter()
-        .chain([SH_PATCH_LAYER_STAGE_ID])
+        .chain(SH_VOLUME_STANDS_IN_FOR)
     {
         let access = cache.test_access(stage_id);
         assert!(
@@ -707,12 +719,23 @@ fn lightmap_density_and_scale_edits_preserve_pre_atlas_sh_and_chunk_identity() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What the section memos stand in for on a hit: the SH base's gathered
+/// volume, the per-light patch layers it sums and the ray-chunk memo entries
+/// its gather used; the direct SH section, its per-light entries. A hit
+/// reads and writes none of them.
+const SH_VOLUME_STANDS_IN_FOR: [&str; 3] = [
+    SH_PATCH_LAYER_STAGE_ID,
+    SH_RAY_CHUNK_STAGE_ID,
+    DIRECT_SH_STAGE_ID,
+];
+
 /// Pre-atlas memos a lightmap-only edit must hit. The SH base's gathered
-/// volume stands in for the per-light patch layers it sums: a hit reads none.
+/// volume and the direct SH section stand in for the stages
+/// [`SH_VOLUME_STANDS_IN_FOR`] names.
 const PRE_ATLAS_MEMO_STAGE_IDS: [&str; 8] = [
     SH_BASE_VOLUME_STAGE_ID,
     INDIRECT_DELTA_SH_STAGE_ID,
-    DIRECT_SH_STAGE_ID,
+    crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_ID,
     DIRECT_SH_DELTA_STAGE.id,
     ANIMATED_DIRECT_DELTA_SH_STAGE.id,
     BILLBOARD_DIRECT_SCATTER_STAGE_ID,
@@ -721,11 +744,13 @@ const PRE_ATLAS_MEMO_STAGE_IDS: [&str; 8] = [
 ];
 
 fn assert_pre_atlas_memos_hit_without_rewrite(cache: &StageCache, edit: &str) {
-    let layers = cache.test_access(SH_PATCH_LAYER_STAGE_ID);
-    assert!(
-        layers.read_attempts == 0 && layers.writes == 0,
-        "{edit}: the SH base volume hit must read and write no patch layer: {layers:?}"
-    );
+    for stage_id in SH_VOLUME_STANDS_IN_FOR {
+        let access = cache.test_access(stage_id);
+        assert!(
+            access.read_attempts == 0 && access.writes == 0,
+            "{edit}: a section memo hit must read and write no {stage_id} entry: {access:?}"
+        );
+    }
     for stage_id in PRE_ATLAS_MEMO_STAGE_IDS {
         let access = cache.test_access(stage_id);
         assert!(access.read_attempts > 0, "{edit} did not probe {stage_id}");
@@ -831,6 +856,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
         };
         let (indirect, _) = bake_delta_sh_volumes_controlled_with_tally(
             &indirect_inputs,
+            &indirect_inputs.own_flood(&sh_config),
             &sh_config,
             Some(cache),
             &control(),
@@ -861,6 +887,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
         };
         let (animated_direct, _) = bake_animated_direct_sh_delta_volumes_controlled_with_tally(
             &animated_inputs,
+            &animated_inputs.own_grid(&sh_config),
             &sh_config,
             Some(cache),
             &control(),
@@ -870,6 +897,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
 
         let (direct_delta, _) = bake_direct_sh_delta_volumes_controlled_with_tally(
             &direct_inputs,
+            &direct_inputs.own_grid(&sh_config),
             &sh_config,
             &alpha_lights,
             &selection,
@@ -950,7 +978,7 @@ fn run_pre_atlas_and_fused_cache_fixture(
         Some(cache),
         &control(),
         &control(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         Some(&selection),
@@ -1146,6 +1174,7 @@ fn bake_deltas_empty_animated(
     };
     bake_delta_sh_volumes_controlled_with_tally(
         &inputs,
+        &inputs.own_flood(&ShConfig { probe_spacing: 1.0 }),
         &ShConfig { probe_spacing: 1.0 },
         cache,
         &control(),
@@ -1600,9 +1629,14 @@ fn five_stage_version_bumps_miss_then_hit() {
         portals: &[],
         exterior_leaves: &exterior,
     };
-    let current_chunk = chunk_light_list_cache_key(&inputs, 8.0, 64);
+    let current_chunk = chunk_light_list_cache_key_of(&inputs, 8.0, 64);
     let bumped_chunk = chunk_light_list_cache_key_with_version(
         &inputs,
+        &crate::digest::GeometryDigests::of(
+            inputs.geometry,
+            crate::digest::GeometryState::PreAtlas,
+        )
+        .unwrap(),
         8.0,
         64,
         CHUNK_LIGHT_LIST_STAGE_VERSION + 1,
@@ -1624,7 +1658,29 @@ fn lighting_scale_cache_versions_pin_current_epochs() {
     assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
     assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
     assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
-    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 7);
+    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 9);
+    assert_eq!(crate::pipeline::SH_ANALYSIS_STAGE_VERSION, 1);
+    assert_eq!(crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_VERSION, 1);
+    assert_eq!(crate::surface_radiance::SH_RAY_CHUNK_STAGE_VERSION, 1);
+    assert_eq!(lightmap_stage::INERT_VERDICT_VERSION, 1);
+    assert_eq!(lightmap_stage::BLOCK_MEMO_VERSION, 1);
+    assert_eq!(crate::shadowmask_bake::SHADOWMASK_LAYER_VERSION, 3);
+    // Every SH memo files under its own stage id.
+    let sh_stage_ids = [
+        SH_PATCH_LAYER_STAGE_ID,
+        SH_RAY_CHUNK_STAGE_ID,
+        SH_BASE_VOLUME_STAGE_ID,
+        INDIRECT_DELTA_SH_STAGE_ID,
+        DIRECT_SH_STAGE_ID,
+        DIRECT_SH_DELTA_STAGE.id,
+        ANIMATED_DIRECT_DELTA_SH_STAGE.id,
+        BILLBOARD_DIRECT_SCATTER_STAGE_ID,
+        ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_ID,
+        crate::pipeline::SH_ANALYSIS_STAGE_ID,
+        crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_ID,
+    ];
+    let distinct: HashSet<&str> = sh_stage_ids.into_iter().collect();
+    assert_eq!(distinct.len(), sh_stage_ids.len(), "{sh_stage_ids:?}");
 
     let (dir, cache) = fresh_cache("cone_reach_billboard_epoch");
     let current = CacheKey::new(

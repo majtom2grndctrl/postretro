@@ -216,7 +216,7 @@ fn compile_adjacent_stages(
         cache,
         &control,
         &control,
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         None,

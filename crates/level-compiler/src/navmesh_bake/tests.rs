@@ -635,18 +635,11 @@ fn regions_are_disjoint_and_cover_walkable_cells() {
 #[test]
 fn cache_key_changes_with_each_nav_param() {
     // Changing any nav param must change the stage cache key (and the
-    // unchanged case must reproduce the same key). Mirrors the SDF stage's
-    // input-hash construction: blake3(postcard(geo) || postcard(params)).
-    use crate::cache::CacheKey;
-
-    let geo = geo_from_triangles(&floor_quad(0.0, 0.0, 2.0, 2.0, 0.0));
+    // unchanged case must reproduce the same key).
     let base = no_erode_params();
 
     let key_for = |params: &NavParams| -> String {
-        let mut buf = postcard::to_allocvec(&geo).unwrap();
-        buf.extend_from_slice(&postcard::to_allocvec(params).unwrap());
-        let input_hash = blake3::hash(&buf);
-        CacheKey::new("navmesh", NAVMESH_STAGE_VERSION, input_hash.as_bytes()).as_filename()
+        super::stage::stage_key(&[7; 32], params, &[], &[]).as_filename()
     };
 
     let base_key = key_for(&base);
@@ -654,6 +647,11 @@ fn cache_key_changes_with_each_nav_param() {
         base_key,
         key_for(&base),
         "unchanged params reproduce the key"
+    );
+    assert_ne!(
+        base_key,
+        super::stage::stage_key(&[8; 32], &base, &[], &[]).as_filename(),
+        "another geometry digest misses"
     );
 
     let mutated = [

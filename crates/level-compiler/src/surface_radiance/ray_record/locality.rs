@@ -5,6 +5,7 @@
 // (new or changed samples, validity changes, crossings) is the edit's own
 // cost; eviction and unrecorded rays are counted apart.
 
+use super::chunk_memo::ChunkMemoReport;
 use super::retrace::RetraceReason;
 use crate::cache::RayEvictionCost;
 use crate::geometry::StableFaceId;
@@ -39,12 +40,19 @@ pub(crate) struct RayCounts {
     pub(crate) retraced_samples: u64,
     pub(crate) rays: u64,
     pub(crate) reevaluated: u64,
+    /// Rays whose chunk the ray-chunk memo served from records kept as
+    /// read: neither re-evaluated nor traced.
+    pub(crate) served: u64,
     /// Rays traced fresh, by [`RetraceReason`] (indexed by its position in
     /// [`RetraceReason::ALL`]).
     pub(crate) traced: [u64; RetraceReason::ALL.len()],
     /// Patch rays traced again at a later bounce past the first: their
     /// chunk could not be read back. Zero for probes.
     pub(crate) later_traced: u64,
+    /// Patch rays the memo served at the first later bounce and a later
+    /// bounce's miss then re-evaluated from their filed chunk, once each.
+    /// Zero for probes.
+    pub(crate) later_reevaluated: u64,
 }
 
 impl RayCounts {
@@ -66,10 +74,12 @@ impl RayCounts {
         self.retraced_samples += other.retraced_samples;
         self.rays += other.rays;
         self.reevaluated += other.reevaluated;
+        self.served += other.served;
         for (sum, add) in self.traced.iter_mut().zip(other.traced) {
             *sum += add;
         }
         self.later_traced += other.later_traced;
+        self.later_reevaluated += other.later_reevaluated;
     }
 }
 
@@ -95,6 +105,8 @@ pub(crate) struct RayRecordLocality {
     pub(crate) chunks_carried: u64,
     /// Rays traced because a sweep evicted their chunks, and the chunks.
     pub(crate) eviction: RayEvictionCost,
+    /// What the ray-chunk memo served and cost.
+    pub(crate) chunks: ChunkMemoReport,
     /// Test only: every ray traced at its first pass, as (kind, sample
     /// index in the patch set or probe grid, ray index, reason).
     #[cfg(test)]
@@ -141,12 +153,22 @@ impl RayRecordLocality {
                 ));
             }
             format!(
-                "{kind} rays {} re-traced (re-trace set, {} of {} samples), {} re-evaluated of {}{}",
+                "{kind} rays {} re-traced (re-trace set, {} of {} samples), {} re-evaluated of {}, \
+                 {} served by the chunk memo{}{}",
                 counts.retrace_set(),
                 counts.retraced_samples,
                 counts.samples,
                 counts.reevaluated,
                 counts.rays,
+                counts.served,
+                if counts.later_reevaluated > 0 {
+                    format!(
+                        " ({} of the served re-evaluated at a later bounce)",
+                        counts.later_reevaluated
+                    )
+                } else {
+                    String::new()
+                },
                 if causes.is_empty() {
                     String::new()
                 } else {
@@ -183,6 +205,9 @@ impl RayRecordLocality {
                 self.chunks_written,
                 self.chunks_carried,
             ),
+        }
+        if matches!(self.outcome, RecordOutcome::Recorded { .. }) {
+            self.chunks.log();
         }
     }
 }

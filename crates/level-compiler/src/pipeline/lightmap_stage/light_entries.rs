@@ -6,11 +6,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use super::light_tier::LayerLight;
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::{EntryIdentity, StageCache};
 use crate::geometry::{GeometryResult, StableFaceId};
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::light_is_dark;
 use crate::lightmap_layer::{
     DirectoryChart, DirectoryPartition, LayerKeyContext, LightDirectory, LightKeys, SharedAtlas,
@@ -33,12 +33,17 @@ pub(crate) struct StageKeys {
     pub(super) embedded: Vec<bool>,
 }
 
-/// Key every layer light. Prefix construction also bounds concurrent
-/// reach-geometry scratch by the partition window, independently of the
-/// Rayon pool's worker count.
+/// Lights keyed at once: [`stage_keys`] builds prefixes in batches of this
+/// width, which bounds concurrent reach-geometry scratch independently of the
+/// Rayon pool's worker count and of the partition window. Priced among the
+/// stage's other predicted terms (`metadata::predicted_metadata`), so it is
+/// the same at every budget.
+pub(crate) const KEY_BATCH_WIDTH: usize = 8;
+
+/// Key every layer light, [`KEY_BATCH_WIDTH`] lights at a time.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage_keys(
-    layer_lights: &[&StaticBakedEntry<'_>],
+    layer_lights: &[LayerLight<'_>],
     shared: &SharedAtlas<'_>,
     primitives: &[BvhPrimitive],
     geometry: &GeometryResult,
@@ -46,7 +51,6 @@ pub(crate) fn stage_keys(
     area_sample_count: u32,
     penumbra_floor: bool,
     embedded_emitters: &EmbeddedEmitters,
-    window: usize,
     control: &BakeControl,
 ) -> StageKeys {
     use rayon::prelude::*;
@@ -63,7 +67,8 @@ pub(crate) fn stage_keys(
         .iter()
         .map(|entry| embedded_emitters.is_embedded(entry.source_index))
         .collect();
-    let identities = light_identities(layer_lights.iter().map(|entry| entry.light))
+    // A light's identity, like its partition keys, reads its reach tier.
+    let identities = light_identities(layer_lights.iter().map(LayerLight::tiered))
         .iter()
         .map(|identity| {
             directory_identity(identity, area_sample_count, penumbra_floor, tracer_epoch)
@@ -71,15 +76,15 @@ pub(crate) fn stage_keys(
         .collect();
     let mut lights = Vec::with_capacity(layer_lights.len());
     for (chunk, flags) in layer_lights
-        .chunks(window.max(1))
-        .zip(embedded.chunks(window.max(1)))
+        .chunks(KEY_BATCH_WIDTH)
+        .zip(embedded.chunks(KEY_BATCH_WIDTH))
     {
         let mut batch: Vec<_> = chunk
             .par_iter()
             .zip(flags)
             .map(|(entry, &flag)| {
                 let _permit = control.governor().enter();
-                context.light_keys(entry.light, flag, primitives, geometry)
+                context.light_keys(entry.tiered(), entry.light, flag, primitives, geometry)
             })
             .collect();
         lights.append(&mut batch);
@@ -198,7 +203,7 @@ impl LightEntries {
         light: usize,
         cache: &StageCache,
         keys: &StageKeys,
-        entry: &StaticBakedEntry<'_>,
+        entry: &LayerLight<'_>,
         atlas: &SharedAtlas<'_>,
         primitives: &[BvhPrimitive],
         geometry: &GeometryResult,
@@ -214,7 +219,7 @@ impl LightEntries {
                     .value;
                 let current = keys
                     .context
-                    .reach_geometry(entry.light, primitives, geometry);
+                    .reach_geometry(entry.tiered(), primitives, geometry);
                 let changed = ChangedTriangles::between(
                     &found.reach,
                     &current,
@@ -271,7 +276,7 @@ impl LightEntries {
                         })
                         .map(|&face| &atlas.charts[face as usize]);
                     let _permit = control.governor().enter();
-                    flagged_tile_share(entry.light, charts, &baseline.changed)
+                    flagged_tile_share(entry.tiered(), charts, &baseline.changed)
                 };
                 let _ = state.tile_share.set(flagged);
                 if let Some(share) = bakes_whole(cache, DenseSignal::LightmapTiles, flagged) {
@@ -300,7 +305,7 @@ impl LightEntries {
         &self,
         cache: &StageCache,
         keys: &StageKeys,
-        layer_lights: &[&StaticBakedEntry<'_>],
+        layer_lights: &[LayerLight<'_>],
         primitives: &[BvhPrimitive],
         geometry: &GeometryResult,
         control: &BakeControl,
@@ -319,14 +324,14 @@ impl LightEntries {
             }
             let present = cache
                 .mark_used_identified(&light_keys.directory_cache_key(), &keys.identities[light]);
-            let entry = layer_lights[light];
+            let entry = &layer_lights[light];
             if present || light_is_dark(entry.light) {
                 return;
             }
             let reach = {
                 let _permit = control.governor().enter();
                 keys.context
-                    .reach_geometry(entry.light, primitives, geometry)
+                    .reach_geometry(entry.tiered(), primitives, geometry)
             };
             write_directory(cache, keys, light, reach);
         });
@@ -360,7 +365,7 @@ impl LightEntries {
     }
 
     /// The counts so far, per layer light.
-    pub(super) fn report(&self, layer_lights: &[&StaticBakedEntry<'_>]) -> LightmapLocality {
+    pub(super) fn report(&self, layer_lights: &[LayerLight<'_>]) -> LightmapLocality {
         let mut changed_faces: Vec<StableFaceId> = self
             .lights
             .iter()

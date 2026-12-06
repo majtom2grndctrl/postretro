@@ -11,6 +11,7 @@ use thiserror::Error;
 
 use crate::bvh_build::BvhPrimitive;
 use crate::cache::{CacheKey, StageCache};
+use crate::digest::{GeometryDigests, GeometryState, fold};
 use crate::geometry::GeometryResult;
 use crate::geometry_utils::clip_winding_to_half_spaces;
 use crate::light_namespaces::AlphaLightsNs;
@@ -34,7 +35,9 @@ pub const DEFAULT_PER_CHUNK_LIGHT_CAP: u32 = DEFAULT_PER_CHUNK_CAP;
 /// the section's on-disk version: a cache epoch invalidates disposable local
 /// entries, while the section version governs persisted PRL compatibility.
 pub const CHUNK_LIGHT_LIST_STAGE_ID: &str = "chunk_light_list";
-pub const CHUNK_LIGHT_LIST_STAGE_VERSION: u32 = 3;
+///
+/// 4: the key folds the pre-atlas geometry's digest, not its postcard bytes.
+pub const CHUNK_LIGHT_LIST_STAGE_VERSION: u32 = 4;
 
 /// Cap total `offset table + index list` memory at 16 MB.
 pub const MAX_SECTION_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
@@ -160,7 +163,8 @@ fn update_bsp_fingerprint(
 /// Build the whole-section cache key for [`bake_chunk_light_list`].
 ///
 /// The fold order is explicit and only includes data that can affect emitted
-/// section bytes: geometry for ray tracing/grid bounds, the point-location BSP
+/// section bytes: geometry for ray tracing/grid bounds (`geometry`, the
+/// pre-atlas state's digests over `inputs.geometry`), the point-location BSP
 /// partition and leaf state, portal leaf-pair adjacency, compacted static
 /// lights, the two bake controls and the tracer epoch, since sample visibility
 /// traces. Dynamic lights and AlphaLights source indices are excluded because
@@ -170,11 +174,13 @@ fn update_bsp_fingerprint(
 /// result and the portal endpoints are cell ids.
 pub(crate) fn chunk_light_list_cache_key(
     inputs: &ChunkLightListInputs<'_>,
+    geometry: &GeometryDigests,
     cell_size_meters: f32,
     per_chunk_cap: u32,
 ) -> CacheKey {
     chunk_light_list_cache_key_with_version(
         inputs,
+        geometry,
         cell_size_meters,
         per_chunk_cap,
         CHUNK_LIGHT_LIST_STAGE_VERSION,
@@ -187,16 +193,16 @@ pub(crate) fn chunk_light_list_cache_key(
 /// version and `ray_traversal::TRACER_EPOCH`.
 pub(crate) fn chunk_light_list_cache_key_with_version(
     inputs: &ChunkLightListInputs<'_>,
+    geometry: &GeometryDigests,
     cell_size_meters: f32,
     per_chunk_cap: u32,
     stage_version: u32,
     tracer_epoch: u32,
 ) -> CacheKey {
+    debug_assert_eq!(geometry.state, GeometryState::PreAtlas);
     let mut hasher = blake3::Hasher::new();
 
-    hasher.update(&crate::bake_content_keys::geometry_content_hash(
-        inputs.geometry,
-    ));
+    fold(&mut hasher, "geometry", geometry.whole());
     update_bsp_fingerprint(&mut hasher, inputs.tree, inputs.exterior_leaves);
 
     // Portal polygon vertices never affect the flood: only the directed leaf
@@ -224,33 +230,69 @@ pub(crate) fn chunk_light_list_cache_key_with_version(
     )
 }
 
-/// Bake the ChunkLightList section or load a validated whole-section memo.
-/// `None` bypasses the cache entirely: it neither reads nor writes a cache
-/// entry, preserving the exact `--no-cache` path and all bake errors.
-pub fn bake_chunk_light_list_cached(
+/// The build cache as the chunk light list keys it: the cache, and the
+/// digests of the pre-atlas geometry the bake reads, taken once per build.
+#[derive(Clone, Copy)]
+pub(crate) struct ChunkLightListCache<'a> {
+    pub(crate) cache: &'a StageCache,
+    pub(crate) geometry: &'a GeometryDigests,
+}
+
+/// Bake the ChunkLightList section or load a validated whole-section memo,
+/// digesting `inputs.geometry` for the key. `None` bypasses the cache
+/// entirely: it neither reads nor writes a cache entry, preserving the exact
+/// `--no-cache` path and all bake errors.
+#[cfg(test)]
+pub(crate) fn bake_chunk_light_list_cached(
     inputs: &ChunkLightListInputs<'_>,
     cell_size_meters: f32,
     per_chunk_cap: u32,
     cache: Option<&StageCache>,
 ) -> Result<ChunkLightListSection, ChunkLightListError> {
+    let geometry = pre_atlas_digests(inputs);
+    let cache = cache.map(|cache| ChunkLightListCache {
+        cache,
+        geometry: &geometry,
+    });
     bake_chunk_light_list_counted(inputs, cell_size_meters, per_chunk_cap, cache)
         .map(|(section, _)| section)
 }
 
-/// [`bake_chunk_light_list_cached`] with how the stage's one progress unit
-/// was produced: cached on a memo hit, fresh when baked.
-pub fn bake_chunk_light_list_counted(
+/// [`chunk_light_list_cache_key`], digesting `inputs.geometry` for it.
+#[cfg(test)]
+pub(crate) fn chunk_light_list_cache_key_of(
     inputs: &ChunkLightListInputs<'_>,
     cell_size_meters: f32,
     per_chunk_cap: u32,
-    cache: Option<&StageCache>,
+) -> CacheKey {
+    chunk_light_list_cache_key(
+        inputs,
+        &pre_atlas_digests(inputs),
+        cell_size_meters,
+        per_chunk_cap,
+    )
+}
+
+#[cfg(test)]
+fn pre_atlas_digests(inputs: &ChunkLightListInputs<'_>) -> GeometryDigests {
+    GeometryDigests::of(inputs.geometry, GeometryState::PreAtlas).expect("the geometry digests")
+}
+
+/// Bake the ChunkLightList section or load a validated whole-section memo,
+/// with how the stage's one progress unit was produced: cached on a memo
+/// hit, fresh when baked. `None` bypasses the cache entirely.
+pub(crate) fn bake_chunk_light_list_counted(
+    inputs: &ChunkLightListInputs<'_>,
+    cell_size_meters: f32,
+    per_chunk_cap: u32,
+    cache: Option<ChunkLightListCache<'_>>,
 ) -> Result<(ChunkLightListSection, UnitKind), ChunkLightListError> {
-    let Some(cache) = cache else {
+    let Some(ChunkLightListCache { cache, geometry }) = cache else {
         return bake_chunk_light_list(inputs, cell_size_meters, per_chunk_cap)
             .map(|section| (section, UnitKind::Fresh));
     };
 
-    let key = chunk_light_list_cache_key(inputs, cell_size_meters, per_chunk_cap);
+    let key = chunk_light_list_cache_key(inputs, geometry, cell_size_meters, per_chunk_cap);
     if let Some(bytes) = cache.get(&key) {
         match ChunkLightListSection::from_bytes(&bytes) {
             Ok(section) => match validate_cached_chunk_light_list(
@@ -1577,10 +1619,10 @@ mod tests {
             portals: &[],
             exterior_leaves: &exterior,
         };
-        let baseline = chunk_light_list_cache_key(&static_inputs, 8.0, 64).as_filename();
+        let baseline = chunk_light_list_cache_key_of(&static_inputs, 8.0, 64).as_filename();
         assert_eq!(
             baseline,
-            chunk_light_list_cache_key(&dynamic_inputs, 8.0, 64).as_filename(),
+            chunk_light_list_cache_key_of(&dynamic_inputs, 8.0, 64).as_filename(),
             "dynamic lights and AlphaLights source positions must not invalidate the compacted bake"
         );
 
@@ -1594,7 +1636,7 @@ mod tests {
         };
         assert_ne!(
             baseline,
-            chunk_light_list_cache_key(&changed_static_inputs, 8.0, 64).as_filename(),
+            chunk_light_list_cache_key_of(&changed_static_inputs, 8.0, 64).as_filename(),
             "a static-light edit must invalidate the section"
         );
 
@@ -1605,7 +1647,7 @@ mod tests {
         };
         assert_ne!(
             baseline,
-            chunk_light_list_cache_key(&solid_tree_inputs, 8.0, 64).as_filename(),
+            chunk_light_list_cache_key_of(&solid_tree_inputs, 8.0, 64).as_filename(),
             "leaf solidity changes the portal-filter bypass and must invalidate"
         );
 
@@ -1617,7 +1659,7 @@ mod tests {
         };
         assert_ne!(
             baseline,
-            chunk_light_list_cache_key(&portal_inputs, 8.0, 64).as_filename(),
+            chunk_light_list_cache_key_of(&portal_inputs, 8.0, 64).as_filename(),
             "portal leaf-pair adjacency must invalidate the reachability bake"
         );
     }
@@ -1642,6 +1684,11 @@ mod tests {
         let key = |tracer_epoch| {
             chunk_light_list_cache_key_with_version(
                 &inputs,
+                &crate::digest::GeometryDigests::of(
+                    inputs.geometry,
+                    crate::digest::GeometryState::PreAtlas,
+                )
+                .unwrap(),
                 8.0,
                 64,
                 CHUNK_LIGHT_LIST_STAGE_VERSION,
@@ -1653,7 +1700,7 @@ mod tests {
         let epoch = crate::ray_traversal::TRACER_EPOCH;
         assert_eq!(
             key(epoch),
-            chunk_light_list_cache_key(&inputs, 8.0, 64).as_filename(),
+            chunk_light_list_cache_key_of(&inputs, 8.0, 64).as_filename(),
             "the production key folds the shipped epoch"
         );
         assert_ne!(key(epoch), key(epoch + 1));
@@ -1695,7 +1742,7 @@ mod tests {
             "cached hit must reproduce exact section bytes"
         );
 
-        let key = chunk_light_list_cache_key(&inputs, 8.0, 64);
+        let key = chunk_light_list_cache_key_of(&inputs, 8.0, 64);
         cache.put(&key, b"corrupt chunk-light-list cache payload");
         let capture = LogCapture::start();
         let rebaked = bake_chunk_light_list_cached(&inputs, 8.0, 64, Some(&cache))
@@ -1736,7 +1783,7 @@ mod tests {
 
         let reference = bake_chunk_light_list_cached(&inputs, 8.0, 64, None)
             .expect("uncached bake must succeed");
-        let key = chunk_light_list_cache_key(&inputs, 8.0, 64);
+        let key = chunk_light_list_cache_key_of(&inputs, 8.0, 64);
         cache.put(&key, &ChunkLightListSection::placeholder().to_bytes());
 
         let capture = LogCapture::start();
@@ -2532,7 +2579,7 @@ mod tests {
             portals: &[],
             exterior_leaves: &HashSet::new(),
         };
-        let key = chunk_light_list_cache_key(&inputs, 0.01, 64);
+        let key = chunk_light_list_cache_key_of(&inputs, 0.01, 64);
         let err = bake_chunk_light_list_cached(&inputs, 0.01, 64, Some(&cache)).unwrap_err();
         match err {
             ChunkLightListError::PayloadTooLarge { actual, max } => {

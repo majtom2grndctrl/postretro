@@ -69,13 +69,15 @@ pub(crate) fn pillar_sides(cx: f64, cz: f64, half: f64, y: [f64; 2]) -> Vec<Emit
 }
 
 /// A static area light over `polygons` at radiance `intensity`, white, its
-/// reach `reach` or, when `None`, derived from its flux.
+/// reach `reach` or, when `None`, derived from its flux and marked derived,
+/// as `resolve_area_lights` marks a light with no `_falloff_range`.
 pub(crate) fn area_light(
     polygons: Vec<EmitterPolygon>,
     intensity: f32,
     reach: Option<f32>,
 ) -> MapLight {
-    let emitter = AreaEmitter::new(polygons).expect("the polygons have area");
+    let mut emitter = AreaEmitter::new(polygons).expect("the polygons have area");
+    emitter.reach_derived = reach.is_none();
     let reach =
         reach.unwrap_or_else(|| derived_reach(f64::from(intensity), emitter.total_area) as f32);
     MapLight {

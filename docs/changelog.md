@@ -13,7 +13,8 @@ models moved under `sdk/TrenchBroom/assets/`. Take the one of steps 1–3 that
 matches your setup, then step 4. If a script calls `updateState`, also take
 step 5. Everyone takes step 6, and step 7 if you have built a player payload.
 Take step 8 if a map or `materials.toml` names a texture without its
-collection, and step 9 if you write TypeScript.
+collection, and step 9 if you write TypeScript. Expect one full re-bake of
+every map (step 10).
 TrenchBroom's games folder is
 `~/Library/Application Support/TrenchBroom/games/` on macOS and
 `%AppData%\TrenchBroom\games\` on Windows.
@@ -70,6 +71,9 @@ TrenchBroom's games folder is
    from your project and restart your editor's TypeScript server. The old
    entries pointed into the install, and in your own repository you had edited
    them by hand. A CI job that runs `tsc` runs `bin/postretro types` first.
+10. **Expect one full re-bake per map.** The first build of each map after
+    upgrading re-bakes everything, because the face layout changed. Builds
+    after it use the cache as before.
 
 ### Added
 
@@ -86,6 +90,18 @@ TrenchBroom's games folder is
 
 ### Changed
 
+- Warm builds after a light or brush edit are much faster.
+- On surfaces lit by more than four static lights, which lights draw static
+  highlights can change, because faces are now cut per brush side and interior
+  pocket. Four lights per face is still the limit.
+- The message that a light `lost its specular mask channel` is now info-level:
+  it shows only with `-v`, and no longer counts in the warning tally.
+- `--working-set-max-size` no longer stops the build at the lightmap stage or
+  at atlas preparation. They warn about an overrun and the build completes; the
+  SH gates still refuse.
+- Editing an area light's brightness within its reach step is cheap.
+- The Build Summary gains rows, and nests `SH bound` and `Lightmap bound`
+  under Packing.
 - A map names each texture `collection/name`, as TrenchBroom does. 0.1.0
   also accepted a bare name such as `bar_sign` when one collection alone held
   it, and let a name whose collection lacked the texture fall back to another

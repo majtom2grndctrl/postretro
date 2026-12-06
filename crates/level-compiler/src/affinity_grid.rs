@@ -43,34 +43,9 @@ const DIRECTIONAL_FALLBACK_RANGE_METERS: f32 = 100.0;
 /// Outward cone slack for f32 coordinate and transcendental roundoff.
 const CONE_BOUNDARY_TOLERANCE_RADIANS: f32 = 1.0e-4;
 
-/// Inputs for the affinity decomposition. The base SH volume's AABB and probe
-/// spacing must match the base SH grid (`probe_grid_layout`) so affinity
-/// cells align with real base probes; pass the same world vertex bounds and
-/// `probe_spacing`.
-pub struct AffinityInputs<'a> {
-    pub geometry_vertices: &'a [[f32; 3]],
-    pub tree: &'a BspTree,
-    pub exterior_leaves: &'a HashSet<usize>,
-    pub portals: &'a [Portal],
-    pub animated_lights: &'a AnimatedBakedLights<'a>,
-    /// Base SH probe spacing, meters. Same value the base SH grid uses.
-    pub probe_spacing: f32,
-}
+mod flood;
 
-/// Light-list-generic inputs for the affinity decomposition: the same world /
-/// portal / spacing context as [`AffinityInputs`], but with the light set passed
-/// as a plain `&[&MapLight]` slice instead of an `AnimatedBakedLights` envelope.
-///
-/// The shared reach test clips by falloff, floods through portals, and may
-/// reject direct spotlight cells outside the authored cone. The direct-at-probe
-/// SH bake (`direct_sh_bake.rs`) reuses this core for its static light set.
-pub struct AffinityReachInputs<'a> {
-    pub geometry_vertices: &'a [[f32; 3]],
-    pub tree: &'a BspTree,
-    pub exterior_leaves: &'a HashSet<usize>,
-    pub portals: &'a [Portal],
-    pub probe_spacing: f32,
-}
+pub use flood::AffinityFlood;
 
 /// Transport semantics for one affinity decomposition. Direct transport may
 /// discard cells provably outside a spotlight's authored outer cone; indirect
@@ -142,21 +117,12 @@ impl AffinityDecomposition {
 /// light we walk the affinity cells overlapping the light AABB and keep a cell
 /// when its centroid lands in a portal-reachable leaf (with the same
 /// solid/exterior-seed bypass `chunk_light_list_bake` uses).
-pub fn decompose_affinity(inputs: &AffinityInputs<'_>) -> AffinityDecomposition {
-    let reach = AffinityReachInputs {
-        geometry_vertices: inputs.geometry_vertices,
-        tree: inputs.tree,
-        exterior_leaves: inputs.exterior_leaves,
-        portals: inputs.portals,
-        probe_spacing: inputs.probe_spacing,
-    };
-    let lights: Vec<&MapLight> = inputs
-        .animated_lights
-        .entries()
-        .iter()
-        .map(|e| e.light)
-        .collect();
-    decompose_affinity_for_lights(&reach, &lights, AffinityReachPolicy::INDIRECT)
+pub fn decompose_affinity(
+    flood: &AffinityFlood<'_>,
+    animated_lights: &AnimatedBakedLights<'_>,
+) -> AffinityDecomposition {
+    let lights: Vec<&MapLight> = animated_lights.entries().iter().map(|e| e.light).collect();
+    decompose_affinity_for_lights(flood, &lights, AffinityReachPolicy::INDIRECT)
 }
 
 /// Light-list-generic affinity decomposition over an arbitrary `&[&MapLight]`
@@ -164,17 +130,19 @@ pub fn decompose_affinity(inputs: &AffinityInputs<'_>) -> AffinityDecomposition 
 /// direct reach with spotlight-cone rejection. `per_light_cells[i]` preserves
 /// `lights[i]`'s caller-defined index space.
 pub fn decompose_affinity_for_lights(
-    inputs: &AffinityReachInputs<'_>,
+    flood: &AffinityFlood<'_>,
     lights: &[&MapLight],
     policy: AffinityReachPolicy,
 ) -> AffinityDecomposition {
-    decompose_affinity_for_lights_with_policies(inputs, lights, &vec![policy; lights.len()])
+    decompose_affinity_for_lights_with_policies(flood, lights, &vec![policy; lights.len()])
 }
 
 /// Per-light policy variant used by animated direct SH: script-mutable slots
 /// retain the historical cube reach while immutable slots use cone reach.
+/// Every decomposition of a build reads one `flood`: the portal graph, each
+/// light's reach and each cell's leaf are found once.
 pub fn decompose_affinity_for_lights_with_policies(
-    inputs: &AffinityReachInputs<'_>,
+    flood: &AffinityFlood<'_>,
     lights: &[&MapLight],
     policies: &[AffinityReachPolicy],
 ) -> AffinityDecomposition {
@@ -186,9 +154,12 @@ pub fn decompose_affinity_for_lights_with_policies(
     // The base grid's span of the world lattice, resolved from the same
     // vertices and spacing as `sh_bake::probe_lattice`, so every affinity
     // cell groups real base probes and stays put when the bounds grow.
-    let Some(lattice) =
-        ProbeLattice::covering_vertices(inputs.geometry_vertices, inputs.probe_spacing)
-    else {
+    #[cfg(test)]
+    crate::bake_counters::bump(|counts| {
+        counts.decompositions += 1;
+        counts.decomposed_lights += lights.len() as u64;
+    });
+    let Some(lattice) = flood.lattice else {
         // No geometry → no base grid → no affinity cells. Return aligned-but-empty.
         return AffinityDecomposition {
             affinity_dims: [1, 1, 1],
@@ -197,25 +168,12 @@ pub fn decompose_affinity_for_lights_with_policies(
     };
     let affinity_dims = lattice.affinity_dims();
 
-    // Portal adjacency graph, shared with chunk_light_list_bake.
-    let adjacency = portal_adjacency(inputs.portals);
-
-    let world_aabb_d = world_aabb_for_directional(inputs.geometry_vertices);
-
     let per_light_cells = lights
         .iter()
         .zip(policies)
         .map(|(&light, &policy)| {
-            let reachable =
-                light_portal_reach(light, inputs.tree, inputs.exterior_leaves, &adjacency);
-            cells_for_light(
-                light,
-                world_aabb_d,
-                &lattice,
-                inputs,
-                reachable.as_ref(),
-                policy,
-            )
+            let reachable = flood.reach(light);
+            cells_for_light(light, &lattice, flood, reachable.as_deref(), policy)
         })
         .collect();
 
@@ -250,23 +208,39 @@ pub(crate) fn light_portal_reach(
     exterior_leaves: &HashSet<usize>,
     adjacency: &HashMap<usize, Vec<usize>>,
 ) -> Option<HashSet<usize>> {
+    flood_seeds(light).and_then(|points| flood_from(&points, tree, exterior_leaves, adjacency))
+}
+
+/// The points a light floods from: its origin, or for an area light a point
+/// in front of each polygon's centroid. `None` for a directional source,
+/// which bypasses the portal filter.
+fn flood_seeds(light: &MapLight) -> Option<Vec<DVec3>> {
     if matches!(light.light_type, LightType::Directional) {
         return None;
     }
     // An area light's centroid may sit in a pillar or on its glass, so it
-    // floods from the leaf in front of each polygon instead. Any source in
-    // a solid, exterior or missing leaf bypasses the filter, which keeps
-    // every cell: conservative, so exact.
-    let points = match &light.area {
+    // floods from the leaf in front of each polygon instead.
+    Some(match &light.area {
         Some(emitter) if light.light_type == LightType::Area => emitter
             .polygons
             .iter()
             .map(|poly| poly.centroid() + poly.normal * target_lift_meters())
             .collect(),
         _ => vec![light.origin],
-    };
+    })
+}
+
+/// The cells reached from `points` through `adjacency`, never into an
+/// exterior cell. Any point in a solid, exterior or missing leaf bypasses
+/// the filter (`None`), which keeps every cell: conservative, so exact.
+fn flood_from(
+    points: &[DVec3],
+    tree: &BspTree,
+    exterior_leaves: &HashSet<usize>,
+    adjacency: &HashMap<usize, Vec<usize>>,
+) -> Option<HashSet<usize>> {
     let mut sources = Vec::with_capacity(points.len());
-    for point in points {
+    for &point in points {
         let source = find_leaf_for_point(tree, point);
         if source >= tree.leaves.len() {
             return None;
@@ -306,13 +280,12 @@ pub(crate) fn light_portal_reach(
 
 fn cells_for_light(
     light: &MapLight,
-    world_aabb_d: (DVec3, DVec3),
     lattice: &ProbeLattice,
-    inputs: &AffinityReachInputs<'_>,
+    flood: &AffinityFlood<'_>,
     reachable: Option<&HashSet<usize>>,
     policy: AffinityReachPolicy,
 ) -> Vec<u32> {
-    let (light_min, light_max) = light_aabb(light, world_aabb_d);
+    let (light_min, light_max) = light_aabb(light, flood.world_aabb);
     let affinity_dims = lattice.affinity_dims();
     let affinity_cell_meters = lattice.affinity_cell_meters();
 
@@ -333,17 +306,15 @@ fn cells_for_light(
                 // cell centroid lands in a solid/exterior/out-of-range leaf —
                 // exactly the bypass chunk_light_list_bake applies per chunk.
                 let cell_min = lattice.affinity_cell_min([x as u32, y as u32, z as u32]);
+                let cell = (x + y * nx + z * nx * ny) as u32;
                 if let Some(set) = reachable {
                     let centroid = cell_min + DVec3::splat(0.5 * affinity_cell_meters);
-                    let leaf = find_leaf_for_point(inputs.tree, centroid);
-                    let bypass = leaf >= inputs.tree.leaves.len()
-                        || inputs.tree.leaves[leaf].is_solid
-                        || inputs.exterior_leaves.contains(&leaf);
-                    if !bypass && !set.contains(&leaf) {
+                    if let Some(leaf) = flood.cell_leaf(cell as usize, centroid)
+                        && !set.contains(&leaf)
+                    {
                         continue;
                     }
                 }
-                let cell = (x + y * nx + z * nx * ny) as u32;
                 if policy.retain_canonical_cell {
                     canonical = Some(cell);
                 }
@@ -666,15 +637,9 @@ mod tests {
         let lights: Vec<MapLight> = Vec::new();
         let envelope = AnimatedBakedLights::from_lights(&lights);
         let exterior: HashSet<usize> = HashSet::new();
-        let inputs = AffinityInputs {
-            geometry_vertices: &verts,
-            tree: &empty_tree(),
-            exterior_leaves: &exterior,
-            portals: &[],
-            animated_lights: &envelope,
-            probe_spacing: 1.0,
-        };
-        let result = decompose_affinity(&inputs);
+        let tree = empty_tree();
+        let flood = AffinityFlood::new(&verts, &tree, &exterior, &[], 1.0);
+        let result = decompose_affinity(&flood, &envelope);
         assert_eq!(result.affinity_dims, [5, 5, 5]);
         assert_eq!(result.affinity_cell_count(), 125);
         assert!(result.per_light_cells.is_empty());
@@ -690,15 +655,9 @@ mod tests {
         let lights = vec![animated_point_light(DVec3::ZERO, 2.0)];
         let envelope = AnimatedBakedLights::from_lights(&lights);
         let exterior: HashSet<usize> = HashSet::new();
-        let inputs = AffinityInputs {
-            geometry_vertices: &verts,
-            tree: &empty_tree(),
-            exterior_leaves: &exterior,
-            portals: &[],
-            animated_lights: &envelope,
-            probe_spacing: 1.0,
-        };
-        let result = decompose_affinity(&inputs);
+        let tree = empty_tree();
+        let flood = AffinityFlood::new(&verts, &tree, &exterior, &[], 1.0);
+        let result = decompose_affinity(&flood, &envelope);
         assert_eq!(result.per_light_cells.len(), 1);
         let cells = &result.per_light_cells[0];
 
@@ -769,15 +728,8 @@ mod tests {
         let lights = vec![animated_point_light(DVec3::new(-4.0, 0.0, 0.0), 50.0)];
         let envelope = AnimatedBakedLights::from_lights(&lights);
         let exterior: HashSet<usize> = HashSet::new();
-        let inputs = AffinityInputs {
-            geometry_vertices: &verts,
-            tree: &tree,
-            exterior_leaves: &exterior,
-            portals: &[],
-            animated_lights: &envelope,
-            probe_spacing: 1.0,
-        };
-        let result = decompose_affinity(&inputs);
+        let flood = AffinityFlood::new(&verts, &tree, &exterior, &[], 1.0);
+        let result = decompose_affinity(&flood, &envelope);
         let cells = &result.per_light_cells[0];
         assert!(!cells.is_empty());
 
@@ -816,15 +768,8 @@ mod tests {
         let lights = vec![animated_point_light(DVec3::ZERO, 2.0)];
         let envelope = AnimatedBakedLights::from_lights(&lights);
         let exterior: HashSet<usize> = HashSet::new();
-        let inputs = AffinityInputs {
-            geometry_vertices: &verts,
-            tree: &tree,
-            exterior_leaves: &exterior,
-            portals: &[],
-            animated_lights: &envelope,
-            probe_spacing: 1.0,
-        };
-        let result = decompose_affinity(&inputs);
+        let flood = AffinityFlood::new(&verts, &tree, &exterior, &[], 1.0);
+        let result = decompose_affinity(&flood, &envelope);
         // Bypassed filter → same 8-cell block as the empty-tree subset test.
         assert_eq!(result.per_light_cells[0].len(), 8);
     }
@@ -917,21 +862,8 @@ mod tests {
             12.0f32.to_radians(),
         )];
         let animated = AnimatedBakedLights::from_lights(&lights);
-        let indirect = decompose_affinity(&AffinityInputs {
-            geometry_vertices: &verts,
-            tree: &tree,
-            exterior_leaves: &exterior,
-            portals: &[],
-            animated_lights: &animated,
-            probe_spacing: 1.0,
-        });
-        let reach = AffinityReachInputs {
-            geometry_vertices: &verts,
-            tree: &tree,
-            exterior_leaves: &exterior,
-            portals: &[],
-            probe_spacing: 1.0,
-        };
+        let reach = AffinityFlood::new(&verts, &tree, &exterior, &[], 1.0);
+        let indirect = decompose_affinity(&reach, &animated);
         let direct_lights = [&lights[0]];
         let direct =
             decompose_affinity_for_lights(&reach, &direct_lights, AffinityReachPolicy::DIRECT);
@@ -949,13 +881,7 @@ mod tests {
         let verts = cube_vertices();
         let exterior: HashSet<usize> = HashSet::new();
         let tree = empty_tree();
-        let reach = AffinityReachInputs {
-            geometry_vertices: &verts,
-            tree: &tree,
-            exterior_leaves: &exterior,
-            portals: &[],
-            probe_spacing: 1.0,
-        };
+        let reach = AffinityFlood::new(&verts, &tree, &exterior, &[], 1.0);
         let light = spot_light(
             DVec3::new(20.0, 0.0, 0.0),
             20.0,
@@ -979,13 +905,7 @@ mod tests {
         let verts = cube_vertices();
         let exterior: HashSet<usize> = HashSet::new();
         let tree = empty_tree();
-        let reach = AffinityReachInputs {
-            geometry_vertices: &verts,
-            tree: &tree,
-            exterior_leaves: &exterior,
-            portals: &[],
-            probe_spacing: 1.0,
-        };
+        let reach = AffinityFlood::new(&verts, &tree, &exterior, &[], 1.0);
         let mut light = animated_point_light(DVec3::ZERO, 1.0);
         light.light_type = LightType::Directional;
         light.cone_direction = Some([0.0, -1.0, 0.0]);

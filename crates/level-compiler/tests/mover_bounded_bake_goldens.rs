@@ -96,18 +96,31 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// already differs from the previous pins. Across all 25 fixture, cache and
 /// worker combinations, repacking E10 with section 52 restored to v2
 /// reproduced the base compiler's whole-PRL digest.
+/// Recaptured on `warm-build-fixed-costs` (owner-approved): stale on `main`
+/// since `39e37836d` edited `mover-closet.map`, and the branch moves bytes
+/// too. Faces are emitted per (brush side, interior pocket) after the
+/// exterior flood, with `TRACER_EPOCH` 8. A section A/B of the closet at low
+/// and high against main's compiler (cca34a6df) moved ids 16 (the same five
+/// texture names in a new first-use order), 17, 19, 37, 50, 54 and 57, all
+/// read from the face set or its order; every other section kept its bytes.
+/// Recaptured on `warm-build-fixed-costs` for merged E17 (156fad5be): a
+/// section A/B of the closet and its two-door edit, at low and high on one
+/// worker and four, against 0a0c0235c moved only id 52 (EnvironmentVolumes
+/// v3: the version word, then an absent `corpse_budget`'s five zero bytes
+/// after the AI lead; every other id-52 byte kept). The corrupt-high row was
+/// recaptured but not A/B'd.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "87b1f1b3993e93ad7b30a54ac6f0f6031b559f7062bd15908cf4c647a6e4fec9",
-        ("closet", "high") => "6192a6f7e23469f3159c713dc19a2b0c34b3b779f1bda1fb6b4212e93109abcd",
+        ("closet", "low") => "0e55e15f087bb0410d1f71c63a5a56ec7e45d24187d706d3106049e7842d4f67",
+        ("closet", "high") => "f40e9227f3ccd1e3100f664c8e7900d725b7106dce5a638487ec30d09131808b",
         ("closet-two-doors", "low") => {
-            "65dc7ca4bc928132cb3d3baca2c9143454209dd4aca547ad816b3c3e14c172fc"
+            "08c0b7bf580718cb6833a227e02f3d33052d018d5101c9c56e5fe9fedb0aef77"
         }
         ("closet-two-doors", "high") => {
-            "88816f17cdf3a3e67a43587561e5e1b1d4f6bbcec4fde20e5d3ab30a564b402c"
+            "f11811a389cf45a4b669351e0c759ec98f178f714a1054772d311f7411fdb90b"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "88816f17cdf3a3e67a43587561e5e1b1d4f6bbcec4fde20e5d3ab30a564b402c"
+            "9a589dc6f633c9606f4504037754ec00a5e519ced19ca3f42f4966c1ac43e0c2"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

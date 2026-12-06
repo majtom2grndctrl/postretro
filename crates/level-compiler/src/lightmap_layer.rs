@@ -9,8 +9,11 @@ mod cache_keys;
 mod chart_cull;
 mod chart_records;
 mod chart_walk;
+#[cfg(test)]
+mod consume_probe;
 mod fold;
 mod influence;
+mod layer_charts;
 mod light_directory;
 mod light_keys;
 mod partition;
@@ -27,17 +30,23 @@ pub use cache_keys::{
     section_input_hash, validate_cached_lightmap_section, validate_layer_partition,
 };
 pub(crate) use chart_cull::{ExactSkips, chart_may_cover, exact_texel_local};
+#[cfg(test)]
+pub(crate) use chart_records::ChartTexel;
 pub(crate) use chart_records::{
     ChartRecords, StoredChart, assemble_layer, chart_frame_digest, chart_tile_count,
     decode_partition, encode_partition, records_fit,
 };
+pub(crate) use chart_walk::bake_chart_records;
 #[cfg(test)]
 pub(crate) use chart_walk::bake_light_layer_chart_controlled;
-pub(crate) use chart_walk::{bake_chart_records, for_each_light_layer_chart_texel};
+#[cfg(test)]
+pub(crate) use chart_walk::for_each_light_layer_chart_texel;
 #[cfg(test)]
 pub(crate) use chart_walk::{
     bake_light_layer_chart_without_clip_prepass, visit_light_chart_coverage_controlled,
 };
+#[cfg(test)]
+pub(crate) use consume_probe::{ConsumeProbe, ConsumeStep, Consumed};
 #[cfg(test)]
 pub(crate) use fold::reconstruct_light_texel;
 pub use fold::{IncrementalLayerAccumulator, composite_layers, empty_composite};
@@ -45,6 +54,9 @@ pub use influence::{LAYER_AABB_PADDING_METERS, geometry_world_aabb, layer_influe
 pub(crate) use influence::{
     chart_texel_bounds, influence_box_f32, light_may_reach, outward_f32_box,
 };
+#[cfg(test)]
+pub(crate) use layer_charts::ChartWalkProbe;
+pub(crate) use layer_charts::{LayerChartIndex, LayerCharts};
 pub(crate) use light_directory::{DirectoryChart, DirectoryPartition, LightDirectory};
 pub use light_keys::{DIRECTORY_STAGE, LayerKeyContext, PARTITION_STAGE, layer_input_hash};
 pub(crate) use light_keys::{
@@ -58,6 +70,7 @@ pub(crate) use partition::CoveredChartTexel;
 use partition::LAYER_HEADER_BYTES;
 #[cfg(test)]
 use partition::bake_sparse_layer_texel;
+pub(crate) use partition::record_is_visible;
 pub use partition::{LayerTexel, LightmapLayer};
 pub(crate) use reach_walk::{ReachMismatchSlot, ReachTally, ReachWalk};
 #[cfg(test)]
@@ -140,7 +153,10 @@ pub const LAYER_FORMAT_VERSION: u32 = 15;
 ///
 /// v7: id 22 v4, each plane stored coded; the entry holds the stored form and
 /// the key folds the codec identity.
-pub const LIGHTMAP_SECTION_VERSION: u32 = 7;
+///
+/// v8: the entry lists the block-memo key inputs of its blocks after the
+/// report, so a hit keeps the block entries.
+pub const LIGHTMAP_SECTION_VERSION: u32 = 8;
 
 /// The shared atlas a single-light layer bakes against. Produced once by
 /// `lightmap_bake::prepare_atlas` with the full static-light set, then threaded

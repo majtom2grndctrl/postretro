@@ -22,6 +22,13 @@ pub struct AreaEmitter {
     pub centroid: DVec3,
     pub circumradius: f64,
     pub total_area: f64,
+    /// Whether the light's `falloff_range` is the reach its intensity derives
+    /// (no `_falloff_range`). Only the lightmap stage reads it, to key, trace
+    /// and identify the light's partitions on a reach tier
+    /// (`pipeline::lightmap_stage::light_tier`). Serde skips it, so no key,
+    /// seed or digest of the light reads it.
+    #[serde(skip)]
+    pub reach_derived: bool,
 }
 
 impl EmitterPolygon {
@@ -109,6 +116,7 @@ impl AreaEmitter {
             centroid,
             circumradius,
             total_area,
+            reach_derived: false,
         })
     }
 

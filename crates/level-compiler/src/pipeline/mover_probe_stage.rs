@@ -1,8 +1,9 @@
-//! The mover probe channel at its pipeline seam: the direct half's q bake
-//! over the gated light set, behind its per-light memo, and id 57's assembly
-//! with the bounce half's blocks once ids 41 and 45 are final.
+//! The mover probe channel at its pipeline seam: the Mover Pose Light stage's
+//! direct-half q bake behind its per-light memo, and id 57's assembly with the
+//! bounce half's blocks once ids 41 and 45 are final.
 //! See: context/lib/build_pipeline.md §Compiler pipeline step 12 (Mover probe channel)
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use postretro_level_format::mover_probe_channel::{
@@ -10,21 +11,26 @@ use postretro_level_format::mover_probe_channel::{
 };
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
-use crate::affinity_grid::AffinityReachInputs;
+#[cfg(test)]
+use super::window_ledger;
+use super::{StageId, begin_stage, finish_stage, stage_units};
+use crate::Args;
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
 use crate::delta_sections::PostBakeDeltaSections;
+use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights};
-use crate::map_data::MapKinematicMover;
+use crate::map_data::{MapData, MapKinematicMover};
 use crate::mover_light_gate::{MidPoseOnlyLights, MoverPoses};
 use crate::mover_probe_channel::{
     BounceBlocks, ChannelLightSources, DirectScene, EmittedDirectEntries, MoverDirectBake,
     MoverPayloadBars, MoverRecords, PosedMovers, ProbeCells, bake_direct, channel_lights,
     channel_section, mid_pose_only_lights,
 };
-use crate::portals::Portal;
-use crate::sh_bake::{self, RaytracingCtx, ShBakeCtx, ShConfig};
+use crate::probe_grid::ProbeGrid;
+use crate::reporter::{Reporter, Timings};
+use crate::sh_bake::{RaytracingCtx, ShBakeCtx};
 use crate::texel_footprint::EmbeddedEmitters;
 
 /// What the direct half reads from the pipeline.
@@ -37,8 +43,8 @@ pub(super) struct DirectHalfInputs<'a> {
     pub(super) poses: &'a MoverPoses,
     pub(super) movers: &'a [MapKinematicMover],
     pub(super) sh_ctx: &'a ShBakeCtx<'a>,
-    pub(super) sh_config: &'a ShConfig,
-    pub(super) portals: &'a [Portal],
+    /// The build's probe grid and affinity flood.
+    pub(super) grid: &'a ProbeGrid<'a>,
     pub(super) alpha_lights: &'a AlphaLightsNs<'a>,
     pub(super) animated_lights: &'a AnimatedBakedLights<'a>,
     /// Keyed by position in `sh_ctx.static_lights`, as id 35 reads it.
@@ -77,7 +83,7 @@ pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<O
         inputs.control.publish_total(0);
         return Ok(None);
     }
-    let layout = sh_bake::probe_grid_layout(inputs.sh_ctx, inputs.sh_config);
+    let layout = &inputs.grid.layout;
     if layout.is_empty() {
         inputs.control.publish_total(0);
         return Ok(None);
@@ -91,15 +97,7 @@ pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<O
         animated_embedded: inputs.animated_embedded,
         mutable_descriptors: inputs.mutable_descriptors,
     });
-    let cells = ProbeCells::of_layout(&layout);
-    let geometry_vertices: Vec<[f32; 3]> = inputs
-        .sh_ctx
-        .geometry
-        .geometry
-        .vertices
-        .iter()
-        .map(|vertex| vertex.position)
-        .collect();
+    let cells = ProbeCells::of_layout(layout);
     let scene = DirectScene {
         ctx: RaytracingCtx {
             // Direct visibility rays never bounce, so they stay colour-blind.
@@ -108,15 +106,9 @@ pub(super) fn bake_direct_half(inputs: DirectHalfInputs<'_>) -> anyhow::Result<O
             primitives: inputs.sh_ctx.primitives,
             geometry: inputs.sh_ctx.geometry,
         },
-        layout: &layout,
+        layout,
         cells: &cells,
-        reach: AffinityReachInputs {
-            geometry_vertices: &geometry_vertices,
-            tree: inputs.sh_ctx.tree,
-            exterior_leaves: inputs.sh_ctx.exterior_leaves,
-            portals: inputs.portals,
-            probe_spacing: inputs.sh_config.probe_spacing,
-        },
+        flood: &inputs.grid.flood,
     };
     let bake = bake_direct(inputs.posed, &lights, &scene, inputs.cache, inputs.control)?;
     let bake_only =
@@ -269,6 +261,141 @@ impl DirectHalf {
         );
         Ok(())
     }
+}
+
+/// What the Mover Pose Light stage reads beside the direct half's inputs.
+pub(super) struct MoverPoseLightInputs<'a> {
+    pub(super) args: &'a Args,
+    pub(super) map_data: &'a MapData,
+    pub(super) has_movers: bool,
+    /// Dropped once the direct half has baked.
+    pub(super) posed_movers: PosedMovers,
+    pub(super) mover_poses: &'a MoverPoses,
+    pub(super) sh_ctx: &'a ShBakeCtx<'a>,
+    /// The build's probe grid and affinity flood.
+    pub(super) probe_grid: &'a ProbeGrid<'a>,
+    pub(super) alpha_lights_ns: &'a AlphaLightsNs<'a>,
+    pub(super) animated_baked_lights: &'a AnimatedBakedLights<'a>,
+    pub(super) static_embedded_emitters: &'a EmbeddedEmitters,
+    pub(super) animated_embedded_emitters: &'a EmbeddedEmitters,
+    pub(super) script_mutable_descriptor_slots: &'a ScriptMutableDescriptorSlots,
+    pub(super) mover_bounce_blocks: BounceBlocks,
+    /// Id 34 before its stored-set pack: the provisional id 57's grid.
+    pub(super) sh_volume_section: &'a OctahedralShVolumeSection,
+    pub(super) stage_cache: &'a Option<StageCache>,
+    pub(super) governor: &'a Arc<Governor>,
+    pub(super) reporter: &'a Arc<dyn Reporter>,
+    pub(super) timings: &'a mut Timings,
+    #[cfg(test)]
+    pub(super) windows: &'a mut window_ledger::Windows,
+}
+
+/// The direct half, the lights it gates only at a mid pose, and the
+/// provisional id 57 the storage classifiers read.
+pub(super) struct MoverPoseLight {
+    pub(super) mover_direct_half: Option<DirectHalf>,
+    pub(super) mover_mid_pose_only: MidPoseOnlyLights,
+    pub(super) provisional_mover_channel: Option<MoverProbeChannelSection>,
+}
+
+/// The Mover Pose Light stage. The mover probe channel's direct half bakes
+/// before any storage classifier, so its cells cap id 41's levels and the
+/// shared base levels of ids 34 and 35 as a grid-matched delta entry's do.
+pub(super) fn run_mover_pose_light(
+    inputs: MoverPoseLightInputs<'_>,
+) -> anyhow::Result<MoverPoseLight> {
+    let MoverPoseLightInputs {
+        args,
+        map_data,
+        has_movers,
+        posed_movers,
+        mover_poses,
+        sh_ctx,
+        probe_grid,
+        alpha_lights_ns,
+        animated_baked_lights,
+        static_embedded_emitters,
+        animated_embedded_emitters,
+        script_mutable_descriptor_slots,
+        mover_bounce_blocks,
+        sh_volume_section,
+        stage_cache,
+        governor,
+        reporter,
+        timings,
+        #[cfg(test)]
+        windows,
+    } = inputs;
+    let mover_direct_stage = has_movers.then(|| {
+        let started = begin_stage(reporter.as_ref(), StageId::MoverPoseLight);
+        let progress = stage_units::declare(reporter.as_ref(), StageId::MoverPoseLight);
+        (
+            started,
+            BakeControl::new(Arc::clone(governor), &progress),
+            progress,
+        )
+    });
+    let mover_direct_control = mover_direct_stage.as_ref().map_or_else(
+        || {
+            BakeControl::new(
+                Arc::clone(governor),
+                &crate::reporter::StageProgress::indeterminate(),
+            )
+        },
+        |(_, control, _)| control.clone(),
+    );
+    let mover_direct_half = bake_direct_half(DirectHalfInputs {
+        posed: &posed_movers,
+        poses: mover_poses,
+        movers: &map_data.kinematic_movers,
+        sh_ctx,
+        grid: probe_grid,
+        alpha_lights: alpha_lights_ns,
+        animated_lights: animated_baked_lights,
+        static_embedded: static_embedded_emitters,
+        animated_embedded: animated_embedded_emitters,
+        mutable_descriptors: script_mutable_descriptor_slots,
+        cache: stage_cache.as_ref(),
+        control: &mover_direct_control,
+        bounce: mover_bounce_blocks,
+        payload_bars: crate::mover_probe_channel::MoverPayloadBars::with_override(
+            args.mover_payload_resident_bar,
+        ),
+    })?;
+    #[cfg(test)]
+    if let Some(half) = mover_direct_half.as_ref() {
+        windows.hold("mover direct entries", half.heap_bytes());
+    }
+    drop(posed_movers);
+    #[cfg(test)]
+    windows.release("posed solids");
+    // The gate's report counts these beside its per-terminus rows, once
+    // every tier's rows are in.
+    let mover_mid_pose_only = mover_direct_half
+        .as_ref()
+        .map(|half| half.mid_pose_only().clone())
+        .unwrap_or_default();
+    let provisional_mover_channel = mover_direct_half
+        .as_ref()
+        .map(|half| half.provisional_section(sh_volume_section))
+        .transpose()?
+        .flatten();
+    // The provisional section is this stage's last work, inside its row.
+    if let Some((started, _, progress)) = mover_direct_stage {
+        stage_units::close(&progress);
+        finish_stage(
+            timings,
+            reporter.as_ref(),
+            StageId::MoverPoseLight,
+            started,
+            mover_direct_half.is_some(),
+        );
+    }
+    Ok(MoverPoseLight {
+        mover_direct_half,
+        mover_mid_pose_only,
+        provisional_mover_channel,
+    })
 }
 
 /// Where each of id 57's payload blocks lives, against its bar. Placement is

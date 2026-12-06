@@ -48,8 +48,18 @@ impl StageCache {
     /// stands in for the per-light partitions it summarizes. A missing entry
     /// is ignored.
     pub fn mark_used(&self, key: &CacheKey) {
-        if let Ok(metadata) = fs::metadata(self.entry_path(key)) {
-            self.record_live_entry(key, metadata.len());
+        self.mark_used_if_present(key);
+    }
+
+    /// [`Self::mark_used`], reporting whether the entry is stored. Stats the
+    /// file only: it neither reads nor validates the entry.
+    pub fn mark_used_if_present(&self, key: &CacheKey) -> bool {
+        match fs::metadata(self.entry_path(key)) {
+            Ok(metadata) => {
+                self.record_live_entry(key, metadata.len());
+                true
+            }
+            Err(_) => false,
         }
     }
 

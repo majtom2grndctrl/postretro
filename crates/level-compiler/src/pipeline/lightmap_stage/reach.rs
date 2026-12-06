@@ -4,8 +4,8 @@
 
 use std::collections::HashSet;
 
+use super::light_tier::LayerLight;
 use crate::bake_control::BakeControl;
-use crate::light_namespaces::StaticBakedEntry;
 use crate::lightmap_bake::Chart;
 use crate::lightmap_layer::{ReachMismatchSlot, ReachTally, ReachWalk};
 use crate::lightmap_reach::{LightmapReachIndex, ReachLight, closed_leaves, eligible_light_count};
@@ -53,13 +53,15 @@ impl<'t> StageReach<'t> {
     /// with a light it would cull. Cheap: no flood runs here.
     pub(super) fn new(
         inputs: ReachInputs<'t>,
-        layer_lights: &[&StaticBakedEntry<'t>],
+        layer_lights: &'t [LayerLight<'t>],
         embedded_emitters: &EmbeddedEmitters,
     ) -> Self {
         let lights: Vec<ReachLight<'t>> = layer_lights
             .iter()
             .map(|entry| ReachLight {
-                light: entry.light,
+                // The flood radius covers the walk, which traces to the
+                // light's reach tier.
+                light: entry.tiered(),
                 embedded_emitter: embedded_emitters.is_embedded(entry.source_index),
             })
             .collect();

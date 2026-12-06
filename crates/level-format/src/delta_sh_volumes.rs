@@ -8,6 +8,7 @@
 
 use crate::FormatError;
 use crate::SectionId;
+use crate::le_records::{write_records, write_u32s};
 use crate::octahedral::{
     DEFAULT_IRRADIANCE_TILE_BORDER, DEFAULT_IRRADIANCE_TILE_DIMENSION,
     RUNTIME_SUPPORTED_TILE_DIMENSION,
@@ -185,6 +186,23 @@ impl DeltaShVolumesSection {
     /// Encode with the delta tiles present or omitted. The omitted form keeps
     /// every table the payload length derives from; only the tiles are absent.
     pub fn to_bytes_with_body(&self, body: ShBodyPresence) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(self.byte_len_with_body(body));
+        self.write_to_with_body(&mut buf, body)
+            .expect("writing to a Vec cannot fail");
+        buf
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        self.write_to_with_body(writer, ShBodyPresence::Present)
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes_with_body`] returns.
+    pub fn write_to_with_body(
+        &self,
+        writer: &mut (impl std::io::Write + ?Sized),
+        body: ShBodyPresence,
+    ) -> std::io::Result<()> {
         debug_assert_eq!(self.affinity_offsets.len(), self.affinity_cell_count() + 1);
         debug_assert_eq!(self.valid_probe_masks.len(), self.affinity_cell_count());
         debug_assert_eq!(self.cell_levels.len(), self.affinity_cell_count());
@@ -193,42 +211,25 @@ impl DeltaShVolumesSection {
             Some(self.delta_subblocks.len())
         );
 
-        let mut buf = Vec::with_capacity(self.byte_len_with_body(body));
-
-        buf.push(DELTA_SH_VOLUMES_VERSION);
-        buf.push(self.affinity_factor);
-        for v in &self.affinity_dims {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
+        writer.write_all(&[DELTA_SH_VOLUMES_VERSION, self.affinity_factor])?;
+        write_u32s(writer, &self.affinity_dims)?;
 
         let light_count = self.animation_descriptor_indices.len() as u32;
-        buf.extend_from_slice(&light_count.to_le_bytes());
-        buf.extend_from_slice(&self.tile_dimension.to_le_bytes());
-        buf.extend_from_slice(&self.tile_border.to_le_bytes());
-        buf.push(body.flag());
-        for idx in &self.animation_descriptor_indices {
-            buf.extend_from_slice(&idx.to_le_bytes());
-        }
-        for mask in &self.valid_probe_masks {
-            buf.extend_from_slice(&mask.to_le_bytes());
-        }
-        for level in &self.cell_levels {
-            buf.push(*level);
-        }
+        write_u32s(
+            writer,
+            &[light_count, self.tile_dimension, self.tile_border],
+        )?;
+        writer.write_all(&[body.flag()])?;
+        write_u32s(writer, &self.animation_descriptor_indices)?;
+        write_records(writer, &self.valid_probe_masks, |mask| mask.to_le_bytes())?;
+        writer.write_all(&self.cell_levels)?;
 
-        for offset in &self.affinity_offsets {
-            buf.extend_from_slice(&offset.to_le_bytes());
-        }
-        for light in &self.affinity_lights {
-            buf.extend_from_slice(&light.to_le_bytes());
-        }
+        write_u32s(writer, &self.affinity_offsets)?;
+        write_u32s(writer, &self.affinity_lights)?;
         if body.is_present() {
-            for half in &self.delta_subblocks {
-                buf.extend_from_slice(&half.to_le_bytes());
-            }
+            write_records(writer, &self.delta_subblocks, |half| half.to_le_bytes())?;
         }
-
-        buf
+        Ok(())
     }
 
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {

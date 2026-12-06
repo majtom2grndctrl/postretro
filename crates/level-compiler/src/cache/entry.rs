@@ -114,6 +114,10 @@ impl StageCache {
             #[cfg(test)]
             self.record_test_write(key);
         }
+        #[cfg(test)]
+        if published && let Some(hook) = &self.test_seams.after_entry_write {
+            hook(&key.stage_id);
+        }
         published
     }
 
@@ -183,6 +187,17 @@ impl StageCache {
 
     #[cfg(test)]
     fn record_test_write(&self, key: &CacheKey) {
+        self.test_seams
+            .entry_writes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((
+                key.stage_id.clone(),
+                self.entry_path(key)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            ));
         self.test_accesses
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

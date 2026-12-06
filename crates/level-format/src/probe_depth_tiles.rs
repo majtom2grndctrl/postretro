@@ -3,6 +3,7 @@
 // at its tile, and the tile texture layout every consumer shares.
 // See: context/lib/build_pipeline.md §PRL section IDs · context/lib/rendering_pipeline.md §4
 
+use crate::le_records::{write_records, write_u32s};
 use crate::lightmap::{eof, invalid, read_u16, read_u32};
 use crate::octahedral::{encode_unquantized_uv, irradiance_tile_source_texel};
 
@@ -117,27 +118,37 @@ impl ProbeDepthTilesSection {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.encoded_len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
         let count = self.tile_count();
         debug_assert!(count as u32 <= MAX_PROBE_DEPTH_TILES);
         debug_assert_eq!(self.texels.len(), count * PROBE_DEPTH_TILE_TEXELS);
         debug_assert!(self.probe_indices.windows(2).all(|w| w[0] < w[1]));
-        let mut out = Vec::with_capacity(self.encoded_len());
-        for word in [
-            PROBE_DEPTH_TILES_VERSION,
-            PROBE_DEPTH_TILE_EDGE,
-            PROBE_DEPTH_TILE_BORDER,
-            count as u32,
-        ] {
-            out.extend_from_slice(&word.to_le_bytes());
-        }
-        for index in &self.probe_indices {
-            out.extend_from_slice(&index.to_le_bytes());
-        }
-        for [mean, mean_sq] in &self.texels {
-            out.extend_from_slice(&mean.to_le_bytes());
-            out.extend_from_slice(&mean_sq.to_le_bytes());
-        }
-        out
+        write_u32s(
+            writer,
+            &[
+                PROBE_DEPTH_TILES_VERSION,
+                PROBE_DEPTH_TILE_EDGE,
+                PROBE_DEPTH_TILE_BORDER,
+                count as u32,
+            ],
+        )?;
+        write_u32s(writer, &self.probe_indices)?;
+        write_records(
+            writer,
+            &self.texels,
+            |[mean, mean_sq]| -> [u8; PROBE_DEPTH_TILE_TEXEL_BYTES as usize] {
+                let [m0, m1] = mean.to_le_bytes();
+                let [s0, s1] = mean_sq.to_le_bytes();
+                [m0, m1, s0, s1]
+            },
+        )
     }
 
     /// Structural decode: version first, so a later layout of any length reads

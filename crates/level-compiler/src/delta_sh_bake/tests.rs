@@ -277,6 +277,7 @@ fn hard_light_delta_subblocks_match_full_set_bit_identically() {
     let bake = |visibility| {
         bake_delta_sh_volumes_with_visibility(
             &inputs,
+            &inputs.own_flood(&config),
             &config,
             None,
             &BakeControl::unrestricted(),
@@ -358,6 +359,7 @@ fn with_occluded_floor_bake<R>(
     };
     let section = bake_delta_sh_volumes_with_visibility(
         &inputs,
+        &inputs.own_flood(&crate::sh_bake::ShConfig { probe_spacing: 1.0 }),
         &crate::sh_bake::ShConfig { probe_spacing: 1.0 },
         None,
         &BakeControl::unrestricted(),
@@ -404,6 +406,7 @@ fn indirect_delta_lights_sharing_a_cell_sample_independently() {
     with_occluded_floor_bake(&lights, BounceVisibility::OneSample, |inputs, section| {
         let full = bake_delta_sh_volumes_with_visibility(
             inputs,
+            &inputs.own_flood(&crate::sh_bake::ShConfig { probe_spacing: 1.0 }),
             &crate::sh_bake::ShConfig { probe_spacing: 1.0 },
             None,
             &BakeControl::unrestricted(),

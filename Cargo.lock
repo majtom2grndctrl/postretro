@@ -4570,6 +4570,7 @@ dependencies = [
  "postretro-physics",
  "postretro-render-cpu",
  "postretro-render-data",
+ "postretro-sim",
  "postretro-telemetry",
  "postretro-test-log-capture",
  "postretro-visibility",

@@ -1676,7 +1676,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             // be suppressed: intersecting 4×4×4 bricks stay L0 (dense). The
             // mapper-authored counterpart to the `--sh-protect-aabb` CLI stand-in
             // — both feed the same id-41 coarsening protection input (unioned
-            // in `pipeline.rs::apply_coarsen_classification`).
+            // in `pipeline/sh_analysis_stage.rs::apply_coarsen_classification`).
             //
             if classname == "sh_protect_volume" {
                 let props = collect_entity_properties(&geo_map, entity_id);

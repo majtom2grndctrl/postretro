@@ -143,34 +143,41 @@ impl EnvironmentVolumesSection {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.byte_len());
-        out.extend_from_slice(&ENVIRONMENT_VOLUMES_VERSION.to_le_bytes());
-        write_f32(&mut out, self.level_gravity);
-        out.push(u8::from(self.ai_wake_lead.is_some()));
-        write_f32(&mut out, self.ai_wake_lead.unwrap_or(0.0));
-        out.push(u8::from(self.corpse_budget.is_some()));
-        out.extend_from_slice(&self.corpse_budget.unwrap_or_default().to_le_bytes());
-        write_count(&mut out, self.volumes.len());
+        self.write_to(&mut out)
+            .expect("writing to a Vec cannot fail");
+        out
+    }
+
+    /// Stream the wire bytes [`Self::to_bytes`] returns.
+    pub fn write_to(&self, out: &mut (impl std::io::Write + ?Sized)) -> std::io::Result<()> {
+        out.write_all(&ENVIRONMENT_VOLUMES_VERSION.to_le_bytes())?;
+        write_f32(out, self.level_gravity)?;
+        out.write_all(&[u8::from(self.ai_wake_lead.is_some())])?;
+        write_f32(out, self.ai_wake_lead.unwrap_or(0.0))?;
+        out.write_all(&[u8::from(self.corpse_budget.is_some())])?;
+        out.write_all(&self.corpse_budget.unwrap_or_default().to_le_bytes())?;
+        write_count(out, self.volumes.len())?;
         for volume in &self.volumes {
-            out.extend_from_slice(&volume.source_entity.to_le_bytes());
-            out.extend_from_slice(&volume.priority.to_le_bytes());
-            out.push(u8::from(volume.gravity.is_some()));
-            write_f32(&mut out, volume.gravity.unwrap_or(0.0));
-            out.push(u8::from(volume.push.is_some()));
-            write_vec3(&mut out, volume.push.unwrap_or([0.0; 3]));
-            write_string(&mut out, &volume.fluid);
-            write_brushes(&mut out, &volume.brushes);
-            write_count(&mut out, volume.surface_faces.len());
+            out.write_all(&volume.source_entity.to_le_bytes())?;
+            out.write_all(&volume.priority.to_le_bytes())?;
+            out.write_all(&[u8::from(volume.gravity.is_some())])?;
+            write_f32(out, volume.gravity.unwrap_or(0.0))?;
+            out.write_all(&[u8::from(volume.push.is_some())])?;
+            write_vec3(out, volume.push.unwrap_or([0.0; 3]))?;
+            write_string(out, &volume.fluid)?;
+            write_brushes(out, &volume.brushes)?;
+            write_count(out, volume.surface_faces.len())?;
             for face in &volume.surface_faces {
-                out.extend_from_slice(&face.texture_index.to_le_bytes());
-                write_count(&mut out, face.vertices.len());
+                out.write_all(&face.texture_index.to_le_bytes())?;
+                write_count(out, face.vertices.len())?;
                 for vertex in &face.vertices {
-                    write_vec3(&mut out, vertex.position);
-                    write_f32(&mut out, vertex.uv[0]);
-                    write_f32(&mut out, vertex.uv[1]);
+                    write_vec3(out, vertex.position)?;
+                    write_f32(out, vertex.uv[0])?;
+                    write_f32(out, vertex.uv[1])?;
                 }
             }
         }
-        out
+        Ok(())
     }
 
     /// Decode untrusted section bytes. Every count is bounded by the bytes

@@ -1,20 +1,282 @@
-// Animated lightmap atlas stage: weight-map bake or cache load, compact layout, block stamping.
+// Animated lightmap stages: chunks, weight-map bake or cache load, unlit cull, compact layout, block stamping.
 // See: context/lib/build_pipeline.md §Build Cache
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use bvh::bvh::Bvh;
+use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
+use postretro_level_format::bvh::BvhSection;
+use postretro_level_format::lightmap::LightmapSection;
 
+use super::{StageId, TEXEL_STEPS_ROW, begin_stage, finish_stage, stage_units};
 use crate::animated_light_weight_maps::{WeightMapBake, WeightMapInputs};
 use crate::bake_control::BakeControl;
+use crate::bvh_build::BvhPrimitive;
+use crate::chart_raster::ChartPlacement;
+use crate::digest::{DigestSubject, Digested, LazyGeometryDigests};
+use crate::governor::Governor;
 use crate::light_namespaces::AnimatedBakedLights;
-use crate::lightmap_bake::{BlockLayout, cut_map_key_bytes};
-use crate::lightmap_layer::{SharedAtlas, atlas_layout_fingerprint};
+use crate::lightmap_bake::{BlockLayout, Chart, CutParent, LightmapConfig};
+use crate::map_data::MapData;
+use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::texel_step_detector::{CutSites, TexelStepReport};
 use crate::{
-    animated_atlas_layout, animated_block_ids, animated_light_weight_maps, cache, geometry,
+    Args, animated_atlas_layout, animated_block_ids, animated_light_chunks,
+    animated_light_weight_maps, cache, geometry,
 };
+
+mod weight_map_key;
+
+#[cfg(test)]
+use weight_map_key::weight_map_cache_key_of;
+use weight_map_key::{WeightMapCache, weight_map_cache_key};
+
+/// What the AnimatedLightChunks and AnimatedWeightMaps stages read: the
+/// post-cut world and the static atlas their charts are placed in.
+pub(super) struct AnimatedLightInputs<'a, 'l> {
+    pub(super) args: &'a Args,
+    pub(super) map_data: &'a MapData,
+    pub(super) geo_result: &'a geometry::GeometryResult,
+    pub(super) bvh: &'a Bvh<f32, 3>,
+    pub(super) bvh_primitives: &'a [BvhPrimitive],
+    pub(super) bvh_section: &'a BvhSection,
+    pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
+    pub(super) animated_embedded_emitters: &'a EmbeddedEmitters,
+    pub(super) lightmap_section: &'a LightmapSection,
+    pub(super) face_charts: &'a [Chart],
+    pub(super) face_placements: &'a [ChartPlacement],
+    pub(super) lightmap_layout: &'a BlockLayout,
+    pub(super) atlas_width: u32,
+    pub(super) atlas_height: u32,
+    pub(super) static_atlas_layer_count: u32,
+    pub(super) cut_parents: &'a [CutParent],
+    pub(super) lightmap_config: &'a LightmapConfig,
+    pub(super) final_lightmap_density: f32,
+    pub(super) stage_cache: &'a Option<cache::StageCache>,
+    /// `geo_result`'s digests, the prepared state, on a keyed build.
+    pub(super) prepared_geometry: Option<&'a LazyGeometryDigests<'a>>,
+    pub(super) governor: &'a Arc<Governor>,
+    pub(super) reporter: &'a Arc<dyn Reporter>,
+    pub(super) timings: &'a mut Timings,
+}
+
+/// Ids 24 and 25 after the unlit-chunk cull and compact layout, the BVH
+/// leaves' chunk ranges, and each face's animated block for the stamp.
+pub(super) struct AnimatedLighting {
+    pub(super) animated_light_chunks_section: Option<AnimatedLightChunksSection>,
+    pub(super) animated_light_weight_maps_section: Option<AnimatedLightWeightMapsSection>,
+    pub(super) bvh_chunk_ranges: Vec<(u32, u32)>,
+    pub(super) animated_face_blocks: Option<Vec<Option<u32>>>,
+}
+
+/// The Build Summary row after AnimWeightMaps: the unlit-chunk cull and the
+/// compact animated atlas layout, which run uncached on every build.
+const ANIM_ATLAS_LAYOUT_ROW: &str = "Anim Atlas Layout";
+
+/// The AnimatedLightChunks and AnimatedWeightMaps stages, then the
+/// unlit-chunk cull and the compact animated atlas layout.
+pub(super) fn run_animated_light_stages(
+    inputs: AnimatedLightInputs<'_, '_>,
+) -> anyhow::Result<AnimatedLighting> {
+    let AnimatedLightInputs {
+        args,
+        map_data,
+        geo_result,
+        bvh,
+        bvh_primitives,
+        bvh_section,
+        animated_baked_lights,
+        animated_embedded_emitters,
+        lightmap_section,
+        face_charts,
+        face_placements,
+        lightmap_layout,
+        atlas_width,
+        atlas_height,
+        static_atlas_layer_count,
+        cut_parents,
+        lightmap_config,
+        final_lightmap_density,
+        stage_cache,
+        prepared_geometry,
+        governor,
+        reporter,
+        timings,
+    } = inputs;
+    let (animated_chunk_lights, _) = animated_baked_lights.to_parallel_vecs();
+
+    let stage_start = begin_stage(reporter.as_ref(), StageId::AnimatedLightChunks);
+    // Returns a parallel chunk-range table indexed by BVH leaf slot; pack stamps
+    // it onto the on-disk `BvhLeaf` records at serialization time. Empty section
+    // signals no animated lights — no placeholder record is emitted.
+    let (animated_light_chunks_section, bvh_chunk_ranges) =
+        animated_light_chunks::build_placed_animated_light_chunks(
+            bvh_section,
+            animated_baked_lights,
+            face_charts,
+            face_placements,
+            &geo_result.face_index_ranges,
+            final_lightmap_density,
+        );
+    stage_units::whole_stage(
+        reporter.as_ref(),
+        StageId::AnimatedLightChunks,
+        UnitKind::Fresh,
+    );
+    finish_stage(
+        timings,
+        reporter.as_ref(),
+        StageId::AnimatedLightChunks,
+        stage_start,
+        !animated_light_chunks_section.chunks.is_empty(),
+    );
+
+    let stage_start = begin_stage(reporter.as_ref(), StageId::AnimatedWeightMaps);
+    let animated_weight_progress =
+        stage_units::declare(reporter.as_ref(), StageId::AnimatedWeightMaps);
+    let animated_weight_control = BakeControl::new(Arc::clone(governor), &animated_weight_progress);
+    let animated_light_weight_maps_section = if animated_light_chunks_section.chunks.is_empty() {
+        // No weight map to bake, so only the probe-point bakes' flags warn.
+        warn_embedded_emitters(
+            &crate::texel_footprint::EmbeddedEmitters::default(),
+            animated_embedded_emitters,
+            animated_baked_lights,
+            &map_data.light_source_labels,
+        );
+        None
+    } else {
+        let wm_inputs = animated_light_weight_maps::WeightMapInputs {
+            bvh,
+            primitives: bvh_primitives,
+            geometry: geo_result,
+            chunk_section: &animated_light_chunks_section,
+            lights: &animated_chunk_lights,
+            face_charts,
+            face_placements,
+            layout: lightmap_layout,
+            atlas_width,
+            atlas_height,
+            static_atlas_layer_count,
+            area_sample_count: args.soft_shadow_samples,
+            cut_parents,
+            penumbra_floor: lightmap_config.penumbra_floor,
+            step_threshold: crate::texel_step_detector::TEXEL_STEP_THRESHOLD,
+        };
+
+        let keyed = stage_cache
+            .as_ref()
+            .map(|cache| {
+                let geometry = prepared_geometry
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "a keyed weight-map bake needs the prepared geometry's digests"
+                        )
+                    })?
+                    .get()?;
+                anyhow::Ok(WeightMapCache { cache, geometry })
+            })
+            .transpose()?;
+        let bake = bake_or_load_weight_maps(
+            &wm_inputs,
+            final_lightmap_density,
+            keyed,
+            &animated_weight_control,
+            animated_baked_lights,
+            &map_data.light_source_labels,
+            animated_embedded_emitters,
+        )?;
+        if let Some(dump) = &args.chart_dump {
+            crate::chart_dump::capture::dump_animated_weight_maps(dump, &wm_inputs, &bake.section)?;
+        }
+        Some(bake)
+    };
+    stage_units::close(&animated_weight_progress);
+    let weight_map_step_elapsed = animated_light_weight_maps_section
+        .as_ref()
+        .map_or(Duration::ZERO, |bake| bake.texel_step_elapsed);
+    let animated_light_weight_maps_section =
+        animated_light_weight_maps_section.map(|bake| bake.section);
+    finish_stage(
+        timings,
+        reporter.as_ref(),
+        StageId::AnimatedWeightMaps,
+        stage_start,
+        animated_light_weight_maps_section.is_some(),
+    );
+    // As under the lightmap bake: the weight-map detector's time summed
+    // over workers, so it can exceed the wall time of its parent row.
+    timings.sub_row(
+        StageId::AnimatedWeightMaps.label(),
+        TEXEL_STEPS_ROW,
+        weight_map_step_elapsed,
+    );
+
+    let layout_start = Instant::now();
+    // Drop chunks the bake found unlit before sizing the animated atlas: the
+    // influence-sphere chunk selection over-includes occluded and back-facing
+    // receivers, and each one would otherwise hold atlas texels and compose
+    // tiles. The survivors are repacked into the compact paged atlas; the
+    // budget is checked on the pages that layout allocates. Both cache paths
+    // run this, so warm and cold builds write identical sections.
+    let (
+        animated_light_chunks_section,
+        animated_light_weight_maps_section,
+        bvh_chunk_ranges,
+        animated_face_blocks,
+    ) = match animated_light_weight_maps_section {
+        Some(weight_maps) => {
+            let culled = animated_light_weight_maps::cull_unlit_chunks(
+                &animated_light_chunks_section,
+                weight_maps,
+                &bvh_chunk_ranges,
+                lightmap_layout,
+                atlas_width,
+            );
+            let mut weight_maps = culled.weight_maps;
+            let face_blocks = if weight_maps.chunk_rects.is_empty() {
+                None
+            } else {
+                layout_animated_atlas(
+                    &mut weight_maps,
+                    &culled.chunk_section,
+                    geo_result,
+                    lightmap_layout,
+                    atlas_width,
+                    lightmap_section.blocks.is_empty(),
+                )?
+            };
+            (
+                culled.chunk_section,
+                Some(weight_maps),
+                culled.leaf_chunk_ranges,
+                face_blocks,
+            )
+        }
+        None => (animated_light_chunks_section, None, bvh_chunk_ranges, None),
+    };
+
+    let (animated_light_chunks_section, animated_light_weight_maps_section) =
+        if animated_light_chunks_section.chunks.is_empty() {
+            // Every candidate culled (or none existed): emit neither section,
+            // the same shape as a map without animated lights.
+            (None, None)
+        } else {
+            (
+                Some(animated_light_chunks_section),
+                animated_light_weight_maps_section,
+            )
+        };
+    timings.row(ANIM_ATLAS_LAYOUT_ROW, WallSpan::since(layout_start));
+    Ok(AnimatedLighting {
+        animated_light_chunks_section,
+        animated_light_weight_maps_section,
+        bvh_chunk_ranges,
+        animated_face_blocks,
+    })
+}
 
 /// Load the animated-light weight maps from the stage cache, or bake them and
 /// store the result with the texel-step report the bake found. Either way the
@@ -27,18 +289,30 @@ use crate::{
 pub(super) fn bake_or_load_weight_maps(
     wm_inputs: &WeightMapInputs<'_>,
     final_lightmap_density: f32,
-    stage_cache: Option<&cache::StageCache>,
+    keyed: Option<WeightMapCache<'_>>,
     animated_weight_control: &BakeControl,
     animated_lights: &AnimatedBakedLights<'_>,
     light_source_labels: &[String],
     probe_embedded_emitters: &EmbeddedEmitters,
 ) -> anyhow::Result<WeightMapBake> {
     debug_assert_eq!(animated_lights.len(), wm_inputs.lights.len());
-    let wm_key = weight_map_cache_key(
-        wm_inputs,
-        final_lightmap_density,
-        crate::ray_traversal::TRACER_EPOCH,
-    );
+    let stage_cache = keyed.map(|keyed| keyed.cache);
+    let wm_key = keyed
+        .map(|keyed| {
+            // The placed chunks reach no other key: digested here, once.
+            let chunks = Digested::counted_as(
+                wm_inputs.chunk_section,
+                DigestSubject::PlacedAnimatedLightChunks,
+            );
+            weight_map_cache_key(
+                wm_inputs,
+                keyed.geometry,
+                &chunks,
+                final_lightmap_density,
+                crate::ray_traversal::TRACER_EPOCH,
+            )
+        })
+        .transpose()?;
     // Tested every compile, warm or cold, on the cut geometry the stage
     // bakes, and warned here once per light: the flags read only the keyed
     // lights and geometry, so a cached entry was baked under the same ones.
@@ -51,7 +325,7 @@ pub(super) fn bake_or_load_weight_maps(
         light_source_labels,
     );
 
-    let cached = stage_cache.and_then(|c| c.get(&wm_key)).and_then(|bytes| {
+    let cached = stage_cache.zip(wm_key.as_ref()).and_then(|(c, key)| c.get(key)).and_then(|bytes| {
         let sites = CutSites::new(wm_inputs.cut_parents, wm_inputs.face_charts);
         let Some((report, rest)) = TexelStepReport::parse(&bytes, wm_inputs.lights.len(), &sites)
         else {
@@ -115,12 +389,12 @@ pub(super) fn bake_or_load_weight_maps(
         if let Some(entries) = &bake.entries {
             log_entry_counts(entries, animated_lights, light_source_labels);
         }
-        if let Some(c) = stage_cache {
+        if let Some((c, wm_key)) = stage_cache.zip(wm_key.as_ref()) {
             // The report leads the entry, so a hit never has the section
             // without the warnings its bake found; the (face, light) entry
             // keys follow it.
             c.put(
-                &wm_key,
+                wm_key,
                 &[
                     bake.texel_steps.to_bytes(),
                     entry_key_bytes(&bake.entry_keys),
@@ -216,60 +490,6 @@ pub(super) fn warn_embedded_emitters(
                 .map(String::as_str)
         },
     );
-}
-
-/// The `animated_lm_weight_maps` cache key.
-///
-/// Build the input hash from owned/serializable data. Charts, placements,
-/// and the chunk section don't derive `Serialize`, so the hash folds
-/// `chunk_section.to_bytes()` as a proxy. That proxy is a valid fingerprint
-/// for charts AND placements because `build_animated_light_chunks` (and the
-/// upstream chart/placement construction) are deterministic given geometry +
-/// lights + density — the section bytes faithfully capture those derived
-/// inputs.
-///
-/// Weight maps run after atlas preparation and consume the geometry with
-/// split vertices and assigned atlas UVs. Hash that same prepared geometry so
-/// the cache key matches the bake inputs. The chunk-section proxy does not
-/// see where charts landed, and the cached blocks carry cell-block keys and
-/// block-local texels, so the layout fingerprint (placements and the
-/// cell-block table) is folded too. The stored report names a cut face by its
-/// pre-cut index and owns pairs by cut segment, so the cut map is folded as
-/// well. Last comes `tracer_epoch` (`ray_traversal::TRACER_EPOCH`): the face
-/// bake and the stored report's texel-step check both trace.
-fn weight_map_cache_key(
-    wm_inputs: &WeightMapInputs<'_>,
-    final_lightmap_density: f32,
-    tracer_epoch: u32,
-) -> cache::CacheKey {
-    let layout_fingerprint = atlas_layout_fingerprint(&SharedAtlas {
-        charts: wm_inputs.face_charts,
-        placements: wm_inputs.face_placements,
-        atlas_width: wm_inputs.atlas_width,
-        atlas_height: wm_inputs.atlas_height,
-        layout: wm_inputs.layout,
-    });
-    let mut buf =
-        postcard::to_allocvec(&wm_inputs.lights).expect("postcard serialize animated_chunk_lights");
-    buf.extend_from_slice(
-        &postcard::to_allocvec(&wm_inputs.geometry).expect("postcard serialize geo_result"),
-    );
-    buf.extend_from_slice(&final_lightmap_density.to_le_bytes());
-    buf.extend_from_slice(&wm_inputs.atlas_width.to_le_bytes());
-    buf.extend_from_slice(&wm_inputs.atlas_height.to_le_bytes());
-    buf.extend_from_slice(&wm_inputs.static_atlas_layer_count.to_le_bytes());
-    buf.extend_from_slice(&wm_inputs.chunk_section.to_bytes());
-    buf.extend_from_slice(&wm_inputs.area_sample_count.to_le_bytes());
-    buf.extend_from_slice(&layout_fingerprint);
-    buf.push(u8::from(wm_inputs.penumbra_floor));
-    buf.extend_from_slice(&wm_inputs.step_threshold.to_bits().to_le_bytes());
-    buf.extend_from_slice(&cut_map_key_bytes(wm_inputs.cut_parents));
-    buf.extend_from_slice(&tracer_epoch.to_le_bytes());
-    cache::CacheKey::new(
-        "animated_lm_weight_maps",
-        animated_light_weight_maps::STAGE_VERSION,
-        blake3::hash(&buf).as_bytes(),
-    )
 }
 
 /// Repack the culled animated atlas into its compact layout and enforce what

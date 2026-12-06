@@ -88,6 +88,17 @@ impl MoverProbeChannelSection {
 }
 
 pub(super) fn to_bytes(section: &MoverProbeChannelSection) -> Vec<u8> {
+    let mut out = Vec::with_capacity(section.encoded_len());
+    write_to(section, &mut out).expect("writing to a Vec cannot fail");
+    debug_assert_eq!(out.len(), section.encoded_len());
+    out
+}
+
+/// Stream the bytes [`to_bytes`] returns.
+pub(super) fn write_to(
+    section: &MoverProbeChannelSection,
+    out: &mut (impl std::io::Write + ?Sized),
+) -> std::io::Result<()> {
     let listed = section.cells.len();
     debug_assert_eq!(section.direct_offsets.len(), listed + 1);
     debug_assert_eq!(section.bounce_offsets.len(), listed + 1);
@@ -133,54 +144,52 @@ pub(super) fn to_bytes(section: &MoverProbeChannelSection) -> Vec<u8> {
         "a resident payload is held; a streamed one need not be, and is not written"
     );
 
-    let mut out = Vec::with_capacity(section.encoded_len());
-    out.push(MOVER_PROBE_CHANNEL_EPOCH);
-    out.push(section.affinity_factor);
+    out.write_all(&[MOVER_PROBE_CHANNEL_EPOCH])?;
+    out.write_all(&[section.affinity_factor])?;
     for dim in section.affinity_dims {
-        out.extend_from_slice(&dim.to_le_bytes());
+        out.write_all(&dim.to_le_bytes())?;
     }
-    out.push(section.direct_placement as u8);
-    out.push(section.bounce_placement as u8);
+    out.write_all(&[section.direct_placement as u8])?;
+    out.write_all(&[section.bounce_placement as u8])?;
 
-    out.extend_from_slice(&(listed as u32).to_le_bytes());
+    out.write_all(&(listed as u32).to_le_bytes())?;
     for cell in &section.cells {
-        out.extend_from_slice(&cell.cell.to_le_bytes());
-        out.extend_from_slice(&cell.valid_probe_mask.to_le_bytes());
+        out.write_all(&cell.cell.to_le_bytes())?;
+        out.write_all(&cell.valid_probe_mask.to_le_bytes())?;
     }
-    put_mover_records(&mut out, &section.mover_records);
+    put_mover_records(out, &section.mover_records)?;
 
-    put_u32s(&mut out, &section.direct_offsets);
+    put_u32s(out, &section.direct_offsets)?;
     for record in &section.direct_records {
-        out.push(record.namespace as u8);
-        out.push(if record.carries_own_tile {
+        out.write_all(&[record.namespace as u8])?;
+        out.write_all(&[if record.carries_own_tile {
             MOVER_RECORD_FLAG_OWN_TILE
         } else {
             0
-        });
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&record.light_index.to_le_bytes());
-        out.extend_from_slice(&record.probe_mask.to_le_bytes());
+        }])?;
+        out.write_all(&0u16.to_le_bytes())?;
+        out.write_all(&record.light_index.to_le_bytes())?;
+        out.write_all(&record.probe_mask.to_le_bytes())?;
     }
-    put_u32s(&mut out, &section.mover_offsets);
-    put_u32s(&mut out, &section.direct_movers);
+    put_u32s(out, &section.mover_offsets)?;
+    put_u32s(out, &section.direct_movers)?;
     if direct_resident {
-        out.extend_from_slice(&section.visibility);
-        put_halves(&mut out, &section.own_tiles);
+        out.write_all(&section.visibility)?;
+        put_halves(out, &section.own_tiles)?;
     }
 
-    put_u32s(&mut out, &section.bounce_offsets);
-    put_bounce_entries(&mut out, &section.bounce_entries);
+    put_u32s(out, &section.bounce_offsets)?;
+    put_bounce_entries(out, &section.bounce_entries)?;
     if bounce_resident {
-        put_halves(&mut out, &section.bounce_tiles);
+        put_halves(out, &section.bounce_tiles)?;
     }
 
-    put_depth_records(&mut out, &section.depth_records);
+    put_depth_records(out, &section.depth_records)?;
     for [mean, mean_sq] in &section.depth_tiles {
-        out.extend_from_slice(&mean.to_le_bytes());
-        out.extend_from_slice(&mean_sq.to_le_bytes());
+        out.write_all(&mean.to_le_bytes())?;
+        out.write_all(&mean_sq.to_le_bytes())?;
     }
-    debug_assert_eq!(out.len(), section.encoded_len());
-    out
+    Ok(())
 }
 
 pub(super) fn from_bytes(data: &[u8]) -> Result<MoverProbeChannelSection, Error> {

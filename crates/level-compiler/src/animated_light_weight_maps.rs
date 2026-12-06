@@ -104,6 +104,9 @@ pub(crate) const WEIGHT_EPSILON: f32 = 1.0e-6;
 /// the texel-step report and the section, so a hit marks them used; the
 /// (face, light) entry keys fold this version too.
 ///
+/// v16: the section key folds the prepared geometry's and the placed
+/// chunks' digests instead of their bytes.
+///
 /// Bump when the baked weights, the section or entry layout, or the
 /// texel-step detector's verdicts change: the entry stores the detector's
 /// report, and only its threshold is keyed, so a verdict change alone would
@@ -116,7 +119,7 @@ pub(crate) const WEIGHT_EPSILON: f32 = 1.0e-6;
 /// build. The `CacheKey`/STAGE_VERSION contract is exercised by
 /// `stage_version_bump_misses_then_hits` and `stage_version_bump_changes_cache_key`
 /// in this module's test suite.
-pub const STAGE_VERSION: u32 = 15;
+pub const STAGE_VERSION: u32 = 16;
 
 pub struct WeightMapInputs<'a> {
     pub bvh: &'a Bvh<f32, 3>,
@@ -139,8 +142,9 @@ pub struct WeightMapInputs<'a> {
     /// Bake layers, for the bake log.
     pub static_atlas_layer_count: u32,
     /// Area-sample count for soft-shadow penumbra visibility.
-    /// `pipeline.rs` folds this value into the `animated_lm_weight_maps` cache
-    /// key's input hash, so changing it produces a cache miss and full re-bake.
+    /// `weight_map_cache_key` (`pipeline/animated_atlas_stage/weight_map_key.rs`)
+    /// folds this value into the `animated_lm_weight_maps` cache key's input hash,
+    /// so changing it produces a cache miss and full re-bake.
     /// Defaults to `lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT`.
     pub area_sample_count: u32,
     /// Cut faces' parents, so the texel-step detector checks pairs across a

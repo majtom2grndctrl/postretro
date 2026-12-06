@@ -29,6 +29,7 @@ pub(super) fn check_roster(
             "DeltaShVolumes (id 27)",
             inputs
                 .delta_sh
+                .as_ref()
                 .map(|delta| delta.animation_descriptor_indices.as_slice()),
         ),
         (
@@ -59,13 +60,13 @@ pub(super) fn check_roster(
             );
         }
     }
-    if let Some(delta) = inputs.delta_sh {
+    if let Some(delta) = inputs.delta_sh.as_ref() {
         anyhow::ensure!(
             delta.affinity_lights.iter().all(|&l| (l as usize) < roster),
             "DeltaShVolumes names an animated light past the {roster}-light roster"
         );
     }
-    if let Some(maps) = inputs.animated_weight_maps {
+    if let Some(maps) = inputs.animated_weight_maps.as_ref() {
         anyhow::ensure!(
             maps.texel_lights
                 .iter()

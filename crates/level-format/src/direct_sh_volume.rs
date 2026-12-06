@@ -3,6 +3,7 @@
 
 use crate::FormatError;
 use crate::SectionId;
+use crate::le_records::{write_f32s, write_u32s};
 use crate::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
 use crate::octahedral::{
     DEFAULT_IRRADIANCE_TILE_BORDER, MAX_SH_ATLAS_LAYERS, RUNTIME_SUPPORTED_TILE_DIMENSION,
@@ -163,34 +164,49 @@ impl DirectShVolumeSection {
     /// `irradiance_len` at its full value; only the atlas bytes are absent.
     pub fn try_to_bytes_with_body(&self, body: ShBodyPresence) -> crate::Result<Vec<u8>> {
         self.validate_wire_contract()?;
-
         let mut buf = Vec::with_capacity(self.byte_len_with_body(body));
-
-        buf.extend_from_slice(&DIRECT_SH_VOLUME_VERSION.to_le_bytes());
-        for v in &self.grid_origin {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in &self.cell_size {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in &self.grid_dimensions {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        buf.extend_from_slice(&self.tile_dimension.to_le_bytes());
-        buf.extend_from_slice(&self.tile_border.to_le_bytes());
-        buf.extend_from_slice(&self.atlas_dimensions[0].to_le_bytes());
-        buf.extend_from_slice(&self.atlas_dimensions[1].to_le_bytes());
-        buf.extend_from_slice(&self.atlas_tiles_per_row.to_le_bytes());
-        buf.extend_from_slice(&self.layer_count.to_le_bytes());
-        buf.extend_from_slice(&self.tiles_per_layer.to_le_bytes());
-        buf.extend_from_slice(&self.irradiance_format.to_le_bytes());
-        buf.extend_from_slice(&(self.atlas.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&u32::from(body.flag()).to_le_bytes());
-
-        if body.is_present() {
-            buf.extend_from_slice(&self.atlas);
-        }
+        self.write_validated(&mut buf, body)
+            .expect("writing to a Vec cannot fail");
         Ok(buf)
+    }
+
+    /// Stream the wire bytes [`Self::try_to_bytes`] returns, refusing what it
+    /// refuses before writing anything.
+    pub fn try_write_to(&self, writer: &mut (impl std::io::Write + ?Sized)) -> crate::Result<()> {
+        self.validate_wire_contract()?;
+        self.write_validated(writer, ShBodyPresence::Present)?;
+        Ok(())
+    }
+
+    /// The wire bytes of a section whose contract is already checked.
+    fn write_validated(
+        &self,
+        writer: &mut (impl std::io::Write + ?Sized),
+        body: ShBodyPresence,
+    ) -> std::io::Result<()> {
+        writer.write_all(&DIRECT_SH_VOLUME_VERSION.to_le_bytes())?;
+        write_f32s(writer, &self.grid_origin)?;
+        write_f32s(writer, &self.cell_size)?;
+        write_u32s(writer, &self.grid_dimensions)?;
+        write_u32s(
+            writer,
+            &[
+                self.tile_dimension,
+                self.tile_border,
+                self.atlas_dimensions[0],
+                self.atlas_dimensions[1],
+                self.atlas_tiles_per_row,
+                self.layer_count,
+                self.tiles_per_layer,
+                self.irradiance_format,
+                self.atlas.len() as u32,
+                u32::from(body.flag()),
+            ],
+        )?;
+        if body.is_present() {
+            writer.write_all(&self.atlas)?;
+        }
+        Ok(())
     }
 
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {

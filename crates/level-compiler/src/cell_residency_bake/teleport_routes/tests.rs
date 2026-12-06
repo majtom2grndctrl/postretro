@@ -1,6 +1,6 @@
 use super::*;
 use crate::cell_residency_bake::lead_map::{LeadSources, build_lead_map};
-use crate::cell_residency_bake::{cell_residency_set_bake_cached, cell_residency_set_cache_key};
+use crate::cell_residency_bake::{cell_residency_set_bake_cached, cell_residency_set_cache_key_of};
 use crate::partition::{BspLeaf, BspTree, CellHull};
 use postretro_level_format::cell_locator::{
     CellLocatorChild, CellLocatorNodeRecord, CellLocatorSection,
@@ -357,7 +357,7 @@ fn teleport_residency_disabled_parity_cold_warm_bytes_and_same_cell_key_mutation
         cold.to_bytes(BlockCodec::Raw)
     );
     let key = |s: &TeleportersSection, t: &BspTree| {
-        cell_residency_set_cache_key(&cells, &portals, &locator, s, Some(&CellHull::per_leaf(t)))
+        cell_residency_set_cache_key_of(&cells, &portals, &locator, s, Some(&CellHull::per_leaf(t)))
             .as_filename()
     };
     let base = key(&section, &tree);

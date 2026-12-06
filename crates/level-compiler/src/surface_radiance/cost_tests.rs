@@ -155,6 +155,10 @@ fn the_patch_gather_path_calls_no_visibility_routine() {
         ("patch arm", patch_arms[0].to_owned()),
         ("bounce.rs", code(&read("surface_radiance/bounce.rs"))),
         (
+            "bounce/recorded.rs",
+            code(&read("surface_radiance/bounce/recorded.rs")),
+        ),
+        (
             "bounce_hit",
             function(&read("sh_bake/trace.rs"), "bounce_hit"),
         ),
@@ -314,17 +318,22 @@ fn layer_entries_and_id_34_are_byte_identical_at_one_worker_and_many() {
         let cache = StageCache::new(dir.path()).unwrap();
         let (section, counts) = scene.bake(&lights, Some(&cache), threads);
         assert_eq!(counts.layers_shaded, 4, "{counts:?}");
+        let memo = cache
+            .test_written_entries(super::SH_RAY_CHUNK_STAGE_ID)
+            .len();
         (
             section,
             baked_entries(dir.path(), &scene.volume_key(&lights)),
+            memo,
         )
     };
-    let (one, one_entries) = bake(1);
-    let (many, many_entries) = bake(8);
+    let (one, one_entries, memo) = bake(1);
+    let (many, many_entries, _) = bake(8);
+    assert!(memo > 0, "the ray-chunk memo filed entries");
     assert_eq!(
         one_entries.len(),
-        6,
-        "four layers, the gathered volume and the ray-record manifest"
+        6 + memo,
+        "four layers, the gathered volume, the ray-record manifest and the ray-chunk memo"
     );
     assert_eq!(one_entries, many_entries);
     same_id_34(&one, &cold, "warm at one worker");

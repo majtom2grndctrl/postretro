@@ -46,7 +46,10 @@ fn keys(
             .collect(),
         validity: vec![1; dims[0] as usize],
     };
-    let layer_keys = LayerKeys::new(geometry, materials, TRACER_EPOCH);
+    let digests =
+        crate::digest::GeometryDigests::of(geometry, crate::digest::GeometryState::PreAtlas)
+            .unwrap();
+    let layer_keys = LayerKeys::new(geometry, &digests, materials, TRACER_EPOCH);
     let plan = LayerPlan::new(&[room.static_light()], &[1], &NO_EMBEDDED_EMITTERS);
     let mut keys = vec![
         test_layer_key(geometry, primitives, materials, room.static_light(), false),

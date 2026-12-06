@@ -19,28 +19,43 @@ const ESTIMATE: &str = "shadowmask_cut_estimate";
 
 /// How one fixture bake runs.
 #[derive(Clone, Copy)]
-struct Run<'a> {
-    cache: Option<&'a StageCache>,
+pub(super) struct Run<'a> {
+    pub(super) cache: Option<&'a StageCache>,
     /// Id-40 membership, by light index.
-    selection: &'a [u32],
+    pub(super) selection: &'a [u32],
     /// A small pool edge cuts large faces; `None` keeps the production edge.
-    pool_edge: Option<u32>,
-    penumbra_floor: bool,
+    pub(super) pool_edge: Option<u32>,
+    pub(super) penumbra_floor: bool,
 }
 
 /// One fused bake's outputs and the atlas it baked.
-struct Baked {
-    lightmap: postretro_level_format::lightmap::LightmapSection,
-    shadowmask: Vec<u8>,
+pub(super) struct Baked {
+    pub(super) lightmap: postretro_level_format::lightmap::LightmapSection,
+    pub(super) shadowmask: Vec<u8>,
     mask_section: Option<ShadowmaskAtlasSection>,
     report: TexelStepReport,
     /// Every texel-step warning logged, in order.
-    warnings: Vec<String>,
-    placements: Vec<ChartPlacement>,
-    blocks: Vec<CellBlock>,
-    cut_parents: Vec<CutParent>,
-    layer_count: u32,
+    pub(super) warnings: Vec<String>,
+    pub(super) placements: Vec<ChartPlacement>,
+    pub(super) blocks: Vec<CellBlock>,
+    pub(super) cut_parents: Vec<CutParent>,
+    pub(super) layer_count: u32,
     atlas_size: (u32, u32),
+    /// Each probed layer's lightmap encode memo outcome, from its debug
+    /// line: `true` where it hit. Empty when no layer was probed.
+    pub(super) encode_hits: Vec<(u32, bool)>,
+    /// Each probed layer's ShadowmaskAtlas memo outcome after the cut-group
+    /// closure: `true` where the layer was served.
+    pub(super) mask_hits: Vec<(u32, bool)>,
+    /// Each probed layer's ShadowmaskAtlas memo probe, before the closure:
+    /// `true` where its entry was found.
+    pub(super) mask_probe_hits: Vec<(u32, bool)>,
+    /// The lightmap stage's progress: (published total, completed).
+    pub(super) lightmap_progress: (Option<usize>, usize),
+    /// The ShadowmaskAtlas stage's progress: (published total, completed).
+    pub(super) shadowmask_progress: (Option<usize>, usize),
+    /// Reached texels the stage walked this build, over every light.
+    pub(super) traced: u64,
 }
 
 impl Baked {
@@ -63,7 +78,7 @@ impl Baked {
             .collect()
     }
 
-    fn assert_equals(&self, cold: &Baked, case: &str) {
+    pub(super) fn assert_equals(&self, cold: &Baked, case: &str) {
         assert!(
             self.lightmap.to_bytes() == cold.lightmap.to_bytes(),
             "{case}: the warm lightmap differs from the cold build"
@@ -88,7 +103,47 @@ impl Baked {
     }
 }
 
-fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
+pub(super) fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
+    bake_windowed(quads, lights, run, &PartitionWindow::default())
+}
+
+/// [`bake`] under `window`, with the stage's progress observed.
+pub(super) fn bake_windowed(
+    quads: &[Quad],
+    lights: &[MapLight],
+    run: Run<'_>,
+    window: &PartitionWindow,
+) -> Baked {
+    bake_with_args(quads, lights, run, window, &test_args())
+}
+
+/// [`bake_windowed`] under `args`.
+pub(super) fn bake_with_args(
+    quads: &[Quad],
+    lights: &[MapLight],
+    run: Run<'_>,
+    window: &PartitionWindow,
+    args: &Args,
+) -> Baked {
+    bake_governed(
+        quads,
+        lights,
+        run,
+        window,
+        args,
+        Arc::new(Governor::new(usize::MAX, false)),
+    )
+}
+
+/// [`bake_with_args`] under `governor`, which both stages share.
+pub(super) fn bake_governed(
+    quads: &[Quad],
+    lights: &[MapLight],
+    run: Run<'_>,
+    window: &PartitionWindow,
+    args: &Args,
+    governor: Arc<Governor>,
+) -> Baked {
     let mut geometry = geometry_of(quads);
     let static_lights = StaticBakedLights::from_lights(lights);
     let alpha_lights = AlphaLightsNs::from_lights(lights);
@@ -118,13 +173,15 @@ fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
     let labels: Vec<String> = (0..lights.len())
         .map(|i| format!("entity {} 'light'", 10 + i))
         .collect();
+    let lightmap_progress = StageProgress::indeterminate();
+    let shadowmask_progress = StageProgress::indeterminate();
     let logs = LogCapture::start();
     let output = bake_fused_windowed(
-        &test_args(),
+        args,
         run.cache,
-        &control,
-        &BakeControl::unrestricted(),
-        &mut geometry,
+        &BakeControl::new(Arc::clone(&governor), &lightmap_progress),
+        &BakeControl::new(governor, &shadowmask_progress),
+        &geometry,
         &static_lights,
         &alpha_lights,
         Some(&selection),
@@ -135,15 +192,34 @@ fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
         &config,
         prepared,
         None,
-        &PartitionWindow::default(),
+        window,
     )
     .expect("fixture bake succeeds");
-    let warnings = logs
-        .records()
+    let records = logs.records();
+    let warnings = records
         .iter()
         .filter(|record| record.level == Level::Warn && record.message.contains("texel step"))
         .map(|record| record.message.clone())
         .collect();
+    let layer_outcomes = |prefix: &str, hit: &dyn Fn(&str) -> bool| -> Vec<(u32, bool)> {
+        records
+            .iter()
+            .filter_map(|record| {
+                let rest = record.message.strip_prefix(prefix)?;
+                let (layer, outcome) = rest.split_once(':')?;
+                Some((layer.parse().ok()?, hit(outcome)))
+            })
+            .collect()
+    };
+    let encode_hits = layer_outcomes("[cache] lightmap layer ", &|outcome| {
+        outcome.ends_with("encode memo hit")
+    });
+    let mask_hits = layer_outcomes("[cache] shadowmask layer ", &|outcome| {
+        outcome == " memo hit"
+    });
+    let mask_probe_hits = layer_outcomes("[cache] shadowmask layer ", &|outcome| {
+        outcome.starts_with(" memo hit")
+    });
     Baked {
         lightmap: output.lightmap.section,
         shadowmask: output
@@ -159,11 +235,17 @@ fn bake(quads: &[Quad], lights: &[MapLight], run: Run<'_>) -> Baked {
         cut_parents: output.cut_parents,
         layer_count,
         atlas_size,
+        encode_hits,
+        mask_hits,
+        mask_probe_hits,
+        lightmap_progress: (lightmap_progress.total(), lightmap_progress.completed()),
+        shadowmask_progress: (shadowmask_progress.total(), shadowmask_progress.completed()),
+        traced: output.locality.retraced(),
     }
 }
 
 /// A hard point light at `origin` reaching `range` metres.
-fn hard(origin: [f64; 3], range: f32) -> MapLight {
+pub(super) fn hard(origin: [f64; 3], range: f32) -> MapLight {
     let mut light = point_light(DVec3::from_array(origin), [1.0, 0.9, 0.8]);
     light.falloff_range = range;
     light

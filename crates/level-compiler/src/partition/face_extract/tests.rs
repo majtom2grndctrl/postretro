@@ -1,5 +1,12 @@
+use std::collections::HashSet;
+
+use glam::DVec3;
+
+use super::convex::{convex_contains, convex_overlaps, convex_subtract, polygon_area};
+use super::planes::planes_match_oriented;
 use super::*;
 use crate::map_data::{BrushPlane, BrushSide, Face, TextureProjection};
+use crate::partition::InteriorPockets;
 use crate::partition::brush_bsp::build_bsp_from_brushes;
 
 fn tex_projection() -> TextureProjection {
@@ -332,78 +339,6 @@ fn face_count_in_leaves(tree: &BspTree) -> usize {
 fn face_lies_on_either_orientation(face: &Face, normal: DVec3, distance: f64) -> bool {
     planes_match_oriented(face.normal, face.distance, normal, distance)
         || planes_match_oriented(face.normal, face.distance, -normal, -distance)
-}
-
-#[test]
-fn monotone_chain_hull_of_square_recovers_four_corners() {
-    let pts = vec![
-        (0.0, 0.0),
-        (2.0, 0.0),
-        (2.0, 2.0),
-        (0.0, 2.0),
-        // Interior point — should be discarded.
-        (1.0, 1.0),
-    ];
-    let hull = monotone_chain_hull(&pts);
-    assert_eq!(hull.len(), 4, "hull of a square has 4 extreme points");
-}
-
-#[test]
-fn hull_union_keeps_extreme_corner_under_fp_noise() {
-    // Regression: clipping a large floor brush side yields fragments whose
-    // shared edges carry f64 noise (~1e-14), making geometrically collinear
-    // points slightly non-collinear. A noise-sensitive hull anchored the
-    // chain on a false extreme and evicted the true +X/+Z corner, cutting a
-    // triangular hole in the floor you could fall through. The hull must
-    // still recover that corner. Coordinates are the real values captured
-    // from `movement-feel.map`.
-    let mut hull = vec![
-        DVec3::new(-4.064, 0.0, 35.559999999999995),
-        DVec3::new(25.4, 0.0, 0.0),
-        DVec3::new(25.4, 0.0, -40.64000000000001),
-        DVec3::new(-26.416, 0.0, -40.64000000000001),
-        DVec3::new(-40.64, 0.0, -40.63999999999999),
-        DVec3::new(-40.64, 0.0, 35.55999999999999),
-    ];
-    let fragment = vec![
-        DVec3::new(25.4, 0.0, 2.0319999999999965),
-        DVec3::new(4.064, 0.0, 2.032),
-        DVec3::new(4.064, 0.0, 35.56),
-        DVec3::new(25.4, 0.0, 35.559999999999995),
-    ];
-    hull_union_into(&mut hull, &fragment, DVec3::new(-0.0, 1.0, -0.0));
-    assert!(
-        hull.iter()
-            .any(|v| (v.x - 25.4).abs() < 0.1 && (v.z - 35.56).abs() < 0.1),
-        "hull dropped the extreme +X/+Z corner (25.4, *, 35.56): {hull:?}"
-    );
-}
-
-#[test]
-fn hull_union_merges_two_coplanar_fragments() {
-    // Two rectangles sharing an edge on X=0..5, Y=0..2 and X=0..5, Y=2..4.
-    // Union should be a single X=0..5, Y=0..4 rectangle.
-    let mut hull: Vec<DVec3> = Vec::new();
-    let frag_a = vec![
-        DVec3::new(0.0, 0.0, 0.0),
-        DVec3::new(5.0, 0.0, 0.0),
-        DVec3::new(5.0, 2.0, 0.0),
-        DVec3::new(0.0, 2.0, 0.0),
-    ];
-    let frag_b = vec![
-        DVec3::new(0.0, 2.0, 0.0),
-        DVec3::new(5.0, 2.0, 0.0),
-        DVec3::new(5.0, 4.0, 0.0),
-        DVec3::new(0.0, 4.0, 0.0),
-    ];
-    hull_union_into(&mut hull, &frag_a, DVec3::Z);
-    hull_union_into(&mut hull, &frag_b, DVec3::Z);
-
-    assert_eq!(hull.len(), 4, "union of abutting rectangles is a rectangle");
-    let min_y = hull.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
-    let max_y = hull.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
-    assert!((min_y - 0.0).abs() < 1e-6);
-    assert!((max_y - 4.0).abs() < 1e-6);
 }
 
 #[test]
@@ -1024,4 +959,212 @@ fn convex_subtract_tiles_the_difference() {
 
     // Fully covered → nothing left.
     assert!(convex_subtract(&hole, &subject, normal).is_empty());
+}
+
+/// Extract `brushes` with the whole tree below one occluder-tier leaf, so
+/// every side's fragment takes the burying-brush subtraction, each leaf its
+/// own pocket and nothing exterior.
+fn extract_below_one_tier_leaf(brushes: &[BrushVolume]) -> (BspTree, FaceExtractionResult) {
+    let mut tree = build_bsp_from_brushes(brushes).expect("tree builds");
+    let node_is_tier = vec![false; tree.nodes.len()];
+    let pockets = InteriorPockets::new((0..tree.leaves.len()).collect());
+    let exterior = HashSet::new();
+    let result = extract_pocket_faces(
+        &mut tree,
+        brushes,
+        &PocketScope {
+            node_is_tier: &node_is_tier,
+            pockets: &pockets,
+            exterior: &exterior,
+        },
+    );
+    (tree, result)
+}
+
+/// The floor's top faces (+Z at z 0) as sorted corner bits.
+fn floor_tops(faces: &[Face]) -> Vec<Vec<[u64; 3]>> {
+    let mut tops: Vec<Vec<[u64; 3]>> = faces
+        .iter()
+        .filter(|face| face.normal == DVec3::Z && face.distance == 0.0)
+        .map(|face| {
+            let mut corners: Vec<[u64; 3]> = face
+                .vertices
+                .iter()
+                .map(|v| [v.x, v.y, v.z].map(|c| (c + 0.0).to_bits()))
+                .collect();
+            corners.sort_unstable();
+            corners
+        })
+        .collect();
+    tops.sort();
+    tops
+}
+
+// Inside one tier leaf, a crate standing on a floor subtracts its
+// cross-section from the floor's top: the convex pieces left tile the top
+// less the crate's footprint, none lies under the crate, and brush order
+// moves no piece. A brush touching the top from below buries nothing.
+#[test]
+fn a_burying_brush_subtracts_its_cross_section_in_content_order() {
+    let floor = box_brush_with_sides(
+        DVec3::new(0.0, 0.0, -1.0),
+        DVec3::new(10.0, 10.0, 0.0),
+        "floor",
+    );
+    let crate_on_top = box_brush_with_sides(
+        DVec3::new(2.0, 3.0, 0.0),
+        DVec3::new(4.0, 6.0, 2.0),
+        "crate",
+    );
+    let under = box_brush_with_sides(
+        DVec3::new(1.0, 1.0, -3.0),
+        DVec3::new(9.0, 9.0, -1.0),
+        "under",
+    );
+    let brushes = vec![floor.clone(), crate_on_top.clone(), under.clone()];
+    let (_, result) = extract_below_one_tier_leaf(&brushes);
+    let tops: Vec<&Face> = result
+        .faces
+        .iter()
+        .filter(|face| face.normal == DVec3::Z && face.distance == 0.0)
+        .collect();
+    assert!(tops.len() > 1, "the footprint parts the top into pieces");
+    let area: f64 = tops
+        .iter()
+        .map(|face| polygon_area(&face.vertices, DVec3::Z))
+        .sum();
+    assert!((area - (100.0 - 6.0)).abs() < 1e-9, "top area {area}");
+    let footprint = [
+        DVec3::new(2.0, 3.0, 0.0),
+        DVec3::new(4.0, 3.0, 0.0),
+        DVec3::new(4.0, 6.0, 0.0),
+        DVec3::new(2.0, 6.0, 0.0),
+    ];
+    for face in &tops {
+        assert!(!convex_overlaps(&face.vertices, &footprint, DVec3::Z));
+    }
+
+    let reversed = vec![under, crate_on_top, floor];
+    let (_, reversed) = extract_below_one_tier_leaf(&reversed);
+    assert_eq!(floor_tops(&reversed.faces), floor_tops(&result.faces));
+}
+
+// A brush overlapping a side by no more than the BSP's classification
+// tolerance only touches it: the side stays whole.
+#[test]
+fn a_brush_within_the_classification_tolerance_buries_nothing() {
+    let floor = box_brush_with_sides(
+        DVec3::new(0.0, 0.0, -1.0),
+        DVec3::new(10.0, 10.0, 0.0),
+        "floor",
+    );
+    // Its bottom sits 0.5 mm into the floor, under the 1 mm tolerance; it
+    // stands clear of the floor's top otherwise, beside its +X edge.
+    let beside = box_brush_with_sides(
+        DVec3::new(10.0 - 5e-4, 0.0, -1.0),
+        DVec3::new(12.0, 10.0, 2.0),
+        "wall",
+    );
+    let (_, result) = extract_below_one_tier_leaf(&[floor, beside]);
+    assert_eq!(floor_tops(&result.faces).len(), 1, "the top stays one face");
+}
+
+/// One node splitting at x = 1 (front x > 1 into leaf 1, back into leaf 0),
+/// two open leaves, each its own pocket.
+fn split_at_x_one_tree() -> BspTree {
+    let leaf = || BspLeaf {
+        face_indices: Vec::new(),
+        bounds: Aabb {
+            min: DVec3::splat(-8.0),
+            max: DVec3::splat(8.0),
+        },
+        is_solid: false,
+        defining_planes: Vec::new(),
+    };
+    BspTree {
+        nodes: vec![BspNode {
+            plane_normal: DVec3::X,
+            plane_distance: 1.0,
+            front: BspChild::Leaf(1),
+            back: BspChild::Leaf(0),
+            parent: None,
+        }],
+        leaves: vec![leaf(), leaf()],
+    }
+}
+
+/// A floor quad at z = 0 spanning x in [0, `x_max`], y in [0, 1].
+fn floor_strip(x_max: f64) -> Vec<DVec3> {
+    vec![
+        DVec3::new(0.0, 0.0, 0.0),
+        DVec3::new(x_max, 0.0, 0.0),
+        DVec3::new(x_max, 1.0, 0.0),
+        DVec3::new(0.0, 1.0, 0.0),
+    ]
+}
+
+fn list_strip(tree: &BspTree, x_max: f64, exterior: &HashSet<usize>) -> pocket_listing::Listing {
+    let node_is_tier = vec![false; tree.nodes.len()];
+    let pockets = InteriorPockets::new(vec![0, 1]);
+    pocket_listing::list_piece(
+        tree,
+        &BspChild::Node(0),
+        &floor_strip(x_max),
+        (DVec3::Z, 0.0),
+        &PocketScope {
+            node_is_tier: &node_is_tier,
+            pockets: &pockets,
+            exterior,
+        },
+    )
+}
+
+#[test]
+fn list_piece_fronting_two_pockets_lists_in_the_larger_area_pocket() {
+    let tree = split_at_x_one_tree();
+    let none = HashSet::new();
+    // x in [0, 4]: area 3 in front of the split (leaf 1), area 1 behind it.
+    assert_eq!(
+        list_strip(&tree, 4.0, &none),
+        pocket_listing::Listing::Pocket(1)
+    );
+    // Mirror: the same strip but mostly behind, via a plane the other way.
+    let mut flipped = split_at_x_one_tree();
+    flipped.nodes[0].front = BspChild::Leaf(0);
+    flipped.nodes[0].back = BspChild::Leaf(1);
+    assert_eq!(
+        list_strip(&flipped, 4.0, &none),
+        pocket_listing::Listing::Pocket(0)
+    );
+}
+
+#[test]
+fn list_piece_with_equal_area_in_two_pockets_lists_in_the_lower_pocket() {
+    let tree = split_at_x_one_tree();
+    let none = HashSet::new();
+    // x in [0, 2]: area 1 each side of the split.
+    assert_eq!(
+        list_strip(&tree, 2.0, &none),
+        pocket_listing::Listing::Pocket(0)
+    );
+}
+
+#[test]
+fn list_piece_with_equal_area_in_a_pocket_and_the_exterior_lists_in_the_pocket() {
+    let tree = split_at_x_one_tree();
+    // Leaf 0 (back) is exterior, leaf 1 an interior pocket; areas tie, and
+    // the interior beats the exterior though the exterior leaf is lower.
+    let exterior: HashSet<usize> = [0].into_iter().collect();
+    assert_eq!(
+        list_strip(&tree, 2.0, &exterior),
+        pocket_listing::Listing::Pocket(1)
+    );
+    // The exterior wins with more area: flipped, leaf 0 takes the x > 1 side.
+    let mut flipped = split_at_x_one_tree();
+    flipped.nodes[0].front = BspChild::Leaf(0);
+    flipped.nodes[0].back = BspChild::Leaf(1);
+    assert_eq!(
+        list_strip(&flipped, 4.0, &exterior),
+        pocket_listing::Listing::Exterior
+    );
 }

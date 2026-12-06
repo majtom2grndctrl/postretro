@@ -5,16 +5,18 @@
 
 use super::Error;
 
-pub(super) fn put_u32s(out: &mut Vec<u8>, values: &[u32]) {
-    for value in values {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
+pub(super) fn put_u32s(
+    out: &mut (impl std::io::Write + ?Sized),
+    values: &[u32],
+) -> std::io::Result<()> {
+    crate::le_records::write_u32s(out, values)
 }
 
-pub(in crate::mover_probe_channel) fn put_halves(out: &mut Vec<u8>, halves: &[u16]) {
-    for half in halves {
-        out.extend_from_slice(&half.to_le_bytes());
-    }
+pub(in crate::mover_probe_channel) fn put_halves(
+    out: &mut (impl std::io::Write + ?Sized),
+    halves: &[u16],
+) -> std::io::Result<()> {
+    crate::le_records::write_records(out, halves, |half| half.to_le_bytes())
 }
 
 pub(super) fn checked_add(total: usize, add: usize, what: &'static str) -> Result<usize, Error> {

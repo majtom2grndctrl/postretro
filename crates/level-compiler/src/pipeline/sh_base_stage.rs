@@ -2,34 +2,43 @@
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::delta_plan::PlannedDeltaBakes;
 use super::delta_working_set::DeltaWorkingSetProjection;
-use super::runtime_cells::RuntimeCells;
 #[cfg(test)]
 use super::window_ledger;
 use super::{
     StageId, begin_stage, finish_stage, mover_bounce_stage, mover_fidelity_summary,
-    planned_entity_shadow_bytes, sh_working_set_gates,
+    sh_working_set_gates,
 };
 use crate::bake_control::BakeControl;
+use crate::digest::LazyGeometryDigests;
 use crate::governor::Governor;
 use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLights};
 use crate::mover_light_gate::MoverPoses;
 use crate::mover_probe_channel::{BounceBlocks, DepthReservation, PosedMovers};
-use crate::reporter::Reporter;
+use crate::reporter::{Reporter, Timings};
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, geometry, map_data, sh_bake, surface_radiance};
+
+/// The entity-shadow selection's heap, by capacity.
+fn planned_entity_shadow_bytes(
+    selection: &Option<postretro_level_format::entity_shadow_lights::EntityShadowLightsSection>,
+) -> u64 {
+    selection.as_ref().map_or(0, |section| {
+        (section.light_indices.capacity() * size_of::<u32>()) as u64
+    })
+}
 
 /// What the SH base gate reads.
 pub(super) struct ShBaseGateInputs<'a, 'l> {
     pub(super) args: &'a Args,
     pub(super) map_data: &'a map_data::MapData,
     pub(super) geo_result: &'a geometry::GeometryResult,
-    pub(super) runtime: &'a RuntimeCells,
+    /// The build's probe grid.
+    pub(super) probe_layout: &'a sh_bake::ProbeGridLayout,
     pub(super) sh_config: &'a sh_bake::ShConfig,
     pub(super) static_baked_lights: &'a StaticBakedLights<'l>,
     pub(super) animated_baked_lights: &'a AnimatedBakedLights<'l>,
@@ -58,7 +67,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
         args,
         map_data,
         geo_result,
-        runtime,
+        probe_layout,
         sh_config,
         static_baked_lights,
         animated_baked_lights,
@@ -87,16 +96,10 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     // alone, with no ray, so placement reads it ahead of the SH gates:
     // geometry knots sit where a mover's brushes start or stop enclosing a
     // near-field probe. The bounce half reads the same layout.
-    let probe_layout = crate::sh_bake::probe_grid_layout_of(
-        geo_result,
-        &runtime.cells.tree,
-        &runtime.cells.exterior_cells,
-        sh_config.probe_spacing,
-    );
     mover_poses.place_poses(
         &map_data.kinematic_movers,
         sh_config.probe_spacing,
-        &probe_layout,
+        probe_layout,
     )?;
     // Geometry poses first have a count here: every mover's placed poses,
     // automatic ones included, are admitted before each is posed as a solid
@@ -134,7 +137,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
             poses: &mover_poses,
             posed: &posed_movers,
             movers: &map_data.kinematic_movers,
-            layout: &probe_layout,
+            layout: probe_layout,
             probe_spacing: sh_config.probe_spacing,
             bounce_fill: map_data.bounce_fill,
             direct_lights: &direct_lights,
@@ -144,15 +147,13 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
             mode: args.bake_mode(),
         })?
     };
-    // The SH bake lays the grid out again for itself; this copy was only
-    // placement's, the plan's and the ray-record price's, so it holds no
-    // memory past the gates.
+    // The build's one grid, which the SH bake and every later SH reader
+    // read too.
     let valid_probes = probe_layout
         .validity
         .iter()
         .filter(|&&valid| valid != 0)
         .count() as u64;
-    drop(probe_layout);
     // The SH base gate prices the patch cache, the later bounces at the
     // map's `_bounce_fill` and the id-34 volume from the patch set, the
     // static lights' ranges and the probe grid's dimensions, and the mover
@@ -233,12 +234,16 @@ pub(super) struct ShBaseStageInputs<'a, 'c> {
     pub(super) args: &'a Args,
     pub(super) reporter: &'a Arc<dyn Reporter>,
     pub(super) governor: &'a Arc<Governor>,
-    pub(super) timings: &'a mut Vec<(&'static str, Duration)>,
+    pub(super) timings: &'a mut Timings,
     pub(super) sh_ctx: &'a sh_bake::ShBakeCtx<'c>,
     pub(super) sh_config: &'a sh_bake::ShConfig,
+    /// The build's probe grid.
+    pub(super) probe_layout: &'a sh_bake::ProbeGridLayout,
     pub(super) sh_base_handoff: surface_radiance::ShBaseHandoff,
     pub(super) bounce_embedded_emitters: &'a EmbeddedEmitters,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
+    /// The pre-atlas geometry's digests, held exactly when `stage_cache` is.
+    pub(super) pre_atlas_geometry: Option<&'a LazyGeometryDigests<'a>>,
     pub(super) probe_depth_tile_cap: u32,
     pub(super) bounce_plan: mover_bounce_stage::BounceHalfPlan,
     #[cfg(test)]
@@ -277,9 +282,11 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         timings,
         sh_ctx,
         sh_config,
+        probe_layout,
         sh_base_handoff,
         bounce_embedded_emitters,
         stage_cache,
+        pre_atlas_geometry,
         probe_depth_tile_cap,
         bounce_plan,
         #[cfg(test)]
@@ -289,6 +296,9 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
         raw_slot_for_map_light,
     } = inputs;
     let stage_start = begin_stage(reporter.as_ref(), StageId::ShBake);
+    let pre_atlas_geometry = pre_atlas_geometry
+        .map(LazyGeometryDigests::get)
+        .transpose()?;
     let sh_progress = super::stage_units::declare(reporter.as_ref(), StageId::ShBake);
     let sh_control = BakeControl::new(Arc::clone(governor), &sh_progress);
     // Warm and cold bake id 34 through one path: the whole volume gathers
@@ -308,9 +318,10 @@ pub(super) fn bake_sh_base_stage(inputs: ShBaseStageInputs<'_, '_>) -> anyhow::R
     ) = surface_radiance::bake_sh_base_with_movers(
         sh_ctx,
         sh_config,
+        probe_layout,
         sh_base_handoff,
         bounce_embedded_emitters,
-        stage_cache.as_ref(),
+        surface_radiance::ShBaseCache::of(stage_cache.as_ref(), pre_atlas_geometry),
         &sh_control,
         probe_depth_tile_cap,
         &bounce_plan.request,

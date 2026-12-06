@@ -78,7 +78,7 @@ fn run(
         cache,
         &BakeControl::unrestricted(),
         &BakeControl::unrestricted(),
-        &mut geometry,
+        &geometry,
         &static_lights,
         &alpha_lights,
         Some(&selection),

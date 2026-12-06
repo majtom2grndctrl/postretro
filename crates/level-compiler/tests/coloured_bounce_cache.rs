@@ -14,17 +14,23 @@ use coloured_bounce_support::{
     sidecars, write_png,
 };
 
-/// Per-entry delta cache lines are debug-level; the tallies read them.
-const TALLY_LOG: &str = "info,prl_build::delta_sh_cache=debug";
+/// Info, which carries each memo's hit and miss lines. The delta cache's
+/// per-entry lines stay debug: its summary line counts the same entries, so
+/// reading both would count each twice. The lightmap stage's debug line
+/// counts the inert verdicts it filed.
+const TALLY_LOG: &str = "info,prl_build::pipeline::lightmap_stage=debug";
 const LABEL: &str = "room";
 
-/// Every stage that caches an entry for the red-wall room. Coloured bounce
-/// added none; the SH base's patch layers and gathered volume have since
-/// replaced its grouped entries, and the colour-blind direct delta bakes
-/// (ids 41 and 45) gained per-light memos. The cell residency set is absent:
-/// the room is one cell with no portals, so that stage omits id 51 before it
-/// reads or writes the cache.
-const CACHED_STAGES: [&str; 16] = [
+/// Every stage that logs a `hit` or `miss` line per entry for the red-wall
+/// room. Coloured bounce added none; the SH base's patch layers and gathered
+/// volume have since replaced its grouped entries, the colour-blind direct
+/// delta bakes (ids 41 and 45) gained per-light memos, id 35 its section
+/// memo, the SH analysis span its memo, and reflection capture a placement
+/// memo. The cell residency set is absent: the room is one cell with no
+/// portals, so that stage omits id 51 before it reads or writes the cache.
+/// Entry kinds without a line of their own are counted by
+/// [`summarised_writes`].
+const CACHED_STAGES: [&str; 19] = [
     "animated_billboard_direct_scatter",
     "animated_direct_sh_delta_light",
     "animated_lm_weight_maps",
@@ -32,16 +38,23 @@ const CACHED_STAGES: [&str; 16] = [
     "cell_visibility",
     "chunk_light_list",
     "direct_sh_delta_light",
+    "direct_sh_section",
     "direct_sh_volume",
     "indirect_delta_sh_subblock",
     "lightmap_layer",
     "lightmap_section",
     "navmesh",
+    PLACEMENT,
     "reflection_probes",
+    "sh_analysis",
     "sh_base_volume",
     "sh_patch_layer",
     "shadowmask_atlas",
 ];
+
+/// The reflection-probe placement memo: one entry per build, whose hit line
+/// counts the probes it replays rather than entries.
+const PLACEMENT: &str = "reflection_probe_placement";
 
 /// The stages whose keys fold the material table: the SH base's gathered
 /// volume and per-light patch layers, and the indirect deltas.
@@ -134,15 +147,22 @@ fn all_hit(bake: &Bake, previous: &Bake) {
     }
 }
 
-/// Top-level cache entries by file name. Entries are content digests; the
-/// only directory a build may add is the prune's per-map `records/`.
+/// The directories a build may add beside its entries: the prune's per-map
+/// use `records/`, the identity `baselines/` a miss diffs against, and the SH
+/// `ray-records/` chunks and their refs. None holds a stage entry.
+const CACHE_SUBDIRECTORIES: [&str; 3] = ["records", "baselines", "ray-records"];
+
+/// Top-level cache entries by file name. Entries are content digests.
 fn cache_entries(dir: &Path) -> BTreeSet<String> {
     let mut entries = BTreeSet::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name().to_string_lossy().into_owned();
         if entry.file_type().unwrap().is_dir() {
-            assert_eq!(name, "records", "unexpected cache subdirectory");
+            assert!(
+                CACHE_SUBDIRECTORIES.contains(&name.as_str()),
+                "unexpected cache subdirectory {name}"
+            );
             continue;
         }
         assert!(
@@ -152,6 +172,104 @@ fn cache_entries(dir: &Path) -> BTreeSet<String> {
         entries.insert(name);
     }
     entries
+}
+
+/// [`cache_tally`] with each placement line counted as the one entry it
+/// reads or writes.
+fn entry_tally(log: &str) -> BTreeMap<String, (usize, usize)> {
+    let mut tally = cache_tally(log);
+    let lines = |outcome: &str| {
+        let line = format!("[cache] {PLACEMENT} {outcome}");
+        log.lines().filter(|logged| logged.contains(&line)).count()
+    };
+    let (hits, misses) = (lines("hit"), lines("miss"));
+    tally.remove(PLACEMENT);
+    if hits + misses > 0 {
+        tally.insert(PLACEMENT.to_owned(), (hits, misses));
+    }
+    tally
+}
+
+/// `M` of `H of M ...`, less `H`: what a memo's summary line says missed.
+fn missed_of(counts: &str) -> usize {
+    let mut words = counts.split_whitespace();
+    let hits: usize = words
+        .next()
+        .and_then(|word| word.parse().ok())
+        .expect("a hit count");
+    assert_eq!(words.next(), Some("of"), "{counts}");
+    let probed: usize = words
+        .next()
+        .and_then(|word| word.parse().ok())
+        .expect("a probed count");
+    probed - hits
+}
+
+/// The count right before `marker` in `text`.
+fn count_before(text: &str, marker: &str) -> usize {
+    text.split_once(marker)
+        .and_then(|(head, _)| head.rsplit(' ').next())
+        .and_then(|word| word.parse().ok())
+        .unwrap_or_else(|| panic!("a count before {marker:?} in {text:?}"))
+}
+
+/// Entries a build writes with no per-entry `hit` or `miss` line, by kind:
+/// each memo's summary line counts what it missed, and so wrote; each record
+/// is one entry per build that files it. Every kind of entry the build writes
+/// is either here or in [`CACHED_STAGES`]; a new kind is one neither counts.
+fn summarised_writes(
+    log: &str,
+    tally: &BTreeMap<String, (usize, usize)>,
+) -> BTreeMap<&'static str, usize> {
+    let mut writes: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut add = |kind: &'static str, count: usize| *writes.entry(kind).or_default() += count;
+    for line in log.lines() {
+        let Some((_, rest)) = line.split_once("[cache] ") else {
+            continue;
+        };
+        if let Some(rest) = rest.strip_prefix("sh_ray_chunk: ") {
+            add("sh_ray_chunk", count_before(rest, " entries written"));
+        } else if let Some(rest) = rest.strip_prefix("sh_ray_records: ") {
+            // A build that keeps or prices records files one manifest; a
+            // volume hit files none.
+            if !rest.starts_with("volume hit") {
+                add("sh_ray_records", 1);
+            }
+        } else if let Some(rest) = rest.strip_prefix("lightmap block memo: ") {
+            add("lightmap_block", missed_of(rest));
+        } else if let Some(rest) = rest.strip_prefix("lightmap layer encode: ") {
+            add("lightmap_layer_encode", missed_of(rest));
+        } else if let Some(filed) = rest
+            .strip_prefix("lightmap inert verdict: ")
+            .and_then(|rest| rest.strip_suffix(" filed"))
+        {
+            add(
+                "lightmap_inert_verdict",
+                filed.parse().expect("a filed verdict count"),
+            );
+        } else if let Some(rest) = rest.strip_prefix("shadowmask layer: ") {
+            add("shadowmask_layer", missed_of(rest));
+        } else if let Some(rest) = rest.strip_prefix("shadowmask cut estimate: ") {
+            add("shadowmask_cut_estimate", missed_of(rest));
+        } else if let Some(rest) = rest.strip_prefix("animated_lm_weight_map_entry ") {
+            // The total; each light's own line repeats its share of it.
+            if !rest.starts_with("light ") {
+                add("animated_lm_weight_map_entry", count_before(rest, " baked"));
+            }
+        } else if let Some(rest) = rest.strip_prefix("cluster_sh_payload_chunk ") {
+            add("cluster_sh_payload_chunk", count_before(rest, " encoded"));
+        }
+    }
+    // A gathered volume that misses files its bake time beside it.
+    add(
+        "sh_base_bake_time",
+        tally.get("sh_base_volume").map_or(0, |&(_, misses)| misses),
+    );
+    // The room's one static light files its lightmap directory.
+    add("lightmap_light", 1);
+    // A successful cached build files its brush record.
+    add("brush_sources", 1);
+    writes
 }
 
 #[test]
@@ -424,8 +542,10 @@ fn sidecar_reuse_and_rebake_preserve_bytes_with_and_without_stage_cache() {
 }
 
 // The build writes no cache entry for means: every entry a cold build writes
-// belongs to one logged miss of a known stage (`CACHED_STAGES`), and a warm
-// build reads them all and writes nothing new.
+// belongs to one logged miss of a known stage (`CACHED_STAGES`), or to a
+// write a known memo's summary line or a known record accounts for
+// (`summarised_writes`), and a warm build reads every known stage's entries
+// and writes nothing new.
 #[test]
 #[ignore = "focused cold/warm stage-cache contents gate"]
 fn cold_and_warm_builds_cache_entries_only_for_pre_change_stages() {
@@ -434,7 +554,7 @@ fn cold_and_warm_builds_cache_entries_only_for_pre_change_stages() {
     fixture.reach_verify = false;
     // `-v` logs the lightmap layer partitions' own cache lines.
     let cold = run(&fixture, true, 1, &["-v"]).into_bake();
-    let cold_tally = cache_tally(&cold.log);
+    let cold_tally = entry_tally(&cold.log);
     assert_eq!(
         cold_tally.keys().map(String::as_str).collect::<Vec<_>>(),
         CACHED_STAGES,
@@ -446,14 +566,17 @@ fn cold_and_warm_builds_cache_entries_only_for_pre_change_stages() {
     }
     let cold_entries = cache_entries(&cache_dir(&fixture));
     let cold_misses: usize = cold_tally.values().map(|(_, misses)| misses).sum();
+    let summarised = summarised_writes(&cold.log, &cold_tally);
     assert_eq!(
         cold_entries.len(),
-        cold_misses,
-        "one entry per known stage miss, and no other entry"
+        cold_misses + summarised.values().sum::<usize>(),
+        "one entry per known stage miss and per summarised write, and no other \
+         entry: {cold_misses} stage misses, summarised {summarised:?}\n{}",
+        cold.log
     );
 
     let warm = run(&fixture, true, 1, &["-v"]).into_bake();
-    let warm_tally = cache_tally(&warm.log);
+    let warm_tally = entry_tally(&warm.log);
     for (stage, (hits, misses)) in &warm_tally {
         assert!(
             CACHED_STAGES.contains(&stage.as_str()),
@@ -464,8 +587,9 @@ fn cold_and_warm_builds_cache_entries_only_for_pre_change_stages() {
     }
     for stage in CACHED_STAGES {
         // A lightmap section hit serves the layer without reading partitions,
-        // and a gathered-volume hit the SH base's patch layers.
-        if !["lightmap_layer", "sh_patch_layer"].contains(&stage) {
+        // a gathered-volume hit the SH base's patch layers, and a direct SH
+        // section hit its per-light entries.
+        if !["lightmap_layer", "sh_patch_layer", "direct_sh_volume"].contains(&stage) {
             assert!(warm_tally.contains_key(stage), "{stage} must be read warm");
         }
     }

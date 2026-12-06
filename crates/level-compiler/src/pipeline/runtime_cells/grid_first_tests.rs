@@ -371,5 +371,8 @@ const UNDER_INSIDE_OVER_OUTSIDE: PreChange = PreChange(28, 63, "461c27e79d676851
 const ROOM_SCALE: PreChange = PreChange(28, 63, "9f3c330e17fa7f9c");
 /// Its doorway partitions are occluding sections, so section counting moved
 /// it; recorded on the section-counting build with grid first switched off
-/// (4, 3, "e70cf1b6565a4f24" before section counting).
-const CLOSED_SLICES: PreChange = PreChange(4, 3, "70adc8fe6b0aa4b0");
+/// (4, 3, "e70cf1b6565a4f24" before section counting). Faces per pocket moved
+/// only its cells' face ranges, re-recorded with grid first switched off
+/// ("70adc8fe6b0aa4b0" before; portals, locator and every other cell field
+/// unchanged).
+const CLOSED_SLICES: PreChange = PreChange(4, 3, "9cf99795a361d92d");

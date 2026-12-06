@@ -9,6 +9,8 @@
 use std::sync::OnceLock;
 
 use super::buckets::{Bucket, PROBE_BRICK, plan_bytes};
+use super::chunk_memo::{StoredProbe, brick_entry_bytes, patch_entry_bytes};
+use super::items::resolved_brick_bytes;
 use super::manifest_body::ManifestBody;
 use super::record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES};
 use super::resolve::resolver_bytes;
@@ -16,7 +18,6 @@ use super::session::changed_bytes;
 use crate::cache::{ChunkRef, RayRecordChunk, RayRecordManifest};
 use crate::geometry::StableTriangleId;
 use crate::reach_geometry::TriangleBox;
-use crate::sh_bake::Hit;
 
 /// The counts the ray-record price reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +45,34 @@ impl RecordCounts {
     }
 }
 
+/// What one patch bucket of `members` patches of `rays` rays holds for the
+/// ray-chunk memo beside its chunks: the records kept as read and those
+/// settled, and the entry read or written with its values in member and
+/// stored order.
+fn memo_patch_item_bytes(members: u64, rays: u64) -> Option<u64> {
+    let records = members
+        .checked_mul(rays)?
+        .checked_mul(size_of::<u32>() as u64)?;
+    let values = members.checked_mul(size_of::<[f32; 3]>() as u64)?;
+    records
+        .checked_mul(2)?
+        .checked_add(patch_entry_bytes(members)?.checked_mul(2)?)?
+        .checked_add(values.checked_mul(3)?)
+}
+
+/// What one probe brick of `members` probes of `rays` rays holds for its
+/// gather: every valid probe's records and hits, the records kept as read,
+/// and the entry read or written with its decoded probes.
+fn memo_brick_item_bytes(members: u64, rays: u64) -> Option<u64> {
+    let kept = members
+        .checked_mul(rays)?
+        .checked_mul(size_of::<u32>() as u64)?;
+    resolved_brick_bytes(members, rays)?
+        .checked_add(kept)?
+        .checked_add(brick_entry_bytes(members)?.checked_mul(2)?)?
+        .checked_add(members.checked_mul(size_of::<StoredProbe>() as u64)?)
+}
+
 /// Host bytes the build's ray-record session holds at most, beside the
 /// later bounces and the gather, or `None` on overflow:
 /// - this build's triangles, their ids while digested, and the resolver;
@@ -51,7 +80,10 @@ impl RecordCounts {
 ///   counts plus 64 of each, and the change against it;
 /// - both bucket plans and the chunk each bucket leaves;
 /// - one item per worker, up to the phase's items: a chunk read, the
-///   records built and the chunk written, and one sample's hits;
+///   records built and the chunk written, the records the ray-chunk memo
+///   keys on as read, the memo's entry read and written with its values,
+///   and for a probe brick every sample's hits (a patch bucket's answers
+///   are the resolved form, priced apart by [`super::resolved_patch_bytes`]);
 /// - the manifest this build writes, its body raw and stored.
 pub(crate) fn session_bytes(counts: RecordCounts) -> Option<u64> {
     let RecordCounts {
@@ -96,30 +128,28 @@ pub(crate) fn session_bytes(counts: RecordCounts) -> Option<u64> {
         .checked_add(buckets.checked_mul(size_of::<OnceLock<Option<ChunkRef>>>() as u64)?)?
         .checked_add(buckets.checked_mul(size_of::<Bucket>() as u64)?)?;
 
-    let patch_item = 2 * RayRecordChunk::resident_bytes_bound(
+    let patch_rays = u64::from(super::super::bounce::BOUNCE_RAYS_PER_PATCH);
+    let patch_item = (2 * RayRecordChunk::resident_bytes_bound(
         largest_patch_bucket,
         PATCH_KEY_BYTES as u32,
-        super::super::bounce::BOUNCE_RAYS_PER_PATCH,
-    );
-    let probe_item = 2 * RayRecordChunk::resident_bytes_bound(
-        (PROBE_BRICK * PROBE_BRICK * PROBE_BRICK) as u64,
+        patch_rays as u32,
+    ))
+    .checked_add(memo_patch_item_bytes(largest_patch_bucket, patch_rays)?)?;
+    let brick = (PROBE_BRICK * PROBE_BRICK * PROBE_BRICK) as u64;
+    let probe_rays = u64::from(crate::sh_bake::RAYS_PER_PROBE);
+    let probe_item = (2 * RayRecordChunk::resident_bytes_bound(
+        brick,
         PROBE_KEY_BYTES as u32,
-        crate::sh_bake::RAYS_PER_PROBE,
-    );
+        probe_rays as u32,
+    ))
+    .checked_add(memo_brick_item_bytes(brick, probe_rays)?)?;
     // The later bounces run patch items and the gather probe items, never
     // both at once; each phase holds at most one item per worker, and no
     // more items than it has.
-    let hit = size_of::<Option<Hit>>() as u64;
-    let patch_hits = u64::from(super::super::bounce::BOUNCE_RAYS_PER_PATCH) * hit;
-    let probe_hits = u64::from(crate::sh_bake::RAYS_PER_PROBE) * hit;
     let items = workers
         .min(patch_buckets)
-        .checked_mul(patch_item.checked_add(patch_hits)?)?
-        .max(
-            workers
-                .min(probe_bricks)
-                .checked_mul(probe_item.checked_add(probe_hits)?)?,
-        );
+        .checked_mul(patch_item)?
+        .max(workers.min(probe_bricks).checked_mul(probe_item)?);
 
     let written_raw = ManifestBody::raw_bytes(faces, triangles, probes, buckets)?;
     let written = written_raw.checked_mul(2)?.checked_add(baseline_manifest)?;

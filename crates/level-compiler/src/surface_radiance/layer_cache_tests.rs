@@ -65,10 +65,17 @@ fn one_light_edit_reshades_only_its_layer_and_the_regather_traces_no_shadow_ray(
         let (warm, counts) = scene.bake(set, Some(&open(dir.path())), 4);
         assert_eq!(shaded_and_cached(&counts), (0, 4), "{edit}: {counts:?}");
         assert_eq!(counts.shadow_rays, 0, "{edit}: {counts:?}");
-        // The gather re-runs over the same geometry: every ray re-evaluates
-        // from its record, so none traces.
-        assert!(counts.patch_lookups > 0, "the gather re-runs");
+        // The later bounces and the gather re-run over the same geometry:
+        // no ray traces. With no edit, every ray chunk's memo entry holds,
+        // so none re-evaluates either.
         assert_eq!((counts.gather_rays, counts.bounce_rays), (0, 0), "{edit}");
+        if edit == "no edit" {
+            assert_eq!(
+                (counts.record_resolves, counts.patch_lookups),
+                (0, 0),
+                "the ray-chunk memo serves every chunk: {counts:?}"
+            );
+        }
         same_id_34(&warm, &cold, edit);
     }
 

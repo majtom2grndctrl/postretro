@@ -32,12 +32,15 @@ pub(crate) use pad::pad_bake_tree;
 pub(crate) use pad::{box_pad, pad_box};
 
 /// Epoch of the answers this tracer gives: the hit test, τ, the box test,
-/// the bake tree's padding and the occluder-cache gate. Bump it on any
-/// change that can move a shadow or closest-hit answer. Every cached stage
-/// whose computation reaches the tracer takes it as a key input, as the
-/// residency stage folds `PORTAL_WALK_EPOCH`, so one bump re-keys them all
-/// (`build_pipeline.md` §Build Cache).
-pub(crate) const TRACER_EPOCH: u32 = 7;
+/// the bake tree's padding and the occluder-cache gate, or the triangle set
+/// or ids it answers against. Bump it on any change that can move a shadow
+/// or closest-hit answer. Every cached stage whose computation reaches the
+/// tracer takes it as a key input, as the residency stage folds
+/// `PORTAL_WALK_EPOCH`, so one bump re-keys them all (`build_pipeline.md`
+/// §Build Cache).
+///
+/// Current version: 8, faces per (brush side, pre-collapse pocket).
+pub(crate) const TRACER_EPOCH: u32 = 8;
 
 /// The first index-buffer offsets of a BVH primitive's triangles.
 pub(crate) fn primitive_triangles(prim: &BvhPrimitive) -> impl Iterator<Item = usize> {

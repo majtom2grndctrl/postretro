@@ -35,6 +35,7 @@ use postretro_level_loader::LevelWorld;
 
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, StageCache};
+use crate::digest::{Digested, fold};
 use lead_map::{
     LeadSources, MAX_LEAD_METERS, build_lead_map, dilate_one_hop, meters_fixed, portal_neighbours,
 };
@@ -56,7 +57,9 @@ pub const CELL_RESIDENCY_SET_STAGE_ID: &str = "cell_residency_set";
 /// no entry holds coded bytes and the key needs no codec identity).
 /// v5: the entry lists the key of every camera cell's walk entry
 /// (`walk_memo`) ahead of the section, so a hit marks them used.
-pub const CELL_RESIDENCY_SET_STAGE_VERSION: u32 = 5;
+/// v6: the key folds the Portals, CellLocator and Teleporters sections'
+/// digests instead of their bytes.
+pub const CELL_RESIDENCY_SET_STAGE_VERSION: u32 = 6;
 
 /// Camera cells: every cell the camera can stand in (not solid, not
 /// exterior), charted or not. Ascending.
@@ -129,15 +132,19 @@ pub fn cell_residency_set_bake_outcome(
     let section = teleporters
         .map(|input| input.section)
         .unwrap_or(&empty_teleporters);
-    let key = cache.map(|_| {
-        cell_residency_set_cache_key(
-            cells,
-            portals,
-            locator,
-            section,
-            teleporters.map(|input| input.hulls),
-        )
-    });
+    // This stage is the sections' only key reader: each is digested here,
+    // once, and only by a keyed build.
+    let key = cache
+        .map(|_| {
+            cell_residency_set_cache_key(
+                cells,
+                &Digested::new(portals),
+                &Digested::new(locator),
+                &Digested::new(section),
+                teleporters.map(|input| input.hulls),
+            )
+        })
+        .transpose()?;
     if let (Some(cache), Some(key)) = (cache, key.as_ref()) {
         match cache.get(key) {
             Some(data) => match parse_section_entry(&data, cells.cells.len()) {
@@ -341,31 +348,29 @@ fn log_sampling(stats: &SamplingStats) {
 }
 
 /// Whole-section key over every input the bake reads: the Cells fields the
-/// walk reads, the encoded Portals and CellLocator sections, the maximum lead,
-/// and the runtime portal walk's epoch (the sampled sets are that walk's
-/// output). Lights, charts and hints never participate, so a lighting-only
-/// edit hits.
+/// walk reads, the Portals, CellLocator and Teleporters sections by digest,
+/// the maximum lead, and the runtime portal walk's epoch (the sampled sets
+/// are that walk's output). Lights, charts and hints never participate, so a
+/// lighting-only edit hits.
 pub(crate) fn cell_residency_set_cache_key(
     cells: &CellsSection,
-    portals: &PortalsSection,
-    locator: &CellLocatorSection,
-    teleporters: &TeleportersSection,
+    portals: &Digested<'_, PortalsSection>,
+    locator: &Digested<'_, CellLocatorSection>,
+    teleporters: &Digested<'_, TeleportersSection>,
     hulls: Option<&[crate::partition::CellHull]>,
-) -> CacheKey {
+) -> anyhow::Result<CacheKey> {
     let mut hasher = blake3::Hasher::new();
-    for bytes in [
-        walk_cell_bytes(cells),
-        portals.to_bytes(),
-        locator.to_bytes(),
-        teleporters.to_bytes(),
-    ] {
-        hasher.update(&(bytes.len() as u64).to_le_bytes());
-        hasher.update(&bytes);
-    }
+    let cells = walk_cell_bytes(cells);
+    hasher.update(&(cells.len() as u64).to_le_bytes());
+    hasher.update(&cells);
+    fold(&mut hasher, "portals", portals.digest()?);
+    fold(&mut hasher, "cell locator", locator.digest()?);
+    fold(&mut hasher, "teleporters", teleporters.digest()?);
     // Exact classification reads f64 cell hulls, which the encoded f32
     // locator and Cells bounds alone cannot distinguish near a contact.
     if !teleporters.teleporters.is_empty() {
-        let hulls = hulls.expect("nonempty teleporters require final cell hulls");
+        let hulls = hulls
+            .ok_or_else(|| anyhow::anyhow!("nonempty teleporters require final cell hulls"))?;
         hasher.update(&(hulls.len() as u64).to_le_bytes());
         for hull in hulls {
             hasher.update(&(hull.pieces.len() as u64).to_le_bytes());
@@ -390,11 +395,30 @@ pub(crate) fn cell_residency_set_cache_key(
     }
     hasher.update(&meters_fixed(MAX_LEAD_METERS).to_le_bytes());
     hasher.update(&postretro_visibility::PORTAL_WALK_EPOCH.to_le_bytes());
-    CacheKey::new(
+    Ok(CacheKey::new(
         CELL_RESIDENCY_SET_STAGE_ID,
         CELL_RESIDENCY_SET_STAGE_VERSION,
         hasher.finalize().as_bytes(),
+    ))
+}
+
+/// [`cell_residency_set_cache_key`] over plain sections, each digested here.
+#[cfg(test)]
+pub(crate) fn cell_residency_set_cache_key_of(
+    cells: &CellsSection,
+    portals: &PortalsSection,
+    locator: &CellLocatorSection,
+    teleporters: &TeleportersSection,
+    hulls: Option<&[crate::partition::CellHull]>,
+) -> CacheKey {
+    cell_residency_set_cache_key(
+        cells,
+        &Digested::new(portals),
+        &Digested::new(locator),
+        &Digested::new(teleporters),
+        hulls,
     )
+    .expect("the sections digest")
 }
 
 /// The Cells section without face ranges: per cell its bounds, flags and

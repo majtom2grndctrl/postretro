@@ -176,7 +176,7 @@ Frame percentiles use the unmarked intervals from route seconds 30–60. AI aver
 | 48 | 169 | 1,798 | 179.91 | 207.84 | 0.1186 | 34.82–56.14 |
 | 128 | 137 | 1,761 | 214.78 | 377.43 | 0.1504 | 37.56–63.31 |
 
-Select eight as the default and sixteen as the ceiling. Eight matches the horde map's normal setting. Sixteen can retain a full 12-NPC wave and leaves room for four earlier bodies. The 48 and 128 candidates raised frame p99 by 73% and 214% over the first zero-corpse control. Apply the 25% margin to the higher value of each metric from the two sixteen-corpse runs. This gives a **205.81 ms frame p99 ceiling** and **0.1310 ms of AI per fixed tick** for this fixture, machine and route.
+Select eight as the default and sixteen as the ceiling. Eight matches the horde map's normal setting. Sixteen can retain a full 12-NPC wave and leaves room for four earlier bodies. The 48 and 128 candidates raised frame p99 by 73% and 214% over the first zero-corpse control. The higher values from the two pre-reboot sixteen-corpse runs plus 25% yielded historical thresholds of 205.81 ms frame p99 and 0.1310 ms of AI per fixed tick. The post-reboot reference below replaces these thresholds.
 
 ### Low-enemy and repeated controls
 
@@ -190,4 +190,23 @@ After setting the engine limits, a separate untimed `observe-live` run sampled t
 
 With the selected limits compiled in, the sim unit suite passed 2,306 tests with four ignored. The separate authored horde integration test passed its 384-death and registry-bound assertions. Formatting and the diff check passed.
 
-The temporary maps, baked PRLs and isolated benchmark profile were removed. The raw playback reports, telemetry and roster samples are in `/private/tmp/postretro-e10-verification`.
+The temporary maps, baked PRLs and isolated benchmark profile were removed. The timings and roster results above preserve the pre-reboot evidence recorded in local scratch space.
+
+### Post-reboot reference
+
+The owner observed high frame times on a small map and recovered a refresh-limited frame time on the same map after reboot. The horde rerun used the retained `7b07081d4` profiling executable, SHA-256 `089d3b9abb422ccf5505e94293c107bf8af9eec3fccea87be8746cbf4af5371e`. Playback headers show `d3e9fcc30` because the recorder reads the checkout's HEAD when it launches. The same camera pose, map geometry, route length, settings, display extents, input, bake mode and worker count were used. The quiet control again ran three placed enemies with automatic waves off.
+
+| Case | Frames | Fixed ticks | Frame p50 (ms) | Frame p99 (ms) | AI (ms per fixed tick) | AI coverage (s) |
+|---|---:|---:|---:|---:|---:|---|
+| Three enemies, no waves | 2,679 | 1,800 | 8.33 | 46.10 | 0.0456 | 28.04–63.19 |
+| 0, control | 2,360 | 1,800 | 10.29 | 36.21 | 0.1230 | 29.34–63.06 |
+| 8 | 1,787 | 1,800 | 16.68 | 34.82 | 0.1281 | 28.62–62.94 |
+| 16 | 1,417 | 1,799 | 17.34 | 40.41 | 0.1319 | 29.95–62.98 |
+| 48 | 1,080 | 1,801 | 32.69 | 46.25 | 0.1393 | 30.71–60.71 |
+| 128 | 819 | 1,800 | 33.95 | 55.06 | 0.1836 | 29.54–60.26 |
+| 0, control repeated | 2,275 | 1,801 | 10.65 | 43.24 | 0.1191 | 29.52–62.91 |
+| 16, repeated | 1,418 | 1,800 | 18.53 | 42.15 | 0.1302 | 29.88–62.83 |
+
+Median frame time on the quiet control fell from 65.99 ms to 8.33 ms. Median surface-acquisition wait fell from 60.68 ms to 4.50 ms. The zero-corpse wave control stayed near 10 ms median before and after the candidate runs. Median frame intervals at eight and sixteen were about half those at forty-eight and 128. Keep the eight-corpse default and sixteen-corpse ceiling.
+
+The higher p99 and AI values from the two post-reboot sixteen-corpse runs, plus 25%, set this fixture's reference thresholds at **52.69 ms frame p99** and **0.1648 ms of AI per fixed tick**. The temporary maps, baked PRLs and benchmark profile were removed. The playback, telemetry and summary are in `/private/tmp/postretro-e10-post-reboot`.

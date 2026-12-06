@@ -3,7 +3,7 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
-## Unreleased
+## 0.2.0 — 2026-12-06
 
 ### Upgrading
 
@@ -49,7 +49,9 @@ TrenchBroom's games folder is
    `bin/postretro-engine`, and the optimized engine is now
    `bin/postretro-engine-release`. The bundle root no longer holds a copy of
    `scripts-build`; use `bin/scripts-build`. Update any script, shortcut, editor
-   setting or agent instructions that name the old paths.
+   setting or agent instructions that name the old paths. The engine now
+   refuses a flag it does not recognize, so check those launch lines for
+   stale or misspelled flags too.
 7. **Delete each payload folder an earlier bundle built** under your
    project's `dist/` before running `dist` again. A payload's engine is now
    `postretro-engine[.exe]`, so the new `dist` does not recognize the old
@@ -87,6 +89,12 @@ TrenchBroom's games folder is
   brush entities draw see-through, and each kind gets a View-menu toggle that
   hides it so clicks reach what is inside. See "See-Through Volumes" in
   `docs/level_design.md`.
+- Enemies can have named life states, as players do: down and revivable, a
+  corpse that stays, a corpse that leaves after a delay, or a gib. An impact
+  policy moves an enemy between them, a reaction can fire on entering one, and
+  each corpse state chooses whether shots and splash hit it. See "NPC life
+  states" in `docs/scripting-reference.md`.
+- `bin/postretro-engine --help` lists every engine flag and opens no window.
 
 ### Changed
 
@@ -122,6 +130,19 @@ TrenchBroom's games folder is
   template points there. The same template works in the bundle and in your own
   repository, with no paths to edit. `postretro types` fills the folder without
   launching, for CI. See step 9 under Upgrading.
+- The engine keeps at most eight counted corpses per level by default and
+  removes the oldest one no player can see. In 0.1.0 a corpse stayed until a
+  script removed it. Set `corpses: { budget }` in `defineMod`, or `corpse_budget`
+  on worldspawn, up to sixteen; `keep_corpse 1` exempts a placed enemy or every
+  enemy a spawner creates. See "NPC life states" in
+  `docs/scripting-reference.md`.
+- `progress` counts a kill when the enemy's death settles, in the tick it
+  dies, not when its body is removed. A corpse that stays now counts.
+- A dead enemy with no life states takes hits from every weapon and runs its
+  impact policy, so a rocket can gib it. In 0.1.0 projectiles and splash never
+  damaged a body, and one waiting on a queued `despawn` took no damage at all.
+- `postretro-engine` refuses a flag it does not recognize: it names the flag
+  and exits with code 2. 0.1.0 ignored it. See step 6 under Upgrading.
 - `updateState` is a core `postretro` export, no longer a `postretro/ui` one;
   it writes game store slots, not UI state. See step 5 under Upgrading.
 - Fog volumes cost less to draw: the fog pass reads ambient light at wider
@@ -137,6 +158,9 @@ TrenchBroom's games folder is
 
 ### Fixed
 
+- In co-op, a player standing on a moving or turning platform stays planted on
+  it, on every screen. In 0.1.0 riders slid on their platforms, and on a
+  connected client every mover jittered.
 - `prl-build` compiles a map whose `data_script` is TypeScript or JavaScript.
   In 0.1.0, `scripts-build` looked for the SDK's `sdk/lib/prelude.ts` at a
   path on the machine that built the bundle, so these maps failed with

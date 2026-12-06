@@ -8,8 +8,8 @@ use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 
 use crate::{impact_effects::mark_terminal_despawn, npc_tiers::ScheduleInput};
 
-const DEFAULT_CORPSE_BUDGET: u32 = 48;
-const MAX_CORPSE_BUDGET: u32 = 128;
+const DEFAULT_CORPSE_BUDGET: u32 = 8;
+const MAX_CORPSE_BUDGET: u32 = 16;
 
 pub(crate) fn sweep(
     registry: &mut EntityRegistry,

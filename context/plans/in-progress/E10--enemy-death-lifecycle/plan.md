@@ -77,7 +77,7 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 | 49 | Manual single-player horde run with visible/unperceived bodies, exemptions, zombie revive/frag XP, rocket splash gib and clear casts | Outstanding single-player playtest. |
 | 50 | Manual dev placement-map inventory, play each to its last kill and check both diagnostics | Outstanding walkthrough. |
 | 51 | Manual two-player co-op at 150 ms, observing eviction parity, client casts and second player's XP | Outstanding two-player playtest. |
-| 52 | Manual horde benchmark at the selected cap with pinned fixture, inputs, machine, worker count, cache mode, baseline and cleanup. Measure frame and AI tick costs. | Outstanding rendered benchmark. Blocks landing. |
+| 52 | Manual horde benchmark at the selected cap with pinned fixture, inputs, machine, worker count, cache mode, baseline and cleanup. Measure frame and AI tick costs. | Passed the rendered benchmark, selected 8/16, and verified a peak of 16 settled corpses in a separate windowed run. |
 
 ## Tasks
 
@@ -88,8 +88,8 @@ Numbers follow the checkboxes in [Acceptance](index.md#acceptance) in order. Run
 | 3 | Settle progress in the shared sweep and removal path, enforce stateless revive refusal, and integrate budget aging, perception and level lifetime | Integrating executor | 1, 2 | Passed budget, ordering, grants, removal, last stand and three-second refusal. |
 | 4 | Wire map/mod budget, versioned PRL and placement/spawner exemption, including hot reload and SDK FGD | Integrating executor | 2, 3 | Passed compiler, FGD, legacy install and staged spawner checks. |
 | 5 | Integrate local hit rules and AI/mover gates, then wire metadata and loopback authority, presentation and admission tests | Integrating executor | 2, 3 | Passed producer and mover checks, verified co-op HIT and entry replication, capped late join and digest admission. |
-| 6 | Migrate dev policies, add story and horde fixture coverage, generate SDK types, write recipes, and measure the horde budget | Integrating executor | 4, 5 | Horde scale, authored rewards and SDK snapshots passed. Benchmark requires an awake display. |
-| 7 | Review-readiness checks, review panel and focused fixes, one preflight, and record proof and the manual runbook | Integrating executor and review panel | 6 | Review, formatting and Clippy passed. Focused reruns resolved every workspace failure that can run without a window. Two windowed telemetry tests await an unlocked display. |
+| 6 | Migrate dev policies, add story and horde fixture coverage, generate SDK types, write recipes, and measure the horde budget | Integrating executor | 4, 5 | Horde scale, authored rewards and SDK snapshots passed. Rendered timings and the live roster verified the selected 8/16 limits. |
+| 7 | Review-readiness checks, review panel and focused fixes, one preflight, and record proof and the manual runbook | Integrating executor and review panel | 6 | Review, formatting and Clippy passed. Focused reruns resolved every failure from the workspace run, including the two windowed telemetry tests. |
 
 ## Implementation checkpoint
 
@@ -152,7 +152,7 @@ The network documentation refresh at landing should also record wire 45, snapsho
 
 ## Preflight and remaining playtests
 
-Formatting and default-profile Clippy with warnings denied passed. The full offline workspace run recorded 18,958 passes, 11 failures and 169 ignored tests. Two windowed telemetry tests timed out while the macOS session was locked. The section 58 lightmap and section 59 probe-depth checks passed on focused reruns with `RUST_LOG=info`, which emits the cache-hit diagnostics they assert.
+Formatting and default-profile Clippy with warnings denied passed. The full offline workspace run recorded 18,958 passes, 11 failures and 169 ignored tests. Both windowed telemetry tests passed on the same workspace binaries after the macOS display was unlocked. The section 58 lightmap and section 59 probe-depth checks passed on focused reruns with `RUST_LOG=info`, which emits the cache-hit diagnostics they assert.
 
 Both co-op and loading fixtures passed after updating their E10 assertions. The co-op fixture checks the ordered death clip, corpse state and four-second removal, and aims the pistol cast using the authored hitbox. The horde uses the shared plain loading screen until it has a map-specific capture. The two live UDP handshake checks passed at wire 45, including refusal of the immediately preceding wire version in both directions.
 
@@ -160,4 +160,34 @@ The generated impact surface assertion now pins the new target state builder and
 
 The five mover hash pins now reflect EnvironmentVolumes v3. The E10 base compiler already differed from the previous pins. A comparison covering 25 cold, warm and corrupt-cache builds at one or four workers matched the base whole-file digest when section 52 was restored to v2 and the container offsets were recomputed. Both mover golden tests passed with the new pins.
 
-Read the [horde runbook](../../../../content/dev/maps/e10-enemy-death-horde.README.md) for the single-player and timing routes. For co-op, substitute the horde map in the [host and join commands](../../../../content/dev/maps/coop-presentation-test.README.md) and set `POSTRETRO_NET_LAG=75` on the joining peer for roughly 150 ms round-trip. Play each dev map with enemies to its last kill and check the host log for undeclared-death and stateless-revive warnings. With the display awake and unlocked, rerun `cargo test --offline -p postretro-engine --test telemetry_run`. The existing 48/128 settings are candidates pending a baseline and measured margin.
+Read the [horde runbook](../../../../content/dev/maps/e10-enemy-death-horde.README.md) for the single-player and timing routes. For co-op, substitute the horde map in the [host and join commands](../../../../content/dev/maps/coop-presentation-test.README.md) and set `POSTRETRO_NET_LAG=75` on the joining peer for roughly 150 ms round-trip. Play each dev map with enemies to its last kill and check the host log for undeclared-death and stateless-revive warnings.
+
+### Rendered horde measurement
+
+On December 5, 2026, all five variants ran to the end of the same 66-second fixed-pose route with the pawn at its start and no input. The route repeats `pose -3.81 2.54 -3.048 0 -0.42` for 3,961 samples at 60 Hz, with wall-clock pacing and zero hold frames. The tagged spawner scheduled 32 waves of 12 NPCs, two seconds apart with a one-second live interval. Only the map budget varied. The engine was `7b07081d4` in the `profiling` profile with `dev-tools`, debug assertions and vsync off, `RAYON_NUM_THREADS=4`, and `POSTRETRO_CPU_TIMING=1`. The machine was a MacBookPro16,1 on x86-64 macOS 26.7.3 with an AMD Radeon Pro 5300M (Metal), a 2560×1440 window surface and a 1280×720 scene at 100° horizontal FOV. Each map used a cold `--no-cache` bake and the same streaming settings. The display was awake and the isolated profile had its first-run accessibility panel dismissed before timing.
+
+Frame percentiles use the unmarked intervals from route seconds 30–60. AI averages divide the sum of `sim_ai` time by the number of fixed ticks in full telemetry windows within seconds 28–64. The 120-frame windows span different portions of this post-warmup period as the renderer slows. The table records the actual timing coverage.
+
+| Budget | Frames | Fixed ticks | Frame p50 (ms) | Frame p99 (ms) | AI (ms per fixed tick) | AI coverage (s) |
+|---|---:|---:|---:|---:|---:|---|
+| 0, control | 370 | 1,799 | 78.12 | 120.03 | 0.0983 | 28.64–57.78 |
+| 8 | 269 | 1,802 | 111.21 | 141.21 | 0.1013 | 38.35–51.63 |
+| 16 | 223 | 1,796 | 134.19 | 163.45 | 0.1048 | 28.30–60.50 |
+| 48 | 169 | 1,798 | 179.91 | 207.84 | 0.1186 | 34.82–56.14 |
+| 128 | 137 | 1,761 | 214.78 | 377.43 | 0.1504 | 37.56–63.31 |
+
+Select eight as the default and sixteen as the ceiling. Eight matches the horde map's normal setting. Sixteen can retain a full 12-NPC wave and leaves room for four earlier bodies. The 48 and 128 candidates raised frame p99 by 73% and 214% over the first zero-corpse control. Apply the 25% margin to the higher value of each metric from the two sixteen-corpse runs. This gives a **205.81 ms frame p99 ceiling** and **0.1310 ms of AI per fixed tick** for this fixture, machine and route.
+
+### Low-enemy and repeated controls
+
+The quiet run used the same `7b07081d4` executable and route with three placed enemies, zero retained corpses and automatic waves off. It recorded 456 frames and 1,800 ticks in seconds 30–60, at 65.99 ms median and 86.89 ms p99. Its median surface-acquisition wait was 60.68 ms and AI averaged 0.0320 ms per tick.
+
+The repeated zero-corpse wave control recorded 361 frames and 1,799 ticks. Its median was 80.08 ms compared with 78.12 ms on the first run, and p99 rose from 120.03 to 153.55 ms. The six slowest frames in the repeat were clustered around seconds 36–39. These samples show a tail spike and similar typical frame times. They include no GPU clock record or post-reboot reference, so the cause of the spike and any pre-existing GPU throttling remain undetermined.
+
+The repeated sixteen-corpse run recorded 221 frames and 1,794 ticks, at 135.43 ms median and 164.65 ms p99. AI averaged 0.1036 ms per fixed tick over seconds 28.51–60.91. Frame p99 differed by 1.20 ms and AI by 0.0012 ms per tick from the first run at sixteen.
+
+After setting the engine limits, a separate untimed `observe-live` run sampled the active wave entities 168 times. It saw at most 12 live NPCs and 16 settled corpses, with 152 samples at the cap. Up to 12 fresh zero-HP wave members could also appear between frame-end damage and their next death sweep. Their `death_handled` flag stayed clear until settlement. This distinction explains the higher raw zero-HP count and follows the brief's fixed-tick settlement rule.
+
+With the selected limits compiled in, the sim unit suite passed 2,306 tests with four ignored. The separate authored horde integration test passed its 384-death and registry-bound assertions. Formatting and the diff check passed.
+
+The temporary maps, baked PRLs and isolated benchmark profile were removed. The raw playback reports, telemetry and roster samples are in `/private/tmp/postretro-e10-verification`.

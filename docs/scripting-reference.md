@@ -4448,8 +4448,9 @@ NPC warn and skip. A declared NPC that despawns at zero HP outside a corpse
 state leaves `progress` uncounted and warns once per descriptor. Declare a
 corpse before calling `despawn()` for an immediate gib.
 
-To set the retention limit, use `corpses: { budget: 48 }` in `defineMod` or
-override it with worldspawn's `corpse_budget`. Both clamp to the engine ceiling.
+The engine keeps up to eight counted corpses by default. Set a mod limit with
+`corpses: { budget: 12 }` in `defineMod` or override it with worldspawn's
+`corpse_budget`. Both clamp to sixteen counted corpses.
 When the budget fills, the engine removes the oldest corpse outside the
 players' perception. If all corpses are perceived, it removes the oldest.
 `keep_corpse 1` exempts a placed enemy or every NPC created by an

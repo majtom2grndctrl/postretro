@@ -4,7 +4,7 @@
 // sample's pose, unstepped, until the predicted tick reaches the sample's
 // tick, then runs on from it: no glide back, no correction, and the entry's
 // first ack re-times it forward only.
-// See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
+// See: context/plans/done/E17--client-mover-clock-alignment/index.md
 // §Acceptance · context/lib/networking.md §Snapshot apply ordering
 
 #![cfg(test)]

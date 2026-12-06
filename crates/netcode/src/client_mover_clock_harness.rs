@@ -1,6 +1,6 @@
 // The dual-clock jittered harness's rows: determinism, the measured report
 // (AC 33) and AC 1's correction-versus-host-re-time check.
-// See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
+// See: context/plans/done/E17--client-mover-clock-alignment/index.md
 // §Acceptance · context/lib/networking.md §Testing the conditioned link
 
 #![cfg(test)]

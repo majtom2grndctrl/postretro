@@ -1,7 +1,7 @@
 // The client mover clock's rows on the dual-clock jittered harness: live and
 // replay agreement, the pose invariant, frame shapes, host holds, ring
 // overflow, wraps, participation entries, host-decided events and the outage.
-// See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
+// See: context/plans/done/E17--client-mover-clock-alignment/index.md
 // §Acceptance · context/lib/networking.md §Testing the conditioned link
 
 #![cfg(test)]

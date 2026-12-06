@@ -1,7 +1,7 @@
 # E17--client-mover-clock-alignment — plan of record
 
 mode: resumable
-status: approved
+status: landed
 read at: c2f888689
 
 No crate source changed between the brief's `read at` (a6923323) and this commit; every symbol the Decisions and Path cite was re-read and holds.
@@ -181,7 +181,7 @@ Either way the row to add is zero delay with 200 ms stalls every 51 frames (prob
   7. (done) Light review round on the AC 23/29 rows, closing gate, report.
   8. (done) Manual AC 34 and 35: owner playtest passed, 2026-12-05.
   9. (done) Merged `origin/codex/e10-enemy-death-lifecycle` (with current `main`); wire 46 / snapshot 29. Gate on the merge (5760ac87d): fmt clean; clippy `--workspace --all-targets --exclude xtask -- -D warnings` clean; `cargo test --workspace --no-fail-fast`: 19 128 passed, 5 failed, all pre-existing on `main` (cli readme, level-compiler ray records, renderer specular, xtask `mover_shot_gates` ×2); E10 fixed the two `mover_bounded_bake_goldens` failures. Netcode lib 1386 passed / 5 ignored. Cleanup: `postretro-combat-model` dropped its unused `postretro-net` dependency (cargo's `unused_dependencies` warning); `crate-graph.md` regenerated.
-  10. "Land the plane".
+  10. (done) Landed 2026-12-05: `networking.md`, `rendering_pipeline.md` and `index.md` updated and their E17 "decided, not yet built" markers flipped; brief moved to `done/`; roadmap marked done.
 ## Tasks
 
 | # | Task | Owner | Depends on | Status |

@@ -2,7 +2,7 @@
 // predicted tick: it checks the client mover clock's invariants as the frame
 // loop runs them (E17--client-mover-clock-alignment AC 2, 3 with its
 // first-bind hold, 4, 6 and the one-tick live advance).
-// See: context/plans/in-progress/E17--client-mover-clock-alignment/index.md
+// See: context/plans/done/E17--client-mover-clock-alignment/index.md
 // §Acceptance · context/lib/networking.md §Snapshot apply ordering
 //
 // Test infrastructure only. The probe reads what production left behind; the

@@ -87,9 +87,7 @@ use crate::kinematic_mover::{self, MoverTickStateTable};
 use crate::movement::MovementInput;
 use crate::nav::NavGraph;
 use crate::scripting_systems;
-use crate::scripting_systems::hit_zones::{
-    HitZoneStore, model_matrix_at, sample_world_pose_for_probe,
-};
+use crate::scripting_systems::hit_zones::{HitZoneStore, model_matrix_at};
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::sim::touch::TouchSystem;
 use crate::trigger_bindings::{TriggerBindingTable, TriggerResidualHandle};
@@ -619,6 +617,8 @@ mod pose_inputs;
 mod status_stage;
 mod tick;
 pub use pose_inputs::*;
+mod rider_feet;
+pub use rider_feet::{PresentedMoverPoses, RiderFeet, update_rider_foot_probes};
 pub use tick::*;
 
 mod host_movement;

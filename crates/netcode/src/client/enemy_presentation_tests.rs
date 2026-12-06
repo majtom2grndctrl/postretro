@@ -82,7 +82,7 @@ impl Observer {
             )
             .unwrap();
         client.cache_remote_ai_enemy(NetworkId(ENEMY), ai_enemy);
-        client.sample_into_registry(&mut registry, 10.0, 0.0);
+        client.sample_into_registry(&mut registry, 10.0, 0.0, 1.0);
         Self { registry, client }
     }
 
@@ -124,11 +124,11 @@ fn enemy_state_applies_when_render_tick_reaches_its_tick_not_on_receipt() {
     assert_eq!(observer.current_state(), "idle", "not on receipt");
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 29.5, 0.0);
+        .sample_into_registry(&mut observer.registry, 29.5, 0.0, 1.0);
     assert_eq!(observer.current_state(), "idle");
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 30.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 30.0, 0.0, 1.0);
     assert_eq!(observer.current_state(), "attack");
 }
 
@@ -141,7 +141,7 @@ fn pain_and_death_due_together_apply_only_death_and_pre_clock_states_apply_on_ar
     observer.state_at(4, "death");
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 45.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 45.0, 0.0, 1.0);
     assert_eq!(observer.current_state(), "death");
 
     let mut observer = Observer::new(true);
@@ -228,16 +228,16 @@ fn enemy_tombstone_while_death_queued_keeps_it_drawn_until_tombstone_tick() {
     );
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 40.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 40.0, 0.0, 1.0);
     assert_eq!(observer.current_state(), "death");
     assert!(observer.registry.presentation().draws(id));
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 49.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 49.0, 0.0, 1.0);
     assert!(observer.registry.exists(id));
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 50.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 50.0, 0.0, 1.0);
     assert!(
         !observer.registry.exists(id),
         "removed when it visibly dies"
@@ -291,11 +291,11 @@ fn gated_enemy_first_state_waits_for_emergence_and_window_enemy_applies_at_once(
     };
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 29.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 29.0, 0.0, 1.0);
     assert_eq!(state(&observer), "idle", "hidden: no clip yet");
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 30.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 30.0, 0.0, 1.0);
     assert!(
         !observer.registry.presentation().draws(late_id),
         "its one sample would hold: deferred"
@@ -306,7 +306,7 @@ fn gated_enemy_first_state_waits_for_emergence_and_window_enemy_applies_at_once(
     observer.receive(&packet(4, vec![moved]));
     observer
         .client
-        .sample_into_registry(&mut observer.registry, 31.0, 0.0);
+        .sample_into_registry(&mut observer.registry, 31.0, 0.0, 1.0);
     assert!(observer.registry.presentation().draws(late_id));
     assert_eq!(state(&observer), "windup", "starts on its emergence frame");
 }

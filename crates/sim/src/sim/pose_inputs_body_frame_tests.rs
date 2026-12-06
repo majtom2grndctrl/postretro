@@ -188,6 +188,7 @@ fn run_probes(registry: &mut EntityRegistry, world: &CollisionWorld, store: &Hit
         &MoverTickStateTable::default(),
         store,
         0.0,
+        super::RiderFeet::Skip,
     );
 }
 

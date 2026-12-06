@@ -816,6 +816,7 @@ impl RelayHarness {
             interpolation_delay,
             self.frame_dt.as_secs_f64(),
             self.frame as f64 / 60.0,
+            1.0,
         );
         self.render_ticks.push(presented.render_server_tick);
         let mut released = Vec::new();

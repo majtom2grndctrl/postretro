@@ -7,6 +7,15 @@
 mod agent_diagnostics;
 mod app;
 mod camera;
+mod local_eye;
+use local_eye::{
+    PresentedAimPose, apply_authoritative_mover_corrections, apply_mover_yaw_carry,
+    follow_camera_to_local_pawn, local_pawn_eye_position, local_player_ground, pawn_eye_position,
+};
+#[cfg(test)]
+use local_eye::{
+    effective_render_yaw, mover_yaw_render_residual, world_up_yaw_delta, yaw_after_mover_carry,
+};
 mod client_assist;
 #[cfg(test)]
 mod coop_fixture_tests;
@@ -1100,6 +1109,14 @@ pub(crate) struct App {
     /// Live fixed-tick mover poses, published before player movement consumes
     /// the combined collision query.
     kinematic_mover_tick_states: kinematic_mover::MoverTickStateTable,
+    /// Each mover's tick state at the pose this frame draws it, for rider
+    /// foot probes on every seat. Refreshed once per frame.
+    presented_mover_poses: sim::PresentedMoverPoses,
+    /// Render-only view yaw handed off a gliding carry_yaw deck, decaying to
+    /// zero; the settled yaw movement commands read never takes it.
+    view_yaw_handoff: f32,
+    /// The carry_yaw glide yaw the view drew last frame, and its mover.
+    drawn_glide_yaw: (Option<u32>, f32),
     /// Owning pawn ground reference captured at the start of the exact tick
     /// that consumed the pending mover pose delta. The next Input stage uses
     /// it to gate that delta's yaw carry.
@@ -1450,197 +1467,8 @@ fn gameplay_capture_gate_for_frame(
         || modal_stack.top_capture_mode() == postretro_ui::descriptor::CaptureMode::Capture
 }
 
-fn world_up_yaw_delta(tick_rotation_delta: Quat) -> f32 {
-    if !tick_rotation_delta.is_finite() || tick_rotation_delta.length_squared() <= 1.0e-12 {
-        return 0.0;
-    }
-    let rotation = tick_rotation_delta.normalize();
-    let twist_length = (rotation.w * rotation.w + rotation.y * rotation.y).sqrt();
-    if twist_length <= 1.0e-6 {
-        return 0.0;
-    }
-
-    let yaw = 2.0 * (rotation.y / twist_length).atan2(rotation.w / twist_length);
-    (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
-}
-
-fn yaw_after_mover_carry(camera_yaw: f32, carry_yaw: bool, tick_rotation_delta: Quat) -> f32 {
-    if carry_yaw {
-        camera_yaw + world_up_yaw_delta(tick_rotation_delta)
-    } else {
-        camera_yaw
-    }
-}
-
-/// Carry only the owning player's upright view from its prior mover pose.
-/// Input runs before this tick's mover update, so the pose and captured ground
-/// reference both belong to the exact preceding tick.
-fn apply_mover_yaw_carry(
-    camera: &mut Camera,
-    carry_ground: postretro_foundation::GroundRef,
-    mover_states: &kinematic_mover::MoverTickStateTable,
-) {
-    let postretro_foundation::GroundRef::Mover(mover_id) = carry_ground else {
-        return;
-    };
-    let Some(pose) = mover_states.get(mover_id) else {
-        return;
-    };
-
-    camera.yaw = yaw_after_mover_carry(camera.yaw, pose.carry_yaw, pose.tick_rotation_delta);
-}
-
-/// Presentation-only fraction of the mover rotation that the next input seam will
-/// commit in full. The simulation-facing camera yaw and `facing_yaw` remain settled
-/// at fixed-tick boundaries.
-fn mover_yaw_render_residual(
-    carry_ground: postretro_foundation::GroundRef,
-    mover_states: &kinematic_mover::MoverTickStateTable,
-    alpha: f32,
-) -> f32 {
-    let postretro_foundation::GroundRef::Mover(mover_id) = carry_ground else {
-        return 0.0;
-    };
-    let Some(pose) = mover_states.get(mover_id) else {
-        return 0.0;
-    };
-    if !pose.carry_yaw {
-        return 0.0;
-    }
-
-    world_up_yaw_delta(pose.tick_rotation_delta) * alpha.clamp(0.0, 1.0)
-}
-
-fn effective_render_yaw(
-    settled_camera_yaw: f32,
-    carry_ground: postretro_foundation::GroundRef,
-    mover_states: &kinematic_mover::MoverTickStateTable,
-    alpha: f32,
-) -> f32 {
-    settled_camera_yaw + mover_yaw_render_residual(carry_ground, mover_states, alpha)
-}
-
-/// One frame's displayed gameplay aim, before cosmetic view-feel offsets.
-/// Both connected shots and render-eye assembly consume this selected pose.
-#[derive(Clone, Copy)]
-pub(crate) struct PresentedAimPose {
-    position: Vec3,
-    yaw: f32,
-    pitch: f32,
-}
-
-impl PresentedAimPose {
-    fn aim_ray(self) -> (Vec3, Vec3) {
-        Camera::new(self.position, self.yaw, self.pitch).aim_ray()
-    }
-
-    fn frame_eye_inputs(
-        self,
-        aspect: f32,
-        base_hfov: f32,
-        driver: Option<frame_eye::ViewFeelDriver>,
-        movement_edges: &[view_feel::TimedMovementEdge],
-        frame_dt: f32,
-        view_feel_scale: f32,
-    ) -> frame_eye::FrameEyeInputs<'_> {
-        frame_eye::FrameEyeInputs {
-            presented_eye: self.position,
-            aspect,
-            base_hfov,
-            render_yaw: self.yaw,
-            pitch: self.pitch,
-            driver,
-            movement_edges,
-            frame_dt,
-            view_feel_scale,
-        }
-    }
-}
-
-impl App {
-    fn presented_aim_pose(&self, alpha: f32) -> PresentedAimPose {
-        PresentedAimPose {
-            // Timing already carries the connected owner's presentation correction.
-            position: self.frame_timing.interpolated_state().position,
-            yaw: effective_render_yaw(
-                self.camera.yaw,
-                self.mover_yaw_carry_ground,
-                &self.kinematic_mover_tick_states,
-                alpha,
-            ),
-            // Look is render-rate, including frames with no fixed tick.
-            pitch: self.camera.pitch,
-        }
-    }
-
-    fn render_aim_pose(&self, gameplay_aim: PresentedAimPose) -> PresentedAimPose {
-        // A playing camera route replaces the presented aim; the pawn's own
-        // aim and position stay where the sim leaves them.
-        #[cfg(feature = "dev-tools")]
-        if let Some(view) = self.playback.route_view() {
-            return PresentedAimPose {
-                position: view.eye,
-                yaw: view.yaw,
-                pitch: view.pitch,
-            };
-        }
-        if self.frontend_menu_is_present() {
-            // The authored menu camera is held independently of a prior rider's
-            // mover carry state, including while a submenu is on top.
-            PresentedAimPose {
-                position: self.camera.position,
-                yaw: self.camera.yaw,
-                pitch: self.camera.pitch,
-            }
-        } else {
-            gameplay_aim
-        }
-    }
-}
-
-/// Reconcile the mover pose table at the same seam that owns camera yaw. The
-/// start-of-tick correction preserves the rider's camera-to-platform offset;
-/// the refreshed tick delta is then committed once by the ordinary input seam.
-fn apply_authoritative_mover_corrections(
-    camera: &mut camera::Camera,
-    carry_ground: postretro_foundation::GroundRef,
-    mover_states: &mut kinematic_mover::MoverTickStateTable,
-    corrections: &[netcode::MoverCorrection],
-) {
-    for correction in corrections {
-        let authoritative = correction.authoritative_state;
-        let previous = mover_states.get(correction.mover_id).copied();
-        if carry_ground == postretro_foundation::GroundRef::Mover(correction.mover_id)
-            && authoritative.carry_yaw
-            && let Some(previous) = previous
-        {
-            let predicted_tick_start =
-                previous.tick_rotation_delta.inverse() * previous.transform.rotation;
-            let authoritative_tick_start =
-                authoritative.tick_rotation_delta.inverse() * authoritative.transform.rotation;
-            let start_correction = authoritative_tick_start * predicted_tick_start.inverse();
-            camera.yaw += world_up_yaw_delta(start_correction);
-        }
-        mover_states.publish(correction.mover_id, authoritative);
-    }
-}
-
 fn camera_right_for_yaw(yaw: f32) -> Vec3 {
     Vec3::new(yaw.cos(), 0.0, -yaw.sin())
-}
-
-fn local_player_ground(
-    registry: &postretro_entities::EntityRegistry,
-) -> postretro_foundation::GroundRef {
-    followed_player_pawn(registry)
-        .and_then(|pawn| {
-            registry
-                .get_component::<postretro_foundation::PlayerMovementComponent>(pawn)
-                .ok()
-        })
-        .map_or(postretro_foundation::GroundRef::Airborne, |movement| {
-            movement.ground
-        })
 }
 
 /// Snapshot the local pawn's inventory at the input phase. On a single-player
@@ -1988,58 +1816,6 @@ fn viewmodel_world_transform(
             view_feel_pitch,
             placement,
         )
-}
-
-/// Follow the camera to the local pawn's eye. `presentation_offset` is the local-pawn
-/// correction offset (the decaying composition of smoothed reconcile corrections); it
-/// is added to the gameplay-authoritative registry transform so the first-person eye
-/// glides across a reconcile correction without rubber-banding. Single-player and the
-/// host pass `Vec3::ZERO`. The connected client's predicted tick passes the live
-/// offset at tick rate, before its frame-timing push, so the render stage
-/// interpolates presented eyes and never re-adds it.
-fn follow_camera_to_local_pawn(
-    camera: &mut Camera,
-    registry: &postretro_entities::EntityRegistry,
-    presentation_offset: Vec3,
-) {
-    if let Some(eye) = local_pawn_eye_position(registry, presentation_offset) {
-        camera.position = eye;
-    }
-}
-
-/// The followed local pawn's eye; see [`pawn_eye_position`].
-fn local_pawn_eye_position(
-    registry: &postretro_entities::EntityRegistry,
-    presentation_offset: Vec3,
-) -> Option<Vec3> {
-    pawn_eye_position(
-        registry,
-        followed_player_pawn(registry)?,
-        presentation_offset,
-    )
-}
-
-/// A movement pawn's presented eye: its registry position, plus the
-/// presentation offset, plus the capsule's eye height. The one place the eye
-/// offset is applied, so level install holds, and preloads lightmaps for, the
-/// same point the first tick moves the camera to, and an adoption's camera cut
-/// holds the eye the next tick presents.
-fn pawn_eye_position(
-    registry: &postretro_entities::EntityRegistry,
-    pawn: postretro_entities::EntityId,
-    presentation_offset: Vec3,
-) -> Option<Vec3> {
-    use postretro_entities::Transform;
-
-    let component = registry
-        .get_component::<postretro_foundation::PlayerMovementComponent>(pawn)
-        .ok()?;
-    let transform = registry.get_component::<Transform>(pawn).ok()?;
-    Some(
-        transform.position
-            + presentation_offset
-            + Vec3::new(0.0, component.capsule.eye_height, 0.0),
-    )
 }
 
 #[cfg(feature = "dev-tools")]
@@ -4829,6 +4605,17 @@ impl App {
                 let mover_target_tick = time_sync
                     .estimated_server_tick()
                     .map(|tick| tick.floor().clamp(0.0, f64::from(u32::MAX)) as u32);
+                // The eye this frame would draw before the snapshot lands, so a
+                // glide the apply drops under it hands off instead of stepping.
+                let eye_before = {
+                    let alpha = self.frame_timing.alpha();
+                    frame_timing::present_eye(
+                        &self.frame_timing.previous_state,
+                        &self.frame_timing.current_state,
+                        alpha,
+                        |mover| registry.interpolated_transform(mover, alpha).ok(),
+                    )
+                };
                 let apply_outcome = {
                     let combined_collision = collision::moving::CombinedCollisionWorld::new(
                         collision_world,
@@ -4957,6 +4744,27 @@ impl App {
                     self.mover_yaw_carry_ground,
                     &mut self.kinematic_mover_tick_states,
                     &apply_outcome.mover_corrections,
+                );
+                let snapped = netcode::settle_mover_correction_snaps(
+                    &mut registry,
+                    &apply_outcome.mover_corrections,
+                    &self.kinematic_mover_colliders,
+                );
+                let eye_after = {
+                    let alpha = self.frame_timing.alpha();
+                    frame_timing::present_eye(
+                        &self.frame_timing.previous_state,
+                        &self.frame_timing.current_state,
+                        alpha,
+                        |mover| registry.interpolated_transform(mover, alpha).ok(),
+                    )
+                };
+                local_eye::hand_off_eye_across_apply(
+                    &mut self.frame_timing,
+                    prediction,
+                    eye_before,
+                    eye_after,
+                    &snapped,
                 );
                 if let Some(cooldown) = apply_outcome.owner_private_weapon.cooldown {
                     let _ = reconcile_client_weapon_cooldown_from_slot_table(
@@ -5332,6 +5140,45 @@ impl App {
         }
     }
 
+    /// Refresh each mover's presented pose for this frame's rider foot probes,
+    /// then, on single-player and the host, probe every rider's feet from its
+    /// presented pose. A connected client probes its riders in its own
+    /// presentation pose pass; the host seat re-probes client pawns after it
+    /// presents them.
+    fn present_rider_feet(&mut self, alpha: f32, anim_time: f64) {
+        let connected_client = self.is_connected_client();
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let mut registry = session.scripting.script_ctx.registry.borrow_mut();
+        self.presented_mover_poses
+            .refresh(&self.kinematic_mover_tick_states, &registry, alpha);
+        if connected_client {
+            return;
+        }
+        sim::update_rider_foot_probes(
+            &mut registry,
+            &self.collision_world,
+            &self.kinematic_mover_colliders,
+            &self.presented_mover_poses,
+            &session.hit_zone_store,
+            anim_time,
+            alpha,
+        );
+    }
+
+    /// Advance connected-client mover correction glides by this frame's
+    /// presented time. Runs once per frame, after the fixed ticks and before the
+    /// first reader of a mover's presented pose. A no-op without glides, which
+    /// single-player and the host never seed.
+    fn advance_mover_correction_glides(&mut self, frame_dt: f32) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let mut registry = session.scripting.script_ctx.registry.borrow_mut();
+        netcode::advance_mover_correction_glides(&mut registry, frame_dt);
+    }
+
     /// Client remote-interpolation sampling step (M15 Phase 2 Task 6). Thin delegation
     /// to `crate::netcode`. Samples each remote entity's interpolation buffer at the
     /// adaptive render target tick (jitter delay plus held-newest starvation
@@ -5339,12 +5186,14 @@ impl App {
     /// registry's remote-presentation helper. That pose is already resolved at the
     /// correct server-time target, so the write is alpha-agnostic (previous ==
     /// current); the render-stage `interpolated_transform` blend reproduces it
-    /// verbatim rather than re-blending it by the unrelated sim sub-tick alpha.
+    /// verbatim rather than re-blending it by the unrelated sim sub-tick alpha. A
+    /// rider whose samples stand on one mover is placed through that mover's
+    /// presented pose at the frame `alpha` before the write.
     ///
     /// Runs after the catch-up tick loop so the stage-0 `snapshot_transforms` cannot
     /// clobber the presented pose, and before the render stage reads entities.
     /// No-op for single-player and the host (no client interpolation buffers).
-    fn net_sample_remote_interpolation(&mut self, frame_dt: f32, frame_anim_time: f64) {
+    fn net_sample_remote_interpolation(&mut self, frame_dt: f32, frame_anim_time: f64, alpha: f32) {
         let Some(script_ctx) = self
             .session
             .as_ref()
@@ -5373,6 +5222,7 @@ impl App {
                 interpolation_delay,
                 f64::from(frame_dt),
                 frame_anim_time,
+                alpha,
             )
         };
         self.remote_player_presentation = presentation;
@@ -5419,6 +5269,7 @@ impl App {
         &mut self,
         frame_anim_time: f64,
         render_camera_yaw: f32,
+        alpha: f32,
     ) {
         if !self.is_connected_client() {
             return;
@@ -5426,16 +5277,17 @@ impl App {
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let remote_network_ids = session
+        let replication = session
             .net_endpoint
             .as_ref()
             .and_then(|endpoint| match endpoint {
-                netcode::NetEndpoint::Client { replication, .. } => {
-                    Some(replication.entity_network_ids())
-                }
+                netcode::NetEndpoint::Client { replication, .. } => Some(replication),
                 netcode::NetEndpoint::Host { .. } => None,
-            })
+            });
+        let remote_network_ids = replication
+            .map(|replication| replication.entity_network_ids())
             .unwrap_or_default();
+        let remote_riders = replication.map_or(&[][..], |replication| replication.rebased_riders());
         let camera_aim = (self.camera.pitch, render_camera_yaw);
         let mut registry = session.scripting.script_ctx.registry.borrow_mut();
         sim::update_presentation_pose_inputs(
@@ -5452,6 +5304,11 @@ impl App {
                 remote_heading_yaws: &self.remote_player_presentation.heading_yaws,
                 remote_network_ids: &remote_network_ids,
                 local_pawn_owns_direction: true,
+                riders: sim::RiderFeet::Presented {
+                    poses: &self.presented_mover_poses,
+                    alpha,
+                    remote_riders,
+                },
             },
         );
     }
@@ -5556,6 +5413,7 @@ impl App {
             owners,
             allocator,
             &registry,
+            &self.kinematic_mover_tick_states,
             current_tick,
         );
     }
@@ -5596,7 +5454,7 @@ impl App {
             &mut registry,
             &self.collision_world,
             &self.kinematic_mover_colliders,
-            &self.kinematic_mover_tick_states,
+            &self.presented_mover_poses,
             &session.hit_zone_store,
             anim_time,
         );
@@ -7585,6 +7443,8 @@ mod tests {
             tick_dt: 1.0,
         };
         let correction = netcode::MoverCorrection {
+            pre_correction: Default::default(),
+            applied: None,
             network_id: postretro_net::wire::NetworkId(70),
             mover_id: 7,
             magnitude: 0.0,
@@ -7635,6 +7495,8 @@ mod tests {
         let entity = EntityId::from_raw(0);
         let mut mover_states = mover_yaw_states(false, Quat::from_rotation_y(0.2));
         let correction = netcode::MoverCorrection {
+            pre_correction: Default::default(),
+            applied: None,
             network_id: postretro_net::wire::NetworkId(70),
             mover_id: 7,
             magnitude: 0.0,

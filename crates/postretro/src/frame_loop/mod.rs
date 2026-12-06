@@ -15,7 +15,6 @@ use postretro_scripting_core::reaction_dispatch::dispatch_deferred_named_events_
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use winit::event_loop::ActiveEventLoop;
 
-use crate::frame_timing::InterpolableState;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
 use crate::startup::BootState;
@@ -1276,8 +1275,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     &mut app.mover_yaw_carry_ground,
                 );
             } else {
-                app.frame_timing
-                    .push_state(InterpolableState::new(app.camera.position));
+                let endpoint = crate::local_eye::eye_endpoint(
+                    app.camera.position,
+                    &script_ctx.registry.borrow(),
+                    &app.kinematic_mover_tick_states,
+                    Vec3::ZERO,
+                );
+                app.frame_timing.push_state(endpoint);
             }
             // Fix B: capture each connected-client pawn's authoritative pose
             // for this tick before the tick stamp advances, so the buffered
@@ -1314,6 +1318,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     nested_cpu.extend_from(&prediction_cpu, fixed_step_label);
     drop(stage_scope);
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Presentation);
+    // Before the first reader of a mover's presented pose: the aim's yaw
+    // residual, remote riders, foot probes, audio and the render collectors.
+    app.advance_mover_correction_glides(frame_dt);
+    app.place_local_pawn_body(frame_result.alpha, frame_dt);
+    app.present_rider_feet(frame_result.alpha, frame_anim_time);
 
     // Regression: a turntable's transform slerps through this tick while
     // carry_yaw previously held the local view until the next input seam.
@@ -1327,14 +1336,18 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // not clobber the previous/current pair this writes) and BEFORE the
     // render stage reads entities, so the renderer stays read-only.
     // No-op for single-player and the host.
-    app.net_sample_remote_interpolation(frame_dt, frame_anim_time);
+    app.net_sample_remote_interpolation(frame_dt, frame_anim_time, frame_result.alpha);
     app.release_observer_weapon_cues();
     app.update_repointed_weapon_attachments(&script_ctx, &repointed_pawns);
     // Connected clients skip the authoritative `simulate_tick`, so
     // generate renderer-facing pose inputs here from the freshly
     // interpolated displayed transforms. These transient mesh fields
     // are client presentation only and never enter replication.
-    app.update_client_presentation_pose_inputs(frame_anim_time, render_camera_yaw);
+    app.update_client_presentation_pose_inputs(
+        frame_anim_time,
+        render_camera_yaw,
+        frame_result.alpha,
+    );
     app.update_client_overlay_anchors(&script_ctx, frame_anim_time);
     app.update_client_revive_markers(frame_anim_time);
     app.run_client_fire_path_post_loop(

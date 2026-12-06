@@ -23,6 +23,7 @@ No crate source changed between the brief's `read at` (a6923323) and this commit
 - Tasks 2 and 3 run as one slice: the entry set is part of the clock's base rule, not a separate seam.
 - Large files → `main.rs` is 13 206 lines and `client.rs` 8 065. New logic lands in new modules (`netcode::client_clock`, `netcode::lead_control`, `command_queue::playout_target`); touched regions in the two large files only call into them.
 - The Decision's "gap policy and trim remain backstops for connect, hitch and outage" → under the ruled AC 29, heavy jitter past what the target covers also trims, on arrival bursts past the target plus its margin. The Decision's text is left as written (owner-owned); `networking.md` at landing names the burst trims beside the backstops, and the `playout_target.rs` header says so.
+- Wire versions after merging E10 (`codex/e10-enemy-death-lifecycle`, in PR ahead of this branch) → E10 took `WIRE_VERSION` 45 and `SNAPSHOT_VERSION` 28 for the entity record's rays-pass bit, the same numbers this branch took for the input-playout record. Planning around it by moving the input-playout record to 46 and 29, so a wire-45 peer (E10 alone) is refused at both gates; the protocol pin tests now refuse PRLG / 45. `networking.md` at landing names 46 and 29 after E10's wire-45 paragraph.
 
 ## Delegated answers
 - **Rate band:** scale ∈ [0.95, 1.05]. A ±5 % fixed-tick feel change is below what a player notices, and it still drains a 4-tick excess in about 80 ticks (1.3 s).
@@ -74,8 +75,8 @@ Rows are numbered in the brief's order. Clock agreement is 1–15, real mispredi
 | 31 | Band edges: frame time, remote playback, glide advance as at scale 1; only tick count changes | `FrameTiming` recorded-series test | achievable as stated | pass |
 | 32 | Malformed input-playout record rejected at validation | `postretro-net` wire validation test | achievable as stated | pass |
 | 33 | Measured, pre and post, zero delay + mandated: corrections/snapshot (count, ticks, cm, rad) rotating + ping-pong; pawn reconciles; held/yield/trim; lead; enemy-on-lift offset | dual-clock harness report test (`#[ignore]`, prints figures) | measure and report | measured (Measurements, Post-review): corrections/snapshot 2/301, 1/301, 1/259; host depth +0.66 / +0.53 / +1.31 ticks over pre-change; lead mean 2.88 / 4.77 / 8.95 ticks; lift offset 10.2 / 14.4 / 23.2 cm |
-| 34 | M1 both seats, lag off and default, carousel | owner, in-engine | manual | outstanding: owner, in-engine (an informal playtest found the owner's main concerns resolved) |
-| 35 | 50/100/150 ms RTT ride/door/crusher/reveal/reversal/spin-up; no hitch-like eye kick; host seat no added delay | owner, in-engine | manual | outstanding: owner, in-engine |
+| 34 | M1 both seats, lag off and default, carousel | owner, in-engine | manual | pass: owner playtest, 2026-12-05 |
+| 35 | 50/100/150 ms RTT ride/door/crusher/reveal/reversal/spin-up; no hitch-like eye kick; host seat no added delay | owner, in-engine | manual | pass: owner playtest, 2026-12-05 |
 
 ## Hot paths
 - Per client frame: the controller update is O(1) per newer record, no allocation. The accumulator scale is one multiply, skipped at exactly 1.
@@ -178,7 +179,8 @@ Either way the row to add is zero delay with 200 ms stalls every 51 frames (prob
   5. (done) Preflight, review loop (four rounds; closed after round 4 found no production issue), AC results table.
   6. (done) Owner rulings on the Block and the AC 33 figures.
   7. (done) Light review round on the AC 23/29 rows, closing gate, report.
-  8. Manual AC 34 and 35 (owner); then "land the plane".
+  8. (done) Manual AC 34 and 35: owner playtest passed, 2026-12-05.
+  9. Merged `origin/codex/e10-enemy-death-lifecycle` (with current `main`); wire 46 / snapshot 29. The merged tree has not yet been built or tested: the owner calls the gate (fmt, clippy, workspace tests `--no-fail-fast`); then "land the plane".
 ## Tasks
 
 | # | Task | Owner | Depends on | Status |

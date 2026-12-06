@@ -92,18 +92,22 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// 51, 54 and 58, all keyed on cells or their face order; the SH and light
 /// sections (ids 16, 21, 23, 29, 30, 32, 34, 35, 36, 40, 41, 47, 50, 52, 57,
 /// 59, 60) kept their bytes.
+/// Recaptured for EnvironmentVolumes (id 52) v3. The E10 base (d7d4fe907)
+/// already differs from the previous pins. Across all 25 fixture, cache and
+/// worker combinations, repacking E10 with section 52 restored to v2
+/// reproduced the base compiler's whole-PRL digest.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "9dc5b56ca8470f7668660f99bd7959cc50f0524ac40db54233588bfe92eee440",
-        ("closet", "high") => "72df02c933d256ec2b57c0a96cf8fb2779ccb0d03febe536c229386109a0ce0b",
+        ("closet", "low") => "87b1f1b3993e93ad7b30a54ac6f0f6031b559f7062bd15908cf4c647a6e4fec9",
+        ("closet", "high") => "6192a6f7e23469f3159c713dc19a2b0c34b3b779f1bda1fb6b4212e93109abcd",
         ("closet-two-doors", "low") => {
-            "9b377b4e92defcb7afe2a9f2517cf666c42d3b0583c29d8ef7d9566c25ab6eb8"
+            "65dc7ca4bc928132cb3d3baca2c9143454209dd4aca547ad816b3c3e14c172fc"
         }
         ("closet-two-doors", "high") => {
-            "066ee6857578cba303ead249af245bc3b2e0ed4e3179346ab3121ef734358d77"
+            "88816f17cdf3a3e67a43587561e5e1b1d4f6bbcec4fde20e5d3ab30a564b402c"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "992039b3c47896bf6c3f24b65ef0e5665c09e5581d6a0bfffeba039de7fe6a35"
+            "88816f17cdf3a3e67a43587561e5e1b1d4f6bbcec4fde20e5d3ab30a564b402c"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

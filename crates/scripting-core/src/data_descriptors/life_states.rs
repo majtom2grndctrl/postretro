@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use postretro_entities::LifeStatesDescriptor;
+use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
 use postretro_foundation::{
     ACTIVATION_IR_CAP_REASON, ASSIST_HOLD_MS_LITERAL_RULE, ASSIST_RADIUS_LITERAL_RULE, Assistable,
     LifeStatePosture, LifeStateProfile, MAX_ACTIVATION_IR_DEPTH, MAX_ACTIVATION_IR_NODES,
@@ -180,9 +180,8 @@ fn assist_field(
 
 fn validate(
     value: Value,
-    movement: Option<&PlayerMovementDescriptor>,
+    movement: &PlayerMovementDescriptor,
 ) -> Result<LifeStatesDescriptor, DescriptorError> {
-    let movement = movement.ok_or_else(|| invalid(ROOT, "requires components.movement"))?;
     let block = object(&value, ROOT)?;
     keys(block, ROOT, &["initial", "states", "rejoin"])?;
     let initial = string(block.get("initial"), &format!("{ROOT}.initial"))?.to_string();
@@ -222,7 +221,7 @@ fn validate(
     if profiles.len() > usize::from(u8::MAX) {
         return Err(invalid(&states_path, LIFE_STATE_NAME_LIMIT));
     }
-    let state_ids = profiles
+    let state_ids: BTreeMap<_, _> = profiles
         .keys()
         .enumerate()
         .map(|(index, name)| (name.clone(), index as u8))
@@ -230,8 +229,9 @@ fn validate(
     Ok(LifeStatesDescriptor {
         initial,
         states: profiles,
+        npc_states: Default::default(),
         rejoin,
-        state_ids,
+        state_ids: state_ids.into(),
         table_revision: 0,
     })
 }
@@ -246,7 +246,7 @@ pub(crate) fn first_life_state_name_overflow(
         let Some(block) = descriptor.life_states.as_ref() else {
             continue;
         };
-        for name in block.states.keys() {
+        for name in block.states.keys().chain(block.npc_states.keys()) {
             names.insert(name);
             if names.len() > usize::from(u8::MAX) {
                 return Some((index, name.as_str()));
@@ -263,7 +263,22 @@ pub(crate) const LIFE_STATE_NAME_LIMIT: &str =
 /// Indexes name the manifest array, so pass the authored list only.
 pub(crate) fn validate_life_state_name_limit(
     entities: &[EntityTypeDescriptor],
+    default: Option<&LifeStatesDescriptor>,
 ) -> Result<(), DescriptorError> {
+    if let Some(default) = default {
+        let names: BTreeSet<_> = entities
+            .iter()
+            .filter_map(|entity| entity.life_states.as_ref())
+            .flat_map(|block| block.states.keys().chain(block.npc_states.keys()))
+            .chain(default.npc_states.keys())
+            .collect();
+        if names.len() > usize::from(u8::MAX) {
+            return Err(invalid(
+                "defaultNpcLifeStates.states",
+                LIFE_STATE_NAME_LIMIT,
+            ));
+        }
+    }
     match first_life_state_name_overflow(entities) {
         None => Ok(()),
         Some((index, name)) => Err(invalid(
@@ -419,16 +434,139 @@ fn raw_lua(
     }
 }
 
+fn npc_profile(value: &Value, path: &str) -> Result<NpcLifeStateProfile, DescriptorError> {
+    let fields = object(value, path)?;
+    keys(fields, path, &["body", "shots", "splash"])?;
+    let body = match fields.get("body") {
+        None => NpcBody::Living,
+        Some(value) if value.as_str() == Some("down") => NpcBody::Down,
+        Some(value) if value.as_str() == Some("corpse") => NpcBody::Corpse,
+        Some(_) => {
+            return Err(invalid(
+                &format!("{path}.body"),
+                "must be `down` or `corpse`",
+            ));
+        }
+    };
+    if body != NpcBody::Corpse {
+        keys(fields, path, &["body"])?;
+        return Ok(NpcLifeStateProfile {
+            body,
+            ..Default::default()
+        });
+    }
+    let shots_pass = match fields.get("shots") {
+        None => true,
+        Some(value) if value.as_str() == Some("pass") => true,
+        Some(value) if value.as_str() == Some("stop") => false,
+        Some(_) => {
+            return Err(invalid(
+                &format!("{path}.shots"),
+                "must be `pass` or `stop`",
+            ));
+        }
+    };
+    let splash_pass = match fields.get("splash") {
+        None => false,
+        Some(value) if value.as_str() == Some("hit") => false,
+        Some(value) if value.as_str() == Some("pass") => true,
+        Some(_) => {
+            return Err(invalid(
+                &format!("{path}.splash"),
+                "must be `hit` or `pass`",
+            ));
+        }
+    };
+    Ok(NpcLifeStateProfile {
+        body,
+        shots_pass,
+        splash_pass,
+    })
+}
+
+fn validate_npc(value: Value, root: &str) -> Result<LifeStatesDescriptor, DescriptorError> {
+    let block = object(&value, root)?;
+    keys(block, root, &["initial", "states"])?;
+    let initial_path = format!("{root}.initial");
+    let initial = string(block.get("initial"), &initial_path)?.to_owned();
+    let states_path = format!("{root}.states");
+    let states = object(
+        block
+            .get("states")
+            .ok_or_else(|| invalid(&states_path, "is required"))?,
+        &states_path,
+    )?;
+    if states.len() > usize::from(u8::MAX) {
+        return Err(invalid(&states_path, LIFE_STATE_NAME_LIMIT));
+    }
+    let mut profiles = BTreeMap::new();
+    for (name, value) in states {
+        let path = format!("{states_path}.{name}");
+        postretro_foundation::validate_ascii_identifier(&path, name)?;
+        profiles.insert(name.clone(), npc_profile(value, &path)?);
+    }
+    if !profiles
+        .get(&initial)
+        .is_some_and(|profile| profile.body == NpcBody::Living)
+    {
+        return Err(invalid(&initial_path, "must name a declared living state"));
+    }
+    let state_ids: BTreeMap<_, _> = profiles
+        .keys()
+        .enumerate()
+        .map(|(index, name)| (name.clone(), index as u8))
+        .collect();
+    Ok(LifeStatesDescriptor {
+        initial,
+        states: Default::default(),
+        npc_states: profiles.into(),
+        rejoin: Default::default(),
+        state_ids: state_ids.into(),
+        table_revision: 0,
+    })
+}
+
+fn validate_entity(
+    value: Value,
+    movement: Option<&PlayerMovementDescriptor>,
+    brain: bool,
+) -> Result<LifeStatesDescriptor, DescriptorError> {
+    match movement {
+        Some(movement) => validate(value, movement),
+        None if brain => validate_npc(value, ROOT),
+        None => Err(invalid(
+            ROOT,
+            "requires components.movement or components.behavior",
+        )),
+    }
+}
+
 pub(crate) fn life_states_from_js(
     value: JsValue<'_>,
     movement: Option<&PlayerMovementDescriptor>,
+    brain: bool,
 ) -> Result<LifeStatesDescriptor, DescriptorError> {
-    validate(raw_js(value, ROOT, 0, &mut None)?, movement)
+    validate_entity(raw_js(value, ROOT, 0, &mut None)?, movement, brain)
 }
 
 pub(crate) fn life_states_from_lua(
     value: LuaValue,
     movement: Option<&PlayerMovementDescriptor>,
+    brain: bool,
 ) -> Result<LifeStatesDescriptor, DescriptorError> {
-    validate(raw_lua(value, ROOT, 0, &mut None)?, movement)
+    validate_entity(raw_lua(value, ROOT, 0, &mut None)?, movement, brain)
+}
+
+pub(crate) fn default_npc_life_states_from_js(
+    value: JsValue<'_>,
+) -> Result<LifeStatesDescriptor, DescriptorError> {
+    let root = "defaultNpcLifeStates";
+    validate_npc(raw_js(value, root, 0, &mut None)?, root)
+}
+
+pub(crate) fn default_npc_life_states_from_lua(
+    value: LuaValue,
+) -> Result<LifeStatesDescriptor, DescriptorError> {
+    let root = "defaultNpcLifeStates";
+    validate_npc(raw_lua(value, root, 0, &mut None)?, root)
 }

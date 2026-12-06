@@ -4,6 +4,8 @@
 // See: context/lib/scripting.md §12 (Entity addressing)
 
 import type { StateRef } from "../data_script";
+import { npcEvent } from "./npc_events";
+import type { NpcEventDescriptor, NpcEventReaction, NpcEventSource } from "./npc_events";
 import { playerEvent } from "./player_events";
 import type {
   PlayerEventDescriptor,
@@ -49,6 +51,8 @@ export type RespawnOptions = { health?: number; lifeState?: string };
  * single player only.
  */
 export interface NpcGroup {
+  /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
+  on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
   /** Apply a typed partial to each NPC's state. */
   update(fields: NpcStateUpdateArgs): GroupCommand;
   /** Damage each NPC by a finite, non-negative amount. */
@@ -233,8 +237,10 @@ function groupCommand(kind: GroupKind, tag?: string): CommandBuilder<GroupComman
 
 /** Address NPCs, optionally narrowed to those carrying `tag`. Resolved when each command takes effect. */
 export function npcs(filter?: NpcGroupFilter): NpcGroup {
-  const make = groupCommand("npc", filter?.tag);
+  const tag = filter?.tag;
+  const make = groupCommand("npc", tag);
   return Object.freeze({
+    on: (source: NpcEventSource, fire: readonly NpcEventReaction[]) => npcEvent(tag, source, fire),
     update: (fields: NpcStateUpdateArgs) => make("updateNpcState", fields),
     damage: (amount: number, options?: DamageOptions) =>
       make("applyDamage", damageArgs(amount, options)),

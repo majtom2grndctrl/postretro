@@ -81,7 +81,7 @@ export default defineMod({
   name: "Example", id: "example", version: "1",
   stores: [progression, waves],
   defaultNpcLifeStates: enemyStates,  // a descriptor's own `lifeStates` replaces it whole
-  corpses: { budget: 48 },            // a map's worldspawn `corpse_budget` overrides it
+  corpses: { budget: 12 },            // a map's worldspawn `corpse_budget` overrides it
   reactions: [countKill],
   events: [enemyDeath, zombie],
   npcEvents: [waveKills],

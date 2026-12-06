@@ -1212,6 +1212,7 @@ fn spawn_from_spawner_trigger_event_materializes_runtime_enemies() {
                 archetype_name: "cultist".into(),
                 count: SPAWN_COUNT,
                 spawned_tags: Vec::new(),
+                keep_corpse: false,
                 resolved: true,
             },
         )

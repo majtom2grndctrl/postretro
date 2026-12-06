@@ -81,6 +81,7 @@ fn baseline(
         components: components(),
         projectile_presentation: None,
         presentation_binding: None,
+        rays_pass: false,
     }
 }
 
@@ -97,6 +98,7 @@ fn resend(baseline_id: u32, assist_facts: Option<WireAssistFacts>) -> EntityReco
         components: components(),
         projectile_presentation: None,
         presentation_binding: None,
+        rays_pass: false,
     }
 }
 
@@ -240,6 +242,7 @@ fn assist_facts_change_on_a_still_pawn_reaches_the_owner_through_a_held_baseline
         active_weapon_archetype: None,
         projectile_presentation: None,
         presentation_binding: None,
+        rays_pass: false,
     };
     let pair = |required_ticks: u32| WireAssistFacts {
         pairs: vec![WireAssistPair {

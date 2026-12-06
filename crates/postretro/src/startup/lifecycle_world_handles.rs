@@ -4,8 +4,8 @@
 
 use super::*;
 
-/// Segment A of the CPU world install (renderer-free): seed world gravity from
-/// the level's authored value and build the runtime navigation graph from the
+/// Segment A of the CPU world install (renderer-free): seed world gravity and
+/// the map's corpse budget, then build the runtime navigation graph from the
 /// baked navmesh section (`None` when the map has no navmesh bake). Split from
 /// segment B ([`install_world_cpu`]) so the windowed path can run its renderer
 /// texture/UV/geometry upload and the light-bridge populate BETWEEN the two:
@@ -20,6 +20,10 @@ pub(crate) fn install_world_gravity_and_nav(
     script_ctx
         .gravity
         .set(world.environment_volumes.level_gravity);
+    script_ctx
+        .registry
+        .borrow_mut()
+        .set_map_corpse_budget(world.environment_volumes.corpse_budget);
     world
         .navmesh
         .as_ref()

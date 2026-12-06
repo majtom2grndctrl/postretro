@@ -62,6 +62,27 @@ pub(crate) fn remap_live_life_states(ctx: &ScriptCtx, previous_names: &[String])
             None => {}
         }
     }
+    registry.set_default_npc_life_states(data.default_npc_life_states.clone());
+    registry.set_mod_corpse_budget(data.corpse_budget);
+    let npcs: Vec<_> = registry
+        .iter_with_kind(ComponentKind::Brain)
+        .map(|(id, _)| id)
+        .collect();
+    for id in npcs {
+        let old_name = registry
+            .npc_life_state_id(id)
+            .and_then(|index| previous_names.get(usize::from(index)));
+        let block = registry
+            .get_component::<DescriptorProvenance>(id)
+            .ok()
+            .and_then(|provenance| {
+                data.entities.iter().find(|descriptor| {
+                    descriptor.canonical_name.as_deref() == Some(provenance.canonical_name.as_str())
+                })
+            })
+            .and_then(|descriptor| descriptor.life_states.as_ref());
+        registry.bind_npc_life_states(id, block, old_name.map(String::as_str));
+    }
 }
 
 #[cfg(test)]

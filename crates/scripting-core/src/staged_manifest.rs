@@ -341,6 +341,9 @@ fn run_staged_manifest_build(
         input: manifest.input,
         switching: manifest.switching,
         default_weapon_placement: manifest.default_weapon_placement,
+        default_npc_life_states: manifest.default_npc_life_states,
+        corpse_budget: manifest.corpse_budget,
+        npc_events: manifest.npc_events,
         entities: manifest.entities,
         factions: manifest.factions,
         sentiment: manifest.sentiment,
@@ -582,10 +585,18 @@ fn manifest_from_js_value<'js>(
         }
     };
 
-    crate::data_descriptors::validate_life_state_name_limit(&entities).map_err(|error| {
-        ScriptError::InvalidArgument {
-            reason: format!("mod-init: `{source_path}` invalid life-state names: {error}"),
-        }
+    let (default_npc_life_states, corpse_budget, npc_events) =
+        crate::data_descriptors::npc_manifest::drain_npc_mod_js(ctx, &obj).map_err(|error| {
+            ScriptError::InvalidArgument {
+                reason: error.to_string(),
+            }
+        })?;
+    crate::data_descriptors::validate_life_state_name_limit(
+        &entities,
+        default_npc_life_states.as_ref(),
+    )
+    .map_err(|error| ScriptError::InvalidArgument {
+        reason: format!("mod-init: `{source_path}` invalid life-state names: {error}"),
     })?;
 
     // UI fields drain via the G1a bridge fns; malformed entries log+skip inside
@@ -806,6 +817,9 @@ fn manifest_from_js_value<'js>(
         input,
         switching,
         default_weapon_placement,
+        default_npc_life_states,
+        corpse_budget,
+        npc_events,
         entities,
         factions,
         sentiment,
@@ -1011,10 +1025,18 @@ fn run_staged_mod_init_luau(
         (Vec::new(), Vec::new())
     };
 
-    crate::data_descriptors::validate_life_state_name_limit(&entities).map_err(|error| {
-        ScriptError::InvalidArgument {
-            reason: format!("mod-init: `{source_path}` invalid life-state names: {error}"),
-        }
+    let (default_npc_life_states, corpse_budget, npc_events) =
+        crate::data_descriptors::npc_manifest::drain_npc_mod_lua(&table).map_err(|error| {
+            ScriptError::InvalidArgument {
+                reason: error.to_string(),
+            }
+        })?;
+    crate::data_descriptors::validate_life_state_name_limit(
+        &entities,
+        default_npc_life_states.as_ref(),
+    )
+    .map_err(|error| ScriptError::InvalidArgument {
+        reason: format!("mod-init: `{source_path}` invalid life-state names: {error}"),
     })?;
 
     // UI fields drain via the G1a bridge fns; malformed entries log+skip inside
@@ -1215,6 +1237,9 @@ fn run_staged_mod_init_luau(
         input,
         switching,
         default_weapon_placement,
+        default_npc_life_states,
+        corpse_budget,
+        npc_events,
         entities,
         factions,
         sentiment,

@@ -294,6 +294,7 @@ fn run_headless_inner(
         // offset, not incidental. This driver has no frame-end drain, so it only
         // proves the counter/evaluate half; landings are exercised by SimHarness.
         session.scripting.scheduler.begin_frame();
+        session.scripting.dispatch_npc_life_state_entries();
         let mut death_events_for_tick = std::mem::take(&mut pending_death_events);
         // Sparse command timeline: the active entry is the last one whose tick has
         // arrived; the effective aim is the most recent aim among arrived entries
@@ -380,12 +381,9 @@ fn run_headless_inner(
             None,
             |registry| session.scripting.evaluate_pending_in_tick_impacts(registry),
         );
-        // No trigger context here, so no Exit fires are ever produced; the empty
-        // set means nothing is cancelled and the countdown simply advances.
-        session.scripting.scheduler.evaluate(&[]);
-        crate::scripting_systems::slot_accumulators::evaluate_slot_accumulators(
-            &mut session.scripting.slot_accumulator_bindings,
-            TICK_DT,
+        run_headless_post_tick_reactions(
+            &mut session.scripting,
+            tick_events.npc_progress.iter().cloned(),
         );
         // Script impacts that landed after the tick evaluate before the
         // removal pass, as the frame loop's do.
@@ -395,7 +393,13 @@ fn run_headless_inner(
             &mut progress_tracker,
             &mut pending_death_events,
         );
-        death_events_for_tick.extend(tick_events.death.iter().cloned());
+        death_events_for_tick.extend(
+            tick_events
+                .death
+                .iter()
+                .chain(&tick_events.npc_progress)
+                .cloned(),
+        );
 
         // Skip building/pushing the owned-string record entirely when the dump
         // won't emit events — `build_output_document` discards this vec wholesale
@@ -454,6 +458,22 @@ fn run_headless_inner(
         )?
     };
     Ok(to_deterministic_json(&doc)?)
+}
+
+fn run_headless_post_tick_reactions(
+    scripting: &mut crate::session::ScriptingCore,
+    npc_progress: impl IntoIterator<Item = String>,
+) {
+    // No trigger context headless, so no Exit fires cancel a countdown.
+    scripting.scheduler.evaluate(&[]);
+    crate::scripting_systems::slot_accumulators::evaluate_slot_accumulators(
+        &mut scripting.slot_accumulator_bindings,
+        TICK_DT,
+    );
+    // Match the windowed tick boundary: a timer started or reset by an NPC
+    // reaction keeps its full value until the following tick's accumulator.
+    scripting.dispatch_npc_life_state_entries();
+    scripting.dispatch_npc_progress(npc_progress);
 }
 
 fn run_headless_frame_end_removals(
@@ -606,6 +626,131 @@ mod tests {
             active_level_tags_for_headless_install().is_empty(),
             "headless runspecs use raw .prl paths and cannot match scoped pools",
         );
+    }
+
+    // Regression: headless NPC entry reactions lost one tick from a timer's
+    // initial value because they dispatched before the accumulator pass.
+    #[test]
+    fn headless_npc_entry_timer_starts_and_resets_after_the_tick_accumulator() {
+        use postretro_entities::components::brain::BrainComponent;
+        use postretro_entities::{
+            BehaviorGraphDescriptor, LifeStatesDescriptor, NpcBody, NpcEventDescriptor,
+            NpcEventSource, NpcLifeStateProfile, NumericRange, ReplicationScope, SequenceStep,
+            SequenceTarget, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
+        };
+        use postretro_foundation::{IrNode, IrValue};
+        use std::collections::BTreeMap;
+
+        const TIMER: &str = "wave.remaining";
+        for initial in [0.0, 0.5] {
+            let mut app = crate::startup::lifecycle::tests::test_app();
+            let scripting = &mut app.session.as_mut().unwrap().scripting;
+            let ctx = scripting.script_ctx.clone();
+            ctx.owner_slot_writes_enabled.set(true);
+            ctx.slot_table
+                .borrow_mut()
+                .insert(
+                    TIMER.into(),
+                    SlotRecord::new(SlotSchema {
+                        slot_type: SlotType::Number,
+                        default: Some(SlotValue::Number(initial)),
+                        range: Some(NumericRange { min: 0.0, max: 1.0 }),
+                        persist: false,
+                        readonly: false,
+                        ownership: SlotOwnership::Mod,
+                        network: ReplicationScope::None,
+                        per_owner: false,
+                        accumulate: Some(IrNode::Mul {
+                            a: Box::new(IrNode::Input {
+                                name: "@dt".into(),
+                                owner: None,
+                            }),
+                            b: Box::new(IrNode::Const {
+                                value: IrValue::Number(-1.0),
+                            }),
+                        }),
+                    }),
+                )
+                .unwrap();
+            {
+                let mut data = ctx.data_registry.borrow_mut();
+                data.populate_level(
+                    vec![NamedReaction {
+                        name: "startWaveTimer".into(),
+                        descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
+                            id: SequenceTarget::System,
+                            primitive: "setState".into(),
+                            args: serde_json::json!({"slot": TIMER, "value": 1.0}),
+                        }]),
+                    }],
+                    Vec::new(),
+                    &[],
+                );
+                data.level_npc_events.push(NpcEventDescriptor {
+                    tag: None,
+                    source: NpcEventSource::EntersLifeState {
+                        state: "dead".into(),
+                    },
+                    fire: vec!["startWaveTimer".into()],
+                });
+                scripting
+                    .system_reaction_ir_bindings
+                    .borrow_mut()
+                    .rebuild(&data, &ctx);
+            }
+            crate::scripting_systems::system_reactions::register_system_reaction_primitives(
+                &mut scripting.system_registry,
+            );
+            scripting.slot_accumulator_bindings.rebuild(&ctx);
+
+            let graph: BehaviorGraphDescriptor = serde_json::from_value(serde_json::json!({
+                "initial": "idle",
+                "activities": { "idle": { "motion": "hold" } },
+                "transitions": {},
+                "moveSpeed": 0.0,
+            }))
+            .unwrap();
+            let life = LifeStatesDescriptor {
+                initial: "alive".into(),
+                states: Default::default(),
+                npc_states: BTreeMap::from([
+                    ("alive".into(), NpcLifeStateProfile::default()),
+                    (
+                        "dead".into(),
+                        NpcLifeStateProfile {
+                            body: NpcBody::Corpse,
+                            ..Default::default()
+                        },
+                    ),
+                ])
+                .into(),
+                rejoin: Default::default(),
+                state_ids: BTreeMap::from([("alive".into(), 0), ("dead".into(), 1)]).into(),
+                table_revision: 0,
+            };
+            let npc = {
+                let mut registry = ctx.registry.borrow_mut();
+                let npc = registry.spawn(Transform::default());
+                registry
+                    .set_component(npc, BrainComponent::from_graph(&graph))
+                    .unwrap();
+                registry.bind_npc_life_states(npc, Some(&life), None);
+                npc
+            };
+            let timer = || match ctx.slot_table.borrow().get(TIMER).unwrap().value.as_ref() {
+                Some(SlotValue::Number(value)) => *value,
+                other => panic!("timer is {other:?}"),
+            };
+
+            scripting.scheduler.begin_frame();
+            assert!(ctx.registry.borrow_mut().enter_npc_life_state(npc, "dead"));
+            run_headless_post_tick_reactions(scripting, []);
+            assert!((timer() - 1.0).abs() < 1e-6, "initial timer: {initial}");
+
+            scripting.scheduler.begin_frame();
+            run_headless_post_tick_reactions(scripting, []);
+            assert!((timer() - (1.0 - TICK_DT)).abs() < 1e-6);
+        }
     }
 
     #[test]

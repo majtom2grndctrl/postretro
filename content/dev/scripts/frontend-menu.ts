@@ -247,6 +247,12 @@ export const mapCatalog = defineMapCatalog([
     loadingTree: loadingTreeName("stress-warren-hallway-inspection"),
   },
   {
+    id: "e10-enemy-death-horde",
+    path: "maps/e10-enemy-death-horde.prl",
+    name: "Enemy Death Horde Test",
+    tags: ["combat", "stress", "test"],
+  },
+  {
     id: "occlusion-test",
     path: "maps/occlusion-test.prl",
     name: "Occlusion Test",

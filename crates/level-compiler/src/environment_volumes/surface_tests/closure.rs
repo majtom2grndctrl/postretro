@@ -437,14 +437,15 @@ fn e24_fixture_stays_closed_and_unmoved() {
     assert_nothing_else_moves(&before, &after, TOLERANCE);
 }
 
-/// The section's bytes in the v1 layout the hashes below were captured in:
-/// v2 inserts the AI lead's flag and value (5 bytes) after the level gravity.
+/// Recreate the layout the hashes below were captured in. V1 predates both
+/// the AI lead and corpse budget, which each add five bytes after gravity.
 fn v1_bytes(section: &EnvironmentVolumesSection) -> Vec<u8> {
     assert_eq!(section.ai_wake_lead, None, "v1 carries no AI lead");
-    let v2 = section.to_bytes();
+    assert_eq!(section.corpse_budget, None, "v1 carries no corpse budget");
+    let v3 = section.to_bytes();
     let mut v1 = 1_u16.to_le_bytes().to_vec();
-    v1.extend_from_slice(&v2[2..6]);
-    v1.extend_from_slice(&v2[11..]);
+    v1.extend_from_slice(&v3[2..6]);
+    v1.extend_from_slice(&v3[16..]);
     v1
 }
 

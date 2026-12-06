@@ -324,6 +324,7 @@ pub(crate) fn install_world_cpu_with_models(
             // the active set, so the level's player events join this
             // composition.
             data_registry.set_level_player_events(std::mem::take(&mut manifest.player_events));
+            data_registry.level_npc_events = std::mem::take(&mut manifest.npc_events);
             data_registry.set_level_teleport_events(std::mem::take(&mut manifest.teleport_events));
             data_registry.set_level_seam_events(std::mem::take(&mut manifest.seam_events));
             data_registry.populate_level_with_trigger_events(
@@ -349,6 +350,7 @@ pub(crate) fn install_world_cpu_with_models(
         // `SystemReactionIrBindings`, rebuilt here, before `levelLoad` fires:
         // its store writes apply at dispatch and must meet this install's
         // table, not the previous one.
+        postretro_sim::npc_lifecycle::warn_unknown_event_states(script_ctx);
         crate::startup::reaction_validation::validate_reaction_bodies_pass_a(script_ctx);
         system_reaction_ir_bindings
             .borrow_mut()

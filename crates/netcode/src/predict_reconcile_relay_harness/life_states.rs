@@ -53,6 +53,7 @@ fn life_harness(speed: f32, vaulting: bool) -> (RelayHarness, ScriptCtx) {
             ("down".into(), down.clone()),
         ]),
         rejoin: Default::default(),
+        npc_states: Default::default(),
         state_ids: Default::default(),
         table_revision: 0,
     });
@@ -156,7 +157,7 @@ fn transition_run(speed: f32) -> RelayHarness {
     }
     assert_eq!(
         h.client_tuning().unwrap().life_state_names,
-        ["alive", "down"]
+        [(0, String::from("alive")), (1, String::from("down"))]
     );
     let alive_baseline = baseline(&h);
     h.corrections.clear();

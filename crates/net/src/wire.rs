@@ -411,8 +411,9 @@ impl WeaponCuesMessage {
 /// Bumped to 26 for the `status_presence` entity component payload.
 /// Bumped to 27 for emissive volumes: component payloads gained the emissive
 /// presentation record, and bindings the emissive-volume kind.
-/// Bumped to 28 for the envelope's per-recipient input-playout record.
-pub const SNAPSHOT_VERSION: u16 = 28;
+/// Bumped to 28 for the rays-pass bit on entity records.
+/// Bumped to 29 for the envelope's per-recipient input-playout record.
+pub const SNAPSHOT_VERSION: u16 = 29;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -505,6 +506,8 @@ pub struct RawEntityRecord {
     pub components: Vec<RawComponentPayload>,
     pub projectile_presentation: Option<WireProjectilePresentation>,
     pub presentation_binding: Option<WirePresentationBinding>,
+    /// Whether weapon rays pass through this entity. Always false on tombstones.
+    pub rays_pass: bool,
 }
 
 /// Raw snapshot envelope as it crosses the wire. `version` is checked against
@@ -592,6 +595,7 @@ pub enum EntityRecord {
         components: Vec<ComponentPayload>,
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
+        rays_pass: bool,
     },
     Delta {
         network_id: u32,
@@ -610,6 +614,7 @@ pub enum EntityRecord {
         components: Vec<ComponentPayload>,
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
+        rays_pass: bool,
     },
     Despawn {
         network_id: u32,
@@ -890,6 +895,7 @@ impl RawEntityRecord {
                     components,
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
+                    rays_pass: self.rays_pass,
                 })
             }
             RECORD_KIND_DELTA => {
@@ -912,6 +918,7 @@ impl RawEntityRecord {
                     components,
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
+                    rays_pass: self.rays_pass,
                 })
             }
             // Despawn is tombstone-only. It carries no component state and no
@@ -927,6 +934,7 @@ impl RawEntityRecord {
                     || !self.active_weapon_archetype.is_empty()
                     || self.projectile_presentation.is_some()
                     || self.presentation_binding.is_some()
+                    || self.rays_pass
                 {
                     return Err(ValidationError::MetadataOnDespawn);
                 }
@@ -1722,6 +1730,7 @@ mod tests {
             active_weapon_archetype: String::new(),
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -2427,6 +2436,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2471,6 +2481,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }]
         );
@@ -2840,6 +2851,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2856,6 +2868,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2987,6 +3000,7 @@ mod tests {
                 active_weapon_archetype: Some("reference_pistol".to_string()),
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3020,6 +3034,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::PlayerMovementState(sample_movement())],
             }
         );
@@ -3083,19 +3098,49 @@ mod tests {
         );
     }
 
-    /// Any movement-authority metadata on a despawn record is rejected: a tombstone
-    /// has no pawn state to ack.
+    /// A tombstone carries neither movement authority nor the shot rule.
     #[test]
     fn metadata_on_despawn_rejects() {
         for mutate in [
             |r: &mut RawEntityRecord| r.has_last_processed_client_tick = true,
             |r: &mut RawEntityRecord| r.last_processed_client_tick = 3,
             |r: &mut RawEntityRecord| r.local_player = true,
+            |r: &mut RawEntityRecord| r.rays_pass = true,
         ] {
             let mut record = raw_record(RECORD_KIND_DESPAWN, 1, 0, 9, 0, Vec::new());
             mutate(&mut record);
             assert_eq!(record.validate(), Err(ValidationError::MetadataOnDespawn));
         }
+    }
+
+    #[test]
+    fn rays_pass_survives_snapshot_codec_and_rejects_the_previous_layout() {
+        let mut baseline = raw_record(RECORD_KIND_FULL_BASELINE, 1, 1, 0, 0, Vec::new());
+        baseline.rays_pass = true;
+        let delta = raw_record(RECORD_KIND_DELTA, 1, 1, 2, 0, Vec::new());
+        let snapshot = raw_snapshot(1, 2, vec![baseline, delta]);
+        let mut decoded: RawSnapshotMessage = decode(&encode(&snapshot)).unwrap();
+        assert!(matches!(
+            decoded.validate().unwrap().records.as_slice(),
+            [
+                EntityRecord::FullBaseline {
+                    rays_pass: true,
+                    ..
+                },
+                EntityRecord::Delta {
+                    rays_pass: false,
+                    ..
+                },
+            ]
+        ));
+        decoded.version = 27;
+        assert_eq!(
+            decoded.validate(),
+            Err(ValidationError::VersionMismatch {
+                expected: SNAPSHOT_VERSION,
+                received: 27
+            })
+        );
     }
 
     #[test]
@@ -3212,6 +3257,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3241,6 +3287,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -3277,6 +3324,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -4227,7 +4275,6 @@ mod tests {
         ));
         // The layout before the status-presence component payload.
         snapshot.version = 25;
-        assert_eq!(SNAPSHOT_VERSION, 28);
         assert!(matches!(
             snapshot.validate(),
             Err(ValidationError::VersionMismatch {
@@ -4676,11 +4723,11 @@ mod tests {
     }
 
     // The per-recipient input-playout record rides the envelope under the
-    // SNAPSHOT_VERSION 28 bump: present or absent, it survives the codec, and a
+    // SNAPSHOT_VERSION 29 bump: present or absent, it survives the codec, and a
     // target outside the host's floor and ceiling rejects the whole envelope.
     #[test]
     fn input_playout_record_rides_the_envelope_and_an_out_of_range_target_rejects_it() {
-        const { assert!(SNAPSHOT_VERSION >= 28) };
+        const { assert!(SNAPSHOT_VERSION >= 29) };
         let mut raw = raw_snapshot(3, 40, Vec::new());
         for record in [
             WireInputPlayout::new(1.5, INPUT_PLAYOUT_TARGET_FLOOR),
@@ -4710,7 +4757,7 @@ mod tests {
             );
         }
 
-        const PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION: u16 = 27;
+        const PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION: u16 = 28;
         const { assert!(SNAPSHOT_VERSION > PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION) };
         raw.input_playout = None;
         raw.version = PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION;

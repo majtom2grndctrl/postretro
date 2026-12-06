@@ -19,6 +19,9 @@ pub struct SpawnerComponent {
     /// `spawned_tags` KVP. The spawner's own `_tags` never pass to its spawns,
     /// so it can be addressed apart from its output. Empty spawns untagged NPCs.
     pub spawned_tags: Vec<String>,
+    /// The map's `keep_corpse` flag applies to every enemy this spawner creates.
+    #[serde(default)]
+    pub keep_corpse: bool,
     /// Set during the post-dispatch level-install validation pass.
     pub resolved: bool,
 }

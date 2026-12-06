@@ -4,6 +4,11 @@ use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 
 pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
     registry
+        .register_type("CorpseBudget")
+        .doc("Mod-wide NPC corpse retention. A map's worldspawn corpse_budget overrides this value.")
+        .field("budget", "u32", "Maximum counted corpses per level, clamped to the engine ceiling. Zero immediately evicts every counted corpse.")
+        .finish();
+    registry
         .register_enum("BloomResolution")
         .doc("Base resolution used by the mod's bloom chain. Lower resolutions produce chunkier bloom and reduce bloom-pass work.")
         .variant("half", "Start the bloom chain at half the scene dimensions. This is the default.")
@@ -269,6 +274,16 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).",
         )
         .field(
+            "defaultNpcLifeStates?",
+            "NpcLifeStatesDescriptor",
+            "Life states for brain-bearing NPCs whose descriptors omit lifeStates. A descriptor's own table replaces this default whole.",
+        )
+        .field(
+            "corpses?",
+            "CorpseBudget",
+            "Mod-wide corpse budget. Omission takes the engine default.",
+        )
+        .field(
             "entities?",
             "Vec<EntityTypeDescriptor>",
             "Engine-global entity-type registrations. Optional; survive level unload and are committed only after manifest validation and required durable-identity validation succeed.",
@@ -372,6 +387,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "playerEvents?",
             "Vec<PlayerEventDescriptor>",
             "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()` or `assistGiven()`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated assist source and reaction, binds once.",
+        )
+        .field(
+            "npcEvents?",
+            "Vec<NpcEventDescriptor>",
+            "Mod-global NPC entry events built with npcs().on and entersLifeState. The host dispatches matches in entry order.",
         )
         .field(
             "triggerPools?",
@@ -687,6 +707,8 @@ mod tests {
             input: None,
             switching: SwitchingDescriptor::default(),
             default_weapon_placement: None,
+            default_npc_life_states: None,
+            corpse_budget: None,
             entities: Vec::new(),
             factions: FactionRegistry::default(),
             sentiment: Vec::new(),
@@ -713,6 +735,7 @@ mod tests {
             defense: Default::default(),
             attack_budgets: Default::default(),
             player_events: Vec::new(),
+            npc_events: Vec::new(),
         };
         let expected_fields: &[&str] = &[
             "name",
@@ -724,6 +747,8 @@ mod tests {
             "input",
             "switching",
             "defaultWeaponPlacement",
+            "defaultNpcLifeStates",
+            "corpses",
             "entities",
             "factions",
             "sentiment",
@@ -745,6 +770,7 @@ mod tests {
             "events",
             "triggerEvents",
             "playerEvents",
+            "npcEvents",
             "triggerPools",
             "stores",
             "defenseLayers",

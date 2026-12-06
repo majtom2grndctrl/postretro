@@ -8,7 +8,7 @@ use postretro_render_data::cone_frustum::Aabb;
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
-use crate::scripting_systems::health::is_damage_target_eligible;
+use crate::scripting_systems::health::splash_damage_eligible;
 use crate::scripting_systems::hit_zones::{
     HitZoneStore, damageable_volume, for_each_hittable_candidate,
 };
@@ -55,7 +55,7 @@ pub(crate) fn entities_in_sphere(
 
     let mut entities = Vec::new();
     for_each_hittable_candidate(registry, |entity| {
-        if exclude(entity) || !is_damage_target_eligible(registry, entity) {
+        if exclude(entity) || !splash_damage_eligible(registry, entity) {
             return;
         }
         let Some(volume) = damageable_volume(registry, hit_zone_store, entity) else {

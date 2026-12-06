@@ -1,12 +1,7 @@
 // DEMO CONTENT — mod-global impact lifecycle for the combat demo.
 //
-// The dummy and zombie descriptors supply targetable health pools. These
-// policies supply the game meaning of a hit: an ordinary lethal hit downs the
-// target and queues recovery; a follow-up hit while it is down gibs it. Keeping
-// this in the dev mod's manifest, rather than the map data script, demonstrates
-// the reusable mod-global tier that future enemy, reward, and presentation
-// policies build on. Reward behavior is reference content only: the engine has
-// no concept of a reward, so a mod replaces these policies wholesale.
+// Dummies and the combat zombie recover from a downing hit. A finishing hit
+// while down gibs them. Ordinary enemies become corpses on the killing hit.
 
 import {
   defineImpactEvent,
@@ -15,11 +10,21 @@ import {
   defineTriggerEvent,
   update,
   when,
+  type NpcLifeStatesDescriptor,
   type TriggerEventParams,
 } from "postretro";
 import { armor, shield } from "./defenses";
 import { shock } from "./damage-types";
 import { damageNumberRows } from "./combat-presentation";
+
+export const defaultNpcLifeStates = {
+  initial: "alive",
+  states: {
+    alive: {},
+    down: { body: "down" },
+    dead: { body: "corpse" },
+  },
+} satisfies NpcLifeStatesDescriptor;
 
 // REFERENCE CONTENT — XP belongs to its earning player, while teamKills is one
 // session-wide counter. The two slots share a policy below so the cardinality
@@ -63,11 +68,8 @@ export const progression = defineStore("progression", {
 });
 
 const RESURRECT_DELAY_MS = 3_000;
-// This is one authored per-impact raw-overkill rule, not accumulated shell
-// damage. Stored health floors at zero, so a 3-damage corpse pellet reads
-// `healthAfter = -3`. The 48-HP dummy therefore downs on the final pellet of
-// its second 24-damage shell, then its next shell gibs on its first pellet.
-// Mods that do not want gibbing omit or replace the despawn branch below.
+// Each hit checks its raw overkill. Stored health floors at zero, so a
+// 3-damage pellet on a downed target reads `healthAfter = -3`.
 const FINISHER_OVERSHOOT = -3;
 
 export const combatDummyLifecycle = defineImpactEvent(
@@ -79,32 +81,26 @@ export const combatDummyLifecycle = defineImpactEvent(
   { tag: "dummy" },
   (impact) => {
     const target = impact.target;
-    const killed = target.healthBefore.gt(0).and(target.healthAfter.le(0));
-    const gibbed = target.healthAfter.le(FINISHER_OVERSHOOT);
+    const downed = target.healthBefore.gt(0).and(target.healthAfter.le(0));
+    const fragged = target.inLifeState("down").and(target.healthAfter.le(FINISHER_OVERSHOOT));
 
     return [
       ...damageNumberRows(impact),
-      // A gib is a level: a downed target may be gibbed by a later hit.
-      { when: gibbed, do: [target.despawn()] },
-      // Down is an edge, so repeated body hits cannot restart recovery.
       {
-        when: killed.and(gibbed.not()),
-        do: [target.setHealth(target.maxHealth, { afterMs: RESURRECT_DELAY_MS })],
+        when: downed,
+        do: [
+          target.setLifeState("down"),
+          target.setHealth(target.maxHealth, { afterMs: RESURRECT_DELAY_MS }),
+          target.setLifeState("alive", { afterMs: RESURRECT_DELAY_MS }),
+        ],
       },
+      { when: fragged, do: [target.setLifeState("dead"), target.despawn()] },
     ];
   },
 );
 
-// How long a corpse lies there before it is removed. Long enough to read the
-// death clip and register the kill; short enough that a firefight does not
-// leave the floor covered.
-const CORPSE_LINGER_MS = 4_000;
-
-// The default death for every `enemy`-tagged entity in the dev mod. Without a
-// policy an enemy that reaches zero HP is *already dead* to the engine — the
-// death sweep latches it and the AI pass skips it — but nothing plays a clip or
-// removes it, so it stands there mid-pose and reads as unkillable. This supplies
-// the presentation and the removal.
+// The default for the dev mod's `enemy` tag. Corpses stay until the level
+// evicts them or a high-damage hit gibs them.
 //
 // This is the base of a base/override pair. Selection evicts an earlier matching
 // policy with the same `id`, and an override matches only where BOTH its own tag
@@ -117,18 +113,17 @@ export const enemyDeath = defineImpactEvent(
   { tag: "enemy" },
   (impact) => {
     const target = impact.target;
-    const killed = target.healthBefore.gt(0).and(target.healthAfter.le(0));
+    const killed = target.healthBefore.gt(0).and(target.healthAfter.le(0)).and(target.inLifeState("dead").not());
     const gibbed = target.healthAfter.le(FINISHER_OVERSHOOT);
 
     return [
       ...damageNumberRows(impact),
-      // A gib skips the clip entirely — there is no body left to animate.
-      { when: gibbed, do: [target.despawn()] },
-      // Down is an edge, so further hits on a corpse cannot restart the timer.
+      { when: killed.and(gibbed.not()), do: [target.playAnim("death")] },
       {
-        when: killed.and(gibbed.not()),
-        do: [target.playAnim("death"), target.despawn({ afterMs: CORPSE_LINGER_MS })],
+        when: killed,
+        do: [target.setLifeState("dead"), update(progression.xp.byPlayer(impact.source), (xp) => xp.plus(10))],
       },
+      { when: gibbed, do: [target.setLifeState("dead"), target.despawn()] },
     ];
   },
 );
@@ -169,17 +164,27 @@ export const combatZombieLifecycle = enemyDeath.override(
   { tag: "combat-zombie" },
   (impact) => {
     const target = impact.target;
-    const killed = target.healthBefore.gt(0).and(target.healthAfter.le(0));
-    const gibbed = target.healthAfter.le(FINISHER_OVERSHOOT);
+    const downed = target.healthBefore.gt(0).and(target.healthAfter.le(0));
+    const fragged = target.inLifeState("down").and(target.healthAfter.le(FINISHER_OVERSHOOT));
 
     return [
       ...damageNumberRows(impact),
-      { when: gibbed, do: [target.despawn()] },
       {
-        when: killed.and(gibbed.not()),
+        when: downed,
         do: [
           target.playAnim("death"),
+          target.setLifeState("down"),
+          update(progression.xp.byPlayer(impact.source), (xp) => xp.plus(5)),
           target.setHealth(target.maxHealth, { afterMs: RESURRECT_DELAY_MS }),
+          target.setLifeState("alive", { afterMs: RESURRECT_DELAY_MS }),
+        ],
+      },
+      {
+        when: fragged,
+        do: [
+          target.setLifeState("dead"),
+          target.despawn(),
+          update(progression.xp.byPlayer(impact.source), (xp) => xp.plus(15)),
         ],
       },
     ];

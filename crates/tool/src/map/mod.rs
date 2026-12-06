@@ -13,14 +13,16 @@ mod edit;
 mod geometry;
 #[cfg(test)]
 mod geometry_tests;
+mod index;
 mod merge;
 mod output;
 mod save;
-mod selection;
+mod scope;
 #[cfg(test)]
-mod selection_tests;
+mod scope_tests;
 #[cfg(test)]
 mod test_maps;
+mod view;
 
 use output::{Failure, Output};
 

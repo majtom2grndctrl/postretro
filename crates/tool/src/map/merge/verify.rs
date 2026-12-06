@@ -9,7 +9,7 @@ use super::rewrite::written_order;
 use super::rule::Shape;
 use crate::map::document::{Brush, Document, Entity};
 use crate::map::geometry::{ON_PLANE_EPSILON, area, perimeter};
-use crate::map::selection::{LinkSet, Selection};
+use crate::map::scope::{LinkSet, Selection};
 
 /// Re-read the edited `text` and check it against `plan`: the same entities
 /// and keys; every brush the plan removes gone and no other; every brush it

@@ -1,0 +1,427 @@
+//! Every object's descriptor, and the lookup from a descriptor back to the
+//! objects it selects. Built in memory on each run; nothing is cached.
+//!
+//! See: context/lib/build_pipeline.md §Map editing
+
+pub(crate) mod descriptor;
+pub(crate) mod number;
+#[cfg(test)]
+mod tests;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use super::document::Document;
+use super::view::{ObjectId, View};
+use descriptor::{Address, GroupBase, GroupPath, prints_as_identity, prints_as_step, shell_word};
+
+pub(crate) const REGION_CLASS: &str = "map_region";
+pub(crate) const LABEL_KEY: &str = "label";
+pub(crate) const NAME_KEY: &str = "name";
+
+/// A path step or scope that names several groups where it needs one:
+/// exit status 1, listing them.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Ambiguous(pub(crate) Vec<ObjectId>);
+
+pub(crate) struct Index<'d> {
+    pub(crate) view: View<'d>,
+    entity_text: Vec<String>,
+    group_text: Vec<String>,
+    layer_text: Vec<String>,
+    brush_text: Vec<String>,
+    face_text: Vec<String>,
+    /// Canonical normal text per face.
+    face_normal: Vec<String>,
+    /// Geometric form, `~N` aside → objects holding it, file order.
+    shapes: HashMap<String, Vec<ObjectId>>,
+    /// Entity indices by non-empty `label`, file order.
+    labels: HashMap<String, Vec<usize>>,
+    /// By non-empty `name`, `map_region` aside.
+    names: HashMap<String, Vec<usize>>,
+    /// `map_region` entities by non-empty `name`.
+    regions: HashMap<String, Vec<usize>>,
+    group_ids: HashMap<u64, usize>,
+    layer_ids: HashMap<u64, usize>,
+}
+
+/// A value under `key` that counts as present.
+fn nonempty<'a>(value: Option<&'a str>) -> Option<&'a str> {
+    value.filter(|value| !value.is_empty())
+}
+
+impl<'d> Index<'d> {
+    pub(crate) fn build(document: &'d Document) -> Self {
+        let view = View::of(document);
+        let mut shapes: HashMap<String, Vec<ObjectId>> = HashMap::new();
+        let mut labels: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut regions: HashMap<String, Vec<usize>> = HashMap::new();
+
+        let entity_shape: Vec<String> = view
+            .entities
+            .iter()
+            .enumerate()
+            .map(|(index, entity)| {
+                let class = view.entity(index).classname();
+                match entity.origin {
+                    Some(origin) => format!("{class}@{}", number::point(origin)),
+                    None => format!("{class}[{}]", number::bounds(&entity.bounds)),
+                }
+            })
+            .collect();
+        let group_shape: Vec<String> = view
+            .groups
+            .iter()
+            .map(|group| match &group.bounds {
+                Some(bounds) => format!("group[{}]", number::bounds(bounds)),
+                None => "group[]".to_string(),
+            })
+            .collect();
+        let brush_shape: Vec<String> = view
+            .brushes
+            .iter()
+            .map(|brush| format!("brush[{}]", number::bounds(&brush.bounds)))
+            .collect();
+        for (index, text) in entity_shape.iter().enumerate() {
+            shapes
+                .entry(text.clone())
+                .or_default()
+                .push(ObjectId::Entity(index));
+            let entity = view.entity(index);
+            if let Some(label) = nonempty(entity.property(LABEL_KEY)) {
+                labels.entry(label.to_string()).or_default().push(index);
+            }
+            if let Some(name) = nonempty(entity.property(NAME_KEY)) {
+                let names = if entity.classname() == REGION_CLASS {
+                    &mut regions
+                } else {
+                    &mut names
+                };
+                names.entry(name.to_string()).or_default().push(index);
+            }
+        }
+        for (index, text) in group_shape.iter().enumerate() {
+            shapes
+                .entry(text.clone())
+                .or_default()
+                .push(ObjectId::Group(index));
+        }
+        for (index, text) in brush_shape.iter().enumerate() {
+            shapes
+                .entry(text.clone())
+                .or_default()
+                .push(ObjectId::Brush(index));
+        }
+        let tied = |text: &str, object: ObjectId| -> String {
+            let holders = &shapes[text];
+            if holders.len() == 1 {
+                return text.to_string();
+            }
+            let place = holders
+                .iter()
+                .position(|&holder| holder == object)
+                .expect("an object holds its own shape");
+            format!("{text}~{}", place + 1)
+        };
+
+        let group_ids = view
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(index, group)| (group.id, index))
+            .collect();
+        let layer_ids = view
+            .layers
+            .iter()
+            .enumerate()
+            .filter_map(|(index, layer)| layer.id.map(|id| (id, index)))
+            .collect();
+
+        let group_text: Vec<String> = (0..view.groups.len())
+            .map(|index| {
+                group_path_text(&view, index)
+                    .unwrap_or_else(|| tied(&group_shape[index], ObjectId::Group(index)))
+            })
+            .collect();
+        let layer_text = view
+            .layers
+            .iter()
+            .map(|layer| match layer.id {
+                Some(id) => format!("layer#{id}"),
+                None => "layer#default".to_string(),
+            })
+            .collect();
+
+        let entity_text: Vec<String> = (0..view.entities.len())
+            .map(|index| {
+                let entity = view.entity(index);
+                // The innermost linked instance holding it, when that group
+                // prints as an address a scope can use.
+                let scope = view
+                    .enclosing_groups(ObjectId::Entity(index))
+                    .find(|&group| view.groups[group].linked)
+                    .filter(|&group| !group_text[group].starts_with("group["));
+                let held_in = |holders: &[usize], group: usize| {
+                    holders
+                        .iter()
+                        .filter(|&&holder| {
+                            view.enclosing_groups(ObjectId::Entity(holder))
+                                .any(|enclosing| enclosing == group)
+                        })
+                        .count()
+                };
+                let identity = |prefix: &str,
+                                value: Option<&str>,
+                                table: &HashMap<String, Vec<usize>>,
+                                scoped: bool|
+                 -> Option<String> {
+                    let value = nonempty(value).filter(|value| prints_as_identity(value))?;
+                    let holders = &table[value];
+                    if holders.len() == 1 {
+                        return Some(format!("{prefix}:{value}"));
+                    }
+                    let group = scope.filter(|_| scoped)?;
+                    (held_in(holders, group) == 1)
+                        .then(|| format!("{}/{prefix}:{value}", group_text[group]))
+                };
+                let is_region = entity.classname() == REGION_CLASS;
+                identity("label", entity.property(LABEL_KEY), &labels, true)
+                    .or_else(|| {
+                        if is_region {
+                            identity("region", entity.property(NAME_KEY), &regions, false)
+                        } else {
+                            identity("name", entity.property(NAME_KEY), &names, true)
+                        }
+                    })
+                    .unwrap_or_else(|| tied(&entity_shape[index], ObjectId::Entity(index)))
+            })
+            .collect();
+
+        let brush_text: Vec<String> = (0..view.brushes.len())
+            .map(|index| tied(&brush_shape[index], ObjectId::Brush(index)))
+            .collect();
+        let face_normal: Vec<String> = view
+            .faces
+            .iter()
+            .map(|face| number::normal(face.normal()))
+            .collect();
+        let mut face_text = Vec::with_capacity(view.faces.len());
+        for brush in &view.brushes {
+            let range = brush.faces.clone();
+            for face in range.clone() {
+                let normal = &face_normal[face];
+                let base = format!("{}:{normal}", brush_text[view.faces[face].brush]);
+                let twins: Vec<usize> = range
+                    .clone()
+                    .filter(|&other| &face_normal[other] == normal)
+                    .collect();
+                face_text.push(if twins.len() == 1 {
+                    base
+                } else {
+                    let place = twins.iter().position(|&twin| twin == face).unwrap_or(0);
+                    format!("{base}~{}", place + 1)
+                });
+            }
+        }
+
+        Self {
+            view,
+            entity_text,
+            group_text,
+            layer_text,
+            brush_text,
+            face_text,
+            face_normal,
+            shapes,
+            labels,
+            names,
+            regions,
+            group_ids,
+            layer_ids,
+        }
+    }
+
+    /// The object's descriptor, as `--json` prints it.
+    pub(crate) fn descriptor(&self, object: ObjectId) -> &str {
+        match object {
+            ObjectId::Worldspawn => "worldspawn",
+            ObjectId::Entity(index) => &self.entity_text[index],
+            ObjectId::Group(index) => &self.group_text[index],
+            ObjectId::Layer(index) => &self.layer_text[index],
+            ObjectId::Brush(index) => &self.brush_text[index],
+            ObjectId::Face(index) => &self.face_text[index],
+        }
+    }
+
+    /// The object's descriptor as text output prints it: one shell word.
+    pub(crate) fn shell_descriptor(&self, object: ObjectId) -> Cow<'_, str> {
+        shell_word(self.descriptor(object))
+    }
+
+    /// Whether `object` sits inside `group`, at any depth.
+    pub(crate) fn contains(&self, group: usize, object: ObjectId) -> bool {
+        self.view
+            .enclosing_groups(object)
+            .any(|enclosing| enclosing == group)
+    }
+
+    /// The objects `address` selects, file order within a kind.
+    pub(crate) fn resolve(&self, address: &Address) -> Result<Vec<ObjectId>, Ambiguous> {
+        let entities = |table: &HashMap<String, Vec<usize>>, key: &str| {
+            table
+                .get(key)
+                .map(|holders| {
+                    holders
+                        .iter()
+                        .map(|&index| ObjectId::Entity(index))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Ok(match address {
+            Address::Worldspawn => self
+                .view
+                .worldspawn
+                .map(|_| ObjectId::Worldspawn)
+                .into_iter()
+                .collect(),
+            Address::Label(label) => entities(&self.labels, label),
+            Address::Name(name) => entities(&self.names, name),
+            Address::Region(name) => entities(&self.regions, name),
+            Address::Group(path) => self
+                .resolve_group(path)?
+                .into_iter()
+                .map(ObjectId::Group)
+                .collect(),
+            Address::LayerId(id) => self
+                .layer_ids
+                .get(id)
+                .map(|&index| ObjectId::Layer(index))
+                .into_iter()
+                .collect(),
+            Address::DefaultLayer => vec![ObjectId::Layer(0)],
+            Address::Shape { text, tie } => {
+                pick(self.shapes.get(text).cloned().unwrap_or_default(), *tie)
+            }
+            Address::Face { brush, normal, tie } => {
+                let mut faces = Vec::new();
+                for object in self.resolve(brush)? {
+                    let ObjectId::Brush(brush) = object else {
+                        continue;
+                    };
+                    faces.extend(
+                        self.view.brushes[brush]
+                            .faces
+                            .clone()
+                            .filter(|&face| &self.face_normal[face] == normal)
+                            .map(ObjectId::Face),
+                    );
+                }
+                pick(faces, *tie)
+            }
+            Address::Scoped { scope, inner } => {
+                let groups = self.resolve_group(scope)?;
+                let group = match groups.as_slice() {
+                    [] => return Ok(Vec::new()),
+                    [one] => *one,
+                    _ => return Err(Ambiguous(groups.into_iter().map(ObjectId::Group).collect())),
+                };
+                self.resolve(inner)?
+                    .into_iter()
+                    .filter(|&object| self.contains(group, object))
+                    .collect()
+            }
+        })
+    }
+
+    /// The groups a group descriptor and its path steps select.
+    pub(crate) fn resolve_group(&self, path: &GroupPath) -> Result<Vec<usize>, Ambiguous> {
+        let mut current: Vec<usize> = match &path.base {
+            GroupBase::Id(id) => self.group_ids.get(id).copied().into_iter().collect(),
+            GroupBase::Shape { text, tie } => pick(
+                self.shapes
+                    .get(text)
+                    .map(|holders| {
+                        holders
+                            .iter()
+                            .filter(|object| matches!(object, ObjectId::Group(_)))
+                            .copied()
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                *tie,
+            )
+            .into_iter()
+            .filter_map(|object| match object {
+                ObjectId::Group(index) => Some(index),
+                _ => None,
+            })
+            .collect(),
+        };
+        for step in &path.steps {
+            let parent = match current.as_slice() {
+                [] => return Ok(Vec::new()),
+                [one] => *one,
+                _ => {
+                    return Err(Ambiguous(
+                        current.into_iter().map(ObjectId::Group).collect(),
+                    ));
+                }
+            };
+            current = self.view.groups[parent]
+                .children
+                .iter()
+                .copied()
+                .filter(|&child| &self.view.groups[child].name == step)
+                .collect();
+            if current.len() > 1 {
+                return Err(Ambiguous(
+                    current.into_iter().map(ObjectId::Group).collect(),
+                ));
+            }
+        }
+        Ok(current)
+    }
+}
+
+/// The `~N`th of `objects`, or all of them without a tie.
+fn pick(objects: Vec<ObjectId>, tie: Option<usize>) -> Vec<ObjectId> {
+    match tie {
+        None => objects,
+        Some(tie) => objects.get(tie - 1).copied().into_iter().collect(),
+    }
+}
+
+/// `group#<outer id>/<name>/…` for a group inside a linked instance, when
+/// every step prints and is the only group of its name in its parent.
+fn group_path_text(view: &View<'_>, index: usize) -> Option<String> {
+    let group = &view.groups[index];
+    let Some(root) = group.linked_root else {
+        return Some(format!("group#{}", group.id));
+    };
+    let mut steps = Vec::new();
+    let mut cursor = index;
+    while cursor != root {
+        let step = &view.groups[cursor];
+        let super::view::Container::Group(parent) = step.parent else {
+            return None;
+        };
+        let siblings = view.groups[parent]
+            .children
+            .iter()
+            .filter(|&&sibling| view.groups[sibling].name == step.name)
+            .count();
+        if !prints_as_step(&step.name) || siblings != 1 {
+            return None;
+        }
+        steps.push(step.name.as_str());
+        cursor = parent;
+    }
+    steps.reverse();
+    Some(format!(
+        "group#{}/{}",
+        view.groups[root].id,
+        steps.join("/")
+    ))
+}

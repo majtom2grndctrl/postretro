@@ -132,6 +132,78 @@ impl Solid {
     }
 }
 
+/// The solid a brush's planes bound, read as an editor draws it rather than
+/// as an edit reasons about it: a plane that carries no face (redundant,
+/// repeated, or behind a parallel one) is skipped instead of refusing the
+/// brush. A face line whose points are collinear has no plane at all.
+#[derive(Debug, Clone)]
+pub(crate) struct Hull {
+    /// Each face the solid has: the index of its plane among those given,
+    /// and its polygon. In plane order.
+    pub(crate) faces: Vec<(usize, Vec<DVec3>)>,
+    pub(crate) volume: f64,
+}
+
+impl Hull {
+    /// `None` when the planes that carry faces bound nothing closed with
+    /// volume.
+    pub(crate) fn of(planes: &[Option<Plane>]) -> Option<Self> {
+        let same = |a: &Plane, b: &Plane| {
+            a.normal.dot(b.normal) > 1.0 - PARALLEL_EPSILON
+                && (a.distance - b.distance).abs() <= ON_PLANE_EPSILON
+        };
+        let mut faces = Vec::new();
+        for (index, plane) in planes.iter().enumerate() {
+            let Some(plane) = plane else { continue };
+            // A plane repeated: the first copy carries the face.
+            if planes[..index]
+                .iter()
+                .flatten()
+                .any(|earlier| same(earlier, plane))
+            {
+                continue;
+            }
+            let mut polygon = base_quad(plane);
+            for (other_index, other) in planes.iter().enumerate() {
+                let Some(other) = other else { continue };
+                if other_index == index || same(other, plane) {
+                    continue;
+                }
+                polygon = clip(&polygon, other);
+                if polygon.len() < 3 {
+                    break;
+                }
+            }
+            if polygon.len() >= 3 && area(&polygon) >= MIN_FACE_AREA {
+                faces.push((index, polygon));
+            }
+        }
+        if faces.len() < 4 {
+            return None;
+        }
+        let open = faces
+            .iter()
+            .flat_map(|(_, polygon)| polygon)
+            .any(|vertex| vertex.abs().max_element() > MAX_COORDINATE);
+        if open {
+            return None;
+        }
+        let apex = faces[0].1[0];
+        let volume: f64 = faces
+            .iter()
+            .map(|(index, polygon)| {
+                let plane = planes[*index].expect("a face has a plane");
+                -area(polygon) * plane.offset(apex) / 3.0
+            })
+            .sum();
+        (volume >= MIN_VOLUME).then_some(Self { faces, volume })
+    }
+
+    pub(crate) fn vertices(&self) -> impl Iterator<Item = DVec3> + '_ {
+        self.faces.iter().flat_map(|(_, polygon)| polygon).copied()
+    }
+}
+
 pub(crate) fn area(polygon: &[DVec3]) -> f64 {
     let Some((&first, rest)) = polygon.split_first() else {
         return 0.0;

@@ -170,6 +170,7 @@ fn teleport_join_unmerged_refresh_paces_failing_merges_at_the_resend_cadence() {
                     active_weapon_archetype: None,
                     projectile_presentation: None,
                     presentation_binding: None,
+                    rays_pass: false,
                     components: vec![
                         ComponentPayload::Transform(WireTransform {
                             position: [0.0; 3],

@@ -61,7 +61,8 @@ fn host_mod() -> (Vec<EntityTypeDescriptor>, DefenseVocabulary) {
             ("downed".to_string(), LifeStateProfile::default()),
         ]),
         rejoin: BTreeMap::new(),
-        state_ids: BTreeMap::from([("alive".to_string(), 0), ("downed".to_string(), 1)]),
+        npc_states: Default::default(),
+        state_ids: BTreeMap::from([("alive".to_string(), 0), ("downed".to_string(), 1)]).into(),
         table_revision: 1,
     });
     let descriptors = vec![

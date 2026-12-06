@@ -564,8 +564,8 @@ fn release(
         MarchOutcome::Wait | MarchOutcome::Refused => return refused,
         MarchOutcome::HostContact(contact) => hit(contact.point, contact.normal, None, None),
         MarchOutcome::Declared(record) => {
-            // A declared enemy still live at release is the impact target; one
-            // killed or removed since leaves the declared normal alone.
+            // Keep the declared target only if it remains shot-eligible;
+            // otherwise the blast keeps the declared point and normal.
             let target = (record.target != crate::PRESENTATION_CONTACT_TARGET)
                 .then(|| {
                     allocator.entity_for_network_id(postretro_net::wire::NetworkId(record.target))
@@ -651,8 +651,5 @@ fn declared_target_live(
     registry: &postretro_entities::EntityRegistry,
     target: postretro_entities::EntityId,
 ) -> bool {
-    registry.exists(target)
-        && !registry.is_inventory_owned(target)
-        && !crate::scripting_systems::health::is_terminally_committed_to_removal(registry, target)
-        && crate::scripting_systems::health::is_damage_target_eligible(registry, target)
+    crate::scripting_systems::health::shot_damage_eligible(registry, target, true)
 }

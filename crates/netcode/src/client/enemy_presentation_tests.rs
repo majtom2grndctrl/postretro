@@ -205,6 +205,8 @@ fn queued_enemy_states_never_apply_across_reset_or_despawn() {
 fn enemy_tombstone_while_death_queued_keeps_it_drawn_until_tombstone_tick() {
     let mut observer = Observer::new(true);
     observer.state_at(4, "death");
+    let id = observer.id();
+    assert!(!observer.registry.rays_pass(id));
     let mut raw = packet(5, vec![]);
     raw.records.push(tombstone(ENEMY));
     let outcome = observer.receive(&raw);
@@ -213,7 +215,10 @@ fn enemy_tombstone_while_death_queued_keeps_it_drawn_until_tombstone_tick() {
         1,
         "acked on receipt"
     );
-    let id = observer.id();
+    assert!(
+        observer.registry.rays_pass(id),
+        "tagged mesh zones also cease blocking shots"
+    );
     assert!(
         observer
             .registry
@@ -237,6 +242,7 @@ fn enemy_tombstone_while_death_queued_keeps_it_drawn_until_tombstone_tick() {
         !observer.registry.exists(id),
         "removed when it visibly dies"
     );
+    assert!(!observer.registry.rays_pass(id));
     assert_eq!(observer.client.enemy_presentation.len(), (0, 0, 0));
 }
 

@@ -274,3 +274,106 @@ fn resend_ack_closes_flight_before_the_original_is_acked() {
             .is_empty()
     );
 }
+
+/// The resolved cursor an own-pawn record for `network_id` carries, if the
+/// snapshot carries one.
+fn own_cursor(snapshot: &RawSnapshotMessage, network_id: u32) -> Option<Option<u32>> {
+    match record_for(snapshot, network_id)? {
+        EntityRecord::FullBaseline {
+            local_player: true,
+            last_processed_client_tick,
+            ..
+        }
+        | EntityRecord::Delta {
+            local_player: true,
+            last_processed_client_tick,
+            ..
+        } => Some(last_processed_client_tick),
+        other => panic!("expected the owner's pawn record, got {other:?}"),
+    }
+}
+
+// A still pawn whose first baseline is in flight keeps its baseline id while
+// its cursor advances. The client reads a snapshot without its pawn as "my
+// cursor has not moved", so the advanced cursor is resent as the in-flight
+// entity's resend, and again until a snapshot carrying it is acked.
+#[test]
+fn in_flight_still_pawn_resends_an_advanced_cursor_until_acked() {
+    let mut server = ServerReplication::new();
+    server.register_client(CLIENT_A);
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(5), 0.0)]);
+    let first = server.encode_for_client(CLIENT_A, 10).unwrap();
+    assert_eq!(own_cursor(&first, 1), Some(Some(5)));
+    let baseline = server.current_baseline_id(1).unwrap();
+
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 0.0)]);
+    assert_eq!(server.current_baseline_id(1), Some(baseline), "still pawn");
+    let advanced = server.encode_for_client(CLIENT_A, 11).unwrap();
+    assert_eq!(
+        own_cursor(&advanced, 1),
+        Some(Some(6)),
+        "an in-flight still pawn carries its advanced cursor"
+    );
+
+    // The cursor holds at 6, unacked: resent, never left to the client's
+    // older cursor.
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 0.0)]);
+    let held = server.encode_for_client(CLIENT_A, 12).unwrap();
+    assert_eq!(own_cursor(&held, 1), Some(Some(6)));
+
+    server.apply_ack(CLIENT_A, held.sequence, &[(1, baseline)], &[]);
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 0.0)]);
+    let settled = server.encode_for_client(CLIENT_A, 13).unwrap();
+    assert_eq!(
+        own_cursor(&settled, 1),
+        None,
+        "a still pawn with an acked cursor is omitted"
+    );
+}
+
+// A record is lost carrying cursor 6, then the host holds the cursor there.
+// Counting the cursor as delivered once encoded would omit the pawn from then
+// on and leave the client on cursor 5; it is resent until a snapshot that
+// carried it is acked.
+#[test]
+fn lost_cursor_record_is_resent_through_a_hold_until_acked() {
+    let mut server = ServerReplication::new();
+    server.register_client(CLIENT_A);
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(5), 0.0)]);
+    let first = server.encode_for_client(CLIENT_A, 10).unwrap();
+    let baseline = server.current_baseline_id(1).unwrap();
+    server.apply_ack(CLIENT_A, first.sequence, &[(1, baseline)], &[]);
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(5), 0.0)]);
+    assert_eq!(
+        own_cursor(&server.encode_for_client(CLIENT_A, 11).unwrap(), 1),
+        None,
+        "an acked cursor omits a still pawn"
+    );
+
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 0.0)]);
+    let lost = server.encode_for_client(CLIENT_A, 12).unwrap();
+    assert_eq!(own_cursor(&lost, 1), Some(Some(6)));
+
+    // The host holds: the cursor stays 6 while the snapshot carrying it is lost.
+    for tick in 13..16 {
+        server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 0.0)]);
+        let held = server.encode_for_client(CLIENT_A, tick).unwrap();
+        assert_eq!(
+            own_cursor(&held, 1),
+            Some(Some(6)),
+            "tick {tick}: the unacked cursor is resent through the hold"
+        );
+        // A late ack of a snapshot from before the lost one confirms nothing.
+        server.apply_ack(CLIENT_A, first.sequence, &[], &[]);
+    }
+
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 0.0)]);
+    let delivered = server.encode_for_client(CLIENT_A, 16).unwrap();
+    server.apply_ack(CLIENT_A, delivered.sequence, &[], &[]);
+    server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 0.0)]);
+    assert_eq!(
+        own_cursor(&server.encode_for_client(CLIENT_A, 17).unwrap(), 1),
+        None,
+        "once a snapshot carrying the cursor is acked the still pawn is omitted"
+    );
+}

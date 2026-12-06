@@ -13,7 +13,8 @@ impl DataRegistry {
             .entities
             .iter()
             .filter_map(|descriptor| descriptor.life_states.as_ref())
-            .flat_map(|block| block.states.keys().cloned())
+            .chain(self.default_npc_life_states.as_ref())
+            .flat_map(|block| block.states.keys().chain(block.npc_states.keys()).cloned())
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -29,10 +30,12 @@ impl DataRegistry {
             .entities
             .iter_mut()
             .filter_map(|descriptor| descriptor.life_states.as_mut())
+            .chain(self.default_npc_life_states.as_mut())
         {
             block.state_ids = block
                 .states
                 .keys()
+                .chain(block.npc_states.keys())
                 .map(|name| {
                     let id = self
                         .life_state_names
@@ -40,7 +43,8 @@ impl DataRegistry {
                         .expect("state in rebuilt table");
                     (name.clone(), id as u8)
                 })
-                .collect();
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .into();
             block.table_revision = self.life_state_table_revision;
         }
     }
@@ -61,6 +65,7 @@ mod tests {
                     .map(|name| ((*name).to_owned(), LifeStateProfile::default()))
                     .collect(),
                 rejoin: Default::default(),
+                npc_states: Default::default(),
                 state_ids: Default::default(),
                 table_revision: 0,
             }),

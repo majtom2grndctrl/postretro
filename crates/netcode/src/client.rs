@@ -87,6 +87,9 @@ mod held_cues;
 #[cfg(test)]
 mod late_baseline_tests;
 mod late_baselines;
+mod mover_correction_metrics;
+#[cfg(test)]
+mod mover_correction_metrics_tests;
 mod mover_history;
 mod presentation_gate;
 #[cfg(test)]
@@ -99,7 +102,9 @@ pub(crate) use mover_history::MoverHistoryBuffer;
 pub(crate) use mover_history::MoverHistorySample;
 #[cfg(test)]
 use mover_history::{MOVER_HISTORY_LIMIT, seed_kinematic_mover_phase};
-use mover_history::{prepare_mover_apply, tick_le, ticks_between};
+use mover_history::{PendingReseed, prepare_mover_apply, tick_le, ticks_between};
+#[cfg(test)]
+mod deferred_mover_sample_tests;
 #[cfg(test)]
 mod rider_history_tests;
 #[cfg(test)]
@@ -572,6 +577,10 @@ pub struct ClientReplication {
     /// Test A/B switch: write a mover correction to the current pose only, as
     /// before smoothing, so the drawn mover steps. Off in production.
     legacy_mover_corrections: bool,
+    /// Set by the predicted-tick clock for a participation entry's first frame:
+    /// every mover record that frame applies lands whole, so two snapshots
+    /// drained there leave movers as the newer alone would, with no glide.
+    movers_land_whole: bool,
 }
 
 /// The authoritative local-pawn record this snapshot delivered, captured for the
@@ -746,14 +755,24 @@ pub(crate) struct ApplyOutcome {
 pub struct MoverCorrection {
     pub network_id: NetworkId,
     pub mover_id: u32,
+    /// Position error: how far the correction moved the mover's origin, metres.
     pub magnitude: f32,
+    /// Rotation error: the angle between the pre-correction and corrected
+    /// rotations, radians.
+    pub angle: f32,
+    /// [`Self::magnitude`] in ticks of the mover's own linear motion; `None`
+    /// when the corrected mover is not translating.
+    pub position_ticks: Option<f32>,
+    /// [`Self::angle`] in ticks of the mover's own spin; `None` when the
+    /// corrected mover is not spinning.
+    pub angle_ticks: Option<f32>,
     /// The mover's current pose before this correction.
     pub pre_correction: Transform,
     /// The rigid correction carried to its current pose and blend, when it
     /// went through the registry's presented-pose correction.
     pub applied: Option<postretro_entities::presentation_correction::PoseCorrection>,
-    /// Authoritative/predicted-to-target-tick mover state that replaced the
-    /// client's live phase. App refreshes its live pose table from this before
+    /// The snapshot's mover state stepped to the predicted tick, which replaced
+    /// the client's live phase. App refreshes its live pose table from this before
     /// input carry or render presentation can consume stale angular motion.
     pub authoritative_state: crate::kinematic_mover::MoverTickState,
 }
@@ -868,7 +887,10 @@ impl ClientReplication {
     pub(crate) fn despawn_all_mapped(&mut self, registry: &mut EntityRegistry) {
         let network_ids: Vec<NetworkId> = self.map.keys().copied().collect();
         for network_id in network_ids {
-            self.apply_despawn_now(registry, network_id);
+            // A mover record binds only to a level-loaded mover. Demotion ends
+            // the binding, not the level: a hold that recovers without a
+            // reload must find its movers still there.
+            self.retire_identity(registry, network_id, true);
         }
     }
 
@@ -1060,6 +1082,19 @@ impl ClientReplication {
         }
     }
 
+    /// Weapon casts use the latest accepted shot rule, independently of the
+    /// render tick used to display an enemy's animation.
+    fn retain_replicated_rays_pass(
+        &self,
+        registry: &mut EntityRegistry,
+        network_id: NetworkId,
+        rays_pass: bool,
+    ) {
+        if let Some(entity) = self.entity_for_network_id(network_id) {
+            registry.set_replicated_rays_pass(entity, rays_pass);
+        }
+    }
+
     /// Descriptor class for a mapped remote presentation entity.
     pub(crate) fn remote_entity_class(&self, network_id: NetworkId) -> Option<&str> {
         self.remote_entity_classes.get(&network_id).map(|class| {
@@ -1156,6 +1191,10 @@ impl ClientReplication {
         )
     }
 
+    /// `mover_target_tick` is the tick mover records step to: the
+    /// predicted-tick clock after this snapshot's rebase, or, before any
+    /// entry has set the clock, the snapshot's own tick
+    /// ([`crate::client_clock::prepare_snapshot_apply`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_snapshot_with_presentation(
         &mut self,
@@ -1166,7 +1205,7 @@ impl ClientReplication {
         resolver: &mut dyn PresentationBindingResolver,
         local_script_time: f64,
     ) -> ApplyOutcome {
-        let outcome = self.apply_snapshot_records(
+        let mut outcome = self.apply_snapshot_records(
             registry,
             snapshot,
             mover_target_tick,
@@ -1174,9 +1213,208 @@ impl ClientReplication {
             resolver,
             local_script_time,
         );
+        self.reseed_reached_movers(registry, mover_target_tick, mover_tick_dt, &mut outcome);
         // A projectile whose identity this apply cleared ends its blend here.
         self.flush_ended_emergence(registry);
         outcome
+    }
+
+    /// After a live mover tick, spend every waiting sample the movers reached
+    /// at `target`, the tick they now stand at. Live ticks can carry the clock
+    /// past a waiting sample before the next apply; without this the mover
+    /// would keep stepping its older sample while replay and the ghost-link
+    /// mover lane already read the newer one. Returns the corrections.
+    pub(crate) fn reseed_reached_movers_on_tick(
+        &mut self,
+        registry: &mut EntityRegistry,
+        target: u32,
+        tick_dt: f32,
+    ) -> Vec<MoverCorrection> {
+        if !self.has_waiting_mover_samples() {
+            return Vec::new();
+        }
+        let mut outcome = ApplyOutcome::default();
+        self.reseed_reached_movers(registry, target, tick_dt, &mut outcome);
+        outcome.mover_corrections
+    }
+
+    /// Whether any mover sample waits ahead of the predicted tick, which
+    /// happens only before an entry's first ack.
+    pub(crate) fn has_waiting_mover_samples(&self) -> bool {
+        !self.mover_history.pending.is_empty()
+    }
+
+    /// The movers a live mover tick to `target` must leave where they stand:
+    /// each holds the first-bound sample `target` has not passed. Empty,
+    /// without allocating, unless a mover is held, which happens only before
+    /// an entry's first ack.
+    pub(crate) fn held_mover_entities(&self, target: u32) -> Vec<EntityId> {
+        self.mover_history.held_entities(target)
+    }
+
+    /// Land every bound mover whole on its newest sample at or before
+    /// `target`, stepped to it, with no glide: the end of an unacked entry
+    /// frame rebased the clock to `target`, and its applies already landed
+    /// every mover whole, so nothing the frame draws came from the earlier
+    /// pose. A waiting sample `target` reaches is spent, as a live tick's
+    /// reseed spends it. A mover held at a first-bound sample past `target`
+    /// has no sample at or before it and stays held; one held at `target`
+    /// lands at rest, as it stood. Returns the corrections, in mover id order.
+    pub(crate) fn land_bound_movers_whole_at(
+        &mut self,
+        registry: &mut EntityRegistry,
+        target: u32,
+        tick_dt: f32,
+    ) -> Vec<MoverCorrection> {
+        let mut outcome = ApplyOutcome::default();
+        let reached = self.mover_history.take_reached(target);
+        let mut bound: Vec<(u32, NetworkId)> = self
+            .bindings
+            .mover_network_ids
+            .iter()
+            .map(|(&network_id, &mover_id)| (mover_id, network_id))
+            .collect();
+        bound.sort_unstable_by_key(|&(mover_id, network_id)| (mover_id, network_id.0));
+        for (mover_id, network_id) in bound {
+            let Some(entity) = self
+                .entity_for_network_id(network_id)
+                .filter(|&entity| registry.exists(entity))
+            else {
+                continue;
+            };
+            let Some((phase, mut pose)) =
+                self.mover_history.seeded_at_tick(mover_id, target, tick_dt)
+            else {
+                continue;
+            };
+            if let Some(&(_, pending)) = reached.iter().find(|(reached, _)| *reached == mover_id) {
+                pose = pending.reseed_pose(target, pose);
+            }
+            self.write_mover_pose(
+                registry,
+                entity,
+                network_id,
+                mover_id,
+                phase,
+                pose,
+                false,
+                &mut outcome,
+            );
+        }
+        // A sample past `target` keeps waiting, as a live tick's reseed
+        // re-defers it; a reached hold ends with it.
+        for (mover_id, pending) in reached {
+            if let Some(next) = self.mover_history.first_tick_after(mover_id, target) {
+                self.mover_history.defer(
+                    mover_id,
+                    PendingReseed {
+                        server_tick: next,
+                        hold: false,
+                        ..pending
+                    },
+                );
+            }
+        }
+        outcome.mover_corrections
+    }
+
+    /// Hand each waiting mover sample the clock has reached to its mover. The
+    /// mover reseeds from its newest sample at or before `target`, stepped to
+    /// it: a steady mover's pose is unchanged, and a host-decided change the
+    /// waiting sample carried corrects through the ordinary glide. A mover
+    /// held at its first-bound sample already stands there when `target`
+    /// reaches the sample's tick, so it reseeds onto its own pose at rest, the
+    /// tick it stood still, and steps on from the next tick; an apply that
+    /// re-times the clock past the sample moves it forward through the glide.
+    fn reseed_reached_movers(
+        &mut self,
+        registry: &mut EntityRegistry,
+        target: u32,
+        tick_dt: f32,
+        outcome: &mut ApplyOutcome,
+    ) {
+        for (mover_id, pending) in self.mover_history.take_reached(target) {
+            let still_bound = registry.exists(pending.entity)
+                && self.bindings.mover_network_ids.get(&pending.network_id) == Some(&mover_id);
+            if !still_bound {
+                continue;
+            }
+            if let Some((phase, pose)) =
+                self.mover_history.seeded_at_tick(mover_id, target, tick_dt)
+            {
+                let pose = pending.reseed_pose(target, pose);
+                self.write_mover_pose(
+                    registry,
+                    pending.entity,
+                    pending.network_id,
+                    mover_id,
+                    phase,
+                    pose,
+                    !self.movers_land_whole,
+                    outcome,
+                );
+            }
+            if let Some(next) = self.mover_history.first_tick_after(mover_id, target) {
+                self.mover_history.defer(
+                    mover_id,
+                    PendingReseed {
+                        server_tick: next,
+                        hold: false,
+                        ..pending
+                    },
+                );
+            }
+        }
+    }
+
+    /// Write a mover's phase and pose and report the correction. `glide`
+    /// presents the change through the render-only glide; otherwise the mover
+    /// lands whole. `settle_mover_correction_snaps` snaps a glide that would
+    /// move the deck by the teleport floor.
+    #[allow(clippy::too_many_arguments)]
+    fn write_mover_pose(
+        &self,
+        registry: &mut EntityRegistry,
+        id: EntityId,
+        network_id: NetworkId,
+        mover_id: u32,
+        phase: KinematicMoverComponent,
+        pose: MoverPose,
+        glide: bool,
+        outcome: &mut ApplyOutcome,
+    ) {
+        let pre_correction = registry.get_component::<Transform>(id).ok().copied();
+        let _ = registry.set_component(id, phase);
+        let applied = if self.legacy_mover_corrections {
+            let _ = registry.set_component(id, pose.transform);
+            None
+        } else {
+            registry.correct_transform(id, pose.transform, glide).ok()
+        };
+        if let Some(current) = pre_correction {
+            let error =
+                mover_correction_metrics::CorrectionError::measure(current, pose.transform, &pose);
+            outcome.mover_corrections.push(MoverCorrection {
+                pre_correction: current,
+                applied,
+                network_id,
+                mover_id,
+                magnitude: error.position,
+                angle: error.angle,
+                position_ticks: error.position_ticks,
+                angle_ticks: error.angle_ticks,
+                authoritative_state: crate::kinematic_mover::MoverTickState {
+                    entity: id,
+                    transform: pose.transform,
+                    linear_velocity: pose.linear_velocity,
+                    tick_delta: pose.tick_delta,
+                    angular_velocity: pose.angular_velocity,
+                    tick_rotation_delta: pose.tick_rotation_delta,
+                    carry_yaw: pose.carry_yaw,
+                    tick_dt: pose.tick_dt,
+                },
+            });
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1243,6 +1481,7 @@ impl ClientReplication {
                     active_weapon_archetype,
                     projectile_presentation,
                     presentation_binding,
+                    rays_pass,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1296,6 +1535,7 @@ impl ClientReplication {
                             NetworkId(*network_id),
                             *projectile_presentation,
                         );
+                        self.retain_replicated_rays_pass(registry, nid, *rays_pass);
                         acked_baselines.push((*network_id, *baseline_id));
                         self.maybe_surface_active_weapon_attachment(
                             NetworkId(*network_id),
@@ -1339,6 +1579,7 @@ impl ClientReplication {
                     active_weapon_archetype,
                     projectile_presentation,
                     presentation_binding,
+                    rays_pass,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1405,6 +1646,7 @@ impl ClientReplication {
                             nid,
                             *projectile_presentation,
                         );
+                        self.retain_replicated_rays_pass(registry, nid, *rays_pass);
                         acked_baselines.push((*network_id, *new_baseline_id));
                     }
                     // A metadata-only resend still carries the refreshed reconcile
@@ -2071,11 +2313,27 @@ impl ClientReplication {
         }
     }
 
-    /// Retire `network_id` from the registry and every cache now. Demotion uses
-    /// it directly, so a retiring body never outlives its epoch.
+    /// Retire `network_id` from the registry and every cache now. Demotion
+    /// retires every identity directly too, so a retiring body never outlives
+    /// its epoch.
     fn apply_despawn_now(&mut self, registry: &mut EntityRegistry, network_id: NetworkId) {
+        // A host tombstone on a mover means the host removed it: the client
+        // follows rather than keep a mover only it can collide with.
+        self.retire_identity(registry, network_id, false);
+    }
+
+    /// Retire `network_id`. Presentation and region bindings unbind and leave
+    /// their level-authored entity; `keep_level_movers` treats a mover binding
+    /// the same way.
+    fn retire_identity(
+        &mut self,
+        registry: &mut EntityRegistry,
+        network_id: NetworkId,
+        keep_level_movers: bool,
+    ) {
         let bound = self.bindings.is_presentation_bound(network_id)
-            || self.bindings.region_network_ids.contains_key(&network_id);
+            || self.bindings.region_network_ids.contains_key(&network_id)
+            || (keep_level_movers && self.bindings.mover_network_ids.contains_key(&network_id));
         if let Some(id) = self.clear_identity_state(network_id)
             && !bound
         {
@@ -2108,7 +2366,9 @@ impl ClientReplication {
         self.active_weapon_archetypes.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
-        self.bindings.mover_network_ids.remove(&network_id);
+        if let Some(mover_id) = self.bindings.mover_network_ids.remove(&network_id) {
+            self.mover_history.forget_binding(mover_id, network_id);
+        }
         self.bindings.region_network_ids.remove(&network_id);
         if self.local_pawn == Some(network_id) {
             self.local_pawn = None;
@@ -2258,49 +2518,69 @@ impl ClientReplication {
         }
 
         if let Some(plan) = &mover_apply {
-            let pre_correction = registry.get_component::<Transform>(id).ok().copied();
-            let _ = registry.set_component(id, plan.phase.clone());
-            let applied = if self.legacy_mover_corrections {
-                let _ = registry.set_component(id, plan.transform);
-                None
-            } else {
-                // A correction to a mover this binding already drew glides
-                // onto the corrected pose; a first bind or a rebind lands
-                // whole. `settle_mover_correction_snaps` snaps a glide that
-                // would move the deck by the teleport floor.
-                // The baseline path binds before this runs, so the binding
-                // cannot tell a first bind; a mover with no history yet has
-                // never been drawn from a snapshot.
-                let glide = bound_mover_id == Some(plan.mover_id)
-                    && self.mover_history.has_samples(plan.mover_id);
-                registry.correct_transform(id, plan.transform, glide).ok()
-            };
-            if let Some(current) = pre_correction {
-                outcome.mover_corrections.push(MoverCorrection {
-                    pre_correction: current,
-                    applied,
-                    network_id,
-                    mover_id: plan.mover_id,
-                    magnitude: (current.position - plan.transform.position).length(),
-                    authoritative_state: crate::kinematic_mover::MoverTickState {
+            // A correction to a mover this binding already drew glides onto
+            // the corrected pose; a first bind or a rebind lands whole.
+            // The baseline path binds before this runs, so the binding cannot
+            // tell a first bind; a mover with no history yet has never been
+            // drawn from a snapshot. A participation entry's first frame lands
+            // every mover whole.
+            let drawn_before = !self.movers_land_whole
+                && bound_mover_id == Some(plan.mover_id)
+                && self.mover_history.has_samples(plan.mover_id);
+            if plan.ahead_of_clock && drawn_before {
+                // Before an entry's first ack a snapshot can carry a tick past
+                // the clock. Its sample waits in history; the mover keeps
+                // stepping on the clock from its older sample, and nothing is
+                // drawn until an apply's target, or a live tick
+                // (`reseed_reached_movers_on_tick`), reaches the waiting tick.
+                self.mover_history.defer(
+                    plan.mover_id,
+                    PendingReseed {
+                        server_tick: plan.history_sample.server_tick,
                         entity: id,
-                        transform: plan.pose.transform,
-                        linear_velocity: plan.pose.linear_velocity,
-                        tick_delta: plan.pose.tick_delta,
-                        angular_velocity: plan.pose.angular_velocity,
-                        tick_rotation_delta: plan.pose.tick_rotation_delta,
-                        carry_yaw: plan.pose.carry_yaw,
-                        tick_dt: plan.pose.tick_dt,
+                        network_id,
+                        hold: false,
                     },
-                });
+                );
+            } else {
+                self.mover_history
+                    .settle_pending_through(plan.mover_id, plan.history_sample.server_tick);
+                self.write_mover_pose(
+                    registry,
+                    id,
+                    network_id,
+                    plan.mover_id,
+                    plan.phase.clone(),
+                    plan.pose,
+                    drawn_before,
+                    outcome,
+                );
+                if plan.ahead_of_clock {
+                    // A first bind ahead of the clock has no older sample to
+                    // step from: the mover lands whole on its own sample and
+                    // holds there, unstepped by the live mover tick, until the
+                    // clock reaches the sample's tick, then runs on from it.
+                    // Movers lead the join budget, so this takes a mover that
+                    // becomes replicable inside an entry's pre-ack window, or
+                    // one past the budget on a level whose movers alone
+                    // exceed it.
+                    self.mover_history.defer(
+                        plan.mover_id,
+                        PendingReseed {
+                            server_tick: plan.history_sample.server_tick,
+                            entity: id,
+                            network_id,
+                            hold: true,
+                        },
+                    );
+                }
             }
             self.bindings
                 .mover_network_ids
                 .insert(network_id, plan.mover_id);
             self.interp.forget(network_id);
-            for sample in &plan.history_samples {
-                self.mover_history.record(plan.mover_id, sample.clone());
-            }
+            self.mover_history
+                .record(plan.mover_id, plan.history_sample.clone());
         }
 
         for payload in components {
@@ -2647,6 +2927,18 @@ impl ClientReplication {
     #[cfg(test)]
     pub(crate) fn set_legacy_mover_corrections(&mut self, legacy: bool) {
         self.legacy_mover_corrections = legacy;
+    }
+
+    /// Whether a snapshot with `sequence` would apply as the newest yet
+    /// accepted: not a duplicate and not overtaken.
+    pub(crate) fn would_accept_as_newest(&self, sequence: u32) -> bool {
+        self.latest_sequence.is_none_or(|latest| sequence > latest)
+    }
+
+    /// Land every mover record whole (no glide) until cleared; the clock sets
+    /// it for a participation entry's first frame.
+    pub(crate) fn set_movers_land_whole(&mut self, whole: bool) {
+        self.movers_land_whole = whole;
     }
 
     /// Remotes this frame's presentation placed on a mover.
@@ -3036,6 +3328,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -3059,6 +3352,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -3719,8 +4013,9 @@ mod tests {
     }
 
     // Regression: a received mover phase is fast-forwarded to the caller's target
-    // tick before becoming live, and the fast-forwarded history sample carries the
-    // mover tick delta replay needs for carry.
+    // tick (the predicted tick) before becoming live. History keeps only the
+    // snapshot's own sample (pin C16); replay stepping from it to the target
+    // reproduces the fast-forward, carry delta included.
     #[test]
     fn mover_snapshot_fast_forwards_and_records_nonzero_advanced_tick_delta() {
         let mut registry = EntityRegistry::new();
@@ -3743,11 +4038,18 @@ mod tests {
         );
 
         assert!((entity_pos(&registry, mover_entity).x - 0.5).abs() < EPSILON);
-        assert_eq!(client.mover_history_sample_count(42), 2);
+        assert_eq!(client.mover_history_sample_count(42), 1);
+        assert!(
+            client
+                .mover_history()
+                .samples(42)
+                .all(|sample| sample.server_tick == 100),
+            "history holds only the snapshot-delivered sample"
+        );
         let advanced = client
             .mover_history()
             .pose_at_tick(42, 102, 0.25)
-            .expect("advanced mover history sample");
+            .expect("replayed mover pose at the target tick");
         assert!(
             (advanced.tick_delta - Vec3::new(0.25, 0.0, 0.0)).length() < EPSILON,
             "advanced mover sample stores replay carry delta"
@@ -4159,6 +4461,7 @@ mod tests {
             active_weapon_archetype: Some("reference_pistol".to_string()),
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![
                 transform_payload(x),
                 movement_payload_with_velocity_and_pitch([12.0, 0.0, 4.0], aim_pitch),
@@ -6998,6 +7301,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -7020,6 +7324,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -7250,6 +7555,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -7272,6 +7578,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }

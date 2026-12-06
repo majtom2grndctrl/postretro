@@ -26,6 +26,7 @@ pub enum EntityInputHandle {
     /// `source.inLifeState(name)`: the resolved id against the source pawn's
     /// life state from the fire's snapshot.
     OwnedLifeState(u8),
+    TargetLifeState(u8),
     /// `@impact.type.<name>`: whether this hit dealt the registered type at
     /// this index.
     ImpactType(u16),
@@ -84,6 +85,7 @@ pub struct EntityScope {
     /// The impact source pawn's life-state id, refreshed with `owner_seat`;
     /// none for a source that is not a player pawn.
     owner_life_state: Option<u8>,
+    target_life_state: Option<u8>,
     /// The damage type this fire's hit dealt, refreshed each fire.
     impact_type: Option<u16>,
     /// The status this fire is a tick of, refreshed each fire.
@@ -150,6 +152,7 @@ impl EntityScope {
             owner_seat: None,
             owner_engine: [None; PlayerSlot::ALL.len()],
             owner_life_state: None,
+            target_life_state: None,
             impact_type: None,
             impact_status: None,
             target_statuses: 0,
@@ -210,6 +213,7 @@ impl EntityScope {
 
     fn seed_target_from_registry(&mut self, registry: &EntityRegistry, target: EntityId) {
         self.target = Some(target);
+        self.target_life_state = registry.npc_life_state_id(target);
 
         let names = self.state_names.borrow();
         let mut snapshot = self.snapshot.borrow_mut();
@@ -398,6 +402,13 @@ impl BindingScope for EntityScope {
     type OutputHandle = EntityOutputHandle;
 
     fn resolve_input(&self, name: &str) -> Option<ResolvedInput<Self::InputHandle>> {
+        if let Some(state) = name.strip_prefix("@impact.target.inLifeState:") {
+            let id = resolve_life_state_id(&self.dispatch.store.ctx, state)?;
+            return Some(ResolvedInput {
+                handle: EntityInputHandle::TargetLifeState(id),
+                ir_type: IrType::Bool,
+            });
+        }
         if let Some(state_name) = name.strip_prefix(ENTITY_STATE_INPUT_PREFIX) {
             let handle = self.bind_state_name(state_name);
             return Some(ResolvedInput {
@@ -545,6 +556,9 @@ impl BindingScope for EntityScope {
             // A non-player source holds no state: false, and unwarned.
             EntityInputHandle::OwnedLifeState(id) => {
                 IrValue::Bool(self.owner_life_state == Some(*id))
+            }
+            EntityInputHandle::TargetLifeState(id) => {
+                IrValue::Bool(self.target_life_state == Some(*id))
             }
             EntityInputHandle::ImpactType(index) => IrValue::Bool(self.impact_type == Some(*index)),
             EntityInputHandle::ImpactStatus(index) => {

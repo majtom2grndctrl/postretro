@@ -107,6 +107,9 @@ export type {
   PlayerEventDiscreteWord,
   PlayerEventOptions,
   PlayerEventReaction,
+  NpcEventDescriptor,
+  NpcEventReaction,
+  NpcEventSource,
   PlayerTarget,
   PlayerOwner,
   OwnerToken,
@@ -185,6 +188,7 @@ export {
   ceases,
   assistReceived,
   assistGiven,
+  entersLifeState,
   assist,
 } from "./data_script";
 

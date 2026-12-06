@@ -187,18 +187,25 @@ pub(crate) fn reconcile_local_pawn_with_mover_history(
     }
 
     // 4. Replay the remaining (unacked) commands on top of the authoritative baseline.
-    //    Skipped on a reset (history was cleared). Threads collision/environment/dt
+    //    Only an ack leaves anything to replay: with no ack the history is either
+    //    empty or was just cleared as a reset. Threads collision/environment/dt
     //    through the movement-only replay so the reconciled tail matches the forward
     //    prediction; each replayed tick resolves the environment at its own replayed
     //    position inside `movement::tick`.
-    if !is_reset {
+    if let Some(ack) = acked_tick {
         let base_collision = collision.combined_collision();
-        for (index, entry) in prediction.history().iter().enumerate() {
+        for entry in prediction.history().iter() {
             let sim = crate::netcode::wire_convert::input_command_to_sim_at_yaw(
                 &entry.command,
                 component.teleport.accumulated_yaw,
             );
-            let server_tick = authoritative_server_tick.wrapping_add(index as u32 + 1);
+            // Each retained command maps by its own tick through the ack, as the
+            // predicted-tick clock this snapshot rebased to maps it, so a ring
+            // that lost entries (cap, teleport-floor clear, unrecorded commands
+            // before the first merge) still replays each input against the mover
+            // tick live prediction gave it.
+            let server_tick =
+                authoritative_server_tick.wrapping_add(entry.client_tick.wrapping_sub(ack));
             // Resolve every mover once for this tick; the replayed movement's
             // queries then read the memo instead of re-extrapolating per cast.
             if let Some(history) = mover_history.as_deref_mut() {
@@ -1337,7 +1344,6 @@ mod tests {
         history.record(
             42,
             MoverHistorySample {
-                authoritative: true,
                 server_tick: 11,
                 pose: MoverPose {
                     transform: Transform::default(),
@@ -1427,7 +1433,6 @@ mod tests {
         history.record(
             42,
             MoverHistorySample {
-                authoritative: true,
                 server_tick: 11,
                 pose: MoverPose {
                     transform: Transform::default(),
@@ -1753,7 +1758,7 @@ mod tests {
                 status_names: Vec::new(),
             },
         );
-        payload.life_state_names = vec!["alive".into(), "down".into()];
+        payload.life_state_names = vec![(0, "alive".into()), (1, "down".into())];
         payload.life_state_profiles = vec![(1, profile)];
         payload.life_state_table_revision = 7;
         let mut tables = LifeStateTables::default();

@@ -49,6 +49,7 @@ fn level_with_gravity_volume(name: &str, level_gravity: f32, min: Vec3) -> Level
     world.environment_volumes = EnvironmentVolumesSection {
         level_gravity,
         ai_wake_lead: None,
+        corpse_budget: None,
         volumes: vec![EnvironmentVolumeRecord {
             source_entity: 1,
             priority: 0,
@@ -222,6 +223,7 @@ fn level_install_seeds_script_gravity_from_the_environment_header() {
     world.environment_volumes = EnvironmentVolumesSection {
         level_gravity: 4.0,
         ai_wake_lead: None,
+        corpse_budget: None,
         volumes: Vec::new(),
     };
     app.install_level_payload(world, PathBuf::from("baked"))
@@ -232,6 +234,38 @@ fn level_install_seeds_script_gravity_from_the_environment_header() {
     let resolved = resolve_at(&app, Vec3::splat(2.0));
     assert_eq!(resolved.gravity, 4.0);
     assert_eq!(resolved.push, Vec3::ZERO);
+}
+
+#[test]
+fn level_install_uses_the_map_corpse_budget_and_restores_the_mod_budget_on_unload() {
+    let mut app = test_app();
+    let ctx = script_ctx(&app);
+    ctx.registry.borrow_mut().set_mod_corpse_budget(Some(5));
+    let mut world = level_world("corpse-budget", 1);
+    let digest = crate::runtime_movers::level_content_digest(&world.kinematic_geometry, &world);
+    world.environment_volumes.corpse_budget = Some(0);
+    assert_eq!(
+        crate::runtime_movers::level_content_digest(&world.kinematic_geometry, &world),
+        digest
+    );
+
+    app.install_level_payload(world, PathBuf::from("baked"))
+        .expect("map budget installs");
+    assert_eq!(ctx.registry.borrow_mut().corpse_budget(10, 100), 0);
+    app.unload_level();
+    assert_eq!(ctx.registry.borrow_mut().corpse_budget(10, 100), 5);
+
+    let mut legacy_header = 2_u16.to_le_bytes().to_vec();
+    legacy_header.extend_from_slice(&LEVEL_GRAVITY.to_le_bytes());
+    legacy_header.push(0); // AI lead absent in this v2 section.
+    legacy_header.extend_from_slice(&0.0_f32.to_le_bytes());
+    legacy_header.extend_from_slice(&0_u32.to_le_bytes()); // No volume records.
+    let mut legacy_world = level_world("legacy-budget", 1);
+    legacy_world.environment_volumes =
+        EnvironmentVolumesSection::from_bytes(&legacy_header).expect("v2 section decodes");
+    app.install_level_payload(legacy_world, PathBuf::from("baked"))
+        .expect("legacy level installs");
+    assert_eq!(ctx.registry.borrow_mut().corpse_budget(10, 100), 5);
 }
 
 #[test]
@@ -317,6 +351,7 @@ fn level_with_fluid_volume(source_entity: u32, fluid: &str) -> LevelWorld {
     world.environment_volumes = EnvironmentVolumesSection {
         level_gravity: LEVEL_GRAVITY,
         ai_wake_lead: None,
+        corpse_budget: None,
         volumes: vec![EnvironmentVolumeRecord {
             source_entity,
             priority: 0,

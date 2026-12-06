@@ -395,7 +395,6 @@ impl Fixture {
             &no_volumes,
             DT,
             Duration::from_secs_f32(DT),
-            None,
             tuning
                 .as_deref()
                 .and_then(|payload| payload.movement.as_ref()),
@@ -479,7 +478,7 @@ impl Fixture {
             &receive.set,
             &self.owners,
             &self.weapon_owners,
-            &self.queues,
+            &mut self.queues,
             None,
             self.tick,
             f64::from(self.tick) * f64::from(DT),

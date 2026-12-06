@@ -14,8 +14,9 @@
 // `FullBaseline` waits for the pending-byte budget, then stays in flight until an
 // ack covers one of its sends; while in flight a moved entity is resent as a
 // `FullBaseline` outside the budget and an unchanged one is not. An entity whose acked baseline matches the current one
-// is omitted, except an owner's movement pawn whose resolved cursor advanced: the
-// owner gets it again at the held baseline, to reconcile a still pawn. Despawn tombstones resend until acked. Acks advance per-client state
+// is omitted, except an owner's movement pawn whose resolved cursor is not the
+// newest one the owner acked: the owner gets it again at the held baseline (or
+// as an in-flight resend), to reconcile a still pawn. Despawn tombstones resend until acked. Acks advance per-client state
 // monotonically: newer baseline ids advance, older ones are ignored, and omitted
 // entries leave prior state unchanged. Stale or malformed ack/refresh ids are
 // ignored without panicking.
@@ -32,6 +33,7 @@ use crate::wire::{
 mod presentation_budget_tests;
 
 mod assist_facts;
+mod cursor_delivery;
 mod encode;
 use encode::ClientReplicationState;
 
@@ -87,6 +89,8 @@ pub struct EntitySnapshot {
     pub active_weapon_archetype: Option<String>,
     pub projectile_presentation: Option<WireProjectilePresentation>,
     pub presentation_binding: Option<WirePresentationBinding>,
+    /// A change advances the baseline even when the body's pose is unchanged.
+    pub rays_pass: bool,
 }
 
 impl EntitySnapshot {
@@ -104,6 +108,7 @@ impl EntitySnapshot {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }
     }
 }
@@ -140,6 +145,7 @@ struct EntityState {
     active_weapon_archetype: Option<String>,
     projectile_presentation: Option<WireProjectilePresentation>,
     presentation_binding: Option<WirePresentationBinding>,
+    rays_pass: bool,
 }
 
 /// A despawned entity awaiting per-client tombstone acks. Held until every client
@@ -228,7 +234,7 @@ impl ServerReplication {
             client.pending_refreshes.retain(|(id, _)| *id != network_id);
             client.excluded_entities.remove(&network_id);
             client.in_flight_baselines.remove(&network_id);
-            client.sent_cursors.remove(&network_id);
+            client.cursors.remove(&network_id);
         }
     }
 
@@ -367,7 +373,7 @@ impl ServerReplication {
             self.tombstones.remove(&network_id);
             for client in self.clients.values_mut() {
                 client.excluded_entities.remove(&network_id);
-                client.sent_cursors.remove(&network_id);
+                client.cursors.remove(&network_id);
             }
         }
     }
@@ -391,11 +397,13 @@ impl ServerReplication {
                     if existing.components == snap.components
                         && existing.active_weapon_archetype == snap.active_weapon_archetype
                         && existing.projectile_presentation == snap.projectile_presentation
-                        && existing.presentation_binding == snap.presentation_binding =>
+                        && existing.presentation_binding == snap.presentation_binding
+                        && existing.rays_pass == snap.rays_pass =>
                 {
                     // Unchanged pose/movement mirrors: keep the baseline id so acked
-                    // clients are omitted (the owner's pawn is still resent when its
-                    // cursor advances, `encode::own_cursor_advanced`). The authority
+                    // clients are omitted (the owner's pawn is still sent until its
+                    // owner acks its current cursor,
+                    // `cursor_delivery::own_cursor_unconfirmed`). The authority
                     // metadata still refreshes —
                     // the resolved cursor advances every tick a command resolves even
                     // when the pawn did not visibly move, and the metadata rides the
@@ -418,6 +426,7 @@ impl ServerReplication {
                     existing.active_weapon_archetype = snap.active_weapon_archetype;
                     existing.projectile_presentation = snap.projectile_presentation;
                     existing.presentation_binding = snap.presentation_binding;
+                    existing.rays_pass = snap.rays_pass;
                     self.next_baseline_id = self.next_baseline_id.wrapping_add(1);
                 }
                 None => {
@@ -434,6 +443,7 @@ impl ServerReplication {
                             active_weapon_archetype: snap.active_weapon_archetype,
                             projectile_presentation: snap.projectile_presentation,
                             presentation_binding: snap.presentation_binding,
+                            rays_pass: snap.rays_pass,
                         },
                     );
                 }
@@ -494,6 +504,9 @@ impl ServerReplication {
             state.last_acked_sequence = latest_snapshot_sequence;
         }
         state.assist.confirm(latest_snapshot_sequence);
+        for delivery in state.cursors.values_mut() {
+            delivery.confirm(latest_snapshot_sequence);
+        }
         // A client cannot legitimately ack an id the server never issued. The
         // allocators name the *next* id to hand out, so the highest issued id is
         // `next_* - 1`; anything strictly above that is a forged or buggy ack.
@@ -822,6 +835,7 @@ mod tests {
     const CLIENT_B: u64 = 2;
 
     mod baseline_resend_tests;
+    mod join_budget_mover_order_tests;
 
     #[test]
     fn forgetting_bound_entity_clears_all_delivery_state_without_tombstone() {
@@ -932,6 +946,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }
     }
 
@@ -1066,6 +1081,65 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn rays_pass_dirties_a_stationary_body_and_is_omitted_after_ack() {
+        let mut server = ServerReplication::new();
+        let mut body = entity(1, vec![transform(0.0)]);
+        body.rays_pass = true;
+        server.ingest_tick(vec![body.clone()]);
+        server.register_client(CLIENT_A);
+        let first = server.encode_for_client(CLIENT_A, 1).unwrap();
+        let Some(EntityRecord::FullBaseline {
+            baseline_id,
+            rays_pass: true,
+            ..
+        }) = record_for(&first, 1)
+        else {
+            panic!("a late join receives the current shot rule");
+        };
+        server.apply_ack(CLIENT_A, first.sequence, &[(1, baseline_id)], &[]);
+
+        server.ingest_tick(vec![body.clone()]);
+        assert!(
+            server
+                .encode_for_client(CLIENT_A, 2)
+                .unwrap()
+                .records
+                .is_empty()
+        );
+
+        body.rays_pass = false;
+        server.ingest_tick(vec![body]);
+        let changed = server.encode_for_client(CLIENT_A, 3).unwrap();
+        let Some(EntityRecord::Delta {
+            baseline_ref,
+            new_baseline_id,
+            rays_pass: false,
+            ..
+        }) = record_for(&changed, 1)
+        else {
+            panic!("changing the shot rule alone emits a delta");
+        };
+        assert_eq!(baseline_ref, baseline_id);
+        assert!(new_baseline_id > baseline_id);
+        server.apply_ack(CLIENT_A, changed.sequence, &[(1, new_baseline_id)], &[]);
+        assert!(
+            server
+                .encode_for_client(CLIENT_A, 4)
+                .unwrap()
+                .records
+                .is_empty()
+        );
+
+        server.ingest_tick(Vec::new());
+        let removed = server.encode_for_client(CLIENT_A, 5).unwrap();
+        assert!(matches!(
+            record_for(&removed, 1),
+            Some(EntityRecord::Despawn { .. })
+        ));
+        assert!(!removed.records[0].rays_pass);
     }
 
     // First snapshot for a fresh client is a FullBaseline for every entity.
@@ -1889,7 +1963,9 @@ mod tests {
             other => panic!("expected a metadata-only Delta, got {other:?}"),
         }
 
-        // The same cursor again: nothing new to stamp, so the pawn is omitted.
+        // The same cursor again, and the owner acked the snapshot carrying it:
+        // nothing new to stamp, so the pawn is omitted.
+        server.apply_ack(CLIENT_A, snap2.sequence, &[], &[]);
         server.ingest_tick(vec![owned_movement(1, CLIENT_A, Some(6), 1.0)]);
         let repeat = server.encode_for_client(CLIENT_A, 61).unwrap();
         assert!(
@@ -1988,6 +2064,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }
     }
 
@@ -2051,6 +2128,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();
@@ -2168,6 +2246,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();

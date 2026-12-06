@@ -107,6 +107,18 @@ impl Demo {
             false,
         )]);
         rig.bind(Vec::new(), &[], Vec::new());
+        {
+            let mut data = rig.ctx.data_registry.borrow_mut();
+            data.default_npc_life_states = manifest.default_npc_life_states.clone();
+            data.replace_entity_types(manifest.entities.clone());
+        }
+        {
+            let mut slots = rig.ctx.slot_table.borrow_mut();
+            let plan = slots
+                .plan_reconcile(&manifest.store_declarations)
+                .expect("manifest store declarations reconcile in the fresh fixture");
+            slots.apply_reconcile_plan(plan);
+        }
         let vocabulary = Arc::new(manifest.defense.clone());
         {
             let mut registry = rig.ctx.registry.borrow_mut();

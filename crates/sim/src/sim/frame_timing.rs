@@ -158,6 +158,14 @@ pub struct FrameTiming {
     pub current_state: InterpolableState,
     pub last_frame: Instant,
     first_tick_done: bool,
+    /// Multiplier on the wall time fed to the accumulator; see
+    /// [`Self::set_time_scale`].
+    time_scale: f64,
+    /// This frame's wall seconds and fixed-tick count, and the tick of it
+    /// running now; see [`Self::running_tick_boundary_secs`].
+    frame_dt: f32,
+    frame_ticks: u32,
+    running_tick: Option<u32>,
 }
 
 impl FrameTiming {
@@ -172,7 +180,28 @@ impl FrameTiming {
             current_state: initial_state,
             last_frame: Instant::now(),
             first_tick_done: false,
+            time_scale: 1.0,
+            frame_dt: 0.0,
+            frame_ticks: 0,
+            running_tick: None,
         }
+    }
+
+    /// Scale the wall time that feeds the fixed-tick accumulator from the next
+    /// frame on. Only the tick count changes: `frame_dt`, tick `dt` and the
+    /// alpha formula stay as they are. The caller owns the policy and the band
+    /// (`networking.md` §Host input command queue, Lead control); exactly 1.0
+    /// takes the unscaled arithmetic. A non-finite or non-positive scale is a
+    /// caller bug and falls back to 1.0.
+    pub fn set_time_scale(&mut self, scale: f64) {
+        let valid = scale.is_finite() && scale > 0.0;
+        debug_assert!(valid, "time scale must be finite and positive, got {scale}");
+        self.time_scale = if valid { scale } else { 1.0 };
+    }
+
+    /// The scale applied to accumulator input; 1.0 unless a caller set one.
+    pub fn time_scale(&self) -> f64 {
+        self.time_scale
     }
 
     /// Call at the start of each frame. Returns the number of ticks that ran
@@ -187,6 +216,9 @@ impl FrameTiming {
     /// `begin_frame` for testability with deterministic durations.
     pub fn accumulate(&mut self, elapsed: Duration) -> FrameTickResult {
         let frame_dt = elapsed.as_secs_f32();
+        self.frame_dt = frame_dt;
+        self.frame_ticks = 0;
+        self.running_tick = None;
 
         // Zero-time frame: skip ticking, render with previous alpha.
         if elapsed.is_zero() {
@@ -197,9 +229,10 @@ impl FrameTiming {
             };
         }
 
-        self.accumulator += elapsed;
+        self.accumulator += self.scaled_for_accumulator(elapsed);
 
-        // Clamp to prevent spiral-of-death after long stalls.
+        // Clamp to prevent spiral-of-death after long stalls. The cap bounds
+        // scaled time, so a scaled frame never runs more ticks than the cap holds.
         if self.accumulator > MAX_ACCUMULATOR {
             self.accumulator = MAX_ACCUMULATOR;
         }
@@ -209,12 +242,28 @@ impl FrameTiming {
             self.accumulator -= self.tick_duration;
             ticks += 1;
         }
+        self.frame_ticks = ticks;
 
         FrameTickResult {
             ticks,
             alpha: self.current_alpha(),
             frame_dt,
         }
+    }
+
+    /// `elapsed` scaled for the accumulator. Exactly 1.0 returns it untouched,
+    /// so single player and the host seat keep today's arithmetic bit for bit.
+    fn scaled_for_accumulator(&self, elapsed: Duration) -> Duration {
+        if self.time_scale == 1.0 {
+            return elapsed;
+        }
+        let scaled_secs = elapsed.as_secs_f64() * self.time_scale;
+        // At or past the cap the clamp yields the cap whatever the accumulator
+        // held, so saturate here rather than risk a `Duration` overflow panic.
+        if scaled_secs >= MAX_ACCUMULATOR.as_secs_f64() {
+            return MAX_ACCUMULATOR;
+        }
+        Duration::from_secs_f64(scaled_secs)
     }
 
     /// Drop accumulated time and restart the wall clock at `now`, so the next
@@ -261,6 +310,36 @@ impl FrameTiming {
     /// The current alpha, for presenting outside the frame's render pass.
     pub fn alpha(&self) -> f32 {
         self.current_alpha()
+    }
+
+    /// Mark fixed tick `index` (from 0) of this frame's ticks as running. The
+    /// frame loop calls it at the top of each tick and [`Self::leave_ticks`]
+    /// once its ticks are done.
+    pub fn enter_tick(&mut self, index: u32) {
+        self.running_tick = Some(index);
+    }
+
+    /// Mark that no tick of this frame is running: the frame loop's ticks
+    /// are done, so a push after them presents at no tick's boundary.
+    pub fn leave_ticks(&mut self) {
+        self.running_tick = None;
+    }
+
+    /// Wall seconds from the previous frame's presented instant to the
+    /// instant at which this frame presents the running tick's push at alpha
+    /// 0: the boundary between the interval that push ends and the one it
+    /// opens. The frame presents its last tick's boundary `alpha` ticks before
+    /// its own instant, each earlier tick's one tick before that, a tick
+    /// lasting `tick_duration / time_scale` of wall time. Within
+    /// `0..=frame_dt`; `None` outside a tick of this frame.
+    pub fn running_tick_boundary_secs(&self) -> Option<f32> {
+        let index = self
+            .running_tick
+            .filter(|&index| index < self.frame_ticks)?;
+        let ticks_after = (self.frame_ticks - 1 - index) as f32;
+        let tick_wall_secs = self.tick_dt() / self.time_scale as f32;
+        let before_frame_end = (self.current_alpha() + ticks_after) * tick_wall_secs;
+        Some((self.frame_dt - before_frame_end).clamp(0.0, self.frame_dt.max(0.0)))
     }
 
     /// The eye and pawn body to present this frame; see [`present_eye`].
@@ -793,5 +872,240 @@ mod tests {
         timing.rearm(reveal);
         let first = timing.begin_frame(reveal + TICK_DURATION);
         assert_eq!(first.ticks, 1, "only the frame since the rearm is owed");
+    }
+
+    // -- FrameTiming: time scale --
+
+    /// Today's accumulator arithmetic, copied before the time scale landed: the
+    /// oracle scale 1 must match bit for bit.
+    struct UnscaledReference {
+        accumulator: Duration,
+    }
+
+    impl UnscaledReference {
+        fn accumulate(&mut self, elapsed: Duration) -> u32 {
+            if elapsed.is_zero() {
+                return 0;
+            }
+            self.accumulator += elapsed;
+            if self.accumulator > MAX_ACCUMULATOR {
+                self.accumulator = MAX_ACCUMULATOR;
+            }
+            let mut ticks = 0u32;
+            while self.accumulator >= TICK_DURATION {
+                self.accumulator -= TICK_DURATION;
+                ticks += 1;
+            }
+            ticks
+        }
+
+        fn alpha(&self) -> f32 {
+            self.accumulator.as_secs_f32() / TICK_DURATION.as_secs_f32()
+        }
+    }
+
+    /// A recorded jittered frame-time series: 60 Hz ± 3 ms at nanosecond
+    /// resolution (xorshift, fixed seed). With `hitches`, it also carries
+    /// zero-time frames, short frames and stalls past the accumulator cap.
+    fn jittered_frame_series(frames: usize, seed: u64, hitches: bool) -> Vec<Duration> {
+        let mut state = seed.max(1);
+        (0..frames)
+            .map(|index| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                if hitches {
+                    match index % 97 {
+                        13 => return Duration::ZERO,
+                        41 => return Duration::from_millis(400),
+                        70 => return Duration::from_micros(3_100),
+                        _ => {}
+                    }
+                }
+                let jitter_ns = (state % 6_000_001) as i64 - 3_000_000;
+                Duration::from_nanos((16_666_667 + jitter_ns) as u64)
+            })
+            .collect()
+    }
+
+    /// A timing past its first tick, so alpha follows the accumulator.
+    fn ticking_timing() -> FrameTiming {
+        let mut timing = FrameTiming::new(InterpolableState::new(Vec3::ZERO));
+        timing.push_state(InterpolableState::new(Vec3::X));
+        timing
+    }
+
+    #[test]
+    fn frame_timing_scale_one_matches_unscaled_arithmetic_over_jittered_series() {
+        let series = jittered_frame_series(4_000, 0xE17C, true);
+        let mut untouched = ticking_timing();
+        let mut set_to_one = ticking_timing();
+        set_to_one.set_time_scale(1.0);
+        let mut reference = UnscaledReference {
+            accumulator: Duration::ZERO,
+        };
+        for (frame, &elapsed) in series.iter().enumerate() {
+            let expected_ticks = reference.accumulate(elapsed);
+            let runs = [("untouched", &mut untouched), ("set to 1", &mut set_to_one)];
+            for (label, timing) in runs {
+                let result = timing.accumulate(elapsed);
+                assert_eq!(
+                    result.ticks, expected_ticks,
+                    "{label}: ticks at frame {frame}"
+                );
+                assert_eq!(
+                    result.alpha.to_bits(),
+                    reference.alpha().to_bits(),
+                    "{label}: alpha at frame {frame}"
+                );
+                assert_eq!(
+                    result.frame_dt.to_bits(),
+                    elapsed.as_secs_f32().to_bits(),
+                    "{label}: frame_dt at frame {frame}"
+                );
+                assert_eq!(
+                    timing.accumulator, reference.accumulator,
+                    "{label}: frame {frame}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn frame_timing_band_edge_scales_change_only_the_tick_count() {
+        let series = jittered_frame_series(3_600, 0x5EED, false);
+        let wall: Duration = series.iter().sum();
+        let mut unit = ticking_timing();
+        let unit_results: Vec<FrameTickResult> = series
+            .iter()
+            .map(|&elapsed| unit.accumulate(elapsed))
+            .collect();
+        let unit_ticks: u64 = unit_results.iter().map(|r| u64::from(r.ticks)).sum();
+
+        for scale in [0.95, 1.05] {
+            let mut scaled = ticking_timing();
+            scaled.set_time_scale(scale);
+            assert_eq!(scaled.time_scale(), scale);
+            let mut total_ticks = 0u64;
+            for (frame, (&elapsed, unit_result)) in series.iter().zip(&unit_results).enumerate() {
+                let result = scaled.accumulate(elapsed);
+                assert_eq!(
+                    result.frame_dt.to_bits(),
+                    unit_result.frame_dt.to_bits(),
+                    "scale {scale}: frame_dt at frame {frame} keeps wall time"
+                );
+                // The alpha formula is unchanged: accumulator over tick.
+                assert_eq!(
+                    result.alpha.to_bits(),
+                    (scaled.accumulator.as_secs_f32() / TICK_DURATION.as_secs_f32()).to_bits(),
+                    "scale {scale}: alpha formula at frame {frame}"
+                );
+                assert!(
+                    result.ticks <= 2,
+                    "a jittered 60 Hz frame runs at most two ticks"
+                );
+                total_ticks += u64::from(result.ticks);
+            }
+            // Short of the exact count only by the remainder left in the
+            // accumulator (under one tick) and nanosecond rounding per frame.
+            let expected = scale * wall.as_secs_f64() / TICK_DURATION.as_secs_f64();
+            assert!(
+                (total_ticks as f64 - expected).abs() < 1.01,
+                "scale {scale}: {total_ticks} ticks over {wall:?}, expected about {expected:.2}"
+            );
+            if scale < 1.0 {
+                assert!(total_ticks < unit_ticks, "0.95 runs fewer ticks than 1");
+            } else {
+                assert!(total_ticks > unit_ticks, "1.05 runs more ticks than 1");
+            }
+        }
+    }
+
+    #[test]
+    fn frame_timing_returning_to_scale_one_continues_unscaled_arithmetic() {
+        let series = jittered_frame_series(2_000, 0xC10, true);
+        let (client_session, after) = series.split_at(1_000);
+        let mut timing = ticking_timing();
+        timing.set_time_scale(1.05);
+        for &elapsed in client_session {
+            timing.accumulate(elapsed);
+        }
+
+        // Leaving the client session: from the first frame on, today's arithmetic
+        // from wherever the accumulator stands.
+        timing.set_time_scale(1.0);
+        assert_eq!(timing.time_scale(), 1.0);
+        let mut reference = UnscaledReference {
+            accumulator: timing.accumulator,
+        };
+        for (frame, &elapsed) in after.iter().enumerate() {
+            let result = timing.accumulate(elapsed);
+            assert_eq!(
+                result.ticks,
+                reference.accumulate(elapsed),
+                "ticks at frame {frame}"
+            );
+            assert_eq!(
+                result.alpha.to_bits(),
+                reference.alpha().to_bits(),
+                "alpha at frame {frame}"
+            );
+            assert_eq!(timing.accumulator, reference.accumulator, "frame {frame}");
+        }
+    }
+
+    // A tick's boundary presents where the accumulator crossed it: one tick
+    // past the frame's leftover, each in `tick / scale` of wall time.
+    #[test]
+    fn running_tick_boundary_falls_where_the_accumulator_crossed_it() {
+        let tick = TICK_DURATION.as_secs_f64();
+        for scale in [1.0, 0.95, 1.05] {
+            let mut timing = ticking_timing();
+            timing.set_time_scale(scale);
+            let leftover = Duration::from_secs_f64(0.3 * tick);
+            timing.accumulator = leftover;
+            let elapsed = Duration::from_micros(36_000);
+            let result = timing.accumulate(elapsed);
+            assert_eq!(timing.running_tick_boundary_secs(), None, "no tick running");
+            assert!(result.ticks >= 2, "scale {scale}: {} ticks", result.ticks);
+            for index in 0..result.ticks {
+                timing.enter_tick(index);
+                let expected = ((f64::from(index) + 1.0) * tick - leftover.as_secs_f64()) / scale;
+                let boundary = f64::from(timing.running_tick_boundary_secs().unwrap());
+                assert!(
+                    (boundary - expected).abs() < 1.0e-6,
+                    "scale {scale}, tick {index}: {boundary} vs {expected}"
+                );
+            }
+            timing.leave_ticks();
+            assert_eq!(
+                timing.running_tick_boundary_secs(),
+                None,
+                "after the frame's ticks"
+            );
+            timing.enter_tick(result.ticks);
+            assert_eq!(timing.running_tick_boundary_secs(), None, "past the frame");
+            timing.accumulate(elapsed);
+            assert_eq!(timing.running_tick_boundary_secs(), None, "a new frame");
+        }
+    }
+
+    #[test]
+    fn frame_timing_scaled_stall_saturates_at_the_accumulator_cap() {
+        let mut timing = ticking_timing();
+        timing.set_time_scale(1.05);
+        let result = timing.accumulate(Duration::from_secs(3_600));
+        let mut reference = UnscaledReference {
+            accumulator: Duration::ZERO,
+        };
+        assert_eq!(
+            result.ticks,
+            reference.accumulate(Duration::from_secs(3_600))
+        );
+        assert_eq!(timing.accumulator, reference.accumulator);
+        assert_eq!(
+            result.frame_dt, 3_600.0,
+            "frame time stays unclamped wall time"
+        );
     }
 }

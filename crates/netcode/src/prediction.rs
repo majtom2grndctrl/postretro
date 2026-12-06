@@ -75,7 +75,14 @@ pub(crate) const TELEPORT_CORRECTION_MIN_M: f32 = 3.0;
 /// bounded handful of ticks (≈10 to fall below ~3% of its initial magnitude at 0.7)
 /// — fast enough to feel responsive, slow enough to hide the snap. Smoothing is
 /// presentation, not simulation: the registry never carries it.
-const DECAY_PER_STEP: f32 = 0.7;
+pub(crate) const DECAY_PER_STEP: f32 = 0.7;
+
+/// The presentation offset's time constant in seconds: `DECAY_PER_STEP` per
+/// fixed tick, as a continuous exponential (about 46.7 ms at 60 Hz). Mover
+/// correction glides decay at this rate too (`mover_glide`).
+pub(crate) fn presentation_offset_tau_secs() -> f32 {
+    -postretro_foundation::TICK_DURATION.as_secs_f32() / DECAY_PER_STEP.ln()
+}
 
 /// Below this magnitude (metres) the presentation offset is treated as fully
 /// converged and zeroed, so the decaying geometric tail does not leave a permanent
@@ -241,6 +248,16 @@ pub struct ClientPrediction {
     /// Off-by-default client input send-rate diagnostics (see `netdiag`). Inert
     /// unless `postretro::netdiag=debug`; observability only.
     send_diag: crate::netcode::netdiag::ClientSendDiag,
+    /// The predicted-tick clock. Connection-scoped like `next_client_tick`: a
+    /// level unload leaves it, and only a participation entry's first frame sets
+    /// it outside the ack mapping.
+    clock: crate::netcode::client_clock::PredictedTickClock,
+    /// Lead control: the host's input-playout records into the fixed-tick time
+    /// scale. Connection-scoped; every participation exit returns it to 1.
+    lead: crate::netcode::lead_control::LeadController,
+    /// Wall time the receive passes have seen, the clock lead control's stale
+    /// window reads.
+    lead_clock: std::time::Duration,
 }
 
 impl ClientPrediction {
@@ -257,6 +274,37 @@ impl ClientPrediction {
         self.armed = None;
         self.history.clear();
         self.clear_presentation_offset();
+        // A level unload and a demotion are participation exits: scale 1, and
+        // no record from before the exit moves it after.
+        self.lead.reset();
+    }
+
+    /// Advance the wall clock lead control's stale window reads, once per
+    /// receive pass, by the frame's unscaled elapsed time.
+    pub(crate) fn advance_lead_clock(&mut self, frame_dt: std::time::Duration) {
+        self.lead_clock = self.lead_clock.saturating_add(frame_dt);
+    }
+
+    /// Feed lead control the input-playout record a newest snapshot carried.
+    pub(crate) fn on_input_playout(
+        &mut self,
+        sequence: u32,
+        record: Option<postretro_net::wire::WireInputPlayout>,
+    ) {
+        self.lead.on_record(
+            sequence,
+            record.map(|record| (record.depth_ticks(), record.target)),
+            self.lead_clock,
+        );
+    }
+
+    /// The fixed-tick time scale for the next frame. `reveal` returns it to 1
+    /// on a relevel's reveal frame.
+    pub(crate) fn lead_time_scale(&mut self, reveal: bool) -> f64 {
+        if reveal {
+            self.lead.reset();
+        }
+        self.lead.tick(self.lead_clock)
     }
 
     /// Arm (or re-arm) prediction with the local pawn baseline. Called by
@@ -307,6 +355,33 @@ impl ClientPrediction {
 
     pub(crate) fn peek_next_client_tick(&self) -> u32 {
         self.next_client_tick
+    }
+
+    /// The newest command tick stamped so far (`u32::MAX` before the first,
+    /// which the clock's wrapping arithmetic reads as one before command 0).
+    pub(crate) fn newest_sent_client_tick(&self) -> u32 {
+        self.next_client_tick.wrapping_sub(1)
+    }
+
+    pub(crate) fn clock(&self) -> &crate::netcode::client_clock::PredictedTickClock {
+        &self.clock
+    }
+
+    pub(crate) fn clock_mut(&mut self) -> &mut crate::netcode::client_clock::PredictedTickClock {
+        &mut self.clock
+    }
+
+    /// The predicted tick: the server tick at which the host will run the
+    /// newest command sent. Advances by one per predicted tick; `None` until a
+    /// participation entry's first snapshot sets the clock.
+    pub fn predicted_server_tick(&self) -> Option<u32> {
+        self.clock.predicted_tick(self.newest_sent_client_tick())
+    }
+
+    /// Seed the command tick, for wrap tests.
+    #[cfg(test)]
+    pub(crate) fn set_next_client_tick_for_test(&mut self, tick: u32) {
+        self.next_client_tick = tick;
     }
 
     /// Diagnostics: one per-fixed-tick predicted `Input` send (`client_predict_tick`).

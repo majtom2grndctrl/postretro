@@ -973,9 +973,8 @@ mod tests {
         let item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Auto, 7);
         let deferred = registry.deferred_effect_mut(item).unwrap();
         deferred.pending.push(postretro_entities::PendingEffect {
-            kind: postretro_entities::DeferredEffectKind::SetHealth,
+            kind: postretro_entities::DeferredEffectKind::SetHealth(1.0),
             remaining_us: 100,
-            value: Some(1.0),
         });
         deferred.overflow_reported = true;
         let mut system = TouchSystem::default();
@@ -1736,9 +1735,8 @@ mod tests {
         registry.set_component(item, weapon).unwrap();
         let deferred = registry.deferred_effect_mut(item).unwrap();
         deferred.pending.push(postretro_entities::PendingEffect {
-            kind: postretro_entities::DeferredEffectKind::SetHealth,
+            kind: postretro_entities::DeferredEffectKind::SetHealth(1.0),
             remaining_us: 100,
-            value: Some(1.0),
         });
         let descriptors = [drop_descriptor("ion", TouchMode::Auto, 1.0)];
         let players = players(&[

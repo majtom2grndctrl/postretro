@@ -8,6 +8,7 @@
 use glam::Vec3;
 
 use super::MapEntity;
+use super::data_archetype::keep_corpse_on_spawn;
 use postretro_entities::components::spawner::SpawnerComponent;
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
 
@@ -102,6 +103,7 @@ pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<Entit
             archetype_name: archetype_from_entity(entity),
             count: count_from_entity(entity),
             spawned_tags: spawned_tags_from_entity(entity),
+            keep_corpse: keep_corpse_on_spawn(entity),
             resolved: false,
         },
     );
@@ -159,6 +161,7 @@ mod tests {
                 archetype_name: "cultist".into(),
                 count: 3,
                 spawned_tags: Vec::new(),
+                keep_corpse: false,
                 resolved: false,
             }
         );

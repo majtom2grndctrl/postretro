@@ -68,7 +68,10 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C47; // "PRLG"
 /// the emissive-volume kind 3.
 /// The observer weapon cue's host tick, projectile id and damaged pawns advance
 /// it to 44; `SNAPSHOT_VERSION` holds, since cues ride Input.
-pub const WIRE_VERSION: u32 = 44;
+/// The rays-pass bit on entity records advances it to 45 (`SNAPSHOT_VERSION` 28).
+/// The snapshot envelope's per-recipient input-playout record advances it to
+/// 46 (`SNAPSHOT_VERSION` 29).
+pub const WIRE_VERSION: u32 = 46;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -1369,16 +1372,31 @@ mod switch_tick_epoch_tests {
         anchor: crate::wire::WeaponCueAnchor,
     }
 
-    // A wire-43 peer encodes observer weapon cues without the host tick their
-    // presentation waits on: both gates refuse it, the snapshot version holds,
-    // and the shipped prefix no longer decodes as the current cue.
     #[test]
-    fn cue_tick_refuses_wire_43_peers_and_keeps_snapshot_version() {
-        const PRE_CUE_TICK_WIRE_VERSION: u32 = 43;
-        const {
-            assert!(WIRE_VERSION == PRE_CUE_TICK_WIRE_VERSION + 1);
-            assert!(crate::wire::SNAPSHOT_VERSION == 27);
+    fn rays_pass_refuses_wire_44_peers() {
+        let old_peer = ProtocolVersion {
+            app_protocol_id: PROTOCOL_ID,
+            wire_version: 44,
         };
+        for (local, peer) in [
+            (protocol_version(), old_peer),
+            (old_peer, protocol_version()),
+        ] {
+            assert!(matches!(
+                validate_handshake(local, peer),
+                Err(ClosingCause::Protocol { .. })
+            ));
+        }
+        assert_ne!(transport_protocol_id(), ((PROTOCOL_ID as u64) << 32) | 44);
+    }
+
+    // A wire-43 peer encodes observer weapon cues without the host tick their
+    // presentation waits on: both gates refuse it, and the shipped prefix no
+    // longer decodes as the current cue.
+    #[test]
+    fn cue_tick_refuses_wire_43_peers() {
+        const PRE_CUE_TICK_WIRE_VERSION: u32 = 43;
+        const { assert!(WIRE_VERSION > PRE_CUE_TICK_WIRE_VERSION) };
         let old_peer = ProtocolVersion {
             app_protocol_id: PROTOCOL_ID,
             wire_version: PRE_CUE_TICK_WIRE_VERSION,
@@ -1414,6 +1432,35 @@ mod switch_tick_epoch_tests {
         };
         assert!(
             crate::wire::decode::<crate::wire::WeaponCue>(&crate::wire::encode(&old_cue)).is_err()
+        );
+    }
+
+    // A wire-45 peer's snapshot envelope has no input-playout record, so its
+    // layout differs: both gates refuse it under the one bump, and the snapshot
+    // version moves with it since the change lands on the envelope.
+    #[test]
+    fn input_playout_refuses_wire_45_peers_and_bumps_snapshot_version() {
+        const PRE_INPUT_PLAYOUT_WIRE_VERSION: u32 = 45;
+        const {
+            assert!(WIRE_VERSION > PRE_INPUT_PLAYOUT_WIRE_VERSION);
+            assert!(crate::wire::SNAPSHOT_VERSION >= 29);
+        };
+        let old_peer = ProtocolVersion {
+            app_protocol_id: PROTOCOL_ID,
+            wire_version: PRE_INPUT_PLAYOUT_WIRE_VERSION,
+        };
+        assert!(matches!(
+            validate_handshake(protocol_version(), old_peer),
+            Err(ClosingCause::Protocol { .. })
+        ));
+        assert!(matches!(
+            validate_handshake(old_peer, protocol_version()),
+            Err(ClosingCause::Protocol { .. })
+        ));
+        assert_ne!(
+            transport_protocol_id(),
+            ((PROTOCOL_ID as u64) << 32) | u64::from(PRE_INPUT_PLAYOUT_WIRE_VERSION),
+            "gate 1 refuses the pre-playout snapshot envelope before decode"
         );
     }
 
@@ -1702,7 +1749,7 @@ mod server_vocabulary_tests {
         );
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C47, "PROTOCOL_ID is still \"PRLG\"");
-        assert_eq!(WIRE_VERSION, 44);
-        assert_eq!(crate::wire::SNAPSHOT_VERSION, 27);
+        assert_eq!(WIRE_VERSION, 46);
+        assert_eq!(crate::wire::SNAPSHOT_VERSION, 29);
     }
 }

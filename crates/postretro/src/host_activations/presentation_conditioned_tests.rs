@@ -129,6 +129,7 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
                     archetype_name: "late_lit_npc".into(),
                     count: 1,
                     spawned_tags: vec!["late_light".into()],
+                    keep_corpse: false,
                     resolved: true,
                 },
             )
@@ -1955,3 +1956,6 @@ mod emissive_coop;
 
 #[path = "presentation_area_light_coop_tests.rs"]
 mod area_light_coop;
+
+#[path = "e10_corpse_loopback_tests.rs"]
+mod e10_corpse_loopback;

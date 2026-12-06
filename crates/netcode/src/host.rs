@@ -134,7 +134,7 @@ pub fn host_replicate(
     replicable: &ReplicableSet,
     owners: &MovementOwners,
     weapon_owners: &WeaponOwners,
-    command_queues: &HostCommandQueues,
+    command_queues: &mut HostCommandQueues,
     host_aim: Option<(EntityId, f32)>,
     tick: u32,
     server_script_time: f64,
@@ -225,6 +225,17 @@ pub fn host_replicate(
             raw.faction_sentiment_record =
                 state_slots.produce_faction_sentiment_for_client(client_id);
             raw.ghost_audio = Some(ghost_audio);
+            // Taking the record restarts this recipient's depth mean, so each
+            // record covers the host ticks since the previous one it was sent.
+            // A recipient that owns no pawn has no input stream to report.
+            let owns_pawn = owners.iter().any(|(_, owner)| owner == client_id);
+            raw.input_playout = if owns_pawn {
+                command_queues
+                    .take_playout_record(client_id)
+                    .map(|record| wire::WireInputPlayout::new(record.depth_ticks, record.target))
+            } else {
+                None
+            };
             let bytes = wire::encode(&raw);
             let deferred = replication.deferred_baseline_count(client_id);
             if deferred > 0 {

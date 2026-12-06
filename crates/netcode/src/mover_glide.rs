@@ -11,10 +11,13 @@ use crate::MoverCorrection;
 use crate::collision::moving::MoverCollider;
 use crate::prediction::TELEPORT_CORRECTION_MIN_M;
 
-/// Time constant of a mover correction's glide, in seconds. Faster than the
-/// pawn offset's glide (0.7 per 60 Hz tick, about 47 ms), so a deck settles
-/// under a rider before the rider's own residual does.
-pub(crate) const MOVER_GLIDE_TAU_SECS: f32 = 0.025;
+/// Time constant of a mover correction's glide, in seconds: the pawn
+/// presentation offset's, which decays by `DECAY_PER_STEP` (0.7) per 60 Hz
+/// fixed tick, about 46.7 ms. One rate for every discontinuity, so a deck's
+/// glide and the rider's offset hand off at the eye without a step.
+pub(crate) fn mover_glide_tau_secs() -> f32 {
+    crate::prediction::presentation_offset_tau_secs()
+}
 
 /// A glide within this many metres and radians is done.
 pub(crate) const MOVER_GLIDE_SETTLED: f32 = 1.0e-5;
@@ -27,12 +30,18 @@ pub fn advance_mover_correction_glides(registry: &mut EntityRegistry, frame_dt: 
     if !registry.has_presentation_corrections() {
         return;
     }
-    let remaining = if frame_dt.is_finite() && frame_dt > 0.0 {
-        (-frame_dt / MOVER_GLIDE_TAU_SECS).exp()
+    registry.advance_presentation_corrections(mover_glide_remaining(frame_dt), MOVER_GLIDE_SETTLED);
+}
+
+/// The share of a mover correction glide that `secs` of presented time
+/// leave: what [`advance_mover_correction_glides`] keeps over a frame that
+/// long. 1 for no time or a non-finite one.
+pub fn mover_glide_remaining(secs: f32) -> f32 {
+    if secs.is_finite() && secs > 0.0 {
+        (-secs / mover_glide_tau_secs()).exp()
     } else {
         1.0
-    };
-    registry.advance_presentation_corrections(remaining, MOVER_GLIDE_SETTLED);
+    }
 }
 
 /// Snap every mover correction this frame's apply seeded whose glide would
@@ -169,6 +178,19 @@ mod tests {
         // Converged and dropped well inside half a second.
         assert_eq!(glide_after(60.0, 0.5), 0.0);
     }
+
+    // AC 18: one glide law. Over one fixed tick of presented time a mover
+    // glide keeps what the pawn presentation offset keeps per tick (0.7), so
+    // a deck-to-world hand-off decays at one rate.
+    #[test]
+    fn mover_glide_decays_at_the_pawn_offset_rate() {
+        let tick = postretro_foundation::TICK_DURATION.as_secs_f32();
+        let tau = super::mover_glide_tau_secs();
+        assert!((tau - 0.046_73).abs() < 1.0e-4, "tau {tau}");
+        assert!(((-tick / tau).exp() - 0.7).abs() < 1.0e-6);
+        let one_tick = glide_after(1.0 / tick, tick);
+        assert!((one_tick - 0.16 * 0.7).abs() < 1.0e-6, "{one_tick}");
+    }
 }
 
 #[cfg(test)]
@@ -211,6 +233,9 @@ mod snap_tests {
             network_id: NetworkId(1),
             mover_id: MOVER,
             magnitude: corrected.position.length(),
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: MoverTickState {
                 entity: mover,
                 transform: corrected,
@@ -343,6 +368,9 @@ mod share_tests {
             network_id: NetworkId(2),
             mover_id: MOVER,
             magnitude: applied.translation.length(),
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: MoverTickState {
                 entity,
                 transform: Transform::default(),

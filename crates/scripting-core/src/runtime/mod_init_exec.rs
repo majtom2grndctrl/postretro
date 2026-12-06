@@ -346,7 +346,14 @@ pub(super) fn run_mod_init_quickjs(
             return;
         }
 
-        if let Err(error) = crate::data_descriptors::validate_life_state_name_limit(&entities) {
+        let (default_npc_life_states, corpse_budget, npc_events) = match crate::data_descriptors::npc_manifest::drain_npc_mod_js(&ctx, &obj) {
+            Ok(fields) => fields,
+            Err(error) => {
+                out = Err(ScriptError::InvalidArgument { reason: error.to_string() });
+                return;
+            }
+        };
+        if let Err(error) = crate::data_descriptors::validate_life_state_name_limit(&entities, default_npc_life_states.as_ref()) {
             out = Err(ScriptError::InvalidArgument {
                 reason: format!("mod-init: `{source_path}` invalid life-state names: {error}"),
             });
@@ -620,6 +627,9 @@ pub(super) fn run_mod_init_quickjs(
             input,
             switching,
             default_weapon_placement,
+            default_npc_life_states,
+            corpse_budget,
+            npc_events,
             entities,
             factions,
             sentiment,
@@ -848,10 +858,18 @@ pub(super) fn run_mod_init_luau(
         }
     })?;
 
-    crate::data_descriptors::validate_life_state_name_limit(&entities).map_err(|error| {
-        ScriptError::InvalidArgument {
-            reason: format!("mod-init: `{source_path}` invalid life-state names: {error}"),
-        }
+    let (default_npc_life_states, corpse_budget, npc_events) =
+        crate::data_descriptors::npc_manifest::drain_npc_mod_lua(&table).map_err(|error| {
+            ScriptError::InvalidArgument {
+                reason: error.to_string(),
+            }
+        })?;
+    crate::data_descriptors::validate_life_state_name_limit(
+        &entities,
+        default_npc_life_states.as_ref(),
+    )
+    .map_err(|error| ScriptError::InvalidArgument {
+        reason: format!("mod-init: `{source_path}` invalid life-state names: {error}"),
     })?;
 
     // UI fields drain via the G1a bridge fns; malformed entries log+skip inside
@@ -1034,6 +1052,9 @@ pub(super) fn run_mod_init_luau(
         input,
         switching,
         default_weapon_placement,
+        default_npc_life_states,
+        corpse_budget,
+        npc_events,
         entities,
         factions,
         sentiment,

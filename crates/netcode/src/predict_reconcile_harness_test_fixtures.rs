@@ -19,7 +19,7 @@ use postretro_net::wire::{InputCommand, WireFireButtonState, WireMovementInput};
 use super::command_queue::ResolvedPawnCommand;
 use super::predict_reconcile_relay_link_test_fixtures::dev_profile;
 use crate::collision::CollisionWorld;
-use crate::kinematic_mover::{MoverTickStateTable, run_kinematic_mover_tick};
+use crate::kinematic_mover::{MoverTickStateTable, run_kinematic_mover_tick_holding};
 use crate::movement::MovementInput;
 use crate::sim::SimCommand;
 use crate::weapon::FireButtonState;
@@ -73,9 +73,12 @@ pub(crate) fn production_snapshot_stamp(completed_ticks: u32) -> u32 {
 /// `client_predict_loaded_movers_tick` runs it: only `KinematicMover` entities take
 /// previous = current before the driver steps them. The local pawn's stamp belongs
 /// to `client_predict_tick`, so a registry-wide stamp here would hide a missing one.
+/// Movers in `held` stand still, as production leaves a mover held at a
+/// first-bound sample (`client_held_mover_entities`).
 pub(crate) fn client_tick_loaded_movers(
     registry: &mut EntityRegistry,
     mover_states: &mut MoverTickStateTable,
+    held: &[EntityId],
     dt: f32,
 ) {
     let movers: Vec<EntityId> = registry
@@ -85,7 +88,7 @@ pub(crate) fn client_tick_loaded_movers(
     for mover in movers {
         registry.snapshot_transform(mover);
     }
-    run_kinematic_mover_tick(registry, mover_states, dt);
+    run_kinematic_mover_tick_holding(registry, mover_states, dt, held);
 }
 
 /// The dev profile ([`dev_profile`]) at a fixed seed, for the loopback

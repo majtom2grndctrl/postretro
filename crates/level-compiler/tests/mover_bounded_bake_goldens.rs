@@ -92,6 +92,10 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// 51, 54 and 58, all keyed on cells or their face order; the SH and light
 /// sections (ids 16, 21, 23, 29, 30, 32, 34, 35, 36, 40, 41, 47, 50, 52, 57,
 /// 59, 60) kept their bytes.
+/// Recaptured for EnvironmentVolumes (id 52) v3. The E10 base (d7d4fe907)
+/// already differs from the previous pins. Across all 25 fixture, cache and
+/// worker combinations, repacking E10 with section 52 restored to v2
+/// reproduced the base compiler's whole-PRL digest.
 /// Recaptured on `warm-build-fixed-costs` (owner-approved): stale on `main`
 /// since `39e37836d` edited `mover-closet.map`, and the branch moves bytes
 /// too. Faces are emitted per (brush side, interior pocket) after the

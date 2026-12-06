@@ -12,10 +12,10 @@ use super::{EntityState, ServerReplication};
 /// bounds only a silent one; dropping the oldest never confirms a value early.
 const MAX_UNACKED_SENDS: usize = 64;
 
-/// One recipient's delivery state for its own assist facts. Unlike the
-/// resolved cursor, these values can stay still for a whole hold, so a value
-/// counts as delivered only once a snapshot ack reaches the snapshot that
-/// carried it.
+/// One recipient's delivery state for its own assist facts. As with the
+/// resolved cursor (`cursor_delivery`), these values can stay still for a
+/// whole hold, so a value counts as delivered only once a snapshot ack reaches
+/// the snapshot that carried it.
 #[derive(Debug, Default)]
 pub(super) struct AssistDelivery {
     /// Each value sent, with the sequence of the snapshot that carried it,

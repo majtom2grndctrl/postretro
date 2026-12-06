@@ -270,6 +270,34 @@ pub struct ClientApplyFrameOutcome {
     /// harness: production reads only the offset it seeds.
     #[cfg(test)]
     pub(crate) local_corrections: Vec<LocalCorrectionSample>,
+    /// Every snapshot this frame applied, in apply order, with the mover
+    /// corrections it made, for the relay harness: [`Self::mover_corrections`]
+    /// keeps only the last per mover.
+    #[cfg(test)]
+    pub(crate) applied_snapshots: Vec<AppliedSnapshotSample>,
+}
+
+/// One applied snapshot as the receive path ran it.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct AppliedSnapshotSample {
+    pub(crate) server_tick: u32,
+    /// Whether it was the newest snapshot yet accepted (not overtaken).
+    pub(crate) accepted_newest: bool,
+    /// The input tick its own-pawn record acked, if it carried one.
+    pub(crate) acked_tick: Option<u32>,
+    /// The newest command the client had stamped when it applied: the clock
+    /// floors its unacked count at zero against this when the ack passes it.
+    pub(crate) newest_sent: u32,
+    pub(crate) mover_corrections: Vec<client::MoverCorrection>,
+    /// The predicted tick its mover records stepped to: the clock after this
+    /// snapshot's rebase.
+    pub(crate) predicted_tick: Option<u32>,
+    /// Whether it applied in a participation entry's first frame (the silent set).
+    pub(crate) entry_set: bool,
+    /// The input-playout record it carried: the depth and target lead control
+    /// reads.
+    pub(crate) input_playout: Option<postretro_net::wire::WireInputPlayout>,
 }
 
 /// One own-pawn reconcile as the receive path ran it: the distance from the

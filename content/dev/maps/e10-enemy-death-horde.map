@@ -1,0 +1,211 @@
+// Game: Postretro
+// Format: Standard
+// E10 corpse retention and story exemptions. The sealed box is the splash demo shell.
+// Two staggered, full-height baffles split the east and west wave lanes.
+{
+"classname" "worldspawn"
+"data_script" "../scripts/e10-enemy-death-horde.ts"
+"corpse_budget" "8"
+"ai_wake_lead" "0"
+"wad" ""
+"_tb_mod" "dev"
+"_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 16 0 0 ) ( 16 0 1 ) ( 16 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 624 0 0 ) ( 624 1 0 ) ( 624 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 624 0 0 ) ( 624 0 1 ) ( 624 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 16 0 ) ( 1 16 0 ) ( 0 16 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 624 0 0 ) ( 624 0 1 ) ( 624 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 304 0 0 ) ( 304 1 0 ) ( 304 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 336 0 0 ) ( 336 0 1 ) ( 336 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 16 0 ) ( 0 16 1 ) ( 1 16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 392 0 ) ( 1 392 0 ) ( 0 392 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 424 0 0 ) ( 424 1 0 ) ( 424 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 456 0 0 ) ( 456 0 1 ) ( 456 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 140 0 ) ( 0 140 1 ) ( 1 140 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+}
+{
+"classname" "player_spawn"
+"origin" "72 124 24"
+"angles" "0 0 0"
+}
+{
+"classname" "player_spawn"
+"origin" "72 208 24"
+"angles" "0 0 0"
+}
+// Green switch: release a regular twelve-enemy wave.
+{
+"classname" "switch"
+"name" "wave_switch"
+"on_fire" "e10.spawnWave"
+"fire_mode" "multiple"
+"rearm_ms" "1500"
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 32 0 0 ) ( 32 0 1 ) ( 32 1 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 76 0 ) ( 0 76 1 ) ( 1 76 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 108 0 ) ( 1 108 0 ) ( 0 108 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 46 ) ( 1 0 46 ) ( 0 1 46 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 78 ) ( 0 1 78 ) ( 1 0 78 ) DebugTextures/debug_wall_green 0 0 0 1 1
+}
+}
+// Red switch: same wave with a one-second live interval and exact scripted kill.
+{
+"classname" "switch"
+"name" "benchmark_switch"
+"on_fire" "e10.benchmarkWave"
+"fire_mode" "multiple"
+"rearm_ms" "1500"
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 32 0 0 ) ( 32 0 1 ) ( 32 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 148 0 ) ( 0 148 1 ) ( 1 148 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 180 0 ) ( 1 180 0 ) ( 0 180 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 46 ) ( 1 0 46 ) ( 0 1 46 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 78 ) ( 0 1 78 ) ( 1 0 78 ) DebugTextures/debug_wall_red 0 0 0 1 1
+}
+}
+// Each fan extends north from its origin. One lane sits beyond the baffles.
+{
+"classname" "entity_spawner"
+"origin" "218 112 0"
+"angles" "0 0 0"
+"archetype" "e10_horde_enemy"
+"count" "6"
+"_tags" "e10-wave-spawner"
+"spawned_tags" "enemy e10-wave"
+}
+{
+"classname" "entity_spawner"
+"origin" "520 216 0"
+"angles" "0 0 0"
+"archetype" "e10_horde_enemy"
+"count" "6"
+"_tags" "e10-wave-spawner"
+"spawned_tags" "enemy e10-wave"
+}
+// Story pair. Settle the ordinary enemy first to use the exempt one as the final progress member.
+{
+"classname" "reference_enemy"
+"origin" "178 324 0"
+"angles" "0 180 0"
+"enabled_on_spawn" "0"
+"keep_corpse" "0"
+"_tags" "enemy e10-story-placed e10-story-ordinary"
+}
+{
+"classname" "reference_enemy"
+"origin" "252 324 0"
+"angles" "0 180 0"
+"enabled_on_spawn" "0"
+"keep_corpse" "1"
+"_tags" "enemy e10-story-placed e10-story-exempt"
+}
+// The story gate fires both spawner siblings when the placed pair has died.
+{
+"classname" "entity_spawner"
+"origin" "176 448 0"
+"angles" "0 270 0"
+"archetype" "reference_enemy"
+"count" "1"
+"keep_corpse" "1"
+"_tags" "e10-story-spawner"
+"spawned_tags" "enemy e10-story-spawn e10-story-exempt"
+}
+{
+"classname" "entity_spawner"
+"origin" "256 448 0"
+"angles" "0 270 0"
+"archetype" "reference_enemy"
+"count" "1"
+"_tags" "e10-story-spawner"
+"spawned_tags" "enemy e10-story-spawn e10-story-ordinary"
+}
+// Sealed aggro gate keeps the three-second resurrection target in its own lane.
+{
+"classname" "reference_enemy"
+"origin" "96 420 0"
+"angles" "0 270 0"
+"enabled_on_spawn" "0"
+"_tags" "enemy combat-zombie"
+}
+{
+"classname" "light"
+"origin" "148 180 150"
+"light" "420"
+"_falloff_range" "360"
+"_color" "255 218 182"
+}
+{
+"classname" "light"
+"origin" "146 414 150"
+"light" "420"
+"_falloff_range" "320"
+"_color" "198 220 255"
+}
+{
+"classname" "light"
+"origin" "380 274 150"
+"light" "280"
+"_falloff_range" "280"
+"_color" "255 184 136"
+}
+{
+"classname" "light"
+"origin" "544 300 150"
+"light" "420"
+"_falloff_range" "360"
+"_color" "255 218 182"
+}

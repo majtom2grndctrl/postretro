@@ -299,10 +299,16 @@ pub(crate) fn initialize_dev_mod(
     );
     {
         let mut data = ctx.data_registry.borrow_mut();
+        data.default_npc_life_states = manifest.default_npc_life_states.clone();
+        data.corpse_budget = manifest.corpse_budget;
+        data.npc_events = manifest.npc_events.clone();
         data.replace_entity_types(manifest.entities.clone());
         data.replace_global_reactions(manifest.reactions.clone());
         data.replace_global_crossings(manifest.crossings.clone());
         data.replace_global_player_events(manifest.player_events.clone());
+        let mut registry = ctx.registry.borrow_mut();
+        registry.set_default_npc_life_states(data.default_npc_life_states.clone());
+        registry.set_mod_corpse_budget(data.corpse_budget);
     }
     app.session
         .as_mut()
@@ -486,15 +492,22 @@ fn assert_fixture_descriptors(manifest: &postretro_scripting_core::runtime::ModM
         base < specialized,
         "the actual registry includes the base before its refinement"
     );
-    let effects = serde_json::to_string(&override_event.policy).unwrap();
-    assert!(effects.contains("death") && effects.contains("1800") && effects.contains("despawn"));
+    assert_eq!(override_event.policy.len(), 1);
+    assert_eq!(
+        override_event.policy[0]["do"],
+        serde_json::json!([
+            {"primitive": "playAnim", "target": "@impact.target", "args": {"clip": "death"}},
+            {"primitive": "setLifeState", "target": "@impact.target", "args": {"state": "dead"}},
+            {"primitive": "despawn", "target": "@impact.target", "args": {"afterMs": 4000}},
+        ]),
+    );
 }
 
 fn assert_fixture_targets_hittable(app: &crate::App) {
     use glam::Vec3;
     use postretro_entities::{
         ComponentKind, Transform,
-        components::{mesh::MeshComponent, weapon::WeaponComponent},
+        components::{health::HealthComponent, mesh::MeshComponent, weapon::WeaponComponent},
     };
     use postretro_sim::weapon::{FireButtonState, resolve_test_client_shot};
 
@@ -528,11 +541,17 @@ fn assert_fixture_targets_hittable(app: &crate::App) {
                 assert!(model.derived_bound.is_none());
             }
             // Regression: the unzoned dummy had no authored hitbox, so pistol torso rays missed.
-            let torso = registry
+            let position = registry
                 .get_component::<Transform>(target)
                 .unwrap()
-                .position
-                + Vec3::new(0.0, 0.9, 0.0);
+                .position;
+            let health = registry.get_component::<HealthComponent>(target).unwrap();
+            let torso = position
+                + health
+                    .hitbox
+                    .as_ref()
+                    .expect("authored torso hitbox")
+                    .offset;
             let mut weapon = WeaponComponent::from_descriptor(pistol);
             let resolution = resolve_test_client_shot(
                 None,

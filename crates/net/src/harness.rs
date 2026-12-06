@@ -364,6 +364,16 @@ impl PacketConditioner {
         }
     }
 
+    /// Change the link model from the next enqueue, as a live edit of a
+    /// conditioned link does: datagrams in flight keep their arrival times,
+    /// and the PRNG stream continues (`config.seed` is ignored).
+    pub fn set_link(&mut self, config: LinkConfig) {
+        self.config = LinkConfig {
+            seed: self.config.seed,
+            ..config
+        };
+    }
+
     /// Add a scripted drop, effective from the next enqueue. A scripted run
     /// draws the same PRNG stream as the unscripted one, so its other
     /// datagrams keep their fates and arrival times.
@@ -693,6 +703,7 @@ mod tests {
                 active_weapon_archetype: String::new(),
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![RawComponentPayload {
                     teleporter: None,
                     component_kind: COMPONENT_KIND_TRANSFORM,
@@ -716,6 +727,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         }
     }
 

@@ -870,9 +870,13 @@ fn poll_gamepad(
 /// Client-side tick path for static PRL-loaded movers. The host replicates
 /// mover *phase*, not a transform or carried-light pose; render consumers read
 /// the transform reconstructed here through the same interpolation accessor.
+/// Movers in `held` stand still this tick, published at rest: each holds a
+/// first-bound sample the predicted tick has not reached
+/// (`netcode::client_held_mover_entities`).
 fn client_predict_loaded_movers_tick(
     registry: &mut postretro_entities::EntityRegistry,
     mover_tick_states: &mut kinematic_mover::MoverTickStateTable,
+    held: &[postretro_entities::EntityId],
     tick_dt: f32,
 ) {
     let mover_entities: Vec<_> = registry
@@ -882,7 +886,7 @@ fn client_predict_loaded_movers_tick(
     for entity in mover_entities {
         registry.snapshot_transform(entity);
     }
-    kinematic_mover::run_kinematic_mover_tick(registry, mover_tick_states, tick_dt);
+    kinematic_mover::run_kinematic_mover_tick_holding(registry, mover_tick_states, tick_dt, held);
 }
 
 // --- Application state ---
@@ -4602,20 +4606,9 @@ impl App {
                         }
                     }
                 }
-                let mover_target_tick = time_sync
-                    .estimated_server_tick()
-                    .map(|tick| tick.floor().clamp(0.0, f64::from(u32::MAX)) as u32);
                 // The eye this frame would draw before the snapshot lands, so a
                 // glide the apply drops under it hands off instead of stepping.
-                let eye_before = {
-                    let alpha = self.frame_timing.alpha();
-                    frame_timing::present_eye(
-                        &self.frame_timing.previous_state,
-                        &self.frame_timing.current_state,
-                        alpha,
-                        |mover| registry.interpolated_transform(mover, alpha).ok(),
-                    )
-                };
+                let eye_before = local_eye::frame_presented_eye(&self.frame_timing, &registry);
                 let apply_outcome = {
                     let combined_collision = collision::moving::CombinedCollisionWorld::new(
                         collision_world,
@@ -4650,7 +4643,6 @@ impl App {
                         environment_volumes,
                         crate::frame_timing::TICK_DURATION.as_secs_f32(),
                         dt,
-                        mover_target_tick,
                         tuning
                             .as_deref()
                             .and_then(|payload| payload.movement.as_ref()),
@@ -4750,15 +4742,7 @@ impl App {
                     &apply_outcome.mover_corrections,
                     &self.kinematic_mover_colliders,
                 );
-                let eye_after = {
-                    let alpha = self.frame_timing.alpha();
-                    frame_timing::present_eye(
-                        &self.frame_timing.previous_state,
-                        &self.frame_timing.current_state,
-                        alpha,
-                        |mover| registry.interpolated_transform(mover, alpha).ok(),
-                    )
-                };
+                let eye_after = local_eye::frame_presented_eye(&self.frame_timing, &registry);
                 local_eye::hand_off_eye_across_apply(
                     &mut self.frame_timing,
                     prediction,
@@ -5942,12 +5926,17 @@ impl App {
         )
     }
 
-    fn host_run_remote_hit_death_sweep(&mut self) -> Vec<String> {
+    fn host_run_remote_hit_death_sweep(&mut self) -> (Vec<String>, Vec<String>) {
         let Some(session) = self.session.as_mut() else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let registry = session.scripting.script_ctx.registry.clone();
-        sim::run_death_sweep(&registry)
+        let schedule = self
+            .level
+            .as_ref()
+            .zip(self.npc_scheduler.as_mut())
+            .map(|(level, scheduler)| postretro_sim::npc_tiers::ScheduleInput { level, scheduler });
+        sim::run_death_sweep_with_progress(&registry, &mut session.progress_tracker, schedule)
     }
 
     /// Advance the listen host's authoritative fixed-simulation tick after one
@@ -6248,11 +6237,148 @@ impl App {
             return;
         };
         let mut registry = script_ctx.registry.borrow_mut();
+        let held = netcode::client_held_mover_entities(
+            self.session
+                .as_ref()
+                .and_then(|session| session.net_endpoint.as_ref()),
+        );
         client_predict_loaded_movers_tick(
             &mut registry,
             &mut self.kinematic_mover_tick_states,
+            &held,
             tick_dt,
         );
+        // A sample that waited ahead of the clock takes over once the movers
+        // reach its tick, before the pawn predicts against them. Samples wait
+        // only before an entry's first ack, so the eye reads are skipped
+        // unless one does.
+        if !netcode::client_has_waiting_mover_samples(
+            self.session
+                .as_ref()
+                .and_then(|session| session.net_endpoint.as_ref()),
+        ) {
+            return;
+        }
+        // The eye hands off across the reseed as across a snapshot apply. Only
+        // still-bound movers reseed, so a snapped ridden deck cuts the eye and
+        // a glided correction hands any residual at the eye's point to the
+        // offset; no mover is lost or rebound here.
+        //
+        // Known limitation: the cut puts the eye on the snapped deck, but
+        // nothing carries the pawn with it (only a snapshot apply reconciles
+        // the pawn), so the presented interval blends back toward the pawn
+        // over one tick. Reachable only before an entry's first ack, with a
+        // correction at or past the teleport floor. The deck has also already
+        // stepped to this tick, so the hold point is off by up to α(1−α) ticks
+        // of deck motion.
+        let eye_before = local_eye::frame_presented_eye(&self.frame_timing, &registry);
+        let corrections = netcode::client_reseed_reached_movers(
+            self.session
+                .as_mut()
+                .and_then(|session| session.net_endpoint.as_mut()),
+            &mut registry,
+            tick_dt,
+        );
+        if corrections.is_empty() {
+            return;
+        }
+        apply_authoritative_mover_corrections(
+            &mut self.camera,
+            self.mover_yaw_carry_ground,
+            &mut self.kinematic_mover_tick_states,
+            &corrections,
+        );
+        let snapped = netcode::settle_mover_correction_snaps(
+            &mut registry,
+            &corrections,
+            &self.kinematic_mover_colliders,
+        );
+        let eye_after = local_eye::frame_presented_eye(&self.frame_timing, &registry);
+        if let Some(netcode::NetEndpoint::Client { prediction, .. }) = self
+            .session
+            .as_mut()
+            .and_then(|session| session.net_endpoint.as_mut())
+        {
+            local_eye::hand_off_eye_across_apply(
+                &mut self.frame_timing,
+                prediction,
+                eye_before,
+                eye_after,
+                &snapped,
+            );
+        }
+    }
+
+    /// Close a connected client's frame after its fixed ticks, before the
+    /// mover glides advance and anything presents a mover. At the end of an
+    /// unacked participation entry's first frame the predicted-tick clock
+    /// rebases past the frame's own commands and every bound mover lands
+    /// whole on the rebased tick (`netcode::client_end_frame`); the
+    /// corrections publish, settle and hand the eye off as an apply's do. A
+    /// no-op on every other frame.
+    ///
+    /// Known limitation, shared with the live tick's reseed: nothing carries
+    /// the pawn with a deck that landed under it. Only a snapshot apply
+    /// reconciles the pawn, and before the first ack each one resets it to
+    /// the host's record, so a pawn spawned on a moving deck stands off it by
+    /// the frame's catch-up ticks of deck motion until the next snapshot.
+    pub(crate) fn client_end_frame(&mut self, tick_dt: f32) {
+        // Skipping the close on every other frame changes nothing: it would
+        // leave the clock as it is, and the next receive pass starts a new
+        // frame's entry flag anyway.
+        if !netcode::client_end_frame_rebases(
+            self.session
+                .as_ref()
+                .and_then(|session| session.net_endpoint.as_ref()),
+        ) {
+            return;
+        }
+        let Some(script_ctx) = self
+            .session
+            .as_ref()
+            .map(|session| session.scripting.script_ctx.clone())
+        else {
+            return;
+        };
+        let mut registry = script_ctx.registry.borrow_mut();
+        let eye_before = local_eye::frame_presented_eye(&self.frame_timing, &registry);
+        let corrections = netcode::client_end_frame(
+            self.session
+                .as_mut()
+                .and_then(|session| session.net_endpoint.as_mut()),
+            &mut registry,
+            tick_dt,
+        );
+        if corrections.is_empty() {
+            return;
+        }
+        apply_authoritative_mover_corrections(
+            &mut self.camera,
+            self.mover_yaw_carry_ground,
+            &mut self.kinematic_mover_tick_states,
+            &corrections,
+        );
+        // The movers landed whole, so nothing glides and nothing snaps; settled
+        // anyway, as every mover write is, so the hand-off reads the same way.
+        let snapped = netcode::settle_mover_correction_snaps(
+            &mut registry,
+            &corrections,
+            &self.kinematic_mover_colliders,
+        );
+        let eye_after = local_eye::frame_presented_eye(&self.frame_timing, &registry);
+        if let Some(netcode::NetEndpoint::Client { prediction, .. }) = self
+            .session
+            .as_mut()
+            .and_then(|session| session.net_endpoint.as_mut())
+        {
+            local_eye::hand_off_eye_across_apply(
+                &mut self.frame_timing,
+                prediction,
+                eye_before,
+                eye_after,
+                &snapped,
+            );
+        }
     }
 
     /// Accumulate one frame onto the animation clock: `prev + dt × scale`.
@@ -6647,7 +6773,7 @@ mod tests {
         registry.set_component(light_entity, component).unwrap();
 
         let mut mover_tick_states = kinematic_mover::MoverTickStateTable::default();
-        client_predict_loaded_movers_tick(&mut registry, &mut mover_tick_states, 0.25);
+        client_predict_loaded_movers_tick(&mut registry, &mut mover_tick_states, &[], 0.25);
         let alpha = 0.4;
         let expected_mover = registry.interpolated_transform(mover, alpha).unwrap();
         let expected_light = expected_mover.position + Vec3::new(0.0, 2.0, 0.0);
@@ -7443,6 +7569,9 @@ mod tests {
             network_id: postretro_net::wire::NetworkId(70),
             mover_id: 7,
             magnitude: 0.0,
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: authoritative,
         };
         let mut camera = Camera::new(Vec3::ZERO, 1.0, 0.0);
@@ -7495,6 +7624,9 @@ mod tests {
             network_id: postretro_net::wire::NetworkId(70),
             mover_id: 7,
             magnitude: 0.0,
+            angle: 0.0,
+            position_ticks: None,
+            angle_ticks: None,
             authoritative_state: kinematic_mover::MoverTickState {
                 entity,
                 transform: Transform {
@@ -11697,6 +11829,9 @@ mod tests {
                     events: Vec::new(),
                     trigger_events: Vec::new(),
                     trigger_pools: Vec::new(),
+                    default_npc_life_states: None,
+                    corpse_budget: None,
+                    npc_events: Vec::new(),
                     player_events: Vec::new(),
                     ui_trees: vec![staged_tree("hud")],
                     presentation_templates: Vec::new(),
@@ -12302,6 +12437,7 @@ mod tests {
                     archetype_name: "spawner_only".to_string(),
                     count: 1,
                     spawned_tags: Vec::new(),
+                    keep_corpse: false,
                     resolved: true,
                 },
             )

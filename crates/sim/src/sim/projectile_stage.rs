@@ -219,7 +219,7 @@ pub fn advance(
                 );
             } else {
                 let target_is_damage_eligible = impact.target.is_none_or(|target| {
-                    crate::scripting_systems::health::is_damage_target_eligible(registry, target)
+                    crate::scripting_systems::health::shot_damage_eligible(registry, target, true)
                 });
                 if target_is_damage_eligible
                     && let ActivationOutcome::Hit(payload) = &impact.outcome
@@ -1241,6 +1241,206 @@ mod tests {
             weapon::IMPACT_PARTICLE_COUNT,
             "a host-local splash detonation bursts exactly once"
         );
+    }
+
+    #[test]
+    fn projectile_and_rocket_splash_respect_npc_body_and_wreckage_hit_rules() {
+        use std::collections::BTreeMap;
+
+        use crate::impact_policy::ImpactPolicyRuntime;
+        use postretro_entities::components::{
+            brain::BrainComponent, entity_state::EntityStateComponent,
+        };
+        use postretro_entities::{
+            BehaviorGraphDescriptor, LifeStatesDescriptor, NpcBody, NpcLifeStateProfile, ScriptCtx,
+        };
+        use postretro_foundation::ImpactEventDescriptor;
+        use serde_json::json;
+
+        let graph: BehaviorGraphDescriptor = serde_json::from_value(json!({
+            "initial": "idle",
+            "activities": { "idle": { "motion": "hold" } },
+            "transitions": {},
+            "moveSpeed": 0.0,
+        }))
+        .unwrap();
+        let living = NpcLifeStateProfile::default();
+        let down = NpcLifeStateProfile {
+            body: NpcBody::Down,
+            ..living
+        };
+        let corpse = NpcLifeStateProfile {
+            body: NpcBody::Corpse,
+            shots_pass: true,
+            splash_pass: false,
+        };
+        let solid = NpcLifeStateProfile {
+            body: NpcBody::Corpse,
+            shots_pass: false,
+            splash_pass: true,
+        };
+        let probe = ImpactEventDescriptor {
+            id: "hit-rule-probe".into(),
+            is_override: false,
+            levels: Vec::new(),
+            filter_tag: Some("hit-rule-probe".into()),
+            policy: vec![json!({
+                "primitive": "setState", "target": "@impact.target",
+                "args": { "name": "after-hit", "value": { "op": "input", "name": "@impact.healthAfter" } },
+            })],
+        };
+
+        // The final array gives the front target's expected contact, direct
+        // damage, and splash damage. A healthy rear target proves pass-through.
+        let cases = [
+            ("down", Some(Some(down)), 0.0, [true, true, true]),
+            (
+                "alive at zero HP",
+                Some(Some(living)),
+                0.0,
+                [true, true, true],
+            ),
+            ("stateless at zero HP", Some(None), 0.0, [true, true, true]),
+            (
+                "default corpse",
+                Some(Some(corpse)),
+                20.0,
+                [false, false, true],
+            ),
+            (
+                "solid splash-pass corpse",
+                Some(Some(solid)),
+                20.0,
+                [true, true, false],
+            ),
+            ("breakable wreck", None, 0.0, [true, false, false]),
+            ("healthy breakable", None, 20.0, [true, true, true]),
+            ("healthy NPC", Some(Some(living)), 20.0, [true, true, true]),
+        ];
+        let world = CollisionWorld::default();
+        let collision = CombinedCollisionWorld::static_only(&world);
+        let zones = HitZoneStore::new();
+        for (name, npc, hp, [stops, direct_damage, splash_damage]) in cases {
+            for (queued_despawn, rocket) in
+                [(false, false), (false, true), (true, false), (true, true)]
+            {
+                let ctx = ScriptCtx::new();
+                let mut policy = ImpactPolicyRuntime::new(ctx.clone());
+                policy.replace_global_events(vec![probe.clone()]);
+
+                let (front, rear, projectile) = {
+                    let mut registry = ctx.registry.borrow_mut();
+                    let front = spawn_target(&mut registry, -0.35 * Vec3::Z, Vec3::splat(0.1));
+                    let rear = spawn_target(&mut registry, -0.8 * Vec3::Z, Vec3::splat(0.1));
+                    for target in [front, rear] {
+                        registry
+                            .set_tags(target, vec!["hit-rule-probe".into()])
+                            .unwrap();
+                    }
+                    let mut health = registry
+                        .get_component::<HealthComponent>(front)
+                        .unwrap()
+                        .clone();
+                    health.current = hp;
+                    health.death_handled = npc.is_none() && hp == 0.0;
+                    registry.set_component(front, health).unwrap();
+                    if let Some(profile) = npc {
+                        registry
+                            .set_component(front, BrainComponent::from_graph(&graph))
+                            .unwrap();
+                        if let Some(profile) = profile {
+                            let life = LifeStatesDescriptor {
+                                initial: "alive".into(),
+                                states: Default::default(),
+                                npc_states: BTreeMap::from([
+                                    ("alive".into(), living),
+                                    ("body".into(), profile),
+                                ])
+                                .into(),
+                                rejoin: Default::default(),
+                                state_ids: BTreeMap::from([
+                                    ("alive".into(), 0),
+                                    ("body".into(), 1),
+                                ])
+                                .into(),
+                                table_revision: 0,
+                            };
+                            registry.bind_npc_life_states(front, Some(&life), None);
+                            if profile.body != NpcBody::Living {
+                                assert!(registry.enter_npc_life_state(front, "body"));
+                            }
+                        }
+                    }
+                    if queued_despawn {
+                        crate::impact_effects::despawn(&mut registry, front, Some(4000.0));
+                    }
+
+                    let projectile = spawn_projectile(&mut registry, 2.0, 0.0, 5.0);
+                    if rocket {
+                        let mut component = registry
+                            .get_component::<ProjectileComponent>(projectile)
+                            .unwrap()
+                            .clone();
+                        component.splash = Some(SplashDescriptor {
+                            knockback: None,
+                            radius: 2.0,
+                            min_fraction: 1.0,
+                            self_damage: false,
+                        });
+                        registry.set_component(projectile, component).unwrap();
+                    }
+                    (front, rear, projectile)
+                };
+
+                advance_once(&ctx.registry, 1.0);
+                let contacts = advance(
+                    &ctx.registry,
+                    &collision,
+                    &zones,
+                    0.0,
+                    1.0,
+                    &mut |registry| {
+                        policy.evaluate_pending_in_registry(registry);
+                    },
+                );
+                let case = format!("{name}, queued despawn: {queued_despawn}, rocket: {rocket}");
+                assert_eq!(contacts.len(), 1, "{case}");
+                assert_eq!(
+                    contacts[0].target,
+                    Some(if stops { front } else { rear }),
+                    "{case}"
+                );
+                let registry = ctx.registry.borrow();
+                assert!(!registry.exists(projectile), "{case}");
+
+                let live_queued = queued_despawn
+                    && hp > 0.0
+                    && npc
+                        .flatten()
+                        .is_none_or(|profile| profile.body == NpcBody::Living);
+                let front_damaged =
+                    !live_queued && if rocket { splash_damage } else { direct_damage };
+                for (target, before, damaged) in
+                    [(front, hp, front_damaged), (rear, 20.0, rocket || !stops)]
+                {
+                    let after_hit = damaged.then_some(before - 5.0);
+                    let state = registry
+                        .get_component::<EntityStateComponent>(target)
+                        .unwrap();
+                    let health = registry.get_component::<HealthComponent>(target).unwrap();
+                    assert_eq!(
+                        state.get_opt("after-hit"),
+                        after_hit,
+                        "policy on {target:?}: {case}"
+                    );
+                    assert_eq!(
+                        health.current,
+                        after_hit.unwrap_or(before).max(0.0),
+                        "health on {target:?}: {case}"
+                    );
+                }
+            }
+        }
     }
 
     // Regression: a zero-radius world impact began its splash LoS ray on the

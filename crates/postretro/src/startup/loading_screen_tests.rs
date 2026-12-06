@@ -576,10 +576,8 @@ fn dev_mod_declares_per_map_screenshot_trees_plain_pool_and_images() {
         .expect("the plain pool tree is registered");
     assert_eq!(plain.background, None, "the plain tree draws no imagery");
 
-    // Every catalog map names its own tree, which draws that map's screenshot,
-    // except the level seam pair: its capture scenes need a GPU machine, so
-    // its loads take the plain pool until they are shot.
-    const NO_SCREENSHOT_YET: [&str; 2] = ["seam-pair-a", "seam-pair-b"];
+    // Maps without captured screenshots use the shared plain loading tree.
+    const NO_SCREENSHOT_YET: [&str; 3] = ["seam-pair-a", "seam-pair-b", "e10-enemy-death-horde"];
     assert!(!manifest.maps.is_empty());
     for map in &manifest.maps {
         if NO_SCREENSHOT_YET.contains(&map.id.as_str()) {

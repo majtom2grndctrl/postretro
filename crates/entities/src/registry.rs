@@ -911,6 +911,10 @@ struct Slot {
     retired: bool,
 }
 
+mod npc_lifecycle;
+
+pub use npc_lifecycle::NpcLifeStateEntry;
+
 #[derive(Debug, Clone, Copy)]
 struct PresentationCorrectionEntry {
     entity: EntityId,
@@ -1011,6 +1015,7 @@ pub struct EntityRegistry {
     /// the tick (a flushed client hit, frame-end script damage) stamps the
     /// tick it follows. Advanced only by the tick start.
     host_tick: u64,
+    npc_lifecycle: npc_lifecycle::NpcLifecycle,
     /// The committed damage vocabulary the chokepoint scales hits by. Empty
     /// until a mod registers one, which leaves every hit untyped.
     defense_vocabulary: std::sync::Arc<postretro_foundation::defense::DefenseVocabulary>,
@@ -1073,6 +1078,7 @@ impl EntityRegistry {
             inventory_owners: HashMap::new(),
             impact_dispatches: Vec::new(),
             host_tick: 0,
+            npc_lifecycle: Default::default(),
             defense_vocabulary: Default::default(),
             statuses: Default::default(),
             attack_budgets:
@@ -1450,6 +1456,7 @@ impl EntityRegistry {
             column[index] = None;
         }
         self.statuses.clear_entity(index, id);
+        self.npc_lifecycle.remove(id);
         if had_light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -1877,6 +1884,7 @@ impl EntityRegistry {
         self.active_deferred_effects.clear();
         self.end_of_frame_removals.clear();
         self.attack_pool_requests.clear();
+        self.npc_lifecycle.clear_level();
     }
 
     /// Queue one attack-pool request for the drain before the next AI tick.
@@ -2156,6 +2164,27 @@ impl EntityRegistry {
             .iter()
             .find(|entry| entry.entity == id)
             .map(|entry| entry.correction)
+    }
+
+    /// The correction `id` draws at an instant part-way to the next
+    /// [`advance_presentation_corrections`](Self::advance_presentation_corrections),
+    /// `remaining` being the share a glide keeps by then. One seeded since the
+    /// last advance, or a pinned one, stands whole until that advance, as the
+    /// advance keeps it.
+    pub fn presentation_correction_part_way(
+        &self,
+        id: EntityId,
+        remaining: f32,
+    ) -> Option<PoseCorrection> {
+        let entry = self
+            .presentation_corrections
+            .iter()
+            .find(|entry| entry.entity == id)?;
+        Some(if entry.fresh || entry.pinned {
+            entry.correction
+        } else {
+            entry.correction.scaled(remaining)
+        })
     }
 
     /// Correct `id`'s current `Transform` to `corrected`, carrying its previous

@@ -49,12 +49,15 @@ fn client_clocks_read_the_sampled_render_tick_and_the_estimated_host_tick() {
         ClockSource::Client {
             render_server_tick: Some(50.3),
             estimated_server_tick: Some(55.7),
+            predicted_server_tick: None,
             latest_snapshot_tick: Some(54),
         },
         // The render tick is already fractional; alpha never shifts it.
         0.9,
     );
     assert_close(synced.lane(MemberLane::Remote), 50.3);
+    // Before a participation entry sets the predicted tick, movers read the
+    // script clock.
     assert_close(synced.lane(MemberLane::Mover), 55.7);
     assert_close(synced.oldest(), 50.3);
 
@@ -62,6 +65,7 @@ fn client_clocks_read_the_sampled_render_tick_and_the_estimated_host_tick() {
         ClockSource::Client {
             render_server_tick: None,
             estimated_server_tick: None,
+            predicted_server_tick: None,
             latest_snapshot_tick: Some(54),
         },
         0.9,
@@ -69,6 +73,36 @@ fn client_clocks_read_the_sampled_render_tick_and_the_estimated_host_tick() {
     // Remotes hold their newest applied snapshot until time sync names a tick.
     assert_close(unsynced.lane(MemberLane::Remote), 54.0);
     assert_close(unsynced.lane(MemberLane::Mover), 54.0);
+}
+
+// AC 14 (pin C9): only the mover lane moves to the predicted tick. The script
+// clock and the simulated and remote lanes read exactly what they read without
+// one, so a script-set look ramp on a remote pawn presents on the same frame.
+#[test]
+fn client_mover_lane_reads_the_predicted_tick_and_nothing_else_moves() {
+    let source = |predicted_server_tick| ClockSource::Client {
+        render_server_tick: Some(50.3),
+        estimated_server_tick: Some(55.7),
+        predicted_server_tick,
+        latest_snapshot_tick: Some(54),
+    };
+    let before = PresentationClocks::compute(source(None), 0.25);
+    let after = PresentationClocks::compute(source(Some(61)), 0.25);
+    // Post-increment, as the host's tick: blending toward label 61.
+    assert_close(after.lane(MemberLane::Mover), 60.25);
+    assert_eq!(after.script_now(), before.script_now());
+    assert_eq!(
+        after.lane(MemberLane::Simulated),
+        before.lane(MemberLane::Simulated)
+    );
+    assert_eq!(
+        after.lane(MemberLane::Remote),
+        before.lane(MemberLane::Remote)
+    );
+    assert_close(after.script_now(), 55.7);
+    // A remote member's lag, and with it its look ramps' script time, is
+    // unchanged.
+    assert_eq!(after.lag(50.3, 50.3), before.lag(50.3, 50.3));
 }
 
 #[test]
@@ -130,22 +164,25 @@ fn member_lane_delays_slot_pawns_on_the_host_and_every_remote_on_a_client() {
     );
 }
 
-// On a connected client, a link arm and a mover phase change applied on one
-// host tick ride one snapshot, stamped S. The mover re-simulates from that
-// phase to the estimated host tick on the frame the snapshot applies; the
-// mover lane reads link state at that same estimated tick, already at or past
-// S, so the arm presents with the motion on that frame and not before it.
-// Checked on the lane clock and link history alone.
+// AC 10 (pin C8). On a connected client, a link arm and a mover phase change
+// applied on one host tick ride one snapshot, stamped S. The mover steps from
+// that phase to the predicted tick, at or past S, on the frame the snapshot
+// applies; the mover lane reads link state at that same tick, so the arm
+// presents with the motion on that frame and not before it, even while the
+// server-tick estimate still trails S. Checked on the lane clock and link
+// history alone.
 #[test]
 fn mover_lane_reads_a_link_arm_on_the_frame_its_snapshot_applies() {
     let spawn = LinkState::new(false, GhostMembers::all());
     let mut history = LinkHistory::new(spawn);
     let snapshot_stamp = 120;
-    let frame = |latest| {
+    let frame = |latest, predicted| {
         PresentationClocks::compute(
             ClockSource::Client {
                 render_server_tick: Some(112.25),
-                estimated_server_tick: Some(123.4),
+                // Trails the just-arrived snapshot.
+                estimated_server_tick: Some(118.4),
+                predicted_server_tick: Some(predicted),
                 latest_snapshot_tick: latest,
             },
             0.25,
@@ -155,7 +192,7 @@ fn mover_lane_reads_a_link_arm_on_the_frame_its_snapshot_applies() {
     // its old phase.
     assert!(
         !history
-            .state_at(frame(Some(118)).lane(MemberLane::Mover))
+            .state_at(frame(Some(118), 119).lane(MemberLane::Mover))
             .armed
     );
     history.push(
@@ -165,11 +202,29 @@ fn mover_lane_reads_a_link_arm_on_the_frame_its_snapshot_applies() {
             ..spawn
         },
     );
-    let applied = frame(Some(snapshot_stamp));
-    assert!(applied.lane(MemberLane::Mover) >= f64::from(snapshot_stamp));
-    assert!(history.state_at(applied.lane(MemberLane::Mover)).armed);
-    // Remotes trail: a pawn presented at the render tick still reads disarmed.
-    assert!(!history.state_at(applied.lane(MemberLane::Remote)).armed);
+    for predicted in [snapshot_stamp, snapshot_stamp + 3] {
+        let applied = frame(Some(snapshot_stamp), predicted);
+        assert!(
+            history.state_at(applied.lane(MemberLane::Mover)).armed,
+            "predicted {predicted}: the arm presents on the apply frame"
+        );
+        // The script clock and remotes still trail: a pawn presented at the
+        // render tick reads disarmed.
+        assert!(!history.state_at(applied.script_now()).armed);
+        assert!(!history.state_at(applied.lane(MemberLane::Remote)).armed);
+    }
+    // At alpha 0 the apply frame presents end-of-tick S − 1 exactly: neither
+    // the arm nor the motion toward S, as on the host.
+    let at_zero = PresentationClocks::compute(
+        ClockSource::Client {
+            render_server_tick: Some(112.0),
+            estimated_server_tick: Some(118.4),
+            predicted_server_tick: Some(snapshot_stamp),
+            latest_snapshot_tick: Some(snapshot_stamp),
+        },
+        0.0,
+    );
+    assert!(!history.state_at(at_zero.lane(MemberLane::Mover)).armed);
 }
 
 // Pose stamps cover delay-buffered members only: movers and simulated members

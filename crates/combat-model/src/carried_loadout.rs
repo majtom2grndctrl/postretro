@@ -115,8 +115,9 @@ pub fn restore_carried_layers(
 /// gains `assistable` (a literal or IR `radius` and `holdMs`); an epoch-16
 /// reader rejects the unknown profile key. 18: the environment gains
 /// `statusNames`, the host's status kinds in declaration order, which name the
-/// bits of each entity's status presence.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 18;
+/// bits of each entity's status presence. 19: the life-state name table
+/// carries explicit ids so the payload can omit host-only NPC names.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 19;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -248,7 +249,9 @@ pub struct TuningPayload {
     /// ignores it.
     pub spawn_active_slot: usize,
     pub environment: EnvironmentTuning,
-    pub life_state_names: Vec<String>,
+    /// Player-declared names keyed by their id in the host's shared life-state
+    /// table. A gap is a host-only state.
+    pub life_state_names: Vec<(u8, String)>,
     pub life_state_profiles: Vec<(u8, LifeStateProfile)>,
     pub life_state_table_revision: u8,
 }
@@ -410,7 +413,7 @@ mod tests {
     fn each_life_state_payload_field_changes_pawn_tuning() {
         let before = payload_with(-9.81, &[]);
         let mut changed = before.clone();
-        changed.life_state_names.push("alive".into());
+        changed.life_state_names.push((0, "alive".into()));
         assert!(!before.same_pawn_tuning(&changed));
         let mut changed = before.clone();
         changed

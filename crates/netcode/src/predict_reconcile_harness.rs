@@ -1910,19 +1910,14 @@ fn rotating_platform_reconciles_phase_rider_and_tangential_release_under_mandate
             continue;
         };
 
-        let host_rotation = h
-            .host_registry
-            .get_component::<Transform>(h.host_mover.expect("host mover"))
-            .expect("host mover transform")
-            .rotation;
-        let client_rotation = h
-            .client_registry
-            .get_component::<Transform>(h.client_mover.expect("client mover"))
-            .expect("client mover transform")
-            .rotation;
+        // Pin C14: the client's mover against the host's pose at the client's
+        // predicted tick, tolerances unwidened.
+        let (host_mover, client_mover) = h
+            .mover_pair_at_predicted_tick()
+            .expect("both peers hold the mover");
         let orientation_error = wrapped_yaw_distance_rad(
-            yaw_from_rotation(host_rotation),
-            yaw_from_rotation(client_rotation),
+            yaw_from_rotation(host_mover.transform.rotation),
+            yaw_from_rotation(client_mover.transform.rotation),
         );
         assert!(
             orientation_error <= ANGULAR_TOLERANCE_RAD,
@@ -1931,17 +1926,8 @@ fn rotating_platform_reconciles_phase_rider_and_tangential_release_under_mandate
         orientation_errors.push(orientation_error);
 
         if set_spin_rate_fired {
-            let host_rate = h
-                .host_registry
-                .get_component::<KinematicMoverComponent>(h.host_mover.expect("host mover"))
-                .expect("host mover phase")
-                .spin_rate_rad_s;
-            let client_rate = h
-                .client_registry
-                .get_component::<KinematicMoverComponent>(h.client_mover.expect("client mover"))
-                .expect("client mover phase")
-                .spin_rate_rad_s;
-            spin_rate_errors.push((host_rate - client_rate).abs());
+            spin_rate_errors
+                .push((host_mover.spin_rate_rad_s - client_mover.spin_rate_rad_s).abs());
         }
 
         let rider_error =
@@ -2285,6 +2271,7 @@ fn stale_snapshot_for(h: &LoopbackHarness) -> postretro_net::wire::SnapshotMessa
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
         }],
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),

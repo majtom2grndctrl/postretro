@@ -285,6 +285,9 @@ pub struct ModManifestResult {
     /// Mod-global weapon-switching rules. Omission resolves to the engine
     /// compatibility defaults before this manifest is committed.
     pub switching: SwitchingDescriptor,
+    /// Optional mod-global NPC life-state defaults.
+    pub default_npc_life_states: Option<postretro_entities::LifeStatesDescriptor>,
+    pub corpse_budget: Option<u32>,
     /// Optional mod-global first-person weapon placement. Per-weapon placement
     /// overrides this whole descriptor at the render seam; no field merging is
     /// performed.
@@ -372,6 +375,8 @@ pub struct ModManifestResult {
     /// field. Empty when absent. Drained into `DataRegistry` by the boot caller.
     pub crossings: Vec<ScopedCrossing>,
     pub trigger_events: Vec<TriggerEventDescriptor>,
+    /// NPC lifecycle event descriptors declared by the mod.
+    pub npc_events: Vec<postretro_entities::NpcEventDescriptor>,
     /// Engine-global player events from the mod manifest's `playerEvents`
     /// field, each scoped by its own `levels`. Drained into `DataRegistry` by
     /// the boot caller.

@@ -185,6 +185,7 @@ impl Level {
                         archetype_name: ARCHETYPE.to_string(),
                         count: SPAWN_COUNT,
                         spawned_tags: vec!["closet".to_string(), "enemy".to_string()],
+                        keep_corpse: false,
                         resolved: true,
                     },
                 )

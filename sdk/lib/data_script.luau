@@ -129,6 +129,20 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 export type NpcGroup = {
   update: (self: NpcGroup, fields: NpcStateUpdateArgs) -> GroupCommand,
   damage: (self: NpcGroup, amount: number, options: DamageOptions?) -> GroupCommand,
+  on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,
+}
+
+--- An NPC event source built with `entersLifeState`.
+export type NpcEventSource = { __npcEventSource: true }
+
+--- A reaction name or a handle that needs no event subject.
+export type NpcEventReaction = Reaction<{}> | string
+
+--- One `npcEvents` entry, built with `npcs():on`.
+export type NpcEventDescriptor = {
+  tag: string?,
+  source: { kind: "entersLifeState", state: string },
+  fire: {string},
 }
 
 --- Options for relocating a player to its seat placement on the next tick.
@@ -485,6 +499,7 @@ type ImpactEffectWire =
   | { primitive: "playAnim", target: "@impact.target", args: { clip: string } }
   | { primitive: "present", target: "@impact.target", args: { template: string, value: any } }
   | { primitive: "setHealth", target: "@impact.target", args: { value: any, afterMs: number? } }
+  | { primitive: "setLifeState", target: "@impact.target", args: { state: string, after_ms: number? } }
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
@@ -508,10 +523,15 @@ export type TargetHandle = {
   maxHealth: NumberRef,
   despawn: (self: TargetHandle, opts: { afterMs: number? }?) -> Effect,
   playAnim: (self: TargetHandle, clip: string) -> Effect,
-  --- Clamp to the health range. Only a positive stored result recovers and
-  --- re-arms; zero stays down. Literals must be finite, and non-finite IR
-  --- arithmetic resolves to zero.
+  --- Clamp to the health range. A positive stored result re-arms HP death
+  --- detection; zero preserves its latch. A settled stateless NPC refuses revival.
+  --- Health writes preserve named life states. Literals must be finite, and
+  --- non-finite IR arithmetic resolves to zero.
   setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,
+  --- Whether the target NPC already occupies this state when the impact is evaluated.
+  inLifeState: (self: TargetHandle, name: string) -> BoolRef,
+  --- Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it.
+  setLifeState: (self: TargetHandle, name: string, opts: { afterMs: number? }?) -> Effect,
   --- Adjust this faction's sentiment toward another impact recipient. Negative
   --- values degrade the relationship; positive values strengthen its bond.
   adjustSentimentToward: (self: TargetHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,
@@ -595,6 +615,8 @@ export type LevelManifest = {
   -- that level; an entry carrying `levels` is skipped with a warning (its
   -- siblings install).
   playerEvents: {PlayerEventDescriptor}?,
+  -- NPC state-entry events for this level, built with `npcs():on`.
+  npcEvents: {NpcEventDescriptor}?,
   -- Per-level UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; same shape
   -- as `ModManifest.uiTrees` but level-scoped (cleared on unload). Malformed
   -- entries are logged and skipped.
@@ -840,7 +862,7 @@ end
 --- first committed id and version remain active across staged reloads. Optional
 --- arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
 --- `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
---- `playerEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
+--- `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
 --- effects until the manifest is returned and validated. `factionSentimentDecay`
 --- is an optional non-negative global return-to-baseline rate; it defaults to
 --- zero (hold), and an individual sentiment row may override it with `decay`.
@@ -1172,6 +1194,7 @@ for _, part in ipairs({
   dataScriptParts.attackBudget,
   dataScriptParts.attacks,
   dataScriptParts.playerEvents,
+  dataScriptParts.npcEvents,
   dataScriptParts.commands,
   dataScriptParts.reactions,
   dataScriptParts.triggerEvents,

@@ -295,6 +295,14 @@ declare module "postretro" {
     rejoin?: { readonly [state: string]: string };
   };
 
+  /** Author-named NPC life states. Names share the mod-wide limit with player states. Initial must name a living state. */
+  export type NpcLifeStatesDescriptor = {
+    /** Declared living state entered on spawn without firing an entry event. */
+    initial: string;
+    /** State name to NPC body profile. An empty profile is living. */
+    states: { readonly [state: string]: NpcLifeStateProfile };
+  };
+
   /** Component presets carried by `EntityTypeDescriptor.components`. Each key is optional and independent; present values are validated when the mod manifest loads. */
   export type EntityTypeComponents = {
     /** Dynamic-light preset materialized on each spawned instance. */
@@ -303,8 +311,8 @@ declare module "postretro" {
     emitter?: BillboardEmitterComponent | null;
     /** Player movement, collision capsule, and first-person view-feel preset. */
     movement?: PlayerMovementDescriptor | null;
-    /** Author-named player life states with engine capability profiles and optional rejoin policy. Requires player movement. */
-    lifeStates?: LifeStatesDescriptor | null;
+    /** Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles. */
+    lifeStates?: LifeStatesDescriptor | NpcLifeStatesDescriptor | null;
     /** Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here. */
     inventory?: InventoryDescriptor | null;
     /** Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`. */
@@ -1402,6 +1410,12 @@ declare module "postretro" {
     spacing?: { readonly [token: string]: number };
   };
 
+  /** Mod-wide NPC corpse retention. A map's worldspawn corpse_budget overrides this value. */
+  export type CorpseBudget = {
+    /** Maximum counted corpses per level, clamped to the engine ceiling. Zero immediately evicts every counted corpse. */
+    budget: number;
+  };
+
   /** Base resolution used by the mod's bloom chain. Lower resolutions produce chunkier bloom and reduce bloom-pass work. Valid values: `half`, `quarter`, `eighth`. */
   export type BloomResolution =
     /** Start the bloom chain at half the scene dimensions. This is the default. */
@@ -1760,6 +1774,10 @@ declare module "postretro" {
     switching?: SwitchingDescriptor;
     /** Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`). */
     defaultWeaponPlacement?: WeaponPlacementDescriptor;
+    /** Life states for brain-bearing NPCs whose descriptors omit lifeStates. A descriptor's own table replaces this default whole. */
+    defaultNpcLifeStates?: NpcLifeStatesDescriptor;
+    /** Mod-wide corpse budget. Omission takes the engine default. */
+    corpses?: CorpseBudget;
     /** Engine-global entity-type registrations. Optional; survive level unload and are committed only after manifest validation and required durable-identity validation succeed. */
     entities?: ReadonlyArray<EntityTypeDescriptor>;
     /** Engine-global named faction declarations. Optional; survive level unload and resolve optional archetype `components.faction` names during manifest commit. */
@@ -1802,6 +1820,8 @@ declare module "postretro" {
     triggerEvents?: ReadonlyArray<TriggerEventDescriptor>;
     /** Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()` or `assistGiven()`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated assist source and reaction, binds once. */
     playerEvents?: ReadonlyArray<PlayerEventDescriptor>;
+    /** Mod-global NPC entry events built with npcs().on and entersLifeState. The host dispatches matches in entry order. */
+    npcEvents?: ReadonlyArray<NpcEventDescriptor>;
     /** Trigger-volume arming pools. Optional; compose by level tags. */
     triggerPools?: ReadonlyArray<TriggerPoolDescriptor>;
     /** Defense layer kinds from `defineDefenseLayer(...)`, in registration order. Optional. A descriptor's `components.health.layers` references only a listed kind; two entries with one name, a layer named `health`, or an entry that is not a layer handle fails load. */
@@ -2671,8 +2691,12 @@ declare module "postretro" {
     readonly maxHealth: NumberRef;
     despawn(opts?: { afterMs?: number }): Effect;
     playAnim(clip: string): Effect;
-    /** Clamp to the health range. Only a positive stored result recovers and re-arms; zero stays down. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
+    /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
     setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;
+    /** Whether the target NPC already occupies this state when the impact is evaluated. */
+    inLifeState(name: string): BoolRef;
+    /** Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it. */
+    setLifeState(name: string, opts?: { afterMs?: number }): Effect;
     /** Adjust this faction's sentiment toward another impact recipient. Negative values degrade the relationship; positive values strengthen its bond. */
     adjustSentimentToward(toward: TargetHandle | SourceHandle, delta: NumberValue): Effect;
     state(name: string): NumberRef;
@@ -2758,6 +2782,8 @@ declare module "postretro" {
     triggerPools?: TriggerPoolDescriptor[];
     /** Per-player events, built with `players().on`. A level's entries belong to that level; an entry carrying `levels` is skipped with a warning (its siblings install). */
     playerEvents?: PlayerEventDescriptor[];
+    /** NPC state-entry events for this level, built with `npcs().on`. */
+    npcEvents?: readonly NpcEventDescriptor[];
     /** Per-level UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; same shape as `ModManifest.uiTrees` but level-scoped (cleared on unload). Malformed entries are logged and skipped. */
     uiTrees?: ReadonlyArray<ModUiTree>;
   };
@@ -2826,6 +2852,8 @@ declare module "postretro" {
   export type NpcStateUpdateArgs = { aggro?: boolean };
   /** Brain-driven characters that are not players, whatever their faction sentiment. Opaque: no members, no length. Commands run on the host and in single player only. */
   export interface NpcGroup {
+    /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
+    on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
     /** Apply a typed partial to each NPC's state. */
     update(fields: NpcStateUpdateArgs): GroupCommand;
     /** Damage each NPC by a finite, non-negative amount. */
@@ -2835,6 +2863,19 @@ declare module "postretro" {
     /** Remove every applier's instance of `status` from each NPC. Host and single player only. */
     clearStatus(status: Status): GroupCommand;
   }
+  const npcEventSourceBrand: unique symbol;
+  /** An NPC event source built with `entersLifeState`. */
+  export type NpcEventSource = Readonly<{ readonly [npcEventSourceBrand]: true }>;
+  /** A reaction name or a handle that needs no event subject. */
+  export type NpcEventReaction = Reaction<{}> | string;
+  /** One `npcEvents` entry, built with `npcs().on`. */
+  export type NpcEventDescriptor = { tag?: string; source: { kind: "entersLifeState"; state: string }; fire: string[] };
+  /** Fire when an NPC enters `name` through an impact policy. */
+  export function entersLifeState(name: string): NpcEventSource;
+  /** Leave `body` unset for a living NPC. Corpse shots pass by default and splash hits. */
+  export type NpcLifeStateProfile =
+    | { body?: "down"; shots?: never; splash?: never }
+    | { body: "corpse"; shots?: "pass" | "stop"; splash?: "hit" | "pass" };
   /** Options for relocating a player to its seat placement on the next tick. `health` lies in (0, max] and defaults to the pawn's maximum; a value outside that range, or a non-finite one, warns and restores the maximum. `lifeState` names the state to enter at elapsed zero and defaults to the descriptor's `initial`. */
   export type RespawnOptions = { health?: number; lifeState?: string };
   /** Every player pawn bound to a seat; a seat in a disconnect hold is skipped, and single player reaches the local pawn. Opaque: no members, no length. Commands run on the host and in single player only. */
@@ -3207,7 +3248,7 @@ declare module "postretro" {
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` and `components.mesh.mounts[].item` weapon descriptor references to their canonical names after validating each reference by value. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
-  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
+  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
   export function defineMod(config: ModManifestInput): ModManifest;
   /** Build a stable named faction declaration for `ModManifest.factions`. Entity archetypes refer to its name through `components.faction`; the engine assigns the numeric storage index at manifest commit. Names beginning with `@postretro.` are engine-reserved. */
   export function defineFaction(name: string): FactionDescriptor;

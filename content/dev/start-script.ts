@@ -143,11 +143,13 @@ import {
   boosterPads,
   combatDummyLifecycle,
   combatZombieLifecycle,
+  defaultNpcLifeStates,
   enemyDeath,
   progression,
   shieldBreak,
 } from "./scripts/combat-lifecycle";
 import { runCounter } from "./scripts/run-counter";
+import { hordeEnemyEntity, waves } from "./scripts/e10-enemy-death-wave-state";
 import { closetStore } from "./scripts/closet-store";
 import { leveling } from "./scripts/leveling";
 import { a11yStrobeStore } from "./scripts/a11y-strobe-store";
@@ -166,6 +168,7 @@ export default defineMod({
   name: "dev",
   id: "postretro.dev",
   version: "dev",
+  defaultNpcLifeStates,
   switching: {
     commitOnDirectSelect: true,
     cycleCommitDwellMs: 128,
@@ -280,7 +283,7 @@ export default defineMod({
     ignite,
   ],
   triggerEvents: [...factionSentimentTriggerEvents, boosterPads, burnTraps],
-  stores: [runCounter, progression, closetStore, leveling, a11yStrobeStore, swimStats, kingHill],
+  stores: [runCounter, progression, closetStore, leveling, a11yStrobeStore, swimStats, kingHill, waves],
   // Registration lists each handle, as `stores` does; the default is one of
   // them, dealt by anything that names no type.
   defenseLayers: [shield, armor],
@@ -423,6 +426,7 @@ export default defineMod({
     cyberpunkWarriorEntity,
     sciFiTrooperEntity,
     referenceEnemyEntity,
+    hordeEnemyEntity,
     // The Stances section of docs/scripting-reference.md as dev content: poses
     // that telegraph a mix-up of strikes. `"classname" "stance_surface_brute"`; in no map.
     stanceSurfaceEntity,

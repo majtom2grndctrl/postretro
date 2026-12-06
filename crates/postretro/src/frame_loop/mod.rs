@@ -47,6 +47,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // constant rate, interpolate for rendering.
     // See: context/lib/rendering_pipeline.md §1
     let now = Instant::now();
+    // Lead control: a client's tick rate follows the host's input-playout
+    // record within ±5%; single player and the host seat stay at exactly 1.
+    // A reveal frame restarts it at 1. See: context/lib/networking.md
+    // §Host input command queue (Lead control).
+    let time_scale = netcode::client_time_scale(
+        app.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
+        app.boot_state == BootState::Settling,
+    );
+    app.frame_timing.set_time_scale(time_scale);
     let frame_result = app.frame_timing.begin_frame(now);
     let tick_dt = app.frame_timing.tick_dt();
     let frame_dt = frame_result.frame_dt;
@@ -551,6 +560,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // Unconditional so it runs even on zero-tick / no-gameplay-snapshot frames —
     // serialization never ingests a delayed pose. A no-op off the host path.
     app.host_restore_client_pawn_authoritative_poses();
+    if let Some(session) = app.session.as_ref() {
+        session.scripting.dispatch_npc_life_state_entries();
+    }
 
     if let Some(snapshot) = gameplay_snapshot.as_ref() {
         // `player_options` is session-owned; copy the crouch mode out
@@ -578,6 +590,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         let assist_held = snapshot.button(Action::Assist).is_active();
 
         for tick_index in 0..ticks {
+            // Where this tick's eye push presents within the frame: a detach
+            // hands off the glide the deck draws there (`local_eye`).
+            app.frame_timing.enter_tick(tick_index);
             let forward_axis = snapshot.axis_value(Action::MoveForward);
             let right_axis = snapshot.axis_value(Action::MoveRight);
             let up_axis = snapshot.axis_value(Action::MoveUp);
@@ -953,7 +968,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             let camera = &mut app.camera;
             #[cfg(feature = "dev-tools")]
             let debug_chase_agent = app.debug_chase_agent;
-            let tick_events = sim::simulate_started_tick_with_presentation_aim(
+            let mut tick_events = sim::simulate_started_tick_with_presentation_aim(
                 started_tick,
                 script_ctx.registry.clone(),
                 collision_world,
@@ -1178,8 +1193,20 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 &tick_events.trap_projectile_spawns,
             );
             app.host_note_local_projectile_contacts(&tick_events.local_projectile_contacts);
-            if app.host_flush_pending_hit_declarations(&mut remote_impacts) {
-                pending_death_events.extend(app.host_run_remote_hit_death_sweep());
+            let (remote_deaths, remote_progress) =
+                if app.host_flush_pending_hit_declarations(&mut remote_impacts) {
+                    app.host_run_remote_hit_death_sweep()
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+            pending_death_events.extend(remote_deaths);
+            if let Some(session) = app.session.as_ref() {
+                session.scripting.dispatch_npc_life_state_entries();
+                session.scripting.dispatch_npc_progress(
+                    std::mem::take(&mut tick_events.npc_progress)
+                        .into_iter()
+                        .chain(remote_progress),
+                );
             }
             // The tick has settled: every hit this tick authorized, its death
             // sweep and the accumulators have landed. This tick's assist
@@ -1291,6 +1318,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             app.host_register_descriptor_entities_after_fixed_sim_tick();
         }
     }
+    app.frame_timing.leave_ticks();
+    // After the frame's ticks, before any mover presents: the end of an
+    // unacked participation entry's first frame rebases the client's
+    // predicted-tick clock past the frame's own commands and lands movers
+    // whole there. A no-op on every other frame and role.
+    app.client_end_frame(tick_dt);
     // Fixed ticks run this frame. A UI-captured frame still ticks
     // (on a neutral snapshot), so this is the accumulator's count.
     let ticks_run = ticks;

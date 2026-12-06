@@ -62,6 +62,7 @@ impl Client {
                     ClockSource::Client {
                         render_server_tick: Some(render_tick),
                         estimated_server_tick: Some(render_tick + 6.0),
+                        predicted_server_tick: None,
                         latest_snapshot_tick: None,
                     },
                     0.0,

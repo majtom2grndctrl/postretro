@@ -1305,21 +1305,29 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         None => None,
     };
 
-    // A placed NPC's `always_active` is engine-reserved: 0 or 1. Anything else
-    // fails the build naming the entity, so no PRL carries a value the
-    // scheduler would have to guess at.
+    let corpse_budget = get_property(&geo_map, &worldspawn_id, "corpse_budget")
+        .map(|raw| {
+            raw.trim().parse::<u32>().map_err(|e| {
+                anyhow::anyhow!(
+                    "worldspawn `corpse_budget` value `{raw}` must be an unsigned 32-bit integer: {e}"
+                )
+            })
+        })
+        .transpose()?;
+
+    // The NPC scheduler and corpse budget expect binary placement flags.
     for (index, entity_id) in geo_map.entities.iter().enumerate() {
-        if let Some(raw) = get_property(&geo_map, entity_id, "always_active")
-            && !matches!(raw.trim(), "0" | "1")
-        {
-            let classname = get_property(&geo_map, entity_id, "classname").unwrap_or_default();
-            // A map-tooling marker's keys never fail a build.
-            if quake_map::is_map_marker_classname(&classname) {
-                continue;
+        for key in ["always_active", "keep_corpse"] {
+            if let Some(raw) = get_property(&geo_map, entity_id, key)
+                && !matches!(raw.trim(), "0" | "1")
+            {
+                let classname = get_property(&geo_map, entity_id, "classname").unwrap_or_default();
+                // A map-tooling marker's keys never fail a build.
+                if quake_map::is_map_marker_classname(&classname) {
+                    break;
+                }
+                anyhow::bail!("entity {index} '{classname}': `{key}` value `{raw}` must be 0 or 1");
             }
-            anyhow::bail!(
-                "entity {index} '{classname}': `always_active` value `{raw}` must be 0 or 1"
-            );
         }
     }
 
@@ -2089,6 +2097,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         fog_pixel_scale,
         initial_gravity,
         ai_wake_lead,
+        corpse_budget,
         lightmap_density,
         sh_density_fidelity,
         bounce_fill,

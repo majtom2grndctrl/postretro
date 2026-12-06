@@ -452,3 +452,168 @@ end
         capture.assert_logged(log::Level::Warn, MESSAGE);
     }
 }
+
+#[test]
+fn npc_life_state_impact_fires_each_entry_and_evicts_the_oldest_corpse() {
+    use std::collections::BTreeMap;
+
+    use postretro_entities::components::{
+        brain::BrainComponent,
+        health::{DamageContext, DamageProducer, HealthComponent, apply_damage_with_context},
+    };
+    use postretro_entities::{
+        BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+        HealthDescriptor, LifeStatesDescriptor, NpcBody, NpcLifeStateProfile, Transform,
+    };
+    use postretro_foundation::DamagePayload;
+    use postretro_scripting_core::reaction_dispatch::ProgressTracker;
+
+    const KILLS: &str = "waves.kills";
+    let manifest = run_inline(
+        "level.ts",
+        r#"
+import { defineImpactEvent, defineReaction, defineStore, entersLifeState, npcs, read, updateState } from "postretro";
+const waves = defineStore("waves", { kills: { type: "number", default: 0, network: "shared" } });
+const kill = defineImpactEvent("kill", { tag: "wave" }, ({target}) => [
+    { when: target.inLifeState("alive"), do: [target.setLifeState("dead")] },
+]);
+const count = defineReaction("count", updateState(waves.kills, read(waves.kills).plus(1)));
+export function setupLevel() {
+    return { events: [kill], reactions: [count], npcEvents: [npcs({tag: "wave"}).on(entersLifeState("dead"), [count])] };
+}
+"#,
+    );
+    assert_eq!(manifest.events.len(), 1);
+    assert_eq!(manifest.npc_events.len(), 1);
+    let mut world = World::new();
+    world.install(manifest.reactions, Vec::new());
+    declare(&world, KILLS, 0.0, ReplicationScope::SharedGlobal, false);
+    let ctx = &world.script_ctx;
+    let block = {
+        let mut data = ctx.data_registry.borrow_mut();
+        data.level_npc_events = manifest.npc_events;
+        data.default_npc_life_states = Some(LifeStatesDescriptor {
+            initial: "alive".to_owned(),
+            states: Default::default(),
+            npc_states: BTreeMap::from([
+                ("alive".to_owned(), NpcLifeStateProfile::default()),
+                (
+                    "dead".to_owned(),
+                    NpcLifeStateProfile {
+                        body: NpcBody::Corpse,
+                        shots_pass: true,
+                        splash_pass: false,
+                    },
+                ),
+            ])
+            .into(),
+            rejoin: Default::default(),
+            state_ids: Default::default(),
+            table_revision: 0,
+        });
+        data.rebuild_life_state_table();
+        data.default_npc_life_states.clone().unwrap()
+    };
+    let graph = BehaviorGraphDescriptor {
+        envelope: BehaviorGraphEnvelope {
+            initial: "idle".to_owned(),
+            activities: BTreeMap::from([(
+                "idle".to_owned(),
+                serde_json::from_str::<BehaviorActivityDescriptor>(r#"{"motion":"hold"}"#).unwrap(),
+            )]),
+            transitions: Default::default(),
+        },
+        move_speed: 0.0,
+        ai: Default::default(),
+        knockback: Default::default(),
+        candidate_filter: None,
+        retaliation: None,
+        patrol: None,
+        attacks: Default::default(),
+        engagement_radius: None,
+    };
+    let spawn = || {
+        let mut registry = ctx.registry.borrow_mut();
+        let id = registry
+            .try_spawn(Transform::default(), &["wave".to_owned()])
+            .unwrap();
+        registry
+            .set_component(id, BrainComponent::from_graph(&graph))
+            .unwrap();
+        registry
+            .set_component(
+                id,
+                HealthComponent::from_descriptor(&HealthDescriptor {
+                    max: 100.0,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        registry.bind_npc_life_states(id, Some(&block), None);
+        id
+    };
+    let old = spawn();
+    let new = spawn();
+    let mut impact = crate::impact_policy::ImpactPolicyRuntime::new(ctx.clone());
+    impact.replace_level_events(manifest.events, &[]);
+    ctx.registry.borrow_mut().set_mod_corpse_budget(Some(1));
+    let hit = |impact: &mut crate::impact_policy::ImpactPolicyRuntime, id| {
+        let mut registry = ctx.registry.borrow_mut();
+        assert!(apply_damage_with_context(
+            &mut registry,
+            id,
+            &DamagePayload {
+                amount: 1.0,
+                impulse: glam::Vec3::ZERO,
+                damage_type: None
+            },
+            DamageContext::new("test", DamageProducer::InTick),
+        ));
+        impact.evaluate_pending_in_registry(&mut registry);
+    };
+    hit(&mut impact, old);
+    hit(&mut impact, old);
+    hit(&mut impact, new);
+    {
+        let registry = ctx.registry.borrow();
+        assert_eq!(registry.npc_body(old), NpcBody::Corpse);
+        assert_eq!(registry.npc_body(new), NpcBody::Corpse);
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(old)
+                .unwrap()
+                .current,
+            98.0
+        );
+    }
+    crate::sim::run_death_sweep_with_progress(&ctx.registry, &mut ProgressTracker::new(), None);
+    let bindings = std::rc::Rc::new(std::cell::RefCell::new(
+        crate::scripting_systems::system_reactions::SystemReactionIrBindings::default(),
+    ));
+    bindings
+        .borrow_mut()
+        .rebuild(&ctx.data_registry.borrow(), ctx);
+    crate::scripting_systems::system_reactions::SystemStateSink::install(ctx, bindings);
+    let mut system = SystemReactionRegistry::new();
+    register_system_reaction_primitives(&mut system);
+    crate::npc_lifecycle::dispatch_entries(
+        ctx,
+        &SequencedPrimitiveRegistry::new(),
+        &ReactionPrimitiveRegistry::new(),
+        &system,
+    );
+
+    assert_eq!(global(&world, KILLS), 2.0);
+    assert_eq!(ctx.registry.borrow().counted_corpse_count(), 1);
+    assert!(ctx.registry.borrow().is_leaving_frame(old));
+    assert!(!ctx.registry.borrow().is_leaving_frame(new));
+    crate::impact_effects::run_end_of_frame_removal_pass(
+        &mut ctx.registry.borrow_mut(),
+        |removal| {
+            assert_eq!(removal.entity, old);
+            assert!(removal.is_kill());
+        },
+    );
+    assert!(!ctx.registry.borrow().exists(old));
+    assert!(ctx.registry.borrow().exists(new));
+}

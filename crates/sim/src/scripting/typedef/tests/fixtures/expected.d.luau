@@ -294,6 +294,14 @@ export type LifeStatesDescriptor = {
   rejoin: { [string]: string }?,
 }
 
+--- Author-named NPC life states. Names share the mod-wide limit with player states. Initial must name a living state.
+export type NpcLifeStatesDescriptor = {
+  --- Declared living state entered on spawn without firing an entry event.
+  initial: string,
+  --- State name to NPC body profile. An empty profile is living.
+  states: { [string]: NpcLifeStateProfile },
+}
+
 --- Component presets carried by `EntityTypeDescriptor.components`. Each key is optional and independent; present values are validated when the mod manifest loads.
 export type EntityTypeComponents = {
   --- Dynamic-light preset materialized on each spawned instance.
@@ -302,8 +310,8 @@ export type EntityTypeComponents = {
   emitter: BillboardEmitterComponent?,
   --- Player movement, collision capsule, and first-person view-feel preset.
   movement: PlayerMovementDescriptor?,
-  --- Author-named player life states with engine capability profiles and optional rejoin policy. Requires player movement.
-  lifeStates: LifeStatesDescriptor?,
+  --- Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles.
+  lifeStates: (LifeStatesDescriptor | NpcLifeStatesDescriptor)?,
   --- Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here.
   inventory: InventoryDescriptor?,
   --- Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`.
@@ -1401,6 +1409,12 @@ export type ThemeTokens = {
   spacing: { [string]: number }?,
 }
 
+--- Mod-wide NPC corpse retention. A map's worldspawn corpse_budget overrides this value.
+export type CorpseBudget = {
+  --- Maximum counted corpses per level, clamped to the engine ceiling. Zero immediately evicts every counted corpse.
+  budget: number,
+}
+
 --- Base resolution used by the mod's bloom chain. Lower resolutions produce chunkier bloom and reduce bloom-pass work. Valid values: `half`, `quarter`, `eighth`.
 export type BloomResolution =
   --- Start the bloom chain at half the scene dimensions. This is the default.
@@ -1759,6 +1773,10 @@ export type ModManifest = {
   switching: SwitchingDescriptor?,
   --- Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).
   defaultWeaponPlacement: WeaponPlacementDescriptor?,
+  --- Life states for brain-bearing NPCs whose descriptors omit lifeStates. A descriptor's own table replaces this default whole.
+  defaultNpcLifeStates: NpcLifeStatesDescriptor?,
+  --- Mod-wide corpse budget. Omission takes the engine default.
+  corpses: CorpseBudget?,
   --- Engine-global entity-type registrations. Optional; survive level unload and are committed only after manifest validation and required durable-identity validation succeed.
   entities: {EntityTypeDescriptor}?,
   --- Engine-global named faction declarations. Optional; survive level unload and resolve optional archetype `components.faction` names during manifest commit.
@@ -1801,6 +1819,8 @@ export type ModManifest = {
   triggerEvents: {TriggerEventDescriptor}?,
   --- Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()` or `assistGiven()`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated assist source and reaction, binds once.
   playerEvents: {PlayerEventDescriptor}?,
+  --- Mod-global NPC entry events built with npcs().on and entersLifeState. The host dispatches matches in entry order.
+  npcEvents: {NpcEventDescriptor}?,
   --- Trigger-volume arming pools. Optional; compose by level tags.
   triggerPools: {TriggerPoolDescriptor}?,
   --- Defense layer kinds from `defineDefenseLayer(...)`, in registration order. Optional. A descriptor's `components.health.layers` references only a listed kind; two entries with one name, a layer named `health`, or an entry that is not a layer handle fails load.
@@ -2935,6 +2955,7 @@ type ImpactEffectWire =
   | { primitive: "playAnim", target: "@impact.target", args: { clip: string } }
   | { primitive: "present", target: "@impact.target", args: { template: string, value: any } }
   | { primitive: "setHealth", target: "@impact.target", args: { value: any, afterMs: number? } }
+  | { primitive: "setLifeState", target: "@impact.target", args: { state: string, after_ms: number? } }
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
@@ -2957,10 +2978,15 @@ export type TargetHandle = {
   maxHealth: NumberRef,
   despawn: (self: TargetHandle, opts: { afterMs: number? }?) -> Effect,
   playAnim: (self: TargetHandle, clip: string) -> Effect,
-  --- Clamp to the health range. Only a positive stored result recovers and
-  --- re-arms; zero stays down. Literals must be finite, and non-finite IR
-  --- arithmetic resolves to zero.
+  --- Clamp to the health range. A positive stored result re-arms HP death
+  --- detection; zero preserves its latch. A settled stateless NPC refuses revival.
+  --- Health writes preserve named life states. Literals must be finite, and
+  --- non-finite IR arithmetic resolves to zero.
   setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,
+  --- Whether the target NPC already occupies this state when the impact is evaluated.
+  inLifeState: (self: TargetHandle, name: string) -> BoolRef,
+  --- Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it.
+  setLifeState: (self: TargetHandle, name: string, opts: { afterMs: number? }?) -> Effect,
   --- Adjust this faction's sentiment toward another impact recipient. Negative
   --- values degrade the relationship; positive values strengthen its bond.
   adjustSentimentToward: (self: TargetHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,
@@ -3139,6 +3165,8 @@ export type LevelManifest = {
   --- to that level; an entry carrying `levels` is skipped with a warning (its
   --- siblings install).
   playerEvents: {PlayerEventDescriptor}?,
+  --- NPC state-entry events for this level, built with `npcs():on`.
+  npcEvents: {NpcEventDescriptor}?,
   --- Per-level UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; same shape
   --- as `ModManifest.uiTrees` but level-scoped (cleared on unload). Malformed
   --- entries are logged and skipped.
@@ -3215,6 +3243,8 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 --- sentiment. Opaque: no members, no length; `#group`, `group[1]` and any
 --- name but a verb raise. Commands run on the host and in single player only.
 export type NpcGroup = {
+  --- Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`.
+  on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,
   --- Apply a typed partial to each NPC's state.
   update: (self: NpcGroup, fields: NpcStateUpdateArgs) -> GroupCommand,
   --- Damage each NPC by a finite, non-negative amount.
@@ -3227,6 +3257,18 @@ export type NpcGroup = {
   --- single player only.
   clearStatus: (self: NpcGroup, status: Status) -> GroupCommand,
 }
+--- An NPC event source built with `entersLifeState`.
+export type NpcEventSource = { __npcEventSource: true }
+--- A reaction name or a handle that needs no event subject.
+export type NpcEventReaction = Reaction<{}> | string
+--- One `npcEvents` entry, built with `npcs():on`.
+export type NpcEventDescriptor = { tag: string?, source: { kind: "entersLifeState", state: string }, fire: {string} }
+--- Fire when an NPC enters `name` through an impact policy.
+declare function entersLifeState(name: string): NpcEventSource
+--- Leave `body` unset for a living NPC. Corpse shots pass by default and splash hits.
+export type NpcLifeStateProfile =
+  { body: "down"?, shots: nil, splash: nil }
+  | { body: "corpse", shots: ("pass" | "stop")?, splash: ("hit" | "pass")? }
 --- Options for relocating a player to its seat placement on the next tick.
 --- `health` lies in (0, max] and defaults to the pawn's maximum; a value
 --- outside that range, or a non-finite one, warns and restores the maximum.
@@ -3332,7 +3374,7 @@ declare function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
 --- `version` is displayed and never compared; neither field is a
 --- security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`,
 --- `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`,
---- `triggerPools`, `playerEvents`, and `stores`; `presentationOverlays` accepts one
+--- `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one
 --- descriptor or an array of them, at most one per source kind.
 --- `factionSentimentDecay` is an optional non-negative return-to-baseline
 --- rate and defaults to zero (hold).
@@ -3450,6 +3492,8 @@ export type ModManifestInput = {
   input: ModInput?,
   switching: SwitchingDescriptor?,
   defaultWeaponPlacement: WeaponPlacementDescriptor?,
+  defaultNpcLifeStates: NpcLifeStatesDescriptor?,
+  corpses: CorpseBudget?,
   entities: {EntityTypeDescriptor}?,
   factions: {FactionDescriptor}?,
   sentiment: {FactionSentimentDescriptor}?,
@@ -3472,6 +3516,7 @@ export type ModManifestInput = {
   triggerEvents: {TriggerEventDescriptor}?,
   triggerPools: {TriggerPoolDescriptor}?,
   playerEvents: {PlayerEventDescriptor}?,
+  npcEvents: {NpcEventDescriptor}?,
   stores: {StoreDeclaration | StoreDefinition}?,
   defenseLayers: {DefenseLayer}?,
   damageTypes: {DamageType}?,
@@ -4378,6 +4423,8 @@ export type PostretroModule = {
   assistReceived: typeof(assistReceived),
   --- Discrete player-event source: the player completed an assist (the helper).
   assistGiven: typeof(assistGiven),
+  --- Fire when an NPC enters the named life state through an impact policy.
+  entersLifeState: typeof(entersLifeState),
   wait: typeof(wait),
   fire: typeof(fire),
   --- Declare a mod-global, tag-keyed trigger event for `ModManifest.triggerEvents`.

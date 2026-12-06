@@ -776,6 +776,7 @@ fn a_remote_members_voice_reads_armed_state_at_its_presentation_clock() {
     let client = |render: f64| ClockSource::Client {
         render_server_tick: Some(render),
         estimated_server_tick: Some(103.0),
+        predicted_server_tick: None,
         latest_snapshot_tick: Some(103),
     };
     assert!(

@@ -74,6 +74,20 @@ pub struct MoverPose {
     pub tick_dt: f32,
 }
 
+impl MoverPose {
+    /// The same pose standing still: no travel or turn this tick, so nothing
+    /// it carries moves with it.
+    pub fn at_rest(self) -> Self {
+        Self {
+            linear_velocity: Vec3::ZERO,
+            tick_delta: Vec3::ZERO,
+            angular_velocity: Vec3::ZERO,
+            tick_rotation_delta: Quat::IDENTITY,
+            ..self
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MoverTranslationLeg {
     pub(crate) start: Vec3,

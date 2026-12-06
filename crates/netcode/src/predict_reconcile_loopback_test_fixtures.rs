@@ -12,7 +12,7 @@
 
 #![cfg(test)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -66,6 +66,44 @@ use crate::scripting::builtins::net_descriptor::materialize_net_local_movement_c
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::sim::SimCommand;
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, TriggerSystem};
+
+/// One peer's mover at one tick label, for comparing the client's mover with
+/// the host's pose at the client's predicted tick (pin C14).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MoverAtTick {
+    pub(crate) tick: u32,
+    pub(crate) transform: Transform,
+    pub(crate) spin_rate_rad_s: f32,
+}
+
+/// Ticks of mover samples each side keeps for the comparison.
+const MOVER_BY_TICK_LIMIT: usize = 256;
+
+fn mover_at_tick(
+    registry: &EntityRegistry,
+    mover: Option<EntityId>,
+    tick: u32,
+) -> Option<MoverAtTick> {
+    let mover = mover?;
+    Some(MoverAtTick {
+        tick,
+        transform: *registry.get_component::<Transform>(mover).ok()?,
+        spin_rate_rad_s: registry
+            .get_component::<KinematicMoverComponent>(mover)
+            .ok()?
+            .spin_rate_rad_s,
+    })
+}
+
+fn push_bounded(samples: &mut VecDeque<MoverAtTick>, sample: MoverAtTick) {
+    if samples.back().is_some_and(|back| back.tick == sample.tick) {
+        samples.pop_back();
+    }
+    samples.push_back(sample);
+    while samples.len() > MOVER_BY_TICK_LIMIT {
+        samples.pop_front();
+    }
+}
 
 /// The two-sided, deterministic harness driving the genuine production seams over a
 /// renet relay pair on the production channel configuration. One conditioner per
@@ -160,6 +198,12 @@ pub(crate) struct LoopbackHarness {
     pub(crate) host_pawn_network_id: NetworkId,
     pub(crate) host_mover: Option<EntityId>,
     pub(crate) client_mover: Option<EntityId>,
+    /// The host mover after each host tick, by snapshot-stamp label (the tick a
+    /// snapshot serialized then would carry): the pose the host runs the
+    /// command the client predicts at that label against.
+    host_mover_by_tick: VecDeque<MoverAtTick>,
+    /// The client mover at its predicted tick after each predict and apply.
+    client_mover_by_tick: VecDeque<MoverAtTick>,
     pub(crate) mover_colliders: Vec<MoverCollider>,
     pub(crate) host_mover_states: MoverTickStateTable,
     pub(crate) host_trigger_system: TriggerSystem,
@@ -323,6 +367,8 @@ impl LoopbackHarness {
             host_pawn_network_id,
             host_mover: None,
             client_mover: None,
+            host_mover_by_tick: VecDeque::new(),
+            client_mover_by_tick: VecDeque::new(),
             mover_colliders: Vec::new(),
             host_mover_states: MoverTickStateTable::default(),
             host_trigger_system: TriggerSystem::default(),
@@ -387,7 +433,21 @@ impl LoopbackHarness {
         command: &SimCommand,
         deliver: bool,
     ) {
-        client_tick_loaded_movers(&mut self.client_registry, &mut self.client_mover_states, DT);
+        // As `client_held_mover_entities` reads it: the movers step to one
+        // past the clock, leaving a mover held at a first-bound sample still.
+        let held = self
+            .prediction
+            .predicted_server_tick()
+            .map_or_else(Vec::new, |predicted| {
+                self.client_replication
+                    .held_mover_entities(predicted.wrapping_add(1))
+            });
+        client_tick_loaded_movers(
+            &mut self.client_registry,
+            &mut self.client_mover_states,
+            &held,
+            DT,
+        );
 
         // The production predicted tick: stamp + send, then (once armed and tuned)
         // predict with the registry's bound teleporter armed state and write back.
@@ -429,6 +489,7 @@ impl LoopbackHarness {
         // mid-run to simulate an input gap, then resume sending.)
         self.drain_target_tick = None;
         self.ticks_since_cursor_caught = 0;
+        self.record_client_mover();
     }
 
     /// Queue one client message on the client's framed Input channel, as any
@@ -631,6 +692,41 @@ impl LoopbackHarness {
             );
         }
         self.server_tick = self.server_tick.wrapping_add(1);
+        let label = production_snapshot_stamp(self.server_tick);
+        if let Some(sample) = mover_at_tick(&self.host_registry, self.host_mover, label) {
+            push_bounded(&mut self.host_mover_by_tick, sample);
+        }
+    }
+
+    /// Record the client mover at the client's predicted tick.
+    fn record_client_mover(&mut self) {
+        if let Some(sample) = self
+            .prediction
+            .predicted_server_tick()
+            .and_then(|tick| mover_at_tick(&self.client_registry, self.client_mover, tick))
+        {
+            push_bounded(&mut self.client_mover_by_tick, sample);
+        }
+    }
+
+    /// The host's mover and the client's at the newest predicted tick the host
+    /// has simulated (pin C14): the client's mover compared with the host's
+    /// pose at the client's predicted tick. Before the clock names one, the two
+    /// current poses.
+    pub(crate) fn mover_pair_at_predicted_tick(&self) -> Option<(MoverAtTick, MoverAtTick)> {
+        let compared = self.client_mover_by_tick.iter().rev().find_map(|client| {
+            self.host_mover_by_tick
+                .iter()
+                .rev()
+                .find(|host| host.tick == client.tick)
+                .map(|host| (*host, *client))
+        });
+        compared.or_else(|| {
+            Some((
+                mover_at_tick(&self.host_registry, self.host_mover, 0)?,
+                mover_at_tick(&self.client_registry, self.client_mover, 0)?,
+            ))
+        })
     }
 
     /// The host seat's render-frame present: the client's pawn at the delayed
@@ -716,6 +812,24 @@ impl LoopbackHarness {
     /// exactly as `client_receive_and_apply`), whose acks and refresh requests are
     /// queued on Input. Returns the acks it sent, for inspection.
     pub(crate) fn client_receive(&mut self) -> Vec<wire::AckMessage> {
+        // The previous client frame's close, after the predicted ticks this
+        // step ran (`App::client_end_frame`): the end of an unacked entry frame
+        // rebases the clock and lands movers whole.
+        let landed = super::client_clock::end_client_frame(
+            &mut self.prediction,
+            &mut self.client_replication,
+            &mut self.client_registry,
+            DT,
+        );
+        for correction in &landed {
+            self.client_mover_states
+                .publish(correction.mover_id, correction.authoritative_state);
+        }
+        let _ = super::settle_mover_correction_snaps(
+            &mut self.client_registry,
+            &landed,
+            &self.mover_colliders,
+        );
         self.latest_mover_corrections.clear();
         self.latest_local_corrections.clear();
         self.latest_local_correction_classes.clear();
@@ -727,10 +841,10 @@ impl LoopbackHarness {
         // The client's local tick is its frame counter, as the engine's is.
         let _shot_facts =
             client_drive_time_sync(&mut self.client, &mut self.time_sync, self.frame as u32);
-        let mover_target_tick = self
-            .time_sync
-            .estimated_server_tick()
-            .map(|tick| tick.floor().clamp(0.0, f64::from(u32::MAX)) as u32);
+        super::client_clock::begin_client_receive(
+            &mut self.prediction,
+            self.client.participation_epoch(),
+        );
         let mut acks = Vec::new();
         for bytes in self.client.drain_snapshots() {
             let Ok(snapshot) = decode_snapshot(&bytes) else {
@@ -741,9 +855,12 @@ impl LoopbackHarness {
                     wire::EntityRecord::FullBaseline { network_id, .. } => Some(*network_id),
                     _ => None,
                 }));
-            let target_tick = mover_target_tick
-                .unwrap_or(snapshot.server_tick)
-                .max(snapshot.server_tick);
+            // Production's clock rebase, before any of the snapshot's records.
+            let (target_tick, _) = super::client_clock::prepare_snapshot_apply(
+                &mut self.prediction,
+                &mut self.client_replication,
+                &snapshot,
+            );
             let outcome = self
                 .client_replication
                 .apply_snapshot_with_mover_target_tick(
@@ -858,6 +975,7 @@ impl LoopbackHarness {
                 acks.push(ack);
             }
         }
+        self.client_replication.set_movers_land_whole(false);
         // Production's once-per-frame unmerged-first-record refresh, then the
         // pending-repair resend cadence.
         let unmerged_wanted = self.prediction.first_record_pending()
@@ -879,6 +997,7 @@ impl LoopbackHarness {
             self.sent_refresh_requests.push(request);
             self.client_send_message(&ClientMessage::BaselineRefresh(request));
         }
+        self.record_client_mover();
         acks
     }
 
@@ -1265,29 +1384,11 @@ impl LoopbackHarness {
         Some(interpolated.position + Vec3::new(0.0, eye_height, 0.0))
     }
 
-    pub(crate) fn host_mover_position(&self) -> Option<Vec3> {
-        let id = self.host_mover?;
-        Some(
-            self.host_registry
-                .get_component::<Transform>(id)
-                .ok()?
-                .position,
-        )
-    }
-
-    pub(crate) fn client_mover_position(&self) -> Option<Vec3> {
-        let id = self.client_mover?;
-        Some(
-            self.client_registry
-                .get_component::<Transform>(id)
-                .ok()?
-                .position,
-        )
-    }
-
+    /// The client mover's distance from the host's pose at the client's
+    /// predicted tick ([`Self::mover_pair_at_predicted_tick`]).
     pub(crate) fn mover_position_error(&self) -> f32 {
-        match (self.host_mover_position(), self.client_mover_position()) {
-            (Some(host), Some(client)) => (host - client).length(),
+        match self.mover_pair_at_predicted_tick() {
+            Some((host, client)) => (host.transform.position - client.transform.position).length(),
             _ => f32::INFINITY,
         }
     }

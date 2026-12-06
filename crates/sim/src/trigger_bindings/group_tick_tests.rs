@@ -755,6 +755,7 @@ fn trigger_tick_npc_group_after_a_spawn_on_the_same_edge_reaches_the_spawned_npc
                 archetype_name: "cultist".into(),
                 count: SPAWN_COUNT,
                 spawned_tags: Vec::new(),
+                keep_corpse: false,
                 resolved: true,
             },
         )
@@ -919,6 +920,7 @@ fn add_spawner(registry: &mut EntityRegistry, count: u32, position: Vec3) -> Ent
                 archetype_name: "cultist".into(),
                 count,
                 spawned_tags: Vec::new(),
+                keep_corpse: false,
                 resolved: true,
             },
         )

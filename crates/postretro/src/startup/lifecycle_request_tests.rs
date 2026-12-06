@@ -379,6 +379,9 @@ fn staged_frontend_commit_replaces_active_frontend_modal() {
             defense: Default::default(),
             attack_budgets: Default::default(),
             dependency_paths: Vec::new(),
+            default_npc_life_states: None,
+            corpse_budget: None,
+            npc_events: Vec::new(),
             player_events: Vec::new(),
         })),
         diagnostics: Vec::new(),
@@ -823,6 +826,201 @@ fn restart_level_system_command_requeues_retained_active_source() {
         ))))
     );
     assert!(app.level_requests.is_empty());
+}
+
+#[test]
+fn e10_unload_and_restart_discard_npc_lifecycle_without_firing_events() {
+    use std::{cell::Cell, collections::BTreeMap, rc::Rc};
+
+    use postretro_entities::components::{
+        brain::BrainComponent,
+        health::{HealthComponent, set_health_absolute},
+    };
+    use postretro_entities::{
+        BehaviorGraphDescriptor, DeferredEffectKind, HealthDescriptor, LifeStatesDescriptor,
+        NpcBody, NpcEventDescriptor, NpcEventSource, NpcLifeStateProfile, PendingEffect, Transform,
+    };
+    use postretro_test_log_capture::LogCapture;
+
+    let graph: BehaviorGraphDescriptor = serde_json::from_value(serde_json::json!({
+        "initial": "idle",
+        "activities": { "idle": { "motion": "hold" } },
+        "transitions": {},
+        "moveSpeed": 0.0,
+    }))
+    .unwrap();
+    let life = LifeStatesDescriptor {
+        initial: "alive".into(),
+        states: Default::default(),
+        npc_states: BTreeMap::from([
+            ("alive".into(), NpcLifeStateProfile::default()),
+            (
+                "down".into(),
+                NpcLifeStateProfile {
+                    body: NpcBody::Down,
+                    ..Default::default()
+                },
+            ),
+            (
+                "dead".into(),
+                NpcLifeStateProfile {
+                    body: NpcBody::Corpse,
+                    ..Default::default()
+                },
+            ),
+        ])
+        .into(),
+        rejoin: Default::default(),
+        state_ids: BTreeMap::from([("alive".into(), 0), ("down".into(), 1), ("dead".into(), 2)])
+            .into(),
+        table_revision: 0,
+    };
+
+    for restart in [false, true] {
+        let mut app = test_app();
+        let path = PathBuf::from("content/dev/maps/e10-teardown.prl");
+        app.active_level_source = Some(LevelSource::Path(path.clone()));
+        app.boot_state = BootState::Running;
+        app.level = Some(level_world("e10-teardown", 1));
+        let ctx = script_ctx(&app);
+        ctx.owner_slot_writes_enabled.set(true);
+        let fired = Rc::new(Cell::new(0));
+        let observed = fired.clone();
+        app.session
+            .as_mut()
+            .unwrap()
+            .scripting
+            .system_registry
+            .register("observeEntry", move |_, _| {
+                observed.set(observed.get() + 1);
+                Ok(())
+            });
+        {
+            let mut data = ctx.data_registry.borrow_mut();
+            data.populate_level(
+                vec![NamedReaction {
+                    name: "observeEntry".into(),
+                    descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
+                        primitive: "observeEntry".into(),
+                        target: None,
+                        kind: None,
+                        tag: None,
+                        on_complete: None,
+                        args: serde_json::json!({}),
+                    }),
+                }],
+                Vec::new(),
+                &[],
+            );
+            data.npc_events = ["alive", "down", "dead"]
+                .into_iter()
+                .map(|state| NpcEventDescriptor {
+                    tag: None,
+                    source: NpcEventSource::EntersLifeState {
+                        state: state.into(),
+                    },
+                    fire: vec!["observeEntry".into()],
+                })
+                .collect();
+        }
+        let [alive, down, corpse] = {
+            let mut registry = ctx.registry.borrow_mut();
+            registry.set_map_corpse_budget(Some(1));
+            let ids = std::array::from_fn(|_| {
+                let id = registry.try_spawn(Transform::default(), &[]).unwrap();
+                registry
+                    .set_component(id, BrainComponent::from_graph(&graph))
+                    .unwrap();
+                registry
+                    .set_component(
+                        id,
+                        HealthComponent::from_descriptor(&HealthDescriptor {
+                            max: 10.0,
+                            ..Default::default()
+                        }),
+                    )
+                    .unwrap();
+                registry.bind_npc_life_states(id, Some(&life), None);
+                id
+            });
+            assert!(registry.enter_npc_life_state(ids[2], "dead"));
+            ids
+        };
+        assert_eq!(
+            app.host_run_remote_hit_death_sweep(),
+            (Vec::new(), Vec::new())
+        );
+        app.session
+            .as_ref()
+            .unwrap()
+            .scripting
+            .dispatch_npc_life_state_entries();
+        assert_eq!(
+            fired.get(),
+            1,
+            "the settled corpse's entry reaches the observer"
+        );
+        {
+            let mut registry = ctx.registry.borrow_mut();
+            assert_eq!(registry.counted_corpse_count(), 1);
+            assert_eq!(registry.npc_body(alive), NpcBody::Living);
+            set_health_absolute(&mut registry, alive, 0.0);
+            set_health_absolute(&mut registry, down, 0.0);
+            assert!(registry.enter_npc_life_state(down, "down"));
+            registry.deferred_effect_mut(down).unwrap().pending.extend([
+                PendingEffect {
+                    kind: DeferredEffectKind::SetHealth(10.0),
+                    remaining_us: 3_000_000,
+                },
+                PendingEffect {
+                    kind: DeferredEffectKind::SetNpcLifeState("alive".into()),
+                    remaining_us: 3_000_000,
+                },
+            ]);
+            registry.activate_deferred_effects(down).unwrap();
+        }
+
+        let capture = LogCapture::start();
+        if restart {
+            ctx.system_commands
+                .push(postretro_entities::SystemReactionCommand::RestartLevel {
+                    dispatch_source: "named:e10-restart".into(),
+                });
+            app.dispatch_system_commands();
+        } else {
+            app.enqueue_level_request(LevelRequest::Unload);
+        }
+        app.drain_level_requests();
+        assert!(app.level.is_none());
+        if restart {
+            assert_eq!(app.boot_state, BootState::Loading);
+            assert_eq!(app.level_load.as_ref().unwrap().map_path, path);
+            drop_in_flight_load(&mut app);
+        } else {
+            assert_eq!(app.boot_state, BootState::Frontend);
+        }
+        {
+            let mut registry = ctx.registry.borrow_mut();
+            assert!(
+                [alive, down, corpse]
+                    .into_iter()
+                    .all(|id| !registry.exists(id))
+            );
+            assert_eq!(registry.counted_corpse_count(), 0);
+            assert!(registry.take_npc_life_state_entries().is_empty());
+            assert!(registry.take_npc_death_order().is_empty());
+            assert!(registry.take_active_deferred_effects().is_empty());
+        }
+        assert!(
+            app.session
+                .as_ref()
+                .unwrap()
+                .pending_death_events
+                .is_empty()
+        );
+        assert_eq!(fired.get(), 1, "teardown fires no additional entry");
+        capture.assert_not_logged(log::Level::Warn, "without a corpse life state");
+    }
 }
 
 /// Map authority is the host's (`networking.md` §Slot lifecycle): a

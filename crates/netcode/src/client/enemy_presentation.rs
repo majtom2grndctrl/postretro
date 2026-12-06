@@ -187,7 +187,7 @@ impl ClientReplication {
 
     /// A host enemy's tombstone: acked on receipt by the caller. The enemy stays
     /// drawn, presentation only, until the render tick reaches `server_tick`:
-    /// its hit volume goes now, so it takes no hit meanwhile. Returns `true`
+    /// shots stop intersecting it now, including its tagged mesh hit zones. Returns `true`
     /// when the removal is deferred.
     pub(super) fn tombstone_enemy(
         &mut self,
@@ -201,6 +201,7 @@ impl ClientReplication {
         let Some(&entity_id) = self.map.get(&network_id) else {
             return false;
         };
+        registry.set_replicated_rays_pass(entity_id, true);
         let _ = registry.remove_component_kind(entity_id, ComponentKind::HitVolume);
         self.enemy_presentation
             .retiring

@@ -14,6 +14,5 @@ test-support = []
 [dependencies]
 glam.workspace = true
 serde.workspace = true
-postretro-net.workspace = true
 postretro-foundation.workspace = true
 postretro-entities.workspace = true

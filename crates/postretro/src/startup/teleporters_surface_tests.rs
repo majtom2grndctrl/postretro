@@ -2,7 +2,8 @@
 // `teleporters.map` and its Luau twin compiled by `prl-build`, loaded from the
 // PRL, installed through `install_world_cpu` under the real dev mod, then driven
 // through the authoritative fixed tick and the frame-end drains production runs
-// (named deaths, trigger and teleport residuals, follow-ups, removal → progress).
+// (NPC entries and progress, named deaths, trigger and teleport residuals,
+// follow-ups and frame-end removal).
 // See: context/lib/scripting.md §12 (Teleport events) · context/lib/movement.md §6
 
 use std::cell::RefCell;
@@ -32,6 +33,7 @@ use postretro_sim::ai_host::AiTickResult;
 use postretro_sim::residual_drain::ResidualRegistries;
 use postretro_sim::sim::{PostMovementCommand, SimCommand, TriggerTickContext, simulate_tick};
 use postretro_sim::trigger_system::PlayerId;
+use postretro_test_log_capture::LogCapture;
 use serde_json::Value;
 
 use crate::coop_fixture_tests::initialize_dev_mod;
@@ -530,6 +532,8 @@ impl Level {
             |registry| scripting.evaluate_pending_in_tick_impacts(registry),
         );
         self.anim_time += f64::from(DT);
+        session.scripting.dispatch_npc_life_state_entries();
+        session.scripting.dispatch_npc_progress(tick.npc_progress);
         session
             .scripting
             .scheduler
@@ -702,15 +706,21 @@ fn teleport_level_twins_emit_byte_identical_wire_data() {
 
 // AC18: the brief's loop on the installed level. The gate starts disarmed, the
 // button arms it, the plate disarms it and opens the closet, killing the
-// closet's map-placed monsters re-arms it through `progress` once the authored
-// despawn removes them, and using it disarms it. Standing in room A's central
+// closet's map-placed monsters re-arms it through `progress` at the death
+// sweep, and using it disarms it. Standing in room A's central
 // region, arming `era_shift` shifts the player into room B, carried relative to
 // the landmark pair, without bouncing back. The gate lamp is dim whenever the
 // gate is disarmed and bright whenever it is armed.
 #[test]
 fn teleport_dev_level_runs_the_closet_gate_loop_and_era_shift() {
+    for map in ["teleporters", "teleporters-luau"] {
+        run_teleporter_closet_gate_loop(map);
+    }
+}
+
+fn run_teleporter_closet_gate_loop(map: &'static str) {
     let out = tempfile::tempdir().unwrap();
-    let mut level = Level::install(compile("teleporters", out.path()));
+    let mut level = Level::install(compile(map, out.path()));
     let gate = level.teleporter("vault_gate");
     let era_a = {
         let registry = level.ctx.registry.borrow();
@@ -796,8 +806,8 @@ fn teleport_dev_level_runs_the_closet_gate_loop_and_era_shift() {
         );
     }
 
-    // Kill one: no re-arm. Kill the other: the authored policy removes it at the
-    // frame end, `progress` reaches 1.0, and `gate.open` arms the gate.
+    // The final corpse entry completes `progress` before frame-end removal.
+    let logs = LogCapture::start();
     level.frame_with(false, &residents[..1]);
     for _ in 0..PROGRESS_FRAMES {
         level.frame();
@@ -812,17 +822,26 @@ fn teleport_dev_level_runs_the_closet_gate_loop_and_era_shift() {
         level.residents().is_empty(),
         "the authored policy removed both"
     );
-    assert!(!level.armed(gate), "progress waits for the removal drain");
-    assert_eq!(
-        level.app.session.as_ref().unwrap().pending_death_events,
-        ["gate.open"],
-        "the frame-end removal completed `progress` over `closet`"
+    assert!(
+        level
+            .app
+            .session
+            .as_ref()
+            .unwrap()
+            .pending_death_events
+            .is_empty()
     );
-    level.frame();
-    assert!(!level.armed(gate), "the next frame's drain queues the arm");
+    assert!(!level.armed(gate), "the arm applies on the next tick");
     assert_eq!(
         level.ctx.pending_teleporter_mutations.borrow().as_slice(),
-        &[(gate, true)]
+        &[(gate, true)],
+        "the death sweep queued the arm without waiting for a removal event"
+    );
+    assert!(
+        !logs
+            .records()
+            .iter()
+            .any(|record| record.message.contains("without a corpse life state"))
     );
     level.frame();
     assert!(

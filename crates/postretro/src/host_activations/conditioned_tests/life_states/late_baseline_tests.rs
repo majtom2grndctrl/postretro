@@ -286,7 +286,6 @@ fn life_state_late_join_full_baseline_carries_downed_teammate_and_presents_crouc
             Duration::from_secs_f32(DT),
             None,
             None,
-            None,
             false,
             &mut NoBindings,
             15.0,

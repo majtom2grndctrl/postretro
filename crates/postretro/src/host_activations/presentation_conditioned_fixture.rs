@@ -1,6 +1,8 @@
 // Shared CPU fixture for the conditioned presentation scenarios.
 use crate::startup::lifecycle::tests::{level_world, script_ctx, test_app};
-use crate::startup::lifecycle::{WorldInstallHandles, install_world_cpu};
+use crate::startup::lifecycle::{
+    WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav,
+};
 use crate::{App, netcode, scripting_systems};
 use glam::Vec3;
 use postretro_entities::components::{
@@ -177,6 +179,16 @@ fn tagged(ctx: &ScriptCtx, tag: &str) -> EntityId {
         .next()
         .expect(tag)
 }
+
+fn slot_identity(scripting: &crate::session::ScriptingCore) -> netcode::ReplicatedSlotIdentity<'_> {
+    let runtime = &scripting.script_runtime;
+    netcode::ReplicatedSlotIdentity::borrowed(
+        runtime.committed_mod_identity().map(|(id, _)| id),
+        runtime.store_identity(),
+        runtime.committed_store_slots(),
+    )
+}
+
 struct Peer {
     app: App,
     client: NetClient,
@@ -257,7 +269,7 @@ impl Peer {
             &mut ctx.slot_table.borrow_mut(),
             &factions,
             ctx.faction_sentiment.as_ref(),
-            &Default::default(),
+            &slot_identity(&session.scripting),
             &mut self.client,
             &mut self.replication,
             &mut self.state,
@@ -269,7 +281,6 @@ impl Peer {
             &self.app.environment_volumes,
             DT as f32,
             Duration::from_secs_f64(DT),
-            None,
             None,
             None,
             false,
@@ -334,6 +345,7 @@ fn installed_with_reactions(
 ) -> App {
     let mut app = test_app();
     let ctx = script_ctx(&app);
+    install_world_gravity_and_nav(world, &ctx);
     ctx.data_registry.borrow_mut().entities = descriptors();
     ctx.data_registry.borrow_mut().replace_global_reactions(
         reactions
@@ -515,7 +527,9 @@ fn sample_deltas(app: &mut App, clock: f64, delta: f32, spin_delta: f32) -> Vec<
         .map(|u| u.effective_brightness.to_vec())
         .unwrap_or_default();
     session.fog_volume_bridge.tick(&mut registry, clock);
-    session.emissive_volume_bridge.update(&mut registry, clock, None);
+    session
+        .emissive_volume_bridge
+        .update(&mut registry, clock, None);
     session.emitter_bridge.update(
         &mut registry,
         delta,
@@ -736,7 +750,7 @@ impl Harness {
             &ctx.slot_table.borrow(),
             &ctx.faction_sentiment.borrow(),
             &Default::default(),
-            &Default::default(),
+            &slot_identity(&session.scripting),
             &mut self.server,
             &mut self.allocator,
             &mut self.replication,
@@ -744,7 +758,7 @@ impl Harness {
             &self.set,
             &self.owners,
             &self.weapons,
-            &self.queues,
+            &mut self.queues,
             None,
             self.tick,
             self.clock,

@@ -33,6 +33,7 @@ impl App {
             return;
         };
         let script_ctx = session.scripting.script_ctx.clone();
+        postretro_sim::npc_lifecycle::warn_unknown_event_states(&script_ctx);
         session
             .scripting
             .system_reaction_ir_bindings

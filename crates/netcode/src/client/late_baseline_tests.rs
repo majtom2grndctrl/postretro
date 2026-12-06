@@ -522,7 +522,8 @@ fn late_first_mover_baseline_binds_and_advances_after_newer_empty() {
     assert_eq!(phase.direction_sign, 1);
     assert!((phase.segment_elapsed_ms - 200.0).abs() < 1.0e-3);
     assert_eq!(client.sample_count(NetworkId(7)), 0);
-    assert_eq!(client.mover_history_sample_count(3), 2);
+    // History keeps only the snapshot's own sample (pin C16).
+    assert_eq!(client.mover_history_sample_count(3), 1);
     let history = client.mover_history();
     let anchor = history.pose_at_tick(3, 100, 1.0 / 60.0).unwrap();
     assert!(anchor.transform.position.length() < 1.0e-6);
@@ -556,7 +557,7 @@ fn late_first_mover_baseline_binds_and_advances_after_newer_empty() {
     );
     assert!(repeated.ack.is_none());
     assert!(repeated.mover_corrections.is_empty());
-    assert_eq!(client.mover_history_sample_count(3), 2);
+    assert_eq!(client.mover_history_sample_count(3), 1);
     assert!(
         (registry
             .get_component::<Transform>(authored)
@@ -728,7 +729,6 @@ fn late_baseline_receive_keeps_newer_slots_factions_and_presentation_clock() {
             &postretro_collision::EnvironmentVolumes::empty(),
             1.0 / 60.0,
             dt,
-            None,
             None,
             None,
             false,

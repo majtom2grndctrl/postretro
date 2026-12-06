@@ -2,8 +2,11 @@
 //! only by its own motion when a glide is picked up, dropped or lost, and cuts
 //! only when the deck snaps.
 
+use std::time::Duration;
+
 use glam::{Quat, Vec3};
 use postretro_entities::{EntityId, EntityRegistry, Transform};
+use postretro_foundation::TICK_DURATION;
 
 use super::{
     apply_authoritative_mover_corrections, drawn_deck_view_yaw, hand_off_eye_across_apply,
@@ -144,13 +147,20 @@ fn leaving_or_landing_on_a_gliding_deck_hands_the_glide_to_the_world_offset() {
         (after.1.unwrap() - before.1.unwrap()).length() < 1.0e-4,
         "mesh"
     );
-    // A tick on, the eye stands where the deck now draws that point.
-    let drawn = registry.interpolated_transform(mover, 1.0).unwrap();
+    // A tick on, the eye stands where the pawn does plus the glide at its point
+    // decayed one step, and the offset carries it two steps on, as the world
+    // offset decays: the residual never pauses on its way to the world position
+    // (AC 18).
+    let step = crate::netcode::PRESENTATION_OFFSET_DECAY_PER_TICK;
+    let glide = before.0 - (on(&at(0.3, 0.15)) + Vec3::Y * EYE_HEIGHT);
     let end = eye_at(&leaving, &registry, 1.0).0;
+    let afoot_eye = on(&at(0.5, 0.25)) + Vec3::Y * EYE_HEIGHT;
     assert!(
-        (end - (on(&drawn) + Vec3::Y * EYE_HEIGHT)).length() < 0.02,
-        "{end}"
+        (end - (afoot_eye + glide * step)).length() < 1.0e-4,
+        "{end} vs {}",
+        afoot_eye + glide * step
     );
+    assert!((handed - glide * step * step).length() < 1.0e-4, "{handed}");
 
     // Landing: the first interval with the deck on both ends attaches.
     let (mut registry, mover) = gliding_mover();
@@ -308,6 +318,9 @@ fn carry_yaw_view_stays_on_the_drawn_deck_when_a_correction_changes_spin() {
         network_id: postretro_net::wire::NetworkId(1),
         mover_id: MOVER,
         magnitude: 0.0,
+        angle: 0.0,
+        position_ticks: None,
+        angle_ticks: None,
         authoritative_state: state(-0.02, -0.02, mover),
     };
     apply_authoritative_mover_corrections(
@@ -348,4 +361,299 @@ fn apply_time_cut_while_riding_stays_a_cut() {
     assert_eq!(timing.current_state.position, arrival);
     assert_eq!(timing.previous_state.position, arrival);
     assert_eq!(prediction.presentation_offset(), Vec3::ZERO);
+}
+
+/// One presented frame of a detach run.
+struct RunFrame {
+    /// Wall time at the frame's end.
+    t: f64,
+    alpha: f32,
+    ticks: u32,
+    /// The eye's residual from where it settles.
+    residual: Vec3,
+}
+
+/// The detach push of a run.
+struct Detach {
+    frame: usize,
+    /// The detach tick's index among its frame's ticks.
+    tick_index: u32,
+    /// The glide the deck drew at the push's boundary, by a clock of the
+    /// run's own: the previous frame's glide, decayed over the wall time until
+    /// the accumulator crossed the tick.
+    boundary_glide: Vec3,
+    /// The eye at alpha 0 after the push.
+    after_push: Vec3,
+}
+
+struct DetachRun {
+    frames: Vec<RunFrame>,
+    detach: Detach,
+    settled: Vec3,
+}
+
+/// One run of a pawn standing still on a deck at rest whose correction glides
+/// along X, stepping off at `detach_tick`, with the client's tick rate at
+/// `scale`, frames of `frame` wall time, and the accumulator starting `phase`
+/// of a tick in. Runs in the frame loop's order: the frame's ticks, then its
+/// glide advance, then the eye presented at its alpha.
+fn detach_run(
+    scale: f64,
+    frame: Duration,
+    phase: f64,
+    detach_tick: u32,
+    frames: usize,
+) -> DetachRun {
+    let rest = at(0.0, 0.0);
+    let mut registry = EntityRegistry::new();
+    // Drawn 0.5 m off, corrected onto its rest pose, then a tick at rest: both
+    // interval ends at rest, the glide still whole.
+    let mover = registry.spawn(at(0.5, 0.0));
+    registry.snapshot_transforms();
+    registry.correct_transform(mover, rest, true).unwrap();
+    tick(&mut registry, mover, rest);
+    let riding = |offset| endpoint(Some((mover, rest)), on(&rest), offset);
+    let mut timing = timing(riding(Vec3::ZERO), riding(Vec3::ZERO));
+    timing.set_time_scale(scale);
+    let tick_secs = TICK_DURATION.as_secs_f64();
+    timing.accumulator = Duration::from_secs_f64(phase * tick_secs);
+    let tau = f64::from(crate::netcode::mover_glide_tau_secs());
+    let mut prediction = crate::netcode::ClientPrediction::default();
+    let settled = on(&rest) + Vec3::Y * EYE_HEIGHT;
+
+    let mut ticks = 0u32;
+    let mut presented = Vec::with_capacity(frames);
+    let mut detach = None;
+    for index in 0..frames {
+        let leftover = timing.accumulator.as_secs_f64();
+        let glide_before = registry
+            .presentation_correction(mover)
+            .map_or(Vec3::ZERO, |glide| glide.translation);
+        let result = timing.accumulate(frame);
+        for tick_index in 0..result.ticks {
+            // client_tick order: the mover's tick, the endpoint built with the
+            // offset this tick bakes in, the offset's decay, then the push.
+            timing.enter_tick(tick_index);
+            tick(&mut registry, mover, rest);
+            ticks += 1;
+            let offset = prediction.presentation_offset();
+            let next = if ticks < detach_tick {
+                riding(offset)
+            } else {
+                endpoint(None, on(&rest), offset)
+            };
+            crate::netcode::decay_local_presentation_offset(&mut prediction);
+            let handed = push_eye_endpoint(&mut timing, next, &registry);
+            if ticks == detach_tick {
+                assert!(
+                    handed.length() > 0.01,
+                    "scale {scale}: the glide was in flight"
+                );
+                let crossed = ((f64::from(tick_index) + 1.0) * tick_secs - leftover) / scale;
+                detach = Some(Detach {
+                    frame: index,
+                    tick_index,
+                    boundary_glide: glide_before * (-crossed / tau).exp() as f32,
+                    after_push: eye_at(&timing, &registry, 0.0).0,
+                });
+            }
+            crate::netcode::shift_local_presentation_offset(&mut prediction, handed);
+        }
+        crate::netcode::advance_mover_correction_glides(&mut registry, result.frame_dt);
+        let eye = eye_at(&timing, &registry, result.alpha).0;
+        presented.push(RunFrame {
+            t: frame.as_secs_f64() * (index + 1) as f64,
+            alpha: result.alpha,
+            ticks: result.ticks,
+            residual: eye - settled,
+        });
+    }
+    DetachRun {
+        frames: presented,
+        detach: detach.expect("the detach tick ran"),
+        settled,
+    }
+}
+
+/// The residual's mean decay rate, per second, over frames `from..=to`.
+fn decay_rate(frames: &[RunFrame], from: usize, to: usize) -> f64 {
+    let (from, to) = (&frames[from], &frames[to]);
+    (f64::from(from.residual.length()) / f64::from(to.residual.length())).ln() / (to.t - from.t)
+}
+
+/// The eye steps at the detach push by this much: after it, against the deck
+/// as drawn at its boundary.
+fn detach_step(run: &DetachRun) -> f32 {
+    (run.detach.after_push - (run.settled + run.detach.boundary_glide)).length()
+}
+
+// AC 18 (pin C13): a rider stepping off a deck mid-glide, at scale 1 and at
+// each edge of the band. The glide decays in frame time at the pawn offset's
+// τ; the world offset that takes it decays by its per-tick factor, and the
+// band only scales the tick rate. So the eye does not step, and the residual's
+// decay rate, with it the eye's speed, changes across the hand-off by the
+// scale's share alone, never more than the band's.
+#[test]
+fn detaching_mid_glide_keeps_the_eye_still_and_its_speed_within_the_band() {
+    const DETACH_TICK: u32 = 8;
+    // About six ticks either side of the hand-off, clear of its own frame.
+    const WINDOW: usize = 14;
+    let frame = Duration::from_secs_f64(1.0 / 144.0);
+    let tau = f64::from(crate::netcode::mover_glide_tau_secs());
+    for scale in [1.0, 0.95, 1.05] {
+        let run = detach_run(scale, frame, 0.0, DETACH_TICK, 72);
+        let step = detach_step(&run);
+        assert!(
+            step < 1.0e-5,
+            "scale {scale}: the eye steps {step} m at the hand-off"
+        );
+        let d = run.detach.frame;
+        assert!(
+            d > WINDOW,
+            "scale {scale}: room before the detach frame {d}"
+        );
+        let glide_rate = decay_rate(&run.frames, d - WINDOW, d - 1);
+        let offset_rate = decay_rate(&run.frames, d + 1, d + 1 + 2 * WINDOW);
+        assert!(
+            (glide_rate * tau - 1.0).abs() < 1.0e-3,
+            "scale {scale}: the riding eye decays at the glide's τ"
+        );
+        let ratio = offset_rate / glide_rate;
+        assert!(
+            (ratio - scale).abs() < 0.005,
+            "scale {scale}: the offset decays at the tick rate's share, ratio {ratio:.4}"
+        );
+    }
+}
+
+// AC 18 (pin C13), on the detach frame itself: at 60 Hz (about a tick a
+// frame) and 30 Hz (two), the detach on each tick index of its frame, at
+// several alphas, at scale 1 and each edge of the band. The push lands
+// part-way through the frame, after last frame's glide advance; the eye must
+// take the glide the deck draws at the push's boundary. Then it neither steps
+// there nor pauses on the frame: it stands where that glide, decaying on the
+// offset's per-tick law from the boundary, has reached at the frame's alpha.
+#[test]
+fn detach_frame_continues_the_glide_at_every_tick_index() {
+    let step = crate::netcode::PRESENTATION_OFFSET_DECAY_PER_TICK;
+    let tau = f64::from(crate::netcode::mover_glide_tau_secs());
+    for (hz, frame) in [
+        (60, Duration::from_nanos(16_666_667)),
+        (30, Duration::from_nanos(33_333_333)),
+    ] {
+        for scale in [1.0, 0.95, 1.05] {
+            let mut tick_indices = Vec::new();
+            for phase in [0.05, 0.3, 0.55, 0.8] {
+                for detach_tick in 4..=7 {
+                    let row = format!("{hz} Hz, scale {scale}, phase {phase}, tick {detach_tick}");
+                    let run = detach_run(scale, frame, phase, detach_tick, 12);
+                    let detach = &run.detach;
+                    assert!(detach.frame >= 1, "{row}: a riding frame first");
+                    let jump = detach_step(&run);
+                    assert!(jump < 1.0e-5, "{row}: the eye steps {jump} m");
+
+                    // The handed glide's per-tick samples from the boundary,
+                    // blended at the frame's alpha.
+                    let on_frame = &run.frames[detach.frame];
+                    let steps_on = (on_frame.ticks - 1 - detach.tick_index) as i32;
+                    let expected = detach.boundary_glide
+                        * step.powi(steps_on)
+                        * (1.0 + (step - 1.0) * on_frame.alpha);
+                    let off = (on_frame.residual - expected).length();
+                    assert!(
+                        off < 1.0e-5,
+                        "{row}: residual {} vs {expected} on the detach frame",
+                        on_frame.residual
+                    );
+
+                    // Law-free: over the detach frame the residual shrinks as
+                    // the glide would have, short only of a per-tick blend's
+                    // chord (under 1.6%) and, off scale 1, the band's share.
+                    let before = run.frames[detach.frame - 1].residual.length();
+                    let glide_share = (-frame.as_secs_f64() / tau).exp();
+                    let ratio = f64::from(on_frame.residual.length()) / f64::from(before);
+                    let tolerance = if scale == 1.0 { 0.017 } else { 0.06 };
+                    assert!(
+                        (ratio / glide_share - 1.0).abs() < tolerance,
+                        "{row}: the residual keeps {ratio:.4} over the frame, the glide \
+                         {glide_share:.4}"
+                    );
+                    tick_indices.push(detach.tick_index);
+                }
+            }
+            assert!(tick_indices.contains(&0), "{hz} Hz, scale {scale}");
+            if hz == 30 {
+                assert!(
+                    tick_indices.contains(&1),
+                    "{hz} Hz, scale {scale}: a detach on a frame's second tick"
+                );
+            }
+        }
+    }
+}
+
+/// An eye endpoint for a pawn standing at `LOCAL` on mover `mover_id`.
+fn riding_on(mover_id: u32, entity: EntityId, pose: Transform) -> InterpolableState {
+    let centre = on(&pose);
+    InterpolableState::following(
+        centre + Vec3::Y * EYE_HEIGHT,
+        EyeBody {
+            centre,
+            offset: Vec3::ZERO,
+            mover: Some(EyeMover {
+                mover_id,
+                entity,
+                pose,
+            }),
+        },
+    )
+}
+
+// Changing decks: the interval whose ends stand on different decks presents in
+// world space, so the push that opens it detaches from the gliding old deck by
+// the detach law, and the next push attaches to the gliding new one. The eye
+// steps at neither.
+#[test]
+fn changing_decks_detaches_from_the_old_then_attaches_to_the_new() {
+    const OTHER: u32 = MOVER + 1;
+    let (mut registry, old) = gliding_mover();
+    let new = registry.spawn(at(3.0, 0.0));
+    registry.correct_transform(new, at(3.2, 0.0), true).unwrap();
+    let mut timing = timing(
+        riding_on(MOVER, old, at(0.1, 0.05)),
+        riding_on(MOVER, old, at(0.3, 0.15)),
+    );
+    let next_tick = |registry: &mut EntityRegistry, old_pose: Transform| {
+        registry.snapshot_transforms();
+        registry.set_component(old, old_pose).unwrap();
+    };
+
+    next_tick(&mut registry, at(0.5, 0.25));
+    let before = boundary_end(&timing, &registry).0;
+    let pushed = riding_on(OTHER, new, at(3.2, 0.0));
+    let pushed_eye = pushed.position;
+    let handed = push_eye_endpoint(&mut timing, pushed, &registry);
+    let step = crate::netcode::PRESENTATION_OFFSET_DECAY_PER_TICK;
+    let glide = before - (on(&at(0.3, 0.15)) + Vec3::Y * EYE_HEIGHT);
+    assert!(glide.length() > 0.05, "the old deck glides: {glide}");
+    assert!((eye_at(&timing, &registry, 0.0).0 - before).length() < 1.0e-4);
+    assert!(
+        (handed - glide * step * step).length() < 1.0e-4,
+        "detach law: {handed} vs {}",
+        glide * step * step
+    );
+    assert!((timing.current_state.position - (pushed_eye + glide * step)).length() < 1.0e-4);
+
+    next_tick(&mut registry, at(0.7, 0.35));
+    let before = boundary_end(&timing, &registry).0;
+    let handed = push_eye_endpoint(&mut timing, riding_on(OTHER, new, at(3.2, 0.0)), &registry);
+    let after = present_eye(&timing.previous_state, &timing.current_state, 0.0, |m| {
+        registry.interpolated_transform(m, 0.0).ok()
+    });
+    assert_eq!(after.riding.map(|mover| mover.mover_id), Some(OTHER));
+    assert!(
+        (after.eye - before).length() < 1.0e-4,
+        "attach keeps the eye"
+    );
+    assert!(handed.length() > 0.05, "the new deck's glide is cancelled");
 }

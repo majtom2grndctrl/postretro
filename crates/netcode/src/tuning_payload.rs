@@ -3,7 +3,11 @@
 //! The net crate carries these bytes opaquely. Keeping the JSON codec here
 //! avoids a wire mirror that would make the transport registry-aware.
 
+use std::collections::BTreeSet;
+
 use postretro_combat_model::{TUNING_PAYLOAD_EPOCH, TuningPayload};
+use postretro_entities::EntityTypeDescriptor;
+use postretro_foundation::UNDECLARED_LIFE_STATE;
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -29,6 +33,25 @@ pub(crate) enum TuningPayloadError {
 #[derive(Deserialize)]
 struct PayloadEpoch {
     epoch: u32,
+}
+
+/// Keep the host table's ids but omit names that no player archetype declares.
+pub(crate) fn project_player_life_state_names(
+    descriptors: &[EntityTypeDescriptor],
+    life_state_names: &[String],
+) -> Vec<(u8, String)> {
+    let player_names: BTreeSet<&str> = descriptors
+        .iter()
+        .filter(|descriptor| descriptor.movement.is_some())
+        .filter_map(|descriptor| descriptor.life_states.as_ref())
+        .flat_map(|block| block.states.keys().map(String::as_str))
+        .collect();
+    life_state_names
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| player_names.contains(name.as_str()))
+        .map(|(id, name)| (id as u8, name.clone()))
+        .collect()
 }
 
 fn payload_json_error(source: serde_json::Error) -> TuningPayloadError {
@@ -85,25 +108,27 @@ pub(crate) fn decode_tuning_payload(data: &[u8]) -> Result<TuningPayload, Tuning
 }
 
 fn validate_life_states(payload: &TuningPayload) -> Result<(), TuningPayloadError> {
-    if payload.life_state_names.len() > 255
-        || payload
-            .life_state_names
+    let names = &payload.life_state_names;
+    if names
+        .iter()
+        .any(|(id, name)| *id == UNDECLARED_LIFE_STATE || name.is_empty())
+        || names
             .windows(2)
-            .any(|pair| pair[0] >= pair[1])
+            .any(|pair| pair[0].0 >= pair[1].0 || pair[0].1 >= pair[1].1)
     {
         return Err(TuningPayloadError::InvalidLifeStates(
-            "names must be sorted, unique and at most 255".into(),
+            "life-state ids and nonempty names must be sorted and unique; id 255 is reserved"
+                .into(),
         ));
     }
     let mut seen = [false; 255];
     for (id, profile) in &payload.life_state_profiles {
-        let id = usize::from(*id);
-        if id >= payload.life_state_names.len() || seen[id] {
+        if names.binary_search_by_key(id, |(key, _)| *key).is_err() || seen[usize::from(*id)] {
             return Err(TuningPayloadError::InvalidLifeStates(
                 "profile ids must be unique and name an installed state".into(),
             ));
         }
-        seen[id] = true;
+        seen[usize::from(*id)] = true;
         if !profile.movement.speed_scale.is_finite()
             || !(0.0..=1.0).contains(&profile.movement.speed_scale)
         {
@@ -387,11 +412,11 @@ mod tests {
     #[test]
     fn life_state_names_profiles_and_revision_survive_canonical_codec() {
         let mut payload = full_payload();
-        payload.life_state_names = vec!["alive".into(), "down".into()];
+        payload.life_state_names = vec![(1, "alive".into()), (3, "down".into())];
         let mut profile = postretro_foundation::LifeStateProfile::default();
         profile.movement.speed_scale = 0.3;
         profile.fire = false;
-        payload.life_state_profiles = vec![(1, profile)];
+        payload.life_state_profiles = vec![(3, profile)];
         payload.life_state_table_revision = 231;
         let encoded = encode_tuning_payload(&payload);
         assert_eq!(decode_tuning_payload(&encoded).unwrap(), payload);
@@ -404,12 +429,12 @@ mod tests {
     #[test]
     fn life_state_codec_rejects_unbounded_names_and_unresolvable_profiles() {
         let mut payload = full_payload();
-        payload.life_state_names = (0..256).map(|index| format!("state{index:03}")).collect();
+        payload.life_state_names = (0..=255).map(|id| (id, format!("state{id:03}"))).collect();
         assert!(matches!(
             decode_tuning_payload(&encode_tuning_payload(&payload)),
             Err(TuningPayloadError::InvalidLifeStates(_))
         ));
-        payload.life_state_names = vec!["alive".into()];
+        payload.life_state_names = vec![(0, "alive".into())];
         payload.life_state_profiles = vec![(1, postretro_foundation::LifeStateProfile::default())];
         assert!(matches!(
             decode_tuning_payload(&encode_tuning_payload(&payload)),
@@ -847,12 +872,26 @@ mod tests {
             serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
         json["epoch"] = serde_json::json!(17);
         let previous_epoch = serde_json::to_vec(&json).unwrap();
-        assert_eq!(TUNING_PAYLOAD_EPOCH, 18);
         assert!(matches!(
             decode_tuning_payload(&previous_epoch),
             Err(TuningPayloadError::EpochMismatch {
                 expected: TUNING_PAYLOAD_EPOCH,
                 received: 17,
+            })
+        ));
+    }
+
+    #[test]
+    fn payload_rejects_epoch_18_before_decoding_an_implicit_life_state_table() {
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
+        json["epoch"] = serde_json::json!(18);
+        json["life_state_names"] = serde_json::json!(["alive", "down"]);
+        assert!(matches!(
+            decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
+            Err(TuningPayloadError::EpochMismatch {
+                expected: TUNING_PAYLOAD_EPOCH,
+                received: 18,
             })
         ));
     }

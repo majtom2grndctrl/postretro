@@ -4427,6 +4427,58 @@ fn parse_map_file_reads_ai_wake_lead_and_leaves_it_absent_by_default() {
 }
 
 #[test]
+fn worldspawn_corpse_budget_accepts_unsigned_values_and_preserves_absence() {
+    assert_eq!(parse_worldspawn_with_kvp("").corpse_budget, None);
+    for budget in [0, 48, u32::MAX] {
+        let authored = format!("\"corpse_budget\" \"{budget}\"");
+        assert_eq!(
+            parse_worldspawn_with_kvp(&authored).corpse_budget,
+            Some(budget)
+        );
+    }
+    for invalid in ["", "-1", "1.5", "4294967296", "none"] {
+        let authored = format!("\"corpse_budget\" \"{invalid}\"");
+        let error = try_parse_worldspawn_with_kvp(&authored).expect_err("invalid budget");
+        assert!(
+            error.to_string().contains("corpse_budget"),
+            "error for `{invalid}` must name the key, got: {error}"
+        );
+    }
+}
+
+#[test]
+fn fgd_keep_corpse_offers_zero_and_one_only_on_enemies_and_spawners() {
+    let fgd = include_str!("../../../../sdk/TrenchBroom/postretro.fgd");
+    let mut declaring_classes = Vec::new();
+    for class in fgd.split("\n@") {
+        let Some((header, body)) = class.split_once("\n[") else {
+            continue;
+        };
+        for (start, _) in body.match_indices("\n    keep_corpse(") {
+            let classname = header
+                .rsplit_once('=')
+                .and_then(|(_, name)| name.split_whitespace().next())
+                .expect("the FGD class has a name");
+            declaring_classes.push(classname);
+            let declaration = body[start..].trim_start();
+            assert!(declaration.starts_with("keep_corpse(choices)"));
+            let choices = declaration
+                .split_once('[')
+                .and_then(|(_, rest)| rest.split_once(']'))
+                .expect("keep_corpse declares its options")
+                .0;
+            let values: Vec<_> = choices
+                .lines()
+                .filter_map(|line| line.split_once(':').map(|(value, _)| value.trim()))
+                .collect();
+            assert_eq!(values, ["0", "1"], "{classname} keep_corpse choices");
+        }
+    }
+    declaring_classes.sort_unstable();
+    assert_eq!(declaring_classes, ["AiEnemy", "entity_spawner"]);
+}
+
+#[test]
 fn parse_map_file_rejects_an_always_active_other_than_0_or_1_by_name() {
     let parse = |value: &str| {
         let map_text = format!(

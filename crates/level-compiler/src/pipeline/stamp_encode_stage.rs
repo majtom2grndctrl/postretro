@@ -41,6 +41,7 @@ pub(super) fn stamp_and_encode(
     // it.
     let environment_volumes = EnvironmentVolumesSection {
         ai_wake_lead: map_data.ai_wake_lead,
+        corpse_budget: map_data.corpse_budget,
         ..environment_volumes::encode_environment_volumes_section(
             &map_data.environment_volumes,
             map_data.initial_gravity,

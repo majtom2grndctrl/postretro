@@ -1805,6 +1805,15 @@ impl NetClient {
         self.active_participation_epoch.is_some()
     }
 
+    /// The participation generation whose snapshots are accepted now, or
+    /// `None` while held. A new value marks a participation entry, including a
+    /// demotion and re-promotion drained in one frame, which
+    /// [`Self::is_participating`] alone cannot tell apart from no change.
+    #[must_use]
+    pub fn participation_epoch(&self) -> Option<u64> {
+        self.active_participation_epoch
+    }
+
     #[must_use]
     pub fn admission_sent(&self) -> bool {
         self.admission_sent
@@ -3414,15 +3423,17 @@ mod tests {
     // A PRLC peer predates the spawn-pose hint, a PRLD peer the session-ended
     // cause, a PRLE peer the session-password challenge, a PRLF or
     // wire-40 peer the carried loadout, a wire-41 peer the status-presence
-    // component payload, a wire-42 peer the emissive presentation record, and
-    // a wire-43 peer the observer weapon cue's host tick.
+    // component payload, a wire-42 peer the emissive presentation record,
+    // a wire-43 peer the observer weapon cue's host tick, a wire-44 peer the
+    // entity record's rays-pass bit, and a wire-45 peer the snapshot's
+    // input-playout record.
     // The admission gate refuses each declaration with a typed cause, logging
-    // the protocol mismatch, and admits a PRLG / 44 one.
+    // the protocol mismatch, and admits a PRLG / 46 one.
     #[test]
-    fn admission_refuses_prlb_to_prlf_or_wire_32_to_43_and_admits_prlg_44() {
+    fn admission_refuses_prlb_to_prlf_or_wire_32_to_45_and_admits_prlg_46() {
         let current = wire::ProtocolVersion {
             app_protocol_id: 0x_5052_4C47,
-            wire_version: 44,
+            wire_version: 46,
         };
         assert_eq!(protocol_version(), current);
         let cases = [
@@ -3541,6 +3552,20 @@ mod tests {
             (
                 wire::ProtocolVersion {
                     wire_version: 43,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    wire_version: 44,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    wire_version: 45,
                     ..current
                 },
                 false,

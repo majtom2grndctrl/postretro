@@ -9,6 +9,7 @@ use crate::wire::{
 };
 
 use super::assist_facts::{AssistDelivery, own_assist_facts_changed, stamp_assist_facts};
+use super::cursor_delivery::{CursorDelivery, own_cursor_unconfirmed};
 use super::{EntityState, JOIN_BASELINE_BUDGET_BYTES, ServerReplication, raw_from_payload};
 
 /// Per-client replication state the server tracks: how far this client has acked,
@@ -41,11 +42,11 @@ pub(super) struct ClientReplicationState {
     pub(super) in_flight_baselines: HashMap<u32, BaselineFlight>,
     /// Baselines left pending by the most recent encoding budget.
     pub(super) deferred_baselines: usize,
-    /// `network_id -> resolved cursor` last stamped on this client's own pawn
-    /// record. An own pawn whose cursor moved past it is resent at its held
-    /// baseline, so the owner can reconcile a still pawn against each newly
-    /// resolved command.
-    pub(super) sent_cursors: HashMap<u32, u32>,
+    /// `network_id -> delivery` of the resolved cursor on this client's own
+    /// pawn records. An own pawn whose cursor differs from the newest acked one
+    /// is sent in every snapshot, at its held baseline or as an in-flight
+    /// resend, so a snapshot without it means the cursor has not moved.
+    pub(super) cursors: HashMap<u32, CursorDelivery>,
     /// Delivery of this client's own assist facts, confirmed by snapshot ack.
     pub(super) assist: AssistDelivery,
 }
@@ -56,7 +57,8 @@ pub(super) struct ClientReplicationState {
 /// An entity whose baseline id moves while in flight is resent as a
 /// `FullBaseline` carrying its current state, once per move, so a moving new
 /// entity never freezes awaiting the ack and a lost first record heals. An
-/// unchanged one is never resent, so a static backlog window is not re-sent.
+/// unchanged one is never resent, so a static backlog window is not re-sent,
+/// except the owner's own pawn while its cursor is unconfirmed.
 /// Any acked send of the entity closes the flight; closing waits on no
 /// sequence, else an entity that changes every snapshot would stay in flight
 /// on `FullBaseline`s for its whole life.
@@ -119,6 +121,7 @@ impl ServerReplication {
                 active_weapon_archetype: String::new(),
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: Vec::new(),
             });
         }
@@ -133,7 +136,9 @@ impl ServerReplication {
                 continue;
             }
             if let Some(flight) = client.in_flight_baselines.get(&network_id) {
-                if flight.last_sent_baseline_id != entity.baseline_id {
+                if flight.last_sent_baseline_id != entity.baseline_id
+                    || own_cursor_unconfirmed(client, network_id, entity, client_id)
+                {
                     resends.push((network_id, entity));
                 }
                 continue;
@@ -148,7 +153,7 @@ impl ServerReplication {
                     let force_full = refreshes.contains(&network_id);
                     if acked != entity.baseline_id
                         || force_full
-                        || own_cursor_advanced(client, network_id, entity, client_id)
+                        || own_cursor_unconfirmed(client, network_id, entity, client_id)
                         || own_assist_facts_changed(
                             self.assist_facts.get(&client_id),
                             client,
@@ -181,18 +186,30 @@ impl ServerReplication {
                 (!force_full).then_some(acked),
             ));
         }
+        // The joiner's own pawn, then movers, then every other unbound entity,
+        // then bound presentation records, each in network-id order. Movers
+        // come before enemies and props so they bind in the entry snapshot
+        // unless the movers alone exceed the budget: a mover first bound by a
+        // later pre-ack snapshot can carry a tick past the client's predicted
+        // tick, and then stands still until that tick reaches it.
         pending.sort_unstable_by_key(|(network_id, entity)| {
             let own_pawn = entity.owner_client_id == Some(client_id)
                 && entity
                     .components
                     .iter()
                     .any(|c| matches!(c, ComponentPayload::PlayerMovementState(_)));
+            let mover = entity
+                .components
+                .iter()
+                .any(|c| matches!(c, ComponentPayload::KinematicMoverState(_)));
             let group = if own_pawn {
                 0
-            } else if entity.presentation_binding.is_none() {
+            } else if mover {
                 1
-            } else {
+            } else if entity.presentation_binding.is_none() {
                 2
+            } else {
+                3
             };
             (group, *network_id)
         });
@@ -201,7 +218,8 @@ impl ServerReplication {
         let mut budget_bytes = 0;
         for (network_id, entity) in pending {
             let record = entity_record(network_id, entity, client_id, None);
-            // The first pending baseline is exempt, even if it is oversized.
+            // The first pending baseline in this order is exempt, even if it
+            // is oversized.
             // Measure RawEntityRecord with the production wire codec, not an
             // estimate from component sizes. Other traffic never draws this budget.
             if admitted != 0 {
@@ -232,8 +250,10 @@ impl ServerReplication {
         for record in &records {
             if record.local_player && record.has_last_processed_client_tick {
                 client
-                    .sent_cursors
-                    .insert(record.network_id, record.last_processed_client_tick);
+                    .cursors
+                    .entry(record.network_id)
+                    .or_default()
+                    .record_sent(sequence, record.last_processed_client_tick);
             }
         }
 
@@ -253,32 +273,10 @@ impl ServerReplication {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            // Per recipient: the host sets it after this encode.
+            input_playout: None,
         })
     }
-}
-
-/// Whether `client`'s own movement pawn has resolved a command since its last
-/// record. The baseline id tracks wire state only, so a pawn standing still holds
-/// it while its cursor advances; without this resend the owner would never learn
-/// the newly resolved tick and could not correct a misprediction made at rest.
-///
-/// A cursor counts as sent once encoded, even if its snapshot is lost. That
-/// heals because the host's command queue advances the cursor every tick it
-/// resolves a command, held or neutral ones included, so the next one resends.
-fn own_cursor_advanced(
-    client: &ClientReplicationState,
-    network_id: u32,
-    entity: &EntityState,
-    client_id: u64,
-) -> bool {
-    entity.owner_client_id == Some(client_id)
-        && entity
-            .components
-            .iter()
-            .any(|c| matches!(c, ComponentPayload::PlayerMovementState(_)))
-        && entity
-            .last_processed_client_tick
-            .is_some_and(|tick| client.sent_cursors.get(&network_id) != Some(&tick))
 }
 
 /// Construct both live record shapes through the same metadata and payload path.
@@ -316,6 +314,7 @@ fn entity_record(
         projectile_presentation: entity.projectile_presentation,
         presentation_binding: entity.presentation_binding,
         components: entity.components.iter().map(raw_from_payload).collect(),
+        rays_pass: entity.rays_pass,
     }
 }
 

@@ -39,6 +39,7 @@ pub use assist::{
 };
 mod ghost;
 mod ghost_audio;
+mod input_playout;
 mod teleport;
 pub use components::{
     COMPONENT_KIND_AGENT, COMPONENT_KIND_AMMO_RESERVE, COMPONENT_KIND_ATTACK_POOL,
@@ -66,6 +67,9 @@ pub use ghost::{
 pub use ghost_audio::{
     GHOST_AUDIO_DRIVE, GHOST_AUDIO_FIELD_BITS, GHOST_AUDIO_HIGH_PASS, GHOST_AUDIO_LOW_PASS,
     GHOST_AUDIO_VOLUME, GhostAudioFault, WireGhostAudioState,
+};
+pub use input_playout::{
+    INPUT_PLAYOUT_TARGET_CEILING, INPUT_PLAYOUT_TARGET_FLOOR, InputPlayoutFault, WireInputPlayout,
 };
 pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
@@ -407,7 +411,9 @@ impl WeaponCuesMessage {
 /// Bumped to 26 for the `status_presence` entity component payload.
 /// Bumped to 27 for emissive volumes: component payloads gained the emissive
 /// presentation record, and bindings the emissive-volume kind.
-pub const SNAPSHOT_VERSION: u16 = 27;
+/// Bumped to 28 for the rays-pass bit on entity records.
+/// Bumped to 29 for the envelope's per-recipient input-playout record.
+pub const SNAPSHOT_VERSION: u16 = 29;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -500,6 +506,8 @@ pub struct RawEntityRecord {
     pub components: Vec<RawComponentPayload>,
     pub projectile_presentation: Option<WireProjectilePresentation>,
     pub presentation_binding: Option<WirePresentationBinding>,
+    /// Whether weapon rays pass through this entity. Always false on tombstones.
+    pub rays_pass: bool,
 }
 
 /// Raw snapshot envelope as it crosses the wire. `version` is checked against
@@ -531,6 +539,11 @@ pub struct RawSnapshotMessage {
     /// set in every snapshot; `None` means this envelope carries no record (an
     /// envelope a harness or tracker built without one), never "no fields set".
     pub ghost_audio: Option<WireGhostAudioState>,
+    /// The recipient's input depth and the host's target for it. `None` when
+    /// the recipient has no resolved input stream (no owned pawn, or none
+    /// resolved yet); the client then holds its time scale at 1. Per
+    /// recipient, so the host sets it after encoding each client's envelope.
+    pub input_playout: Option<WireInputPlayout>,
     pub server_script_time: f64,
     /// The host scheduler's level tick when this snapshot was assembled: the
     /// fixed ticks it has evaluated since the current level's clock started
@@ -582,6 +595,7 @@ pub enum EntityRecord {
         components: Vec<ComponentPayload>,
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
+        rays_pass: bool,
     },
     Delta {
         network_id: u32,
@@ -600,6 +614,7 @@ pub enum EntityRecord {
         components: Vec<ComponentPayload>,
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
+        rays_pass: bool,
     },
     Despawn {
         network_id: u32,
@@ -725,6 +740,9 @@ pub enum ValidationError {
     /// field bit, a mask disagreeing with its ramps, or a non-finite value or
     /// duration.
     InvalidGhostAudioState(GhostAudioFault),
+    /// The per-recipient input-playout record named a target outside the
+    /// host's floor and ceiling.
+    InvalidInputPlayout(InputPlayoutFault),
     InvalidProjectilePresentation,
     NonFinitePresentationState(u16),
     InvalidPresentationState(u16),
@@ -765,6 +783,9 @@ impl std::fmt::Display for ValidationError {
             }
             ValidationError::InvalidGhostAudioState(fault) => {
                 write!(f, "invalid ghost audio state: {fault:?}")
+            }
+            ValidationError::InvalidInputPlayout(fault) => {
+                write!(f, "invalid input playout record: {fault:?}")
             }
             ValidationError::VersionMismatch { expected, received } => write!(
                 f,
@@ -874,6 +895,7 @@ impl RawEntityRecord {
                     components,
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
+                    rays_pass: self.rays_pass,
                 })
             }
             RECORD_KIND_DELTA => {
@@ -896,6 +918,7 @@ impl RawEntityRecord {
                     components,
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
+                    rays_pass: self.rays_pass,
                 })
             }
             // Despawn is tombstone-only. It carries no component state and no
@@ -911,6 +934,7 @@ impl RawEntityRecord {
                     || !self.active_weapon_archetype.is_empty()
                     || self.projectile_presentation.is_some()
                     || self.presentation_binding.is_some()
+                    || self.rays_pass
                 {
                     return Err(ValidationError::MetadataOnDespawn);
                 }
@@ -1118,6 +1142,11 @@ impl RawSnapshotMessage {
             ghost_audio
                 .validate()
                 .map_err(ValidationError::InvalidGhostAudioState)?;
+        }
+        if let Some(input_playout) = &self.input_playout {
+            input_playout
+                .validate()
+                .map_err(ValidationError::InvalidInputPlayout)?;
         }
         let records = self
             .records
@@ -1701,6 +1730,7 @@ mod tests {
             active_weapon_archetype: String::new(),
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -1725,6 +1755,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         }
     }
 
@@ -1834,6 +1865,7 @@ mod tests {
                 }],
             }),
             ghost_audio: None,
+            input_playout: None,
         };
         assert!(round_trips(&raw));
         // The state fields survive a decode and reach the typed apply model.
@@ -2387,6 +2419,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let typed = raw.validate().expect("well-formed snapshot validates");
         assert_eq!(typed.sequence, 4);
@@ -2403,6 +2436,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2431,6 +2465,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let typed = raw.validate().expect("well-formed delta validates");
         assert_eq!(
@@ -2446,6 +2481,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }]
         );
@@ -2464,6 +2500,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let typed = raw.validate().expect("tombstone-only despawn validates");
         assert_eq!(
@@ -2521,6 +2558,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let truncated = &bytes[..bytes.len() - 1];
@@ -2556,6 +2594,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         // Decodes cleanly into the raw envelope...
         let bytes = encode(&raw);
@@ -2600,6 +2639,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("invalid kind still decodes");
@@ -2705,6 +2745,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         assert_eq!(
             raw.validate(),
@@ -2740,6 +2781,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         assert_eq!(raw.validate(), Err(ValidationError::UnknownRecordKind(77)));
     }
@@ -2809,6 +2851,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2825,6 +2868,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2939,6 +2983,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -2955,6 +3000,7 @@ mod tests {
                 active_weapon_archetype: Some("reference_pistol".to_string()),
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2988,6 +3034,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::PlayerMovementState(sample_movement())],
             }
         );
@@ -3051,19 +3098,49 @@ mod tests {
         );
     }
 
-    /// Any movement-authority metadata on a despawn record is rejected: a tombstone
-    /// has no pawn state to ack.
+    /// A tombstone carries neither movement authority nor the shot rule.
     #[test]
     fn metadata_on_despawn_rejects() {
         for mutate in [
             |r: &mut RawEntityRecord| r.has_last_processed_client_tick = true,
             |r: &mut RawEntityRecord| r.last_processed_client_tick = 3,
             |r: &mut RawEntityRecord| r.local_player = true,
+            |r: &mut RawEntityRecord| r.rays_pass = true,
         ] {
             let mut record = raw_record(RECORD_KIND_DESPAWN, 1, 0, 9, 0, Vec::new());
             mutate(&mut record);
             assert_eq!(record.validate(), Err(ValidationError::MetadataOnDespawn));
         }
+    }
+
+    #[test]
+    fn rays_pass_survives_snapshot_codec_and_rejects_the_previous_layout() {
+        let mut baseline = raw_record(RECORD_KIND_FULL_BASELINE, 1, 1, 0, 0, Vec::new());
+        baseline.rays_pass = true;
+        let delta = raw_record(RECORD_KIND_DELTA, 1, 1, 2, 0, Vec::new());
+        let snapshot = raw_snapshot(1, 2, vec![baseline, delta]);
+        let mut decoded: RawSnapshotMessage = decode(&encode(&snapshot)).unwrap();
+        assert!(matches!(
+            decoded.validate().unwrap().records.as_slice(),
+            [
+                EntityRecord::FullBaseline {
+                    rays_pass: true,
+                    ..
+                },
+                EntityRecord::Delta {
+                    rays_pass: false,
+                    ..
+                },
+            ]
+        ));
+        decoded.version = 27;
+        assert_eq!(
+            decoded.validate(),
+            Err(ValidationError::VersionMismatch {
+                expected: SNAPSHOT_VERSION,
+                received: 27
+            })
+        );
     }
 
     #[test]
@@ -3163,6 +3240,7 @@ mod tests {
             state_records: Vec::new(),
             faction_sentiment_record: None,
             ghost_audio: None,
+            input_playout: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -3179,6 +3257,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3208,6 +3287,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -3244,6 +3324,7 @@ mod tests {
                 active_weapon_archetype: None,
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -4194,7 +4275,6 @@ mod tests {
         ));
         // The layout before the status-presence component payload.
         snapshot.version = 25;
-        assert_eq!(SNAPSHOT_VERSION, 27);
         assert!(matches!(
             snapshot.validate(),
             Err(ValidationError::VersionMismatch {
@@ -4640,6 +4720,54 @@ mod tests {
                 Err(ValidationError::InvalidGhostAudioState(fault))
             );
         }
+    }
+
+    // The per-recipient input-playout record rides the envelope under the
+    // SNAPSHOT_VERSION 29 bump: present or absent, it survives the codec, and a
+    // target outside the host's floor and ceiling rejects the whole envelope.
+    #[test]
+    fn input_playout_record_rides_the_envelope_and_an_out_of_range_target_rejects_it() {
+        const { assert!(SNAPSHOT_VERSION >= 29) };
+        let mut raw = raw_snapshot(3, 40, Vec::new());
+        for record in [
+            WireInputPlayout::new(1.5, INPUT_PLAYOUT_TARGET_FLOOR),
+            WireInputPlayout::new(9.75, INPUT_PLAYOUT_TARGET_CEILING),
+            WireInputPlayout::new(1_000.0, 4),
+        ] {
+            raw.input_playout = Some(record);
+            let decoded: RawSnapshotMessage = decode(&encode(&raw)).expect("snapshot decodes");
+            assert_eq!(decoded, raw);
+            assert_eq!(decoded.input_playout, Some(record));
+            assert!(decoded.validate().is_ok());
+        }
+        raw.input_playout = None;
+        let decoded: RawSnapshotMessage = decode(&encode(&raw)).expect("snapshot decodes");
+        assert_eq!(decoded.input_playout, None);
+        assert!(decoded.validate().is_ok());
+
+        for target in [0, INPUT_PLAYOUT_TARGET_CEILING + 1] {
+            raw.input_playout = Some(WireInputPlayout::new(2.0, target));
+            let decoded: RawSnapshotMessage = decode(&encode(&raw)).expect("snapshot decodes");
+            assert_eq!(
+                decoded.validate(),
+                Err(ValidationError::InvalidInputPlayout(
+                    InputPlayoutFault::TargetOutOfRange(target)
+                )),
+                "target {target}"
+            );
+        }
+
+        const PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION: u16 = 28;
+        const { assert!(SNAPSHOT_VERSION > PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION) };
+        raw.input_playout = None;
+        raw.version = PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION;
+        assert_eq!(
+            raw.validate(),
+            Err(ValidationError::VersionMismatch {
+                expected: SNAPSHOT_VERSION,
+                received: PRE_INPUT_PLAYOUT_SNAPSHOT_VERSION,
+            })
+        );
     }
 
     #[test]

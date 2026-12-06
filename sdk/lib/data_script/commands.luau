@@ -3,8 +3,8 @@
 -- (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`). Each carries exactly the verbs
 -- its kind supports, called with colon syntax; a verb builds the closed wire
 -- descriptor.
--- Part chunk of `data_script.luau`: evaluated after `player_events.luau`
--- (whose `playerEvent` builds `players():on`), published through the
+-- Part chunk of `data_script.luau`: evaluated after the event builders used by
+-- `players():on` and `npcs():on`, then published through the
 -- temporary `__postretroDataScriptParts` bridge (`reactions.luau` reads the
 -- subject tokens from it), and merged into its returned builder table. Type
 -- names refer to the declarations in `data_script.luau`.
@@ -13,6 +13,7 @@
 local CommandsSdk = {}
 
 local playerEvent = __postretroDataScriptParts.playerEvents.playerEvent
+local npcEvent = __postretroDataScriptParts.npcEvents.npcEvent
 
 -- A command target is opaque: an empty frozen table whose metatable serves its
 -- verbs. Indexing anything else, `#target`, `for _ in target`, or a write raises
@@ -155,6 +156,9 @@ function CommandsSdk.npcs(filter: NpcGroupFilter?): NpcGroup
   local call = if tag ~= nil then string.format("npcs({ tag = %q })", tag) else "npcs()"
   local make = groupCommand("npc", tag)
   return opaqueTarget(call, {
+    on = function(_self, source: NpcEventSource, fire: {NpcEventReaction})
+      return npcEvent(tag, source, fire)
+    end,
     update = function(_self, fields: NpcStateUpdateArgs)
       return make("updateNpcState", fields)
     end,

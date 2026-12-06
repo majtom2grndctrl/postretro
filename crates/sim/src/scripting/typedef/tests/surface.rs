@@ -869,8 +869,7 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
         luau.contains("declare function defineImpactEvent(id: string,"),
         "Luau defineImpactEvent must require an author id"
     );
-    // Luau uses an SDK-internal lowering capability rather than a forgeable
-    // structural brand. The author-facing vocabulary is the seven builders.
+    // Luau uses an SDK-internal lowering capability to keep builder results opaque.
     assert!(
         ts.contains("export interface Effect { readonly [effectBrand]: true; }")
             && luau.contains("export type Effect = (ImpactEffectCapability) -> ImpactEffectWire")
@@ -907,6 +906,11 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
             "setHealth",
             "setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;",
             "setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,",
+        ),
+        (
+            "target.setLifeState",
+            "setLifeState(name: string, opts?: { afterMs?: number }): Effect;",
+            "setLifeState: (self: TargetHandle, name: string, opts: { afterMs: number? }?) -> Effect,",
         ),
         (
             "setState",
@@ -976,16 +980,16 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
     }
     assert_eq!(
         ts.matches("): Effect;").count(),
-        15,
-        "TypeScript must expose exactly the fifteen closed impact-effect builders"
+        16,
+        "TypeScript must expose exactly the sixteen closed impact-effect builders"
     );
     assert_eq!(
         luau.matches("-> Effect").count(),
-        13,
-        "Luau must expose exactly the thirteen receiver-method impact-effect builders; set/update are global functions"
+        14,
+        "Luau must expose exactly the fourteen receiver-method impact-effect builders"
     );
-    // The source's life-state read is a BoolRef, not an Effect.
     assert!(ts.contains("inLifeState(name: string): BoolRef;"));
+    assert!(luau.contains("inLifeState: (self: TargetHandle, name: string) -> BoolRef,"));
     assert!(luau.contains("inLifeState: (self: SourceHandle, name: string) -> BoolRef,"));
     // TypeScript intentionally keeps the wire union private behind the opaque
     // Effect brand; the SourceHandle signatures above are its public contract.

@@ -87,6 +87,10 @@ pub(crate) enum ImpactEffect {
     SetLifeState {
         state: String,
     },
+    SetNpcLifeState {
+        state: String,
+        after_ms: Option<f32>,
+    },
     /// `impact.target.applyStatus(h)` keys its instance to the dispatch's
     /// damager or source id, so the policy runtime applies it.
     ApplyStatus {
@@ -134,6 +138,9 @@ pub(crate) fn apply_effect(registry: &mut EntityRegistry, target: EntityId, effe
         ImpactEffect::SetLifeState { .. } => {
             unreachable!("life-state writes are intercepted by ImpactPolicyRuntime")
         }
+        ImpactEffect::SetNpcLifeState { state, after_ms } => {
+            set_npc_life_state(registry, target, state, *after_ms);
+        }
         ImpactEffect::ApplyStatus { .. } => {
             unreachable!("status applications are intercepted by ImpactPolicyRuntime")
         }
@@ -173,7 +180,9 @@ fn set_health_inner(
     after_ms: Option<f32>,
 ) {
     let Some(after_ms) = after_ms else {
-        set_health_absolute(registry, target, value);
+        if !registry.refuses_stateless_revive(target, value) {
+            set_health_absolute(registry, target, value);
+        }
         return;
     };
 
@@ -181,11 +190,40 @@ fn set_health_inner(
         registry,
         target,
         PendingEffect {
-            kind: DeferredEffectKind::SetHealth,
+            kind: DeferredEffectKind::SetHealth(value),
             remaining_us: delay_micros(after_ms),
-            value: Some(value),
         },
     );
+}
+
+fn set_npc_life_state(
+    registry: &mut EntityRegistry,
+    target: EntityId,
+    name: &str,
+    after_ms: Option<f32>,
+) {
+    if let Some(after_ms) = after_ms {
+        enqueue(
+            registry,
+            target,
+            PendingEffect {
+                kind: DeferredEffectKind::SetNpcLifeState(name.to_owned()),
+                remaining_us: delay_micros(after_ms),
+            },
+        );
+    } else {
+        apply_npc_life_state(registry, target, name);
+    }
+}
+
+fn apply_npc_life_state(registry: &mut EntityRegistry, target: EntityId, name: &str) {
+    let old_body = registry.npc_body(target);
+    if registry.enter_npc_life_state(target, name)
+        && old_body != postretro_entities::NpcBody::Living
+        && !postretro_entities::components::health::is_quiescent(registry, target)
+    {
+        resume_recovered_brain_presentation(registry, target);
+    }
 }
 
 /// Apply or enqueue a terminal despawn.
@@ -213,7 +251,6 @@ fn despawn_inner(registry: &mut EntityRegistry, target: EntityId, after_ms: Opti
             PendingEffect {
                 kind: DeferredEffectKind::Despawn,
                 remaining_us: delay_micros(after_ms),
-                value: None,
             },
         );
         return;
@@ -313,17 +350,26 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
 
             let effect = pending.remove(pending_index);
             match effect.kind {
-                DeferredEffectKind::SetHealth => {
+                DeferredEffectKind::SetHealth(value) => {
+                    if registry.refuses_stateless_revive(target, value) {
+                        continue;
+                    }
                     let was_downed = registry
                         .get_component::<HealthComponent>(target)
                         .is_ok_and(|health| health.current <= 0.0);
-                    set_health_absolute(registry, target, effect.value.unwrap_or(0.0));
+                    set_health_absolute(registry, target, value);
                     let recovered = registry
                         .get_component::<HealthComponent>(target)
                         .is_ok_and(|health| health.current.is_finite() && health.current > 0.0);
-                    if was_downed && recovered {
+                    if was_downed
+                        && recovered
+                        && registry.npc_body(target) == postretro_entities::NpcBody::Living
+                    {
                         resume_recovered_brain_presentation(registry, target);
                     }
+                }
+                DeferredEffectKind::SetNpcLifeState(name) => {
+                    apply_npc_life_state(registry, target, &name);
                 }
                 DeferredEffectKind::Despawn => {
                     pending.clear();
@@ -359,18 +405,25 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameEndRemoval {
     pub entity: EntityId,
-    /// Non-player credit the death sweep latched while the entity was down.
+    /// Non-player credit observed at removal. Used by the brainless fallback;
+    /// NPC death classification uses the current body instead.
     pub kill_credit: Option<KillReportCredit>,
-    /// Health was depleted (zero or non-finite) at removal. A drain that runs
-    /// after the fixed tick can zero health and despawn in one pass, before any
-    /// sweep latches credit, so depletion without credit is still a kill.
+    /// Health was depleted (zero or non-finite) at removal. This remains an
+    /// observation for all removals, but only classifies brainless bodies. A
+    /// post-tick drain can zero health and despawn before a sweep observes it.
     pub depleted: bool,
+    npc_death: Option<bool>,
 }
 
 impl FrameEndRemoval {
     /// Whether this removal is a death rather than a despawn above zero HP.
+    /// NPCs use their current body state (zero HP for stateless NPCs); declared
+    /// living/down bodies removed at zero HP are not deaths, while authored
+    /// corpses count even at full health. Brainless bodies use stored credit or
+    /// depletion as the legacy classification.
     pub fn is_kill(&self) -> bool {
-        self.kill_credit.is_some() || self.depleted
+        self.npc_death
+            .unwrap_or(self.kill_credit.is_some() || self.depleted)
     }
 
     /// Route this removal into kill `progress`: a death counts as a kill; a
@@ -388,8 +441,8 @@ impl FrameEndRemoval {
 
 /// Reap all terminally marked entities exactly once at the app's frame-end
 /// stage. The callback observes successful removals only, each carrying the
-/// non-player credit snapshot and depletion state captured before `despawn`
-/// drops the components.
+/// non-player credit snapshot, depletion observation, and NPC body
+/// classification captured before `despawn` drops the components.
 pub fn run_end_of_frame_removal_pass(
     registry: &mut EntityRegistry,
     mut on_removed: impl FnMut(FrameEndRemoval),
@@ -403,11 +456,18 @@ pub fn run_end_of_frame_removal_pass(
                 .map(KillReportCredit::from)
         });
         let depleted = health.is_some_and(is_depleted);
+        let npc_death = registry
+            .is_npc(target)
+            .then(|| registry.npc_is_dead(target));
+        if npc_death == Some(false) && depleted && registry.npc_life_state_id(target).is_some() {
+            registry.warn_undeclared_npc_death(target);
+        }
         if registry.despawn(target).is_ok() {
             on_removed(FrameEndRemoval {
                 entity: target,
                 kill_credit,
                 depleted,
+                npc_death,
             });
         }
     }
@@ -434,7 +494,7 @@ fn enqueue(registry: &mut EntityRegistry, target: EntityId, effect: PendingEffec
     let _ = registry.activate_deferred_effects(target);
 }
 
-fn mark_terminal_despawn(registry: &mut EntityRegistry, target: EntityId) {
+pub(crate) fn mark_terminal_despawn(registry: &mut EntityRegistry, target: EntityId) {
     let Ok(component) = registry.deferred_effect_mut(target) else {
         return;
     };
@@ -833,10 +893,13 @@ mod tests {
             .get_component::<DeferredEffectComponent>(target)
             .unwrap();
         assert_eq!(effects.pending.len(), MAX_PENDING_EFFECTS_PER_ENTITY);
-        assert_eq!(effects.pending.first().unwrap().value, Some(0.0));
         assert_eq!(
-            effects.pending.last().unwrap().value,
-            Some((MAX_PENDING_EFFECTS_PER_ENTITY - 1) as f32),
+            effects.pending.first().unwrap().kind,
+            DeferredEffectKind::SetHealth(0.0)
+        );
+        assert_eq!(
+            effects.pending.last().unwrap().kind,
+            DeferredEffectKind::SetHealth((MAX_PENDING_EFFECTS_PER_ENTITY - 1) as f32),
             "the newest overflowing request is dropped"
         );
 

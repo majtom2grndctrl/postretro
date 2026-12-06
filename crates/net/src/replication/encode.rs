@@ -121,6 +121,7 @@ impl ServerReplication {
                 active_weapon_archetype: String::new(),
                 projectile_presentation: None,
                 presentation_binding: None,
+                rays_pass: false,
                 components: Vec::new(),
             });
         }
@@ -313,6 +314,7 @@ fn entity_record(
         projectile_presentation: entity.projectile_presentation,
         presentation_binding: entity.presentation_binding,
         components: entity.components.iter().map(raw_from_payload).collect(),
+        rays_pass: entity.rays_pass,
     }
 }
 

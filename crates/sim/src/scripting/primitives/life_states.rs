@@ -47,4 +47,10 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .field("states", "LifeStateProfiles", "State name to capability profile. An empty profile permits every capability.")
         .field("rejoin?", "LifeStateRejoinMap", "Leaving state to return state after disconnect or slot demotion. Both names must be declared here. A missing entry enters initial; level change always enters initial.")
         .finish();
+    registry
+        .register_type("NpcLifeStatesDescriptor")
+        .doc("Author-named NPC life states. Names share the mod-wide limit with player states. Initial must name a living state.")
+        .field("initial", "String", "Declared living state entered on spawn without firing an entry event.")
+        .field("states", "NpcLifeStateProfiles", "State name to NPC body profile. An empty profile is living.")
+        .finish();
 }

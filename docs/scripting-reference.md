@@ -210,7 +210,7 @@ levels.
 | `components.light` | `{ color: [r, g, b], range: number, intensity: number, is_dynamic: boolean }` (optional) | Light component attached at spawn. Descriptor-spawned lights are always treated as dynamic regardless of `is_dynamic`. |
 | `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
-| `components.lifeStates` | life-state descriptor (optional) | Named player capability profiles, an `initial` state and optional `rejoin` map. Requires player movement. See [Player life states](#player-life-states). |
+| `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
 **Manifest commit:** returned descriptors validate as a group after
 the mod manifest succeeds. A failed mod init changes neither the entity registry nor
@@ -3641,7 +3641,7 @@ const release = defineReaction("closet.release", [
 
 The NPC step reaches the NPCs those spawners just released.
 
-A `progress` reaction counts kills among the map-placed entities carrying its tag when the level loads, including NPCs placed on the map. NPCs a spawner releases later with that tag neither raise its total nor count toward it. Each `progress` fires at most once per level for its tag and `fire` event: two thresholds naming the same event on the same tag fire it once. An entity despawned without being killed drops out of the total, so despawning the last unkilled member can itself fire the `progress`. A `progress` whose tag no map-placed entity carries logs a warning, since it can never fire.
+A `progress` reaction counts kills among the map-placed entities carrying its tag when the level loads. An NPC counts once when its death [settles](#npc-life-states), even if its body stays or it later revives. A breakable still counts on removal. NPCs a spawner releases later with that tag neither raise the total nor count toward it. Use [NPC entry events](#recipe-count-corpse-entries) to count those spawns. Each `progress` fires at most once per level for its tag and `fire` event. An entity despawned without being killed drops out of the total, so despawning the last unkilled member can itself fire the `progress`. If no map-placed entity carries the tag, the reaction logs a warning.
 
 ### Projectile trap members
 
@@ -4284,12 +4284,10 @@ resolved target that carries a health component. Use it to script scene damage
 (a trap, a collapsing floor, a retaliation strike); for damage over time, apply
 a [status](#statuses) instead.
 
-`amount` must be **finite and `>= 0`** (the chokepoint only ever reduces HP;
-healing is out of scope). The handler never despawns. Reaching zero HP does not
-remove the entity or choose its lifecycle; the death sweep only latches one-shot
-player death or non-player kill credit. Authors must arrange an explicit
-lifecycle action, such as `despawn` in an applicable impact policy, or another
-reaction or game-flow action appropriate to the damage source.
+`amount` must be **finite and `>= 0`**. Damage lowers HP and runs applicable
+impact policies. Author life-state changes, healing and immediate removal in
+those policies. The death sweep records deaths and enforces the NPC corpse
+budget. See [NPC life states](#npc-life-states).
 
 `damage(amount, { type })` names the damage type the hit deals — a registered
 handle, such as `npcs({ tag: "turret" }).damage(40, { type: shock })`. Without
@@ -4373,11 +4371,11 @@ matches is a no-op.
 
 `const reward = defineImpactEvent(filter, build)` declares what an in-tick hit means; its binding, `reward`, is its authored ID (see [Names from `const` bindings](#mod-entry-point)). Inside helpers and other expression positions, and in Luau, pass the ID first: `defineImpactEvent("reward", filter, build)`. The authored ID is one portable ASCII segment: 1–64 bytes using only letters, digits, `_`, `.`, or `-`. Do not include `:`: when the event is composed, the engine qualifies it as `<modId>:<authoredId>`. An override must add a `tag`; it can only narrow the base target set.
 
-Every fire evaluates gates and effect operands from one pre-effect snapshot, then applies the selected effects. `healthAfter` is the unfloored result and may be negative even though stored health floors at zero. Unset `target.state(name)` reads `0`. `playAnim(name)` requires that name in the target mesh's declared animation states. `despawn` and `setHealth` accept `{ afterMs }`; omitting it is immediate, while `{ afterMs: 0 }` still enters the deferred queue.
+Every fire evaluates gates and effect operands from one pre-effect snapshot, then applies the selected effects. `healthAfter` is the unfloored result and may be negative even though stored health floors at zero. Unset `target.state(name)` reads `0`. `playAnim(name)` requires that name in the target mesh's declared animation states. `despawn`, `setHealth`, and the NPC target's `setLifeState` accept `{ afterMs }`. Omitting it applies the effect immediately. `{ afterMs: 0 }` still enters the deferred queue.
 
 A script reaction that switches a living ranged enemy's animation (`playAnim`, `setAnimationState`) makes the enemy withhold its launched shots until its behavior's own next animation draw, which is an activity entry or a stride or travel-variant change; withheld shots are not counted in `attacksHeldInActivity`. Under a flinch route (`staggerTo`) the stagger plays and the route's entry draws. The cost: in an activity with no flinch route and no own draw due (a planted shooter), the enemy stays silent until its activity changes, and its behavior sees no held shot, so only a timer row leaves.
 
-`setHealth` clamps its evaluated value to `[0, maxHealth]`. Only a finite positive stored result counts as recovery: it re-arms death detection and clears pending and live kill credit from the recovered down. A value stored as zero leaves the target down and preserves its one-shot latch and credit. Numeric literals must be finite. If IR arithmetic produces a non-finite result, the total evaluator converts it to zero before `setHealth` runs.
+`setHealth` clamps its evaluated value to `[0, maxHealth]`. A finite positive stored result re-arms HP death detection and clears pending and live kill credit from the recovered down. A value stored as zero preserves the latch and credit. An NPC with no named states refuses a write that would revive it after its death settles. Health writes leave any named life state in place. Numeric literals must be finite. If IR arithmetic produces a non-finite result, the evaluator converts it to zero before `setHealth` runs.
 
 `impact.source.grantHealth(amount)` and `impact.source.grantAmmo(type, amount)` add a resource to the damager, not to the entity that was hit. They accept only `@impact.source`; an authored `@impact.target` grant is rejected while the policy binds. This is deliberately asymmetric: target healing remains expressible as `target.setHealth(target.healthAfter.plus(amount))`, but v1 has no target-addressed absolute-ammo write. Amount expressions still read the impact target's snapshot (`@impact.*` and `target.state(...)`), plus the damager's own per-player values: `impact.source.inLifeState(name)` and `slot.byPlayer(impact.source)`. An absent or stale source skips that one effect, and a source without the required health or ammo-reserve component warns and skips it without aborting sibling effects. Ammo pool keys use the same identifier grammar as weapon resource types.
 
@@ -4415,21 +4413,136 @@ tick heals the applier. Weapon, AI and crush impacts credit their damager.
 
 The type definitions for this area carry committed `@ts-expect-error` cases, so unsafe narrowing and forged effects fail a type check. Nothing here installs or downloads `tsc` — supply your own, and run `tsc --noEmit` against your scripts.
 
+#### NPC life states
+
+Give an NPC with `components.behavior` a `components.lifeStates` table, or
+provide `defaultNpcLifeStates` in `defineMod`. An NPC's own table replaces the
+mod default in full. A table has `initial` and `states`, and `initial` must
+name a living state. The mod can declare up to 255 distinct names across its
+player and NPC tables. Brain-bearing NPCs use the following profiles.
+
+| Profile | Behavior |
+|---|---|
+| `{}` | Living. Shots stop and damage applies. AI and steering pause at zero HP. |
+| `{ body: "down" }` | Quiescent at any HP. Shots, splash and crush can damage it. |
+| `{ body: "corpse" }` | Quiescent at any HP. Shots pass, and splash and crush can damage it. |
+
+Down bodies and corpses ride movers without blocking them. A corpse profile
+can use `shots: "stop"` to stop hitscan, pellets and projectiles, and
+`splash: "pass"` to ignore splash. These rules also apply while a corpse waits
+for a delayed `despawn`. A level's corpse budget includes ordinary dead NPCs
+and excludes down bodies.
+
+An NPC spawns in `initial` without firing an entry event. Only an impact
+policy's `target.setLifeState(name, { afterMs? })` changes the state.
+`target.inLifeState(name)` reads the state at the start of that impact. Setting
+the current state does nothing. A target that lacks a requested state warns and
+skips the write. A policy naming a state absent from the mod's tables warns and
+skips binding.
+
+The death sweep runs after damage policies settle for the tick. It counts an
+NPC with states when it occupies a corpse state, including at positive HP. It
+counts a stateless NPC at zero HP. A same-tick rescue can prevent a death from
+settling. After a stateless death settles, health effects that would revive the
+NPC warn and skip. A declared NPC that despawns at zero HP outside a corpse
+state leaves `progress` uncounted and warns once per descriptor. Declare a
+corpse before calling `despawn()` for an immediate gib.
+
+The engine keeps up to eight counted corpses by default. Set a mod limit with
+`corpses: { budget: 12 }` in `defineMod` or override it with worldspawn's
+`corpse_budget`. Both clamp to sixteen counted corpses.
+When the budget fills, the engine removes the oldest corpse outside the
+players' perception. If all corpses are perceived, it removes the oldest.
+`keep_corpse 1` exempts a placed enemy or every NPC created by an
+`entity_spawner`. A zero budget removes each counted corpse the tick its death
+settles. You can also give a corpse a fixed lifetime with `target.despawn({ afterMs: 4000 })`.
+
+##### Recipe: revive a downed enemy or finish it off
+
+Register this table and policy in the mod manifest. A lethal hit on an `alive`
+enemy enters `down` and queues full health and a return to `alive` after three
+seconds. A later hit that overkills the downed enemy enters `dead` and removes
+the body, clearing its queued recovery. The two hits can be pellets from one
+shotgun shell. Award XP inside the impact policy with
+`update(progression.xp.byPlayer(source), (xp) => xp.plus(amount))` when the
+reward belongs to the damager.
+
+```typescript
+import { defineImpactEvent, type NpcLifeStatesDescriptor } from "postretro";
+
+export const defaultNpcLifeStates = {
+  initial: "alive",
+  states: { alive: {}, down: { body: "down" }, dead: { body: "corpse" } },
+} satisfies NpcLifeStatesDescriptor;
+
+export const zombieDeath = defineImpactEvent("zombie-death", { tag: "zombie" }, ({ target }) => [
+  {
+    when: target.inLifeState("alive").and(target.healthBefore.gt(0)).and(target.healthAfter.le(0)),
+    do: [
+      target.setLifeState("down"),
+      target.setHealth(target.maxHealth, { afterMs: 3000 }),
+      target.setLifeState("alive", { afterMs: 3000 }),
+    ],
+  },
+  {
+    when: target.inLifeState("down").and(target.healthAfter.le(-3)),
+    do: [target.setLifeState("dead"), target.despawn()],
+  },
+]);
+
+// In defineMod: defaultNpcLifeStates, events: [zombieDeath]
+```
+
+For a corpse that stays, enter `dead` on the killing hit and omit the removal
+effect. You can request a death clip in the same row if the mesh declares it.
+
+##### Recipe: count corpse entries
+
+The host fires `entersLifeState(name)` once per matching NPC entry in tick order.
+Put `npcs({ tag }).on(...)` subscriptions in the mod manifest or in
+`setupLevel` under `npcEvents`. Omit the tag to receive entries from every NPC.
+The tag is captured when the NPC enters the state, so a gib still fires its
+entry reaction. The event carries no killer. This count includes later spawns
+and counts repeated entries after revives. Use `progress` for a one-time count
+of map-placed NPC deaths that settle.
+
+```typescript
+import { defineReaction, defineStore, entersLifeState, npcs, read, updateState } from "postretro";
+
+const waves = defineStore("waves", { kills: { type: "number", default: 0, network: "shared" } });
+const countKill = defineReaction("waves.countKill", updateState(waves.kills, read(waves.kills).plus(1)));
+const waveDeaths = npcs({ tag: "wave" }).on(entersLifeState("dead"), [countKill]);
+
+// In defineMod: stores: [waves], reactions: [countKill], npcEvents: [waveDeaths]
+```
+
+Mint the shared `waves.kills` identity with `postretro mint-identity <mod>`.
+In Luau the matching subscription is
+`Postretro.npcs({ tag = "wave" }):on(Postretro.entersLifeState("dead"), { countKill })`.
+Write `target:setLifeState("alive", { afterMs = 3000 })` and
+`target:inLifeState("down")` in a Luau impact policy.
+
 #### Gibbing a crushed corpse
 
-A `kinematic_mover` crush hit raises an impact on a living enemy or a corpse alike. To gib what a crusher kills, give the crusher its own damage type and despawn the target once its health is zero:
+A `kinematic_mover` crush hit can reach a living enemy or a corpse. Give the
+crusher its own damage type. On a lethal crush, enter your declared corpse
+state and despawn the target.
 
 ```typescript
 export const crush = defineDamageType({ health: 1 });
 
 export const gibCrushed = defineImpactEvent({ tag: "enemy" }, (impact) => [
-  { when: impact.type(crush).and(impact.target.healthAfter.le(0)), do: [impact.target.despawn()] },
+  {
+    when: impact.type(crush).and(impact.target.healthAfter.le(0)),
+    do: [impact.target.setLifeState("dead"), impact.target.despawn()],
+  },
 ]);
 
 // In the manifest: damageTypes: [crush], events: [gibCrushed]
 ```
 
-On the mover, set `crush_damage_type` to `crush`, the binding's name (see [Movers in `level_design.md`](level_design.md#gibbing-a-crushed-corpse)). Every crush hit on the corpse fires the policy again.
+On the mover, set `crush_damage_type` to `crush`, the binding's name. Every
+crush hit on a corpse can run the policy. [Mover crush settings](level_design.md#gibbing-a-crushed-corpse)
 
 ### `armTrigger` and `disarmTrigger`
 

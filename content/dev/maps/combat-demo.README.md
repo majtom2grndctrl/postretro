@@ -5,8 +5,8 @@ DEMO CONTENT exercising four connected paths end to end:
 1. **Impact-derived lifecycle.** A descriptor-declared health+hitbox entity is
    placed in a map and hit by the shipped weapon. A **mod-global** impact policy
    chooses what lethal damage means: ordinary lethal damage downs the dummy and
-   queues recovery; its authored raw-overkill predicate can gib it. Only removal reports a
-   kill, so killing a fraction of the tagged dummies fires a `progress` event that
+   queues recovery. Its raw-overkill predicate can finish a downed dummy. Entering
+   the corpse state settles the kill, so finishing a fraction of the tagged dummies fires a `progress` event that
    drives an `applyDamage` reaction on the player, and the readonly
    `player.health` HUD slot drops.
 
@@ -261,20 +261,16 @@ The descriptor → `components.health` → model-authored hit-zone capsules → 
   damage, routed through the `apply_damage` chokepoint.
 
 - Each `target_dummy` (max 48 HP) goes **48 → 24 → 0** after two full-connect
-  shells and downs on the second shell's final pellet, but **does not remove**:
-  the mod-global policy queues
-  `setHealth(maxHealth, { afterMs: 3000 })`. The target remains ray-targetable
-  while down, then re-arms when it recovers. This is the foundation for future
-  stagger, revive, glory-kill, mod-owned reward, and presentation policies.
+  shells and enters `down` on the second shell's final pellet. The policy queues
+  full health and a return to `alive` after three seconds. Shots still stop at
+  the dummy while it is down.
 
 - While a dummy is down, land a **third shell**. Its first pellet reads
-  **0 → -3**, exactly meeting the authored `-3` raw-overkill predicate; the
-  policy calls `despawn()`, so the dummy disappears, leaves the resurrection
-  loop, and only then contributes its frozen kill credit to progress. This is
-  one impact's unfloored `healthAfter`, not accumulated shell damage: stored HP
-  stays at zero between pellets. There is no distinct down animation in the
-  current single-clip fixture model; verify the down/recovery loop by waiting
-  three seconds and downing it again.
+  **0 → -3**, exactly meeting the authored `-3` raw-overkill predicate. The
+  policy enters `dead`, which counts toward `progress`, and removes the body
+  at frame end. The predicate reads each pellet's unfloored `healthAfter`.
+  Stored HP stays at zero between pellets. The fixture uses one idle clip, so
+  verify the down/recovery loop by waiting three seconds and downing it again.
 
 - The finisher is content policy, not an engine corpse rule. A low-HP target can
   gib within one pellet fan when its own predicate crosses: at 3 damage per
@@ -291,13 +287,13 @@ The descriptor → `components.health` → model-authored hit-zone capsules → 
 
 - The far `reference_enemy` is the visual companion demo. At point blank, three
   body shells take its 70 HP through **46 → 22 → -2** and down it on the third
-  shell's final pellet. That raw `-2` does not cross the authored `-3` predicate;
-  its declared `death` state plays and its brain and navigation agent pause while
-  the same three-second recovery is queued. Recovery immediately returns it to
-  its idle pose, then normal AI resumes and selects its walk animation as it
-  pursues. The first pellet of a fourth body shell reads **0 → -3** and gibs it.
-  The `combat-zombie` tag scopes this policy to this map, so other
-  reference-enemy fixtures retain their existing behavior.
+  shell's final pellet, earning the attacker **5 XP**. Its `death` animation
+  plays and its brain and navigation agent pause while recovery is queued.
+  After three seconds it returns to its idle pose and resumes normal AI. The
+  first pellet of a fourth body shell before recovery reads **0 → -3**, gibs
+  it, and pays **15 XP** to whoever fired that shell. The `combat-zombie` tag
+  selects this policy. Ordinary enemies enter `dead` for **10 XP** and keep
+  their corpse until a gib or budget eviction.
 
 - **Model-authored hit zones.** The dummy uses the visible model's torso, head,
   arm, and leg capsules. Aim at the torso for the most reliable full-connect
@@ -326,15 +322,15 @@ while moving: its spread ring opens rapidly, climbs upward, and recovers after a
 short pause. Switch to the reference pistol and rapidly pull the trigger to see
 its smaller ring open and settle back more quickly.
 
-1. **Kill payout — impact source.** At the point-blank distance above, shoot a
+1. **Downing payout — impact source.** At the point-blank distance above, shoot a
    `target_dummy` twice with the reference shotgun. The second full-connect shell
    crosses from positive health to below zero, so `ammo-on-kill` grants the
-   damager **8 `shells.buck`**. This is a kill edge, not a corpse-hit level gate.
+   damager **8 `shells.buck`** at the positive-to-zero HP edge.
    `combatDummyLifecycle` resurrects a merely downed dummy after three seconds,
    so downing it again earns another 8-ammo payout. A third full-connect shell
    while it is down has a first pellet with raw `healthAfter = -3`, meeting the
-   authored gib threshold instead: it removes that dummy from the loop and does
-   not pay the kill edge.
+   authored gib threshold. That hit removes the dummy from the loop. The ammo
+   award belongs to the downing hit.
 
 2. **Volume payout — trigger activator.** From the player start, walk east through
    `ammo_pickup_volume` (the `A` in the floor plan). Its trigger member's `on("enter")`
@@ -343,7 +339,7 @@ its smaller ring open and settle back more quickly.
    deliberately never self-disarms in v1, so leave it, wait three seconds, and
    enter again for another volume payout.
 
-3. **Per-player XP alongside a shared team count.** Every dummy kill also awards
+3. **Per-player XP alongside a shared team count.** Every dummy downing also awards
    **10 XP** to its damage source and increments the shared `teamKills` counter.
    In a two-client session, have each player kill a different number of dummies:
    each HUD shows only that player's XP, so the XP readouts diverge, while the

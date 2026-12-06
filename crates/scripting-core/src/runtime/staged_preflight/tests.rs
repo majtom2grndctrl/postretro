@@ -60,7 +60,8 @@ fn life_state_staged_commit_rejects_retained_name_overflow_before_any_mutation()
         initial: "oldOnly".into(),
         states: BTreeMap::from([("oldOnly".into(), LifeStateProfile::default())]),
         rejoin: BTreeMap::new(),
-        state_ids: BTreeMap::new(),
+        npc_states: Default::default(),
+        state_ids: Default::default(),
         table_revision: 0,
     });
     old_player.mesh = Some(MeshDescriptor {

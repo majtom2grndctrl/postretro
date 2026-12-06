@@ -72,6 +72,7 @@ mod input_block;
 mod life_states;
 mod loading_manifest;
 mod movement_sounds;
+pub(crate) mod npc_manifest;
 mod player_events;
 mod presentation_overlays;
 mod reaction_args;

@@ -601,8 +601,12 @@
     readonly maxHealth: NumberRef;
     despawn(opts?: { afterMs?: number }): Effect;
     playAnim(clip: string): Effect;
-    /** Clamp to the health range. Only a positive stored result recovers and re-arms; zero stays down. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
+    /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
     setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;
+    /** Whether the target NPC already occupies this state when the impact is evaluated. */
+    inLifeState(name: string): BoolRef;
+    /** Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it. */
+    setLifeState(name: string, opts?: { afterMs?: number }): Effect;
     /** Adjust this faction's sentiment toward another impact recipient. Negative values degrade the relationship; positive values strengthen its bond. */
     adjustSentimentToward(toward: TargetHandle | SourceHandle, delta: NumberValue): Effect;
     state(name: string): NumberRef;
@@ -688,6 +692,8 @@
     triggerPools?: TriggerPoolDescriptor[];
     /** Per-player events, built with `players().on`. A level's entries belong to that level; an entry carrying `levels` is skipped with a warning (its siblings install). */
     playerEvents?: PlayerEventDescriptor[];
+    /** NPC state-entry events for this level, built with `npcs().on`. */
+    npcEvents?: readonly NpcEventDescriptor[];
     /** Per-level UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; same shape as `ModManifest.uiTrees` but level-scoped (cleared on unload). Malformed entries are logged and skipped. */
     uiTrees?: ReadonlyArray<ModUiTree>;
   };
@@ -756,6 +762,8 @@
   export type NpcStateUpdateArgs = { aggro?: boolean };
   /** Brain-driven characters that are not players, whatever their faction sentiment. Opaque: no members, no length. Commands run on the host and in single player only. */
   export interface NpcGroup {
+    /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
+    on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
     /** Apply a typed partial to each NPC's state. */
     update(fields: NpcStateUpdateArgs): GroupCommand;
     /** Damage each NPC by a finite, non-negative amount. */
@@ -765,6 +773,19 @@
     /** Remove every applier's instance of `status` from each NPC. Host and single player only. */
     clearStatus(status: Status): GroupCommand;
   }
+  const npcEventSourceBrand: unique symbol;
+  /** An NPC event source built with `entersLifeState`. */
+  export type NpcEventSource = Readonly<{ readonly [npcEventSourceBrand]: true }>;
+  /** A reaction name or a handle that needs no event subject. */
+  export type NpcEventReaction = Reaction<{}> | string;
+  /** One `npcEvents` entry, built with `npcs().on`. */
+  export type NpcEventDescriptor = { tag?: string; source: { kind: "entersLifeState"; state: string }; fire: string[] };
+  /** Fire when an NPC enters `name` through an impact policy. */
+  export function entersLifeState(name: string): NpcEventSource;
+  /** Leave `body` unset for a living NPC. Corpse shots pass by default and splash hits. */
+  export type NpcLifeStateProfile =
+    | { body?: "down"; shots?: never; splash?: never }
+    | { body: "corpse"; shots?: "pass" | "stop"; splash?: "hit" | "pass" };
   /** Options for relocating a player to its seat placement on the next tick. `health` lies in (0, max] and defaults to the pawn's maximum; a value outside that range, or a non-finite one, warns and restores the maximum. `lifeState` names the state to enter at elapsed zero and defaults to the descriptor's `initial`. */
   export type RespawnOptions = { health?: number; lifeState?: string };
   /** Every player pawn bound to a seat; a seat in a disconnect hold is skipped, and single player reaches the local pawn. Opaque: no members, no length. Commands run on the host and in single player only. */
@@ -1328,7 +1349,7 @@
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` and `components.mesh.mounts[].item` weapon descriptor references to their canonical names after validating each reference by value. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
-  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
+  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
   export function defineMod(config: ModManifestInput): ModManifest;
   /** Build a stable named faction declaration for `ModManifest.factions`. Entity archetypes refer to its name through `components.faction`; the engine assigns the numeric storage index at manifest commit. Names beginning with `@postretro.` are engine-reserved. */
   export function defineFaction(name: string): FactionDescriptor;

@@ -53,8 +53,8 @@ Coordinates below are TrenchBroom editor units, with Z up.
   singleton progress threshold fires a PRL pulse and a global red flash on
   death. Compare the looping pulse on both screens at the same moment.
 - Ten **target dummies** stand in rows `Y=576` and `Y=688`, `X=512..1024`.
-  Pistol torso kills award 10 XP only to the killer, play `death`, then
-  disappear after 1.8 seconds on both peers. Ten kills reach 100 XP for one
+  Pistol torso kills award 10 XP to the killer and play `death`. Shots pass
+  through the corpse during its four seconds on both peers. Ten kills reach 100 XP for one
   player. The **invisible target** above the purple floor marker at `(1152,448)` has a 0.8 m wide, 1.8 m tall
   authored hitbox; aim at torso height there. It has no visual body by design.
 - **Retained-Health weapon** `coop_health_weapon` lies at `(128,96)`. Before

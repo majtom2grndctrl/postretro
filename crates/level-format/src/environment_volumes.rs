@@ -1,6 +1,5 @@
-// EnvironmentVolumes PRL section (ID 52): the level default gravity, the
-// level's AI lead, and every static regional volume (gravity, push, fluid) as
-// convex brush leaves.
+// EnvironmentVolumes PRL section (ID 52): worldspawn settings and static
+// gravity, push and fluid volumes as convex brush leaves.
 // See: context/lib/build_pipeline.md §PRL section IDs
 
 use crate::convex_leaf_codec::{
@@ -11,13 +10,14 @@ use crate::convex_leaf_codec::{
 /// Every decode error names this section.
 const SECTION: &str = "environment volumes";
 
-/// v2 adds the worldspawn `ai_wake_lead` after the level gravity. A v1
-/// section still loads, as a level that does not author it.
-pub const ENVIRONMENT_VOLUMES_VERSION: u16 = 2;
+/// v3 adds the worldspawn `corpse_budget` after the AI lead.
+pub const ENVIRONMENT_VOLUMES_VERSION: u16 = 3;
+/// v2 adds the worldspawn `ai_wake_lead` after the level gravity.
+const VERSION_WITHOUT_CORPSE_BUDGET: u16 = 2;
 /// The version before `ai_wake_lead`; it decodes with the lead absent.
 const VERSION_WITHOUT_AI_LEAD: u16 = 1;
-/// Version, level gravity, AI lead flag and value, volume count.
-const HEADER_SIZE: usize = 2 + 4 + 1 + 4 + 4;
+/// Version, level gravity, AI lead flag and value, corpse budget flag and value, volume count.
+const HEADER_SIZE: usize = 2 + 4 + 1 + 4 + 1 + 4 + 4;
 
 /// Level default gravity when worldspawn `initialGravity` is absent, m/s².
 /// Negative values accelerate downward in engine space. Quake's 800 u/s² at
@@ -49,6 +49,9 @@ pub struct EnvironmentVolumesSection {
     /// AI scheduler still counts NPCs as perceived. Absent when the map does
     /// not author it; the runtime then uses its own default. Finite and >= 0.
     pub ai_wake_lead: Option<f32>,
+    /// Worldspawn `corpse_budget`. Absent leaves the mod or engine default.
+    /// The host resolves the ceiling at load.
+    pub corpse_budget: Option<u32>,
     /// Volumes in source map entity order; that order is the overlap rule's
     /// final tiebreak, so it is persistent.
     pub volumes: Vec<EnvironmentVolumeRecord>,
@@ -107,11 +110,12 @@ pub struct EnvironmentSurfaceVertex {
 }
 
 impl Default for EnvironmentVolumesSection {
-    /// The section a map with no volumes and no `initialGravity` compiles to.
+    /// The section a map with no volumes or authored settings compiles to.
     fn default() -> Self {
         Self {
             level_gravity: DEFAULT_WORLD_GRAVITY_MPS2,
             ai_wake_lead: None,
+            corpse_budget: None,
             volumes: Vec::new(),
         }
     }
@@ -143,6 +147,8 @@ impl EnvironmentVolumesSection {
         write_f32(&mut out, self.level_gravity);
         out.push(u8::from(self.ai_wake_lead.is_some()));
         write_f32(&mut out, self.ai_wake_lead.unwrap_or(0.0));
+        out.push(u8::from(self.corpse_budget.is_some()));
+        out.extend_from_slice(&self.corpse_budget.unwrap_or_default().to_le_bytes());
         write_count(&mut out, self.volumes.len());
         for volume in &self.volumes {
             out.extend_from_slice(&volume.source_entity.to_le_bytes());
@@ -172,7 +178,10 @@ impl EnvironmentVolumesSection {
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {
         let mut r = SectionReader::new(data, SECTION);
         let version = r.u16("version")?;
-        if version != ENVIRONMENT_VOLUMES_VERSION && version != VERSION_WITHOUT_AI_LEAD {
+        if !matches!(
+            version,
+            VERSION_WITHOUT_AI_LEAD | VERSION_WITHOUT_CORPSE_BUDGET | ENVIRONMENT_VOLUMES_VERSION
+        ) {
             return r.invalid(format!("unsupported version {version}"));
         }
         let level_gravity = r.finite_f32("level gravity")?;
@@ -190,6 +199,13 @@ impl EnvironmentVolumesSection {
             }
             lead
         };
+        let corpse_budget = if version == ENVIRONMENT_VOLUMES_VERSION {
+            let present = r.flag("corpse budget flag")?;
+            let budget = r.u32("corpse budget")?;
+            optional(&r, present, budget, 0, "corpse budget")?
+        } else {
+            None
+        };
         let volume_count = r.bounded_count("volume count", MIN_VOLUME_SIZE)?;
         let mut volumes = Vec::with_capacity(volume_count);
         for i in 0..volume_count {
@@ -199,6 +215,7 @@ impl EnvironmentVolumesSection {
         Ok(Self {
             level_gravity,
             ai_wake_lead,
+            corpse_budget,
             volumes,
         })
     }
@@ -314,6 +331,7 @@ mod tests {
         EnvironmentVolumesSection {
             level_gravity: -9.81,
             ai_wake_lead: None,
+            corpse_budget: None,
             volumes: vec![
                 EnvironmentVolumeRecord {
                     source_entity: 3,
@@ -365,10 +383,11 @@ mod tests {
     /// Byte offset of volume 0's gravity flag: header, source entity,
     /// priority.
     const FIRST_GRAVITY_FLAG: usize = HEADER_SIZE + 4 + 4;
-    /// Byte offsets of the AI lead flag and value, and the volume count.
     const AI_LEAD_FLAG: usize = 6;
     const AI_LEAD: usize = 7;
-    const VOLUME_COUNT: usize = 11;
+    const CORPSE_BUDGET_FLAG: usize = 11;
+    const CORPSE_BUDGET: usize = 12;
+    const VOLUME_COUNT: usize = 16;
 
     fn assert_rejected(bytes: &[u8], expected: &str) {
         let error = EnvironmentVolumesSection::from_bytes(bytes)
@@ -401,13 +420,14 @@ mod tests {
         let section = EnvironmentVolumesSection {
             level_gravity: 4.0,
             ai_wake_lead: None,
+            corpse_budget: None,
             volumes: Vec::new(),
         };
         let bytes = section.to_bytes();
         assert_eq!(
             bytes.len(),
-            15,
-            "version + gravity + absent AI lead + zero count"
+            20,
+            "version + gravity + absent AI lead and corpse budget + zero count"
         );
         let decoded = EnvironmentVolumesSection::from_bytes(&bytes).unwrap();
         assert_eq!(decoded.level_gravity, 4.0);
@@ -419,31 +439,34 @@ mod tests {
         let section = EnvironmentVolumesSection {
             level_gravity: -9.81,
             ai_wake_lead: None,
+            corpse_budget: Some(48),
             volumes: vec![sample().volumes.swap_remove(1)],
         };
         let bytes = section.to_bytes();
         let f32_at = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
         let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-        assert_eq!(u16::from_le_bytes([bytes[0], bytes[1]]), 2);
+        assert_eq!(u16::from_le_bytes([bytes[0], bytes[1]]), 3);
         assert_eq!(f32_at(2), -9.81);
         assert_eq!(bytes[AI_LEAD_FLAG], 0, "AI lead absent");
         assert_eq!(f32_at(AI_LEAD), 0.0, "absent AI lead written as zero");
+        assert_eq!(bytes[CORPSE_BUDGET_FLAG], 1, "corpse budget present");
+        assert_eq!(u32_at(CORPSE_BUDGET), 48, "corpse budget");
         assert_eq!(u32_at(VOLUME_COUNT), 1, "volume count");
-        assert_eq!(u32_at(15), 4, "source entity");
-        assert_eq!(u32_at(19) as i32, -2, "priority");
-        assert_eq!(bytes[23], 0, "gravity absent");
-        assert_eq!(f32_at(24), 0.0, "absent gravity written as zero");
-        assert_eq!(bytes[28], 1, "push present");
-        assert_eq!([f32_at(29), f32_at(33), f32_at(37)], [0.0, 15.0, -8.0]);
-        assert_eq!(u32_at(41), 0, "empty fluid name = dry");
-        assert_eq!(u32_at(45), 1, "brush count");
+        assert_eq!(u32_at(20), 4, "source entity");
+        assert_eq!(u32_at(24) as i32, -2, "priority");
+        assert_eq!(bytes[28], 0, "gravity absent");
+        assert_eq!(f32_at(29), 0.0, "absent gravity written as zero");
+        assert_eq!(bytes[33], 1, "push present");
+        assert_eq!([f32_at(34), f32_at(38), f32_at(42)], [0.0, 15.0, -8.0]);
+        assert_eq!(u32_at(46), 0, "empty fluid name = dry");
+        assert_eq!(u32_at(50), 1, "brush count");
     }
 
     #[test]
     fn rejects_unsupported_version() {
         let mut bytes = sample().to_bytes();
-        bytes[..2].copy_from_slice(&3_u16.to_le_bytes());
-        assert_rejected(&bytes, "unsupported version 3");
+        bytes[..2].copy_from_slice(&4_u16.to_le_bytes());
+        assert_rejected(&bytes, "unsupported version 4");
     }
 
     #[test]
@@ -462,17 +485,51 @@ mod tests {
     }
 
     #[test]
-    fn a_version_1_section_loads_with_the_ai_lead_absent() {
-        let section = sample();
-        let v2 = section.to_bytes();
-        // v1 is v2 without the AI lead flag and value.
-        let mut v1 = Vec::with_capacity(v2.len() - 5);
-        v1.extend_from_slice(&1_u16.to_le_bytes());
-        v1.extend_from_slice(&v2[2..AI_LEAD_FLAG]);
-        v1.extend_from_slice(&v2[VOLUME_COUNT..]);
-        let decoded = EnvironmentVolumesSection::from_bytes(&v1).unwrap();
-        assert_eq!(decoded.ai_wake_lead, None);
-        assert_eq!(decoded, section);
+    fn corpse_budget_round_trips_absence_zero_and_u32_bounds() {
+        for budget in [None, Some(0), Some(48), Some(u32::MAX)] {
+            let section = EnvironmentVolumesSection {
+                corpse_budget: budget,
+                ..sample()
+            };
+            let bytes = section.to_bytes();
+            assert_eq!(section.byte_len(), bytes.len());
+            assert_eq!(
+                EnvironmentVolumesSection::from_bytes(&bytes).unwrap(),
+                section
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_sections_load_without_corpse_budget() {
+        let with_lead = EnvironmentVolumesSection {
+            ai_wake_lead: Some(24.5),
+            ..sample()
+        };
+        let v3 = with_lead.to_bytes();
+        for (version, header_end, expected) in [
+            (1_u16, AI_LEAD_FLAG, sample()),
+            (2_u16, CORPSE_BUDGET_FLAG, with_lead),
+        ] {
+            let mut legacy = version.to_le_bytes().to_vec();
+            legacy.extend_from_slice(&v3[2..header_end]);
+            legacy.extend_from_slice(&v3[VOLUME_COUNT..]);
+            assert_eq!(
+                EnvironmentVolumesSection::from_bytes(&legacy).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_corpse_budget_flag_and_stray_value() {
+        let mut bytes = sample().to_bytes();
+        bytes[CORPSE_BUDGET_FLAG] = 2;
+        assert_rejected(&bytes, "corpse budget flag must be 0 or 1");
+
+        let mut bytes = sample().to_bytes();
+        bytes[CORPSE_BUDGET..VOLUME_COUNT].copy_from_slice(&48_u32.to_le_bytes());
+        assert_rejected(&bytes, "corpse budget is absent but its value is not zero");
     }
 
     #[test]
@@ -521,6 +578,7 @@ mod tests {
         let mut bytes = EnvironmentVolumesSection {
             level_gravity: -9.81,
             ai_wake_lead: None,
+            corpse_budget: None,
             volumes: Vec::new(),
         }
         .to_bytes();

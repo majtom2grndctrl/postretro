@@ -101,23 +101,29 @@ fn life_state_typedef_profiles_match_foundation_fields_and_postures() {
 }
 
 #[test]
-fn life_state_typedefs_expose_named_profiles_and_rejoin_without_lowered_ids() {
+fn life_state_typedefs_expose_player_and_npc_profiles_without_lowered_ids() {
     let registry = mini_registry();
     let descriptor: BTreeSet<&str> = fields(&registry, "LifeStatesDescriptor")
         .iter()
         .map(|field| field.name)
         .collect();
     assert_eq!(descriptor, BTreeSet::from(["initial", "states", "rejoin?"]));
+    let npc_descriptor: BTreeSet<&str> = fields(&registry, "NpcLifeStatesDescriptor")
+        .iter()
+        .map(|field| field.name)
+        .collect();
+    assert_eq!(npc_descriptor, BTreeSet::from(["initial", "states"]));
     let component = fields(&registry, "EntityTypeComponents")
         .iter()
         .find(|field| field.name == "lifeStates?")
-        .expect("player descriptor exposes life states");
-    assert_eq!(component.ty_name, "Option<LifeStatesDescriptor>");
+        .expect("entity descriptor exposes life states");
+    assert_eq!(component.ty_name, "Option<DescriptorLifeStates>");
     let ts = generate_typescript(&registry);
     let luau = generate_luau(&registry);
     for text in [
-        "lifeStates?: LifeStatesDescriptor | null;",
+        "lifeStates?: LifeStatesDescriptor | NpcLifeStatesDescriptor | null;",
         "states: { readonly [state: string]: LifeStateProfile };",
+        "states: { readonly [state: string]: NpcLifeStateProfile };",
         "rejoin?: { readonly [state: string]: string };",
         "movement?: LifeStateMovementProfile;",
         "posture?: LifeStatePosture;",
@@ -126,8 +132,9 @@ fn life_state_typedefs_expose_named_profiles_and_rejoin_without_lowered_ids() {
         assert!(ts.contains(text), "TypeScript missing {text}");
     }
     for text in [
-        "lifeStates: LifeStatesDescriptor?,",
+        "lifeStates: (LifeStatesDescriptor | NpcLifeStatesDescriptor)?,",
         "states: { [string]: LifeStateProfile },",
+        "states: { [string]: NpcLifeStateProfile },",
         "rejoin: { [string]: string }?,",
         "movement: LifeStateMovementProfile?,",
         "posture: LifeStatePosture?,",

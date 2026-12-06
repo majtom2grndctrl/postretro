@@ -1082,6 +1082,19 @@ impl ClientReplication {
         }
     }
 
+    /// Weapon casts use the latest accepted shot rule, independently of the
+    /// render tick used to display an enemy's animation.
+    fn retain_replicated_rays_pass(
+        &self,
+        registry: &mut EntityRegistry,
+        network_id: NetworkId,
+        rays_pass: bool,
+    ) {
+        if let Some(entity) = self.entity_for_network_id(network_id) {
+            registry.set_replicated_rays_pass(entity, rays_pass);
+        }
+    }
+
     /// Descriptor class for a mapped remote presentation entity.
     pub(crate) fn remote_entity_class(&self, network_id: NetworkId) -> Option<&str> {
         self.remote_entity_classes.get(&network_id).map(|class| {
@@ -1468,6 +1481,7 @@ impl ClientReplication {
                     active_weapon_archetype,
                     projectile_presentation,
                     presentation_binding,
+                    rays_pass,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1521,6 +1535,7 @@ impl ClientReplication {
                             NetworkId(*network_id),
                             *projectile_presentation,
                         );
+                        self.retain_replicated_rays_pass(registry, nid, *rays_pass);
                         acked_baselines.push((*network_id, *baseline_id));
                         self.maybe_surface_active_weapon_attachment(
                             NetworkId(*network_id),
@@ -1564,6 +1579,7 @@ impl ClientReplication {
                     active_weapon_archetype,
                     projectile_presentation,
                     presentation_binding,
+                    rays_pass,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1630,6 +1646,7 @@ impl ClientReplication {
                             nid,
                             *projectile_presentation,
                         );
+                        self.retain_replicated_rays_pass(registry, nid, *rays_pass);
                         acked_baselines.push((*network_id, *new_baseline_id));
                     }
                     // A metadata-only resend still carries the refreshed reconcile
@@ -3311,6 +3328,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -3334,6 +3352,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -4442,6 +4461,7 @@ mod tests {
             active_weapon_archetype: Some("reference_pistol".to_string()),
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components: vec![
                 transform_payload(x),
                 movement_payload_with_velocity_and_pitch([12.0, 0.0, 4.0], aim_pitch),
@@ -7281,6 +7301,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -7303,6 +7324,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -7533,6 +7555,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }
@@ -7555,6 +7578,7 @@ mod tests {
             active_weapon_archetype: None,
             projectile_presentation: None,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }

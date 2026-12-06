@@ -87,6 +87,7 @@ fn record(
             active_weapon_archetype: None,
             projectile_presentation: projectile,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     } else {
@@ -101,6 +102,7 @@ fn record(
             active_weapon_archetype: None,
             projectile_presentation: projectile,
             presentation_binding: None,
+            rays_pass: false,
             components,
         }
     }

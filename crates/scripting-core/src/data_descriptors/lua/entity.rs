@@ -118,15 +118,6 @@ pub fn entity_descriptor_from_lua(
                     movement = Some(movement_descriptor_from_lua(&m_table)?);
                 }
             }
-            if components_table
-                .contains_key("lifeStates")
-                .map_err(lua_err)?
-            {
-                let raw: LuaValue = components_table.get("lifeStates").map_err(lua_err)?;
-                if !matches!(raw, LuaValue::Nil) {
-                    life_states = Some(life_states_from_lua(raw, movement.as_ref())?);
-                }
-            }
             if components_table.contains_key("weapon").map_err(lua_err)? {
                 let raw: LuaValue = components_table.get("weapon").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
@@ -187,6 +178,19 @@ pub fn entity_descriptor_from_lua(
                             reason: format!("`components.behavior` invalid: {e}"),
                         })?;
                     behavior = Some(descriptor.validate()?);
+                }
+            }
+            if components_table
+                .contains_key("lifeStates")
+                .map_err(lua_err)?
+            {
+                let raw: LuaValue = components_table.get("lifeStates").map_err(lua_err)?;
+                if !matches!(raw, LuaValue::Nil) {
+                    life_states = Some(life_states_from_lua(
+                        raw,
+                        movement.as_ref(),
+                        behavior.is_some(),
+                    )?);
                 }
             }
             if components_table.contains_key("light").map_err(lua_err)? {

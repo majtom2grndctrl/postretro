@@ -212,7 +212,7 @@ The registry holds a drawn flag per entity and offers one presentation surface t
 
 The registry also holds a per-entity **emergence offset**: a presentation-only displacement with a previous and a current value, blended by the same alpha as the transform it rides. Spawn, despawn and level unload zero it; the tick snapshot shifts its previous as it shifts the transform's. Only the surface's two pose reads, blended and unblended, add it. The `Transform` component never carries it, so simulation, replication, retirement and hit tests never see it. The surface's generic component read and kind iterator refuse `Transform`, so a draw path cannot take a pose from the surface without the offset. One public setter writes it, called only by netcode, which starts a remote player's projectile at its shooter's launch point and converges it onto its flight (`networking.md` §Time sync, Emergence offset).
 
-Decided, not yet built: the presentation surface's pose reads gain a render-only per-entity correction, applied after the alpha blend and the emergence offset, that connected clients use to smooth mover corrections. Simulation reads of `Transform` never see it. A reader that takes the simulation pose for a drawing decision, such as a visibility cull, also covers the presented pose.
+The presentation surface's pose reads apply a render-only per-entity correction after the alpha blend and the emergence offset. Connected clients use it to smooth mover corrections, and to draw the local pawn mesh where the eye places it. Simulation reads of `Transform` never see it. A reader that takes the simulation pose for a drawing decision, such as a visibility cull or a sound's fire-time anchor, also covers the presented pose.
 
 ### Events
 

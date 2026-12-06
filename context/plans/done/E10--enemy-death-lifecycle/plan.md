@@ -209,8 +209,10 @@ The owner observed high frame times on a small map and recovered a refresh-limit
 
 Median frame time on the quiet control fell from 65.99 ms to 8.33 ms. Median surface-acquisition wait fell from 60.68 ms to 4.50 ms. The zero-corpse wave control stayed near 10 ms median before and after the candidate runs. Median frame intervals at eight and sixteen were about half those at forty-eight and 128. Keep the eight-corpse default and sixteen-corpse ceiling.
 
-The higher p99 and AI values from the two post-reboot sixteen-corpse runs, plus 25%, set this fixture's reference thresholds at **52.69 ms frame p99** and **0.1648 ms of AI per fixed tick**. The temporary maps, baked PRLs and benchmark profile were removed. The playback, telemetry and summary are in `/private/tmp/postretro-e10-post-reboot`.
+The higher p99 and AI values from the two post-reboot sixteen-corpse runs, plus 25%, set this fixture's reference thresholds at **52.69 ms frame p99** and **0.1648 ms of AI per fixed tick**. The temporary maps, baked PRLs and benchmark profile were removed. The tables preserve the measured results from the local playback and telemetry captures.
 
 ### Owner acceptance
 
 The owner reported that the playtest performed as expected and approved landing. They downed an enemy as player one, finished it as player two and saw the right player credited for each action. The landed limits are eight by default and sixteen at the ceiling.
+
+Integration with `origin/main` at `48b5cf942` preserved the presentation-correction registry and the NPC lifecycle registry. Formatting, the engine check with `dev-tools,observability,observe-live`, and all 30 focused lifecycle tests passed on the combined tree.

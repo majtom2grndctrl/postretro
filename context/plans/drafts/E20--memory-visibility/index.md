@@ -1,43 +1,42 @@
 # E20--memory-visibility
 
-Brief · resumable · Epic 20 · reads: `context/lib/index.md` §1.1 · `context/lib/rendering_pipeline.md` §7.8 (Capture measurement, Lightmap-family byte meter), §10 (Target hardware), §12 · `context/lib/networking.md` §Not netcode: the live introspection channel · `context/lib/development_guide.md` §3.5, §4.1, §6.4 · `context/lib/testing_guide.md` §Resource bounds · read at 61a3a35e2, cited paths unchanged at 44881f797 · evidence: `research.md`
+Brief · resumable · Epic 20 · reads: `context/lib/index.md` §1.1 · `context/lib/rendering_pipeline.md` §7.8 (Capture measurement, Lightmap-family byte meter), §10 (Target hardware), §12 · `context/lib/networking.md` §Not netcode: the live introspection channel · `context/lib/development_guide.md` §3.5, §4.1, §6.4 · `context/lib/testing_guide.md` §Resource bounds · `plans/done/camera-path-playback/` · read at 902ab99a · evidence: `research.md`
 
 ## Problem
-The owner asked what is using memory on a large map, and answering it took a throwaway spike. On `stress-warren-hallway-inspection`, one Intel Mac, a 10-minute walk read a VRAM delta of p50 3,037 MiB and peak 3,264 MiB against the 2 GB target. A single-pose capture read about 2,270 MiB. It also read SH pool capacity at 728 MiB, against 1,440 MiB in the walk, and a host `upload_scratch` at 689 MiB, against 90 MiB. So a static pose misleads in both directions. Attribution was a hand tally of meters and source reading, with about 250 MiB of VRAM and a 152 MiB host block left unexplained. The existing meters also gave a wrong slack answer: SH occupancy counts source bytes and SH capacity counts physical bytes, and nothing in either says so. This is a developer-raised capability, long open as "resident and mandatory bytes per GPU resource" in `large-map-spatial-residency.md`. When this is done, an agent runs one command on a map, with no human reading logs, and gets one report. The report says what is using GPU and host memory across a sustained run, how much of each pool is slack in the pool's own units, what stayed unattributed, and where each number came from.
+The owner asked what is using memory on a large map, and answering it took a throwaway spike. On `stress-warren-hallway-inspection`, one Intel Mac, a 10-minute walk read a VRAM delta of p50 3,037 MiB and peak 3,264 MiB against the 2 GB target. A single-pose capture read about 2,270 MiB. It also read SH pool capacity at 728 MiB, against 1,440 MiB in the walk, and a host `upload_scratch` at 689 MiB, against 90 MiB. So a static pose misleads in both directions. Attribution was a hand tally of meters and source reading, with about 250 MiB of VRAM and a 152 MiB host block left unexplained. The existing meters also gave a wrong slack answer: SH occupancy counts source bytes and SH capacity counts physical bytes, and nothing in either says so. The SH bounded pool has since changed how SH capacity is sized, but not what the meters count or what they cover. This is a developer-raised capability, long open as "resident and mandatory bytes per GPU resource" in `large-map-spatial-residency.md`. When this is done, an agent runs one command on a map, with no human reading logs, and gets one report. The report says what is using GPU and host memory across a sustained run, how much of each pool is slack in the pool's own units, what stayed unattributed, and where each number came from.
 
 ## Decisions
-- **One renderer-owned ledger, several readers.** The capture report, observe-live, the dev panel and the walk report all read one ledger, and none keeps a tally of its own. It extends the row model in `residency.rs`, and the SH and lightmap reports feed it (§4.1: consumers get plain data, never `wgpu` types). This takes up what `done/sh-probe-streaming--measurement-harness` scoped out as "general renderer allocation tracking outside SH".
+- **One renderer-owned ledger, several readers.** The capture report, observe-live, the dev panel, the camera-route playback record and its memory window event, and the SH and lightmap streaming window events with their log lines all read one ledger, and none keeps a tally of its own. Today three level-scoped reports share the `residency.rs` row model and only capture reads all three. They become families of the ledger. Consumers get plain data, never `wgpu` types (§4.1). This takes up what `done/sh-probe-streaming--measurement-harness` scoped out as "general renderer allocation tracking outside SH".
 - **Coverage is by construction, not opt-in.** Every buffer and texture created through `GpuCreate` enters the ledger with no action by its owner. Anything no family claims shows in an `unclaimed` row, so a forgotten owner reads as a visible row, not a smaller total. `GpuCreate` today counts objects per thread on purpose and sees no bytes and no frees, so the ledger is a new shared store beside those counts, not a change to them.
 - **Known gaps are named.** The chokepoint gate covers buffers and textures in `crates/renderer/src`. Query sets, the swapchain, `egui-wgpu` under `dev-tools`, wgpu-internal staging and driver padding sit outside it. Query sets join the gate. The rest gets a derived row where bytes are computable, and otherwise lands in `unattributed`.
 - **The ledger total is requested bytes, and says so.** It is never presented as driver memory. Beside it the report carries an independent total where one exists, and `unattributed` is their difference. With no independent total, `unattributed` reports unavailable.
-- **Slack compares like with like.** Each pool reports capacity, live, mandatory and high-water bytes, all physical, in the units capacity is counted in. Dense and sparse report separately. Source-payload figures may stay, labelled, but no ratio or slack is ever computed from them.
-- **Pools expose the state that makes layout questions answerable.** Each pool also reports its free-range count and largest free run. This brief claims nothing about why any pool grew, and the SH growth question is handled elsewhere.
-- **Every number carries its source and scope; absent is never zero.** Source names the origin. Scope is process or system-wide, and which backend or OS. It follows the `availability`/`reason` shape of `cpu_stages`, and levers and findings are labelled Metal-only or all-backends (§10).
+- **Slack compares like with like.** Each pool reports capacity, live, mandatory and high-water bytes, all physical, in the units capacity is counted in. Dense and sparse report separately. Runtime SH mandatory work, counted today in slots and words, and lightmap mandatory work, counted in upload bytes, both convert to physical bytes. Source-payload figures may stay, labelled, but no ratio or slack is ever computed from them. The streaming window events and their log lines take capacity, live and high-water from these rows, and never print one figure "of" another in a different unit (`development_guide.md` §6.5).
+- **Pools expose the state that makes layout questions answerable.** Each pool also reports its free-range count and largest free run. This brief claims nothing about why any pool grew.
+- **Every number carries its source and scope; absent is never zero.** Source names the origin. Scope is process, device or system-wide, and which backend or OS. It follows the `availability`/`reason` shape of `cpu_stages`, and levers and findings are labelled Metal-only or all-backends (§10).
 
   | Independent total | Metal | DX12 | Vulkan |
   |---|---|---|---|
   | `Device::generate_allocator_report` (allocated and reserved bytes, per-allocation names) | absent | yes | yes |
-  | wgpu hal byte counters (`counters` feature) | never written | yes | yes |
-  | OS adapter figure | `ioreg`: system-wide, macOS-only | none without `unsafe` | none without `unsafe` |
+  | Metal device `currentAllocatedSize`, one approved `unsafe` read | per device | — | — |
+  | OS adapter figure (`ioreg`), sampled by the verb | system-wide, macOS-only | none | none |
 
-- **Host memory is declared rows plus an outside total.** Known owners declare rows: streaming buffers, upload scratch, level data. The process total comes from the harness, not the engine, because `capture`, `observe-live` and `observability` add no dependencies (§6.4) and `unsafe` needs approval (§3.5). Allocation-stack tools stay a manual macOS drill-down recipe. They need an unstripped rebuild and are not this tool.
-- **A sustained run is the primary evidence.** A capture's memory block stays useful and is stamped as a static pose in sync-proof streaming, since capture refuses async mode (`require_sync_proof_mode`). A reader can then never mistake it for play. This keeps `measurement-harness`'s rule of no camera paths in capture.
-- **A route is data.** A run reads a route file and a speed, and no route logic lives in the frame loop. Generators lift the test-only `walk_measurement` far-point tour and `world_poses` standing-eye poses instead of the spike's portal-centroid router. The report stamps the route's kind and generator.
-- **The walk is a launch mode, never a live verb.** The live channel stays read-only (`networking.md`). The run ends through normal shutdown and publishes its report by staged rename, as capture does. A failed or stalled run publishes nothing and exits non-zero.
-- **Outside samplers never gate the run.** They keep their own cadence and merge by timestamp. A slow sampler thins its own series and never delays the walk.
-- **The series is bounded.** A run has a fixed sample cap, and the snapshot is built only at sample cadence, never per frame.
-- **The harness lifts the generic half of paired-ab's launch protocol.** That brief left it to "a later brief" (`gpu-pass-paired-ab/research.md` §Launch harness). It covers build, content prerequisites, foreground and screen-saver checks and OS sampling, and every failure names its cause. It is a developer tool in `xtask` beside `capture`, so it stays out of `docs/`.
-- **The reducer answers the question.** It reads a report and writes a summary: top families at p50 and peak, per-pool slack, unattributed bytes, and the comparison with the 2 GB target (`index.md` §1.1). Python, stdlib only, in `tools/`, as `gpu-pass-paired-ab` set out, with its unittest in preflight. It reports the target as a fact and never fails on it.
-- **Gating follows §6.4.** The ledger records in every build, like `LightmapStreamingLiveDiagnostics`. Surfaces sit behind `capture`, `observe-live` and `dev-tools`. The walk gets a dependency-free feature not implied by `dev-tools`, and dist stage 1 stays clean.
+- **The Metal total is one approved `unsafe` read.** The owner approved one `as_hal` read of the Metal device's `currentAllocatedSize` (§3.5), because `ioreg`'s system-wide baseline moved more between two runs than the unattributed bytes it must explain. It carries a `// SAFETY:` comment, and §3.5 names it beside the test allocator as an approved exception. It rides `dev-tools` only, since it needs a macOS-only direct dependency and `capture` and `observe-live` add none (§6.4). Elsewhere, or if the hal exposes no device, the Metal total reports unavailable with its reason, and the verb's `ioreg` series stands as a labelled system-wide figure.
+- **Host memory is declared rows plus an outside total.** Known owners declare rows: streaming buffers, upload scratch, level data. The process total comes from the verb, which samples the OS. No counting allocator enters a measured build. Allocation-stack tools stay a manual macOS drill-down recipe. They need an unstripped rebuild and are not this tool.
+- **The sustained run is camera-route playback.** Memory rides `done/camera-path-playback`, which owns routes, pacing, stall detection and the run lifecycle and keeps the pawn at spawn, so the run writes no sim state. Each playback window gets one memory snapshot, built at window close, never per frame, so the series is bounded by the route. The snapshot goes out as a memory window event through the telemetry sink, beside `playback_window`, and the record copies it, keeping playback's split of per-frame rows to the record and per-window figures to telemetry. A run killed mid-route, out of memory included, keeps its series up to the kill in the sink. The record says the run exercises no combat, scripted events or entity churn.
+- **A capture's memory block is a static pose, and says so.** It is stamped static pose in sync-proof streaming, since capture refuses async mode (`require_sync_proof_mode`). A reader can then never mistake it for play.
+- **A playback record publishes by staged rename.** A killed run leaves no partial record and any prior record untouched. An aborted run keeps playback's rule: its record is written and marked aborted with its reason. The reducer refuses an aborted record by name.
+- **Outside samplers never gate the run.** Each snapshot carries a wall-clock timestamp. The verb's samplers keep their own cadence and merge by timestamp, and a slow sampler thins only its own series.
+- **The one command is a `postretro` CLI verb, shipped in SDK bundles.** Agent-facing measurement belongs in bundles (§6.4), so a modder's agent gets the same report. It lifts the generic half of paired-ab's launch protocol, which that brief left to "a later brief" (`gpu-pass-paired-ab/research.md` §Launch harness), and playback's Mac runbook does by hand. The verb checks content prerequisites, generates a route if none is given, checks the foreground, screen saver and sleep, launches the prebuilt engine in playback, samples the OS, and runs the reducer. It compiles nothing, so a checkout builds first, as for `run`. Machine-state checks are macOS-only and report unavailable elsewhere. Where the OS gives no process figure without a new dependency, the host total reports unavailable with its reason. Every failure names its cause, before launch where it can. `docs/camera-routes.md` covers the verb with bundle-runnable commands.
+- **The reducer answers the question.** It reads a playback record and the verb's samples, and writes a summary: top families at p50 and peak, per-pool slack, unattributed bytes, and the comparison with the 2 GB target (`index.md` §1.1). It reports the target as a fact and never fails on it, and says a route's peaks are lower bounds on the map's worst camera cell. It reads the telemetry file when the record is absent, and marks that summary partial. It is a mode of `tools/playback_trace_reduce.py`, since `camera-path-playback` set one reducer for playback records. It needs no trace. Python, stdlib only, with its unittest in preflight.
+- **Memory is a diagnostic surface, with one exception.** The ledger records in every build, like `LightmapStreamingLiveDiagnostics` (§6.4). Every memory reader sits behind `capture`, `observe-live` or `dev-tools`, and this brief adds no feature. The playback series, its memory window event and the dev panel's memory block ride `dev-tools`, so SDK bundles carry them and modders read their own maps against 2 GB. The exception: the SH and lightmap streaming window events and their log lines, which compile into every build, carry the same-unit pool rows. Player builds carry no other memory figure.
 - **The spike does not land.** Its env vars, frame-loop hook and CSV are discarded, and the `live_diagnostics` gate widening becomes unnecessary once the ledger exists.
-- **Durable capture at promotion:** `rendering_pipeline.md` §12 gains a memory accounting subsection and §7.8's meter paragraph points at it. `networking.md` names the new live-only section. §6.4 and dist stage 1 gain the feature. `index.md` gains a router row.
+- **Durable capture at promotion:** `rendering_pipeline.md` §12 gains a memory accounting subsection and §7.8's meter paragraph points at it. `networking.md` names the new live-only section. `development_guide.md` §3.5 names the Metal read. `index.md` gains a router row.
 - **Non-goals:**
   - The SH pool fix and any allocator or growth-policy change: this brief makes the question answerable and does not depend on the answer.
   - The player-facing memory tier and VRAM auto-detection: `large-map-spatial-residency.md` owns both.
   - CI memory gates: machine state moves these numbers.
-  - Draw counts: the same `large-map` line asks for them, but they are not memory. CPU frame time has already shipped in the Performance tab.
-  - Continuous telemetry: the roadmap's "Streaming telemetry + structured log sink" owns the stream, and this report is bounded.
-  - Scripted events, combat and entity churn in the run: the report states it does not exercise them.
+  - Draw counts: the same `large-map` line asks for them, but they are not memory.
+  - Offscreen runs: `E20--scripted-run-capture`'s streamed continuous mode could host one later; nothing of it has landed.
 
 ## Acceptance
 ### Automated
@@ -63,62 +62,61 @@ The owner asked what is using memory on a large map, and answering it took a thr
 - [ ] Every total carries a source and a scope.
 - [ ] With no independent total, `unattributed` reports unavailable with a reason, never zero.
 - [ ] With an independent total, ledger plus `unattributed` equals it. A negative difference is reported as negative, not clamped.
+- [ ] On Metal, a build without `dev-tools` reports the independent total unavailable, naming the feature.
 
 **Readers agree:**
-- [ ] One snapshot read through the capture block, the live section and the walk report gives equal rows.
+- [ ] One snapshot read through the capture block, the live section, the dev panel's data, the playback record and its memory window event gives equal rows.
 - [ ] A capture's memory block names static pose and sync-proof streaming.
 - [ ] The live section reports `not-requested` until asked, reads without consuming, and a batch runspec requesting it is rejected by name.
 
-**Run lifecycle:**
-- [ ] A completed run exits zero through normal shutdown and publishes one report.
-- [ ] A run killed mid-walk, or with no frame progress past its stall limit, publishes nothing, leaves a prior report untouched and exits non-zero.
-- [ ] A run past the sample cap keeps a bounded series and states that it thinned.
-- [ ] With no reader asking, no snapshot is built and no per-frame allocation is added.
-- [ ] A sampler that sleeps longer than its cadence delays no walk step and shifts no sample in the engine's series.
-- [ ] The harness names a missing content prerequisite or a failed machine-state check, and stops before launch.
+**Playback series:**
+- [ ] A completed playback run emits one memory window event per window, the final partial window included, each with a timestamp, and its record carries the same snapshots.
+- [ ] The record states that the pawn stayed at spawn and that the run exercised no combat, scripted events or entity churn.
+- [ ] Building a snapshot at window close adds no per-frame allocation. With playback off and no reader asking, no snapshot is built.
+- [ ] A run killed mid-route leaves a prior record at the same path untouched and no partial file, and the sink holds its memory window events up to the kill. The reducer summarises them, marked partial.
+- [ ] A stalled or aborted run's record is marked aborted, and the reducer refuses it, naming the reason.
+- [ ] A sampler that sleeps longer than its cadence delays no frame and shifts no snapshot timestamp.
+- [ ] The verb names a missing content prerequisite, a missing engine or reducer, or a failed machine-state check, and stops before launch. Off macOS, machine-state checks report unavailable and the run proceeds.
 
-**Route:**
-- [ ] A route file round-trips byte-equal, and one seed generates one route.
-- [ ] Every generated pose stands at eye height over a floor with player clearance.
-- [ ] The report stamps route kind, generator and speed. An unwalkable route says so.
+**Streaming telemetry:**
+- [ ] On one frame, the SH and lightmap window events give capacity, live and high-water equal to the ledger's pool rows.
+- [ ] Neither window event nor its log line pairs a source-byte figure with a physical-byte figure as part of a whole. Source-byte fields carry their unit in their name.
 
 **Reducer (synthetic fixtures, preflight-run unittest):**
-- [ ] A fixture series yields the expected p50 and peak per family, per-pool slack and unattributed bytes.
-- [ ] A report from another schema version is an error.
+- [ ] A fixture record and sample series yield the expected p50 and peak per family, per-pool slack and unattributed bytes, with no trace given.
+- [ ] A record from another schema version is an error.
 - [ ] A total over 2 GB is reported and is not a failure.
+- [ ] The summary states that route peaks are lower bounds on the worst camera cell.
 
 **Gating:**
 - [ ] A build with no diagnostic feature still records the ledger.
-- [ ] The walk feature is in no default feature set, and dist stage 1 passes no feature.
+- [ ] No new feature exists. A player engine's only memory figures are the streaming window events' pool rows, and it emits no memory window event.
+- [ ] The Metal read is the only new `unsafe`, and compiles only in a macOS `dev-tools` build.
 - [ ] No memory-tool env var has effect in a build without its feature, beyond one warning that names it.
 - [ ] The spike's frame-loop hook and env vars are absent from the tree.
 
 ### Manual
-- [ ] **Unattended answer, Mac.** Run the harness on `stress-warren-hallway-inspection`, then give a fresh agent only the summary. It names the top families and each pool's slack, and they match the raw series.
-- [ ] **Reconciliation, Mac.** Record ledger total, independent total and `unattributed` over the same run. Unattributed above 5% of the total becomes a named finding in the plan of record. This is measure-and-report, not a gate.
-- [ ] **Static versus sustained.** On the same map, the report shows the capture block and walk peak disagreeing, and a reader can tell why from their stamps.
+- [ ] **Unattended answer, Mac.** Run the verb on `stress-warren-hallway-inspection`, then give a fresh agent only the summary. It names the top families and each pool's slack, and they match the raw series.
+- [ ] **Reconciliation, Mac.** Record ledger total, the Metal device total, `unattributed` and the `ioreg` series over the same run. Unattributed above 5% of the total becomes a named finding in the plan of record. This is measure-and-report, not a gate.
+- [ ] **Static versus sustained.** On the same map, the report shows the capture block and playback peak disagreeing, and a reader can tell why from their stamps.
 - [ ] **Windows.** Repeat on the GTX 16-series floor on each backend that runs: allocator totals present, reserved minus allocated reported, per-platform section recorded.
-- [ ] **Stall, Mac.** Occlude or lock the session mid-run. The run fails by name and publishes no report.
-- [ ] **Dev panel, visual.** The Performance tab's memory block shows ledger families and pool slack, and tracks a walk.
+- [ ] **SDK bundle.** Following `docs/camera-routes.md` from a bundle alone, the verb runs on a project's map and writes the summary.
+- [ ] **Dev panel, visual.** The Performance tab's memory block shows ledger families and pool slack, and tracks a playback run.
 
 ## Path
 Non-binding.
 - **Ledger store.** Shape: `GpuCreate` records label, family and bytes on creation, and a tracked handle reports the free. `wgpu::Device` has nowhere to hold state, so the store is process-wide or the trait moves to a wrapper. Rival: owner-declared rows only, which skip the type churn across the renderer but lose coverage by construction.
 - **Liveness is the riskiest assumption.** No free hook exists, the renderer calls no `.destroy()`, and a texture view or bind group can outlive its handle. A handle-drop ledger may read low, which reconciliation will show.
-- **Seams.** `texture_row`, `allocation_total_bytes`; `FirstFitRanges` (its `capacity` is the address high-water, and `free` gives free runs) in `dense_slots` and `SparsePool`; `LightmapPoolModel`, `BlockFacts.texels`, band headroom; `ShStreamingAllocationSummary`; `MeasurementReport`, `stage_measurement_report`; the `cpu_timing` live-only section; `draw_performance_tab`; `start_pose::place_local_pawn`.
-- **Route reuse.** `WalkKind::FarPointTour`, `world_poses/poses.rs` and its `postretro-world-poses 1` file are `#[cfg(test)]` today and must move out of test-only code. Check portal-derived paths against standing-eye poses: the tour yields cells, not eyes.
-- **Harness precedents.** `xtask capture`, `build_scripts_sidecar`, and §12 Machine-state confounders.
-- **Consumers to shape for.** `E25--map-transitions` wants peak resident bytes with two levels, so rows carry a lifetime: device, level set or retiring.
-- **First slice.** The ledger on one level install, read through capture, reconciled on Mac against `ioreg` and on Windows against the allocator report. It falsifies coverage and liveness before any route work.
-- **Files past ~800 lines this extends:** `frame_loop/mod.rs`, `capture/report.rs`, `capture/driver.rs`, `debug_ui/mod.rs`. Split first. The walk driver is its own module, with one call from the frame loop.
+- **Ledger seams.** `ResidencyAllocation`, `texture_row`, `allocation_total_bytes`; `ShAllocationLedger` and its host rows; `LightmapResidencyReport`, `ReflectionProbeResidencyReport`; `level_resource_set.rs` storage; `MeasurementReport`, `stage_measurement_report`; the `cpu_timing` live-only section; `draw_performance_tab`, which today shows lightmap rows only.
+- **Pool seams.** `FirstFitRanges` (its `capacity` is the address high-water, and `free` gives free runs) in `dense_slots` and `SparsePool`; `ShResidencySnapshot` already counts live dense slots; `sh_dense_slot_bytes` prices a physical slot; `ShPoolBound`; `LightmapResidencyBytes`, `BlockFacts.texels`, band headroom.
+- **Playback seams.** `PlaybackWindows::close`, `PlaybackRecord::write` (a direct write today), `RecordHeader`. Verb precedents: `crates/tool` `generate-camera-route`, `run`'s engine lookup beside the executable, `measurements/*/run.py`, `camera-path-playback/mac-checkpoint.md`, §12 Machine-state confounders. `alloc_probe` is the `// SAFETY:` precedent.
+- **Telemetry seams.** `ShGauges` and `LightmapGauges` in `session/streaming_window_events.rs`, the `[ShStreaming]` line in `session/sh_streaming_diagnostics.rs`, and the fixture `crates/telemetry/tests/fixtures/two_run_sample.jsonl`. Renamed fields break readers; fix every one in the change.
+- **Strongest rival host.** A scripted run in streamed continuous mode: offscreen and unattended on a locked machine, but unbuilt and tick-locked. A memory event in any `dev-tools` session would cover play shapes playback cannot, at a second cadence; declined for now.
+- **Consumers to shape for.** `E25--map-transitions` wants peak resident bytes with two levels, so rows carry a lifetime: device, level set or retiring. The roadmap's sparse direct SH copies proves its saving on this ledger, so the composed direct pair reports per texture, and two runs of one route compare. Host rows may later come from crates that cannot depend on the renderer: keep the row model free of renderer types, as CPU stage timing does.
+- **First slice.** The ledger on one level install, read through capture, reconciled on Mac against the Metal device total and on Windows against the allocator report. It falsifies coverage, liveness and the Metal read before any playback work.
+- **Files past ~800 lines this extends:** `capture/report.rs`, `capture/driver.rs`, `debug_ui/mod.rs`, `tools/playback_trace_reduce.py`. Split first.
 
 ## Open questions
-- Which host runs the walk first? The windowed session is what the spike proved, but an occluded window stalls it, so it cannot run beside an owner using the machine. An offscreen session is `E20--scripted-run-capture`'s driver, which is undrafted. Build on the windowed host and keep the driver host-agnostic, or draft scripted-run first? — owner: Dan — **blocks build**
-- Pose-driven or input-driven walk? Pose-driven is robust and needs no stuck detection, but it writes the pawn each frame, which reads against Epic 20's "external state writes that fight sim authority" non-goal. Input-driven through the runspec command vocabulary honours collision and speed, and adds a path follower. — owner: Dan — **blocks build**
-- Metal independent total: stay on `ioreg` (system-wide, baseline drifts), or approve one `unsafe` read of `currentAllocatedSize` through `as_hal` for a per-process figure? — owner: Dan — **blocks build**
-- Host total: harness-side OS sampling only, or approve a dependency or an `unsafe` counting allocator for a portable in-engine figure? — owner: Dan — **blocks build**
-- One brief or two? The ledger with its readers stands alone, and the run with its harness consumes it. The Problem needs both, so this drafts them together. Splitting would ship the ledger sooner. — owner: Dan — **blocks build**
-- Do mod authors get this? The dev panel reaches them through the SDK engine's `dev-tools`. The walk feature does not. — owner: Dan — **blocks build**
 - Ledger liveness mechanism, after the first slice — **delegated**: the executor decides and reports it at the plan stop
-- Family names, schema and field names, env var and flag names, sample cadence and cap, stall limit — **delegated**: the executor decides and reports in the plan of record
+- Family names, schema and field names, env var and flag names, the verb's name and sampler cadence — **delegated**: the executor decides and reports in the plan of record
 - Which backend `Backends::PRIMARY` selects on the Windows machine — **delegated**: the executor records it in the Windows section

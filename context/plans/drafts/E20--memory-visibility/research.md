@@ -1,6 +1,6 @@
 # E20--memory-visibility — research
 
-Read at `61a3a35e2`; every cited source and context path shows no diff against `origin/main` at `44881f797`. The spike was uncommitted when this was read and its output sat in a temporary directory, so everything the build needs from it is carried here. Nothing below cites a spike path as durable.
+Read at `61a3a35e2`; every cited source and context path shows no diff against `origin/main` at `44881f797`. Rechecked at `a01f1f08` and re-anchored on `warm-build-fixed-costs` at `902ab99a`: see §Since the draft, which supersedes the sections below where they differ. The spike was uncommitted when this was read and its output sat in a temporary directory, so everything the build needs from it is carried here. Nothing below cites a spike path as durable.
 
 Provenance tags: **[source]** read in code this session · **[re-derived]** recomputed from the spike's raw output · **[reported]** stated in the drafting request, not re-derived · **[inferred]** reasoned from source, not observed.
 
@@ -89,7 +89,7 @@ Map `stress-warren-hallway-inspection`, AMD Radeon Pro 5300M, Metal, windowed, 1
 
 **SH.** `logical_occupancy_bytes` sums dense slots at `logical_bytes_per_dense_slot`, which is base plus direct source tiles only, and its comment says compose outputs are excluded. It also adds sparse source bytes. `active_capacity_bytes` counts physical capacity. `StreamingGpuPools` holds `base`, `total`, `direct_base`, `direct_intermediate`, `direct_total` and `depth_moments`. [source]
 
-A physical slot of 1,664 B would fit BC6H base 64 + BC6H direct 64 + three Rgba16Float 8×8 tiles at 512 each, making logical about 128 B per slot, about 13× smaller. [inferred] from the texture list, not read from this map's header.
+`sh_dense_slot_bytes` (`level-format/src/sh_pool_cost.rs`) prices the physical slot: 2,176 B with every texture present, indirect composed atlas included. Logical charges about 128 B of it. [source]
 
 `ShStreamingAllocationSummary` exposes neither live dense slots, nor address high-water, nor the dense and sparse capacity split. [source] The state exists: `dense_slots` and `SparsePool` use `FirstFitRanges`, whose `capacity` is an address high-water and whose `free` map gives free runs. [source]
 
@@ -113,7 +113,8 @@ Not usable as the host, since it has no GPU and no SH. Usable as the route sourc
 |---|---|
 | `large-map-spatial-residency.md` "Still needed" and its "no resident bytes per resource" learning | The lurking item. This closes the memory half. CPU frame time has shipped; no draw-count row was found in the dev panel. |
 | Roadmap Epic 20 | No row covers memory. Nearest is "Streaming telemetry + structured log sink", which owns continuous streams. |
-| `E20--scripted-run-capture` | Research only, undrafted. Its session-plus-renderer driver is the natural offscreen walk host. Open question. Its "one shared vocabulary, not a parallel scene format" argues for the route living with `RunSpec` if that host wins. |
+| `E20--scripted-run-capture` | In progress, nothing landed. Its streamed continuous mode is the offscreen rival host. |
+| `done/camera-path-playback` | The run host. Owns routes, pacing, stall, lifecycle, the record and one reducer. |
 | Roadmap "Record / replay" | A candidate route source, for an owner's recorded walk. |
 | `gpu-pass-paired-ab` | Sibling tool, no shared code. Precedent for the feature gate, the `tools/` reducer and preflight. Its research leaves the generic launch harness to a later brief, which is this one. |
 | `E20--frame-capture`, `agentic-observability`, `E20--live-socket-channel` | Done. The surfaces this extends. "Agentic" here means capture report, batch dump, live socket: machine-readable, one vocabulary. |
@@ -124,7 +125,39 @@ Not usable as the host, since it has no GPU and no SH. Usable as the route sourc
 ## Rivals
 
 - **Owner-declared rows everywhere.** No type churn, matches `texture_row`. A forgotten owner vanishes silently, the defect at hand.
-- **Input-driven walk.** Real collision and speed through `RunSpec` movement commands. Needs a path follower and stuck detection, or a stuck pawn reads as low memory.
+- **Input-driven walk.** Real collision and speed through `RunSpec` movement commands. Needs a path follower and stuck detection, or a stuck pawn reads as low memory. Moot: playback holds the pawn and moves only the camera, which streaming follows.
 - **External sampler only, over observe-live.** No in-engine walk: a human plays and an agent samples. Cheap, and works once the live section lands, but not unattended.
-- **Counting global allocator.** Portable heap total and high-water, but `unsafe impl GlobalAlloc`. `dhat` and Tracy's allocator hooks are alternatives, not assessed.
+- **Counting global allocator.** Portable heap total and high-water, but `unsafe impl GlobalAlloc` and a cost on every allocation of the measured run. `crates/sim/src/alloc_probe.rs` is the test-only precedent. Declined by the owner: the harness samples the OS.
 - **Reuse capture with a camera path.** Unattended and windowless, but sync-proof and world-only, so it would not measure play.
+
+## Since the draft
+
+Rechecked at `a01f1f08` by four read-only agents and spot reads. [source] unless marked.
+
+**Camera-path playback landed** (`done/camera-path-playback`). It is the run host, and it retires the draft's own walk mode.
+
+| Item | Finding |
+|---|---|
+| Route generation | Crate `postretro-camera-route` (`crates/camera-route/`): `exact_route`, `smoothed_route_seeded`, `WalkKind`; pose file `postretro-camera-route 1`. Verb `postretro generate-camera-route`. `walk_measurement` and `world_poses` stay `#[cfg(test)]` and import from the crate. |
+| Playback | `--camera-route`, `--camera-route-report`, pacing, hold, `--camera-route-stall-timeout` (`startup/camera_route_flags.rs`). `StallWatch` names the screen waited on. Gated on `dev-tools`. |
+| Pawn | `App::render_aim_pose` overrides only the presented aim; gameplay input is suspended. No pawn writes found under `playback/` [grep only]. |
+| Record | `PlaybackRecord`, schema `postretro.camera_route_playback.v1`, JSON. No memory fields. Written by `std::fs::write`, not staged. |
+| Window event | `PlaybackWindows::close` in `playback/window.rs`, one per 120 rows plus a final partial. The natural snapshot site. |
+| Reducer | `tools/playback_trace_reduce.py`; `--trace-dir` is required today. Unittest in preflight. |
+| Harness | None. `sdk-check` skips windowed playback. Steps live in `mac-checkpoint.md` and `docs/camera-routes.md`. `measurements/*/run.py` hold `caffeinate`, `ioreg` and `osascript` foregrounding. No `footprint` or `ps` sampling exists. |
+
+**Ledger today.** Three level-scoped reports share `ResidencyAllocation` (name, sources, bytes, state, shape; no owner, no lifetime): `ShResidencyReport` via `ShAllocationLedger` (the only one with host rows), `LightmapResidencyReport`, `ReflectionProbeResidencyReport`. Capture reads all three. `draw_performance_tab` reads lightmap only. Live and telemetry read none. Unrowed: world geometry, materials, shadow maps, scene targets, fog, mesh and particle buffers, UI, debug, uniforms, staging, query sets. No unclaimed row, no independent total, no wgpu `counters` feature. `GpuCreate` still counts per thread; the gate still omits `create_query_set` (`frame_timing.rs`); no `.destroy()` in `crates/renderer`.
+
+**Meter audit holds.** Every claim in §Meter audit re-verified. `ShResidencySnapshot` counts `dense_live_slots` but `ShStreamingAllocationSummary` does not carry it. A possible extra unit mismatch: logical occupancy charges 16 B per sparse entry, while `SH_SPARSE_ENTRY_BYTES` is 8 B [medium]. The executor should confirm it under the same-unit rows.
+
+**SH bounded pool.** The pool now sizes once from the compiler's stored mandatory bound plus 25%, capped at the whole map, then evicts, grows and refuses in that order (`plan_initial_pool`, `PoolAdmission`). Runtime mandatory work is in slots and f16 words (`ShPoolBound`); the compile-time bound is physical (`ShMandatoryReport::price`). Lightmap mandatory is upload bytes (`LightmapResidencyBytes`). The draft's growth figures predate this.
+
+**Scripted-run capture.** No source landed: `HeadlessSession` holds no residency, `RunSpec` has no capture section, no presentation step.
+
+**Metal read.** wgpu-hal 30's Metal device type and its exposure of the raw `MTLDevice` were not read: the registry source is absent here. `objc2-metal` is in the lockfile transitively. Unverified; the first slice falsifies it, and the Decision names the fallback.
+
+**Re-anchor at `902ab99a`** (`warm-build-fixed-costs`, in PR). It touches no seam this brief cites: renderer, playback, capture, telemetry and the tool crate are unchanged. `alloc_probe` gained process-wide live, peak and largest-allocation atomics and `PeakWindow`, still test-only (`run_alone_in_process`), with no new `unsafe`. The host total stays OS-sampled.
+
+**Direction review, round 1: Reshape (narrow).** Two findings, both taken by the owner. The one-command harness moved from `xtask` to a bundle-shipped CLI verb (§6.4). The SH window event's `pool_occupancy_bytes` (logical) and `pool_capacity_bytes` (physical), in `ShGauges` (`session/streaming_window_events.rs`), and the `[ShStreaming]` "pool X of Y" line, now read the ledger's pool rows.
+
+**Direction review, round 2: Direction sound, two amendments, both taken by the owner.** The memory snapshot also goes out as a per-window telemetry event, keeping playback's record/telemetry split and surviving a killed run. Memory stays a diagnostic surface throughout; the streaming window events' pool rows, which compile into every build, are the named exception. Smaller notes taken into Path and the reducer: route peaks are lower bounds on the worst camera cell, the sparse-direct-SH roadmap consumer, and a row model free of renderer types.

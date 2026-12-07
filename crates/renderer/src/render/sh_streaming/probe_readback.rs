@@ -116,6 +116,7 @@ impl GpuReadback {
             cache: None,
         });
         let buffer = |label, size, usage| {
+            let _claim = postretro_memory::family(postretro_memory::Family::Debug);
             device.new_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size,

@@ -122,6 +122,7 @@ impl App {
         static_collision: crate::collision::CollisionWorld,
     ) {
         self.collision_world = static_collision;
+        self.level_data_row = Some(super::lifecycle_level_data::level_data_row(&world));
         self.level = Some(world);
         // Keeps the App's drift current for tests and later
         // refreshes; there is no renderer to hand it to.
@@ -151,6 +152,7 @@ impl App {
         } = presentation;
         // Stash the world after the renderer mutations so downstream reads of
         // `self.level` (and segment B) see the normalized vertices.
+        self.level_data_row = Some(super::lifecycle_level_data::level_data_row(&world));
         self.level = Some(world);
         self.install_level_light_bridge(script_ctx, light_seed);
 

@@ -37,6 +37,11 @@ impl Renderer {
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
+        // Staged for the next build, whose set takes them.
+        let _claim = postretro_memory::scope(
+            postretro_memory::Family::Materials,
+            full.install_lifetime(false),
+        );
 
         let (loaded, load_timing) = load_textures(
             device,

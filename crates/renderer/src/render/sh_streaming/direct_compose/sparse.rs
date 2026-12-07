@@ -60,6 +60,18 @@ impl RetiredDirectSparseResources {
     pub(super) const fn capacity_bytes(&self) -> u64 {
         self.capacity_bytes
     }
+
+    /// Move the generation's rows to the `retiring` lifetime.
+    pub(super) fn retire_rows(&self) {
+        for buffer in [
+            &self.row_pairs,
+            &self.lights,
+            &self.tile_words,
+            &self.compaction_metadata,
+        ] {
+            buffer.set_lifetime(postretro_memory::Lifetime::Retiring);
+        }
+    }
 }
 
 impl StreamingSparseBuffers {

@@ -174,6 +174,8 @@ impl StreamingGpuPools {
         if scratch.capacity() <= MAX_RETAINED_UPLOAD_SCRATCH_BYTES {
             self.upload_scratch = scratch;
         }
+        self.upload_scratch_row
+            .set_reserved(self.upload_scratch.capacity() as u64);
     }
 
     /// Upload only the runs a chunk writes first from an id-50 isolated atlas

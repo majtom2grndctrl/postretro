@@ -3,6 +3,7 @@
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
+use postretro_memory::{Family, Lifetime};
 use std::sync::{
     Arc, Mutex, PoisonError,
     atomic::{AtomicU64, Ordering},
@@ -66,6 +67,9 @@ fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
 pub(crate) struct StagingPool {
     state: Arc<PoolState>,
     minimum: u64,
+    /// The lifetime open where the pool was made: its buffers, created on
+    /// later frames with no scope open, read in `staging` under it.
+    lifetime: Lifetime,
 }
 
 impl Default for StagingPool {
@@ -91,6 +95,7 @@ impl StagingPool {
                 allocation_proof: AllocationProof::default(),
             }),
             minimum,
+            lifetime: postretro_memory::current_claim().map_or(Lifetime::Device, |c| c.lifetime),
         }
     }
 
@@ -159,7 +164,10 @@ impl StagingPool {
             usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         };
-        gpu_call(|| device.new_buffer(&descriptor))
+        gpu_call(|| {
+            let _claim = postretro_memory::scope(Family::Staging, self.lifetime);
+            device.new_buffer(&descriptor)
+        })
     }
 
     /// wgpu fires this callback after the submission reading the buffer completes.

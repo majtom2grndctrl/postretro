@@ -74,6 +74,7 @@ impl Renderer {
             if let Some(surface) = self.surface.as_ref() {
                 surface.configure(&self.device, &self.surface_config);
                 self.is_surface_configured = true;
+                self.swapchain = super::memory_snapshot::swapchain_row(&self.surface_config);
                 self.surface_reconfigure_pending = false;
             }
         }

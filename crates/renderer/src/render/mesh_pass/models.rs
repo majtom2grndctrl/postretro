@@ -138,6 +138,22 @@ impl LevelModels {
         self.offers.append(&mut other.offers);
     }
 
+    /// Re-tag the rows of every entry another set uploaded (a carried
+    /// entry) to `lifetime`, the set now holding it. A cached entry reads
+    /// device lifetime and keeps it: other sets may draw it too.
+    pub(in crate::render) fn retag_set_rows(&self, lifetime: postretro_memory::Lifetime) {
+        for entry in self.entries.values() {
+            for buffer in [&entry.uploaded.vertex_buffer, &entry.uploaded.index_buffer] {
+                if matches!(
+                    buffer.claim().lifetime,
+                    postretro_memory::Lifetime::LevelSet(_)
+                ) {
+                    buffer.set_lifetime(lifetime);
+                }
+            }
+        }
+    }
+
     /// Offer the entry at `key` to the shared cache when this set commits.
     pub(in crate::render) fn offer(&mut self, key: ModelContentKey, cached: CachedModel) {
         self.offers.push((key, cached));

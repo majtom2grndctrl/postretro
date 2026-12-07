@@ -253,6 +253,7 @@ pub(crate) fn create_depth_texture(
 ) -> (GpuTexture, wgpu::TextureView) {
     let size = prepass_attachment_extent(width, height);
 
+    let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
     let depth_texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("Depth Texture"),
         size,

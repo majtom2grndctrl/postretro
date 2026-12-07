@@ -176,6 +176,9 @@ pub(super) struct StreamingGpuPools {
     staging: StagingPool,
     /// Reused CPU vector each batch packs its writes into.
     upload_scratch: Vec<u8>,
+    /// The retained upload scratch's reservation, as the device ledger's
+    /// host row.
+    upload_scratch_row: postretro_memory::HostRow,
 }
 
 pub(super) fn checked_cell_count(dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {

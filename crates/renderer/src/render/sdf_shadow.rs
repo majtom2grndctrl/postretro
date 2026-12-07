@@ -327,6 +327,7 @@ fn create_shadow_target(
     width: u32,
     height: u32,
 ) -> (GpuTexture, wgpu::TextureView, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::Shadows);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("SDF Shadow Factor Target"),
         size: wgpu::Extent3d {

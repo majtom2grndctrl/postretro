@@ -388,7 +388,11 @@ impl UploadSubmitter {
         job: impl FnOnce(&UploadContext) -> Result<T, UploadError> + Send + 'static,
         deliver: impl FnOnce(Result<T, UploadError>) + Send + 'static,
     ) -> bool {
+        // The job carries the submitter's family and lifetime, so what it
+        // creates on the upload thread is claimed from the start (pin M10).
+        let claim = postretro_memory::current_claim();
         let wrapped: Job = Box::new(move |context| {
+            let _claim = claim.map(postretro_memory::scope_claim);
             let result = run_job(context, job);
             // Delivery runs outside the job's `catch_unwind`; a panic here
             // must not end the thread every later job (other loads') needs.

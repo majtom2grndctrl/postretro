@@ -273,6 +273,7 @@ impl StreamingGpuPools {
             growth: PoolGrowthCounters::default(),
             staging: StagingPool::default(),
             upload_scratch: Vec::new(),
+            upload_scratch_row: postretro_memory::HostRow::new("sh streaming", "upload scratch"),
         })
     }
 }

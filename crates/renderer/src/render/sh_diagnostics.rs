@@ -421,6 +421,7 @@ impl ShProbeReadback {
         let padded_bytes_per_row = unpadded.div_ceil(align) * align;
         let buffer_size = padded_bytes_per_row as u64 * atlas_height as u64 * layer_count as u64;
 
+        let _claim = postretro_memory::family(postretro_memory::Family::Debug);
         let buffer = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("SH Probe Irradiance Readback"),
             size: buffer_size,

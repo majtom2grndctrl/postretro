@@ -20,6 +20,7 @@ use std::fmt;
 
 use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader};
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_memory::HostRow;
 use postretro_render_cpu::lightmap_pool::{
     BLOCK_TABLE_ENTRY_BYTES, LightmapPoolModel, PerPool, PoolKind, payload_mismatch,
 };
@@ -121,6 +122,8 @@ pub(crate) struct LightmapStreamState {
     table: GpuBuffer,
     staging: StagingPool,
     upload_scratch: Vec<u8>,
+    /// The upload scratch's reservation, as the device ledger's host row.
+    upload_scratch_row: HostRow,
     failed_scratch: Vec<u32>,
     counters: LightmapStreamCounters,
     /// Each pool whose deferral at the device's layer limit was logged for this
@@ -206,10 +209,19 @@ impl LightmapStreamState {
             table,
             staging: StagingPool::default(),
             upload_scratch: Vec::new(),
+            upload_scratch_row: HostRow::new("lightmap stream", "upload scratch"),
             failed_scratch: Vec::new(),
             counters,
             device_limit_warned: PerPool::both(false),
         }
+    }
+
+    /// Keep `scratch` for the next batch: uncapped, so its host row reads
+    /// the largest batch the level has staged.
+    fn keep_upload_scratch(&mut self, scratch: Vec<u8>) {
+        self.upload_scratch_row
+            .set_reserved(scratch.capacity() as u64);
+        self.upload_scratch = scratch;
     }
 
     fn live_texture(&self, plane: PoolPlane) -> Option<&GpuTexture> {

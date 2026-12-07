@@ -23,6 +23,7 @@ fn texture(
     extent: (u32, u32),
     format: wgpu::TextureFormat,
 ) -> GpuTexture {
+    let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
     device.new_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {

@@ -340,6 +340,7 @@ impl ScreenEffectsPass {
 /// single-sample. `RENDER_ATTACHMENT` (scene passes draw into it) +
 /// `TEXTURE_BINDING` (display and capture resolves load it).
 fn create_scene_color(device: &GpuDevice, scene: Extent) -> (GpuTexture, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("Scene Color Texture"),
         size: wgpu::Extent3d {
@@ -370,6 +371,7 @@ const TEST_COPY_USAGE: wgpu::TextureUsages = if cfg!(test) {
 
 /// Allocate the UI layer at the surface extent.
 fn create_ui_layer(device: &GpuDevice, surface: Extent) -> (GpuTexture, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::Ui);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("UI Layer Texture"),
         size: wgpu::Extent3d {
@@ -390,7 +392,10 @@ fn create_ui_layer(device: &GpuDevice, surface: Extent) -> (GpuTexture, wgpu::Te
     (texture, view)
 }
 
+/// Made on a capture, with no scope open: capture is a diagnostic, so its
+/// target reads in `debug`.
 fn create_capture_color(device: &GpuDevice, width: u32, height: u32) -> GpuTexture {
+    let _claim = postretro_memory::family(postretro_memory::Family::Debug);
     device.new_texture(&wgpu::TextureDescriptor {
         label: Some("Scene Capture Tonemap Texture"),
         size: wgpu::Extent3d {

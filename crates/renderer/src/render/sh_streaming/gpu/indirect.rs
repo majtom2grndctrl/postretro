@@ -52,6 +52,18 @@ impl RetiredIndirectSparseResources {
     pub(in crate::render::sh_streaming::gpu) const fn capacity_bytes(&self) -> u64 {
         self.capacity_bytes
     }
+
+    /// Move the generation's rows to the `retiring` lifetime.
+    pub(in crate::render::sh_streaming::gpu) fn retire_rows(&self) {
+        for buffer in [
+            &self.affinity_offsets,
+            &self.affinity_lights,
+            &self.delta_subblocks,
+            &self.compaction_metadata,
+        ] {
+            buffer.set_lifetime(postretro_memory::Lifetime::Retiring);
+        }
+    }
 }
 
 impl StreamingIndirectCompose {

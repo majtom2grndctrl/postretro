@@ -9,6 +9,7 @@
 
 use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
+use postretro_memory::Family;
 use std::num::NonZeroU64;
 
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
@@ -706,10 +707,14 @@ impl Renderer {
             super::renderer_models::loaded_texture_dimensions(&level.loaded_textures);
         let material_count = level.gpu_textures.len();
         let lattice = level.sh_sampler_lattice();
+        let _set_lifetime = postretro_memory::lifetime(level.id.lifetime());
+        let probes = postretro_memory::family(Family::ReflectionProbes);
         level.reflection_probes =
             full.reflection_probe_sums
                 .level_layout()
                 .build(device, queue.raw(), reflection_probes);
+        drop(probes);
+        let _fluid = postretro_memory::family(Family::Fluid);
         if let Some(glossy) = level.glossy.as_mut() {
             full.glossy_overlay.level_layout().bind_probes(
                 device,
@@ -816,6 +821,11 @@ impl Renderer {
         }
         self.reflection_quality = quality;
         let Self { device, full, .. } = self;
+        // The reflection targets are lent to the active set.
+        let set_lifetime = full
+            .as_ref()
+            .and_then(|full| full.level.as_ref())
+            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
         if let Some(full) = full.as_mut() {
             full.fluid_surface.set_reflection_quality(
                 full.level
@@ -825,6 +835,7 @@ impl Renderer {
                 quality,
             );
         }
+        drop(set_lifetime);
         // The planar layer follows the tier: allocated at very high and ultra
         // on a level with a candidate plane, released below. Compiles nothing.
         self.sync_planar_layer();

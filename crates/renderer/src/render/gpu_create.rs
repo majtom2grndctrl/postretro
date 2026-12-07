@@ -108,6 +108,15 @@ pub(crate) trait GpuCreate {
     -> wgpu::ComputePipeline;
 }
 
+/// Runs `build` with `family` open over the open lifetime (`device` with
+/// none): every buffer and texture it creates on this thread reads in that
+/// family. Owners wrap their construction in it rather than naming a family
+/// at each creation.
+pub(crate) fn in_family<T>(family: Family, build: impl FnOnce() -> T) -> T {
+    let _claim = postretro_memory::family(family);
+    build()
+}
+
 fn track_buffer(device: &GpuDevice, buffer: wgpu::Buffer, label: Option<&str>) -> GpuBuffer {
     // The created size, not the request: `create_buffer_init` pads its
     // contents to the copy alignment.

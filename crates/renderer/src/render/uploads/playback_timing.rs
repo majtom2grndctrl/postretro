@@ -84,6 +84,7 @@ impl PlaybackTiming {
             ty: wgpu::QueryType::Timestamp,
             count: QUERIES_PER_FRAME * RING_FRAMES as u32,
         });
+        let _claim = postretro_memory::family(postretro_memory::Family::Debug);
         let resolve = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("Playback Timing Resolve Buffer"),
             size: RESOLVE_STRIDE * RING_FRAMES as wgpu::BufferAddress,

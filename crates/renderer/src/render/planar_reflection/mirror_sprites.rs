@@ -39,6 +39,7 @@ pub(super) struct MirrorSprites {
 }
 
 fn create_instance_buffer(device: &GpuDevice, capacity: usize) -> GpuBuffer {
+    let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
     device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Planar Mirror Sprite Instance Buffer"),
         size: capacity as u64,

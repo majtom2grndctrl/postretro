@@ -927,6 +927,7 @@ fn create_scatter_target(
     width: u32,
     height: u32,
 ) -> (GpuTexture, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::Fog);
     let tex = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("Fog Scatter Target"),
         size: wgpu::Extent3d {

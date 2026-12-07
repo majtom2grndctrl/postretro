@@ -916,6 +916,7 @@ impl KinematicBrushPass {
         let instance_count = self.instance_bytes.len() / INSTANCE_ENTRY_SIZE;
         if instance_count > self.instance_capacity {
             self.instance_capacity = instance_count.next_power_of_two();
+            let _claim = postretro_memory::family(postretro_memory::Family::WorldGeometry);
             self.instance_buffer = device.new_buffer(&wgpu::BufferDescriptor {
                 label: Some("Kinematic Brush Instance Buffer"),
                 size: (self.instance_capacity * INSTANCE_ENTRY_SIZE) as u64,

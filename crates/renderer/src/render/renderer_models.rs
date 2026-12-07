@@ -93,6 +93,10 @@ impl Renderer {
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
         let mut samplers = SamplerMaps::default();
+        let claim = postretro_memory::scope(
+            postretro_memory::Family::Models,
+            full.install_lifetime(true),
+        );
         let entry = build_model_entry(
             device,
             queue.raw(),
@@ -101,6 +105,7 @@ impl Renderer {
             model,
             prepared,
         );
+        drop(claim);
         match full.level.as_mut() {
             // The active set is already published: its new samplers join the
             // renderer's maps now, as its publish would have merged them.

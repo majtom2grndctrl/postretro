@@ -34,11 +34,17 @@ egui = { version = "0.36", optional = true }
 egui-wgpu = { version = "0.36", optional = true, features = ["winit"] }
 egui-winit = { version = "0.36", optional = true }
 
+# The Metal device's `currentAllocatedSize`, the independent device total a
+# memory snapshot reads on macOS; dev-tools builds only.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-metal = { version = "0.3", optional = true, default-features = false, features = ["std", "MTLDevice"] }
+
 [features]
 dev-tools = [
     "dep:egui",
     "dep:egui-wgpu",
     "dep:egui-winit",
+    "dep:objc2-metal",
     "postretro-render-cpu/dev-tools",
 ]
 # Capture-only controls the app's `capture` feature drives: the planar

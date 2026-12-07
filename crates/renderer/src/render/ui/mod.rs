@@ -616,6 +616,7 @@ impl UiPass {
             return;
         }
 
+        let _claim = postretro_memory::family(postretro_memory::Family::Ui);
         let texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("UI Depth Texture"),
             size: wgpu::Extent3d {
@@ -641,6 +642,7 @@ impl UiPass {
         while capacity < needed {
             capacity *= 2;
         }
+        let _claim = postretro_memory::family(postretro_memory::Family::Ui);
         self.instance_buffer = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("UI Quad Instance Buffer"),
             size: (capacity * INSTANCE_SIZE) as u64,
@@ -655,6 +657,7 @@ impl UiPass {
         while capacity < needed {
             capacity *= 2;
         }
+        let _claim = postretro_memory::family(postretro_memory::Family::Ui);
         self.ring_instance_buffer = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("UI Ring Instance Buffer"),
             size: (capacity * RING_INSTANCE_SIZE) as u64,
@@ -795,6 +798,7 @@ fn upload_ui_texture(device: &GpuDevice, queue: &wgpu::Queue, tex: &UiTexture) -
         height: tex.height,
         depth_or_array_layers: 1,
     };
+    let _claim = postretro_memory::family(postretro_memory::Family::Ui);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("UI Texture"),
         size,

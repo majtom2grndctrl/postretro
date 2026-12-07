@@ -42,6 +42,9 @@ mod lightmap_residency;
 mod lightmap_streaming;
 mod load_error_capture;
 mod loaded_texture;
+mod memory_snapshot;
+#[cfg(test)]
+mod memory_snapshot_tests;
 mod mesh_depth;
 mod mesh_ghost;
 mod mesh_pass;
@@ -328,6 +331,7 @@ pub use lightmap_residency::{
 pub use lightmap_streaming::{
     LightmapMissBuckets, LightmapStreamingLiveDiagnostics, StreamingReachLever,
 };
+pub use memory_snapshot::OFFSCREEN_SWAPCHAIN_ABSENT;
 pub use model_cache::{
     CachedModel, ModelCacheCommit, ModelCacheHandle, ModelCacheOffer, ModelContentKey,
     ModelEntryIdentity,

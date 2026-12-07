@@ -117,6 +117,7 @@ impl Renderer {
     #[cfg(feature = "test-seams")]
     pub fn provoke_uncaptured_validation_error(&self) {
         use super::gpu_create::GpuCreate;
+        let _claim = postretro_memory::family(postretro_memory::Family::Debug);
         let _invalid = self.device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("provoked uncaptured validation error"),
             size: 16,

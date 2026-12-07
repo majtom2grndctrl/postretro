@@ -3,10 +3,13 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// Who a resource's bytes belong to. `Unclaimed` holds everything created
 /// outside any family scope; `Swapchain` is a derived row no creation
 /// records.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Family {
     WorldGeometry,
     Materials,
@@ -14,6 +17,10 @@ pub enum Family {
     Sh,
     ReflectionProbes,
     Shadows,
+    /// Light records and the buffers derived from them: direct and spec-only
+    /// lights, influence volumes, the chunk grid, promoted weights. Split
+    /// from `world_geometry` and `shadows`, which they feed but are not.
+    Lights,
     SceneTargets,
     Fog,
     Fluid,
@@ -30,13 +37,14 @@ pub enum Family {
 
 impl Family {
     /// Every family, in report order.
-    pub const ALL: [Family; 18] = [
+    pub const ALL: [Family; 19] = [
         Family::WorldGeometry,
         Family::Materials,
         Family::Lightmap,
         Family::Sh,
         Family::ReflectionProbes,
         Family::Shadows,
+        Family::Lights,
         Family::SceneTargets,
         Family::Fog,
         Family::Fluid,
@@ -60,6 +68,7 @@ impl Family {
             Family::Sh => "sh",
             Family::ReflectionProbes => "reflection_probes",
             Family::Shadows => "shadows",
+            Family::Lights => "lights",
             Family::SceneTargets => "scene_targets",
             Family::Fog => "fog",
             Family::Fluid => "fluid",
@@ -83,8 +92,10 @@ impl fmt::Display for Family {
 }
 
 /// How long a resource is meant to live: for the device, for one level set
-/// (by its load generation), or retiring after a pool growth or an unload.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// (by the renderer's set key, one per load), or retiring after a pool
+/// growth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Lifetime {
     Device,
     LevelSet(u64),
@@ -101,7 +112,8 @@ impl fmt::Display for Lifetime {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ResourceKind {
     Buffer,
     Texture,
@@ -186,18 +198,19 @@ mod tests {
                 Family::Sh => 3,
                 Family::ReflectionProbes => 4,
                 Family::Shadows => 5,
-                Family::SceneTargets => 6,
-                Family::Fog => 7,
-                Family::Fluid => 8,
-                Family::Models => 9,
-                Family::Particles => 10,
-                Family::Ui => 11,
-                Family::Debug => 12,
-                Family::FrameUniforms => 13,
-                Family::Staging => 14,
-                Family::QuerySets => 15,
-                Family::Swapchain => 16,
-                Family::Unclaimed => 17,
+                Family::Lights => 6,
+                Family::SceneTargets => 7,
+                Family::Fog => 8,
+                Family::Fluid => 9,
+                Family::Models => 10,
+                Family::Particles => 11,
+                Family::Ui => 12,
+                Family::Debug => 13,
+                Family::FrameUniforms => 14,
+                Family::Staging => 15,
+                Family::QuerySets => 16,
+                Family::Swapchain => 17,
+                Family::Unclaimed => 18,
             }
         }
         for (index, family) in Family::ALL.iter().enumerate() {

@@ -41,7 +41,7 @@ use crate::render::{LevelGeometryShStorage, sh_streaming};
 
 /// Poll `pending` until it reports, failing after a bound; its outcome is
 /// reported once.
-fn take(
+pub(in crate::render) fn take(
     renderer: &mut Renderer,
     pending: &mut PendingLevelSet,
 ) -> Result<LevelSetId, LevelBuildError> {
@@ -62,7 +62,7 @@ fn take(
     }
 }
 
-fn dev_root() -> PathBuf {
+pub(in crate::render) fn dev_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev")
 }
 
@@ -104,7 +104,7 @@ fn rest() -> GeometryRest {
 
 /// The legacy-SH one-triangle level with one baked texture and a dynamic
 /// spot light.
-struct LegacyFixture {
+pub(in crate::render) struct LegacyFixture {
     dir: tempfile::TempDir,
     names: Vec<String>,
     keys: TextureCacheKeysSection,
@@ -114,7 +114,7 @@ struct LegacyFixture {
     lights: Vec<postretro_level_loader::MapLight>,
 }
 
-fn legacy_fixture(fill: u8) -> LegacyFixture {
+pub(in crate::render) fn legacy_fixture(fill: u8) -> LegacyFixture {
     let dir = tempfile::tempdir().unwrap();
     let key = [fill; 32];
     write_prm(
@@ -180,7 +180,7 @@ impl LegacyFixture {
     }
 
     /// The same level queued on the upload thread.
-    fn queue(&self, builder: &LevelSetBuilder, with_presentation: bool) {
+    pub(in crate::render) fn queue(&self, builder: &LevelSetBuilder, with_presentation: bool) {
         builder.textures(
             prepare_world_textures(&self.names, &self.keys, self.dir.path()),
             self.materials.clone(),
@@ -265,7 +265,10 @@ fn install_fluid_oracle(renderer: &mut Renderer) {
     renderer.install_fluid_surfaces(&[base_pool()], Some(&green_probe(&[(0, 0)])));
 }
 
-fn build_fluid(renderer: &mut Renderer, tiers: LevelBuildSnapshotInputs) -> LevelSetId {
+pub(in crate::render) fn build_fluid(
+    renderer: &mut Renderer,
+    tiers: LevelBuildSnapshotInputs,
+) -> LevelSetId {
     let (builder, mut pending) = renderer.begin_level_set_build(tiers);
     builder.geometry_from(fluid_source(), fluid_rest());
     builder.finish();
@@ -281,11 +284,11 @@ fn active_summary(renderer: &Renderer) -> String {
     summary(renderer.level())
 }
 
-fn tiers_now(renderer: &Renderer) -> LevelBuildSnapshotInputs {
+pub(in crate::render) fn tiers_now(renderer: &Renderer) -> LevelBuildSnapshotInputs {
     renderer.level_build_tiers()
 }
 
-fn publish_retire(renderer: &mut Renderer, id: LevelSetId) {
+pub(in crate::render) fn publish_retire(renderer: &mut Renderer, id: LevelSetId) {
     renderer.publish_level_set(id, PreviousLevelSet::Retire);
 }
 

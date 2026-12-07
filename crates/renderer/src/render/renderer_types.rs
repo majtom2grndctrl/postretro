@@ -257,6 +257,9 @@ pub struct Renderer {
     /// committed scene extent (`renderer_extent.rs`).
     pub(super) extent_state: postretro_render_cpu::render_extent::ExtentState,
     pub(super) is_surface_configured: bool,
+    /// The swapchain's derived memory row, set at every `surface.configure`;
+    /// absent, with its reason, for offscreen capture.
+    pub(super) swapchain: postretro_memory::SwapchainRow,
     pub(super) surface_reconfigure_pending: bool,
     /// CPU stage timing gate, handed in by the binary after construction.
     pub(super) cpu_timing: postretro_stage_timing::TimingGate,

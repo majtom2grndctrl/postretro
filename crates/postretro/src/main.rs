@@ -897,6 +897,8 @@ pub(crate) struct App {
     window_state: Option<WindowState>,
     window_modes: app::window_modes::WindowModes,
     level: Option<postretro_level_loader::LevelWorld>,
+    /// `level`'s host row while a level is installed (`lifecycle_level_data`).
+    level_data_row: Option<postretro_memory::HostRow>,
     /// Runtime navigation graph, built once when a level with a baked navmesh
     /// loads. `None` when the map has no navmesh bake. Pathfinding reads this in
     /// every build; the `Alt+Shift+N` debug overlay (dev-tools-only) also

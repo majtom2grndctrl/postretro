@@ -6,9 +6,11 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 
+use serde::{Deserialize, Serialize};
+
 use crate::claim::current_claim;
-use crate::row::{Allocation, Claim, Family, Lifetime, Row};
-use crate::total::{Amount, Scope, Source, Total};
+use crate::row::{Allocation, Claim, Family, Lifetime, ResourceKind, Row};
+use crate::total::{Amount, Scope, Source, Total, signed};
 
 /// Thread-safe store of one device's rows.
 ///
@@ -99,6 +101,22 @@ impl Ledger {
         LedgerEntry {
             ledger: Arc::clone(self),
             id,
+        }
+    }
+
+    /// The claim a live row was recorded (or last re-tagged) under.
+    fn claim_of(&self, id: u64) -> Option<Claim> {
+        self.state().live.get(&id).map(|row| Claim {
+            family: row.family,
+            lifetime: row.lifetime,
+        })
+    }
+
+    /// Moves a live row to `lifetime`: a pool generation that starts retiring
+    /// re-tags its rows `retiring`.
+    fn retag(&self, id: u64, lifetime: Lifetime) {
+        if let Some(row) = self.state().live.get_mut(&id) {
+            row.lifetime = lifetime;
         }
     }
 
@@ -210,6 +228,65 @@ impl Ledger {
         state.pending.len() + state.parked.len()
     }
 
+    /// Rows summed by family and lifetime under one lock, with the
+    /// `unclaimed` rows listed by label. Copies no row, so a reader can ask
+    /// for it on demand.
+    pub fn summary(&self) -> LedgerSummary {
+        let state = self.state();
+        let mut groups: BTreeMap<(Family, Lifetime), FamilyRow> = BTreeMap::new();
+        let mut unclaimed = Vec::new();
+        let rows = state
+            .live
+            .values()
+            .map(|row| (row, RowState::Live))
+            .chain(
+                state
+                    .pending
+                    .iter()
+                    .map(|pending| (&pending.row, RowState::PendingFree)),
+            )
+            .chain(
+                state
+                    .parked
+                    .iter()
+                    .map(|parked| (&parked.row, RowState::PendingFree)),
+            );
+        for (row, row_state) in rows {
+            let group = groups
+                .entry((row.family, row.lifetime))
+                .or_insert_with(|| FamilyRow {
+                    family: row.family,
+                    lifetime: row.lifetime,
+                    live_bytes: 0,
+                    pending_free_bytes: 0,
+                    assumed_bytes: 0,
+                    rows: 0,
+                });
+            match row_state {
+                RowState::Live => group.live_bytes += row.bytes,
+                RowState::PendingFree => group.pending_free_bytes += row.bytes,
+            }
+            if row.bytes_assumed {
+                group.assumed_bytes += row.bytes;
+            }
+            group.rows += 1;
+            if row.family == Family::Unclaimed {
+                unclaimed.push(UnclaimedRow {
+                    label: row.label.as_deref().unwrap_or("").to_owned(),
+                    kind: row.kind,
+                    lifetime: row.lifetime,
+                    bytes: row.bytes,
+                    state: row_state,
+                });
+            }
+        }
+        LedgerSummary {
+            epoch: state.epoch,
+            families: groups.into_values().collect(),
+            unclaimed,
+        }
+    }
+
     /// Every row, live and pending-free, in creation order.
     pub fn snapshot(&self) -> LedgerSnapshot {
         let state = self.state();
@@ -266,6 +343,21 @@ impl LedgerEntry {
     pub fn ledger(&self) -> &Arc<Ledger> {
         &self.ledger
     }
+
+    /// The family and lifetime this resource is charged to now. A growth
+    /// that replaces it opens this claim, so the replacement lands where the
+    /// generation it replaces did.
+    pub fn claim(&self) -> Claim {
+        self.ledger
+            .claim_of(self.id)
+            .expect("a live entry's row is live")
+    }
+
+    /// Re-tags this resource's row: a pool generation moving into retirement
+    /// sets `retiring`.
+    pub fn set_lifetime(&self, lifetime: Lifetime) {
+        self.ledger.retag(self.id, lifetime);
+    }
 }
 
 impl Drop for LedgerEntry {
@@ -291,9 +383,88 @@ impl Drop for RecordingGuard {
     }
 }
 
+/// One family and lifetime's rows, summed: what a memory snapshot reports.
+/// Pending-free bytes still hold memory and count in the family's total.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilyRow {
+    pub family: Family,
+    pub lifetime: Lifetime,
+    pub live_bytes: u64,
+    pub pending_free_bytes: u64,
+    /// The share of both whose size rests on a stated assumption.
+    pub assumed_bytes: u64,
+    pub rows: u64,
+}
+
+impl FamilyRow {
+    /// Live and pending-free bytes: what the family holds now.
+    pub fn bytes(&self) -> u64 {
+        self.live_bytes + self.pending_free_bytes
+    }
+}
+
+/// A resource no family claimed, by its label, so a reader can name the
+/// owner that forgot to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnclaimedRow {
+    pub label: String,
+    pub kind: ResourceKind,
+    pub lifetime: Lifetime,
+    pub bytes: u64,
+    pub state: RowState,
+}
+
+/// [`Ledger::summary`]: rows by family and lifetime, in family then
+/// lifetime order, and the `unclaimed` rows one by one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerSummary {
+    pub epoch: u64,
+    pub families: Vec<FamilyRow>,
+    pub unclaimed: Vec<UnclaimedRow>,
+}
+
+impl LedgerSummary {
+    /// Every row's bytes, live and pending-free.
+    pub fn bytes(&self) -> u64 {
+        self.families.iter().map(FamilyRow::bytes).sum()
+    }
+
+    pub fn pending_free_bytes(&self) -> u64 {
+        self.families.iter().map(|row| row.pending_free_bytes).sum()
+    }
+
+    /// Bytes held under `family`, every lifetime.
+    pub fn family_bytes(&self, family: Family) -> u64 {
+        self.families
+            .iter()
+            .filter(|row| row.family == family)
+            .map(FamilyRow::bytes)
+            .sum()
+    }
+
+    /// Bytes held under `family` and `lifetime`.
+    pub fn bytes_of(&self, family: Family, lifetime: Lifetime) -> u64 {
+        self.families
+            .iter()
+            .filter(|row| row.family == family && row.lifetime == lifetime)
+            .map(FamilyRow::bytes)
+            .sum()
+    }
+
+    /// Bytes held under `lifetime`, every family.
+    pub fn lifetime_bytes(&self, lifetime: Lifetime) -> u64 {
+        self.families
+            .iter()
+            .filter(|row| row.lifetime == lifetime)
+            .map(FamilyRow::bytes)
+            .sum()
+    }
+}
+
 /// Whether a row's resource is still held, or dropped and waiting on GPU work.
 /// Rows parked by a recording span read as pending-free.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RowState {
     Live,
     PendingFree,
@@ -360,7 +531,7 @@ impl LedgerSnapshot {
         Total {
             source: Source::Ledger,
             scope,
-            amount: Amount::Bytes(i64::try_from(self.bytes()).unwrap_or(i64::MAX)),
+            amount: Amount::Bytes(signed(self.bytes())),
         }
     }
 }
@@ -551,6 +722,81 @@ mod tests {
         let closed = ledger.advance_epoch();
         ledger.complete_through(closed.epoch);
         assert_eq!(ledger.snapshot().bytes(), 0);
+    }
+
+    #[test]
+    fn an_entry_reads_its_claim_and_retags_its_row_lifetime() {
+        let ledger = Arc::new(Ledger::new());
+        let entry = {
+            let _sh = scope(Family::Sh, Lifetime::LevelSet(4));
+            ledger.record(buffer(32, "generation"))
+        };
+        assert_eq!(
+            entry.claim(),
+            Claim {
+                family: Family::Sh,
+                lifetime: Lifetime::LevelSet(4),
+            }
+        );
+        entry.set_lifetime(Lifetime::Retiring);
+        assert_eq!(entry.claim().lifetime, Lifetime::Retiring);
+        let summary = ledger.summary();
+        assert_eq!(summary.bytes_of(Family::Sh, Lifetime::Retiring), 32);
+        assert_eq!(summary.bytes_of(Family::Sh, Lifetime::LevelSet(4)), 0);
+        // A dropped retiring row keeps its tag until its work completes.
+        drop(entry);
+        let summary = ledger.summary();
+        assert_eq!(summary.families[0].pending_free_bytes, 32);
+        assert_eq!(summary.families[0].lifetime, Lifetime::Retiring);
+        let closed = ledger.advance_epoch();
+        ledger.complete_through(closed.epoch);
+        assert_eq!(ledger.summary().lifetime_bytes(Lifetime::Retiring), 0);
+    }
+
+    #[test]
+    fn summary_groups_rows_by_family_and_lifetime_and_lists_unclaimed() {
+        let ledger = Arc::new(Ledger::new());
+        let _a = {
+            let _sh = scope(Family::Sh, Lifetime::LevelSet(1));
+            ledger.record(buffer(100, "sh a"))
+        };
+        let b = {
+            let _sh = scope(Family::Sh, Lifetime::LevelSet(1));
+            ledger.record(Allocation {
+                kind: ResourceKind::Texture,
+                bytes: 50,
+                bytes_assumed: true,
+                label: Some("sh b"),
+            })
+        };
+        let _loose = ledger.record(buffer(7, "loose"));
+        drop(b);
+        let summary = ledger.summary();
+        assert_eq!(summary.bytes(), 157);
+        assert_eq!(summary.pending_free_bytes(), 50);
+        assert_eq!(
+            summary.families[0],
+            FamilyRow {
+                family: Family::Sh,
+                lifetime: Lifetime::LevelSet(1),
+                live_bytes: 100,
+                pending_free_bytes: 50,
+                assumed_bytes: 50,
+                rows: 2,
+            }
+        );
+        assert_eq!(summary.family_bytes(Family::Unclaimed), 7);
+        assert_eq!(
+            summary.unclaimed,
+            vec![UnclaimedRow {
+                label: "loose".into(),
+                kind: ResourceKind::Buffer,
+                lifetime: Lifetime::Device,
+                bytes: 7,
+                state: RowState::Live,
+            }]
+        );
+        assert_eq!(summary.bytes(), ledger.snapshot().bytes());
     }
 
     #[test]

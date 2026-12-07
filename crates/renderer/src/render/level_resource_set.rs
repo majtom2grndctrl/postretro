@@ -21,6 +21,16 @@ impl LevelSetId {
         *next += 1;
         Self(*next)
     }
+
+    /// The key the next [`Self::mint`] from `next` returns, unminted.
+    pub(in crate::render) fn peek(next: u64) -> Self {
+        Self(next + 1)
+    }
+
+    /// The memory lifetime the set's resources read in: `level_set(<key>)`.
+    pub fn lifetime(self) -> postretro_memory::Lifetime {
+        postretro_memory::Lifetime::LevelSet(self.0)
+    }
 }
 
 /// What [`Renderer::publish_level_set`] does with the set it replaces.
@@ -348,6 +358,22 @@ impl LevelResourceSet {
     /// samplers into the set's own map. The per-texture materials stay the
     /// geometry's, as the build stored them.
     pub(in crate::render) fn install_textures(&mut self, mut textures: LevelTextures) {
+        // Materials staged ahead of the build or carried from the set this
+        // one replaces are this set's from here, and leave with it.
+        let lifetime = self.id.lifetime();
+        for texture in &textures.loaded_textures {
+            for slot in [
+                &texture.diffuse_texture,
+                &texture.specular_texture,
+                &texture.normal_texture,
+                &texture.emissive_texture,
+            ] {
+                slot.set_lifetime(lifetime);
+            }
+        }
+        for material in &textures.gpu_textures {
+            material.uniform_buffer.set_lifetime(lifetime);
+        }
         self.loaded_textures = textures.loaded_textures;
         self.gpu_textures = textures.gpu_textures;
         self.samplers.absorb(&mut textures.samplers);

@@ -27,6 +27,34 @@ pub fn scope(family: Family, lifetime: Lifetime) -> ClaimGuard {
     }
 }
 
+/// [`scope`] over a claim carried from elsewhere: an upload job opens its
+/// submitter's claim on the upload thread, and a pool growth opens the claim
+/// of the generation it replaces.
+#[must_use = "the claim lasts only while the guard lives"]
+pub fn scope_claim(claim: Claim) -> ClaimGuard {
+    scope(claim.family, claim.lifetime)
+}
+
+/// Opens `family` under the lifetime of the scope already open on this
+/// thread, or `device` with none. A subsystem's constructor names its
+/// family; whoever calls it decides how long what it builds lives (a level
+/// build opens the set's lifetime first).
+#[must_use = "the claim lasts only while the guard lives"]
+pub fn family(family: Family) -> ClaimGuard {
+    let lifetime = current_claim().map_or(Lifetime::Device, |claim| claim.lifetime);
+    scope(family, lifetime)
+}
+
+/// Opens `lifetime` under the family of the scope already open on this
+/// thread, or `unclaimed` with none: a creation inside it that no inner
+/// family scope claims still reads in `unclaimed`, with the lifetime it was
+/// made under.
+#[must_use = "the claim lasts only while the guard lives"]
+pub fn lifetime(lifetime: Lifetime) -> ClaimGuard {
+    let family = current_claim().map_or(Family::Unclaimed, |claim| claim.family);
+    scope(family, lifetime)
+}
+
 /// The innermost claim open on this thread, if any.
 pub fn current_claim() -> Option<Claim> {
     CLAIMS.with(|claims| claims.borrow().last().copied())
@@ -90,6 +118,52 @@ mod tests {
         assert_eq!(current_claim(), None);
         drop(inner);
         assert_eq!(current_claim(), None);
+    }
+
+    #[test]
+    fn family_inherits_the_open_lifetime_and_lifetime_the_open_family() {
+        {
+            let _device = family(Family::Ui);
+            assert_eq!(
+                current_claim(),
+                Some(Claim {
+                    family: Family::Ui,
+                    lifetime: Lifetime::Device,
+                })
+            );
+        }
+        let _level = lifetime(Lifetime::LevelSet(9));
+        assert_eq!(
+            current_claim(),
+            Some(Claim {
+                family: Family::Unclaimed,
+                lifetime: Lifetime::LevelSet(9),
+            })
+        );
+        {
+            let _sh = family(Family::Sh);
+            assert_eq!(
+                current_claim(),
+                Some(Claim {
+                    family: Family::Sh,
+                    lifetime: Lifetime::LevelSet(9),
+                })
+            );
+            let _cache = lifetime(Lifetime::Device);
+            assert_eq!(
+                current_claim(),
+                Some(Claim {
+                    family: Family::Sh,
+                    lifetime: Lifetime::Device,
+                })
+            );
+        }
+        let carried = Claim {
+            family: Family::Lightmap,
+            lifetime: Lifetime::LevelSet(2),
+        };
+        let _carried = scope_claim(carried);
+        assert_eq!(current_claim(), Some(carried));
     }
 
     #[test]

@@ -700,6 +700,7 @@ fn create_params_buffer(
             * slot;
         bytes[offset..offset + params_size].copy_from_slice(bytemuck::bytes_of(params));
     }
+    let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
     device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Bloom Parameters"),
         contents: &bytes,
@@ -729,6 +730,7 @@ fn create_bloom_target(
     dimensions: (u32, u32),
     label_prefix: &str,
 ) -> (GpuTexture, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some(&format!("{label_prefix} Texture")),
         size: wgpu::Extent3d {

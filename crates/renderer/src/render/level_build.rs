@@ -22,7 +22,7 @@ use postretro_render_data::material::TextureMaterial;
 use super::fluid_surface::FluidLevelLayout;
 use super::fog_pass::FogTargetLayout;
 use super::glossy_overlay::GlossyLevelLayout;
-use super::gpu_create::{GpuCreationCounts, gpu_creation_counts};
+use super::gpu_create::{GpuCreationCounts, gpu_creation_counts, in_family};
 use super::install_pipelines::InstallPipelinesSlot;
 use super::level_resource_set::{LevelResourceSet, LevelSetId, SamplerMaps};
 use super::loaded_texture::upload_prepared_textures;
@@ -42,6 +42,7 @@ use super::smoke::{
 };
 use super::upload_thread::{UploadContext, UploadError, UploadSubmitter};
 use super::{LevelGeometry, LevelInstallError, Renderer, level_world_to_geometry};
+use postretro_memory::{Family, Lifetime};
 
 /// The tiers one load builds at, read by the caller when it dispatches the
 /// load (pin P21) and never from live renderer state afterwards: a tier
@@ -372,10 +373,13 @@ fn build_geometry_set(
     .map_err(LevelBuildError::LevelData)?;
     // The level's probes build whether or not it has fluid; its fluid
     // surfaces borrow them.
+    let probes = postretro_memory::family(Family::ReflectionProbes);
     set.reflection_probes =
         context
             .reflection_probes
             .build(&upload.device, &upload.writes, extras.reflection_probes);
+    drop(probes);
+    let _fluid = postretro_memory::family(Family::Fluid);
     if let Some(glossy) = set.glossy.as_mut() {
         context
             .glossy
@@ -574,6 +578,7 @@ impl LevelSetBuilder {
         texture_materials: Vec<TextureMaterial>,
     ) {
         self.queue_part(Some(LevelBuildPart::Textures), move |shared, upload| {
+            let _materials = postretro_memory::family(Family::Materials);
             let (loaded, _timing) =
                 upload_prepared_textures(&upload.device, &upload.writes, &prepared);
             let textures = build_level_textures(
@@ -719,6 +724,11 @@ impl LevelSetBuilder {
     ) {
         let handle = postretro_model::ModelHandle::from(handle);
         self.queue_part(Some(LevelBuildPart::Model), move |shared, upload| {
+            // An entry offered to the shared model cache outlives the set.
+            let _models = match offer {
+                Some(_) => postretro_memory::scope(Family::Models, Lifetime::Device),
+                None => postretro_memory::family(Family::Models),
+            };
             let mut samplers = std::mem::take(&mut shared.state().samplers);
             let before = gpu_creation_counts();
             let entry = Arc::new(super::renderer_models::build_model_entry(
@@ -750,6 +760,7 @@ impl LevelSetBuilder {
     /// `register_smoke_collection` registers them.
     pub fn smoke(&self, collections: Vec<SmokeCollectionRequest>) {
         self.queue_part(Some(LevelBuildPart::Smoke), move |shared, upload| {
+            let _particles = postretro_memory::family(Family::Particles);
             let mut level = std::mem::take(&mut shared.state().smoke);
             for collection in &collections {
                 shared.context.smoke.register_collection(
@@ -791,11 +802,13 @@ impl LevelSetBuilder {
             };
             let textures = match textures {
                 Some(textures) => textures,
-                None => placeholder_level_textures(
-                    &upload.device,
-                    &upload.writes,
-                    &shared.context.material_bind(),
-                ),
+                None => in_family(Family::Materials, || {
+                    placeholder_level_textures(
+                        &upload.device,
+                        &upload.writes,
+                        &shared.context.material_bind(),
+                    )
+                }),
             };
             set.install_textures(textures);
             let mut state = shared.state();
@@ -857,6 +870,9 @@ impl LevelSetBuilder {
         + Send
         + 'static,
     ) {
+        // Every part creates for this build's set: the job carries the
+        // lifetime onto the upload thread (pin M10).
+        let _set_lifetime = postretro_memory::lifetime(self.shared.context.id.lifetime());
         let job_shared = Arc::clone(&self.shared);
         let deliver_shared = Arc::clone(&self.shared);
         let queued = self.shared.submitter.as_ref().is_some_and(|submitter| {
@@ -1302,4 +1318,4 @@ impl Renderer {
 
 #[cfg(test)]
 #[path = "level_build_tests.rs"]
-mod tests;
+pub(in crate::render) mod tests;

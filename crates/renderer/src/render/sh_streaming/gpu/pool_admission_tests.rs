@@ -512,6 +512,84 @@ fn growth_with_generation_retiring_keeps_contents_until_done() {
     eprintln!("[ShPoolProof] old generation kept its contents, then freed; ran on GPU");
 }
 
+// Pin M12: a growth's replaced generation reads `retiring` beside the active
+// one until its work completes, then leaves the ledger.
+#[test]
+fn sh_pool_growth_reports_active_and_retiring_generations() {
+    use postretro_memory::{Family, Lifetime};
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth memory rows") else {
+        return;
+    };
+    const SET: Lifetime = Lifetime::LevelSet(7);
+    // The pools a level build makes, under that build's claim. Growth below
+    // runs with no scope open, as a frame's drain does.
+    let mut f = {
+        let _claim = postretro_memory::scope(Family::Sh, SET);
+        fixture(&device, &raw, bricks(3), 1)
+    };
+    let queue = UploadQueue::new(&device, raw, true);
+    settle_residents(&mut f, &device, &queue, &[0]);
+    let ledger = std::sync::Arc::clone(device.ledger());
+    assert_eq!(ledger.summary().bytes_of(Family::Sh, Lifetime::Retiring), 0);
+
+    let outcome = admit(&mut f, &device, &queue, &[0, 1], &[], &[1]);
+    assert_eq!(outcome.accepted, [1]);
+    assert_eq!(f.growth_events(), 1);
+    let retirement = hold_dense_retirement(&mut f);
+    let summary = ledger.summary();
+    let retiring = summary.bytes_of(Family::Sh, Lifetime::Retiring);
+    assert_eq!(
+        retiring,
+        f.state.gpu.as_ref().unwrap().retiring_capacity_bytes(),
+        "the retiring rows are the retired generation's bytes"
+    );
+    assert!(
+        summary.bytes_of(Family::Sh, SET) > 0,
+        "the grown generation reads in the pools' family and lifetime"
+    );
+    assert!(
+        summary.unclaimed.is_empty(),
+        "growth claims what it creates: {:#?}",
+        summary.unclaimed
+    );
+
+    retirement.store(true, Ordering::Release);
+    finish_retirement(&mut f, &device);
+    queue.complete_frame();
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert_eq!(
+        ledger.summary().bytes_of(Family::Sh, Lifetime::Retiring),
+        0,
+        "the retired generation leaves once its work completes"
+    );
+    eprintln!("[ShPoolProof] growth reported active and retiring generations; ran on GPU");
+}
+
+// The SH pools' retained upload scratch is their host row: the kept
+// capacity after a batch, capped at the retention limit.
+#[test]
+fn sh_upload_scratch_host_row_reads_the_retained_capacity() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH upload scratch row") else {
+        return;
+    };
+    let mut f = fixture(&device, &raw, bricks(2), 2);
+    let queue = UploadQueue::new(&device, raw, true);
+    settle_residents(&mut f, &device, &queue, &[0, 1]);
+    let gpu = f.state.gpu.as_ref().unwrap();
+    let kept = gpu.upload_scratch.capacity() as u64;
+    assert!(kept > 0, "an installing drain keeps its scratch");
+    assert_eq!(gpu.upload_scratch_row.reserved(), kept);
+    // Other tests' pools report rows too; this one's is among them.
+    assert!(
+        postretro_memory::host_readings().contains(&postretro_memory::HostReading {
+            owner: "sh streaming".into(),
+            name: "upload scratch".into(),
+            reserved_bytes: kept,
+        }),
+        "every snapshot reads the pools' row"
+    );
+}
+
 #[test]
 fn walk_within_bound_never_grows() {
     let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH walk within bound") else {

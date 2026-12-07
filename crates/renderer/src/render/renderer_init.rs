@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::render::GpuDevice;
+use crate::render::gpu_create::in_family;
+use postretro_memory::Family;
 
 const MAX_OFFSCREEN_CAPTURE_DIMENSION: u32 = 8192;
 
@@ -139,12 +141,16 @@ impl Renderer {
 
         // Renderer-owned boot splash pass (clear + logo quad). Built here so the
         // splash path can present before the full renderer is exercised.
-        let boot_splash = splash_pass::BootSplashPass::new(&device, surface_format);
+        let boot_splash = in_family(Family::Ui, || {
+            splash_pass::BootSplashPass::new(&device, surface_format)
+        });
 
         Ok(Self {
             device: device.clone(),
-            queue: UploadQueue::new(&device, queue, false),
-            load_errors: super::load_error_capture::LoadErrorCapture::install(&device),
+            queue: in_family(Family::Staging, || UploadQueue::new(&device, queue, false)),
+            load_errors: in_family(Family::Debug, || {
+                super::load_error_capture::LoadErrorCapture::install(&device)
+            }),
             #[cfg(any(test, feature = "test-seams"))]
             injected_acquire_failure: false,
             surface: Some(surface),
@@ -155,6 +161,7 @@ impl Renderer {
                 // which it does before full init builds any scene target.
                 postretro_render_cpu::render_extent::RenderResolutionPolicy::default(),
             ),
+            swapchain: super::memory_snapshot::swapchain_row(&surface_config),
             surface_config,
             is_surface_configured: true,
             surface_reconfigure_pending: false,
@@ -278,8 +285,10 @@ impl Renderer {
         )?;
         Ok(Self {
             device: device.clone(),
-            queue: UploadQueue::new(&device, queue, true),
-            load_errors: super::load_error_capture::LoadErrorCapture::install(&device),
+            queue: in_family(Family::Staging, || UploadQueue::new(&device, queue, true)),
+            load_errors: in_family(Family::Debug, || {
+                super::load_error_capture::LoadErrorCapture::install(&device)
+            }),
             #[cfg(any(test, feature = "test-seams"))]
             injected_acquire_failure: false,
             surface: None,
@@ -298,6 +307,9 @@ impl Renderer {
                 color_space: wgpu::SurfaceColorSpace::Auto,
             },
             is_surface_configured: false,
+            swapchain: postretro_memory::SwapchainRow::absent(
+                super::memory_snapshot::OFFSCREEN_SWAPCHAIN_ABSENT,
+            ),
             surface_reconfigure_pending: false,
             cpu_timing: postretro_stage_timing::TimingGate::OFF,
             last_acquire_nanos: None,

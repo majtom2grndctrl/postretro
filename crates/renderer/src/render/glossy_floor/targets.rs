@@ -168,6 +168,7 @@ impl GlossyFloorLayout {
         chain_view: &wgpu::TextureView,
         march: GlossyFloorMarchUniform,
     ) -> wgpu::BindGroup {
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let march_uniform = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Glossy Floor March Uniform"),
             contents: bytemuck::bytes_of(&march),
@@ -205,6 +206,7 @@ impl GlossyFloorLayout {
         preset: FluidReflectionPreset,
         term_blur: GlossyFloorTermBlur,
     ) -> GlossyFloorTargets {
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let highlight_free = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Glossy Highlight-Free Colour"),
             size: extent_3d(scene.width, scene.height),
@@ -223,6 +225,7 @@ impl GlossyFloorLayout {
                 preset.fraction,
             );
         let mip_level_count = chain_mip_count(width, height);
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let chain = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Glossy Scene Colour Chain"),
             size: extent_3d(width, height),
@@ -269,6 +272,7 @@ impl GlossyFloorLayout {
         }
         // The floor layer's target and the march's depth share the chain's
         // level-0 extent: one ray per target texel at the tier's fraction.
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let layer = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Glossy Floor Layer"),
             size: extent_3d(width, height),
@@ -279,6 +283,7 @@ impl GlossyFloorLayout {
             usage: target_usage(),
             view_formats: &[],
         });
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let layer_depth = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Glossy Floor Layer Depth"),
             size: extent_3d(width, height),

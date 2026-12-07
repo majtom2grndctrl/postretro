@@ -136,6 +136,11 @@ impl Renderer {
         if defer {
             return;
         }
+        // The layer and mirror targets are lent to the active set.
+        let _set_lifetime = full
+            .level
+            .as_ref()
+            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
         full.fluid_surface.set_planar_layer(device, wanted, rebuild);
         let pass = &mut full.planar_reflection;
         if !rebuild && pass.targets.as_ref().map(|targets| targets.extent) == wanted {

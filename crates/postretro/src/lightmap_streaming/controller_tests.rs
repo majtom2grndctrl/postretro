@@ -1210,6 +1210,37 @@ fn releasing_ready_pairs_drops_their_payloads_and_in_hand_bytes() {
     assert!(batch.ready.is_empty(), "nothing left to drain");
 }
 
+// The in-hand charge is the controller's host row: each pair's decoded bytes
+// from its request through ready, released with the pair; the row leaves
+// with the controller.
+#[test]
+fn lightmap_in_hand_host_row_tracks_reserved_pairs() {
+    let mut rig = Rig::corridor(None);
+    assert_eq!(rig.controller.in_hand_row().reserved(), 0);
+    let batch = rig.portal(6, &[]).unwrap();
+    rig.install_all(&batch, headroom(8));
+    assert_eq!(
+        rig.controller.in_hand_row().reserved(),
+        rig.controller.in_hand_bytes()
+    );
+    rig.complete_all();
+    assert!(
+        rig.controller.in_hand_bytes() > 0,
+        "ready pairs are in hand"
+    );
+    assert_eq!(
+        rig.controller.in_hand_row().reserved(),
+        rig.controller.in_hand_bytes(),
+        "ready pairs keep their charge"
+    );
+
+    rig.controller.release_ready();
+    assert_eq!(rig.controller.in_hand_row().reserved(), 0);
+    let watch = rig.controller.in_hand_row().watch();
+    drop(rig);
+    assert!(!watch.is_reported(), "the row leaves with the controller");
+}
+
 // ---- Settle chokepoint: the lightmap answer ----
 
 /// Settling frames at camera 0 with no band headroom until nothing new

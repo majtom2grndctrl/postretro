@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::sync::Arc;
 
-use postretro_memory::LedgerEntry;
+use postretro_memory::{Claim, LedgerEntry, Lifetime};
 
 /// A `wgpu` resource made through [`super::gpu_create::GpuCreate`], holding
 /// its ledger entry. It derefs to the resource, so `&tracked` passes where
@@ -36,6 +36,17 @@ impl<R> Tracked<R> {
             resource,
             _entry: Arc::new(entry),
         }
+    }
+
+    /// The family and lifetime the resource's row reads in.
+    pub(crate) fn claim(&self) -> Claim {
+        self._entry.claim()
+    }
+
+    /// Moves the resource's live row to `lifetime`, keeping its family: a
+    /// pool generation that stops serving reads `retiring` until it drops.
+    pub(crate) fn set_lifetime(&self, lifetime: Lifetime) {
+        self._entry.set_lifetime(lifetime);
     }
 }
 

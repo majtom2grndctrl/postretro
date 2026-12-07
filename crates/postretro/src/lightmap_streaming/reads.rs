@@ -344,6 +344,7 @@ impl LightmapResidencyController {
         self.slots[block as usize].charge = charge;
         self.permits_in_use += 1;
         self.in_hand_bytes += facts.pair_bytes();
+        self.in_hand_row.set_reserved(self.in_hand_bytes);
     }
 
     /// Returns one pair's permit, in-hand bytes, and charge.
@@ -363,6 +364,7 @@ impl LightmapResidencyController {
         }
         self.permits_in_use -= 1;
         self.in_hand_bytes -= facts.pair_bytes();
+        self.in_hand_row.set_reserved(self.in_hand_bytes);
         self.requests_due = true;
     }
 }

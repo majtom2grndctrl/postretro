@@ -1,22 +1,33 @@
 // Totals: every figure names its source and scope, and absence is a reason, never zero.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
+use serde::{Deserialize, Serialize};
+
 /// Where a total came from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Source {
     /// The ledger's requested bytes. Never driver memory.
     Ledger,
-    /// `Device::generate_allocator_report` (DX12 and Vulkan).
-    AllocatorReport,
+    /// `Device::generate_allocator_report`'s `total_allocated_bytes`: what
+    /// wgpu's allocator handed out (DX12 and Vulkan).
+    AllocatorAllocated,
+    /// `Device::generate_allocator_report`'s `total_reserved_bytes`: the
+    /// memory blocks behind those allocations, free room included.
+    AllocatorReserved,
     /// The Metal device's `currentAllocatedSize`.
     MetalDevice,
     /// An outside sample of the process, naming its measure (RSS, footprint,
     /// working set, private bytes).
     OsProcess { measure: String },
+    /// An independent total less the ledger total. `independent` names the
+    /// total it was taken from; `None` when no independent total exists.
+    Unattributed { independent: Option<Box<Source>> },
 }
 
 /// How much a total covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Extent {
     Process,
     Device,
@@ -25,7 +36,8 @@ pub enum Extent {
 
 /// Whether the measured engine ran with debug assertions. Host figures from
 /// such a build are not a release engine's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BuildProfile {
     DebugAssertions,
     NoDebugAssertions,
@@ -45,7 +57,7 @@ impl BuildProfile {
 
 /// A total's scope: its extent, the backend (device totals) or OS (process
 /// totals) it was read on, and the engine's build profile.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scope {
     pub extent: Extent,
     pub platform: String,
@@ -54,13 +66,14 @@ pub struct Scope {
 
 /// A total's value: signed bytes, since a difference may be negative and is
 /// reported as such, or unavailable with its reason.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Amount {
     Bytes(i64),
     Unavailable { reason: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Total {
     pub source: Source,
     pub scope: Scope,
@@ -96,6 +109,11 @@ impl Total {
     }
 }
 
+/// Unsigned bytes as a total's signed value, saturating far past any device.
+pub(crate) fn signed(bytes: u64) -> i64 {
+    i64::try_from(bytes).unwrap_or(i64::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,7 +146,7 @@ mod tests {
 
     #[test]
     fn byte_total_keeps_a_negative_value() {
-        let total = Total::bytes(Source::AllocatorReport, device_scope(), -4096);
+        let total = Total::bytes(Source::AllocatorAllocated, device_scope(), -4096);
         assert_eq!(total.bytes_value(), Some(-4096));
     }
 
@@ -138,5 +156,22 @@ mod tests {
             BuildProfile::current() == BuildProfile::DebugAssertions,
             cfg!(debug_assertions)
         );
+    }
+
+    #[test]
+    fn a_total_round_trips_through_json_with_its_source_and_scope() {
+        let total = Total::bytes(
+            Source::Unattributed {
+                independent: Some(Box::new(Source::AllocatorAllocated)),
+            },
+            device_scope(),
+            -12,
+        );
+        let json = serde_json::to_string(&total).unwrap();
+        assert!(json.contains("\"kind\":\"unattributed\""), "{json}");
+        assert!(json.contains("allocator_allocated"), "{json}");
+        assert!(json.contains("\"platform\":\"metal\""), "{json}");
+        let back: Total = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, total);
     }
 }

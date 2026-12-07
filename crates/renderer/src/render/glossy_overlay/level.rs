@@ -177,6 +177,7 @@ impl GlossyLevelLayout {
     }
 
     fn target(&self, device: &GpuDevice, extent: Extent) -> StaticDiffuseTarget {
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Glossy Static Diffuse"),
             size: wgpu::Extent3d {

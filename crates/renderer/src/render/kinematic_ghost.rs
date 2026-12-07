@@ -264,6 +264,7 @@ impl KinematicGhostPass {
 }
 
 fn create_instance_buffer(device: &GpuDevice, capacity: usize) -> GpuBuffer {
+    let _claim = postretro_memory::family(postretro_memory::Family::WorldGeometry);
     device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Kinematic Ghost Instance Buffer"),
         size: (capacity * KINEMATIC_GHOST_INSTANCE_SIZE) as u64,

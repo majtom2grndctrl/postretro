@@ -1,4 +1,5 @@
-// Memory ledger mechanism: rows, the thread-safe store, work-done epochs, claims and totals.
+// Memory ledger mechanism: rows, the thread-safe store, work-done epochs, claims, host rows,
+// totals and the snapshot every reader renders.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 //! The renderer owns one [`Ledger`] per device and records every buffer,
@@ -11,17 +12,28 @@
 //! the creating thread; with none open it reads in [`Family::Unclaimed`], so
 //! a forgotten owner shows as a row, never as a smaller total.
 //!
-//! Every [`Total`] names its [`Source`] and [`Scope`]; an absent figure is
-//! [`Amount::Unavailable`] with a reason, never zero.
+//! Host memory comes from its owners as [`HostRow`]s, which any crate can
+//! make; host memory is the process's, so every row is read process-wide
+//! ([`host_readings`]), not per device. A [`MemorySnapshot`] gathers rows, host rows, derived rows and
+//! independent totals; every [`Total`] names its [`Source`] and [`Scope`],
+//! and an absent figure is [`Amount::Unavailable`] with a reason, never zero.
 
 mod claim;
+mod host;
 mod ledger;
 mod row;
+mod snapshot;
 mod total;
 
-pub use claim::{ClaimGuard, current_claim, scope};
+pub use claim::{ClaimGuard, current_claim, family, lifetime, scope, scope_claim};
+pub use host::{HostReading, HostRow, HostRowWatch, host_readings};
 pub use ledger::{
-    ClosedEpoch, Ledger, LedgerEntry, LedgerSnapshot, RecordingGuard, RowState, SnapshotRow,
+    ClosedEpoch, FamilyRow, Ledger, LedgerEntry, LedgerSnapshot, LedgerSummary, RecordingGuard,
+    RowState, SnapshotRow, UnclaimedRow,
 };
 pub use row::{Allocation, Claim, Family, Lifetime, ResourceKind, Row};
+pub use snapshot::{
+    GapTreatment, MemorySnapshot, NAMED_GAPS, NamedGap, SnapshotParts, SwapchainRow, Unattributed,
+    unattributed,
+};
 pub use total::{Amount, BuildProfile, Extent, Scope, Source, Total};

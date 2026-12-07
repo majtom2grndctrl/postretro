@@ -153,6 +153,7 @@ impl ChannelTable {
             u64::from(words) * 4
         );
         pool.set_capacity_words(words);
+        let _claim = postretro_memory::family(postretro_memory::Family::Sh);
         let replacement = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some(self.label),
             size: (self.payload_word as u64 + u64::from(words)) * 4,
@@ -186,6 +187,7 @@ fn table_buffer(
 ) -> GpuBuffer {
     let mut contents: Vec<u8> = bytemuck::cast_slice(words).to_vec();
     contents.resize(contents.len() + pool_words as usize * 4, 0);
+    let _claim = postretro_memory::family(postretro_memory::Family::Sh);
     device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: &contents,

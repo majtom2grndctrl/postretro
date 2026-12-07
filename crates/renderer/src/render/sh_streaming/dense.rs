@@ -32,6 +32,22 @@ pub(super) struct DenseTextures {
 }
 
 impl DenseTextures {
+    /// Move the generation's rows to the `retiring` lifetime.
+    pub(super) fn retire_rows(&self) {
+        let pools = [
+            &self.direct_atlas,
+            &self.direct_handoff,
+            &self.direct_intermediate,
+        ];
+        for texture in [&self.base, &self.total]
+            .into_iter()
+            .chain(self.direct_base.as_ref())
+            .chain(pools.into_iter().flatten().map(|pool| &pool.texture))
+        {
+            texture.set_lifetime(postretro_memory::Lifetime::Retiring);
+        }
+    }
+
     pub(super) fn new(
         device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,

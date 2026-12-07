@@ -252,6 +252,7 @@ impl DynamicDepthCacheGpu {
 }
 
 fn cache_texture(device: &GpuDevice, label: &str, resolution: u32, layers: usize) -> GpuTexture {
+    let _claim = postretro_memory::family(postretro_memory::Family::Shadows);
     device.new_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {

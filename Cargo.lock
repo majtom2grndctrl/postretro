@@ -4492,6 +4492,7 @@ dependencies = [
  "postretro-level-format",
  "postretro-level-loader",
  "postretro-lighting",
+ "postretro-memory",
  "postretro-model",
  "postretro-net",
  "postretro-netcode",
@@ -4641,6 +4642,10 @@ dependencies = [
 [[package]]
 name = "postretro-memory"
 version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "postretro-model"
@@ -4760,6 +4765,7 @@ dependencies = [
  "image",
  "log",
  "naga",
+ "objc2-metal 0.3.2",
  "pollster",
  "postretro-entities",
  "postretro-foundation",

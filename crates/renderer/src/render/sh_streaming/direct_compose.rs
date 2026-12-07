@@ -116,6 +116,11 @@ impl RetiredDirectSparsePass {
     pub(super) fn capacity_bytes(&self) -> u64 {
         self.resources.capacity_bytes()
     }
+
+    /// Move the generation's rows to the `retiring` lifetime.
+    pub(super) fn retire_rows(&self) {
+        self.resources.retire_rows();
+    }
 }
 
 /// An uncommitted direct sparse candidate. Its private carrier can still

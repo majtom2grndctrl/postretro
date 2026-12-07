@@ -734,6 +734,8 @@ impl Renderer {
                     .level
                     .as_ref()
                     .expect("a level-gated renderer path requires an active level set");
+                // Its instance buffer grows here, with no other scope open.
+                let _particles = postretro_memory::family(postretro_memory::Family::Particles);
                 full.smoke_pass.record_draws(
                     &level.smoke,
                     device,

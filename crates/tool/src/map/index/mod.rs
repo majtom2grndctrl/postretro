@@ -147,11 +147,25 @@ impl<'d> Index<'d> {
             .iter()
             .map(|region| format!("region:{}", region.name.as_deref().unwrap_or_default()))
             .collect();
+        // A name ending in `~N` could spell a tied entity form, so such a
+        // region also joins the tie of the shape before its suffix.
+        let mut region_key: Vec<Option<String>> = vec![None; meta.regions.len()];
         for (index, region) in meta.regions.iter().enumerate() {
-            if region.object == ObjectId::Region(index)
-                && let Some(holders) = shapes.get_mut(&region_shape[index])
-            {
-                holders.push(ObjectId::Region(index));
+            if region.object != ObjectId::Region(index) {
+                continue;
+            }
+            let text = &region_shape[index];
+            let key = [Some(text.as_str()), strip_tie(text)]
+                .into_iter()
+                .flatten()
+                .find(|key| shapes.contains_key(*key))
+                .map(str::to_string);
+            if let Some(key) = key {
+                shapes
+                    .get_mut(&key)
+                    .expect("the key was just found")
+                    .push(ObjectId::Region(index));
+                region_key[index] = Some(key);
             }
         }
         let tied = |text: &str, object: ObjectId| -> String {
@@ -199,12 +213,9 @@ impl<'d> Index<'d> {
         let region_text: Vec<String> = region_shape
             .iter()
             .enumerate()
-            .map(|(index, text)| {
-                if meta.regions[index].object == ObjectId::Region(index) {
-                    tied(text, ObjectId::Region(index))
-                } else {
-                    text.clone()
-                }
+            .map(|(index, text)| match &region_key[index] {
+                Some(key) => tied(key, ObjectId::Region(index)),
+                None => text.clone(),
             })
             .collect();
         let printed_regions: Vec<&str> = meta
@@ -598,4 +609,10 @@ fn group_path_text(view: &View<'_>, index: usize) -> Option<String> {
         view.groups[root].id,
         steps.join("/")
     ))
+}
+
+/// `text` without a trailing `~N` tie suffix, when it has one.
+fn strip_tie(text: &str) -> Option<&str> {
+    let (base, number) = text.rsplit_once('~')?;
+    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())).then_some(base)
 }

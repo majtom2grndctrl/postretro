@@ -105,8 +105,9 @@ impl TextureSizes {
 
 /// `path` against `working` when relative, with `.` dropped and each `..`
 /// taking off the component before it, so `../e1m1.map` typed in
-/// `mod/maps/sub/` roots at `mod`. By text, never through the file system:
-/// a symlink is followed as typed, as the compiler follows it.
+/// `mod/maps/sub/` roots at `mod`, the folder TrenchBroom reads, though the
+/// compiler, which takes parents of the path as typed, would not. By text,
+/// never through the file system, so a symlink stays as typed.
 /// `std::path::absolute` keeps `..` on Unix, and the content root takes
 /// parents by text.
 fn lexically_absolute(path: &Path, working: &Path) -> PathBuf {

@@ -690,6 +690,12 @@ fn hostile_classnames() -> String {
         region_part(17, "r@0,0,48", -64.0),
         region_part(18, "r@0,0,48", -128.0),
         entity(19, &[("classname", "region:r"), ("origin", "0 0 48")], &[]),
+        // A region whose name ends in `~N` spells a tied entity form: it
+        // joins the tie of the shape before the suffix.
+        region_part(20, "x@0,0,64~2", -192.0),
+        region_part(21, "x@0,0,64~2", -256.0),
+        entity(22, &[("classname", "region:x"), ("origin", "0 0 64")], &[]),
+        entity(23, &[("classname", "region:x"), ("origin", "0 0 64")], &[]),
     ])
 }
 
@@ -738,12 +744,15 @@ fn printed_descriptors_show_selects_exactly_that_object() {
         "label:qux@0,0,32",
         "light@8,8,24",
         "region:r@0,0,48~1",
+        "region:x@0,0,64~1",
+        "region:x@0,0,64~2",
     ] {
         assert!(every.iter().any(|d| d == printed), "{printed}: {every:?}");
     }
     every.extend(descriptors(&["kind:face"]));
     // `find` lists no region several entities form; `show` reaches it.
     every.push("region:r@0,0,48~2".to_string());
+    every.push("region:x@0,0,64~3".to_string());
     let mut unique = every.clone();
     unique.sort();
     unique.dedup();

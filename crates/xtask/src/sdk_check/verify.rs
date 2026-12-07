@@ -110,13 +110,13 @@ fn require_executable(path: &Path, what: &str, problems: &mut Vec<String>) {
     };
     if !metadata.is_file() {
         problems.push(format!("{what} {} is not a file", path.display()));
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o111 == 0 {
-            problems.push(format!("{what} {} is not executable", path.display()));
+    } else {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o111 == 0 {
+                problems.push(format!("{what} {} is not executable", path.display()));
+            }
         }
     }
 }

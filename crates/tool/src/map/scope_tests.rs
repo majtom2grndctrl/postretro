@@ -2,7 +2,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::selection::{Scope, Selection};
+use super::scope::{Scope, Selection};
 use super::test_maps::{entity, map, parse, plain, worldspawn};
 
 fn group(number: usize, id: &str, extra: &[(&str, &str)]) -> String {

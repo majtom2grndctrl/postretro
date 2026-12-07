@@ -30,9 +30,11 @@ toml = { workspace = true }
 # `measure-memory`: the engine's settings path, to tell a first launch before
 # it happens (the same `ProjectDirs` resolution as `startup/app_dirs.rs`).
 directories = { workspace = true }
-# `measure-memory`: reads the engine's telemetry lines and writes the samples
-# file.
+# JSON: `measure-memory` reads the engine's telemetry lines and writes the
+# samples file; the `map` read verbs' embedded TrenchBroom game config.
 serde_json = { workspace = true }
+# `map` read verbs: texture sizes and rendered images are PNG.
+png = { workspace = true }
 
 [dev-dependencies]
 tempfile.workspace = true

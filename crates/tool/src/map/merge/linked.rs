@@ -7,7 +7,7 @@ use glam::{DMat3, DMat4, DVec3};
 
 use crate::map::document::{Brush, Document};
 use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
-use crate::map::selection::LinkSet;
+use crate::map::scope::LinkSet;
 
 /// Slack on a transformed unit normal, per component.
 const NORMAL_EPSILON: f64 = 1e-6;

@@ -4433,6 +4433,7 @@ dependencies = [
  "blake3",
  "directories",
  "glam 0.33.12",
+ "png",
  "postretro-camera-route",
  "postretro-level-compiler",
  "postretro-level-format",

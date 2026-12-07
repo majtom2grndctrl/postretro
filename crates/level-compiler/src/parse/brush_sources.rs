@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use shambler::GeoMap;
 use shambler::brush::BrushId;
 
+use crate::format::quake_map;
 use crate::map_data::{BrushVolume, EntityInfo};
 
 /// One label per retained hull: its entity's position in the file and
@@ -41,7 +42,7 @@ pub(super) fn brush_source_labels(
 
 /// One digest per retained hull of what its owning entity says about it:
 /// the entity's classname and, for any entity but worldspawn or a light, its
-/// sorted key-value pairs less the editor's `_tb_` bookkeeping. Folded into
+/// sorted key-value pairs less editor keys (`_tb_*` and `label`). Folded into
 /// the brush content record the Build Summary tells edited brushes from
 /// re-cut ones by, so an edit to a brush entity's keys reads as an edit of
 /// its brushes. Worldspawn's keys are scene-wide settings, and an area
@@ -72,7 +73,7 @@ pub(super) fn brush_owner_digests(
             if classname_only {
                 key == "classname"
             } else {
-                !key.starts_with("_tb_")
+                !quake_map::is_editor_key(key)
             }
         });
         pairs.sort_unstable();
@@ -97,4 +98,69 @@ pub(super) fn brush_owner_digests(
         .iter()
         .map(|(brush_id, _)| owner.get(brush_id).copied().unwrap_or(0))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::map_format::MapFormat;
+
+    use super::super::parse_map_file;
+
+    fn box_brush(min: [i32; 3], max: [i32; 3]) -> String {
+        let ([x0, y0, z0], [x1, y1, z1]) = (min, max);
+        format!(
+            "{{\n\
+             ( {x0} 0 0 ) ( {x0} 1 0 ) ( {x0} 0 1 ) tex 0 0 0 1 1\n\
+             ( {x1} 0 0 ) ( {x1} 0 1 ) ( {x1} 1 0 ) tex 0 0 0 1 1\n\
+             ( 0 {y0} 0 ) ( 0 {y0} 1 ) ( 1 {y0} 0 ) tex 0 0 0 1 1\n\
+             ( 0 {y1} 0 ) ( 1 {y1} 0 ) ( 0 {y1} 1 ) tex 0 0 0 1 1\n\
+             ( 0 0 {z0} ) ( 1 0 {z0} ) ( 0 1 {z0} ) tex 0 0 0 1 1\n\
+             ( 0 0 {z1} ) ( 0 1 {z1} ) ( 1 0 {z1} ) tex 0 0 0 1 1\n\
+             }}"
+        )
+    }
+
+    /// A worldspawn floor, then a `func_group` and a `switch` carrying
+    /// `group_keys` and `switch_keys`: two brush entities whose brushes stay
+    /// in the static world, so each owns a digest.
+    fn owner_digests(group_keys: &str, switch_keys: &str) -> Vec<u128> {
+        static NEXT_INLINE_MAP_ID: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
+        let map = format!(
+            "{{\n\"classname\" \"worldspawn\"\n{}\n}}\n\
+             {{\n\"classname\" \"func_group\"\n{group_keys}{}\n}}\n\
+             {{\n\"classname\" \"switch\"\n\"name\" \"panel\"\n{switch_keys}{}\n}}\n",
+            box_brush([0, 0, 0], [256, 256, 16]),
+            box_brush([0, 0, 16], [64, 64, 48]),
+            box_brush([128, 0, 16], [144, 16, 48]),
+        );
+        let id = NEXT_INLINE_MAP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "postretro-brush-owner-map-{}-{id}.map",
+            std::process::id(),
+        ));
+        std::fs::write(&path, map).expect("write inline map");
+        let result = parse_map_file(&path, MapFormat::IdTech2);
+        let _ = std::fs::remove_file(&path);
+        result.expect("inline map parses").brush_owner_digests
+    }
+
+    // `label` is editor vocabulary: naming a brush entity for map tooling is
+    // no edit of its brushes, so the Build Summary must not report one.
+    #[test]
+    fn brush_owner_digest_ignores_label() {
+        let plain = owner_digests("", "");
+        let labelled = owner_digests("\"label\" \"east_ledge\"\n", "\"label\" \"door_panel\"\n");
+        assert_eq!(plain.len(), 3, "one digest per world hull");
+        assert_eq!(labelled, plain);
+
+        // A key the entity means does reach its brushes' digest.
+        let rekeyed = owner_digests("\"_reflection_capture\" \"never\"\n", "");
+        let moved = rekeyed
+            .iter()
+            .zip(&plain)
+            .filter(|(after, before)| after != before)
+            .count();
+        assert_eq!(moved, 1, "only the group's brush digest moves");
+    }
 }

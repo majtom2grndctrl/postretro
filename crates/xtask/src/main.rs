@@ -22,6 +22,8 @@ mod emissive_gates;
 #[cfg(test)]
 mod environment_gates;
 #[cfg(test)]
+mod label_gates;
+#[cfg(test)]
 mod mover_shot_gates;
 mod sdk_check;
 #[cfg(test)]

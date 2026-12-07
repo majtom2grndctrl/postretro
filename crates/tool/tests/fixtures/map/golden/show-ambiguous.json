@@ -1,0 +1,1 @@
+{"file":"tests/fixtures/map/golden.map","error":{"kind":"refused","message":"`class:light` matches 3 objects; name one, or pass --all","candidates":[{"file":"tests/fixtures/map/golden.map","descriptor":"label:east_door_lamp"},{"file":"tests/fixtures/map/golden.map","descriptor":"light@128,64,96"},{"file":"tests/fixtures/map/golden.map","descriptor":"light@300,300,96"}]}}

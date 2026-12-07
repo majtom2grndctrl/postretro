@@ -344,7 +344,7 @@ fn collect_entity_properties(geo_map: &GeoMap, entity_id: &EntityId) -> HashMap<
 }
 
 fn is_runtime_map_entity_key(key: &str) -> bool {
-    !quake_map::RESERVED_MAP_ENTITY_KEYS.contains(&key) && !key.starts_with("_tb_")
+    !quake_map::RESERVED_MAP_ENTITY_KEYS.contains(&key) && !quake_map::is_editor_key(key)
 }
 
 /// Read a `func_group` marker into the canonical identity the rest of the

@@ -7,35 +7,51 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
-If your own scripts read a camera-route report, change the schema name they
-accept from `postretro.camera_route_playback.v1` to
-`postretro.camera_route_playback.v2`. The new report adds `pawn_hold`,
-`telemetry_run` and `memory_windows`, and each life-state entry gains `changes`,
-a list of what changed (`pawn`, `life_state`, `teleport` or
-`life_state_table`). No v1 field is removed. `tools/playback_trace_reduce.py`
-reads only v2, so play each route again to make a v2 report.
+1. **Copy the TrenchBroom game again if you copied it.** `postretro.fgd` gained
+   the `label` key. If your games folder links to `sdk/TrenchBroom/`, there is
+   nothing to do. If it holds a copy, replace the copy with the new bundle's
+   `sdk/TrenchBroom/`, then redo your `searchpath` change if you made one.
+2. **Inherit `MapLabel` in your own FGD classes,** if you add classes, so they
+   get the `label` key too. See "Labels and your own entity classes" in
+   `docs/level_design.md`.
+3. **Accept the v2 camera-route report,** if your own scripts read one. Change
+   the schema name they accept from `postretro.camera_route_playback.v1` to
+   `postretro.camera_route_playback.v2`. The new report adds `pawn_hold`,
+   `telemetry_run` and `memory_windows`, and each life-state entry gains
+   `changes`, a list of what changed (`pawn`, `life_state`, `teleport` or
+   `life_state_table`). No v1 field is removed.
+   `tools/playback_trace_reduce.py` reads only v2, so play each route again to
+   make a v2 report.
+4. **Rename the streaming byte fields,** if your own scripts read the
+   telemetry file. The `sh_streaming_window` and `lightmap_streaming_window`
+   events now name each byte field's kind. In `sh_streaming_window`,
+   `gap_bytes` is `gap_read_bytes`, `installed_bytes` is
+   `installed_decoded_bytes`, `discarded_bytes` is `discarded_read_bytes`,
+   `pool_growth_bytes` is `pool_growth_physical_bytes` and
+   `largest_drain_bytes` is `largest_drain_decoded_bytes`. In
+   `lightmap_streaming_window`, `resident_lightmap_bytes`,
+   `resident_shadowmask_bytes`, `mandatory_lightmap_bytes` and
+   `mandatory_shadowmask_bytes` each end in `_decoded_bytes` instead.
 
-If your own scripts read the telemetry file, the `sh_streaming_window` and
-`lightmap_streaming_window` events now name each byte field's kind. In
-`sh_streaming_window`, `gap_bytes` is `gap_read_bytes`, `installed_bytes` is
-`installed_decoded_bytes`, `discarded_bytes` is `discarded_read_bytes`,
-`pool_growth_bytes` is `pool_growth_physical_bytes` and `largest_drain_bytes`
-is `largest_drain_decoded_bytes`. In `lightmap_streaming_window`,
-`resident_lightmap_bytes`, `resident_shadowmask_bytes`,
-`mandatory_lightmap_bytes` and `mandatory_shadowmask_bytes` each end in
-`_decoded_bytes` instead.
-
-The pool figures left their flat fields for `now.pools`, a list of pools whose
-bytes are physical. In `sh_streaming_window`, `pool_occupancy_bytes` and
-`pool_capacity_bytes` are gone. In `lightmap_streaming_window`, `pool_layers`,
-`pool_bytes`, `retiring_pool_bytes`, `headroom_texels`, `mask_pool_layers`,
-`mask_pool_bytes`, `mask_retiring_pool_bytes`, `mask_headroom_texels` and
-`growth_peak_bytes` are gone. The `mask_repacks`, `mask_compactions`,
-`mask_compaction_rollbacks`, `mask_growths` and `mask_peak_pool_layers` fields
-stay where they were. A final `partial` window has `pools` null.
+   The pool figures left their flat fields for `now.pools`, a list of pools
+   whose bytes are physical. In `sh_streaming_window`, `pool_occupancy_bytes`
+   and `pool_capacity_bytes` are gone. In `lightmap_streaming_window`,
+   `pool_layers`, `pool_bytes`, `retiring_pool_bytes`, `headroom_texels`,
+   `mask_pool_layers`, `mask_pool_bytes`, `mask_retiring_pool_bytes`,
+   `mask_headroom_texels` and `growth_peak_bytes` are gone. The `mask_repacks`,
+   `mask_compactions`, `mask_compaction_rollbacks`, `mask_growths` and
+   `mask_peak_pool_layers` fields stay where they were. A final `partial`
+   window has `pools` null.
 
 ### Added
 
+- `postretro map` reads maps: `ls`, `find`, `show`, `get`, `textures`,
+  `stats`, `measure`, `notes`, `refs`, `diff`, `changes` and `render`. Every
+  result names its object by a descriptor that survives the next save, and
+  every command has `--json`. None writes a map. `postretro map --agent-guide`
+  prints `docs/map-agent-guide.md`, the guide for agents and scripts.
+- Every entity but `worldspawn` has a `label` key: a stable name for map
+  tools, separate from the scripting `name`. The compiler drops it.
 - `postretro measure-memory <level>` plays a camera route unattended, samples
   the engine's memory from the operating system, and prints what used GPU and
   host memory. See "Measuring memory" in `docs/camera-routes.md`.

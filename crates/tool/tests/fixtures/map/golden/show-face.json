@@ -1,0 +1,1 @@
+{"objects":[{"file":"tests/fixtures/map/golden.map","descriptor":"brush[200,200,0..232,232,32]:+z","kind":"face","brush":"brush[200,200,0..232,232,32]","normal":"+z","texture":"metal/crate","surface":"metal/crate [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1","bounds":{"min":[200,200,32],"max":[232,232,32]},"regions":["region:hall"],"warnings":[]}]}

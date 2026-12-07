@@ -1,0 +1,1 @@
+{"file":"tests/fixtures/map/golden.map","error":{"kind":"input","message":"`kind:wall` is not a descriptor or selection term"}}

@@ -144,36 +144,22 @@ use cli::{
     select_reporter_mode,
 };
 use map_format::{DEFAULT_MAP_FORMAT, MapFormat};
+pub(crate) use postretro_level_format::content_root::content_root_for_map;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::light_membership::LightMembershipManifest;
 use texture_mips::{SidecarSlots, StageTextureBytes};
 
 static DATA_SCRIPT_TEMP_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// Resolve the root used by content-relative model handles.
-///
-/// Mirrors the runtime derivation for `content/<mod>/maps/<map>`:
-/// model handles resolve from `content/<mod>`.
-fn resolve_content_root(map_path: &Path) -> PathBuf {
-    let map_dir = map_path
-        .parent()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    map_dir
-        .parent()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
 /// Resolve the textures directory from a map input path.
 ///
-/// Mirrors the runtime resolver `content_root_from_map` in
-/// `crates/postretro/src/main.rs`: `<content_root>/textures/`, where
-/// `<content_root>` is the parent of the map's directory (typically
-/// `content/<mod>/maps/`). For a map outside this layout the path is still
-/// constructed; the validator is a no-op if the directory does not exist.
+/// `<content_root>/textures/`, where the content root is the shared
+/// `content_root_for_map` rule the runtime also uses: the parent of the
+/// map's directory (typically `content/<mod>/maps/`). For a map outside
+/// this layout the path is still constructed; the validator is a no-op if
+/// the directory does not exist.
 fn resolve_texture_root(map_path: &Path) -> PathBuf {
-    resolve_content_root(map_path).join("textures")
+    content_root_for_map(map_path).join("textures")
 }
 
 /// Resolve the compiled-material output root from a map input path.
@@ -1883,7 +1869,7 @@ fn compile_worldspawn_data_script(
         .arg("--manifest-out")
         .arg(&temporary.manifest_path)
         .arg("--mod-root")
-        .arg(resolve_content_root(map_path))
+        .arg(content_root_for_map(map_path))
         .output()
         .map_err(|error| {
             anyhow::anyhow!(
@@ -2075,11 +2061,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_content_root_uses_map_directory_grandparent() {
-        assert_eq!(
-            resolve_content_root(Path::new("content/example/maps/test.map")),
-            PathBuf::from("content/example")
-        );
+    fn resolve_texture_root_uses_the_map_content_root() {
         assert_eq!(
             resolve_texture_root(Path::new("content/example/maps/test.map")),
             PathBuf::from("content/example/textures")

@@ -171,6 +171,28 @@ Test names are working names; each task records the final name in its row.
 
 The Metal check compiles clean with no warnings, and both allocator totals read unavailable with "wgpu gives no allocator report on metal". `unclaimed`, pending-free and retiring bytes are 0 on both captures. The windowed run's larger `unattributed` holds the 42 MiB derived swapchain row, which the ledger does not count. The playback run gave 18 `playback_memory_window` events: 17 windows, the last a partial one, plus `before_first_row`. Each followed its `playback_window`, the record was v2 with `telemetry_run` matching, and the reducer summarized the complete record. Two tests failed on Metal, `named_gaps_are_rows_or_named` and `capture_memory_block_stamps`: each compared `unattributed` with the first independent total, which on Metal is the unavailable allocator one. Both now look up the total `unattributed` names. The Metal total counts the whole `MTLDevice`, which every wgpu device on that adapter in the process shares: a GPU test process with many renderers read 2.79 GB on a 16×16 one. The engine runs one renderer, so its figure holds, but the scope says `device` where it means the process's Metal device; raised for review. The capture also loaded 15 placeholder textures in a worktree with no `baked/` folder, ignoring `--baked-root`. That bug predates this brief.
 
+**Mac phase B (5512e8002).** The two fixed Metal tests pass, and so do the 24 verb tests. `measure-memory` on `stress-warren-hallway-inspection` with `--route-steps 400` ran 19,443 poses in 366 s, and the verb and engine both exited 0. The prechecks and macOS machine-state checks passed; the front-app watcher read the engine in front on 174 of 174 checks.
+
+| Hallway, MiB | Static capture (spawn) | Route p50 | Route peak |
+|---|---|---|---|
+| Ledger total | 1,774.1 | 1,910.3 | 1,949.0 |
+| SH dense capacity / live | 398.9 / 124.6 | 398.9 / 258.9 | high-water 397.5 |
+| Lightmap layer capacity | 174.0 | 174.0 | 174.0 |
+| Lightmap upload scratch (host) | 68.2 | 43.6 | 43.6 |
+| Metal total | 1,866.3 | 2,072.6 | 2,076.6 at close |
+| `unattributed` (Metal less ledger) | +92.2 | +162.0 | |
+
+The spike's static-versus-walking gaps do not reproduce. Pool capacities are equal static and walking, and walking upload scratch is lower. The ledger accounts for the rise: SH live, staging and the mover tables, the one capacity that grew. The route's ledger peak sits 99 MiB under 2 GiB. Top families at p50 / peak: sh 594.4 / 636.1, shadows 488.4, lightmap 471.1, materials 128.0, staging 98.0 / 115.6. `sh_dense` and the sparse tiles of sections 41 and 45 came within 1.3 MiB of full in their tightest window.
+
+*Unattended answer.* A fresh agent given only `memory-summary.txt` named the top families at p50 and peak and every pool's slack. Each figure matched `memory-summary.json` and the run's last `playback_memory_window`.
+
+*Killed run.* On campaign-test the verb named the kill (`signal: 15`). The summary read PARTIAL from the run's own 14 memory window events, named the run and gave 1,417 ms from the last window to the kill, covered only by the verb's samples. The verb exited 1 and still wrote the summary files.
+
+*Found, to fix:*
+- `parse_ioreg_vram` sums every `inUseVidMemoryBytes`. This Mac lists its AMD accelerator twice, each with the key in two statistics dicts, so the series read 4× high (p50 10,323 MiB against about 2,580). The series feeds no `unattributed`. The fix: dedupe by accelerator and read `PerformanceStatistics` only.
+- The verb's `engine.log` is empty: the engine's log goes to telemetry as `log` events.
+- The reducer's per-series point count includes unavailable points (363 against 362 numeric).
+
 **Hot paths.** Creation and drop are load-time and growth-time paths, not per-frame. Per frame, the ledger adds one epoch advance and one `on_submitted_work_done` registration after the frame submit. That is a boxed callback per frame: task 1 measures it with `alloc_probe` and, if it allocates, registers only when entries are pending. A snapshot is built only at a playback window close or on a reader's request. High-water upkeep is an atomic max as allocations land.
 
 **Checkpoints.** After task 2 the Windows reconciliation figures and the first-slice liveness reading go into this plan before task 3 starts. That is a report, not a stop, unless a Decision premise falls. The Mac figures arrive when the remote agent runs the checkpoint branch.

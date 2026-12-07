@@ -123,18 +123,25 @@ mod tests {
         let unattributed = &snapshot["unattributed"]["total"];
         assert_source_and_scope(unattributed);
         assert_eq!(unattributed["source"]["kind"], "unattributed");
-        let allocated = independent
-            .iter()
-            .find(|total| total["source"]["kind"] == "allocator_allocated")
-            .expect("the allocator's allocated total is listed, available or not");
+        // `unattributed` names the independent total it was taken from: the
+        // allocator report on DX12 and Vulkan, the Metal device's on Metal.
+        let named = unattributed["source"]
+            .get("independent")
+            .filter(|source| !source.is_null());
+        let taken_from = named.map(|source| {
+            independent
+                .iter()
+                .find(|total| total["source"] == *source)
+                .expect("the total unattributed names is listed")
+        });
         match (
             unattributed["amount"]["bytes"].as_i64(),
-            allocated["amount"]["bytes"].as_i64(),
+            taken_from.map(|total| total["amount"]["bytes"].as_i64()),
         ) {
-            // Signed and unclamped: the allocator's total less the ledger's.
-            (Some(difference), Some(allocated)) => assert_eq!(
+            // Signed and unclamped: that total less the ledger's.
+            (Some(difference), Some(Some(independent))) => assert_eq!(
                 difference,
-                allocated - ledger["amount"]["bytes"].as_i64().expect("ledger bytes"),
+                independent - ledger["amount"]["bytes"].as_i64().expect("ledger bytes"),
             ),
             (None, None) => assert!(
                 unattributed["amount"]["unavailable"]["reason"]
@@ -142,7 +149,7 @@ mod tests {
                     .is_some_and(|reason| !reason.is_empty()),
                 "unavailable names its reason: {unattributed}"
             ),
-            pair => panic!("unattributed and the allocator total disagree: {pair:?}"),
+            pair => panic!("unattributed and the total it names disagree: {pair:?}"),
         }
 
         let own: Vec<&Value> = snapshot["host_rows"]

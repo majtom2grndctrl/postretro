@@ -5,7 +5,7 @@
 
 use std::sync::mpsc;
 
-use postretro_memory::{Family, GapTreatment, MemorySnapshot, NAMED_GAPS, SwapchainRow};
+use postretro_memory::{Family, GapTreatment, MemorySnapshot, NAMED_GAPS, Source, SwapchainRow};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_data::material::TextureMaterial;
 
@@ -524,12 +524,27 @@ fn named_gaps_are_rows_or_named() {
         snapshot.swapchain,
         SwapchainRow::absent(OFFSCREEN_SWAPCHAIN_ABSENT)
     );
-    // An allocator report, where the backend gives one, is what
-    // `unattributed` is taken from.
-    let allocated = snapshot.independent_totals[0].bytes_value();
+    // `unattributed` names the independent total it was taken from: the
+    // allocator report on DX12 and Vulkan, the Metal device's total on
+    // Metal. That total less the ledger's is the difference.
+    let Source::Unattributed { independent } = &snapshot.unattributed.total.source else {
+        panic!(
+            "unattributed has its own source: {:?}",
+            snapshot.unattributed.total.source
+        );
+    };
+    let taken_from = independent.as_deref().map(|source| {
+        snapshot
+            .independent_totals
+            .iter()
+            .find(|total| total.source == *source)
+            .expect("the total unattributed names is listed")
+            .bytes_value()
+            .expect("unattributed is taken only from a total with bytes")
+    });
     assert_eq!(
         snapshot.unattributed.total.bytes_value(),
-        allocated.map(|bytes| bytes - snapshot.ledger_total.bytes_value().unwrap())
+        taken_from.map(|bytes| bytes - snapshot.ledger_total.bytes_value().unwrap())
     );
     eprintln!(
         "[MemoryProof] gaps named; unattributed {:?} on {}; ran on GPU",

@@ -159,6 +159,16 @@ Test names are working names; each task records the final name in its row.
 
 `unclaimed` and pending-free read 0 on every run. What remains is driver padding (Vulkan 25–27 MiB, DX12 34–39 MiB; DX12 places small buffers on 64 KiB boundaries) and allocator-only wgpu internals and glyphon (2.8 MiB Vulkan, 5.8 MiB DX12). On Vulkan no renderer-labelled allocation lacks a row. Before the dropped-handle fixes `unattributed` read +184 to +238 MiB. Windows backends: Vulkan and DX12 both report the allocator totals.
 
+**Mac reconciliation (phase A, 2e86f8699).** Intel Mac, Metal, debug build with `capture,dev-tools`, offscreen 1920×1080, sync-proof SH, MiB:
+
+| Map / run | Ledger | Metal `currentAllocatedSize` | `unattributed` |
+|---|---|---|---|
+| campaign-test / static capture | 1,126.3 | 1,208.7 | +82.4 |
+| stress-warren-hallway-inspection / static capture (spawn pose) | 1,774.1 | 1,866.3 | +92.2 |
+| campaign-test / windowed playback, 12 route windows | p50 1,170.1, peak 1,172.1 | p50 1,322.9 | p50 +153.3 (+144.9 to +154.1) |
+
+The Metal check compiles clean with no warnings, and both allocator totals read unavailable with "wgpu gives no allocator report on metal". `unclaimed`, pending-free and retiring bytes are 0 on both captures. The windowed run's larger `unattributed` holds the 42 MiB derived swapchain row, which the ledger does not count. The playback run gave 18 `playback_memory_window` events: 17 windows, the last a partial one, plus `before_first_row`. Each followed its `playback_window`, the record was v2 with `telemetry_run` matching, and the reducer summarized the complete record. Two tests failed on Metal, `named_gaps_are_rows_or_named` and `capture_memory_block_stamps`: each compared `unattributed` with the first independent total, which on Metal is the unavailable allocator one. Both now look up the total `unattributed` names. The Metal total counts the whole `MTLDevice`, which every wgpu device on that adapter in the process shares: a GPU test process with many renderers read 2.79 GB on a 16×16 one. The engine runs one renderer, so its figure holds, but the scope says `device` where it means the process's Metal device; raised for review. The capture also loaded 15 placeholder textures in a worktree with no `baked/` folder, ignoring `--baked-root`. That bug predates this brief.
+
 **Hot paths.** Creation and drop are load-time and growth-time paths, not per-frame. Per frame, the ledger adds one epoch advance and one `on_submitted_work_done` registration after the frame submit. That is a boxed callback per frame: task 1 measures it with `alloc_probe` and, if it allocates, registers only when entries are pending. A snapshot is built only at a playback window close or on a reader's request. High-water upkeep is an atomic max as allocations land.
 
 **Checkpoints.** After task 2 the Windows reconciliation figures and the first-slice liveness reading go into this plan before task 3 starts. That is a report, not a stop, unless a Decision premise falls. The Mac figures arrive when the remote agent runs the checkpoint branch.

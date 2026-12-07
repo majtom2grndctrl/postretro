@@ -1,6 +1,7 @@
 //! Streamed-residency construction and stable renderer bindings.
 
 use super::*;
+use crate::render::GpuDevice;
 
 /// A level whose MoverProbeChannel (id 57) gates direct terms runs the
 /// streamed direct passes even without id 41 or id 45: the plan gains the
@@ -99,6 +100,7 @@ impl ShResidencyState {
             storage_refs: StorageRefs::with_probe_count(base.probes.len()),
             dense_slots: FirstFitRanges::default(),
             sparse_pools,
+            pool_high_water: ShPoolHighWater::default(),
             installed: BTreeMap::new(),
             sampleable: BTreeSet::new(),
             pending_promotion: BTreeSet::new(),
@@ -194,7 +196,7 @@ impl ShResidencyState {
     )]
     pub(in crate::render) fn initialize_gpu(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         manifest: &ShStreamManifest,
         probe_occlusion_enabled: bool,
@@ -219,7 +221,7 @@ impl ShResidencyState {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn initialize_gpu_with_limits(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         base: &postretro_level_loader::ShStreamBaseMetadata,
         sources: &postretro_level_loader::ShStreamSourceMetadata,

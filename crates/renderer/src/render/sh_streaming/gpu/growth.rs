@@ -6,6 +6,7 @@
 //! atomically.
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::uploads::MarkSite;
 
 impl StreamingGpuPools {
@@ -30,6 +31,9 @@ impl StreamingGpuPools {
             return Ok(());
         }
         let started = std::time::Instant::now();
+        // Growth runs on a frame with no scope open: the replacement reads in
+        // the family and lifetime of the generation it replaces.
+        let _claim = postretro_memory::scope_claim(self.grid_info.claim());
         let shape = self.grown_shape(needed_slots, wanted_slots)?;
         if self.retiring_dense.is_some() {
             return Err(ShResidencyDrainError::GpuRetirementPressure {
@@ -174,6 +178,8 @@ impl StreamingGpuPools {
         queue.raw().on_submitted_work_done(move || {
             callback_complete.store(true, Ordering::Release);
         });
+        old.retire_rows();
+        old_grid_info.set_lifetime(postretro_memory::Lifetime::Retiring);
         self.retiring_dense = Some(RetiringDenseGeneration {
             capacity_bytes: retiring_dense_capacity,
             dense: old,
@@ -196,7 +202,7 @@ impl StreamingGpuPools {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::render::sh_streaming) fn grow_sparse(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,
@@ -233,6 +239,8 @@ impl StreamingGpuPools {
             });
         }
         let started = std::time::Instant::now();
+        // See `grow_dense`: replacements read in the pools' claim.
+        let _claim = postretro_memory::scope_claim(self.grid_info.claim());
         // Construct every replacement before encoding a copy or swapping an
         // active family. A later constructor failure must leave all active
         // buffers and their CPU allocation mirrors untouched.
@@ -399,6 +407,7 @@ impl StreamingGpuPools {
             let capacity_bytes = retiring_indirect_capacity
                 .expect("indirect replacement has a precomputed retirement capacity");
             debug_assert_eq!(resources.capacity_bytes(), capacity_bytes);
+            resources.retire_rows();
             self.retiring_indirect = Some(RetiringIndirectGeneration {
                 capacity_bytes,
                 resources,
@@ -414,6 +423,7 @@ impl StreamingGpuPools {
             let capacity_bytes = retiring_promotion_capacity
                 .expect("id-41 replacement has a precomputed retirement capacity");
             debug_assert_eq!(pass.capacity_bytes(), capacity_bytes);
+            pass.retire_rows();
             self.retiring_direct_promotion = Some(RetiringDirectSparseGeneration {
                 capacity_bytes,
                 pass,
@@ -429,6 +439,7 @@ impl StreamingGpuPools {
             let capacity_bytes = retiring_animated_capacity
                 .expect("id-45 replacement has a precomputed retirement capacity");
             debug_assert_eq!(pass.capacity_bytes(), capacity_bytes);
+            pass.retire_rows();
             self.retiring_direct_animated = Some(RetiringDirectSparseGeneration {
                 capacity_bytes,
                 pass,
@@ -534,7 +545,7 @@ impl StreamingGpuPools {
     /// skipped rebind that leaves it on the old table.
     pub(in crate::render::sh_streaming) fn rebind_mover_channel(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         sh: &ShVolumeResources,
         selection_weights: &wgpu::Buffer,
     ) -> Result<(), ShResidencyDrainError> {

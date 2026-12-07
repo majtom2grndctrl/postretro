@@ -1,14 +1,29 @@
 //! SH and lightmap streaming windows as telemetry events, built from the
-//! same baseline and live snapshot each window's log line formats. A session
-//! that ends having counted something since its last line emits one final
-//! `partial` window, which has no line.
-//! See: context/lib/rendering_pipeline.md §Cluster SH residency, §12 · context/lib/development_guide.md §6.5
+//! same baseline, live snapshot and pool rows each window's log line formats.
+//! A session that ends having counted something since its last line emits
+//! one final `partial` window, which has no line.
+//!
+//! Units: every pool figure is the memory ledger's pool row, in physical
+//! bytes of the pool's own buffers and textures, under `now.pools`. Every
+//! other byte field names its kind: `decoded` (decoded upload bytes),
+//! `read` (bytes read from the level file) or `physical`. No field pairs a
+//! source figure with a physical one. Pool high-water figures are peeked,
+//! and each pool's `high_water_since` names their baseline: the pool's
+//! creation with its level, or the playback memory window that last took them.
+//! See: context/lib/rendering_pipeline.md §Cluster SH residency, §12 (Memory Accounting) · context/lib/development_guide.md §6.5
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use postretro_memory::{
+    Amount, HighWaterSince, LayerRoom, Pool, PoolId, PoolPart, PoolRoom, PoolRow,
+};
 use postretro_renderer::{LightmapStreamingLiveDiagnostics, ShStreamingLiveDiagnostics};
 use postretro_telemetry::Kind;
 use serde::Serialize;
+
+#[cfg(test)]
+#[path = "streaming_window_events_tests.rs"]
+pub(crate) mod tests;
 
 static NEXT_STREAMING_SESSION: AtomicU64 = AtomicU64::new(1);
 
@@ -23,6 +38,7 @@ pub(crate) fn next_streaming_session() -> u64 {
 macro_rules! counters {
     ($name:ident, $live:ty, { $($field:ident: $pick:expr),* $(,)? }) => {
         #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+        #[cfg_attr(test, derive(serde::Deserialize))]
         pub(crate) struct $name {
             $(pub(crate) $field: u64,)*
         }
@@ -43,9 +59,9 @@ counters!(ShCounters, ShStreamingLiveDiagnostics, {
     reads: |d: &ShStreamingLiveDiagnostics| d.reads_issued,
     coalesced_reads: |d: &ShStreamingLiveDiagnostics| d.coalesced_reads,
     read_bytes: |d: &ShStreamingLiveDiagnostics| d.read_bytes,
-    gap_bytes: |d: &ShStreamingLiveDiagnostics| d.gap_bytes,
+    gap_read_bytes: |d: &ShStreamingLiveDiagnostics| d.gap_bytes,
     installs: |d: &ShStreamingLiveDiagnostics| d.installs,
-    installed_bytes: |d: &ShStreamingLiveDiagnostics| d.decoded_bytes_installed,
+    installed_decoded_bytes: |d: &ShStreamingLiveDiagnostics| d.decoded_bytes_installed,
     misses: |d: &ShStreamingLiveDiagnostics| d.misses,
     miss_reach: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.outside_reach,
     miss_pressure: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.trimmed_by_pressure,
@@ -60,16 +76,113 @@ counters!(ShCounters, ShStreamingLiveDiagnostics, {
     retries: |d: &ShStreamingLiveDiagnostics| d.retries,
     cancelled: |d: &ShStreamingLiveDiagnostics| d.cancelled_requests,
     discarded: |d: &ShStreamingLiveDiagnostics| d.discarded_reads,
-    discarded_bytes: |d: &ShStreamingLiveDiagnostics| d.discarded_read_bytes,
+    discarded_read_bytes: |d: &ShStreamingLiveDiagnostics| d.discarded_read_bytes,
     budget_limited_drains: |d: &ShStreamingLiveDiagnostics| d.budget_limited_drains,
     pool_growths: |d: &ShStreamingLiveDiagnostics| d.pool_growth_events,
-    pool_growth_bytes: |d: &ShStreamingLiveDiagnostics| d.pool_growth_bytes,
+    // The active capacity those growths added: a physical count of growth,
+    // not a pool row's state.
+    pool_growth_physical_bytes: |d: &ShStreamingLiveDiagnostics| d.pool_growth_bytes,
     install_cpu_micros: |d: &ShStreamingLiveDiagnostics| d.install_cpu_total_micros,
     pool_growth_cpu_micros: |d: &ShStreamingLiveDiagnostics| d.pool_growth_cpu_micros,
 });
 
+/// One streaming pool at a window's close: the memory ledger's [`Pool`],
+/// every figure in physical bytes, read after the frame's drain with the
+/// high-water peeked, so the event moves no window baseline. Free room keeps
+/// its summary and leaves out the run listing.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+pub(crate) struct PoolGauges {
+    pub(crate) pool: PoolId,
+    pub(crate) rows: Vec<PoolRowGauges>,
+    pub(crate) retiring_bytes: u64,
+    pub(crate) footprint_high_water_bytes: u64,
+    /// What the rows' `high_water_bytes` and the footprint peak count from:
+    /// a peek cannot otherwise tell a peak since the level's load from one
+    /// since the last playback memory window took it.
+    pub(crate) high_water_since: HighWaterSince,
+}
+
+/// One [`PoolRow`], field for field, its free room summarized.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+pub(crate) struct PoolRowGauges {
+    pub(crate) part: PoolPart,
+    pub(crate) capacity_bytes: u64,
+    pub(crate) live_bytes: u64,
+    pub(crate) reserved_bytes: u64,
+    pub(crate) mandatory: Amount,
+    pub(crate) high_water_bytes: u64,
+    pub(crate) room: RoomGauges,
+}
+
+/// A [`PoolRoom`] without its run listing.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[serde(rename_all = "snake_case", tag = "layout")]
+pub(crate) enum RoomGauges {
+    Runs {
+        unit_bytes: u64,
+        count: u64,
+        largest_bytes: u64,
+        total_bytes: u64,
+        tail_bytes: u64,
+    },
+    Layers(LayerRoom),
+    Spare,
+    Unlisted {
+        free_bytes: u64,
+    },
+}
+
+impl From<&Pool> for PoolGauges {
+    fn from(pool: &Pool) -> Self {
+        Self {
+            pool: pool.pool,
+            rows: pool.rows.iter().map(PoolRowGauges::from).collect(),
+            retiring_bytes: pool.retiring_bytes,
+            footprint_high_water_bytes: pool.footprint_high_water_bytes,
+            high_water_since: pool.high_water_since,
+        }
+    }
+}
+
+impl From<&PoolRow> for PoolRowGauges {
+    fn from(row: &PoolRow) -> Self {
+        Self {
+            part: row.part,
+            capacity_bytes: row.capacity_bytes,
+            live_bytes: row.live_bytes,
+            reserved_bytes: row.reserved_bytes,
+            mandatory: row.mandatory.clone(),
+            high_water_bytes: row.high_water_bytes,
+            room: match &row.room {
+                PoolRoom::Runs(runs) => RoomGauges::Runs {
+                    unit_bytes: runs.unit_bytes,
+                    count: runs.count,
+                    largest_bytes: runs.largest_bytes,
+                    total_bytes: runs.total_bytes,
+                    tail_bytes: runs.tail_bytes,
+                },
+                PoolRoom::Layers(layers) => RoomGauges::Layers(*layers),
+                PoolRoom::Spare => RoomGauges::Spare,
+                PoolRoom::Unlisted { free_bytes } => RoomGauges::Unlisted {
+                    free_bytes: *free_bytes,
+                },
+            },
+        }
+    }
+}
+
+/// The window's pool rows, or `None` when none were read: a session's
+/// final partial closes outside a frame, with no renderer to read.
+fn pool_gauges(pools: Option<&[Pool]>) -> Option<Vec<PoolGauges>> {
+    pools.map(|pools| pools.iter().map(PoolGauges::from).collect())
+}
+
 /// One compose pass's frame gauges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub(crate) struct ComposeGauges {
     pub(crate) rows: u64,
     pub(crate) dispatches: u64,
@@ -89,7 +202,8 @@ impl From<&postretro_renderer::ShComposePassDiagnostics> for ComposeGauges {
 }
 
 /// The line's `now:` and compose-frame gauges at the window's close.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub(crate) struct ShGauges {
     pub(crate) targets: u64,
     pub(crate) lead: u64,
@@ -97,15 +211,18 @@ pub(crate) struct ShGauges {
     pub(crate) queued: u64,
     pub(crate) ready: u64,
     pub(crate) permits: u64,
-    pub(crate) pool_occupancy_bytes: u64,
-    pub(crate) pool_capacity_bytes: u64,
+    /// The SH pools' ledger rows: dense, each sparse family, and the mover
+    /// probe channel's pooled tables (section id 57).
+    /// Mandatory prices the controller's mandatory targets. `None` on a
+    /// partial window, which closes with no renderer to read.
+    pub(crate) pools: Option<Vec<PoolGauges>>,
     /// The session's read and decode latencies; `None` before its first
     /// read, never a zero.
     pub(crate) read_latency_p50_ms: Option<f32>,
     pub(crate) read_latency_p95_ms: Option<f32>,
     pub(crate) read_latency_max_ms: Option<f32>,
     pub(crate) decode_latency_max_ms: Option<f32>,
-    pub(crate) largest_drain_bytes: u64,
+    pub(crate) largest_drain_decoded_bytes: u64,
     pub(crate) slowest_install_ms: f64,
     pub(crate) slowest_steady_install_ms: f64,
     pub(crate) indirect_compose: ComposeGauges,
@@ -115,7 +232,7 @@ pub(crate) struct ShGauges {
 }
 
 impl ShGauges {
-    fn from_live(now: &ShStreamingLiveDiagnostics) -> Self {
+    fn from_live(now: &ShStreamingLiveDiagnostics, pools: Option<&[Pool]>) -> Self {
         // The worker's histograms read 0 with no sample; a session that has
         // read nothing has no latency.
         let sampled = |value: f32| (now.reads_issued > 0).then_some(value);
@@ -126,13 +243,12 @@ impl ShGauges {
             queued: now.queued_clusters,
             ready: now.ready_clusters,
             permits: now.permits_in_use,
-            pool_occupancy_bytes: now.logical_occupancy_bytes,
-            pool_capacity_bytes: now.active_capacity_bytes,
+            pools: pool_gauges(pools),
             read_latency_p50_ms: sampled(now.read_latency_p50_ms),
             read_latency_p95_ms: sampled(now.read_latency_p95_ms),
             read_latency_max_ms: sampled(now.read_latency_max_ms),
             decode_latency_max_ms: sampled(now.decode_latency_max_ms),
-            largest_drain_bytes: now.max_drain_decoded_bytes,
+            largest_drain_decoded_bytes: now.max_drain_decoded_bytes,
             slowest_install_ms: now.install_cpu_max_drain_micros as f64 / 1000.0,
             slowest_steady_install_ms: now.install_cpu_max_steady_drain_micros as f64 / 1000.0,
             indirect_compose: (&now.indirect_compose).into(),
@@ -145,6 +261,7 @@ impl ShGauges {
 
 /// `sh_streaming_window`: one closed window, or a session's final partial.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub(crate) struct ShWindowEvent {
     pub(crate) session: u64,
     pub(crate) partial: bool,
@@ -155,35 +272,42 @@ pub(crate) struct ShWindowEvent {
     pub(crate) now: ShGauges,
 }
 
+/// One window's close: its session, whether it is a session's final
+/// partial, and its length.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WindowClose {
+    pub(crate) session: u64,
+    pub(crate) partial: bool,
+    pub(crate) elapsed_s: f64,
+}
+
 impl ShWindowEvent {
     pub(crate) fn new(
-        session: u64,
-        partial: bool,
-        elapsed_s: f64,
+        close: WindowClose,
         before: &ShStreamingLiveDiagnostics,
         now: &ShStreamingLiveDiagnostics,
+        pools: Option<&[Pool]>,
     ) -> Self {
         let total = ShCounters::from_live(now);
         Self {
-            session,
-            partial,
-            elapsed_s,
+            session: close.session,
+            partial: close.partial,
+            elapsed_s: close.elapsed_s,
             delta: total.minus(&ShCounters::from_live(before)),
             total,
-            now: ShGauges::from_live(now),
+            now: ShGauges::from_live(now, pools),
         }
     }
 }
 
 pub(crate) fn emit_sh_window(
-    session: u64,
-    partial: bool,
-    elapsed_s: f64,
+    close: WindowClose,
     before: &ShStreamingLiveDiagnostics,
     now: &ShStreamingLiveDiagnostics,
+    pools: Option<&[Pool]>,
 ) {
     postretro_telemetry::emit_with(Kind::ShStreamingWindow, || {
-        ShWindowEvent::new(session, partial, elapsed_s, before, now)
+        ShWindowEvent::new(close, before, now, pools)
     });
 }
 
@@ -225,55 +349,46 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
 });
 
 /// The lightmap line's `now:` gauges at the window's close.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub(crate) struct LightmapGauges {
     pub(crate) lead_metres: f32,
     pub(crate) max_lead_metres: f32,
     pub(crate) resident_blocks: u64,
     pub(crate) blocks: u64,
-    pub(crate) resident_lightmap_bytes: u64,
-    pub(crate) resident_shadowmask_bytes: u64,
+    /// Decoded upload bytes of the resident and mandatory blocks: source
+    /// figures, never a pool's slack; the pools' own bytes are `pools`.
+    pub(crate) resident_lightmap_decoded_bytes: u64,
+    pub(crate) resident_shadowmask_decoded_bytes: u64,
     pub(crate) mandatory_blocks: u64,
-    pub(crate) mandatory_lightmap_bytes: u64,
-    pub(crate) mandatory_shadowmask_bytes: u64,
-    pub(crate) pool_layers: u32,
+    pub(crate) mandatory_lightmap_decoded_bytes: u64,
+    pub(crate) mandatory_shadowmask_decoded_bytes: u64,
+    /// The most usable layers each pool has held, a count.
     pub(crate) peak_pool_layers: u32,
-    pub(crate) pool_bytes: u64,
-    pub(crate) retiring_pool_bytes: u64,
-    pub(crate) headroom_texels: u64,
-    pub(crate) mask_pool_layers: u32,
     pub(crate) mask_peak_pool_layers: u32,
-    pub(crate) mask_pool_bytes: u64,
-    pub(crate) mask_retiring_pool_bytes: u64,
-    pub(crate) mask_headroom_texels: u64,
-    pub(crate) growth_peak_bytes: u64,
+    /// The lightmap and mask pools' ledger rows: usable layers and spare
+    /// apart, the retiring generation beside them. `None` on a partial
+    /// window, which closes with no renderer to read.
+    pub(crate) pools: Option<Vec<PoolGauges>>,
     pub(crate) install_last_ms: f64,
     pub(crate) install_max_ms: f64,
 }
 
 impl LightmapGauges {
-    fn from_live(now: &LightmapStreamingLiveDiagnostics) -> Self {
+    fn from_live(now: &LightmapStreamingLiveDiagnostics, pools: Option<&[Pool]>) -> Self {
         Self {
             lead_metres: now.lead_metres,
             max_lead_metres: now.max_lead_metres,
             resident_blocks: now.resident_blocks,
             blocks: now.block_count,
-            resident_lightmap_bytes: now.resident_lightmap_bytes,
-            resident_shadowmask_bytes: now.resident_shadowmask_bytes,
+            resident_lightmap_decoded_bytes: now.resident_lightmap_bytes,
+            resident_shadowmask_decoded_bytes: now.resident_shadowmask_bytes,
             mandatory_blocks: now.mandatory_blocks,
-            mandatory_lightmap_bytes: now.mandatory_lightmap_bytes,
-            mandatory_shadowmask_bytes: now.mandatory_shadowmask_bytes,
-            pool_layers: now.pool_layers.lightmap,
+            mandatory_lightmap_decoded_bytes: now.mandatory_lightmap_bytes,
+            mandatory_shadowmask_decoded_bytes: now.mandatory_shadowmask_bytes,
             peak_pool_layers: now.peak_pool_layers.lightmap,
-            pool_bytes: now.pool_bytes.lightmap,
-            retiring_pool_bytes: now.retiring_pool_bytes.lightmap,
-            headroom_texels: now.band_headroom_texels.lightmap,
-            mask_pool_layers: now.pool_layers.mask,
             mask_peak_pool_layers: now.peak_pool_layers.mask,
-            mask_pool_bytes: now.pool_bytes.mask,
-            mask_retiring_pool_bytes: now.retiring_pool_bytes.mask,
-            mask_headroom_texels: now.band_headroom_texels.mask,
-            growth_peak_bytes: now.growth_transient_peak_bytes,
+            pools: pool_gauges(pools),
             install_last_ms: now.last_drain_install_micros as f64 / 1000.0,
             install_max_ms: now.max_drain_install_micros as f64 / 1000.0,
         }
@@ -282,6 +397,7 @@ impl LightmapGauges {
 
 /// `lightmap_streaming_window`: one closed window, or a session's partial.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub(crate) struct LightmapWindowEvent {
     pub(crate) session: u64,
     pub(crate) partial: bool,
@@ -293,32 +409,68 @@ pub(crate) struct LightmapWindowEvent {
 
 impl LightmapWindowEvent {
     pub(crate) fn new(
-        session: u64,
-        partial: bool,
-        elapsed_s: f64,
+        close: WindowClose,
         before: &LightmapStreamingLiveDiagnostics,
         now: &LightmapStreamingLiveDiagnostics,
+        pools: Option<&[Pool]>,
     ) -> Self {
         let total = LightmapCounters::from_live(now);
         Self {
-            session,
-            partial,
-            elapsed_s,
+            session: close.session,
+            partial: close.partial,
+            elapsed_s: close.elapsed_s,
             delta: total.minus(&LightmapCounters::from_live(before)),
             total,
-            now: LightmapGauges::from_live(now),
+            now: LightmapGauges::from_live(now, pools),
         }
     }
 }
 
 pub(crate) fn emit_lightmap_window(
-    session: u64,
-    partial: bool,
-    elapsed_s: f64,
+    close: WindowClose,
     before: &LightmapStreamingLiveDiagnostics,
     now: &LightmapStreamingLiveDiagnostics,
+    pools: Option<&[Pool]>,
 ) {
     postretro_telemetry::emit_with(Kind::LightmapStreamingWindow, || {
-        LightmapWindowEvent::new(session, partial, elapsed_s, before, now)
+        LightmapWindowEvent::new(close, before, now, pools)
     });
+}
+
+/// The pools' physical bytes for a log line, from the same rows the event
+/// carries: live of capacity, same unit on both sides.
+pub(crate) struct PoolBytes {
+    pub(crate) live: u64,
+    pub(crate) capacity: u64,
+    pub(crate) retiring: u64,
+}
+
+impl PoolBytes {
+    pub(crate) fn of<'a>(pools: impl IntoIterator<Item = &'a Pool>) -> Self {
+        let mut bytes = Self {
+            live: 0,
+            capacity: 0,
+            retiring: 0,
+        };
+        for pool in pools {
+            bytes.live += pool.rows.iter().map(|row| row.live_bytes).sum::<u64>();
+            bytes.capacity += pool.capacity_bytes();
+            bytes.retiring += pool.retiring_bytes;
+        }
+        bytes
+    }
+}
+
+/// Byte counts for the streaming log lines, in binary units.
+pub(crate) fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    let value = bytes as f64;
+    if value >= MIB {
+        format!("{:.1} MiB", value / MIB)
+    } else if value >= KIB {
+        format!("{:.1} KiB", value / KIB)
+    } else {
+        format!("{bytes} B")
+    }
 }

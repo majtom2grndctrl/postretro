@@ -17,12 +17,15 @@ fn main() {
         .unwrap_or_else(|e| panic!("failed to generate SDK prelude: {e:#}"));
 
     // Camera-route playback's record names the build profile: the profile
-    // directory `OUT_DIR` sits under (`target/<profile>/build/<pkg>/out`),
-    // which names a custom profile too, where cargo's `PROFILE` reads only
-    // `debug` or `release`.
+    // directory holding the `build` directory `OUT_DIR` sits in, which names
+    // a custom profile too, where cargo's `PROFILE` reads only `debug` or
+    // `release`. Cargo's build-dir layouts differ in depth below `build`:
+    // `target/<profile>/build/<pkg>-<hash>/out` in the old one,
+    // `target/<profile>/build/<pkg>/<hash>/out` in the new.
     let profile = Path::new(&out_dir)
         .ancestors()
-        .nth(3)
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+        .and_then(Path::parent)
         .and_then(Path::file_name)
         .and_then(|name| name.to_str())
         .unwrap_or("unknown");

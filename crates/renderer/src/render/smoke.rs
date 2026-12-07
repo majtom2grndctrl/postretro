@@ -8,6 +8,7 @@
 // See: context/lib/rendering_pipeline.md §7.4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use std::collections::{HashMap, hash_map::Entry};
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -23,6 +24,9 @@ use postretro_render_cpu::loaded_texture::{header_mip_count, slot_layer_levels};
 use postretro_render_cpu::smoke::{SPRITE_INSTANCE_SIZE, SpriteFrame};
 
 use super::loaded_texture::{prm_format_to_wgpu, upload_texture_array_data};
+
+mod level_collections;
+pub(crate) use level_collections::{SmokeLevelCollections, SpriteSheet};
 
 /// Byte size of `SpriteDrawParams` (two `vec4<f32>` values = 32 B).
 ///
@@ -90,7 +94,7 @@ pub(super) fn align_up_to_dynamic_offset(bytes: usize) -> usize {
 /// storage alignment, and every collection's offset is `<= buffer.size - window`.
 /// Rebuilt when the buffer object changes (growth) or the window changes.
 pub(super) fn build_instance_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     buffer: &wgpu::Buffer,
     window: u64,
@@ -460,17 +464,17 @@ fn warn_sprite_array_invalid_input(collection: &str) {
 struct SpriteAssetResources {
     /// Owns the diffuse array alongside its retained view.
     #[allow(dead_code)]
-    diffuse_texture: wgpu::Texture,
+    diffuse_texture: GpuTexture,
     diffuse_view: wgpu::TextureView,
     /// Owns the baked specular resource alongside its retained view.
     #[allow(dead_code)]
-    specular_texture: Option<wgpu::Texture>,
+    specular_texture: Option<GpuTexture>,
     /// Baked optional specular array. Shimmer binds it only when the same
     /// `NORMAL`-slot predicate that enables shimmer is true.
     specular_view: Option<wgpu::TextureView>,
     /// Owns the baked normal resource alongside its retained view.
     #[allow(dead_code)]
-    normal_texture: Option<wgpu::Texture>,
+    normal_texture: Option<GpuTexture>,
     /// Baked optional normal array. Its presence classifies the collection as
     /// shimmer and selects the fragment static-specular path.
     normal_view: Option<wgpu::TextureView>,
@@ -566,7 +570,7 @@ impl SmokeRegistrar {
     pub(crate) fn register_collection(
         &self,
         level: &mut SmokeLevelCollections,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         collection_id: &str,
         asset_source: SpriteCollectionAssetSource<'_>,
@@ -693,6 +697,7 @@ impl SmokeRegistrar {
             collection_id.to_string(),
             SpriteSheet {
                 bind_group,
+                params: params_buffer,
                 frame_count,
                 slot_mask,
             },
@@ -701,81 +706,6 @@ impl SmokeRegistrar {
             .sprite_assets
             .record_collection(collection_id, asset_source.asset);
     }
-}
-
-/// One level set's sprite collections: the collection-id draw bindings and
-/// the uploaded asset arrays beneath them. Dropped with the set, so releasing
-/// a level frees its sheets and creates nothing.
-pub(crate) struct SmokeLevelCollections {
-    /// Loaded sprite-frame arrays keyed by collection id. Populated at level load.
-    sheets: HashMap<String, SpriteSheet>,
-    /// Uploaded texture arrays keyed by asset reference. Multiple collection
-    /// ids may bind the same asset views while retaining distinct group-1 draw
-    /// bindings and `SpriteDrawParams` uniforms.
-    sprite_assets: SpriteAssetCache<SpriteAssetResources>,
-}
-
-impl Default for SmokeLevelCollections {
-    fn default() -> Self {
-        Self {
-            sheets: HashMap::new(),
-            sprite_assets: SpriteAssetCache::new(),
-        }
-    }
-}
-
-impl SmokeLevelCollections {
-    /// Every registered collection id, sorted (tests and the set summary).
-    #[cfg(any(test, feature = "test-seams"))]
-    pub(crate) fn collection_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.sheets.keys().cloned().collect();
-        ids.sort();
-        ids
-    }
-
-    /// Whether any collection is registered. Used by the renderer to skip the
-    /// pass entirely on levels with no emitters.
-    pub fn has_any_sheet(&self) -> bool {
-        !self.sheets.is_empty()
-    }
-
-    /// Collection `collection`'s group-1 bind group (frame array, sampler and
-    /// draw params), if it registered this level.
-    pub(super) fn sheet_bind_group(&self, collection: &str) -> Option<&wgpu::BindGroup> {
-        self.sheets.get(collection).map(|sheet| &sheet.bind_group)
-    }
-
-    /// Move every collection of `other` in, keeping one this set already
-    /// registered.
-    pub(super) fn absorb(&mut self, other: &mut SmokeLevelCollections) {
-        let other = std::mem::take(other);
-        for (asset, resource) in other.sprite_assets.assets {
-            self.sprite_assets.assets.entry(asset).or_insert(resource);
-        }
-        for (collection, asset) in other.sprite_assets.collection_assets {
-            self.sprite_assets
-                .collection_assets
-                .entry(collection)
-                .or_insert(asset);
-        }
-        for (collection, sheet) in other.sheets {
-            self.sheets.entry(collection).or_insert(sheet);
-        }
-    }
-}
-
-/// One collection-id-specific draw binding. The bind group and uniform remain
-/// distinct even when the texture arrays it references are shared by asset.
-pub struct SpriteSheet {
-    /// Sprite sheet texture bind group (group 1 of the billboard pipeline).
-    pub bind_group: wgpu::BindGroup,
-    /// Number of animation frames. 1 when the collection has a single PNG.
-    #[allow(dead_code)]
-    pub frame_count: u32,
-    /// Slots parsed from the baked sidecar. Decode fallback sheets are
-    /// diffuse-only, matching their runtime PNG upload.
-    #[allow(dead_code)]
-    pub slot_mask: PrmSlots,
 }
 
 /// GPU-free shimmer classification. A normal map is the sole opt-in; a
@@ -821,12 +751,12 @@ const SPRITE_NORMAL_PLACEHOLDER_PIXEL: [u8; 4] = [128, 128, 255, 255];
 /// input. Every sprite bind group always supplies bindings 3 and 4; collections
 /// without a `NORMAL` slot select these neutral views instead of failing load.
 fn create_sprite_placeholder_array(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     label: &str,
     format: wgpu::TextureFormat,
     pixel: &[u8],
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     let bytes_per_texel = match format {
         wgpu::TextureFormat::R8Unorm => 1,
         wgpu::TextureFormat::Rgba8Unorm => 4,
@@ -895,7 +825,7 @@ pub struct SmokePass {
     /// footprint (padded per collection for dynamic-offset alignment) exceeds
     /// the current capacity. Replaces the old fixed 4096-sprite-per-collection
     /// buffer that silently truncated overflow.
-    instance_buffer: wgpu::Buffer,
+    instance_buffer: GpuBuffer,
     /// Current byte capacity of `instance_buffer`.
     instance_buffer_capacity: usize,
     /// Byte size of the window the current group-6 bind group binds (its
@@ -920,13 +850,13 @@ pub struct SmokePass {
     /// specular masks. Kept alive alongside its view for all collection bind
     /// groups that need the optional-slot degradation path.
     #[allow(dead_code)]
-    specular_placeholder_texture: wgpu::Texture,
+    specular_placeholder_texture: GpuTexture,
     specular_placeholder_view: wgpu::TextureView,
     /// Shared 1×1/one-layer flat normal fallback with RG = 0.5. This is only
     /// selected when a collection is not shimmer, so it cannot accidentally
     /// enable a normal-mapped static-specular path.
     #[allow(dead_code)]
-    normal_placeholder_texture: wgpu::Texture,
+    normal_placeholder_texture: GpuTexture,
     normal_placeholder_view: wgpu::TextureView,
 }
 
@@ -1010,7 +940,7 @@ impl SmokePass {
     /// group layouts shared with the forward pass (camera, lighting, SH volume).
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         depth_format: wgpu::TextureFormat,
         camera_bgl: &wgpu::BindGroupLayout,
@@ -1207,7 +1137,7 @@ impl SmokePass {
     /// id, selects this path: collection ids encode draw contracts and are not
     /// filesystem references.
     fn upload_sprite_asset(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         asset: &str,
         texture_root: &Path,
@@ -1405,7 +1335,7 @@ impl SmokePass {
     pub fn register_collection(
         &self,
         level: &mut SmokeLevelCollections,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         collection_id: &str,
         asset_source: SpriteCollectionAssetSource<'_>,
@@ -1481,7 +1411,7 @@ impl SmokePass {
     pub fn record_draws<'a>(
         &'a mut self,
         level: &SmokeLevelCollections,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         pass: &mut wgpu::RenderPass<'a>,
         collections: &[(&str, &[u8])],

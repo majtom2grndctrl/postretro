@@ -1,7 +1,9 @@
 // GPU timestamp query helper for per-pass frame timing.
 // Gated on `POSTRETRO_GPU_TIMING=1` and the timestamp features used below.
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuQuerySet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -236,10 +238,10 @@ impl TimingWindow {
 /// chosen at construction — pair index `i` maps to query indices
 /// `[2*i, 2*i + 1]`.
 pub struct FrameTiming {
-    query_set: wgpu::QuerySet,
+    query_set: GpuQuerySet,
     num_queries: u32,
-    resolve_buffer: wgpu::Buffer,
-    readback_buffer: wgpu::Buffer,
+    resolve_buffer: GpuBuffer,
+    readback_buffer: GpuBuffer,
     /// While pending, `encode_resolve` must not overwrite the readback
     /// buffer (it's still mapped on the host).
     map_pending: Arc<AtomicBool>,
@@ -290,13 +292,13 @@ pub struct FrameTiming {
 impl FrameTiming {
     /// Create a new timing helper. `pass_labels.len()` pairs of query
     /// slots will be allocated (plus padding to 16 slots minimum).
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, pass_labels: Vec<&'static str>) -> Self {
+    pub fn new(device: &GpuDevice, queue: &wgpu::Queue, pass_labels: Vec<&'static str>) -> Self {
         let pair_count = pass_labels.len() as u32;
         // Pad to 16 slots so callers can add future passes without
         // resizing the query set.
         let num_queries = (pair_count * QUERIES_PER_PASS).max(16);
 
-        let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
+        let query_set = device.new_query_set(&wgpu::QuerySetDescriptor {
             label: Some("Frame Timing Query Set"),
             ty: wgpu::QueryType::Timestamp,
             count: num_queries,
@@ -486,7 +488,7 @@ impl FrameTiming {
     /// `queue.submit`. Non-blocking poll drives any ready map callbacks
     /// on native; consumes a completed map if waiting, then starts a map only
     /// for a newly submitted copy.
-    pub fn post_submit(&mut self, device: &wgpu::Device) {
+    pub fn post_submit(&mut self, device: &GpuDevice) {
         let _ = device.poll(wgpu::PollType::Poll);
 
         if self.map_ready.swap(false, Ordering::AcqRel) {

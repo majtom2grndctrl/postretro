@@ -11,9 +11,10 @@ use postretro_level_loader::LevelWorld;
 use serde::{Deserialize, Serialize};
 
 use super::ServiceRequest;
+use super::live_reads::LiveReads;
 use crate::observability::{
-    DumpSpec, OutOfFrame, OutputDocument, build_output_document, build_player_summary,
-    to_deterministic_json,
+    DumpSpec, LiveMemorySection, OutOfFrame, OutputDocument, build_output_document,
+    build_player_summary, to_deterministic_json,
 };
 
 /// A live dump can walk and serialize the registry, so each frame spends at
@@ -82,7 +83,7 @@ pub(crate) fn service_observe_request(
     registry: Option<&EntityRegistry>,
     world: Option<&LevelWorld>,
     facing_yaw: f32,
-    cpu_timing: LiveCpuTiming<'_>,
+    reads: LiveReads<'_>,
 ) -> Vec<u8> {
     service_payload(
         payload,
@@ -92,7 +93,7 @@ pub(crate) fn service_observe_request(
             registry,
             world,
             facing_yaw,
-            cpu_timing,
+            reads,
         },
     )
 }
@@ -121,7 +122,7 @@ struct IngressContext<'a> {
     registry: Option<&'a EntityRegistry>,
     world: Option<&'a LevelWorld>,
     facing_yaw: f32,
-    cpu_timing: LiveCpuTiming<'a>,
+    reads: LiveReads<'a>,
 }
 
 fn service_payload(payload: &[u8], context: IngressContext<'_>) -> Vec<u8> {
@@ -152,12 +153,17 @@ fn build_live_document(
 ) -> Result<OutputDocument, crate::observability::DumpError> {
     let _ = spec.resolve_component()?;
 
-    if !context.has_installed_level {
-        return Ok(no_world_document());
-    }
-
-    let (Some(registry), Some(world)) = (context.registry, context.world) else {
-        return Ok(no_world_document());
+    let world_document = match (context.has_installed_level, context.registry, context.world) {
+        (true, Some(registry), Some(world)) => Some((registry, world)),
+        _ => None,
+    };
+    // Present in every live document, the no-world reply included: the
+    // device's ledger outlives any level.
+    let memory = LiveMemorySection::read(spec.memory, world_document.is_some(), || {
+        context.reads.memory.snapshot()
+    });
+    let Some((registry, world)) = world_document else {
+        return Ok(no_world_document(memory));
     };
 
     let mut output = build_output_document(
@@ -175,14 +181,15 @@ fn build_live_document(
         .push("events".to_string());
     if spec.cpu_timing {
         output.cpu_timing = Some(crate::cpu_timing::live_report(
-            context.cpu_timing.gate,
-            context.cpu_timing.last_window,
+            context.reads.cpu_timing.gate,
+            context.reads.cpu_timing.last_window,
         ));
     }
+    output.memory = Some(memory);
     Ok(output)
 }
 
-fn no_world_document() -> OutputDocument {
+fn no_world_document(memory: LiveMemorySection) -> OutputDocument {
     let mut out_of_frame = OutOfFrame::headless();
     out_of_frame.present_not_dumped.push("events".to_string());
     OutputDocument {
@@ -194,6 +201,7 @@ fn no_world_document() -> OutputDocument {
         player: None,
         cell_visibility: None,
         cpu_timing: None,
+        memory: Some(memory),
         out_of_frame,
     }
 }
@@ -283,7 +291,7 @@ mod tests {
             Some(registry),
             Some(world),
             FACING_YAW,
-            LiveCpuTiming::OFF,
+            LiveReads::OFF,
         )
     }
 
@@ -328,6 +336,8 @@ mod tests {
             .out_of_frame
             .present_not_dumped
             .push("events".to_string());
+        // Live-only: every live document carries the memory section.
+        expected.memory = Some(LiveMemorySection::NOT_REQUESTED);
         assert_eq!(*dump, expected);
     }
 
@@ -364,15 +374,7 @@ mod tests {
 
         assert_eq!(
             run_observe_ingress_stage(&receiver, |payload| {
-                service_observe_request(
-                    payload,
-                    false,
-                    MAP,
-                    None,
-                    None,
-                    FACING_YAW,
-                    LiveCpuTiming::OFF,
-                )
+                service_observe_request(payload, false, MAP, None, None, FACING_YAW, LiveReads::OFF)
             }),
             1
         );
@@ -406,13 +408,13 @@ mod tests {
             Some(&registry),
             Some(&world),
             FACING_YAW,
-            LiveCpuTiming::OFF,
+            LiveReads::OFF,
         );
 
         let ObserveResponse::Ok { dump } = decode_response(&response) else {
             panic!("valid dump request must return an OK response");
         };
-        assert_eq!(*dump, no_world_document());
+        assert_eq!(*dump, no_world_document(LiveMemorySection::NOT_REQUESTED));
     }
 
     // Regression: an unknown component filter bypassed validation while no world existed.
@@ -428,7 +430,7 @@ mod tests {
             None,
             None,
             FACING_YAW,
-            LiveCpuTiming::OFF,
+            LiveReads::OFF,
         );
 
         let ObserveResponse::Error { message } = decode_response(&response) else {
@@ -539,15 +541,7 @@ mod tests {
         let response = queue_request(&requests, br#"{"verb":"unknown"}"#.to_vec());
 
         let _ = run_observe_ingress_stage(&receiver, |payload| {
-            service_observe_request(
-                payload,
-                false,
-                MAP,
-                None,
-                None,
-                FACING_YAW,
-                LiveCpuTiming::OFF,
-            )
+            service_observe_request(payload, false, MAP, None, None, FACING_YAW, LiveReads::OFF)
         });
         assert!(matches!(
             decode_response(&response.recv().expect("receive malformed-request response")),
@@ -586,6 +580,10 @@ mod tests {
             cpu_timing: true,
             ..DumpSpec::default()
         });
+        let reads = LiveReads {
+            cpu_timing,
+            ..LiveReads::OFF
+        };
         let bytes = if has_installed_level {
             service_observe_request(
                 &payload,
@@ -594,10 +592,10 @@ mod tests {
                 Some(&registry),
                 Some(&world),
                 FACING_YAW,
-                cpu_timing,
+                reads,
             )
         } else {
-            service_observe_request(&payload, false, MAP, None, None, FACING_YAW, cpu_timing)
+            service_observe_request(&payload, false, MAP, None, None, FACING_YAW, reads)
         };
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("response json");
         assert_eq!(value["status"], "ok", "{value}");
@@ -701,9 +699,12 @@ mod tests {
             Some(&registry),
             Some(&world),
             FACING_YAW,
-            LiveCpuTiming {
-                gate: postretro_stage_timing::TimingGate::ON,
-                last_window: Some(&window),
+            LiveReads {
+                cpu_timing: LiveCpuTiming {
+                    gate: postretro_stage_timing::TimingGate::ON,
+                    last_window: Some(&window),
+                },
+                ..LiveReads::OFF
             },
         );
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();

@@ -7,6 +7,7 @@
 // See: context/lib/boot_sequence.md §1 · context/lib/rendering_pipeline.md §7.8
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use bytemuck::{Pod, Zeroable};
 
 use postretro_ui::UiTexture;
@@ -77,7 +78,7 @@ struct SplashUniform {
 /// (`SPLASH_CLEAR_COLOR`, the splash art's background color).
 struct InstalledLogo {
     /// Kept alive so the bind group's texture view stays valid for every draw.
-    _texture: wgpu::Texture,
+    _texture: GpuTexture,
     bind_group: wgpu::BindGroup,
     /// Decoded source pixel dimensions `[width, height]`, the input to the
     /// aspect-preserving sizing math.
@@ -90,12 +91,12 @@ pub(crate) struct BootSplashPass {
     pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    uniform_buffer: wgpu::Buffer,
+    uniform_buffer: GpuBuffer,
     logo: Option<InstalledLogo>,
 }
 
 impl BootSplashPass {
-    pub fn new(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
+    pub fn new(device: &GpuDevice, surface_format: wgpu::TextureFormat) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Boot Splash BGL"),
             entries: &[
@@ -210,7 +211,7 @@ impl BootSplashPass {
     /// Returns the decoded pixel dimensions for boot logging.
     pub fn install_logo(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         loaded: &UiTexture,
     ) -> [u32; 2] {

@@ -4,6 +4,7 @@
 // See: context/lib/rendering_pipeline.md §4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 // The block table is planned on CPU with the animated atlas; its builder
 // errs instead of panicking on a block it cannot pack.
 pub(crate) use postretro_render_cpu::animated_lightmap::plan::ANIMATED_BLOCK_TABLE_BYTES;
@@ -207,10 +208,10 @@ pub(crate) struct Group4Bindings {
     pub(crate) filtering_sampler: wgpu::Sampler,
     pub(crate) animated_atlas_view: wgpu::TextureView,
     pub(crate) animated_direction_view: wgpu::TextureView,
-    pub(crate) animated_block_table: wgpu::Buffer,
+    pub(crate) animated_block_table: GpuBuffer,
     /// The level set's emissive volume table, written per frame by the
     /// renderer's volume-table upload.
-    pub(crate) emissive_volume_table: wgpu::Buffer,
+    pub(crate) emissive_volume_table: GpuBuffer,
 }
 
 impl Group4Bindings {
@@ -219,7 +220,7 @@ impl Group4Bindings {
     /// one-layer pool or placeholder aligned with the BGL.
     pub(crate) fn bind(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         irradiance: &wgpu::Texture,
         direction: &wgpu::Texture,
         shadowmask: &wgpu::Texture,

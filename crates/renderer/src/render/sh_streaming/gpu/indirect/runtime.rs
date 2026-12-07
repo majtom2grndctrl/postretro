@@ -1,21 +1,24 @@
 //! Runtime, upload, and retirement helpers for the streamed indirect carrier.
 
 use super::*;
+use crate::render::GpuDevice;
 
 use crate::render::sh_compose_dispatch::build_dynamic_compose_grid_upload_for_rows_into;
 
 impl StreamingIndirectCompose {
     #[cfg(test)]
-    pub(in crate::render::sh_streaming::gpu) fn affinity_lights_for_test(&self) -> &wgpu::Buffer {
+    pub(in crate::render::sh_streaming::gpu) fn affinity_lights_for_test(
+        &self,
+    ) -> &crate::render::GpuBuffer {
         &self.affinity_lights
     }
 
     #[cfg(test)]
     pub(in crate::render::sh_streaming::gpu) fn undersize_compaction_for_test(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
     ) {
-        self.compaction_metadata = device.create_buffer(&wgpu::BufferDescriptor {
+        self.compaction_metadata = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("Broken post-growth SH compaction contract"),
             size: 4,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
@@ -29,7 +32,7 @@ impl StreamingIndirectCompose {
     /// resident id-27 row during an unrelated atlas expansion.
     pub(in crate::render::sh_streaming::gpu) fn rebind_dense(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         shape: AtlasShape,
         base_view: &wgpu::TextureView,
         total_storage_view: &wgpu::TextureView,
@@ -357,6 +360,15 @@ impl StreamingIndirectCompose {
                     .and_then(|tail| bytes.checked_add(tail))
             })
             .expect("validated streamed active sparse capacity must fit u64")
+    }
+
+    /// The delta tile buffer's share of [`Self::active_pool_bytes`].
+    pub(in crate::render::sh_streaming::gpu) fn active_tile_bytes(&self) -> u64 {
+        if self.source_present {
+            self.delta_subblocks.size()
+        } else {
+            0
+        }
     }
 
     pub(in crate::render::sh_streaming::gpu) fn retired_sparse_capacity_bytes(

@@ -20,6 +20,7 @@ pub(crate) use targets::{GlossyFloorLayout, GlossyFloorTargets, binds_an_up_faci
 
 use crate::render::SCENE_COLOR_FORMAT;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 /// The scene-colour chain's downsample: one full-screen triangle per level.
 pub(crate) const SCENE_COLOUR_CHAIN_SHADER: &str =
@@ -73,6 +74,9 @@ pub(crate) struct GlossyFloorPass {
     scene_layout: wgpu::BindGroupLayout,
     /// Scene depth, rebuilt with the scene targets.
     scene_group: wgpu::BindGroup,
+    /// The layer placeholder `layout` holds a view of, held so its ledger
+    /// row lives as long as the view keeps its memory.
+    _placeholder: GpuTexture,
     /// Chains recorded so far; tests read it.
     #[cfg(test)]
     chains: std::cell::Cell<u32>,
@@ -89,7 +93,7 @@ impl GlossyFloorPass {
     /// (`uniform_layout`) and world-material (`material_layout`) layouts,
     /// with the march's scene group over `scene_depth`, at full init.
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         format: wgpu::TextureFormat,
         uniform_layout: &wgpu::BindGroupLayout,
         material_layout: &wgpu::BindGroupLayout,
@@ -191,7 +195,7 @@ impl GlossyFloorPass {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let placeholder = placeholder.create_view(&wgpu::TextureViewDescriptor::default());
+        let placeholder_view = placeholder.create_view(&wgpu::TextureViewDescriptor::default());
         let march = GlossyFloorMarchPipelines::new(device, &march_layout);
         let scene_group = march::scene_group(device, &scene_layout, scene_depth);
         Self {
@@ -203,10 +207,11 @@ impl GlossyFloorPass {
                 format,
                 level_layout,
                 march_sampler,
-                placeholder,
+                placeholder_view,
             ),
             scene_layout,
             scene_group,
+            _placeholder: placeholder,
             #[cfg(test)]
             chains: std::cell::Cell::new(0),
             #[cfg(test)]
@@ -220,7 +225,7 @@ impl GlossyFloorPass {
     /// it. The scene-target rebuild is the only caller; no frame builds it.
     pub(crate) fn rebuild_scene_inputs(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
     ) {
         self.scene_group = march::scene_group(device, &self.scene_layout, scene_depth);
@@ -248,7 +253,7 @@ impl GlossyFloorPass {
     #[cfg(test)]
     pub(crate) fn march_variant(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         extra: &str,
         entry: &str,
     ) -> wgpu::RenderPipeline {

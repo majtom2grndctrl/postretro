@@ -1,0 +1,18 @@
+[package]
+name = "postretro-memory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Memory ledger for Postretro: rows, families, lifetimes, totals with source and scope"
+license.workspace = true
+
+# Mechanism only: this crate names no renderer or wgpu type and depends on no
+# engine crate, so host rows can come from crates that cannot depend on the
+# renderer. serde gives the snapshot one JSON form for the capture report and
+# telemetry. See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

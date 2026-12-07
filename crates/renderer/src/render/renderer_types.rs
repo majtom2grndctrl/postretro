@@ -1,5 +1,5 @@
 // Core renderer types: the boot-phase Renderer struct, presentation and
-// capture plain types, GpuTexture, and shared rendering constants.
+// capture plain types, GpuMaterial, and shared rendering constants.
 // See: context/lib/rendering_pipeline.md
 
 mod diagnostics;
@@ -8,6 +8,7 @@ mod level_geometry;
 mod promoted_lights;
 
 use super::*;
+use crate::render::{GpuBuffer, GpuDevice};
 
 #[cfg(feature = "dev-tools")]
 pub use diagnostics::AgentOverlayState;
@@ -200,9 +201,9 @@ pub const RUNTIME_DYNAMIC_LIGHT_RESERVE: usize = 256;
 /// Surface Depth's scope, they bind `Material::Default` against a
 /// neutral single-channel specular placeholder, and their bind groups are
 /// owned by the mesh pass.
-pub(crate) struct GpuTexture {
+pub(crate) struct GpuMaterial {
     pub(super) bind_group: wgpu::BindGroup,
-    pub(super) uniform_buffer: wgpu::Buffer,
+    pub(super) uniform_buffer: GpuBuffer,
     pub(super) uniform_plan: postretro_render_cpu::material_plan::MaterialUniformPlan,
     /// The Surface Depth tier the material was built at (tests); a live
     /// rewrite does not update it.
@@ -210,7 +211,7 @@ pub(crate) struct GpuTexture {
     pub(super) built_at: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
 }
 
-impl From<super::material_plan::MaterialBinding> for GpuTexture {
+impl From<super::material_plan::MaterialBinding> for GpuMaterial {
     fn from(binding: super::material_plan::MaterialBinding) -> Self {
         Self {
             bind_group: binding.bind_group,
@@ -239,7 +240,7 @@ pub const POST_RETRO_ANISO_CLAMP: u16 = 16;
 /// - **Full-ready** — `full` is `Some`; every steady-state path (Frontend,
 ///   Loading completion, Running, UI pass, scene render) requires it.
 pub struct Renderer {
-    pub(super) device: wgpu::Device,
+    pub(super) device: GpuDevice,
     pub(super) queue: UploadQueue,
     /// The device's uncaptured-error handler: wgpu's default panic, or a
     /// level load's failure while armed for one.
@@ -256,6 +257,9 @@ pub struct Renderer {
     /// committed scene extent (`renderer_extent.rs`).
     pub(super) extent_state: postretro_render_cpu::render_extent::ExtentState,
     pub(super) is_surface_configured: bool,
+    /// The swapchain's derived memory row, set at every `surface.configure`;
+    /// absent, with its reason, for offscreen capture.
+    pub(super) swapchain: postretro_memory::SwapchainRow,
     pub(super) surface_reconfigure_pending: bool,
     /// CPU stage timing gate, handed in by the binary after construction.
     pub(super) cpu_timing: postretro_stage_timing::TimingGate,

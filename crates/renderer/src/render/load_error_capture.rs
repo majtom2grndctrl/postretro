@@ -1,6 +1,7 @@
 // Uncaptured wgpu errors while a level load is in flight: held as that load's failure instead of wgpu's default panic.
 // See: context/plans/done/level-load-pipeline/index.md (The commit cannot fail on level data)
 
+use crate::render::GpuDevice;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::Renderer;
@@ -29,7 +30,7 @@ struct CaptureState {
 
 impl LoadErrorCapture {
     /// A capture installed as `device`'s uncaptured-error handler, disarmed.
-    pub(crate) fn install(device: &wgpu::Device) -> Arc<Self> {
+    pub(crate) fn install(device: &GpuDevice) -> Arc<Self> {
         let capture = Arc::new(Self::default());
         let handler = Arc::clone(&capture);
         device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
@@ -116,6 +117,7 @@ impl Renderer {
     #[cfg(feature = "test-seams")]
     pub fn provoke_uncaptured_validation_error(&self) {
         use super::gpu_create::GpuCreate;
+        let _claim = postretro_memory::family(postretro_memory::Family::Debug);
         let _invalid = self.device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("provoked uncaptured validation error"),
             size: 16,

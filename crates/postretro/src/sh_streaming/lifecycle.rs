@@ -192,6 +192,7 @@ impl ShResidencyController {
             ShResidencyControllerError::AccountingOverflow("ready chunk byte length")
         })?;
         self.cpu.ready.add(byte_charge, "ready bytes")?;
+        self.ready_row.set_reserved(self.cpu.ready.current_bytes);
         self.ready.insert(
             cluster_id,
             ReadyCluster {

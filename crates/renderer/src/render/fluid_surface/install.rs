@@ -2,6 +2,7 @@
 // built in a level set off the frame, and that set's reflection targets.
 // See: context/lib/rendering_pipeline.md §7.3a · context/lib/resource_management.md §5.3
 
+use crate::render::{GpuBuffer, GpuDevice};
 use std::num::NonZeroU64;
 
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
@@ -24,19 +25,19 @@ use crate::render::reflection_probe_resources::{
 
 /// One installed level's fluid geometry and per-volume parameter buffer.
 pub(crate) struct InstalledFluidSurfaces {
-    pub(super) vertex_buffer: wgpu::Buffer,
+    pub(super) vertex_buffer: GpuBuffer,
     /// Zeroed at install: a level draws still until drift resolves, and
     /// capture, which resolves none, always draws still.
-    pub(super) drift_buffer: wgpu::Buffer,
+    pub(super) drift_buffer: GpuBuffer,
     /// One map per surface face of every volume, in record order.
     pub(super) face_drift_maps: Vec<Option<FluidFaceDriftMap>>,
     /// Reused per re-resolve.
     pub(super) drift_rates: Vec<[f32; 2]>,
     /// One probe index per vertex; the no-probe value for faces no binding
     /// names, every face of a level without probes included.
-    pub(super) probe_index_buffer: wgpu::Buffer,
-    pub(super) index_buffer: wgpu::Buffer,
-    pub(super) params_buffer: wgpu::Buffer,
+    pub(super) probe_index_buffer: GpuBuffer,
+    pub(super) index_buffer: GpuBuffer,
+    pub(super) params_buffer: GpuBuffer,
     /// The dummies group 4 binds on a level with no reflection probes, held
     /// so they drop with the surfaces; `None` when it binds the level's own,
     /// which the level set owns.
@@ -110,7 +111,7 @@ impl FluidLevelLayout {
     /// is the level's upload of them, which group 4 borrows, else dummies.
     pub(crate) fn build_surfaces(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         prepared: Option<PreparedFluidSurfaces>,
         volumes: &[EnvironmentVolumeRecord],
@@ -233,7 +234,7 @@ impl FluidLevelLayout {
     /// which the caller builds the mirror targets.
     pub(crate) fn build_targets(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         installed: Option<&InstalledFluidSurfaces>,
         quality: FluidReflectionQuality,
         planar_app_candidate: Option<bool>,

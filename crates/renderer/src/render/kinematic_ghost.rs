@@ -4,6 +4,7 @@
 // See: context/lib/rendering_pipeline.md §7.9
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::ghost_instance::{
     KINEMATIC_GHOST_INSTANCE_SIZE, KinematicGhostInstance, pack_kinematic_ghost_instance,
 };
@@ -12,7 +13,7 @@ use postretro_render_cpu::ghost_transparency::GhostTransparency;
 use super::ghost_pipeline::{GhostDrawStep, GhostPipelines};
 use super::kinematic_brush::KinematicLevelState;
 use super::kinematic_ghost_shape::{MoverGhostBounds, MoverGhostShape};
-use super::{GpuTexture, SCENE_COLOR_FORMAT};
+use super::{GpuMaterial, SCENE_COLOR_FORMAT};
 
 /// Unlit mover ghost shader with the shared ghost look helper appended. It
 /// binds no lights, shadows or SH.
@@ -65,7 +66,7 @@ struct GhostDraw {
 pub(crate) struct KinematicGhostPass {
     pipelines: GhostPipelines,
     instance_bind_group_layout: wgpu::BindGroupLayout,
-    instance_buffer: wgpu::Buffer,
+    instance_buffer: GpuBuffer,
     /// Instances the buffer holds.
     instance_capacity: usize,
     instance_bind_group: wgpu::BindGroup,
@@ -82,7 +83,7 @@ impl KinematicGhostPass {
     /// of a ghost share one pass with the skinned ghosts; the depth-only one
     /// writes no colour.
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
         camera_bgl: &wgpu::BindGroupLayout,
         material_bgl: &wgpu::BindGroupLayout,
@@ -165,7 +166,7 @@ impl KinematicGhostPass {
     /// have grown to the frame's ghost count.
     pub(crate) fn upload(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         instances: &[KinematicGhostInstance],
         brush: &KinematicLevelState,
@@ -232,7 +233,7 @@ impl KinematicGhostPass {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         brush: &KinematicLevelState,
-        materials: &[GpuTexture],
+        materials: &[GpuMaterial],
         draw: u32,
         mode: GhostTransparency,
         step: GhostDrawStep,
@@ -262,7 +263,8 @@ impl KinematicGhostPass {
     }
 }
 
-fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+fn create_instance_buffer(device: &GpuDevice, capacity: usize) -> GpuBuffer {
+    let _claim = postretro_memory::family(postretro_memory::Family::WorldGeometry);
     device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Kinematic Ghost Instance Buffer"),
         size: (capacity * KINEMATIC_GHOST_INSTANCE_SIZE) as u64,
@@ -272,7 +274,7 @@ fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffe
 }
 
 fn create_instance_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {

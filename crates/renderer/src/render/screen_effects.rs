@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use std::collections::HashMap;
 
 use super::uploads::UploadQueue;
@@ -42,13 +43,15 @@ const COVERS_HUD: CoversHud = CoversHud {
 pub struct ScreenEffectsPass {
     /// Linear HDR scene target at the scene extent. Scene passes render here;
     /// the resolve loads it.
-    color_texture: wgpu::Texture,
+    color_texture: GpuTexture,
     color_view: wgpu::TextureView,
     /// Premultiplied sRGB UI layer at the surface extent. Game UI renders here,
     /// cleared transparent every frame; the resolve composites it 1:1.
-    ui_layer_texture: wgpu::Texture,
+    ui_layer_texture: GpuTexture,
     ui_layer_view: wgpu::TextureView,
-    /// A zero-initialized 1×1 layer bound by capture, which has no UI.
+    /// A zero-initialized 1×1 layer bound by capture, which has no UI, held
+    /// beside its view so its ledger row lives as long as the view.
+    _empty_ui_layer: GpuTexture,
     empty_ui_layer_view: wgpu::TextureView,
     bind_group_layout: wgpu::BindGroupLayout,
     /// References `color_view` and `ui_layer_view`; rebuilt when either is.
@@ -58,7 +61,7 @@ pub struct ScreenEffectsPass {
     /// RGBA8 sRGB capture bytes with transient effects held at rest.
     capture_pipeline: wgpu::RenderPipeline,
     /// Per-frame effect uniform. Written every frame; persists across resize.
-    effect_buffer: wgpu::Buffer,
+    effect_buffer: GpuBuffer,
     /// The photosensitivity limiter: `screen.flash` / `screen.vignette` limited
     /// as they pack. CPU-side history, advanced once per resolve frame.
     channel_clamp: ChannelClamp,
@@ -71,14 +74,14 @@ pub struct ScreenEffectsPass {
 
 impl ScreenEffectsPass {
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene: Extent,
         surface: Extent,
         surface_format: wgpu::TextureFormat,
     ) -> Self {
         let (color_texture, color_view) = create_scene_color(device, scene);
         let (ui_layer_texture, ui_layer_view) = create_ui_layer(device, surface);
-        let (_empty_ui_layer, empty_ui_layer_view) = create_ui_layer(device, Extent::new(1, 1));
+        let (empty_ui_layer, empty_ui_layer_view) = create_ui_layer(device, Extent::new(1, 1));
 
         // Both inputs are read with `textureLoad` at integer texel coordinates,
         // so the resolve needs no sampler.
@@ -155,6 +158,7 @@ impl ScreenEffectsPass {
             color_view,
             ui_layer_texture,
             ui_layer_view,
+            _empty_ui_layer: empty_ui_layer,
             empty_ui_layer_view,
             bind_group_layout,
             bind_group,
@@ -174,7 +178,7 @@ impl ScreenEffectsPass {
 
     /// The renderer-owned raw HDR scene target. Post-scene passes sample this
     /// before the display/capture resolves.
-    pub(super) fn scene_color_texture(&self) -> &wgpu::Texture {
+    pub(super) fn scene_color_texture(&self) -> &GpuTexture {
         &self.color_texture
     }
 
@@ -184,12 +188,12 @@ impl ScreenEffectsPass {
     }
 
     #[cfg(test)]
-    pub(super) fn ui_layer_texture(&self) -> &wgpu::Texture {
+    pub(super) fn ui_layer_texture(&self) -> &GpuTexture {
         &self.ui_layer_texture
     }
 
     /// Recreate `scene_color` at the scene extent and rebind the resolve.
-    pub fn resize(&mut self, device: &wgpu::Device, scene: Extent) {
+    pub fn resize(&mut self, device: &GpuDevice, scene: Extent) {
         let (color_texture, color_view) = create_scene_color(device, scene);
         self.color_texture = color_texture;
         self.color_view = color_view;
@@ -199,14 +203,14 @@ impl ScreenEffectsPass {
     /// Recreate the UI layer at the surface extent and rebind the resolve, in
     /// the same commit that reconfigures the swapchain, so the composited layer
     /// always matches the swapchain size.
-    pub fn resize_ui_layer(&mut self, device: &wgpu::Device, surface: Extent) {
+    pub fn resize_ui_layer(&mut self, device: &GpuDevice, surface: Extent) {
         let (ui_layer_texture, ui_layer_view) = create_ui_layer(device, surface);
         self.ui_layer_texture = ui_layer_texture;
         self.ui_layer_view = ui_layer_view;
         self.rebuild_bind_group(device);
     }
 
-    fn rebuild_bind_group(&mut self, device: &wgpu::Device) {
+    fn rebuild_bind_group(&mut self, device: &GpuDevice) {
         self.bind_group = create_bind_group(
             device,
             &self.bind_group_layout,
@@ -291,12 +295,12 @@ impl ScreenEffectsPass {
     /// at-rest effect uniform while reusing the resolve shader and its tonemap.
     pub(super) fn encode_capture_tonemap(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         encoder: &mut wgpu::CommandEncoder,
         width: u32,
         height: u32,
-    ) -> wgpu::Texture {
+    ) -> GpuTexture {
         // Capture renders at divisor 1 with no UI: an at-rest uniform and the
         // empty layer.
         let at_rest = EffectUniform {
@@ -338,7 +342,8 @@ impl ScreenEffectsPass {
 /// Allocate the linear HDR `scene_color` target at the scene extent,
 /// single-sample. `RENDER_ATTACHMENT` (scene passes draw into it) +
 /// `TEXTURE_BINDING` (display and capture resolves load it).
-fn create_scene_color(device: &wgpu::Device, scene: Extent) -> (wgpu::Texture, wgpu::TextureView) {
+fn create_scene_color(device: &GpuDevice, scene: Extent) -> (GpuTexture, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("Scene Color Texture"),
         size: wgpu::Extent3d {
@@ -368,7 +373,8 @@ const TEST_COPY_USAGE: wgpu::TextureUsages = if cfg!(test) {
 };
 
 /// Allocate the UI layer at the surface extent.
-fn create_ui_layer(device: &wgpu::Device, surface: Extent) -> (wgpu::Texture, wgpu::TextureView) {
+fn create_ui_layer(device: &GpuDevice, surface: Extent) -> (GpuTexture, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::Ui);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("UI Layer Texture"),
         size: wgpu::Extent3d {
@@ -389,7 +395,10 @@ fn create_ui_layer(device: &wgpu::Device, surface: Extent) -> (wgpu::Texture, wg
     (texture, view)
 }
 
-fn create_capture_color(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
+/// Made on a capture, with no scope open: capture is a diagnostic, so its
+/// target reads in `debug`.
+fn create_capture_color(device: &GpuDevice, width: u32, height: u32) -> GpuTexture {
+    let _claim = postretro_memory::family(postretro_memory::Family::Debug);
     device.new_texture(&wgpu::TextureDescriptor {
         label: Some("Scene Capture Tonemap Texture"),
         size: wgpu::Extent3d {
@@ -407,7 +416,7 @@ fn create_capture_color(device: &wgpu::Device, width: u32, height: u32) -> wgpu:
 }
 
 fn create_resolve_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     target_format: wgpu::TextureFormat,
@@ -444,7 +453,7 @@ fn create_resolve_pipeline(
 }
 
 fn create_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     color_view: &wgpu::TextureView,
     effect_buffer: &wgpu::Buffer,

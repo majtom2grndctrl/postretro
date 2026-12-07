@@ -1,5 +1,6 @@
 //! GPU-backed SH growth limit and drain transaction proofs.
 use super::*;
+use crate::render::GpuDevice;
 
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 use crate::render::sh_streaming::PoolAdmission;
@@ -8,7 +9,7 @@ use crate::render::sh_streaming::pool_size::plan_initial_pool;
 
 pub(super) fn replace_shape(
     fixture: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     raw: &wgpu::Queue,
     limits: &wgpu::Limits,
     shape: AtlasShape,
@@ -20,7 +21,7 @@ pub(super) fn replace_shape(
 /// pool sized from the bound.
 pub(super) fn replace_pools(
     fixture: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     raw: &wgpu::Queue,
     limits: &wgpu::Limits,
     shape: AtlasShape,
@@ -54,7 +55,7 @@ pub(super) fn replace_pools(
 
 fn grow_dense(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     slots: u32,
 ) -> Result<(), ShResidencyDrainError> {
@@ -63,7 +64,7 @@ fn grow_dense(
 
 fn grow_dense_toward(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     needed: u32,
     wanted: u32,
@@ -85,7 +86,7 @@ fn grow_dense_toward(
 
 fn grow_sparse(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     required: &SparseCapacities,
 ) -> Result<(), ShResidencyDrainError> {
@@ -106,7 +107,7 @@ fn grow_sparse(
 
 fn grow_sparse_toward(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     growth: &BTreeMap<u32, SparseGrowth>,
 ) -> Result<(), ShResidencyDrainError> {
@@ -137,7 +138,7 @@ pub(super) fn hold_dense_retirement(f: &mut UploadOrderSh) -> Arc<AtomicBool> {
     flag
 }
 
-pub(super) fn finish_retirement(f: &mut UploadOrderSh, device: &wgpu::Device) {
+pub(super) fn finish_retirement(f: &mut UploadOrderSh, device: &GpuDevice) {
     // Waiting is test-only: production growth returns retirement pressure.
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     f.state.release_retired_generations();
@@ -1117,7 +1118,7 @@ fn loader_validated_chunk(f: &UploadOrderSh) -> postretro_level_loader::Prepared
     }
 }
 
-fn first_buffer_word(device: &wgpu::Device, queue: &UploadQueue, source: &wgpu::Buffer) -> u32 {
+fn first_buffer_word(device: &GpuDevice, queue: &UploadQueue, source: &wgpu::Buffer) -> u32 {
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("SH sampled-indirection proof readback"),
         size: 4,
@@ -1224,7 +1225,7 @@ fn pool_geometry_and_charges_match_gpu_for_every_load_shape() {
 }
 
 pub(super) fn first_texture_pixel(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     texture: &wgpu::Texture,
 ) -> [u8; 8] {

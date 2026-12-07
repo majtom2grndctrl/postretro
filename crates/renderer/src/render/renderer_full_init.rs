@@ -5,6 +5,8 @@
 use super::install_pipelines::{self, PipelineBuildGate};
 use super::renderer_types::FullRenderer;
 use super::*;
+use crate::render::GpuDevice;
+use postretro_memory::{Family, family};
 
 /// Full-phase construction: builds every steady-state pipeline/pass/resource from
 /// boot state alone (no level loaded — `geometry = None` throughout). Factored out
@@ -13,7 +15,7 @@ use super::*;
 /// recreation.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn build_full_renderer(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &wgpu::Queue,
     surface_format: wgpu::TextureFormat,
     extents: postretro_render_cpu::render_extent::RenderExtents,
@@ -35,6 +37,12 @@ pub(crate) fn build_full_renderer(
         sh_volume::probe_occlusion_seed_from_fast_env(sh_fast_env.as_deref());
     let uniform_data = build_initial_uniform_data(view_proj, ambient_floor, light_count);
 
+    // Every resource here lives for the device. Each `family` guard below
+    // stays open to the end of this function; the latest one opened claims,
+    // so a creation reads in the family opened last above it. The last,
+    // `_debug_lines`, opens in every build, so anything this thread creates
+    // after it reads in `debug`.
+    let _uniforms = family(Family::FrameUniforms);
     let UniformBindGroups {
         uniform_buffer,
         uniform_bind_group_layout,
@@ -64,7 +72,8 @@ pub(crate) fn build_full_renderer(
         .character
         .insert(1, create_mip_character_model_sampler(device, 1));
 
-    let (_depth_texture, depth_view) = create_depth_texture(device, scene.width, scene.height);
+    let _scene_targets = family(Family::SceneTargets);
+    let (depth_texture, depth_view) = create_depth_texture(device, scene.width, scene.height);
     let ghost_depth = ghost_depth::GhostDepthTarget::new(device, scene.width, scene.height);
 
     // Post-scene compositor seam: a linear HDR `scene_color` target + sRGB
@@ -78,6 +87,7 @@ pub(crate) fn build_full_renderer(
         bloom_render_profile,
     );
 
+    let _sh = family(Family::Sh);
     // The no-level SH volume exists only for its bind-group layouts, which
     // the pipelines below and every level's SH volume share.
     let scripted_light_capacity = scripted_light_capacity(0, 0, &[]);
@@ -106,6 +116,7 @@ pub(crate) fn build_full_renderer(
     )
     .expect("the no-level SH volume has no mover depth to bind");
 
+    let _shadows = family(Family::Shadows);
     // The no-level SDF atlas exists only for its bind-group layout.
     let sdf_atlas_resources = SdfAtlasResources::new(device, queue, None);
 
@@ -168,6 +179,7 @@ pub(crate) fn build_full_renderer(
         );
     }
 
+    let _world = family(Family::WorldGeometry);
     let RendererPipelines {
         pipeline,
         forward_static_diffuse,
@@ -189,6 +201,7 @@ pub(crate) fn build_full_renderer(
         cube_array_supported,
     );
 
+    let _shadow_vs = family(Family::Shadows);
     let ShadowVsResources {
         shadow_vs_stride,
         shadow_vs_uniform_buffer,
@@ -197,6 +210,7 @@ pub(crate) fn build_full_renderer(
         cube_shadow_vs_bind_group,
     } = build_shadow_vs_resources(device, &shadow_vs_bgl);
 
+    let _debug = family(Family::Debug);
     // GPU timing is enabled only when requested AND the device was created
     // with both timestamp features its pass- and encoder-level brackets use.
     // Re-derive from the device's granted features so `build_full_renderer`
@@ -205,6 +219,7 @@ pub(crate) fn build_full_renderer(
         && gpu_timing_features_supported(device.features());
     let frame_timing = build_frame_timing(device, queue, enable_gpu_timing);
 
+    let _particles = family(Family::Particles);
     // See: context/lib/rendering_pipeline.md §7.4
     let smoke_pass = SmokePass::new(
         device,
@@ -215,6 +230,7 @@ pub(crate) fn build_full_renderer(
         &sh_volume_resources.bind_group_layout,
     );
 
+    let _models = family(Family::Models);
     // Skinned-mesh pass: reuses the camera (group 0) + material (group 1)
     // layouts. `upload_identity_palette` pre-fills the palette at startup so
     // an un-sampled run renders in bind pose. Each frame `plan_and_upload`
@@ -239,6 +255,7 @@ pub(crate) fn build_full_renderer(
         cube_array_supported,
     );
     mesh_pass.upload_identity_palette(queue);
+    let _movers = family(Family::WorldGeometry);
     // The mesh and mover group-2 light bind groups are level resources: each
     // install builds them over its own light buffers into its set.
     let kinematic_brush = kinematic_brush::KinematicBrushPass::new(
@@ -257,12 +274,14 @@ pub(crate) fn build_full_renderer(
         &uniform_bind_group_layout,
         &texture_bind_group_layout,
     );
+    let _billboard_ghost = family(Family::Particles);
     let billboard_ghost = billboard_ghost::BillboardGhostPass::new(
         device,
         DEPTH_FORMAT,
         &uniform_bind_group_layout,
         &smoke_pass,
     );
+    let _fluid = family(Family::Fluid);
     // Fluid surfaces share the camera, world-material, lighting and SH
     // layouts; their scene inputs (group 5) and the reflection pass's
     // pipeline and inputs are built here over the scene depth and colour,
@@ -277,6 +296,7 @@ pub(crate) fn build_full_renderer(
         &depth_view,
         screen_effects.scene_color_view(),
     );
+    let _reflections = family(Family::ReflectionProbes);
     // The sums pass binds the camera and SH layouts; the sums and its group
     // over them belong to each level. See: context/lib/rendering_pipeline.md §7.3a
     let glossy_overlay = glossy_overlay::GlossyOverlayPass::new(
@@ -292,6 +312,7 @@ pub(crate) fn build_full_renderer(
         &uniform_bind_group_layout,
         &sh_volume_resources.bind_group_layout,
     );
+    let _planar = family(Family::Fluid);
     // Every planar pipeline builds here at every tier, so a tier change
     // compiles nothing. See: context/lib/rendering_pipeline.md §7.3a
     let planar_reflection = planar_reflection::PlanarReflectionPass::new(
@@ -300,6 +321,7 @@ pub(crate) fn build_full_renderer(
         &texture_bind_group_layout,
         smoke_pass.instance_bind_group_layout(),
     );
+    let _occluders = family(Family::Shadows);
     let rigid_occluder_depth = rigid_occluder_depth::RigidOccluderDepthPass::new(
         device,
         crate::lighting::spot_shadow::SHADOW_DEPTH_FORMAT,
@@ -307,11 +329,13 @@ pub(crate) fn build_full_renderer(
         kinematic_brush.instance_transform_bind_group_layout(),
     );
 
+    let _ui = family(Family::Ui);
     // Gameplay UI owns its quad pipeline, glyphon atlas/renderer, and white
     // texel, and records into the native-res UI layer. Boot splash rendering
     // uses its separate lightweight pass.
     let ui = ui::UiPass::new(device, queue, UI_LAYER_FORMAT);
 
+    let _fog = family(Family::Fog);
     let fog = FogPass::new(
         device,
         &uniform_bind_group_layout,
@@ -321,6 +345,7 @@ pub(crate) fn build_full_renderer(
     );
     log::info!("[Renderer] Pipeline ready (no geometry loaded)");
 
+    let _debug_lines = family(Family::Debug);
     #[cfg(feature = "dev-tools")]
     let debug_lines =
         debug_lines::DebugLineRenderer::new(device, DEPTH_FORMAT, 1, &uniform_bind_group_layout);
@@ -412,6 +437,7 @@ pub(crate) fn build_full_renderer(
         shadow_vs_bind_group,
         shadow_depth_pipeline,
         shadow_vs_stride,
+        depth_texture,
         depth_view,
         ghost_depth,
         ghost_order: ghost_order::GhostDrawOrder::default(),

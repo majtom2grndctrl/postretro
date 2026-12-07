@@ -897,6 +897,8 @@ pub(crate) struct App {
     window_state: Option<WindowState>,
     window_modes: app::window_modes::WindowModes,
     level: Option<postretro_level_loader::LevelWorld>,
+    /// `level`'s host row while a level is installed (`lifecycle_level_data`).
+    level_data_row: Option<postretro_memory::HostRow>,
     /// Runtime navigation graph, built once when a level with a baked navmesh
     /// loads. `None` when the map has no navmesh bake. Pathfinding reads this in
     /// every build; the `Alt+Shift+N` debug overlay (dev-tools-only) also
@@ -2458,11 +2460,7 @@ impl App {
 
         let _ = observe_live::run_observe_ingress_stage(requests, |payload| {
             let has_installed_level = self.has_installed_level();
-            let world = if has_installed_level {
-                self.level.as_ref()
-            } else {
-                None
-            };
+            let world = self.level.as_ref().filter(|_| has_installed_level);
             let map = world.and_then(|_| {
                 self.active_level_source.as_ref().map(|source| {
                     crate::startup::lifecycle::level_identity(source, &self.content_root)
@@ -2480,10 +2478,11 @@ impl App {
                 registry.as_deref(),
                 world,
                 self.camera.yaw,
-                observe_live::LiveCpuTiming {
-                    gate: self.cpu_timer.gate(),
-                    last_window: self.cpu_timer.last_window(),
-                },
+                observe_live::LiveReads::of(
+                    &self.cpu_timer,
+                    self.renderer.as_ref(),
+                    self.session.as_ref(),
+                ),
             )
         });
     }

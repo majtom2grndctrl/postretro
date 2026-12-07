@@ -4,6 +4,7 @@
 
 use super::mesh_pass::{MeshPass, ModelAnimationData};
 use super::*;
+use crate::render::GpuDevice;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_materials};
 
 impl Renderer {
@@ -92,6 +93,10 @@ impl Renderer {
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
         let mut samplers = SamplerMaps::default();
+        let claim = postretro_memory::scope(
+            postretro_memory::Family::Models,
+            full.install_lifetime(true),
+        );
         let entry = build_model_entry(
             device,
             queue.raw(),
@@ -100,6 +105,7 @@ impl Renderer {
             model,
             prepared,
         );
+        drop(claim);
         match full.level.as_mut() {
             // The active set is already published: its new samplers join the
             // renderer's maps now, as its publish would have merged them.
@@ -357,7 +363,7 @@ pub(in crate::render) const SKINNED_MODEL_MATERIAL: TextureMaterial = TextureMat
 /// absent or garbled already degraded to a placeholder there. Model materials
 /// consume only diffuse; specular and normal use neutral placeholders.
 pub(in crate::render) fn build_model_entry(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     bind: &super::renderer_textures::MaterialBindContext<'_>,
     samplers: &mut SamplerMaps,
@@ -367,6 +373,10 @@ pub(in crate::render) fn build_model_entry(
     let PreparedModelMaterials { plan, diffuse } = materials;
     // Build one material bind group per distinct key (deduped). Indexed
     // parallel to `plan.distinct_keys` so each submesh draw indexes into it.
+    // Each material's textures stay on the entry, beside the bind group that
+    // keeps them alive on the GPU, so their ledger rows live as long.
+    let mut material_textures = Vec::with_capacity(diffuse.len());
+    let mut material_uniforms = Vec::with_capacity(diffuse.len());
     let distinct_bind_groups: Vec<wgpu::BindGroup> = plan
         .distinct_keys
         .iter()
@@ -379,10 +389,9 @@ pub(in crate::render) fn build_model_entry(
             // bind the world material bundle's surface map — the model
             // diffuse plan binds the neutral single-channel specular
             // placeholder — so their uniform is flat whatever the switch
-            // says. The uniform buffer handle is therefore deliberately not
-            // retained; the bind group keeps the buffer alive and nothing
-            // will ever rewrite it.
-            build_material_bind_group(
+            // says, and nothing rewrites it. Its buffer is held beside the
+            // textures only so its ledger row lives as long as the group.
+            let binding = build_material_bind_group(
                 device,
                 bind.texture_bgl,
                 &tex,
@@ -390,8 +399,10 @@ pub(in crate::render) fn build_model_entry(
                 SKINNED_MODEL_MATERIAL,
                 bind.surface_depth_quality,
                 &format!("Skinned Model Material {key_hex}"),
-            )
-            .bind_group
+            );
+            material_textures.push(tex);
+            material_uniforms.push(binding.uniform_buffer);
+            binding.bind_group
         })
         .collect();
     // The resulting Vec is moved into the mesh pass (ownership transfer), so
@@ -428,7 +439,7 @@ pub(in crate::render) fn build_model_entry(
     }
     // The full clip set is handed to the entry; per-instance sample
     // parameters select clips during palette sampling.
-    MeshPass::upload_model(
+    let mut entry = MeshPass::upload_model(
         device,
         mesh,
         submesh_materials,
@@ -437,7 +448,10 @@ pub(in crate::render) fn build_model_entry(
             clips: clips.clone(),
             pose_stack: pose_stack.clone(),
         },
-    )
+    );
+    entry.uploaded.material_textures = material_textures;
+    entry.uploaded.material_uniforms = material_uniforms;
+    entry
 }
 
 pub(super) fn loaded_texture_dimensions(textures: &[LoadedTexture]) -> Vec<[u32; 2]> {

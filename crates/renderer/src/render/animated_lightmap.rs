@@ -14,6 +14,7 @@
 // still dispatch. The last row is padded with `PADDING_TILE` records.
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 #[cfg(test)]
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 #[cfg(test)]
@@ -64,7 +65,7 @@ impl AnimatedLightmapPipelines {
     /// opaque so this cannot be runtime-checked — it must be preserved at the
     /// call site.
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -112,14 +113,14 @@ impl AnimatedLightmapPipelines {
 /// per-frame dispatch.
 pub struct AnimatedLightmapResources {
     /// `None` when no weight-map section is present; the dummy view is bound instead.
-    atlas_texture: Option<wgpu::Texture>,
+    atlas_texture: Option<GpuTexture>,
     /// Per-texel fused dominant-direction atlas. `None` on the no-weight-maps
     /// path; the direction dummy view is bound instead.
-    direction_atlas_texture: Option<wgpu::Texture>,
-    dummy_texture: wgpu::Texture,
+    direction_atlas_texture: Option<GpuTexture>,
+    dummy_texture: GpuTexture,
     /// 1×1 zero direction placeholder, its own texture so the meter reports
     /// the direction slot's placeholder bytes apart from the irradiance one.
-    dummy_direction_texture: wgpu::Texture,
+    dummy_direction_texture: GpuTexture,
     /// Meter state of the bound pair, on the SH ledger's conventions: Data for
     /// a real atlas or an accepted section with nothing to compose, Fallback
     /// when a supplied section could not be used, Dummy when none was supplied.
@@ -144,7 +145,10 @@ struct DispatchState {
     /// Sized to the master tile count plus the largest grid padding; updated
     /// each frame with the visibility-culled, grid-padded prefix via
     /// `queue.write_buffer`. Needs `COPY_DST`.
-    dispatch_tiles_buffer: wgpu::Buffer,
+    dispatch_tiles_buffer: GpuBuffer,
+    /// The chunk-rect, offset-count, texel-light and debug-config buffers
+    /// `compute_bind_group` binds, held so their rows live as long as it does.
+    _bound_inputs: [GpuBuffer; 4],
     /// Device `max_compute_workgroups_per_dimension`, the per-axis bound for
     /// `compose_grid`.
     max_workgroups_per_dim: u32,
@@ -170,7 +174,7 @@ impl AnimatedLightmapResources {
     /// failures use this instead of retaining a prior level's atlas views or
     /// compose state. It needs no pipeline: the dummy never dispatches.
     pub(crate) fn dummy(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         animation: &AnimatedLightBuffers,
         debug_config: AnimatedLmDebugConfig,
     ) -> Self {
@@ -199,7 +203,7 @@ impl AnimatedLightmapResources {
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         weight_maps: Option<&AnimatedLightWeightMapsSection>,
         animated_chunks: Option<&AnimatedLightChunksSection>,
         bvh_leaves: &[BvhLeaf],
@@ -222,7 +226,7 @@ impl AnimatedLightmapResources {
     /// The GPU half: create the atlases, buffers and bind group `plan` sized.
     /// Only a dispatching atlas reaches the pipeline, and with none it errs.
     pub(crate) fn from_plan(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         plan: AnimatedLightmapPlan,
         animation: &AnimatedLightBuffers,
         pipelines: Option<&AnimatedLightmapPipelines>,
@@ -453,6 +457,12 @@ impl AnimatedLightmapResources {
                 compose_pipeline,
                 compute_bind_group,
                 dispatch_tiles_buffer,
+                _bound_inputs: [
+                    chunk_rects_buffer,
+                    offset_counts_buffer,
+                    texel_lights_buffer,
+                    debug_buffer,
+                ],
                 max_workgroups_per_dim: atlas.max_workgroups_per_dim,
                 // Pre-sized so `DrawAll` on the first frame doesn't realloc.
                 scratch_tiles: Vec::with_capacity(tile_capacity),
@@ -475,7 +485,7 @@ impl AnimatedLightmapResources {
             (
                 self.residency_state,
                 self.section_supplied,
-                self.atlas_texture.as_ref().map(wgpu::Texture::size),
+                self.atlas_texture.as_ref().map(|texture| texture.size()),
                 self.dispatch_state.as_ref().map(|state| {
                     (
                         &state.master_tiles,
@@ -717,11 +727,7 @@ fn compute_bgl_entries() -> [wgpu::BindGroupLayoutEntry; 9] {
     ]
 }
 
-fn create_zero_texture(
-    device: &wgpu::Device,
-    label: &str,
-    format: wgpu::TextureFormat,
-) -> wgpu::Texture {
+fn create_zero_texture(device: &GpuDevice, label: &str, format: wgpu::TextureFormat) -> GpuTexture {
     device.new_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -741,7 +747,7 @@ fn create_zero_texture(
     })
 }
 
-fn create_storage_buffer(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buffer {
+fn create_storage_buffer(device: &GpuDevice, label: &str, bytes: &[u8]) -> GpuBuffer {
     // wgpu rejects zero-sized storage buffers. All callers are gated behind the
     // early-out in `new` that bails when `chunk_rects` OR `texel_lights` is
     // empty, so by here every packed buffer is non-empty. (An all-SDF map emits

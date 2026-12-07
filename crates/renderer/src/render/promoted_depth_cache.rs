@@ -5,6 +5,7 @@ use super::renderer_types::{
     PromotedShadowPoolKind,
 };
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 use crate::lighting::cube_shadow::{CUBE_FACE_RESOLUTION, CUBE_FACES};
 use crate::lighting::spot_shadow::SHADOW_DEPTH_FORMAT;
@@ -78,8 +79,10 @@ impl PromotedDepthCacheFramePlan {
 /// The promoted world-depth cache's textures at one spot resolution: spot
 /// layers at the tier's resolution and cube faces at the fixed cube one.
 /// Shared through `Arc` by every level set built at that tier
-/// (`shadow_tier.rs`); the views keep their textures alive.
+/// (`shadow_tier.rs`). The tracked textures are held beside their views so
+/// their ledger rows live as long as the views keep the memory.
 pub(super) struct PromotedDepthTextures {
+    _textures: [GpuTexture; 2],
     spot_views: Vec<wgpu::TextureView>,
     spot_sampled_view: wgpu::TextureView,
     cube_face_views: Vec<wgpu::TextureView>,
@@ -97,7 +100,7 @@ pub(super) struct PromotedDepthCache {
 
 impl PromotedDepthTextures {
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         cube_array_supported: bool,
         spot_shadow_map_resolution: u32,
     ) -> Self {
@@ -171,6 +174,7 @@ impl PromotedDepthTextures {
         });
 
         Self {
+            _textures: [spot_texture, cube_texture],
             spot_views,
             spot_sampled_view,
             cube_face_views,

@@ -24,6 +24,7 @@ impl Renderer {
         self.commit_native_capture_extents();
         let extent = self.render_extents().surface;
         let (width, height) = (extent.width, extent.height);
+        let _claim = postretro_memory::family(postretro_memory::Family::Debug);
         let target = self.device.new_texture(&wgpu::TextureDescriptor {
             label: Some("World-less Capture Target"),
             size: wgpu::Extent3d {

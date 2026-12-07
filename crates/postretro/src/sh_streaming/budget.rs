@@ -48,6 +48,16 @@ pub(crate) struct CpuPhaseLedger {
 }
 
 impl CpuPhaseLedger {
+    /// Payload bytes held now across the three phases: what a host row
+    /// reports. A chunk sits in one phase at a time, so the sum counts it
+    /// once.
+    pub(crate) fn held_bytes(&self) -> u64 {
+        self.encoded
+            .current_bytes
+            .saturating_add(self.decoding.current_bytes)
+            .saturating_add(self.ready.current_bytes)
+    }
+
     /// Moves a read chunk from the encoded phase (`encoded_bytes`) to the
     /// decoding phase (`decoded_bytes`) as one change: both are checked
     /// before either phase changes, so a failure leaves the ledger as it was.

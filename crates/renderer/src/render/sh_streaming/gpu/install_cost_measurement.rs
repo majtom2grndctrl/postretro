@@ -13,6 +13,7 @@
 //! of one L2 tile in each of ids 27, 41 and 45.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use crate::render::GpuDevice;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -61,7 +62,7 @@ fn sheet(cluster_bricks: [u32; 3], clusters: u32) -> SyntheticMap {
 }
 
 impl Rig {
-    fn new(device: &wgpu::Device, raw: &wgpu::Queue, map: SyntheticMap) -> Self {
+    fn new(device: &GpuDevice, raw: &wgpu::Queue, map: SyntheticMap) -> Self {
         // Pools that hold the whole map: no dense growth in a measured drain.
         let dense_slots = map.state().whole_dense_slots;
         let fixture = UploadOrderSh::with_map(device, raw, dense_slots, map);
@@ -146,7 +147,7 @@ impl Rig {
     /// `ShResidencyState::drain` on a batch built beforehand.
     fn drain(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         batch: ShDrainBatch,
     ) -> postretro_level_loader::ShDrainOutcome {
@@ -158,7 +159,7 @@ impl Rig {
 
     /// The frame's compose after a drain, as production records it with
     /// default debug overrides: plan, encode every pass, submit.
-    fn compose(&mut self, device: &wgpu::Device, queue: &UploadQueue) {
+    fn compose(&mut self, device: &GpuDevice, queue: &UploadQueue) {
         let mask = LightTermMask::ALL;
         let promotion = DirectShDebugOverride::default();
         let animated = AnimatedDirectShDebugOverride::default();
@@ -232,7 +233,7 @@ struct Frame {
 
 /// Evict `retiring` in a drain of its own, so the measured drain after it
 /// carries installs only, then wait for the GPU. Returns its CPU time.
-fn evict(rig: &mut Rig, device: &wgpu::Device, queue: &UploadQueue, retiring: &[u32]) -> u64 {
+fn evict(rig: &mut Rig, device: &GpuDevice, queue: &UploadQueue, retiring: &[u32]) -> u64 {
     let batch = rig.batch(&[], retiring);
     let started = Instant::now();
     let outcome = rig.drain(device, queue, batch);
@@ -250,7 +251,7 @@ fn evict(rig: &mut Rig, device: &wgpu::Device, queue: &UploadQueue, retiring: &[
 
 /// Install `ready` in one drain, compose, then wait for the GPU as a
 /// presented frame would.
-fn frame(rig: &mut Rig, device: &wgpu::Device, queue: &UploadQueue, ready: &[u32]) -> Frame {
+fn frame(rig: &mut Rig, device: &GpuDevice, queue: &UploadQueue, ready: &[u32]) -> Frame {
     let created_before = rig.created(queue);
     let growth_before = rig.growth_events();
     let scratch_before = rig.scratch_capacity();

@@ -1,6 +1,7 @@
 // Install-time pipelines: built once per renderer on the upload thread, then shared by every level install.
 // See: context/plans/done/level-load-pipeline/index.md (Decisions: Pipelines once per renderer)
 
+use crate::render::GpuDevice;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 use super::animated_lightmap::AnimatedLightmapPipelines;
@@ -37,7 +38,7 @@ const _: fn() = || {
 
 impl InstallPipelines {
     pub(crate) fn build(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self {
@@ -58,7 +59,7 @@ impl InstallPipelines {
 /// Every install-family compute pipeline is created here, so a test can tell
 /// on which thread the families were built.
 pub(crate) fn new_install_compute_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     desc: &wgpu::ComputePipelineDescriptor,
 ) -> wgpu::ComputePipeline {
     #[cfg(test)]

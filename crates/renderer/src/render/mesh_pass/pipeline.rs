@@ -1,6 +1,7 @@
 // Skinned-mesh shader composition and pipeline, layout and buffer construction.
 // See: context/lib/rendering_pipeline.md §9
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 use postretro_render_cpu::mesh_instances::{MAX_INSTANCES, MAX_PALETTE_ENTRIES};
@@ -93,7 +94,7 @@ impl MeshPass {
     /// `SmokePass::new`'s shape.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
         shadow_depth_format: wgpu::TextureFormat,
         camera_bgl: &wgpu::BindGroupLayout,

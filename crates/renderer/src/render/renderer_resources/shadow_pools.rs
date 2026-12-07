@@ -9,6 +9,7 @@ use super::super::shadow_tier::ShadowTier;
 use super::lights::LevelLightSelection;
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 
 /// One build's shadow textures over `tier`, the spot pool at the build's
 /// shadow resolution. Shadow quality is a level-boundary setting: the build
@@ -21,7 +22,7 @@ use crate::render::gpu_create::GpuCreate;
 /// on whichever thread first needs it. Touches nothing the active set or its
 /// frames read.
 pub(super) fn level_shadow_tier(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     tier: std::sync::Arc<ShadowTier>,
     cube_array_supported: bool,
     geometry: &LevelGeometry<'_>,
@@ -69,12 +70,12 @@ pub(super) struct PromotedLevelState {
     pub(super) promoted_animated_states: Vec<PromotedBakedLightState>,
     pub(super) animated_light_window_brightness: Vec<f32>,
     pub(super) promoted_static_weights: Vec<f32>,
-    pub(super) promoted_static_weight_buffer: wgpu::Buffer,
+    pub(super) promoted_static_weight_buffer: GpuBuffer,
 }
 
 /// Build the level's promoted-light state and static weights.
 pub(super) fn level_promoted_state(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     geometry: &LevelGeometry<'_>,
     selection: &LevelLightSelection<'_>,
 ) -> PromotedLevelState {

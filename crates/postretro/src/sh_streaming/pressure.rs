@@ -15,7 +15,7 @@ impl ShResidencyController {
 
     /// Every mandatory target, sorted: what growth sizes to, and which ready
     /// items may evict or grow.
-    pub(super) fn mandatory_targets(&self) -> Vec<u32> {
+    pub(crate) fn mandatory_targets(&self) -> Vec<u32> {
         self.targets
             .iter()
             .copied()

@@ -5,6 +5,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_format::lightmap::{
     DIRECTION_TEXEL_BYTES, IRRADIANCE_FORMAT_BC6H, IRRADIANCE_TEXEL_BYTES,
     LIGHTMAP_POOL_LAYER_EDGE, LightmapBlockPayload, LightmapHeader,
@@ -24,11 +25,11 @@ const POOL_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_SRC);
 
 pub(crate) struct StaticPoolTextures {
-    pub(crate) irradiance: wgpu::Texture,
-    pub(crate) direction: wgpu::Texture,
+    pub(crate) irradiance: GpuTexture,
+    pub(crate) direction: GpuTexture,
     /// `None` when the level has no mask pool, or a mask pool with no plane to
     /// place: the placeholder binds in its place.
-    pub(crate) shadowmask: Option<wgpu::Texture>,
+    pub(crate) shadowmask: Option<GpuTexture>,
 }
 
 /// How a level's pool stores its texels: the irradiance format and the
@@ -304,7 +305,7 @@ pub(crate) fn block_copy_regions(
 /// stored format with no decode. Unwritten texels stay wgpu's zero
 /// initialization. Runs once per level install; the payloads drop after.
 pub(crate) fn upload_static_pool(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     plan: &StaticPoolPlan,
     payloads: &[LightmapBlockPayload],

@@ -3,7 +3,8 @@
 // See: context/lib/rendering_pipeline.md §1
 
 use super::*;
-use crate::render::gpu_create::GpuCreate;
+use crate::render::gpu_create::{GpuCreate, in_family};
+use postretro_memory::Family;
 
 /// First-person weapon projection. Kept renderer-owned because this is a GPU
 /// pass contract; game assembly supplies a world-space model transform plus the
@@ -45,11 +46,14 @@ impl Renderer {
             .checked_mul(u64::from(height))
             .context("capture readback buffer size overflows u64")?;
 
-        let buffer = self.device.new_buffer(&wgpu::BufferDescriptor {
-            label: Some("Frame Capture Readback"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        // Capture is a diagnostic: its readback reads in `debug`.
+        let buffer = in_family(Family::Debug, || {
+            self.device.new_buffer(&wgpu::BufferDescriptor {
+                label: Some("Frame Capture Readback"),
+                size: buffer_size,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
@@ -117,6 +121,7 @@ impl Renderer {
             .expect("surface reconfigure requires a windowed renderer")
             .configure(&self.device, &self.surface_config);
         self.is_surface_configured = true;
+        self.swapchain = super::memory_snapshot::swapchain_row(&self.surface_config);
         self.surface_reconfigure_pending = false;
     }
 

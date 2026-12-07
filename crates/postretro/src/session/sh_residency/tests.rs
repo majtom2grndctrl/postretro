@@ -88,7 +88,7 @@ fn periodic_log_line_appears_once_per_active_interval_and_never_when_idle() {
                 ..ShDrainOutcome::default()
             })
             .unwrap();
-        session.refresh_diagnostics(Some(&renderer)).unwrap();
+        session.refresh_diagnostics(Some(&renderer), None).unwrap();
     };
     let lines = |capture: &LogCapture| {
         capture

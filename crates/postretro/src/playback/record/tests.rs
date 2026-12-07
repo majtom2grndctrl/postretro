@@ -159,10 +159,27 @@ fn playback_record_header_names_every_field_null_until_known() {
         "cpu_timing",
         "gpu_timing",
         "gpu_clock",
+        "pawn_hold",
+        "telemetry_run",
     ] {
         assert!(header.get(key).is_some(), "header names `{key}`");
     }
-    for unknown in ["level", "settle", "rendered_projection", "machine"] {
+    assert_eq!(SCHEMA, "postretro.camera_route_playback.v2");
+    assert_eq!(
+        header["pawn_hold"],
+        serde_json::json!({
+            "held_at": "spawn",
+            "gameplay_input": "suspended",
+            "sim": "ticking",
+        })
+    );
+    for unknown in [
+        "level",
+        "settle",
+        "rendered_projection",
+        "machine",
+        "telemetry_run",
+    ] {
         assert!(header[unknown].is_null(), "`{unknown}` is null until known");
     }
     assert!(header["gpu_timing"]["rows_missing"].is_null());
@@ -443,6 +460,91 @@ fn playback_record_writes_once_to_its_path() {
 }
 
 #[test]
+fn playback_record_write_is_a_staged_rename() {
+    // A kill between the staged write and the rename leaves no partial file
+    // at the record path and the earlier record whole; the rename then puts
+    // the new record in place in one step and leaves no staged file.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("run.playback.json");
+    let mut earlier = PlaybackRecord::new(&args(0), &pose_file(90.0, 1));
+    earlier.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
+    earlier.write(&path).unwrap();
+    let earlier_bytes = std::fs::read(&path).unwrap();
+
+    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 2));
+    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
+    record.push_row(plan(RowKind::Route, 1), Some(9), UNMARKED, no_fill());
+    let staged = record.stage(&path).unwrap();
+    let staged_path = staged.staged_path().to_path_buf();
+    assert_eq!(
+        staged_path.parent(),
+        path.parent(),
+        "staged beside the record"
+    );
+    assert_ne!(staged_path, path);
+    // The kill: the process ends here, the rename never runs.
+    std::mem::forget(staged);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        earlier_bytes,
+        "the earlier record stays whole"
+    );
+    let staged_json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&staged_path).unwrap()).unwrap();
+    assert_eq!(
+        staged_json["rows"].as_array().unwrap().len(),
+        2,
+        "the staged file is the whole record, flushed"
+    );
+
+    // A later run publishes over both.
+    record.write(&path).unwrap();
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(written["header"]["schema"], SCHEMA);
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(
+        left,
+        [path.file_name().unwrap()],
+        "the publish renamed its own staged file away"
+    );
+
+    // A first run killed before its rename leaves no file at the path.
+    let fresh = dir.path().join("fresh.playback.json");
+    std::mem::forget(record.stage(&fresh).unwrap());
+    assert!(!fresh.exists(), "no partial record at the path");
+}
+
+#[test]
+fn playback_record_failed_rename_keeps_the_staged_record_and_names_it() {
+    // A directory at the record path refuses the rename on every platform.
+    // The staged file is the whole run: it stays, and the error says where.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("run.playback.json");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("occupant"), b"x").unwrap();
+    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 2));
+    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
+    record.push_row(plan(RowKind::Route, 1), Some(9), UNMARKED, no_fill());
+    let staged = record.stage(&path).unwrap();
+    let staged_path = staged.staged_path().to_path_buf();
+    let error = staged.publish().unwrap_err();
+    assert!(
+        error.contains(&staged_path.display().to_string()),
+        "the error names the kept record: {error}"
+    );
+    let kept: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&staged_path).expect("the staged record stays"))
+            .unwrap();
+    assert_eq!(kept["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(kept["header"]["schema"], SCHEMA);
+}
+
+#[test]
 fn playback_record_written_file_passes_the_launch_overwrite_check() {
     // The launch check identifies a record by its opening bytes alone: the
     // header first, its schema as the header's first field. Reordered
@@ -507,6 +609,55 @@ fn playback_record_carries_marks_settle_outcome_and_life_states() {
     assert_eq!(life["frame"], 1, "logged on the row its frame takes");
     assert_eq!(life["life_state_name"], "dead");
     assert_eq!(life["previous_life_state"], 0);
+    assert_eq!(life["changes"], serde_json::json!(["life_state"]));
+}
+
+#[test]
+fn playback_record_names_what_each_life_state_entry_changed() {
+    let key = LifeKey {
+        pawn: 7,
+        teleport_generation: 1,
+        life_state: 0,
+        life_state_entry: 3,
+        table_revision: 1,
+    };
+    let teleported = LifeKey {
+        teleport_generation: 2,
+        ..key
+    };
+    let respawned = LifeKey {
+        pawn: 8,
+        life_state: 1,
+        life_state_entry: 4,
+        teleport_generation: 3,
+        ..key
+    };
+    let mut record = PlaybackRecord::new(&args(0), &pose_file(100.0, 3));
+    record.push_life_state(Some(key), None, None);
+    record.push_life_state(Some(teleported), None, Some(key));
+    record.push_life_state(Some(respawned), None, Some(teleported));
+    record.push_life_state(
+        Some(LifeKey {
+            table_revision: 2,
+            ..respawned
+        }),
+        None,
+        Some(respawned),
+    );
+    let names: Vec<&[&str]> = record
+        .life_states()
+        .iter()
+        .map(|entry| entry.changes.as_slice())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            &["pawn"][..],
+            &["teleport"],
+            &["pawn", "life_state", "teleport"],
+            &["life_state_table"],
+        ]
+    );
 }
 
 #[test]
@@ -602,4 +753,38 @@ fn playback_record_life_state_entries_name_the_row_actually_written() {
         life[1]
     );
     assert_eq!(json["rows"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn playback_record_names_no_row_for_a_change_before_the_first_row() {
+    // A change since arming came before the route: the first row written
+    // never takes it, and a later mid-run change still names its own row.
+    let key = LifeKey {
+        pawn: 3,
+        teleport_generation: 0,
+        life_state: 0,
+        life_state_entry: 1,
+        table_revision: 1,
+    };
+    let teleported = LifeKey {
+        teleport_generation: 1,
+        ..key
+    };
+    let dead = LifeKey {
+        life_state: 1,
+        life_state_entry: 2,
+        ..teleported
+    };
+    let mut record = PlaybackRecord::new(&args(0), &pose_file(100.0, 3));
+    record.push_life_state_before_first_row(Some(teleported), None, Some(key));
+    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
+    record.push_life_state(Some(dead), None, Some(teleported));
+    record.push_row(plan(RowKind::Route, 1), Some(9), UNMARKED, no_fill());
+    let json = serde_json::to_value(&record).unwrap();
+    let life = json["life_states"].as_array().unwrap();
+    assert_eq!(life.len(), 2);
+    assert!(life[0]["frame"].is_null(), "no row names it: {}", life[0]);
+    assert_eq!(life[0]["changes"], serde_json::json!(["teleport"]));
+    assert_eq!(life[1]["frame"], 1);
+    assert_eq!(json["rows"][0]["changes"], serde_json::json!([]));
 }

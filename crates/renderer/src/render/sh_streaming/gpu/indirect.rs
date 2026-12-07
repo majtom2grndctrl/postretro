@@ -4,6 +4,7 @@ use super::super::payload::sparse_offsets_fit_allocation;
 use super::super::{ParsedSparseRow, SparseInstallPlan};
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 
 /// Indirect id-34/id-27 streamed compose. Its buffers are renderer-owned
 /// sparse pools; the loader only lends a decoded chunk until the queue writes
@@ -13,12 +14,12 @@ pub(super) struct StreamingIndirectCompose {
     bind_group_layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     sampler: wgpu::Sampler,
-    grid_buffer: wgpu::Buffer,
-    origin_buffer: wgpu::Buffer,
-    affinity_offsets: wgpu::Buffer,
-    affinity_lights: wgpu::Buffer,
-    delta_subblocks: wgpu::Buffer,
-    compaction_metadata: wgpu::Buffer,
+    grid_buffer: GpuBuffer,
+    origin_buffer: GpuBuffer,
+    affinity_offsets: GpuBuffer,
+    affinity_lights: GpuBuffer,
+    delta_subblocks: GpuBuffer,
+    compaction_metadata: GpuBuffer,
     grid: ComposeGridParams,
     max_workgroups_x: u32,
     dynamic_alignment: u32,
@@ -37,13 +38,13 @@ pub(super) struct StreamingIndirectCompose {
 /// live compose carrier.
 pub(in crate::render::sh_streaming::gpu) struct RetiredIndirectSparseResources {
     #[allow(dead_code)]
-    affinity_offsets: wgpu::Buffer,
+    affinity_offsets: GpuBuffer,
     #[allow(dead_code)]
-    affinity_lights: wgpu::Buffer,
+    affinity_lights: GpuBuffer,
     #[allow(dead_code)]
-    delta_subblocks: wgpu::Buffer,
+    delta_subblocks: GpuBuffer,
     #[allow(dead_code)]
-    compaction_metadata: wgpu::Buffer,
+    compaction_metadata: GpuBuffer,
     capacity_bytes: u64,
 }
 
@@ -51,12 +52,24 @@ impl RetiredIndirectSparseResources {
     pub(in crate::render::sh_streaming::gpu) const fn capacity_bytes(&self) -> u64 {
         self.capacity_bytes
     }
+
+    /// Move the generation's rows to the `retiring` lifetime.
+    pub(in crate::render::sh_streaming::gpu) fn retire_rows(&self) {
+        for buffer in [
+            &self.affinity_offsets,
+            &self.affinity_lights,
+            &self.delta_subblocks,
+            &self.compaction_metadata,
+        ] {
+            buffer.set_lifetime(postretro_memory::Lifetime::Retiring);
+        }
+    }
 }
 
 impl StreamingIndirectCompose {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,
@@ -289,7 +302,7 @@ impl StreamingIndirectCompose {
 
     #[allow(clippy::too_many_arguments)]
     fn build_bind_group(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         layout: &wgpu::BindGroupLayout,
         base_view: &wgpu::TextureView,
         total_storage_view: &wgpu::TextureView,

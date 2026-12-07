@@ -129,6 +129,10 @@ The report is a JSON file. Its header records:
 - the machine: GPU, window and render sizes
 - whether the level finished loading or timed out
 - whether CPU and GPU timing were on
+- `pawn_hold`: where the pawn was held while the camera flew. `held_at` is `spawn`, or `start_pose` when `--start-pose` moved the pawn.
+- `telemetry_run`: the telemetry run id the report belongs to, or `null` when the run wrote no telemetry
+
+The schema is `postretro.camera_route_playback.v2`. The report also lists every change to the pawn's life state during the run, each with a `changes` list that names what changed (`pawn`, `life_state`, `teleport` or `life_state_table`). Scripts, movers and damage still act on the held pawn, so a death or a teleport shows up here. A change before the route's first frame, while the level settled, has `frame` `null`. `memory_windows` copies each memory window event the run wrote (described below).
 
 It then holds one row per held or flown frame. Each row has:
 - the frame time
@@ -146,7 +150,9 @@ Leave marked rows out of frame-time figures.
 
 To add per-stage CPU times to each row, set `POSTRETRO_CPU_TIMING=1`. On GPUs that support timestamp queries, `POSTRETRO_GPU_TIMING=1` adds each frame's GPU time and the time its streaming installs took on the GPU.
 
-With `POSTRETRO_TELEMETRY=<file>`, the run also writes one `playback_window` event per 120 rows to the telemetry file, and a final partial one for the rows left when the run ends: frame-time p99, frames over 33 ms, the streaming stages' CPU maximum, and late block and cluster counts.
+With `POSTRETRO_TELEMETRY=<file>`, the run also writes one `playback_window` event per 120 rows to the telemetry file, and a final partial one for the rows left when the run ends: frame-time p99, frames over 33 ms, the streaming stages' CPU maximum, and late block and cluster counts. After each, a `playback_memory_window` event carries the memory snapshot for the same window, and the engine also writes one for the span before the first row (loading and settling). It names the pawn life-state changes and teleports since the previous event and carries `unix_ms`, when the window closed. A run that is killed keeps its memory series to its last window. The report copies these events as `memory_windows`.
+
+The report is written by staged rename: the engine writes the whole file beside the path and then renames it, so a killed run leaves no partial report and an earlier report stays whole. If the rename fails, the finished report stays as `<report name>.<pid>.partial`, and the error names that file.
 
 ### GPU time on a Mac
 
@@ -187,6 +193,45 @@ It reports each frame's streaming GPU time and the run's frame-time figures, and
 A frame counts as over budget when its frame time is above 16.667 ms, one frame at 60 Hz. Change that with `--budget-ms <ms>`. The telemetry `playback_window` event counts frames over 33 ms instead, so the two counts differ. By default the per-frame tables list only frames that installed something, or that ran over budget while an earlier install may still have been on the GPU. Add `--all-frames` to list every frame, or `--json` for everything the reducer computed.
 
 A figure the trace can't settle reads `missing`, never a guess. A trace from a build older than the site labels has `pr-frame <N>` alone, and some of its streaming work can't be assigned to either install. Those frames' install times read `missing`, and the reducer reports that work on its own line. A label naming a site this reducer doesn't know is counted on its own line and never added to either install.
+
+## Measuring memory
+
+`postretro measure-memory` plays a route and reports what used GPU and host memory over the whole run, with no one watching. It needs Python 3 on your PATH as `python3`, because the report is written by `tools/playback_trace_reduce.py`, which the bundle ships.
+
+```bash
+<install>/bin/postretro measure-memory maps/<name>.prl
+```
+
+Run it from your project's folder, the one holding `postretro.toml`, where `<install>` is the SDK bundle's folder. From the bundle root it finds only the starter, which has no level. Compile the level first, as `external-projects.md` shows. The level path is inside your mod folder, as for `postretro run`. Each launch makes its own run folder, `memory-<name>-<number>`, inside the folder you name with `--out` (the folder you run it in, by default; it must already exist). Two launches never share a folder, so an earlier run's files stay where they are.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--route <file>` | generate one | A route to play. It is used as it is. With no route, the command generates the `far-point` route, as `generate-camera-route --kind far-point` with its defaults, into the run folder, and the report names it. |
+| `--route-steps <n>` | 2000 | Walk steps for the generated route, at least 1. The default walk can run to 100,000 frames or more; fewer steps make a shorter run that reaches less of the level. Not with `--route`. |
+| `--out <folder>` | the current folder | Where each run folder is made |
+| `--sample-every <seconds>` | 1 | How often the engine's process memory is read, 0.1–60 |
+| `--install-root <folder>` | the bundle | The install that holds `core/` and `tools/` |
+| `--project <folder>` | found by walking up from the current folder | The project to measure: the folder that holds `postretro.toml`. Not with `--manifest`. |
+| `--manifest <file>` | found by walking up from the current folder | The project's `postretro.toml`, named directly. Not with `--project`. |
+| `--engine <file>` | beside `postretro` | The authoring engine to launch, in place of `postretro-engine` |
+
+Before the engine starts, the command stops and names the cause when:
+- the level, your project's `baked/materials` folder, or the route you named is missing
+- the engine, the reducer or `python3` is missing. On Windows, a `python3` that opens the Microsoft Store instead of running is the Store's alias, not Python: install Python, for example with `uv python install --default`.
+- the engine has never been started and its accessibility panel closed. A route would wait behind that panel. Start it once with `bin/postretro run`, close the panel, then measure.
+- on macOS, the screen is locked or the screen saver is running. The command holds the display and the machine awake with `caffeinate` for the whole run. On Windows and Linux these checks report unavailable and the run goes ahead, so keep the display awake as *Keep the display awake* shows.
+
+If the engine shows the accessibility panel anyway, or can't play routes, the command stops it and says why.
+
+While the engine runs, the command prints its process id (`engine pid`) as soon as it starts, so a run that hangs can be found and stopped. It reads the engine's memory from the operating system on its own schedule: working set and private bytes on Windows; resident size, physical footprint and the whole machine's video memory in use (`ioreg`) on macOS; resident size on Linux. A slow reading only leaves gaps in its own figures. It never holds up the engine.
+
+Three of those figures do not count toward what no row accounts for. Windows private bytes include the graphics driver's commit for GPU allocations, macOS physical footprint includes graphics memory the system charges to the process, and `ioreg` covers every process on the machine. On macOS, what no row accounts for reads against resident size alone. The summary prints what each figure includes.
+
+When the engine exits, the command prints the memory summary and keeps it in the run folder as `memory-summary.txt` and `memory-summary.json`, beside the report (`playback.json`), the telemetry file (`telemetry.jsonl`, which also holds the engine's log lines) and the samples. If the engine printed anything to its console, such as an error or a crash, that is kept as `engine.log`; a clean run prints nothing and leaves no `engine.log`. The summary gives the largest memory users at their typical and peak sizes, how much of each streaming pool is unused, what no row accounts for, and the run's peak beside the 2 GB target. The unused figure leaves out a pool's spare layer, which is never free, and the room the pool holds for demand that has not yet been placed. A route's peaks are lower bounds: a camera spot the route never visits can need more. If the run ends early, the summary is marked partial and covers what the run reached. A run that crashes or panics before it publishes its report still gets a summary from its telemetry, and that summary adds the span after the last memory window, covered by the command's own samples and labelled as outside the ledger's accounting.
+
+The command exits non-zero when the engine fails, when the summary can't be made, or when the summary's JSON form fails. In the last case only the text summary is written.
+
+The bundle's engine is a debug build, and the summary says so: its host memory is not a release engine's.
 
 ## Timing figures need a measurement build
 

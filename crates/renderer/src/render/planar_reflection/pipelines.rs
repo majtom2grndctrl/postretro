@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 use postretro_render_cpu::fluid_surface::FLUID_SURFACE_VERTEX_STRIDE;
 
@@ -104,7 +105,7 @@ pub(super) const RESOLVE_INPUTS_GROUP: u32 = 2;
 
 impl PlanarPipelines {
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         camera_layout: &wgpu::BindGroupLayout,
         material_layout: &wgpu::BindGroupLayout,
     ) -> Self {
@@ -131,7 +132,7 @@ impl PlanarPipelines {
 /// target is the main screen flipped in x, so a mask texel stands under the
 /// water pixel it mirrors. Writes the far value there and leaves the clear
 /// (0) elsewhere, so a later `Less` draw lands only on visible water.
-fn mask_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+fn mask_pipeline(device: &GpuDevice, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Planar Mask Shader"),
         source: wgpu::ShaderSource::Wgsl(MASK_SHADER_SOURCE.into()),
@@ -178,7 +179,7 @@ fn mask_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu:
 /// depth orders fluid against fluid, nearest wins; scene depth never
 /// occludes, as the SSR target's.
 fn resolve_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     camera_layout: &wgpu::BindGroupLayout,
     material_layout: &wgpu::BindGroupLayout,
     layout: &wgpu::BindGroupLayout,

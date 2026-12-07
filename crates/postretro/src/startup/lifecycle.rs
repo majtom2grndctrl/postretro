@@ -36,6 +36,8 @@ mod lifecycle_install_presentation;
 mod lifecycle_install_tests;
 #[path = "lifecycle_install_world.rs"]
 mod lifecycle_install_world;
+#[path = "lifecycle_level_data.rs"]
+mod lifecycle_level_data;
 #[cfg(test)]
 #[path = "lifecycle_life_state_tests.rs"]
 mod lifecycle_life_state_tests;
@@ -71,6 +73,9 @@ mod lifecycle_spawn_residency;
 mod lifecycle_spawners;
 #[path = "lifecycle_sprite_collections.rs"]
 mod lifecycle_sprite_collections;
+#[cfg(test)]
+#[path = "lifecycle_streaming_window_tests.rs"]
+mod lifecycle_streaming_window_tests;
 #[cfg(test)]
 #[path = "lifecycle_test_fixtures.rs"]
 pub(in crate::startup) mod lifecycle_test_fixtures;

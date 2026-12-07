@@ -16,6 +16,7 @@ mod engine_trees;
 mod flag;
 mod manifest;
 mod map;
+mod measure_memory;
 mod mint;
 mod model_textures;
 mod mount;
@@ -61,6 +62,7 @@ fn try_main() -> Result<i32, String> {
         "prl-sections" => prl_sections::run(rest),
         "generate-camera-route" => camera_route::run(rest),
         "map" => map::run(rest),
+        "measure-memory" => measure_memory::run(rest),
         _ => Err(format!(
             "unknown command `{}`\n\nRun `postretro --help` for usage.",
             command.to_string_lossy()
@@ -99,6 +101,9 @@ USAGE:
                 [--walk far-point|random] [--speed <m/s>] [--turn-cap <deg/s>]
                 -o|--out <out-file>
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
+  postretro measure-memory <map.prl> [--route <poses> | --route-steps <n>]
+                [--out <dir>] [--sample-every <s>] [--install-root <dir>]
+                [--project <dir> | --manifest <path>] [--engine <path>]
 
 COMMANDS:
   dist                 Assemble a runnable player distribution payload
@@ -135,6 +140,16 @@ COMMANDS:
                        merges adjacent brushes that are one convex brush and
                        draw the same merged. `postretro map --help`
                        has the details.
+  measure-memory       Measure what uses GPU and host memory on a map, with no
+                       one watching: checks the content, the install, the
+                       engine, python3 and the first-launch panel before
+                       launch; plays the given route, or generates the
+                       far-point route (--route-steps <n> walk steps,
+                       default 2000); samples the engine's process memory;
+                       and prints the reducer's memory summary. Each launch
+                       writes its own run folder under --out (default: the
+                       working directory). <map.prl> is inside the mod
+                       folder, as for `run`. --sample-every defaults to 1 s.
 
 HELPER BINARIES:
   The tool compiles nothing. Each helper defaults to a conventional path beside

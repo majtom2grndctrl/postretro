@@ -2,11 +2,12 @@
 // See: context/lib/testing_guide.md §3, §4
 
 use super::uploads::UploadQueue;
+use crate::render::GpuDevice;
 
 /// A headless `wgpu` device + queue for offscreen rendering. No surface, no
 /// window — the golden tests render into a `COPY_SRC` texture and read it back.
 pub(crate) struct GpuCtx {
-    pub device: wgpu::Device,
+    pub device: GpuDevice,
     pub queue: wgpu::Queue,
 }
 
@@ -67,7 +68,10 @@ pub(crate) fn try_init_gpu_with(
                 return None;
             }
         };
-    Some(GpuCtx { device, queue })
+    Some(GpuCtx {
+        device: GpuDevice::new(device),
+        queue,
+    })
 }
 
 /// A GPU, or `None` after saying `test` skipped. Under `POSTRETRO_REQUIRE_GPU`

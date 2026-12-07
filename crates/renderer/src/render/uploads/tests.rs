@@ -414,7 +414,7 @@ fn record_pool_transition_batch(
     ctx: &GpuCtx,
     target: &wgpu::Buffer,
     bytes: &[u8],
-) -> (wgpu::CommandBuffer, wgpu::Buffer, usize) {
+) -> (wgpu::CommandBuffer, crate::render::GpuBuffer, usize) {
     let (_, writer_allocs) =
         allocation_tests::measure_storage(|| queue.write_buffer(target, 0, bytes));
     assert_eq!(queue.batch.borrow().copy_count(), 1);

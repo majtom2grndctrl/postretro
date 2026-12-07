@@ -4,6 +4,7 @@
 use super::renderer_light_slots::PromotionCandidateLookup;
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::mesh_instances::MeshCapOccupancy;
 
 /// One shadow pool's occupancy this frame, split by admission rank: slots
@@ -37,7 +38,7 @@ pub struct AdmissionOccupancy {
 /// main groups. Both bind groups over the copy build at full init and level
 /// install, never per frame.
 pub(super) struct MirrorLighting {
-    lights_buffer: wgpu::Buffer,
+    lights_buffer: GpuBuffer,
     lighting_bind_group: wgpu::BindGroup,
     /// What the copy holds, so an unchanged frame writes nothing.
     uploaded: Vec<u8>,
@@ -77,7 +78,7 @@ impl MirrorLighting {
     /// Build the copy at the main light buffer's size and the mirror's
     /// forward group 2 over it.
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         layout: &wgpu::BindGroupLayout,
         main_lights: &wgpu::Buffer,
         shared: &SharedLightingBuffers<'_>,
@@ -101,11 +102,11 @@ impl MirrorLighting {
     }
 
     fn build(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         layout: &wgpu::BindGroupLayout,
         main_lights: &wgpu::Buffer,
         shared: &SharedLightingBuffers<'_>,
-    ) -> (wgpu::Buffer, wgpu::BindGroup) {
+    ) -> (GpuBuffer, wgpu::BindGroup) {
         let lights_buffer = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("Planar Mirror Lights Storage Buffer"),
             size: main_lights.size(),
@@ -147,7 +148,7 @@ impl MirrorLighting {
 
     /// The mirror's light records, which the mover and skinned-mesh mirror
     /// groups bind.
-    pub(super) fn lights_buffer(&self) -> &wgpu::Buffer {
+    pub(super) fn lights_buffer(&self) -> &GpuBuffer {
         &self.lights_buffer
     }
 

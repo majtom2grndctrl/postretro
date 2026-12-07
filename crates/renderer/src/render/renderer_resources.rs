@@ -11,13 +11,16 @@ mod shadow_pools;
 mod world_geometry;
 
 pub use lightmap_shadow::lightmap_family_inputs;
+pub(in crate::render) use lights::LevelLightBuffers;
 pub(in crate::render) use publish::rebuild_level_extent_groups;
 
+use super::gpu_create::in_family;
 use super::level_build::LevelBuildContext;
 use super::level_resource_set::{LevelSetId, PreviousLevelSet};
 use super::renderer_types::FullRenderer;
 use super::smoke::SpriteCollectionAssetSource;
 use super::*;
+use postretro_memory::{Family, Lifetime};
 use postretro_render_cpu::sh_residency::{ShResidencyDrainError, ShResidencyPlan};
 
 /// Discard the cull-split per-frame mover inputs when level geometry changes.
@@ -59,6 +62,7 @@ impl Renderer {
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
         queue.assert_empty("smoke collection install");
+        let _claim = postretro_memory::scope(Family::Particles, full.install_lifetime(true));
         let collections = match full.level.as_mut() {
             Some(level) => &mut level.smoke,
             None => &mut full.pending_smoke,
@@ -193,16 +197,21 @@ impl Renderer {
         // staged materials, models and sprite collections for the next one.
         let textures = match full.pending_textures.take() {
             Some(textures) => textures,
-            None => super::renderer_textures::placeholder_level_textures(
-                &context.device,
-                queue.raw(),
-                &context.material_bind(),
-            ),
+            None => {
+                let _claim = postretro_memory::scope(Family::Materials, context.id.lifetime());
+                super::renderer_textures::placeholder_level_textures(
+                    &context.device,
+                    queue.raw(),
+                    &context.material_bind(),
+                )
+            }
         };
         level.install_textures(textures);
         level.samplers.absorb(&mut full.pending_samplers);
         level.models = std::mem::take(&mut full.pending_models);
+        level.models.retag_set_rows(level.id.lifetime());
         level.smoke = std::mem::take(&mut full.pending_smoke);
+        level.smoke.retag_set_rows(level.id.lifetime());
         let id = level.id;
         full.resident_levels.push(level);
         Ok(id)
@@ -252,27 +261,45 @@ pub(in crate::render) fn build_level_set_core(
         LevelGeometryShStorage::Streaming { manifest, .. } => Some(*manifest),
     };
 
-    let world = world_geometry::install_world_buffers(device, geometry);
-    let emissive_volumes =
-        super::emissive_volumes::install_emissive_volume_buffers(device, geometry);
-    let (lights, selection) = lights::install_level_lights(device, geometry);
+    // Every resource below lives for this set, under the family of the step
+    // that creates it.
+    let _set_lifetime = postretro_memory::lifetime(context.id.lifetime());
+    let world = in_family(Family::WorldGeometry, || {
+        world_geometry::install_world_buffers(device, geometry)
+    });
+    let emissive_volumes = in_family(Family::Lightmap, || {
+        super::emissive_volumes::install_emissive_volume_buffers(device, geometry)
+    });
+    let (lights, selection) = in_family(Family::Lights, || {
+        lights::install_level_lights(device, geometry)
+    });
     let level_light_count = selection.level_light_count;
     let animated_baked_descriptor_indices = selection.animated_baked_descriptor_indices;
-    let shadow = shadow_pools::level_shadow_tier(
-        device,
-        context.shadow_tier_for_build(),
-        context.cube_array_supported,
-        geometry,
-        &selection,
-    );
-    let promoted = shadow_pools::level_promoted_state(device, geometry, &selection);
-    let (lighting, light_buffers) = lights::install_lighting_bind_group(
-        device,
-        &context.lighting_bgl,
-        &lights,
-        geometry,
-        selection,
-    );
+    // The shadow tier and the depth-cache textures it creates once are shared
+    // by every set at its resolution: they join the registry and outlive the set.
+    let shadow = {
+        let _tier = postretro_memory::scope(Family::Shadows, Lifetime::Device);
+        shadow_pools::level_shadow_tier(
+            device,
+            context.shadow_tier_for_build(),
+            context.cube_array_supported,
+            geometry,
+            &selection,
+        )
+    };
+    let promoted = in_family(Family::Lights, || {
+        shadow_pools::level_promoted_state(device, geometry, &selection)
+    });
+    let (lighting, light_buffers) = in_family(Family::Lights, || {
+        lights::install_lighting_bind_group(
+            device,
+            &context.lighting_bgl,
+            &lights,
+            geometry,
+            selection,
+        )
+    });
+    let sh_family = postretro_memory::family(Family::Sh);
     let sh = sh_family::install_sh_volume(
         device,
         writes,
@@ -286,6 +313,7 @@ pub(in crate::render) fn build_level_set_core(
         sh_plan,
     )
     .map_err(LevelInstallError::StreamedSh)?;
+    drop(sh_family);
     let (mesh_lights, kinematic_lights) = lights::rebind_mesh_light_groups(
         device,
         context,
@@ -297,69 +325,83 @@ pub(in crate::render) fn build_level_set_core(
     );
 
     install_marks.mark("buffers_and_sh_streaming");
-    let compose = sh_family::install_compose_family(
-        device,
-        writes,
-        pipelines,
-        geometry,
-        &sh.sh_volume_resources,
-        sh.sh_streaming.as_ref(),
-        &promoted.promoted_static_weight_buffer,
-        sh.ledger,
-    );
-    let (lightmap_family, bvh_leaves) = lightmap_shadow::plan_lightmap_family(
-        device,
-        &sh.sh_volume_resources,
-        pipelines,
-        geometry,
-        &gpu_lighting_payloads,
-        lightmap_plan,
-    );
+    let compose = in_family(Family::Sh, || {
+        sh_family::install_compose_family(
+            device,
+            writes,
+            pipelines,
+            geometry,
+            &sh.sh_volume_resources,
+            sh.sh_streaming.as_ref(),
+            &promoted.promoted_static_weight_buffer,
+            sh.ledger,
+        )
+    });
+    let (lightmap_family, bvh_leaves) = in_family(Family::Lightmap, || {
+        lightmap_shadow::plan_lightmap_family(
+            device,
+            &sh.sh_volume_resources,
+            pipelines,
+            geometry,
+            &gpu_lighting_payloads,
+            lightmap_plan,
+        )
+    });
     install_marks.mark("sdf_atlas_and_compose");
-    let lightmap = lightmap_shadow::install_lightmap(
-        device,
-        writes,
-        geometry,
-        gpu_lighting_payloads,
-        lightmap_family,
-        &emissive_volumes.table,
-        context.generation_floor,
-    );
-    let sdf_shadow = lightmap_shadow::rebind_sdf_shadow(
-        device,
-        context,
-        geometry,
-        &light_buffers,
-        streaming_manifest,
-        &sh.sh_volume_resources,
-        sh.sh_streaming.as_ref(),
-    );
+    let lightmap = in_family(Family::Lightmap, || {
+        lightmap_shadow::install_lightmap(
+            device,
+            writes,
+            geometry,
+            gpu_lighting_payloads,
+            lightmap_family,
+            &emissive_volumes.table,
+            context.generation_floor,
+        )
+    });
+    let sdf_shadow = in_family(Family::Shadows, || {
+        lightmap_shadow::rebind_sdf_shadow(
+            device,
+            context,
+            geometry,
+            &light_buffers,
+            streaming_manifest,
+            &sh.sh_volume_resources,
+            sh.sh_streaming.as_ref(),
+        )
+    });
 
     install_marks.mark("lightmap_and_sdf_shadow");
-    let cull = world_geometry::install_bvh_and_cull(
-        device,
-        pipelines,
-        geometry,
-        bvh_leaves,
-        context.has_multi_draw_indirect,
-    );
+    let cull = in_family(Family::WorldGeometry, || {
+        world_geometry::install_bvh_and_cull(
+            device,
+            pipelines,
+            geometry,
+            bvh_leaves,
+            context.has_multi_draw_indirect,
+        )
+    });
 
     install_marks.mark("bvh_and_cull");
     // Shadow reach follows the installed BVH: the first fill after install
     // walks this level's tree, and no range from the previous level survives.
     let shadow_world =
         super::shadow_world_draws::ShadowWorldDraws::install(Some(geometry.bvh), world.index_count);
-    let kinematic = kinematic_brush::KinematicLevelState::install(
-        device,
-        geometry.kinematic_geometry,
-        geometry.texture_materials.len(),
-        kinematic_lights,
-    );
+    let kinematic = in_family(Family::WorldGeometry, || {
+        kinematic_brush::KinematicLevelState::install(
+            device,
+            geometry.kinematic_geometry,
+            geometry.texture_materials.len(),
+            kinematic_lights,
+        )
+    });
     let extent = publish::build_level_extent_groups(device, context, &shadow, fog_pixel_scale);
     // The glossy overlay's world probe stream alone: its targets are built at
     // the set's publish, so an unpublished set holds none. Its probe group
     // binds once the level's probes install.
+    let probes = postretro_memory::family(Family::ReflectionProbes);
     let glossy = context.glossy.build(device, geometry);
+    drop(probes);
 
     let has_geometry = world.has_geometry;
     let geometry_install = install_marks.log(has_geometry);
@@ -402,6 +444,7 @@ pub(in crate::render) fn build_level_set_core(
         influence_buffer: lighting.influence_buffer,
         lighting_bind_group: lighting.lighting_bind_group,
         mirror_lighting: lighting.mirror_lighting,
+        _light_buffers: light_buffers,
         dynamic_light_capacity: lights.dynamic_light_capacity,
         light_count: lights.light_count,
         animated_baked_light_count: lights.animated_baked_light_count,
@@ -468,6 +511,15 @@ pub(in crate::render) fn build_level_set_core(
 const DEFAULT_LEVEL_FOG_PIXEL_SCALE: u32 = 0;
 
 impl FullRenderer {
+    /// The lifetime of what a main-thread install creates: the active set's
+    /// when it lands there, else the next build's, which takes what is staged.
+    pub(in crate::render) fn install_lifetime(&self, into_active: bool) -> Lifetime {
+        match &self.level {
+            Some(level) if into_active => level.id.lifetime(),
+            _ => LevelSetId::peek(self.next_level_set_id).lifetime(),
+        }
+    }
+
     /// The lightmap generation floor a new set reserves: above the
     /// renderer-wide add-only floor and every live set's high water at
     /// dispatch. The floor is reserved at dispatch, so beside a running level

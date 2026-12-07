@@ -377,6 +377,9 @@ pub(crate) struct ShResidencyController {
     pool_holds_whole_map: bool,
     permits_in_use: usize,
     cpu: CpuPhaseLedger,
+    /// The host row for `cpu.ready`: decoded chunks the controller holds
+    /// until a drain installs or drops them. Moved wherever that phase moves.
+    ready_row: postretro_memory::HostRow,
     prior_visible_misses: BTreeSet<u32>,
     /// Clusters this frame draws that its targets do not name: a mirror's, on
     /// a path whose `visible` leaves them out. No capacity victim comes from
@@ -468,6 +471,7 @@ impl ShResidencyController {
             pool_holds_whole_map: false,
             permits_in_use: 0,
             cpu: CpuPhaseLedger::default(),
+            ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),
             prior_visible_misses: BTreeSet::new(),
             drawn_outside_targets: BTreeSet::new(),
             demand_updated: false,
@@ -492,6 +496,11 @@ impl ShResidencyController {
     #[cfg(test)]
     pub(crate) fn cpu(&self) -> CpuPhaseLedger {
         self.cpu
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ready_row(&self) -> &postretro_memory::HostRow {
+        &self.ready_row
     }
 
     #[cfg(test)]
@@ -698,7 +707,9 @@ impl ShResidencyController {
     }
 
     fn release_ready_charge(&mut self, bytes: u64) -> Result<(), ShResidencyControllerError> {
-        self.cpu.ready.remove(bytes, "ready bytes")
+        self.cpu.ready.remove(bytes, "ready bytes")?;
+        self.ready_row.set_reserved(self.cpu.ready.current_bytes);
+        Ok(())
     }
 
     fn release_permit(&mut self) -> Result<(), ShResidencyControllerError> {

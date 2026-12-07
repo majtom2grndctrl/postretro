@@ -151,6 +151,11 @@ pub(crate) struct DumpSpec {
     /// has no batch meaning and would break batch byte-identity, so a batch
     /// runspec that requests it is rejected.
     pub cpu_timing: bool,
+    /// Live-only: the memory ledger's snapshot, read without moving any
+    /// high-water baseline. Every live document carries the section,
+    /// `not-requested` until this is set. A wall-clock device reading has no
+    /// batch meaning, so a batch runspec that requests it is rejected.
+    pub memory: bool,
 }
 
 impl Default for DumpSpec {
@@ -163,6 +168,7 @@ impl Default for DumpSpec {
             events: true,
             cell_visibility: false,
             cpu_timing: false,
+            memory: false,
         }
     }
 }
@@ -237,7 +243,8 @@ pub(crate) enum RunSpecError {
     #[error("invalid runspec: ticks {ticks} exceeds the cap of {cap}")]
     TicksExceedCap { ticks: u32, cap: u32 },
     /// A live-only dump section has no batch meaning (wall-clock CPU timing
-    /// over rendered frames), and batch output must stay byte-identical.
+    /// over rendered frames, the device's memory ledger), and batch output
+    /// must stay byte-identical.
     #[error(
         "invalid runspec: {field} is a live-only dump section (observe-live); batch runs cannot request it"
     )]
@@ -254,6 +261,11 @@ pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
     if spec.dump.cpu_timing {
         return Err(RunSpecError::LiveOnlySection {
             field: "dump.cpu_timing",
+        });
+    }
+    if spec.dump.memory {
+        return Err(RunSpecError::LiveOnlySection {
+            field: "dump.memory",
         });
     }
     if spec.ticks > MAX_TICKS {
@@ -342,6 +354,7 @@ mod tests {
             ],
             dump: DumpSpec {
                 cpu_timing: false,
+                memory: false,
                 component: Some("health".to_string()),
                 tag: None,
                 entities: None,
@@ -640,5 +653,27 @@ mod tests {
             }
         ));
         assert!(err.to_string().contains("dump.cpu_timing"));
+    }
+
+    // The memory section reads the device's ledger, which a batch run has no
+    // meaning for: a batch runspec asking for it is refused by name, and one
+    // that leaves it unset still parses.
+    #[test]
+    fn batch_runspec_rejects_the_live_only_memory_section_by_name() {
+        let err =
+            parse_runspec(r#"{ "map": "maps/x.prl", "ticks": 1, "dump": { "memory": true } }"#)
+                .expect_err("memory is live-only");
+        assert!(matches!(
+            err,
+            RunSpecError::LiveOnlySection {
+                field: "dump.memory"
+            }
+        ));
+        assert!(err.to_string().contains("dump.memory"));
+        assert!(err.to_string().contains("live-only"));
+        let unset =
+            parse_runspec(r#"{ "map": "maps/x.prl", "ticks": 1, "dump": { "memory": false } }"#)
+                .expect("an unset memory section parses");
+        assert!(!unset.dump.memory);
     }
 }

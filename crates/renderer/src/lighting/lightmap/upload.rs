@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 /// Whether `Rgba16Float` (the uncompressed irradiance pool and animated atlas
 /// format) advertises hardware bilinear filtering on this adapter. Checked
@@ -34,9 +35,9 @@ pub fn bc6h_irradiance_filterable(adapter: &wgpu::Adapter) -> bool {
 }
 
 pub(super) fn upload_placeholder_irradiance(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
-) -> wgpu::Texture {
+) -> GpuTexture {
     // 1×1 white RGBA16Float texel (1.0, 1.0, 1.0, 1.0). f16(1.0) = 0x3c00.
     let white = 0x3c00u16;
     let mut bytes = Vec::with_capacity(8);
@@ -65,9 +66,9 @@ pub(super) fn upload_placeholder_irradiance(
 }
 
 pub(super) fn upload_placeholder_direction(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
-) -> wgpu::Texture {
+) -> GpuTexture {
     // Neutral direction: +Y encoded octahedral (0, 1) maps to (0.5, 1.0) →
     // 8-bit quantization (128, 255).
     let bytes = [128u8, 255];
@@ -93,9 +94,9 @@ pub(super) fn upload_placeholder_direction(
 }
 
 pub(crate) fn upload_placeholder_shadowmask(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
-) -> wgpu::Texture {
+) -> GpuTexture {
     // Bound wherever no mask pool texture exists. The block table's flags
     // answer every read there, so no shader samples this white texel.
     let bytes = [255u8; 4];

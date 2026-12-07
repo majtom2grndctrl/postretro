@@ -1,4 +1,4 @@
-// Source-derived gate: every non-test renderer GPU creation goes through `GpuCreate`.
+// Source-derived gate: every non-test renderer GPU creation, query sets included, goes through `GpuCreate`.
 // See: context/plans/done/level-load-pipeline/index.md (Acceptance, Off the main thread)
 
 use super::scanner::{Source, expression_attrs, item_attrs, load_sources, test_only};
@@ -18,6 +18,7 @@ fn creation_method(name: &str) -> bool {
             | "create_bind_group"
             | "create_render_pipeline"
             | "create_compute_pipeline"
+            | "create_query_set"
     )
 }
 
@@ -225,6 +226,28 @@ fn chokepoint_gate_reports_direct_ufcs_and_macro_creation() {
     assert_eq!(found[0].to_string(), "render/fixture.rs:3:32 create_buffer");
 }
 
+// Query sets are ledger rows, so a direct creation would hide their bytes.
+#[test]
+fn chokepoint_gate_reports_direct_query_set_creation() {
+    let found = bypasses(&fixture(
+        "render/fixture.rs",
+        r#"
+        fn timing(device: &wgpu::Device) {
+            let direct = device.create_query_set(&desc);
+            let ufcs = wgpu::Device::create_query_set(device, &desc);
+            let routed = device.new_query_set(&desc);
+        }
+    "#,
+    ));
+    assert_eq!(
+        found
+            .iter()
+            .map(|bypass| (bypass.line, bypass.method.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(3, "create_query_set"), (4, "create_query_set")]
+    );
+}
+
 #[test]
 fn chokepoint_gate_skips_test_code_helpers_and_the_chokepoint_itself() {
     let found = bypasses(&fixture(
@@ -256,7 +279,7 @@ fn chokepoint_gate_skips_test_code_helpers_and_the_chokepoint_itself() {
     );
     let exempt = bypasses(&fixture(
         CHOKEPOINT,
-        "impl GpuCreate for wgpu::Device { fn new_buffer(&self) { self.create_buffer(desc) } }",
+        "impl GpuCreate for GpuDevice { fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer { track_buffer(self, self.create_buffer(desc), desc.label) } }",
     ));
     assert!(exempt.is_empty(), "{exempt:?}");
 }

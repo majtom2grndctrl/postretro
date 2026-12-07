@@ -19,6 +19,7 @@
 // helper reads.
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 #[allow(unused_imports)]
 pub use postretro_render_cpu::sdf_shadow::{
     DEFAULT_MAX_MARCH_STEPS, DEFAULT_OPEN_SPACE_SKIP_THRESHOLD, DEFAULT_PENUMBRA_K,
@@ -75,8 +76,7 @@ pub struct SdfShadowPass {
     light_bind_group_layout: wgpu::BindGroupLayout,
     /// Half-res `Rgba8Unorm` shadow factor target. Cleared to (1,1,1,1) at
     /// allocation so the pass-skipped path is "fully lit".
-    #[allow(dead_code)]
-    shadow_texture: wgpu::Texture,
+    shadow_texture: GpuTexture,
     /// View into `shadow_texture` exposed to the forward pass for the
     /// bilateral upsample.
     pub shadow_view: wgpu::TextureView,
@@ -86,7 +86,7 @@ pub struct SdfShadowPass {
     /// dispatch grid and to size the `ShadowPassParams` half-res fields.
     half_res: (u32, u32),
     /// Per-frame `ShadowPassParams` uniform.
-    params_buffer: wgpu::Buffer,
+    params_buffer: GpuBuffer,
     /// Live tuning knobs. Mutated by Task 7's sliders; uploaded each frame.
     pub tuning: SdfShadowTuning,
 }
@@ -119,7 +119,7 @@ impl SdfShadowPass {
     /// `SdfShadowPass` and call `dispatch` once per frame.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         sdf_atlas_layout: &wgpu::BindGroupLayout,
         full_res_width: u32,
         full_res_height: u32,
@@ -189,6 +189,13 @@ impl SdfShadowPass {
         &self.shadow_view
     }
 
+    /// The half-res shadow factor target itself, for a holder of one of its
+    /// views that may outlive this pass's current target (a resize replaces
+    /// it) and must keep its ledger row.
+    pub(crate) fn shadow_texture(&self) -> &GpuTexture {
+        &self.shadow_texture
+    }
+
     /// Current half-res dimensions. Useful for the forward pass to compute
     /// the upsample sampling step.
     #[allow(dead_code)]
@@ -238,7 +245,7 @@ impl SdfShadowPass {
     /// Resize the half-res target on a scene-extent change. The active
     /// level's group 1 binds the depth view and this target, so the caller
     /// rebuilds it with [`Self::rebind_level_extent`].
-    pub fn resize(&mut self, device: &wgpu::Device, full_res_width: u32, full_res_height: u32) {
+    pub fn resize(&mut self, device: &GpuDevice, full_res_width: u32, full_res_height: u32) {
         self.half_res = compute_half_res(full_res_width, full_res_height);
         let (shadow_texture, shadow_view, shadow_storage_view) =
             create_shadow_target(device, self.half_res.0, self.half_res.1);
@@ -251,7 +258,7 @@ impl SdfShadowPass {
     /// target after a scene-extent change.
     pub(crate) fn rebind_level_extent(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         level: &mut SdfShadowLevelState,
         depth_view: &wgpu::TextureView,
     ) {
@@ -322,10 +329,11 @@ pub(super) fn compute_half_res(full_w: u32, full_h: u32) -> (u32, u32) {
 }
 
 fn create_shadow_target(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     width: u32,
     height: u32,
-) -> (wgpu::Texture, wgpu::TextureView, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView, wgpu::TextureView) {
+    let _claim = postretro_memory::family(postretro_memory::Family::Shadows);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("SDF Shadow Factor Target"),
         size: wgpu::Extent3d {
@@ -359,7 +367,7 @@ fn create_shadow_target(
 pub(crate) struct SdfShadowLevelLayout {
     bind_group_layout: wgpu::BindGroupLayout,
     light_bind_group_layout: wgpu::BindGroupLayout,
-    params_buffer: wgpu::Buffer,
+    params_buffer: GpuBuffer,
     shadow_storage_view: wgpu::TextureView,
 }
 
@@ -368,7 +376,7 @@ impl SdfShadowLevelLayout {
     /// shadow target) and group 2 (its static-light buffers).
     pub(crate) fn level_state(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_view: &wgpu::TextureView,
         sh_depth_moments_view: wgpu::TextureView,
         lights: SdfShadowLightBuffers,
@@ -394,7 +402,7 @@ impl SdfShadowLevelLayout {
 }
 
 fn build_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     params_buffer: &wgpu::Buffer,
     depth_view: &wgpu::TextureView,
@@ -480,7 +488,7 @@ fn bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
 /// `chunk_offsets`, `chunk_indices`) to pick the same lights the forward shader
 /// shades.
 fn build_light_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     lights: SdfShadowLightBuffers,
 ) -> wgpu::BindGroup {

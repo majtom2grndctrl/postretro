@@ -99,6 +99,30 @@ fn camera_route_playback_and_recording_build_only_with_dev_tools() {
     assert!(named.is_empty(), "camera_route_flags.rs: {named:?}");
 }
 
+// A player engine emits no `playback_memory_window`: its one emitter is the
+// playback module, which builds only with dev-tools, and no other engine file
+// names the kind, the event or the window snapshot's reader outside a gate.
+// The renderer names none of them.
+#[test]
+fn player_build_emits_no_playback_memory_window() {
+    let items = [
+        "Kind::PlaybackMemoryWindow",
+        "PlaybackMemoryWindowEvent",
+        "PlaybackMemory",
+        "HighWaterRead::TakeWindow",
+    ];
+    let engine = engine_src();
+    let gates = [DEV_TOOLS, TEST, TEST_OR_DEV_TOOLS, TEST_WITH_DEV_TOOLS];
+    let ungated = ungated_mentions(&engine, &gates, &items);
+    assert!(ungated.is_empty(), "{ungated:#?}");
+    let memory = read(&engine.join("playback/memory.rs"));
+    assert!(memory.contains("postretro_telemetry::Kind::PlaybackMemoryWindow"));
+    assert!(memory.contains("HighWaterRead::TakeWindow"));
+    let renderer = workspace_root().join("crates/renderer/src");
+    let in_renderer = ungated_mentions(&renderer, &[TEST], &items[..3]);
+    assert!(in_renderer.is_empty(), "{in_renderer:#?}");
+}
+
 // In the renderer, the frame-mark state, the playback timestamp ring and the
 // drain counters build only with dev-tools. `open_frame_mark` exists in every
 // build; without the feature its body pushes no debug group and reports no

@@ -16,6 +16,7 @@
 
 use super::UploadError;
 use super::staging_pool::StagingPool;
+use crate::render::{GpuBuffer, GpuDevice};
 
 #[inline]
 fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
@@ -32,6 +33,11 @@ fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
 const TEXTURE_ROW_ALIGNMENT: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
 const BUFFER_ALIGNMENT: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
 
+// A staged copy holds a plain handle clone of its target, taken from any
+// buffer or texture reference, tracked or not. It lives only until the batch
+// records into a submit. A frame batch submits before the frame closes its
+// memory epoch, so a target dropped meanwhile still leaves the ledger only
+// after the work that copies into it completes.
 enum StagedCopy {
     Buffer {
         target: wgpu::Buffer,
@@ -189,7 +195,7 @@ impl StagedUploads {
     pub(crate) fn submit(
         self,
         pool: &mut StagingPool,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &super::UploadQueue,
     ) -> Vec<u8> {
         if self.copies.is_empty() {
@@ -212,7 +218,7 @@ impl StagedUploads {
     pub(crate) fn record(
         mut self,
         pool: &mut StagingPool,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
     ) -> RecordedUploads {
         let staging = self.record_reusing(pool, device, encoder);
@@ -249,9 +255,9 @@ impl StagedUploads {
     pub(crate) fn record_reusing(
         &mut self,
         pool: &mut StagingPool,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
-    ) -> Option<wgpu::Buffer> {
+    ) -> Option<GpuBuffer> {
         #[cfg(test)]
         {
             let (result, allocs) = super::allocation_tests::measure_storage(|| {
@@ -281,9 +287,9 @@ impl StagedUploads {
     fn record_reusing_inner(
         &mut self,
         pool: &mut StagingPool,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
-    ) -> Option<wgpu::Buffer> {
+    ) -> Option<GpuBuffer> {
         if self.copies.is_empty() {
             return None;
         }
@@ -356,7 +362,7 @@ impl StagedUploads {
 #[must_use = "finish after submitting the encoder, or the staging buffer is lost"]
 pub(crate) struct RecordedUploads {
     scratch: Vec<u8>,
-    staging: Option<wgpu::Buffer>,
+    staging: Option<GpuBuffer>,
 }
 
 impl RecordedUploads {

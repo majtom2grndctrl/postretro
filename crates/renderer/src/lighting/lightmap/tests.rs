@@ -11,7 +11,7 @@ use super::pool::{
 };
 use super::test_fixtures::{BlockFixture, block_fixture, zero_texels};
 use super::*;
-use crate::render::residency::texture_bytes;
+use crate::render::texture_bytes::texture_bytes;
 
 use log::Level;
 use postretro_level_format::animated_light_weight_maps::{
@@ -439,9 +439,7 @@ fn pool_textures_are_edge_square_layers_in_stored_formats_at_layer_price_and_cop
     assert_eq!(shadowmask.format, wgpu::TextureFormat::Bc5RgUnorm);
     // The Build Summary prices an all-resident level at the shared layer bytes,
     // with no spare: these textures cost exactly that.
-    let bytes = |descriptor: &wgpu::TextureDescriptor<'_>| {
-        texture_bytes(descriptor.format, descriptor.size)
-    };
+    let bytes = |descriptor: &wgpu::TextureDescriptor<'_>| texture_bytes(descriptor).bytes;
     assert_eq!(
         bytes(&irradiance) + bytes(&direction),
         all_resident_pool_bytes(2, lightmap_pool_layer_bytes(&plan.header).unwrap())

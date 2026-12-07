@@ -13,6 +13,7 @@
 // reads "not resident" in between. That is residency, never a light- or
 // mover-driven switch.
 
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::mover_probe_channel::{
     MoverCellSlices, MoverChannelBlock, MoverPayloadPlacement, MoverProbeChannelSection,
     MoverStreamedRow,
@@ -95,7 +96,7 @@ pub(in crate::render) struct ClusterChannelWrites {
 /// One GPU table.
 struct ChannelTable {
     label: &'static str,
-    buffer: wgpu::Buffer,
+    buffer: GpuBuffer,
     /// Words before the payload region: the table's fixed part.
     payload_word: usize,
     /// `Some` while the block streams: cells placed per resident cluster.
@@ -104,7 +105,7 @@ struct ChannelTable {
 
 impl ChannelTable {
     fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         label: &'static str,
         words: &[u32],
         payload_word: usize,
@@ -127,7 +128,7 @@ impl ChannelTable {
 
     /// Size a pool nothing has been placed in yet: recreate the table with
     /// its fixed words and `words` of pool.
-    fn size_empty_pool(&mut self, device: &wgpu::Device, fixed: &[u32], words: u32) {
+    fn size_empty_pool(&mut self, device: &GpuDevice, fixed: &[u32], words: u32) {
         let Some(pool) = self.pool.as_mut() else {
             return;
         };
@@ -137,7 +138,7 @@ impl ChannelTable {
 
     /// Grow a live pool to hold every placed range: a new table, the old
     /// one's words copied in on the queue ahead of any later write.
-    fn grow_pool(&mut self, device: &wgpu::Device, queue: &UploadQueue) -> bool {
+    fn grow_pool(&mut self, device: &GpuDevice, queue: &UploadQueue) -> bool {
         let Some(pool) = self.pool.as_mut() else {
             return false;
         };
@@ -152,6 +153,7 @@ impl ChannelTable {
             u64::from(words) * 4
         );
         pool.set_capacity_words(words);
+        let _claim = postretro_memory::family(postretro_memory::Family::Sh);
         let replacement = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some(self.label),
             size: (self.payload_word as u64 + u64::from(words)) * 4,
@@ -178,13 +180,14 @@ const TABLE_USAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
 
 /// A table of `words` then `pool_words` of zeroed pool.
 fn table_buffer(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     label: &'static str,
     words: &[u32],
     pool_words: u32,
-) -> wgpu::Buffer {
+) -> GpuBuffer {
     let mut contents: Vec<u8> = bytemuck::cast_slice(words).to_vec();
     contents.resize(contents.len() + pool_words as usize * 4, 0);
+    let _claim = postretro_memory::family(postretro_memory::Family::Sh);
     device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: &contents,
@@ -222,7 +225,7 @@ impl MoverChannelResources {
     /// family's row); a streamed one only resident-block cells that borrow
     /// no streamed term, the rest arriving with their clusters.
     pub(in crate::render) fn new<'a>(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         inputs: &MoverChannelInputs<'_>,
         streaming: bool,
         whole_rows: impl FnMut(u32, bool) -> Option<TermRow<'a>>,
@@ -364,7 +367,7 @@ impl MoverChannelResources {
     }
 
     /// No level: both table headers, no descriptors.
-    pub(in crate::render) fn empty(device: &wgpu::Device) -> Self {
+    pub(in crate::render) fn empty(device: &GpuDevice) -> Self {
         let layout = MoverChannelLayout::empty(&[]);
         let bounce_layout = BounceLayout::empty();
         Self {
@@ -392,12 +395,12 @@ impl MoverChannelResources {
     }
 
     /// The direct table both direct compose passes bind.
-    pub(in crate::render) fn buffer(&self) -> &wgpu::Buffer {
+    pub(in crate::render) fn buffer(&self) -> &GpuBuffer {
         &self.direct.buffer
     }
 
     /// The bounce table the indirect compose binds at binding 25.
-    pub(in crate::render) fn bounce_buffer(&self) -> &wgpu::Buffer {
+    pub(in crate::render) fn bounce_buffer(&self) -> &GpuBuffer {
         &self.bounce.buffer
     }
 
@@ -410,9 +413,9 @@ impl MoverChannelResources {
     /// dummy row of its table's kind.
     pub(in crate::render) fn whole_load_tables(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         ledger: &mut ShAllocationLedger,
-    ) -> [wgpu::Buffer; 2] {
+    ) -> [GpuBuffer; 2] {
         let mut stand_in = |label: &'static str, kind: ShAllocationKind, words: &[u32]| {
             record_table(ledger, kind, words, [None; 3]);
             table_buffer(device, label, words, 0)
@@ -598,7 +601,7 @@ impl MoverChannelResources {
     /// before any compose pass binds a table.
     pub(in crate::render) fn size_streamed_pools(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         dense_fraction: f64,
     ) {
         for (table, fixed) in [
@@ -639,7 +642,7 @@ impl MoverChannelResources {
     /// cells grows here.
     pub(in crate::render) fn stage_cluster(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         rows: &ClusterTermRows<'_>,
         first_cells: &[u32],
@@ -946,7 +949,7 @@ impl MoverChannelResources {
     #[cfg(test)]
     pub(in crate::render) fn resident_cell_words(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
     ) -> [std::collections::BTreeMap<u32, Vec<u32>>; 2] {
         let direct = read_table(device, queue, &self.direct.buffer);
@@ -991,7 +994,7 @@ impl MoverChannelResources {
 }
 
 #[cfg(test)]
-fn read_table(device: &wgpu::Device, queue: &wgpu::Queue, table: &wgpu::Buffer) -> Vec<u32> {
+fn read_table(device: &GpuDevice, queue: &wgpu::Queue, table: &wgpu::Buffer) -> Vec<u32> {
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("mover channel table readback"),
         size: table.size(),

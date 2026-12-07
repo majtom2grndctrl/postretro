@@ -6,7 +6,7 @@ use glam::{Mat4, Vec3};
 use postretro_render_cpu::ghost_transparency::GhostTransparency;
 use postretro_render_cpu::mesh_instances::{MeshFramePlan, MeshPaletteCacheKey, PlannedInstance};
 
-use super::GpuTexture;
+use super::GpuMaterial;
 use super::ghost_pipeline::{GhostDrawStep, SkinnedGhostSpan};
 use super::kinematic_brush::KinematicLevelState;
 use super::kinematic_ghost::KinematicGhostPass;
@@ -104,7 +104,7 @@ pub(super) struct GhostDrawSources<'a> {
     pub(super) skinned: Option<&'a MeshFramePlan>,
     pub(super) movers: &'a KinematicGhostPass,
     pub(super) brush: &'a KinematicLevelState,
-    pub(super) materials: &'a [GpuTexture],
+    pub(super) materials: &'a [GpuMaterial],
 }
 
 impl GhostDrawOrder {

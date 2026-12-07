@@ -5,6 +5,7 @@
 //! texture, buffer, or bind group.
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 #[cfg(test)]
 use postretro_level_format::delta_sh_volumes::delta_probe_f16_stride;
 use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
@@ -46,6 +47,7 @@ mod isolated_tiles;
 mod load_fixture;
 #[cfg(test)]
 pub(in crate::render) use load_fixture::write_nine_cluster_prl;
+mod pool_bytes;
 mod setup;
 mod upload;
 #[cfg(test)]
@@ -110,7 +112,7 @@ struct RetiringDenseGeneration {
     #[allow(dead_code)]
     dense: DenseTextures,
     #[allow(dead_code)]
-    grid_info: wgpu::Buffer,
+    grid_info: GpuBuffer,
     capacity_bytes: u64,
     complete: Arc<AtomicBool>,
 }
@@ -119,7 +121,7 @@ struct RetiringDenseGeneration {
 /// Keeping it together makes the growth transaction's resource boundary
 /// explicit without folding its one sizing input into the bundle.
 pub(super) struct DenseGrowthInputs<'a> {
-    pub(super) device: &'a wgpu::Device,
+    pub(super) device: &'a GpuDevice,
     pub(super) queue: &'a crate::render::uploads::UploadQueue,
     pub(super) base: &'a ShStreamBaseMetadata,
     pub(super) sources: &'a ShStreamSourceMetadata,
@@ -139,22 +141,22 @@ pub(super) struct StreamingGpuPools {
     limits: wgpu::Limits,
     pub(super) base_format: wgpu::TextureFormat,
     pub(super) direct_format: Option<wgpu::TextureFormat>,
-    pub(super) base: wgpu::Texture,
-    pub(super) total: wgpu::Texture,
+    pub(super) base: GpuTexture,
+    pub(super) total: GpuTexture,
     pub(super) base_view: wgpu::TextureView,
     pub(super) total_storage_view: wgpu::TextureView,
     pub(super) total_sampled_view: wgpu::TextureView,
-    pub(super) direct_base: Option<wgpu::Texture>,
+    pub(super) direct_base: Option<GpuTexture>,
     pub(super) direct_base_view: Option<wgpu::TextureView>,
     /// The promotion-free direct atlas pool the shared group 3 samples.
     pub(super) direct_atlas: Option<ComposedPool>,
     /// The promotion handoff atlas pool the mesh superset samples.
     pub(super) direct_handoff: Option<ComposedPool>,
     pub(super) direct_intermediate: Option<ComposedPool>,
-    pub(super) depth_moments: wgpu::Texture,
-    pub(super) compose_indirection: wgpu::Buffer,
-    pub(super) sampled_indirection: wgpu::Buffer,
-    pub(super) grid_info: wgpu::Buffer,
+    pub(super) depth_moments: GpuTexture,
+    pub(super) compose_indirection: GpuBuffer,
+    pub(super) sampled_indirection: GpuBuffer,
+    pub(super) grid_info: GpuBuffer,
     indirect_compose: StreamingIndirectCompose,
     direct_compose: Option<StreamingDirectCompose>,
     has_animated_direct_pass: bool,
@@ -175,6 +177,9 @@ pub(super) struct StreamingGpuPools {
     staging: StagingPool,
     /// Reused CPU vector each batch packs its writes into.
     upload_scratch: Vec<u8>,
+    /// The retained upload scratch's reservation, as the device ledger's
+    /// host row.
+    upload_scratch_row: postretro_memory::HostRow,
 }
 
 pub(super) fn checked_cell_count(dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {
@@ -201,10 +206,10 @@ pub(super) fn compose_origin_bytes(origin: [f32; 3], cell_size: [f32; 3]) -> [u8
 /// the GPU before its first use, so pool creation and growth never build,
 /// zero, or copy a CPU payload the size of the pool.
 pub(super) fn buffer_with_zeroes(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     label: &'static str,
     byte_len: usize,
-) -> wgpu::Buffer {
+) -> GpuBuffer {
     device.new_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: byte_len.max(4).next_multiple_of(4) as u64,

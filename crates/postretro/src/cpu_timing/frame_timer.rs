@@ -255,6 +255,18 @@ impl CpuFrameTimer {
         self.window.as_ref()?.last_window()
     }
 
+    /// What the debug panel's CPU block shows: timing off, no window closed
+    /// yet, or the latest window.
+    #[cfg(feature = "dev-tools")]
+    pub(crate) fn debug_panel(&self) -> crate::render::debug_ui::CpuTimingPanel<'_> {
+        use crate::render::debug_ui::CpuTimingPanel;
+        match self.last_window() {
+            _ if !self.gate().is_enabled() => CpuTimingPanel::Off,
+            Some(window) => CpuTimingPanel::Window(window),
+            None => CpuTimingPanel::NotYetWindowed,
+        }
+    }
+
     /// Frames counted toward the window that has not closed yet.
     #[cfg(test)]
     pub(crate) fn partial_frames(&self) -> u32 {

@@ -1,6 +1,8 @@
 // Counting global allocator support for zero-allocation and peak-byte assertions.
-// See: context/lib/development_guide.md §3.5 (No `unsafe` — the one approved
-//      exception is the System delegation below) and §1.4 (performance).
+// See: context/lib/development_guide.md §3.5 (No `unsafe` — the System
+//      delegation below is one of its two approved exceptions; the other is
+//      the macOS `dev-tools` read of the Metal device's allocated size) and
+//      §1.4 (performance).
 #![allow(unsafe_code)]
 
 // The IR eval pass must perform ZERO heap allocation per tick (scripting.md

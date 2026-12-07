@@ -101,7 +101,7 @@ fn upload(
     format: wgpu::TextureFormat,
     levels: &[(u32, Vec<u8>)],
     label: &str,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (crate::render::GpuTexture, wgpu::TextureView) {
     let levels: Vec<(u32, u32, &[u8])> = levels
         .iter()
         .map(|(side, bytes)| (*side, *side, bytes.as_slice()))

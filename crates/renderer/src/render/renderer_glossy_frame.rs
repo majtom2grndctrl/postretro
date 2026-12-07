@@ -150,7 +150,12 @@ impl Renderer {
             return;
         };
         let layout = full.glossy_overlay.level_layout();
-        if let Some(glossy) = full.level.as_mut().and_then(|level| level.glossy.as_mut()) {
+        let Some(level) = full.level.as_mut() else {
+            return;
+        };
+        // The targets are the active set's, whichever path asks for them.
+        let _set_lifetime = postretro_memory::lifetime(level.id.lifetime());
+        if let Some(glossy) = level.glossy.as_mut() {
             layout.sync_targets(device, glossy, quality, extent);
         }
     }

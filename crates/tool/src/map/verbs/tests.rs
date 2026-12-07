@@ -379,11 +379,14 @@ fn directory_walk_orders_by_path_and_refuses_unreadable() {
         .iter()
         .map(|row| {
             let file = PathBuf::from(row["file"].as_str().expect("a file"));
+            // Components joined by `/`: the host string uses `\` on Windows.
             let relative = file
                 .strip_prefix(maps.directory.path())
                 .expect("under the root")
-                .display()
-                .to_string();
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
             (
                 relative,
                 row["descriptor"]

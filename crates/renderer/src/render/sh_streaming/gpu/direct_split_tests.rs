@@ -6,6 +6,7 @@
 //! Cluster SH residency)
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use crate::render::direct_sh_compose::DirectShDebugOverride;
 use crate::render::fluid_surface_frame_test::f16_rgb;
@@ -41,7 +42,7 @@ fn binding_15_view<'a>(entries: &'a [wgpu::BindGroupEntry<'a>]) -> &'a wgpu::Tex
 /// Binding 15 of the shared and mesh entries the production builder makes
 /// over a fresh dense generation of `fixture`'s map.
 fn assert_binding_15(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &wgpu::Queue,
     fixture: &mut UploadOrderSh,
     expect: impl Fn(&super::super::DenseTextures) -> (&wgpu::TextureView, &wgpu::TextureView),
@@ -112,7 +113,7 @@ fn streamed_base_only_level_binds_the_direct_base_to_both_groups() {
 
 /// Every layer of an Rgba16Float pool, de-padded.
 pub(super) fn read_pool(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     texture: &wgpu::Texture,
 ) -> Vec<u8> {
@@ -164,7 +165,7 @@ pub(super) fn read_pool(
 /// Returns `(promotion-free, handoff)` pool bytes.
 fn compose_at(
     fixture: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     weight: f32,
 ) -> (Vec<u8>, Vec<u8>) {
@@ -270,7 +271,7 @@ fn texel_rgb(pool: &[u8]) -> Vec<f32> {
 /// exactly `weight` times the promoted light's delta wherever it reaches.
 /// The fixture's id-45 light has no animation descriptor, so its full scale
 /// is zero and id 41's delta is the only one in play.
-fn assert_streamed_split(device: &wgpu::Device, raw: wgpu::Queue, mut fixture: UploadOrderSh) {
+fn assert_streamed_split(device: &GpuDevice, raw: wgpu::Queue, mut fixture: UploadOrderSh) {
     fixture.payload_fill = FILL;
     let queue = UploadQueue::new(device, raw, true);
     fixture.drain(device, &queue, 0);

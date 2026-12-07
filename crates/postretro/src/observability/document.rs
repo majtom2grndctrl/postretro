@@ -40,6 +40,10 @@ pub(crate) struct OutputDocument {
     /// Never set by batch runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_timing: Option<crate::cpu_timing::CpuTimingLiveReport>,
+    /// Live-only memory ledger snapshot. Every observe-live document carries
+    /// it, `not-requested` until the dump asks; batch runs never set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<super::live_memory::LiveMemorySection>,
     /// State absent from this output, split into two categories.
     pub out_of_frame: OutOfFrame,
 }
@@ -233,6 +237,7 @@ pub(crate) fn build_output_document(
             .cell_visibility
             .then(|| build_cell_visibility_dump(world)),
         cpu_timing: None,
+        memory: None,
         out_of_frame: OutOfFrame::headless(),
     })
 }

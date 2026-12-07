@@ -2,6 +2,7 @@
 // then real timestamps through marked encoders on an adapter that has them.
 // See: context/lib/rendering_pipeline.md §12
 
+use crate::render::GpuDevice;
 use std::time::Duration;
 
 use super::*;
@@ -143,7 +144,7 @@ fn clear(encoder: &mut wgpu::CommandEncoder, buffer: &wgpu::Buffer) {
     encoder.clear_buffer(buffer, 0, None);
 }
 
-fn encoder(device: &wgpu::Device, label: &str) -> wgpu::CommandEncoder {
+fn encoder(device: &GpuDevice, label: &str) -> wgpu::CommandEncoder {
     device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) })
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::GpuDevice;
 
 impl StreamingAnimatedPass {
     /// Rewire the dense texture views without reallocating or copying the
@@ -6,7 +7,7 @@ impl StreamingAnimatedPass {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::render::sh_streaming::direct_compose) fn rebind_dense(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         shape: AtlasShape,
         views: AnimatedViews<'_>,
         compose_indirection: &wgpu::Buffer,
@@ -111,6 +112,10 @@ impl StreamingAnimatedPass {
 
     pub(in crate::render::sh_streaming::direct_compose) fn active_capacity_bytes(&self) -> u64 {
         self.active_capacity_bytes
+    }
+
+    pub(in crate::render::sh_streaming::direct_compose) fn active_tile_bytes(&self) -> u64 {
+        self.sparse.active_tile_bytes()
     }
 
     pub(in crate::render::sh_streaming::direct_compose) const fn entry_capacity(&self) -> u32 {

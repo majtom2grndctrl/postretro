@@ -5,6 +5,7 @@
 mod placeholders;
 mod upload;
 
+use crate::render::{GpuDevice, GpuTexture};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -30,7 +31,7 @@ pub use upload::{upload_texture_array_data, upload_texture_data};
 /// World loading consumes all available slots; model loading consumes diffuse
 /// only. Each uploaded slot carries its full mip chain.
 pub struct LoadedTexture {
-    pub diffuse_texture: wgpu::Texture,
+    pub diffuse_texture: GpuTexture,
     pub diffuse_view: wgpu::TextureView,
     /// Owned alongside `specular_view`; views borrow the texture, so dropping
     /// the texture invalidates the view. Shading samples through
@@ -38,16 +39,16 @@ pub struct LoadedTexture {
     /// `build_material_bind_group`, which decides Surface Depth's has-depth
     /// flag from the slot's format (`Rg8Unorm` or `Rgba8Unorm` = a surface map)
     /// and clamps the DDA's base mip to this slot's own uploaded chain.
-    pub specular_texture: wgpu::Texture,
+    pub specular_texture: GpuTexture,
     pub specular_view: wgpu::TextureView,
     /// Owned alongside `normal_view`; same rationale as `specular_texture`.
     #[allow(dead_code)]
-    pub normal_texture: wgpu::Texture,
+    pub normal_texture: GpuTexture,
     pub normal_view: wgpu::TextureView,
     /// Owned alongside `emissive_view`; the black sRGB placeholder preserves the
     /// additive-of-zero contract when an `_e.png` sibling is absent.
     #[allow(dead_code)]
-    pub emissive_texture: wgpu::Texture,
+    pub emissive_texture: GpuTexture,
     pub emissive_view: wgpu::TextureView,
     /// Max mip levels across all uploaded slots. The sampler's `lod_max_clamp`
     /// is keyed by this value so no slot is over-clamped when sibling slots
@@ -90,7 +91,7 @@ pub struct TextureLoadTiming {
 /// on this thread. Returns one `LoadedTexture` per entry, parallel to
 /// `texture_names`, with the time spent reading, parsing and uploading them.
 pub fn load_textures(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     texture_names: &[String],
     texture_cache_keys: &TextureCacheKeysSection,
@@ -104,7 +105,7 @@ pub fn load_textures(
 /// every mip write on `queue`. Runs on whichever thread holds the device and
 /// queue; the writes reach the GPU at that queue's next submit.
 pub fn upload_prepared_textures(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     prepared: &PreparedWorldTextures,
 ) -> (Vec<LoadedTexture>, TextureLoadTiming) {
@@ -135,7 +136,7 @@ pub fn upload_prepared_textures(
 /// already decided which slots it consumes, and every other slot binds its
 /// placeholder.
 pub(super) fn upload_prepared_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     prepared: &PreparedTexture,
 ) -> LoadedTexture {
@@ -228,14 +229,14 @@ enum Slot {
 }
 
 fn upload_slot_or_placeholder(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     slot_result: &Result<PrmSlot, PrmReadError>,
     slot_idx: u8,
     name: &str,
     slot: Slot,
     consume: bool,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     if !consume {
         return match slot {
             Slot::Diffuse => make_diffuse_placeholder(device, queue),

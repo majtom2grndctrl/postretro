@@ -27,7 +27,7 @@ pub use plan::{
     BlockUpload, DrainPlan, EvictionReason, NotAPlannedUpload, PlannedEviction, PoolCopy,
     PoolGrowth, PoolPlan, RepackKind, TableWrite,
 };
-pub use pool_state::PoolState;
+pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
 
 /// One drain's inputs, as the controller's `LightmapDrainBatch` carries them,
@@ -271,6 +271,25 @@ impl LightmapPoolModel {
     /// `abort_drain`.
     pub fn plan(&self) -> &DrainPlan {
         &self.plan
+    }
+
+    /// Slot-aligned texels the mandatory targets' halves take in `kind`,
+    /// resident or not. Walks every block: a snapshot's read, never a
+    /// drain's.
+    pub fn mandatory_texels(&self, kind: PoolKind) -> u64 {
+        let pool = &self.pools[kind];
+        (0..self.block_count())
+            .filter(|&block| {
+                self.target(block)
+                    .is_some_and(|target| target.class == LightmapBlockClass::Mandatory)
+            })
+            .flat_map(|block| self.halves(block))
+            .filter(|&(half, _)| half == kind)
+            .map(|(_, item)| {
+                let (width, height) = pool.alloc_extent(item);
+                u64::from(width) * u64::from(height)
+            })
+            .sum()
     }
 
     /// The pool halves of `block`: its lightmap item, then each present plane.

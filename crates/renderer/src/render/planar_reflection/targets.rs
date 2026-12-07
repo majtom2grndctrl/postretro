@@ -3,12 +3,16 @@
 
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 pub(super) struct PlanarTargets {
     pub extent: (u32, u32),
-    _color: wgpu::Texture,
+    /// Held beside `color` so the ledger row lives as long as the view keeps
+    /// the texture's memory.
+    _color: GpuTexture,
     pub color: wgpu::TextureView,
-    _depth: wgpu::Texture,
+    /// Held beside `depth`, as `_color` is.
+    _depth: GpuTexture,
     /// The mask writes its far value here; the mirror's depth prepass and
     /// opaque draws then land only on masked water.
     pub depth: wgpu::TextureView,
@@ -17,11 +21,12 @@ pub(super) struct PlanarTargets {
 }
 
 fn texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     label: &str,
     extent: (u32, u32),
     format: wgpu::TextureFormat,
-) -> wgpu::Texture {
+) -> GpuTexture {
+    let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
     device.new_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -48,7 +53,7 @@ impl PlanarTargets {
     /// Built only when the planar layer is created, resized or follows
     /// recreated scene targets: never per frame.
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         pipelines: &pipelines::PlanarPipelines,
         inputs_buffer: &wgpu::Buffer,
         scene_depth: &wgpu::TextureView,

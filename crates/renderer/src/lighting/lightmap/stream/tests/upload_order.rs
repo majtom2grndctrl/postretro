@@ -194,3 +194,33 @@ fn lightmap_then_sh_growth_then_scene_each_consumes_only_its_preceding_frame_wri
     assert_eq!(stream.queue.counts().batches, before.batches + 3);
     eprintln!("[UploadProof] real lightmap/SH/frame submit order: 1 adapter case ran");
 }
+
+// The upload scratch the stream keeps between drains is its host row:
+// reserved bytes are the kept capacity, not the last batch's length.
+#[test]
+fn lightmap_upload_scratch_host_row_reads_the_kept_capacity() {
+    let Some(mut stream) = Stream::new(
+        "lightmap_upload_scratch_host_row_reads_the_kept_capacity",
+        &[(8, 8)],
+        1,
+    ) else {
+        return;
+    };
+    assert_eq!(stream.state.upload_scratch_row.reserved(), 0);
+    stream.drain(stream.reset(vec![mandatory(0)], vec![stream.prepared(0)]));
+    let kept = stream.state.upload_scratch.capacity() as u64;
+    assert!(kept > 0, "a drain with an upload keeps its scratch");
+    assert_eq!(stream.state.upload_scratch_row.reserved(), kept);
+    // Other tests' streams report rows too; this one's is among them.
+    assert!(
+        postretro_memory::host_readings().contains(&postretro_memory::HostReading {
+            owner: "lightmap stream".into(),
+            name: "upload scratch".into(),
+            reserved_bytes: kept,
+        }),
+        "every snapshot reads the stream's row"
+    );
+    let watch = stream.state.upload_scratch_row.watch();
+    drop(stream);
+    assert!(!watch.is_reported(), "the row leaves with its stream");
+}

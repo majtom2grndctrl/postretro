@@ -8,6 +8,7 @@
 // `POSTRETRO_REQUIRE_GPU` like `animated_atlas_parity_test`; the whole-renderer
 // test is on-demand, like the other offscreen-renderer coverage.
 
+use crate::render::GpuDevice;
 use postretro_level_format::animated_light_chunks::{
     AnimatedLightChunk, AnimatedLightChunksSection,
 };
@@ -24,7 +25,7 @@ use super::residency::ResidencyAllocationState;
 use super::sh_volume::AnimatedLightBuffers;
 use super::{LIGHTMAP_ANIMATED_DIRECTION, LIGHTMAP_ANIMATED_IRRADIANCE};
 
-fn device_or_skip(test: &str) -> Option<wgpu::Device> {
+fn device_or_skip(test: &str) -> Option<GpuDevice> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -45,7 +46,7 @@ fn device_or_skip(test: &str) -> Option<wgpu::Device> {
         }))
         .ok()
     })
-    .map(|(device, _queue)| device);
+    .map(|(device, _queue)| GpuDevice::new(device));
     if device.is_none() {
         let required = std::env::var("POSTRETRO_REQUIRE_GPU")
             .is_ok_and(|value| !value.is_empty() && value != "0");
@@ -118,7 +119,7 @@ fn one_block_per_page(pages: u32) -> (AnimatedLightWeightMapsSection, AnimatedLi
 /// Build the animated pair the way level install does: the constructor, and
 /// on failure the dummy marked as a fallback.
 fn install_animated(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     section: &AnimatedLightWeightMapsSection,
     chunks: &AnimatedLightChunksSection,
     static_blocks: &[(u32, u32)],

@@ -202,7 +202,7 @@ fn planar_recording_uses_only_the_frame_encoder() {
     }
     // The shared files' mirror recording, by function. Movers and skinned
     // meshes reach a draw call, so the extraction followed the recording.
-    let shared: [(&str, &[&str], bool); 3] = [
+    let shared: [(&str, &[&str], bool); 4] = [
         (
             "kinematic_brush.rs",
             &["record_depth", "record_draws"],
@@ -213,12 +213,15 @@ fn planar_recording_uses_only_the_frame_encoder() {
             "smoke.rs",
             &[
                 "pipeline",
-                "sheet_bind_group",
-                "has_any_sheet",
                 "instance_bind_group_layout",
                 "align_up_to_dynamic_offset",
                 "build_instance_bind_group",
             ],
+            false,
+        ),
+        (
+            "smoke/level_collections.rs",
+            &["sheet_bind_group", "has_any_sheet"],
             false,
         ),
     ];

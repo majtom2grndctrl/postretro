@@ -8,6 +8,7 @@ mod layout;
 mod passes;
 mod sparse;
 
+use crate::render::GpuDevice;
 use postretro_level_loader::{ShStreamBaseMetadata, ShStreamSourceMetadata};
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 
@@ -115,6 +116,11 @@ impl RetiredDirectSparsePass {
     pub(super) fn capacity_bytes(&self) -> u64 {
         self.resources.capacity_bytes()
     }
+
+    /// Move the generation's rows to the `retiring` lifetime.
+    pub(super) fn retire_rows(&self) {
+        self.resources.retire_rows();
+    }
 }
 
 /// An uncommitted direct sparse candidate. Its private carrier can still
@@ -141,7 +147,7 @@ impl DirectSparseReplacement {
 impl StreamingDirectCompose {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,
@@ -208,7 +214,7 @@ impl StreamingDirectCompose {
     /// a 34/35 atlas layer append.
     pub(super) fn rebind_dense(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         shape: AtlasShape,
         views: StreamingDirectViews<'_>,
         compose_indirection: &wgpu::Buffer,
@@ -244,7 +250,7 @@ impl StreamingDirectCompose {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build_sparse_replacement(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,
@@ -533,6 +539,21 @@ impl StreamingDirectCompose {
                 .map_or(0, StreamingAnimatedPass::active_capacity_bytes),
         ])
         .expect("validated direct compose active ledger must not overflow");
+    }
+
+    /// One direct sparse family's active bytes and its tile buffer's share.
+    pub(super) fn sparse_active_bytes(&self, section_id: u32) -> Option<(u64, u64)> {
+        match section_id {
+            41 => Some((
+                self.promotion.active_capacity_bytes(),
+                self.promotion.active_tile_bytes(),
+            )),
+            45 => self
+                .animated
+                .as_ref()
+                .map(|pass| (pass.active_capacity_bytes(), pass.active_tile_bytes())),
+            _ => None,
+        }
     }
 
     pub(super) fn entry_capacity(&self, section_id: u32) -> Option<u32> {

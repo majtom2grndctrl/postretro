@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 
@@ -35,7 +36,7 @@ pub(crate) struct BillboardDirectScatterComposePipelines {
 
 impl BillboardDirectScatterComposePipelines {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -81,6 +82,9 @@ struct ComposePipeline {
     pending_copy_through: bool,
     was_active: bool,
     last_composed_mask: LightTermMask,
+    /// The grid, delta, CSR and descriptor-index buffers `bind_group` binds,
+    /// held so their rows live as long as it does.
+    _buffers: [GpuBuffer; 5],
 }
 
 /// The compose target is allocated only for the validated section-48 path.
@@ -92,7 +96,7 @@ pub(super) struct BillboardDirectScatterComposeResources {
 
 impl BillboardDirectScatterComposeResources {
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scatter: &BillboardDirectScatterResources,
         animation: &AnimatedLightBuffers,
         delta: Option<&AnimatedBillboardDirectScatterDeltaVolumesSection>,
@@ -239,6 +243,13 @@ impl BillboardDirectScatterComposeResources {
                 pending_copy_through: true,
                 was_active: false,
                 last_composed_mask: LightTermMask::ALL,
+                _buffers: [
+                    grid_buffer,
+                    delta_buffer,
+                    offset_buffer,
+                    light_buffer,
+                    descriptor_index_buffer,
+                ],
             }),
         }
     }

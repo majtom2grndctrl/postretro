@@ -1,11 +1,14 @@
 //! Live SH streaming diagnostics: one plain-data view assembled from the
 //! controller, the worker threads, and the renderer, plus the periodic
-//! `[SH streaming]` log line.
-//! See: context/lib/rendering_pipeline.md §"Cluster SH residency".
+//! `[SH streaming]` log line, whose pool figures are the memory ledger's
+//! pool rows, read only when a line is due.
+//! See: context/lib/rendering_pipeline.md §"Cluster SH residency", §12 (Memory Accounting).
 
+use postretro_memory::Pool;
 use postretro_renderer::{ShResidencySnapshot, ShStreamingLiveDiagnostics};
 
 use super::sh_async_workers::ShWorkerStats;
+use super::streaming_window_events::{PoolBytes, WindowClose, format_bytes};
 use crate::sh_streaming::controller::{MAX_STREAM_PERMITS, ShResidencyControllerSnapshot};
 
 /// Minimum monotonic render time between two periodic log lines.
@@ -78,15 +81,25 @@ impl Default for ShStreamingLogWindow {
 }
 
 impl ShStreamingLogWindow {
-    pub(super) fn observe(&mut self, now_seconds: f64, live: &ShStreamingLiveDiagnostics) {
-        if let Some(line) = self.line_if_due(now_seconds, live) {
+    /// Offers this frame's snapshot. `pools` reads the SH pools' ledger rows
+    /// after the frame's drain; it runs only when a line is due, so a frame
+    /// that closes no window reads and allocates nothing. `None` from it, or
+    /// a reader with no renderer, leaves the line's pool figures unread.
+    pub(super) fn observe(
+        &mut self,
+        now_seconds: f64,
+        live: &ShStreamingLiveDiagnostics,
+        pools: impl FnOnce() -> Option<Vec<Pool>>,
+    ) {
+        if let Some(line) = self.line_if_due(now_seconds, live, pools) {
             log::info!("{line}");
         }
     }
 
     /// The session ends: a window that has counted something since its
     /// last line closes as a partial, with no line. An idle one emits
-    /// nothing.
+    /// nothing. It closes outside a frame, with no renderer to read, so its
+    /// pool rows are absent.
     pub(super) fn finish(&mut self, now_seconds: f64, live: &ShStreamingLiveDiagnostics) {
         let Some(start) = self.window_start.take() else {
             return;
@@ -95,11 +108,14 @@ impl ShStreamingLogWindow {
             return;
         }
         super::streaming_window_events::emit_sh_window(
-            self.session,
-            true,
-            now_seconds - start,
+            WindowClose {
+                session: self.session,
+                partial: true,
+                elapsed_s: now_seconds - start,
+            },
             &self.baseline,
             live,
+            None,
         );
     }
 
@@ -107,6 +123,7 @@ impl ShStreamingLogWindow {
         &mut self,
         now_seconds: f64,
         live: &ShStreamingLiveDiagnostics,
+        pools: impl FnOnce() -> Option<Vec<Pool>>,
     ) -> Option<String> {
         let start = *self.window_start.get_or_insert(now_seconds);
         let elapsed = now_seconds - start;
@@ -116,13 +133,17 @@ impl ShStreamingLogWindow {
         {
             return None;
         }
-        let line = format_line(elapsed, &self.baseline, live);
+        let pools = pools();
+        let line = format_line(elapsed, &self.baseline, live, pools.as_deref());
         super::streaming_window_events::emit_sh_window(
-            self.session,
-            false,
-            elapsed,
+            WindowClose {
+                session: self.session,
+                partial: false,
+                elapsed_s: elapsed,
+            },
             &self.baseline,
             live,
+            pools.as_deref(),
         );
         self.baseline = live.clone();
         self.window_start = Some(now_seconds);
@@ -165,17 +186,34 @@ fn cumulative_counters(d: &ShStreamingLiveDiagnostics) -> [u64; 18] {
     ]
 }
 
+/// The SH pools' physical bytes from their ledger rows: live of capacity
+/// and the retiring generation, all in the pools' own bytes.
+fn pool_phrase(pools: Option<&[Pool]>) -> String {
+    let Some(pools) = pools else {
+        return "pool rows unread".to_owned();
+    };
+    let bytes = PoolBytes::of(pools);
+    format!(
+        "pool {} of {} + {} retiring",
+        format_bytes(bytes.live),
+        format_bytes(bytes.capacity),
+        format_bytes(bytes.retiring)
+    )
+}
+
 /// Window deltas first, then current gauges and running maxima, on one line.
+/// Pool figures come from `pools`, the ledger's rows; decoded figures say so.
 fn format_line(
     elapsed_seconds: f64,
     before: &ShStreamingLiveDiagnostics,
     now: &ShStreamingLiveDiagnostics,
+    pools: Option<&[Pool]>,
 ) -> String {
     let delta =
         |pick: fn(&ShStreamingLiveDiagnostics) -> u64| pick(now).saturating_sub(pick(before));
     format!(
         "[SH streaming] last {elapsed_seconds:.1} s: {reads} reads ({coalesced} coalesced) \
-         {read_bytes} incl. {gap_bytes} gap, {installs} installs {installed_bytes}, \
+         {read_bytes} incl. {gap_bytes} gap, {installs} installs {installed_bytes} decoded, \
          {misses} miss episodes (reach {miss_reach}, pressure {miss_pressure}, in flight \
          {miss_in_flight}, budget {miss_budget}, compose {miss_compose}, failed {miss_failed}, \
          device limit {miss_device_limit}, map cap {miss_map_cap}), \
@@ -189,9 +227,9 @@ fn format_line(
          animated-direct {animated_rows}/{animated_dispatches} ({animated_lagged} lagged, \
          {animated_remaining} remain), planning {planning_ms:.3} ms \
          | now: {targets} targets ({lead} lead), {sampleable} sampleable, {queued} queued, \
-         {ready} ready, {permits}/{MAX_STREAM_PERMITS} permits, pool {occupancy} of {capacity}, \
+         {ready} ready, {permits}/{MAX_STREAM_PERMITS} permits, {pool}, \
          read latency p50 {p50:.1} / p95 {p95:.1} / max {read_max:.1} ms, \
-         decode max {decode_max:.1} ms, largest drain {largest_drain}, \
+         decode max {decode_max:.1} ms, largest drain {largest_drain} decoded, \
          slowest install {slowest_install_ms:.2} ms (steady {slowest_steady_ms:.2} ms)",
         reads = delta(|d| d.reads_issued),
         coalesced = delta(|d| d.coalesced_reads),
@@ -238,8 +276,7 @@ fn format_line(
         queued = now.queued_clusters,
         ready = now.ready_clusters,
         permits = now.permits_in_use,
-        occupancy = format_bytes(now.logical_occupancy_bytes),
-        capacity = format_bytes(now.active_capacity_bytes),
+        pool = pool_phrase(pools),
         p50 = now.read_latency_p50_ms,
         p95 = now.read_latency_p95_ms,
         read_max = now.read_latency_max_ms,
@@ -248,19 +285,6 @@ fn format_line(
         slowest_install_ms = now.install_cpu_max_drain_micros as f64 / 1000.0,
         slowest_steady_ms = now.install_cpu_max_steady_drain_micros as f64 / 1000.0,
     )
-}
-
-fn format_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    const MIB: f64 = 1024.0 * 1024.0;
-    let value = bytes as f64;
-    if value >= MIB {
-        format!("{:.1} MiB", value / MIB)
-    } else if value >= KIB {
-        format!("{:.1} KiB", value / KIB)
-    } else {
-        format!("{bytes} B")
-    }
 }
 
 #[cfg(test)]
@@ -325,7 +349,7 @@ mod tests {
             install_cpu_max_steady_drain_micros: 3_250,
             ..ShStreamingLiveDiagnostics::default()
         };
-        let line = format_line(5.0, &before, &now);
+        let line = format_line(5.0, &before, &now, None);
         assert!(
             line.contains("install CPU 12.00 ms (growth 7.50 ms)"),
             "{line}"
@@ -344,7 +368,7 @@ mod tests {
         // 60 Hz for 20 s with a read every frame: one line per 5 s window.
         for frame in 0..=1200u64 {
             live.reads_issued = frame;
-            window.observe(frame as f64 / 60.0, &live);
+            window.observe(frame as f64 / 60.0, &live, || None);
         }
         let lines = |capture: &LogCapture| {
             capture
@@ -357,14 +381,14 @@ mod tests {
 
         // Another 20 s with frozen counters: silent.
         for frame in 1201..=2400u64 {
-            window.observe(frame as f64 / 60.0, &live);
+            window.observe(frame as f64 / 60.0, &live, || None);
         }
         assert_eq!(lines(&capture), 4);
 
         // Activity after the idle stretch logs at once: the interval since the
         // previous line has long passed.
         live.installs += 1;
-        window.observe(2401.0 / 60.0, &live);
+        window.observe(2401.0 / 60.0, &live, || None);
         assert_eq!(lines(&capture), 5);
         capture.assert_logged(log::Level::Info, "1 installs");
     }
@@ -376,11 +400,11 @@ mod tests {
         let capture = LogCapture::start();
         let mut window = ShStreamingLogWindow::default();
         let mut live = ShStreamingLiveDiagnostics::default();
-        window.observe(0.0, &live);
+        window.observe(0.0, &live, || None);
         live.misses = 2;
         live.miss_buckets.read_in_flight = 1;
         live.miss_buckets.held_by_drain_budget = 1;
-        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live);
+        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
         capture.assert_logged_once(
             log::Level::Info,
             "2 miss episodes (reach 0, pressure 0, in flight 1, budget 1, compose 0",
@@ -431,7 +455,7 @@ mod tests {
             compose_planning_cpu_micros: 275,
             ..ShStreamingLiveDiagnostics::default()
         };
-        let line = format_line(5.0, &before, &now);
+        let line = format_line(5.0, &before, &now, None);
         assert!(line.starts_with("[SH streaming] last 5.0 s: 3 reads (1 coalesced)"));
         assert!(line.contains("2.0 MiB incl. 2.0 KiB gap"), "{line}");
         assert!(line.contains("device limit 3"), "{line}");
@@ -466,13 +490,13 @@ mod tests {
             },
             ..ShStreamingLiveDiagnostics::default()
         };
-        assert!(window.line_if_due(0.0, &live).is_none());
-        assert!(window.line_if_due(5.0, &live).is_some());
-        assert!(window.line_if_due(10.0, &live).is_some());
+        assert!(window.line_if_due(0.0, &live, || None).is_none());
+        assert!(window.line_if_due(5.0, &live, || None).is_some());
+        assert!(window.line_if_due(10.0, &live, || None).is_some());
 
         let idle = ShStreamingLiveDiagnostics::default();
-        assert!(window.line_if_due(15.0, &idle).is_some());
-        assert!(window.line_if_due(20.0, &idle).is_none());
+        assert!(window.line_if_due(15.0, &idle, || None).is_some());
+        assert!(window.line_if_due(20.0, &idle, || None).is_none());
     }
 
     // Regression: per-frame planning time used to keep an otherwise idle log window alive.
@@ -483,9 +507,9 @@ mod tests {
             compose_planning_cpu_micros: 275,
             ..ShStreamingLiveDiagnostics::default()
         };
-        assert!(window.line_if_due(0.0, &planning_only).is_none());
-        assert!(window.line_if_due(5.0, &planning_only).is_none());
-        assert!(window.line_if_due(10.0, &planning_only).is_none());
+        assert!(window.line_if_due(0.0, &planning_only, || None).is_none());
+        assert!(window.line_if_due(5.0, &planning_only, || None).is_none());
+        assert!(window.line_if_due(10.0, &planning_only, || None).is_none());
 
         let active = ShStreamingLiveDiagnostics {
             compose_planning_cpu_micros: 275,
@@ -497,7 +521,7 @@ mod tests {
             ..ShStreamingLiveDiagnostics::default()
         };
         let line = window
-            .line_if_due(15.0, &active)
+            .line_if_due(15.0, &active, || None)
             .expect("compose activity should activate the log window");
         assert!(line.contains("planning 0.275 ms"), "{line}");
     }
@@ -540,8 +564,8 @@ mod tests {
         let (hub, _scope) = telemetry();
         let mut window = ShStreamingLogWindow::default();
         let capture = LogCapture::start();
-        window.observe(0.0, &counted(2, 1));
-        window.observe(6.0, &counted(9, 4));
+        window.observe(0.0, &counted(2, 1), || None);
+        window.observe(6.0, &counted(9, 4), || None);
         let line = capture
             .records()
             .into_iter()
@@ -566,8 +590,8 @@ mod tests {
     fn a_window_with_no_reads_has_no_latency_rather_than_zero() {
         let (hub, _scope) = telemetry();
         let mut window = ShStreamingLogWindow::default();
-        window.observe(0.0, &ShStreamingLiveDiagnostics::default());
-        window.observe(6.0, &counted(0, 3));
+        window.observe(0.0, &ShStreamingLiveDiagnostics::default(), || None);
+        window.observe(6.0, &counted(0, 3), || None);
         let events = windows(&hub);
         assert!(events[0]["now"]["read_latency_p50_ms"].is_null());
         assert!(events[0]["now"]["decode_latency_max_ms"].is_null());
@@ -579,8 +603,8 @@ mod tests {
         let capture = LogCapture::start();
         let mut window = ShStreamingLogWindow::default();
         let idle = ShStreamingLiveDiagnostics::default();
-        window.observe(0.0, &idle);
-        window.observe(10.0, &idle);
+        window.observe(0.0, &idle, || None);
+        window.observe(10.0, &idle, || None);
         window.finish(10.0, &idle);
         capture.assert_not_logged(log::Level::Info, "[SH streaming]");
         assert!(windows(&hub).is_empty());
@@ -591,8 +615,8 @@ mod tests {
         let (hub, _scope) = telemetry();
         let capture = LogCapture::start();
         let mut window = ShStreamingLogWindow::default();
-        window.observe(10.0, &ShStreamingLiveDiagnostics::default());
-        window.observe(12.0, &counted(3, 0));
+        window.observe(10.0, &ShStreamingLiveDiagnostics::default(), || None);
+        window.observe(12.0, &counted(3, 0), || None);
         window.finish(12.0, &counted(3, 0));
         window.finish(12.0, &counted(3, 0));
         capture.assert_not_logged(log::Level::Info, "[SH streaming]");
@@ -609,15 +633,15 @@ mod tests {
     fn a_replaced_session_emits_one_partial_and_the_next_totals_restart() {
         let (hub, _scope) = telemetry();
         let mut first = ShStreamingLogWindow::default();
-        first.observe(0.0, &counted(0, 0));
-        first.observe(6.0, &counted(5, 0));
-        first.observe(8.0, &counted(7, 0));
+        first.observe(0.0, &counted(0, 0), || None);
+        first.observe(6.0, &counted(5, 0), || None);
+        first.observe(8.0, &counted(7, 0), || None);
         first.finish(8.0, &counted(7, 0));
         let mut second = ShStreamingLogWindow::default();
-        second.observe(8.0, &counted(0, 0));
-        second.observe(14.0, &counted(2, 0));
+        second.observe(8.0, &counted(0, 0), || None);
+        second.observe(14.0, &counted(2, 0), || None);
         let mut idle = ShStreamingLogWindow::default();
-        idle.observe(14.0, &counted(0, 0));
+        idle.observe(14.0, &counted(0, 0), || None);
         idle.finish(15.0, &counted(0, 0));
         let events = windows(&hub);
         assert_eq!(events.len(), 3, "{events:?}");
@@ -637,10 +661,10 @@ mod tests {
         let (_hub, _scope) = telemetry();
         let mut window = ShStreamingLogWindow::default();
         let live = counted(1, 0);
-        window.observe(0.0, &live);
+        window.observe(0.0, &live, || None);
         let probe = crate::alloc_probe::AllocSnapshot::arm();
         for frame in 0..64 {
-            window.observe(f64::from(frame) / 60.0, &live);
+            window.observe(f64::from(frame) / 60.0, &live, || None);
         }
         assert_eq!(probe.allocs_since(), 0);
     }

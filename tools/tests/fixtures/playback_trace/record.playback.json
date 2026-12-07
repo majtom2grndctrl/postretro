@@ -1,6 +1,6 @@
 {
   "header": {
-    "schema": "postretro.camera_route_playback.v1",
+    "schema": "postretro.camera_route_playback.v2",
     "revision": null,
     "pose_file": {
       "path": "$OUT/cp-far.txt",

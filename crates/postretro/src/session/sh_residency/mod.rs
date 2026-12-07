@@ -11,7 +11,8 @@ use anyhow::{Context, Result, bail};
 #[cfg(any(test, feature = "capture"))]
 use postretro_level_loader::ShDrainBatch;
 use postretro_level_loader::{ShDrainOutcome, ShStreamManifest, ShStreamingMode};
-use postretro_renderer::{Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics};
+use postretro_memory::{HighWaterRead, Pool};
+use postretro_renderer::{MemoryReads, Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics};
 use postretro_visibility::VisibleCells;
 
 use super::sh_async_workers::{ShAsyncWorkers, ShWorkerRetirement, ShWorkerStats};
@@ -270,7 +271,7 @@ impl ShStreamingSession {
         let snapshot = renderer.sh_residency_snapshot().with_context(
             || "[SH streaming] renderer lost its residency snapshot before outcome accounting",
         )?;
-        self.refresh_diagnostics(Some(&snapshot))
+        self.refresh_diagnostics(Some(&snapshot), Some(renderer))
     }
 
     /// Warn only after the controller has validated and applied the complete
@@ -287,16 +288,27 @@ impl ShStreamingSession {
     }
 
     /// Reassembles the live diagnostics after the renderer has reported this
-    /// frame's installs, then offers them to the periodic log.
-    fn refresh_diagnostics(&mut self, renderer: Option<&ShResidencySnapshot>) -> Result<()> {
+    /// frame's installs, then offers them to the periodic log. A window that
+    /// closes reads its pool figures from `pools`, the renderer whose drain
+    /// just ran: the SH pools' ledger rows, high-water peeked, mandatory
+    /// priced at the controller's mandatory targets.
+    fn refresh_diagnostics(
+        &mut self,
+        snapshot: Option<&ShResidencySnapshot>,
+        pools: Option<&Renderer>,
+    ) -> Result<()> {
         let worker = self.read_stats();
         assemble_live_diagnostics(
             &mut self.live,
             &self.controller.report_snapshot(),
             worker.as_ref(),
-            renderer,
+            snapshot,
         );
-        self.log_window.observe(self.monotonic_seconds, &self.live);
+        let controller = &self.controller;
+        self.log_window
+            .observe(self.monotonic_seconds, &self.live, || {
+                pools.map(|renderer| sh_pool_rows(renderer, controller))
+            });
         Ok(())
     }
 
@@ -346,6 +358,19 @@ impl ShStreamingSession {
         self.controller.settle_set_targets()
     }
 
+    /// Every mandatory target (Visible, Pinned, Lead), sorted: the set a
+    /// memory snapshot prices the SH pools' mandatory rows by. Allocates;
+    /// for snapshot readers, never per frame.
+    /// Its readers are the capture block, playback's memory windows and the
+    /// dev panel (`dev-tools`), and the live section (`observe-live`).
+    #[cfg_attr(
+        not(any(feature = "capture", feature = "dev-tools", feature = "observe-live")),
+        allow(dead_code)
+    )]
+    pub(crate) fn mandatory_targets(&self) -> Vec<u32> {
+        self.controller.mandatory_targets()
+    }
+
     /// Clusters the latest frame drew while not Sampleable.
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
     pub(crate) fn last_frame_drawn_not_resident(&self) -> u32 {
@@ -390,6 +415,19 @@ impl ShStreamingSession {
         self.mark_compose_submitted();
         Ok(())
     }
+}
+
+/// The SH pools' ledger rows as an SH window reads them: the same rows a
+/// memory snapshot lists, mandatory priced at `controller`'s targets. The
+/// high-water is peeked, so a streaming window never shortens a playback
+/// memory window's peak; each pool's `high_water_since` names the baseline
+/// it read from.
+fn sh_pool_rows(renderer: &Renderer, controller: &ShResidencyController) -> Vec<Pool> {
+    let mandatory = controller.mandatory_targets();
+    renderer.sh_pool_rows(MemoryReads {
+        sh_mandatory_clusters: Some(&mandatory),
+        high_water: HighWaterRead::Peek,
+    })
 }
 
 fn warn_device_limit_once(warned: &AtomicBool, first_refused: Option<u32>) {

@@ -4,6 +4,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a, §10 · context/lib/resource_management.md §5
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::num::NonZeroU64;
 
 use postretro_render_cpu::fluid_surface::reflection::{
@@ -78,7 +79,7 @@ pub(crate) fn fluid_probe_bind_group_layout_entries() -> [wgpu::BindGroupLayoutE
 /// The fluid mesh's third vertex buffer: the prepared per-vertex probe
 /// indices (`PreparedFluidSurfaces::probe_indices`), written once here and
 /// never again.
-pub(crate) fn create_probe_index_buffer(device: &wgpu::Device, indices: &[u32]) -> wgpu::Buffer {
+pub(crate) fn create_probe_index_buffer(device: &GpuDevice, indices: &[u32]) -> GpuBuffer {
     device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Fluid Surface Probe Index Buffer"),
         contents: bytemuck::cast_slice(indices),

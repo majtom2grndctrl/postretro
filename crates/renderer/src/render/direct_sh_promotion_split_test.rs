@@ -9,6 +9,7 @@
 // nothing. Set `POSTRETRO_REQUIRE_GPU` to any non-empty value other than `0`
 // to make a missing adapter fail the test.
 
+use crate::render::GpuDevice;
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::delta_sh_volumes::{
     AFFINITY_FACTOR, DEFAULT_DELTA_PROBE_F16_STRIDE, PROBES_PER_CELL,
@@ -285,7 +286,7 @@ fn padded_row_bytes() -> u32 {
 }
 
 pub(in crate::render) fn copy_out(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     encoder: &mut wgpu::CommandEncoder,
     texture: &wgpu::Texture,
 ) -> wgpu::Buffer {
@@ -315,7 +316,7 @@ pub(in crate::render) fn copy_out(
 }
 
 /// De-padded atlas bytes.
-pub(in crate::render) fn read(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
+pub(in crate::render) fn read(device: &GpuDevice, buffer: &wgpu::Buffer) -> Vec<u8> {
     let slice = buffer.slice(..);
     let (sender, receiver) = std::sync::mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |result| {

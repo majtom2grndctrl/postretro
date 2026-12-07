@@ -3,6 +3,7 @@
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::install_pipelines::new_install_compute_pipeline;
+use crate::render::{GpuBuffer, GpuDevice};
 use glam::Mat4;
 
 use postretro_render_data::cone_frustum::extract_frustum_planes_for_gpu;
@@ -58,7 +59,7 @@ pub(crate) struct ComputeCullPipelines {
 }
 
 impl ComputeCullPipelines {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    pub(crate) fn new(device: &GpuDevice) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("BVH Cull Compute Shader"),
             source: wgpu::ShaderSource::Wgsl(CULL_SHADER_SOURCE.into()),
@@ -163,14 +164,14 @@ pub struct ComputeCullPipeline {
     pipeline: wgpu::ComputePipeline,
     bind_group_layout: wgpu::BindGroupLayout,
 
-    node_buffer: wgpu::Buffer,
-    leaf_buffer: wgpu::Buffer,
-    visible_cells_buffer: wgpu::Buffer,
-    uniform_buffer: wgpu::Buffer,
+    node_buffer: GpuBuffer,
+    leaf_buffer: GpuBuffer,
+    visible_cells_buffer: GpuBuffer,
+    uniform_buffer: GpuBuffer,
 
     /// One `DrawIndexedIndirect` slot per leaf, indexed by leaf array position.
     /// Leaves sorted by `material_bucket_id` so each bucket owns a contiguous range.
-    indirect_buffer: wgpu::Buffer,
+    indirect_buffer: GpuBuffer,
     total_leaves: u32,
     bucket_ranges: Vec<BucketRange>,
 
@@ -182,7 +183,7 @@ pub struct ComputeCullPipeline {
     pub(crate) draw_trace: std::cell::RefCell<Vec<Vec<IndirectDrawCommand>>>,
 
     /// Per-leaf: 0 = portal-culled, 1 = frustum-culled, 2 = visible/rendered.
-    cull_status_buffer: wgpu::Buffer,
+    cull_status_buffer: GpuBuffer,
 
     visible_bitmask_scratch: Vec<u32>,
     // CPU mirrors of the read-only BVH, kept for the dev-tools-only cull-cost
@@ -195,7 +196,7 @@ pub struct ComputeCullPipeline {
 
 impl ComputeCullPipeline {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         pipelines: &ComputeCullPipelines,
         bvh: &BvhTree,
         has_multi_draw_indirect: bool,
@@ -315,7 +316,7 @@ impl ComputeCullPipeline {
 
     pub fn dispatch(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         encoder: &mut wgpu::CommandEncoder,
         visible: &postretro_visibility::VisibleCells,
@@ -474,7 +475,7 @@ impl ComputeCullPipeline {
             .any(|range| range.leaf_count > 0 && keep(range.material_bucket_id))
     }
 
-    pub fn cull_status_buffer(&self) -> &wgpu::Buffer {
+    pub fn cull_status_buffer(&self) -> &GpuBuffer {
         &self.cull_status_buffer
     }
 
@@ -482,12 +483,12 @@ impl ComputeCullPipeline {
     /// (`CandidateCullPipeline`) writes the SAME slots in this buffer that the
     /// tree walk does. Both camera passes consume the same visible ranges,
     /// independently of which cull ran.
-    pub(crate) fn indirect_buffer(&self) -> &wgpu::Buffer {
+    pub(crate) fn indirect_buffer(&self) -> &GpuBuffer {
         &self.indirect_buffer
     }
 
     /// Read-only BVH leaf storage buffer, shared with the candidate cull.
-    pub(crate) fn leaf_buffer(&self) -> &wgpu::Buffer {
+    pub(crate) fn leaf_buffer(&self) -> &GpuBuffer {
         &self.leaf_buffer
     }
 

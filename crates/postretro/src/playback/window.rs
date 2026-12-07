@@ -30,26 +30,44 @@ pub(crate) struct PlaybackWindows {
 
 impl PlaybackWindows {
     /// After a row was written: closes the open window once it holds
-    /// [`WINDOW_ROWS`] rows.
-    pub(crate) fn after_row(&mut self, rows: &[Row], pacing: &'static str, cap: CapReport) {
-        if rows.len() >= self.start + WINDOW_ROWS {
-            self.close(rows, pacing, cap, false);
-        }
+    /// [`WINDOW_ROWS`] rows, returning the window it closed.
+    pub(crate) fn after_row(
+        &mut self,
+        rows: &[Row],
+        pacing: &'static str,
+        cap: CapReport,
+    ) -> Option<ClosedWindow> {
+        (rows.len() >= self.start + WINDOW_ROWS).then(|| self.close(rows, pacing, cap, false))
     }
 
     /// The run ended, complete or aborted: one partial window covers the rows
-    /// since the last window, if any.
-    pub(crate) fn finish(&mut self, rows: &[Row], pacing: &'static str, cap: CapReport) {
-        if rows.len() > self.start {
-            self.close(rows, pacing, cap, true);
-        }
+    /// since the last window, if any, and is returned.
+    pub(crate) fn finish(
+        &mut self,
+        rows: &[Row],
+        pacing: &'static str,
+        cap: CapReport,
+    ) -> Option<ClosedWindow> {
+        self.has_open_rows(rows)
+            .then(|| self.close(rows, pacing, cap, true))
+    }
+
+    /// Rows wait in the open window: the run's end will close a partial one.
+    pub(crate) fn has_open_rows(&self, rows: &[Row]) -> bool {
+        rows.len() > self.start
     }
 
     /// The log line and the sink's flushed line are written synchronously at
     /// the frame's end, so their cost lands in the following row's interval,
     /// which carries no mark: one row in [`WINDOW_ROWS`] reads that much
     /// slower. The cost is a line or two of I/O, and it is accepted.
-    fn close(&mut self, rows: &[Row], pacing: &'static str, cap: CapReport, partial: bool) {
+    fn close(
+        &mut self,
+        rows: &[Row],
+        pacing: &'static str,
+        cap: CapReport,
+        partial: bool,
+    ) -> ClosedWindow {
         let window = &rows[self.start..];
         let figures = WindowFigures::of(window);
         let event = PlaybackWindowEvent {
@@ -65,7 +83,22 @@ impl PlaybackWindows {
         postretro_telemetry::emit(postretro_telemetry::Kind::PlaybackWindow, &event);
         self.emitted += 1;
         self.start = rows.len();
+        ClosedWindow {
+            window_index: event.window_index,
+            first_frame: event.first_frame,
+            last_frame: event.last_frame,
+            partial,
+        }
     }
+}
+
+/// A window that just closed: what its memory window event names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ClosedWindow {
+    pub(crate) window_index: u64,
+    pub(crate) first_frame: u64,
+    pub(crate) last_frame: u64,
+    pub(crate) partial: bool,
 }
 
 /// `playback_window`: one window of record rows. Figures cover its measured

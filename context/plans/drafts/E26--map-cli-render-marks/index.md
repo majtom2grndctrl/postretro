@@ -1,0 +1,75 @@
+# E26--map-cli-render-marks
+
+Brief · compact · Epic 26 · reads: `context/lib/build_pipeline.md` §Read surface · `docs/map-agent-guide.md` §Render · read at a8429e0fd
+
+**Follow-up to `plans/done/E26--map-cli-read-surface/`.** This brief amends that brief's `render` Decision and its acceptance row on SVG descriptors. Everything else there still holds, and this brief reads with it as context.
+
+## Problem
+
+E26's H3 trial gave a fresh agent only `--help` and `--agent-guide` and asked it to render a region and name objects from the image. The `--descriptors` PNG was mostly overprinted text: 264 `billboard_emitter` descriptors in the region covered the lights, and the agent named its three objects from the few labels still legible. The cause is the image's design. `render` writes every drawn object's full descriptor at that object, while the selection only sets the window. The SVG gives every descriptor as text, but that helps a program parsing text, not a model looking at the picture.
+
+When this is done, the agent marks the objects it is asking about:
+- each selected object the view draws carries a short number on the image;
+- everything else in the window draws unlabelled, for context;
+- the render's output maps each number to its descriptor and its place in pixels.
+
+The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3's descriptor from the legend.
+
+## Decisions
+
+- **Marks replace `--descriptors`.** `--marks` draws a number on each selected object the view draws and writes no descriptor on the image. `--descriptors` goes, with no alias (pre-release; `docs/changelog.md` records it). A short number stays legible where a full descriptor overprints.
+- **The selection now decides what is marked, not only the window.** Without `--marks` the selection still sets only the window, as in E26.
+  - `--marks` with no selection exits 2: it would mark every object in the map. A broad selection such as `in:<region>` alone still marks everything in the region, which is H3's clutter in numbers. The guide's worked example therefore narrows the selection, as `class:light in:<region>`, and the window rule below keeps the whole region in view.
+  - Selected faces, groups, layers, regions and `worldspawn` draw nothing of their own, so they get no mark.
+- **The window follows `in:`.** With an `in:` term, the window is the box holding every region the `in:` terms name, plus the margin, whatever else the selection holds. So `class:light in:hall` shows the whole hall with its lights marked. Without an `in:` term, the window stays the selection's bounds plus the margin. This amends E26's rule, which clipped the selection's bounds to the regions' box.
+- **Numbers follow `find`.** Marks run from 1, in the order `find` prints the same terms, skipping selected objects the view does not draw. A brush entity takes one mark, as it took one label.
+- **Placement.**
+  - A number sits where E26 placed the object's descriptor, kept inside the image.
+  - Marks are not moved to avoid each other: the legend's pixel positions tell overlapping marks apart.
+  - The SVG and the PNG show the same drawing, marks included.
+- **The legend is output, not image.**
+  - Each marked object gives, under `--json`, its number, descriptor, how it is drawn (filled, outlined, glyph or note) and its pixel box. The text output prints number and descriptor.
+  - Selected objects that drew no mark are listed by descriptor.
+  - Pixel coordinates are image pixels from the top-left corner.
+- **Not in this brief.** Other friction from H3 belongs to the next read-surface brief:
+  - choosing a plan height;
+  - `find` printing key values;
+  - negated terms;
+  - a colour key for class glyphs.
+
+## Acceptance
+
+### Automated
+- [ ] With `--marks`, each selected entity or brush the view draws carries one mark. A selection of 3 lights in a region holding many other point entities draws exactly 3 marks, numbered 1–3, and draws the others as glyphs with no text.
+- [ ] Marks are numbered in `find`'s order for the same terms. Each legend descriptor, passed to `show`, selects exactly the object it marks.
+- [ ] A selected object the view does not draw has no mark and is listed in the legend as unmarked. For example: a brush wholly above a plan cut, a face, or a group.
+- [ ] Each mark's pixel box contains the shape it marks, and each mark's text lies inside the image, including the mark of an object at the image's edge.
+- [ ] `render class:light in:<region>` and `render in:<region>` give the same window. A selection with no `in:` term keeps E26's window.
+- [ ] `--marks` with no selection exits 2. `--descriptors` exits 2.
+- [ ] The SVG and the PNG of one request show the same mark numbers. Each brush the SVG fills still has its fill colour at that fill's centre pixel in the PNG. This replaces E26's row on descriptors in the SVG text.
+- [ ] Rerunning a render with marks writes identical bytes and an identical legend.
+- [ ] `--json` prints the legend inside the one JSON object, and a golden file covers it. The text output lists number and descriptor.
+- [ ] The agent guide's render section uses `--marks`, its worked example marks `class:light in:<region>`, and its commands exit as stated.
+
+### Manual
+- [ ] A fresh agent gets only `--help` and `--agent-guide`. It works on a copy of `campaign-test` with a `map_region` around the west room, as E26's H3 did. It renders the region's lights with marks, names three objects from the image by descriptor, and confirms each with `show`. The marks it names are legible in the PNG.
+- [ ] Owner looks at a marked render of a crowded window.
+
+## Path
+
+- **Seams.**
+  - `draw::draw` takes `descriptors: bool`; it becomes the set of selected objects.
+  - `Builder::described` and the label placement in `draw_brush` and `draw_point` already place one text per object.
+  - `verbs/render.rs` `selected` returns the selection in `find`'s order.
+  - `Window::of` holds the `in:` clip.
+  - The existing internal `draw::Mark` records every drawn shape, so the executor may rename it to free the word.
+  - The `render` golden (`render_json_matches_its_golden`).
+  - `render` help in `verbs/help.rs` and the `map` HELP text.
+- **Precedent.** Numbered marks plus a separate legend is set-of-mark prompting (Yang et al., 2023, "Set-of-Mark Prompting Unleashes Extraordinary Visual Grounding in GPT-4V"). It marks image regions with short labels so a vision model can ground what it sees.
+- **Strongest rival:** the caller states the window and the marked set separately, as `render in:hall --mark class:light`. It is more general but adds a second term list to the grammar, and no case yet needs a window other than the `in:` region or the selection's bounds. The window rule can grow into it later. A lighter rival, descriptor labels only on the selection, still overprints a dozen lights' descriptors.
+- **First slice:** marks and the legend on the H3 scene, a region holding many emitters with three lights selected, checked by the first acceptance row.
+- **Landing:** `build_pipeline.md` §Read surface gains one line on marks. `context/research/map-editor-cli.md` §Render and its layering table's Drawing row still describe descriptors printed on the image; they change to marks.
+
+## Open questions
+- How a mark is drawn: plain digits, or digits on a small backing box for contrast over fills — **delegated**
+- Legend field names under `--json` — **delegated**

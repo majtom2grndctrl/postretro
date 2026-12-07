@@ -8,6 +8,8 @@ pub(crate) mod args;
 pub(crate) mod help;
 pub(crate) mod json;
 #[cfg(test)]
+mod refs_tests;
+#[cfg(test)]
 mod tests;
 mod walk;
 
@@ -28,7 +30,7 @@ use crate::map::view::ObjectId;
 
 /// Every read verb, for dispatch and help.
 pub(crate) const VERBS: &[&str] = &[
-    "ls", "show", "get", "find", "textures", "stats", "measure", "notes",
+    "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs",
 ];
 
 /// One map as read, and how to name it.
@@ -111,6 +113,7 @@ pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
         "stats" => stats(&args),
         "measure" => measure(&args),
         "notes" => notes(&args),
+        "refs" => refs(&args),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -715,4 +718,65 @@ fn notes(args: &Args) -> Result<Output, Refusal> {
         .collect::<Vec<_>>()
         .join("\n");
     Ok(printed(0, text, String::new()))
+}
+
+fn refs(args: &Args) -> Result<Output, Refusal> {
+    let [path, name] = args.positionals.as_slice() else {
+        return Err(usage("refs needs a map or a directory, and a name"));
+    };
+    let input = loaded(path, true)?;
+    let mut keys = Vec::new();
+    let mut scripts = std::collections::BTreeMap::new();
+    for map in &input.maps {
+        let index = Index::build(&map.document);
+        keys.extend(query::refs::key_matches(&index, &map.file, name));
+        query::refs::scripts_for(Path::new(&map.file), &index, &mut scripts);
+    }
+    let lines = query::refs::script_matches(&scripts, name);
+    if args.json {
+        let out = Fields::new()
+            .with("name", name.as_str())
+            .with("keys", Json::Array(keys))
+            .with("scripts", Json::Array(lines))
+            .build();
+        return Ok(printed(0, out.to_json(), String::new()));
+    }
+    let field = |row: &Json, key: &str| -> String {
+        match row {
+            Json::Object(fields) => fields
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| match value {
+                    Json::Str(text) => text.clone(),
+                    Json::Descriptor(text) => shell_word(text).into_owned(),
+                    Json::Int(number) => number.to_string(),
+                    _ => String::new(),
+                })
+                .unwrap_or_default(),
+            _ => String::new(),
+        }
+    };
+    let mut out = String::new();
+    for row in &keys {
+        if input.is_directory {
+            let _ = write!(out, "{}: ", field(row, "file"));
+        }
+        let _ = writeln!(
+            out,
+            "{}: {} = {}",
+            field(row, "descriptor"),
+            field(row, "key"),
+            field(row, "value")
+        );
+    }
+    for row in &lines {
+        let _ = writeln!(
+            out,
+            "{}:{}: {}",
+            field(row, "file"),
+            field(row, "line"),
+            field(row, "text")
+        );
+    }
+    Ok(printed(0, out, String::new()))
 }

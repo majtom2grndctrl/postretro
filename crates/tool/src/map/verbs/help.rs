@@ -86,6 +86,15 @@ pub(crate) fn verb(name: &str) -> String {
              entities or world brushes nearest its origin.",
             false,
         ),
+        "refs" => (
+            "postretro map refs <map or directory> <name> [--json]",
+            "List where a name is used: every key value in the map that equals it or\n\
+             holds it as a space-separated token (a target, a _tags entry), then\n\
+             every line naming it as a whole word in the worldspawn data_script and,\n\
+             when a postretro.toml sits above the map, in every .ts and .luau under\n\
+             the mod root and each .js with no .ts of the same stem beside it.",
+            false,
+        ),
         _ => return String::new(),
     };
     let mut text = format!("{about}\n\nUSAGE:\n  {usage}\n\n");

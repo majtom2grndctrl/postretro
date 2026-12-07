@@ -6,6 +6,7 @@
 pub(crate) mod ls;
 pub(crate) mod measure;
 pub(crate) mod notes;
+pub(crate) mod refs;
 pub(crate) mod show;
 pub(crate) mod stats;
 

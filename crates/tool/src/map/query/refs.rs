@@ -1,0 +1,184 @@
+//! `refs <name>`: where a name is used — key values in the map, then the
+//! data script and, inside a project, every script under the mod root.
+//!
+//! See: context/lib/build_pipeline.md §Map editing
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::map::index::Index;
+use crate::map::verbs::json::{Fields, Json};
+use crate::map::view::ObjectId;
+use crate::project::Project;
+
+/// Extensions the compiler accepts for a worldspawn `data_script`.
+const DATA_SCRIPT_EXTENSIONS: [&str; 3] = ["ts", "js", "luau"];
+
+/// Whether `value` equals `name` or holds it as a space-delimited token.
+pub(crate) fn holds_token(value: &str, name: &str) -> bool {
+    value == name || value.split(' ').any(|token| token == name)
+}
+
+/// Every key value in the map that holds `name`, in file order.
+pub(crate) fn key_matches(index: &Index<'_>, file: &str, name: &str) -> Vec<Json> {
+    let view = &index.view;
+    let mut owners: Vec<(usize, ObjectId)> = Vec::new();
+    owners.extend(view.worldspawn.map(|source| (source, ObjectId::Worldspawn)));
+    owners.extend(
+        view.entities
+            .iter()
+            .enumerate()
+            .map(|(at, entity)| (entity.source, ObjectId::Entity(at))),
+    );
+    owners.extend(
+        view.groups
+            .iter()
+            .enumerate()
+            .map(|(at, group)| (group.source, ObjectId::Group(at))),
+    );
+    owners.extend(
+        view.layers
+            .iter()
+            .enumerate()
+            .filter_map(|(at, layer)| layer.source.map(|source| (source, ObjectId::Layer(at)))),
+    );
+    owners.sort_unstable();
+    let mut rows = Vec::new();
+    for (source, object) in owners {
+        for (key, value) in &view.document.entities[source].properties {
+            if holds_token(value, name) {
+                rows.push(
+                    Fields::new()
+                        .with("file", file)
+                        .with("descriptor", Json::descriptor(index.descriptor(object)))
+                        .with("key", key.as_str())
+                        .with("value", value.as_str())
+                        .build(),
+                );
+            }
+        }
+    }
+    rows
+}
+
+/// The scripts a map's references reach: its worldspawn `data_script`, as
+/// the compiler resolves it beside the map, and inside a project every
+/// `.ts` and `.luau` under the mod root, plus each `.js` with no `.ts` of
+/// the same stem beside it. Keyed by the real path, so each is read once.
+pub(crate) fn scripts_for(
+    map_path: &Path,
+    index: &Index<'_>,
+    into: &mut BTreeMap<PathBuf, PathBuf>,
+) {
+    let map_dir = map_path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut add = |path: PathBuf| {
+        if let Ok(real) = fs::canonicalize(&path) {
+            into.entry(real).or_insert(path);
+        }
+    };
+    if let Some(script) = index
+        .view
+        .worldspawn_entity()
+        .and_then(|world| world.property("data_script"))
+        .filter(|script| !script.is_empty())
+    {
+        let path = map_dir.join(script);
+        let accepted = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                DATA_SCRIPT_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+            });
+        if accepted && path.is_file() {
+            add(path);
+        }
+    }
+    // The project that holds the map, wherever the tool runs from.
+    let Ok(start) = fs::canonicalize(map_dir) else {
+        return;
+    };
+    let Ok(project) = Project::discover(&start) else {
+        return;
+    };
+    let mut pending = vec![project.mod_root()];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(directory) = pending.pop() {
+        let Ok(real) = fs::canonicalize(&directory) else {
+            continue;
+        };
+        if !seen.insert(real) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&directory) else {
+            continue;
+        };
+        for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            match path.extension().and_then(|extension| extension.to_str()) {
+                Some("ts" | "luau") => add(path),
+                Some("js") if !path.with_extension("ts").is_file() => add(path),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Whether the character can be part of a script identifier.
+fn word_character(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+/// Whether `line` holds `name` as a whole word.
+pub(crate) fn holds_word(line: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let mut from = 0;
+    while let Some(found) = line[from..].find(name) {
+        let start = from + found;
+        let end = start + name.len();
+        let before = line[..start].chars().next_back();
+        let after = line[end..].chars().next();
+        let bounded = |edge: Option<char>, inner: Option<char>| {
+            // A boundary only matters where the name itself starts or ends
+            // with a word character.
+            !(edge.is_some_and(word_character) && inner.is_some_and(word_character))
+        };
+        if bounded(before, name.chars().next()) && bounded(after, name.chars().next_back()) {
+            return true;
+        }
+        from = start + line[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+/// Each line of each script that holds `name` as a whole word.
+pub(crate) fn script_matches(scripts: &BTreeMap<PathBuf, PathBuf>, name: &str) -> Vec<Json> {
+    let mut shown: Vec<&PathBuf> = scripts.values().collect();
+    shown.sort();
+    let mut rows = Vec::new();
+    for path in shown {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        for (number, line) in text.lines().enumerate() {
+            if holds_word(line, name) {
+                rows.push(
+                    Fields::new()
+                        .with("file", path.display().to_string())
+                        .with("line", number + 1)
+                        .with("text", line.trim())
+                        .build(),
+                );
+            }
+        }
+    }
+    rows
+}

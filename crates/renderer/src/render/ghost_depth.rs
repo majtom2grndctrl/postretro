@@ -16,6 +16,9 @@ pub(super) struct GhostDepthTarget {
 
 impl GhostDepthTarget {
     pub(super) fn new(device: &GpuDevice, width: u32, height: u32) -> Self {
+        // Claimed here, not by the caller: the scene-target rebuild on resize
+        // opens no family of its own.
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Ghost Depth Texture"),
             size: prepass_attachment_extent(width, height),

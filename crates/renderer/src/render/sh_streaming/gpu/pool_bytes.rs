@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use super::*;
+use crate::render::sh_streaming::INDIRECT_DELTA_ID;
 use crate::render::texture_bytes::texture_resource_bytes;
 
 /// One sparse family's active generation: the entry buffer with its
@@ -51,7 +52,7 @@ impl StreamingGpuPools {
         section_id: u32,
     ) -> SparseActiveBytes {
         let (total, tiles) = match section_id {
-            27 => (
+            INDIRECT_DELTA_ID => (
                 self.indirect_compose.active_pool_bytes(),
                 self.indirect_compose.active_tile_bytes(),
             ),
@@ -63,7 +64,10 @@ impl StreamingGpuPools {
             _ => (0, 0),
         };
         SparseActiveBytes {
-            entries: total - tiles,
+            // The tile buffer is one of the buffers `total` sums, so this
+            // never saturates; if the two reads ever disagreed, an empty
+            // entries row beats one wrapped to near `u64::MAX`.
+            entries: total.saturating_sub(tiles),
             tiles,
         }
     }
@@ -71,7 +75,7 @@ impl StreamingGpuPools {
     /// Bytes one sparse family's retiring generation holds.
     pub(in crate::render::sh_streaming) fn sparse_retiring_bytes(&self, section_id: u32) -> u64 {
         let retiring = match section_id {
-            27 => self.retiring_indirect.as_ref().map(|r| r.capacity_bytes),
+            INDIRECT_DELTA_ID => self.retiring_indirect.as_ref().map(|r| r.capacity_bytes),
             DIRECT_DELTA_SECTION => self
                 .retiring_direct_promotion
                 .as_ref()

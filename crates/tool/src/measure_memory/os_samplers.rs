@@ -43,12 +43,15 @@ pub(super) fn samplers_for(pid: u32, cadence: Duration) -> Vec<Box<dyn Sampler>>
     }
 }
 
-fn decl(name: &str, source_kind: &'static str, measure: &str, extent: Extent) -> SeriesDecl {
+/// A process series that host `unattributed` reads.
+fn host_series(name: &str, measure: &str, includes: &'static str) -> SeriesDecl {
     SeriesDecl {
         name: name.to_string(),
-        source_kind,
+        source_kind: "os_process",
         measure: measure.to_string(),
-        extent,
+        extent: Extent::Process,
+        feeds_host_unattributed: true,
+        includes,
     }
 }
 
@@ -56,6 +59,29 @@ fn decl(name: &str, source_kind: &'static str, measure: &str, extent: Extent) ->
 
 const WORKING_SET: &str = "working_set";
 const PRIVATE_BYTES: &str = "private_bytes";
+
+/// The Windows series. Private bytes keep out of host `unattributed`: on the
+/// Windows runs, private bytes less working set tracked the GPU allocator's
+/// reserved total on Vulkan and DX12 alike, so host rows subtracted from it
+/// would leave GPU memory in a host figure.
+pub(super) fn windows_series() -> Vec<SeriesDecl> {
+    vec![
+        host_series(
+            WORKING_SET,
+            "WorkingSet64",
+            "every resident page in the process's address space, mapped driver memory included",
+        ),
+        SeriesDecl {
+            feeds_host_unattributed: false,
+            ..host_series(
+                PRIVATE_BYTES,
+                "PrivateMemorySize64",
+                "the process's committed private memory, including what the graphics driver \
+                 commits for its GPU allocations; not host memory alone",
+            )
+        },
+    ]
+}
 
 /// Answers one line per request line: `<working set> <private bytes>`, or
 /// `gone <why>` once the process has ended.
@@ -156,15 +182,7 @@ impl Drop for WindowsProcessSampler {
 
 impl Sampler for WindowsProcessSampler {
     fn series(&self) -> Vec<SeriesDecl> {
-        vec![
-            decl(WORKING_SET, "os_process", "WorkingSet64", Extent::Process),
-            decl(
-                PRIVATE_BYTES,
-                "os_process",
-                "PrivateMemorySize64",
-                Extent::Process,
-            ),
-        ]
+        windows_series()
     }
 
     fn cadence(&self) -> Duration {
@@ -209,10 +227,43 @@ struct CommandSampler {
     parse: fn(&str) -> Result<u64, String>,
 }
 
+/// The macOS series: resident set, physical footprint, and the system-wide
+/// VRAM in use.
+pub(super) fn macos_series() -> [SeriesDecl; 3] {
+    [
+        host_series(
+            "rss",
+            "ps rss",
+            "every resident page of the process, shared and mapped pages included",
+        ),
+        // A research run's `footprint` showed a graphics category of about
+        // 155 MB beside about 2.8 GB of VRAM on a Radeon Pro 5300M: the figure
+        // carries some graphics memory, but did not track that GPU's VRAM.
+        // Apple silicon's unified memory has not been measured.
+        host_series(
+            "phys_footprint",
+            "footprint phys_footprint",
+            "the physical footprint Activity Monitor shows, including the graphics memory \
+             the system charges to the process (footprint's graphics category); on the \
+             discrete GPU measured, not its VRAM",
+        ),
+        SeriesDecl {
+            name: "ioreg_vram_in_use".to_string(),
+            source_kind: "os_system",
+            measure: "ioreg IOAccelerator inUseVidMemoryBytes, summed over accelerators"
+                .to_string(),
+            extent: Extent::SystemWide,
+            feeds_host_unattributed: false,
+            includes: "GPU memory in use on each accelerator, by every process on the machine",
+        },
+    ]
+}
+
 impl CommandSampler {
     fn ps_rss(pid: u32, cadence: Duration) -> Self {
+        let [rss, _, _] = macos_series();
         Self {
-            series: decl("rss", "os_process", "ps rss", Extent::Process),
+            series: rss,
             cadence,
             program: "ps",
             args: vec!["-o".into(), "rss=".into(), "-p".into(), pid.to_string()],
@@ -221,13 +272,9 @@ impl CommandSampler {
     }
 
     fn footprint(pid: u32, cadence: Duration) -> Self {
+        let [_, footprint, _] = macos_series();
         Self {
-            series: decl(
-                "phys_footprint",
-                "os_process",
-                "footprint phys_footprint",
-                Extent::Process,
-            ),
+            series: footprint,
             cadence,
             program: "footprint",
             args: vec![pid.to_string()],
@@ -236,13 +283,9 @@ impl CommandSampler {
     }
 
     fn ioreg_vram(cadence: Duration) -> Self {
+        let [_, _, vram] = macos_series();
         Self {
-            series: decl(
-                "ioreg_vram_in_use",
-                "os_system",
-                "ioreg IOAccelerator inUseVidMemoryBytes, summed over accelerators",
-                Extent::SystemWide,
-            ),
+            series: vram,
             cadence,
             program: "ioreg",
             args: vec![
@@ -287,12 +330,18 @@ impl Sampler for CommandSampler {
     }
 }
 
-/// `ps -o rss=` prints resident KiB.
+/// `ps -o rss=` prints resident KiB. A live process always has resident
+/// pages, so 0 is what `ps` prints for a zombie, an engine that has exited
+/// and not yet been reaped: no reading, never zero bytes.
 pub(super) fn parse_ps_rss(text: &str) -> Result<u64, String> {
-    text.trim()
-        .parse::<u64>()
-        .map(|kib| kib * 1024)
-        .map_err(|_| format!("ps printed {:?}, not a KiB count", text.trim()))
+    match text.trim().parse::<u64>() {
+        Ok(0) => Err(
+            "ps printed 0 KiB resident, which it prints for an exited process not yet reaped"
+                .to_string(),
+        ),
+        Ok(kib) => Ok(kib * 1024),
+        Err(_) => Err(format!("ps printed {:?}, not a KiB count", text.trim())),
+    }
 }
 
 /// `footprint <pid>` prints a line holding `Footprint: <n> <unit>`.
@@ -320,22 +369,21 @@ pub(super) fn parse_footprint(text: &str) -> Result<u64, String> {
 /// dict in `ioreg -r -c IOAccelerator`, summed over accelerators. ioreg can
 /// list one accelerator more than once under the same registry id, and each
 /// listing also carries `"PerformanceStatisticsAccum"`, which repeats the key:
-/// an accelerator counts once, from its first `"PerformanceStatistics"`.
+/// an accelerator counts once, from its first `"PerformanceStatistics"`. A
+/// listing with no registry id is known by its name and class instead.
 pub(super) fn parse_ioreg_vram(text: &str) -> Result<u64, String> {
     const DICT: &str = "\"PerformanceStatistics\" =";
     const KEY: &str = "\"inUseVidMemoryBytes\"=";
-    let mut counted_ids: Vec<&str> = Vec::new();
-    // The registry id of the accelerator whose listing the line belongs to,
-    // and whether that listing has already given its figure.
-    let mut current_id: Option<&str> = None;
+    let mut counted: Vec<&str> = Vec::new();
+    // The accelerator whose listing the line belongs to, and whether that
+    // listing has already given its figure.
+    let mut current: Option<&str> = None;
     let mut listing_counted = false;
     let mut found = false;
     let mut total = 0u64;
     for line in text.lines() {
-        if line.contains("+-o ") {
-            current_id = line
-                .split_once(", id ")
-                .map(|(_, after)| after.split([',', '>']).next().unwrap_or(after).trim());
+        if let Some((_, header)) = line.split_once("+-o ") {
+            current = Some(accelerator_key(header));
             listing_counted = false;
             continue;
         }
@@ -350,17 +398,27 @@ pub(super) fn parse_ioreg_vram(text: &str) -> Result<u64, String> {
         let Ok(bytes) = digits.parse::<u64>() else {
             continue;
         };
-        if listing_counted || current_id.is_some_and(|id| counted_ids.contains(&id)) {
+        if listing_counted || current.is_some_and(|key| counted.contains(&key)) {
             continue;
         }
         listing_counted = true;
-        counted_ids.extend(current_id);
+        counted.extend(current);
         total += bytes;
         found = true;
     }
     found
         .then_some(total)
         .ok_or_else(|| "ioreg lists no inUseVidMemoryBytes in PerformanceStatistics".to_string())
+}
+
+/// What tells one accelerator from another in its `+-o` header: its registry
+/// id, or, with none, its name and class (`Name  <class Class`), which stay
+/// the same across repeated listings of it.
+fn accelerator_key(header: &str) -> &str {
+    match header.split_once(", id ") {
+        Some((_, after)) => after.split([',', '>']).next().unwrap_or(after).trim(),
+        None => header.split([',', '>']).next().unwrap_or(header).trim(),
+    }
 }
 
 /// `text` from its first `{` through the brace that closes it, or all of it
@@ -394,7 +452,11 @@ struct LinuxRssSampler {
 
 impl Sampler for LinuxRssSampler {
     fn series(&self) -> Vec<SeriesDecl> {
-        vec![decl("rss", "os_process", "VmRSS", Extent::Process)]
+        vec![host_series(
+            "rss",
+            "VmRSS",
+            "every resident page of the process, shared and mapped pages included",
+        )]
     }
 
     fn cadence(&self) -> Duration {

@@ -130,12 +130,18 @@ impl Renderer {
         );
         // After depth and scene colour: the fluid reflection pass's inputs
         // and its placeholder group 5 rebuild over both, with or without a
-        // level installed.
+        // level installed. A live reflection target is lent to the active
+        // set, so its successor reads under that set's lifetime.
+        let set_lifetime = full
+            .level
+            .as_ref()
+            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
         full.fluid_surface.rebuild_scene_inputs(
             device,
             &full.depth_view,
             full.screen_effects.scene_color_view(),
         );
+        drop(set_lifetime);
         // The glossy floor march reads scene depth through its own group.
         full.glossy_overlay
             .floor_mut()

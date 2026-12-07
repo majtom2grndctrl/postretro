@@ -4,7 +4,7 @@
 // extent-bound group build and rebuild.
 // See: context/plans/done/level-load-pipeline/index.md (Per-load renderer resources, Settings and scene extent)
 
-use super::super::level_build::LevelBuildContext;
+use super::super::level_build::{LevelBuildContext, SceneTargetTextures};
 use super::super::level_resource_set::{
     LevelExtentGroups, LevelSetId, LevelShadowTier, PreviousLevelSet,
 };
@@ -46,6 +46,7 @@ pub(super) fn build_level_extent_groups(
                 &scene.depth_view,
             )
         }),
+        _scene_textures: scene.textures.clone(),
     }
 }
 
@@ -84,6 +85,7 @@ pub(in crate::render) fn rebuild_level_extent_groups(
     });
     level.extent.extent = extent;
     level.extent.generation = full.scene_targets_generation;
+    level.extent._scene_textures = SceneTargetTextures::current(full);
 }
 
 impl Renderer {

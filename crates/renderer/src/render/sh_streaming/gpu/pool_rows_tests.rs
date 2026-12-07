@@ -3,7 +3,9 @@
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use crate::render::GpuDevice;
-use postretro_memory::{Amount, HighWaterRead, Pool, PoolId, PoolPart, PoolRoom, PoolRow};
+use postretro_memory::{
+    Amount, HighWaterRead, HighWaterSince, Pool, PoolId, PoolPart, PoolRoom, PoolRow,
+};
 
 use super::limit_tests::{finish_retirement, hold_dense_retirement, replace_pools};
 use super::*;
@@ -136,8 +138,8 @@ fn sh_dense_live_bytes_price_full_physical_slot() {
     eprintln!("[MemoryProof] dense live priced at the full physical slot; ran on GPU");
 }
 
-// The dense pool, every sparse family's entries and tiles, and id 57's pooled
-// tables sum exactly to the snapshot's active capacity, growth included, the
+// The dense pool, every sparse family's entries and tiles, and the mover probe
+// channel's pooled tables (section id 57) sum exactly to the snapshot's active capacity, growth included, the
 // retiring generation apart.
 #[test]
 fn sh_pool_rows_sum_to_active_capacity() {
@@ -295,9 +297,9 @@ fn sh_mandatory_bytes_are_physical() {
     eprintln!("[MemoryProof] SH mandatory priced in physical bytes; ran on GPU");
 }
 
-// Growth that retires inside a window still shows in that window's peak
-// (M4): the footprint peak holds the active and retiring generations
-// together, after the retirement released.
+// Growth that retires inside a window still shows in that window's peak: the
+// footprint peak holds the active and retiring generations together, after
+// the retirement released. Each read names the take its peak counts from.
 #[test]
 fn window_peak_holds_retired_growth() {
     let test = "window_peak_holds_retired_growth";
@@ -307,7 +309,12 @@ fn window_peak_holds_retired_growth() {
     let mut f = fixture(&device, &raw, bricks_with_rows(5), 2);
     let queue = UploadQueue::new(&device, raw, true);
     settle(&mut f, &device, &queue, &[0, 1]);
-    pools(&f, None, HighWaterRead::TakeWindow);
+    let opened = pools(&f, None, HighWaterRead::TakeWindow);
+    assert_eq!(
+        pool(&opened, PoolId::ShDense).high_water_since,
+        HighWaterSince::Created,
+        "no window had taken the peak"
+    );
 
     let outcome = f
         .drain_batch(
@@ -327,6 +334,8 @@ fn window_peak_holds_retired_growth() {
     let peak = dense.capacity_bytes() + dense.retiring_bytes;
     assert!(dense.retiring_bytes > 0);
     assert_eq!(dense.footprint_high_water_bytes, peak);
+    let since_first_take = HighWaterSince::WindowTake { takes: 1 };
+    assert_eq!(dense.high_water_since, since_first_take);
 
     held.store(true, std::sync::atomic::Ordering::Release);
     finish_retirement(&mut f, &device);
@@ -334,17 +343,26 @@ fn window_peak_holds_retired_growth() {
     let dense = pool(&window, PoolId::ShDense);
     assert_eq!(dense.retiring_bytes, 0, "the retirement released");
     assert_eq!(dense.footprint_high_water_bytes, peak, "the window kept it");
-    let next = pools(&f, None, HighWaterRead::TakeWindow);
     assert_eq!(
-        pool(&next, PoolId::ShDense).footprint_high_water_bytes,
+        dense.high_water_since, since_first_take,
+        "the take it closes"
+    );
+    let next = pools(&f, None, HighWaterRead::TakeWindow);
+    let next = pool(&next, PoolId::ShDense);
+    assert_eq!(
+        next.footprint_high_water_bytes,
         dense.capacity_bytes(),
         "the next window starts from what the pool holds"
+    );
+    assert_eq!(
+        next.high_water_since,
+        HighWaterSince::WindowTake { takes: 2 }
     );
     eprintln!("[MemoryProof] window peak held retired growth; ran on GPU");
 }
 
-// Peeks, as the dev panel and the live section read, move no baseline (M12):
-// the window still reports the peak an eviction left behind.
+// Peeks, as the dev panel and the live section read, move no baseline: the
+// window still reports the peak an eviction left behind.
 #[test]
 fn other_readers_leave_window_baseline() {
     let test = "other_readers_leave_window_baseline";

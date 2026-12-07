@@ -1,4 +1,4 @@
-// Memory snapshots on a real device: init and level loads claim every creation, an
+// Memory snapshots on a real device: init, level loads and a resize claim every creation, an
 // unloaded set's rows leave once its work completes, a mid-load snapshot already claims
 // the upload thread's creations, and every named gap is a row or named.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting); testing_guide.md §3 (GPU tests)
@@ -7,6 +7,7 @@ use std::sync::mpsc;
 
 use postretro_memory::{Family, GapTreatment, MemorySnapshot, NAMED_GAPS, Source, SwapchainRow};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
+use postretro_render_cpu::render_extent::RenderResolutionPolicy;
 use postretro_render_data::material::TextureMaterial;
 
 use crate::render::fluid_reflection_frame_test_fixtures::{FRAME, base_view, capture_checked};
@@ -16,7 +17,9 @@ use crate::render::level_build::tests::{
     take, tiers_now,
 };
 use crate::render::level_resource_set_tests::capture;
-use crate::render::{LevelSetId, OFFSCREEN_SWAPCHAIN_ABSENT, Renderer, level_world_to_geometry};
+use crate::render::{
+    LevelSetId, OFFSCREEN_SWAPCHAIN_ABSENT, PreviousLevelSet, Renderer, level_world_to_geometry,
+};
 
 /// The renderer's snapshot, failing with every unclaimed row by label.
 fn assert_claimed(renderer: &Renderer, at: &str) -> MemorySnapshot {
@@ -69,7 +72,8 @@ fn build_legacy(renderer: &mut Renderer, fill: u8) -> LevelSetId {
 
 /// A representative renderer life: full init; the legacy level built off-main,
 /// published and drawn; streamed SH through the main-thread install; fluid
-/// with its reflection targets at High. `check` reads the renderer at each
+/// with its reflection targets at High; a resize and a tier change beside a
+/// resident set and a held build. `check` reads the renderer at each
 /// stage and returns what it found; the stages' results come back in order,
 /// each with the set it drew (none at init). `None` when no GPU is available.
 fn representative_loads<T>(
@@ -125,6 +129,70 @@ fn representative_loads<T>(
         capture_checked(&mut renderer, base_view());
         out.push((check(&renderer, "fluid level drawn"), Some(id)));
     }
+
+    // A resize and a reflection tier change with the fluid level active, the
+    // legacy level kept resident and a third build held on the upload thread.
+    // No family scope is open on these paths, so every target they recreate
+    // must claim itself; and the resident set and the held build still bind
+    // the old scene targets, whose rows must stay while that memory lives.
+    {
+        let mut renderer = offscreen_renderer_or_skip(test, FRAME, FRAME)?;
+        renderer.set_reflection_quality(FluidReflectionQuality::High);
+        let resident = build_legacy(&mut renderer, 0x44);
+        publish_retire(&mut renderer, resident);
+        let tiers = tiers_now(&renderer);
+        let id = build_fluid(&mut renderer, tiers);
+        renderer.publish_level_set(id, PreviousLevelSet::KeepResident);
+        capture_checked(&mut renderer, base_view());
+
+        let fixture = legacy_fixture(0x66);
+        let (builder, mut pending) = renderer.begin_level_set_build(renderer.level_build_tiers());
+        let (reached, held) = mpsc::channel();
+        let (resume, resumed) = mpsc::channel::<()>();
+        fixture.queue(&builder, false);
+        builder.test_part(move |_| {
+            reached.send(()).expect("the stage waits for the held part");
+            resumed.recv().expect("the stage resumes the held part");
+            Ok(())
+        });
+        builder.finish();
+        held.recv().expect("the held part runs");
+
+        renderer.set_render_resolution(RenderResolutionPolicy::Fixed { divisor: 2 });
+        renderer.record_surface_size(FRAME + 32, FRAME + 16);
+        let change = renderer.commit_extents().expect("the extents changed");
+        assert!(change.scene_changed, "the scene targets rebuild");
+        renderer.set_reflection_quality(FluidReflectionQuality::Ultra);
+
+        // The active set's reflection target is recreated on the resize; it
+        // still reads under that set.
+        let ledger = renderer.device.ledger().snapshot();
+        let targets: Vec<_> = ledger
+            .rows
+            .iter()
+            .filter(|row| {
+                row.state == postretro_memory::RowState::Live
+                    && row.row.label.as_deref() == Some("Fluid Reflection Target")
+            })
+            .map(|row| (row.row.family, row.row.lifetime))
+            .collect();
+        assert!(
+            !targets.is_empty(),
+            "the fluid set holds a reflection target"
+        );
+        assert!(
+            targets
+                .iter()
+                .all(|claim| *claim == (Family::Fluid, id.lifetime())),
+            "the recreated reflection target reads under the active set: {targets:?}"
+        );
+
+        let found = check(&renderer, "resized with a resident set and a held build");
+        resume.send(()).expect("the held part waits");
+        take(&mut renderer, &mut pending).expect("the held build succeeds");
+        drop(fixture);
+        out.push((found, Some(id)));
+    }
     Some(out)
 }
 
@@ -139,9 +207,10 @@ fn renderer_creations_on_init_and_level_load_are_claimed() {
         (legacy, Some(legacy_id)),
         (streamed, Some(streamed_id)),
         (fluid, Some(fluid_id)),
+        (resized, Some(resized_id)),
     ] = stages.as_slice()
     else {
-        panic!("four stages");
+        panic!("five stages");
     };
     assert!(init.ledger_total.bytes_value() > Some(0));
     for family in [
@@ -159,7 +228,10 @@ fn renderer_creations_on_init_and_level_load_are_claimed() {
     }
     assert!(family_set_bytes(streamed, Family::Sh, *streamed_id) > 0);
     assert!(family_set_bytes(fluid, Family::Fluid, *fluid_id) > 0);
-    eprintln!("[MemoryProof] init and three level loads claimed every creation; ran on GPU");
+    assert!(family_set_bytes(resized, Family::Fluid, *resized_id) > 0);
+    eprintln!(
+        "[MemoryProof] init, three level loads and a resize claimed every creation; ran on GPU"
+    );
 }
 
 /// Allocations another crate makes on the renderer's device, past the
@@ -264,8 +336,8 @@ fn renderer_allocations_all_have_ledger_rows() {
     eprintln!("[MemoryProof] every renderer allocation has a live ledger row; ran on GPU");
 }
 
-// Pin M11: an unloaded set's rows stay pending-free until the work submitted
-// before the unload completes, then leave.
+// An unloaded set's rows stay pending-free until the work submitted before
+// the unload completes, then leave.
 #[test]
 fn unloaded_level_rows_leave_after_completion() {
     let Some(mut renderer) =
@@ -309,8 +381,8 @@ fn unloaded_level_rows_leave_after_completion() {
     );
 }
 
-// Pin M10: a snapshot taken while the build is held on the upload thread
-// already holds that thread's creations, claimed.
+// A snapshot taken while the build is held on the upload thread already
+// holds that thread's creations, claimed.
 #[test]
 fn mid_load_snapshot_claims_upload_thread_resources() {
     let Some(mut renderer) =

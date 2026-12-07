@@ -184,6 +184,9 @@ impl FluidSceneInputs {
         scene_depth: &wgpu::TextureView,
         reflection_target: &wgpu::TextureView,
     ) -> Self {
+        // Claimed here, not by the callers: the planar layer's group builds
+        // on a resize or tier change with no family of its own open.
+        let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Fluid Surface Scene Inputs BGL (group 5)"),
             entries: &fluid_scene_inputs_bind_group_layout_entries(),

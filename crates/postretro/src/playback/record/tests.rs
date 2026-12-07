@@ -520,6 +520,31 @@ fn playback_record_write_is_a_staged_rename() {
 }
 
 #[test]
+fn playback_record_failed_rename_keeps_the_staged_record_and_names_it() {
+    // A directory at the record path refuses the rename on every platform.
+    // The staged file is the whole run: it stays, and the error says where.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("run.playback.json");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("occupant"), b"x").unwrap();
+    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 2));
+    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
+    record.push_row(plan(RowKind::Route, 1), Some(9), UNMARKED, no_fill());
+    let staged = record.stage(&path).unwrap();
+    let staged_path = staged.staged_path().to_path_buf();
+    let error = staged.publish().unwrap_err();
+    assert!(
+        error.contains(&staged_path.display().to_string()),
+        "the error names the kept record: {error}"
+    );
+    let kept: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&staged_path).expect("the staged record stays"))
+            .unwrap();
+    assert_eq!(kept["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(kept["header"]["schema"], SCHEMA);
+}
+
+#[test]
 fn playback_record_written_file_passes_the_launch_overwrite_check() {
     // The launch check identifies a record by its opening bytes alone: the
     // header first, its schema as the header's first field. Reordered

@@ -186,19 +186,34 @@ bytes, host rows, and `unattributed`, device and host. It writes
   named and never a route peak. Windows holding no route row, and every window
   from the first mid-run change on (a change-marked row, or a pawn life-state
   change or teleport its event names), are reported apart with their counts.
-  From events alone, a `playback_window`'s marked route rows set windows apart
-  the same way, since the event does not tell a change from a gap.
+  A gap sets nothing apart. From events alone, a `playback_window` counts
+  marked route rows without telling a change from a gap. A change marks every
+  later row, so marks followed by an unmarked route row in a later window
+  were gaps: that window stays, named. Marks no unmarked row follows set every
+  window from there apart, as a change would. A repeated memory window or
+  `playback_window` of one span is left out, the first kept, and counted.
 * Samples. `--samples` is the measuring verb's JSONL: a `{"kind": "samples",
   "schema": "postretro.memory_samples.v1"}` line, one `{"kind": "series",
   "series", "source": {"kind": "os_process", "measure"}, "extent": "process" |
-  "system_wide", "platform", "cadence_ms"}` line per series, `{"kind":
-  "sample", "series", "unix_ms", "bytes"}` points (or `"unavailable":
-  reason`), and an optional `{"kind": "process_end", "unix_ms"}`. Host
-  `unattributed` is a process series' total less every host row, each
-  snapshot paired by wall clock with that series' nearest sample; one farther
-  than the series' cadence leaves the snapshot unavailable, naming the gap. A
-  system-wide series never feeds `unattributed`. A killed run's time from its
-  last memory window to the kill is covered by the samples alone, labelled.
+  "system_wide", "platform", "cadence_ms", "feeds_host_unattributed",
+  "includes"}` line per series, `{"kind": "sample", "series", "unix_ms",
+  "query_ms", "bytes"}` points (or `"unavailable": reason`), and an optional
+  `{"kind": "process_end", "unix_ms"}`. A series is declared once.
+  `feeds_host_unattributed` (default true; never true for a system-wide
+  series) says whether host `unattributed` reads the series: false for a
+  figure holding memory that is not the host's, such as Windows private
+  bytes, which hold the driver's commit for GPU allocations. `includes`
+  (optional) says in plain words what the figure holds, printed beside it.
+  `query_ms` (optional) is `[start, end]`, the OS query that took the reading,
+  on the `unix_ms` clock; `unix_ms` is its middle. Host `unattributed` is a
+  feeding series' total less every host row, each snapshot paired by wall
+  clock with that series' nearest sample. A sample pairs only when its whole
+  query lies within one cadence of the snapshot (its `unix_ms`, for a point
+  without `query_ms`); a farther one leaves the snapshot unavailable, naming
+  the gap. A run read from its events (killed, or ended without publishing
+  its record) has its time from its last memory window to its end covered by
+  the samples alone, labelled; the end is its `run_end` event's time when it
+  wrote one, else the kill.
 * Statements. Every host figure names the engine's build profile, and a
   debug-assertion engine's summary says its host figures are not a release
   engine's. Route peaks are lower bounds on the map's worst camera cell. The

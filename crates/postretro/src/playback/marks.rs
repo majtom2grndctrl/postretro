@@ -135,12 +135,20 @@ pub(crate) struct LifeKey {
 /// Compares each frame's local pawn with the previous frame's.
 #[derive(Debug, Default)]
 pub(crate) struct LifeWatch {
-    /// `None` until the first frame sets the baseline; then the previous
-    /// frame's pawn, `Some(None)` when it had none.
+    /// `None` until the run arms or, failing that, the first frame sets the
+    /// baseline; then the previous frame's pawn, `Some(None)` when it had
+    /// none.
     last: Option<Option<LifeKey>>,
 }
 
 impl LifeWatch {
+    /// The baseline as the run arms: the pawn install left. A death,
+    /// respawn or teleport during Settling then reaches the first row's
+    /// frame as a change, rather than becoming the baseline unseen.
+    pub(crate) fn seed(&mut self, now: Option<LifeKey>) {
+        self.last = Some(now);
+    }
+
     /// This frame's pawn; returns the previous frame's when they differ.
     /// The first frame only sets the baseline.
     pub(crate) fn observe(&mut self, now: Option<LifeKey>) -> Option<Option<LifeKey>> {
@@ -234,5 +242,32 @@ mod tests {
         assert_eq!(watch.observe(Some(respawned)), Some(Some(dead)));
         assert_eq!(watch.observe(None), Some(Some(respawned)), "the pawn left");
         assert_eq!(watch.observe(None), None);
+    }
+
+    #[test]
+    fn life_watch_seeded_at_arm_reports_a_change_on_the_first_frame() {
+        let alive = LifeKey {
+            pawn: 4,
+            teleport_generation: 0,
+            life_state: 0,
+            life_state_entry: 1,
+            table_revision: 1,
+        };
+        let teleported = LifeKey {
+            teleport_generation: 1,
+            ..alive
+        };
+        // Teleported during Settling: the first frame names it.
+        let mut watch = LifeWatch::default();
+        watch.seed(Some(alive));
+        assert_eq!(watch.observe(Some(teleported)), Some(Some(alive)));
+        // Unchanged since arming: nothing.
+        let mut still = LifeWatch::default();
+        still.seed(Some(alive));
+        assert_eq!(still.observe(Some(alive)), None);
+        // No pawn at arming, one by the first frame.
+        let mut arrived = LifeWatch::default();
+        arrived.seed(None);
+        assert_eq!(arrived.observe(Some(alive)), Some(None));
     }
 }

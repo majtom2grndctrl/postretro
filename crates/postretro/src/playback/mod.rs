@@ -30,7 +30,7 @@ use args::{Pacing, PlaybackArgs};
 pub(crate) use marks::ChangeKind;
 use marks::{LifeWatch, Marks};
 use memory::PlaybackMemory;
-use record::{PawnHold, PlaybackRecord};
+use record::PlaybackRecord;
 use recording::Recorder;
 use run::{Clock, RouteRun};
 use stall::StallWatch;
@@ -175,10 +175,9 @@ impl Playback {
                 cut: file.poses.iter().map(|pose| pose.cut).collect(),
             },
         };
-        let mut record = PlaybackRecord::new(&args, &file);
-        record.set_pawn_hold(PawnHold::of_launch(
-            crate::startup::start_pose::start_pose_arg(launch).is_some(),
-        ));
+        // The pawn hold stays `spawn` until the route's level installs and
+        // names what its start pose, if any, moved.
+        let record = PlaybackRecord::new(&args, &file);
         let mut playback = Self {
             present,
             ..Self::default()

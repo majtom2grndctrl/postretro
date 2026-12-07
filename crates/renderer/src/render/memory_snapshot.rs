@@ -62,11 +62,18 @@ impl Renderer {
         let ledger = self.device.ledger();
         let backend = self.device.adapter_info().backend;
         let scope = device_scope(backend);
+        // The two reads are not atomic. Totals first: a resource the upload
+        // thread creates between them (mid-load) counts in the ledger and
+        // not yet in the total, so `unattributed` can read low by it. The
+        // other order would read high by the same bytes, which looks like
+        // memory nothing claims.
+        let independent_totals = independent_totals(&self.device, backend, &scope);
+        let summary = ledger.summary_with(reads.high_water);
         MemorySnapshot::build(
-            ledger.summary_with(reads.high_water),
+            summary,
             SnapshotParts {
                 unix_ms: unix_ms(),
-                independent_totals: independent_totals(&self.device, backend, &scope),
+                independent_totals,
                 device_scope: scope,
                 named_gaps: named_gaps(&self.swapchain),
                 swapchain: self.swapchain.clone(),
@@ -121,6 +128,9 @@ fn unix_ms() -> u64 {
         })
 }
 
+/// Device extent. On Metal the independent total's device is the shared
+/// `MTLDevice`, wider than this wgpu device; `unattributed.covers` names what
+/// that adds.
 fn device_scope(backend: wgpu::Backend) -> Scope {
     Scope {
         extent: Extent::Device,
@@ -142,15 +152,15 @@ fn independent_totals(device: &wgpu::Device, backend: wgpu::Backend, scope: &Sco
 fn allocator_totals(report: Option<wgpu::AllocatorReport>, scope: &Scope) -> [Total; 2] {
     match report {
         Some(report) => [
-            Total::bytes(
+            Total::unsigned_bytes(
                 Source::AllocatorAllocated,
                 scope.clone(),
-                signed(report.total_allocated_bytes),
+                report.total_allocated_bytes,
             ),
-            Total::bytes(
+            Total::unsigned_bytes(
                 Source::AllocatorReserved,
                 scope.clone(),
-                signed(report.total_reserved_bytes),
+                report.total_reserved_bytes,
             ),
         ],
         None => {
@@ -163,14 +173,10 @@ fn allocator_totals(report: Option<wgpu::AllocatorReport>, scope: &Scope) -> [To
     }
 }
 
-fn signed(bytes: u64) -> i64 {
-    i64::try_from(bytes).unwrap_or(i64::MAX)
-}
-
 #[cfg(all(target_os = "macos", feature = "dev-tools"))]
 fn metal_total(device: &wgpu::Device, scope: &Scope) -> Total {
     match metal_allocated_bytes(device) {
-        Some(bytes) => Total::bytes(Source::MetalDevice, scope.clone(), signed(bytes)),
+        Some(bytes) => Total::unsigned_bytes(Source::MetalDevice, scope.clone(), bytes),
         None => Total::unavailable(
             Source::MetalDevice,
             scope.clone(),
@@ -190,8 +196,9 @@ fn metal_total_without_dev_tools(scope: &Scope) -> Total {
     Total::unavailable(Source::MetalDevice, scope.clone(), METAL_NEEDS_DEV_TOOLS)
 }
 
-/// The Metal device's `currentAllocatedSize`: every resource the device
-/// allocated, as Metal counts it. `None` when the device is not Metal.
+/// The Metal device's `currentAllocatedSize`: every resource the `MTLDevice`
+/// allocated, as Metal counts it, for every wgpu device sharing it and the
+/// swapchain's drawables included. `None` when the device is not Metal.
 #[cfg(all(target_os = "macos", feature = "dev-tools"))]
 fn metal_allocated_bytes(device: &wgpu::Device) -> Option<u64> {
     use objc2_metal::MTLDevice as _;

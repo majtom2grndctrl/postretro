@@ -11,7 +11,7 @@ use super::super::ShComposePassDiagnostics;
 use super::super::ShStreamingLiveDiagnostics;
 use super::super::{LightmapStreamingLiveDiagnostics, StreamingReachLever};
 use super::drain_cap_lever::{StreamingDrainCapLever, draw_drain_cap_lever};
-use super::memory_block::{MemoryFeed, draw_rows, pool_rows};
+use super::memory_block::{MemoryFeed, draw_rows};
 
 /// The Streaming tab's lightmap input: the live counters, shown read-only.
 #[derive(Debug)]
@@ -111,22 +111,14 @@ fn draw_sh_streaming(
             });
     }
     // The pools as the memory ledger states them, every figure physical:
-    // the same snapshot the Performance tab's memory block shows, read on
-    // its cadence, never per frame.
+    // the same snapshot the Performance tab's memory block shows, read and
+    // formatted on its cadence, never per frame.
     egui::CollapsingHeader::new("Pools (physical bytes)")
         .id_salt("sh_streaming_pools")
         .default_open(true)
         .show(ui, |ui| {
             memory.refresh(renderer);
-            let rows = memory.panel.snapshot().map_or_else(Vec::new, |snapshot| {
-                pool_rows(
-                    snapshot
-                        .pools
-                        .iter()
-                        .filter(|pool| pool.family == postretro_memory::Family::Sh),
-                )
-            });
-            draw_rows(ui, "sh_streaming_pool_grid", &rows);
+            draw_rows(ui, "sh_streaming_pool_grid", memory.panel.sh_pool_rows());
         });
 }
 

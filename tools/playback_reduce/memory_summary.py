@@ -5,7 +5,7 @@ samples), never recomputed from anything else. A figure the snapshot reports
 unavailable stays unavailable with its reason; it never reads 0.
 """
 
-from .common import nearest_rank
+from .common import is_int, nearest_rank
 from .memory_input import SPAN_BEFORE_FIRST_ROW, SPAN_WINDOW, argv_route
 
 SUMMARY_SCHEMA = "postretro.memory_summary.v1"
@@ -56,16 +56,39 @@ def family_peaks(snapshot):
     return {peak.get("family"): peak.get("bytes") or 0 for peak in peaks.get("families") or []}
 
 
+def unmarked_after(windows):
+    """Per window index, whether a later window holds an unmarked route row.
+
+    A mid-run change marks every row from the first it touches on, so an
+    unmarked route row after a window's marks proves those marks were gaps."""
+    out, seen = {}, False
+    for window in reversed(windows):
+        if window["span"] != SPAN_WINDOW:
+            continue
+        out[window["window_index"]] = seen
+        if (window["measured_route_rows"] or 0) > 0:
+            seen = True
+    return out
+
+
 def classify(windows, read_from):
     """Sort the run's span windows into the route and the groups reported apart.
 
     From the first window holding a mid-run change (a change-marked row, or a
     pawn life-state change or teleport its event names), every later window is
-    apart. Before that, a window holding no route row is apart. From events,
-    `playback_window` counts marked route rows without naming a change from a
-    gap, so every window from the first holding one is set apart."""
+    apart. Before that, a window holding no route row is apart. A gap sets
+    nothing apart: it marks a frame interval, not memory.
+
+    From events, `playback_window` counts marked route rows without telling a
+    change from a gap. Marks with an unmarked route row in some later window
+    were gaps, since a change marks every later row: that window stays where
+    its rows put it, and is named. Marks no unmarked row follows may be a
+    change, so every window from there on is set apart.
+
+    Returns (groups, first change or None, windows whose marks were gaps)."""
     groups = {"route": [], "no_route_row": [], "after_change": [], "rows_unknown": []}
-    changed = None
+    changed, gaps = None, []
+    proven_gaps = unmarked_after(windows) if read_from == "events" else {}
     for window in windows:
         if window["span"] != SPAN_WINDOW:
             continue
@@ -76,9 +99,15 @@ def classify(windows, read_from):
             what.append("pawn " + ", ".join(pawn))
         if read_from == "record" and window["changes"]:
             what.append("marked " + ", ".join(window["changes"]))
-        if read_from == "events" and window["marked_route_rows"]:
-            what.append(f"{window['marked_route_rows']} marked route row(s): a mid-run change "
-                        "or a gap, which playback_window events do not tell apart")
+        marked = window["marked_route_rows"] if read_from == "events" else None
+        if marked and proven_gaps.get(window["window_index"]):
+            if changed is None:
+                gaps.append({"window_index": window["window_index"],
+                             "marked_route_rows": marked})
+        elif marked:
+            what.append(f"{marked} marked route row(s) that no unmarked route row follows: a "
+                        "mid-run change, or gaps to the run's end, which playback_window events "
+                        "do not tell apart")
         if changed is None and what:
             changed = {"window_index": window["window_index"],
                        "first_frame": window["first_frame"], "what": what}
@@ -90,7 +119,7 @@ def classify(windows, read_from):
             groups["no_route_row"].append(window)
         else:
             groups["route"].append(window)
-    return groups, changed
+    return groups, changed, gaps
 
 
 def snapshots_of(windows):
@@ -178,50 +207,94 @@ def room_summary(room):
     return {k: v for k, v in room.items() if k not in ("runs", "listed_all")}
 
 
-def pools_block(snaps):
+SPARE_NOTE = ("the spare layer a repack moves through: never free and never live, so it "
+              "holds no slack")
+
+
+def room_layout(row):
+    room = row.get("room")
+    return room.get("layout") if isinstance(room, dict) else None
+
+
+def held_room(row):
+    """Room a layered part holds for demand not yet placed: not free, so
+    never slack. Other layouts hold none."""
+    room = row.get("room")
+    if room_layout(row) == "layers" and is_int(room.get("held_room_bytes")):
+        return room["held_room_bytes"]
+    return 0
+
+
+def slack_figures(rows):
+    """A part's slack at its last window and its least slack over every
+    window, in the pool's own physical bytes.
+
+    Slack is capacity less live less held room. The least slack takes each
+    window's tighter reading: capacity less high-water, or less live and held
+    room at the close. A spare part has none. A window with no high-water is
+    left out of the least slack and counted, never read as 0."""
+    last = rows[-1]
+    if room_layout(last) == "spare":
+        return {"slack_bytes": None, "slack_min_bytes": None, "slack_note": SPARE_NOTE}
+    capacity = last.get("capacity_bytes") or 0
+    least = [(r.get("capacity_bytes") or 0)
+             - max(r["high_water_bytes"], (r.get("live_bytes") or 0) + held_room(r))
+             for r in rows if is_int(r.get("high_water_bytes"))]
+    return {
+        "slack_bytes": capacity - (last.get("live_bytes") or 0) - held_room(last),
+        "slack_min_bytes": min(least) if least else None,
+        "slack_note": None,
+    }
+
+
+def pools_block(windows):
+    """Per pool and part, over `windows` (each holding a snapshot). A part's
+    last figures are read at the last window that lists it, named, so a pool
+    gone from later windows never reads as the group's last window."""
     order, seen = [], {}
-    for s in snaps:
-        for pool in s.get("pools") or []:
+    for window in windows:
+        for pool in window["snapshot"].get("pools") or []:
             key = pool_key(pool)
             if key not in seen:
                 seen[key] = []
                 order.append(key)
-            seen[key].append(pool)
+            seen[key].append((window["window_index"], pool))
+    last_index = windows[-1]["window_index"] if windows else None
     out = []
     for key in order:
-        pools = seen[key]
+        entries = seen[key]
+        pools = [pool for _, pool in entries]
         parts, part_order = {}, []
-        for pool in pools:
+        for index, pool in entries:
             for row in pool.get("rows") or []:
                 part = row.get("part")
                 if part not in parts:
                     parts[part] = []
                     part_order.append(part)
-                parts[part].append(row)
+                parts[part].append((index, row))
         part_blocks = []
         for part in part_order:
-            rows = parts[part]
-            last = rows[-1]
-            capacity = last.get("capacity_bytes")
-            part_blocks.append({
+            rows = [row for _, row in parts[part]]
+            at_index, last = parts[part][-1]
+            high_waters = [r["high_water_bytes"] for r in rows
+                           if is_int(r.get("high_water_bytes"))]
+            block = {
                 "part": part,
                 "windows": len(rows),
-                "capacity_bytes": capacity,
+                "at_window_index": at_index,
+                "at_last_window": at_index == last_index,
+                "capacity_bytes": last.get("capacity_bytes"),
                 "capacity_max_bytes": max(r.get("capacity_bytes") or 0 for r in rows),
                 "live_p50_bytes": p50([r.get("live_bytes") or 0 for r in rows]),
                 "live_bytes": last.get("live_bytes"),
                 "reserved_bytes": last.get("reserved_bytes"),
-                "high_water_max_bytes": max(r.get("high_water_bytes") or 0 for r in rows),
-                # Capacity less live at the last route window, in the pool's
-                # own physical bytes.
-                "slack_bytes": (capacity or 0) - (last.get("live_bytes") or 0),
-                # The least room any window left: capacity less that window's
-                # high-water, both of one window.
-                "slack_min_bytes": min((r.get("capacity_bytes") or 0)
-                                       - (r.get("high_water_bytes") or 0) for r in rows),
+                "high_water_max_bytes": max(high_waters) if high_waters else None,
+                "high_water_missing_windows": len(rows) - len(high_waters),
                 "mandatory": last.get("mandatory"),
                 "room": room_summary(last.get("room")),
-            })
+            }
+            block.update(slack_figures(rows))
+            part_blocks.append(block)
         out.append({
             "pool": pools[-1].get("pool"),
             "family": pools[-1].get("family"),
@@ -293,31 +366,59 @@ def independent_block(snaps):
     return out
 
 
+def pairing_reach(point, unix_ms):
+    """How far from `unix_ms` the point's reading may have been taken: the
+    farther end of its query when the point carries one, else its stamp."""
+    stamp, _, _, query = point
+    if query is None:
+        return abs(stamp - unix_ms)
+    return max(abs(query[0] - unix_ms), abs(query[1] - unix_ms))
+
+
 def nearest_sample(points, unix_ms):
-    """The (gap_ms, bytes) of the point with bytes nearest `unix_ms`, or None."""
+    """The point with bytes nearest `unix_ms` by its reach, as (reach_ms,
+    bytes, query or None), or None."""
     best = None
-    for t, value, _ in points:
-        if value is None:
+    for point in points:
+        if point[1] is None:
             continue
-        gap = abs(t - unix_ms)
-        if best is None or gap < best[0]:
-            best = (gap, value)
+        reach = pairing_reach(point, unix_ms)
+        if best is None or reach < best[0]:
+            best = (reach, point[1], point[3])
     return best
 
 
+def unpaired_reason(name, nearest, unix_ms, cadence_ms):
+    """Why a snapshot found no sample within one cadence, naming the gap."""
+    reach, _, query = nearest
+    if query is None:
+        return (f"the nearest `{name}` sample is {reach} ms from the snapshot, past the "
+                f"series' {cadence_ms} ms cadence")
+    return (f"the nearest `{name}` sample's query ran from {query[0] - unix_ms:+} to "
+            f"{query[1] - unix_ms:+} ms of the snapshot; its far end, {reach} ms away, lies "
+            f"past the series' {cadence_ms} ms cadence")
+
+
 def host_unattributed_block(windows, samples, build_profile):
-    """Per process series: the process total less every declared host row,
-    each snapshot paired with its series' nearest sample within one cadence.
-    A farther sample leaves that snapshot unavailable, naming the gap."""
+    """Per process series that feeds it: the process total less every
+    declared host row, each snapshot paired with its series' nearest sample.
+    A sample pairs only when its whole query lies within one cadence of the
+    snapshot (its stamp, for a point naming no query). A farther sample
+    leaves that snapshot unavailable, naming the gap."""
     if samples is None:
         return [{"state": "unavailable", "reason": NO_SAMPLES, "build_profile": build_profile}]
-    process = [(name, s) for name, s in samples["series"].items() if s["extent"] == "process"]
-    if not process:
-        return [{"state": "unavailable", "reason": "the samples declare no process series",
-                 "build_profile": build_profile}]
+    feeding = [(name, s) for name, s in samples["series"].items()
+               if s["feeds_host_unattributed"]]
+    if not feeding:
+        left_out = [name for name, s in samples["series"].items() if s["extent"] == "process"]
+        reason = "the samples declare no process series that feeds host unattributed"
+        if left_out:
+            reason += f" ({', '.join(left_out)} declare they do not)"
+        return [{"state": "unavailable", "reason": reason, "build_profile": build_profile}]
     out = []
-    for name, series in process:
-        values, totals, reasons, unpaired = [], [], [], []
+    for name, series in feeding:
+        cadence = series["cadence_ms"]
+        values, totals, grouped, unpaired = [], [], [], []
         for window in windows:
             snapshot = window["snapshot"]
             if snapshot is None:
@@ -326,28 +427,28 @@ def host_unattributed_block(windows, samples, build_profile):
             if nearest is None:
                 why = (f"series `{name}` holds no sample with bytes"
                        + (f" ({series['points'][-1][2]})" if series["points"] else ""))
-            elif nearest[0] > series["cadence_ms"]:
-                why = (f"the nearest `{name}` sample is {nearest[0]} ms from the snapshot, past "
-                       f"the series' {series['cadence_ms']} ms cadence")
+                group = why
+            elif nearest[0] > cadence:
+                why = unpaired_reason(name, nearest, snapshot["unix_ms"], cadence)
+                group = f"the nearest sample lay past the {cadence} ms cadence"
             else:
                 held = sum(r.get("reserved_bytes") or 0 for r in snapshot.get("host_rows") or [])
                 values.append(nearest[1] - held)
                 totals.append(nearest[1])
                 continue
-            reasons.append(why)
+            grouped.append(group)
             unpaired.append({"window_index": window["window_index"], "reason": why})
         if not any(window["snapshot"] is not None for window in windows):
-            reasons.append(NO_SNAPSHOT)
+            grouped.append(NO_SNAPSHOT)
         # Each unpaired window names its own gap below; the counts group them.
-        block = signed_block(values, [f"the nearest sample lay past the "
-                                      f"{series['cadence_ms']} ms cadence" if "cadence" in r
-                                      else r for r in reasons])
+        block = signed_block(values, grouped)
         block.update({
             "series": name,
             "source": series["source"],
             "scope": {"extent": "process", "platform": series.get("platform"),
                       "build_profile": build_profile},
-            "cadence_ms": series["cadence_ms"],
+            "includes": series["includes"],
+            "cadence_ms": cadence,
             "process_total_p50_bytes": p50(totals),
             "unpaired_windows": unpaired,
             "meaning": "the process total less every declared host row",
@@ -367,7 +468,7 @@ def group_block(windows, samples, build_profile):
         "families": families_block(snaps),
         "swapchain": swapchain_block(snaps),
         "host_rows": host_rows_block(snaps, build_profile),
-        "pools": pools_block(snaps),
+        "pools": pools_block([w for w in windows if w["snapshot"] is not None]),
         "independent_totals": independent_block(snaps),
         "unattributed": {
             "device": device_unattributed_block(snaps),
@@ -427,10 +528,16 @@ def build_block(header, windows):
 def target_block(route):
     peak = route["ledger_total"]["peak_bytes"]
     if peak is None:
+        if not route["windows"]:
+            why = "The route has no windows: each was set apart, as named below"
+        elif len(route["without_snapshot"]) == route["windows"]:
+            why = "No route window holds a snapshot"
+        else:
+            why = "No route window's snapshot names a ledger peak"
         return {"bytes": TARGET_BYTES, "reads": TARGET_TEXT, "ledger_peak_bytes": None,
                 "ledger_peak_less_target_bytes": None,
-                "statement": "No route window holds a snapshot, so the route has no ledger "
-                             "peak to set beside the target."}
+                "statement": f"{why}, so the route has no ledger peak to set beside the "
+                             "target."}
     difference = peak - TARGET_BYTES
     side = "over" if difference > 0 else "within"
     return {
@@ -449,14 +556,21 @@ def mib(value):
 
 
 def after_last_window_block(selected, samples, build_profile):
-    """A killed run: the time from its last memory window event to the kill,
-    covered only by the verb's samples, labelled as outside the ledger."""
-    if selected["read_from"] != "events" or selected["run_end"] is not None:
+    """A run read from its events (killed, or ended without publishing its
+    record, a mid-route panic among them): the time from its last memory
+    window event to its end, covered only by the verb's samples, labelled as
+    outside the ledger. The end is its run_end event when it wrote one, else
+    the kill the verb's samples saw."""
+    if selected["read_from"] != "events":
         return None
     last = selected["windows"][-1]
     start = (last["snapshot"] or {}).get("unix_ms") or last["event_unix_ms"]
     end, end_from = None, None
-    if samples is not None and samples["process_end"] is not None:
+    ended_by = "run_end" if selected["run_end"] is not None else "kill"
+    if selected.get("run_end_unix_ms") is not None:
+        end = selected["run_end_unix_ms"]
+        end_from = f"its run_end event ({selected['run_end'].get('reason')!r})"
+    elif samples is not None and samples["process_end"] is not None:
         end, end_from = samples["process_end"]["unix_ms"], "the verb's process_end line"
     elif samples is not None:
         times = [p[0] for s in samples["series"].values() for p in s["points"]]
@@ -465,16 +579,17 @@ def after_last_window_block(selected, samples, build_profile):
     block = {
         "label": SAMPLES_LABEL,
         "last_window_index": last["window_index"],
+        "ended_by": ended_by,
         "from_unix_ms": start,
         "to_unix_ms": end,
         "span_ms": end - start if end is not None and start is not None else None,
-        "kill_time_from": end_from,
+        "end_time_from": end_from,
         "reason": None,
         "series": [],
     }
     if samples is None:
-        block["reason"] = f"{NO_SAMPLES}: the kill time and the span after the last window " \
-                          "are unknown"
+        block["reason"] = (f"{NO_SAMPLES}: nothing covers the span after the last window"
+                           + ("" if end is not None else ", and the kill time is unknown"))
         return block
     if end is None:
         block["reason"] = "the samples hold no point and no process_end line: the kill time " \
@@ -527,11 +642,21 @@ def samples_block(samples, build_profile):
             "unavailable": unavailable_points(series["points"]),
             "p50_bytes": p50(valued),
             "max_bytes": max(valued) if valued else None,
-            "feeds_unattributed": series["extent"] == "process",
-            "label": (None if series["extent"] == "process" else
-                      "system-wide; never feeds unattributed"),
+            "feeds_host_unattributed": series["feeds_host_unattributed"],
+            "includes": series["includes"],
+            "label": series_label(series),
         })
     return {"given": True, "bad_lines": samples["bad_lines"], "series": out}
+
+
+def series_label(series):
+    """Why a series feeds no host `unattributed`, from its declaration; None
+    when it feeds it."""
+    if series["feeds_host_unattributed"]:
+        return None
+    if series["extent"] != "process":
+        return "system-wide; never feeds host unattributed"
+    return "declared not host-only; feeds no host unattributed"
 
 
 def life_changes(windows):
@@ -554,7 +679,7 @@ def route_name(selected):
 
 def summarize(selected, run, samples=None):
     windows = selected["windows"]
-    groups, changed = classify(windows, selected["read_from"])
+    groups, changed, gaps = classify(windows, selected["read_from"])
     build = build_block(selected["header"], windows)
     profile = build["build_profile"]
     route = group_block(groups["route"], samples, profile)
@@ -589,6 +714,8 @@ def summarize(selected, run, samples=None):
             "after_change": len(groups["after_change"]),
             "rows_unknown": len(groups["rows_unknown"]),
             "first_change": changed,
+            "gap_marked": gaps,
+            "repeated_memory_windows": selected.get("repeated_memory_windows", 0),
         },
         "before_first_row": before_first_row_block(windows),
         "route": route,

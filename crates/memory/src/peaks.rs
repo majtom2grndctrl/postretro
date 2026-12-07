@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::pool::HighWaterRead;
+use crate::pool::{HighWaterRead, HighWaterSince};
 use crate::row::Family;
 
 const FAMILIES: usize = Family::ALL.len();
@@ -19,6 +19,8 @@ pub(crate) struct HeldBytes {
     families: [u64; FAMILIES],
     peak_total: u64,
     peak_families: [u64; FAMILIES],
+    /// Window takes so far, so a peek can name its baseline.
+    takes: u64,
 }
 
 impl HeldBytes {
@@ -47,6 +49,10 @@ impl HeldBytes {
     pub(crate) fn read(&mut self, read: HighWaterRead) -> LedgerPeaks {
         let peaks = LedgerPeaks {
             read,
+            since: match self.takes {
+                0 => HighWaterSince::Created,
+                takes => HighWaterSince::WindowTake { takes },
+            },
             total_bytes: self.peak_total.max(self.total),
             families: Family::ALL
                 .iter()
@@ -61,6 +67,7 @@ impl HeldBytes {
         if read == HighWaterRead::TakeWindow {
             self.peak_total = self.total;
             self.peak_families = self.families;
+            self.takes += 1;
         }
         peaks
     }
@@ -75,6 +82,9 @@ pub struct LedgerPeaks {
     /// `take_window` when this read closed a playback window and started the
     /// next; `peek` for every other reader, which moves no baseline.
     pub read: HighWaterRead,
+    /// The baseline these peaks count from: the device's creation, or the
+    /// `takes`-th playback memory window, as it stood before this read.
+    pub since: HighWaterSince,
     pub total_bytes: u64,
     /// Every family that held bytes since the baseline, in report order.
     pub families: Vec<FamilyPeak>,
@@ -125,8 +135,8 @@ mod tests {
         ledger.complete_through(closed.epoch);
     }
 
-    // Pin M4 on the ledger: a pool grows (the new generation beside the old)
-    // and the old generation retires and completes inside one window. That
+    // A pool grows (the new generation beside the old) and the old
+    // generation retires and completes inside one window. That
     // window's take still holds active plus retiring, in the ledger total
     // and in the pool's own family; the next window starts from what is held.
     #[test]
@@ -134,13 +144,15 @@ mod tests {
         let ledger = Arc::new(Ledger::new());
         let _loose = ledger.record(buffer(100, "loose"));
         let old = sh_buffer(&ledger, 1_000);
+        let opened = ledger.summary_with(HighWaterRead::TakeWindow).peaks;
         assert_eq!(
-            ledger
-                .summary_with(HighWaterRead::TakeWindow)
-                .peaks
-                .total_bytes,
-            1_100,
+            opened.total_bytes, 1_100,
             "the window opens on what is held"
+        );
+        assert_eq!(
+            opened.since,
+            HighWaterSince::Created,
+            "nothing took it before"
         );
         let _grown = sh_buffer(&ledger, 3_000);
         old.set_lifetime(Lifetime::Retiring);
@@ -151,6 +163,11 @@ mod tests {
 
         let window = ledger.summary_with(HighWaterRead::TakeWindow).peaks;
         assert_eq!(window.read, HighWaterRead::TakeWindow);
+        assert_eq!(
+            window.since,
+            HighWaterSince::WindowTake { takes: 1 },
+            "the window counts from the take that opened it"
+        );
         assert_eq!(window.total_bytes, 4_100, "active plus retiring");
         assert_eq!(window.family_bytes(Family::Sh), 4_000);
         assert_eq!(window.family_bytes(Family::Unclaimed), 100);
@@ -164,7 +181,7 @@ mod tests {
     }
 
     // Peeks (live, dev panel, streaming windows) see the peak and move no
-    // baseline (pin M12); the window's take still sees it.
+    // baseline; the window's take still sees it.
     #[test]
     fn peeks_leave_the_window_baseline() {
         let ledger = Arc::new(Ledger::new());

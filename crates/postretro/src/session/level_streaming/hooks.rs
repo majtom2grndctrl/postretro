@@ -186,7 +186,8 @@ impl crate::session::Session {
         let _scope = cpu.scope(StreamingStage::LightmapResidency);
         let renderer = &*renderer;
         // A closing window reads the pools' ledger rows after this drain,
-        // high-water peeked so it moves no playback window's baseline.
+        // high-water peeked so it moves no playback window's baseline; each
+        // pool's `high_water_since` names the baseline it read from.
         lightmap.finish_frame(
             renderer.lightmap_stream_counters().as_ref(),
             || Some(renderer.lightmap_pool_rows(HighWaterRead::Peek)),

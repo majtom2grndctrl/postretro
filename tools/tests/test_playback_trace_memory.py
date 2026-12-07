@@ -124,6 +124,39 @@ def sh_pool(capacity, live, high_water, mandatory=48, mandatory_reason=None):
     }
 
 
+def lightmap_pool(usable, live, high_water, held, spare=24, layers=4):
+    """The streamed lightmap pool as `pool_rows.rs` writes it: a `layers` part
+    whose room holds `held` MiB for demand not yet placed, and the `spare`
+    layer a repack moves through, never free and never live."""
+    layer = usable // layers
+    return {
+        "pool": {"kind": "lightmap"},
+        "family": "lightmap",
+        "rows": [{
+            "part": "layers",
+            "capacity_bytes": usable * MIB,
+            "live_bytes": live * MIB,
+            "reserved_bytes": 0,
+            "mandatory": {"bytes": 8 * MIB},
+            "high_water_bytes": max(high_water, live) * MIB,
+            "room": {"layout": "layers", "layers": layers, "layer_bytes": layer * MIB,
+                     "free_whole_layers": 1, "free_whole_layer_bytes": layer * MIB,
+                     "held_room_bytes": held * MIB,
+                     "band_headroom_bytes": (usable - live - held) * MIB},
+        }, {
+            "part": "spare",
+            "capacity_bytes": spare * MIB,
+            "live_bytes": 0,
+            "reserved_bytes": 0,
+            "mandatory": {"bytes": 0},
+            "high_water_bytes": 0,
+            "room": {"layout": "spare"},
+        }],
+        "retiring_bytes": 0,
+        "footprint_high_water_bytes": (usable + spare) * MIB,
+    }
+
+
 def memory_window(span, index=None, frames=None, snap=None, life=(), partial=False):
     return {
         "span": span,
@@ -193,9 +226,10 @@ def envelope(run, seq, t_ms, kind, payload, level=True):
 
 
 def run_events(run, windows, route_rows_by_index, measured_by_index=None, ended=True,
-               epoch_ms=BASE_MS - 10_000):
+               epoch_ms=BASE_MS - 10_000, end_reason="clean", end_unix_ms=None):
     """One run's telemetry lines: `run_start`, each memory window after its
-    `playback_window`, and `run_end` when the run `ended`."""
+    `playback_window`, and `run_end` when the run `ended`, at `end_unix_ms`
+    when given."""
     lines = [envelope(run, 0, 0, "run_start",
                       {"epoch_ms": epoch_ms, "argv": ["postretro-engine", "--camera-route",
                                                       "routes/warren.txt", "maps/warren.prl"],
@@ -216,24 +250,31 @@ def run_events(run, windows, route_rows_by_index, measured_by_index=None, ended=
         lines.append(envelope(run, seq, t_ms, "playback_memory_window", window))
         seq += 1
     if ended:
-        lines.append(envelope(run, seq, seq * 1000, "run_end", {"reason": "clean",
-                                                                "detail": None}))
+        t_ms = seq * 1000 if end_unix_ms is None else end_unix_ms - epoch_ms
+        lines.append(envelope(run, seq, t_ms, "run_end", {"reason": end_reason,
+                                                          "detail": None}))
     return lines
 
 
 def samples_lines(series, points, process_end=None):
-    """`series`: [(name, extent, cadence_ms, measure)]; `points`: {name: [(ms, MiB)]}."""
+    """`series`: [(name, extent, cadence_ms, measure)] or with a fifth item,
+    extra declaration fields; `points`: {name: [(ms, MiB)] or [(ms, MiB,
+    (query start ms, query end ms))]}."""
     lines = [json.dumps({"kind": "samples", "schema": "postretro.memory_samples.v1",
                          "pid": 4242})]
-    for name, extent, cadence, measure in series:
-        lines.append(json.dumps({"kind": "series", "series": name,
-                                 "source": {"kind": "os_process" if extent == "process"
-                                            else "ioreg", "measure": measure},
-                                 "extent": extent, "platform": "windows",
-                                 "cadence_ms": cadence}))
+    for name, extent, cadence, measure, *extra in series:
+        declaration = {"kind": "series", "series": name,
+                       "source": {"kind": "os_process" if extent == "process"
+                                  else "ioreg", "measure": measure},
+                       "extent": extent, "platform": "windows", "cadence_ms": cadence}
+        for fields in extra:
+            declaration.update(fields)
+        lines.append(json.dumps(declaration))
     for name, values in points.items():
-        for unix_ms, mib in values:
+        for unix_ms, mib, *query in values:
             entry = {"kind": "sample", "series": name, "unix_ms": unix_ms}
+            if query:
+                entry["query_ms"] = list(query[0])
             if mib is None:
                 entry["unavailable"] = "the process query failed"
             else:
@@ -487,13 +528,48 @@ class SummaryTest(MemoryCase):
         self.assertEqual(summary["windows"]["first_change"]["what"], ["pawn teleport"])
 
     def test_events_marked_route_rows_set_windows_apart(self):
+        # Marks no unmarked route row follows: window 1's marks run on through
+        # window 2, as a change's would, so both are apart.
         windows = standard_windows([{"sh": 100}, {"sh": 200}, {"sh": 900}])
-        events = run_events("run-b", windows, {}, measured_by_index={1: 80}, ended=False)
+        events = run_events("run-b", windows, {}, measured_by_index={1: 80, 2: 0},
+                            ended=False)
         summary = self.reduce(events=events)
         self.assertEqual(summary["route"]["window_indices"], [0])
         self.assertEqual(summary["apart"]["after_change"]["window_indices"], [1, 2])
-        self.assertIn("a mid-run change or a gap, which playback_window events do not tell "
-                      "apart", summary["windows"]["first_change"]["what"][0])
+        self.assertIn("a mid-run change, or gaps to the run's end, which playback_window "
+                      "events do not tell apart", summary["windows"]["first_change"]["what"][0])
+        self.assertEqual(summary["windows"]["gap_marked"], [])
+
+    def test_events_gap_marks_only_its_own_window(self):
+        # Window 1 holds 3 marked route rows, and window 2 holds unmarked ones.
+        # A change marks every later row, so window 1's marks were gaps: it
+        # stays in the route, named, and nothing after it is set apart.
+        windows = standard_windows([{"sh": 100}, {"sh": 200}, {"sh": 300}, {"sh": 350}])
+        events = run_events("run-b", windows, {}, measured_by_index={1: 117}, ended=False)
+        summary = self.reduce(events=events)
+        self.assertEqual(summary["route"]["window_indices"], [0, 1, 2, 3])
+        self.assertEqual(summary["apart"]["after_change"]["windows"], 0)
+        self.assertIsNone(summary["windows"]["first_change"])
+        self.assertEqual(summary["windows"]["gap_marked"],
+                         [{"window_index": 1, "marked_route_rows": 3}])
+        _, out, _ = self.cli()
+        self.assertIn("window(s) 1: marked route rows that a later unmarked route row shows "
+                      "were gaps", out)
+
+        # A gap in window 1, then a change from window 2 on: window 1 stays,
+        # windows 2 and 3 are apart.
+        events = run_events("run-b", windows, {}, measured_by_index={1: 117, 2: 60, 3: 0},
+                            ended=False)
+        summary = self.reduce(events=events)
+        self.assertEqual(summary["route"]["window_indices"], [0, 1])
+        self.assertEqual(summary["apart"]["after_change"]["window_indices"], [2, 3])
+        self.assertEqual(summary["windows"]["first_change"]["window_index"], 2)
+
+        # The record reads changes alone: a gap row sets nothing apart there.
+        record_rows = rows(hold=0, route=4 * ROWS)
+        record_rows[150]["gap"] = True
+        summary = self.reduce(record("run-b", windows, record_rows))
+        self.assertEqual(summary["route"]["window_indices"], [0, 1, 2, 3])
 
     def test_host_totals_name_build_profile(self):
         summary = self.reduce(complete_fixture(), samples=samples_lines(
@@ -609,7 +685,8 @@ class RunSelectionTest(MemoryCase):
         after = summary["after_last_window"]
         self.assertEqual(after["last_window_index"], 1)
         self.assertEqual(after["span_ms"], 1500)
-        self.assertEqual(after["kill_time_from"], "the verb's process_end line")
+        self.assertEqual(after["ended_by"], "kill")
+        self.assertEqual(after["end_time_from"], "the verb's process_end line")
         self.assertIn("outside the ledger", after["label"])
         by_name = {s["series"]: s for s in after["series"]}
         self.assertEqual((by_name["process"]["points"], by_name["process"]["max_bytes"]),
@@ -626,12 +703,43 @@ class RunSelectionTest(MemoryCase):
         summary = self.reduce(events=run_events("run-b", windows, {}, ended=False),
                               samples=samples)
         self.assertEqual(summary["after_last_window"]["span_ms"], 900)
-        self.assertIn("last sample", summary["after_last_window"]["kill_time_from"])
+        self.assertIn("last sample", summary["after_last_window"]["end_time_from"])
 
-        # A run that ended itself has no gap to cover.
-        summary = self.reduce(events=run_events("run-b", windows, {}, ended=True),
-                              samples=samples)
-        self.assertIsNone(summary["after_last_window"])
+        # A run whose own record was read has no span to cover.
+        self.assertIsNone(self.reduce(complete_fixture(), samples=samples)["after_last_window"])
+
+    def test_mid_route_panic_keeps_the_span_after_the_last_window(self):
+        # The engine panicked 2 s after window 1 closed: it wrote run_end with
+        # reason panic and published no record. The span to its run_end is
+        # still covered by the verb's samples, ending at the run_end's time.
+        windows = standard_windows([{"sh": 100}, {"sh": 200}])
+        last_ms = windows[-1]["snapshot"]["unix_ms"]
+        samples = samples_lines([("process", "process", 1000, "working_set")],
+                                {"process": process_points(snapshot_times(2), offset_ms=-300)
+                                 + [(last_ms + 1200, 1700), (last_ms + 2600, 100)]},
+                                process_end=last_ms + 2800)
+        events = run_events("run-b", windows, {}, end_reason="panic",
+                            end_unix_ms=last_ms + 2000)
+        summary = self.reduce(events=events, samples=samples)
+        after = summary["after_last_window"]
+        self.assertIsNotNone(after, "a run_end does not drop the span after the last window")
+        self.assertEqual(after["ended_by"], "run_end")
+        self.assertEqual(after["span_ms"], 2000)
+        self.assertEqual(after["to_unix_ms"], last_ms + 2000)
+        self.assertIn("run_end", after["end_time_from"])
+        self.assertIn("panic", after["end_time_from"])
+        process = after["series"][0]
+        self.assertEqual((process["points"], process["max_bytes"]), (1, 1700 * MIB),
+                         "only samples up to the run_end count")
+        self.assertIn("'panic'", summary["partial_reason"])
+        _, out, _ = self.cli()
+        self.assertIn("2000 ms from the last window to the run's end", out)
+
+        # Without samples the span still names its end, uncovered.
+        summary = self.reduce(events=events)
+        after = summary["after_last_window"]
+        self.assertEqual(after["span_ms"], 2000)
+        self.assertIn("no --samples given", after["reason"])
 
     def test_no_memory_events_is_error(self):
         # Pin M3: killed during load, then killed after the first row but
@@ -718,8 +826,293 @@ class SamplePairingTest(MemoryCase):
         self.assertEqual(host[0]["state"], "unavailable")
         self.assertIn("no process series", host[0]["reason"])
         series = summary["samples"]["series"][0]
-        self.assertFalse(series["feeds_unattributed"])
-        self.assertIn("never feeds unattributed", series["label"])
+        self.assertFalse(series["feeds_host_unattributed"])
+        self.assertIn("never feeds host unattributed", series["label"])
+
+        # A system-wide series that declares it feeds host unattributed is
+        # refused: only a process series can.
+        with self.assertRaises(R.ReduceError) as caught:
+            self.reduce(complete_fixture(), samples=samples_lines(
+                [("vram", "system_wide", 2000, "ioreg", {"feeds_host_unattributed": True})],
+                {"vram": [(times[0], 3000)]}))
+        self.assertIn("only a process series can", str(caught.exception))
+
+    def test_series_declared_not_host_only_feeds_no_host_unattributed(self):
+        # Windows private bytes hold the driver's commit for GPU allocations:
+        # the verb declares them feeding no host unattributed. Working set
+        # declares nothing, so it feeds by default.
+        times = snapshot_times(5)
+        private_note = ("the process's committed private memory, including what the graphics "
+                        "driver commits for its GPU allocations; not host memory alone")
+        samples = samples_lines(
+            [("working_set", "process", 1000, "WorkingSet64",
+              {"includes": "every resident page in the process's address space"}),
+             ("private_bytes", "process", 1000, "PrivateMemorySize64",
+              {"feeds_host_unattributed": False, "includes": private_note})],
+            {"working_set": process_points(times), "private_bytes": process_points(times, 3000)})
+        summary = self.reduce(complete_fixture(), samples=samples)
+        hosts = summary["route"]["unattributed"]["host"]
+        self.assertEqual([h["series"] for h in hosts], ["working_set"])
+        self.assertEqual(hosts[0]["includes"],
+                         "every resident page in the process's address space")
+        by_name = {s["series"]: s for s in summary["samples"]["series"]}
+        self.assertFalse(by_name["private_bytes"]["feeds_host_unattributed"])
+        self.assertEqual(by_name["private_bytes"]["includes"], private_note)
+        self.assertIn("feeds no host unattributed", by_name["private_bytes"]["label"])
+        self.assertTrue(by_name["working_set"]["feeds_host_unattributed"])
+        self.assertIsNone(by_name["working_set"]["label"])
+        _, out, _ = self.cli()
+        self.assertIn(f"includes {private_note}", out)
+        self.assertIn("working_set includes every resident page", out)
+        self.assertNotIn("unattributed, host (private_bytes", out)
+
+        # With only private bytes, host unattributed is unavailable, saying why.
+        samples = samples_lines(
+            [("private_bytes", "process", 1000, "PrivateMemorySize64",
+              {"feeds_host_unattributed": False})],
+            {"private_bytes": process_points(times, 3000)})
+        host = self.reduce(complete_fixture(), samples=samples)["route"]["unattributed"]["host"]
+        self.assertEqual(host[0]["state"], "unavailable")
+        self.assertIn("private_bytes declare they do not", host[0]["reason"])
+
+    def test_a_series_declared_twice_is_an_error(self):
+        lines = samples_lines([("process", "process", 1000, "working_set"),
+                               ("process", "process", 500, "working_set")], {})
+        with self.assertRaises(R.ReduceError) as caught:
+            self.reduce(complete_fixture(), samples=lines)
+        self.assertIn("series `process` is declared twice", str(caught.exception))
+
+    def test_a_slow_query_pairs_only_when_its_whole_interval_lies_within_a_cadence(self):
+        # Window 1's nearest point is stamped 400 ms from its snapshot, inside
+        # the 1000 ms cadence, but its query ran from 1,400 ms before the
+        # snapshot to 600 ms after it: the reading may be 1,400 ms old, so it
+        # is not paired. Window 2's query ran 300 ms either side: paired. A
+        # point that names no query keeps the stamp rule.
+        times = snapshot_times(5)
+        points = [(times[1] - 400, 1000, (times[1] - 1400, times[1] + 600)),
+                  (times[2], 1000, (times[2] - 300, times[2] + 300)),
+                  (times[3] + 900, 1000)]
+        summary = self.reduce(complete_fixture(), samples=samples_lines(
+            [("process", "process", 1000, "working_set")], {"process": points}))
+        host = summary["route"]["unattributed"]["host"][0]
+        self.assertEqual(host["windows_available"], 2)
+        unpaired = host["unpaired_windows"]
+        self.assertEqual([u["window_index"] for u in unpaired], [1])
+        self.assertIn("query ran from -1400 to +600 ms of the snapshot", unpaired[0]["reason"])
+        self.assertIn("1400 ms away", unpaired[0]["reason"])
+        self.assertEqual(host["unavailable"],
+                         [{"reason": "the nearest sample lay past the 1000 ms cadence",
+                           "windows": 1}])
+
+    def test_unpaired_reasons_group_by_kind_not_by_wording(self):
+        # A series whose name holds `cadence` and no sample with bytes: its
+        # reason is its own, never folded into the past-the-cadence group.
+        times = snapshot_times(5)
+        summary = self.reduce(complete_fixture(), samples=samples_lines(
+            [("cadence_probe", "process", 1000, "working_set")],
+            {"cadence_probe": [(t, None) for t in times]}))
+        host = summary["route"]["unattributed"]["host"][0]
+        self.assertEqual(len(host["unavailable"]), 1)
+        self.assertIn("series `cadence_probe` holds no sample with bytes",
+                      host["unavailable"][0]["reason"])
+
+
+# ---------------------------------------------------------------- pools
+
+
+class PoolSlackTest(MemoryCase):
+    def test_lightmap_spare_and_held_room_are_never_slack(self):
+        # Layers: 96 MiB usable, 40 live, 20 held for demand not yet placed,
+        # high-water 70. Slack is 96 - 40 - 20 = 36; the least slack is
+        # 96 - max(70, 40 + 20) = 26. The 24 MiB spare layer holds none.
+        windows = standard_windows([{"lightmap": 100}, {"lightmap": 100}],
+                                   pool=lightmap_pool(96, 40, 70, 20))
+        summary = self.reduce(record("run-b", windows, rows(hold=0, route=2 * ROWS)))
+        pool = summary["route"]["pools"][0]
+        self.assertEqual(pool["pool"], {"kind": "lightmap"})
+        parts = {part["part"]: part for part in pool["parts"]}
+        layers, spare = parts["layers"], parts["spare"]
+        self.assertEqual(layers["slack_bytes"], 36 * MIB, "held room is not slack")
+        self.assertEqual(layers["slack_min_bytes"], 26 * MIB)
+        self.assertIsNone(layers["slack_note"])
+        self.assertIsNone(spare["slack_bytes"], "the spare layer is never slack")
+        self.assertIsNone(spare["slack_min_bytes"])
+        self.assertIn("never free and never live", spare["slack_note"])
+        self.assertEqual(spare["capacity_bytes"], 24 * MIB)
+        _, out, _ = self.cli()
+        spare_line = next(line for line in out.splitlines()
+                          if line.strip().startswith("lightmap") and " spare " in line)
+        self.assertIn("none (spare)", spare_line)
+        self.assertIn("held 20.00 MiB", out)
+
+        # Held room converted to live inside the window: the high-water is
+        # the tighter reading.
+        windows = standard_windows([{"lightmap": 100}],
+                                   pool=lightmap_pool(96, 40, 90, 5))
+        summary = self.reduce(record("run-b", windows, rows(hold=0, route=ROWS)))
+        layers = summary["route"]["pools"][0]["parts"][0]
+        self.assertEqual((layers["slack_bytes"], layers["slack_min_bytes"]),
+                         (51 * MIB, 6 * MIB))
+
+    def test_missing_high_water_reads_unavailable_never_zero(self):
+        windows = standard_windows([{"sh": 100}, {"sh": 120}])
+        for window in windows[1:]:
+            del window["snapshot"]["pools"][0]["rows"][0]["high_water_bytes"]
+        summary = self.reduce(record("run-b", windows, rows(hold=0, route=2 * ROWS)))
+        part = summary["route"]["pools"][0]["parts"][0]
+        self.assertIsNone(part["high_water_max_bytes"])
+        self.assertIsNone(part["slack_min_bytes"])
+        self.assertEqual(part["high_water_missing_windows"], 2)
+        _, out, _ = self.cli()
+        self.assertIn("(2 window(s) unavailable)", out)
+
+        # One window missing it: the others still give the figures.
+        windows = standard_windows([{"sh": 100}, {"sh": 120}])
+        del windows[1]["snapshot"]["pools"][0]["rows"][0]["high_water_bytes"]
+        summary = self.reduce(record("run-b", windows, rows(hold=0, route=2 * ROWS)))
+        part = summary["route"]["pools"][0]["parts"][0]
+        self.assertEqual(part["high_water_max_bytes"], 120 * MIB)
+        self.assertEqual(part["high_water_missing_windows"], 1)
+
+    def test_a_pool_gone_from_later_windows_names_its_window(self):
+        windows = standard_windows([{"sh": 100}, {"sh": 120}, {"sh": 130}])
+        windows[3]["snapshot"]["pools"] = []
+        summary = self.reduce(record("run-b", windows, rows(hold=0, route=3 * ROWS)))
+        part = summary["route"]["pools"][0]["parts"][0]
+        self.assertEqual(part["at_window_index"], 1)
+        self.assertFalse(part["at_last_window"])
+        _, out, _ = self.cli()
+        self.assertIn(f"{(512 - 120) * MIB / MIB:,.2f} MiB (window 1)", out)
+
+        windows = standard_windows([{"sh": 100}, {"sh": 120}])
+        part = self.reduce(record("run-b", windows, rows(hold=0, route=2 * ROWS)))[
+            "route"]["pools"][0]["parts"][0]
+        self.assertTrue(part["at_last_window"])
+
+
+# ---------------------------------------------------------------- input reading
+
+
+def naive_record_windows(record_obj):
+    """Each window's route rows and changes by a scan of every row, the
+    reference the one-pass reader must match."""
+    out = []
+    for event in record_obj["memory_windows"]:
+        if event["span"] != "window":
+            out.append(None)
+            continue
+        covered = [row for row in record_obj["rows"]
+                   if event["first_frame"] <= row.get("frame", -1) <= event["last_frame"]]
+        changes = set()
+        for row in covered:
+            changes.update(row.get("changes") or [])
+        out.append((sum(1 for row in covered if row.get("phase") == "route"), sorted(changes)))
+    return out
+
+
+class InputTest(MemoryCase):
+    def test_record_windows_match_a_scan_of_every_row(self):
+        from playback_reduce.memory_input import record_windows
+        windows = standard_windows([{"sh": 100 + i} for i in range(9)])
+        record_rows = rows(hold=ROWS + 30, route=8 * ROWS - 30, marked_from=6 * ROWS + 7)
+        record_rows[400]["changes"] = ["vsync"]
+        record_rows.reverse()  # order must not matter
+        fixture = record("run-b", windows, record_rows)
+        got, repeats = record_windows(fixture, "fixture")
+        self.assertEqual(repeats, 0)
+        self.assertEqual([None if w["span"] != "window" else (w["route_rows"], w["changes"])
+                          for w in got], naive_record_windows(fixture))
+
+    def test_record_windows_read_a_long_run_in_one_pass(self):
+        # 838 windows over 100,560 rows: a scan of every row per window took
+        # 14 s; one pass takes well under a second.
+        import time
+        from playback_reduce.memory_input import record_windows
+        count = 838
+        windows = [memory_window("window", i, window_frames(i), None) for i in range(count)]
+        fixture = record("run-b", windows, rows(hold=0, route=count * ROWS))
+        started = time.perf_counter()
+        got, _ = record_windows(fixture, "fixture")
+        elapsed = time.perf_counter() - started
+        self.assertEqual(sum(w["route_rows"] for w in got), count * ROWS)
+        self.assertLess(elapsed, 5.0)
+
+    def test_repeated_window_events_keep_the_first_and_are_counted(self):
+        windows = standard_windows([{"sh": 100}, {"sh": 200}])
+        events = run_events("run-b", windows, {}, ended=False)
+        repeat = standard_windows([{"sh": 100}, {"sh": 9000}])[2]
+        events.append(envelope("run-b", 90, 99_000, "playback_window", {
+            "window_index": 1, "first_frame": ROWS, "last_frame": 2 * ROWS - 1, "rows": ROWS,
+            "route_rows": ROWS, "measured_rows": 0, "excluded_rows": ROWS,
+            "pacing": "frame-locked", "partial": False}))
+        events.append(envelope("run-b", 91, 99_000, "playback_memory_window", repeat))
+        summary = self.reduce(events=events)
+        self.assertEqual(summary["route"]["window_indices"], [0, 1])
+        self.assertEqual(family(summary, "sh")["peak_bytes"], 200 * MIB, "the first is kept")
+        self.assertEqual(summary["windows"]["repeated_memory_windows"], 1)
+        self.assertEqual(summary["events"]["repeated_playback_windows"], 1)
+        _, out, _ = self.cli()
+        self.assertIn("1 repeated memory window(s) of a span already read were left out", out)
+
+        # The record's copy dedupes the same way.
+        windows = standard_windows([{"sh": 100}, {"sh": 200}])
+        windows.append(repeat)
+        summary = self.reduce(record("run-b", windows, rows(hold=0, route=2 * ROWS)))
+        self.assertEqual(summary["windows"]["repeated_memory_windows"], 1)
+        self.assertEqual(family(summary, "sh")["peak_bytes"], 200 * MIB)
+
+    def test_target_names_a_route_with_no_windows(self):
+        # The first change is in window 0: every window is apart, and the
+        # target says so rather than claiming a missing snapshot.
+        windows = standard_windows([{"sh": 100}, {"sh": 200}])
+        windows[1]["life_states"] = [life(5, ["teleport"])]
+        summary = self.reduce(record("run-b", windows, rows(hold=0, route=2 * ROWS)))
+        self.assertEqual(summary["route"]["windows"], 0)
+        statement = summary["target"]["statement"]
+        self.assertIn("The route has no windows", statement)
+        self.assertNotIn("holds a snapshot", statement)
+
+
+# ---------------------------------------------------------------- engine fixture
+
+ENGINE_FIXTURE = (Path(__file__).parents[1] / "playback_reduce" / "fixtures"
+                  / "engine_memory_events.jsonl")
+
+
+@unittest.skipUnless(ENGINE_FIXTURE.is_file(), "the engine-written fixture is not present yet")
+class EngineFixtureTest(unittest.TestCase):
+    """The reducer over telemetry the engine's own types serialized (written
+    by the engine's test, never by hand): a two-window run whose lightmap
+    pool has held room and a spare layer."""
+
+    def test_engine_serialized_events_reduce(self):
+        from playback_reduce.memory_input import select_run
+        from playback_reduce.memory_summary import pools_block
+        absent = ENGINE_FIXTURE.parent / "no-such.playback.json"
+        summary = R.reduce_memory(absent, ENGINE_FIXTURE, "fixture-run")
+        self.assertEqual(summary["read_from"], "events")
+        w = summary["windows"]
+        self.assertEqual(w["route"] + w["no_route_row"] + w["after_change"] + w["rows_unknown"],
+                         2, "both route windows are read")
+
+        # Pool figures over both windows, whichever group each fell in.
+        selected = select_run(absent, ENGINE_FIXTURE, "fixture-run")
+        spans = [x for x in selected["windows"]
+                 if x["span"] == "window" and x["snapshot"] is not None]
+        self.assertEqual(len(spans), 2)
+        pools = {pool["pool"]["kind"]: pool for pool in pools_block(spans)}
+        parts = {part["part"]: part for part in pools["lightmap"]["parts"]}
+        self.assertIsNone(parts["spare"]["slack_bytes"], "the spare part shows no slack")
+        self.assertIsNotNone(parts["spare"]["slack_note"])
+        last = next(pool for pool in spans[-1]["snapshot"]["pools"]
+                    if pool["pool"]["kind"] == "lightmap")
+        layers = next(row for row in last["rows"] if row["part"] == "layers")
+        held = layers["room"]["held_room_bytes"]
+        self.assertGreater(held, 0)
+        self.assertEqual(parts["layers"]["slack_bytes"],
+                         layers["capacity_bytes"] - layers["live_bytes"] - held,
+                         "layers slack leaves held room out")
+        self.assertIn("sh_dense", pools)
 
 
 # ---------------------------------------------------------------- field scan

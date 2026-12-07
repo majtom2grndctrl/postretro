@@ -37,8 +37,11 @@ pub(crate) fn build_full_renderer(
         sh_volume::probe_occlusion_seed_from_fast_env(sh_fast_env.as_deref());
     let uniform_data = build_initial_uniform_data(view_proj, ambient_floor, light_count);
 
-    // Every resource here lives for the device. Each `family` scope below
-    // holds until the next one opens: creations read in the latest.
+    // Every resource here lives for the device. Each `family` guard below
+    // stays open to the end of this function; the latest one opened claims,
+    // so a creation reads in the family opened last above it. The last,
+    // `_debug_lines`, opens in every build, so anything this thread creates
+    // after it reads in `debug`.
     let _uniforms = family(Family::FrameUniforms);
     let UniformBindGroups {
         uniform_buffer,

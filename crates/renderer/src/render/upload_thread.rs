@@ -388,8 +388,9 @@ impl UploadSubmitter {
         job: impl FnOnce(&UploadContext) -> Result<T, UploadError> + Send + 'static,
         deliver: impl FnOnce(Result<T, UploadError>) + Send + 'static,
     ) -> bool {
-        // The job carries the submitter's family and lifetime, so what it
-        // creates on the upload thread is claimed from the start (pin M10).
+        // Claims are per thread, so the job carries the submitter's family and
+        // lifetime and reopens them on the upload thread: what it creates there
+        // reads in the submitter's row from creation, never in `unclaimed`.
         let claim = postretro_memory::current_claim();
         let wrapped: Job = Box::new(move |context| {
             let _claim = claim.map(postretro_memory::scope_claim);
@@ -449,9 +450,11 @@ fn run_job<T>(
     context: &UploadContext,
     job: impl FnOnce(&UploadContext) -> Result<T, UploadError>,
 ) -> Result<T, UploadError> {
-    // The job records work its flush submits: a resource it drops before
-    // then must not leave the memory ledger at an epoch the main thread
-    // closes in between, so drops park until the flush has submitted.
+    // The job records GPU work that only its flush below submits. A resource
+    // the job drops in between may still be used by that work, and the main
+    // thread can close and complete a memory-ledger epoch meanwhile, which
+    // would free the row early. The recording span parks this thread's drops
+    // until it ends, just after the flush.
     let recording = context.device.ledger().recording();
     // Error scopes are per thread, so these see only this job's errors.
     let validation = context

@@ -146,8 +146,11 @@ const TARGET_TEST_COPY_USAGE: wgpu::TextureUsages = if cfg!(test) {
 /// scene depth never occludes, so water hidden behind an object standing in
 /// it is still shaded.
 pub(super) struct FluidReflectionTarget {
+    /// Held beside `view` so the ledger row lives as long as the view keeps
+    /// the texture's memory.
     _texture: GpuTexture,
     view: wgpu::TextureView,
+    /// Held beside `depth_view`, as `_texture` is.
     _depth: GpuTexture,
     depth_view: wgpu::TextureView,
     extent: (u32, u32),
@@ -155,6 +158,9 @@ pub(super) struct FluidReflectionTarget {
 
 impl FluidReflectionTarget {
     fn new(device: &GpuDevice, extent: (u32, u32)) -> Self {
+        // Claimed here, not by the callers: a resize, a tier change and a
+        // publish's rebuild create it with no family of their own open.
+        let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
         let size = wgpu::Extent3d {
             width: extent.0,
             height: extent.1,
@@ -226,7 +232,9 @@ pub(crate) struct FluidReflectionPass {
     quality: FluidReflectionQuality,
     /// The uniform as last written.
     uploaded: FluidReflectionUniform,
-    /// 1×1, zero-initialised: c = 0 wherever group 5 binds it.
+    /// 1×1, zero-initialised: c = 0 wherever group 5 binds it. Held beside
+    /// `placeholder_view` so the ledger row lives as long as the view keeps
+    /// the texture's memory.
     _placeholder: GpuTexture,
     placeholder_view: wgpu::TextureView,
     target: Option<FluidReflectionTarget>,

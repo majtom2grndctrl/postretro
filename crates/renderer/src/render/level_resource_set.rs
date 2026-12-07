@@ -64,6 +64,11 @@ pub(in crate::render) struct LevelExtentGroups {
     pub(in crate::render) generation: u64,
     pub(in crate::render) spot_shadow: wgpu::BindGroup,
     pub(in crate::render) fog: fog_pass::FogLevelTarget,
+    /// The scene targets these groups, the SDF shadow group 1 and the fluid
+    /// reflection groups bind. A resize replaces the renderer's while a
+    /// resident set still binds the old ones, so the set holds their ledger
+    /// rows until it rebuilds or drops.
+    pub(in crate::render) _scene_textures: super::level_build::SceneTargetTextures,
 }
 
 /// The renderer's add-only sampler maps, or one set's missing entries: one

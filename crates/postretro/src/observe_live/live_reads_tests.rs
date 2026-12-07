@@ -9,8 +9,9 @@ use postretro_entities::EntityRegistry;
 use postretro_level_loader::{CellData, CellLocatorChild, LevelWorld};
 use postretro_memory::{
     Allocation, Amount, BuildProfile, Extent, Family, FreeRuns, GapTreatment, HighWater,
-    HighWaterRead, HostReading, Ledger, Lifetime, MemorySnapshot, NamedGap, Pool, PoolId, PoolPart,
-    PoolRoom, PoolRow, ResourceKind, Scope, SnapshotParts, Source, SwapchainRow, Total,
+    HighWaterRead, HighWaterSince, HostReading, Ledger, Lifetime, MemorySnapshot, NamedGap, Pool,
+    PoolId, PoolPart, PoolRoom, PoolRow, ResourceKind, Scope, SnapshotParts, Source, SwapchainRow,
+    Total,
 };
 use serde_json::{Value, json};
 
@@ -78,6 +79,7 @@ pub(crate) fn fixture_snapshot(pool_high_water: u64) -> MemorySnapshot {
                 }],
                 retiring_bytes: 0,
                 footprint_high_water_bytes: pool_high_water,
+                high_water_since: HighWaterSince::Created,
             }],
             independent_totals: vec![Total::bytes(Source::AllocatorAllocated, scope(), 4096)],
             named_gaps: vec![NamedGap::new(
@@ -230,7 +232,8 @@ fn live_memory_section_states() {
     );
 }
 
-// Pin M12 at the reader level. A pool grew (active beside retiring) and
+// Other readers peek and never move a window's baseline, checked at the
+// reader level. A pool grew (active beside retiring) and
 // retired inside one window; between the two, a live read and a dev panel
 // read each see the peak, and the window's own read still takes it, then
 // starts the next window from what the pool holds.

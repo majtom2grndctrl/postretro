@@ -40,6 +40,11 @@ pub(crate) struct PlaybackMemoryWindowEvent {
     pub(crate) last_frame: Option<u64>,
     /// The run ended before the window filled.
     pub(crate) partial: bool,
+    /// When the span closed, Unix epoch milliseconds: the snapshot's own
+    /// `unix_ms`, or the clock's when no renderer read one. The record copies
+    /// events without their envelope, so this is the only time a
+    /// snapshot-less window has there.
+    pub(crate) unix_ms: u64,
     /// Followed-pawn changes the frames saw since the previous memory
     /// window, each naming what changed (`teleport`, `life_state`, ...).
     pub(crate) life_states: Vec<LifeStateEntry>,
@@ -131,6 +136,9 @@ impl PlaybackMemory {
             first_frame: closed.map(|closed| closed.first_frame),
             last_frame: closed.map(|closed| closed.last_frame),
             partial: closed.is_some_and(|closed| closed.partial),
+            unix_ms: snapshot
+                .as_ref()
+                .map_or_else(unix_ms_now, |snapshot| snapshot.unix_ms),
             life_states,
             reason: snapshot.is_none().then_some(NO_RENDERER),
             snapshot,
@@ -139,6 +147,15 @@ impl PlaybackMemory {
         postretro_telemetry::emit(postretro_telemetry::Kind::PlaybackMemoryWindow, &event);
         record.push_memory_window(event);
     }
+}
+
+/// The wall clock, Unix epoch milliseconds, as a snapshot stamps itself.
+fn unix_ms_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 fn log_memory_window(event: &PlaybackMemoryWindowEvent) {
@@ -169,3 +186,7 @@ fn log_memory_window(event: &PlaybackMemoryWindowEvent) {
 #[cfg(test)]
 #[path = "memory_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "memory_fixture_tests.rs"]
+mod fixture_tests;

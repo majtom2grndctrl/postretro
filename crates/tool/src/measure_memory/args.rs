@@ -17,8 +17,9 @@ const HELPERS: &[Helper] = &[Helper::AuthoringEngine];
 
 /// The process sampler's default cadence (plan of record, Sampler cadence).
 pub(super) const DEFAULT_SAMPLE_EVERY: Duration = Duration::from_secs(1);
-/// Bounds on `--sample-every`: faster than 0.1 s costs more than it tells,
-/// and slower than a minute pairs with too few snapshots.
+/// Bounds on `--sample-every`: faster than 0.1 s costs more than it tells.
+/// Slower than a minute, a sample may pair with a snapshot up to a minute
+/// away, too far apart to read as one moment.
 const MIN_SAMPLE_EVERY_S: f64 = 0.1;
 const MAX_SAMPLE_EVERY_S: f64 = 60.0;
 

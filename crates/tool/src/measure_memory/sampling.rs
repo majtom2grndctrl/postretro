@@ -20,7 +20,8 @@ use serde_json::json;
 pub(super) const SAMPLES_SCHEMA: &str = "postretro.memory_samples.v1";
 
 /// Whether a series measures the engine's process or the whole machine. A
-/// system-wide series never feeds host `unattributed`.
+/// system-wide series never feeds host `unattributed`, and a process series
+/// feeds it only when it declares so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Extent {
     Process,
@@ -45,6 +46,13 @@ pub(super) struct SeriesDecl {
     /// What the OS calls the figure, e.g. `WorkingSet64` or `rss`.
     pub(super) measure: String,
     pub(super) extent: Extent,
+    /// Whether host `unattributed` reads this series. False when the figure
+    /// holds memory no host row could ever name, such as driver commit for
+    /// GPU allocations, and always false for a system-wide series.
+    pub(super) feeds_host_unattributed: bool,
+    /// What the figure holds, in plain words, for the summary to print
+    /// beside it.
+    pub(super) includes: &'static str,
 }
 
 /// One series' reading at one tick: bytes, or why the OS gave none.
@@ -80,10 +88,13 @@ impl SamplesWriter {
     }
 
     fn line(&self, value: serde_json::Value) {
+        let mut line = value.to_string();
+        line.push('\n');
         let mut out = self.out.lock().unwrap_or_else(|poison| poison.into_inner());
-        // A write failure loses a point, never the run: the summary reads the
-        // series as thinner and names no figure it did not see.
-        let _ = writeln!(out, "{value}").and_then(|()| out.flush());
+        // One write per line, so a reader never meets half of one. A write
+        // failure loses a point, never the run: the summary reads the series
+        // as thinner and names no figure it did not see.
+        let _ = out.write_all(line.as_bytes()).and_then(|()| out.flush());
     }
 
     fn header(&self, platform: &str, samplers: &[Box<dyn Sampler>]) {
@@ -98,18 +109,26 @@ impl SamplesWriter {
                     "extent": series.extent.key(),
                     "platform": platform,
                     "cadence_ms": cadence_ms,
+                    "feeds_host_unattributed": series.feeds_host_unattributed
+                        && series.extent == Extent::Process,
+                    "includes": series.includes,
                 }));
             }
         }
     }
 
-    fn point(&self, series: &str, unix_ms: u64, reading: &Result<u64, String>) {
+    /// One reading, stamped at `query.stamp`, with the query's start and end
+    /// as `query_ms` so the reducer can tell a slow query from a near one.
+    fn point(&self, series: &str, query: QueryTime, reading: &Result<u64, String>) {
+        let (unix_ms, query_ms) = (query.stamp(), [query.start_ms, query.end_ms]);
         self.line(match reading {
-            Ok(bytes) => {
-                json!({"kind": "sample", "series": series, "unix_ms": unix_ms, "bytes": bytes})
-            }
+            Ok(bytes) => json!({
+                "kind": "sample", "series": series, "unix_ms": unix_ms, "query_ms": query_ms,
+                "bytes": bytes,
+            }),
             Err(reason) => json!({
-                "kind": "sample", "series": series, "unix_ms": unix_ms, "unavailable": reason,
+                "kind": "sample", "series": series, "unix_ms": unix_ms, "query_ms": query_ms,
+                "unavailable": reason,
             }),
         });
     }
@@ -214,8 +233,24 @@ impl Sampling {
     }
 }
 
-/// One sampler's ticks. Each point is stamped at the middle of its query, so
-/// a slow query's point sits where its reading was taken.
+/// When one OS query ran, in wall-clock milliseconds since the Unix epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct QueryTime {
+    pub(super) start_ms: u64,
+    pub(super) end_ms: u64,
+}
+
+impl QueryTime {
+    /// The query's middle: a reading may come from any moment inside it, so
+    /// the point sits where it most likely was taken. The interval itself
+    /// travels beside it.
+    pub(super) fn stamp(self) -> u64 {
+        self.start_ms + self.end_ms.saturating_sub(self.start_ms) / 2
+    }
+}
+
+/// One sampler's ticks. Each point carries its query's start and end, so a
+/// slow query never passes for a reading taken at one instant.
 fn sample_loop(mut sampler: Box<dyn Sampler>, stop: &Stop, writer: &SamplesWriter) {
     let cadence = sampler.cadence().max(Duration::from_millis(1));
     let mut next = Instant::now();
@@ -223,11 +258,14 @@ fn sample_loop(mut sampler: Box<dyn Sampler>, stop: &Stop, writer: &SamplesWrite
         if stop.wait_until(next) {
             return;
         }
-        let begun = unix_ms();
+        let start_ms = unix_ms();
         let readings = sampler.sample();
-        let stamp = begun + unix_ms().saturating_sub(begun) / 2;
+        let query = QueryTime {
+            start_ms,
+            end_ms: unix_ms().max(start_ms),
+        };
         for (series, reading) in &readings {
-            writer.point(series, stamp, reading);
+            writer.point(series, query, reading);
         }
         next = next_tick(next, cadence, Instant::now());
     }

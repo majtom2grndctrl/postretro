@@ -6,8 +6,8 @@
 use std::cell::Cell;
 
 use postretro_memory::{
-    Amount, Family, FreeRuns, LayerRoom, Pool, PoolId, PoolPart, PoolRoom, PoolRow,
-    RATIO_FIELD_WORDS, SOURCE_FIGURE_FIELD_WORDS,
+    Amount, Family, FreeRuns, HighWaterSince, LayerRoom, Pool, PoolId, PoolPart, PoolRoom, PoolRow,
+    RATIO_FIELD_WORDS, SOURCE_FIGURE_FIELD_WORDS, field_names_word,
 };
 use postretro_renderer::{LightmapStreamingLiveDiagnostics, ShStreamingLiveDiagnostics};
 use serde_json::Value;
@@ -64,11 +64,13 @@ pub(crate) fn layered_pool(
         ],
         retiring_bytes: retiring,
         footprint_high_water_bytes: usable + layer_bytes + retiring,
+        high_water_since: HighWaterSince::Created,
     }
 }
 
 /// SH's pools: a dense pool with a hole and a tail, one sparse family with
-/// its mandatory unpriced, and id 57's tables.
+/// its mandatory unpriced, and the mover probe channel's tables, the last
+/// counting from a playback memory window's take.
 pub(crate) fn sh_pools() -> Vec<Pool> {
     let runs = |unit, holes: &[(u64, u64)], high_water, capacity| {
         PoolRoom::Runs(FreeRuns::from_units(
@@ -99,6 +101,7 @@ pub(crate) fn sh_pools() -> Vec<Pool> {
             )],
             retiring_bytes: 32 * 2176,
             footprint_high_water_bytes: 96 * 2176,
+            high_water_since: HighWaterSince::Created,
         },
         Pool {
             pool: PoolId::ShSparse { section: 50 },
@@ -120,6 +123,7 @@ pub(crate) fn sh_pools() -> Vec<Pool> {
             ],
             retiring_bytes: 0,
             footprint_high_water_bytes: 4896,
+            high_water_since: HighWaterSince::Created,
         },
         Pool {
             pool: PoolId::ShMoverTables,
@@ -132,6 +136,7 @@ pub(crate) fn sh_pools() -> Vec<Pool> {
             )],
             retiring_bytes: 0,
             footprint_high_water_bytes: 4096,
+            high_water_since: HighWaterSince::WindowTake { takes: 3 },
         },
     ]
 }
@@ -233,31 +238,34 @@ fn streaming_gauge_fields_name_units() {
 }
 
 // The sibling of the memory crate's `no_report_field_pairs_source_and_physical`,
-// over the streaming window events: no field is a ratio, no pool-row field
-// names a source figure, and no field names a source kind beside a physical
-// one.
+// over the streaming window events' serialized keys, so enum variants and
+// serde tags are read too: no field is a ratio, no pool-row field names a
+// source figure, and no field names a source kind beside a physical one.
+// Words match by `_`-separated part, as the memory crate and the reducer
+// match them.
 #[test]
 fn no_streaming_event_field_pairs_source_and_physical() {
+    fn named(key: &str, words: &[&'static str]) -> Option<&'static str> {
+        words
+            .iter()
+            .copied()
+            .find(|word| field_names_word(key, word))
+    }
     let keys = event_keys();
     assert!(keys.len() > 100, "the scan read the events: {}", keys.len());
     for (path, key) in &keys {
-        for word in RATIO_FIELD_WORDS {
-            assert!(!key.contains(word), "{path}.{key} names `{word}`");
+        if let Some(word) = named(key, &RATIO_FIELD_WORDS) {
+            panic!("{path}.{key} names `{word}`");
         }
         if under_pools(path) {
-            for word in SOURCE_FIGURE_FIELD_WORDS {
-                assert!(!key.contains(word), "{path}.{key} names `{word}`");
-            }
-            for word in ["decoded", "read"] {
-                assert!(!key.contains(word), "{path}.{key} names `{word}`");
+            for words in [&SOURCE_FIGURE_FIELD_WORDS[..], &["decoded", "read"][..]] {
+                if let Some(word) = named(key, words) {
+                    panic!("{path}.{key} names `{word}`");
+                }
             }
         }
-        let source = ["decoded", "read", "logical", "payload", "source_"]
-            .iter()
-            .any(|word| key.contains(word));
-        let physical = ["physical", "capacity", "pool"]
-            .iter()
-            .any(|word| key.contains(word));
+        let source = named(key, &["decoded", "read", "logical", "payload", "source_"]).is_some();
+        let physical = named(key, &["physical", "capacity", "pool"]).is_some();
         assert!(
             !(source && physical),
             "{path}.{key} pairs a source and a physical figure"
@@ -282,6 +290,7 @@ fn window_events_carry_the_pool_rows_they_were_given() {
         assert_eq!(gauge, &PoolGauges::from(pool));
         assert_eq!(gauge.pool, pool.pool);
         assert_eq!(gauge.retiring_bytes, pool.retiring_bytes);
+        assert_eq!(gauge.high_water_since, pool.high_water_since);
         for (row_gauge, row) in gauge.rows.iter().zip(&pool.rows) {
             assert_eq!(row_gauge.capacity_bytes, row.capacity_bytes);
             assert_eq!(row_gauge.live_bytes, row.live_bytes);
@@ -297,6 +306,15 @@ fn window_events_carry_the_pool_rows_they_were_given() {
     assert_eq!(room["layout"], "runs");
     assert_eq!(room["count"], 2, "one hole and the tail");
     assert!(room.get("runs").is_none(), "no run listing: {room}");
+    // Each pool names the baseline its peaks count from.
+    let event = sh_event(Some(&pools));
+    assert_eq!(
+        event["now"]["pools"][0]["high_water_since"]["since"],
+        "created"
+    );
+    let movers = &event["now"]["pools"][2]["high_water_since"];
+    assert_eq!(movers["since"], "window_take");
+    assert_eq!(movers["takes"], 3);
 }
 
 fn telemetry() -> (

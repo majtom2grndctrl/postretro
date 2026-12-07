@@ -15,7 +15,10 @@ pub enum Source {
     /// `Device::generate_allocator_report`'s `total_reserved_bytes`: the
     /// memory blocks behind those allocations, free room included.
     AllocatorReserved,
-    /// The Metal device's `currentAllocatedSize`.
+    /// The Metal device's `currentAllocatedSize`. Its scope is the
+    /// `MTLDevice`, which every wgpu device this process opens on that GPU
+    /// shares, so it counts their resources too. It also counts the
+    /// swapchain's drawables, which Metal allocates through the device.
     MetalDevice,
     /// An outside sample of the process, naming its measure (RSS, footprint,
     /// working set, private bytes).
@@ -87,6 +90,11 @@ impl Total {
             scope,
             amount: Amount::Bytes(bytes),
         }
+    }
+
+    /// A total of unsigned bytes, as allocators and devices report them.
+    pub fn unsigned_bytes(source: Source, scope: Scope, bytes: u64) -> Total {
+        Total::bytes(source, scope, signed(bytes))
     }
 
     /// A total the source could not give here, with the reason it could not.

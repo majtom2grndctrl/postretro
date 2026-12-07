@@ -302,7 +302,7 @@ Traits earn their existence when there are (or will concretely be) multiple impl
 
 Do not write `unsafe` blocks. The crate stack (wgpu, winit, kira, gilrs, glam) provides safe APIs — there is no routine need for `unsafe` in engine code.
 
-Approved exceptions: the test-only counting allocator, which forwards every call to the system allocator (`testing_guide.md` §Resource bounds), and one planned read of the Metal device's allocated size for memory accounting, `dev-tools` only (`rendering_pipeline.md` §12, Memory Accounting).
+Two approved exceptions: the test-only counting allocator, which forwards every call to the system allocator (`testing_guide.md` §Resource bounds), and one read of the Metal device's allocated size for memory accounting, macOS `dev-tools` builds only (`rendering_pipeline.md` §12, Memory Accounting).
 
 If a situation appears to require `unsafe`, stop and consult the project owner. Do not proceed until the need is confirmed and a risk mitigation approach is agreed on. If `unsafe` is approved, document the rationale and invariants with a `// SAFETY:` comment.
 

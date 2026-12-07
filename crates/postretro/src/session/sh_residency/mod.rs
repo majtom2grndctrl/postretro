@@ -361,7 +361,12 @@ impl ShStreamingSession {
     /// Every mandatory target (Visible, Pinned, Lead), sorted: the set a
     /// memory snapshot prices the SH pools' mandatory rows by. Allocates;
     /// for snapshot readers, never per frame.
-    #[cfg_attr(not(feature = "capture"), allow(dead_code))]
+    /// Its readers are the capture block, playback's memory windows and the
+    /// dev panel (`dev-tools`), and the live section (`observe-live`).
+    #[cfg_attr(
+        not(any(feature = "capture", feature = "dev-tools", feature = "observe-live")),
+        allow(dead_code)
+    )]
     pub(crate) fn mandatory_targets(&self) -> Vec<u32> {
         self.controller.mandatory_targets()
     }
@@ -413,8 +418,10 @@ impl ShStreamingSession {
 }
 
 /// The SH pools' ledger rows as an SH window reads them: the same rows a
-/// memory snapshot lists, high-water peeked so the read moves no playback
-/// window's baseline (pin M12), mandatory priced at `controller`'s targets.
+/// memory snapshot lists, mandatory priced at `controller`'s targets. The
+/// high-water is peeked, so a streaming window never shortens a playback
+/// memory window's peak; each pool's `high_water_since` names the baseline
+/// it read from.
 fn sh_pool_rows(renderer: &Renderer, controller: &ShResidencyController) -> Vec<Pool> {
     let mandatory = controller.mandatory_targets();
     renderer.sh_pool_rows(MemoryReads {

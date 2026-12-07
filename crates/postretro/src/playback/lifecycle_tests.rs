@@ -267,7 +267,7 @@ fn playback_level_installed_as_a_connected_client_aborts_instead_of_arming() {
         .expect("connect role yields an endpoint"),
     );
     run.app.map_path = Some(PathBuf::from("maps/host.prl"));
-    run.app.playback_level_installed();
+    run.app.playback_level_installed(false);
     assert!(
         run.app.playback.active.is_none() && run.app.playback.exit_pending,
         "never armed on a host's level"
@@ -281,6 +281,49 @@ fn playback_level_installed_as_a_connected_client_aborts_instead_of_arming() {
             .unwrap()
             .contains("connected client")
     );
+}
+
+#[test]
+fn playback_pawn_hold_names_what_install_moved_not_the_launch_flag() {
+    // Both launches name `--start-pose`. A pawnless install places only the
+    // camera, so the pawn holds at its spawn; an install whose start pose
+    // moved the pawn holds it there.
+    for (moved, held_at) in [(false, "spawn"), (true, "start_pose")] {
+        let mut run = playing(0, 2, &["--start-pose", "1,2,3,0,0"]);
+        let active = run.app.playback.active.as_mut().unwrap();
+        active.run = RouteRun::new(0, 2, Clock::FrameLocked);
+        assert_eq!(
+            active.record.header_json()["pawn_hold"]["held_at"],
+            "spawn",
+            "the launch flag alone names nothing"
+        );
+        run.app.map_path = Some(PathBuf::from("maps/route.prl"));
+        run.app.playback_level_installed(moved);
+        let active = run
+            .app
+            .playback
+            .active
+            .as_ref()
+            .expect("install keeps the run");
+        assert_eq!(
+            active.record.header_json()["pawn_hold"]["held_at"],
+            held_at,
+            "moved {moved}"
+        );
+    }
+}
+
+#[test]
+fn install_passes_whether_its_start_pose_moved_the_pawn_to_playback() {
+    let install = include_str!("../startup/lifecycle_install_presentation.rs");
+    let moved = at(install, "let start_pose_moved_pawn = ", 0);
+    let placed = at(install, "place_local_pawn(", moved);
+    let hook = at(
+        install,
+        "self.playback_level_installed(start_pose_moved_pawn);",
+        placed,
+    );
+    assert!(moved < placed && placed < hook);
 }
 
 #[test]

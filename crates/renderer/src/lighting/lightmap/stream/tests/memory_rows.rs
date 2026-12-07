@@ -127,6 +127,18 @@ fn lightmap_mandatory_bytes_are_physical() {
     let Some(mut stream) = Stream::new(test, &BLOCKS, 1) else {
         return;
     };
+    // Before the first batch the model holds no mandatory set: the figure
+    // is unavailable with its reason, never 0. The spare never holds one.
+    let before = pools(&stream);
+    for id in [PoolId::Lightmap, PoolId::LightmapMask] {
+        let (layers, spare) = rows(pool(&before, id));
+        assert!(
+            matches!(&layers.mandatory, Amount::Unavailable { reason } if reason.contains("no drain batch")),
+            "{id:?}: {:?}",
+            layers.mandatory
+        );
+        assert_eq!(bytes(&spare.mandatory), 0);
+    }
     // Block 2 is mandatory and not yet read; block 1 is band.
     stream.drain(stream.reset(
         vec![mandatory(0), band(1, 3), mandatory(2)],

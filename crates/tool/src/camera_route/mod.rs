@@ -50,9 +50,8 @@ pub(crate) struct GeneratedRoute {
 
 /// Write the default far-point route for `level` to `out`, as
 /// `generate-camera-route <level> --kind far-point --steps <steps> -o <out>`
-/// would. The
-/// far-point tour reaches new areas fastest, so it makes the heaviest
-/// streaming demand. `measure-memory` uses it when given no route.
+/// would. The far-point tour reaches new areas fastest, so it makes the
+/// heaviest streaming demand. `measure-memory` uses it when given no route.
 pub(crate) fn write_default_route(
     level: &std::path::Path,
     out: &std::path::Path,

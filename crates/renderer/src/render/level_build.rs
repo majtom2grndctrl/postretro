@@ -2,7 +2,7 @@
 // sequence on the upload thread, from renderer inputs snapshotted at dispatch.
 // See: context/plans/done/level-load-pipeline/index.md (Staged pipeline, Per-load renderer resources, Off-main GPU creation, The commit cannot fail on level data)
 
-use crate::render::GpuDevice;
+use crate::render::{GpuDevice, GpuTexture};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak, mpsc};
 
@@ -34,6 +34,7 @@ use super::renderer_resources::{LevelSetCoreInputs, build_level_set_core};
 use super::renderer_textures::{
     MaterialBindContext, build_level_textures, placeholder_level_textures,
 };
+use super::renderer_types::FullRenderer;
 use super::sdf_shadow::SdfShadowLevelLayout;
 use super::shadow_tier::ShadowTier;
 use super::smoke::{
@@ -79,6 +80,29 @@ pub(in crate::render) struct LevelBuildSceneTargets {
     /// The SDF shadow factor's sampled view (spot group 5).
     pub(in crate::render) sdf_shadow_view: wgpu::TextureView,
     pub(in crate::render) cube_sampling_view: Option<wgpu::TextureView>,
+    pub(in crate::render) textures: SceneTargetTextures,
+}
+
+/// The renderer's scene depth and SDF shadow factor textures, held beside
+/// views of them by something that can outlive the renderer's own: a build
+/// context or a set's extent-bound groups. A resize replaces the renderer's
+/// textures, but a view or bind group still keeps the old memory, so its
+/// ledger rows must stay until the last holder drops. The cube shadow pool
+/// lives for the device and needs no hold.
+#[derive(Clone)]
+pub(in crate::render) struct SceneTargetTextures {
+    _depth: GpuTexture,
+    _sdf_shadow: GpuTexture,
+}
+
+impl SceneTargetTextures {
+    /// The renderer's current scene targets.
+    pub(in crate::render) fn current(full: &FullRenderer) -> Self {
+        Self {
+            _depth: full.depth_texture.clone(),
+            _sdf_shadow: full.sdf_shadow_pass.shadow_texture().clone(),
+        }
+    }
 }
 
 /// Everything a level build reads from the renderer, captured on the main
@@ -196,6 +220,7 @@ impl Renderer {
                     .cube_shadow_pool
                     .as_ref()
                     .map(|pool| pool.sampling_view.clone()),
+                textures: SceneTargetTextures::current(full),
             },
             samplers: full.samplers.clone(),
             cube_array_supported: full.cube_shadow_pool.is_some(),
@@ -870,8 +895,9 @@ impl LevelSetBuilder {
         + Send
         + 'static,
     ) {
-        // Every part creates for this build's set: the job carries the
-        // lifetime onto the upload thread (pin M10).
+        // Every part creates for this build's set. Opened here, on the
+        // submitting thread, so the job carries the set's lifetime onto the
+        // upload thread and each part's family scope reads under it.
         let _set_lifetime = postretro_memory::lifetime(self.shared.context.id.lifetime());
         let job_shared = Arc::clone(&self.shared);
         let deliver_shared = Arc::clone(&self.shared);

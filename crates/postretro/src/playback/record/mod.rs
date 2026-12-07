@@ -335,13 +335,15 @@ pub(crate) struct StagedRecord {
 
 impl StagedRecord {
     /// Renames the staged file over the record path, replacing any record
-    /// there in one step.
+    /// there in one step. A failed rename keeps the staged file: it is the
+    /// whole record, flushed, and a run may have taken many minutes, so the
+    /// error names where it stays rather than deleting it.
     pub(crate) fn publish(self) -> Result<(), String> {
         std::fs::rename(&self.staged, &self.target).map_err(|err| {
-            let _ = std::fs::remove_file(&self.staged);
             format!(
-                "writing the playback record {}: {err}",
-                self.target.display()
+                "writing the playback record {}: {err}; the whole record stays at {}",
+                self.target.display(),
+                self.staged.display()
             )
         })
     }

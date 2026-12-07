@@ -7,12 +7,16 @@
 //! bytes of the pool's own buffers and textures, under `now.pools`. Every
 //! other byte field names its kind: `decoded` (decoded upload bytes),
 //! `read` (bytes read from the level file) or `physical`. No field pairs a
-//! source figure with a physical one.
+//! source figure with a physical one. Pool high-water figures are peeked,
+//! and each pool's `high_water_since` names their baseline: the pool's
+//! creation with its level, or the playback memory window that last took them.
 //! See: context/lib/rendering_pipeline.md §Cluster SH residency, §12 (Memory Accounting) · context/lib/development_guide.md §6.5
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use postretro_memory::{Amount, LayerRoom, Pool, PoolId, PoolPart, PoolRoom, PoolRow};
+use postretro_memory::{
+    Amount, HighWaterSince, LayerRoom, Pool, PoolId, PoolPart, PoolRoom, PoolRow,
+};
 use postretro_renderer::{LightmapStreamingLiveDiagnostics, ShStreamingLiveDiagnostics};
 use postretro_telemetry::Kind;
 use serde::Serialize;
@@ -93,6 +97,10 @@ pub(crate) struct PoolGauges {
     pub(crate) rows: Vec<PoolRowGauges>,
     pub(crate) retiring_bytes: u64,
     pub(crate) footprint_high_water_bytes: u64,
+    /// What the rows' `high_water_bytes` and the footprint peak count from:
+    /// a peek cannot otherwise tell a peak since the level's load from one
+    /// since the last playback memory window took it.
+    pub(crate) high_water_since: HighWaterSince,
 }
 
 /// One [`PoolRow`], field for field, its free room summarized.
@@ -134,6 +142,7 @@ impl From<&Pool> for PoolGauges {
             rows: pool.rows.iter().map(PoolRowGauges::from).collect(),
             retiring_bytes: pool.retiring_bytes,
             footprint_high_water_bytes: pool.footprint_high_water_bytes,
+            high_water_since: pool.high_water_since,
         }
     }
 }
@@ -202,7 +211,8 @@ pub(crate) struct ShGauges {
     pub(crate) queued: u64,
     pub(crate) ready: u64,
     pub(crate) permits: u64,
-    /// The SH pools' ledger rows: dense, each sparse family, id 57's tables.
+    /// The SH pools' ledger rows: dense, each sparse family, and the mover
+    /// probe channel's pooled tables (section id 57).
     /// Mandatory prices the controller's mandatory targets. `None` on a
     /// partial window, which closes with no renderer to read.
     pub(crate) pools: Option<Vec<PoolGauges>>,

@@ -60,8 +60,10 @@ pub(crate) enum LiveMemory<'a> {
 }
 
 impl LiveMemory<'_> {
-    /// One live read, built now. It peeks at every pool's high-water, so a
-    /// live dump never moves a playback window's baseline (pin M12).
+    /// One live read, built now. It peeks at every pool's high-water and the
+    /// ledger's peaks, so a live dump never moves a playback window's
+    /// baseline: only the window's own close takes them, and a peak that came
+    /// and went between closes still reaches that window's snapshot.
     pub(crate) fn snapshot(self) -> Option<MemorySnapshot> {
         let high_water = HighWaterRead::Peek;
         match self {

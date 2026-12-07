@@ -290,7 +290,7 @@ rides in the **G channel of the specular slot**, which becomes a two-channel
   mid-gray pays nothing for raise; an empty band (all mid-gray) uploads the
   same bytes as no map.
 - **Player on/off switch:** the renderer RETAINS each world/mover material's
-  uniform buffer handle alongside its bind group (`GpuTexture`), plus the
+  uniform buffer handle alongside its bind group (`GpuMaterial`), plus the
   GPU-free `MaterialUniformPlan` that produced its contents, so
   `Renderer::set_surface_depth_quality` can rewrite those 32 bytes in place. The
   setting is **off/on** — no middle tier; see `player_options.md` §4. The plan

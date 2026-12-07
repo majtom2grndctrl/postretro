@@ -19,7 +19,8 @@ const WINDOW_STEP_SECONDS: f64 = 6.0;
 /// Running frames that each may close a window before the test gives up.
 const WINDOW_FRAMES: usize = 12;
 
-// M7: SH on the streamed-SH level, the lightmap and mask pools on the
+// Streaming window events carry the snapshot's own pool rows: SH on the
+// streamed-SH level, the lightmap and mask pools on the
 // textured level. Each event is compared with a snapshot taken after the
 // frame that closed it: nothing between the close and the snapshot moves
 // those pools, and both reads peek the high-water.

@@ -41,20 +41,29 @@ impl App {
     /// arms the run; a mismatch is held for the first Settling frame, which
     /// stops the run. A frontend backdrop is never the route's level, nor
     /// a recording's. A connected client's level is its host's world, which
-    /// a route cannot measure: the run aborts instead of arming.
-    pub(crate) fn playback_level_installed(&mut self) {
+    /// a route cannot measure: the run aborts instead of arming. Arming takes
+    /// the pawn's life state as the baseline the first row compares with.
+    ///
+    /// `start_pose_moved_pawn`: this install's `--start-pose` moved the local
+    /// pawn. The record's pawn hold names what install did, not what the
+    /// launch asked: a pawnless session's start pose places the camera only.
+    pub(crate) fn playback_level_installed(&mut self, start_pose_moved_pawn: bool) {
         let backdrop = self.frontend_menu_is_present();
         if !backdrop {
             self.recording_level_installed();
         }
         let path = self.installed_level_path();
         let connected_client = self.is_connected_client();
+        let life_key = self.playback_life_key();
         let Some(active) = self.playback.active.as_mut() else {
             return;
         };
         if backdrop || active.run.phase() != Phase::AwaitingInstall {
             return;
         }
+        active
+            .record
+            .set_pawn_hold(super::record::PawnHold::of_install(start_pose_moved_pawn));
         if connected_client {
             active.run.abort();
             self.end_playback_run(Ending::Aborted(format!(
@@ -67,6 +76,7 @@ impl App {
         };
         let bake = postretro_camera_route::bake_identity(&path, world);
         if active.level_installed(&path, bake) {
+            active.life.seed(life_key);
             self.playback_arm_timing();
         }
     }

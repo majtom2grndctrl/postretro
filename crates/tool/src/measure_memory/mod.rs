@@ -244,8 +244,12 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
         engine_launch_args(&project, core_root, &args.map, &route.path, &paths.record);
     let (mut child, sampling, machine_watch) =
         launch(&engine, &project, launch_args, &paths, &args)?;
-    let pid = child.id();
-    let ended = supervise(&mut child, &paths, &sampling);
+    // Printed now, so a run that hangs can be found and stopped by its pid.
+    println!("  engine pid: {}", child.id());
+    let mut tail = TelemetryTail::new(&paths.events);
+    let ended = supervise(&mut child, &paths, &sampling, &mut tail);
+    // What the engine wrote between the last poll and its exit.
+    tail.poll();
     sampling.finish(SAMPLER_GRACE);
     let in_run_machine = machine_watch.map(|(tally, stop, hold)| {
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -256,8 +260,6 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
         tally.lock().unwrap_or_else(|p| p.into_inner()).describe()
     });
 
-    let mut tail = TelemetryTail::new(&paths.events);
-    tail.poll();
     let panel_line = match &panel {
         first_launch::PanelRecord::Closed => "closed on an earlier launch".to_string(),
         first_launch::PanelRecord::Unknown(why) => format!("not known before launch: {why}"),
@@ -268,7 +270,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
         machine.describe(),
         in_run_machine.map_or_else(String::new, |tally| format!("; in run: {tally}"))
     );
-    println!("  samples: {} (engine pid {pid})", paths.samples.display());
+    println!("  samples: {}", paths.samples.display());
     println!("  telemetry: {}", paths.events.display());
     println!("  record: {}", paths.record.display());
     if keep_engine_output(&paths.engine_log) {
@@ -346,12 +348,17 @@ fn launch(
     Ok((child, sampling, watch))
 }
 
-/// Wait for the engine, watching its telemetry. Stops it early, naming why,
-/// when it cannot play a route or shows the first-launch panel, or never
-/// starts its telemetry run.
-fn supervise(child: &mut Child, paths: &RunPaths, sampling: &Sampling) -> Ended {
+/// Wait for the engine, watching its telemetry through `tail`, which keeps
+/// what it read for the caller. Stops the engine early, naming why, when it
+/// cannot play a route or shows the first-launch panel, or never starts its
+/// telemetry run.
+fn supervise(
+    child: &mut Child,
+    paths: &RunPaths,
+    sampling: &Sampling,
+    tail: &mut TelemetryTail,
+) -> Ended {
     let started = Instant::now();
-    let mut tail = TelemetryTail::new(&paths.events);
     loop {
         tail.poll();
         if let Ok(Some(status)) = child.try_wait() {
@@ -378,7 +385,8 @@ fn supervise(child: &mut Child, paths: &RunPaths, sampling: &Sampling) -> Ended 
 }
 
 /// Run the reducer's memory mode, print its text summary, and keep the text
-/// and JSON beside the record. True when it summarized.
+/// and JSON beside the record. True when both summaries were written; a
+/// refused run or a failed JSON summary is named on stderr and reads false.
 fn reduce(reducer: &Path, paths: &RunPaths, run_id: &str) -> Result<bool, String> {
     let invoke = |json: bool| {
         let mut command = Command::new(PYTHON);
@@ -420,11 +428,19 @@ fn reduce(reducer: &Path, paths: &RunPaths, run_id: &str) -> Result<bool, String
     std::fs::write(&paths.summary_text, summary.as_bytes())
         .map_err(|error| format!("write {}: {error}", paths.summary_text.display()))?;
     let json = invoke(true)?;
-    if json.status.success() {
-        std::fs::write(&paths.summary_json, &json.stdout)
-            .map_err(|error| format!("write {}: {error}", paths.summary_json.display()))?;
-    }
     println!();
+    if !json.status.success() {
+        eprintln!("{}", String::from_utf8_lossy(&json.stderr).trim_end());
+        eprintln!(
+            "measure-memory: the reducer's JSON summary of run {run_id} failed ({}); only the \
+             text summary was written, to {}",
+            json.status,
+            paths.summary_text.display()
+        );
+        return Ok(false);
+    }
+    std::fs::write(&paths.summary_json, &json.stdout)
+        .map_err(|error| format!("write {}: {error}", paths.summary_json.display()))?;
     println!(
         "measure-memory: summary written to {} and {}",
         paths.summary_text.display(),

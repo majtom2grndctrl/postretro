@@ -5,8 +5,8 @@
 use std::time::{Duration, Instant};
 
 use postretro_memory::{
-    Amount, BuildProfile, Extent, GapTreatment, HighWaterRead, MemorySnapshot, Pool, PoolId,
-    PoolPart, PoolRoom, Scope, Source, SwapchainRow, Total,
+    Amount, BuildProfile, Extent, Family, GapTreatment, HighWaterRead, HighWaterSince,
+    MemorySnapshot, Pool, PoolId, PoolPart, PoolRoom, Scope, Source, SwapchainRow, Total,
 };
 
 use super::super::{MemoryReads, Renderer};
@@ -24,6 +24,9 @@ pub const MEMORY_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 pub struct MemoryPanel {
     snapshot: Option<MemorySnapshot>,
     sections: Vec<MemorySection>,
+    /// The SH pools' rows for the Streaming tab, formatted once per read so
+    /// an open tab draws them without re-formatting every frame.
+    sh_pool_rows: Vec<(String, String)>,
     read_at: Option<Instant>,
     refresh_requested: bool,
 }
@@ -37,6 +40,11 @@ impl MemoryPanel {
     /// The last snapshot's rows, as [`memory_sections`] renders them.
     pub fn sections(&self) -> &[MemorySection] {
         &self.sections
+    }
+
+    /// The last snapshot's SH pool rows, as the Streaming tab lists them.
+    pub fn sh_pool_rows(&self) -> &[(String, String)] {
+        &self.sh_pool_rows
     }
 
     /// Reads the next draw, whatever the interval.
@@ -61,6 +69,12 @@ impl MemoryPanel {
         }
         let snapshot = read(HighWaterRead::Peek);
         self.sections = memory_sections(&snapshot);
+        self.sh_pool_rows = pool_rows(
+            snapshot
+                .pools
+                .iter()
+                .filter(|pool| pool.family == Family::Sh),
+        );
         self.snapshot = Some(snapshot);
         self.read_at = Some(now);
         self.refresh_requested = false;
@@ -126,16 +140,23 @@ pub fn memory_sections(snapshot: &MemorySnapshot) -> Vec<MemorySection> {
                 .collect(),
         },
         MemorySection {
-            title: "Peaks since the last playback window",
-            rows: std::iter::once(("ledger total".to_owned(), bytes(snapshot.peaks.total_bytes)))
-                .chain(
-                    snapshot
-                        .peaks
-                        .families
-                        .iter()
-                        .map(|peak| (peak.family.to_string(), bytes(peak.bytes))),
-                )
-                .collect(),
+            title: "Ledger peaks",
+            rows: [
+                (
+                    "counted since".to_owned(),
+                    since_label(snapshot.peaks.since, "the device was made"),
+                ),
+                ("ledger total".to_owned(), bytes(snapshot.peaks.total_bytes)),
+            ]
+            .into_iter()
+            .chain(
+                snapshot
+                    .peaks
+                    .families
+                    .iter()
+                    .map(|peak| (peak.family.to_string(), bytes(peak.bytes))),
+            )
+            .collect(),
         },
         MemorySection {
             title: "Unclaimed",
@@ -240,8 +261,23 @@ pub(super) fn pool_rows<'a>(pools: impl IntoIterator<Item = &'a Pool>) -> Vec<(S
             format!("{name} footprint high-water"),
             bytes(pool.footprint_high_water_bytes),
         ));
+        rows.push((
+            format!("{name} high-water since"),
+            since_label(pool.high_water_since, "the level loaded"),
+        ));
     }
     rows
+}
+
+/// What a peak counts from; `created` names the creation for this kind of
+/// peak (the level's load for a pool, the device for the ledger).
+fn since_label(since: HighWaterSince, created: &str) -> String {
+    match since {
+        HighWaterSince::Created => format!("{created} (no playback memory window has taken it)"),
+        HighWaterSince::WindowTake { takes } => {
+            format!("playback memory window take {takes}")
+        }
+    }
 }
 
 fn room(room: &PoolRoom) -> String {
@@ -496,6 +532,7 @@ mod tests {
                     }],
                     retiring_bytes: 0,
                     footprint_high_water_bytes: 4096,
+                    high_water_since: HighWaterSince::WindowTake { takes: 2 },
                 }],
                 independent_totals: independent,
                 named_gaps: vec![NamedGap::new(
@@ -532,7 +569,7 @@ mod tests {
             [
                 "Totals",
                 "Families",
-                "Peaks since the last playback window",
+                "Ledger peaks",
                 "Unclaimed",
                 "Pools",
                 "Host",
@@ -563,7 +600,12 @@ mod tests {
             row(&sections, "Unclaimed", "forgotten buffer (buffer, device)"),
             "256 B live"
         );
-        let peaks = "Peaks since the last playback window";
+        let peaks = "Ledger peaks";
+        assert_eq!(
+            row(&sections, peaks, "counted since"),
+            "the device was made (no playback memory window has taken it)",
+            "the panel peeks, so nothing took the test ledger's peaks"
+        );
         assert_eq!(row(&sections, peaks, "ledger total"), bytes(ledger_bytes));
         assert_eq!(row(&sections, peaks, "sh"), bytes(3 << 20));
         assert_eq!(row(&sections, peaks, "unclaimed"), bytes(256));
@@ -576,6 +618,10 @@ mod tests {
             "live 1.00 KiB (1024 B) · high-water 2.00 KiB (2048 B) · capacity 4.00 KiB \
              (4096 B) · mandatory unavailable: no mandatory set · free 3.00 KiB (3072 B) in 1 \
              runs, largest 3.00 KiB (3072 B), tail 3.00 KiB (3072 B)"
+        );
+        assert_eq!(
+            row(&sections, "Pools", "sh dense high-water since"),
+            "playback memory window take 2"
         );
         assert_eq!(
             row(&sections, "Host", "test · scratch"),
@@ -618,6 +664,13 @@ mod tests {
         assert!(panel.refresh_with(start, read));
         assert!(panel.snapshot().is_some());
         assert_eq!(panel.sections(), memory_sections(panel.snapshot().unwrap()));
+        // The Streaming tab's SH pool rows are formatted with the read, not
+        // per draw.
+        assert_eq!(
+            panel.sh_pool_rows(),
+            pool_rows(&panel.snapshot().unwrap().pools)
+        );
+        assert!(!panel.sh_pool_rows().is_empty());
         assert!(!panel.refresh_with(start + Duration::from_millis(999), read));
         assert_eq!(reads.get(), 1);
         panel.request_refresh();

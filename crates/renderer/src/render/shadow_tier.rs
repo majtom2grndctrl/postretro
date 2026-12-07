@@ -29,6 +29,13 @@ pub(in crate::render) struct ShadowTier {
 
 impl ShadowTier {
     pub(in crate::render) fn new(device: &GpuDevice, resolution: u32) -> Self {
+        // The tier outlives any one set, so it reads under the device whatever
+        // lifetime its caller has open. Claimed here because the main-thread
+        // install builds a tier at a new resolution with no scope open.
+        let _claim = postretro_memory::scope(
+            postretro_memory::Family::Shadows,
+            postretro_memory::Lifetime::Device,
+        );
         Self {
             spot: Arc::new(SpotShadowTextures::new(device, resolution)),
             promoted: OnceLock::new(),

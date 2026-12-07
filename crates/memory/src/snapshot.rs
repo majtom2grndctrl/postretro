@@ -12,7 +12,9 @@ use crate::row::Family;
 use crate::total::{Amount, Scope, Source, Total, signed};
 
 /// The gaps outside the creation chokepoint that every snapshot names, each
-/// as ledger rows, a derived row, or in `unattributed`'s description.
+/// as ledger rows, a derived row, in `unattributed`'s description, or absent
+/// with the reason this run has none (an offscreen capture's swapchain, the
+/// debug panel's `egui-wgpu` in a build without it). Never left out.
 pub const NAMED_GAPS: [&str; 6] = [
     "query_sets",
     "swapchain",
@@ -110,12 +112,19 @@ impl SwapchainRow {
 
 /// `unattributed`: an independent total less the ledger total, signed and
 /// never clamped, or unavailable with its reason. `covers` names what it
-/// holds that no row counts.
+/// holds that no ledger row counts: every gap in `unattributed`, and what the
+/// independent total it was taken from counts beyond this device's own
+/// resources (on Metal, the swapchain and [`OTHER_WGPU_DEVICES`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unattributed {
     pub total: Total,
     pub covers: Vec<String>,
 }
+
+/// What `unattributed` covers when taken from the Metal device's total: the
+/// resources of every other wgpu device this process opened on that GPU,
+/// since `currentAllocatedSize` belongs to the shared `MTLDevice`.
+pub const OTHER_WGPU_DEVICES: &str = "other_wgpu_devices";
 
 /// One gap outside the creation chokepoint and how the snapshot accounts
 /// for it.
@@ -163,12 +172,9 @@ pub struct SnapshotParts {
 impl MemorySnapshot {
     pub fn build(summary: LedgerSummary, parts: SnapshotParts) -> MemorySnapshot {
         let ledger_bytes = summary.bytes();
-        let covers = parts
-            .named_gaps
-            .iter()
-            .filter(|gap| matches!(gap.treatment, GapTreatment::InUnattributed { .. }))
-            .map(|gap| gap.name.clone())
-            .collect();
+        let unattributed_total =
+            unattributed(ledger_bytes, &parts.independent_totals, &parts.device_scope);
+        let covers = unattributed_covers(&unattributed_total.source, &parts.named_gaps);
         MemorySnapshot {
             unix_ms: parts.unix_ms,
             ledger_epoch: summary.epoch,
@@ -185,7 +191,7 @@ impl MemorySnapshot {
             host_rows: parts.host_rows,
             pools: parts.pools,
             unattributed: Unattributed {
-                total: unattributed(ledger_bytes, &parts.independent_totals, &parts.device_scope),
+                total: unattributed_total,
                 covers,
             },
             independent_totals: parts.independent_totals,
@@ -216,6 +222,34 @@ impl MemorySnapshot {
 /// Reserved bytes include free room in blocks and never feed `unattributed`.
 fn feeds_unattributed(source: &Source) -> bool {
     matches!(source, Source::AllocatorAllocated | Source::MetalDevice)
+}
+
+/// What `unattributed`, taken as `source` states, holds that no ledger row
+/// counts, in named-gap order. Every gap in `unattributed`, always. Taken
+/// from the Metal device's total, also the swapchain (Metal allocates its
+/// drawables through the device, so they sit in the total as well as in
+/// their own derived row) and every other wgpu device on that GPU. The
+/// allocator report counts only this device's own allocations, and DXGI or
+/// the Vulkan driver makes the swapchain outside it.
+fn unattributed_covers(source: &Source, gaps: &[NamedGap]) -> Vec<String> {
+    let metal = matches!(
+        source,
+        Source::Unattributed { independent: Some(independent) }
+            if **independent == Source::MetalDevice
+    );
+    let mut covers: Vec<String> = gaps
+        .iter()
+        .filter(|gap| match &gap.treatment {
+            GapTreatment::InUnattributed { .. } => true,
+            GapTreatment::DerivedRow { .. } => metal && gap.name == "swapchain",
+            GapTreatment::LedgerRows { .. } | GapTreatment::Absent { .. } => false,
+        })
+        .map(|gap| gap.name.clone())
+        .collect();
+    if metal {
+        covers.push(OTHER_WGPU_DEVICES.to_owned());
+    }
+    covers
 }
 
 /// The first allocation-counting independent total with bytes, less the
@@ -401,6 +435,96 @@ mod tests {
     fn unattributed_names_every_gap_it_holds() {
         let snapshot = MemorySnapshot::build(ledger_with(10), parts(Vec::new()));
         assert_eq!(snapshot.unattributed.covers, vec!["glyphon".to_string()]);
+    }
+
+    /// `parts` with a derived swapchain row and its named gap, on `platform`.
+    fn windowed_parts(platform: &str, independent_totals: Vec<Total>) -> SnapshotParts {
+        let swapchain = SwapchainRow::derived(64, 32, "bgra8unorm-srgb", 4, 3);
+        let mut parts = parts(independent_totals);
+        parts.device_scope = scope(platform);
+        parts.named_gaps.insert(
+            1,
+            NamedGap::new(
+                "swapchain",
+                GapTreatment::DerivedRow {
+                    bytes: swapchain.bytes().unwrap(),
+                },
+            ),
+        );
+        parts.swapchain = swapchain;
+        parts
+    }
+
+    // The Metal total counts the swapchain's drawables and every wgpu device
+    // on the shared MTLDevice, so `unattributed` taken from it names both;
+    // the swapchain keeps its derived row. The allocator report counts
+    // neither, so on DX12 and Vulkan `covers` names only the gaps in it.
+    #[test]
+    fn unattributed_covers_follow_the_independent_total() {
+        let metal = MemorySnapshot::build(
+            ledger_with(10),
+            windowed_parts(
+                "metal",
+                vec![Total::bytes(Source::MetalDevice, scope("metal"), 4096)],
+            ),
+        );
+        assert_eq!(
+            metal.unattributed.covers,
+            ["swapchain", "glyphon", OTHER_WGPU_DEVICES]
+        );
+        assert_eq!(metal.swapchain.bytes(), Some(64 * 32 * 4 * 3));
+
+        for platform in ["dx12", "vulkan"] {
+            let allocator = MemorySnapshot::build(
+                ledger_with(10),
+                windowed_parts(
+                    platform,
+                    vec![Total::bytes(
+                        Source::AllocatorAllocated,
+                        scope(platform),
+                        4096,
+                    )],
+                ),
+            );
+            assert_eq!(allocator.unattributed.covers, ["glyphon"], "{platform}");
+        }
+
+        // An offscreen Metal capture has no swapchain to cover.
+        let mut offscreen = parts(vec![Total::bytes(
+            Source::MetalDevice,
+            scope("metal"),
+            4096,
+        )]);
+        offscreen.device_scope = scope("metal");
+        offscreen.named_gaps.insert(
+            1,
+            NamedGap::new(
+                "swapchain",
+                GapTreatment::Absent {
+                    reason: "offscreen".into(),
+                },
+            ),
+        );
+        let offscreen = MemorySnapshot::build(ledger_with(10), offscreen);
+        assert_eq!(
+            offscreen.unattributed.covers,
+            ["glyphon", OTHER_WGPU_DEVICES]
+        );
+
+        // With the Metal total unavailable there is no difference to cover
+        // anything beyond the gaps named in it.
+        let unavailable = MemorySnapshot::build(
+            ledger_with(10),
+            windowed_parts(
+                "metal",
+                vec![Total::unavailable(
+                    Source::MetalDevice,
+                    scope("metal"),
+                    "needs the dev-tools feature",
+                )],
+            ),
+        );
+        assert_eq!(unavailable.unattributed.covers, ["glyphon"]);
     }
 
     #[test]

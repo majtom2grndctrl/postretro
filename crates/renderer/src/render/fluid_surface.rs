@@ -884,6 +884,11 @@ impl Renderer {
     /// layer (Off, Low), or for a fraction outside (0, 1].
     pub fn set_reflection_target_fraction(&mut self, fraction: f32) -> bool {
         let Self { device, full, .. } = self;
+        // The reflection target is lent to the active set.
+        let _set_lifetime = full
+            .as_ref()
+            .and_then(|full| full.level.as_ref())
+            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
         full.as_mut().is_some_and(|full| {
             full.fluid_surface.set_reflection_target_fraction(
                 full.level

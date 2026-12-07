@@ -12,9 +12,11 @@ use super::args::{DEFAULT_SAMPLE_EVERY, parse_args};
 use super::first_launch::{self, PanelRecord};
 use super::machine_state::{self, MachineProbe, MachineState};
 use super::os_samplers::{
-    parse_footprint, parse_ioreg_vram, parse_ps_rss, parse_vm_rss, parse_windows_answer,
+    macos_series, parse_footprint, parse_ioreg_vram, parse_ps_rss, parse_vm_rss,
+    parse_windows_answer, windows_series,
 };
 use super::prechecks::{self, REDUCER_SCRIPT};
+use super::sampling::Extent;
 use super::watch::{PANEL_LOG_LINE, Seen, observe_line};
 use super::{
     claim_run_dir, engine_launch_args, keep_engine_output, log_tail, plan_route, stop_cause,
@@ -404,6 +406,9 @@ fn os_sample_outputs_parse_to_bytes_or_name_why_not() {
 
     assert_eq!(parse_ps_rss("  2048\n"), Ok(2048 * 1024));
     assert!(parse_ps_rss("").is_err());
+    // A zombie engine, exited and not yet reaped, reads 0 KiB: no reading.
+    let zombie = parse_ps_rss("    0\n").expect_err("0 KiB resident is no reading");
+    assert!(zombie.contains("not yet reaped"), "{zombie}");
 
     assert_eq!(
         parse_footprint(
@@ -464,6 +469,60 @@ fn ioreg_vram_counts_each_accelerator_once_from_its_performance_statistics() {
                  \x20 }\n";
     let text = format!("{amd}{amd}{intel}");
     assert_eq!(parse_ioreg_vram(&text), Ok(2_647_068_672));
+}
+
+/// A listing with no registry id is known by its name and class: listed
+/// twice it counts once, and a second accelerator still counts.
+#[test]
+fn ioreg_vram_counts_an_accelerator_without_an_id_once() {
+    let listing = "+-o AGXAccelerator  <class AGXAcceleratorG13X, registered, matched>\n\
+                   \x20   \"PerformanceStatistics\" = {\"inUseVidMemoryBytes\"=500}\n";
+    let other = "+-o IntelAccelerator  <class IntelAccelerator, registered>\n\
+                 \x20   \"PerformanceStatistics\" = {\"inUseVidMemoryBytes\"=7}\n";
+    assert_eq!(
+        parse_ioreg_vram(&format!("{listing}{listing}{other}")),
+        Ok(507)
+    );
+}
+
+/// Every series declares whether host `unattributed` reads it and what it
+/// includes. Windows private bytes hold the driver's commit for GPU
+/// allocations, so they feed no host figure; a system-wide series never does.
+#[test]
+fn series_declare_what_they_include_and_whether_host_unattributed_reads_them() {
+    let windows = windows_series();
+    let by_name = |name: &str| {
+        windows
+            .iter()
+            .find(|series| series.name == name)
+            .unwrap_or_else(|| panic!("no {name} series"))
+            .clone()
+    };
+    let private = by_name("private_bytes");
+    assert!(!private.feeds_host_unattributed);
+    assert!(
+        private.includes.contains("graphics driver commits"),
+        "{}",
+        private.includes
+    );
+    assert!(by_name("working_set").feeds_host_unattributed);
+
+    let [rss, footprint, vram] = macos_series();
+    assert!(rss.feeds_host_unattributed && footprint.feeds_host_unattributed);
+    assert!(
+        footprint.includes.contains("graphics"),
+        "{}",
+        footprint.includes
+    );
+    assert_eq!(vram.extent, Extent::SystemWide);
+    assert!(!vram.feeds_host_unattributed);
+    for series in windows.iter().chain([&rss, &footprint, &vram]) {
+        assert!(
+            !series.includes.is_empty(),
+            "{} names no includes",
+            series.name
+        );
+    }
 }
 
 /// A clean run prints nothing to the console (its log lines go to the

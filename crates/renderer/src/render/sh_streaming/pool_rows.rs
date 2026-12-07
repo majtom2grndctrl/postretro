@@ -1,6 +1,6 @@
 // The streamed SH pools as memory pool rows: physical capacity, live, mandatory,
-// high-water and free runs for the dense atlas and each sparse family, and id 57's
-// pooled mover channel tables.
+// high-water and free runs for the dense atlas and each sparse family, and the mover
+// probe channel's pooled tables (section id 57).
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use postretro_level_format::sh_pool_cost::{SH_SPARSE_ENTRY_BYTES, SH_SPARSE_F16_WORD_BYTES};
@@ -23,8 +23,9 @@ pub(super) const SPARSE_TILE_F16_BYTES: u64 = SH_SPARSE_F16_WORD_BYTES / 2;
 /// Why a row's mandatory figure is absent when the reader named no set.
 const NO_MANDATORY_SET: &str = "no mandatory set was named: the SH controller holds the \
                                 mandatory targets, and this read passed none";
-/// Why id 57's tables carry no mandatory figure: a cell's payload size lives
-/// with the channel, and a cell is shared by every cluster that covers it.
+/// Why the mover channel's tables carry no mandatory figure: a cell's payload
+/// size lives with the channel, and a cell is shared by every cluster that
+/// covers it.
 const MOVER_CELLS_UNPRICED: &str = "mover channel cells are sized by the channel and shared \
                                     across clusters; the SH pool rows do not price them per set";
 
@@ -36,9 +37,9 @@ pub(super) struct ShPoolHighWater {
     dense_slots: HighWater,
     dense_footprint: HighWater,
     sparse: [SparseHighWater; SPARSE_SECTIONS.len()],
-    /// Id 57's pooled tables, in bytes: their resident cells and their
-    /// allocation. A grown table replaces its buffer at once, so no
-    /// generation retires apart.
+    /// The mover probe channel's pooled tables (section id 57), in bytes:
+    /// their resident cells and their allocation. A grown table replaces its
+    /// buffer at once, so no generation retires apart.
     mover_live: HighWater,
     mover_footprint: HighWater,
 }
@@ -167,8 +168,9 @@ impl ShResidencyState {
         }
     }
 
-    /// The dense pool, each sparse family with a source and id 57's pooled
-    /// tables, as pool rows summing to the snapshot's active capacity.
+    /// The dense pool, each sparse family with a source and the mover
+    /// channel's pooled tables, as pool rows summing to the snapshot's
+    /// active capacity.
     /// Mandatory figures price `mandatory_clusters`' unique storage, resident
     /// or not; `None` reports them unavailable. Empty before the GPU pools
     /// exist: without them there is no physical capacity to report.
@@ -198,9 +200,10 @@ impl ShResidencyState {
         pools
     }
 
-    /// Id 57's pooled tables, when the level streams any: the rest of the
-    /// active capacity the residency snapshot reports. Their cell allocator
-    /// lives with the channel, so the free bytes are one figure, not runs.
+    /// The mover channel's pooled tables, when the level streams any: the
+    /// rest of the active capacity the residency snapshot reports. Their cell
+    /// allocator lives with the channel, so the free bytes are one figure,
+    /// not runs.
     fn mover_tables_pool(&self, read: HighWaterRead) -> Option<Pool> {
         let (capacity, live) = self.mover_pool_bytes;
         if capacity == 0 {
@@ -208,6 +211,8 @@ impl ShResidencyState {
         }
         let live = live.min(capacity);
         let peaks = &self.pool_high_water;
+        // Before the reads below: a take returns the peak since this baseline.
+        let high_water_since = peaks.mover_footprint.since();
         Some(Pool {
             pool: PoolId::ShMoverTables,
             family: Family::Sh,
@@ -226,6 +231,7 @@ impl ShResidencyState {
             }],
             retiring_bytes: 0,
             footprint_high_water_bytes: peaks.mover_footprint.read(read, capacity),
+            high_water_since,
         })
     }
 
@@ -236,6 +242,8 @@ impl ShResidencyState {
         read: HighWaterRead,
     ) -> Pool {
         let peaks = &self.pool_high_water;
+        // Before the reads below: a take returns the peak since this baseline.
+        let high_water_since = peaks.dense_footprint.since();
         let capacity = gpu.dense_active_bytes();
         let retiring = gpu.dense_retiring_bytes();
         let slots = RangesPart {
@@ -257,6 +265,7 @@ impl ShResidencyState {
             )],
             retiring_bytes: retiring,
             footprint_high_water_bytes: peaks.dense_footprint.read(read, capacity + retiring),
+            high_water_since,
         }
     }
 
@@ -269,6 +278,8 @@ impl ShResidencyState {
         read: HighWaterRead,
     ) -> Pool {
         let peaks = &self.pool_high_water.sparse[index];
+        // Before the reads below: a take returns the peak since this baseline.
+        let high_water_since = peaks.footprint.since();
         let active = gpu.sparse_active_bytes(section_id);
         let retiring = gpu.sparse_retiring_bytes(section_id);
         let demand = mandatory.map_err(str::to_owned).and_then(|demand| {
@@ -296,6 +307,7 @@ impl ShResidencyState {
             ],
             retiring_bytes: retiring,
             footprint_high_water_bytes: peaks.footprint.read(read, capacity + retiring),
+            high_water_since,
         }
     }
 }

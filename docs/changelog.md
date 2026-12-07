@@ -3,6 +3,42 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Upgrading
+
+If your own scripts read a camera-route report, change the schema name they
+accept from `postretro.camera_route_playback.v1` to
+`postretro.camera_route_playback.v2`. The new report adds `pawn_hold`,
+`telemetry_run` and `memory_windows`, and each life-state entry gains `changes`,
+a list of what changed (`pawn`, `life_state`, `teleport` or
+`life_state_table`). No v1 field is removed. `tools/playback_trace_reduce.py`
+reads only v2, so play each route again to make a v2 report.
+
+If your own scripts read the telemetry file, the `sh_streaming_window` and
+`lightmap_streaming_window` events now name each byte field's kind: for
+example `gap_bytes` is `gap_read_bytes`, `installed_bytes` is
+`installed_decoded_bytes` and `largest_drain_bytes` is
+`largest_drain_decoded_bytes`. The pool figures left their flat fields
+(`pool_occupancy_bytes`, `pool_capacity_bytes`, `pool_bytes`,
+`retiring_pool_bytes`, `pool_layers`, `headroom_texels`, `growth_peak_bytes`
+and the `mask_*` fields) for `now.pools`, in physical bytes.
+
+### Added
+
+- `postretro measure-memory <level>` plays a camera route unattended, samples
+  the engine's memory from the operating system, and prints what used GPU and
+  host memory. See "Measuring memory" in `docs/camera-routes.md`.
+- With `POSTRETRO_TELEMETRY`, a camera-route run also writes a
+  `playback_memory_window` event after each `playback_window`, so a run that is
+  killed keeps its memory series.
+- The Diagnostics panel's Performance tab has a Memory block: what uses GPU
+  memory, per family and per streaming pool. The live observation channel
+  gains a matching `memory` section, requested with `dump.memory`.
+- A report is written by staged rename: a run that dies mid-write leaves any
+  earlier report whole. If the final rename fails, the finished report stays as
+  `<name>.<pid>.partial`, and the error names it.
+
 ## 0.2.0 — 2026-12-06
 
 ### Upgrading

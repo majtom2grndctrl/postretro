@@ -42,8 +42,11 @@ pub(super) enum BoundSceneInputs {
 /// the depth orders fluid against fluid, nearest wins, and scene depth never
 /// occludes.
 pub(super) struct PlanarLayer {
+    /// Held beside `view` so the ledger row lives as long as the view keeps
+    /// the texture's memory.
     _texture: GpuTexture,
     view: wgpu::TextureView,
+    /// Held beside `depth_view`, as `_texture` is.
     _depth: GpuTexture,
     depth_view: wgpu::TextureView,
     extent: (u32, u32),
@@ -51,6 +54,9 @@ pub(super) struct PlanarLayer {
 
 impl PlanarLayer {
     fn new(device: &GpuDevice, extent: (u32, u32)) -> Self {
+        // Claimed here, not by the callers: a resize or tier change opens
+        // only the active set's lifetime.
+        let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
         let size = wgpu::Extent3d {
             width: extent.0,
             height: extent.1,

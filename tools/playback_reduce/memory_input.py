@@ -9,6 +9,7 @@ is partial. Lines from other runs in the same telemetry file never reach it.
 """
 
 import json
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 from .common import ReduceError, is_int
@@ -52,19 +53,34 @@ def read_record(path):
 
 
 def record_windows(record, path):
-    """The record's memory windows, each with the rows its window covers."""
+    """The record's memory windows, each with the rows its window covers,
+    and how many memory windows repeated a span already read (the first is
+    kept).
+
+    The rows are sorted by frame once, and each window bisects for its own
+    frame range: a long run holds hundreds of windows and a hundred thousand
+    rows, so a scan of every row per window would cost seconds."""
     windows = record.get("memory_windows")
     if not isinstance(windows, list):
         raise ReduceError(f"the record {path} has no `memory_windows` list")
     rows = record.get("rows") or []
     if not isinstance(rows, list):
         raise ReduceError(f"the record {path}'s `rows` is not a list")
-    out = []
+    framed = sorted(((row["frame"], row) for row in rows
+                     if isinstance(row, dict) and is_int(row.get("frame"))),
+                    key=lambda entry: entry[0])
+    frames = [frame for frame, _ in framed]
+    out, seen, repeats = [], set(), 0
     for index, event in enumerate(windows):
         window = window_entry(event, f"record {path} memory window {index}")
+        key = (window["span"], window["window_index"])
+        if key in seen:
+            repeats += 1
+            continue
+        seen.add(key)
         if window["span"] == SPAN_WINDOW:
-            covered = [row for row in rows if isinstance(row, dict)
-                       and window["first_frame"] <= row.get("frame", -1) <= window["last_frame"]]
+            covered = [row for _, row in framed[bisect_left(frames, window["first_frame"]):
+                                                bisect_right(frames, window["last_frame"])]]
             window["route_rows"] = sum(1 for row in covered if row.get("phase") == "route")
             changes = set()
             for row in covered:
@@ -72,7 +88,7 @@ def record_windows(record, path):
             window["changes"] = sorted(changes)
             window["marked_route_rows"] = None
         out.append(window)
-    return out
+    return out, repeats
 
 
 # ---------------------------------------------------------------- the events
@@ -110,7 +126,10 @@ def window_entry(payload, where):
         # Filled from the rows or the `playback_window` event of the same index.
         "route_rows": None,
         "changes": None,
+        # Events only: route rows carrying a change or gap mark, and the
+        # route rows carrying neither.
         "marked_route_rows": None,
+        "measured_route_rows": None,
         # Wall-clock ms the event entered the sink; events only.
         "event_unix_ms": None,
     }
@@ -119,14 +138,16 @@ def window_entry(payload, where):
 def read_events(path, run):
     """Run `run`'s lines from a telemetry file, which may hold several runs.
 
-    Returns {"run_start", "run_end", "memory": [payload, t_ms], "windows":
-    {index: payload}, "bad_lines": n, "level": map}. A line that does not
-    parse is counted and skipped: a kill can cut a file's last line."""
+    Returns {"run_start", "run_end", "run_end_t_ms", "memory": [(seq, t_ms,
+    payload, line)], "windows": {index: payload}, "duplicate_windows": n,
+    "bad_lines": n, "level": map}. A line that does not parse is counted and
+    skipped: a kill can cut a file's last line. A second `playback_window`
+    of one index is counted and the first kept."""
     path = Path(path)
     if not path.is_file():
         raise ReduceError(f"no telemetry file at {path}")
-    found = {"run_start": None, "run_end": None, "memory": [], "windows": {}, "bad_lines": 0,
-             "level": None, "lines": 0}
+    found = {"run_start": None, "run_end": None, "run_end_t_ms": None, "memory": [],
+             "windows": {}, "duplicate_windows": 0, "bad_lines": 0, "level": None, "lines": 0}
     with path.open(encoding="utf-8", errors="replace") as handle:
         for number, line in enumerate(handle, 1):
             if not line.strip():
@@ -147,6 +168,7 @@ def read_events(path, run):
                 found["run_start"] = payload if isinstance(payload, dict) else {}
             elif kind == "run_end":
                 found["run_end"] = payload if isinstance(payload, dict) else {}
+                found["run_end_t_ms"] = envelope.get("t_ms")
             elif kind == MEMORY_KIND:
                 found["memory"].append((envelope.get("seq", 0), envelope.get("t_ms"), payload,
                                         number))
@@ -155,7 +177,10 @@ def read_events(path, run):
                     found["level"] = level["map"]
             elif kind == WINDOW_KIND and isinstance(payload, dict) \
                     and is_int(payload.get("window_index")):
-                found["windows"][payload["window_index"]] = payload
+                if payload["window_index"] in found["windows"]:
+                    found["duplicate_windows"] += 1
+                else:
+                    found["windows"][payload["window_index"]] = payload
     if not found["lines"]:
         raise ReduceError(f"{path} holds no event of run `{run}`")
     found["memory"].sort(key=lambda entry: entry[0])
@@ -164,11 +189,20 @@ def read_events(path, run):
 
 def event_windows(events, path):
     """The run's memory windows from its events, each with its
-    `playback_window`'s route and measured row counts."""
+    `playback_window`'s route and measured row counts, and how many memory
+    window events repeated a span already read.
+
+    A span appears once: the window of one index, or the span before the
+    first row. A repeat is counted and the first event kept."""
     epoch_ms = (events["run_start"] or {}).get("epoch_ms")
-    out = []
+    out, seen, repeats = [], set(), 0
     for _, t_ms, payload, number in events["memory"]:
         window = window_entry(payload, f"{path} line {number}")
+        key = (window["span"], window["window_index"])
+        if key in seen:
+            repeats += 1
+            continue
+        seen.add(key)
         if is_int(epoch_ms) and is_int(t_ms):
             window["event_unix_ms"] = epoch_ms + t_ms
         if window["span"] == SPAN_WINDOW:
@@ -176,9 +210,10 @@ def event_windows(events, path):
             if figures is not None and is_int(figures.get("route_rows")) \
                     and is_int(figures.get("measured_rows")):
                 window["route_rows"] = figures["route_rows"]
+                window["measured_route_rows"] = figures["measured_rows"]
                 window["marked_route_rows"] = figures["route_rows"] - figures["measured_rows"]
         out.append(window)
-    return out
+    return out, repeats
 
 
 def argv_route(run_start):
@@ -200,7 +235,8 @@ def read_samples(path):
     declarations, `sample` points and an optional `process_end`.
 
     Returns {"series": {name: declaration + "points": [(unix_ms, bytes or
-    None, reason)]}, "process_end": line or None, "bad_lines": n}."""
+    None, reason, (query start ms, query end ms) or None)]}, "process_end":
+    line or None, "bad_lines": n}. A series declared twice is an error."""
     path = Path(path)
     if not path.is_file():
         raise ReduceError(f"no samples file at {path}")
@@ -225,18 +261,22 @@ def read_samples(path):
                                       f"reducer reads `{SAMPLES_SCHEMA}`")
                 out["schema"] = entry["schema"]
             elif kind == "series":
-                out["series"][series_name(entry, where)] = declared_series(entry, where)
+                name = series_name(entry, where)
+                if name in out["series"]:
+                    raise ReduceError(f"{where}: series `{name}` is declared twice")
+                out["series"][name] = declared_series(entry, where)
             elif kind == "sample":
                 name = series_name(entry, where)
                 if name not in out["series"]:
                     raise ReduceError(f"{where}: a sample of undeclared series `{name}`")
                 if not is_int(entry.get("unix_ms")):
                     raise ReduceError(f"{where}: `unix_ms` is not an integer")
+                query = query_interval(entry, where)
                 if is_int(entry.get("bytes")):
-                    point = (entry["unix_ms"], entry["bytes"], None)
+                    point = (entry["unix_ms"], entry["bytes"], None, query)
                 else:
                     point = (entry["unix_ms"], None,
-                             str(entry.get("unavailable") or "the sampler gave no bytes"))
+                             str(entry.get("unavailable") or "the sampler gave no bytes"), query)
                 out["series"][name]["points"].append(point)
             elif kind == "process_end":
                 if not is_int(entry.get("unix_ms")):
@@ -256,7 +296,20 @@ def series_name(entry, where):
     return name
 
 
+def query_interval(entry, where):
+    """A point's `query_ms` [start, end], or None for a point without one."""
+    query = entry.get("query_ms")
+    if query is None:
+        return None
+    if not (isinstance(query, list) and len(query) == 2 and all(is_int(ms) for ms in query)
+            and query[0] <= query[1]):
+        raise ReduceError(f"{where}: `query_ms` is not [start, end] in integer ms, start first")
+    return (query[0], query[1])
+
+
 def declared_series(entry, where):
+    """A `series` line. `feeds_host_unattributed` defaults to true when
+    absent; a system-wide series can never feed host `unattributed`."""
     source = entry.get("source")
     if not isinstance(source, dict) or not isinstance(source.get("kind"), str):
         raise ReduceError(f"{where}: `source` is not an object naming its kind")
@@ -265,11 +318,22 @@ def declared_series(entry, where):
                           "`system_wide`")
     if not is_int(entry.get("cadence_ms")) or entry["cadence_ms"] <= 0:
         raise ReduceError(f"{where}: `cadence_ms` is not a positive integer")
+    feeds = entry.get("feeds_host_unattributed", True)
+    if not isinstance(feeds, bool):
+        raise ReduceError(f"{where}: `feeds_host_unattributed` is not true or false")
+    if feeds and entry["extent"] == "system_wide" and "feeds_host_unattributed" in entry:
+        raise ReduceError(f"{where}: a system-wide series declares it feeds host "
+                          "`unattributed`, which only a process series can")
+    includes = entry.get("includes")
+    if includes is not None and not isinstance(includes, str):
+        raise ReduceError(f"{where}: `includes` is not a string")
     return {
         "source": source,
         "extent": entry["extent"],
         "platform": entry.get("platform"),
         "cadence_ms": entry["cadence_ms"],
+        "feeds_host_unattributed": feeds and entry["extent"] == "process",
+        "includes": includes,
         "points": [],
     }
 
@@ -282,7 +346,8 @@ def select_run(record_path, events_path, run):
 
     Returns {"read_from": "record" | "events", "windows": [...], "record":
     {...}, "events": {...}, "header": record header or None, "run_start",
-    "run_end", "level"}."""
+    "run_end", "run_end_unix_ms" (wall-clock ms of the run_end event, or
+    None), "repeated_memory_windows", "level"}."""
     record, why_not = read_record(record_path)
     record_block = {"path": str(record_path), "used": False, "why_not": why_not,
                     "telemetry_run": None, "outcome": None}
@@ -299,14 +364,15 @@ def select_run(record_path, events_path, run):
             if outcome != "complete":
                 raise ReduceError(f"the record {record_path} has outcome {outcome!r}, neither "
                                   "`complete` nor `aborted`")
-            windows = record_windows(record, record_path)
+            windows, repeats = record_windows(record, record_path)
             if not any(window["span"] == SPAN_WINDOW for window in windows):
                 raise ReduceError(f"the record {record_path} holds no playback memory window")
             record_block["used"] = True
             record_block["why_not"] = None
             return {"read_from": "record", "windows": windows, "record": record_block,
                     "events": {"path": str(events_path), "read": False}, "header": header,
-                    "run_start": None, "run_end": None, "level": None}
+                    "run_start": None, "run_end": None, "run_end_unix_ms": None,
+                    "repeated_memory_windows": repeats, "level": None}
         other = header.get("telemetry_run")
         record_block["why_not"] = (
             f"the record at {record_path} names telemetry run `{other}`, not `{run}`: it is "
@@ -314,15 +380,21 @@ def select_run(record_path, events_path, run):
             f"the record at {record_path} names no telemetry run, so it is not shown to be "
             f"run `{run}`'s")
     events = read_events(events_path, run)
-    windows = event_windows(events, events_path)
+    windows, repeats = event_windows(events, events_path)
     if not any(window["span"] == SPAN_WINDOW for window in windows):
         spans = ("only the span before the first row closed" if windows
                  else "no playback_memory_window event at all")
         raise ReduceError(f"run `{run}`'s telemetry in {events_path} holds no memory window "
                           f"({spans}): the run ended before its first window closed (during "
                           "load, Settling or its first 120 rows); there is nothing to summarize")
+    epoch_ms = (events["run_start"] or {}).get("epoch_ms")
+    end_t_ms = events["run_end_t_ms"]
+    run_end_unix_ms = (epoch_ms + end_t_ms if events["run_end"] is not None
+                       and is_int(epoch_ms) and is_int(end_t_ms) else None)
     return {"read_from": "events", "windows": windows, "record": record_block,
             "events": {"path": str(events_path), "read": True,
-                       "memory_windows": len(windows), "bad_lines": events["bad_lines"]},
+                       "memory_windows": len(windows), "bad_lines": events["bad_lines"],
+                       "repeated_playback_windows": events["duplicate_windows"]},
             "header": None, "run_start": events["run_start"], "run_end": events["run_end"],
+            "run_end_unix_ms": run_end_unix_ms, "repeated_memory_windows": repeats,
             "level": events["level"]}

@@ -61,7 +61,7 @@ pub(super) struct RecordHeader {
 /// input suspended from Settling to the run's end, while the sim ticks on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct PawnHold {
-    /// `spawn`, or `start_pose` when `--start-pose` placed it.
+    /// `spawn`, or `start_pose` when install's `--start-pose` moved it.
     pub(crate) held_at: &'static str,
     /// Always `suspended`: no gameplay input reaches the pawn.
     pub(crate) gameplay_input: &'static str,
@@ -71,10 +71,16 @@ pub(crate) struct PawnHold {
 }
 
 impl PawnHold {
-    /// The hold a launch with `--start-pose` (`start_pose`) or without it gives.
-    pub(crate) fn of_launch(start_pose: bool) -> Self {
+    /// The hold the route's level install gave: `start_pose_moved_pawn` when
+    /// `--start-pose` moved the local pawn there. A start pose that found no
+    /// pawn placed the camera only, so the pawn, if any, holds at its spawn.
+    pub(crate) fn of_install(start_pose_moved_pawn: bool) -> Self {
         Self {
-            held_at: if start_pose { "start_pose" } else { "spawn" },
+            held_at: if start_pose_moved_pawn {
+                "start_pose"
+            } else {
+                "spawn"
+            },
             gameplay_input: "suspended",
             sim: "ticking",
         }
@@ -342,7 +348,7 @@ impl RecordHeader {
                 unmatched_samples: 0,
             },
             gpu_clock: "unrecorded",
-            pawn_hold: PawnHold::of_launch(false),
+            pawn_hold: PawnHold::of_install(false),
             telemetry_run: None,
         }
     }

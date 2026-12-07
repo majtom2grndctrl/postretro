@@ -279,7 +279,7 @@ fn chokepoint_gate_skips_test_code_helpers_and_the_chokepoint_itself() {
     );
     let exempt = bypasses(&fixture(
         CHOKEPOINT,
-        "impl GpuCreate for wgpu::Device { fn new_buffer(&self) { self.create_buffer(desc) } }",
+        "impl GpuCreate for GpuDevice { fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer { track_buffer(self, self.create_buffer(desc), desc.label) } }",
     ));
     assert!(exempt.is_empty(), "{exempt:?}");
 }

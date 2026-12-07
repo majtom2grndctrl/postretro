@@ -6,7 +6,11 @@
 //! texture and query set it creates. A [`LedgerEntry`] stands for one
 //! resource: dropping it moves the row to pending-free, stamped with the
 //! ledger's current epoch, and the row leaves only when the owner reports
-//! that epoch's GPU work complete ([`Ledger::complete_through`]).
+//! that epoch's GPU work complete ([`Ledger::complete_through`]). A drop
+//! inside a [`RecordingGuard`] span ([`Ledger::recording`]) parks until the
+//! span ends, so a resource dropped while its commands are still being
+//! recorded is stamped with the epoch they are submitted in, not an earlier
+//! one that completes first.
 //!
 //! A row takes its family and lifetime from the innermost [`scope`] open on
 //! the creating thread; with none open it reads in [`Family::Unclaimed`], so
@@ -37,12 +41,13 @@ pub use ledger::{
 };
 pub use peaks::{FamilyPeak, LedgerPeaks};
 pub use pool::{
-    FREE_RUNS_LISTED, FreeRun, FreeRuns, HighWater, HighWaterRead, LayerRoom, Pool, PoolId,
-    PoolPart, PoolRoom, PoolRow, RATIO_FIELD_WORDS, SOURCE_FIGURE_FIELD_WORDS,
+    FREE_RUNS_LISTED, FreeRun, FreeRuns, HighWater, HighWaterRead, HighWaterSince, LayerRoom, Pool,
+    PoolId, PoolPart, PoolRoom, PoolRow, RATIO_FIELD_WORDS, SOURCE_FIGURE_FIELD_WORDS,
+    field_names_word,
 };
 pub use row::{Allocation, Claim, Family, Lifetime, ResourceKind, Row};
 pub use snapshot::{
-    GapTreatment, MemorySnapshot, NAMED_GAPS, NamedGap, SnapshotParts, SwapchainRow, Unattributed,
-    unattributed,
+    GapTreatment, MemorySnapshot, NAMED_GAPS, NamedGap, OTHER_WGPU_DEVICES, SnapshotParts,
+    SwapchainRow, Unattributed, unattributed,
 };
 pub use total::{Amount, BuildProfile, Extent, Scope, Source, Total};

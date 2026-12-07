@@ -76,7 +76,6 @@ pub struct SdfShadowPass {
     light_bind_group_layout: wgpu::BindGroupLayout,
     /// Half-res `Rgba8Unorm` shadow factor target. Cleared to (1,1,1,1) at
     /// allocation so the pass-skipped path is "fully lit".
-    #[allow(dead_code)]
     shadow_texture: GpuTexture,
     /// View into `shadow_texture` exposed to the forward pass for the
     /// bilateral upsample.
@@ -188,6 +187,13 @@ impl SdfShadowPass {
     #[allow(dead_code)]
     pub fn shadow_view(&self) -> &wgpu::TextureView {
         &self.shadow_view
+    }
+
+    /// The half-res shadow factor target itself, for a holder of one of its
+    /// views that may outlive this pass's current target (a resize replaces
+    /// it) and must keep its ledger row.
+    pub(crate) fn shadow_texture(&self) -> &GpuTexture {
+        &self.shadow_texture
     }
 
     /// Current half-res dimensions. Useful for the forward pass to compute

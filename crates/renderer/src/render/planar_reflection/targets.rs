@@ -7,8 +7,11 @@ use crate::render::{GpuDevice, GpuTexture};
 
 pub(super) struct PlanarTargets {
     pub extent: (u32, u32),
+    /// Held beside `color` so the ledger row lives as long as the view keeps
+    /// the texture's memory.
     _color: GpuTexture,
     pub color: wgpu::TextureView,
+    /// Held beside `depth`, as `_color` is.
     _depth: GpuTexture,
     /// The mask writes its far value here; the mirror's depth prepass and
     /// opaque draws then land only on masked water.

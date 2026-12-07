@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::sampling::{
-    Extent, Reading, SAMPLES_SCHEMA, Sampler, SamplesWriter, Sampling, SeriesDecl, next_tick,
+    Extent, QueryTime, Reading, SAMPLES_SCHEMA, Sampler, SamplesWriter, Sampling, SeriesDecl,
+    next_tick,
 };
 
 /// A writer the test reads while the samplers write.
@@ -29,9 +30,9 @@ impl Write for Shared {
 }
 
 impl Shared {
-    /// Every whole line so far. A sampler thread may be mid-line: `writeln!`
-    /// reaches the writer in several writes, so a line counts once its
-    /// newline has landed.
+    /// Every whole line so far. The writer lands each line in one write, and
+    /// a line still counts only once its newline has landed, so a reader
+    /// racing a sampler thread never parses half of one.
     fn lines(&self) -> Vec<Value> {
         let mut bytes = self.0.lock().unwrap().clone();
         bytes.truncate(
@@ -71,6 +72,8 @@ impl Sampler for Fake {
             source_kind: "os_process",
             measure: "fake".to_string(),
             extent: Extent::Process,
+            feeds_host_unattributed: true,
+            includes: "a fake figure",
         }]
     }
     fn cadence(&self) -> Duration {
@@ -158,6 +161,28 @@ fn slow_sampler_thins_own_series() {
             "the slow series caught up in a burst instead of skipping: {slow_times:?}"
         );
     }
+    // The blocked query's point carries the whole wait: 30 fast points at a
+    // 5 ms cadence landed inside it, so it ran at least 145 ms.
+    let query = &out.points("slow")[0]["query_ms"];
+    let (start, end) = (query[0].as_u64().unwrap(), query[1].as_u64().unwrap());
+    assert!(
+        end - start >= 100,
+        "the slow query's interval names its length: {start}..{end}"
+    );
+}
+
+#[test]
+fn a_point_is_stamped_inside_its_query() {
+    let query = QueryTime {
+        start_ms: 1_000,
+        end_ms: 1_801,
+    };
+    assert_eq!(query.stamp(), 1_400);
+    let instant = QueryTime {
+        start_ms: 7,
+        end_ms: 7,
+    };
+    assert_eq!(instant.stamp(), 7);
 }
 
 #[test]
@@ -194,12 +219,18 @@ fn samples_file_matches_the_reducer_format() {
                     source_kind: "os_process",
                     measure: "WorkingSet64".into(),
                     extent: Extent::Process,
+                    feeds_host_unattributed: true,
+                    includes: "resident pages",
                 },
                 SeriesDecl {
                     name: "vram".into(),
                     source_kind: "os_system",
                     measure: "inUseVidMemoryBytes".into(),
                     extent: Extent::SystemWide,
+                    // A system-wide series is written as feeding nothing,
+                    // whatever it declares.
+                    feeds_host_unattributed: true,
+                    includes: "every process's GPU memory",
                 },
             ]
         }
@@ -236,10 +267,23 @@ fn samples_file_matches_the_reducer_format() {
     assert_eq!(lines[1]["extent"], "process");
     assert_eq!(lines[1]["platform"], "windows");
     assert_eq!(lines[1]["cadence_ms"], 1500);
+    assert_eq!(lines[1]["feeds_host_unattributed"], true);
+    assert_eq!(lines[1]["includes"], "resident pages");
     assert_eq!(lines[2]["extent"], "system_wide");
+    assert_eq!(lines[2]["feeds_host_unattributed"], false);
+    assert_eq!(lines[2]["includes"], "every process's GPU memory");
     let working = &out.points("working_set")[0];
     assert_eq!(working["bytes"], 123);
-    assert!(working["unix_ms"].is_u64());
+    // The stamp sits inside the query that took the reading.
+    let stamp = working["unix_ms"].as_u64().unwrap();
+    let query: Vec<u64> = working["query_ms"]
+        .as_array()
+        .expect("each point carries its query's start and end")
+        .iter()
+        .map(|ms| ms.as_u64().unwrap())
+        .collect();
+    assert_eq!(query.len(), 2);
+    assert!(query[0] <= stamp && stamp <= query[1], "{query:?} {stamp}");
     let vram = &out.points("vram")[0];
     assert!(vram.get("bytes").is_none(), "absent is never zero");
     assert_eq!(vram["unavailable"], "ioreg lists no inUseVidMemoryBytes");

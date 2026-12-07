@@ -88,6 +88,7 @@ impl Gpu {
             return fixed.clone();
         }
         let live = self.pool_bytes.get();
+        let since = self.footprint.since();
         let high_water = self.footprint.read(read, live);
         let scope = Scope {
             extent: Extent::Device,
@@ -117,6 +118,7 @@ impl Gpu {
                     }],
                     retiring_bytes: 0,
                     footprint_high_water_bytes: high_water,
+                    high_water_since: since,
                 }],
                 independent_totals: Vec::new(),
                 named_gaps: Vec::new(),
@@ -253,6 +255,10 @@ fn memory_windows_close_beside_each_playback_window() {
         }
         assert!(mem["reason"].is_null());
         assert!(mem["snapshot"].is_object());
+        assert_eq!(
+            mem["unix_ms"], mem["snapshot"]["unix_ms"],
+            "a window with a snapshot closes at its time"
+        );
         assert_eq!(mem["snapshot"]["peaks"]["read"], "take_window");
     }
     assert_eq!(memory[3]["partial"], true);
@@ -326,7 +332,7 @@ fn a_run_ending_on_a_windows_last_row_emits_no_partial_memory_window() {
     assert_eq!(gpu.takes.get(), 3);
 }
 
-// M4: growth that came and went inside window 0 stays in its snapshot, in
+// Growth that came and went inside window 0 stays in its snapshot, in
 // the ledger's peak, the SH family's peak and the pool's footprint, while the
 // ledger total reads what is held as it closes. Window 1 counts from there.
 #[test]
@@ -350,7 +356,7 @@ fn window_snapshot_keeps_growth_that_retired_inside_the_window() {
     }
 }
 
-// M12: the dev panel, the live section and streaming window events peek
+// The dev panel, the live section and streaming window events peek
 // between every frame; the windows read exactly what an unpeeked run reads.
 #[test]
 fn peeks_every_frame_leave_the_window_peaks() {
@@ -402,7 +408,7 @@ fn peeks_every_frame_leave_the_window_peaks() {
     assert_eq!(peaks(&snapshot_of(&peeked[1])).0, 5 * MIB);
 }
 
-// M13: the run's first row closes the span before it, named apart: load and
+// The run's first row closes the span before it, named apart: load and
 // Settling's peak lands there, never in window 0.
 #[test]
 fn load_and_settling_peaks_close_apart_from_the_first_window() {
@@ -462,7 +468,7 @@ fn a_frame_closing_no_window_builds_no_snapshot() {
     assert_eq!(gpu.takes.get(), 2, "row 119 closes window 0 and reads one");
 }
 
-// M8: every ending reads its final snapshot before the GPU wait, while the
+// Every ending reads its final snapshot before the GPU wait, while the
 // level is installed, and closes the window before the record's write and
 // `run_end`. The read happens in `end_playback_run`'s first steps.
 #[test]
@@ -571,6 +577,10 @@ fn memory_windows_name_life_changes_and_a_missing_renderer() {
     for window in &memory {
         assert!(window["snapshot"].is_null());
         assert_eq!(window["reason"], "no renderer existed to read the ledger");
+        assert!(
+            window["unix_ms"].as_u64().is_some_and(|ms| ms > 0),
+            "a window with no snapshot still names when it closed: {window}"
+        );
     }
     let changes = |window: &Value| -> Vec<Value> {
         window["life_states"]

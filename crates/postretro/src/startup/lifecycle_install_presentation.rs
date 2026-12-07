@@ -57,7 +57,9 @@ impl App {
         } else {
             self.session_boot_config.take_start_pose()
         };
-        if let Some(pose) = start_pose {
+        // Whether the start pose moved the local pawn: what a camera route's
+        // record says held it, since a pawnless session places the camera only.
+        let start_pose_moved_pawn = if let Some(pose) = start_pose {
             let moved = self.session.as_ref().is_some_and(|session| {
                 crate::startup::start_pose::place_local_pawn(
                     &mut session.scripting.script_ctx.registry.borrow_mut(),
@@ -74,7 +76,12 @@ impl App {
                 pose.pitch.to_degrees(),
                 if moved { "local pawn" } else { "camera only" },
             );
-        }
+            moved
+        } else {
+            false
+        };
+        #[cfg(not(feature = "dev-tools"))]
+        let _ = start_pose_moved_pawn;
         // Put the camera at the followed local pawn's eye (the point every tick
         // moves it to), else leave it where the start pose placed it, then move
         // it to the presented pose: that spawn pose, or the menu pose when the
@@ -87,7 +94,7 @@ impl App {
         // A camera route checks its bake against the session's first
         // gameplay level and arms; the pawn and its camera stay as placed.
         #[cfg(feature = "dev-tools")]
-        self.playback_level_installed();
+        self.playback_level_installed(start_pose_moved_pawn);
         self.level_timings.record("camera_pose");
     }
 

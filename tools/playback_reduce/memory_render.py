@@ -80,10 +80,33 @@ def room_text(room):
     if layout == "layers":
         return (f"{room.get('free_whole_layers')} free whole layer(s) "
                 f"({mib(room.get('free_whole_layer_bytes'))}), band headroom "
-                f"{mib(room.get('band_headroom_bytes'))}")
+                f"{mib(room.get('band_headroom_bytes'))}, held "
+                f"{mib(room.get('held_room_bytes'))}")
     if layout == "unlisted":
         return f"{mib(room.get('free_bytes'))} free, runs not listed"
     return str(layout)
+
+
+def slack_text(part):
+    if part["slack_note"]:
+        return "none (spare)"
+    text = mib(part["slack_bytes"])
+    if not part["at_last_window"]:
+        text += f" (window {part['at_window_index']})"
+    return text
+
+
+def least_slack_text(part):
+    if part["slack_note"]:
+        return "none (spare)"
+    return mib(part["slack_min_bytes"])
+
+
+def high_water_text(part):
+    text = mib(part["high_water_max_bytes"])
+    if part["high_water_missing_windows"]:
+        text += f" ({part['high_water_missing_windows']} window(s) unavailable)"
+    return text
 
 
 def pool_name(pool):
@@ -142,6 +165,13 @@ def render_memory_text(s):
         change = w["first_change"]
         out.append(f"  first change in window {change['window_index']} (from frame "
                    f"{change['first_frame']}): {'; '.join(change['what'])}")
+    if w["gap_marked"]:
+        indices = index_ranges([g["window_index"] for g in w["gap_marked"]])
+        out.append(f"  window(s) {indices}: marked route rows that a later unmarked route row "
+                   "shows were gaps, not changes; kept where their rows put them")
+    if w["repeated_memory_windows"]:
+        out.append(f"  {w['repeated_memory_windows']} repeated memory window(s) of a span "
+                   "already read were left out; the first of each was kept")
     before = s["before_first_row"]
     if before:
         out.append(f"Before the first row ({before['named']}): ledger peak "
@@ -167,14 +197,16 @@ def render_memory_text(s):
     else:
         out.append(f"  swapchain: absent ({'; '.join(swap['absent_reasons']) or 'no row'})")
     if r["pools"]:
-        out.append("  Pools (physical bytes; slack is capacity less live at the last window, "
-                   "least slack is capacity less high-water in the tightest window):")
+        out.append("  Pools (physical bytes; slack is capacity less live and held room at the "
+                   "last window, or the window named; least slack is capacity less the larger "
+                   "of high-water and live plus held room, in the tightest window; a spare "
+                   "layer holds none):")
         rows = []
         for pool in r["pools"]:
             for part in pool["parts"]:
                 rows.append([pool_name(pool), part["part"], mib(part["capacity_bytes"]),
-                             mib(part["live_p50_bytes"]), mib(part["high_water_max_bytes"]),
-                             mib(part["slack_bytes"]), mib(part["slack_min_bytes"]),
+                             mib(part["live_p50_bytes"]), high_water_text(part),
+                             slack_text(part), least_slack_text(part),
                              mandatory_text(part["mandatory"]), room_text(part["room"])])
             if pool["retiring_max_bytes"]:
                 rows.append([pool_name(pool), "retiring max", mib(pool["retiring_max_bytes"]),
@@ -203,6 +235,8 @@ def render_memory_text(s):
             continue
         out.append(f"  unattributed, host ({host['series']}, {source_text(host['source'])}, "
                    f"{scope_text(host['scope'])}): {signed_line(host)}")
+        if host["includes"]:
+            out.append(f"    {host['series']} includes {host['includes']}")
         for unpaired in host["unpaired_windows"][:5]:
             out.append(f"    window {unpaired['window_index']}: {unpaired['reason']}")
         if len(host["unpaired_windows"]) > 5:
@@ -224,8 +258,9 @@ def render_memory_text(s):
         out.append(f"After the last memory window (window {after['last_window_index']}), "
                    f"{after['label']}:")
         if after["span_ms"] is not None:
-            out.append(f"  {after['span_ms']} ms from the last window to the kill "
-                       f"(kill time from {after['kill_time_from']})")
+            to = "the run's end" if after["ended_by"] == "run_end" else "the kill"
+            out.append(f"  {after['span_ms']} ms from the last window to {to} "
+                       f"(end time from {after['end_time_from']})")
         if after["reason"]:
             out.append(f"  {after['reason']}")
         for series in after["series"]:
@@ -254,6 +289,8 @@ def render_memory_text(s):
                        f"{scope_text(series['scope'])}, every {series['cadence_ms']} ms): "
                        f"{points_text(series)}, p50 {mib(series['p50_bytes'])}, max "
                        f"{mib(series['max_bytes'])}{label}")
+            if series["includes"]:
+                out.append(f"    includes {series['includes']}")
     return "\n".join(out) + "\n"
 
 

@@ -101,8 +101,8 @@ USAGE:
                 [--walk far-point|random] [--speed <m/s>] [--turn-cap <deg/s>]
                 -o|--out <out-file>
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
-  postretro measure-memory <map.prl> [--route <poses>] [--out <dir>]
-                [--sample-every <s>] [--install-root <dir>]
+  postretro measure-memory <map.prl> [--route <poses> | --route-steps <n>]
+                [--out <dir>] [--sample-every <s>] [--install-root <dir>]
                 [--project <dir> | --manifest <path>] [--engine <path>]
 
 COMMANDS:
@@ -144,7 +144,8 @@ COMMANDS:
                        one watching: checks the content, the install, the
                        engine, python3 and the first-launch panel before
                        launch; plays the given route, or generates the
-                       far-point route; samples the engine's process memory;
+                       far-point route (--route-steps <n> walk steps,
+                       default 2000); samples the engine's process memory;
                        and prints the reducer's memory summary. Each launch
                        writes its own run folder under --out (default: the
                        working directory). <map.prl> is inside the mod

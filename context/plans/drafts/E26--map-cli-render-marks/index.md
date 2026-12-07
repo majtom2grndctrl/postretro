@@ -28,14 +28,15 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
   - Marks are not moved to avoid each other: the legend's pixel positions tell overlapping marks apart.
   - The SVG and the PNG show the same drawing, marks included.
 - **The legend is output, not image.**
-  - Each marked object gives, under `--json`, its number, descriptor, how it is drawn (filled, outlined, glyph or note) and its pixel box. The text output prints number and descriptor.
+  - Under `--json`, `render` lists every object it drew, marked or not: its descriptor, how it is drawn (filled, outlined, glyph or note) and its pixel box. A marked object also carries its number. An agent can then name an unmarked glyph it sees without another query. The drawing already records every shape it paints.
   - Selected objects that drew no mark are listed by descriptor.
+  - A colour key lists each class drawn as a glyph, with its colour. Once unselected objects carry no text, a glyph's colour is the only thing on the image that identifies its class.
+  - The text output prints the marked objects' numbers and descriptors and the colour key. It leaves out the full object list, which is for `--json`.
   - Pixel coordinates are image pixels from the top-left corner.
 - **Not in this brief.** Other friction from H3 belongs to the next read-surface brief:
   - choosing a plan height;
   - `find` printing key values;
-  - negated terms;
-  - a colour key for class glyphs.
+  - negated terms.
 
 ## Acceptance
 
@@ -47,8 +48,10 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 - [ ] `render class:light in:<region>` and `render in:<region>` give the same window. A selection with no `in:` term keeps E26's window.
 - [ ] `--marks` with no selection exits 2. `--descriptors` exits 2.
 - [ ] The SVG and the PNG of one request show the same mark numbers. Each brush the SVG fills still has its fill colour at that fill's centre pixel in the PNG. This replaces E26's row on descriptors in the SVG text.
-- [ ] Rerunning a render with marks writes identical bytes and an identical legend.
-- [ ] `--json` prints the legend inside the one JSON object, and a golden file covers it. The text output lists number and descriptor.
+- [ ] Rerunning a render with marks writes identical bytes and an identical legend, object list and colour key.
+- [ ] `--json` lists every object the view draws once, each with a pixel box containing its shape; the marked ones carry their numbers. Without `--marks` the list is the same and carries no numbers.
+- [ ] The colour key names each class drawn as a glyph exactly once, and a glyph's fill pixel in the PNG has its class's colour from the key.
+- [ ] `--json` prints the legend inside the one JSON object, and a golden file covers it. The text output lists the marks' numbers and descriptors and the colour key.
 - [ ] The agent guide's render section uses `--marks`, its worked example marks `class:light in:<region>`, and its commands exit as stated.
 
 ### Manual

@@ -393,8 +393,8 @@ fn group_addresses_print_and_select_alone() {
         ]
     );
     assert_eq!(printed[6], "group[60,60,60..68,68,68]");
-    for group in 0..7 {
-        assert_eq!(select(&index, printed[group]), [ObjectId::Group(group)]);
+    for (group, descriptor) in printed.iter().enumerate() {
+        assert_eq!(select(&index, descriptor), [ObjectId::Group(group)]);
     }
     assert_eq!(select(&index, "group#213"), [ObjectId::Group(3)]);
 }

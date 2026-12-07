@@ -50,7 +50,7 @@ pub(crate) struct Index<'d> {
 }
 
 /// A value under `key` that counts as present.
-fn nonempty<'a>(value: Option<&'a str>) -> Option<&'a str> {
+fn nonempty(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.is_empty())
 }
 

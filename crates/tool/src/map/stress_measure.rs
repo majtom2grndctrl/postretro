@@ -409,7 +409,7 @@ fn stress_measurement_cold_find_and_show() {
         } else {
             println!(
                 "{verb} end to end: not measured: {}",
-                binary.as_ref().err().expect("an error")
+                binary.as_ref().expect_err("an error")
             );
         }
     }

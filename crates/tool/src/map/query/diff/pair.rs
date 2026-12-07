@@ -15,6 +15,10 @@ use crate::map::index::Index;
 use crate::map::index::number;
 use crate::map::view::{Container, Owner};
 
+/// One pairing step: the pairs it finds between two unpaired lists,
+/// given their parents when it runs within a pair of paired parents.
+type StepRun<'s> = dyn Fn(&[usize], &[usize], Option<(Parent, Parent)>) -> Vec<(usize, usize)> + 's;
+
 /// Which object of `b` each object of `a` pairs with, and back.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Pairs {
@@ -205,7 +209,7 @@ impl Pairing<'_, '_> {
         unpaired_b: Vec<usize>,
         parent_a: &dyn Fn(usize) -> Parent,
         parent_b: &dyn Fn(usize) -> Parent,
-        run: &dyn Fn(&[usize], &[usize], Option<(Parent, Parent)>) -> Vec<(usize, usize)>,
+        run: &StepRun<'_>,
         parents_only: bool,
     ) -> Vec<(usize, usize)> {
         let mut under: HashMap<Parent, (Vec<usize>, Vec<usize>)> = HashMap::new();
@@ -317,10 +321,11 @@ fn pair_containers(pairing: &mut Pairing<'_, '_>) {
                 .unwrap_or_default()
         };
         type Key = (Option<u64>, Option<String>, Option<String>);
-        let rules: [(
-            &dyn Fn(&crate::map::view::Group, String) -> Option<Key>,
+        type Rule<'r> = (
+            &'r dyn Fn(&crate::map::view::Group, String) -> Option<Key>,
             bool,
-        ); 4] = [
+        );
+        let rules: [Rule<'_>; 4] = [
             (
                 &|group, _| {
                     group

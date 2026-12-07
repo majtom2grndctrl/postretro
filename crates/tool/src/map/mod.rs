@@ -21,6 +21,7 @@ mod save;
 mod scope;
 #[cfg(test)]
 mod scope_tests;
+mod select;
 #[cfg(test)]
 mod test_maps;
 mod view;

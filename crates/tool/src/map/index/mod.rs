@@ -278,6 +278,44 @@ impl<'d> Index<'d> {
         shell_word(self.descriptor(object))
     }
 
+    /// The texture name a face line carries.
+    pub(crate) fn face_texture(&self, face: usize) -> &'d str {
+        let face = &self.view.faces[face];
+        let (entity, brush) = self.view.brushes[face.brush].source;
+        &self.view.document.entities[entity].brushes[brush].faces[face.line]
+            .surface
+            .texture
+    }
+
+    /// Where an object comes in the file: an entity, group or layer at its
+    /// entity, a brush after its entity's keys, a face at its line. The
+    /// default layer sorts with worldspawn, a region several entities form
+    /// with its first entity.
+    pub(crate) fn file_order(&self, object: ObjectId) -> (usize, usize, usize) {
+        let view = &self.view;
+        let world = view.worldspawn.unwrap_or(0);
+        match object {
+            ObjectId::Worldspawn => (world, 0, 0),
+            ObjectId::Layer(0) => (world, 0, 1),
+            ObjectId::Layer(layer) => (view.layers[layer].source.unwrap_or(world), 0, 0),
+            ObjectId::Entity(entity) => (view.entities[entity].source, 0, 0),
+            ObjectId::Group(group) => (view.groups[group].source, 0, 0),
+            ObjectId::Region(region) => {
+                let first = self.meta.regions[region].entities[0];
+                (view.entities[first].source, 0, 1)
+            }
+            ObjectId::Brush(brush) => {
+                let (entity, number) = view.brushes[brush].source;
+                (entity, number + 1, 0)
+            }
+            ObjectId::Face(face) => {
+                let face = &view.faces[face];
+                let (entity, number) = view.brushes[face.brush].source;
+                (entity, number + 1, face.line + 1)
+            }
+        }
+    }
+
     /// Whether `object` sits inside `group`, at any depth.
     pub(crate) fn contains(&self, group: usize, object: ObjectId) -> bool {
         self.view

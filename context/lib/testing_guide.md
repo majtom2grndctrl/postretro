@@ -68,7 +68,7 @@ A test guarding two representations against divergence — a Rust enum vs. its g
 
 ### Paths in assertions
 
-A test that compares a path against a literal compares the path's components joined by `/`, never the host's path string. Examples are a grep gate or a single-caller check walking the source tree, and a CLI result naming a file under a directory. The host string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other.
+A test that compares a path against a literal compares the path's components joined by `/`, never the host's path string. The host string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other. This covers a source-tree scan, such as a grep gate or a single-caller check, and a path made relative to a root, such as a directory walk's result. A path compared with another path the same host produced needs no conversion.
 
 ### Log assertions
 

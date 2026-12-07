@@ -14,10 +14,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::document::Document;
+use super::meta::{Meta, REGION_CLASS};
 use super::view::{ObjectId, View};
 use descriptor::{Address, GroupBase, GroupPath, prints_as_identity, prints_as_step, shell_word};
 
-pub(crate) const REGION_CLASS: &str = "map_region";
 pub(crate) const LABEL_KEY: &str = "label";
 pub(crate) const NAME_KEY: &str = "name";
 
@@ -28,11 +28,15 @@ pub(crate) struct Ambiguous(pub(crate) Vec<ObjectId>);
 
 pub(crate) struct Index<'d> {
     pub(crate) view: View<'d>,
+    pub(crate) meta: Meta,
     entity_text: Vec<String>,
     group_text: Vec<String>,
     layer_text: Vec<String>,
     brush_text: Vec<String>,
     face_text: Vec<String>,
+    /// Per region, `region:<name>`; used only by regions several entities
+    /// form.
+    region_text: Vec<String>,
     /// Canonical normal text per face.
     face_normal: Vec<String>,
     /// Geometric form, `~N` aside → objects holding it, file order.
@@ -41,8 +45,6 @@ pub(crate) struct Index<'d> {
     labels: HashMap<String, Vec<usize>>,
     /// By non-empty `name`, `map_region` aside.
     names: HashMap<String, Vec<usize>>,
-    /// `map_region` entities by non-empty `name`.
-    regions: HashMap<String, Vec<usize>>,
     group_ids: HashMap<u64, usize>,
     layer_ids: HashMap<u64, usize>,
 }
@@ -55,6 +57,7 @@ fn nonempty<'a>(value: Option<&'a str>) -> Option<&'a str> {
 impl<'d> Index<'d> {
     pub(crate) fn build(document: &'d Document) -> Self {
         let view = View::of(document);
+        let meta = Meta::of(&view);
         let mut shapes: HashMap<String, Vec<ObjectId>> = HashMap::new();
         let mut labels: HashMap<String, Vec<usize>> = HashMap::new();
         let mut names: HashMap<String, Vec<usize>> = HashMap::new();
@@ -227,18 +230,25 @@ impl<'d> Index<'d> {
             }
         }
 
+        let region_text = meta
+            .regions
+            .iter()
+            .map(|region| format!("region:{}", region.name.as_deref().unwrap_or_default()))
+            .collect();
+
         Self {
             view,
+            meta,
             entity_text,
             group_text,
             layer_text,
             brush_text,
             face_text,
+            region_text,
             face_normal,
             shapes,
             labels,
             names,
-            regions,
             group_ids,
             layer_ids,
         }
@@ -253,7 +263,14 @@ impl<'d> Index<'d> {
             ObjectId::Layer(index) => &self.layer_text[index],
             ObjectId::Brush(index) => &self.brush_text[index],
             ObjectId::Face(index) => &self.face_text[index],
+            ObjectId::Region(index) => &self.region_text[index],
         }
+    }
+
+    /// Every object, in kind order and file order within a kind; regions
+    /// several entities form come last.
+    pub(crate) fn objects(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.view.objects().chain(self.meta.region_objects())
     }
 
     /// The object's descriptor as text output prints it: one shell word.
@@ -290,7 +307,12 @@ impl<'d> Index<'d> {
                 .collect(),
             Address::Label(label) => entities(&self.labels, label),
             Address::Name(name) => entities(&self.names, name),
-            Address::Region(name) => entities(&self.regions, name),
+            Address::Region(name) => self
+                .meta
+                .region_named(name)
+                .map(|region| self.meta.regions[region].object)
+                .into_iter()
+                .collect(),
             Address::Group(path) => self
                 .resolve_group(path)?
                 .into_iter()

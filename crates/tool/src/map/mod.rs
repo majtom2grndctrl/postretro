@@ -15,6 +15,7 @@ mod geometry;
 mod geometry_tests;
 mod index;
 mod merge;
+mod meta;
 mod output;
 mod save;
 mod scope;

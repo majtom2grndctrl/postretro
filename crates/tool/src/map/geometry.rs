@@ -138,10 +138,17 @@ impl Solid {
 /// brush. A face line whose points are collinear has no plane at all.
 #[derive(Debug, Clone)]
 pub(crate) struct Hull {
-    /// Each face the solid has: the index of its plane among those given,
-    /// and its polygon. In plane order.
-    pub(crate) faces: Vec<(usize, Vec<DVec3>)>,
+    /// In plane order.
+    pub(crate) faces: Vec<HullFace>,
     pub(crate) volume: f64,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct HullFace {
+    /// The index of its plane among those given.
+    pub(crate) line: usize,
+    pub(crate) plane: Plane,
+    pub(crate) polygon: Vec<DVec3>,
 }
 
 impl Hull {
@@ -175,7 +182,11 @@ impl Hull {
                 }
             }
             if polygon.len() >= 3 && area(&polygon) >= MIN_FACE_AREA {
-                faces.push((index, polygon));
+                faces.push(HullFace {
+                    line: index,
+                    plane: *plane,
+                    polygon,
+                });
             }
         }
         if faces.len() < 4 {
@@ -183,24 +194,97 @@ impl Hull {
         }
         let open = faces
             .iter()
-            .flat_map(|(_, polygon)| polygon)
+            .flat_map(|face| &face.polygon)
             .any(|vertex| vertex.abs().max_element() > MAX_COORDINATE);
         if open {
             return None;
         }
-        let apex = faces[0].1[0];
+        let apex = faces[0].polygon[0];
         let volume: f64 = faces
             .iter()
-            .map(|(index, polygon)| {
-                let plane = planes[*index].expect("a face has a plane");
-                -area(polygon) * plane.offset(apex) / 3.0
-            })
+            .map(|face| -area(&face.polygon) * face.plane.offset(apex) / 3.0)
             .sum();
         (volume >= MIN_VOLUME).then_some(Self { faces, volume })
     }
 
+    /// The box `min..max` as a hull.
+    pub(crate) fn of_box(min: DVec3, max: DVec3) -> Option<Self> {
+        let planes = [
+            (DVec3::NEG_X, -min.x),
+            (DVec3::NEG_Y, -min.y),
+            (DVec3::NEG_Z, -min.z),
+            (DVec3::X, max.x),
+            (DVec3::Y, max.y),
+            (DVec3::Z, max.z),
+        ]
+        .map(|(normal, distance)| Some(Plane { normal, distance }));
+        Self::of(&planes)
+    }
+
     pub(crate) fn vertices(&self) -> impl Iterator<Item = DVec3> + '_ {
-        self.faces.iter().flat_map(|(_, polygon)| polygon).copied()
+        self.faces.iter().flat_map(|face| &face.polygon).copied()
+    }
+
+    /// Whether `point` lies inside the solid or on its surface.
+    pub(crate) fn holds(&self, point: DVec3) -> bool {
+        self.faces
+            .iter()
+            .all(|face| face.plane.offset(point) <= ON_PLANE_EPSILON)
+    }
+
+    /// Unit directions of the solid's edges, each once up to sign.
+    fn edge_directions(&self) -> Vec<DVec3> {
+        let mut directions: Vec<DVec3> = Vec::new();
+        for face in &self.faces {
+            let polygon = &face.polygon;
+            for index in 0..polygon.len() {
+                let Some(direction) =
+                    (polygon[(index + 1) % polygon.len()] - polygon[index]).try_normalize()
+                else {
+                    continue;
+                };
+                let known = directions
+                    .iter()
+                    .any(|known| known.dot(direction).abs() > 1.0 - PARALLEL_EPSILON);
+                if !known {
+                    directions.push(direction);
+                }
+            }
+        }
+        directions
+    }
+
+    /// Whether the two solids share positive volume. Touching at a face,
+    /// an edge or a vertex is not overlap. Separating axes: each solid's
+    /// face normals and the cross products of their edge directions, which
+    /// decide convex polytopes.
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        let mut axes: Vec<DVec3> = self
+            .faces
+            .iter()
+            .chain(&other.faces)
+            .map(|face| face.plane.normal)
+            .collect();
+        let theirs = other.edge_directions();
+        for mine in self.edge_directions() {
+            for &their in &theirs {
+                if let Some(axis) = mine.cross(their).try_normalize() {
+                    axes.push(axis);
+                }
+            }
+        }
+        let span = |hull: &Self, axis: DVec3| {
+            hull.vertices()
+                .map(|vertex| vertex.dot(axis))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+                    (low.min(value), high.max(value))
+                })
+        };
+        axes.into_iter().all(|axis| {
+            let (low, high) = span(self, axis);
+            let (their_low, their_high) = span(other, axis);
+            high > their_low + ON_PLANE_EPSILON && their_high > low + ON_PLANE_EPSILON
+        })
     }
 }
 

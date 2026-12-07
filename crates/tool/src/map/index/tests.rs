@@ -51,7 +51,7 @@ fn descriptors_select_every_object_in_every_dev_map() {
     for path in dev_maps() {
         let document = read(&path);
         let index = Index::build(&document);
-        for object in index.view.objects() {
+        for object in index.objects() {
             let text = index.descriptor(object);
             assert_eq!(
                 select(&index, text),
@@ -206,6 +206,13 @@ fn trenchbroom_reorder_changes_no_descriptor_but_tie_suffixes() {
                 ObjectId::Brush(index) => {
                     ObjectId::Brush(find_brush(brush_map[&old.view.brushes[index].source]))
                 }
+                ObjectId::Region(index) => {
+                    let name = old.meta.regions[index]
+                        .name
+                        .as_deref()
+                        .expect("shared by name");
+                    ObjectId::Region(new.meta.region_named(name).expect("the region survives"))
+                }
                 ObjectId::Face(index) => {
                     let face = &old.view.faces[index];
                     let brush = find_brush(brush_map[&old.view.brushes[face.brush].source]);
@@ -213,7 +220,7 @@ fn trenchbroom_reorder_changes_no_descriptor_but_tie_suffixes() {
                 }
             }
         };
-        for object in old.view.objects() {
+        for object in old.objects() {
             let moved = counterpart(object);
             assert_eq!(
                 without_ties(old.descriptor(object)),

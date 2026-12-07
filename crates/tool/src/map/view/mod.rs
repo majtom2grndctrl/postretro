@@ -29,6 +29,10 @@ pub(crate) enum ObjectId {
     Layer(usize),
     Brush(usize),
     Face(usize),
+    /// A region several `map_region` entities form by sharing a name;
+    /// indexes `meta::Meta::regions`. A lone `map_region` is its own region
+    /// and stays an [`ObjectId::Entity`].
+    Region(usize),
 }
 
 /// An axis-aligned box. `min <= max` on every axis.
@@ -428,7 +432,7 @@ impl<'d> View<'d> {
             ObjectId::Group(index) => Some(self.groups[index].parent),
             ObjectId::Brush(index) => Some(self.brushes[index].container),
             ObjectId::Face(index) => Some(self.brushes[self.faces[index].brush].container),
-            ObjectId::Worldspawn | ObjectId::Layer(_) => None,
+            ObjectId::Worldspawn | ObjectId::Layer(_) | ObjectId::Region(_) => None,
         }
     }
 

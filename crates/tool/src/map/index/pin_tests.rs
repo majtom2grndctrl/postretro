@@ -20,7 +20,7 @@ fn select(index: &Index<'_>, text: &str) -> Vec<ObjectId> {
 }
 
 fn round_trips(index: &Index<'_>) {
-    for object in index.view.objects() {
+    for object in index.objects() {
         let text = index.descriptor(object);
         assert_eq!(
             select(index, text),
@@ -321,7 +321,7 @@ fn pin_r16_values_that_hold_descriptor_syntax() {
     assert_eq!(printed[5], "name:x@y");
     round_trips(&index);
     let lamp = ObjectId::Entity(4);
-    for object in index.view.objects().filter(|&object| object != lamp) {
+    for object in index.objects().filter(|&object| object != lamp) {
         assert!(!select(&index, index.descriptor(object)).contains(&lamp));
     }
 }
@@ -349,6 +349,13 @@ fn pin_r24_region_names_that_collide() {
     let index = Index::build(&document);
     assert_eq!(select(&index, "region:hall"), [ObjectId::Entity(0)]);
     assert_eq!(select(&index, "name:hall"), [ObjectId::Entity(1)]);
+    let yard = index
+        .meta
+        .region_named("yard")
+        .expect("one region named yard");
+    assert_eq!(select(&index, "region:yard"), [ObjectId::Region(yard)]);
+    assert_eq!(index.meta.regions[yard].entities, [2, 3]);
+    assert_eq!(index.descriptor(ObjectId::Region(yard)), "region:yard");
     for yard in [2, 3] {
         let text = index.descriptor(ObjectId::Entity(yard));
         assert!(text.starts_with("map_region["), "{text}");
@@ -422,7 +429,7 @@ fn pin_r39_empty_label_and_name_values() {
         index.descriptor(ObjectId::Entity(2)),
         "map_region[64,64,64..96,96,96]"
     );
-    for object in index.view.objects() {
+    for object in index.objects() {
         let text = index.descriptor(object);
         assert!(
             !text.ends_with("label:") && !text.ends_with("name:"),

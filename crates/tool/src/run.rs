@@ -99,7 +99,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
 /// for the same reason the packaging stages refuse one: nothing downstream
 /// reports it. The message names `--install-root`, which is also the escape
 /// hatch, alongside naming `--core-root` outright.
-fn resolve_core_root(
+pub(crate) fn resolve_core_root(
     install_root: &Result<PathBuf, String>,
     engine_args: &[OsString],
 ) -> Result<Option<PathBuf>, String> {
@@ -149,7 +149,7 @@ fn absolute(path: PathBuf) -> Result<PathBuf, String> {
 /// `--core-root` and the content flags are independent by design. The engine's
 /// own assets come from the install; the game comes from the project; neither
 /// lookup falls back to the other.
-fn engine_arguments(
+pub(crate) fn engine_arguments(
     project: &Project,
     core_root: Option<PathBuf>,
     engine_args: Vec<OsString>,

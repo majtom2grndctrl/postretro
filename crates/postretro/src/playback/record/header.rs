@@ -362,3 +362,20 @@ fn git_revision() -> Option<String> {
     let revision = revision.trim();
     (!revision.is_empty()).then(|| revision.to_owned())
 }
+
+#[cfg(test)]
+mod build_report_tests {
+    use super::BuildReport;
+
+    // The profile is the directory holding cargo's `build` directory, in
+    // either build-dir layout: never the `build` directory itself.
+    #[test]
+    fn build_report_names_the_cargo_profile() {
+        let profile = BuildReport::of_this_build().profile;
+        assert_ne!(profile, "build");
+        assert_ne!(profile, "unknown");
+        if cfg!(debug_assertions) {
+            assert_eq!(profile, "dev", "tests build the dev profile's directory");
+        }
+    }
+}

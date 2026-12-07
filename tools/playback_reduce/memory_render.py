@@ -84,12 +84,23 @@ def pool_name(pool):
     return f"{name}({ident['section']})" if ident.get("section") is not None else name
 
 
+def index_ranges(indices):
+    """Runs of consecutive window indices, as `5-16, 20`."""
+    runs = []
+    for index in indices:
+        if runs and index == runs[-1][1] + 1:
+            runs[-1][1] = index
+        else:
+            runs.append([index, index])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
 def windows_text(block):
     if not block["windows"]:
         return "none"
     frames = block["frames"]
-    return (f"{block['windows']} window(s), indices {block['window_indices']}, frames "
-            f"{frames[0]}-{frames[1]}")
+    return (f"{block['windows']} window(s), indices {index_ranges(block['window_indices'])}, "
+            f"frames {frames[0]}-{frames[1]}")
 
 
 def render_memory_text(s):

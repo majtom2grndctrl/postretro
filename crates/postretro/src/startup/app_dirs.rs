@@ -231,8 +231,13 @@ mod tests {
             .to_path_buf()
     }
 
+    /// The engine's resolution, and the tool's one read-only copy of it:
+    /// `measure-memory` reads the settings file before launch to tell a first
+    /// launch, and the tool cannot depend on the engine. It passes the same
+    /// `("", "", <package name>)` the engine gets as `--app-name`.
     fn is_chokepoint(path: &Path) -> bool {
         path.ends_with("postretro/src/startup/app_dirs.rs")
+            || path.ends_with("tool/src/measure_memory/first_launch.rs")
     }
 
     /// Grep gate: the platform's per-user directories resolve in this file

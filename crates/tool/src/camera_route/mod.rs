@@ -42,6 +42,50 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     Ok(0)
 }
 
+/// What [`write_default_route`] wrote, for the caller to name.
+pub(crate) struct GeneratedRoute {
+    /// One line: kind, walk, seed, steps and pose count.
+    pub(crate) description: String,
+}
+
+/// Write the default far-point route for `level` to `out`, as
+/// `generate-camera-route <level> --kind far-point --steps <steps> -o <out>`
+/// would. The
+/// far-point tour reaches new areas fastest, so it makes the heaviest
+/// streaming demand. `measure-memory` uses it when given no route.
+pub(crate) fn write_default_route(
+    level: &std::path::Path,
+    out: &std::path::Path,
+    steps: usize,
+) -> Result<GeneratedRoute, String> {
+    let args = GenerateArgs {
+        level: level.to_string_lossy().into_owned(),
+        kind: postretro_camera_route::GeneratedKind::FarPoint,
+        walk: postretro_camera_route::WalkKind::FarPointTour,
+        smoothing: None,
+        seed: postretro_camera_route::WALK_SEED,
+        steps,
+        pitch_degrees: 0.0,
+        hfov_degrees: postretro_camera_route::DEFAULT_HFOV_DEGREES,
+        out: out.to_path_buf(),
+    };
+    let world = postretro_level_loader::load_prl(&args.level)
+        .map_err(|error| format!("cannot read level {}: {error}", args.level))?;
+    let file = generate(&world, &args)?;
+    std::fs::write(&args.out, format_pose_file(&file))
+        .map_err(|error| format!("write {}: {error}", args.out.display()))?;
+    let poses = file.poses.len();
+    Ok(GeneratedRoute {
+        description: format!(
+            "{} route over the {} walk, seed {:#x}, {} steps, {poses} poses",
+            args.kind.key(),
+            args.walk.key(),
+            args.seed,
+            args.steps,
+        ),
+    })
+}
+
 /// The pose file for `args` over `world`, nothing written. The header
 /// records every value the poses were made with.
 fn generate(world: &LevelWorld, args: &GenerateArgs) -> Result<PoseFile, String> {

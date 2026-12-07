@@ -766,5 +766,13 @@ class FieldScanTest(MemoryCase):
                 self.assertFalse(names_word(field, word), f"output field `{field}` names `{word}`")
 
 
+class WindowIndexTextTest(unittest.TestCase):
+    def test_window_indices_print_as_ranges(self):
+        from playback_reduce.memory_render import index_ranges
+        self.assertEqual(index_ranges([5, 6, 7, 8, 12, 14, 15]), "5-8, 12, 14-15")
+        self.assertEqual(index_ranges([0]), "0")
+        self.assertEqual(index_ranges(list(range(5, 843))), "5-842")
+
+
 if __name__ == "__main__":
     unittest.main()

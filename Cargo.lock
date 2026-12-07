@@ -4431,6 +4431,7 @@ name = "postretro-cli"
 version = "0.2.0"
 dependencies = [
  "blake3",
+ "directories",
  "glam 0.33.12",
  "postretro-camera-route",
  "postretro-level-compiler",

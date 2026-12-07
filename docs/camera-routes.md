@@ -188,6 +188,38 @@ A frame counts as over budget when its frame time is above 16.667 ms, one frame 
 
 A figure the trace can't settle reads `missing`, never a guess. A trace from a build older than the site labels has `pr-frame <N>` alone, and some of its streaming work can't be assigned to either install. Those frames' install times read `missing`, and the reducer reports that work on its own line. A label naming a site this reducer doesn't know is counted on its own line and never added to either install.
 
+## Measuring memory
+
+`postretro measure-memory` plays a route and reports what used GPU and host memory over the whole run, with no one watching. It needs Python 3 on your PATH as `python3`, because the report is written by `tools/playback_trace_reduce.py`, which the bundle ships.
+
+```bash
+bin/postretro measure-memory maps/<name>.prl
+```
+
+The level path is inside your mod folder, as for `postretro run`. Each launch makes its own run folder, `memory-<name>-<number>`, inside the folder you name with `--out` (the folder you run it in, by default; it must already exist). Two launches never share a folder, so an earlier run's files stay where they are.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--route <file>` | generate one | A route to play. It is used as it is. With no route, the command generates the `far-point` route, as `generate-camera-route --kind far-point` with its defaults, into the run folder, and the report names it. |
+| `--route-steps <n>` | 2000 | Walk steps for the generated route, at least 1. The default walk can run to 100,000 frames or more; fewer steps make a shorter run that reaches less of the level. Not with `--route`. |
+| `--out <folder>` | the current folder | Where each run folder is made |
+| `--sample-every <seconds>` | 1 | How often the engine's process memory is read, 0.1–60 |
+| `--install-root <folder>` | the bundle | The install that holds `core/` and `tools/` |
+
+Before the engine starts, the command stops and names the cause when:
+- the level, your project's `baked/materials` folder, or the route you named is missing
+- the engine, the reducer or `python3` is missing. On Windows, a `python3` that opens the Microsoft Store instead of running is the Store's alias, not Python: install Python, for example with `uv python install --default`.
+- the engine has never been started and its accessibility panel closed. A route would wait behind that panel. Start it once with `bin/postretro run`, close the panel, then measure.
+- on macOS, the screen is locked or the screen saver is running. The command holds the display and the machine awake with `caffeinate` for the whole run. On Windows and Linux these checks report unavailable and the run goes ahead, so keep the display awake as *Keep the display awake* shows.
+
+If the engine shows the accessibility panel anyway, or can't play routes, the command stops it and says why.
+
+While the engine runs, the command reads its memory from the operating system on its own schedule: working set and private bytes on Windows; resident size, physical footprint and the whole machine's video memory in use (`ioreg`) on macOS; resident size on Linux. A slow reading only leaves gaps in its own figures. It never holds up the engine.
+
+When the engine exits, the command prints the memory summary and keeps it in the run folder as `memory-summary.txt` and `memory-summary.json`, beside the report (`playback.json`), the telemetry file, the samples and the engine's log. The summary gives the largest memory users at their typical and peak sizes, how much of each streaming pool is unused, what no row accounts for, and the run's peak beside the 2 GB target. A route's peaks are lower bounds: a camera spot the route never visits can need more. If the run ends early, the summary is marked partial and covers what the run reached.
+
+The bundle's engine is a debug build, and the summary says so: its host memory is not a release engine's.
+
 ## Timing figures need a measurement build
 
 The SDK bundle's engine is its authoring engine, a debug build. Use it to check that a route plays and what it streams, not how long frames take. Frame and GPU times from it run far slower than a shipped game.

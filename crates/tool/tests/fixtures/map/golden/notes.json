@@ -1,0 +1,1 @@
+{"notes":[{"file":"tests/fixtures/map/golden.map","descriptor":"map_note@100,100,50","text":"move the lamp nearer the door","regions":["region:hall"],"nearest":[{"descriptor":"brush[0,0,-16..512,512,0]","distance":50},{"descriptor":"fog_volume[20,20,0..60,60,40]","distance":57.446},{"descriptor":"light@128,64,96","distance":64.777}]}]}

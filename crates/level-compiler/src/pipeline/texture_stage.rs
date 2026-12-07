@@ -17,7 +17,7 @@ use crate::surface_materials::stats::{
     BOUNCE_SATURATION, BounceMaterials, EmissiveGlow, validate_saturation,
 };
 use crate::{
-    Args, bake_model_textures, bake_sprite_textures, map_data, resolve_content_root,
+    Args, bake_model_textures, bake_sprite_textures, content_root_for_map, map_data,
     resolve_prm_root, resolve_texture_root, texture_mips, texture_validation,
 };
 
@@ -123,7 +123,7 @@ pub(super) fn bake_remaining_textures(
         materials.glow.extend(fluid.glow);
         units += fluid.units;
     }
-    let content_root = resolve_content_root(input);
+    let content_root = content_root_for_map(input);
     units += bake_model_textures(
         map_entities,
         &content_root,
@@ -191,7 +191,7 @@ pub(super) fn run_materials(
     // see its values, and both are computed from them each time.
     let materials_toml_start = Instant::now();
     let materials_toml =
-        crate::materials_toml::MaterialsToml::load(&resolve_content_root(&args.input));
+        crate::materials_toml::MaterialsToml::load(&content_root_for_map(&args.input));
     let materials_toml_elapsed = materials_toml_start.elapsed();
     let material_stage =
         bake_world_materials(texture_names, texture_root, &prm_root, materials_toml)?;

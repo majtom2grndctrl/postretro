@@ -9,7 +9,7 @@ use super::document::{Document, Entity};
 use super::edit;
 use super::output::{Failure, Output};
 use super::save;
-use super::selection::{Scope, Selection};
+use super::scope::{Scope, Selection};
 
 mod args;
 #[cfg(test)]

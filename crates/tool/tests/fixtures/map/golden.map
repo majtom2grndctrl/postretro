@@ -1,0 +1,136 @@
+// Game: Postretro
+// Format: Valve
+// entity 0
+{
+"classname" "worldspawn"
+"data_script" "../scripts/golden.ts"
+// brush 0
+{
+( 0 0 -16 ) ( 0 1 -16 ) ( 0 0 -15 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 -16 ) ( 0 0 -15 ) ( 1 0 -16 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) concrete/floor [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 512 512 0 ) ( 512 513 0 ) ( 513 512 0 ) concrete/floor [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 512 512 0 ) ( 513 512 0 ) ( 512 512 1 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 512 512 0 ) ( 512 512 1 ) ( 512 513 0 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+// brush 1
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 16 512 128 ) ( 16 513 128 ) ( 17 512 128 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 16 512 128 ) ( 17 512 128 ) ( 16 512 129 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 16 512 128 ) ( 16 512 129 ) ( 16 513 128 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 1
+{
+"classname" "func_group"
+"_tb_type" "_tb_layer"
+"_tb_name" "props"
+"_tb_id" "3"
+// brush 0
+{
+( 200 200 0 ) ( 200 201 0 ) ( 200 200 1 ) metal/crate [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 200 200 0 ) ( 200 200 1 ) ( 201 200 0 ) metal/crate [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 200 200 0 ) ( 201 200 0 ) ( 200 201 0 ) metal/crate [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 232 232 32 ) ( 232 233 32 ) ( 233 232 32 ) metal/crate [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 232 232 32 ) ( 233 232 32 ) ( 232 232 33 ) metal/crate [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 232 232 32 ) ( 232 232 33 ) ( 232 233 32 ) metal/crate [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 2
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "lamps"
+"_tb_id" "9"
+"_tb_layer" "3"
+"_tb_linked_group_id" "7f3a"
+}
+// entity 3
+{
+"classname" "light"
+"origin" "64 64 96"
+"label" "east_door_lamp"
+"_color" "255 200 160"
+"light" "300"
+"_tb_group" "9"
+}
+// entity 4
+{
+"classname" "light"
+"origin" "128 64 96"
+"_color" "100 100 255"
+"light" "200"
+"_tb_group" "9"
+}
+// entity 5
+{
+"classname" "light"
+"origin" "300 300 96"
+"light" "150"
+}
+// entity 6
+{
+"classname" "func_door"
+"name" "door_east"
+"speed" "100"
+// brush 0
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) metal/door [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 256 0 0 ) ( 256 0 1 ) ( 257 0 0 ) metal/door [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 256 0 0 ) ( 257 0 0 ) ( 256 1 0 ) metal/door [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 272 64 112 ) ( 272 65 112 ) ( 273 64 112 ) metal/door [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 272 64 112 ) ( 273 64 112 ) ( 272 64 113 ) metal/door [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 272 64 112 ) ( 272 64 113 ) ( 272 65 112 ) metal/door [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 7
+{
+"classname" "map_region"
+"name" "hall"
+"locked" "1"
+// brush 0
+{
+( 0 0 -8 ) ( 0 1 -8 ) ( 0 0 -7 ) common/region [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 -8 ) ( 0 0 -7 ) ( 1 0 -8 ) common/region [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 -8 ) ( 1 0 -8 ) ( 0 1 -8 ) common/region [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 256 256 136 ) ( 256 257 136 ) ( 257 256 136 ) common/region [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 256 256 136 ) ( 257 256 136 ) ( 256 256 137 ) common/region [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 256 256 136 ) ( 256 256 137 ) ( 256 257 136 ) common/region [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 8
+{
+"classname" "map_region"
+// brush 0
+{
+( 300 300 0 ) ( 300 301 0 ) ( 300 300 1 ) common/region [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 300 300 0 ) ( 300 300 1 ) ( 301 300 0 ) common/region [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 300 300 0 ) ( 301 300 0 ) ( 300 301 0 ) common/region [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 400 400 64 ) ( 400 401 64 ) ( 401 400 64 ) common/region [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 400 400 64 ) ( 401 400 64 ) ( 400 400 65 ) common/region [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 400 400 64 ) ( 400 400 65 ) ( 400 401 64 ) common/region [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 9
+{
+"classname" "map_note"
+"origin" "100 100 50"
+"text" "move the lamp nearer the door"
+}
+// entity 10
+{
+"classname" "fog_volume"
+"density" "0.2"
+// brush 0
+{
+( 20 20 0 ) ( 20 21 0 ) ( 20 20 1 ) common/fog [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 20 20 0 ) ( 20 20 1 ) ( 21 20 0 ) common/fog [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 20 20 0 ) ( 21 20 0 ) ( 20 21 0 ) common/fog [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 60 60 40 ) ( 60 61 40 ) ( 61 60 40 ) common/fog [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 60 60 40 ) ( 61 60 40 ) ( 60 60 41 ) common/fog [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 60 60 40 ) ( 60 60 41 ) ( 60 61 40 ) common/fog [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}

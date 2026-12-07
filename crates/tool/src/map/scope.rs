@@ -6,6 +6,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::document::{Document, Entity};
+use super::view::WORLDSPAWN;
+use super::view::containers::{ContainerTable, GROUP_CLASS, GROUP_KEY, LINK_KEY, parse_id};
 
 /// How a brush edit treats one entity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,7 +20,8 @@ pub(crate) enum Scope {
     Linked(usize),
     /// A `func_group` that is never edited, because the file does not say
     /// plainly what it belongs to: its `_tb_group` chain reaches a group id
-    /// that two groups claim, or loops; it sits inside nested linked groups;
+    /// that two groups claim (ids compare as TrenchBroom parses them, so `05`
+    /// and `5` are one id), or loops; it sits inside nested linked groups;
     /// or it is an instance of a link id that some other entity meets in one
     /// of those ways.
     Tangled,
@@ -43,10 +46,6 @@ pub(crate) struct Selection {
     pub(crate) link_sets: Vec<LinkSet>,
 }
 
-const WORLDSPAWN: &str = "worldspawn";
-const GROUP_CLASS: &str = "func_group";
-const LINK_KEY: &str = "_tb_linked_group_id";
-
 fn link_id(entity: &Entity) -> Option<&str> {
     entity.property(LINK_KEY).filter(|id| !id.is_empty())
 }
@@ -60,11 +59,7 @@ struct Chain {
     resolved: bool,
 }
 
-fn linked_ancestors(
-    document: &Document,
-    groups: &HashMap<&str, Vec<usize>>,
-    index: usize,
-) -> Chain {
+fn linked_ancestors(document: &Document, groups: &HashMap<u64, Vec<usize>>, index: usize) -> Chain {
     let mut linked = Vec::new();
     let mut visited = HashSet::new();
     let mut current = index;
@@ -76,10 +71,13 @@ fn linked_ancestors(
         if link_id(entity).is_some() {
             linked.push(current);
         }
-        let Some(parent) = entity.property("_tb_group") else {
+        let Some(parent) = entity.property(GROUP_KEY) else {
             break true;
         };
-        match groups.get(parent).map(Vec::as_slice) {
+        match parse_id(parent)
+            .and_then(|id| groups.get(&id))
+            .map(Vec::as_slice)
+        {
             Some([only]) => current = *only,
             // A parent the file lacks: TrenchBroom drops the entity into
             // the default layer.
@@ -92,15 +90,9 @@ fn linked_ancestors(
 
 impl Selection {
     pub(crate) fn of(document: &Document) -> Self {
-        let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
-        for (index, entity) in document.entities.iter().enumerate() {
-            if entity.classname() == GROUP_CLASS
-                && entity.property("_tb_type") == Some("_tb_group")
-                && let Some(id) = entity.property("_tb_id")
-            {
-                groups.entry(id).or_default().push(index);
-            }
-        }
+        // Every group the file writes with an id, loaded by TrenchBroom
+        // or not: merging guesses at no claim two groups share.
+        let groups = ContainerTable::of(document).group_claims;
 
         // `None` for an entity that is not a group.
         let chains: Vec<Option<Chain>> = document

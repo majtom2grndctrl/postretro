@@ -534,7 +534,7 @@ fn fgd_func_group_and_switch_offer_every_reflection_capture_value() {
         );
     }
     assert!(
-        fgd.contains("@SolidClass\n    color(200 200 200)\n    = func_group :"),
+        fgd.contains("@SolidClass base(MapLabel)\n    color(200 200 200)\n    = func_group :"),
         "`func_group` is a brush entity"
     );
 }

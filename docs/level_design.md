@@ -25,6 +25,8 @@ Throughout this document `<content-root>` means the mod folder itself, not its `
 
 **Projects with their own game configuration.** Copy the `tags` block from `sdk/TrenchBroom/GameConfig.cfg` into yours, or volumes draw solid.
 
+**Labels and your own entity classes.** Every entity but `worldspawn` has a `label` key: a stable name you give it, which `postretro map` commands print and select it by (`docs/map-agent-guide.md` describes them). It is not the scripting `name`, and the compiler drops it, so it never reaches the game. Classes get the key from the `MapLabel` base in `postretro.fgd`. When you add your own classes to the FGD, inherit `MapLabel` on each one: `@PointClass base(MapLabel) = …` for a class with no other base, or add it to an existing list, as in `base(EntitySpawn, MapLabel)`.
+
 ### Compiling Your Map
 
 The level compiler is `bin/prl-build` in an SDK bundle. Run it from your project root:

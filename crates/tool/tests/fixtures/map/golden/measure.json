@@ -1,0 +1,1 @@
+{"file":"tests/fixtures/map/golden.map","a":{"descriptor":"region:hall","bounds":{"min":[0,0,-8],"max":[256,256,136]},"volume":9437184},"b":{"descriptor":"label:east_door_lamp","bounds":{"min":[64,64,96],"max":[64,64,96]},"volume":0},"distance":96,"gap":[-64,-64,-40]}

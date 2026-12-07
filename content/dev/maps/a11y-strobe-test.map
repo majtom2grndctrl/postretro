@@ -204,7 +204,6 @@
 {
 "classname" "light"
 "origin" "832 128 150"
-"light" "220"
 "_falloff_range" "420"
 "_color" "255 255 255"
 "style" "0"
@@ -215,7 +214,6 @@
 {
 "classname" "light"
 "origin" "992 128 150"
-"light" "220"
 "_falloff_range" "420"
 "_color" "255 255 255"
 "style" "0"

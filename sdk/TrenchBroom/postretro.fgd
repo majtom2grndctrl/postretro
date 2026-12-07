@@ -61,6 +61,15 @@
     nav_cell_size(float) : "Navmesh grid column edge length (meters; default 0.25). Smaller cells increase accuracy and bake time; larger cells are coarser but faster." : ""
 ]
 
+// A name map tooling prints and selects an entity by, such as the
+// `postretro map` commands. It is not the scripting `name`, and the compiler
+// drops it. Every class but worldspawn inherits this base; inherit it on your
+// own classes too.
+@BaseClass = MapLabel
+[
+    label(string) : "Label (map tooling)" : "" : "A name map tools print and select this entity by. Not the scripting name: the compiler drops it."
+]
+
 @BaseClass = EntitySpawn
 [
     _tags(string) : "Space-delimited tags for script queries" : ""
@@ -208,7 +217,7 @@
     _tags(string) : "Script tags (whitespace-delimited)" : ""
 ]
 
-@PointClass base(Light)
+@PointClass base(Light, MapLabel)
     color(255 200 0)
     size(-8 -8 -8, 8 8 8)
     = light : "Point Light"
@@ -216,7 +225,7 @@
     origin(origin)
 ]
 
-@PointClass base(Light)
+@PointClass base(Light, MapLabel)
     color(255 150 0)
     size(-8 -8 -8, 8 8 8)
     = light_spot : "Spotlight"
@@ -228,7 +237,7 @@
     // Named-entity target direction is not yet implemented; use 'angles' for spotlight direction.
 ]
 
-@PointClass base(Light)
+@PointClass base(Light, MapLabel)
     color(255 100 0)
     size(-8 -8 -8, 8 8 8)
     = light_sun : "Directional Light"
@@ -296,7 +305,7 @@
     _tags(string) : "Script tags" : ""
 ]
 
-@PointClass base(DynamicLight)
+@PointClass base(DynamicLight, MapLabel)
     color(0 200 255)
     size(-8 -8 -8, 8 8 8)
     = light_dynamic : "Dynamic Point Light (runtime, unbaked)"
@@ -304,7 +313,7 @@
     origin(origin)
 ]
 
-@PointClass base(DynamicLight)
+@PointClass base(DynamicLight, MapLabel)
     color(0 150 255)
     size(-8 -8 -8, 8 8 8)
     = light_dynamic_spot : "Dynamic Spotlight (runtime, unbaked)"
@@ -316,7 +325,7 @@
     // Named-entity target direction is not yet implemented; use 'angles' for spotlight direction.
 ]
 
-@PointClass
+@PointClass base(MapLabel)
     color(180 180 220)
     size(-8 -8 -8, 8 8 8)
     = billboard_emitter : "Billboard Particle Emitter"
@@ -341,7 +350,7 @@
 // placement carrying a `MeshComponent { model }`; the distinct `model` paths
 // are loaded + uploaded once each into the renderer's model cache. An absent or
 // empty `model` logs a warning and the prop renders nothing (load continues).
-@PointClass
+@PointClass base(MapLabel)
     color(220 180 120)
     size(-8 -8 -8, 8 8 8)
     = prop_mesh : "Static Mesh Prop"
@@ -360,7 +369,7 @@
 // script's `checkpoint(name)` fires, or Continue arrives at it, arrival, respawn
 // and late joiners use the spawns sharing that name. Spawns without it are the
 // level-start set, which skips keyed spawns.
-@PointClass base(EntitySpawn)
+@PointClass base(EntitySpawn, MapLabel)
     color(0 220 0)
     size(-16 -16 -24, 16 16 32)
     = player_spawn : "Player Spawn Point"
@@ -379,7 +388,7 @@
 // only descriptors carrying an AI block are valid. Each fire creates `count`
 // enemies, so one-shot behavior belongs to the firing trigger. Spawned enemies
 // carry `spawned_tags`; the spawner's own `_tags` address the spawner only.
-@PointClass base(EntitySpawn)
+@PointClass base(EntitySpawn, MapLabel)
     color(220 100 100)
     size(-8 -8 -8, 8 8 8)
     = entity_spawner : "Enemy Spawner"
@@ -400,7 +409,7 @@
 // charged weapon, or an invalid timing value, leaves it inert with one
 // warning. A trigger's `fire`, `start` or `stop` command on its tag drives it
 // with no script, or a level script drives it as `getMapEntities("trap")`.
-@PointClass base(EntitySpawn)
+@PointClass base(EntitySpawn, MapLabel)
     color(240 140 40)
     size(-8 -8 -8, 8 8 8)
     = projectile_trap : "Projectile Trap"
@@ -425,7 +434,7 @@
 // joins. A start on a running pool re-assigns its current tag holders. Stopping
 // it returns its members to the default pool. None runs when a level starts.
 // An empty `member_tag`, or two pools sharing a `_tags` tag, fails the build.
-@PointClass base(EntitySpawn)
+@PointClass base(EntitySpawn, MapLabel)
     color(200 60 200)
     size(-8 -8 -8, 8 8 8)
     = ai_attack_pool : "AI Attack Pool"
@@ -434,7 +443,7 @@
     budget_profile(string) : "Mod budget profile (`attackBudgets`) its members take turns under. Blank means `default`; an undeclared name warns at level load and uses `default`" : ""
 ]
 
-@SolidClass
+@SolidClass base(MapLabel)
     color(220 180 60)
     = kinematic_mover : "Kinematic moving brush"
 [
@@ -486,7 +495,7 @@
     _tags(string) : "Space-delimited tags for script queries" : ""
 ]
 
-@PointClass
+@PointClass base(MapLabel)
     color(220 200 80)
     size(-6 -6 -6, 6 6 6)
     = kinematic_waypoint : "Kinematic mover waypoint"
@@ -497,7 +506,7 @@
 ]
 
 // Teleporter brushwork is a non-solid union; only player body points fire it.
-@SolidClass
+@SolidClass base(MapLabel)
     color(140 100 240)
     = trigger_teleport : "Player teleporter region"
 [
@@ -522,7 +531,7 @@
 // Level-seam brushwork is a non-solid union standing at the same place, under one
 // shared name, in both maps of a pair. Activating it loads `target`; a player
 // inside arrives at the same place relative to the seam's landmark.
-@SolidClass
+@SolidClass base(MapLabel)
     color(240 160 40)
     = level_seam : "Level seam (map transition region)"
 [
@@ -550,7 +559,7 @@
 
 // Ghost-link brushwork is a non-solid union over one room copy; while armed, its
 // members draw as ghosts at the landmark → target mapping in the other copy.
-@SolidClass
+@SolidClass base(MapLabel)
     color(120 200 220)
     = ghost_link : "Ghost link region (members seen from another room copy)"
 [
@@ -568,7 +577,7 @@
     ghost_style(string) : "Ghost style" : "" : "A ghost style the mod manifest declares. Blank uses the engine floor style."
 ]
 
-@PointClass
+@PointClass base(MapLabel)
     color(140 100 240)
     size(-6 -6 -6, 6 6 6)
     = teleport_destination : "Teleporter destination or source landmark"
@@ -578,7 +587,7 @@
     angles(angles) : "Pitch yaw roll (degrees)" : "0 0 0" : "Only yaw is used; pitch or roll emits a compile warning."
 ]
 
-@SolidClass
+@SolidClass base(MapLabel)
     color(220 100 40)
     = trigger_volume : "Invisible trigger brush for direct commands and named reactions"
 [
@@ -687,7 +696,7 @@
 // `fgd_switch_use_reach_matches_the_compiler_constants` parses both numbers out
 // of the `use_reach` line below and fails if either drifts. It pins those two
 // numbers and nothing else — every behavioural sentence above is unguarded prose.
-@SolidClass
+@SolidClass base(MapLabel)
     color(60 200 200)
     = switch : "Visible, solid brush the player presses use on to fire direct commands and named reactions"
 [
@@ -739,7 +748,7 @@
 // A TrenchBroom group or layer is also a `func_group` in the .map file, but
 // TrenchBroom keeps no custom key on a group or layer when it saves, so the
 // compiler ignores these keys there with a warning.
-@SolidClass
+@SolidClass base(MapLabel)
     color(200 200 200)
     = func_group : "Brushwork that carries keys (brush)"
 [
@@ -779,7 +788,7 @@
 //
 // Known limit: a pool built from two `fluid_volume` entities draws a surface
 // between them — make one entity with several brushes.
-@SolidClass
+@SolidClass base(MapLabel)
     color(40 110 220)
     = fluid_volume : "Swimmable fluid region (brush)"
 [
@@ -787,7 +796,7 @@
     priority(integer) : "Overlap priority" : 0 : "Default 0. Where volumes setting the same field overlap, the highest priority wins; on a tie the smaller volume wins, then the earlier entity in map order."
 ]
 
-@SolidClass
+@SolidClass base(MapLabel)
     color(160 80 220)
     = gravity_volume : "Regional gravity (brush)"
 [
@@ -795,7 +804,7 @@
     priority(integer) : "Overlap priority" : 0 : "Default 0. Where volumes setting the same field overlap, the highest priority wins; on a tie the smaller volume wins, then the earlier entity in map order."
 ]
 
-@SolidClass
+@SolidClass base(MapLabel)
     color(120 220 80)
     = push_volume : "Regional push: updraft, wind or current (brush)"
 [
@@ -810,7 +819,7 @@
 // are the box the water's reflection projects onto, and the region it
 // claims: an up-facing fluid face whose centre lies inside binds the
 // smallest such box. It never renders, collides or changes the lighting.
-@SolidClass
+@SolidClass base(MapLabel)
     color(120 200 230)
     = reflection_volume : "Reflection probe box (brush)"
 [
@@ -837,7 +846,7 @@
 // Ambient fog color is derived from the scene's SH irradiance volume; per-entity
 // scatter tint and saturation are also available via `tint` / `saturation`.
 // See context/lib/build_pipeline.md §Custom FGD.
-@SolidClass = fog_volume : "Per-region volumetric fog (brush)"
+@SolidClass base(MapLabel) = fog_volume : "Per-region volumetric fog (brush)"
 [
     density(float) : "Fog density" : "0.5"
     glow(float) : "How much the fog lights up near light sources. 0 = stays dark even under bright lights, 1 = picks up full light color. Raise for misty glow, lower for thick opaque smoke." : "0.6"
@@ -861,7 +870,7 @@
 // scripted value from 0 to 1, and 1 with no script. Only faces whose texture
 // has an _e map glow. Movers and fluids are never members. At most 256 per
 // map. Its brushes never render, collide or change the lighting.
-@SolidClass
+@SolidClass base(MapLabel)
     color(255 200 80)
     = emissive_volume : "Glow range and colour for the faces inside (brush)"
 [
@@ -881,7 +890,7 @@
 // the build: _shadow_type sdf, direction_curve, style, a negative light, and
 // _bake_only 1 with _start_inactive 1. light 0 lights nothing, but its faces
 // still glow with the light.
-@SolidClass
+@SolidClass base(MapLabel)
     color(255 220 120)
     = light_area : "Area light (brush; emits from its _e faces)"
 [
@@ -919,7 +928,7 @@
 // region, and regions may overlap world brushwork and each other. `locked`
 // marks a region as the author's alone: map tooling is to leave everything
 // inside it untouched.
-@SolidClass
+@SolidClass base(MapLabel)
     color(120 220 160)
     = map_region : "Named region for map tooling (brush)"
 [
@@ -932,7 +941,7 @@
 ]
 
 // A note left where a change belongs, for map tooling to read.
-@PointClass
+@PointClass base(MapLabel)
     color(120 220 160)
     size(-4 -4 -4, 4 4 4)
     = map_note : "Note for map tooling. The compiler discards it."
@@ -945,7 +954,7 @@
 // whose first face vertex falls inside its world-space AABB. Values below 1.0
 // make those charts coarser; values above 1.0 make them finer. Overlapping
 // regions resolve in map entity order, with the last matching region winning.
-@SolidClass = lightmap_scale_region : "Per-surface lightmap density override (brush)"
+@SolidClass base(MapLabel) = lightmap_scale_region : "Per-surface lightmap density override (brush)"
 [
     _lightmap_scale(float) : "Lightmap density multiplier (finite positive; 1.0 = map density, below 1.0 = coarser, above 1.0 = finer)" : "1.0"
 ]
@@ -957,7 +966,7 @@
 // `dilation` is in world/engine meters, not map units. When this brush hugs a
 // 4×4×4 probe-brick edge, use roughly half a probe cell of dilation so the
 // brick's probe-span AABB still intersects the protection volume.
-@SolidClass = sh_protect_volume : "Keep SH probes dense (brush)"
+@SolidClass base(MapLabel) = sh_protect_volume : "Keep SH probes dense (brush)"
 [
     dilation(float) : "AABB expansion in world/engine meters. Use about half a probe cell when the brush hugs a probe-brick edge." : "0"
 ]
@@ -973,21 +982,21 @@
 // so draw it thin across one opening. It cuts clustering and asks the runtime
 // planner to warm the far side while the near side is visible; it never adds
 // a cut, and never changes a door or gameplay.
-@SolidClass = stream_split_volume : "SH streaming split and far-side warm-up (brush)"
+@SolidClass base(MapLabel) = stream_split_volume : "SH streaming split and far-side warm-up (brush)"
 [
 ]
 
 // Pin every SH cluster with a runtime-cell AABB that overlaps this brush by
 // positive volume. A pin covers that cluster alone and stays targeted under
 // pressure; an empty overlap is a compiler error.
-@SolidClass = stream_resident_volume : "Keep overlapping SH streaming clusters resident (brush)"
+@SolidClass base(MapLabel) = stream_resident_volume : "Keep overlapping SH streaming clusters resident (brush)"
 [
 ]
 
 // Rank only optional split warm-up/prefetch work for overlapping runtime cells.
 // Overlaps take the maximum value. Priority does not reorder visible or pinned
 // work, and zero emits no policy record; an empty overlap is a compiler error.
-@SolidClass = stream_priority_region : "Rank optional SH streaming work under pressure (brush)"
+@SolidClass base(MapLabel) = stream_priority_region : "Rank optional SH streaming work under pressure (brush)"
 [
     _stream_priority(integer) : "Optional-work priority (0 = no hint, 3 = highest). Blank uses 0." : 0
 ]
@@ -1009,7 +1018,7 @@
 //
 // `fog_lamp` and `fog_tube` below are worked examples of this pattern.
 
-@PointClass
+@PointClass base(MapLabel)
     color(255 220 150)
     size(-8 -8 -8, 8 8 8)
     model({ "path": "models/editor/fog_lamp.obj", "scale": [radius, radius, radius] })
@@ -1035,7 +1044,7 @@
 // editor display model and the culling box rotate identically.
 // Ambient fog color is derived from the scene's SH irradiance volume; per-entity
 // scatter tint and saturation are also available via `tint` / `saturation`.
-@PointClass
+@PointClass base(MapLabel)
     color(150 220 255)
     size(-8 -8 -8, 8 8 8)
     model({ "path": "models/editor/fog_tube.obj", "scale": [radius, height, radius], "angles": [pitch, yaw, 0] })

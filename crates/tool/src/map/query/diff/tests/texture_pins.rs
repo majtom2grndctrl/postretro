@@ -325,3 +325,20 @@ fn diff_accepts_a_locked_move_shift_as_moved_far_from_the_origin() {
         [format!("{moved}, retextured")]
     );
 }
+
+// Regression: a scale written 0 then 1 on a brush that did not move read as
+// retextured, though TrenchBroom and the compilers draw both alike.
+#[test]
+fn diff_reads_a_zero_scale_as_one_on_a_brush_that_did_not_move() {
+    for standard in [false, true] {
+        let zero = moved_box(0.0, TEXTURE, NO_OFFSETS, 0.0, standard);
+        let one = moved_box(0.0, TEXTURE, NO_OFFSETS, 1.0, standard);
+        let two = moved_box(0.0, TEXTURE, NO_OFFSETS, 2.0, standard);
+        assert!(diff(&zero, &one).is_empty(), "standard: {standard}");
+        assert_eq!(
+            diff(&zero, &two),
+            ["~ brush[0,0,0..64,64,64] -> brush[0,0,0..64,64,64]: retextured"],
+            "standard: {standard}"
+        );
+    }
+}

@@ -156,6 +156,20 @@ impl Alignment {
     }
 }
 
+/// Whether a face that did not move holds the same alignment, a zero scale
+/// read as 1 as TrenchBroom and the compilers read it. Exact, as the
+/// written text compares; Standard axes follow the unchanged plane and the
+/// rotation, so only Valve 220's stated axes are compared.
+pub(crate) fn same_in_place(before: &Alignment, after: &Alignment) -> bool {
+    let (before, after) = (before.unit_scaled(), after.unit_scaled());
+    before.valve == after.valve
+        && before.offset == after.offset
+        && before.rotation == after.rotation
+        && before.scale == after.scale
+        && before.rest == after.rest
+        && (!before.valve || before.axes == after.axes)
+}
+
 /// One step of an `f32` at `value`'s magnitude.
 fn f32_step(value: f64) -> f64 {
     let magnitude = value.abs().max(1.0);

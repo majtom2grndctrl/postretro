@@ -668,7 +668,37 @@ fn hostile_classnames() -> String {
         child(9, "11", "10", 200.0),
         instance(10, "12"),
         child(11, "13", "12", 300.0),
+        // A label whose `label:` form spells another entity's geometric
+        // form falls through to its own geometric form.
+        light(12, "8 8 8", &[("label", "foo@0,0,0")]),
+        entity(13, &[("classname", "label:foo"), ("origin", "0 0 0")], &[]),
+        // A chain: 14 falls through, and its geometric form then spells
+        // 16's label, which falls through on the next round.
+        entity(
+            14,
+            &[
+                ("classname", "label:baz"),
+                ("origin", "0 0 16"),
+                ("label", "qux@0,0,32"),
+            ],
+            &[],
+        ),
+        entity(15, &[("classname", "label:qux"), ("origin", "0 0 32")], &[]),
+        light(16, "8 8 24", &[("label", "baz@0,0,16")]),
+        // A region two entities form has no other form: it ties with the
+        // entity whose geometric form spells its descriptor.
+        region_part(17, "r@0,0,48", -64.0),
+        region_part(18, "r@0,0,48", -128.0),
+        entity(19, &[("classname", "region:r"), ("origin", "0 0 48")], &[]),
     ])
+}
+
+fn region_part(number: usize, name: &str, at: f64) -> String {
+    entity(
+        number,
+        &[("classname", "map_region"), ("name", name)],
+        &[plain([at; 3], [at + 32.0; 3])],
+    )
 }
 
 #[test]
@@ -702,10 +732,22 @@ fn printed_descriptors_show_selects_exactly_that_object() {
         "@150,0,0",
         "group[200,200,200..208,208,208]~1",
         "group[200,200,200..208,208,208]~3",
+        "light@8,8,8",
+        "label:foo@0,0,0",
+        "label:baz@0,0,16",
+        "label:qux@0,0,32",
+        "light@8,8,24",
+        "region:r@0,0,48~1",
     ] {
         assert!(every.iter().any(|d| d == printed), "{printed}: {every:?}");
     }
     every.extend(descriptors(&["kind:face"]));
+    // `find` lists no region several entities form; `show` reaches it.
+    every.push("region:r@0,0,48~2".to_string());
+    let mut unique = every.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), every.len(), "a descriptor printed twice");
     for descriptor in &every {
         let shown = run(&["show", &file, descriptor, "--json"]);
         assert_eq!(shown.code, 0, "{descriptor}: {shown:?}");

@@ -106,6 +106,15 @@ fn take_tie<'a>(word: &str, text: &'a str) -> Result<(&'a str, Option<usize>), M
 /// and the term that follows them, if any. `Ok(None)` when the word does
 /// not start with one.
 pub(crate) fn split_group_path(word: &str) -> Result<Option<(GroupPath, Option<&str>)>, Malformed> {
+    split_group_path_where(word, &|_| false)
+}
+
+/// [`split_group_path`], where text after a `/` that `is_term` accepts (a
+/// descriptor the map prints) is the term, whatever it holds.
+pub(crate) fn split_group_path_where<'w>(
+    word: &'w str,
+    is_term: &dyn Fn(&str) -> bool,
+) -> Result<Option<(GroupPath, Option<&'w str>)>, Malformed> {
     let (base, mut rest) = if let Some(after) = word.strip_prefix("group#") {
         let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
         let id: u64 = after[..digits].parse().map_err(|_| malformed(word))?;
@@ -137,6 +146,9 @@ pub(crate) fn split_group_path(word: &str) -> Result<Option<(GroupPath, Option<&
         let Some(tail) = rest.strip_prefix('/') else {
             return Err(malformed(word));
         };
+        if is_term(tail) {
+            return Ok(Some((GroupPath { base, steps }, Some(tail))));
+        }
         let segment = tail.split('/').next().unwrap_or_default();
         if is_step(segment) {
             steps.push(segment.to_string());

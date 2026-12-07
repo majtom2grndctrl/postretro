@@ -92,7 +92,8 @@ pub(crate) fn verb(name: &str) -> String {
             "postretro map notes <map or directory> [--json]",
             "List each map_note: its text, the regions it sits in, and the three\n\
              entities or world brushes nearest its origin, or the centre of its\n\
-             brushes when it has no origin; a note with neither lists none.",
+             solid brushes when it has no origin; a note with no origin and no\n\
+             solid brush lists none.",
             false,
         ),
         "refs" => (

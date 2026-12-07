@@ -86,67 +86,78 @@ pub(crate) struct Selection {
     pub(crate) suggestions: Vec<Suggestion>,
 }
 
-/// A selection word as typed, and how the grammar reads it.
+/// A selection word as typed. Each map reads it in [`terms`], since a
+/// descriptor one map prints may be text the grammar cannot read.
 #[derive(Debug, Clone)]
 pub(crate) struct Word {
     pub(crate) text: String,
-    pub(crate) term: Result<Term, Malformed>,
 }
 
-/// Read every word of a selection by the grammar. A malformed word stands
-/// until [`check`] finds no map that prints it.
+/// A selection's words, unread until [`check`] and [`terms`].
 pub(crate) fn words<S: AsRef<str>>(typed: &[S]) -> Vec<Word> {
     typed
         .iter()
         .map(|word| Word {
             text: word.as_ref().to_string(),
-            term: parse(word.as_ref()),
         })
         .collect()
 }
 
-/// The first word the grammar cannot read and no map in `indices` prints
-/// as a descriptor: exit status 2.
+/// What a map prints `text` for, when it prints it.
+type Printed<'p> = &'p dyn Fn(&str) -> Option<Vec<ObjectId>>;
+
+/// The first word no map in `indices` reads, by printed text or grammar:
+/// exit status 2.
 pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Malformed> {
+    let printed = |text: &str| {
+        indices
+            .iter()
+            .any(|index| !index.printed(text).is_empty())
+            .then(Vec::<ObjectId>::new)
+    };
     for word in words {
-        if let Err(malformed) = &word.term
-            && indices
-                .iter()
-                .all(|index| index.printed(&word.text).is_empty())
-        {
-            return Err(malformed.clone());
-        }
+        read(&word.text, &printed)?;
     }
     Ok(())
 }
 
-/// The terms one map reads `words` as. A word equal to a descriptor the
-/// map prints selects that object before the grammar reads it, so every
-/// printed descriptor selects its object again, a classname the grammar
-/// cannot parse included.
+/// The terms one map reads `words` as. Text equal to a descriptor the map
+/// prints selects that object before the grammar reads it, the whole word
+/// first and then what follows each `/` of a scope, so every printed
+/// descriptor selects its object again, inside a scope too, a classname
+/// the grammar cannot parse included. A word only another map reads names
+/// nothing here.
 pub(crate) fn terms(index: &Index<'_>, words: &[Word]) -> Vec<Term> {
+    let printed = |text: &str| {
+        let objects = index.printed(text);
+        (!objects.is_empty()).then_some(objects)
+    };
     words
         .iter()
-        .map(|word| {
-            let printed = index.printed(&word.text);
-            match &word.term {
-                Ok(term) if printed.is_empty() => term.clone(),
-                _ => Term::Printed(printed),
-            }
-        })
+        .map(|word| read(&word.text, &printed).unwrap_or(Term::Printed(Vec::new())))
         .collect()
 }
 
-/// Parse one term by the grammar.
+/// Parse one term by the grammar alone, as no map prints it.
+#[cfg(test)]
 pub(crate) fn parse(word: &str) -> Result<Term, Malformed> {
+    read(word, &|_| None)
+}
+
+/// Read one term: printed text first, then the grammar.
+fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> {
+    if let Some(objects) = printed(word) {
+        return Ok(Term::Printed(objects));
+    }
     let malformed = || Malformed(format!("`{word}` is not a descriptor or selection term"));
-    if let Some((path, rest)) = descriptor::split_group_path(word)? {
+    let is_term = |text: &str| printed(text).is_some();
+    if let Some((path, rest)) = descriptor::split_group_path_where(word, &is_term)? {
         return Ok(match rest {
             None => Term::Descriptor(Address::Group(path)),
             Some(rest) => Term::Scoped {
                 scope: path,
                 // The error names the word as typed, scope and all.
-                inner: Box::new(parse(rest).map_err(|_| malformed())?),
+                inner: Box::new(read(rest, printed).map_err(|_| malformed())?),
             },
         });
     }

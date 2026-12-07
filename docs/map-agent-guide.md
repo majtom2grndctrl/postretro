@@ -62,7 +62,7 @@ A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom
 
 TrenchBroom renumbers entities and brushes on every save, so no verb takes a position. Every result prints a descriptor, and that descriptor selects exactly that object again. Text output prints it as one shell word, quoted where the shell needs it; `--json` prints it bare. Quote one you type: `[`, `(`, `#` and `~` mean something to the shell.
 
-A selection word, or an `in:` value, exactly equal to a descriptor the map prints selects that object before the grammar reads it. So an entity whose classname the grammar cannot read (empty, or holding `:`, `@`, `[`, `]`, `(`, `)`, `/`, `#` or `~`) still selects itself by its printed text. Over a directory, such a word exits 2 only when no map prints it.
+A selection word, or an `in:` value, exactly equal to a descriptor the map prints selects that object before the grammar reads it. The text after a group scope's `/` is read the same way, as `'group#212/w:eird@16,8,8'`. So an entity whose classname the grammar cannot read (empty, or holding `:`, `@`, `[`, `]`, `(`, `)`, `/`, `#` or `~`) still selects itself by its printed text, inside a scope too. Over a directory, such a word exits 2 only when no map prints it. No two objects in a map print the same descriptor.
 
 An object prints the first form it has:
 
@@ -71,7 +71,7 @@ An object prints the first form it has:
 3. A group or layer address: `group#<id>`, `layer#<id>`, `layer#default`, or a name path from the outermost linked instance, `'group#212/fixture'`.
 4. A geometric form: `<class>@x,y,z` for a point entity, `<class>[x,y,z..x,y,z]` for a brush entity, `brush[x,y,z..x,y,z]` for a brush, `group[x,y,z..x,y,z]` (its members' bounds) for a group, `group[]` for an empty one, and a face as its brush plus `:+z`, `:-x` or `:(nx,ny,nz)`.
 
-A label or name falls through to the next form when it holds `/`, ends in `~` and digits, or repeats and no instance scope makes it unique. Several `map_region` entities sharing a name form one region, which prints `region:<n>`; each of those entities prints its geometric form. A group prints `group[…]` only inside a linked instance, when a name on its path holds `:`, `#`, `@`, `[`, `~` or `/`, has a leading or trailing space, is empty or `worldspawn`, or repeats among its siblings.
+A label or name falls through to the next form when it holds `/`, ends in `~` and digits, repeats and no instance scope makes it unique, or spells another object's descriptor (`label:a@0,0,0` when an entity of class `label:a` stands at 0,0,0). Several `map_region` entities sharing a name form one region, which prints `region:<n>`; each of those entities prints its geometric form. When an entity's geometric form spells that `region:<n>`, the two tie as below. A group prints `group[…]` only inside a linked instance, when a name on its path holds `:`, `#`, `@`, `[`, `~` or `/`, has a leading or trailing space, is empty or `worldspawn`, or repeats among its siblings.
 
 `worldspawn` is `worldspawn`. A brush descriptor names no owner: moving a brush into a group changes its owner, not its bounds.
 

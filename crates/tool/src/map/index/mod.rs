@@ -55,8 +55,8 @@ pub(crate) struct Index<'d> {
     layer_text: Vec<String>,
     brush_text: Vec<String>,
     face_text: Vec<String>,
-    /// Per region, `region:<name>`; used only by regions several entities
-    /// form.
+    /// Per region, `region:<name>`, tied when an entity's geometric form
+    /// spells it; used only by regions several entities form.
     region_text: Vec<String>,
     /// Canonical normal text per face.
     face_normal: Vec<String>,
@@ -139,8 +139,25 @@ impl<'d> Index<'d> {
                 .or_default()
                 .push(ObjectId::Brush(index));
         }
+        // A region several entities form has no other form to fall back
+        // to, so when an entity's geometric form spells the same text (a
+        // classname starting `region:`), the two tie like shared shapes.
+        let region_shape: Vec<String> = meta
+            .regions
+            .iter()
+            .map(|region| format!("region:{}", region.name.as_deref().unwrap_or_default()))
+            .collect();
+        for (index, region) in meta.regions.iter().enumerate() {
+            if region.object == ObjectId::Region(index)
+                && let Some(holders) = shapes.get_mut(&region_shape[index])
+            {
+                holders.push(ObjectId::Region(index));
+            }
+        }
         let tied = |text: &str, object: ObjectId| -> String {
-            let holders = &shapes[text];
+            let Some(holders) = shapes.get(text) else {
+                return text.to_string();
+            };
             if holders.len() == 1 {
                 return text.to_string();
             }
@@ -179,7 +196,28 @@ impl<'d> Index<'d> {
             })
             .collect();
 
-        let entity_text: Vec<String> = (0..view.entities.len())
+        let region_text: Vec<String> = region_shape
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                if meta.regions[index].object == ObjectId::Region(index) {
+                    tied(text, ObjectId::Region(index))
+                } else {
+                    text.clone()
+                }
+            })
+            .collect();
+        let printed_regions: Vec<&str> = meta
+            .region_objects()
+            .filter_map(|object| match object {
+                ObjectId::Region(index) => Some(region_text[index].as_str()),
+                _ => None,
+            })
+            .collect();
+
+        // Each entity's forms in print order: label, then `region:` or
+        // `name:`, then the geometric form, which is unique.
+        let entity_forms: Vec<Vec<String>> = (0..view.entities.len())
             .map(|index| {
                 let entity = view.entity(index);
                 // The innermost linked instance holding it, when that group
@@ -211,18 +249,19 @@ impl<'d> Index<'d> {
                     (held_in(holders, group) == 1)
                         .then(|| format!("{}/{prefix}:{value}", group_text[group]))
                 };
-                let is_region = entity.classname() == REGION_CLASS;
+                let name = if entity.classname() == REGION_CLASS {
+                    identity("region", entity.property(NAME_KEY), &regions, false)
+                } else {
+                    identity("name", entity.property(NAME_KEY), &names, true)
+                };
                 identity("label", entity.property(LABEL_KEY), &labels, true)
-                    .or_else(|| {
-                        if is_region {
-                            identity("region", entity.property(NAME_KEY), &regions, false)
-                        } else {
-                            identity("name", entity.property(NAME_KEY), &names, true)
-                        }
-                    })
-                    .unwrap_or_else(|| tied(&entity_shape[index], ObjectId::Entity(index)))
+                    .into_iter()
+                    .chain(name)
+                    .chain([tied(&entity_shape[index], ObjectId::Entity(index))])
+                    .collect()
             })
             .collect();
+        let entity_text = first_unique_forms(entity_forms, &printed_regions);
 
         let brush_text: Vec<String> = (0..view.brushes.len())
             .map(|index| tied(&brush_shape[index], ObjectId::Brush(index)))
@@ -251,12 +290,6 @@ impl<'d> Index<'d> {
             }
         }
 
-        let region_text = meta
-            .regions
-            .iter()
-            .map(|region| format!("region:{}", region.name.as_deref().unwrap_or_default()))
-            .collect();
-
         Self {
             view,
             meta,
@@ -275,13 +308,12 @@ impl<'d> Index<'d> {
         }
     }
 
-    /// The objects that print exactly `text` as their descriptor. A word
-    /// found here selects them before the grammar reads it, so a classname
-    /// the grammar cannot parse, or a brush entity of class `group`, still
-    /// selects itself. Usually one object; two only when an identity and a
-    /// classname outside the grammar spell the same text. A scan rather
-    /// than a table: a selection holds a few words, while a table would
-    /// copy every descriptor, faces included, on every run.
+    /// The object that prints exactly `text` as its descriptor, or none: no
+    /// two objects print the same text. A word found here selects it
+    /// before the grammar reads it, so a classname the grammar cannot
+    /// parse, or a brush entity of class `group`, still selects itself. A
+    /// scan rather than a table: a selection holds a few words, while a
+    /// table would copy every descriptor, faces included, on every run.
     pub(crate) fn printed(&self, text: &str) -> Vec<ObjectId> {
         self.objects()
             .filter(|&object| self.descriptor(object) == text)
@@ -488,6 +520,43 @@ impl<'d> Index<'d> {
         }
         Ok(current)
     }
+}
+
+/// Each entity's printed text: the first of its forms that no other object
+/// prints. An identity form (label, `region:` or `name:`, scoped or not)
+/// that spells another object's descriptor falls through to the next form;
+/// the last, geometric form is unique already. Only entities and regions
+/// several entities form can spell an identity form: every other descriptor
+/// starts `brush[`, `group[`, `layer#` or `worldspawn`, or is a `group#`
+/// path whose steps hold no `:`. A fall-through can print a geometric form
+/// another entity's identity spells, so this repeats until nothing falls;
+/// each round moves an entity one form on, so it ends.
+fn first_unique_forms(forms: Vec<Vec<String>>, regions: &[&str]) -> Vec<String> {
+    let mut chosen = vec![0; forms.len()];
+    loop {
+        let mut printed: HashMap<&str, usize> = HashMap::new();
+        let current = forms.iter().zip(&chosen).map(|(own, &at)| own[at].as_str());
+        for text in current.chain(regions.iter().copied()) {
+            *printed.entry(text).or_default() += 1;
+        }
+        let falling: Vec<usize> = (0..forms.len())
+            .filter(|&entity| {
+                let at = chosen[entity];
+                at + 1 < forms[entity].len() && printed[forms[entity][at].as_str()] > 1
+            })
+            .collect();
+        if falling.is_empty() {
+            break;
+        }
+        for entity in falling {
+            chosen[entity] += 1;
+        }
+    }
+    forms
+        .into_iter()
+        .zip(chosen)
+        .map(|(mut own, at)| own.swap_remove(at))
+        .collect()
 }
 
 /// The `~N`th of `objects`, or all of them without a tie.

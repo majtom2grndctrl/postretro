@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use postretro_level_format::content_root::content_root_for_map;
 
@@ -34,7 +34,8 @@ impl TextureSizes {
     /// root comes from the map's absolute path: a bare `t.map` typed inside
     /// `maps/` has no grandparent, and the working directory is not its mod.
     pub(crate) fn for_map(map: &Path) -> Self {
-        let map = std::path::absolute(map).unwrap_or_else(|_| map.to_path_buf());
+        let working = std::env::current_dir().unwrap_or_default();
+        let map = lexically_absolute(map, &working);
         Self::in_folder(&content_root_for_map(&map).join("textures"))
     }
 
@@ -102,6 +103,31 @@ impl TextureSizes {
     }
 }
 
+/// `path` against `working` when relative, with `.` dropped and each `..`
+/// taking off the component before it, so `../e1m1.map` typed in
+/// `mod/maps/sub/` roots at `mod`. By text, never through the file system:
+/// a symlink is followed as typed, as the compiler follows it.
+/// `std::path::absolute` keeps `..` on Unix, and the content root takes
+/// parents by text.
+fn lexically_absolute(path: &Path, working: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in working.join(path).components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                // `..` at the root stays at the root.
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => out.push(".."),
+            },
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// A PNG's width and height from its header; `None` when it cannot be
 /// read, which TrenchBroom also fails to load.
 fn png_size(path: &Path) -> Option<Size> {
@@ -155,6 +181,24 @@ mod tests {
         assert_eq!(sizes.size("textures/metal/crate"), NOT_FOUND);
         assert_eq!(sizes.size("metal/crate_n"), NOT_FOUND);
         assert_eq!(sizes.size("metal/missing"), NOT_FOUND);
+    }
+
+    // Regression: `diff ../e1m1.map` run from `mod/maps/sub/` rooted at
+    // `mod/maps/sub`, since `..` stayed in the path the root is taken from.
+    #[test]
+    fn lexically_absolute_resolves_parent_steps_before_the_content_root() {
+        let working = Path::new("/work/mod/maps/sub");
+        let map = lexically_absolute(Path::new("../e1m1.map"), working);
+        assert_eq!(map, Path::new("/work/mod/maps/e1m1.map"));
+        assert_eq!(content_root_for_map(&map), Path::new("/work/mod"));
+        assert_eq!(
+            lexically_absolute(Path::new("./x/../../../e1m1.map"), working),
+            Path::new("/work/mod/e1m1.map")
+        );
+        assert_eq!(
+            lexically_absolute(Path::new("/a/../../b.map"), working),
+            Path::new("/b.map")
+        );
     }
 
     #[test]

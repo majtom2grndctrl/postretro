@@ -8,7 +8,7 @@
 use glam::DVec3;
 
 use super::content;
-use super::lock::{Alignment, locked};
+use super::lock::{Alignment, locked, same_in_place};
 use super::pair::Pairs;
 use super::textures::{TextureSizes, common};
 use crate::map::index::{Index, number};
@@ -370,13 +370,12 @@ fn brush_reports(
         let (old_normal, _, old_surface) = old_faces[partner];
         let changed = if old_surface.texture != surface.texture {
             true
-        } else if is_zero(shift) {
-            content::alignment_text(old_surface) != content::alignment_text(surface)
         } else {
             match (
                 Alignment::of(old_surface, old_normal),
                 Alignment::of(surface, *normal),
             ) {
+                (Some(before), Some(after)) if is_zero(shift) => !same_in_place(&before, &after),
                 (Some(before), Some(after)) => {
                     let size = common(
                         sizes.old.size(&old_surface.texture),

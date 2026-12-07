@@ -525,3 +525,49 @@ fn texture_suggestions_compare_the_name_after_the_collection() {
     assert_eq!(selection.suggestions.len(), 1);
     assert_eq!(selection.suggestions[0].close, ["concrete/wall"]);
 }
+
+// Regression: `group#5/w:eird@16,8,8` exited 2 though `w:eird@16,8,8`
+// selected the entity; the scope's inner term went through the grammar only.
+#[test]
+fn scope_inner_term_selects_by_printed_text_before_the_grammar() {
+    let document = parse_map(&map(&[
+        worldspawn(&[]),
+        group(1, "5", "room", &[], &[]),
+        entity(
+            2,
+            &[
+                ("classname", "w:eird"),
+                ("origin", "16 8 8"),
+                ("_tb_group", "5"),
+            ],
+            &[],
+        ),
+        // `a/b@0,0,0` would read as path step `a`, then a term.
+        entity(
+            3,
+            &[
+                ("classname", "a/b"),
+                ("origin", "0 0 0"),
+                ("_tb_group", "5"),
+            ],
+            &[],
+        ),
+        group(4, "6", "a", &[("_tb_group", "5")], &[]),
+        entity(5, &[("classname", "w:eird"), ("origin", "16 8 8")], &[]),
+    ]));
+    let index = Index::build(&document);
+    assert_eq!(
+        found(&index, &["group#5/w:eird@16,8,8~1"]),
+        ["w:eird@16,8,8~1"]
+    );
+    assert!(found(&index, &["group#5/w:eird@16,8,8~2"]).is_empty());
+    assert_eq!(found(&index, &["group#5/a/b@0,0,0"]), ["a/b@0,0,0"]);
+    // The grammar alone cannot read either inner term.
+    assert!(parse("group#5/w:eird@16,8,8~1").is_err());
+    // `check` reads a scope's inner text by what any map prints.
+    let other = parse_map(&map(&[worldspawn(&[])]));
+    let other = Index::build(&other);
+    let words = words(&["group#5/w:eird@16,8,8~1"]);
+    assert!(check(&words, &[other]).is_err());
+    assert!(check(&words, std::slice::from_ref(&index)).is_ok());
+}

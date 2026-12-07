@@ -35,11 +35,16 @@ mod view;
 
 use output::{Failure, Output};
 
+/// `docs/map-agent-guide.md`, embedded so a bundle's binary and its
+/// `docs/` carry one text.
+pub(crate) const AGENT_GUIDE: &str = include_str!("../../../../docs/map-agent-guide.md");
+
 pub(crate) const HELP: &str = r"Read a TrenchBroom .map file, or edit one in place
 
 USAGE:
   postretro map <command> <file.map or directory> [<term>…] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
+  postretro map --agent-guide     print the guide for agents and scripts
 
 READ COMMANDS (write no map, and render writes only its -o image; a
 directory walks every .map under it, skipping TrenchBroom's autosave/
@@ -105,6 +110,11 @@ fn execute(args: Vec<OsString>) -> Output {
             verbs::execute(&verb, args.collect())
         }
         Some("help" | "--help" | "-h") => Output::help(),
+        Some("--agent-guide") => Output {
+            code: 0,
+            stdout: AGENT_GUIDE.to_string(),
+            stderr: String::new(),
+        },
         Some(other) => usage(format!("unknown map command `{other}`")),
         None => usage("map needs a command".to_string()),
     }

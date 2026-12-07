@@ -132,8 +132,9 @@ pub(crate) fn verb(name: &str) -> String {
              solid occupies. --elevation looks from the line at <n> along the axis\n\
              and outlines what lies beyond it, filling nothing. Classes the SDK's\n\
              TrenchBroom config draws see-through outline instead of filling;\n\
-             map_region outlines with its name. Point entities on the cut or beyond\n\
-             it draw as glyphs, one colour per class; map_note as a note glyph.\n\
+             map_region outlines with its name. Every point entity in the window\n\
+             draws as a glyph, one colour per class, whatever its depth; map_note\n\
+             as a note glyph.\n\
              \n\
              The window is the selection's bounds plus a margin, clipped to the\n\
              region's bounds when the selection has an in: term; the whole map when\n\

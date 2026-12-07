@@ -7,6 +7,8 @@
 pub(crate) mod args;
 #[cfg(test)]
 mod changes_tests;
+#[cfg(test)]
+mod guide_tests;
 pub(crate) mod help;
 pub(crate) mod json;
 #[cfg(test)]

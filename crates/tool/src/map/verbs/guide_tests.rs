@@ -1,0 +1,339 @@
+//! The agent guide, and the read verbs' promise to write nothing: K5–K7.
+//!
+//! See: context/lib/testing_guide.md
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::map::output::Output;
+use crate::map::query::diff::tests::fixtures::{
+    NO_OFFSETS, cube, ent, group, light, map, textured_box, ws,
+};
+
+fn run(args: &[String]) -> Output {
+    crate::map::execute(args.iter().map(OsString::from).collect())
+}
+
+fn guide_path() -> PathBuf {
+    PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR")
+            .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
+    )
+    .join("../../docs/map-agent-guide.md")
+}
+
+/// A map holding every object the guide's commands name. `lamp_x` moves
+/// the labelled lamp, for the sketch `diff` reads.
+fn e1m1(lamp_x: f64) -> String {
+    let floor = textured_box(
+        [0.0; 3],
+        [256.0, 256.0, 16.0],
+        "concrete_floor",
+        NO_OFFSETS,
+        1.0,
+        false,
+    );
+    let booth = |id: &str, at: f64| {
+        vec![
+            group(
+                id,
+                "booth",
+                &[("_tb_linked_group_id", "booth")],
+                &[cube([at, 600.0, 16.0], 32.0)],
+            ),
+            light(
+                [at + 16.0, 616.0, 96.0],
+                &[("_tb_group", id), ("label", "lamp")],
+            ),
+        ]
+    };
+    let mut entities = vec![
+        ws(&[floor, cube([300.0, 0.0, 0.0], 64.0)]),
+        ent(
+            &[("classname", "map_region"), ("name", "arrival_hall")],
+            &[crate::map::test_maps::plain(
+                [0.0; 3],
+                [2048.0, 1024.0, 512.0],
+            )],
+        ),
+        light([1024.0, 512.0, 304.0], &[("_color", "255 200 160")]),
+        light(
+            [lamp_x, 64.0, 96.0],
+            &[("label", "east_door_lamp"), ("_color", "255 128 0")],
+        ),
+        ent(
+            &[("classname", "func_door"), ("name", "door_east")],
+            &[cube([1200.0, 0.0, 16.0], 64.0)],
+        ),
+        ent(
+            &[("classname", "trigger_volume"), ("target_tag", "door_east")],
+            &[cube([1100.0, 0.0, 16.0], 64.0)],
+        ),
+        ent(
+            &[
+                ("classname", "map_note"),
+                ("origin", "128 128 64"),
+                ("text", "keep the hall bright"),
+            ],
+            &[],
+        ),
+    ];
+    entities.extend(booth("212", 600.0));
+    entities.extend(booth("300", 800.0));
+    map(&entities)
+}
+
+/// A project holding the guide's map and sketch.
+struct Project {
+    root: tempfile::TempDir,
+}
+
+impl Project {
+    fn new() -> Self {
+        let root = tempfile::tempdir().expect("a temp dir");
+        let write = |relative: &str, text: &str| {
+            let path = root.path().join(relative);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+            std::fs::write(path, text).expect("a file writes");
+        };
+        write(
+            "postretro.toml",
+            "[package]\nname = \"guide\"\nmod = \"game\"\n",
+        );
+        write("content/game/maps/e1m1.map", &e1m1(64.0));
+        write("content/game/scratch/e1m1-sketch.map", &e1m1(96.0));
+        write(
+            "content/game/scripts/doors.ts",
+            "export const door = \"door_east\";\n",
+        );
+        Self { root }
+    }
+
+    fn mod_root(&self) -> PathBuf {
+        self.root.path().join("content/game")
+    }
+}
+
+/// Shell words of a command line, up to an unquoted `#`. Single quotes
+/// only, as the guide uses.
+fn words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    for character in line.chars() {
+        match character {
+            '\'' => {
+                quoted = !quoted;
+                started = true;
+            }
+            '#' if !quoted && !started => break,
+            ' ' | '\t' if !quoted => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            _ => {
+                word.push(character);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
+}
+
+/// Each `postretro map` command in the guide that states its exit status,
+/// as its words after `map` and that status.
+fn guide_commands(guide: &str) -> Vec<(String, Vec<String>, i32)> {
+    let mut commands = Vec::new();
+    let mut in_code = false;
+    for line in guide.lines() {
+        if line.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        let Some((command, status)) = line.rsplit_once("# exit ") else {
+            continue;
+        };
+        if !in_code || !command.trim_start().starts_with("postretro map ") {
+            continue;
+        }
+        let status: i32 = status.trim().parse().expect("an exit status");
+        let words = words(command);
+        commands.push((line.to_string(), words[2..].to_vec(), status));
+    }
+    commands
+}
+
+/// The guide's paths, resolved in `project`; `-o` writes into `out`.
+fn resolved(words: &[String], project: &Project, out: &Path) -> Vec<String> {
+    let mut resolved = Vec::new();
+    let mut after_output = false;
+    for word in words {
+        let next = if after_output {
+            out.join(word).display().to_string()
+        } else if word.starts_with("maps/") || word.starts_with("scratch/") {
+            project.mod_root().join(word).display().to_string()
+        } else {
+            word.clone()
+        };
+        after_output = word == "-o";
+        resolved.push(next);
+    }
+    resolved
+}
+
+#[test]
+fn agent_guide_prints_doc_and_its_commands_exit_as_stated() {
+    let on_disk = std::fs::read_to_string(guide_path()).expect("the guide");
+    let printed = run(&["--agent-guide".to_string()]);
+    assert_eq!(printed.code, 0);
+    assert_eq!(
+        printed.stdout, on_disk,
+        "--agent-guide prints the doc byte for byte"
+    );
+    let project = Project::new();
+    let out = tempfile::tempdir().expect("a temp dir");
+    let commands = guide_commands(&on_disk);
+    assert!(
+        commands.len() >= 10,
+        "the guide's commands are found: {commands:?}"
+    );
+    for (line, words, status) in &commands {
+        let output = run(&resolved(words, &project, out.path()));
+        assert_eq!(
+            output.code, *status,
+            "{line}\n{}{}",
+            output.stdout, output.stderr
+        );
+    }
+}
+
+#[test]
+fn agent_guide_states_required_facts() {
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    for phrase in [
+        // Ties.
+        "`~N` follows file order, and file order does not survive a TrenchBroom save",
+        // readdressed.
+        "| `readdressed` | The object did not itself change, but its descriptor did",
+        // What diff cannot see.
+        "A brush resized, rotated or flipped; a brush moved and given another texture.",
+        "An entity that both moved and changed keys, or changed class, unless it holds a unique `label` or `name`.",
+        "Separating a group inside a linked instance, for its copies in the other instances.",
+        "Linked twins inside one linked group both moved, in the other copies.",
+        "Identical objects moved together read as moved only when their number did not change",
+        "given a reused id reads as the one that held it; regrouping makes a new group",
+        "An object replaced by another of its kind and class in the same place reads as changed.",
+        "Any other face it sizes as one texel",
+        "A found face realigned by a whole texture size during a move goes unreported",
+        "a locked move of a found face reads as moved and faces retextured",
+        "Layer settings are not reported.",
+        // Which way a section looks; what a cut on a face plane draws.
+        "| `--section x=<n>` | along +x | -y | +z | x below n |",
+        "A brush touching the cut only with a face lies on the side its solid occupies",
+    ] {
+        assert!(guide.contains(phrase), "the guide states: {phrase}");
+    }
+    for line in guide.lines() {
+        assert!(!line.contains("cargo"), "no cargo in the guide: {line}");
+        assert!(
+            !line.contains("content/dev"),
+            "no content/dev path in the guide: {line}"
+        );
+    }
+}
+
+/// Bytes and modification time of every file under `root`.
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
+    let mut files = BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        for entry in std::fs::read_dir(&folder).expect("a folder reads") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let bytes = std::fs::read(&path).expect("a file reads");
+                let modified = std::fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .expect("a time");
+                files.insert(path, (bytes, modified));
+            }
+        }
+    }
+    files
+}
+
+#[test]
+fn read_verbs_change_no_file() {
+    let project = Project::new();
+    let out = tempfile::tempdir().expect("a temp dir");
+    let map = project
+        .mod_root()
+        .join("maps/e1m1.map")
+        .display()
+        .to_string();
+    let sketch = project
+        .mod_root()
+        .join("scratch/e1m1-sketch.map")
+        .display()
+        .to_string();
+    let image = out.path().join("hall.png").display().to_string();
+    let maps = project.mod_root().join("maps").display().to_string();
+    let cwd = std::env::current_dir().expect("a working directory");
+    let watched = [project.root.path().to_path_buf(), cwd];
+    let commands: Vec<Vec<&str>> = vec![
+        vec!["ls", &maps],
+        vec!["find", &maps, "class:light"],
+        vec!["show", &map, "label:east_door_lamp"],
+        vec!["get", &map, "label:east_door_lamp", "_color"],
+        vec!["textures", &maps],
+        vec!["stats", &maps],
+        vec![
+            "measure",
+            &map,
+            "region:arrival_hall",
+            "--",
+            "label:east_door_lamp",
+        ],
+        vec!["notes", &maps],
+        vec!["refs", &map, "door_east"],
+        vec!["diff", &map, &sketch],
+        vec!["changes", &map],
+        vec![
+            "render",
+            &map,
+            "in:arrival_hall",
+            "--plan",
+            "64",
+            "-o",
+            &image,
+        ],
+    ];
+    for command in commands {
+        let before: Vec<_> = watched.iter().map(|root| snapshot(root)).collect();
+        for json in [false, true] {
+            let mut args: Vec<String> = command.iter().map(|word| word.to_string()).collect();
+            if json {
+                args.push("--json".to_string());
+            }
+            run(&args);
+        }
+        let after: Vec<_> = watched.iter().map(|root| snapshot(root)).collect();
+        assert!(
+            before == after,
+            "{command:?} changed a file under the project or the working directory"
+        );
+    }
+    let written: Vec<_> = std::fs::read_dir(out.path())
+        .expect("the output folder")
+        .collect();
+    assert_eq!(written.len(), 1, "render wrote only its -o image");
+}

@@ -3,6 +3,28 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Upgrading
+
+1. **Copy the TrenchBroom game again if you copied it.** `postretro.fgd` gained
+   the `label` key. If your games folder links to `sdk/TrenchBroom/`, there is
+   nothing to do. If it holds a copy, replace the copy with the new bundle's
+   `sdk/TrenchBroom/`, then redo your `searchpath` change if you made one.
+2. **Inherit `MapLabel` in your own FGD classes,** if you add classes, so they
+   get the `label` key too. See "Labels and your own entity classes" in
+   `docs/level_design.md`.
+
+### Added
+
+- `postretro map` reads maps: `ls`, `find`, `show`, `get`, `textures`,
+  `stats`, `measure`, `notes`, `refs`, `diff`, `changes` and `render`. Every
+  result names its object by a descriptor that survives the next save, and
+  every command has `--json`. None writes a map. `postretro map --agent-guide`
+  prints `docs/map-agent-guide.md`, the guide for agents and scripts.
+- Every entity but `worldspawn` has a `label` key: a stable name for map
+  tools, separate from the scripting `name`. The compiler drops it.
+
 ## 0.2.0 — 2026-12-06
 
 ### Upgrading

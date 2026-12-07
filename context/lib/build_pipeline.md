@@ -68,7 +68,7 @@ Two failure modes this invariant exists to prevent:
 
 > **Key invariant:** the map belongs to its author. An edit rewrites only the lines it must, and never guesses at a file it does not fully read.
 
-`postretro map` edits a `.map` in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. One verb exists: `merge-brushes`.
+`postretro map` reads a `.map` and edits one in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. One verb writes: `merge-brushes`. The read verbs (§Read surface) write no map.
 
 **Its own parser, not the compiler's.** The compiler's parse discards comments, spelling and order, and reads coordinates as `f32`. The tool keeps the byte range of every item and computes in `f64`. Both read the same grammar: one item per line, quotes with no escapes. A file outside it is bad input, named by line, exit status 2: brush primitives, patches, an escaped quote. So are a file with no entity, a key repeated in one entity, a leading byte-order mark, and bare carriage-return line endings.
 
@@ -120,14 +120,14 @@ One object, keys in this order. On failure it holds `file` and `error` only.
 
 ### Read surface
 
-Decided, not yet built (`plans/ready/E26--map-cli-read-surface`): read verbs let agents list, find, show, measure, diff and draw a map. None writes it.
+Read verbs let agents list, find, show, measure, diff and draw a map: `ls`, `find`, `show`, `get`, `textures`, `stats`, `measure`, `notes`, `refs`, `diff`, `changes`, `render`. None writes a map; `render` writes only its `-o` image. Each follows the contract above, `--json` included. `docs/map-agent-guide.md` is their user guide; `postretro map --agent-guide` prints it, embedded at build time, so its commands run from a bundle and a test runs each one.
 
 - **Descriptors are the address.** TrenchBroom renumbers entities and brushes on every save, so no verb takes a position. Every result prints a descriptor that selects exactly that object again. Identity forms (label, region or scripting name, group or layer address) come before geometric forms (classname plus origin or bounds). A brush descriptor omits its owning entity, since regrouping changes the owner but not the brush.
 - **Group addresses follow what TrenchBroom keeps.** A group's or layer's `_tb_id` survives saves and edits to other objects. A group nested inside a linked instance (a group whose link id another group shares) takes a new id whenever an edit in another instance reaches a group that holds it, but keeps its name, so it is addressed by a name path from its outermost linked instance.
 - **`~N` is not identity.** Objects that share a geometric descriptor carry a file-order suffix. A save can reassign it, so mutating verbs decide whether to accept one.
 - **Region membership is a query rule.** An object is in a region when its solid overlaps a region brush with positive volume. Worldspawn, groups and layers are never in one; their members are. The lock test for mutating verbs is a separate decision.
 - **Diff pairs by data.** `diff` pairs objects across two saves by ids, link ids, keys and planes, never by printed descriptors, which only report. A nested group in a linked instance pairs on `_tb_linked_group_id`, which TrenchBroom's sync keeps while it renews `_tb_id`.
-- **No disk index.** Each run parses the map and builds what it reads. A persisted cache waits for a measured parse cost.
+- **No disk index.** Each run parses the map and builds what it reads. On about 67,000 brushes that is nearly all of a cold 1.7 s run (`map::stress_measure`); a persisted index is the lever if that cost grows.
 - **Images follow the editor.** `render` reads the `transparent` brush tags from the SDK's game config, embedded at build time, so a volume draws see-through as it does in TrenchBroom (§Custom FGD).
 - **Texture sizes follow the editor.** The texture offsets `diff` compares are the ones TrenchBroom wrote, so it sizes a face's texture as TrenchBroom finds it: the face's name, case aside and taken as written, under the content root's `textures/`, which is TrenchBroom's texture folder for a map in its mod's `maps/`; size 1 when missing or excluded by the game config. It never uses the compiler's lookup, whose `textures/` strip and `\` reading TrenchBroom does not share.
 
@@ -163,7 +163,7 @@ Project deliverable alongside the engine. Defines Postretro-specific entities fo
 
 **See-through volumes.** The FGD cannot change how a brush entity draws; the game config can. Each `tags.brush` entry matches brush entities by classname pattern with the `transparent` attribute, so TrenchBroom draws them see-through and lists the tag as a View-menu toggle. Every brush class that is a region of effect, not ordinary solid world brushwork, matches exactly one tag; no solid class matches any. One class under two tags gets two toggles, so a broad pattern such as `*_region` is out. The repository gate `crates/xtask/src/editor_tag_gates.rs` holds the class lists and enforces the rule; a new brush class goes into one of them. A project that ships its own game config carries the same tags.
 
-**Tooling label.** Decided, not yet built (`plans/ready/E26--map-cli-read-surface`): every class but `worldspawn` inherits one FGD base declaring `label`, a name for map tooling separate from the scripting `name`. The compiler drops it with the editor keys, so it reaches no PRL section and no build-cache identity. A mod's own classes inherit the same base.
+**Tooling label.** Every class but `worldspawn` inherits one FGD base, `MapLabel`, declaring `label`, a name for map tooling separate from the scripting `name`. The compiler drops it with the editor keys, so it reaches no PRL section and no build-cache identity. A mod's own classes inherit the same base.
 
 **Editor models.** TrenchBroom mounts the `assets/` folder beside the game config as its file-system root, so a `model()` path in the FGD resolves under `sdk/TrenchBroom/assets/`, not beside the FGD.
 

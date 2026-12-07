@@ -1,0 +1,171 @@
+# Reading a map with `postretro map`
+
+This guide is for agents and scripts that read TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
+
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project, and none writes a map. `render` writes only the image you name with `-o`.
+
+## Quick start
+
+Each command below is marked with the exit status it gives on a map holding the objects it names.
+
+```sh
+postretro map ls maps/e1m1.map                                           # exit 0
+postretro map find maps/e1m1.map class:light in:arrival_hall             # exit 0
+postretro map get maps/e1m1.map light@1024,512,304 _color                # exit 0
+postretro map show maps/e1m1.map label:east_door_lamp                    # exit 0
+postretro map show maps/e1m1.map 'brush[0,0,0..256,256,16]:+z'           # exit 0
+postretro map find maps/e1m1.map group#212/label:lamp                    # exit 0
+postretro map find maps/e1m1.map 'texture:concrete_*' kind:face          # exit 0
+postretro map measure maps/e1m1.map region:arrival_hall -- label:east_door_lamp   # exit 0
+postretro map diff maps/e1m1.map scratch/e1m1-sketch.map                 # exit 0
+postretro map render maps/e1m1.map in:arrival_hall --plan 64 --descriptors -o hall.png   # exit 0
+postretro map refs maps/e1m1.map door_east                               # exit 0
+postretro map notes maps/e1m1.map --json                                 # exit 0
+postretro map show maps/e1m1.map label:no_such_lamp                      # exit 1
+postretro map find maps/e1m1.map 'bounds:1,2'                            # exit 2
+```
+
+`postretro map changes <map> --since <rev>` works on a map inside a git work tree; see [What changed](#what-changed).
+
+Every verb takes `--help`. Every verb takes `--json` and then prints exactly one JSON object on stdout, the result or the failure, whatever the exit status.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Done. `find` with no match is still 0, with an empty result. |
+| 1 | Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed. |
+| 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
+
+Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label or name) comes with close matches.
+
+## Verbs
+
+| Verb | What it does |
+|---|---|
+| `ls <map or dir>` | Each map summarized: counts, layers, groups, regions, notes. |
+| `find <map or dir> <terms…>` | The objects every term matches. |
+| `show <map or dir> <terms…>` | One object in full: keys, bounds, volume, container, layer, link, regions. `--all` shows every match. |
+| `get <map or dir> <terms…> <key>` | One key's value on one object; `--all` on every match. |
+| `textures <map or dir>` | Each texture once, with its face count. |
+| `stats <map or dir>` | Brush, face, per-class entity and reflection-volume counts; fog volumes against the engine's cap. |
+| `measure <map> <terms…> [-- <terms…>]` | Bounds and summed brush volume; with a second selection, the distance between centres and the gap on each axis (negative is overlap). |
+| `notes <map or dir>` | Each note's text, its regions, and the three nearest entities or world brushes. |
+| `refs <map or dir> <name>` | Where a name is used: key values, the worldspawn `data_script` file, and the mod's scripts when a `postretro.toml` is above the map. |
+| `diff <old.map> <new.map>` | What changed between two versions of a map. |
+| `changes <map> [--since <rev>]` | The map against its version at a git revision, grouped by region. |
+| `render <map> [terms…] <view> -o <file>` | An orthographic image of part of a map. |
+
+A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`. `diff`, `changes`, `measure` and `render` read one map; a directory exits 2.
+
+## Descriptors
+
+TrenchBroom renumbers entities and brushes on every save, so no verb takes a position. Every result prints a descriptor, and that descriptor selects exactly that object again. Quote it in the shell: `[`, `(`, `#` and `~` mean something there.
+
+An object prints the first form it has:
+
+1. `label:<l>`: the `label` key, a name for map tooling. Every class but `worldspawn` has one. A label repeated across linked copies prints scoped to its instance, as `group#212/label:lamp`.
+2. `region:<n>` for a `map_region` with a unique name, or `name:<n>` for any other entity with a unique scripting `name`.
+3. A group or layer address: `group#<id>`, `layer#<id>`, `layer#default`, or a name path from the outermost linked instance, `group#212/fixture`.
+4. A geometric form: `<class>@x,y,z` for a point entity, `<class>[x,y,z..x,y,z]` for a brush entity, `brush[x,y,z..x,y,z]` for a brush, and a face as its brush plus `:+z`, `:-x` or `:(nx,ny,nz)`.
+
+`worldspawn` is `worldspawn`. A brush descriptor names no owner: moving a brush into a group changes its owner, not its bounds.
+
+**Numbers.** Coordinates print rounded to 1/1000 unit, trailing zeros trimmed, `-0` as `0`. Face normals print to 4 decimals, or as `±x`, `±y`, `±z` when axial. A typed descriptor is read the same way, so `light@1024.0004,512,304` selects `light@1024,512,304`.
+
+**Ties.** Objects sharing a geometric descriptor print `~1`, `~2` … in file order, and the bare form then matches all of them, so `show` refuses it. `~N` follows file order, and file order does not survive a TrenchBroom save: after the author saves, `~1` may be the other object. Give an object a `label` to address it for good.
+
+**Groups.** A group's or layer's `_tb_id` survives saves. A group nested inside a linked copy gets a new id whenever an edit in another copy reaches it, but keeps its name, so it is addressed by a name path from the outermost linked instance.
+
+## Selecting
+
+A selection is one or more terms, each one shell word. An object matches when every term does.
+
+| Term | Matches |
+|---|---|
+| any descriptor | that object |
+| `class:<glob>` | entities of a matching class |
+| `kind:<entity\|brush\|face\|group\|layer>` | objects of that kind (`entity` excludes `worldspawn`) |
+| `key:<k>` · `key:<k>=<glob>` | entities holding the key, or a matching value |
+| `texture:<glob>` | brushes holding a matching face; with `kind:face`, the faces themselves |
+| `link:<id>` | every object inside any instance of that link id |
+| `in:<region name or descriptor>` | objects whose solid overlaps the region with positive volume |
+| `group:<name glob>` · `layer:<name glob>` | members of matching groups or layers |
+| `bounds:x,y,z..x,y,z` | objects whose solid overlaps the box with positive volume; a point entity inside it or on its face |
+| `<group descriptor>/<term>` | the term's objects inside that group |
+
+Globs take `*` (any run) and `?` (one character), case-sensitive, against the whole value. Faces are selected only by a face descriptor or `kind:face`.
+
+**Regions and notes.** A `map_region` names the space its brushes enclose; an object is in it when its solid overlaps a region brush with positive volume, so a point on a region's face counts. Regions may overlap and nest, and an object lists every region it is in. Worldspawn, groups and layers are never in a region; their members are. A region with `locked 1` is the author's alone: `show` and `ls` report it. A `map_note` carries text; `notes` lists it with its surroundings.
+
+## What changed
+
+`diff <old> <new>` pairs objects across the two files by their data: ids, link ids, keys and planes, never by printed descriptors. Each pair prints its old and new descriptor and what changed:
+
+| Report | Meaning |
+|---|---|
+| `keys` | Keys added, removed or changed. |
+| `moved` | Moved by one translation. A face moved with texture lock reads as moved only. |
+| `reshaped` | A brush entity's brushes changed shape, or an object's bounds changed in place. |
+| `faces_retextured` | Faces whose texture or alignment changed. |
+| `owner` | A brush now belongs to another entity. |
+| `container` | Now in another group or layer. |
+| `renamed` | A group or layer's name changed. |
+| `readdressed` | The object did not itself change, but its descriptor did, because something around it changed. The new descriptor is the one to use. |
+
+What pairs with nothing is removed or added. Some edits read as removed plus added instead of changed:
+
+- A brush resized, rotated or flipped; a brush moved and given another texture.
+- An entity that both moved and changed keys, or changed class, unless it holds a unique `label` or `name`.
+- Separating a group inside a linked instance, for its copies in the other instances.
+- Linked twins inside one linked group both moved, in the other copies.
+
+Identical objects moved together read as moved only when their number did not change, none of them also changed, all moved by one vector, and none landed on another's old place.
+
+A layer, or a group outside any linked instance, given a reused id reads as the one that held it; regrouping makes a new group. An object replaced by another of its kind and class in the same place reads as changed. Layer settings are not reported.
+
+**Texture sizes.** Texture lock shifts a face's offsets by the move modulo the texture's size, so `diff` needs the size TrenchBroom used. It counts a face's texture as found when the map sits directly in a mod's `maps/` folder and that mod's `textures/` holds the face's `<collection>/<name>.png`, case aside: where TrenchBroom loads it from when its game path is set up as `docs/level_design.md` describes. Any other face it sizes as one texel, so there a move with texture lock off, or with a whole-texel realignment in the same edit, reads as a locked move. A found face realigned by a whole texture size during a move goes unreported, as it draws the same. When TrenchBroom's game path does not reach the mod's `textures/`, TrenchBroom itself sizes the face as one texel, and a locked move of a found face reads as moved and faces retextured.
+
+`changes <map> [--since <rev>]` diffs the working map against its version at a git revision, `HEAD` when none is given, in the repository holding the map, wherever you run it from. Results group by region: removed objects under the old file's regions, the rest under the new file's, an object whose regions changed under both, and objects in no region last. A map with no version at the revision reports every object added. An unknown revision, or a map outside a git work tree, exits 2.
+
+## Render
+
+```sh
+postretro map render <map> [terms…] --plan <z> -o <image.svg|image.png>
+postretro map render <map> [terms…] --section x=<n> -o <image>          # or y=<n>
+postretro map render <map> [terms…] --elevation +x=<n> -o <image>       # or -x, +y, -y
+```
+
+Views are orthographic and unlit. The `-o` extension picks SVG or PNG; the two show the same drawing, and rerunning writes the same bytes. `render` writes that file and nothing else.
+
+**Which way each view looks.**
+
+| View | Looks | Image right | Image up | Near side |
+|---|---|---|---|---|
+| `--plan <z>` | down, along -z | +x | +y | above z |
+| `--section x=<n>` | along +x | -y | +z | x below n |
+| `--section y=<n>` | along +y | +x | +z | y below n |
+| `--elevation +x=<n>` and the others | along the signed axis | your right, facing that way | +z | behind the line |
+
+**What draws.**
+
+- A brush the cut passes through fills, in a stable colour from the texture covering most of its face area, ties broken by name.
+- A brush wholly beyond the cut draws as an outline. A brush on the near side, or with no solid, does not draw.
+- A brush touching the cut only with a face lies on the side its solid occupies: a brush whose top face is exactly on a `--plan` cut is below it, so it outlines; one whose bottom face is on the cut is above it, so it does not draw.
+- `--elevation` fills nothing: it outlines every brush with solid beyond the line.
+- Classes the SDK's TrenchBroom game config draws see-through (fog, trigger and other volumes) outline instead of filling, as they look in the editor. A `map_region` outlines with its name; an unnamed one outlines alone.
+- Every point entity in the window draws as a glyph, one colour per class, whatever its depth, so a plan cut at floor height still shows ceiling lights. A `map_note` draws as a note glyph.
+
+**The window.** The selection sets the window only: its bounds plus a margin, however many objects it holds, clipped to the region's bounds when the selection has an `in:` term, and the whole map when there is no selection. Everything the view draws inside the window is drawn. A selection that matches nothing exits 1.
+
+**Descriptors.** `--descriptors` writes each drawn object's descriptor on the image. In a crowded window the PNG's labels overlap; the SVG holds every descriptor as a `<text>` element, so read it from there.
+
+## A worked example
+
+Find the lights in a region, read their colours, and draw the region:
+
+```sh
+postretro map find maps/e1m1.map class:light in:arrival_hall --json      # exit 0
+postretro map get maps/e1m1.map label:east_door_lamp _color              # exit 0
+postretro map render maps/e1m1.map in:arrival_hall --plan 64 --descriptors -o hall.svg   # exit 0
+```
+
+The SVG holds each drawn object's descriptor as text, so objects seen in the image can be passed straight back to `show` or `get`.

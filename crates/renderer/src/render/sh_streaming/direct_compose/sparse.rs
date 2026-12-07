@@ -198,6 +198,16 @@ impl StreamingSparseBuffers {
         self.active_capacity_bytes
     }
 
+    /// The tile buffer's share of [`Self::active_capacity_bytes`]: none when
+    /// the family's source is absent and its buffers are fixed metadata.
+    pub(super) fn active_tile_bytes(&self) -> u64 {
+        if self.active_capacity_bytes == 0 {
+            0
+        } else {
+            self.tile_words.size()
+        }
+    }
+
     pub(super) const fn entry_capacity(&self) -> u32 {
         self.entry_capacity
     }

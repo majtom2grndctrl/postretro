@@ -11,6 +11,21 @@ use super::reservation::DemandRoom;
 /// Marks an item absent from `resident`.
 const NOT_RESIDENT: u32 = u32::MAX;
 
+/// One pool's usable layers as [`PoolState::occupancy`] reads them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PoolOccupancy {
+    /// Texels of one layer.
+    pub layer_texels: u64,
+    /// Texels placements take, each slot-aligned.
+    pub live_texels: u64,
+    /// Texels reserved for demand not yet placed.
+    pub held_texels: u64,
+    /// Usable layers with no placement and no held room.
+    pub free_whole_layers: u32,
+    /// Free texels in the usable layers, held room left out.
+    pub band_headroom_texels: u64,
+}
+
 /// A pool knows items, not blocks: a lightmap pool item is a block id, and a
 /// mask pool item is one plane of one block, so a block's two planes are told
 /// apart everywhere a placement is. Absent planes have no item.
@@ -183,6 +198,25 @@ impl PoolState {
         self.resident_pos[at] = NOT_RESIDENT;
         self.used_texels[slot.layer as usize] -= u64::from(slot.width) * u64::from(slot.height);
         slot
+    }
+
+    /// What the pool's usable layers hold now, in texels of its `edge`²
+    /// layers: placements slot-aligned, room held for demand, and the free
+    /// room either leaves. The spare layer is never counted.
+    pub fn occupancy(&self) -> PoolOccupancy {
+        let mut occupancy = PoolOccupancy {
+            layer_texels: u64::from(self.edge) * u64::from(self.edge),
+            band_headroom_texels: self.band_headroom_texels(),
+            ..PoolOccupancy::default()
+        };
+        for layer in 0..self.layers as usize {
+            let used = self.used_texels.get(layer).copied().unwrap_or(0);
+            let held = self.room.held_texels_in(layer);
+            occupancy.live_texels += used;
+            occupancy.held_texels += held;
+            occupancy.free_whole_layers += u32::from(used == 0 && held == 0);
+        }
+        occupancy
     }
 
     /// Texels free in the pool, reserved room left out. A reserved pair the

@@ -28,14 +28,14 @@ pub use postretro_renderer::{
     LevelBuildError, LevelBuildEvent, LevelBuildPart, LevelBuildSnapshotInputs, LevelGeometry,
     LevelGeometryParts, LevelGeometryRangeError, LevelInstallError, LevelSetBuilder,
     LevelSetBuilderProbe, LevelSetId, LightTermMask, LightmapResidencyReport, LocatorDiagnostics,
-    ModelCacheCommit, ModelCacheHandle, ModelCacheOffer, ModelContentKey, ModelEntryIdentity,
-    MoverOccluderAabb, MoverTravel, PendingLevelSet, PortalOverlayState, PresentHandle,
-    ReflectionProbeResidencyReport, Renderer, ResidencyAllocation, ResidencyAllocationShape,
-    ResidencyAllocationState, ResidencySource, SPLASH_CLEAR_COLOR, SdfShadowMode,
-    ShResidencyReport, ShSampleRegion, ShSampleRegionSets, ShStreamingLifecycleSummary,
-    SpatialCellSetDiagnostics, SpatialDiagnostics, SpriteCollectionRegistration,
-    StreamingReachLever, WorldWireframeMode, level_world_to_geometry, lightmap_family_inputs,
-    sprite_specular_exponent_is_valid, validate_level_geometry_ranges,
+    MemoryReads, ModelCacheCommit, ModelCacheHandle, ModelCacheOffer, ModelContentKey,
+    ModelEntryIdentity, MoverOccluderAabb, MoverTravel, PendingLevelSet, PortalOverlayState,
+    PresentHandle, ReflectionProbeResidencyReport, Renderer, ResidencyAllocation,
+    ResidencyAllocationShape, ResidencyAllocationState, ResidencySource, SPLASH_CLEAR_COLOR,
+    SdfShadowMode, ShResidencyReport, ShSampleRegion, ShSampleRegionSets,
+    ShStreamingLifecycleSummary, SpatialCellSetDiagnostics, SpatialDiagnostics,
+    SpriteCollectionRegistration, StreamingReachLever, WorldWireframeMode, level_world_to_geometry,
+    lightmap_family_inputs, sprite_specular_exponent_is_valid, validate_level_geometry_ranges,
 };
 
 #[cfg(feature = "dev-tools")]

@@ -100,6 +100,7 @@ impl ShResidencyState {
             storage_refs: StorageRefs::with_probe_count(base.probes.len()),
             dense_slots: FirstFitRanges::default(),
             sparse_pools,
+            pool_high_water: ShPoolHighWater::default(),
             installed: BTreeMap::new(),
             sampleable: BTreeSet::new(),
             pending_promotion: BTreeSet::new(),

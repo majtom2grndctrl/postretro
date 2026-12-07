@@ -346,6 +346,14 @@ impl ShStreamingSession {
         self.controller.settle_set_targets()
     }
 
+    /// Every mandatory target (Visible, Pinned, Lead), sorted: the set a
+    /// memory snapshot prices the SH pools' mandatory rows by. Allocates;
+    /// for snapshot readers, never per frame.
+    #[cfg_attr(not(feature = "capture"), allow(dead_code))]
+    pub(crate) fn mandatory_targets(&self) -> Vec<u32> {
+        self.controller.mandatory_targets()
+    }
+
     /// Clusters the latest frame drew while not Sampleable.
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
     pub(crate) fn last_frame_drawn_not_resident(&self) -> u32 {

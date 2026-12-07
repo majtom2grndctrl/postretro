@@ -314,6 +314,10 @@ impl StreamingPromotionPass {
         self.active_capacity_bytes
     }
 
+    pub(super) fn active_tile_bytes(&self) -> u64 {
+        self.sparse.active_tile_bytes()
+    }
+
     pub(super) const fn entry_capacity(&self) -> u32 {
         self.sparse.entry_capacity()
     }

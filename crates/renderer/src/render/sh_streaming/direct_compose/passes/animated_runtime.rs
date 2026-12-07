@@ -114,6 +114,10 @@ impl StreamingAnimatedPass {
         self.active_capacity_bytes
     }
 
+    pub(in crate::render::sh_streaming::direct_compose) fn active_tile_bytes(&self) -> u64 {
+        self.sparse.active_tile_bytes()
+    }
+
     pub(in crate::render::sh_streaming::direct_compose) const fn entry_capacity(&self) -> u32 {
         self.sparse.entry_capacity()
     }

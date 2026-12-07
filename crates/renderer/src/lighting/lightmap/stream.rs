@@ -10,6 +10,7 @@ mod execute;
 mod install_cost_measurement;
 #[cfg(test)]
 mod install_timing_measurement;
+mod pool_rows;
 #[cfg(test)]
 mod tests;
 mod textures;
@@ -26,6 +27,7 @@ use postretro_render_cpu::lightmap_pool::{
 };
 
 pub use counters::LightmapStreamCounters;
+use pool_rows::PoolPeaks;
 use textures::{PoolGeneration, PoolTextures};
 
 use super::StreamingPoolPlan;
@@ -119,6 +121,9 @@ pub(crate) struct LightmapStreamState {
     /// Each pool's generations, `None` for a pool with nothing to hold: a
     /// mask pool of a level with no id 42, or with no present plane.
     pools: PerPool<Option<PoolGeneration>>,
+    /// Each pool's peaks, raised as drains land and reset only by a window
+    /// snapshot (`pool_rows.rs`).
+    high_water: PerPool<PoolPeaks>,
     table: GpuBuffer,
     staging: StagingPool,
     upload_scratch: Vec<u8>,
@@ -206,6 +211,7 @@ impl LightmapStreamState {
             generation: 0,
             generation_floor,
             pools,
+            high_water: PerPool::from_fn(|_| PoolPeaks::default()),
             table,
             staging: StagingPool::default(),
             upload_scratch: Vec::new(),
@@ -330,6 +336,7 @@ impl LightmapStreamState {
         };
         self.generation = batch.generation;
         self.record_drain(executed, started, &mut effects);
+        self.observe_pool_high_water();
         self.warn_device_limit_once();
         Ok((self.outcome(batch), effects))
     }

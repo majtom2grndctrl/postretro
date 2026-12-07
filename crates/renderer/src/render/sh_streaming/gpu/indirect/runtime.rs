@@ -362,6 +362,15 @@ impl StreamingIndirectCompose {
             .expect("validated streamed active sparse capacity must fit u64")
     }
 
+    /// The delta tile buffer's share of [`Self::active_pool_bytes`].
+    pub(in crate::render::sh_streaming::gpu) fn active_tile_bytes(&self) -> u64 {
+        if self.source_present {
+            self.delta_subblocks.size()
+        } else {
+            0
+        }
+    }
+
     pub(in crate::render::sh_streaming::gpu) fn retired_sparse_capacity_bytes(
         &self,
     ) -> Result<u64, ShResidencyDrainError> {

@@ -60,6 +60,8 @@ impl CaptureMemoryReport {
 mod tests {
     use super::*;
     use crate::level_load::test_support::offscreen_renderer_sized_or_skip;
+    use crate::render::MemoryReads;
+    use postretro_memory::HighWaterRead;
     use postretro_renderer::OFFSCREEN_SWAPCHAIN_ABSENT;
     use serde_json::Value;
 
@@ -152,6 +154,35 @@ mod tests {
         assert_eq!(own.len(), 1, "this test's host row: {own:?}");
         assert_eq!(own[0]["name"], "stamped row");
         assert_eq!(own[0]["reserved_bytes"], 4096);
+
+        // The block lists its pools, and with the session's mandatory set
+        // passed (`PreparedCapture::memory_report`) every SH dense and sparse
+        // row prices it in bytes, never unavailable. This renderer has no
+        // level, so its list is empty; a streamed level's rows are proven in
+        // the renderer's own `sh_mandatory_bytes_are_physical`.
+        let mandatory = [0_u32];
+        let priced = block_json(
+            renderer.memory_snapshot_with(MemoryReads {
+                sh_mandatory_clusters: Some(&mandatory),
+                high_water: HighWaterRead::Peek,
+            }),
+            CaptureShStreaming::SyncProof,
+        );
+        let pools = priced["snapshot"]["pools"]
+            .as_array()
+            .expect("pools are listed");
+        let sh_rows = pools
+            .iter()
+            .filter(|pool| {
+                matches!(
+                    pool["pool"]["kind"].as_str(),
+                    Some("sh_dense" | "sh_sparse")
+                )
+            })
+            .flat_map(|pool| pool["rows"].as_array().expect("rows are listed"));
+        for row in sh_rows {
+            assert!(row["mandatory"]["bytes"].is_i64(), "{row}");
+        }
         eprintln!("[MemoryProof] capture memory block stamped; ran on GPU");
     }
 

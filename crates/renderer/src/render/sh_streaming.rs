@@ -53,6 +53,7 @@ mod payload;
 mod pipelines;
 mod pool_admission;
 mod pool_demand;
+mod pool_rows;
 mod pool_size;
 #[cfg(feature = "dev-tools")]
 mod probe_diagnostics;
@@ -93,6 +94,7 @@ use patches::{ChunkPatches, SlotRun};
 use payload::{ParsedSparseRow, SparseInstallPlan, parse_sparse_rows};
 pub(crate) use pipelines::StreamingShPipelines;
 use pool_admission::PoolAdmission;
+use pool_rows::ShPoolHighWater;
 use pool_size::plan_initial_pool;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
@@ -116,6 +118,11 @@ const INDIRECT_BASE_ID: u32 = SectionId::OctahedralShVolume as u32;
 const DIRECT_BASE_ID: u32 = SectionId::DirectShVolume as u32;
 const DIRECT_DELTA_ID: u32 = SectionId::DirectShDeltaVolumes as u32;
 const ANIMATED_DIRECT_DELTA_ID: u32 = SectionId::AnimatedDirectShDeltaVolumes as u32;
+/// What logical occupancy charges a live sparse entry: its 16-byte record in
+/// the source chunk (`payload.rs`), a source figure. The pool's physical
+/// entry is 8 B (`SH_SPARSE_ENTRY_BYTES`), which the memory snapshot's pool
+/// rows use; nothing physical reads this.
+const LOGICAL_SPARSE_ENTRY_BYTES: u64 = 16;
 
 pub use postretro_render_cpu::sh_residency::ShResidencyDrainError;
 use postretro_render_cpu::sh_residency::{
@@ -259,6 +266,9 @@ pub(super) struct ShResidencyState {
     storage_refs: StorageRefs,
     dense_slots: FirstFitRanges,
     sparse_pools: BTreeMap<u32, SparsePool>,
+    /// Each pool's peaks, raised as installs land and reset only by a
+    /// window snapshot (`pool_rows.rs`).
+    pool_high_water: ShPoolHighWater,
     compose_words: Vec<u32>,
     sampled_words: Vec<u32>,
     installed: BTreeMap<u32, InstalledCluster>,
@@ -392,7 +402,7 @@ impl ShResidencyState {
             )
             .and_then(|bytes| {
                 sparse_entries
-                    .checked_mul(16)
+                    .checked_mul(LOGICAL_SPARSE_ENTRY_BYTES)
                     .and_then(|entries| bytes.checked_add(entries))
             })
             .expect("validated streamed logical occupancy must fit u64")

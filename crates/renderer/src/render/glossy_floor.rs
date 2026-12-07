@@ -18,9 +18,9 @@ pub use targets::{
 };
 pub(crate) use targets::{GlossyFloorLayout, GlossyFloorTargets, binds_an_up_facing_face};
 
-use crate::render::{GpuDevice, GpuTexture};
 use crate::render::SCENE_COLOR_FORMAT;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 /// The scene-colour chain's downsample: one full-screen triangle per level.
 pub(crate) const SCENE_COLOUR_CHAIN_SHADER: &str =

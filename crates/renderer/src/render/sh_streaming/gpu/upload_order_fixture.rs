@@ -470,6 +470,8 @@ mod limit_tests;
 mod mover_depth_tile_tests;
 #[path = "pool_admission_tests.rs"]
 mod pool_admission_tests;
+#[path = "pool_rows_tests.rs"]
+mod pool_rows_tests;
 #[path = "shared_storage_tests.rs"]
 mod shared_storage_tests;
 

@@ -322,6 +322,17 @@ impl LightmapResources {
             .map(LightmapStreamState::staging_buffers_created)
     }
 
+    /// The streamed pools as memory pool rows; none when the level does not
+    /// stream its blocks.
+    pub(crate) fn stream_pool_rows(
+        &self,
+        read: postretro_memory::HighWaterRead,
+    ) -> Vec<postretro_memory::Pool> {
+        self.stream
+            .as_ref()
+            .map_or_else(Vec::new, |stream| stream.pool_rows(read))
+    }
+
     /// Bytes of both pools' grown-out generations awaiting release.
     pub(crate) fn retiring_bytes(&self) -> u64 {
         self.stream

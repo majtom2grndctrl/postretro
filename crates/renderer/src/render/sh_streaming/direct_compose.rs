@@ -541,6 +541,21 @@ impl StreamingDirectCompose {
         .expect("validated direct compose active ledger must not overflow");
     }
 
+    /// One direct sparse family's active bytes and its tile buffer's share.
+    pub(super) fn sparse_active_bytes(&self, section_id: u32) -> Option<(u64, u64)> {
+        match section_id {
+            41 => Some((
+                self.promotion.active_capacity_bytes(),
+                self.promotion.active_tile_bytes(),
+            )),
+            45 => self
+                .animated
+                .as_ref()
+                .map(|pass| (pass.active_capacity_bytes(), pass.active_tile_bytes())),
+            _ => None,
+        }
+    }
+
     pub(super) fn entry_capacity(&self, section_id: u32) -> Option<u32> {
         match section_id {
             41 => Some(self.promotion.entry_capacity()),

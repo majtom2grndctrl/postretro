@@ -331,7 +331,7 @@ pub use lightmap_residency::{
 pub use lightmap_streaming::{
     LightmapMissBuckets, LightmapStreamingLiveDiagnostics, StreamingReachLever,
 };
-pub use memory_snapshot::OFFSCREEN_SWAPCHAIN_ABSENT;
+pub use memory_snapshot::{MemoryReads, OFFSCREEN_SWAPCHAIN_ABSENT};
 pub use model_cache::{
     CachedModel, ModelCacheCommit, ModelCacheHandle, ModelCacheOffer, ModelContentKey,
     ModelEntryIdentity,

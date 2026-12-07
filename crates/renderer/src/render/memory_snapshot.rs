@@ -3,11 +3,23 @@
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use postretro_memory::{
-    BuildProfile, Extent, Family, GapTreatment, MemorySnapshot, NamedGap, Scope, SnapshotParts,
-    Source, SwapchainRow, Total,
+    BuildProfile, Extent, Family, GapTreatment, HighWaterRead, MemorySnapshot, NamedGap, Pool,
+    Scope, SnapshotParts, Source, SwapchainRow, Total,
 };
 
 use super::Renderer;
+
+/// What a snapshot's reader brings beside the renderer's own state.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MemoryReads<'a> {
+    /// The SH controller's mandatory targets, which price the SH pools'
+    /// mandatory rows; `None` reports them unavailable. The lightmap pool's
+    /// mandatory set is the renderer's own.
+    pub sh_mandatory_clusters: Option<&'a [u32]>,
+    /// [`HighWaterRead::TakeWindow`] only from the playback window snapshot:
+    /// every other reader peeks and moves no baseline.
+    pub high_water: HighWaterRead,
+}
 
 /// Why an offscreen renderer reports no swapchain row.
 pub const OFFSCREEN_SWAPCHAIN_ABSENT: &str =
@@ -36,8 +48,16 @@ pub(super) fn swapchain_row(config: &wgpu::SurfaceConfiguration) -> SwapchainRow
 impl Renderer {
     /// What the device holds now, by family and lifetime, with the
     /// swapchain, host rows, independent totals and `unattributed`. Builds
-    /// on demand (it allocates); never call it per frame.
+    /// on demand (it allocates); never call it per frame. Pool rows peek
+    /// at their high-water and report SH mandatory unavailable; see
+    /// [`Self::memory_snapshot_with`].
     pub fn memory_snapshot(&self) -> MemorySnapshot {
+        self.memory_snapshot_with(MemoryReads::default())
+    }
+
+    /// [`Self::memory_snapshot`] with the reader's inputs: the SH mandatory
+    /// set, and whether this read closes a high-water window.
+    pub fn memory_snapshot_with(&self, reads: MemoryReads<'_>) -> MemorySnapshot {
         let ledger = self.device.ledger();
         let backend = self.device.adapter_info().backend;
         let scope = device_scope(backend);
@@ -52,8 +72,22 @@ impl Renderer {
                 // Host memory is the process's: every owner's row, the
                 // engine's as well as the renderer's, read now.
                 host_rows: postretro_memory::host_readings(),
+                pools: self.pool_rows(reads),
             },
         )
+    }
+
+    /// The active level's streaming pools: SH dense and sparse, then the
+    /// lightmap and mask pools. None without a level.
+    fn pool_rows(&self, reads: MemoryReads<'_>) -> Vec<Pool> {
+        let Some(level) = self.full.as_ref().and_then(|full| full.level.as_ref()) else {
+            return Vec::new();
+        };
+        let mut pools = level.sh_streaming.as_ref().map_or_else(Vec::new, |sh| {
+            sh.pool_rows(reads.sh_mandatory_clusters, reads.high_water)
+        });
+        pools.extend(level.lightmap_resources.stream_pool_rows(reads.high_water));
+        pools
     }
 }
 

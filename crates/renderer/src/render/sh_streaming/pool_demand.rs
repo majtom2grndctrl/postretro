@@ -29,6 +29,30 @@ pub(super) struct PoolPlacement {
     pub(super) sparse: SparseCapacities,
 }
 
+impl PoolDemand {
+    /// Dense slots the demand names, each node once.
+    pub(super) fn dense_slots(&self) -> u64 {
+        self.nodes.iter().map(|&(_, tiles)| u64::from(tiles)).sum()
+    }
+
+    /// Entries and reserved f16 the demand names in `section_id`: what its
+    /// rows allocate there, each row once.
+    pub(super) fn sparse_units(
+        &self,
+        section_id: u32,
+    ) -> Result<(u64, u64), ShResidencyDrainError> {
+        self.rows
+            .iter()
+            .filter(|row| row.section_id == section_id)
+            .try_fold((0u64, 0u64), |(entries, tile_f16), row| {
+                Ok((
+                    entries + u64::from(row.entries),
+                    tile_f16 + u64::from(reserved_tile_f16(row.tile_f16)?),
+                ))
+            })
+    }
+}
+
 impl ShResidencyState {
     /// What this chunk names, in the order its install would allocate.
     pub(super) fn chunk_demand(

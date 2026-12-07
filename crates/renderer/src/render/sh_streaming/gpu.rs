@@ -47,6 +47,7 @@ mod isolated_tiles;
 mod load_fixture;
 #[cfg(test)]
 pub(in crate::render) use load_fixture::write_nine_cluster_prl;
+mod pool_bytes;
 mod setup;
 mod upload;
 #[cfg(test)]

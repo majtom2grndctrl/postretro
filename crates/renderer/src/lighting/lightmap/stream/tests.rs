@@ -35,6 +35,7 @@ use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
 mod mask_states;
+mod memory_rows;
 mod pairs_and_generations;
 #[cfg(feature = "dev-tools")]
 mod playback_flags;

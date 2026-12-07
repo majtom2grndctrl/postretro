@@ -3,8 +3,8 @@
 // See: context/lib/rendering_pipeline.md §7.9
 
 use super::pipeline_layout::prepass_attachment_extent;
-use crate::render::{GpuDevice, GpuTexture};
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 /// The ghost-only depth attachment, at the scene extent. Recreated with the
 /// other scene targets, never per frame. The tracked texture is held beside

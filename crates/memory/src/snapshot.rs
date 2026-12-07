@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::HostReading;
 use crate::ledger::{FamilyRow, LedgerSummary, UnclaimedRow};
+use crate::pool::Pool;
 use crate::row::Family;
 use crate::total::{Amount, Scope, Source, Total, signed};
 
@@ -39,6 +40,9 @@ pub struct MemorySnapshot {
     pub pending_free_bytes: u64,
     pub swapchain: SwapchainRow,
     pub host_rows: Vec<HostReading>,
+    /// Streaming pools by physical capacity, live, mandatory, high-water and
+    /// free room, each with its retiring generation apart.
+    pub pools: Vec<Pool>,
     /// Totals from outside the ledger, each available or not with a reason.
     pub independent_totals: Vec<Total>,
     pub unattributed: Unattributed,
@@ -147,6 +151,7 @@ pub struct SnapshotParts {
     pub device_scope: Scope,
     pub swapchain: SwapchainRow,
     pub host_rows: Vec<HostReading>,
+    pub pools: Vec<Pool>,
     pub independent_totals: Vec<Total>,
     pub named_gaps: Vec<NamedGap>,
 }
@@ -173,6 +178,7 @@ impl MemorySnapshot {
             unclaimed: summary.unclaimed,
             swapchain: parts.swapchain,
             host_rows: parts.host_rows,
+            pools: parts.pools,
             unattributed: Unattributed {
                 total: unattributed(ledger_bytes, &parts.independent_totals, &parts.device_scope),
                 covers,
@@ -275,6 +281,7 @@ mod tests {
             device_scope: scope("dx12"),
             swapchain: SwapchainRow::absent("offscreen"),
             host_rows: Vec::new(),
+            pools: Vec::new(),
             independent_totals,
             named_gaps: vec![
                 NamedGap::new(

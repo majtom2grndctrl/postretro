@@ -21,6 +21,7 @@
 mod claim;
 mod host;
 mod ledger;
+mod pool;
 mod row;
 mod snapshot;
 mod total;
@@ -30,6 +31,10 @@ pub use host::{HostReading, HostRow, HostRowWatch, host_readings};
 pub use ledger::{
     ClosedEpoch, FamilyRow, Ledger, LedgerEntry, LedgerSnapshot, LedgerSummary, RecordingGuard,
     RowState, SnapshotRow, UnclaimedRow,
+};
+pub use pool::{
+    FREE_RUNS_LISTED, FreeRun, FreeRuns, HighWater, HighWaterRead, LayerRoom, Pool, PoolId,
+    PoolPart, PoolRoom, PoolRow, RATIO_FIELD_WORDS, SOURCE_FIGURE_FIELD_WORDS,
 };
 pub use row::{Allocation, Claim, Family, Lifetime, ResourceKind, Row};
 pub use snapshot::{

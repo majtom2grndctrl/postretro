@@ -74,6 +74,9 @@ mod lifecycle_spawners;
 #[path = "lifecycle_sprite_collections.rs"]
 mod lifecycle_sprite_collections;
 #[cfg(test)]
+#[path = "lifecycle_streaming_window_tests.rs"]
+mod lifecycle_streaming_window_tests;
+#[cfg(test)]
 #[path = "lifecycle_test_fixtures.rs"]
 pub(in crate::startup) mod lifecycle_test_fixtures;
 #[cfg(test)]

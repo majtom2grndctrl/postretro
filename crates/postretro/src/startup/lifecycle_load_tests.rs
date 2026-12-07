@@ -28,7 +28,7 @@ const DT: f32 = 1.0 / 60.0;
 
 /// The test's stand-in for the event loop: records an exit request.
 #[derive(Default)]
-struct TestExit(Cell<bool>);
+pub(super) struct TestExit(Cell<bool>);
 
 impl LoopExit for TestExit {
     fn exit(&self) {
@@ -3334,7 +3334,7 @@ fn level_worker_spawns_only_from_tests() {
 }
 
 #[path = "lifecycle_beside_tests.rs"]
-mod beside;
+pub(super) mod beside;
 
 // Telemetry P3: a loading-screen level change writes the old level's partial
 // windows and its unload, each naming the old level, then the new load's

@@ -10,6 +10,7 @@ use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_loader::{
     LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapStreamManifest, PrlReadCounters,
 };
+use postretro_memory::Pool;
 use postretro_renderer::{
     LightmapResidencyDrainError, LightmapStreamCounters, LightmapStreamingLiveDiagnostics,
 };
@@ -489,14 +490,17 @@ impl LightmapStreamingSession {
     /// Closes the frame after its drain outcome: counts the frame's visible
     /// misses, reassembles the live diagnostics from the controller, the
     /// route, the level's read counters and `renderer`, and offers them to
-    /// the periodic log. Allocation-free unless a log line is due.
+    /// the periodic log. A window that closes reads its pool figures through
+    /// `pools`: the lightmap and mask pools' ledger rows after this drain.
+    /// Allocation-free unless a log line is due.
     pub(crate) fn finish_frame(
         &mut self,
         renderer: Option<&LightmapStreamCounters>,
+        pools: impl FnOnce() -> Option<Vec<Pool>>,
         now_seconds: f64,
     ) {
         self.refresh_diagnostics(renderer);
-        self.log_window.observe(now_seconds, &self.live);
+        self.log_window.observe(now_seconds, &self.live, pools);
     }
 
     /// Counts the latest frame's visible misses and reassembles the live

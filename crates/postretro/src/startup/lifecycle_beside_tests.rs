@@ -24,7 +24,7 @@ const RIFLE: &str = "models/ar_4/limitator.gltf";
 const RELOADED: &str = "beside_reload_crate";
 
 /// What one Running frame did.
-pub(super) struct RunningFrame {
+pub(in super::super) struct RunningFrame {
     step: BesideLoadStep,
     /// The running level's frame, drawn through cell 0 as the fixture
     /// frames are hashed.
@@ -44,7 +44,7 @@ pub(super) struct RunningFrame {
 /// the session applies as the play frame does. `None` once the frame is not
 /// a Running frame. (The windowed `redraw` itself needs an event loop and a
 /// surface; this is its offscreen stand-in.)
-pub(super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<RunningFrame> {
+pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<RunningFrame> {
     app.poll_stage_retirements();
     if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
         app.drain_level_requests();
@@ -187,7 +187,7 @@ fn reveal(app: &mut App) {
 /// An App running `case`: loaded in the loading-screen order, revealed,
 /// its load's stages joined, and one Running frame drawn, so the frame's
 /// extents are committed before a test reads the running level.
-fn running_level(test: &str, case: &CommitCase) -> Option<(App, TestExit)> {
+pub(in super::super) fn running_level(test: &str, case: &CommitCase) -> Option<(App, TestExit)> {
     let mut app = gpu_app(test, case)?;
     use_case(&mut app, case, |_| {});
     let exit = TestExit::default();

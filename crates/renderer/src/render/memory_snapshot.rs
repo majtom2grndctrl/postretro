@@ -80,14 +80,35 @@ impl Renderer {
     /// The active level's streaming pools: SH dense and sparse, then the
     /// lightmap and mask pools. None without a level.
     fn pool_rows(&self, reads: MemoryReads<'_>) -> Vec<Pool> {
-        let Some(level) = self.full.as_ref().and_then(|full| full.level.as_ref()) else {
-            return Vec::new();
-        };
-        let mut pools = level.sh_streaming.as_ref().map_or_else(Vec::new, |sh| {
-            sh.pool_rows(reads.sh_mandatory_clusters, reads.high_water)
-        });
-        pools.extend(level.lightmap_resources.stream_pool_rows(reads.high_water));
+        let mut pools = self.sh_pool_rows(reads);
+        pools.extend(self.lightmap_pool_rows(reads.high_water));
         pools
+    }
+
+    /// The active level's SH pool rows alone, as [`Self::memory_snapshot_with`]
+    /// lists them: the SH streaming window event's narrow read at its close.
+    /// Allocates; never per frame. Empty without a level or streamed SH.
+    pub fn sh_pool_rows(&self, reads: MemoryReads<'_>) -> Vec<Pool> {
+        self.full
+            .as_ref()
+            .and_then(|full| full.level.as_ref())
+            .and_then(|level| level.sh_streaming.as_ref())
+            .map_or_else(Vec::new, |sh| {
+                sh.pool_rows(reads.sh_mandatory_clusters, reads.high_water)
+            })
+    }
+
+    /// The active level's lightmap and mask pool rows alone, as
+    /// [`Self::memory_snapshot_with`] lists them: the lightmap streaming
+    /// window event's narrow read at its close. Allocates; never per frame.
+    /// Empty without a level or a streamed lightmap.
+    pub fn lightmap_pool_rows(&self, high_water: HighWaterRead) -> Vec<Pool> {
+        self.full
+            .as_ref()
+            .and_then(|full| full.level.as_ref())
+            .map_or_else(Vec::new, |level| {
+                level.lightmap_resources.stream_pool_rows(high_water)
+            })
     }
 }
 

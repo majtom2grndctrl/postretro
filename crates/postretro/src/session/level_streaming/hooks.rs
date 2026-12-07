@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use postretro_level_loader::{
     LevelWorld, ShDrainBatch, ShStreamManifest, requested_streaming_mode,
 };
+use postretro_memory::HighWaterRead;
 use postretro_renderer::{Renderer, ShResidencySnapshot};
 use postretro_stage_timing::StageFrame;
 
@@ -183,7 +184,14 @@ impl crate::session::Session {
             return Ok(());
         };
         let _scope = cpu.scope(StreamingStage::LightmapResidency);
-        lightmap.finish_frame(renderer.lightmap_stream_counters().as_ref(), now_seconds);
+        let renderer = &*renderer;
+        // A closing window reads the pools' ledger rows after this drain,
+        // high-water peeked so it moves no playback window's baseline.
+        lightmap.finish_frame(
+            renderer.lightmap_stream_counters().as_ref(),
+            || Some(renderer.lightmap_pool_rows(HighWaterRead::Peek)),
+            now_seconds,
+        );
         Ok(())
     }
 }

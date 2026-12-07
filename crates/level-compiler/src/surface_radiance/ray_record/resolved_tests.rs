@@ -199,7 +199,7 @@ fn the_resolved_form_holds_only_a_triangle_and_a_distance_per_ray() {
 }
 
 /// Every `.rs` file under `dir`, with its path relative to `root` joined by
-/// `/` (testing_guide.md §Source-scanning tests).
+/// `/` (testing_guide.md §Paths in assertions).
 fn sources(root: &Path, dir: &Path, prefix: &str, out: &mut Vec<(String, String)>) {
     for entry in std::fs::read_dir(dir).expect("source dir").flatten() {
         let path = entry.path();

@@ -75,6 +75,7 @@ Read at e761fb13. Read at 07c46bddd: facts E21 changed. Read at bb7323fc5: sourc
 - `networking.md` randomness posture: host-only, load-time, consequences-only. Enemy behavior draws are a second carved exception, "decided, not yet built" in the doc, though `behavior_draws.rs` exists. The set draw rides it and runs at spawn, so the doc amendment says so.
 - `done/E16--wieldable-switching-inventory/`: a live loadout edit applies at the next install, not to a live inventory. Held NPC equipment follows that rule on hot reload.
 - `done/E10--enemy-stances-and-telegraphs/`: rejects a reached rest with no way out. This brief runs that check once per declared set.
+- Roadmap "Composable archetypes": per-instance variation by composition; no conflict, and a general variant mechanism could later sit under set selection.
 - Roadmap "Patrol routes": per-instance variants chosen by map or script. It may cite this brief's selection rule but decides its own unknown-name behavior.
 - `drafts/E16--persistent-firing-modes/`: one modal weapon is one identity, so one `carries` guard and one set entry serve every mode. Sets choose weapons; attacks choose modes.
 - `drafts/descriptor-instance-overrides/`: delegates to whichever of it and this brief builds second the rule that a base weapon's mount entry serves the variants a set lists; `carries` keys on the variant.
@@ -126,9 +127,12 @@ Owner rulings of 2026-11-23, after the second detail review:
 - An equip applies at the start of the next tick, before every impact phase, so every hit from then on drains the post-equip stack under every frame split. The queued host-only steps drain after that tick's projectile and remote hits (`crates/sim/src/sim/tick.rs`), so the equip does not ride them, and a hit on the reaction's own tick drains the pre-equip stack.
 - A reload that removes `equipment` drops the set's layer-capacity overrides: live instances return to the archetype's base capacities, values clamping to them, as if spawned without sets.
 
+A `/validate-plan` at 20b82be30 returned Direction sound (2026-12-07), after gear became a carried item and `E10--npc-weapon-mounts` landed. Load-bearing owner rulings it named: runtime equip (without it, per-instance archetype selection wins outright), carried items as the state, gear as its own item, the engine-forced exit from an unavailable attack (the alternative cancels the attack and leaves the activity to the author's `carries` rows), and selection specific to equipment.
+
 ## Rivals weighed
 - Set identity as the state. Rejected: later single-weapon changes would need an authored set for every combination, and graphs would branch on set names.
 - Give and take first: single-weapon `npcs().give` / `take` as the first runtime step. Rejected: sets bound every carried state an NPC can reach, so load checks each for a stuck rest; give and take reach states no declaration lists.
+- A set-independent load check: every reached rest keeps a way out no weapon gates, and the initial descent ends in no weapon attack. Deferred, not adopted: it rejects graphs that work under every declared set (Designers over structure, `index.md` §2). It is the likely runtime answer when give and take arrive, so the per-set check is a choice, not a premise of the give-and-take rejection.
 - Per-set graph lowering with graph swap. Rejected: graph identity becomes the state, which forecloses single-weapon changes further. Its reachability check is borrowed.
 - Per-instance archetype selection: a placement or spawner draws from a weighted list of factory-built archetypes (the `rifleEnemy` precedent). Rejected: runtime equip still needs carried state, which leaves two mechanisms where this brief has one.
 - Weapon mounts inside sets. Rejected: mounts are per rig, so sets would multiply per rig, a mixed-rig `equip` would fail, and a dropped weapon would have no mount rule.

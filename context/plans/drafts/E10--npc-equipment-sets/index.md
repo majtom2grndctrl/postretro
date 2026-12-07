@@ -283,7 +283,7 @@ NPC carried equipment on the snapshot entity record, bitcode like the record's o
 - Rivals, the strongest two (all weighed: `research.md` §Rivals weighed):
   - Set identity as the state. Rejected: later single-weapon changes would need an authored set for every combination, and graphs would branch on set names.
   - Per-instance archetype selection: a placement or spawner draws from a weighted list of factory-built archetypes (the `rifleEnemy` precedent). Rejected: runtime equip still needs carried state, which leaves two mechanisms where this brief has one.
-- First slice: carried-weapon filtering plus the row skip, on two placements in single player, before wire or equip work. It falsifies the riskiest assumption: that a skipped attack row leaves turns, tokens and clip moments clean.
+- First slice: carried-weapon filtering plus the row skip, on two placements in single player, before wire or equip work. It falsifies the riskiest assumption: that a skipped attack row leaves turns, tokens and clip moments clean. Two pieces touch every archetype and can land first as their own commits: the weapon-handle migration, and the row skip for hitscan and unresolved weapons on archetypes without `equipment`.
 - Files past ~800 lines this extends: `data_archetype.rs`, `net_descriptor.rs`, `wire.rs`, `graph_eval.rs`, `spawner.rs`, `replication.rs`, `brain_programs.rs`, `compute.rs`. Split a cohesive block out first where this adds one, in its own behavior-preserving commit.
 - Derivation and verified facts: `research.md`; mount and shot-origin facts: `done/E10--npc-weapon-mounts/research.md`.
 

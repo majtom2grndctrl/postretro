@@ -46,9 +46,9 @@ pub(super) struct LayerSplit {
 /// Splits `active` bytes in `array_layers` layers by the model's
 /// `model_layers` usable ones. The texture holds those plus the spare; the
 /// spare takes what the usable layers leave. Should the two disagree (a bug
-/// the caller's debug assertion names), the usable layers are still the
-/// model's and priced in the texture's layer bytes, but no spare is
-/// reported: neither a stand-in 0 nor the rest folded into the layers row,
+/// the caller's debug assertion names), the usable layers are the model's,
+/// priced in the texture's layer bytes and capped at what the texture holds,
+/// and no spare is reported: neither a stand-in 0 nor the rest folded into the layers row,
 /// which a reader would count as free room. The ledger's texture row still
 /// holds every byte.
 pub(super) fn layer_split(active: u64, array_layers: u32, model_layers: u32) -> LayerSplit {
@@ -133,6 +133,14 @@ impl LightmapStreamState {
                 i64::try_from(bytes(self.model.mandatory_texels(kind))).unwrap_or(i64::MAX),
             )
         };
+        // The room the row's capacity can hold. When texture and model agree
+        // these caps never bind; when they disagree the model's room can run
+        // past the capped capacity, which a reader would take as free bytes.
+        let room = usable.saturating_sub(live);
+        let row_layers = u32::try_from(usable / layer_bytes.max(1)).unwrap_or(u32::MAX);
+        let free_whole_layers = occupancy
+            .free_whole_layers
+            .min(u32::try_from(room / layer_bytes.max(1)).unwrap_or(u32::MAX));
         let layers = PoolRow {
             part: PoolPart::Layers,
             capacity_bytes: usable,
@@ -141,12 +149,12 @@ impl LightmapStreamState {
             mandatory,
             high_water_bytes: bytes(peak).min(usable).max(live),
             room: PoolRoom::Layers(LayerRoom {
-                layers: pool.layers(),
+                layers: pool.layers().min(row_layers),
                 layer_bytes,
-                free_whole_layers: occupancy.free_whole_layers,
-                free_whole_layer_bytes: u64::from(occupancy.free_whole_layers) * layer_bytes,
-                held_room_bytes: bytes(occupancy.held_texels),
-                band_headroom_bytes: bytes(occupancy.band_headroom_texels),
+                free_whole_layers,
+                free_whole_layer_bytes: u64::from(free_whole_layers) * layer_bytes,
+                held_room_bytes: bytes(occupancy.held_texels).min(room),
+                band_headroom_bytes: bytes(occupancy.band_headroom_texels).min(room),
             }),
         };
         let spare = spare_bytes.map(|capacity_bytes| PoolRow {

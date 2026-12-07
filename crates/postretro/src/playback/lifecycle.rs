@@ -10,8 +10,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
 use crate::App;
 use crate::app::world_less_frame::HeldLevelView;
+use crate::session::Session;
 use crate::startup::{BootState, LevelRequest, LevelSource};
 
+use super::ActivePlayback;
 use super::marks::LifeKey;
 use super::route::{self, Identity};
 use super::run::{Phase, RowKind};
@@ -152,41 +154,7 @@ impl App {
             return;
         };
         let first_row = active.memory.needs_baseline();
-        if let Some(previous) = active.life.observe(life_key) {
-            let name = life_key.and_then(|key| {
-                self.session.as_ref().and_then(|session| {
-                    let names = &session.scripting.script_ctx.data_registry;
-                    names
-                        .borrow()
-                        .life_state_names
-                        .get(usize::from(key.life_state))
-                        .cloned()
-                })
-            });
-            let from = previous.map(|key| key.life_state);
-            let to = life_key.map(|key| key.life_state);
-            let shown = name.as_deref().unwrap_or("unnamed");
-            if first_row {
-                // Changed since arming, so before the route started: during
-                // Settling, or in the first frame's own ticks, which every
-                // row shares. Not mid-run, so no row names it; the span
-                // before the first row, closed below, does.
-                log::info!(
-                    "[Playback] before the first row: local pawn life state {from:?} -> {to:?} ({shown})",
-                );
-                active
-                    .record
-                    .push_life_state_before_first_row(life_key, name, previous);
-            } else {
-                // The record names it on the next row written: this frame's,
-                // or a later one's when this frame writes none.
-                log::info!(
-                    "[Playback] row {}: local pawn life state {from:?} -> {to:?} ({shown})",
-                    active.record.next_frame(),
-                );
-                active.record.push_life_state(life_key, name, previous);
-            }
-        }
+        observe_life_state(active, self.session.as_ref(), life_key, first_row);
         if first_row {
             // The run's first row: load and Settling's peaks close apart, and
             // the first window's count from here. After the life-state check,
@@ -368,6 +336,7 @@ impl App {
     /// Writes the record once, marked with how the run ended, and leaves
     /// the exit to the next hook holding the event loop.
     fn end_playback_run(&mut self, ending: Ending) {
+        let life_key = self.playback_life_key();
         let Some(mut active) = self.playback.active.take() else {
             return;
         };
@@ -379,6 +348,11 @@ impl App {
         // never lands in it. A run that wrote no row closes the span before
         // the first row instead: its load and Settling peaks.
         let before_first_row = active.memory.needs_baseline();
+        if before_first_row {
+            // No planned frame ran to look, so a change since arming would
+            // otherwise go unnamed.
+            observe_life_state(&mut active, self.session.as_ref(), life_key, true);
+        }
         let final_memory = (before_first_row || active.windows.has_open_rows(active.record.rows()))
             .then(|| {
                 active
@@ -542,6 +516,50 @@ impl super::ActivePlayback {
                 false
             }
         }
+    }
+}
+
+/// Logs a pawn life-state change against the last one seen. Before the first
+/// row it is named in the span before the first row and on no row: it
+/// happened during Settling, or in the first planned frame's ticks, which run
+/// before that frame's row and before the span's snapshot. After it, the
+/// record names it on the next row written: this frame's, or a later one's
+/// when this frame writes none.
+fn observe_life_state(
+    active: &mut ActivePlayback,
+    session: Option<&Session>,
+    life_key: Option<LifeKey>,
+    before_first_row: bool,
+) {
+    let Some(previous) = active.life.observe(life_key) else {
+        return;
+    };
+    let name = life_key.and_then(|key| {
+        session.and_then(|session| {
+            let names = &session.scripting.script_ctx.data_registry;
+            names
+                .borrow()
+                .life_state_names
+                .get(usize::from(key.life_state))
+                .cloned()
+        })
+    });
+    let from = previous.map(|key| key.life_state);
+    let to = life_key.map(|key| key.life_state);
+    let shown = name.as_deref().unwrap_or("unnamed");
+    if before_first_row {
+        log::info!(
+            "[Playback] before the first row: local pawn life state {from:?} -> {to:?} ({shown})",
+        );
+        active
+            .record
+            .push_life_state_before_first_row(life_key, name, previous);
+    } else {
+        log::info!(
+            "[Playback] row {}: local pawn life state {from:?} -> {to:?} ({shown})",
+            active.record.next_frame(),
+        );
+        active.record.push_life_state(life_key, name, previous);
     }
 }
 

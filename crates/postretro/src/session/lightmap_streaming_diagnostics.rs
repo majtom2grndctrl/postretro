@@ -218,7 +218,12 @@ fn layered_pool_phrase(pools: Option<&[Pool]>, id: PoolId, peak_layers: u32) -> 
          {retiring} retiring, headroom {headroom}, footprint peak {footprint}",
         live = format_bytes(usable.map_or(0, |row| row.live_bytes)),
         capacity = format_bytes(usable.map_or(0, |row| row.capacity_bytes)),
-        spare = format_bytes(part(PoolPart::Spare).map_or(0, |row| row.capacity_bytes)),
+        // No spare row means the pool could not tell which layer is spare,
+        // not that it holds none.
+        spare = part(PoolPart::Spare).map_or_else(
+            || "unknown".to_owned(),
+            |row| format_bytes(row.capacity_bytes)
+        ),
         retiring = format_bytes(pool.retiring_bytes),
         headroom = format_bytes(headroom),
         footprint = format_bytes(pool.footprint_high_water_bytes),

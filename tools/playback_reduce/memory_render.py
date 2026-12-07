@@ -274,7 +274,9 @@ def render_memory_text(s):
             where = ("before the first row" if change["span"] != "window"
                      else f"window {change['window_index']}")
             name = change.get("life_state_name")
-            out.append(f"  {where}, frame {change.get('frame')}: "
+            frame = change.get("frame")
+            at = f", frame {frame}" if frame is not None else ""
+            out.append(f"  {where}{at}: "
                        f"{', '.join(change.get('changes') or [])}"
                        + (f" (now {name})" if name else ""))
     samples = s["samples"]

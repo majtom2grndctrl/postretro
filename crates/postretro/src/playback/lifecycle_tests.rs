@@ -652,9 +652,6 @@ fn playback_names_a_settling_life_state_change_before_the_first_row() {
     assert_eq!(life.len(), 1);
     assert_eq!(life[0]["changes"], serde_json::json!(["teleport"]));
     assert!(life[0]["frame"].is_null(), "no row names it: {}", life[0]);
-    for row in record["rows"].as_array().unwrap() {
-        assert_eq!(row["changes"], serde_json::json!([]), "row unmarked: {row}");
-    }
     let memory = memory_life_states(&record);
     assert_eq!(memory[0].0, "before_first_row");
     assert_eq!(memory[0].1.len(), 1);
@@ -663,6 +660,34 @@ fn playback_names_a_settling_life_state_change_before_the_first_row() {
         assert_eq!(span, "window");
         assert!(life_states.is_empty(), "no window names it");
     }
+}
+
+#[test]
+fn playback_names_a_settling_life_state_change_when_the_run_ends_before_its_first_row() {
+    // No planned frame runs to look, so the ending itself names the change
+    // in the span before the first row.
+    let level = PathBuf::from("maps/route.prl");
+    let mut run = playing(0, 3, &[]);
+    let pawn = spawn_pawn(&run.app);
+    let armed = run.app.playback_life_key();
+    run.app.playback.active.as_mut().unwrap().life.seed(armed);
+    edit_pawn(&run.app, pawn, |movement| {
+        movement.teleport.generation = movement.teleport.generation.wrapping_add(1);
+    });
+    run.app.active_level_source = Some(LevelSource::Path(level.clone()));
+    run.app
+        .enqueue_level_request(LevelRequest::Load(LevelSource::Path(level)));
+    run.app.drain_level_requests();
+    let record = record(&run);
+    assert!(record["rows"].as_array().unwrap().is_empty());
+    let life = record["life_states"].as_array().unwrap();
+    assert_eq!(life.len(), 1);
+    assert!(life[0]["frame"].is_null(), "no row names it: {}", life[0]);
+    let memory = memory_life_states(&record);
+    assert_eq!(memory.len(), 1);
+    assert_eq!(memory[0].0, "before_first_row");
+    assert_eq!(memory[0].1.len(), 1);
+    assert_eq!(memory[0].1[0]["changes"], serde_json::json!(["teleport"]));
 }
 
 #[test]

@@ -55,6 +55,7 @@ Source re-read at 47d633ffe against every symbol the Decisions and Path cite. No
   - **macOS footprint.** `phys_footprint` carries graphics memory the system charges to the process, so it no longer feeds host `unattributed`; macOS reads host `unattributed` against `rss` alone.
   - **Staged writes after submit.** `complete_frame` debug-asserts the staged batch is empty again, then flushes in release.
   - **Docs.** The changelog names every renamed streaming field, and §12 puts `high_water_since` on the pool with its serialized shape.
+- **Review round 3 (on the round-2 fixes).** One reviewer, no 🔴. A run that ends before its first planned frame names a Settling change at its end. On a layer mismatch the lightmap layers row's room is capped at what its capacity can hold, and the streaming log line says the spare is unknown rather than 0 B. The findings had shrunk to edge cases on a bug path, so the loop stops here.
 - **Large files.** `capture/report.rs` (1,627 lines), `capture/driver.rs` (1,578), `debug_ui/mod.rs` (1,521) and `tools/playback_trace_reduce.py` (1,505) each split along a responsibility seam before this brief adds to them. Each split is its own commit with no behaviour change.
 
 ## Delegated answers

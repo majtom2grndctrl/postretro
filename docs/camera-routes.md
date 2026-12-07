@@ -132,7 +132,7 @@ The report is a JSON file. Its header records:
 - `pawn_hold`: where the pawn was held while the camera flew. `held_at` is `spawn`, or `start_pose` when `--start-pose` moved the pawn.
 - `telemetry_run`: the telemetry run id the report belongs to, or `null` when the run wrote no telemetry
 
-The schema is `postretro.camera_route_playback.v2`. The report also lists every change to the pawn's life state during the run, each with a `changes` list that names what changed (`pawn`, `life_state`, `teleport` or `life_state_table`). Scripts, movers and damage still act on the held pawn, so a death or a teleport shows up here. `memory_windows` copies each memory window event the run wrote (described below).
+The schema is `postretro.camera_route_playback.v2`. The report also lists every change to the pawn's life state during the run, each with a `changes` list that names what changed (`pawn`, `life_state`, `teleport` or `life_state_table`). Scripts, movers and damage still act on the held pawn, so a death or a teleport shows up here. A change before the route's first frame, while the level settled, has `frame` `null`. `memory_windows` copies each memory window event the run wrote (described below).
 
 It then holds one row per held or flown frame. Each row has:
 - the frame time

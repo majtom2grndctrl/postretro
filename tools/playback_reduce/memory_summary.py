@@ -5,9 +5,8 @@ samples), never recomputed from anything else. A figure the snapshot reports
 unavailable stays unavailable with its reason; it never reads 0.
 """
 
-from .common import nearest_rank
 from .memory_input import SPAN_BEFORE_FIRST_ROW, SPAN_WINDOW, argv_route
-from .memory_pools import pools_block  # noqa: F401  (re-exported for callers and tests)
+from .memory_pools import p50, pools_block
 
 SUMMARY_SCHEMA = "postretro.memory_summary.v1"
 # `index.md` §1.1: a loaded level's resident GPU memory fits 2 GB, read here as
@@ -35,10 +34,6 @@ def reason_of(total):
     if isinstance(amount, dict) and isinstance(amount.get("unavailable"), dict):
         return amount["unavailable"].get("reason") or "unavailable, no reason given"
     return "no total"
-
-
-def p50(values):
-    return nearest_rank(values, 50)
 
 
 def family_bytes(snapshot):

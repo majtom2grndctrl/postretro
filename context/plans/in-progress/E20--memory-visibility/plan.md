@@ -74,84 +74,90 @@ Source re-read at 47d633ffe against every symbol the Decisions and Path cite. No
 
 Test names are working names; each task records the final name in its row.
 
-| AC | Proof | Status |
-|---|---|---|
-| **Ledger coverage** | | |
-| Unowned buffer and texture in `unclaimed` at full size | `ledger_unclaimed_rows_hold_unscoped_buffer_and_texture` (GPU) | achievable as stated |
-| Texture bytes: mips, layers, block compression | `texture_bytes_count_mips_layers_and_bc_blocks` (pure, fixtures per case) | achievable as stated |
-| Dropped resource held until submitted work completes (M9) | `ledger_holds_dropped_resource_until_work_done` (GPU) | achievable as stated |
-| Pool growth: active and retiring apart, retiring to zero | `sh_pool_growth_reports_active_and_retiring_generations` (GPU) | achievable as stated |
-| Upload and main thread in one ledger; per-thread counts unchanged | `ledger_merges_upload_and_main_thread_creations` (GPU), existing count tests | achievable as stated |
-| Direct query-set creation fails the gate | `gpu_create_gate` fixture for `create_query_set` | achievable as stated |
-| Surface resize moves the swapchain row | `swapchain_row_tracks_configured_extent` (pure, from config) | achievable as stated |
-| Offscreen capture: swapchain absent with reason | `offscreen_capture_reports_swapchain_absent` (capture, GPU) | achievable as stated |
-| Chokepoint query set as a row with bytes | `ledger_rows_hold_query_sets` (GPU) | achievable as stated |
-| Host rows: upload scratch, streaming buffers, level data | `host_rows_track_reserved_scratch_growth` and per-owner row tests | achievable as stated |
-| Mid-load snapshot claims upload-thread resources (M10) | `mid_load_snapshot_claims_upload_thread_resources` (GPU, handshake-ordered) | achievable as stated |
-| Unloaded level's rows leave after GPU completion (M11) | `unloaded_level_rows_leave_after_completion` (GPU) | achievable as stated |
-| Each named gap is a derived row or named in `unattributed` | `named_gaps_are_rows_or_named` | achievable as stated |
-| **Same-unit slack** | | |
-| Dense SH live = slots × full physical slot | `sh_dense_live_bytes_price_full_physical_slot` | achievable as stated |
-| Dense + sparse sum to active capacity | `sh_pool_rows_sum_to_active_capacity` | achievable as stated |
-| live ≤ high-water ≤ active capacity, growth included | proptest `pool_rows_order_live_highwater_capacity` | achievable as stated |
-| Mandatory = physical bytes of mandatory set, SH and lightmap | `sh_mandatory_bytes_are_physical`, `lightmap_mandatory_bytes_are_physical` | achievable as stated |
-| Lightmap live slot-aligned; spare on its own line | `lightmap_live_bytes_slot_aligned_spare_apart` | achievable as stated |
-| SH free runs: holes, tail, compact sequence | `first_fit_free_runs_count_holes_and_tail` (pure, dense and sparse) | achievable as stated |
-| Lightmap free whole layers and band headroom in bytes | `lightmap_free_layers_and_headroom_bytes_after_growth` | achievable as stated |
-| No ratio against a source-payload figure | `no_report_field_pairs_source_and_physical` (field-name scan, Rust and reducer) | achievable as stated |
-| **Honest absence** | | |
-| Every total has source and scope | `every_total_names_source_and_scope` | achievable as stated |
-| No independent total → `unattributed` unavailable | `unattributed_unavailable_without_independent_total` | achievable as stated |
-| Ledger + `unattributed` = independent total, negative kept | `unattributed_is_signed_difference` (pure) | achievable as stated |
-| Metal without `dev-tools` names the feature | `metal_total_unavailable_names_dev_tools` (pure, backend input faked) | achievable as stated |
-| **Readers agree** | | |
-| One snapshot equal across all five readers, unclaimed included | `readers_render_one_snapshot_identically` | achievable as stated |
-| Capture block: static pose; sync-proof only where SH streams | `capture_memory_block_stamps` (capture) | achievable as stated |
-| Live: `not-requested`, non-consuming, batch rejected | `live_memory_section_states`, runspec `LiveOnlySection` test | achievable as stated (Corrections: departs from `cpu_timing`) |
-| **Playback series** | | |
-| One event per window, timestamped, final partial rule; record matches | `memory_windows_track_record_windows` | achievable as stated |
-| Every ending: final event before record and end, read before GPU wait (M8) | `end_playback_run_reads_memory_before_gpu_wait`, source-order test | achievable as stated |
-| Record states the hold; names life-state change or teleport | `record_states_pawn_hold_and_life_changes` | achievable as stated |
-| Killed run's partial summary names the change | reducer `partial_summary_names_life_change` | achievable as stated |
-| Growth retired inside a window shows in its peak (M4) | `window_peak_holds_retired_growth` | achievable as stated |
-| Dev panel and live reads move no baseline (M12) | `other_readers_leave_window_baseline` | achievable as stated |
-| First window from first row; load and Settling peak apart (M13) | `first_window_peak_starts_at_first_row` | achievable as stated |
-| No snapshot or allocation off-window; none with playback off | `alloc_probe` test `non_closing_frame_allocates_no_memory_snapshot` | achievable as stated |
-| Kill during record write: no partial, prior untouched | `record_write_is_staged_rename` (kill simulated between stage and rename) | achievable as stated |
-| Killed run: partial summary from its own events (M1) | reducer `killed_run_reads_own_events_only` | achievable as stated |
-| Kill between window closes: gap named, verb samples only (M2) | reducer `kill_gap_covered_by_verb_samples` | achievable as stated |
-| No memory event → reducer error (M3) | reducer `no_memory_events_is_error` | achievable as stated |
-| Stalled or aborted record refused by reason | reducer `aborted_record_refused_by_reason` | achievable as stated |
-| Slow sampler thins only its own series | verb `slow_sampler_thins_own_series` (fake sampler, handshake) | achievable as stated |
-| Distant host sample → host `unattributed` unavailable (M6) | reducer `distant_host_sample_leaves_unattributed_unavailable` | achievable as stated |
-| No route → generated and named; given route used unchanged | verb `route_generated_when_absent`, `given_route_passed_unchanged` | achievable as stated |
-| Two launches → two record paths | verb `launches_get_fresh_record_paths` | achievable as stated |
-| Never-launched engine: verb names the accessibility panel | verb `first_launch_panel_named_before_launch` | achievable as stated |
-| Host totals name build profile; debug says so | reducer `host_totals_name_build_profile` | achievable as stated |
-| Missing prerequisite, engine, reducer or machine state stops pre-launch | verb precheck tests; off-macOS unavailable test | achievable as stated |
-| **Streaming telemetry** | | |
-| Window events equal ledger pool rows after drains (M7) | `streaming_events_match_pool_rows_after_drain` | achievable as stated |
-| No source/physical pairing; source fields carry unit | `streaming_gauge_fields_name_units`, fixture update | achievable as stated |
-| **Reducer** | | |
-| Fixture → p50, peak, slack, unattributed, no trace | `test_memory_summary_from_fixture` | achievable as stated |
-| Other schema version is an error | `test_memory_rejects_schema_version` | achievable as stated |
-| Over 2 GB reported, not a failure | `test_memory_over_target_is_reported` | achievable as stated |
-| States route peaks are lower bounds | `test_memory_states_lower_bound` | achievable as stated |
-| Windows with no route row and after a change reported apart (M5) | `test_memory_hold_and_marked_windows_apart` | achievable as stated |
-| **Gating** | | |
-| No diagnostic feature still records the ledger | `cargo test -p postretro-renderer` without features, ledger test | achievable as stated |
-| No new feature; player engine has only streaming pool rows; no memory event | `Cargo.toml` feature diff in review; `player_build_emits_no_memory_window` | achievable as stated |
-| Metal read is the only new `unsafe`, macOS `dev-tools` only | grep gate `new_unsafe_is_metal_read_only` | achievable as stated |
-| No counting allocator outside tests | grep gate `counting_allocator_test_only` | achievable as stated |
-| No memory env var effective without its feature | none added; recorded as vacuous in the results | achievable as stated |
-| Spike hook and env vars absent | grep gate for the spike's env var names | achievable as stated |
-| **Manual** | | |
-| Unattended answer, Mac | owner via Mac remote agent | manual |
-| Reconciliation, Mac (measure-and-report) | owner via Mac remote agent; figure, not gate | manual |
-| Static versus sustained | owner or Mac agent | manual |
-| Windows, GTX 16-series, each backend | this machine, executor runs it | manual |
-| SDK bundle from `docs/camera-routes.md` alone | `sdk-dist` bundle on this machine | manual |
-| Dev panel visual | owner, in-engine | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| **Ledger coverage** | | | |
+| Unowned buffer and texture in `unclaimed` at full size | `ledger_unclaimed_rows_hold_unscoped_buffer_and_texture` (GPU) | achievable as stated | pass |
+| Texture bytes: mips, layers, block compression | `texture_bytes_count_mips_layers_and_bc_blocks` (pure, fixtures per case) | achievable as stated | pass |
+| Dropped resource held until submitted work completes (M9) | `ledger_holds_dropped_resource_until_work_done` (GPU) | achievable as stated | pass; also `upload_drop_before_submit_held_until_work_done` |
+| Pool growth: active and retiring apart, retiring to zero | `sh_pool_growth_reports_active_and_retiring_generations` (GPU) | achievable as stated | pass |
+| Upload and main thread in one ledger; per-thread counts unchanged | `ledger_merges_upload_and_main_thread_creations` (GPU), existing count tests | achievable as stated | pass |
+| Direct query-set creation fails the gate | `gpu_create_gate` fixture for `create_query_set` | achievable as stated | pass (`chokepoint_gate_reports_direct_query_set_creation`) |
+| Surface resize moves the swapchain row | `swapchain_row_tracks_configured_extent` (pure, from config) | achievable as stated | pass |
+| Offscreen capture: swapchain absent with reason | `offscreen_capture_reports_swapchain_absent` (capture, GPU) | achievable as stated | pass |
+| Chokepoint query set as a row with bytes | `ledger_rows_hold_query_sets` (GPU) | achievable as stated | pass |
+| Host rows: upload scratch, streaming buffers, level data | `host_rows_track_reserved_scratch_growth` and per-owner row tests | achievable as stated | pass |
+| Mid-load snapshot claims upload-thread resources (M10) | `mid_load_snapshot_claims_upload_thread_resources` (GPU, handshake-ordered) | achievable as stated | pass; resize and tier-change claims added in review (`renderer_creations_on_init_and_level_load_are_claimed`, fifth stage) |
+| Unloaded level's rows leave after GPU completion (M11) | `unloaded_level_rows_leave_after_completion` (GPU) | achievable as stated | pass |
+| Each named gap is a derived row or named in `unattributed` | `named_gaps_are_rows_or_named` | achievable as stated | pass on DX12, Vulkan and Metal; Metal names `swapchain` and `other_wgpu_devices` too (`unattributed_covers_follow_the_independent_total`) |
+| **Same-unit slack** | | | |
+| Dense SH live = slots × full physical slot | `sh_dense_live_bytes_price_full_physical_slot` | achievable as stated | pass |
+| Dense + sparse sum to active capacity | `sh_pool_rows_sum_to_active_capacity` | achievable as stated | pass |
+| live ≤ high-water ≤ active capacity, growth included | proptest `pool_rows_order_live_highwater_capacity` | achievable as stated | pass |
+| Mandatory = physical bytes of mandatory set, SH and lightmap | `sh_mandatory_bytes_are_physical`, `lightmap_mandatory_bytes_are_physical` | achievable as stated | pass; lightmap reads unavailable before its first drain batch |
+| Lightmap live slot-aligned; spare on its own line | `lightmap_live_bytes_slot_aligned_spare_apart` | achievable as stated | pass; reducer counts no spare or held room as slack (`test_lightmap_spare_and_held_room_are_never_slack`) |
+| SH free runs: holes, tail, compact sequence | `first_fit_free_runs_count_holes_and_tail` (pure, dense and sparse) | achievable as stated | pass |
+| Lightmap free whole layers and band headroom in bytes | `lightmap_free_layers_and_headroom_bytes_after_growth` | achievable as stated | pass |
+| No ratio against a source-payload figure | `no_report_field_pairs_source_and_physical` (field-name scan, Rust and reducer) | achievable as stated | pass, Rust and Python; scan widened to enum variants in review |
+| **Honest absence** | | | |
+| Every total has source and scope | `every_total_names_source_and_scope` | achievable as stated | pass |
+| No independent total → `unattributed` unavailable | `unattributed_unavailable_without_independent_total` | achievable as stated | pass |
+| Ledger + `unattributed` = independent total, negative kept | `unattributed_is_signed_difference` (pure) | achievable as stated | pass |
+| Metal without `dev-tools` names the feature | `metal_total_unavailable_names_dev_tools` (pure, backend input faked) | achievable as stated | pass |
+| **Readers agree** | | | |
+| One snapshot equal across all five readers, unclaimed included | `readers_render_one_snapshot_identically` | achievable as stated | pass |
+| Capture block: static pose; sync-proof only where SH streams | `capture_memory_block_stamps` (capture) | achievable as stated | pass on Windows and Metal |
+| Live: `not-requested`, non-consuming, batch rejected | `live_memory_section_states`, runspec `LiveOnlySection` test | achievable as stated (Corrections: departs from `cpu_timing`) | pass (`batch_runspec_rejects_the_live_only_memory_section_by_name`) |
+| **Playback series** | | | |
+| One event per window, timestamped, final partial rule; record matches | `memory_windows_track_record_windows` | achievable as stated | pass (`memory_windows_close_beside_each_playback_window`, `a_run_ending_on_a_windows_last_row_emits_no_partial_memory_window`) |
+| Every ending: final event before record and end, read before GPU wait (M8) | `end_playback_run_reads_memory_before_gpu_wait`, source-order test | achievable as stated | pass (`end_playback_run_reads_memory_before_the_gpu_wait_and_writes_after`, `every_ending_writes_its_final_memory_window_before_run_end`) |
+| Record states the hold; names life-state change or teleport | `record_states_pawn_hold_and_life_changes` | achievable as stated | pass (`playback_pawn_hold_names_what_install_moved_not_the_launch_flag`, `playback_record_names_what_each_life_state_entry_changed`, the two Settling-change tests) |
+| Killed run's partial summary names the change | reducer `partial_summary_names_life_change` | achievable as stated | pass (`test_partial_summary_names_life_change`) |
+| Growth retired inside a window shows in its peak (M4) | `window_peak_holds_retired_growth` | achievable as stated | pass, pool level and window level (`window_snapshot_keeps_growth_that_retired_inside_the_window`) |
+| Dev panel and live reads move no baseline (M12) | `other_readers_leave_window_baseline` | achievable as stated | pass (`peeks_every_frame_leave_the_window_peaks`); each reading also names its baseline (`high_water_since`) |
+| First window from first row; load and Settling peak apart (M13) | `first_window_peak_starts_at_first_row` | achievable as stated | pass (`load_and_settling_peaks_close_apart_from_the_first_window`) |
+| No snapshot or allocation off-window; none with playback off | `alloc_probe` test `non_closing_frame_allocates_no_memory_snapshot` | achievable as stated | pass (`a_frame_closing_no_window_builds_no_snapshot`, `completed_frame_with_nothing_released_allocates_nothing_for_the_ledger`) |
+| Kill during record write: no partial, prior untouched | `record_write_is_staged_rename` (kill simulated between stage and rename) | achievable as stated | pass (`playback_record_write_is_a_staged_rename`); a failed rename keeps the staged file and names it |
+| Killed run: partial summary from its own events (M1) | reducer `killed_run_reads_own_events_only` | achievable as stated | pass; Mac killed run read PARTIAL from its own 14 events |
+| Kill between window closes: gap named, verb samples only (M2) | reducer `kill_gap_covered_by_verb_samples` | achievable as stated | pass; a mid-route panic keeps the span too (`test_mid_route_panic_keeps_the_span_after_the_last_window`) |
+| No memory event → reducer error (M3) | reducer `no_memory_events_is_error` | achievable as stated | pass |
+| Stalled or aborted record refused by reason | reducer `aborted_record_refused_by_reason` | achievable as stated | pass |
+| Slow sampler thins only its own series | verb `slow_sampler_thins_own_series` (fake sampler, handshake) | achievable as stated | pass |
+| Distant host sample → host `unattributed` unavailable (M6) | reducer `distant_host_sample_leaves_unattributed_unavailable` | achievable as stated | pass; the whole query interval must lie within one cadence |
+| No route → generated and named; given route used unchanged | verb `route_generated_when_absent`, `given_route_passed_unchanged` | achievable as stated | pass |
+| Two launches → two record paths | verb `launches_get_fresh_record_paths` | achievable as stated | pass |
+| Never-launched engine: verb names the accessibility panel | verb `first_launch_panel_named_before_launch` | achievable as stated | pass; seen in the SDK bundle run |
+| Host totals name build profile; debug says so | reducer `host_totals_name_build_profile` | achievable as stated | pass |
+| Missing prerequisite, engine, reducer or machine state stops pre-launch | verb precheck tests; off-macOS unavailable test | achievable as stated | pass |
+| **Streaming telemetry** | | | |
+| Window events equal ledger pool rows after drains (M7) | `streaming_events_match_pool_rows_after_drain` | achievable as stated | pass |
+| No source/physical pairing; source fields carry unit | `streaming_gauge_fields_name_units`, fixture update | achievable as stated | pass |
+| **Reducer** | | | |
+| Fixture → p50, peak, slack, unattributed, no trace | `test_memory_summary_from_fixture` | achievable as stated | pass; also reduces the engine's own serialized stream (`EngineFixtureTest`) |
+| Other schema version is an error | `test_memory_rejects_schema_version` | achievable as stated | pass |
+| Over 2 GB reported, not a failure | `test_memory_over_target_is_reported` | achievable as stated | pass |
+| States route peaks are lower bounds | `test_memory_states_lower_bound` | achievable as stated | pass |
+| Windows with no route row and after a change reported apart (M5) | `test_memory_hold_and_marked_windows_apart` | achievable as stated | pass; a gap marks only its own window (`test_events_gap_marks_only_its_own_window`) |
+| **Gating** | | | |
+| No diagnostic feature still records the ledger | `cargo test -p postretro-renderer` without features, ledger test | achievable as stated | pass, `ledger_*` 9 tests |
+| No new feature; player engine has only streaming pool rows; no memory event | `Cargo.toml` feature diff in review; `player_build_emits_no_memory_window` | achievable as stated | pass (`player_build_emits_no_playback_memory_window`); no feature added |
+| Metal read is the only new `unsafe`, macOS `dev-tools` only | grep gate `new_unsafe_is_metal_read_only` | achievable as stated | pass |
+| No counting allocator outside tests | grep gate `counting_allocator_test_only` | achievable as stated | pass |
+| No memory env var effective without its feature | none added; recorded as vacuous in the results | achievable as stated | vacuous: this brief adds no env var |
+| Spike hook and env vars absent | grep gate for the spike's env var names | achievable as stated | pass (`memory_spike_tour_hook_and_env_vars_are_absent`) |
+| **Manual** | | | |
+| Unattended answer, Mac | owner via Mac remote agent | manual | pass: a fresh agent answered from `memory-summary.txt` alone, every figure matching (Mac phase B) |
+| Reconciliation, Mac (measure-and-report) | owner via Mac remote agent; figure, not gate | manual | measured: static `unattributed` +82.4 MiB (6.8%) campaign, +92.2 MiB (4.9%) hallway; windowed campaign p50 +153.3 MiB (11.6%, holds the 42 MiB swapchain), hallway route p50 +162.0 MiB (7.8%). Over 5% on three of four: named finding under Mac reconciliation |
+| Static versus sustained | owner or Mac agent | manual | measured: spike's gaps do not reproduce; hallway route peak 1,949.0 MiB, 99 MiB under 2 GiB |
+| Windows, GTX 16-series, each backend | this machine, executor runs it | manual | done: Vulkan and DX12, campaign-test and hallway, all exit 0 (Windows verb runs) |
+| SDK bundle from `docs/camera-routes.md` alone | `sdk-dist` bundle on this machine | manual | done: exit 0 from an external project; first-launch panel needed a human step |
+| Dev panel visual | owner, in-engine | manual | outstanding: owner |
+
+**Full gate (1cbbbb551).** `cargo fmt --check` clean. Workspace clippy `-D warnings` clean, default and `--all-features`. `cargo test --workspace --no-fail-fast`: every failure predates this brief and none sits in a crate it changes except the CLI's readme test — `sdk_dist` readme (`bin/postretro.exe`), `smooth_specular_matches_the_frozen_pre_change_function`, level-compiler `summary_rows_tests` ×2 and `no_prl_writer_reads_ray_records`, `mover_sections_match_parent_goldens`, xtask `mover_shot_gates` ×2. Python: the playback and telemetry reducer tests pass (96); `test_gen_stress_map` and `test_rest_to_library` fail in a full `tools/tests` discover and are untouched by this branch.
+
+## Open for the owner
+- **Tracked view type.** The review recommends an inherent `Tracked<wgpu::Texture>::create_view` returning a tracked view that shares the texture's ledger entry, so every stored view field fails to compile until it holds one (about 89 fields in 31 renderer files), plus a gate on bypassing it. Without it the GPU gate catches a view outliving its texture only on the paths it loads. Not built: it is new scope beyond the Liveness Decision.
+- **Left from review.** Staged rows can carry another build's set id on the oracle install path. Claim guards close by depth, not identity, which no current site can reach. The verb has no watchdog after `run_start`. `playback_window` carries no changed-row count, so events mode infers gaps.
 
 ## Tasks
 
@@ -165,7 +171,7 @@ Test names are working names; each task records the final name in its row.
 | 6 | **Playback series.** Window snapshot with high-water since previous (M4, M12, M13). `playback_memory_window` event kind with life-state and teleport names. Record v2: memory snapshots, `pawn_hold`, `telemetry_run`. M8 reorder. Staged rename | integrating executor | 2, 3 | done: M4 `window_snapshot_keeps_growth_that_retired_inside_the_window` and `peaks::window_take_keeps_a_growth_that_retired_inside_the_window`; M12 `peeks_every_frame_leave_the_window_peaks` (real panel refresh and live dump every frame) and `peaks::peeks_leave_the_window_baseline`; M13 `load_and_settling_peaks_close_apart_from_the_first_window`; M8 `end_playback_run_reads_memory_before_the_gpu_wait_and_writes_after`, `every_ending_writes_its_final_memory_window_before_run_end`; `a_frame_closing_no_window_builds_no_snapshot`, `only_readers_on_request_and_the_window_close_build_a_snapshot`, `memory_windows_close_beside_each_playback_window`, `a_run_ending_on_a_windows_last_row_emits_no_partial_memory_window`, `memory_windows_name_life_changes_and_a_missing_renderer`, `playback_record_write_is_a_staged_rename`, `player_build_emits_no_playback_memory_window`; readers-agree covers all five readers. Pin tests drive a real `Ledger` and `HighWater` through a test source, not a GPU renderer |
 | 7 | **Reducer memory mode.** Split `playback_trace_reduce.py`. Memory mode: schema check, aborted refusal, run selection (M1), partial summaries (M2, M3), sample pairing (M6), hold and marked windows apart (M5), profile and target statements. Unittest added to preflight | sequential worker | 6 | done: split committed alone (`tools/playback_reduce/`). `tools/tests/test_playback_trace_memory.py`: `test_memory_summary_from_fixture`, `test_cli_needs_no_trace_and_prints_text_and_json`, `test_memory_rejects_schema_version`, `test_memory_over_target_is_reported`, `test_memory_states_lower_bound`, M5 `test_memory_hold_and_marked_windows_apart` and `test_events_marked_route_rows_set_windows_apart`, M1 `test_killed_run_reads_own_events_only`, M2 `test_kill_gap_covered_by_verb_samples`, M3 `test_no_memory_events_is_error`, `test_aborted_record_refused_by_reason`, M6 `test_distant_host_sample_leaves_unattributed_unavailable`, `test_partial_summary_names_life_change`, `test_host_totals_name_build_profile`, `test_before_first_row_peak_reported_apart_and_named`, `test_unavailable_figures_pass_through_never_zero`, `FieldScanTest.test_no_reducer_output_field_pairs_source_and_physical` (reads the Rust word lists from `pool.rs`). 79 reducer tests pass; preflight step 6 discovers `test_playback_trace_*.py`. Synthetic fixtures only; no real engine output fed through yet (Task 8/9) |
 | 8 | **`measure-memory` verb.** Prechecks, route generation, macOS machine-state checks, fresh record path, spawn with telemetry sink, run id read from `run_start`, OS samplers, reducer call. `docs/camera-routes.md` section, bundle-runnable | sequential worker, executor integrates | 7 | done: `crates/tool/src/measure_memory/`. `slow_sampler_thins_own_series`, `a_missed_tick_is_skipped_never_queued`, `samples_file_matches_the_reducer_format`, `route_generated_when_absent`, `given_route_passed_unchanged`, `route_steps_shape_only_a_generated_route`, `launches_get_fresh_record_paths`, `first_launch_panel_named_before_launch`, `a_shown_panel_in_the_run_log_is_the_failure_cause`, `first_launch_log_line_matches_the_engine`, prechecks (`a_missing_level_stops_before_launch_naming_it`, `missing_materials_or_route_stop_before_launch`, `a_missing_reducer_stops_before_launch_naming_the_install_root`, `a_missing_engine_stops_before_launch`, `a_python_that_does_not_run_is_named_as_the_store_alias`, `a_failed_machine_state_check_stops_before_launch`), `off_macos_machine_state_reports_unavailable_and_the_run_proceeds`, `the_run_id_comes_from_the_engines_first_run_start`, `an_engine_without_playback_is_stopped_naming_why`; engine `build_report_names_the_cargo_profile`. One Windows run, campaign-test, exit 0, 838 route windows in 28 m 42 s. macOS samplers and checks are parser-tested only |
-| 9 | **Gates and manual proofs.** `unsafe`, allocator and spike grep gates. Windows manual run per backend. SDK bundle run. Mac checkpoint branch for unattended answer, reconciliation and static-versus-sustained | integrating executor | 1–8 | in progress: gates done in `crates/memory/src/gate_tests.rs`: `new_unsafe_is_metal_read_only` (allows only the Metal read, under macOS `dev-tools` with a `SAFETY` comment, plus the older test allocator `crates/sim/src/alloc_probe.rs`), `counting_allocator_test_only` (7 `#[cfg(test)]` sites), `memory_spike_tour_hook_and_env_vars_are_absent`. Each gate was seen failing on a planted file. The env-var row is vacuous: this brief adds no env var. Ledger without features: `ledger_*` renderer tests, 9 pass. No new cargo feature: `objc2-metal` rides the existing `dev-tools`. Windows verb runs on Vulkan and DX12 and the SDK bundle run done (below). Mac findings fixed: `ioreg_vram_counts_each_accelerator_once_from_its_performance_statistics`, `an_empty_engine_output_file_is_removed_and_a_printed_one_kept`, `test_sample_point_counts_leave_out_unavailable_points` |
+| 9 | **Gates and manual proofs.** `unsafe`, allocator and spike grep gates. Windows manual run per backend. SDK bundle run. Mac checkpoint branch for unattended answer, reconciliation and static-versus-sustained | integrating executor | 1–8 | done: gates in `crates/memory/src/gate_tests.rs`: `new_unsafe_is_metal_read_only` (allows only the Metal read, under macOS `dev-tools` with a `SAFETY` comment, plus the older test allocator `crates/sim/src/alloc_probe.rs`), `counting_allocator_test_only` (7 `#[cfg(test)]` sites), `memory_spike_tour_hook_and_env_vars_are_absent`. Each gate was seen failing on a planted file. The env-var row is vacuous: this brief adds no env var. Ledger without features: `ledger_*` renderer tests, 9 pass. No new cargo feature: `objc2-metal` rides the existing `dev-tools`. Windows verb runs on Vulkan and DX12 and the SDK bundle run done (below). Mac findings fixed: `ioreg_vram_counts_each_accelerator_once_from_its_performance_statistics`, `an_empty_engine_output_file_is_removed_and_a_printed_one_kept`, `test_sample_point_counts_leave_out_unavailable_points` |
 
 **Windows reconciliation (task 2 checkpoint).** GTX 1660 Super, debug build, offscreen 1920×1080, sync-proof SH, MiB:
 
@@ -187,6 +193,8 @@ Test names are working names; each task records the final name in its row.
 | campaign-test / windowed playback, 12 route windows | p50 1,170.1, peak 1,172.1 | p50 1,322.9 | p50 +153.3 (+144.9 to +154.1) |
 
 The Metal check compiles clean with no warnings, and both allocator totals read unavailable with "wgpu gives no allocator report on metal". `unclaimed`, pending-free and retiring bytes are 0 on both captures. The windowed run's larger `unattributed` holds the 42 MiB derived swapchain row, which the ledger does not count. The playback run gave 18 `playback_memory_window` events: 17 windows, the last a partial one, plus `before_first_row`. Each followed its `playback_window`, the record was v2 with `telemetry_run` matching, and the reducer summarized the complete record. Two tests failed on Metal, `named_gaps_are_rows_or_named` and `capture_memory_block_stamps`: each compared `unattributed` with the first independent total, which on Metal is the unavailable allocator one. Both now look up the total `unattributed` names. The Metal total counts the whole `MTLDevice`, which every wgpu device on that adapter in the process shares: a GPU test process with many renderers read 2.79 GB on a 16×16 one. The engine runs one renderer, so its figure holds, but the scope says `device` where it means the process's Metal device; raised for review. The capture also loaded 15 placeholder textures in a worktree with no `baked/` folder, ignoring `--baked-root`. That bug predates this brief.
+
+*Finding: Metal `unattributed` above 5%.* Campaign static reads 6.8%, campaign windowed 11.6% and the hallway route 7.8%; only the hallway static capture, 4.9%, sits under. The windowed figures hold the 42 MiB derived swapchain, which on Metal sits inside the device total, so `covers` now names it there. What remains, 82–120 MiB, is two to three times the Windows figure for driver padding plus wgpu internals and glyphon (about 30–45 MiB). It is not broken down on Metal, which gives no allocator report to match labels against; the named gaps (`driver_padding`, `wgpu_staging`, `glyphon`, `egui_wgpu`) are the candidates.
 
 **Mac phase B (5512e8002).** The two fixed Metal tests pass, and so do the 24 verb tests. `measure-memory` on `stress-warren-hallway-inspection` with `--route-steps 400` ran 19,443 poses in 366 s, and the verb and engine both exited 0. The prechecks and macOS machine-state checks passed; the front-app watcher read the engine in front on 174 of 174 checks.
 

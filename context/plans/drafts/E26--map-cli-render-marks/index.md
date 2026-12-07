@@ -45,25 +45,28 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 - [ ] With `--marks`, each selected point entity, brush entity or world brush the view draws carries one mark, regions excepted. A selection of 3 lights in a region holding many other point entities draws exactly 3 marks, numbered 1–3, and draws the others as glyphs with no text.
 - [ ] Marks are numbered in `find`'s order for the same terms. Each legend descriptor, passed to `show`, selects exactly the object it marks.
 - [ ] A selected object the view does not draw has no mark and is listed in the legend as unmarked. For example: a brush wholly above a plan cut, a face, or a group.
-- [ ] Each pixel box lies inside the image and contains the part of its object's shape the image shows, including for a brush reaching past the image's edge. Each label lies inside the image, including the label of an object at the image's edge.
+- [ ] Each pixel box is the smallest box inside the image holding the part of its object's shape the image shows, including for a brush reaching past the image's edge. Each label lies inside the image, including the label of an object at the image's edge.
 - [ ] A selected brush entity the view draws with several brushes carries one mark, and its pixel box contains every brush it draws, as the image shows it.
 - [ ] A selection holding two of a brush entity's brushes but not the entity, as `texture:<t>`, gives the entity one mark, numbered where its first brush falls in `find`'s order, with the entity's descriptor in the legend, and counts it once toward the ceiling.
-- [ ] A selection holding a lone `map_region` and its brushes gives them no mark. Its outline and name draw, and the legend lists it as unmarked.
+- [ ] A selection holding a named lone `map_region` and its brushes gives them no mark. Its outline and name draw, and the legend lists it as unmarked.
 - [ ] Two marked lights at the same x and y and different heights, in a plan, share one label reading their numbers joined by `/` in number order, drawn once. The legend lists both, each with its own descriptor.
+- [ ] Three marked lights at the same x and y in a plan share one label reading their three numbers joined by `/` in number order.
 - [ ] `render class:light in:<region>` and `render in:<region>` give the same window when the region's lights all sit in one corner of it. A selection with no `in:` term keeps E26's window.
 - [ ] A selection with two `in:` terms gives the window of the box holding both regions whole, in either order, whatever the selection matches inside them.
 - [ ] `--marks` with no selection exits 2. `--descriptors` exits 2.
-- [ ] A selection that would draw 65 marks exits 1 and writes no image. Its message counts the objects by class, world brushes as `brush`, the counts sum to 65, and it names `class:`, `bounds:` and `in:`. `--json` carries the same counts.
+- [ ] A selection that would draw 65 marks exits 1 and writes no image, leaving a file already at the `-o` path unchanged. Its message counts the objects by class, world brushes as `brush`, the counts sum to 65, and it names `class:`, `bounds:` and `in:`. `--json` carries the same counts.
 - [ ] A selection that draws exactly 64 marks renders. A selection over the ceiling, rendered without `--marks`, renders and lists every drawn object.
 - [ ] A selection that draws exactly 64 marks and also holds objects the view does not draw, such as faces or a brush above the cut, renders with 64 marks and lists the undrawn ones as unmarked.
 - [ ] With `--marks`, a selection the view draws none of renders with no marks, exits 0, and lists every selected object as unmarked.
-- [ ] The SVG and the PNG of one request show the same mark numbers. Each brush the SVG fills, in a request whose fills do not overlap, has its fill colour at that fill's centre pixel in the PNG wherever no mark covers that pixel. This replaces E26's row on descriptors in the SVG text.
+- [ ] The SVG and the PNG of one request show the same mark numbers, and each label's place in the PNG holds pixels of the text colour. Each brush the SVG fills, in a request whose fills do not overlap, has its fill colour at that fill's centre pixel in the PNG wherever no mark covers that pixel. This replaces E26's row on descriptors in the SVG text.
 - [ ] Rerunning a render with marks writes identical bytes and an identical legend, object list and colour key.
 - [ ] `--json` lists every object the view draws once, each with its pixel box; the marked ones carry their numbers. Without `--marks` the list is the same and carries no numbers.
 - [ ] Under `--json`, the object list orders drawn objects as `find` orders them, so marked objects appear in number order (pin R-1).
 - [ ] The colour key names each class drawn as a glyph exactly once, and a glyph's fill pixel that no other shape or label covers in the PNG has its class's colour from the key. A note glyph draws in the note colour.
-- [ ] `--json` prints the legend inside the one JSON object, and a golden file covers it. The text output lists the marks' numbers and descriptors and the colour key, and no unmarked object.
+- [ ] `--json` prints the legend inside the one JSON object, and a golden file covers it. The text output lists the marks' numbers and descriptors and the colour key, and not the list of every drawn object.
 - [ ] `render --help` names `--marks` and its ceiling of 64, and no help text names `--descriptors`.
+- [ ] `render --help` and the agent guide's render section say that with an `in:` term the window holds every named region whole, plus the margin, and that without one it is the selection's bounds plus the margin.
+- [ ] With `--marks`, every text the SVG holds is a mark's label or the name of a region it outlines, and every named region it outlines shows its name. Without `--marks`, its only text is region names.
 - [ ] The agent guide's render section uses `--marks`, its worked example marks `class:light in:<region>`, and its commands exit as stated.
 
 ### Manual
@@ -74,11 +77,11 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 
 - **Seams.**
   - `draw::draw` takes `descriptors: bool`; it becomes the set of selected objects.
-  - `Builder::described` and the label placement in `draw_brush` and `draw_point` already place one text per object.
   - `verbs/render.rs` `selected` returns the selection in `find`'s order.
   - `Window::of` calls `selection_bounds` in `draw/window.rs`, which holds the `in:` clip; `regions_named` collects the regions, including through a group scope.
   - The existing internal `draw::Mark` records every drawn shape except text, under the object it draws, so the executor may rename it to free the word.
-  - E26's descriptor placement is the starting point for labels: right of a glyph, or left where that runs off the image; centred on a brush's shown outline, a brush entity's on its first drawn brush; clamped inside the image.
+  - E26's descriptor placement is the starting point for labels: `Builder::described`, `draw_brush` and `draw_point` place one text per object, right of a glyph or left where that runs off the image, centred on a brush's shown outline (a brush entity's on its first drawn brush), clamped inside the image.
+  - `render`'s option list in `verbs/mod.rs` declares `--descriptors`; dropping it there makes the flag an unknown option, which exits 2.
   - The `render` golden (`render_json_matches_its_golden`).
   - `render` help in `verbs/help.rs` and the `map` HELP text.
 - **Precedent.** Numbered marks plus a separate legend is set-of-mark prompting (Yang et al., 2023, "Set-of-Mark Prompting Unleashes Extraordinary Visual Grounding in GPT-4V"). It marks image regions with short labels so a vision model can ground what it sees.

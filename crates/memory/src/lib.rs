@@ -19,6 +19,8 @@
 //! and an absent figure is [`Amount::Unavailable`] with a reason, never zero.
 
 mod claim;
+#[cfg(test)]
+mod gate_tests;
 mod host;
 mod ledger;
 mod peaks;

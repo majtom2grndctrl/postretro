@@ -375,7 +375,10 @@ fn region_names<'a>(index: &'a Index<'_>) -> Vec<&'a str> {
 }
 
 /// `in:`'s region: by name first, else by descriptor.
-fn region_named_or_described(index: &Index<'_>, text: &str) -> Result<Option<usize>, Ambiguous> {
+pub(crate) fn region_named_or_described(
+    index: &Index<'_>,
+    text: &str,
+) -> Result<Option<usize>, Ambiguous> {
     if let Some(region) = index.meta.region_named(text) {
         return Ok(Some(region));
     }

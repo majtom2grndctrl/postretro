@@ -10,6 +10,7 @@ use std::ffi::OsString;
 mod document;
 #[cfg(test)]
 mod document_tests;
+mod draw;
 mod edit;
 mod game_config;
 mod geometry;
@@ -38,8 +39,9 @@ USAGE:
   postretro map <command> <file.map or directory> [<term>…] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
 
-READ COMMANDS (write nothing; a directory walks every .map under it,
-skipping TrenchBroom's autosave/ folders):
+READ COMMANDS (write no map, and render writes only its -o image; a
+directory walks every .map under it, skipping TrenchBroom's autosave/
+folders):
   ls        summarize each map: counts, layers, groups, regions, notes
   find      list the descriptor of every object a selection matches
   show      everything the map says about one object
@@ -51,6 +53,7 @@ skipping TrenchBroom's autosave/ folders):
   refs      where a name is used: key values, the data script, mod scripts
   diff      what changed between two versions of a map
   changes   what changed in a map since a git revision, by region
+  render    draw a plan, section or elevation of a map as SVG or PNG
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 

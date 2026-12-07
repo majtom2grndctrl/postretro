@@ -11,6 +11,7 @@ pub(crate) mod help;
 pub(crate) mod json;
 #[cfg(test)]
 mod refs_tests;
+mod render;
 #[cfg(test)]
 mod tests;
 mod walk;
@@ -32,7 +33,8 @@ use crate::map::view::ObjectId;
 
 /// Every read verb, for dispatch and help.
 pub(crate) const VERBS: &[&str] = &[
-    "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff", "changes",
+    "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
+    "changes", "render",
 ];
 
 /// One map as read, and how to name it.
@@ -118,6 +120,7 @@ pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
         "refs" => refs(&args),
         "diff" => diff(&args),
         "changes" => changes(&args),
+        "render" => render::render(&args),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -141,6 +144,11 @@ fn spec(verb: &str) -> Spec {
         },
         "changes" => Spec {
             valued: &["--since"],
+            ..Spec::default()
+        },
+        "render" => Spec {
+            valued: &["--plan", "--section", "--elevation", "-o"],
+            switches: &["--descriptors"],
             ..Spec::default()
         },
         _ => Spec::default(),

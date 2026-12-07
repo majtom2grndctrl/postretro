@@ -115,6 +115,32 @@ pub(crate) fn verb(name: &str) -> String {
              outside a git work tree, exits 2.",
             false,
         ),
+        "render" => (
+            "postretro map render <map> [<term>…] (--plan <z> | --section x=<n>|y=<n>\n      \
+             | --elevation +x|-x|+y|-y=<n>) [--descriptors] -o <image.svg|image.png> [--json]",
+            "Draw an orthographic, unlit view of one map, as SVG or PNG by the -o\n\
+             extension; the two show the same drawing, and rerunning writes the same\n\
+             bytes. Writes the -o file and nothing else.\n\
+             \n\
+             --plan <z> cuts at height z looking down (+x right, +y up). --section\n\
+             x=<n> or y=<n> cuts vertically looking along +x or +y, the lower side\n\
+             near; +z is up and the right is your right (-y looking along +x, +x\n\
+             looking along +y). A brush the cut passes through fills in a colour\n\
+             from the texture covering most of its face area; one beyond the cut\n\
+             draws as an outline; one on the near side, or with no solid, does not\n\
+             draw. A brush touching the cut only with a face lies on the side its\n\
+             solid occupies. --elevation looks from the line at <n> along the axis\n\
+             and outlines what lies beyond it, filling nothing. Classes the SDK's\n\
+             TrenchBroom config draws see-through outline instead of filling;\n\
+             map_region outlines with its name. Point entities on the cut or beyond\n\
+             it draw as glyphs, one colour per class; map_note as a note glyph.\n\
+             \n\
+             The window is the selection's bounds plus a margin, clipped to the\n\
+             region's bounds when the selection has an in: term; the whole map when\n\
+             no selection is given. Everything the view draws inside the window is\n\
+             drawn. --descriptors writes each drawn object's descriptor on the image.",
+            true,
+        ),
         _ => return String::new(),
     };
     let mut text = format!("{about}\n\nUSAGE:\n  {usage}\n\n");

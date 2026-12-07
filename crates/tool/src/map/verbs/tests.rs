@@ -105,11 +105,33 @@ fn no_match_exit_statuses_per_verb() {
         run(&["measure", &file, "light@0,0,0", "--", "class:door"]).code,
         1
     );
+    let image = format!("{}/a.svg", maps.root());
+    assert_eq!(
+        run(&["render", &file, "class:door", "--plan", "0", "-o", &image]).code,
+        1
+    );
     for verb in ["find", "show"] {
         let malformed = run(&[verb, &file, "kind:wall", "--json"]);
         assert_eq!(malformed.code, 2, "{verb}");
         assert_eq!(json(&malformed)["error"]["kind"], "input");
     }
+    let malformed = run(&[
+        "render",
+        &file,
+        "kind:wall",
+        "--plan",
+        "0",
+        "-o",
+        &image,
+        "--json",
+    ]);
+    assert_eq!(malformed.code, 2);
+    assert!(
+        json(&malformed)["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("kind:wall"))
+    );
+    assert!(!std::path::Path::new(&image).exists());
 }
 
 #[test]
@@ -394,15 +416,26 @@ fn single_map_verbs_exit_two_on_directory() {
     assert_eq!(refused.code, 2);
     assert_eq!(json(&refused)["error"]["kind"], "input");
     let a = format!("{}/a.map", maps.root());
+    let image = format!("{}/a.svg", maps.root());
     for args in [
         vec!["diff", &maps.root(), &a, "--json"],
         vec!["diff", &a, &maps.root(), "--json"],
         vec!["changes", &maps.root(), "--json"],
+        vec![
+            "render",
+            &maps.root(),
+            "--plan",
+            "0",
+            "-o",
+            &image,
+            "--json",
+        ],
     ] {
         let refused = run(&args);
         assert_eq!(refused.code, 2, "{args:?}");
         assert_eq!(json(&refused)["error"]["kind"], "input", "{args:?}");
     }
+    assert!(!std::path::Path::new(&image).exists());
 }
 
 #[test]

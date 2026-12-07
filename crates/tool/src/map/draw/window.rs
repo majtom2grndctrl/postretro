@@ -87,9 +87,12 @@ impl Window {
     /// hundredth of a pixel; `None` when the polygon paints no pixel of the
     /// image, by the rasterizer's own rule. A box reaching the window can
     /// still miss the image: an angled brush past a corner, or one grazing
-    /// it with a sliver that covers no pixel centre and no outline sample.
-    pub(crate) fn shown(&self, points: &[[f64; 2]]) -> Option<PixelBox> {
-        if !raster::shows(points, self.width, self.height) {
+    /// it with a sliver that covers no pixel centre and no outline sample,
+    /// or an outline around the whole image. A polygon painting only along
+    /// the image's left or top edge from outside gets a box of zero width or
+    /// height on that edge: the part of its shape the image holds.
+    pub(crate) fn shown(&self, points: &[[f64; 2]], filled: bool) -> Option<PixelBox> {
+        if !raster::shows(points, filled, self.width, self.height) {
             return None;
         }
         let (width, height) = (f64::from(self.width), f64::from(self.height));

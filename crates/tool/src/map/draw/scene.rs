@@ -219,12 +219,13 @@ fn draw_brush(
         return;
     }
     let points: Vec<[f64; 2]> = outline.iter().map(|&point| window.pixel(point)).collect();
+    let (object, class) = class_of(index, brush);
     // A brush whose box reaches the window can still show no pixel of the
-    // image: it is not drawn.
-    let Some(pixels) = window.shown(&points) else {
+    // image: it is not drawn. Only a fill paints its interior.
+    let filled = cut && class == Class::Solid;
+    let Some(pixels) = window.shown(&points, filled) else {
         return;
     };
-    let (object, class) = class_of(index, brush);
     let outlined = |stroke: Rgb| Shape::Polygon {
         points: points.clone(),
         fill: None,
@@ -309,7 +310,7 @@ fn draw_point(
         (&CLASS_GLYPH, colour::of_name(classname), Drawn::Glyph)
     };
     let points: Vec<[f64; 2]> = glyph.iter().map(|[dx, dy]| [x + dx, y + dy]).collect();
-    let Some(pixels) = window.shown(&points) else {
+    let Some(pixels) = window.shown(&points, true) else {
         return;
     };
     let shape = Shape::Polygon {

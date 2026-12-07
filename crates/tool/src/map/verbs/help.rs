@@ -147,7 +147,7 @@ pub(crate) fn verb(name: &str) -> String {
              TrenchBroom config draws see-through outline instead of filling;\n\
              map_region outlines with its name. Every point entity in the window\n\
              draws as a glyph, one colour per class, whatever its depth; map_note\n\
-             as a note glyph. Nothing else carries text but --marks labels.\n\
+             as a note glyph. Region names and --marks labels are the only text.\n\
              \n\
              With an in: term the window holds every region the in: terms name,\n\
              whole, plus a margin, whatever else the selection holds; without one it\n\

@@ -121,7 +121,9 @@ pub(crate) fn labels(objects: &[Shown], window: &Window) -> Vec<Shape> {
 }
 
 /// A shared label's numbers joined by `/`, broken after a `/` into lines
-/// that fit the image's width, so a tall stack still lies inside it.
+/// that fit the image's width, so a tall stack still lies inside it. Its
+/// height needs no bound: [`CEILING`] numbers wrap to three lines, and the
+/// window's margin keeps an image's shorter side near 93 pixels or more.
 fn lines(numbers: &[usize], window: &Window) -> Vec<String> {
     let room = f64::from(window.width) - 1.0 - 2.0 * PAD;
     let fits = |text: &str| ink(text) <= room;

@@ -445,10 +445,12 @@ fn brush_entity_takes_one_mark_and_one_box() {
         .iter()
         .filter(|record| record.object == door)
         .map(|record| {
-            let Shape::Polygon { points, .. } = &drawing.shapes[record.shape] else {
+            let Shape::Polygon { points, fill, .. } = &drawing.shapes[record.shape] else {
                 panic!("a brush draws a polygon");
             };
-            window.shown(points).expect("each brush shows")
+            window
+                .shown(points, fill.is_some())
+                .expect("each brush shows")
         })
         .collect();
     assert_eq!(parts.len(), 2);
@@ -1120,4 +1122,23 @@ fn a_stack_too_wide_for_one_line_wraps_inside_the_image() {
             "{text} at {left},{top}..{right},{bottom}"
         );
     }
+}
+
+#[test]
+fn outline_around_the_whole_image_is_not_drawn() {
+    // A slab below the cut, wider than the window on every side: its outline
+    // lies outside the image and an outline paints no interior.
+    let text = map(&[worldspawn(&[plain(
+        [-1000.0, -1000.0, 0.0],
+        [1000.0, 1000.0, 16.0],
+    )])]);
+    let document = parse(&text);
+    let index = Index::build(&document);
+    let projection = Projection::plan(32.0);
+    let window = Window::around(DVec2::ZERO, DVec2::splat(256.0));
+    let drawing = draw(&index, &projection, &window, Some(&[ObjectId::Brush(0)]));
+    let marking = drawing.marking.clone().expect("marks");
+    assert!(marking.marked.is_empty(), "{drawing:?}");
+    assert_eq!(marking.unmarked, [ObjectId::Brush(0)]);
+    assert!(drawing.objects.is_empty());
 }

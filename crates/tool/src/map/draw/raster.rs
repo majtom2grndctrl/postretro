@@ -104,12 +104,12 @@ impl Canvas {
 }
 
 /// Whether a polygon paints at least one pixel of a `width` by `height`
-/// image, by the rules the canvas paints with: a pixel centre inside it, or
-/// a sample of its one-pixel outline. Its interior counts even when only
-/// outlined, so an outline around the whole image shows.
-pub(super) fn shows(points: &[[f64; 2]], width: u32, height: u32) -> bool {
+/// image, by the rules the canvas paints with: when `filled`, a pixel centre
+/// inside it; and a sample of its one-pixel outline. An outline around the
+/// whole image paints nothing of it.
+pub(super) fn shows(points: &[[f64; 2]], filled: bool, width: u32, height: u32) -> bool {
     let (width, height) = (i64::from(width), i64::from(height));
-    if !spans(points, width, height).is_empty() {
+    if filled && !spans(points, width, height).is_empty() {
         return true;
     }
     (0..points.len()).any(|index| {

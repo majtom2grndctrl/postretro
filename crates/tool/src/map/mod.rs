@@ -27,6 +27,8 @@ mod scope;
 mod scope_tests;
 mod select;
 #[cfg(test)]
+mod stress_measure;
+#[cfg(test)]
 mod test_maps;
 mod verbs;
 mod view;

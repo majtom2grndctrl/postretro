@@ -2,13 +2,14 @@
 // quad/ring render pipelines with their private-depth state.
 // See: context/lib/ui.md §5
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 use super::{INSTANCE_SIZE, RING_INSTANCE_SIZE, UI_DEPTH_FORMAT, UiUniform};
 
 /// Quad/image bind-group layout: the viewport uniform, the bound texture (white
 /// texel for panels, the image for logos), and a filtering sampler.
-pub(super) fn create_quad_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub(super) fn create_quad_bind_group_layout(device: &GpuDevice) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("UI Quad BGL"),
         entries: &[
@@ -49,7 +50,7 @@ pub(super) fn create_quad_bind_group_layout(device: &wgpu::Device) -> wgpu::Bind
 
 /// Rings only need the viewport uniform: all geometry and color arrive as
 /// instance attributes, with no texture/sampler contract.
-pub(super) fn create_ring_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub(super) fn create_ring_bind_group_layout(device: &GpuDevice) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("UI Ring BGL"),
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -153,7 +154,7 @@ pub(super) fn ring_instance_layout() -> wgpu::VertexBufferLayout<'static> {
 }
 
 pub(super) fn create_ui_quad_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     pipeline_layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     color_format: wgpu::TextureFormat,
@@ -198,7 +199,7 @@ pub(super) fn create_ui_quad_pipeline(
 }
 
 pub(super) fn create_ui_ring_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     pipeline_layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     color_format: wgpu::TextureFormat,

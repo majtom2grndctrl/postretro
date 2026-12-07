@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §4, §8
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
@@ -123,7 +124,7 @@ pub struct ShVolumeResources {
     /// passes; held here so the SDF shadow pass can mint its own
     /// `TextureView` via `make_depth_moment_view` (wgpu views aren't `Clone`,
     /// and the SDF shadow pass rebuilds its bind group on resize / level reload).
-    pub(super) depth_moment_texture: wgpu::Texture,
+    pub(super) depth_moment_texture: GpuTexture,
     /// The tile texture (binding 18) with id 59's tiles and id 57's live
     /// tiles, grid words and this load's probe → tile reference table.
     /// Streamed installs bind the same texture.
@@ -134,7 +135,7 @@ pub struct ShVolumeResources {
     /// Fixed-capacity, zero-initialized forward descriptor buffer. The compact
     /// dynamic prefix, raw animated-baked tail, and runtime-spawn reserve fit
     /// without a GPU rebind.
-    pub scripted_light_descriptors: wgpu::Buffer,
+    pub scripted_light_descriptors: GpuBuffer,
     #[allow(dead_code)]
     pub scripted_light_count: u32,
     /// Byte offset within `anim_samples` where the scripted-animation region
@@ -169,12 +170,12 @@ pub struct ShVolumeResources {
     /// while `present` is false.
     pub grid_origin: [f32; 3],
     pub cell_size: [f32; 3],
-    grid_info_buffer: wgpu::Buffer,
+    grid_info_buffer: GpuBuffer,
     probe_occlusion_enabled: bool,
     /// Total atlas handle, retained so the diagnostics readback (and the
     /// compose GPU tests) can copy it back to CPU. Carries `COPY_SRC`.
     #[cfg(any(test, feature = "dev-tools"))]
-    pub total_atlas_texture: wgpu::Texture,
+    pub total_atlas_texture: GpuTexture,
 }
 
 pub(super) struct ShVolumeSections<'a> {
@@ -219,10 +220,10 @@ pub struct DeltaVolumeMeta {
 /// Animated-light descriptor and sample buffers shared between group 3 and the compose pass.
 /// CPU mirror kept alongside so `set_active` is cheap and flushes in one `queue.write_buffer`.
 pub struct AnimatedLightBuffers {
-    pub descriptors: wgpu::Buffer,
+    pub descriptors: GpuBuffer,
     // Kept next to `descriptors` so one upload serves both bind groups.
     #[allow(dead_code)]
-    pub anim_samples: wgpu::Buffer,
+    pub anim_samples: GpuBuffer,
     /// One `ANIMATION_DESCRIPTOR_SIZE` record per animated light. Empty maps
     /// carry a single zeroed dummy record; `animated_light_count` is the real count.
     descriptor_mirror: Vec<u8>,
@@ -242,16 +243,15 @@ impl AnimatedLightBuffers {
     /// the animated compose pass without a whole SH volume. The sample pool is
     /// one zeroed record: descriptors with zero-count curves never read it.
     #[cfg(test)]
-    pub(crate) fn for_test(device: &wgpu::Device, descriptor_mirror: Vec<u8>) -> Self {
-        use wgpu::util::DeviceExt;
+    pub(crate) fn for_test(device: &GpuDevice, descriptor_mirror: Vec<u8>) -> Self {
         assert_eq!(descriptor_mirror.len() % ANIMATION_DESCRIPTOR_SIZE, 0);
         let animated_light_count = (descriptor_mirror.len() / ANIMATION_DESCRIPTOR_SIZE) as u32;
-        let descriptors = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let descriptors = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("test animation descriptors"),
             contents: &descriptor_mirror,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-        let anim_samples = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let anim_samples = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("test animation samples"),
             contents: &[0u8; ANIMATION_DESCRIPTOR_SIZE],
             usage: wgpu::BufferUsages::STORAGE,
@@ -385,7 +385,7 @@ fn descriptor_indices_have_active(
 
 impl ShVolumeResources {
     #[cfg(test)]
-    pub(crate) fn grid_info_buffer_for_test(&self) -> &wgpu::Buffer {
+    pub(crate) fn grid_info_buffer_for_test(&self) -> &GpuBuffer {
         &self.grid_info_buffer
     }
 
@@ -396,7 +396,7 @@ impl ShVolumeResources {
     /// sampling and falls back to `ambient_floor + direct_sum`. Fails only
     /// when id 57's depth block cannot bind to the level's probes.
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         sections: ShVolumeSections<'_>,
         scripted_light_capacity: usize,
@@ -449,9 +449,9 @@ impl ShVolumeResources {
         let tiles_per_layer: u32;
         let atlas_layer_count: u32;
         let present: bool;
-        let base_atlas_texture: wgpu::Texture;
-        let total_atlas_texture: wgpu::Texture;
-        let depth_moment_texture: wgpu::Texture;
+        let base_atlas_texture: GpuTexture;
+        let total_atlas_texture: GpuTexture;
+        let depth_moment_texture: GpuTexture;
         let probe_indirection_words = build_probe_indirection_words(usable);
         // Tiles ride only a level whose moments texture is real: a whole
         // usable id 34 or a streamed base. Built before the moments, which
@@ -1160,16 +1160,16 @@ trait DeviceBufferInit {
         label: &str,
         contents: &[u8],
         usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer;
+    ) -> GpuBuffer;
 }
 
-impl DeviceBufferInit for wgpu::Device {
+impl DeviceBufferInit for GpuDevice {
     fn create_buffer_init_helper(
         &self,
         label: &str,
         contents: &[u8],
         usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer {
+    ) -> GpuBuffer {
         self.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
             contents,
@@ -1188,7 +1188,6 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use wgpu::util::DeviceExt;
 
     const SH_DEPTH_MIN_VARIANCE_M2_REF: f32 = 1.0e-4;
     const SH_DEPTH_BIAS_CELL_FRACTION_REF: f32 = 0.05;
@@ -2121,13 +2120,14 @@ mod tests {
         let (device, _queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                 .expect("device");
+        let device = GpuDevice::new(device);
 
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("test descriptors"),
             contents: &mirror,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-        let anim_samples = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let anim_samples = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("test samples"),
             contents: &[0u8; ANIMATION_DESCRIPTOR_SIZE],
             usage: wgpu::BufferUsages::STORAGE,

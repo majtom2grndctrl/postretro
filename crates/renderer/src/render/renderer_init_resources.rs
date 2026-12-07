@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::lightmap::RUNTIME_MAX_TEXTURE_ARRAY_LAYERS as REQUIRED_MAX_TEXTURE_ARRAY_LAYERS;
 
 /// Whether an adapter's granted `max_texture_array_layers` clears the engine's
@@ -43,7 +44,7 @@ pub(crate) fn request_renderer_device(
     enable_gpu_timing: bool,
     gpu_timing_requested: bool,
     gpu_timing_supported: bool,
-) -> Result<(wgpu::Device, wgpu::Queue)> {
+) -> Result<(GpuDevice, wgpu::Queue)> {
     let adapter_features = adapter.features();
     let mut required_features = wgpu::Features::TEXTURE_COMPRESSION_BC;
     // The glossy floor layer's highlight-free colour and chain take a
@@ -322,19 +323,20 @@ pub(crate) fn request_renderer_device(
     }))
     .context("failed to create GPU device")?;
 
-    Ok((device, queue))
+    // Every creation on this device records into the ledger it carries.
+    Ok((GpuDevice::new(device), queue))
 }
 
 pub(crate) struct ShadowVsResources {
     pub shadow_vs_stride: u32,
-    pub shadow_vs_uniform_buffer: wgpu::Buffer,
+    pub shadow_vs_uniform_buffer: GpuBuffer,
     pub shadow_vs_bind_group: wgpu::BindGroup,
-    pub cube_shadow_vs_uniform_buffer: wgpu::Buffer,
+    pub cube_shadow_vs_uniform_buffer: GpuBuffer,
     pub cube_shadow_vs_bind_group: wgpu::BindGroup,
 }
 
 pub(crate) fn build_shadow_vs_resources(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     shadow_vs_bgl: &wgpu::BindGroupLayout,
 ) -> ShadowVsResources {
     // min_uniform_buffer_offset_alignment required for dynamic-offset bindings.
@@ -402,7 +404,7 @@ pub(crate) fn build_shadow_vs_resources(
 }
 
 pub(crate) struct UniformBindGroups {
-    pub uniform_buffer: wgpu::Buffer,
+    pub uniform_buffer: GpuBuffer,
     pub uniform_bind_group_layout: wgpu::BindGroupLayout,
     pub uniform_bind_group: wgpu::BindGroup,
     pub texture_bind_group_layout: wgpu::BindGroupLayout,
@@ -410,7 +412,7 @@ pub(crate) struct UniformBindGroups {
 }
 
 pub(crate) fn build_uniform_bind_groups(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     uniform_data: &[u8],
 ) -> UniformBindGroups {
     let uniform_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -493,7 +495,7 @@ fn timing_pass_labels() -> Vec<&'static str> {
 }
 
 pub(crate) fn build_frame_timing(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &wgpu::Queue,
     enable_gpu_timing: bool,
 ) -> Option<FrameTiming> {

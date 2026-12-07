@@ -5,6 +5,7 @@
 use super::install_pipelines::{self, PipelineBuildGate};
 use super::renderer_types::FullRenderer;
 use super::*;
+use crate::render::GpuDevice;
 
 /// Full-phase construction: builds every steady-state pipeline/pass/resource from
 /// boot state alone (no level loaded — `geometry = None` throughout). Factored out
@@ -13,7 +14,7 @@ use super::*;
 /// recreation.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn build_full_renderer(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &wgpu::Queue,
     surface_format: wgpu::TextureFormat,
     extents: postretro_render_cpu::render_extent::RenderExtents,

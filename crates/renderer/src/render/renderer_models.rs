@@ -4,6 +4,7 @@
 
 use super::mesh_pass::{MeshPass, ModelAnimationData};
 use super::*;
+use crate::render::GpuDevice;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_materials};
 
 impl Renderer {
@@ -357,7 +358,7 @@ pub(in crate::render) const SKINNED_MODEL_MATERIAL: TextureMaterial = TextureMat
 /// absent or garbled already degraded to a placeholder there. Model materials
 /// consume only diffuse; specular and normal use neutral placeholders.
 pub(in crate::render) fn build_model_entry(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     bind: &super::renderer_textures::MaterialBindContext<'_>,
     samplers: &mut SamplerMaps,

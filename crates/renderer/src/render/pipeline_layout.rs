@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 // `material_shading.wgsl` owns world-material leaf helpers (`blinn_phong`,
 // `sample_normal`, `reconstruct_tbn_normal`) and the texel-grid functions:
@@ -246,10 +247,10 @@ pub(crate) fn prepass_attachment_extent(width: u32, height: u32) -> wgpu::Extent
 }
 
 pub(crate) fn create_depth_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     width: u32,
     height: u32,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     let size = prepass_attachment_extent(width, height);
 
     let depth_texture = device.new_texture(&wgpu::TextureDescriptor {

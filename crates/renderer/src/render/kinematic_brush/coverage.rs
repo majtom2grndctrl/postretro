@@ -2,6 +2,7 @@
 // path into a caller's colour target, and the walk both recordings share.
 // See: context/lib/rendering_pipeline.md §7.3, §7.3a (Glossy world faces)
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 use super::{
@@ -17,7 +18,7 @@ impl KinematicBrushPass {
     /// at full init.
     pub(crate) fn coverage_pipeline(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         label: &str,
         depth_format: wgpu::TextureFormat,
         fragment: wgpu::FragmentState<'_>,

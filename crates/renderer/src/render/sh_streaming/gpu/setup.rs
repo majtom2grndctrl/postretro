@@ -5,12 +5,13 @@
 //! and independently growable compose carriers.
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 impl StreamingGpuPools {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::render::sh_streaming) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         base: &ShStreamBaseMetadata,
@@ -54,7 +55,7 @@ impl StreamingGpuPools {
 
     #[allow(clippy::too_many_arguments)]
     pub(in crate::render::sh_streaming::gpu) fn new_with_shape(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         base: &ShStreamBaseMetadata,

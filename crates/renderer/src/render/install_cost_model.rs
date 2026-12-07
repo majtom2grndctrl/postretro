@@ -3,6 +3,7 @@
 // least-squares fit of drain CPU time to items and MiB. Test-only; prints.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §12
 
+use crate::render::GpuDevice;
 use crate::render::uploads::{StagingPool, UploadQueue};
 
 pub(crate) const MIB: f64 = 1024.0 * 1024.0;
@@ -21,7 +22,7 @@ fn trace_dir() -> Option<std::path::PathBuf> {
 /// Call it with `begin` before the drain and `end` after its GPU wait: the
 /// work between the two is that drain's. Does nothing unless traced.
 pub(crate) fn mark_drain(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     series: &str,
     index: usize,
@@ -415,7 +416,7 @@ impl CostRun {
 }
 
 /// The build, adapter and fixture line every report opens with.
-pub(crate) fn run_context(device: &wgpu::Device, fixture: &str) -> String {
+pub(crate) fn run_context(device: &GpuDevice, fixture: &str) -> String {
     let info = device.adapter_info();
     let profile = if cfg!(debug_assertions) {
         "debug (debug assertions on)"

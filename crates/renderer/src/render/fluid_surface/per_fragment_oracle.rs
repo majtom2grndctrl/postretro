@@ -5,6 +5,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a (Live lighting)
 
 use super::*;
+use crate::render::GpuDevice;
 
 /// The composed fluid source with the reflecting fragment's one call of
 /// `fluid_reflection_ratio_from_up_sums(` restored to the kept per-fragment
@@ -36,7 +37,7 @@ impl FluidSurfacePass {
     /// pipeline's own group layouts and the production constructor.
     pub(crate) fn build_per_fragment_oracle_pipeline(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
         let reflecting = self.pipeline(FluidShaderVariant::Reflecting);

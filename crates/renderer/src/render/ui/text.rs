@@ -3,6 +3,7 @@
 // reclaim. glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
 // See: context/lib/ui.md §5
 
+use crate::render::GpuDevice;
 use std::collections::HashSet;
 
 use glyphon::{
@@ -194,7 +195,7 @@ pub(crate) struct TextPrepareStats {
 
 impl UiTextRenderer {
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         color_format: wgpu::TextureFormat,
         depth_stencil: wgpu::DepthStencilState,
@@ -288,7 +289,7 @@ impl UiTextRenderer {
     pub fn prepare_spans(
         &mut self,
         font_system: &mut FontSystem,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         viewport: [u32; 2],
         spans: &[TextSpan<'_>],
@@ -388,7 +389,7 @@ impl UiTextRenderer {
     fn prepare_pass(
         &mut self,
         font_system: &mut FontSystem,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         spans: &[TextSpan<'_>],
         pass: PreparePass,
@@ -468,7 +469,7 @@ impl UiTextRenderer {
         Ok(())
     }
 
-    fn ensure_slot(&mut self, device: &wgpu::Device, layer: usize, span: usize) {
+    fn ensure_slot(&mut self, device: &GpuDevice, layer: usize, span: usize) {
         if self.slots.len() <= layer {
             self.slots.resize_with(layer + 1, Vec::new);
         }

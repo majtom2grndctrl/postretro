@@ -4,6 +4,7 @@
 // per-level groups the chain's downsample and the march read.
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces, Floors) · context/lib/resource_management.md §5.4
 
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_format::SectionId;
 use postretro_render_cpu::fluid_surface::reflection_hemisphere::REFLECTION_UP_FACING_MIN_COS;
 use postretro_render_cpu::fluid_surface::reflection_quality::{
@@ -68,18 +69,18 @@ struct ChainLevel {
 /// with it. Exist only while the level's set is published and has an
 /// up-facing glossy face at a tier that runs the floor layer.
 pub(crate) struct GlossyFloorTargets {
-    highlight_free: wgpu::Texture,
+    highlight_free: GpuTexture,
     highlight_free_view: wgpu::TextureView,
-    chain: wgpu::Texture,
+    chain: GpuTexture,
     /// Every level, as the march group binds it for the hit to sample by
     /// level; a march-only tier change binds it again.
     chain_view: wgpu::TextureView,
     levels: Vec<ChainLevel>,
     /// The floor layer's target, (c × X, c) at the chain's level-0 extent,
     /// and the march's own depth beside it.
-    layer: wgpu::Texture,
+    layer: GpuTexture,
     layer_view: wgpu::TextureView,
-    layer_depth: wgpu::Texture,
+    layer_depth: GpuTexture,
     layer_depth_view: wgpu::TextureView,
     /// The march's group 3 over the chain and the tier's march uniform.
     march_group: wgpu::BindGroup,
@@ -134,7 +135,7 @@ impl GlossyFloorLayout {
     /// Returns whether it built the textures.
     pub(crate) fn sync(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         targets: &mut Option<GlossyFloorTargets>,
         floor_blur: Option<GlossyFloorTermBlur>,
         quality: FluidReflectionQuality,
@@ -163,7 +164,7 @@ impl GlossyFloorLayout {
     /// of its own.
     fn march_group(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         chain_view: &wgpu::TextureView,
         march: GlossyFloorMarchUniform,
     ) -> wgpu::BindGroup {
@@ -199,7 +200,7 @@ impl GlossyFloorLayout {
 
     fn build(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene: Extent,
         preset: FluidReflectionPreset,
         term_blur: GlossyFloorTermBlur,
@@ -444,19 +445,19 @@ impl GlossyFloorTargets {
 
     /// The highlight-free colour texture, for readback.
     #[cfg(test)]
-    pub(crate) fn highlight_free_texture(&self) -> &wgpu::Texture {
+    pub(crate) fn highlight_free_texture(&self) -> &GpuTexture {
         &self.highlight_free
     }
 
     /// The chain texture, for readback.
     #[cfg(test)]
-    pub(crate) fn chain_texture(&self) -> &wgpu::Texture {
+    pub(crate) fn chain_texture(&self) -> &GpuTexture {
         &self.chain
     }
 
     /// The floor layer's target, for readback.
     #[cfg(test)]
-    pub(crate) fn layer_texture(&self) -> &wgpu::Texture {
+    pub(crate) fn layer_texture(&self) -> &GpuTexture {
         &self.layer
     }
 }

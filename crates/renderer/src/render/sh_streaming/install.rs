@@ -2,12 +2,13 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 use super::*;
+use crate::render::GpuDevice;
 
 /// Device handles an install needs only while GPU pools exist: capacity
 /// growth, no-queue validation, and queue uploads. CPU-only tests pass `None`
 /// against a state that has no GPU pools.
 pub(super) struct InstallGpu<'a> {
-    pub(super) device: &'a wgpu::Device,
+    pub(super) device: &'a GpuDevice,
     pub(super) queue: &'a crate::render::uploads::UploadQueue,
     pub(super) sh: &'a mut crate::render::sh_volume::ShVolumeResources,
     pub(super) selection_weights: &'a wgpu::Buffer,
@@ -454,7 +455,7 @@ impl ShResidencyState {
     pub(super) fn submit_uploads(
         &mut self,
         uploads: StagedUploads,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
     ) {
         if let Some(pools) = self.gpu.as_mut() {

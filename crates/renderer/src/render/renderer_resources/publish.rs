@@ -10,6 +10,7 @@ use super::super::level_resource_set::{
 };
 use super::super::renderer_types::FullRenderer;
 use super::*;
+use crate::render::GpuDevice;
 use postretro_render_cpu::render_extent::Extent;
 
 /// Build one set's extent-bound groups at the build's snapshot extent: the
@@ -18,7 +19,7 @@ use postretro_render_cpu::render_extent::Extent;
 /// groups. Reads the scene targets the context captured; writes nothing
 /// renderer-wide.
 pub(super) fn build_level_extent_groups(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     ctx: &LevelBuildContext,
     shadow: &LevelShadowTier,
     fog_pixel_scale: u32,
@@ -50,7 +51,7 @@ pub(super) fn build_level_extent_groups(
 /// reflection targets with their groups 5. Call after the renderer's scene
 /// targets exist at `extent`.
 pub(in crate::render) fn rebuild_level_extent_groups(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     full: &FullRenderer,
     level: &mut LevelResourceSet,
     extent: Extent,

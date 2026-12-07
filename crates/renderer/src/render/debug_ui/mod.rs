@@ -46,7 +46,7 @@ impl DebugUiGpu {
     /// Constructs `egui_wgpu::Renderer` against the swapchain format.
     /// No depth attachment, no MSAA, no dithering — the engine renders egui
     /// as a 2D overlay after the world draw.
-    pub fn new(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
+    pub fn new(device: &crate::render::GpuDevice, surface_format: wgpu::TextureFormat) -> Self {
         let options = egui_wgpu::RendererOptions {
             msaa_samples: 1,
             depth_stencil_format: None,

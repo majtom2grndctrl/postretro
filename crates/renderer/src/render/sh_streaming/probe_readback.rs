@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §Cluster SH residency
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::BTreeMap;
 use std::sync::{
     Arc,
@@ -71,14 +72,14 @@ struct ProbeColor {
 struct GpuReadback {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
-    requests: wgpu::Buffer,
-    colors: wgpu::Buffer,
-    params: wgpu::Buffer,
-    readback: wgpu::Buffer,
+    requests: GpuBuffer,
+    colors: GpuBuffer,
+    params: GpuBuffer,
+    readback: GpuBuffer,
 }
 
 impl GpuReadback {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &GpuDevice) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Streamed SH marker reduction layout"),
             entries: &[
@@ -209,7 +210,7 @@ impl StreamedProbeReadback {
                 .is_none_or(|last| now.duration_since(last) >= READBACK_INTERVAL)
     }
 
-    fn post_submit(&mut self, device: &wgpu::Device) {
+    fn post_submit(&mut self, device: &GpuDevice) {
         if !self.mapping && !self.copied {
             return;
         }
@@ -306,7 +307,7 @@ impl ShResidencyState {
 
     pub(in crate::render) fn encode_probe_readback(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         encoder: &mut wgpu::CommandEncoder,
     ) {
@@ -388,7 +389,7 @@ impl ShResidencyState {
         readback.last_copy = Some(now);
     }
 
-    pub(in crate::render) fn post_submit_probe_readback(&mut self, device: &wgpu::Device) {
+    pub(in crate::render) fn post_submit_probe_readback(&mut self, device: &GpuDevice) {
         self.probe_readback.post_submit(device);
     }
 }

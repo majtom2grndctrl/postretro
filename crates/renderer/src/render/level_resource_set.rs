@@ -8,6 +8,7 @@ use super::promoted_depth_cache::PromotedDepthTextures;
 use super::renderer_types::{PromotedBakedLightRecord, PromotedBakedLightState};
 use super::shadow_tier::ShadowTier;
 use super::*;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::render_extent::Extent;
 
 /// One build's key, minted by the renderer per [`Renderer::build_level_set`]
@@ -69,7 +70,7 @@ impl SamplerMaps {
     pub(in crate::render) fn aniso(
         &mut self,
         renderer: &SamplerMaps,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         mip_count: u32,
     ) -> wgpu::Sampler {
         if let Some(sampler) = renderer.aniso.get(&mip_count) {
@@ -85,7 +86,7 @@ impl SamplerMaps {
     pub(in crate::render) fn character(
         &mut self,
         renderer: &SamplerMaps,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         mip_count: u32,
     ) -> wgpu::Sampler {
         if let Some(sampler) = renderer.character.get(&mip_count) {
@@ -121,7 +122,7 @@ pub(in crate::render) struct LevelTextures {
     pub(in crate::render) loaded_textures: Vec<LoadedTexture>,
     /// GPU textures indexed by texture index; never empty (a level with no
     /// textures holds one placeholder slot).
-    pub(in crate::render) gpu_textures: Vec<GpuTexture>,
+    pub(in crate::render) gpu_textures: Vec<GpuMaterial>,
     pub(in crate::render) stored_texture_materials: Vec<TextureMaterial>,
     /// Samplers the materials' bind groups needed that the renderer's
     /// add-only maps lacked; merged into those maps when the set publishes.
@@ -178,19 +179,19 @@ pub(in crate::render) struct LevelResourceSet {
 
     // --- World materials ---
     pub(in crate::render) loaded_textures: Vec<LoadedTexture>,
-    pub(in crate::render) gpu_textures: Vec<GpuTexture>,
+    pub(in crate::render) gpu_textures: Vec<GpuMaterial>,
     /// Per-texture material properties derived from texture names.
     pub(in crate::render) stored_texture_materials: Vec<TextureMaterial>,
 
     // --- World geometry and cull ---
-    pub(in crate::render) vertex_buffer: wgpu::Buffer,
+    pub(in crate::render) vertex_buffer: GpuBuffer,
     /// One `Uint16x4` owner entry per world vertex, written once at install.
-    pub(in crate::render) spec_owner_buffer: wgpu::Buffer,
+    pub(in crate::render) spec_owner_buffer: GpuBuffer,
     /// The forward pass's slot-2 volume-id stream and group-4 volume table.
     pub(in crate::render) emissive_volumes: super::emissive_volumes::EmissiveVolumeBuffers,
-    pub(in crate::render) index_buffer: wgpu::Buffer,
+    pub(in crate::render) index_buffer: GpuBuffer,
     pub(in crate::render) index_count: u32,
-    pub(in crate::render) wireframe_index_buffer: wgpu::Buffer,
+    pub(in crate::render) wireframe_index_buffer: GpuBuffer,
     pub(in crate::render) wireframe_index_count: u32,
     pub(in crate::render) has_geometry: bool,
     pub(in crate::render) bvh_leaves: Vec<postretro_render_data::geometry::BvhLeaf>,
@@ -208,8 +209,8 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) shadow_world: super::shadow_world_draws::ShadowWorldDraws,
 
     // --- Lights ---
-    pub(in crate::render) lights_buffer: wgpu::Buffer,
-    pub(in crate::render) influence_buffer: wgpu::Buffer,
+    pub(in crate::render) lights_buffer: GpuBuffer,
+    pub(in crate::render) influence_buffer: GpuBuffer,
     /// Forward group 2 over this level's light, influence, spec-light and
     /// chunk-grid buffers.
     pub(in crate::render) lighting_bind_group: wgpu::BindGroup,
@@ -255,7 +256,7 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) promoted_baked_records: Vec<PromotedBakedLightRecord>,
     pub(in crate::render) promoted_baked_cache_layers: Vec<i32>,
     pub(in crate::render) promoted_static_weights: Vec<f32>,
-    pub(in crate::render) promoted_static_weight_buffer: wgpu::Buffer,
+    pub(in crate::render) promoted_static_weight_buffer: GpuBuffer,
     pub(in crate::render) promoted_static_weight_scratch: Vec<u8>,
     pub(in crate::render) promoted_baked_last_update_time: Option<f64>,
     /// The next light-slot update is this level's reveal frame.

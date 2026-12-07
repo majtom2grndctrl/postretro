@@ -8,6 +8,7 @@ mod layout;
 mod passes;
 mod sparse;
 
+use crate::render::GpuDevice;
 use postretro_level_loader::{ShStreamBaseMetadata, ShStreamSourceMetadata};
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 
@@ -141,7 +142,7 @@ impl DirectSparseReplacement {
 impl StreamingDirectCompose {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,
@@ -208,7 +209,7 @@ impl StreamingDirectCompose {
     /// a 34/35 atlas layer append.
     pub(super) fn rebind_dense(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         shape: AtlasShape,
         views: StreamingDirectViews<'_>,
         compose_indirection: &wgpu::Buffer,
@@ -244,7 +245,7 @@ impl StreamingDirectCompose {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build_sparse_replacement(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,

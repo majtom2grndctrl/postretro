@@ -4,6 +4,7 @@ use super::renderer_types::{
     MAX_PROMOTED_CUBE, MAX_PROMOTED_SPOT, PromotedBakedLightRecord, PromotedBakedLightSource,
     PromotedShadowPoolKind,
 };
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 use crate::lighting::cube_shadow::{CUBE_FACE_RESOLUTION, CUBE_FACES};
@@ -97,7 +98,7 @@ pub(super) struct PromotedDepthCache {
 
 impl PromotedDepthTextures {
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         cube_array_supported: bool,
         spot_shadow_map_resolution: u32,
     ) -> Self {

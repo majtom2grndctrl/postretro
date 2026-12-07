@@ -3,6 +3,7 @@
 //! landing after the install it was meant to precede.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
+use crate::render::GpuDevice;
 use std::collections::BTreeSet;
 
 use postretro_test_log_capture::LogCapture;
@@ -43,12 +44,7 @@ fn pool_of(layers: u32) -> AtlasShape {
 }
 
 /// `map` over a pool of `layers` one-brick layers, up to the device's layers.
-fn fixture(
-    device: &wgpu::Device,
-    raw: &wgpu::Queue,
-    map: SyntheticMap,
-    layers: u32,
-) -> UploadOrderSh {
+fn fixture(device: &GpuDevice, raw: &wgpu::Queue, map: SyntheticMap, layers: u32) -> UploadOrderSh {
     let mut f = UploadOrderSh::with_map(device, raw, 128, map);
     replace_shape(&mut f, device, raw, &device.limits(), pool_of(layers));
     f
@@ -57,7 +53,7 @@ fn fixture(
 /// `map` over the pool production sizes from a stored bound of `dense_slots`,
 /// with production's whole-map cap.
 fn bound_sized_fixture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     raw: &wgpu::Queue,
     map: SyntheticMap,
     dense_slots: u32,
@@ -94,7 +90,7 @@ fn exact_pool(slots: u32) -> AtlasShape {
 /// One 8-tile cluster, then three 1-tile clusters with no sparse rows, in a pool
 /// exactly the map's size. One-tile layers make the cap exact, so fragmentation
 /// shows.
-fn map_sized_pool(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
+fn map_sized_pool(device: &GpuDevice, raw: &wgpu::Queue) -> UploadOrderSh {
     let map = SyntheticMap::new([16, 4, 4], [1, 1, 1])
         .direct_base_only()
         .with_empty_rows(27, &[0, 1, 2, 3])
@@ -118,7 +114,7 @@ fn map_sized_pool(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
 /// Install `clusters` with room to spare, as an earlier frame's work.
 fn settle_residents(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     clusters: &[u32],
 ) {
@@ -133,7 +129,7 @@ fn settle_residents(
 
 fn admit(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     mandatory: &[u32],
     victims: &[u32],

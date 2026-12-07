@@ -1,6 +1,7 @@
 //! Streamed SH compose pipelines: built once per renderer, cloned into each level's pools.
 //! See: context/plans/done/level-load-pipeline/index.md (Decisions: Pipelines once per renderer)
 
+use crate::render::GpuDevice;
 use crate::render::install_pipelines::new_install_compute_pipeline;
 use crate::render::sh_indirection::WGSL_DECODE_HELPER;
 
@@ -24,7 +25,7 @@ struct KernelSpec<'a> {
 }
 
 impl ComposeKernel {
-    fn new(device: &wgpu::Device, spec: KernelSpec<'_>) -> Self {
+    fn new(device: &GpuDevice, spec: KernelSpec<'_>) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(spec.bgl_label),
             entries: spec.entries,
@@ -73,7 +74,7 @@ pub(crate) struct StreamingShPipelines {
 
 impl StreamingShPipelines {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let indirect = ComposeKernel::new(

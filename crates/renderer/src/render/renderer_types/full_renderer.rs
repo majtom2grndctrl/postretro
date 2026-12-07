@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md
 
 use super::*;
+use crate::render::GpuBuffer;
 
 /// Full-phase renderer: all the steady-state pipelines, passes, and resources.
 /// Built by `finish_full_init` from boot state alone (no level loaded). Every
@@ -14,7 +15,7 @@ pub(in crate::render) struct FullRenderer {
     /// `Some` when `POSTRETRO_GPU_TIMING=1` AND the adapter supports both base
     /// and encoder-level timestamp queries; `None` → no timing writes.
     pub(in crate::render) frame_timing: Option<FrameTiming>,
-    pub(in crate::render) uniform_buffer: wgpu::Buffer,
+    pub(in crate::render) uniform_buffer: GpuBuffer,
     pub(in crate::render) uniform_bind_group: wgpu::BindGroup,
 
     /// Retained so each level build can create material bind groups; the
@@ -217,10 +218,10 @@ pub(in crate::render) struct FullRenderer {
     /// Per-(cube slot, face) light-space matrix uniforms, dynamic-offset like
     /// `shadow_vs_uniform_buffer`. Slot `slot*6 + face` carries that face's
     /// matrix; the skinned-depth pass selects it by dynamic offset.
-    pub(in crate::render) cube_shadow_vs_uniform_buffer: wgpu::Buffer,
+    pub(in crate::render) cube_shadow_vs_uniform_buffer: GpuBuffer,
     pub(in crate::render) cube_shadow_vs_bind_group: wgpu::BindGroup,
     /// Dynamic-offset into a single buffer; offset selects the per-slot light-space matrix.
-    pub(in crate::render) shadow_vs_uniform_buffer: wgpu::Buffer,
+    pub(in crate::render) shadow_vs_uniform_buffer: GpuBuffer,
     pub(in crate::render) shadow_vs_bind_group: wgpu::BindGroup,
     pub(in crate::render) shadow_depth_pipeline: wgpu::RenderPipeline,
     /// Rounded up to `min_uniform_buffer_offset_alignment`.

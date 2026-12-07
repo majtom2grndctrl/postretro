@@ -2,6 +2,7 @@
 // mover pass's one module and layout, all built at full init.
 // See: context/lib/rendering_pipeline.md §7.3 (Mover register cliff), §7.3a (Glossy world faces)
 
+use crate::render::GpuDevice;
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 
 use super::{mover_primitive_state, mover_vertex_layout};
@@ -78,7 +79,7 @@ pub(crate) const fn highlight_free_fragment_entry(style: SpecularStyle) -> &'sta
 /// depth `vs_depth` wrote in the depth pre-pass and write none, so each
 /// mover pixel shades once.
 pub(super) fn beauty_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     depth_format: wgpu::TextureFormat,

@@ -3,6 +3,7 @@
 // light sums, which probe-term fragments blend.
 // See: context/lib/rendering_pipeline.md §7.3a (Live lighting), §10
 
+use crate::render::GpuDevice;
 use postretro_render_cpu::fluid_surface::reflection::reflection_probe_sums_workgroups;
 
 use crate::render::frame_timing::FrameTiming;
@@ -59,7 +60,7 @@ pub(crate) struct ReflectionProbeSumsPass {
 
 impl ReflectionProbeSumsPass {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         camera_bgl: &wgpu::BindGroupLayout,
         sh_bgl: &wgpu::BindGroupLayout,
     ) -> Self {

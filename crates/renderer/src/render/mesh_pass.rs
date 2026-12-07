@@ -64,6 +64,7 @@ mod record;
 #[cfg(test)]
 mod tests;
 
+use crate::render::GpuBuffer;
 use postretro_model::BonePaletteEntry;
 use postretro_model::anim::LocalTrs;
 
@@ -114,12 +115,12 @@ pub struct MeshPass {
     /// Shared bone-palette storage buffer, sized for `MAX_PALETTE_ENTRIES`
     /// entries. Each instance's contiguous run of joints is written at its
     /// planned base index before the draw is recorded.
-    palette_buffer: wgpu::Buffer,
+    palette_buffer: GpuBuffer,
 
     /// Per-instance SSBO (group 3 binding 1), sized for `MAX_INSTANCES` entries.
     /// Filled densely each frame from the frame plan and read by
     /// `@builtin(instance_index)`.
-    instance_buffer: wgpu::Buffer,
+    instance_buffer: GpuBuffer,
 
     /// Group 3 bind group: shared palette (binding 0) + the per-instance SSBO
     /// (binding 1). Both buffers are fixed-size and reused every frame, so the
@@ -130,7 +131,7 @@ pub struct MeshPass {
     /// first-person view-projection. It reuses the unchanged world camera
     /// layout and the skinned mesh pipeline; the renderer selects it only for
     /// the dedicated viewmodel pass.
-    viewmodel_uniform_buffer: wgpu::Buffer,
+    viewmodel_uniform_buffer: GpuBuffer,
     viewmodel_uniform_bind_group: wgpu::BindGroup,
 
     /// Group 2 BGL (runtime direct lighting). Pinned binding map (see
@@ -156,7 +157,7 @@ pub struct MeshPass {
     /// Fixed-size, owned here, written per frame by
     /// [`MeshPass::write_light_params`]; rebound by reference into every rebuilt
     /// group-2 bind group.
-    light_params_buffer: wgpu::Buffer,
+    light_params_buffer: GpuBuffer,
 
     /// Adapter cube-array support (`DownlevelFlags::CUBE_ARRAY_TEXTURES`), threaded
     /// from `Renderer::new`. Pins the `Some`-iff-layout invariant: the group-2 BGL

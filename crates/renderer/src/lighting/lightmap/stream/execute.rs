@@ -2,6 +2,7 @@
 // batch, one submission; then updates the drain counters.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
+use crate::render::GpuDevice;
 use postretro_level_loader::PreparedLightmapBlock;
 use postretro_render_cpu::lightmap_pool::{BLOCK_TABLE_ENTRY_BYTES, PerPool, PoolKind, RepackKind};
 
@@ -35,7 +36,7 @@ impl LightmapStreamState {
     /// On an error nothing was submitted; the caller aborts the drain.
     pub(super) fn execute(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         ready: &[PreparedLightmapBlock],
     ) -> Result<Executed, LightmapResidencyDrainError> {

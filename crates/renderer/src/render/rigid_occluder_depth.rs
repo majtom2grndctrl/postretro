@@ -1,6 +1,7 @@
 // Position-only rigid-instance shadow occluder pipeline and mover recorder.
 // See: context/lib/rendering_pipeline.md §7.1
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 use glam::Vec4;
 use postretro_render_data::cone_frustum::{Aabb, aabb_intersects_frustum};
@@ -29,7 +30,7 @@ impl RigidOccluderDepthPass {
     /// light-space layout stays at group 0, and the caller's model-transform
     /// layout stays at group 1; no material or lighting group participates.
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         shadow_depth_format: wgpu::TextureFormat,
         light_space_bind_group_layout: &wgpu::BindGroupLayout,
         instance_transform_bind_group_layout: &wgpu::BindGroupLayout,

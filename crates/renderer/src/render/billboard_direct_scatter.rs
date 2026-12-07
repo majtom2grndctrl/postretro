@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
 use postretro_render_cpu::frame_uniforms::BillboardScatterMode;
@@ -53,7 +54,7 @@ impl BillboardDirectScatterResources {
         reason = "GPU resource construction needs the device, queue, section availability, validated section data, and allocation ledger together"
     )]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         base_sh_usable: bool,
         base: Option<&BillboardDirectScatterVolumeSection>,
@@ -216,13 +217,13 @@ pub(super) fn append_shared_bind_group_layout_entries(
 }
 
 fn upload_base_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     section: Option<&BillboardDirectScatterVolumeSection>,
     base_section_present: bool,
     animated_section_present: bool,
     ledger: &mut ShAllocationLedger,
-) -> (wgpu::Texture, bool) {
+) -> (GpuTexture, bool) {
     let usable = section.filter(|section| scatter_fits(section.grid_dimensions, &device.limits()));
     if let (Some(section), None) = (section, usable) {
         let dimensions = section.grid_dimensions;
@@ -264,10 +265,10 @@ fn upload_base_texture(
 }
 
 fn upload_dummy_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     allocation: super::sh_allocation::TextureAllocation,
-) -> wgpu::Texture {
+) -> GpuTexture {
     device.new_texture_with_data(
         queue,
         &allocation.descriptor(Some("Billboard Direct Scatter Dummy Volume")),

@@ -4,6 +4,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a, §10
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use bytemuck::{Pod, Zeroable};
 pub(crate) use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionMarch as FluidReflectionMarchTuning;
 use postretro_render_cpu::fluid_surface::reflection_quality::{
@@ -145,15 +146,15 @@ const TARGET_TEST_COPY_USAGE: wgpu::TextureUsages = if cfg!(test) {
 /// scene depth never occludes, so water hidden behind an object standing in
 /// it is still shaded.
 pub(super) struct FluidReflectionTarget {
-    _texture: wgpu::Texture,
+    _texture: GpuTexture,
     view: wgpu::TextureView,
-    _depth: wgpu::Texture,
+    _depth: GpuTexture,
     depth_view: wgpu::TextureView,
     extent: (u32, u32),
 }
 
 impl FluidReflectionTarget {
-    fn new(device: &wgpu::Device, extent: (u32, u32)) -> Self {
+    fn new(device: &GpuDevice, extent: (u32, u32)) -> Self {
         let size = wgpu::Extent3d {
             width: extent.0,
             height: extent.1,
@@ -207,7 +208,7 @@ pub(crate) struct FluidReflectionPass {
     inputs_layout: wgpu::BindGroupLayout,
     probe_layout: wgpu::BindGroupLayout,
     /// Written only when the style, the march or the target scale changes.
-    uniform_buffer: wgpu::Buffer,
+    uniform_buffer: GpuBuffer,
     inputs_bind_group: wgpu::BindGroup,
     reflection_style: FluidReflectionStyle,
     /// The active preset's march, with any dev override over it; a tier
@@ -226,7 +227,7 @@ pub(crate) struct FluidReflectionPass {
     /// The uniform as last written.
     uploaded: FluidReflectionUniform,
     /// 1×1, zero-initialised: c = 0 wherever group 5 binds it.
-    _placeholder: wgpu::Texture,
+    _placeholder: GpuTexture,
     placeholder_view: wgpu::TextureView,
     target: Option<FluidReflectionTarget>,
     /// Target creations so far; tests read it.
@@ -246,7 +247,7 @@ pub(crate) struct FluidReflectionPass {
 }
 
 fn create_inputs_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     scene_depth: &wgpu::TextureView,
     scene_color: &wgpu::TextureView,
@@ -282,7 +283,7 @@ impl FluidReflectionPass {
     /// the inputs over the current scene depth and colour, and the
     /// placeholder, at full init and at every tier.
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         camera_bgl: &wgpu::BindGroupLayout,
         material_bgl: &wgpu::BindGroupLayout,
         scene_depth: &wgpu::TextureView,
@@ -410,7 +411,7 @@ impl FluidReflectionPass {
     #[must_use]
     fn resize(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
         scene_color: &wgpu::TextureView,
     ) -> Option<FluidReflectionTarget> {
@@ -459,7 +460,7 @@ impl FluidReflectionPass {
         self.target.as_ref().map(|target| target.extent)
     }
 
-    fn create_target(&mut self, device: &wgpu::Device, extent: (u32, u32)) {
+    fn create_target(&mut self, device: &GpuDevice, extent: (u32, u32)) {
         self.target = Some(FluidReflectionTarget::new(device, extent));
         #[cfg(test)]
         {
@@ -520,7 +521,7 @@ impl FluidReflectionPass {
 /// Group 3 over one level's parameter window and probe table, built at
 /// install for a level with a probe-bound face.
 pub(super) fn probe_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     probe_layout: &wgpu::BindGroupLayout,
     params_buffer: &wgpu::Buffer,
     probe_table: wgpu::BindGroupEntry<'_>,
@@ -546,7 +547,7 @@ pub(super) fn probe_bind_group(
 /// and `scene_depth`, built on any thread from the pass's cloned live-group
 /// layout: what a publish lends to the pass, building nothing.
 pub(super) fn build_lent_reflection_target(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     extent: (u32, u32),
     group: &crate::render::fluid_scene_inputs::FluidSceneGroupLayout,
     scene_depth: &wgpu::TextureView,
@@ -600,11 +601,7 @@ impl FluidSurfacePass {
     /// target once it exists, and over the placeholder before a released
     /// target drops, so no group 5 build references a dropped target. The
     /// extent it already has builds nothing.
-    pub(super) fn set_reflection_target(
-        &mut self,
-        device: &wgpu::Device,
-        wanted: Option<(u32, u32)>,
-    ) {
+    pub(super) fn set_reflection_target(&mut self, device: &GpuDevice, wanted: Option<(u32, u32)>) {
         if wanted == self.reflection.live_target_extent() {
             return;
         }
@@ -631,7 +628,7 @@ impl FluidSurfacePass {
     pub fn set_reflection_quality(
         &mut self,
         installed: Option<&InstalledFluidSurfaces>,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         quality: FluidReflectionQuality,
     ) {
         if self.reflection.quality == quality {
@@ -650,7 +647,7 @@ impl FluidSurfacePass {
     pub fn set_reflection_target_fraction(
         &mut self,
         installed: Option<&InstalledFluidSurfaces>,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         fraction: f32,
     ) -> bool {
         if self.reflection.fraction.is_none() || !(fraction > 0.0 && fraction <= 1.0) {
@@ -669,7 +666,7 @@ impl FluidSurfacePass {
 
     /// Rebuild group 5 over the scene depth it holds and the current target
     /// or placeholder, with the matching scale.
-    fn rebind_reflection_target(&mut self, device: &wgpu::Device) {
+    fn rebind_reflection_target(&mut self, device: &GpuDevice) {
         let scene_depth = self.scene_inputs.bound_scene_depth().clone();
         self.scene_inputs
             .rebuild(device, &scene_depth, self.reflection.bound_view());
@@ -708,7 +705,7 @@ impl FluidSurfacePass {
     /// reflection target at the kept tier's fraction of the current extent
     /// and rebuild group 5 over the current scene depth, dropping the
     /// superseded target after. Nothing without a target.
-    pub(in crate::render) fn rebuild_lent_reflection_target(&mut self, device: &wgpu::Device) {
+    pub(in crate::render) fn rebuild_lent_reflection_target(&mut self, device: &GpuDevice) {
         let Some(superseded) = self.reflection.target.take() else {
             return;
         };
@@ -725,7 +722,7 @@ impl FluidSurfacePass {
     pub(in crate::render) fn reconcile_reflection_target(
         &mut self,
         installed: Option<&InstalledFluidSurfaces>,
-        device: &wgpu::Device,
+        device: &GpuDevice,
     ) {
         self.set_reflection_target(device, self.wanted_reflection_target(installed));
     }
@@ -750,7 +747,7 @@ impl FluidSurfacePass {
     /// bind group.
     pub fn rebuild_scene_inputs(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
         scene_color: &wgpu::TextureView,
     ) {
@@ -838,7 +835,7 @@ impl FluidSurfacePass {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         installed: Option<&InstalledFluidSurfaces>,
-        materials: &[GpuTexture],
+        materials: &[GpuMaterial],
         light_term_mask: LightTermMask,
         quality: FluidReflectionQuality,
     ) {

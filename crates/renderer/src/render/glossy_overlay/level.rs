@@ -3,6 +3,7 @@
 // static-diffuse and floor-layer targets.
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces) · context/lib/resource_management.md §5.4
 
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::SectionId;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::glossy_floor_blur::GlossyFloorTermBlur;
@@ -30,7 +31,7 @@ pub(crate) struct GlossyLevelLayout {
 
 /// The static-diffuse target at scene extent.
 struct StaticDiffuseTarget {
-    texture: wgpu::Texture,
+    texture: GpuTexture,
     view: wgpu::TextureView,
 }
 
@@ -42,7 +43,7 @@ struct StaticDiffuseTarget {
 /// never holds two sets of targets.
 pub(crate) struct GlossyLevelState {
     /// One probe index per world vertex, written once at install.
-    world_probes: wgpu::Buffer,
+    world_probes: GpuBuffer,
     /// The overlay's group over the level's probe records; `None` until the
     /// probes install, or when they do not.
     probe_group: Option<wgpu::BindGroup>,
@@ -70,7 +71,7 @@ impl GlossyLevelLayout {
     /// publishes ([`Self::sync_targets`]).
     pub(crate) fn build(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         geometry: &LevelGeometry<'_>,
     ) -> Option<GlossyLevelState> {
         let LevelReflectionProbes {
@@ -109,7 +110,7 @@ impl GlossyLevelLayout {
     /// Bind the overlay's probe group over the level's installed probes.
     pub(crate) fn bind_probes(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         state: &mut GlossyLevelState,
         probes: Option<&ReflectionProbeResources>,
     ) {
@@ -148,7 +149,7 @@ impl GlossyLevelLayout {
     /// target created or released.
     pub(crate) fn sync_targets(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         state: &mut GlossyLevelState,
         quality: FluidReflectionQuality,
         extent: Extent,
@@ -175,7 +176,7 @@ impl GlossyLevelLayout {
         }
     }
 
-    fn target(&self, device: &wgpu::Device, extent: Extent) -> StaticDiffuseTarget {
+    fn target(&self, device: &GpuDevice, extent: Extent) -> StaticDiffuseTarget {
         let texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Glossy Static Diffuse"),
             size: wgpu::Extent3d {
@@ -197,7 +198,7 @@ impl GlossyLevelLayout {
     /// The overlay's inputs group over the current D_static and floor layer
     /// (or its placeholder); none without D_static. A released floor target
     /// leaves no group pointing at it.
-    fn rebind_inputs(&self, device: &wgpu::Device, state: &mut GlossyLevelState) {
+    fn rebind_inputs(&self, device: &GpuDevice, state: &mut GlossyLevelState) {
         state.inputs_group = state.target.as_ref().map(|target| {
             device.new_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("Glossy Overlay Inputs Bind Group"),
@@ -248,7 +249,7 @@ impl GlossyLevelState {
         self.probe_group.is_some() && self.target.is_some()
     }
 
-    pub(crate) fn world_probes(&self) -> &wgpu::Buffer {
+    pub(crate) fn world_probes(&self) -> &GpuBuffer {
         &self.world_probes
     }
 
@@ -297,7 +298,7 @@ impl GlossyLevelState {
 
     /// The target texture, for readback (tests).
     #[cfg(test)]
-    pub(crate) fn static_diffuse_texture(&self) -> Option<&wgpu::Texture> {
+    pub(crate) fn static_diffuse_texture(&self) -> Option<&GpuTexture> {
         self.target.as_ref().map(|target| &target.texture)
     }
 }

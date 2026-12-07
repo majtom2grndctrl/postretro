@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.9, §7.4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::ghost_instance::GHOST_SPRITE_INSTANCE_SIZE;
 
 use super::SCENE_COLOR_FORMAT;
@@ -54,7 +55,7 @@ struct GhostBatch {
 pub(crate) struct BillboardGhostPass {
     pipeline: wgpu::RenderPipeline,
     instance_bind_group_layout: wgpu::BindGroupLayout,
-    instance_buffer: wgpu::Buffer,
+    instance_buffer: GpuBuffer,
     instance_buffer_capacity: usize,
     /// The bound window: the largest padded region seen, monotonic, so the
     /// bind group rebuilds rarely (see `smoke::build_instance_bind_group`).
@@ -72,7 +73,7 @@ impl BillboardGhostPass {
     /// layout (the same object, so its per-collection bind groups bind here),
     /// group 2 the ghost sprite instances at a dynamic offset.
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
         camera_bgl: &wgpu::BindGroupLayout,
         smoke: &SmokePass,
@@ -161,7 +162,7 @@ impl BillboardGhostPass {
     /// No allocation once warm.
     pub(crate) fn upload<'a>(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         collections: impl IntoIterator<Item = (&'a str, &'a [u8])>,
     ) {
@@ -247,7 +248,7 @@ impl BillboardGhostPass {
     }
 }
 
-fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+fn create_instance_buffer(device: &GpuDevice, capacity: usize) -> GpuBuffer {
     device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Billboard Ghost Instance Buffer"),
         size: capacity as u64,

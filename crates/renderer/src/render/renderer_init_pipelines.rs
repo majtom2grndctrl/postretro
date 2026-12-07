@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 pub(crate) struct RendererPipelines {
@@ -18,7 +19,7 @@ pub(crate) struct RendererPipelines {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_renderer_pipelines(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     uniform_bind_group_layout: &wgpu::BindGroupLayout,
     texture_bind_group_layout: &wgpu::BindGroupLayout,
     lighting_bind_group_layout: &wgpu::BindGroupLayout,

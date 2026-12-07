@@ -29,6 +29,8 @@ mod ghost_pipeline;
 mod glossy_floor;
 mod glossy_overlay;
 pub(crate) mod gpu_create;
+pub(crate) mod gpu_device;
+pub(crate) mod gpu_tracked;
 pub(crate) mod install_pipelines;
 mod install_prep;
 #[cfg(test)]
@@ -80,6 +82,7 @@ mod shadow_tier;
 mod shadowmask;
 mod smoke;
 mod splash_pass;
+pub(crate) mod texture_bytes;
 mod ui;
 mod upload_thread;
 pub(crate) mod uploads;
@@ -271,6 +274,8 @@ use crate::render::loaded_texture::{
     upload_prepared_texture,
 };
 pub use gpu_create::{GpuCreationCounts, gpu_creation_counts};
+pub(crate) use gpu_device::GpuDevice;
+pub(crate) use gpu_tracked::{GpuBuffer, GpuQuerySet, GpuTexture};
 #[cfg(feature = "test-seams")]
 pub use install_pipelines::PipelineBuildRelease;
 use postretro_level_format::alpha_lights::ALPHA_LIGHT_LEAF_UNASSIGNED;
@@ -404,7 +409,7 @@ pub use renderer_types::{
     PresentChoice, PresentHandle, RUNTIME_DYNAMIC_LIGHT_RESERVE, Renderer, SPLASH_CLEAR_COLOR,
     SpatialCellSetDiagnostics, SpatialDiagnostics, WorldWireframeMode,
 };
-pub(crate) use renderer_types::{GpuTexture, POST_RETRO_ANISO_CLAMP};
+pub(crate) use renderer_types::{GpuMaterial, POST_RETRO_ANISO_CLAMP};
 pub use rigid_occluder_depth::MoverOccluderAabb;
 
 #[cfg(feature = "dev-tools")]

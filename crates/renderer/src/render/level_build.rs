@@ -2,6 +2,7 @@
 // sequence on the upload thread, from renderer inputs snapshotted at dispatch.
 // See: context/plans/done/level-load-pipeline/index.md (Staged pipeline, Per-load renderer resources, Off-main GPU creation, The commit cannot fail on level data)
 
+use crate::render::GpuDevice;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak, mpsc};
 
@@ -88,7 +89,7 @@ pub(in crate::render) struct LevelBuildSceneTargets {
 /// lightmap generation floor. The main-thread oracle builds from one too, so
 /// both paths run the same build functions.
 pub(in crate::render) struct LevelBuildContext {
-    pub(in crate::render) device: wgpu::Device,
+    pub(in crate::render) device: GpuDevice,
     pub(in crate::render) pipelines: Arc<InstallPipelinesSlot>,
     pub(in crate::render) lighting_bgl: wgpu::BindGroupLayout,
     pub(in crate::render) texture_bgl: wgpu::BindGroupLayout,
@@ -895,7 +896,7 @@ impl LevelSetBuilder {
 
 /// 32 bytes into a 16-byte buffer: a wgpu validation error.
 #[cfg(feature = "test-seams")]
-fn write_past_buffer_end(device: &wgpu::Device, writes: &dyn super::queue_writes::QueueWrites) {
+fn write_past_buffer_end(device: &GpuDevice, writes: &dyn super::queue_writes::QueueWrites) {
     use super::gpu_create::GpuCreate;
     let buffer = device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("level build fault: overrun target"),
@@ -1229,7 +1230,7 @@ pub(in crate::render) fn level_resource_summary(level: &LevelResourceSet) -> Str
         &level.influence_buffer,
         &level.promoted_static_weight_buffer,
     ]
-    .map(wgpu::Buffer::size);
+    .map(|buffer| buffer.size());
     let fluid = (level
         .fluid_surfaces
         .as_ref()

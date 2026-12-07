@@ -1,6 +1,7 @@
 //! Existing-binding sparse pools for streamed direct composition.
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_loader::ShStreamBaseMetadata;
 use postretro_render_cpu::sh_compose::{ComposeGridParams, DYNAMIC_COMPOSE_GRID_DIMS_SIZE};
 
@@ -28,10 +29,10 @@ pub(in super::super) struct DirectSparseRowUpload<'a> {
 }
 
 pub(super) struct StreamingSparseBuffers {
-    row_pairs: wgpu::Buffer,
-    lights: wgpu::Buffer,
-    tile_words: wgpu::Buffer,
-    compaction_metadata: wgpu::Buffer,
+    row_pairs: GpuBuffer,
+    lights: GpuBuffer,
+    tile_words: GpuBuffer,
+    compaction_metadata: GpuBuffer,
     entry_capacity: u32,
     tile_f16_capacity: u32,
     compaction_entry_offset_words: u32,
@@ -45,13 +46,13 @@ pub(super) struct StreamingSparseBuffers {
 /// grid, or dense texture through this type.
 pub(super) struct RetiredDirectSparseResources {
     #[allow(dead_code)]
-    row_pairs: wgpu::Buffer,
+    row_pairs: GpuBuffer,
     #[allow(dead_code)]
-    lights: wgpu::Buffer,
+    lights: GpuBuffer,
     #[allow(dead_code)]
-    tile_words: wgpu::Buffer,
+    tile_words: GpuBuffer,
     #[allow(dead_code)]
-    compaction_metadata: wgpu::Buffer,
+    compaction_metadata: GpuBuffer,
     capacity_bytes: u64,
 }
 
@@ -62,19 +63,19 @@ impl RetiredDirectSparseResources {
 }
 
 impl StreamingSparseBuffers {
-    pub(super) fn row_pairs(&self) -> &wgpu::Buffer {
+    pub(super) fn row_pairs(&self) -> &GpuBuffer {
         &self.row_pairs
     }
 
-    pub(super) fn lights(&self) -> &wgpu::Buffer {
+    pub(super) fn lights(&self) -> &GpuBuffer {
         &self.lights
     }
 
-    pub(super) fn tile_words(&self) -> &wgpu::Buffer {
+    pub(super) fn tile_words(&self) -> &GpuBuffer {
         &self.tile_words
     }
 
-    pub(super) fn compaction_metadata(&self) -> &wgpu::Buffer {
+    pub(super) fn compaction_metadata(&self) -> &GpuBuffer {
         &self.compaction_metadata
     }
 
@@ -312,14 +313,14 @@ fn is_word_aligned_tile_row(row: &DirectSparseRowUpload<'_>) -> bool {
 /// The grid records and sparse buffers of one direct compose family, sized
 /// from the residency plan's `layout` raised to `sparse_capacity`.
 pub(super) fn build_grid_and_sparse(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     limits: &wgpu::Limits,
     base: &ShStreamBaseMetadata,
     layout: &SparseComposeLayout,
     shape: AtlasShape,
     label: &'static str,
     sparse_capacity: Option<(u32, u32)>,
-) -> Result<(ComposeGridParams, StreamingSparseBuffers, wgpu::Buffer, u64), ShResidencyDrainError> {
+) -> Result<(ComposeGridParams, StreamingSparseBuffers, GpuBuffer, u64), ShResidencyDrainError> {
     let affinity_dims = layout.affinity_dims;
     let entry_capacity = layout.entry_capacity(sparse_capacity);
     let tile_f16_capacity = layout.tile_f16_capacity(sparse_capacity);

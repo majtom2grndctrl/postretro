@@ -2,6 +2,7 @@
 //! See: context/lib/rendering_pipeline.md §4; context/lib/resource_management.md §8.
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use crate::render::direct_sh_compose::DirectShDebugOverride;
 use crate::render::renderer_types::PromotedBakedLightState;
@@ -166,7 +167,7 @@ impl StreamingGpuPools {
     pub(in crate::render::sh_streaming) fn submit_uploads(
         &mut self,
         uploads: StagedUploads,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
     ) {
         let scratch = uploads.submit(&mut self.staging, device, queue);

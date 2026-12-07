@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §12 Debug-Line Renderer
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
@@ -24,8 +25,8 @@ struct DebugLineVertex {
 pub struct DebugLineRenderer {
     pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
-    vertex_buffer: wgpu::Buffer,
-    overlay_vertex_buffer: wgpu::Buffer,
+    vertex_buffer: GpuBuffer,
+    overlay_vertex_buffer: GpuBuffer,
     cpu_vertices: Vec<DebugLineVertex>,
     overlay_cpu_vertices: Vec<DebugLineVertex>,
     overflowed_this_frame: bool,
@@ -197,7 +198,7 @@ fn marker_segments(center: Vec3, size: f32) -> [(Vec3, Vec3); 3] {
 
 impl DebugLineRenderer {
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
         sample_count: u32,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,

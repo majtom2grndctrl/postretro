@@ -15,6 +15,7 @@ mod tests;
 mod textures;
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use std::fmt;
 
 use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader};
@@ -117,7 +118,7 @@ pub(crate) struct LightmapStreamState {
     /// Each pool's generations, `None` for a pool with nothing to hold: a
     /// mask pool of a level with no id 42, or with no present plane.
     pools: PerPool<Option<PoolGeneration>>,
-    table: wgpu::Buffer,
+    table: GpuBuffer,
     staging: StagingPool,
     upload_scratch: Vec<u8>,
     failed_scratch: Vec<u32>,
@@ -132,11 +133,7 @@ impl LightmapStreamState {
     /// layers for a pool that has layers (the spare included, never a second
     /// pool; a pool with none has no generation and no spare), and the whole table,
     /// every real block non-resident and entry 0 the "none" entry.
-    pub(crate) fn new(
-        device: &wgpu::Device,
-        plan: &StreamingPoolPlan,
-        generation_floor: u64,
-    ) -> Self {
+    pub(crate) fn new(device: &GpuDevice, plan: &StreamingPoolPlan, generation_floor: u64) -> Self {
         // The spare layer takes one of the device's array layers. Level data
         // cannot reach the `expect` below: only `plan_streaming_pool` builds a
         // `StreamingPoolPlan`, after its `place_pool` placed these same
@@ -215,28 +212,28 @@ impl LightmapStreamState {
         }
     }
 
-    fn live_texture(&self, plane: PoolPlane) -> Option<&wgpu::Texture> {
+    fn live_texture(&self, plane: PoolPlane) -> Option<&GpuTexture> {
         self.pools[plane.pool()]
             .as_ref()
             .map(|generation| generation.live.plane(plane))
     }
 
-    pub(crate) fn irradiance(&self) -> &wgpu::Texture {
+    pub(crate) fn irradiance(&self) -> &GpuTexture {
         self.live_texture(PoolPlane::Irradiance)
             .expect("a streamed level keeps its lightmap pool")
     }
 
-    pub(crate) fn direction(&self) -> &wgpu::Texture {
+    pub(crate) fn direction(&self) -> &GpuTexture {
         self.live_texture(PoolPlane::Direction)
             .expect("a streamed level keeps its lightmap pool")
     }
 
     /// The mask pool's live texture, `None` where the placeholder binds.
-    pub(crate) fn shadowmask(&self) -> Option<&wgpu::Texture> {
+    pub(crate) fn shadowmask(&self) -> Option<&GpuTexture> {
         self.live_texture(PoolPlane::Shadowmask)
     }
 
-    pub(crate) fn table(&self) -> &wgpu::Buffer {
+    pub(crate) fn table(&self) -> &GpuBuffer {
         &self.table
     }
 
@@ -280,7 +277,7 @@ impl LightmapStreamState {
     /// step when it replaces one mid-level.
     pub(crate) fn drain(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         batch: LightmapDrainBatch,
     ) -> Result<(LightmapDrainOutcome, DrainEffects), LightmapResidencyDrainError> {

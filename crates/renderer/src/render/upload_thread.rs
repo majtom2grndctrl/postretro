@@ -1,6 +1,7 @@
 // Renderer-owned upload thread: off-main GPU creation with per-job error scopes.
 // See: context/lib/boot_sequence.md §2 · context/lib/rendering_pipeline.md §1
 
+use crate::render::GpuDevice;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -25,7 +26,7 @@ pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
 /// inside it). Nothing a job creates is reachable from the frame path until
 /// the main thread installs its result.
 pub struct UploadContext {
-    pub device: wgpu::Device,
+    pub device: GpuDevice,
     /// The upload thread's queue writes, submitted in bounded batches.
     pub(crate) writes: ChunkedWrites,
 }
@@ -282,7 +283,7 @@ pub struct UploadThread {
 }
 
 impl UploadThread {
-    pub fn spawn(device: wgpu::Device, queue: wgpu::Queue) -> std::io::Result<Self> {
+    pub fn spawn(device: GpuDevice, queue: wgpu::Queue) -> std::io::Result<Self> {
         let (jobs, receiver) = mpsc::channel::<Job>();
         #[cfg(feature = "test-seams")]
         let ledger = std::sync::Arc::<UploadWriteLedger>::default();
@@ -444,6 +445,10 @@ fn run_job<T>(
     context: &UploadContext,
     job: impl FnOnce(&UploadContext) -> Result<T, UploadError>,
 ) -> Result<T, UploadError> {
+    // The job records work its flush submits: a resource it drops before
+    // then must not leave the memory ledger at an epoch the main thread
+    // closes in between, so drops park until the flush has submitted.
+    let recording = context.device.ledger().recording();
     // Error scopes are per thread, so these see only this job's errors.
     let validation = context
         .device
@@ -456,6 +461,7 @@ fn run_job<T>(
     // Submit every write the job staged before the result can be handed back,
     // so the hand-back never precedes the flush (pin P13).
     context.writes.flush();
+    drop(recording);
     // Scopes pop in reverse push order.
     let out_of_memory = pollster::block_on(out_of_memory.pop());
     let validation = pollster::block_on(validation.pop());

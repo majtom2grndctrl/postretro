@@ -4,6 +4,7 @@
 // at the hit, spreads to the probe term's half-width for each exponent.
 // See: context/lib/testing_guide.md · context/lib/rendering_pipeline.md §7.3a (Glossy world faces, Floors)
 
+use crate::render::GpuDevice;
 use glam::{UVec2, Vec2};
 use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_MIN_BLUR_MIP, REFLECTION_PROBE_TILE_DIMENSION,
@@ -218,7 +219,7 @@ struct ProfileProbe {
 }
 
 impl ProfileProbe {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &GpuDevice) -> Self {
         let mut entries = super::glossy_floor_level_layout_entries().to_vec();
         entries[2].ty = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,

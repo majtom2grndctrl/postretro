@@ -7,6 +7,7 @@ use super::super::level_resource_set::LevelShadowTier;
 use super::super::promoted_depth_cache::PromotedDepthTextures;
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 
 /// The level's filtered light sets, handed from the light upload to the shadow
 /// cache reset and the lighting bind group.
@@ -26,7 +27,7 @@ pub(super) struct LevelLightSelection<'g> {
 
 /// One level's direct-light records and their storage buffer.
 pub(super) struct LevelLights {
-    pub(super) lights_buffer: wgpu::Buffer,
+    pub(super) lights_buffer: GpuBuffer,
     pub(super) light_count: u32,
     pub(super) animated_baked_light_count: usize,
     pub(super) total_light_count: u32,
@@ -47,7 +48,7 @@ pub(super) struct LevelLighting {
     pub(super) shadow_candidate_influences: Vec<LightInfluence>,
     pub(super) shadow_candidate_selection_indices: Vec<Option<usize>>,
     pub(super) shadow_candidate_animated_baked_indices: Vec<Option<usize>>,
-    pub(super) influence_buffer: wgpu::Buffer,
+    pub(super) influence_buffer: GpuBuffer,
     pub(super) level_light_influences: Vec<LightInfluence>,
     pub(super) lighting_bind_group: wgpu::BindGroup,
     pub(super) mirror_lighting: renderer_mirror_lights::MirrorLighting,
@@ -56,16 +57,16 @@ pub(super) struct LevelLighting {
 /// The lighting bind group's spec-light and chunk-grid buffers, which the SDF
 /// shadow rebind binds again later in the install.
 pub(super) struct LevelLightBuffers {
-    pub(super) spec_lights: wgpu::Buffer,
-    pub(super) chunk_grid_info: wgpu::Buffer,
-    pub(super) chunk_grid_offsets: wgpu::Buffer,
-    pub(super) chunk_grid_indices: wgpu::Buffer,
+    pub(super) spec_lights: GpuBuffer,
+    pub(super) chunk_grid_info: GpuBuffer,
+    pub(super) chunk_grid_offsets: GpuBuffer,
+    pub(super) chunk_grid_indices: GpuBuffer,
 }
 
 /// Filter the level's lights into the dynamic, selected-static and shadow
 /// candidate sets, and upload the direct-light records.
 pub(super) fn install_level_lights<'g>(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     geometry: &'g LevelGeometry<'_>,
 ) -> (LevelLights, LevelLightSelection<'g>) {
     // --- Dynamic, selected-static and shadow-candidate light sets ---
@@ -151,7 +152,7 @@ pub(super) fn install_level_lights<'g>(
 /// Store the shadow candidates, upload the influence, spec-light and chunk-grid
 /// buffers, and rebuild the forward and mirror lighting groups over them.
 pub(super) fn install_lighting_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     lighting_bind_group_layout: &wgpu::BindGroupLayout,
     lights: &LevelLights,
     geometry: &LevelGeometry<'_>,
@@ -287,7 +288,7 @@ pub(super) fn install_lighting_bind_group(
 /// Build the mesh and mover group-2 light bind groups over one level's light,
 /// influence and SH animation buffers and its shadow tier's pools.
 pub(super) fn rebind_mesh_light_groups(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     ctx: &LevelBuildContext,
     shadow: &LevelShadowTier,
     lights_buffer: &wgpu::Buffer,

@@ -10,6 +10,7 @@
 // re-uploaded. Group 6 layout is owned here.
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use glam::{Mat4, Vec3};
 
 use super::SCENE_COLOR_FORMAT;
@@ -82,17 +83,17 @@ pub struct FogPass {
     // --- Buffers ---
     /// Packed fog-volume AABB + params storage buffer. Sized for
     /// `MAX_FOG_VOLUMES` records so the buffer never has to be reallocated.
-    pub volumes_buffer: wgpu::Buffer,
+    pub volumes_buffer: GpuBuffer,
     /// Fog-params uniform. Rewritten per frame. See `FogParams` for layout.
-    pub params_buffer: wgpu::Buffer,
+    pub params_buffer: GpuBuffer,
     /// Per-frame spot-light subset marched by the fog shader.
-    pub spots_buffer: wgpu::Buffer,
+    pub spots_buffer: GpuBuffer,
     /// Per-frame point-light subset marched by the fog shader.
-    pub fog_points_buffer: wgpu::Buffer,
+    pub fog_points_buffer: GpuBuffer,
     /// Per-frame `fog_planes` storage buffer — flat array of `vec4<f32>` planes
     /// indexed by `(plane_offset, plane_count)` on each `FogVolume`. Sized for
     /// the worst case (`MAX_FOG_VOLUMES * 16` planes) so it never reallocates.
-    pub fog_planes_buffer: wgpu::Buffer,
+    pub fog_planes_buffer: GpuBuffer,
 
     /// Number of dense-packed `FogVolume` records the shader iterates this
     /// frame. Updated per-frame by `repack_active`. Shader loops against this
@@ -123,7 +124,7 @@ pub(crate) struct FogLevelTarget {
     /// The level's worldspawn `fog_pixel_scale`, clamped.
     pixel_scale: u32,
     #[allow(dead_code)]
-    scatter_texture: wgpu::Texture,
+    scatter_texture: GpuTexture,
     scatter_view: wgpu::TextureView,
     /// Low-res dimensions currently allocated for the scatter target. Used
     /// to skip reallocation when the scene extent changes without changing the
@@ -293,7 +294,7 @@ impl FogLevelState {
 impl FogPass {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         camera_bgl: &wgpu::BindGroupLayout,
         sh_bgl: &wgpu::BindGroupLayout,
         spot_shadow_bgl: &wgpu::BindGroupLayout,
@@ -580,7 +581,7 @@ impl FogPass {
     /// its group 6. Call on a scene-extent change or a pixel-scale change.
     pub fn resize_target(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         target: &mut FogLevelTarget,
         scene_width: u32,
         scene_height: u32,
@@ -603,7 +604,7 @@ impl FogPass {
     /// target if the value changed.
     pub fn set_target_pixel_scale(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         target: &mut FogLevelTarget,
         scale: u32,
         scene_width: u32,
@@ -620,7 +621,7 @@ impl FogPass {
 
     fn composite_group(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scatter_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         self.target_layout().composite_group(device, scatter_view)
@@ -628,7 +629,7 @@ impl FogPass {
 
     fn group6(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_view: &wgpu::TextureView,
         scatter_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
@@ -845,11 +846,11 @@ pub(crate) struct FogTargetLayout {
     raymarch_bind_group_layout: wgpu::BindGroupLayout,
     composite_bgl: wgpu::BindGroupLayout,
     composite_sampler: wgpu::Sampler,
-    volumes_buffer: wgpu::Buffer,
-    params_buffer: wgpu::Buffer,
-    spots_buffer: wgpu::Buffer,
-    fog_points_buffer: wgpu::Buffer,
-    fog_planes_buffer: wgpu::Buffer,
+    volumes_buffer: GpuBuffer,
+    params_buffer: GpuBuffer,
+    spots_buffer: GpuBuffer,
+    fog_points_buffer: GpuBuffer,
+    fog_planes_buffer: GpuBuffer,
 }
 
 impl FogTargetLayout {
@@ -858,7 +859,7 @@ impl FogTargetLayout {
     /// and its composite group.
     pub(crate) fn build_target(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_width: u32,
         scene_height: u32,
         pixel_scale: u32,
@@ -882,7 +883,7 @@ impl FogTargetLayout {
 
     fn composite_group(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scatter_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.new_bind_group(&wgpu::BindGroupDescriptor {
@@ -903,7 +904,7 @@ impl FogTargetLayout {
 
     fn group6(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_view: &wgpu::TextureView,
         scatter_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
@@ -922,10 +923,10 @@ impl FogTargetLayout {
 }
 
 fn create_scatter_target(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     width: u32,
     height: u32,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     let tex = device.new_texture(&wgpu::TextureDescriptor {
         label: Some("Fog Scatter Target"),
         size: wgpu::Extent3d {
@@ -946,7 +947,7 @@ fn create_scatter_target(
 
 #[allow(clippy::too_many_arguments)]
 fn build_group6(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     depth_view: &wgpu::TextureView,
     volumes_buffer: &wgpu::Buffer,

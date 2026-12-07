@@ -11,6 +11,7 @@
 // Fixture pairs are Rgba16Float irradiance (8 B/texel), not the shipped BC6H,
 // so a pair of a given byte size has more texels and rows here.
 
+use crate::render::GpuDevice;
 use std::collections::BTreeMap;
 
 use postretro_level_format::lightmap::LightmapBlockPayload;
@@ -132,7 +133,7 @@ impl Rig {
     /// Install `items` pairs of `extent`, retiring the previous drain's pairs
     /// in the same batch, then wait for the GPU as a presented frame would.
     /// Returns the drain's CPU time and its class.
-    fn drain(&mut self, device: &wgpu::Device, extent: usize, items: usize) -> (u64, DrainClass) {
+    fn drain(&mut self, device: &GpuDevice, extent: usize, items: usize) -> (u64, DrainClass) {
         let set = self.next_set[extent];
         self.next_set[extent] ^= 1;
         let blocks = self.sets[extent][set][..items].to_vec();

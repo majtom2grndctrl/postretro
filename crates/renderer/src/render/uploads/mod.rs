@@ -1,8 +1,14 @@
 // Deferred renderer uploads and the single submission boundary.
 // See: context/lib/rendering_pipeline.md §1, §4
 
+use crate::render::GpuDevice;
 use std::cell::{Cell, RefCell};
 use std::panic::Location;
+use std::sync::Arc;
+
+use postretro_memory::Ledger;
+
+use super::gpu_device::close_memory_epoch;
 
 #[cfg(test)]
 mod allocation_tests;
@@ -85,8 +91,10 @@ pub(crate) fn site_file_ends_with(file: &str, suffix: &str) -> bool {
 }
 
 pub(crate) struct UploadQueue {
-    device: wgpu::Device,
+    device: GpuDevice,
     raw: wgpu::Queue,
+    /// The device's memory ledger. Each completed frame closes its epoch.
+    ledger: Arc<Ledger>,
     enabled: Cell<bool>,
     batch: RefCell<StagedUploads>,
     pool: RefCell<StagingPool>,
@@ -107,10 +115,11 @@ pub(crate) struct UploadQueue {
 }
 
 impl UploadQueue {
-    pub(crate) fn new(device: &wgpu::Device, raw: wgpu::Queue, enabled: bool) -> Self {
+    pub(crate) fn new(device: &GpuDevice, raw: wgpu::Queue, enabled: bool) -> Self {
         Self {
             device: device.clone(),
             raw,
+            ledger: Arc::clone(device.ledger()),
             enabled: Cell::new(enabled),
             batch: RefCell::new(StagedUploads::default()),
             pool: RefCell::new(StagingPool::bounded(
@@ -213,6 +222,12 @@ impl UploadQueue {
         }
         let _ = site;
         encoder.pop_debug_group();
+    }
+
+    /// The device's memory ledger.
+    #[cfg(test)]
+    pub(crate) fn memory_ledger(&self) -> &Arc<Ledger> {
+        &self.ledger
     }
 
     /// Only installation and third-party resource owners receive the raw queue.
@@ -391,8 +406,12 @@ impl UploadQueue {
         }
     }
 
+    /// After a frame's submit: closes the memory ledger's epoch, so rows the
+    /// frame dropped leave once its work completes, then folds the upload
+    /// diagnostics window.
     pub(crate) fn complete_frame(&self) {
         self.assert_empty("completed frame exit");
+        close_memory_epoch(&self.ledger, &self.raw);
         if !self.diagnostics {
             return;
         }

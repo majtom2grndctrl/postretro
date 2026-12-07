@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md
 
 use super::*;
+use crate::render::GpuDevice;
 
 const MAX_OFFSCREEN_CAPTURE_DIMENSION: u32 = 8192;
 
@@ -424,7 +425,7 @@ fn validate_offscreen_capture_dimensions(capture_width: u32, capture_height: u32
 fn request_renderer_device_with_capabilities(
     adapter: &wgpu::Adapter,
 ) -> Result<(
-    wgpu::Device,
+    GpuDevice,
     wgpu::Queue,
     bool,
     bool,

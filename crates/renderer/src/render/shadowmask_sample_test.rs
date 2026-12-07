@@ -55,7 +55,7 @@ fn plane_places(place: BlockPlacement) -> [Option<BlockPlacement>; 2] {
 
 /// The two cell blocks in the mask pool, plane A holding channels 0/1 and plane
 /// B channels 2/3, and the block table naming their placements.
-fn fixture_pool(ctx: &GpuCtx) -> (wgpu::Texture, Vec<u8>) {
+fn fixture_pool(ctx: &GpuCtx) -> (crate::render::GpuTexture, Vec<u8>) {
     let extents = [(BLOCK_EDGE, BLOCK_EDGE); BLOCK_COUNT as usize];
     let mask =
         |block: usize, channel: u32, bx: u32, by: u32| mask_byte(channel, bx, by, block as u32);
@@ -295,7 +295,7 @@ const ABSENT_PAIRS: [(u32, u32); 3] = [(0, 1), (2, 3), (4, 5)];
 
 /// Six blocks in the real pool plan: each pair's planes hold the same bytes,
 /// and each odd block stores no blob for its zero planes.
-fn absent_plane_pool(ctx: &GpuCtx) -> (wgpu::Texture, Vec<u8>) {
+fn absent_plane_pool(ctx: &GpuCtx) -> (crate::render::GpuTexture, Vec<u8>) {
     let extents = [(BLOCK_EDGE, BLOCK_EDGE); 6];
     let zero_plane = |block: usize, group: u32| match block / 2 {
         0 => group == 1,
@@ -428,7 +428,7 @@ fn plane_b_byte(channel: u32) -> u8 {
     (200 + channel * 10) as u8
 }
 
-fn sub_rect_pool(ctx: &GpuCtx) -> (wgpu::Texture, Vec<u8>) {
+fn sub_rect_pool(ctx: &GpuCtx) -> (crate::render::GpuTexture, Vec<u8>) {
     let extents = [SUB_RECT_BLOCK];
     let mut fixture = block_fixture(
         &extents,

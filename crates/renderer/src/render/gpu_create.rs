@@ -1,12 +1,23 @@
-// GPU creation chokepoint: every renderer buffer, texture, bind group and pipeline, counted per thread;
+// GPU creation chokepoint: every renderer buffer, texture, query set, bind group and pipeline;
+// counted per thread, buffers, textures and query sets recorded in the device's memory ledger,
 // initial data metered on the upload thread.
 // See: context/plans/done/level-load-pipeline/index.md (Acceptance, Off the main thread)
+//      context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use std::cell::Cell;
 use wgpu::util::DeviceExt;
 
+use postretro_memory::{Allocation, Claim, Family, Lifetime, ResourceKind};
+
+use super::gpu_device::GpuDevice;
+use super::gpu_tracked::{GpuBuffer, GpuQuerySet, GpuTexture, Tracked};
 use super::queue_writes::QueueWrites;
+use super::texture_bytes::texture_bytes;
 use super::upload_thread::meter_initial_buffer_data;
+
+/// Bytes one query occupies in a query set: a 64-bit timestamp or occlusion
+/// count.
+const QUERY_BYTES: u64 = 8;
 
 /// Running totals of GPU objects created through [`GpuCreate`] on one thread.
 /// Render and compute pipelines share `pipelines`.
@@ -67,14 +78,20 @@ fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
 /// the calling thread, meters any initial data it stages on the queue (see
 /// [`super::upload_thread::UPLOAD_SUBMIT_CHUNK_BYTES`] for what the upload
 /// thread meters), then calls the matching `wgpu` method unchanged.
+///
+/// Buffers, textures and query sets come back tracked: each enters its
+/// device's memory ledger with no action by its owner, under the family scope
+/// open on the creating thread, or `unclaimed` with none open. Query sets are
+/// ledger rows only; they do not count in [`GpuCreationCounts`], whose kinds
+/// the level-load pipeline's commit-frame gates read.
 pub(crate) trait GpuCreate {
-    fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> wgpu::Buffer;
+    fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer;
     /// Its contents are staged on the queue's pending writes, so they ride
     /// the next submit like a queued write. On the upload thread they are
     /// metered into its submit chunk first (`meter_initial_buffer_data`);
     /// elsewhere they are not metered.
-    fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> wgpu::Buffer;
-    fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> wgpu::Texture;
+    fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> GpuBuffer;
+    fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> GpuTexture;
     /// Its initial data is a queued write, metered through `queue`.
     fn new_texture_with_data(
         &self,
@@ -82,31 +99,60 @@ pub(crate) trait GpuCreate {
         desc: &wgpu::TextureDescriptor,
         order: wgpu::util::TextureDataOrder,
         data: &[u8],
-    ) -> wgpu::Texture;
+    ) -> GpuTexture;
+    /// Always in the `query_sets` family, whatever scope is open.
+    fn new_query_set(&self, desc: &wgpu::QuerySetDescriptor) -> GpuQuerySet;
     fn new_bind_group(&self, desc: &wgpu::BindGroupDescriptor) -> wgpu::BindGroup;
     fn new_render_pipeline(&self, desc: &wgpu::RenderPipelineDescriptor) -> wgpu::RenderPipeline;
     fn new_compute_pipeline(&self, desc: &wgpu::ComputePipelineDescriptor)
     -> wgpu::ComputePipeline;
 }
 
-impl GpuCreate for wgpu::Device {
-    fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> wgpu::Buffer {
+fn track_buffer(device: &GpuDevice, buffer: wgpu::Buffer, label: Option<&str>) -> GpuBuffer {
+    // The created size, not the request: `create_buffer_init` pads its
+    // contents to the copy alignment.
+    let entry = device.ledger().record(Allocation {
+        kind: ResourceKind::Buffer,
+        bytes: buffer.size(),
+        bytes_assumed: false,
+        label,
+    });
+    Tracked::new(buffer, entry)
+}
+
+fn track_texture(
+    device: &GpuDevice,
+    texture: wgpu::Texture,
+    desc: &wgpu::TextureDescriptor,
+) -> GpuTexture {
+    let bytes = texture_bytes(desc);
+    let entry = device.ledger().record(Allocation {
+        kind: ResourceKind::Texture,
+        bytes: bytes.bytes,
+        bytes_assumed: bytes.assumed,
+        label: desc.label,
+    });
+    Tracked::new(texture, entry)
+}
+
+impl GpuCreate for GpuDevice {
+    fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer {
         count(|counts| counts.buffers += 1);
-        self.create_buffer(desc)
+        track_buffer(self, self.create_buffer(desc), desc.label)
     }
 
-    fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> wgpu::Buffer {
+    fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> GpuBuffer {
         count(|counts| counts.buffers += 1);
         // wgpu maps the buffer at creation, copies the contents and, for a
         // usage that cannot map, stages them on the queue's pending writes at
         // unmap: queue-write bytes the upload thread's chunk must count.
         meter_initial_buffer_data(desc.contents.len() as u64);
-        self.create_buffer_init(desc)
+        track_buffer(self, self.create_buffer_init(desc), desc.label)
     }
 
-    fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> wgpu::Texture {
+    fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> GpuTexture {
         count(|counts| counts.textures += 1);
-        self.create_texture(desc)
+        track_texture(self, self.create_texture(desc), desc)
     }
 
     fn new_texture_with_data(
@@ -115,10 +161,31 @@ impl GpuCreate for wgpu::Device {
         desc: &wgpu::TextureDescriptor,
         order: wgpu::util::TextureDataOrder,
         data: &[u8],
-    ) -> wgpu::Texture {
+    ) -> GpuTexture {
         count(|counts| counts.textures += 1);
         let queue = queue.queue_for_initial_data(data.len() as u64);
-        self.create_texture_with_data(queue, desc, order, data)
+        track_texture(
+            self,
+            self.create_texture_with_data(queue, desc, order, data),
+            desc,
+        )
+    }
+
+    fn new_query_set(&self, desc: &wgpu::QuerySetDescriptor) -> GpuQuerySet {
+        let query_set = self.create_query_set(desc);
+        let entry = self.ledger().record_claimed(
+            Claim {
+                family: Family::QuerySets,
+                lifetime: Lifetime::Device,
+            },
+            Allocation {
+                kind: ResourceKind::QuerySet,
+                bytes: u64::from(desc.count) * QUERY_BYTES,
+                bytes_assumed: false,
+                label: desc.label,
+            },
+        );
+        Tracked::new(query_set, entry)
     }
 
     fn new_bind_group(&self, desc: &wgpu::BindGroupDescriptor) -> wgpu::BindGroup {

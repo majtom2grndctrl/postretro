@@ -2,6 +2,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_loader::{ShStreamBaseMetadata, ShStreamSourceMetadata};
 
 use super::ShResidencyDrainError;
@@ -15,12 +16,12 @@ use crate::render::sh_volume::ShVolumeResources;
 pub(super) struct DenseTextures {
     pub(super) base_format: wgpu::TextureFormat,
     pub(super) direct_format: Option<wgpu::TextureFormat>,
-    pub(super) base: wgpu::Texture,
-    pub(super) total: wgpu::Texture,
+    pub(super) base: GpuTexture,
+    pub(super) total: GpuTexture,
     pub(super) base_view: wgpu::TextureView,
     pub(super) total_storage_view: wgpu::TextureView,
     pub(super) total_sampled_view: wgpu::TextureView,
-    pub(super) direct_base: Option<wgpu::Texture>,
+    pub(super) direct_base: Option<GpuTexture>,
     pub(super) direct_base_view: Option<wgpu::TextureView>,
     /// The promotion-free direct atlas the shared group 3 samples.
     pub(super) direct_atlas: Option<ComposedPool>,
@@ -32,7 +33,7 @@ pub(super) struct DenseTextures {
 
 impl DenseTextures {
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,
@@ -209,13 +210,13 @@ impl<'a> DirectPools<'a> {
 /// One streamed Rgba16Float compose target: written through its storage view
 /// by compose, sampled through its sampled view.
 pub(super) struct ComposedPool {
-    pub(super) texture: wgpu::Texture,
+    pub(super) texture: GpuTexture,
     pub(super) storage_view: wgpu::TextureView,
     pub(super) sampled_view: wgpu::TextureView,
 }
 
 impl ComposedPool {
-    fn new(device: &wgpu::Device, extent: wgpu::Extent3d, label: &str) -> Self {
+    fn new(device: &GpuDevice, extent: wgpu::Extent3d, label: &str) -> Self {
         let texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some(&format!("{label} Atlas Pool")),
             size: extent,

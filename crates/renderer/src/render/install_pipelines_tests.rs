@@ -2,6 +2,7 @@
 // See: context/lib/testing_guide.md §3 (GPU tests) · context/plans/done/level-load-pipeline/index.md
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::fluid_baked_frame_test_fixtures::{direct_section, sh_section};
 use crate::render::gpu_test_harness::{
     offscreen_renderer_holding_pipeline_build_or_skip, offscreen_renderer_or_skip,
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 /// finish in microseconds.
 const QUEUE_SETTLE: Duration = Duration::from_millis(200);
 
-fn uniform_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+fn uniform_layout(device: &GpuDevice) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("install-pipelines test uniform layout"),
         entries: &crate::render::pipeline_layout::uniform_bind_group_layout_entries(),

@@ -13,6 +13,7 @@
 //      context/plans/in-progress/sdf-filterable-atlas/index.md (current change)
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use postretro_render_cpu::sdf_atlas::{build_meta_bytes, scatter_bricks_to_atlas};
 
@@ -67,13 +68,13 @@ pub struct SdfAtlasResources {
     pub brick_size_voxels: u32,
     /// Owned so the views above stay valid for the renderer's lifetime.
     #[allow(dead_code)]
-    atlas_texture: wgpu::Texture,
+    atlas_texture: GpuTexture,
     #[allow(dead_code)]
-    coarse_texture: wgpu::Texture,
+    coarse_texture: GpuTexture,
     #[allow(dead_code)]
-    top_level_buffer: wgpu::Buffer,
+    top_level_buffer: GpuBuffer,
     #[allow(dead_code)]
-    meta_buffer: wgpu::Buffer,
+    meta_buffer: GpuBuffer,
     #[allow(dead_code)]
     sampler: wgpu::Sampler,
 }
@@ -85,7 +86,7 @@ impl SdfAtlasResources {
     /// dims) both yield the "no atlas" state: dummy 1×1×1 textures + a
     /// 1-element top-level buffer + a zeroed meta uniform with `present = 0`.
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         section: Option<&SdfAtlasSection>,
     ) -> Self {

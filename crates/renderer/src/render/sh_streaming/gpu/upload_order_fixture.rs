@@ -2,6 +2,7 @@
 //! and upload submissions. The test fixture's reserved CSR entry makes copy
 //! ordering observable without corrupting any resident row's light index.
 
+use crate::render::GpuDevice;
 use std::collections::BTreeMap;
 
 use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_SPARSE_ROW_RECORD_SIZE;
@@ -40,7 +41,7 @@ pub(crate) struct UploadOrderSh {
 }
 
 impl UploadOrderSh {
-    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue, dense_slots: u32) -> Self {
+    pub(crate) fn new(device: &GpuDevice, queue: &wgpu::Queue, dense_slots: u32) -> Self {
         Self::with_map(
             device,
             queue,
@@ -49,13 +50,13 @@ impl UploadOrderSh {
         )
     }
 
-    pub(crate) fn with_direct_compose(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub(crate) fn with_direct_compose(device: &GpuDevice, queue: &wgpu::Queue) -> Self {
         Self::with_map(device, queue, 128, SyntheticMap::new([8, 4, 4], [1, 1, 1]))
     }
 
     /// Id 41 without id 45: the promotion pass stores both direct outputs.
     pub(in crate::render::sh_streaming) fn with_static_direct_compose(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
     ) -> Self {
         Self::with_map(
@@ -67,7 +68,7 @@ impl UploadOrderSh {
     }
 
     fn with_map(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         dense_slots: u32,
         map: SyntheticMap,
@@ -78,7 +79,7 @@ impl UploadOrderSh {
     /// `map` with id 59 `tiles`: the SH resources hold the load's tile
     /// texture and reference table, as a streamed level install builds them.
     fn with_map_and_tiles(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         dense_slots: u32,
         map: SyntheticMap,
@@ -90,7 +91,7 @@ impl UploadOrderSh {
     /// Id 41 without id 45, with an id-57 `channel` laid out as a streamed
     /// level install lays it out.
     pub(in crate::render::sh_streaming) fn with_static_direct_compose_and_channel(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         channel: &postretro_level_format::mover_probe_channel::MoverProbeChannelSection,
     ) -> Self {
@@ -105,7 +106,7 @@ impl UploadOrderSh {
     }
 
     fn with_map_tiles_and_channel(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         dense_slots: u32,
         map: SyntheticMap,
@@ -207,7 +208,7 @@ impl UploadOrderSh {
         fixture
     }
 
-    pub(crate) fn retained_source(&self) -> wgpu::Buffer {
+    pub(crate) fn retained_source(&self) -> crate::render::GpuBuffer {
         self.state
             .gpu
             .as_ref()
@@ -273,7 +274,7 @@ impl UploadOrderSh {
         ready
     }
 
-    pub(crate) fn drain(&mut self, device: &wgpu::Device, queue: &UploadQueue, cluster: u32) {
+    pub(crate) fn drain(&mut self, device: &GpuDevice, queue: &UploadQueue, cluster: u32) {
         let outcome = self
             .drain_many(device, queue, &[cluster])
             .expect("production SH drain");
@@ -283,7 +284,7 @@ impl UploadOrderSh {
     /// Every ready cluster is mandatory here: the old contract's "may grow".
     pub(in crate::render::sh_streaming) fn drain_many(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         clusters: &[u32],
     ) -> Result<postretro_level_loader::ShDrainOutcome, ShResidencyDrainError> {
@@ -303,7 +304,7 @@ impl UploadOrderSh {
     /// `batch`'s target deltas and capacity policy, with `clusters` ready.
     pub(in crate::render::sh_streaming) fn drain_batch(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         batch: ShDrainBatch,
         clusters: &[u32],
@@ -329,7 +330,7 @@ impl UploadOrderSh {
     #[cfg(feature = "dev-tools")]
     pub(in crate::render::sh_streaming) fn evict_and_reinstall(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         cluster: u32,
     ) {
@@ -356,7 +357,7 @@ impl UploadOrderSh {
             .reconcile(self.state.grid_dimensions, &self.state.sampled_words);
     }
 
-    pub(crate) fn compose(&mut self, device: &wgpu::Device, queue: &UploadQueue) {
+    pub(crate) fn compose(&mut self, device: &GpuDevice, queue: &UploadQueue) {
         use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
         use crate::render::direct_sh_compose::DirectShDebugOverride;
         use crate::render::{ShSampleRegion, ShSampleRegionSets};

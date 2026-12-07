@@ -5,6 +5,7 @@
 //! shows what the last write in queue order left.
 //! See: context/lib/rendering_pipeline.md §4 (Probe depth moments, Cluster SH residency)
 
+use crate::render::GpuDevice;
 use postretro_level_format::probe_depth_tiles::{
     MomentSecondChannel, PROBE_DEPTH_TILE_TEXELS, ProbeDepthTilesSection,
     decode_moment_second_channel,
@@ -29,7 +30,7 @@ pub(super) fn tiles() -> ProbeDepthTilesSection {
     }
 }
 
-fn fixture(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
+fn fixture(device: &GpuDevice, raw: &wgpu::Queue) -> UploadOrderSh {
     UploadOrderSh::with_map_and_tiles(
         device,
         raw,
@@ -40,11 +41,7 @@ fn fixture(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
 }
 
 /// Every texel of the streamed moments texture, x fastest.
-pub(super) fn texels(
-    f: &UploadOrderSh,
-    device: &wgpu::Device,
-    queue: &UploadQueue,
-) -> Vec<[u16; 4]> {
+pub(super) fn texels(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> Vec<[u16; 4]> {
     let texture = &f.state.gpu.as_ref().unwrap().depth_moments;
     let extent = texture.size();
     let row = extent.width * 8;
@@ -81,7 +78,7 @@ pub(super) fn texels(
         .collect()
 }
 
-pub(super) fn map_read(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
+pub(super) fn map_read(device: &GpuDevice, buffer: &wgpu::Buffer) -> Vec<u8> {
     let (send, receive) = std::sync::mpsc::channel();
     buffer
         .slice(..)
@@ -97,7 +94,7 @@ pub(super) fn map_read(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> 
 
 /// The live streamed grid uniform's bytes, through a compute copy: the
 /// uniform carries no `COPY_SRC`.
-fn grid_info_bytes(f: &UploadOrderSh, device: &wgpu::Device, queue: &UploadQueue) -> Vec<u8> {
+fn grid_info_bytes(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> Vec<u8> {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("streamed grid readback"),
         source: wgpu::ShaderSource::Wgsl(include_str!("../../uploads/grid_readback.wgsl").into()),
@@ -189,7 +186,7 @@ pub(super) fn assert_untiled(f: &UploadOrderSh, texels: &[[u16; 4]], dense: u32)
 
 pub(super) fn install_and_promote(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     cluster: u32,
 ) {

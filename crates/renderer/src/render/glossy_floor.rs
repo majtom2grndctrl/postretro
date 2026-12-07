@@ -18,6 +18,7 @@ pub use targets::{
 };
 pub(crate) use targets::{GlossyFloorLayout, GlossyFloorTargets, binds_an_up_facing_face};
 
+use crate::render::GpuDevice;
 use crate::render::SCENE_COLOR_FORMAT;
 use crate::render::gpu_create::GpuCreate;
 
@@ -89,7 +90,7 @@ impl GlossyFloorPass {
     /// (`uniform_layout`) and world-material (`material_layout`) layouts,
     /// with the march's scene group over `scene_depth`, at full init.
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         format: wgpu::TextureFormat,
         uniform_layout: &wgpu::BindGroupLayout,
         material_layout: &wgpu::BindGroupLayout,
@@ -220,7 +221,7 @@ impl GlossyFloorPass {
     /// it. The scene-target rebuild is the only caller; no frame builds it.
     pub(crate) fn rebuild_scene_inputs(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
     ) {
         self.scene_group = march::scene_group(device, &self.scene_layout, scene_depth);
@@ -248,7 +249,7 @@ impl GlossyFloorPass {
     #[cfg(test)]
     pub(crate) fn march_variant(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         extra: &str,
         entry: &str,
     ) -> wgpu::RenderPipeline {

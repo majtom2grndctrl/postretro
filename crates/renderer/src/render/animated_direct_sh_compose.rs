@@ -4,6 +4,7 @@
 // promotion-free direct atlas.
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 #[cfg(feature = "dev-tools")]
 use postretro_render_cpu::sh_compose::ComposeStorageFootprint;
@@ -119,7 +120,7 @@ pub(super) struct AnimatedDirectShComposePipelines {
 
 impl AnimatedDirectShComposePipelines {
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -167,7 +168,7 @@ pub(super) struct AnimatedDirectShComposePipeline {
     pub(super) pipeline: wgpu::ComputePipeline,
     pub(super) bind_group: wgpu::BindGroup,
     pub(super) dispatches: Vec<DynamicComposeDispatch>,
-    pub(super) animated_light_scale_buffer: wgpu::Buffer,
+    pub(super) animated_light_scale_buffer: GpuBuffer,
     pub(super) last_animated_light_scale_bytes: [u8; ANIMATED_LIGHT_SCALE_SIZE],
 }
 
@@ -185,7 +186,7 @@ pub(super) struct AnimatedDirectShPassViews<'a> {
     reason = "GPU pipeline inputs stay explicit because they have distinct resource and binding roles"
 )]
 pub(super) fn build_animated_direct_pass(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     animation: &AnimatedLightBuffers,
     layout: DirectAtlasLayout,
     probe_indirection_words: &[u32],

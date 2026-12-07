@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §9
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -23,8 +24,8 @@ use crate::render::model_cache::{CachedModel, ModelContentKey};
 /// beside it on its [`ModelEntry`], so the clip-name / metadata query seam is
 /// testable without a GPU device over any [`ModelClipSource`].
 pub(in crate::render) struct UploadedModel {
-    pub(in crate::render) vertex_buffer: wgpu::Buffer,
-    pub(in crate::render) index_buffer: wgpu::Buffer,
+    pub(in crate::render) vertex_buffer: GpuBuffer,
+    pub(in crate::render) index_buffer: GpuBuffer,
     /// Per-submesh material bind group (group 1) + its `start..end` range into
     /// the merged index buffer, in submesh order. Distinct keys are deduped
     /// upstream, so submeshes reusing a material share a (cloned) bind group.
@@ -249,7 +250,7 @@ impl MeshPass {
     /// `MeshSampleParams`. An empty list → the model holds its bind pose
     /// (identity palette run) every frame.
     pub(in crate::render) fn upload_model(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         mesh: &SkinnedMesh,
         submeshes: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
         animation: ModelAnimationData,

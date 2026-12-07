@@ -6,6 +6,7 @@
 //! atomically.
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::uploads::MarkSite;
 
 impl StreamingGpuPools {
@@ -196,7 +197,7 @@ impl StreamingGpuPools {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::render::sh_streaming) fn grow_sparse(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         base: &ShStreamBaseMetadata,
         sources: &ShStreamSourceMetadata,
@@ -534,7 +535,7 @@ impl StreamingGpuPools {
     /// skipped rebind that leaves it on the old table.
     pub(in crate::render::sh_streaming) fn rebind_mover_channel(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         sh: &ShVolumeResources,
         selection_weights: &wgpu::Buffer,
     ) -> Result<(), ShResidencyDrainError> {

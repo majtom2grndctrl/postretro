@@ -2,6 +2,7 @@
 // with animated per-light delta tiles into the total atlas consumed by samplers.
 // See: context/lib/rendering_pipeline.md §7.1
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
@@ -67,7 +68,7 @@ pub(crate) struct ShComposePipelines {
 
 impl ShComposePipelines {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -172,7 +173,7 @@ impl ShComposeResources {
         reason = "each argument is an explicit GPU-pipeline input; grouping would obscure ownership"
     )]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         sh: &ShVolumeResources,
         mover_bounce: &wgpu::Buffer,
         sh_section: Option<&postretro_level_format::sh_volume::OctahedralShVolumeSection>,

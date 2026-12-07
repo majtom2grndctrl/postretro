@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.2, §7.3
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::HashMap;
 
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
@@ -84,14 +85,14 @@ pub(crate) struct KinematicBrushPass {
     /// coverage pipeline (`coverage.rs`) shares, so they cannot drift.
     clip_module: wgpu::ShaderModule,
     clip_layout: wgpu::PipelineLayout,
-    instance_buffer: wgpu::Buffer,
+    instance_buffer: GpuBuffer,
     instance_capacity: usize,
     instance_bind_group_layout: wgpu::BindGroupLayout,
     instance_bind_group: wgpu::BindGroup,
     light_bind_group_layout: wgpu::BindGroupLayout,
     /// Whether this frame's mirror draws read the mirror's light records.
     mirror_light_records: bool,
-    light_params_buffer: wgpu::Buffer,
+    light_params_buffer: GpuBuffer,
     cube_array_supported: bool,
     /// Every present mover transform, including camera-PVS-culled shadow casters.
     active_draws: Vec<ActiveMoverDraw>,
@@ -116,8 +117,8 @@ pub(crate) struct KinematicBrushPass {
 /// One level's mover geometry, its lookups, and the group-2 light bind
 /// groups over that level's light buffers. Lives in the level's resource set.
 pub(crate) struct KinematicLevelState {
-    vertex_buffer: wgpu::Buffer,
-    index_buffer: wgpu::Buffer,
+    vertex_buffer: GpuBuffer,
+    index_buffer: GpuBuffer,
     index_count: u32,
     movers: Vec<UploadedMoverDraw>,
     mover_lookup: HashMap<u32, usize>,
@@ -461,7 +462,7 @@ pub(crate) enum MoverViewKind {
 impl KinematicBrushPass {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
         camera_bgl: &wgpu::BindGroupLayout,
         material_bgl: &wgpu::BindGroupLayout,
@@ -617,7 +618,7 @@ impl KinematicLevelState {
     /// Upload one level's mover geometry beside the light groups built over
     /// its light buffers.
     pub(crate) fn install(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         geometry: Option<&postretro_level_loader::KinematicGeometry>,
         material_count: usize,
         light_groups: LevelLightGroups,
@@ -728,7 +729,7 @@ impl KinematicLevelState {
     #[cfg(test)]
     pub(crate) fn replace_geometry(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         geometry: &postretro_level_loader::KinematicGeometry,
         material_count: usize,
     ) {
@@ -741,12 +742,12 @@ impl KinematicLevelState {
 
     /// Shared position-bearing vertex buffer. The rigid depth path consumes
     /// only location 0 while retaining this buffer's world-vertex stride.
-    pub(crate) fn shared_vertex_buffer(&self) -> &wgpu::Buffer {
+    pub(crate) fn shared_vertex_buffer(&self) -> &GpuBuffer {
         &self.vertex_buffer
     }
 
     /// Shared geometry index buffer used by both mover beauty and depth draws.
-    pub(crate) fn shared_index_buffer(&self) -> &wgpu::Buffer {
+    pub(crate) fn shared_index_buffer(&self) -> &GpuBuffer {
         &self.index_buffer
     }
 
@@ -806,7 +807,7 @@ impl KinematicLevelState {
 
 /// The one-vertex, one-index placeholder buffers a level without movers
 /// binds, so the mover vertex and index slots are never empty.
-fn empty_geometry_buffers(device: &wgpu::Device) -> (wgpu::Buffer, wgpu::Buffer) {
+fn empty_geometry_buffers(device: &GpuDevice) -> (GpuBuffer, GpuBuffer) {
     let vertex_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Kinematic Brush Vertex Buffer"),
         contents: &[0u8; postretro_render_data::geometry::WorldVertex::STRIDE],
@@ -868,7 +869,7 @@ impl KinematicBrushPass {
 
     pub fn upload_instances(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         level: &KinematicLevelState,
         beauty_instances: &[KinematicMoverInstance],
@@ -934,7 +935,7 @@ impl KinematicBrushPass {
     }
 
     #[cfg(test)]
-    pub(super) fn light_params_buffer_for_test(&self) -> &wgpu::Buffer {
+    pub(super) fn light_params_buffer_for_test(&self) -> &GpuBuffer {
         &self.light_params_buffer
     }
 
@@ -1025,7 +1026,7 @@ impl KinematicBrushPass {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         level: &KinematicLevelState,
-        materials: &[GpuTexture],
+        materials: &[GpuMaterial],
         view: MoverView,
         outputs: ColourOutputs,
         style: SpecularStyle,
@@ -1107,11 +1108,7 @@ impl KinematicBrushPass {
     /// The beauty pipelines, every style and form, rebuilt over the same
     /// layout from `source`, already composed for the adapter's cube-array
     /// support: the test-only variants.
-    pub(crate) fn beauty_variant(
-        &self,
-        device: &wgpu::Device,
-        source: &str,
-    ) -> MoverBeautyPipelines {
+    pub(crate) fn beauty_variant(&self, device: &GpuDevice, source: &str) -> MoverBeautyPipelines {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Kinematic Brush Shader (test variant)"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -1126,7 +1123,7 @@ impl KinematicBrushPass {
     /// register screen compiles.
     pub(crate) fn beauty_pipeline_from(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         shader: &wgpu::ShaderModule,
         style: SpecularStyle,
         outputs: ColourOutputs,

@@ -4639,6 +4639,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "postretro-memory"
+version = "0.2.0"
+
+[[package]]
 name = "postretro-model"
 version = "0.2.0"
 dependencies = [
@@ -4762,6 +4766,7 @@ dependencies = [
  "postretro-level-format",
  "postretro-level-loader",
  "postretro-lighting",
+ "postretro-memory",
  "postretro-model",
  "postretro-render-cpu",
  "postretro-render-data",

@@ -18,6 +18,7 @@ postretro-entities.workspace = true
 postretro-foundation.workspace = true
 postretro-level-format = { workspace = true, features = ["gltf-resolve"] }
 postretro-level-loader.workspace = true
+postretro-memory.workspace = true
 postretro-lighting.workspace = true
 postretro-model.workspace = true
 postretro-render-cpu.workspace = true

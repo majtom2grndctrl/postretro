@@ -4,13 +4,14 @@
 // See: context/lib/rendering_pipeline.md §7.3, §7.3a (Glossy world faces)
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 /// One forward pipeline over forward's layout, shader and vertex streams:
 /// every form shares the vertex stage, depth state and `@invariant` clip
 /// position, and differs only in its fragment entry and colour targets.
 pub(super) fn forward_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     label: &str,
@@ -167,7 +168,7 @@ pub(crate) struct ForwardStaticDiffusePipelines {
 
 impl ForwardStaticDiffusePipelines {
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         layout: &wgpu::PipelineLayout,
         shader: &wgpu::ShaderModule,
         scene_colour_target: &Option<wgpu::ColorTargetState>,
@@ -233,7 +234,7 @@ impl ForwardStaticDiffusePipelines {
     /// already composed for the adapter's cube-array support: the test-only
     /// variants.
     #[cfg(test)]
-    pub(crate) fn variant(&self, device: &wgpu::Device, source: &str) -> Self {
+    pub(crate) fn variant(&self, device: &GpuDevice, source: &str) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Textured Shader (test variant)"),
             source: wgpu::ShaderSource::Wgsl(source.into()),

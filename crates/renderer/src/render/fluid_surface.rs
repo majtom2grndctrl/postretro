@@ -7,6 +7,7 @@
 // (`reflection_probe_sums.rs`, `reflection_probe_resources.rs`).
 // See: context/lib/rendering_pipeline.md §7.3a
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 use std::num::NonZeroU64;
 
@@ -284,7 +285,7 @@ impl FluidSurfacePass {
     /// placeholder.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
         camera_bgl: &wgpu::BindGroupLayout,
         material_bgl: &wgpu::BindGroupLayout,
@@ -390,7 +391,7 @@ impl FluidSurfacePass {
     /// Drop the previous level's reflection target and planar layer,
     /// rebinding group 5 to the placeholder first. Every geometry install
     /// starts here; the fluid geometry itself drops with its level's set.
-    pub fn clear_level_targets(&mut self, device: &wgpu::Device) {
+    pub fn clear_level_targets(&mut self, device: &GpuDevice) {
         self.set_reflection_target(device, None);
         self.set_planar_layer(device, None, false);
     }
@@ -411,7 +412,7 @@ impl FluidSurfacePass {
     #[allow(clippy::too_many_arguments)]
     pub fn install(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         volumes: &[EnvironmentVolumeRecord],
         reflection_probes: Option<&ReflectionProbesSection>,
@@ -440,7 +441,7 @@ impl FluidSurfacePass {
     /// built from, and `probes` the level's upload of them.
     pub(crate) fn install_prepared(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         prepared: Option<PreparedFluidSurfaces>,
         volumes: &[EnvironmentVolumeRecord],
@@ -502,7 +503,7 @@ impl FluidSurfacePass {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         installed: Option<&InstalledFluidSurfaces>,
-        materials: &[GpuTexture],
+        materials: &[GpuMaterial],
         light_term_mask: LightTermMask,
         quality: FluidReflectionQuality,
     ) {
@@ -637,7 +638,7 @@ impl FluidTestView<'_> {
 /// else is shared, so both variants draw under one layout, vertex layout,
 /// blend and depth state.
 fn create_fluid_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     depth_format: wgpu::TextureFormat,

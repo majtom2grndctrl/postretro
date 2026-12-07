@@ -19,6 +19,7 @@ mod tests;
 mod upload;
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::SectionId;
 use postretro_level_format::lightmap::LightmapBlockIndex;
 use postretro_level_format::shadowmask_atlas::ShadowmaskBlockIndex;
@@ -77,14 +78,14 @@ pub struct LightmapResources {
     stream: Option<LightmapStreamState>,
     /// The placeholder a streamed level with no mask pool texture keeps bound
     /// across growth rebinds.
-    streamed_shadowmask_placeholder: Option<wgpu::Texture>,
+    streamed_shadowmask_placeholder: Option<GpuTexture>,
     /// Highest drain generation this set or an earlier level accepted.
     generation_high_water: u64,
 }
 
 /// Build the lightmap bind group layout. Callable before resources exist so
 /// the pipeline layout can be assembled up front.
-pub fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub fn bind_group_layout(device: &GpuDevice) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Lightmap Bind Group Layout"),
         entries: &bind_group_layout_entries(),
@@ -92,7 +93,7 @@ pub fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 }
 
 /// Build the group-6 block-table layout. Callable before resources exist.
-pub fn block_table_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub fn block_table_bind_group_layout(device: &GpuDevice) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Lightmap Block Table Bind Group Layout"),
         entries: &block_table_bind_group_layout_entries(),
@@ -115,7 +116,7 @@ impl LightmapResources {
     /// [`generation_high_water`](Self::generation_high_water).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         index: Option<&LightmapBlockIndex>,
         shadowmask: Option<&ShadowmaskBlockIndex>,
@@ -126,7 +127,7 @@ impl LightmapResources {
         animated_atlas_view: &wgpu::TextureView,
         animated_direction_view: &wgpu::TextureView,
         animated_block_table: &[u8],
-        emissive_volume_table: &wgpu::Buffer,
+        emissive_volume_table: &GpuBuffer,
         generation_floor: u64,
     ) -> Self {
         debug_assert_eq!(animated_block_table.len(), ANIMATED_BLOCK_TABLE_BYTES);
@@ -319,7 +320,7 @@ impl LightmapResources {
     /// [`Self::retiring_bytes`] shows it.
     pub(crate) fn drain_streaming(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         batch: LightmapDrainBatch,
     ) -> Result<(LightmapDrainOutcome, bool), LightmapResidencyDrainError> {
@@ -364,7 +365,7 @@ impl LightmapResources {
     }
 }
 
-fn table_buffer(device: &wgpu::Device, table: &[u8]) -> wgpu::Buffer {
+fn table_buffer(device: &GpuDevice, table: &[u8]) -> GpuBuffer {
     // `COPY_DST` leaves room for per-entry residency writes; only a streamed
     // pool's drains write it after install.
     device.new_buffer_init(&wgpu::util::BufferInitDescriptor {

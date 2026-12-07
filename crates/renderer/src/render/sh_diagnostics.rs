@@ -2,6 +2,7 @@
 // irradiance volumes. Gated on `dev-tools`. See: context/lib/rendering_pipeline.md §12
 //
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -366,7 +367,7 @@ fn emit_markers(
 /// invisible on a debug crosshair. All work is gated on `wanted` so
 /// non-irradiance frames pay nothing.
 pub struct ShProbeReadback {
-    buffer: wgpu::Buffer,
+    buffer: GpuBuffer,
     buffer_size: u64,
     grid_dimensions: [u32; 3],
     /// Stored-tile atlas extent, not dense grid-derived geometry. The copy and
@@ -402,7 +403,7 @@ impl ShProbeReadback {
 
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         grid_dimensions: [u32; 3],
         stored_atlas_dimensions: [u32; 2],
         tile_dimension: u32,
@@ -494,7 +495,7 @@ impl ShProbeReadback {
     /// `queue.submit`. Returns the decoded per-probe irradiance RGB (z-major)
     /// when a readback has completed this frame, for the caller to swap into
     /// the probe-marker source.
-    pub fn post_submit(&mut self, device: &wgpu::Device) -> Option<Vec<[f32; 3]>> {
+    pub fn post_submit(&mut self, device: &GpuDevice) -> Option<Vec<[f32; 3]>> {
         let _ = device.poll(wgpu::PollType::Poll);
 
         let out = if self.map_ready.swap(false, Ordering::AcqRel) {

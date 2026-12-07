@@ -3,6 +3,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Probe depth moments, Cluster SH residency)
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::sh_depth_tile_rewrite::ProbeDepthTileRewriteError;
 
 impl ShResidencyState {
@@ -36,7 +37,7 @@ impl ShResidencyState {
     /// after this frame's drain, and the frame must sample them.
     pub(in crate::render) fn flush_depth_tile_texels_now(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {

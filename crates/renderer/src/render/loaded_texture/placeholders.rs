@@ -2,6 +2,7 @@
 // specular, normal and emissive fallbacks every unconsumed slot binds.
 // See: context/lib/resource_management.md
 
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_render_cpu::surface_depth::SurfaceReliefLevels;
 
 use super::{LoadedTexture, upload_texture_data};
@@ -53,9 +54,9 @@ pub(super) fn generate_checkerboard_pixels() -> Vec<u8> {
 }
 
 pub(super) fn make_diffuse_placeholder(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     let data = generate_checkerboard_pixels();
     upload_texture_data(
         device,
@@ -67,9 +68,9 @@ pub(super) fn make_diffuse_placeholder(
 }
 
 pub(super) fn make_specular_placeholder(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     upload_texture_data(
         device,
         queue,
@@ -80,9 +81,9 @@ pub(super) fn make_specular_placeholder(
 }
 
 pub(super) fn make_normal_placeholder(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     upload_texture_data(
         device,
         queue,
@@ -93,9 +94,9 @@ pub(super) fn make_normal_placeholder(
 }
 
 pub(super) fn make_emissive_placeholder(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     upload_texture_data(
         device,
         queue,
@@ -109,7 +110,7 @@ pub(super) fn make_emissive_placeholder(
 /// 1×1 neutral normal, and 1×1 black sRGB emissive. Shared between `load_textures`' per-texture fallback path
 /// and the renderer's no-level-loaded bootstrap slot.
 pub(in crate::render) fn placeholder_loaded_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
 ) -> LoadedTexture {
     let (diffuse_texture, diffuse_view) = make_diffuse_placeholder(device, queue);

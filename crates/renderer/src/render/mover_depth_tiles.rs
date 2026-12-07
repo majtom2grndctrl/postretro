@@ -13,6 +13,7 @@ use super::sh_depth_tile_rewrite::DepthTexels;
 use super::sh_streaming::{ShResidencyDrainError, ShResidencyState};
 use super::sh_volume::ShVolumeResources;
 use super::uploads::UploadQueue;
+use crate::render::GpuDevice;
 
 impl Renderer {
     /// Write this frame's live tiles and reference moves on the published
@@ -39,7 +40,7 @@ impl LevelResourceSet {
     /// [`Renderer::write_mover_depth_tiles`] on this set.
     pub(in crate::render) fn write_mover_depth_tiles(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         states: &[MoverTravel],
     ) -> Result<(), ShResidencyDrainError> {
@@ -62,7 +63,7 @@ impl LevelResourceSet {
 pub(in crate::render) fn write_mover_depth_tiles(
     sh: &mut ShVolumeResources,
     streaming: Option<&mut ShResidencyState>,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     states: &[MoverTravel],
 ) -> Result<(), ShResidencyDrainError> {
@@ -107,7 +108,7 @@ fn move_references(
     changes: &[(u32, Option<u16>)],
     mut texels: DepthTexels<'_>,
     mut streaming: Option<&mut ShResidencyState>,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
 ) -> Result<(), ShResidencyDrainError> {
     for &(probe, tile) in changes {

@@ -8,6 +8,7 @@
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::uploads::UploadQueue;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 
 use bytemuck::{Pod, Zeroable};
 
@@ -142,10 +143,10 @@ pub(crate) struct UiPass {
     opaque_pipeline: wgpu::RenderPipeline,
     translucent_pipeline: wgpu::RenderPipeline,
     ring_pipeline: wgpu::RenderPipeline,
-    uniform_buffer: wgpu::Buffer,
-    instance_buffer: wgpu::Buffer,
+    uniform_buffer: GpuBuffer,
+    instance_buffer: GpuBuffer,
     instance_capacity: usize,
-    ring_instance_buffer: wgpu::Buffer,
+    ring_instance_buffer: GpuBuffer,
     ring_instance_capacity: usize,
     ring_bind_group: wgpu::BindGroup,
     /// 1×1 white texel bound for solid panels (degenerate UV slice). An
@@ -167,7 +168,7 @@ pub(crate) struct UiPass {
 
     /// Private depth target for the UI pass. It is cleared every encode and only
     /// exists to preserve painter depth across mixed UI commands.
-    depth_texture: Option<wgpu::Texture>,
+    depth_texture: Option<GpuTexture>,
     depth_view: Option<wgpu::TextureView>,
     depth_size: [u32; 2],
 
@@ -202,11 +203,7 @@ pub(crate) struct UiPass {
 }
 
 impl UiPass {
-    pub fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        color_format: wgpu::TextureFormat,
-    ) -> Self {
+    pub fn new(device: &GpuDevice, queue: &wgpu::Queue, color_format: wgpu::TextureFormat) -> Self {
         let bind_group_layout = pipelines::create_quad_bind_group_layout(device);
         let ring_bind_group_layout = pipelines::create_ring_bind_group_layout(device);
 
@@ -430,7 +427,7 @@ impl UiPass {
     pub fn encode(
         &mut self,
         font_system: &mut FontSystem,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &UploadQueue,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
@@ -613,7 +610,7 @@ impl UiPass {
         text_stats
     }
 
-    fn ensure_depth_target(&mut self, device: &wgpu::Device, viewport: [u32; 2]) {
+    fn ensure_depth_target(&mut self, device: &GpuDevice, viewport: [u32; 2]) {
         let size = [viewport[0].max(1), viewport[1].max(1)];
         if self.depth_view.is_some() && self.depth_size == size {
             return;
@@ -639,7 +636,7 @@ impl UiPass {
         self.depth_size = size;
     }
 
-    fn grow_instance_buffer(&mut self, device: &wgpu::Device, needed: usize) {
+    fn grow_instance_buffer(&mut self, device: &GpuDevice, needed: usize) {
         let mut capacity = self.instance_capacity.max(1);
         while capacity < needed {
             capacity *= 2;
@@ -653,7 +650,7 @@ impl UiPass {
         self.instance_capacity = capacity;
     }
 
-    fn grow_ring_instance_buffer(&mut self, device: &wgpu::Device, needed: usize) {
+    fn grow_ring_instance_buffer(&mut self, device: &GpuDevice, needed: usize) {
         let mut capacity = self.ring_instance_capacity.max(1);
         while capacity < needed {
             capacity *= 2;
@@ -759,10 +756,10 @@ impl UiPass {
     /// group its batches bind, laid out like the white texel's.
     pub(crate) fn upload_image(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &wgpu::Queue,
         image: &UiTexture,
-    ) -> (wgpu::Texture, wgpu::BindGroup) {
+    ) -> (GpuTexture, wgpu::BindGroup) {
         let texture = upload_ui_texture(device, queue, image);
         let view = texture.create_view(&Default::default());
         let bind_group = device.new_bind_group(&wgpu::BindGroupDescriptor {
@@ -792,7 +789,7 @@ impl UiPass {
 /// stays neutral). Kept local so the UI pass owns its own upload path. Used here
 /// for the 1×1 white texel; the boot splash logo uploads through its own
 /// renderer-owned `BootSplashPass::install_logo`.
-fn upload_ui_texture(device: &wgpu::Device, queue: &wgpu::Queue, tex: &UiTexture) -> wgpu::Texture {
+fn upload_ui_texture(device: &GpuDevice, queue: &wgpu::Queue, tex: &UiTexture) -> GpuTexture {
     let size = wgpu::Extent3d {
         width: tex.width,
         height: tex.height,

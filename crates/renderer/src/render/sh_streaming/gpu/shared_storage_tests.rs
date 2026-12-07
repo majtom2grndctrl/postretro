@@ -3,6 +3,7 @@
 //! the install it was meant to precede.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use crate::render::GpuDevice;
 use std::collections::BTreeSet;
 
 use super::*;
@@ -11,7 +12,7 @@ use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
 fn read_words(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     source: &wgpu::Buffer,
     count: usize,
@@ -49,7 +50,7 @@ fn read_words(
 
 pub(super) fn gpu_compose_words(
     f: &UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
 ) -> Vec<u32> {
     let pools = f.state.gpu.as_ref().unwrap();
@@ -63,7 +64,7 @@ pub(super) fn gpu_compose_words(
 
 pub(super) fn gpu_sampled_words(
     f: &UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
 ) -> Vec<u32> {
     let pools = f.state.gpu.as_ref().unwrap();

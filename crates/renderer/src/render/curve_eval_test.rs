@@ -7,6 +7,7 @@
 // headless wgpu instance/adapter/device and self-skips when no adapter is
 // available (typical headless-CI case).
 
+use crate::render::GpuDevice;
 use std::f32::consts::PI;
 
 use splines::{Interpolation, Key, Spline};
@@ -83,7 +84,7 @@ fn authored_rgb(count: u32) -> Vec<[f32; 3]> {
 /// environment has no usable GPU adapter (headless CI without software
 /// rasterizer) — callers should treat `None` as "skip the test".
 struct GpuCtx {
-    device: wgpu::Device,
+    device: GpuDevice,
     queue: wgpu::Queue,
 }
 
@@ -109,7 +110,10 @@ fn try_init_gpu() -> Option<GpuCtx> {
     }))
     .ok()?;
 
-    Some(GpuCtx { device, queue })
+    Some(GpuCtx {
+        device: GpuDevice::new(device),
+        queue,
+    })
 }
 
 /// Build the scalar compute shader — textual concatenation of the binding

@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_render_cpu::fluid_surface::FluidMaterialRange;
 #[cfg(test)]
 pub(super) use postretro_render_cpu::fluid_surface::prepared::split_planar_ranges;
@@ -41,15 +42,15 @@ pub(super) enum BoundSceneInputs {
 /// the depth orders fluid against fluid, nearest wins, and scene depth never
 /// occludes.
 pub(super) struct PlanarLayer {
-    _texture: wgpu::Texture,
+    _texture: GpuTexture,
     view: wgpu::TextureView,
-    _depth: wgpu::Texture,
+    _depth: GpuTexture,
     depth_view: wgpu::TextureView,
     extent: (u32, u32),
 }
 
 impl PlanarLayer {
-    fn new(device: &wgpu::Device, extent: (u32, u32)) -> Self {
+    fn new(device: &GpuDevice, extent: (u32, u32)) -> Self {
         let size = wgpu::Extent3d {
             width: extent.0,
             height: extent.1,
@@ -129,7 +130,7 @@ pub(super) struct LentPlanarLayer {
 /// `scene_depth`, built on any thread: a publish lends both, applying the
 /// pass's fog weight and style to the group.
 pub(super) fn build_lent_planar_layer(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     extent: (u32, u32),
     scene_depth: &wgpu::TextureView,
 ) -> LentPlanarLayer {
@@ -236,7 +237,7 @@ impl FluidSurfacePass {
     /// already has builds nothing. Never called per frame.
     pub(in crate::render) fn set_planar_layer(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         wanted: Option<(u32, u32)>,
         rebuild: bool,
     ) {
@@ -457,7 +458,7 @@ impl FluidSurfacePass {
         light_term_mask: LightTermMask,
         quality: FluidReflectionQuality,
         height: f32,
-        materials: Option<(u32, &[GpuTexture])>,
+        materials: Option<(u32, &[GpuMaterial])>,
     ) {
         let Some(installed) = installed else {
             return;

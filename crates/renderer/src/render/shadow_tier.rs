@@ -3,6 +3,7 @@
 // built at it, and the registry from resolution to a live tier.
 // See: context/plans/done/level-load-pipeline/index.md (Per-load renderer resources) · context/lib/rendering_pipeline.md §4
 
+use crate::render::GpuDevice;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -27,7 +28,7 @@ pub(in crate::render) struct ShadowTier {
 }
 
 impl ShadowTier {
-    pub(in crate::render) fn new(device: &wgpu::Device, resolution: u32) -> Self {
+    pub(in crate::render) fn new(device: &GpuDevice, resolution: u32) -> Self {
         Self {
             spot: Arc::new(SpotShadowTextures::new(device, resolution)),
             promoted: OnceLock::new(),
@@ -43,7 +44,7 @@ impl ShadowTier {
     /// The tier's promoted world-depth cache textures, created on first use.
     pub(in crate::render) fn promoted(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         cube_array_supported: bool,
     ) -> Arc<PromotedDepthTextures> {
         self.promoted
@@ -61,7 +62,7 @@ impl ShadowTier {
     /// created on first use at this tier.
     pub(in crate::render) fn dynamic(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         allocation: DynamicCacheAllocation,
     ) -> DynamicCacheTextures {
         DynamicCacheTextures {

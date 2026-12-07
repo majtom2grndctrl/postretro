@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use std::num::NonZeroU64;
 
 use super::{BloomRenderProfile, SCENE_COLOR_FORMAT};
@@ -78,10 +79,10 @@ impl BloomResourcePlan {
 
 struct BloomLevel {
     #[allow(dead_code)]
-    down_texture: wgpu::Texture,
+    down_texture: GpuTexture,
     down_view: wgpu::TextureView,
     #[allow(dead_code)]
-    blur_texture: wgpu::Texture,
+    blur_texture: GpuTexture,
     blur_view: wgpu::TextureView,
     down_bind_group: wgpu::BindGroup,
     blur_bind_group: wgpu::BindGroup,
@@ -96,7 +97,7 @@ pub struct BloomPass {
     resource_plan: BloomResourcePlan,
     sampler: wgpu::Sampler,
     bind_group_layout: wgpu::BindGroupLayout,
-    params_buffer: wgpu::Buffer,
+    params_buffer: GpuBuffer,
     params_stride: u64,
     #[allow(dead_code)]
     scene_source_view: wgpu::TextureView,
@@ -113,7 +114,7 @@ pub struct BloomPass {
 
 impl BloomPass {
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_width: u32,
         scene_height: u32,
         scene_color_texture: &wgpu::Texture,
@@ -290,7 +291,7 @@ impl BloomPass {
 
     pub fn resize(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_width: u32,
         scene_height: u32,
         scene_color_texture: &wgpu::Texture,
@@ -304,7 +305,7 @@ impl BloomPass {
     /// so all dependent resources are rebuilt together before the next frame.
     pub fn set_profile(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_color_texture: &wgpu::Texture,
         profile: BloomRenderProfile,
     ) {
@@ -324,7 +325,7 @@ impl BloomPass {
 
     fn rebuild_profile_resources(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_color_texture: &wgpu::Texture,
     ) {
         let level_dimensions = self.resource_plan.level_dimensions();
@@ -475,7 +476,7 @@ fn bloom_enabled_from_environment() -> bool {
 }
 
 fn create_levels(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     level_dimensions: &[(u32, u32); BLOOM_LEVEL_COUNT],
     bind_group_layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
@@ -681,12 +682,12 @@ fn bloom_parameter_slots(
 }
 
 fn create_params_buffer(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     params_stride: u64,
     scene_dimensions: (u32, u32),
     level_dimensions: &[(u32, u32); BLOOM_LEVEL_COUNT],
     profile: BloomRenderProfile,
-) -> wgpu::Buffer {
+) -> GpuBuffer {
     let slots = bloom_parameter_slots(scene_dimensions, level_dimensions, profile);
     let buffer_size = params_stride * BLOOM_PARAM_SLOT_COUNT as u64;
     let buffer_size =
@@ -724,10 +725,10 @@ fn additive_bloom_blend() -> wgpu::BlendState {
 }
 
 fn create_bloom_target(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     dimensions: (u32, u32),
     label_prefix: &str,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     let texture = device.new_texture(&wgpu::TextureDescriptor {
         label: Some(&format!("{label_prefix} Texture")),
         size: wgpu::Extent3d {
@@ -747,7 +748,7 @@ fn create_bloom_target(
 }
 
 fn create_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     source_view: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
@@ -779,7 +780,7 @@ fn create_bind_group(
 }
 
 fn create_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     fragment_entry: &'static str,

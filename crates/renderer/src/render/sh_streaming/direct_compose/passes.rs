@@ -1,6 +1,7 @@
 //! Pipeline carriers for the streamed direct-SH promotion and animated passes.
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_loader::ShStreamBaseMetadata;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_compose::ComposeGridParams;
@@ -50,29 +51,29 @@ pub(super) struct StreamingPromotionPass {
     sampler: wgpu::Sampler,
     sparse: StreamingSparseBuffers,
     grid: ComposeGridParams,
-    grid_buffer: wgpu::Buffer,
+    grid_buffer: GpuBuffer,
     grid_capacity: u64,
     fixed_metadata_bytes: u64,
     active_capacity_bytes: u64,
     max_workgroups_x: u32,
     dynamic_alignment: u32,
     max_buffer_size: u64,
-    light_term_mask: wgpu::Buffer,
+    light_term_mask: GpuBuffer,
     last_light_term_mask: LightTermMask,
     /// Fixed for the pass's life: no id 45 means Pass A writes the
     /// promotion-free atlas itself.
     stores_promotion_free: bool,
-    debug_override: wgpu::Buffer,
+    debug_override: GpuBuffer,
     last_debug_override: [u8; DEBUG_OVERRIDE_SIZE],
     grid_upload: DynamicComposeGridUpload,
     /// Id 57's table and the frame's mover t′ (`MoverChannelResources`).
-    mover_channel: wgpu::Buffer,
+    mover_channel: GpuBuffer,
 }
 
 impl StreamingPromotionPass {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         base: &ShStreamBaseMetadata,
         layout: &SparseComposeLayout,
@@ -81,7 +82,7 @@ impl StreamingPromotionPass {
         outputs: PromotionOutputs<'_>,
         selection_weights: &wgpu::Buffer,
         compose_indirection: &wgpu::Buffer,
-        mover_channel: &wgpu::Buffer,
+        mover_channel: &GpuBuffer,
         pipelines: &StreamingShPipelines,
         sparse_capacity: Option<(u32, u32)>,
     ) -> Result<Self, ShResidencyDrainError> {
@@ -159,7 +160,7 @@ impl StreamingPromotionPass {
 
     #[allow(clippy::too_many_arguments)]
     fn build_bind_group(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         layout: &wgpu::BindGroupLayout,
         base_view: &wgpu::TextureView,
         outputs: &PromotionOutputs<'_>,
@@ -200,13 +201,13 @@ impl StreamingPromotionPass {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn rebind_dense(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         shape: AtlasShape,
         base_view: &wgpu::TextureView,
         outputs: PromotionOutputs<'_>,
         selection_weights: &wgpu::Buffer,
         compose_indirection: &wgpu::Buffer,
-        mover_channel: &wgpu::Buffer,
+        mover_channel: &GpuBuffer,
     ) {
         self.mover_channel = mover_channel.clone();
         debug_assert_eq!(outputs.stores_promotion_free, self.stores_promotion_free);
@@ -341,7 +342,7 @@ pub(super) struct StreamingAnimatedPass {
     sampler: wgpu::Sampler,
     sparse: StreamingSparseBuffers,
     grid: ComposeGridParams,
-    grid_buffer: wgpu::Buffer,
+    grid_buffer: GpuBuffer,
     grid_capacity: u64,
     fixed_metadata_bytes: u64,
     active_capacity_bytes: u64,
@@ -349,8 +350,8 @@ pub(super) struct StreamingAnimatedPass {
     dynamic_alignment: u32,
     max_buffer_size: u64,
     /// Id 57's table, which also carries this pass's descriptor map.
-    mover_channel: wgpu::Buffer,
-    light_scale: wgpu::Buffer,
+    mover_channel: GpuBuffer,
+    light_scale: GpuBuffer,
     last_light_scale: [u8; ANIMATED_LIGHT_SCALE_SIZE],
     grid_upload: DynamicComposeGridUpload,
 }
@@ -358,7 +359,7 @@ pub(super) struct StreamingAnimatedPass {
 impl StreamingAnimatedPass {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         limits: &wgpu::Limits,
         base: &ShStreamBaseMetadata,
         shape: AtlasShape,
@@ -432,7 +433,7 @@ impl StreamingAnimatedPass {
 
     #[allow(clippy::too_many_arguments)]
     fn build_bind_group(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         layout: &wgpu::BindGroupLayout,
         views: &AnimatedViews<'_>,
         sampler: &wgpu::Sampler,

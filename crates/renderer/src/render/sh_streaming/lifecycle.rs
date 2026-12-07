@@ -2,11 +2,12 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
 use super::*;
+use crate::render::GpuDevice;
 
 impl ShResidencyState {
     pub(in crate::render) fn drain(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         sh: &mut crate::render::sh_volume::ShVolumeResources,
         selection_weights: &wgpu::Buffer,
@@ -142,7 +143,7 @@ impl ShResidencyState {
 
     fn apply_targets(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         batch: &ShDrainBatch,
         references: &ProbeDepthTileReferences,
@@ -234,7 +235,7 @@ impl ShResidencyState {
     /// the session) owns the reference, so it survives the clear.
     fn clear_session(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {

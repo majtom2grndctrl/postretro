@@ -385,7 +385,10 @@ impl UploadQueue {
         self.flush_pending("skipped frame exit");
     }
 
-    /// Submits any staged writes on their own, leaving the batch empty.
+    /// Submits any staged writes on their own, leaving the batch empty. A
+    /// skipped frame expects writes here, since no frame submit took them; a
+    /// completed frame expects none (`complete_frame`). The assertion after
+    /// is the submit's own post-condition: it took the whole batch.
     fn flush_pending(&self, boundary: &str) {
         if !self.batch.borrow().is_empty() {
             self.submit(std::iter::empty());
@@ -415,10 +418,13 @@ impl UploadQueue {
     /// frame dropped leave once its work completes, then folds the upload
     /// diagnostics window.
     pub(crate) fn complete_frame(&self) {
-        // Flush, as a skipped frame does, rather than only assert in debug:
-        // a staged write left past the frame's submit would land after the
-        // epoch's completion callback, so a resource it targets could leave
-        // the ledger while that write is still pending.
+        // The frame's submit took every staged write, so a write here was
+        // staged after it: a bug debug builds still name.
+        self.assert_empty("completed frame exit (a write staged after the frame's submit)");
+        // Release builds flush it, as a skipped frame does: a staged write
+        // left past the frame's submit would land after the epoch's
+        // completion callback, so a resource it targets could leave the
+        // ledger while that write is still pending.
         self.flush_pending("completed frame exit");
         close_memory_epoch(&self.ledger, &self.raw);
         if !self.diagnostics {

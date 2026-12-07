@@ -837,6 +837,14 @@ class SamplePairingTest(MemoryCase):
                 {"vram": [(times[0], 3000)]}))
         self.assertIn("only a process series can", str(caught.exception))
 
+    def test_sample_query_interval_with_start_after_end_is_refused(self):
+        times = snapshot_times(5)
+        with self.assertRaises(R.ReduceError) as caught:
+            self.reduce(complete_fixture(), samples=samples_lines(
+                [("process", "process", 1000, "working_set")],
+                {"process": [(times[0] + 300, 1000, (times[0] + 400, times[0] + 200))]}))
+        self.assertIn("`query_ms` is not [start, end]", str(caught.exception))
+
     def test_series_declared_not_host_only_feeds_no_host_unattributed(self):
         # Windows private bytes hold the driver's commit for GPU allocations:
         # the verb declares them feeding no host unattributed. Working set
@@ -1079,7 +1087,6 @@ ENGINE_FIXTURE = (Path(__file__).parents[1] / "playback_reduce" / "fixtures"
                   / "engine_memory_events.jsonl")
 
 
-@unittest.skipUnless(ENGINE_FIXTURE.is_file(), "the engine-written fixture is not present yet")
 class EngineFixtureTest(unittest.TestCase):
     """The reducer over telemetry the engine's own types serialized (written
     by the engine's test, never by hand): a two-window run whose lightmap

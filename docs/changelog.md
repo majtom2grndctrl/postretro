@@ -16,13 +16,23 @@ a list of what changed (`pawn`, `life_state`, `teleport` or
 reads only v2, so play each route again to make a v2 report.
 
 If your own scripts read the telemetry file, the `sh_streaming_window` and
-`lightmap_streaming_window` events now name each byte field's kind: for
-example `gap_bytes` is `gap_read_bytes`, `installed_bytes` is
-`installed_decoded_bytes` and `largest_drain_bytes` is
-`largest_drain_decoded_bytes`. The pool figures left their flat fields
-(`pool_occupancy_bytes`, `pool_capacity_bytes`, `pool_bytes`,
-`retiring_pool_bytes`, `pool_layers`, `headroom_texels`, `growth_peak_bytes`
-and the `mask_*` fields) for `now.pools`, in physical bytes.
+`lightmap_streaming_window` events now name each byte field's kind. In
+`sh_streaming_window`, `gap_bytes` is `gap_read_bytes`, `installed_bytes` is
+`installed_decoded_bytes`, `discarded_bytes` is `discarded_read_bytes`,
+`pool_growth_bytes` is `pool_growth_physical_bytes` and `largest_drain_bytes`
+is `largest_drain_decoded_bytes`. In `lightmap_streaming_window`,
+`resident_lightmap_bytes`, `resident_shadowmask_bytes`,
+`mandatory_lightmap_bytes` and `mandatory_shadowmask_bytes` each end in
+`_decoded_bytes` instead.
+
+The pool figures left their flat fields for `now.pools`, a list of pools whose
+bytes are physical. In `sh_streaming_window`, `pool_occupancy_bytes` and
+`pool_capacity_bytes` are gone. In `lightmap_streaming_window`, `pool_layers`,
+`pool_bytes`, `retiring_pool_bytes`, `headroom_texels`, `mask_pool_layers`,
+`mask_pool_bytes`, `mask_retiring_pool_bytes`, `mask_headroom_texels` and
+`growth_peak_bytes` are gone. The `mask_repacks`, `mask_compactions`,
+`mask_compaction_rollbacks`, `mask_growths` and `mask_peak_pool_layers` fields
+stay where they were. A final `partial` window has `pools` null.
 
 ### Added
 

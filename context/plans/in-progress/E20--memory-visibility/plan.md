@@ -49,6 +49,12 @@ Source re-read at 47d633ffe against every symbol the Decisions and Path cite. No
   - **Record.** `pawn_hold.held_at` names what the install did, not the launch flag. A failed rename keeps the staged record and names it.
   - **Verb.** A failed `--json` summary exits 1, the engine pid prints at launch, and a zero RSS from an unreaped process reads unavailable. The settings-path copy has a parity test over `app_name_cases.toml`.
   - **Lightmap rows.** Mandatory reads unavailable until the first drain batch, and the spare row's subtraction is checked.
+- **Review round 2 (on the round-1 fixes).** One reviewer, four lenses, no 🔴:
+  - **Settling changes.** A pawn change between arming and the first planned frame is named in the `before_first_row` span, with `frame: null` in the record, and marks no route row; before, it set the whole route apart.
+  - **Lightmap layer mismatch.** When the texture and the model disagree on layers, the pool lists the usable layers alone and no spare row, never a stand-in 0; the invariant is a debug assert again.
+  - **macOS footprint.** `phys_footprint` carries graphics memory the system charges to the process, so it no longer feeds host `unattributed`; macOS reads host `unattributed` against `rss` alone.
+  - **Staged writes after submit.** `complete_frame` debug-asserts the staged batch is empty again, then flushes in release.
+  - **Docs.** The changelog names every renamed streaming field, and §12 puts `high_water_since` on the pool with its serialized shape.
 - **Large files.** `capture/report.rs` (1,627 lines), `capture/driver.rs` (1,578), `debug_ui/mod.rs` (1,521) and `tools/playback_trace_reduce.py` (1,505) each split along a responsibility seam before this brief adds to them. Each split is its own commit with no behaviour change.
 
 ## Delegated answers

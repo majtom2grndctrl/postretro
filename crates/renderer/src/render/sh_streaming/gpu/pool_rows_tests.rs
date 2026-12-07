@@ -139,8 +139,8 @@ fn sh_dense_live_bytes_price_full_physical_slot() {
 }
 
 // The dense pool, every sparse family's entries and tiles, and the mover probe
-// channel's pooled tables (section id 57) sum exactly to the snapshot's active capacity, growth included, the
-// retiring generation apart.
+// channel's pooled tables (section id 57) sum exactly to the snapshot's active
+// capacity, growth included, the retiring generation apart.
 #[test]
 fn sh_pool_rows_sum_to_active_capacity() {
     let test = "sh_pool_rows_sum_to_active_capacity";

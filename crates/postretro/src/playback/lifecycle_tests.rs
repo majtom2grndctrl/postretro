@@ -550,18 +550,9 @@ fn playback_records_how_settling_ended() {
     assert_eq!(record(&settled)["header"]["settle"], "settled");
 }
 
-#[test]
-fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
-    // The frame that sees the change logs it; the route goes on.
-    let mut run = playing(0, 3, &[]);
-    let ctx = run
-        .app
-        .session
-        .as_ref()
-        .unwrap()
-        .scripting
-        .script_ctx
-        .clone();
+/// Spawns the local player pawn playback follows.
+fn spawn_pawn(app: &App) -> postretro_entities::EntityId {
+    let ctx = &app.session.as_ref().unwrap().scripting.script_ctx;
     let pawn = ctx.registry.borrow_mut().spawn(Transform::default());
     ctx.registry
         .borrow_mut()
@@ -570,18 +561,52 @@ fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
             PlayerMovementComponent::from_descriptor(&crate::tests::minimal_player_descriptor()),
         )
         .unwrap();
+    pawn
+}
+
+/// Changes `pawn`'s movement component as a death or teleport would.
+fn edit_pawn(
+    app: &App,
+    pawn: postretro_entities::EntityId,
+    edit: impl FnOnce(&mut PlayerMovementComponent),
+) {
+    let ctx = &app.session.as_ref().unwrap().scripting.script_ctx;
+    let mut registry = ctx.registry.borrow_mut();
+    let mut movement = registry
+        .get_component::<PlayerMovementComponent>(pawn)
+        .unwrap()
+        .clone();
+    edit(&mut movement);
+    registry.set_component(pawn, movement).unwrap();
+}
+
+/// The `life_states` of each memory window in a written record, with its
+/// span.
+fn memory_life_states(record: &serde_json::Value) -> Vec<(String, Vec<serde_json::Value>)> {
+    record["memory_windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|window| {
+            (
+                window["span"].as_str().unwrap().to_string(),
+                window["life_states"].as_array().unwrap().clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
+    // The frame that sees the change logs it; the route goes on.
+    let mut run = playing(0, 3, &[]);
+    let pawn = spawn_pawn(&run.app);
     let now = Instant::now();
     frame(&mut run.app, now, true, true);
-    {
-        let mut registry = ctx.registry.borrow_mut();
-        let mut movement = registry
-            .get_component::<PlayerMovementComponent>(pawn)
-            .unwrap()
-            .clone();
+    edit_pawn(&run.app, pawn, |movement| {
         movement.life_state = movement.life_state.wrapping_add(1);
         movement.life_state_entry = movement.life_state_entry.wrapping_add(1);
-        registry.set_component(pawn, movement).unwrap();
-    }
+    });
     frame(&mut run.app, now, true, true);
     assert!(
         run.app.playback.active.is_some(),
@@ -594,6 +619,50 @@ fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
     assert_eq!(life[0]["frame"], 1);
     assert_eq!(life[0]["pawn"], pawn.to_raw());
     assert_eq!(phases(&record), ["route", "route", "route"]);
+    // A change on a route frame is mid-run: the window holding that row
+    // names it, and the span before the first row does not.
+    let memory = memory_life_states(&record);
+    assert_eq!(memory[0].0, "before_first_row");
+    assert!(memory[0].1.is_empty());
+    assert_eq!(memory[1].0, "window");
+    assert_eq!(memory[1].1.len(), 1);
+    assert_eq!(memory[1].1[0]["frame"], 1);
+}
+
+#[test]
+fn playback_names_a_settling_life_state_change_before_the_first_row() {
+    // Arming seeds the pawn; a teleport during Settling reaches the first
+    // planned frame. It came before the route started: the span before the
+    // first row names it, and no route row, in the record or its events.
+    let mut run = playing(0, 3, &[]);
+    let pawn = spawn_pawn(&run.app);
+    let armed = run.app.playback_life_key();
+    assert!(armed.is_some(), "the followed pawn has a life key");
+    run.app.playback.active.as_mut().unwrap().life.seed(armed);
+    edit_pawn(&run.app, pawn, |movement| {
+        movement.teleport.generation = movement.teleport.generation.wrapping_add(1);
+    });
+    let now = Instant::now();
+    for _ in 0..3 {
+        frame(&mut run.app, now, true, true);
+    }
+    assert!(run.app.playback.active.is_none(), "the route completed");
+    let record = record(&run);
+    let life = record["life_states"].as_array().unwrap();
+    assert_eq!(life.len(), 1);
+    assert_eq!(life[0]["changes"], serde_json::json!(["teleport"]));
+    assert!(life[0]["frame"].is_null(), "no row names it: {}", life[0]);
+    for row in record["rows"].as_array().unwrap() {
+        assert_eq!(row["changes"], serde_json::json!([]), "row unmarked: {row}");
+    }
+    let memory = memory_life_states(&record);
+    assert_eq!(memory[0].0, "before_first_row");
+    assert_eq!(memory[0].1.len(), 1);
+    assert_eq!(memory[0].1[0]["changes"], serde_json::json!(["teleport"]));
+    for (span, life_states) in &memory[1..] {
+        assert_eq!(span, "window");
+        assert!(life_states.is_empty(), "no window names it");
+    }
 }
 
 #[test]

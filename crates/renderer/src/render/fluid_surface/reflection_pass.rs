@@ -158,8 +158,8 @@ pub(super) struct FluidReflectionTarget {
 
 impl FluidReflectionTarget {
     fn new(device: &GpuDevice, extent: (u32, u32)) -> Self {
-        // Claimed here, not by the callers: a resize, a tier change and a
-        // publish's rebuild create it with no family of their own open.
+        // Claimed here, not by the callers: a resize and a tier change
+        // create it with no family of their own open.
         let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
         let size = wgpu::Extent3d {
             width: extent.0,

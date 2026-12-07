@@ -47,6 +47,8 @@ pub(crate) struct PlaybackMemoryWindowEvent {
     pub(crate) unix_ms: u64,
     /// Followed-pawn changes the frames saw since the previous memory
     /// window, each naming what changed (`teleport`, `life_state`, ...).
+    /// Before the first row: a change since the run armed (Settling's),
+    /// which names no row and is never a mid-run change.
     pub(crate) life_states: Vec<LifeStateEntry>,
     /// Every memory reader's one shape; `null` only with no renderer, and
     /// then `reason` says so.

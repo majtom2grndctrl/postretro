@@ -289,8 +289,10 @@ pub(super) struct GpuTimingReport {
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct LifeStateEntry {
     /// The first row written from the frame that saw it on: that frame's
-    /// own, or the next one when that frame wrote none; `null` when the run
-    /// ended before another row.
+    /// own, or the next one when that frame wrote none. `null` when the run
+    /// ended before another row, or when the change came before the first
+    /// row (during Settling): the span before the first row names it, and
+    /// no route row does.
     pub(super) frame: Option<u64>,
     /// What changed, by name: `pawn` (another pawn followed, or none),
     /// `life_state` (a new state, or a re-entry such as a respawn),

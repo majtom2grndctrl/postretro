@@ -80,6 +80,11 @@ impl HighWater {
 
     /// The baseline the peak counts from now. Read it before a take: the
     /// peak a take returns counts from the baseline the take replaces.
+    ///
+    /// `takes` and `peak` are separate relaxed atomics, and the pair is not
+    /// read atomically: a peek on another thread racing a take could pair
+    /// the old baseline with the reset peak. Every reader is on the
+    /// renderer's thread today (the `Renderer` is not `Sync`), so none does.
     pub fn since(&self) -> HighWaterSince {
         match self.takes.load(Ordering::Relaxed) {
             0 => HighWaterSince::Created,
@@ -133,7 +138,8 @@ pub enum PoolPart {
 
 /// One streaming pool's active generation as rows, with its retiring
 /// generation apart. The rows' capacities sum to the active generation's
-/// bytes.
+/// bytes, except where the pool's owner cannot split them: a lightmap pool
+/// whose texture and model disagree on layers lists no spare row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pool {
     pub pool: PoolId,
@@ -297,15 +303,16 @@ pub struct LayerRoom {
 /// figure (`payload`, `logical`, `source_`) has no place in a physical row,
 /// and a ratio field (`ratio`, `percent`, `pct`, `fraction`, `utilization`)
 /// would pair two figures: the rows state bytes and leave division to the
-/// reader. The reducer's field scan (playback trace memory mode) checks its
-/// output against these same words, matched as [`field_names_word`] does.
+/// reader. The field scan in `tools/tests/test_playback_trace_memory.py`
+/// checks the memory reducer's output against these same words, matched as
+/// [`field_names_word`] does.
 pub const SOURCE_FIGURE_FIELD_WORDS: [&str; 3] = ["payload", "logical", "source_"];
 pub const RATIO_FIELD_WORDS: [&str; 5] = ["ratio", "percent", "pct", "fraction", "utilization"];
 
 /// Whether `field` names `word` as one of its `_`-separated parts. A word
 /// ending in `_` (`source_`) names a leading part: another part follows it,
 /// so `source_bytes` names it and `source` does not. Parts, not substrings,
-/// so `generation` does not name `ratio`. The reducer's scan matches the same
+/// so `generation` does not name `ratio`. That test's scan matches the same
 /// way.
 pub fn field_names_word(field: &str, word: &str) -> bool {
     match word.strip_suffix('_') {

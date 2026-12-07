@@ -508,7 +508,9 @@ fn series_declare_what_they_include_and_whether_host_unattributed_reads_them() {
     assert!(by_name("working_set").feeds_host_unattributed);
 
     let [rss, footprint, vram] = macos_series();
-    assert!(rss.feeds_host_unattributed && footprint.feeds_host_unattributed);
+    assert!(rss.feeds_host_unattributed);
+    // Footprint holds graphics memory its includes note names, so it feeds nothing.
+    assert!(!footprint.feeds_host_unattributed);
     assert!(
         footprint.includes.contains("graphics"),
         "{}",

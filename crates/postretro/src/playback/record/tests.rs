@@ -754,3 +754,37 @@ fn playback_record_life_state_entries_name_the_row_actually_written() {
     );
     assert_eq!(json["rows"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn playback_record_names_no_row_for_a_change_before_the_first_row() {
+    // A change since arming came before the route: the first row written
+    // never takes it, and a later mid-run change still names its own row.
+    let key = LifeKey {
+        pawn: 3,
+        teleport_generation: 0,
+        life_state: 0,
+        life_state_entry: 1,
+        table_revision: 1,
+    };
+    let teleported = LifeKey {
+        teleport_generation: 1,
+        ..key
+    };
+    let dead = LifeKey {
+        life_state: 1,
+        life_state_entry: 2,
+        ..teleported
+    };
+    let mut record = PlaybackRecord::new(&args(0), &pose_file(100.0, 3));
+    record.push_life_state_before_first_row(Some(teleported), None, Some(key));
+    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
+    record.push_life_state(Some(dead), None, Some(teleported));
+    record.push_row(plan(RowKind::Route, 1), Some(9), UNMARKED, no_fill());
+    let json = serde_json::to_value(&record).unwrap();
+    let life = json["life_states"].as_array().unwrap();
+    assert_eq!(life.len(), 2);
+    assert!(life[0]["frame"].is_null(), "no row names it: {}", life[0]);
+    assert_eq!(life[0]["changes"], serde_json::json!(["teleport"]));
+    assert_eq!(life[1]["frame"], 1);
+    assert_eq!(json["rows"][0]["changes"], serde_json::json!([]));
+}

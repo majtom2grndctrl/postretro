@@ -88,6 +88,49 @@ fn assert_pool_shape(stream: &Stream, pools: &[Pool]) {
     }
 }
 
+// The texture's array layers are the model's usable layers plus the spare,
+// and the spare takes what the usable layers leave. Should they disagree, the
+// usable layers stay the model's and no spare is reported: never a stand-in
+// 0, and never the rest folded into the layers row as free room.
+#[test]
+fn lightmap_layer_split_names_no_spare_when_texture_and_model_disagree() {
+    use super::super::pool_rows::{LayerSplit, layer_split};
+    assert_eq!(
+        layer_split(3 * 400, 3, 2),
+        LayerSplit {
+            layer_bytes: 400,
+            usable_bytes: 800,
+            spare_bytes: Some(400),
+        }
+    );
+    // One layer more than the model's usable layers and the spare.
+    assert_eq!(
+        layer_split(4 * 400, 4, 2),
+        LayerSplit {
+            layer_bytes: 400,
+            usable_bytes: 800,
+            spare_bytes: None,
+        }
+    );
+    // Fewer: the model's layers, capped at what the texture holds.
+    assert_eq!(
+        layer_split(2 * 400, 2, 2),
+        LayerSplit {
+            layer_bytes: 400,
+            usable_bytes: 800,
+            spare_bytes: None,
+        }
+    );
+    assert_eq!(
+        layer_split(400, 1, 2),
+        LayerSplit {
+            layer_bytes: 400,
+            usable_bytes: 400,
+            spare_bytes: None,
+        }
+    );
+}
+
 /// Payload extents a level stores: whole BC blocks and direction texels, so
 /// each one's slot is its extent here. Unaligned extents round up to their
 /// slot in the model's own proof

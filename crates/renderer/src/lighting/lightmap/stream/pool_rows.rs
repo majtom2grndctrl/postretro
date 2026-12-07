@@ -31,6 +31,46 @@ fn texel_bytes(texels: u64, layer_texels: u64, layer_bytes: u64) -> u64 {
     u64::try_from(bytes).unwrap_or(u64::MAX)
 }
 
+/// A pool texture's bytes as the model's usable layers and the spare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LayerSplit {
+    /// One array layer: the texture's bytes over its array layers.
+    pub(super) layer_bytes: u64,
+    /// The model's usable layers, never more than the texture holds.
+    pub(super) usable_bytes: u64,
+    /// `None` when the texture's array layers are not the model's usable
+    /// layers plus one: which layer is the spare is then unknown.
+    pub(super) spare_bytes: Option<u64>,
+}
+
+/// Splits `active` bytes in `array_layers` layers by the model's
+/// `model_layers` usable ones. The texture holds those plus the spare; the
+/// spare takes what the usable layers leave. Should the two disagree (a bug
+/// the caller's debug assertion names), the usable layers are still the
+/// model's and priced in the texture's layer bytes, but no spare is
+/// reported: neither a stand-in 0 nor the rest folded into the layers row,
+/// which a reader would count as free room. The ledger's texture row still
+/// holds every byte.
+pub(super) fn layer_split(active: u64, array_layers: u32, model_layers: u32) -> LayerSplit {
+    let layer_bytes = active / u64::from(array_layers.max(1));
+    let model_bytes = u64::from(model_layers).saturating_mul(layer_bytes);
+    if Some(array_layers) == model_layers.checked_add(1) {
+        // `active` holds at least `array_layers` whole layers, so this never
+        // underflows; the spare also takes any remainder of the division.
+        LayerSplit {
+            layer_bytes,
+            usable_bytes: model_bytes,
+            spare_bytes: Some(active - model_bytes),
+        }
+    } else {
+        LayerSplit {
+            layer_bytes,
+            usable_bytes: model_bytes.min(active),
+            spare_bytes: None,
+        }
+    }
+}
+
 impl LightmapStreamState {
     /// Raise each pool's peaks to what it holds now: atomic maxima over
     /// both pools, so upkeep allocates nothing.
@@ -51,7 +91,9 @@ impl LightmapStreamState {
 
     /// Each pool with a generation as two rows, its usable layers and its
     /// spare, the retiring generation apart. Mandatory prices the mandatory
-    /// targets' halves at their slots, resident or not.
+    /// targets' halves at their slots, resident or not. A texture whose array
+    /// layers disagree with the model's gives the layers row alone
+    /// ([`layer_split`]).
     pub(crate) fn pool_rows(&self, read: HighWaterRead) -> Vec<Pool> {
         PoolKind::ALL
             .into_iter()
@@ -68,20 +110,16 @@ impl LightmapStreamState {
         let active = generation.live.bytes();
         let retiring = generation.retiring_bytes();
         let array_layers = generation.live.array_layers();
-        let layer_bytes = active / u64::from(array_layers.max(1));
-        // The texture holds the model's usable layers plus the spare. Should
-        // the two disagree, the spare cannot be told from the usable layers:
-        // the layers row takes the whole generation, so the rows still sum
-        // to it, and the spare row says why it holds nothing.
-        let spare_bytes = match active.checked_sub(u64::from(pool.layers()) * layer_bytes) {
-            Some(spare) if array_layers == pool.layers() + 1 => Ok(spare),
-            _ => Err(format!(
-                "the pool model counts {} usable layers but the pool texture holds {array_layers} \
-                 array layers, so the spare layer cannot be priced apart",
-                pool.layers()
-            )),
-        };
-        let usable = active - spare_bytes.as_ref().copied().unwrap_or_default();
+        debug_assert_eq!(
+            Some(array_layers),
+            pool.layers().checked_add(1),
+            "{kind:?} pool texture: the model's usable layers plus the spare"
+        );
+        let LayerSplit {
+            layer_bytes,
+            usable_bytes: usable,
+            spare_bytes,
+        } = layer_split(active, array_layers, pool.layers());
         let occupancy = pool.occupancy();
         let bytes = |texels| texel_bytes(texels, occupancy.layer_texels, layer_bytes);
         let live = bytes(occupancy.live_texels).min(usable);
@@ -111,26 +149,23 @@ impl LightmapStreamState {
                 band_headroom_bytes: bytes(occupancy.band_headroom_texels),
             }),
         };
-        let spare = PoolRow {
+        let spare = spare_bytes.map(|capacity_bytes| PoolRow {
             part: PoolPart::Spare,
-            capacity_bytes: spare_bytes.as_ref().copied().unwrap_or_default(),
+            capacity_bytes,
             live_bytes: 0,
             reserved_bytes: 0,
             // The spare holds no placement, so no mandatory set reaches it.
-            mandatory: match spare_bytes {
-                Ok(_) => Amount::Bytes(0),
-                Err(reason) => Amount::Unavailable { reason },
-            },
+            mandatory: Amount::Bytes(0),
             high_water_bytes: 0,
             room: PoolRoom::Spare,
-        };
+        });
         Some(Pool {
             pool: match kind {
                 PoolKind::Lightmap => PoolId::Lightmap,
                 PoolKind::Mask => PoolId::LightmapMask,
             },
             family: Family::Lightmap,
-            rows: vec![layers, spare],
+            rows: std::iter::once(layers).chain(spare).collect(),
             retiring_bytes: retiring,
             footprint_high_water_bytes: peaks.footprint.read(read, active + retiring),
             high_water_since,

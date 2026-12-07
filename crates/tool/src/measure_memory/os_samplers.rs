@@ -240,13 +240,18 @@ pub(super) fn macos_series() -> [SeriesDecl; 3] {
         // 155 MB beside about 2.8 GB of VRAM on a Radeon Pro 5300M: the figure
         // carries some graphics memory, but did not track that GPU's VRAM.
         // Apple silicon's unified memory has not been measured.
-        host_series(
-            "phys_footprint",
-            "footprint phys_footprint",
-            "the physical footprint Activity Monitor shows, including the graphics memory \
-             the system charges to the process (footprint's graphics category); on the \
-             discrete GPU measured, not its VRAM",
-        ),
+        // Its includes note says graphics memory is in it, so host
+        // `unattributed` reads against `rss` alone.
+        SeriesDecl {
+            feeds_host_unattributed: false,
+            ..host_series(
+                "phys_footprint",
+                "footprint phys_footprint",
+                "the physical footprint Activity Monitor shows, including the graphics memory \
+                 the system charges to the process (footprint's graphics category); on the \
+                 discrete GPU measured, not its VRAM",
+            )
+        },
         SeriesDecl {
             name: "ioreg_vram_in_use".to_string(),
             source_kind: "os_system",

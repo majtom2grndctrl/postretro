@@ -143,8 +143,9 @@ pub(crate) struct LifeWatch {
 
 impl LifeWatch {
     /// The baseline as the run arms: the pawn install left. A death,
-    /// respawn or teleport during Settling then reaches the first row's
-    /// frame as a change, rather than becoming the baseline unseen.
+    /// respawn or teleport during Settling then reaches the first planned
+    /// frame as a change, rather than becoming the baseline unseen; the span
+    /// before the first row names it, never a row.
     pub(crate) fn seed(&mut self, now: Option<LifeKey>) {
         self.last = Some(now);
     }

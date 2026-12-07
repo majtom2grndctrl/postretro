@@ -54,7 +54,7 @@ pub(crate) struct PlaybackRecord {
     header: RecordHeader,
     rows: Vec<Row>,
     /// Local pawn life-state changes, each on the first row written from the
-    /// frame that saw it on.
+    /// frame that saw it on; one seen before the first row names no row.
     life_states: Vec<LifeStateEntry>,
     /// Every `playback_memory_window` event the run emitted, in order: the
     /// span before the first row, then one per window.
@@ -142,6 +142,24 @@ impl PlaybackRecord {
             table_revision: now.map(|key| key.table_revision),
             previous_life_state: previous.map(|key| key.life_state),
         });
+    }
+
+    /// Logs a life-state change the first planned frame saw against the
+    /// pawn the run armed with: it came before the route started, so no row
+    /// names it and its `frame` stays `null`. The span before the first row
+    /// carries it instead.
+    pub(crate) fn push_life_state_before_first_row(
+        &mut self,
+        now: Option<LifeKey>,
+        name: Option<String>,
+        previous: Option<LifeKey>,
+    ) {
+        debug_assert!(
+            self.rows.is_empty(),
+            "a change before the first row is logged before any row"
+        );
+        self.push_life_state(now, name, previous);
+        self.unstamped_life = self.life_states.len();
     }
 
     pub(crate) fn set_level(&mut self, bake: String, identity: Identity) {

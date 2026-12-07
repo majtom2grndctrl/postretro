@@ -42,7 +42,8 @@ impl App {
     /// stops the run. A frontend backdrop is never the route's level, nor
     /// a recording's. A connected client's level is its host's world, which
     /// a route cannot measure: the run aborts instead of arming. Arming takes
-    /// the pawn's life state as the baseline the first row compares with.
+    /// the pawn's life state as the baseline the first planned frame compares
+    /// with: a change by then is named before the first row, never on it.
     ///
     /// `start_pose_moved_pawn`: this install's `--start-pose` moved the local
     /// pawn. The record's pawn hold names what install did, not what the
@@ -130,7 +131,8 @@ impl App {
 
     /// A Running frame, after its tick loop and before its eye and streaming
     /// step: pick the frame's pose, log a pawn life-state change against the
-    /// previous frame, and mark the frame's GPU work with the index its row
+    /// previous frame, close the span before the first row on the first
+    /// planned frame, and mark the frame's GPU work with the index its row
     /// will take.
     pub(crate) fn playback_begin_world_frame(&mut self, now: Instant) {
         let life_key = self.playback_life_key();
@@ -149,16 +151,7 @@ impl App {
         let Some(plan) = active.run.begin_world_frame(now) else {
             return;
         };
-        if active.memory.needs_baseline() {
-            // The run's first row: load and Settling's peaks close apart, and
-            // the first window's count from here.
-            let snapshot = active
-                .memory
-                .read(self.renderer.as_ref(), self.session.as_ref());
-            active
-                .memory
-                .close_before_first_row(snapshot, &mut active.record);
-        }
+        let first_row = active.memory.needs_baseline();
         if let Some(previous) = active.life.observe(life_key) {
             let name = life_key.and_then(|key| {
                 self.session.as_ref().and_then(|session| {
@@ -170,16 +163,40 @@ impl App {
                         .cloned()
                 })
             });
-            // The record names it on the next row written: this frame's, or
-            // a later one's when this frame writes none.
-            log::info!(
-                "[Playback] row {}: local pawn life state {:?} -> {:?} ({})",
-                active.record.next_frame(),
-                previous.map(|key| key.life_state),
-                life_key.map(|key| key.life_state),
-                name.as_deref().unwrap_or("unnamed"),
-            );
-            active.record.push_life_state(life_key, name, previous);
+            let from = previous.map(|key| key.life_state);
+            let to = life_key.map(|key| key.life_state);
+            let shown = name.as_deref().unwrap_or("unnamed");
+            if first_row {
+                // Changed since arming, so before the route started: during
+                // Settling, or in the first frame's own ticks, which every
+                // row shares. Not mid-run, so no row names it; the span
+                // before the first row, closed below, does.
+                log::info!(
+                    "[Playback] before the first row: local pawn life state {from:?} -> {to:?} ({shown})",
+                );
+                active
+                    .record
+                    .push_life_state_before_first_row(life_key, name, previous);
+            } else {
+                // The record names it on the next row written: this frame's,
+                // or a later one's when this frame writes none.
+                log::info!(
+                    "[Playback] row {}: local pawn life state {from:?} -> {to:?} ({shown})",
+                    active.record.next_frame(),
+                );
+                active.record.push_life_state(life_key, name, previous);
+            }
+        }
+        if first_row {
+            // The run's first row: load and Settling's peaks close apart, and
+            // the first window's count from here. After the life-state check,
+            // so a change since arming lands in this span, not on a window.
+            let snapshot = active
+                .memory
+                .read(self.renderer.as_ref(), self.session.as_ref());
+            active
+                .memory
+                .close_before_first_row(snapshot, &mut active.record);
         }
         if plan.kind == RowKind::Route && !active.record.has_rendered() {
             active.record.set_rendered(

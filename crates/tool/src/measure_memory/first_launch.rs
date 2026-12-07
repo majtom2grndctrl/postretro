@@ -120,9 +120,13 @@ mod tests {
             .map(|dirs| dirs.config_dir().join(engine_file))
     }
 
-    /// Every app name the engine accepts resolves to the one settings file
-    /// the engine reads, so the pre-launch panel check reads the file the
-    /// launched engine will.
+    /// What this test guards. The engine's side is rebuilt from its own
+    /// source strings: the asserts in `engine_settings_path` pin the shape of
+    /// its `ProjectDirs::from("", "", <app name>)` call and its config-directory
+    /// join, and the settings file name is read from the engine's constant.
+    /// Both sides then call the same `directories` function by design, so
+    /// the loop does not test `directories`; it holds the tool's file name and
+    /// call shape to the engine's, for every app name the engine accepts.
     #[test]
     fn settings_path_matches_the_engines_resolver_over_the_shared_cases() {
         let cases: Cases = toml::from_str(APP_NAME_CASES).expect("the shared case table parses");

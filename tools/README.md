@@ -249,7 +249,7 @@ Per-script deps:
 
 `playback_trace_reduce.py` is the entry point for the package beside it,
 `playback_reduce/`: trace input, record validation, the join, the clock and the
-text summary each sit in their own module. The package is stdlib-only and has
+text summary each sit in their own module, memory mode's pool block apart from its summary. The package is stdlib-only and has
 no entry point of its own.
 
 `gen_stress_map.py` imports three sibling helper modules, `stress_environment.py`

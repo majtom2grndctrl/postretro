@@ -89,6 +89,10 @@ struct WorkerShared {
     /// flag.
     cancel: AtomicBool,
     phases: Mutex<CpuPhaseLedger>,
+    /// The host row for `phases`: chunks read, decoding or decoded and not
+    /// yet taken by the controller. Written under the phases lock as each
+    /// change commits.
+    phase_row: postretro_memory::HostRow,
     stats: Mutex<ShWorkerStats>,
     /// Targets with their live classes: the issuer cancels by membership,
     /// and a pending read or queued decode takes its tier and rank from its
@@ -98,6 +102,34 @@ struct WorkerShared {
     /// it, so SH stops submitting even while a level-scope issuer shared
     /// with another resource outlives SH.
     decode: Mutex<Option<DecodeQueue>>,
+}
+
+/// The workers' phases under their lock. Dropping it writes the held bytes
+/// to the host row while the lock is still held, so two changes can never
+/// write their totals out of order.
+struct PhasesGuard<'a> {
+    phases: MutexGuard<'a, CpuPhaseLedger>,
+    row: &'a postretro_memory::HostRow,
+}
+
+impl std::ops::Deref for PhasesGuard<'_> {
+    type Target = CpuPhaseLedger;
+
+    fn deref(&self) -> &CpuPhaseLedger {
+        &self.phases
+    }
+}
+
+impl std::ops::DerefMut for PhasesGuard<'_> {
+    fn deref_mut(&mut self) -> &mut CpuPhaseLedger {
+        &mut self.phases
+    }
+}
+
+impl Drop for PhasesGuard<'_> {
+    fn drop(&mut self) {
+        self.row.set_reserved(self.phases.held_bytes());
+    }
 }
 
 impl WorkerShared {
@@ -112,8 +144,13 @@ impl WorkerShared {
             .clone()
     }
 
-    fn phases(&self) -> MutexGuard<'_, CpuPhaseLedger> {
-        self.phases.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The phases, locked; the host row takes their held bytes as the lock
+    /// ends, so every change any path makes reaches it.
+    fn phases(&self) -> PhasesGuard<'_> {
+        PhasesGuard {
+            phases: self.phases.lock().unwrap_or_else(PoisonError::into_inner),
+            row: &self.phase_row,
+        }
     }
 
     fn stats(&self) -> MutexGuard<'_, ShWorkerStats> {
@@ -237,6 +274,10 @@ impl ShAsyncWorkers {
             shared: Arc::new(WorkerShared {
                 cancel: AtomicBool::new(false),
                 phases: Mutex::new(CpuPhaseLedger::default()),
+                phase_row: postretro_memory::HostRow::new(
+                    "sh streaming workers",
+                    "payloads in flight",
+                ),
                 stats: Mutex::new(ShWorkerStats::default()),
                 targets: TargetSet::new(source.cluster_count()),
                 decode: Mutex::new(Some(decode)),

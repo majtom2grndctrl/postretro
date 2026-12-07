@@ -74,6 +74,7 @@ impl Renderer {
             if let Some(surface) = self.surface.as_ref() {
                 surface.configure(&self.device, &self.surface_config);
                 self.is_surface_configured = true;
+                self.swapchain = super::memory_snapshot::swapchain_row(&self.surface_config);
                 self.surface_reconfigure_pending = false;
             }
         }
@@ -113,7 +114,8 @@ impl Renderer {
             .as_mut()
             .expect("scene targets rebuild only on a full renderer");
         let Extent { width, height } = scene;
-        let (_depth_texture, depth_view) = create_depth_texture(device, width, height);
+        let (depth_texture, depth_view) = create_depth_texture(device, width, height);
+        full.depth_texture = depth_texture;
         full.depth_view = depth_view;
         full.scene_targets_generation += 1;
         full.ghost_depth = ghost_depth::GhostDepthTarget::new(device, width, height);
@@ -128,12 +130,18 @@ impl Renderer {
         );
         // After depth and scene colour: the fluid reflection pass's inputs
         // and its placeholder group 5 rebuild over both, with or without a
-        // level installed.
+        // level installed. A live reflection target is lent to the active
+        // set, so its successor reads under that set's lifetime.
+        let set_lifetime = full
+            .level
+            .as_ref()
+            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
         full.fluid_surface.rebuild_scene_inputs(
             device,
             &full.depth_view,
             full.screen_effects.scene_color_view(),
         );
+        drop(set_lifetime);
         // The glossy floor march reads scene depth through its own group.
         full.glossy_overlay
             .floor_mut()

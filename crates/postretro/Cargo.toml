@@ -70,6 +70,7 @@ postretro-model = { workspace = true }
 postretro-render-data = { workspace = true }
 postretro-render-cpu = { workspace = true }
 postretro-renderer = { workspace = true }
+postretro-memory.workspace = true
 postretro-lighting = { workspace = true, features = ["script-ffi"] }
 postretro-stage-timing.workspace = true
 postretro-telemetry.workspace = true

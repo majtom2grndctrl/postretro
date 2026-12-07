@@ -157,7 +157,7 @@ fn union_subtracts_nothing_without_a_bound_mask() {
 /// Six blocks through the real pool plan: each odd block stores no blob for the
 /// all-zero plane its even neighbour stores. Plane A nonzero on blocks 0 and 1,
 /// plane B on 2 and 3, neither on 4 and 5.
-fn absent_plane_pool(ctx: &GpuCtx) -> (wgpu::Texture, Vec<u8>) {
+fn absent_plane_pool(ctx: &GpuCtx) -> (crate::render::GpuTexture, Vec<u8>) {
     const EDGE: u32 = 8;
     let extents = [(EDGE, EDGE); 6];
     let nonzero_plane = |block: usize| [Some(0u32), Some(1), None][block / 2];

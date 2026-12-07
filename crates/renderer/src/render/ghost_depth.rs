@@ -4,15 +4,21 @@
 
 use super::pipeline_layout::prepass_attachment_extent;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 
 /// The ghost-only depth attachment, at the scene extent. Recreated with the
-/// other scene targets, never per frame.
+/// other scene targets, never per frame. The tracked texture is held beside
+/// its view so its ledger row lives as long as the view keeps it.
 pub(super) struct GhostDepthTarget {
+    _texture: GpuTexture,
     view: wgpu::TextureView,
 }
 
 impl GhostDepthTarget {
-    pub(super) fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
+    pub(super) fn new(device: &GpuDevice, width: u32, height: u32) -> Self {
+        // Claimed here, not by the caller: the scene-target rebuild on resize
+        // opens no family of its own.
+        let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Ghost Depth Texture"),
             size: prepass_attachment_extent(width, height),
@@ -26,6 +32,7 @@ impl GhostDepthTarget {
         });
         Self {
             view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            _texture: texture,
         }
     }
 

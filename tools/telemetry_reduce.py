@@ -45,6 +45,8 @@ KNOWN_KINDS = frozenset({
     "load_phases", "unload", "geometry_install", "sh_streaming_window",
     "lightmap_streaming_window", "cpu_timing_window", "gpu_timing_window",
     "bake_stage", "bake_summary", "playback_window",
+    # Read by `playback_trace_reduce.py`'s memory mode; this summary skips it.
+    "playback_memory_window",
 })
 
 # `playback_window` counts, summed across windows.

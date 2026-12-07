@@ -4,6 +4,7 @@
 
 use super::renderer_types::FullRenderer;
 use super::*;
+use crate::render::GpuDevice;
 
 impl Renderer {
     /// Builds one load's material bind groups from baked `.prm` mip sidecars
@@ -36,6 +37,11 @@ impl Renderer {
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
+        // Staged for the next build, whose set takes them.
+        let _claim = postretro_memory::scope(
+            postretro_memory::Family::Materials,
+            full.install_lifetime(false),
+        );
 
         let (loaded, load_timing) = load_textures(
             device,
@@ -85,7 +91,7 @@ impl FullRenderer {
 /// `before_bind_groups` is the install time already spent, for the log line.
 #[allow(clippy::too_many_arguments)]
 fn bind_loaded_textures(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &wgpu::Queue,
     full: &mut FullRenderer,
     surface_depth_quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
@@ -116,14 +122,14 @@ fn bind_loaded_textures(
 /// when their set publishes. Shared by the main-thread install and the
 /// upload thread's textures part.
 pub(in crate::render) fn build_level_textures(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     bind: &MaterialBindContext<'_>,
     loaded: Vec<LoadedTexture>,
     texture_materials: &[TextureMaterial],
 ) -> LevelTextures {
     let mut samplers = SamplerMaps::default();
-    let mut gpu_textures: Vec<GpuTexture> = Vec::with_capacity(loaded.len());
+    let mut gpu_textures: Vec<GpuMaterial> = Vec::with_capacity(loaded.len());
     for (idx, tex) in loaded.iter().enumerate() {
         let aniso_sampler = samplers.aniso(bind.renderer_samplers, device, tex.mip_count);
         let material = texture_materials
@@ -163,7 +169,7 @@ pub(in crate::render) fn build_level_textures(
 /// One placeholder material slot, for a level that references no texture or
 /// a geometry install with no staged or kept materials.
 pub(in crate::render) fn placeholder_level_textures(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     bind: &MaterialBindContext<'_>,
 ) -> LevelTextures {

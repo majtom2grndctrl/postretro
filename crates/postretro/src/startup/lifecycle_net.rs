@@ -234,6 +234,7 @@ impl App {
         }
 
         self.level = None;
+        self.level_data_row = None;
         self.pending_teleport_sounds.clear();
         // `setGhostAudio` fields are level-scoped: the bus returns to the
         // manifest profile with the level.

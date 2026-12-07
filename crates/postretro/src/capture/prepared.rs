@@ -7,8 +7,8 @@ use postretro_level_loader::requested_streaming_mode;
 
 use crate::render::{
     CaptureAdapterIdentity, CaptureGpuTimingState, CaptureGpuTimingWindow, CapturePromotionPin,
-    CapturePromotionRow, ClearColor, LightmapResidencyReport, Renderer, ShResidencyReport,
-    ShSampleRegion,
+    CapturePromotionRow, ClearColor, LightmapResidencyReport, MemoryReads, Renderer,
+    ShResidencyReport, ShSampleRegion,
 };
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scripting_systems::ghost_render::GhostRenderCollector;
@@ -20,6 +20,7 @@ use crate::startup::worker::derive_prm_root_dev_layout;
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cluster_hints::decode_level_hints;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
+use postretro_memory::HighWaterRead;
 
 use super::forced_movers::ForcedCaptureMovers;
 use super::lightmap::{
@@ -30,6 +31,7 @@ use super::receivers::{
     CaptureCullViews, capture_mesh_models, collect_capture_receiver_draws_with_mirror,
     spawn_capture_receiver_registry,
 };
+use super::report_memory::{CaptureMemoryReport, CaptureShStreaming};
 use super::scene::CaptureScene;
 use super::setup::{
     apply_scene_reflection, apply_scene_specular, capture_camera, capture_level_geometry,
@@ -567,6 +569,24 @@ impl PreparedCapture {
         &self,
     ) -> Option<crate::render::ReflectionProbeResidencyReport> {
         self.renderer.reflection_probe_residency_report()
+    }
+
+    /// The memory block: the renderer's snapshot now, at this static pose,
+    /// its SH mandatory rows priced by the session's mandatory targets. A
+    /// level whose SH streams opened its session only after the sync-proof
+    /// gate passed, so a session here means sync-proof streaming.
+    pub(super) fn memory_report(&self) -> CaptureMemoryReport {
+        let mandatory = self
+            .sh_streaming
+            .as_ref()
+            .map(ShStreamingSession::mandatory_targets);
+        CaptureMemoryReport::new(
+            self.renderer.memory_snapshot_with(MemoryReads {
+                sh_mandatory_clusters: mandatory.as_deref(),
+                high_water: HighWaterRead::Peek,
+            }),
+            CaptureShStreaming::for_session(self.sh_streaming.is_some()),
+        )
     }
 
     pub(super) const fn lightmap_streaming(&self) -> CaptureLightmapResidency {

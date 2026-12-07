@@ -35,6 +35,7 @@ use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
 mod mask_states;
+mod memory_rows;
 mod pairs_and_generations;
 #[cfg(feature = "dev-tools")]
 mod playback_flags;
@@ -165,12 +166,15 @@ fn level_resources(
         &view,
         &view,
         &animated_block_table_bytes(None).expect("the empty table always builds"),
-        &ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Test Emissive Volume Table"),
-            size: postretro_render_cpu::emissive_volume::GLOW_TABLE_BYTES as u64,
-            usage: wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: false,
-        }),
+        &crate::render::gpu_create::GpuCreate::new_buffer(
+            &ctx.device,
+            &wgpu::BufferDescriptor {
+                label: Some("Test Emissive Volume Table"),
+                size: postretro_render_cpu::emissive_volume::GLOW_TABLE_BYTES as u64,
+                usage: wgpu::BufferUsages::UNIFORM,
+                mapped_at_creation: false,
+            },
+        ),
         floor,
     )
 }

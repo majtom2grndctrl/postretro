@@ -217,6 +217,8 @@ impl Renderer {
         // Fog scatter divides the scene extent, so a map's fog reads the same
         // at every render resolution.
         let extent = level.extent.extent;
+        // The rebuilt scatter target belongs to the set, not the device.
+        let _set_lifetime = postretro_memory::lifetime(level.id.lifetime());
         fog.set_target_pixel_scale(
             device,
             &mut level.extent.fog,

@@ -2,6 +2,7 @@
 // sequence on the upload thread, from renderer inputs snapshotted at dispatch.
 // See: context/plans/done/level-load-pipeline/index.md (Staged pipeline, Per-load renderer resources, Off-main GPU creation, The commit cannot fail on level data)
 
+use crate::render::{GpuDevice, GpuTexture};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak, mpsc};
 
@@ -21,7 +22,7 @@ use postretro_render_data::material::TextureMaterial;
 use super::fluid_surface::FluidLevelLayout;
 use super::fog_pass::FogTargetLayout;
 use super::glossy_overlay::GlossyLevelLayout;
-use super::gpu_create::{GpuCreationCounts, gpu_creation_counts};
+use super::gpu_create::{GpuCreationCounts, gpu_creation_counts, in_family};
 use super::install_pipelines::InstallPipelinesSlot;
 use super::level_resource_set::{LevelResourceSet, LevelSetId, SamplerMaps};
 use super::loaded_texture::upload_prepared_textures;
@@ -33,6 +34,7 @@ use super::renderer_resources::{LevelSetCoreInputs, build_level_set_core};
 use super::renderer_textures::{
     MaterialBindContext, build_level_textures, placeholder_level_textures,
 };
+use super::renderer_types::FullRenderer;
 use super::sdf_shadow::SdfShadowLevelLayout;
 use super::shadow_tier::ShadowTier;
 use super::smoke::{
@@ -41,6 +43,7 @@ use super::smoke::{
 };
 use super::upload_thread::{UploadContext, UploadError, UploadSubmitter};
 use super::{LevelGeometry, LevelInstallError, Renderer, level_world_to_geometry};
+use postretro_memory::{Family, Lifetime};
 
 /// The tiers one load builds at, read by the caller when it dispatches the
 /// load (pin P21) and never from live renderer state afterwards: a tier
@@ -77,6 +80,29 @@ pub(in crate::render) struct LevelBuildSceneTargets {
     /// The SDF shadow factor's sampled view (spot group 5).
     pub(in crate::render) sdf_shadow_view: wgpu::TextureView,
     pub(in crate::render) cube_sampling_view: Option<wgpu::TextureView>,
+    pub(in crate::render) textures: SceneTargetTextures,
+}
+
+/// The renderer's scene depth and SDF shadow factor textures, held beside
+/// views of them by something that can outlive the renderer's own: a build
+/// context or a set's extent-bound groups. A resize replaces the renderer's
+/// textures, but a view or bind group still keeps the old memory, so its
+/// ledger rows must stay until the last holder drops. The cube shadow pool
+/// lives for the device and needs no hold.
+#[derive(Clone)]
+pub(in crate::render) struct SceneTargetTextures {
+    _depth: GpuTexture,
+    _sdf_shadow: GpuTexture,
+}
+
+impl SceneTargetTextures {
+    /// The renderer's current scene targets.
+    pub(in crate::render) fn current(full: &FullRenderer) -> Self {
+        Self {
+            _depth: full.depth_texture.clone(),
+            _sdf_shadow: full.sdf_shadow_pass.shadow_texture().clone(),
+        }
+    }
 }
 
 /// Everything a level build reads from the renderer, captured on the main
@@ -88,7 +114,7 @@ pub(in crate::render) struct LevelBuildSceneTargets {
 /// lightmap generation floor. The main-thread oracle builds from one too, so
 /// both paths run the same build functions.
 pub(in crate::render) struct LevelBuildContext {
-    pub(in crate::render) device: wgpu::Device,
+    pub(in crate::render) device: GpuDevice,
     pub(in crate::render) pipelines: Arc<InstallPipelinesSlot>,
     pub(in crate::render) lighting_bgl: wgpu::BindGroupLayout,
     pub(in crate::render) texture_bgl: wgpu::BindGroupLayout,
@@ -194,6 +220,7 @@ impl Renderer {
                     .cube_shadow_pool
                     .as_ref()
                     .map(|pool| pool.sampling_view.clone()),
+                textures: SceneTargetTextures::current(full),
             },
             samplers: full.samplers.clone(),
             cube_array_supported: full.cube_shadow_pool.is_some(),
@@ -371,10 +398,13 @@ fn build_geometry_set(
     .map_err(LevelBuildError::LevelData)?;
     // The level's probes build whether or not it has fluid; its fluid
     // surfaces borrow them.
+    let probes = postretro_memory::family(Family::ReflectionProbes);
     set.reflection_probes =
         context
             .reflection_probes
             .build(&upload.device, &upload.writes, extras.reflection_probes);
+    drop(probes);
+    let _fluid = postretro_memory::family(Family::Fluid);
     if let Some(glossy) = set.glossy.as_mut() {
         context
             .glossy
@@ -573,6 +603,7 @@ impl LevelSetBuilder {
         texture_materials: Vec<TextureMaterial>,
     ) {
         self.queue_part(Some(LevelBuildPart::Textures), move |shared, upload| {
+            let _materials = postretro_memory::family(Family::Materials);
             let (loaded, _timing) =
                 upload_prepared_textures(&upload.device, &upload.writes, &prepared);
             let textures = build_level_textures(
@@ -718,6 +749,11 @@ impl LevelSetBuilder {
     ) {
         let handle = postretro_model::ModelHandle::from(handle);
         self.queue_part(Some(LevelBuildPart::Model), move |shared, upload| {
+            // An entry offered to the shared model cache outlives the set.
+            let _models = match offer {
+                Some(_) => postretro_memory::scope(Family::Models, Lifetime::Device),
+                None => postretro_memory::family(Family::Models),
+            };
             let mut samplers = std::mem::take(&mut shared.state().samplers);
             let before = gpu_creation_counts();
             let entry = Arc::new(super::renderer_models::build_model_entry(
@@ -749,6 +785,7 @@ impl LevelSetBuilder {
     /// `register_smoke_collection` registers them.
     pub fn smoke(&self, collections: Vec<SmokeCollectionRequest>) {
         self.queue_part(Some(LevelBuildPart::Smoke), move |shared, upload| {
+            let _particles = postretro_memory::family(Family::Particles);
             let mut level = std::mem::take(&mut shared.state().smoke);
             for collection in &collections {
                 shared.context.smoke.register_collection(
@@ -790,11 +827,13 @@ impl LevelSetBuilder {
             };
             let textures = match textures {
                 Some(textures) => textures,
-                None => placeholder_level_textures(
-                    &upload.device,
-                    &upload.writes,
-                    &shared.context.material_bind(),
-                ),
+                None => in_family(Family::Materials, || {
+                    placeholder_level_textures(
+                        &upload.device,
+                        &upload.writes,
+                        &shared.context.material_bind(),
+                    )
+                }),
             };
             set.install_textures(textures);
             let mut state = shared.state();
@@ -856,6 +895,10 @@ impl LevelSetBuilder {
         + Send
         + 'static,
     ) {
+        // Every part creates for this build's set. Opened here, on the
+        // submitting thread, so the job carries the set's lifetime onto the
+        // upload thread and each part's family scope reads under it.
+        let _set_lifetime = postretro_memory::lifetime(self.shared.context.id.lifetime());
         let job_shared = Arc::clone(&self.shared);
         let deliver_shared = Arc::clone(&self.shared);
         let queued = self.shared.submitter.as_ref().is_some_and(|submitter| {
@@ -895,7 +938,7 @@ impl LevelSetBuilder {
 
 /// 32 bytes into a 16-byte buffer: a wgpu validation error.
 #[cfg(feature = "test-seams")]
-fn write_past_buffer_end(device: &wgpu::Device, writes: &dyn super::queue_writes::QueueWrites) {
+fn write_past_buffer_end(device: &GpuDevice, writes: &dyn super::queue_writes::QueueWrites) {
     use super::gpu_create::GpuCreate;
     let buffer = device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("level build fault: overrun target"),
@@ -1229,7 +1272,7 @@ pub(in crate::render) fn level_resource_summary(level: &LevelResourceSet) -> Str
         &level.influence_buffer,
         &level.promoted_static_weight_buffer,
     ]
-    .map(wgpu::Buffer::size);
+    .map(|buffer| buffer.size());
     let fluid = (level
         .fluid_surfaces
         .as_ref()
@@ -1301,4 +1344,4 @@ impl Renderer {
 
 #[cfg(test)]
 #[path = "level_build_tests.rs"]
-mod tests;
+pub(in crate::render) mod tests;

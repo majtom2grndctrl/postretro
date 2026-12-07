@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.1
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 #[cfg(feature = "dev-tools")]
@@ -67,7 +68,7 @@ pub(crate) struct ShComposePipelines {
 
 impl ShComposePipelines {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -132,6 +133,10 @@ struct BoundCompose {
     /// Adapter-bounded rows of the flattened affinity grid. Each selects a
     /// matching dynamically-offset fixed 64 KiB gather record at binding 18.
     dispatches: Vec<DynamicComposeDispatch>,
+    /// The delta, affinity, indirection, compaction, grid, origin and mover
+    /// bounce buffers `bind_group` binds, held so their rows live as long as
+    /// it does.
+    _buffers: [GpuBuffer; 8],
 }
 
 /// GPU-side compose pass. Every installed level has one: levels without an SH
@@ -172,9 +177,9 @@ impl ShComposeResources {
         reason = "each argument is an explicit GPU-pipeline input; grouping would obscure ownership"
     )]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         sh: &ShVolumeResources,
-        mover_bounce: &wgpu::Buffer,
+        mover_bounce: &GpuBuffer,
         sh_section: Option<&postretro_level_format::sh_volume::OctahedralShVolumeSection>,
         delta: Option<&DeltaShVolumesSection>,
         sh_section_present: bool,
@@ -474,6 +479,16 @@ impl ShComposeResources {
                 pipeline: pipelines.pipeline.clone(),
                 bind_group,
                 dispatches: grid_upload.dispatches,
+                _buffers: [
+                    delta_subblocks_buffer,
+                    affinity_offsets_buffer,
+                    affinity_lights_buffer,
+                    probe_indirection_buffer,
+                    delta_compaction_meta_buffer,
+                    grid_buffer,
+                    origin_buffer,
+                    mover_bounce.clone(),
+                ],
             }),
             animation_descriptor_indices,
             pending_copy_through: true,

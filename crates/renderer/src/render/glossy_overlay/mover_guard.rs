@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces)
 
 use crate::render::DEPTH_FORMAT;
+use crate::render::GpuDevice;
 use crate::render::frame_timing::FrameTiming;
 use crate::render::kinematic_brush::{KinematicBrushPass, KinematicLevelState};
 use crate::render::pipeline_layout::TIMING_PAIR_GLOSSY_MOVER_GUARD;
@@ -36,7 +37,7 @@ pub(crate) struct GlossyMoverGuard {
 
 impl GlossyMoverGuard {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         movers: &KinematicBrushPass,
         static_diffuse_format: wgpu::TextureFormat,
     ) -> Self {

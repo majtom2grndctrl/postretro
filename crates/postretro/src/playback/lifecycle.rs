@@ -10,8 +10,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
 use crate::App;
 use crate::app::world_less_frame::HeldLevelView;
+use crate::session::Session;
 use crate::startup::{BootState, LevelRequest, LevelSource};
 
+use super::ActivePlayback;
 use super::marks::LifeKey;
 use super::route::{self, Identity};
 use super::run::{Phase, RowKind};
@@ -41,20 +43,30 @@ impl App {
     /// arms the run; a mismatch is held for the first Settling frame, which
     /// stops the run. A frontend backdrop is never the route's level, nor
     /// a recording's. A connected client's level is its host's world, which
-    /// a route cannot measure: the run aborts instead of arming.
-    pub(crate) fn playback_level_installed(&mut self) {
+    /// a route cannot measure: the run aborts instead of arming. Arming takes
+    /// the pawn's life state as the baseline the first planned frame compares
+    /// with: a change by then is named before the first row, never on it.
+    ///
+    /// `start_pose_moved_pawn`: this install's `--start-pose` moved the local
+    /// pawn. The record's pawn hold names what install did, not what the
+    /// launch asked: a pawnless session's start pose places the camera only.
+    pub(crate) fn playback_level_installed(&mut self, start_pose_moved_pawn: bool) {
         let backdrop = self.frontend_menu_is_present();
         if !backdrop {
             self.recording_level_installed();
         }
         let path = self.installed_level_path();
         let connected_client = self.is_connected_client();
+        let life_key = self.playback_life_key();
         let Some(active) = self.playback.active.as_mut() else {
             return;
         };
         if backdrop || active.run.phase() != Phase::AwaitingInstall {
             return;
         }
+        active
+            .record
+            .set_pawn_hold(super::record::PawnHold::of_install(start_pose_moved_pawn));
         if connected_client {
             active.run.abort();
             self.end_playback_run(Ending::Aborted(format!(
@@ -67,6 +79,7 @@ impl App {
         };
         let bake = postretro_camera_route::bake_identity(&path, world);
         if active.level_installed(&path, bake) {
+            active.life.seed(life_key);
             self.playback_arm_timing();
         }
     }
@@ -120,7 +133,8 @@ impl App {
 
     /// A Running frame, after its tick loop and before its eye and streaming
     /// step: pick the frame's pose, log a pawn life-state change against the
-    /// previous frame, and mark the frame's GPU work with the index its row
+    /// previous frame, close the span before the first row on the first
+    /// planned frame, and mark the frame's GPU work with the index its row
     /// will take.
     pub(crate) fn playback_begin_world_frame(&mut self, now: Instant) {
         let life_key = self.playback_life_key();
@@ -139,27 +153,18 @@ impl App {
         let Some(plan) = active.run.begin_world_frame(now) else {
             return;
         };
-        if let Some(previous) = active.life.observe(life_key) {
-            let name = life_key.and_then(|key| {
-                self.session.as_ref().and_then(|session| {
-                    let names = &session.scripting.script_ctx.data_registry;
-                    names
-                        .borrow()
-                        .life_state_names
-                        .get(usize::from(key.life_state))
-                        .cloned()
-                })
-            });
-            // The record names it on the next row written: this frame's, or
-            // a later one's when this frame writes none.
-            log::info!(
-                "[Playback] row {}: local pawn life state {:?} -> {:?} ({})",
-                active.record.next_frame(),
-                previous.map(|key| key.life_state),
-                life_key.map(|key| key.life_state),
-                name.as_deref().unwrap_or("unnamed"),
-            );
-            active.record.push_life_state(life_key, name, previous);
+        let first_row = active.memory.needs_baseline();
+        observe_life_state(active, self.session.as_ref(), life_key, first_row);
+        if first_row {
+            // The run's first row: load and Settling's peaks close apart, and
+            // the first window's count from here. After the life-state check,
+            // so a change since arming lands in this span, not on a window.
+            let snapshot = active
+                .memory
+                .read(self.renderer.as_ref(), self.session.as_ref());
+            active
+                .memory
+                .close_before_first_row(snapshot, &mut active.record);
         }
         if plan.kind == RowKind::Route && !active.record.has_rendered() {
             active.record.set_rendered(
@@ -213,6 +218,7 @@ impl App {
     pub(crate) fn playback_finish_frame(&mut self) {
         let fill = self.playback_row_fill();
         let session = self.session.as_ref();
+        let renderer = self.renderer.as_ref();
         let Some(active) = self.playback.active.as_mut() else {
             return;
         };
@@ -232,9 +238,17 @@ impl App {
             // during the hold still names a seeded cap.
             let cap = super::sample::cap_report(session);
             active.record.set_cap(cap);
-            active
-                .windows
-                .after_row(active.record.rows(), active.args.pacing.key(), cap);
+            // A window's close, and only its close, reads a memory snapshot.
+            if let Some(closed) =
+                active
+                    .windows
+                    .after_row(active.record.rows(), active.args.pacing.key(), cap)
+            {
+                let snapshot = active.memory.read(renderer, session);
+                active
+                    .memory
+                    .close_window(closed, snapshot, &mut active.record);
+            }
             // The run's first world frame disarms the stall timeout.
             if plan.kind != RowKind::NoDraw {
                 self.playback.stall = None;
@@ -322,20 +336,50 @@ impl App {
     /// Writes the record once, marked with how the run ended, and leaves
     /// the exit to the next hook holding the event loop.
     fn end_playback_run(&mut self, ending: Ending) {
+        let life_key = self.playback_life_key();
         let Some(mut active) = self.playback.active.take() else {
             return;
         };
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.set_frame_mark(None);
         }
+        // Every ending reads its final memory snapshot here, while the level
+        // is still installed and before the GPU wait, so the wait's own work
+        // never lands in it. A run that wrote no row closes the span before
+        // the first row instead: its load and Settling peaks.
+        let before_first_row = active.memory.needs_baseline();
+        if before_first_row {
+            // No planned frame ran to look, so a change since arming would
+            // otherwise go unnamed.
+            observe_life_state(&mut active, self.session.as_ref(), life_key, true);
+        }
+        let final_memory = (before_first_row || active.windows.has_open_rows(active.record.rows()))
+            .then(|| {
+                active
+                    .memory
+                    .read(self.renderer.as_ref(), self.session.as_ref())
+            })
+            .flatten();
         self.playback_finish_gpu(&mut active);
-        // The final partial window, before the record's write and so before
-        // `run_end`: no window follows the run's end.
-        active.windows.finish(
+        // The final partial window and its memory window, before the record's
+        // write and so before `run_end`: no window follows the run's end.
+        let closed = active.windows.finish(
             active.record.rows(),
             active.args.pacing.key(),
             super::sample::cap_report(self.session.as_ref()),
         );
+        match closed {
+            Some(closed) => active
+                .memory
+                .close_window(closed, final_memory, &mut active.record),
+            None if before_first_row => active
+                .memory
+                .close_before_first_row(final_memory, &mut active.record),
+            None => {}
+        }
+        active
+            .record
+            .set_telemetry_run(postretro_telemetry::with_hub(|hub| hub.run_id().to_owned()));
         let report = active.args.report.clone();
         match &ending {
             Ending::Complete => active.record.set_complete(),
@@ -472,6 +516,50 @@ impl super::ActivePlayback {
                 false
             }
         }
+    }
+}
+
+/// Logs a pawn life-state change against the last one seen. Before the first
+/// row it is named in the span before the first row and on no row: it
+/// happened during Settling, or in the first planned frame's ticks, which run
+/// before that frame's row and before the span's snapshot. After it, the
+/// record names it on the next row written: this frame's, or a later one's
+/// when this frame writes none.
+fn observe_life_state(
+    active: &mut ActivePlayback,
+    session: Option<&Session>,
+    life_key: Option<LifeKey>,
+    before_first_row: bool,
+) {
+    let Some(previous) = active.life.observe(life_key) else {
+        return;
+    };
+    let name = life_key.and_then(|key| {
+        session.and_then(|session| {
+            let names = &session.scripting.script_ctx.data_registry;
+            names
+                .borrow()
+                .life_state_names
+                .get(usize::from(key.life_state))
+                .cloned()
+        })
+    });
+    let from = previous.map(|key| key.life_state);
+    let to = life_key.map(|key| key.life_state);
+    let shown = name.as_deref().unwrap_or("unnamed");
+    if before_first_row {
+        log::info!(
+            "[Playback] before the first row: local pawn life state {from:?} -> {to:?} ({shown})",
+        );
+        active
+            .record
+            .push_life_state_before_first_row(life_key, name, previous);
+    } else {
+        log::info!(
+            "[Playback] row {}: local pawn life state {from:?} -> {to:?} ({shown})",
+            active.record.next_frame(),
+        );
+        active.record.push_life_state(life_key, name, previous);
     }
 }
 

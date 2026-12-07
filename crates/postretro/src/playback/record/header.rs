@@ -49,6 +49,42 @@ pub(super) struct RecordHeader {
     /// The engine records no GPU clock in-process; a GPU figure from this
     /// record never reads as pinned.
     pub(super) gpu_clock: &'static str,
+    /// What held the followed pawn while the route flew the camera.
+    pub(super) pawn_hold: PawnHold,
+    /// The telemetry run id whose events belong to this record, its memory
+    /// windows among them; `null` when no telemetry hub ran (no
+    /// `POSTRETRO_TELEMETRY` sink and no live ring).
+    pub(super) telemetry_run: Option<String>,
+}
+
+/// The pawn under playback: placed where the session put it, its gameplay
+/// input suspended from Settling to the run's end, while the sim ticks on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct PawnHold {
+    /// `spawn`, or `start_pose` when install's `--start-pose` moved it.
+    pub(crate) held_at: &'static str,
+    /// Always `suspended`: no gameplay input reaches the pawn.
+    pub(crate) gameplay_input: &'static str,
+    /// Always `ticking`: scripts, movers and damage still act on the pawn,
+    /// and the record names any life-state change or teleport they cause.
+    pub(crate) sim: &'static str,
+}
+
+impl PawnHold {
+    /// The hold the route's level install gave: `start_pose_moved_pawn` when
+    /// `--start-pose` moved the local pawn there. A start pose that found no
+    /// pawn placed the camera only, so the pawn, if any, holds at its spawn.
+    pub(crate) fn of_install(start_pose_moved_pawn: bool) -> Self {
+        Self {
+            held_at: if start_pose_moved_pawn {
+                "start_pose"
+            } else {
+                "spawn"
+            },
+            gameplay_input: "suspended",
+            sim: "ticking",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -251,11 +287,17 @@ pub(super) struct GpuTimingReport {
 
 /// One life-state change the local pawn went through.
 #[derive(Debug, Clone, Serialize)]
-pub(super) struct LifeStateEntry {
+pub(crate) struct LifeStateEntry {
     /// The first row written from the frame that saw it on: that frame's
-    /// own, or the next one when that frame wrote none; `null` when the run
-    /// ended before another row.
+    /// own, or the next one when that frame wrote none. `null` when the run
+    /// ended before another row, or when the change came before the first
+    /// row (during Settling): the span before the first row names it, and
+    /// no route row does.
     pub(super) frame: Option<u64>,
+    /// What changed, by name: `pawn` (another pawn followed, or none),
+    /// `life_state` (a new state, or a re-entry such as a respawn),
+    /// `teleport`, `life_state_table`.
+    pub(super) changes: Vec<&'static str>,
     /// The pawn now followed; `null` when none is.
     pub(super) pawn: Option<u32>,
     pub(super) life_state: Option<u8>,
@@ -308,6 +350,8 @@ impl RecordHeader {
                 unmatched_samples: 0,
             },
             gpu_clock: "unrecorded",
+            pawn_hold: PawnHold::of_install(false),
+            telemetry_run: None,
         }
     }
 }
@@ -325,4 +369,21 @@ fn git_revision() -> Option<String> {
     let revision = String::from_utf8(output.stdout).ok()?;
     let revision = revision.trim();
     (!revision.is_empty()).then(|| revision.to_owned())
+}
+
+#[cfg(test)]
+mod build_report_tests {
+    use super::BuildReport;
+
+    // The profile is the directory holding cargo's `build` directory, in
+    // either build-dir layout: never the `build` directory itself.
+    #[test]
+    fn build_report_names_the_cargo_profile() {
+        let profile = BuildReport::of_this_build().profile;
+        assert_ne!(profile, "build");
+        assert_ne!(profile, "unknown");
+        if cfg!(debug_assertions) {
+            assert_eq!(profile, "dev", "tests build the dev profile's directory");
+        }
+    }
 }

@@ -5,6 +5,7 @@
 //! SH residency)
 
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::MoverTravel;
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use crate::render::direct_sh_compose::DirectShDebugOverride;
@@ -60,7 +61,7 @@ fn channel() -> MoverProbeChannelSection {
 /// promotion-free pool's RGB and the rows Pass A composed.
 fn compose_at(
     fixture: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     states: &[MoverTravel],
 ) -> (Vec<f32>, usize) {

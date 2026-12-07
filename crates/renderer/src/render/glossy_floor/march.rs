@@ -3,6 +3,7 @@
 // recording of one level's march into its floor-layer target.
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces, Floors; Screen-space layer)
 
+use crate::render::GpuDevice;
 use std::num::NonZeroU64;
 
 use bytemuck::{Pod, Zeroable};
@@ -170,7 +171,7 @@ pub(crate) struct GlossyFloorMarchPipelines {
 }
 
 impl GlossyFloorMarchPipelines {
-    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Self {
+    pub(super) fn new(device: &GpuDevice, layout: &wgpu::PipelineLayout) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Glossy Floor March Shader"),
             source: wgpu::ShaderSource::Wgsl(GLOSSY_FLOOR_MARCH_SHADER_SOURCE.into()),
@@ -201,7 +202,7 @@ impl GlossyFloorMarchPipelines {
 }
 
 pub(crate) fn march_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     fragment_entry: &str,
@@ -236,7 +237,7 @@ pub(crate) fn march_pipeline(
 /// The frame's scene-depth group, built at full init and with the scene
 /// targets, never per frame.
 pub(super) fn scene_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     scene_depth: &wgpu::TextureView,
 ) -> wgpu::BindGroup {

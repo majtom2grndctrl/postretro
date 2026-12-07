@@ -2,6 +2,8 @@
 // group per marked frame, bracketing the drain encoders and the whole frame.
 // See: context/lib/rendering_pipeline.md §12
 
+use crate::render::GpuDevice;
+use crate::render::{GpuBuffer, GpuQuerySet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
@@ -62,9 +64,9 @@ pub struct PlaybackGpuSample {
 /// The playback ring on the GPU. Built when a run enables it, with every
 /// buffer it uses, so a timed frame creates nothing.
 pub(crate) struct PlaybackTiming {
-    query_set: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    readbacks: Vec<wgpu::Buffer>,
+    query_set: GpuQuerySet,
+    resolve: GpuBuffer,
+    readbacks: Vec<GpuBuffer>,
     /// Set by each group's map callback, which captures no buffer.
     maps: Vec<Arc<AtomicU8>>,
     ring: Ring,
@@ -76,12 +78,13 @@ pub(crate) struct PlaybackTiming {
 }
 
 impl PlaybackTiming {
-    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
+    pub(crate) fn new(device: &GpuDevice, queue: &wgpu::Queue) -> Self {
+        let query_set = device.new_query_set(&wgpu::QuerySetDescriptor {
             label: Some("Playback Timing Query Set"),
             ty: wgpu::QueryType::Timestamp,
             count: QUERIES_PER_FRAME * RING_FRAMES as u32,
         });
+        let _claim = postretro_memory::family(postretro_memory::Family::Debug);
         let resolve = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("Playback Timing Resolve Buffer"),
             size: RESOLVE_STRIDE * RING_FRAMES as wgpu::BufferAddress,
@@ -182,7 +185,7 @@ impl PlaybackTiming {
 
     /// After a frame's submit: decode every landed readback, then start the
     /// map of every group resolved since. Never blocks.
-    pub(crate) fn post_submit(&mut self, device: &wgpu::Device) {
+    pub(crate) fn post_submit(&mut self, device: &GpuDevice) {
         let _ = device.poll(wgpu::PollType::Poll);
         self.harvest();
         self.start_maps();
@@ -258,7 +261,7 @@ impl PlaybackTiming {
     /// readback is still out.
     pub(crate) fn finish(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         timeout: Duration,
         sink: &mut impl FnMut(PlaybackGpuSample),
     ) -> usize {

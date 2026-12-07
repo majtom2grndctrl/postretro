@@ -263,7 +263,8 @@ impl FrameDriver {
         let part = Instant::now();
         {
             let _scope = cpu.scope(StreamingStage::LightmapResidency);
-            session.finish_frame(None, input.seconds);
+            // A CPU mirror, no renderer: its lines leave pool rows unread.
+            session.finish_frame(None, || None, input.seconds);
         }
         out.finish_nanos = elapsed_nanos(part);
         let counters = session.controller.counters();

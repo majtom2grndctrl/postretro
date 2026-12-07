@@ -5,6 +5,7 @@
 mod document;
 #[cfg(feature = "observability")]
 mod driver;
+mod live_memory;
 mod runspec;
 
 #[cfg(feature = "observability")]
@@ -15,6 +16,8 @@ pub(crate) use document::TickEventRecord;
 #[cfg(feature = "observe-live")]
 pub(crate) use document::{OutOfFrame, OutputDocument};
 pub(crate) use document::{build_output_document, build_player_summary};
+#[cfg(feature = "observe-live")]
+pub(crate) use live_memory::LiveMemorySection;
 #[cfg(feature = "observe-live")]
 pub(crate) use runspec::DumpSpec;
 #[cfg(feature = "observability")]

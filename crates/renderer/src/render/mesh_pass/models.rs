@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §9
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -23,12 +24,17 @@ use crate::render::model_cache::{CachedModel, ModelContentKey};
 /// beside it on its [`ModelEntry`], so the clip-name / metadata query seam is
 /// testable without a GPU device over any [`ModelClipSource`].
 pub(in crate::render) struct UploadedModel {
-    pub(in crate::render) vertex_buffer: wgpu::Buffer,
-    pub(in crate::render) index_buffer: wgpu::Buffer,
+    pub(in crate::render) vertex_buffer: GpuBuffer,
+    pub(in crate::render) index_buffer: GpuBuffer,
     /// Per-submesh material bind group (group 1) + its `start..end` range into
     /// the merged index buffer, in submesh order. Distinct keys are deduped
     /// upstream, so submeshes reusing a material share a (cloned) bind group.
     pub(in crate::render) submeshes: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
+    /// Each distinct material's textures, held beside the bind groups that
+    /// already keep them alive on the GPU, so their ledger rows live as long.
+    pub(in crate::render) material_textures: Vec<crate::render::LoadedTexture>,
+    /// Each distinct material's uniform buffer, held as its textures are.
+    pub(in crate::render) material_uniforms: Vec<crate::render::GpuBuffer>,
     /// Skeleton for pose sampling. Joint count == `skeleton.joints.len()` is the
     /// per-instance palette run length.
     pub(in crate::render) skeleton: Skeleton,
@@ -135,6 +141,36 @@ impl LevelModels {
             self.entries.entry(handle).or_insert(entry);
         }
         self.offers.append(&mut other.offers);
+    }
+
+    /// Re-tag the rows of every entry another set uploaded (a carried
+    /// entry) to `lifetime`, the set now holding it. A cached entry reads
+    /// device lifetime and keeps it: other sets may draw it too.
+    pub(in crate::render) fn retag_set_rows(&self, lifetime: postretro_memory::Lifetime) {
+        let set_owned = |claim: postretro_memory::Claim| {
+            matches!(claim.lifetime, postretro_memory::Lifetime::LevelSet(_))
+        };
+        for entry in self.entries.values() {
+            let uploaded = &entry.uploaded;
+            let buffers = [&uploaded.vertex_buffer, &uploaded.index_buffer].into_iter();
+            for buffer in buffers.chain(&uploaded.material_uniforms) {
+                if set_owned(buffer.claim()) {
+                    buffer.set_lifetime(lifetime);
+                }
+            }
+            for material in &uploaded.material_textures {
+                for texture in [
+                    &material.diffuse_texture,
+                    &material.specular_texture,
+                    &material.normal_texture,
+                    &material.emissive_texture,
+                ] {
+                    if set_owned(texture.claim()) {
+                        texture.set_lifetime(lifetime);
+                    }
+                }
+            }
+        }
     }
 
     /// Offer the entry at `key` to the shared cache when this set commits.
@@ -249,7 +285,7 @@ impl MeshPass {
     /// `MeshSampleParams`. An empty list → the model holds its bind pose
     /// (identity palette run) every frame.
     pub(in crate::render) fn upload_model(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         mesh: &SkinnedMesh,
         submeshes: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
         animation: ModelAnimationData,
@@ -274,6 +310,8 @@ impl MeshPass {
                 vertex_buffer,
                 index_buffer,
                 submeshes,
+                material_textures: Vec::new(),
+                material_uniforms: Vec::new(),
                 skeleton,
                 pose_stack,
             },

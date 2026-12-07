@@ -247,6 +247,7 @@ impl Renderer {
             surface,
             surface_config,
             surface_reconfigure_pending,
+            swapchain,
             full,
             ..
         } = self;
@@ -260,6 +261,7 @@ impl Renderer {
             .as_ref()
             .expect("toggle_vsync requires a windowed renderer")
             .configure(device, surface_config);
+        *swapchain = super::memory_snapshot::swapchain_row(surface_config);
         *surface_reconfigure_pending = false;
         full.vsync_enabled
     }

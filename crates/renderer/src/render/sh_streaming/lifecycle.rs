@@ -2,11 +2,12 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
 use super::*;
+use crate::render::GpuDevice;
 
 impl ShResidencyState {
     pub(in crate::render) fn drain(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         sh: &mut crate::render::sh_volume::ShVolumeResources,
         selection_weights: &wgpu::Buffer,
@@ -38,6 +39,9 @@ impl ShResidencyState {
         };
         let admission = PoolAdmission::new(batch.mandatory, batch.victims);
         self.install_ready(Some(&mut gpu), batch.ready, admission, &mut outcome)?;
+        // After eviction, growth and every install: a growth's retiring
+        // generation is still held here, so the footprint peak keeps it.
+        self.observe_pool_high_water();
         #[cfg(feature = "dev-tools")]
         self.probe_readback
             .reconcile(self.grid_dimensions, &self.sampled_words);
@@ -98,7 +102,12 @@ impl ShResidencyState {
                 }
                 match self.install_admitted(gpu.as_deref_mut(), &prepared, &mut admission, outcome)
                 {
-                    Ok(()) => outcome.accepted.push(cluster_id),
+                    Ok(()) => {
+                        outcome.accepted.push(cluster_id);
+                        // Victims for a later install may leave before the
+                        // drain ends; the peak is after each one lands.
+                        self.observe_pool_high_water();
+                    }
                     // A growth transaction may be blocked behind its one
                     // retiring generation. Keep the ready payload/permit in
                     // the outcome rather than treating capacity pressure as a
@@ -142,7 +151,7 @@ impl ShResidencyState {
 
     fn apply_targets(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         batch: &ShDrainBatch,
         references: &ProbeDepthTileReferences,
@@ -234,7 +243,7 @@ impl ShResidencyState {
     /// the session) owns the reference, so it survives the clear.
     fn clear_session(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {

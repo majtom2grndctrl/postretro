@@ -7,7 +7,9 @@
 // (`reflection_probe_sums.rs`, `reflection_probe_resources.rs`).
 // See: context/lib/rendering_pipeline.md §7.3a
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
+use postretro_memory::Family;
 use std::num::NonZeroU64;
 
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
@@ -284,7 +286,7 @@ impl FluidSurfacePass {
     /// placeholder.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         depth_format: wgpu::TextureFormat,
         camera_bgl: &wgpu::BindGroupLayout,
         material_bgl: &wgpu::BindGroupLayout,
@@ -390,7 +392,7 @@ impl FluidSurfacePass {
     /// Drop the previous level's reflection target and planar layer,
     /// rebinding group 5 to the placeholder first. Every geometry install
     /// starts here; the fluid geometry itself drops with its level's set.
-    pub fn clear_level_targets(&mut self, device: &wgpu::Device) {
+    pub fn clear_level_targets(&mut self, device: &GpuDevice) {
         self.set_reflection_target(device, None);
         self.set_planar_layer(device, None, false);
     }
@@ -411,7 +413,7 @@ impl FluidSurfacePass {
     #[allow(clippy::too_many_arguments)]
     pub fn install(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         volumes: &[EnvironmentVolumeRecord],
         reflection_probes: Option<&ReflectionProbesSection>,
@@ -440,7 +442,7 @@ impl FluidSurfacePass {
     /// built from, and `probes` the level's upload of them.
     pub(crate) fn install_prepared(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         prepared: Option<PreparedFluidSurfaces>,
         volumes: &[EnvironmentVolumeRecord],
@@ -502,7 +504,7 @@ impl FluidSurfacePass {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         installed: Option<&InstalledFluidSurfaces>,
-        materials: &[GpuTexture],
+        materials: &[GpuMaterial],
         light_term_mask: LightTermMask,
         quality: FluidReflectionQuality,
     ) {
@@ -637,7 +639,7 @@ impl FluidTestView<'_> {
 /// else is shared, so both variants draw under one layout, vertex layout,
 /// blend and depth state.
 fn create_fluid_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     depth_format: wgpu::TextureFormat,
@@ -705,10 +707,14 @@ impl Renderer {
             super::renderer_models::loaded_texture_dimensions(&level.loaded_textures);
         let material_count = level.gpu_textures.len();
         let lattice = level.sh_sampler_lattice();
+        let _set_lifetime = postretro_memory::lifetime(level.id.lifetime());
+        let probes = postretro_memory::family(Family::ReflectionProbes);
         level.reflection_probes =
             full.reflection_probe_sums
                 .level_layout()
                 .build(device, queue.raw(), reflection_probes);
+        drop(probes);
+        let _fluid = postretro_memory::family(Family::Fluid);
         if let Some(glossy) = level.glossy.as_mut() {
             full.glossy_overlay.level_layout().bind_probes(
                 device,
@@ -815,6 +821,11 @@ impl Renderer {
         }
         self.reflection_quality = quality;
         let Self { device, full, .. } = self;
+        // The reflection targets are lent to the active set.
+        let set_lifetime = full
+            .as_ref()
+            .and_then(|full| full.level.as_ref())
+            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
         if let Some(full) = full.as_mut() {
             full.fluid_surface.set_reflection_quality(
                 full.level
@@ -824,6 +835,7 @@ impl Renderer {
                 quality,
             );
         }
+        drop(set_lifetime);
         // The planar layer follows the tier: allocated at very high and ultra
         // on a level with a candidate plane, released below. Compiles nothing.
         self.sync_planar_layer();
@@ -872,6 +884,11 @@ impl Renderer {
     /// layer (Off, Low), or for a fraction outside (0, 1].
     pub fn set_reflection_target_fraction(&mut self, fraction: f32) -> bool {
         let Self { device, full, .. } = self;
+        // The reflection target is lent to the active set.
+        let _set_lifetime = full
+            .as_ref()
+            .and_then(|full| full.level.as_ref())
+            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
         full.as_mut().is_some_and(|full| {
             full.fluid_surface.set_reflection_target_fraction(
                 full.level

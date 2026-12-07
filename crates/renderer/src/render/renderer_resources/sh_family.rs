@@ -4,6 +4,7 @@
 
 use super::super::install_pipelines::InstallPipelines;
 use super::*;
+use crate::render::GpuDevice;
 
 /// One level's SH volume, streamed residency state, and the allocation
 /// ledger the compose family continues.
@@ -29,7 +30,7 @@ pub(super) struct LevelComposeFamily {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn install_sh_volume(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     writes: &dyn crate::render::queue_writes::QueueWrites,
     probe_occlusion_enabled: bool,
     pipelines: &InstallPipelines,
@@ -145,7 +146,7 @@ pub(super) fn install_sh_volume(
 /// holds them: whole sections, or a streamed level's resident metadata with
 /// tiles arriving per cluster.
 fn build_mover_channel(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     geometry: &LevelGeometry<'_>,
     streaming_manifest: Option<&postretro_level_loader::ShStreamManifest>,
     ledger: &mut sh_residency::ShAllocationLedger,
@@ -245,7 +246,7 @@ fn build_mover_channel(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn install_compose_family(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     writes: &dyn crate::render::queue_writes::QueueWrites,
     pipelines: &InstallPipelines,
     geometry: &LevelGeometry<'_>,

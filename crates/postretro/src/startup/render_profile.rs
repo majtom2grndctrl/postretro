@@ -443,6 +443,7 @@ mod tests {
             include_str!("../capture/prepared.rs"),
             include_str!("../capture/receivers.rs"),
             include_str!("../capture/driver.rs"),
+            include_str!("../capture/publish.rs"),
             include_str!("../capture/setup.rs"),
             include_str!("../capture/scene.rs"),
         ] {

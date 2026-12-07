@@ -2,6 +2,7 @@
 // additive blend, and the Equal-depth redraw over forward's vertex stream.
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces), §10
 
+use crate::render::GpuDevice;
 use std::num::NonZeroU64;
 
 use postretro_render_cpu::fluid_surface::reflection::{
@@ -154,7 +155,7 @@ pub(crate) fn glossy_overlay_blend_state() -> wgpu::BlendState {
 }
 
 pub(super) fn overlay_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     source: &str,
     fragment_entry: &str,

@@ -13,6 +13,7 @@
 // a headless wgpu device and self-skips when no adapter is available (the
 // `curve_eval_test.rs` precedent it mirrors).
 
+use crate::render::GpuDevice;
 use wgpu::util::DeviceExt;
 
 /// Per-fragment SDF shadow budget; must match `SDF_SELECT_K` in
@@ -89,7 +90,7 @@ fn reference_select(lights: &[TestLight], world: [f32; 3]) -> Vec<u32> {
 // ---------------------------------------------------------------------------
 
 struct GpuCtx {
-    device: wgpu::Device,
+    device: GpuDevice,
     queue: wgpu::Queue,
 }
 
@@ -112,7 +113,10 @@ fn try_init_gpu() -> Option<GpuCtx> {
         ..Default::default()
     }))
     .ok()?;
-    Some(GpuCtx { device, queue })
+    Some(GpuCtx {
+        device: GpuDevice::new(device),
+        queue,
+    })
 }
 
 /// Compose the test compute shader: declare the buffers the helper reads (the

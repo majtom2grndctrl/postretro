@@ -2,6 +2,7 @@
 // batch, one submission; then updates the drain counters.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
+use crate::render::GpuDevice;
 use postretro_level_loader::PreparedLightmapBlock;
 use postretro_render_cpu::lightmap_pool::{BLOCK_TABLE_ENTRY_BYTES, PerPool, PoolKind, RepackKind};
 
@@ -35,7 +36,7 @@ impl LightmapStreamState {
     /// On an error nothing was submitted; the caller aborts the drain.
     pub(super) fn execute(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         ready: &[PreparedLightmapBlock],
     ) -> Result<Executed, LightmapResidencyDrainError> {
@@ -62,6 +63,9 @@ impl LightmapStreamState {
                         max_layers: self.max_array_layers,
                     });
                 }
+                // Growth runs on a frame with no scope open: the new
+                // generation reads in the stream's family and lifetime.
+                let _claim = postretro_memory::scope_claim(self.table.claim());
                 grown[kind] = Some(PoolTextures::new(
                     device,
                     kind,
@@ -139,7 +143,7 @@ impl LightmapStreamState {
                     write.rows,
                     write.extent,
                 ) {
-                    self.upload_scratch = uploads.into_scratch();
+                    self.keep_upload_scratch(uploads.into_scratch());
                     return Err(upload_error(error));
                 }
                 executed.install_bytes += write.data.len() as u64;
@@ -161,7 +165,7 @@ impl LightmapStreamState {
             }
             let offset = u64::from(write.index) * BLOCK_TABLE_ENTRY_BYTES as u64;
             if let Err(error) = uploads.write_buffer(&self.table, offset, &entry) {
-                self.upload_scratch = uploads.into_scratch();
+                self.keep_upload_scratch(uploads.into_scratch());
                 return Err(upload_error(error));
             }
         }
@@ -170,7 +174,8 @@ impl LightmapStreamState {
         let recorded = uploads.record(&mut self.staging, device, &mut encoder);
         queue.close_frame_mark(&mut encoder, MarkSite::LightmapDrain, marked);
         queue.submit(std::iter::once(encoder.finish()));
-        self.upload_scratch = recorded.finish(&self.staging);
+        let scratch = recorded.finish(&self.staging);
+        self.keep_upload_scratch(scratch);
 
         for kind in PoolKind::ALL {
             if let Some(next) = grown[kind].take() {

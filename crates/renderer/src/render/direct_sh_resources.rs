@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §4, §7.1
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::direct_sh_delta_volumes::DirectShDeltaVolumesSection;
 use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
@@ -44,14 +45,17 @@ pub(super) struct DirectShResources {
     pub(super) handoff_storage_view: Option<wgpu::TextureView>,
     pub(super) intermediate_storage_view: Option<wgpu::TextureView>,
     pub(super) intermediate_sampled_view: Option<wgpu::TextureView>,
-    dynamic_direct_params_buffer: wgpu::Buffer,
+    dynamic_direct_params_buffer: GpuBuffer,
     animated_descriptor_indices: Vec<u32>,
+    /// The base, composed, handoff and intermediate atlases the views above
+    /// read, held so their ledger rows live as long as the views.
+    _textures: Vec<GpuTexture>,
 }
 
 impl DirectShResources {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         direct_section: Option<&DirectShVolumeSection>,
         direct_delta_section: Option<&DirectShDeltaVolumesSection>,
@@ -86,6 +90,7 @@ impl DirectShResources {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let mut textures = vec![base_atlas_texture];
         let (
             atlas_view,
             handoff_atlas_view,
@@ -101,6 +106,7 @@ impl DirectShResources {
                 "SH Direct Composed Atlas",
                 &direct_sources,
                 ledger,
+                &mut textures,
             );
             let (handoff_sampled, handoff_storage) = create_direct_composed_atlas_views(
                 device,
@@ -109,6 +115,7 @@ impl DirectShResources {
                 "SH Direct Promotion Handoff Atlas",
                 &direct_sources,
                 ledger,
+                &mut textures,
             );
             log_direct_atlas_bytes(direct_usage);
             if direct_usage.needs_intermediate_atlas {
@@ -131,6 +138,7 @@ impl DirectShResources {
                     dimension: Some(wgpu::TextureViewDimension::D2Array),
                     ..Default::default()
                 });
+                textures.push(intermediate);
                 (
                     atlas_sampled,
                     handoff_sampled,
@@ -194,6 +202,7 @@ impl DirectShResources {
             animated_descriptor_indices: animated_direct_delta_section
                 .map(|section| section.animation_descriptor_indices.clone())
                 .unwrap_or_default(),
+            _textures: textures,
         }
     }
 
@@ -339,12 +348,12 @@ pub(super) fn mesh_dynamic_direct_params_layout_entry() -> wgpu::BindGroupLayout
 /// Build the DIRECT static-light atlas texture from the optional section.
 /// Absent or unusable data binds a valid 4×4 BC6H dummy and clears `has_direct`.
 fn upload_direct_atlas_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     section: Option<&DirectShVolumeSection>,
     direct_section_present: bool,
     ledger: &mut ShAllocationLedger,
-) -> (wgpu::Texture, bool) {
+) -> (GpuTexture, bool) {
     let limits = device.limits();
     let usable = section.filter(|section| {
         let fits = atlas_fits(section.atlas_dimensions, section.layer_count, &limits);
@@ -389,10 +398,10 @@ fn upload_direct_atlas_texture(
 }
 
 fn upload_direct_atlas_dummy(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     allocation: super::sh_allocation::TextureAllocation,
-) -> wgpu::Texture {
+) -> GpuTexture {
     let zero_block = [0u8; 16];
     device.new_texture_with_data(
         queue,
@@ -427,28 +436,29 @@ fn resolve_direct_atlas_usage(
 }
 
 fn create_direct_composed_atlas_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     kind: ShAllocationKind,
     atlas_dimensions: [u32; 2],
     layer_count: u32,
     label: &str,
     sources: &[u16],
     ledger: &mut ShAllocationLedger,
-) -> wgpu::Texture {
+) -> GpuTexture {
     let allocation = direct_composed_atlas_allocation(kind, atlas_dimensions, layer_count);
     ledger.record_texture(allocation, sources, false, ResidencyAllocationState::Data);
     device.new_texture(&allocation.descriptor(Some(label)))
 }
 
 /// One compose output: its sampled view for consumers and its storage view for
-/// the compose passes.
+/// the compose passes. The texture joins `held`, beside the views.
 fn create_direct_composed_atlas_views(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     kind: ShAllocationKind,
     usage: DirectAtlasUsage,
     label: &str,
     sources: &[u16],
     ledger: &mut ShAllocationLedger,
+    held: &mut Vec<GpuTexture>,
 ) -> (wgpu::TextureView, wgpu::TextureView) {
     let texture = create_direct_composed_atlas_texture(
         device,
@@ -466,7 +476,9 @@ fn create_direct_composed_atlas_views(
             ..Default::default()
         })
     };
-    (view("Sampled"), view("Storage"))
+    let views = (view("Sampled"), view("Storage"));
+    held.push(texture);
+    views
 }
 
 /// Logs each whole-load direct atlas once per load, so a measurement can read

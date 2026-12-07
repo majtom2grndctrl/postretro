@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::material_plan::{MaterialUniformPlan, mip_lod_max_clamp};
 use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
 
@@ -34,7 +35,7 @@ const CHARACTER_MODEL_MIP_SAMPLER_FILTERING: MipSamplerFiltering = MipSamplerFil
 /// Linear. One sampler per distinct mip count is kept in
 /// the renderer's add-only `SamplerMaps::aniso` so world and mover materials bind the
 /// clamp that matches their uploaded mip chain. Bound at material binding 5.
-pub(crate) fn create_mip_aniso_sampler(device: &wgpu::Device, mip_count: u32) -> wgpu::Sampler {
+pub(crate) fn create_mip_aniso_sampler(device: &GpuDevice, mip_count: u32) -> wgpu::Sampler {
     create_mip_sampler(
         device,
         mip_count,
@@ -47,7 +48,7 @@ pub(crate) fn create_mip_aniso_sampler(device: &wgpu::Device, mip_count: u32) ->
 /// linearly filtered mip levels when minified. Anisotropy is disabled because
 /// wgpu requires all filter modes to be Linear when it is enabled.
 pub(crate) fn create_mip_character_model_sampler(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     mip_count: u32,
 ) -> wgpu::Sampler {
     create_mip_sampler(
@@ -59,7 +60,7 @@ pub(crate) fn create_mip_character_model_sampler(
 }
 
 fn create_mip_sampler(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     mip_count: u32,
     label: &'static str,
     filtering: MipSamplerFiltering,
@@ -138,7 +139,7 @@ pub(crate) fn material_uniform_plan(
 /// counting, nothing to release by hand.
 pub(crate) struct MaterialBinding {
     pub(crate) bind_group: wgpu::BindGroup,
-    pub(crate) uniform_buffer: wgpu::Buffer,
+    pub(crate) uniform_buffer: GpuBuffer,
     pub(crate) uniform_plan: MaterialUniformPlan,
     /// The Surface Depth tier the uniform was packed at (tests).
     #[cfg(test)]
@@ -146,7 +147,7 @@ pub(crate) struct MaterialBinding {
 }
 
 pub(crate) fn build_material_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     texture_bind_group_layout: &wgpu::BindGroupLayout,
     loaded: &LoadedTexture,
     material_sampler: &wgpu::Sampler,

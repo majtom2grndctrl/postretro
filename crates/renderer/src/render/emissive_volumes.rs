@@ -2,6 +2,7 @@
 // stream, the group-4 volume table, and the table's per-frame entry writes.
 // See: context/lib/rendering_pipeline.md §7.3
 
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::emissive_volume::{
     EMISSIVE_TABLE_BYTES, EMISSIVE_TABLE_ENTRIES, EMISSIVE_TABLE_ENTRY_BYTES, EmissiveTableUpload,
     area_glow_entries, glow_table_bytes,
@@ -19,10 +20,10 @@ pub(crate) const EMISSIVE_VOLUME_SHADER_LOCATION: u32 = 8;
 /// One level's emissive volume buffers, written whole at install.
 pub(crate) struct EmissiveVolumeBuffers {
     /// Slot 2 of the forward pass: one volume id per world vertex.
-    pub(crate) vertex: wgpu::Buffer,
+    pub(crate) vertex: GpuBuffer,
     /// Group 4's glow table: entry 0 "no volume", entry `i + 1` volume `i`,
     /// then one entry per area-light face from `AREA_GLOW_FIRST_ENTRY`.
-    pub(crate) table: wgpu::Buffer,
+    pub(crate) table: GpuBuffer,
 }
 
 /// The volume-id stream as bytes, at least one entry so the buffer is never
@@ -55,7 +56,7 @@ pub(crate) fn emissive_volume_vertex_bytes(stream: &[u32], vertex_count: usize) 
 /// already presents the authored look, and with every area-light face's
 /// entry, which no frame rewrites: the shader evaluates its light live.
 pub(crate) fn install_emissive_volume_buffers(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     geometry: &LevelGeometry<'_>,
 ) -> EmissiveVolumeBuffers {
     let vertex = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {

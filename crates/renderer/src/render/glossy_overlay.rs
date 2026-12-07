@@ -17,6 +17,7 @@ pub(crate) use pipeline::{
     glossy_primitive_state, glossy_vertex_buffers,
 };
 
+use crate::render::GpuDevice;
 use postretro_render_cpu::fluid_surface::reflection::reflection_mask_on;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
@@ -240,7 +241,7 @@ pub(crate) struct GlossyOverlayPass {
 
 impl GlossyOverlayPass {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_layout: &wgpu::BindGroupLayout,
         material_layout: &wgpu::BindGroupLayout,
         forward: ForwardStaticDiffusePipelines,
@@ -396,7 +397,7 @@ impl GlossyOverlayPass {
     #[cfg(test)]
     pub(crate) fn variant_pipeline(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         extra: &str,
         entry: &str,
     ) -> wgpu::RenderPipeline {

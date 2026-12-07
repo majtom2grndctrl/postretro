@@ -5,14 +5,15 @@
 use super::super::install_pipelines::InstallPipelines;
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 
 /// One level's world draw buffers.
 pub(super) struct WorldBuffers {
-    pub(super) vertex_buffer: wgpu::Buffer,
-    pub(super) spec_owner_buffer: wgpu::Buffer,
-    pub(super) index_buffer: wgpu::Buffer,
+    pub(super) vertex_buffer: GpuBuffer,
+    pub(super) spec_owner_buffer: GpuBuffer,
+    pub(super) index_buffer: GpuBuffer,
     pub(super) index_count: u32,
-    pub(super) wireframe_index_buffer: wgpu::Buffer,
+    pub(super) wireframe_index_buffer: GpuBuffer,
     pub(super) wireframe_index_count: u32,
     /// Whether the level has any geometry.
     pub(super) has_geometry: bool,
@@ -28,7 +29,7 @@ pub(super) struct WorldCull {
 
 /// Upload the level's vertex, spec-owner, index and wireframe buffers.
 pub(super) fn install_world_buffers(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     geometry: &LevelGeometry<'_>,
 ) -> WorldBuffers {
     let has_geometry = !geometry.vertices.is_empty() && !geometry.indices.is_empty();
@@ -95,7 +96,7 @@ pub(super) fn install_world_buffers(
 }
 
 pub(super) fn install_bvh_and_cull(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     pipelines: &InstallPipelines,
     geometry: &LevelGeometry<'_>,
     bvh_leaves: Vec<postretro_render_data::geometry::BvhLeaf>,

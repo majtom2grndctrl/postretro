@@ -203,7 +203,7 @@ fn install(app: &mut App, level: &str) {
     app.level = Some(level_world("route", 1));
     app.map_path = Some(PathBuf::from(level));
     app.active_level_source = Some(LevelSource::Path(PathBuf::from(level)));
-    app.playback_level_installed();
+    app.playback_level_installed(false);
 }
 
 fn eye_inputs(t: f64, driver: Option<ViewFeelDriver>) -> FrameEyeInputs<'static> {
@@ -697,7 +697,7 @@ fn a_recording_playback_would_refuse_writes_no_file_and_fails_the_exit() {
         if case == "no level path" {
             app.level = Some(level_world("route", 1));
             app.map_path = None;
-            app.playback_level_installed();
+            app.playback_level_installed(false);
         }
         world_frame(&mut app, Instant::now(), 0.0, true);
         assert_eq!(state(&app), RecordState::Recording, "{case}");

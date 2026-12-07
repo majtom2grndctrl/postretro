@@ -2,6 +2,7 @@
 // ghost draw recording.
 // See: context/lib/rendering_pipeline.md §7.9
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 use postretro_render_cpu::ghost_transparency::GhostTransparency;
 use postretro_render_cpu::mesh_instances::MeshFramePlan;
@@ -62,7 +63,7 @@ fn skinned_ghost_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
 /// budget. Every pipeline targets the scene colour, so both draws of a ghost
 /// share one pass; the depth-only one writes no colour.
 pub(super) fn skinned_ghost_pipelines(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     depth_format: wgpu::TextureFormat,
     camera_bgl: &wgpu::BindGroupLayout,
     material_bgl: &wgpu::BindGroupLayout,

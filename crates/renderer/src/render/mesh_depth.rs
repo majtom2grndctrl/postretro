@@ -1,6 +1,7 @@
 // Skinned-mesh shadow-depth pipeline and draw recording.
 // See: context/lib/rendering_pipeline.md §7.1, §9
 
+use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 use postretro_render_cpu::mesh_instances::{MeshFramePlan, instance_casts_into_cone};
 
@@ -38,7 +39,7 @@ impl MeshDepthInstanceFilter {
 /// Its layout keeps the forward pass's group-3 instance bind group reusable
 /// without a second palette or instance upload.
 pub(super) fn create_skinned_depth_pipeline(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     light_space_bgl: &wgpu::BindGroupLayout,
     instance_bind_group_layout: &wgpu::BindGroupLayout,
     shadow_depth_format: wgpu::TextureFormat,

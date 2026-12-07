@@ -317,6 +317,9 @@ pub(crate) struct LightmapResidencyController {
     drain_outstanding: bool,
     permits_in_use: usize,
     in_hand_bytes: u64,
+    /// The host row for `in_hand_bytes`: the decoded pair bytes held for
+    /// every pair in flight, ready or in a drain, moved with that charge.
+    in_hand_row: postretro_memory::HostRow,
     /// Band pairs' share of the permits and in-hand bytes.
     band_permits: usize,
     band_in_hand_bytes: u64,
@@ -454,6 +457,7 @@ impl LightmapResidencyController {
             drain_outstanding: false,
             permits_in_use: 0,
             in_hand_bytes: 0,
+            in_hand_row: postretro_memory::HostRow::new("lightmap streaming", "pairs in hand"),
             band_permits: 0,
             band_in_hand_bytes: 0,
             band_committed_texels: PerPool::default(),
@@ -541,6 +545,11 @@ impl LightmapResidencyController {
     #[cfg(test)]
     pub(crate) fn in_hand_bytes(&self) -> u64 {
         self.in_hand_bytes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn in_hand_row(&self) -> &postretro_memory::HostRow {
+        &self.in_hand_row
     }
 
     #[cfg(test)]

@@ -1,13 +1,17 @@
 //! Live lightmap streaming diagnostics: one plain-data view assembled from the
 //! controller, the read route, the level's file-read counters, and the
-//! renderer's pool, plus the periodic `[Lightmap streaming]` log line.
-//! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
+//! renderer's pool, plus the periodic `[Lightmap streaming]` log line, whose
+//! pool figures are the memory ledger's pool rows, read only when a line is
+//! due.
+//! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §12 (Memory Accounting)
 
 use postretro_level_format::SectionId;
 use postretro_level_loader::PrlReadCounters;
+use postretro_memory::{Pool, PoolId, PoolPart, PoolRoom};
 use postretro_renderer::{LightmapStreamCounters, LightmapStreamingLiveDiagnostics};
 
 use super::sh_streaming_diagnostics::DIAGNOSTICS_LOG_INTERVAL_SECONDS;
+use super::streaming_window_events::{WindowClose, format_bytes};
 use crate::lightmap_streaming::controller::LightmapResidencyController;
 use crate::lightmap_streaming::route::LightmapRouteLedger;
 
@@ -112,17 +116,27 @@ impl Drop for LightmapStreamingLogWindow {
 }
 
 impl LightmapStreamingLogWindow {
-    pub(crate) fn observe(&mut self, now_seconds: f64, live: &LightmapStreamingLiveDiagnostics) {
+    /// Offers this frame's snapshot. `pools` reads the lightmap and mask
+    /// pools' ledger rows after the frame's drain; it runs only when a line
+    /// is due, so a frame that closes no window reads and allocates nothing.
+    /// `None` from it leaves the line's pool figures unread.
+    pub(crate) fn observe(
+        &mut self,
+        now_seconds: f64,
+        live: &LightmapStreamingLiveDiagnostics,
+        pools: impl FnOnce() -> Option<Vec<Pool>>,
+    ) {
         self.last_seconds = now_seconds;
         self.last_live = *live;
-        if let Some(line) = self.line_if_due(now_seconds, live) {
+        if let Some(line) = self.line_if_due(now_seconds, live, pools) {
             log::info!("{line}");
         }
     }
 
     /// The session ends (it drops with the window): a window that has
     /// counted something since its last line closes as a partial, with no
-    /// line. An idle one emits nothing.
+    /// line. An idle one emits nothing. It closes outside a frame, with no
+    /// renderer to read, so its pool rows are absent.
     pub(crate) fn finish(&mut self) {
         let Some(start) = self.window_start.take() else {
             return;
@@ -131,11 +145,14 @@ impl LightmapStreamingLogWindow {
             return;
         }
         super::streaming_window_events::emit_lightmap_window(
-            self.session,
-            true,
-            self.last_seconds - start,
+            WindowClose {
+                session: self.session,
+                partial: true,
+                elapsed_s: self.last_seconds - start,
+            },
             &self.baseline,
             &self.last_live,
+            None,
         );
     }
 
@@ -143,6 +160,7 @@ impl LightmapStreamingLogWindow {
         &mut self,
         now_seconds: f64,
         live: &LightmapStreamingLiveDiagnostics,
+        pools: impl FnOnce() -> Option<Vec<Pool>>,
     ) -> Option<String> {
         let start = *self.window_start.get_or_insert(now_seconds);
         let elapsed = now_seconds - start;
@@ -151,13 +169,17 @@ impl LightmapStreamingLogWindow {
         {
             return None;
         }
-        let line = format_line(elapsed, &self.baseline, live);
+        let pools = pools();
+        let line = format_line(elapsed, &self.baseline, live, pools.as_deref());
         super::streaming_window_events::emit_lightmap_window(
-            self.session,
-            false,
-            elapsed,
+            WindowClose {
+                session: self.session,
+                partial: false,
+                elapsed_s: elapsed,
+            },
             &self.baseline,
             live,
+            pools.as_deref(),
         );
         self.baseline = *live;
         self.window_start = Some(now_seconds);
@@ -175,11 +197,46 @@ fn without_frame_gauges(
     }
 }
 
+/// One layered pool's physical bytes from its ledger rows: usable layers'
+/// live of capacity, the spare and the retiring generation apart, band
+/// headroom, and the footprint peak; `peak_layers` is the session's count.
+fn layered_pool_phrase(pools: Option<&[Pool]>, id: PoolId, peak_layers: u32) -> String {
+    let Some(pools) = pools else {
+        return "rows unread".to_owned();
+    };
+    let Some(pool) = pools.iter().find(|pool| pool.pool == id) else {
+        return "none".to_owned();
+    };
+    let part = |part| pool.rows.iter().find(|row| row.part == part);
+    let usable = part(PoolPart::Layers);
+    let (layers, headroom) = match usable.map(|row| &row.room) {
+        Some(PoolRoom::Layers(room)) => (room.layers, room.band_headroom_bytes),
+        _ => (0, 0),
+    };
+    format!(
+        "{layers} layers (peak {peak_layers}) {live} of {capacity} + {spare} spare + \
+         {retiring} retiring, headroom {headroom}, footprint peak {footprint}",
+        live = format_bytes(usable.map_or(0, |row| row.live_bytes)),
+        capacity = format_bytes(usable.map_or(0, |row| row.capacity_bytes)),
+        // No spare row means the pool could not tell which layer is spare,
+        // not that it holds none.
+        spare = part(PoolPart::Spare).map_or_else(
+            || "unknown".to_owned(),
+            |row| format_bytes(row.capacity_bytes)
+        ),
+        retiring = format_bytes(pool.retiring_bytes),
+        headroom = format_bytes(headroom),
+        footprint = format_bytes(pool.footprint_high_water_bytes),
+    )
+}
+
 /// Window deltas first, then current gauges and running maxima, on one line.
+/// Pool figures come from `pools`, the ledger's rows; decoded figures say so.
 fn format_line(
     elapsed_seconds: f64,
     before: &LightmapStreamingLiveDiagnostics,
     now: &LightmapStreamingLiveDiagnostics,
+    pools: Option<&[Pool]>,
 ) -> String {
     let delta =
         |pick: fn(&LightmapStreamingLiveDiagnostics) -> u64| pick(now).saturating_sub(pick(before));
@@ -196,12 +253,10 @@ fn format_line(
          {miss_budget}, renderer drain {miss_renderer}, deferred {miss_deferred}, refused \
          {miss_refused}, failed {miss_failed}) \
          | now: lead {lead:.1} of {max_lead:.1} m, resident {resident_blocks} of {blocks} \
-         blocks {resident} (id 22 {resident_22}, id 42 {resident_42}), mandatory \
-         {mandatory_blocks} blocks {mandatory} (id 22 {mandatory_22}, id 42 {mandatory_42}), \
-         pool {layers} layers (peak {peak}) {pool} + {retiring} retiring, \
-         headroom {headroom} texels, mask pool {mask_layers} layers (peak {mask_peak}) \
-         {mask_pool} + {mask_retiring} retiring, headroom {mask_headroom} texels, growth peak {growth_peak}, install last {install_last_ms:.2} ms / max \
-         {install_max_ms:.2} ms",
+         blocks {resident} decoded (id 22 {resident_22}, id 42 {resident_42}), mandatory \
+         {mandatory_blocks} blocks {mandatory} decoded (id 22 {mandatory_22}, id 42 \
+         {mandatory_42}), pool {pool}, mask pool {mask_pool}, install last \
+         {install_last_ms:.2} ms / max {install_max_ms:.2} ms",
         requested = delta(|d| d.reads_requested),
         reads = delta(|d| d.physical_reads),
         read_22 = format_bytes(delta(|d| d.lightmap_bytes_read)),
@@ -242,33 +297,11 @@ fn format_line(
         mandatory = format_bytes(now.mandatory_bytes()),
         mandatory_22 = format_bytes(now.mandatory_lightmap_bytes),
         mandatory_42 = format_bytes(now.mandatory_shadowmask_bytes),
-        layers = now.pool_layers.lightmap,
-        peak = now.peak_pool_layers.lightmap,
-        pool = format_bytes(now.pool_bytes.lightmap),
-        retiring = format_bytes(now.retiring_pool_bytes.lightmap),
-        headroom = now.band_headroom_texels.lightmap,
-        mask_layers = now.pool_layers.mask,
-        mask_peak = now.peak_pool_layers.mask,
-        mask_pool = format_bytes(now.pool_bytes.mask),
-        mask_retiring = format_bytes(now.retiring_pool_bytes.mask),
-        mask_headroom = now.band_headroom_texels.mask,
-        growth_peak = format_bytes(now.growth_transient_peak_bytes),
+        pool = layered_pool_phrase(pools, PoolId::Lightmap, now.peak_pool_layers.lightmap),
+        mask_pool = layered_pool_phrase(pools, PoolId::LightmapMask, now.peak_pool_layers.mask),
         install_last_ms = now.last_drain_install_micros as f64 / 1000.0,
         install_max_ms = now.max_drain_install_micros as f64 / 1000.0,
     )
-}
-
-fn format_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    const MIB: f64 = 1024.0 * 1024.0;
-    let value = bytes as f64;
-    if value >= MIB {
-        format!("{:.1} MiB", value / MIB)
-    } else if value >= KIB {
-        format!("{:.1} KiB", value / KIB)
-    } else {
-        format!("{bytes} B")
-    }
 }
 
 #[cfg(test)]
@@ -283,6 +316,7 @@ mod tests {
     use super::*;
     use crate::alloc_probe::AllocSnapshot;
     use crate::lightmap_streaming::test_fixtures::*;
+    use crate::session::streaming_window_events::tests::{MIB, layered_pool};
 
     /// Fixed per-section read totals.
     struct FixedReads(BTreeMap<u32, u64>);
@@ -431,7 +465,7 @@ mod tests {
         let mut live = LightmapStreamingLiveDiagnostics::default();
         let mut window = LightmapStreamingLogWindow::default();
         // Prime the window so its first due line does not fall in the probe.
-        window.observe(0.0, &live);
+        window.observe(0.0, &live, || None);
         let capacities = rig.controller.buffer_capacities();
 
         let probe = AllocSnapshot::arm();
@@ -446,7 +480,7 @@ mod tests {
                 Some(&renderer),
                 Some(&reads),
             );
-            window.observe(f64::from(frame) / 60.0, &live);
+            window.observe(f64::from(frame) / 60.0, &live, || None);
         }
         assert_eq!(
             probe.allocs_since(),
@@ -466,12 +500,12 @@ mod tests {
         let mut live = LightmapStreamingLiveDiagnostics::default();
         let mut window = LightmapStreamingLogWindow::default();
         let ledger = LightmapRouteLedger::default();
-        window.observe(0.0, &live);
+        window.observe(0.0, &live, || None);
         rig.portal(6, &[6]);
         rig.controller.count_visible_misses();
         assemble_live_diagnostics(&mut live, &rig.controller, &ledger, None, None);
         assert_eq!(live.miss_buckets, rig.controller.counters().miss_buckets);
-        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live);
+        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
         capture.assert_logged_once(
             log::Level::Info,
             "visible misses in block-frames (may overlap) 0 outside baked set, 1 not resident \
@@ -488,7 +522,7 @@ mod tests {
 
         // 20 s at 60 Hz with nothing happening: silent.
         for frame in 0..=1200u64 {
-            window.observe(frame as f64 / 60.0, &live);
+            window.observe(frame as f64 / 60.0, &live, || None);
         }
         assert_eq!(lines(&capture), 0, "an idle level never logs");
 
@@ -497,20 +531,20 @@ mod tests {
         // line per 5 s window, the last at the stretch's final frame.
         for frame in 1201..=2401u64 {
             live.installs += 1;
-            window.observe(frame as f64 / 60.0, &live);
+            window.observe(frame as f64 / 60.0, &live, || None);
         }
         assert_eq!(lines(&capture), 5);
 
         // Frozen again, but the last-frame miss gauge flickers: still silent.
         for frame in 2402..=3600u64 {
             live.last_frame_drawn_not_resident = (frame % 2) as u32;
-            window.observe(frame as f64 / 60.0, &live);
+            window.observe(frame as f64 / 60.0, &live, || None);
         }
         assert_eq!(lines(&capture), 5);
 
         // A gauge change alone (a new camera cell's mandatory set) logs.
         live.mandatory_blocks = 12;
-        window.observe(3601.0 / 60.0, &live);
+        window.observe(3601.0 / 60.0, &live, || None);
         assert_eq!(lines(&capture), 6);
         capture.assert_logged(log::Level::Info, "mandatory 12 blocks");
     }
@@ -556,21 +590,9 @@ mod tests {
             resident_lightmap_bytes: 1024 * 1024,
             resident_shadowmask_bytes: 2 * 1024 * 1024,
             mandatory_blocks: 38,
-            pool_layers: PerPool {
-                lightmap: 7,
-                mask: 3,
-            },
             peak_pool_layers: PerPool {
                 lightmap: 9,
                 mask: 4,
-            },
-            pool_bytes: PerPool {
-                lightmap: 98 * 1024 * 1024,
-                mask: 12 * 1024 * 1024,
-            },
-            band_headroom_texels: PerPool {
-                lightmap: 64,
-                mask: 32,
             },
             repacks: PerPool {
                 lightmap: 5,
@@ -588,7 +610,11 @@ mod tests {
             max_drain_install_micros: 3_100,
             ..LightmapStreamingLiveDiagnostics::default()
         };
-        let line = format_line(5.0, &before, &now);
+        let pools = [
+            layered_pool(PoolId::Lightmap, 7, 14 * MIB, 40 * MIB, 4 * MIB, 0),
+            layered_pool(PoolId::LightmapMask, 3, 3 * MIB, 2 * MIB, 512 * 1024, MIB),
+        ];
+        let line = format_line(5.0, &before, &now, Some(&pools));
         assert!(
             line.starts_with(
                 "[Lightmap streaming] last 5.0 s: 3 pairs requested (2 reads, id 22 2.0 MiB, \
@@ -612,17 +638,34 @@ mod tests {
         );
         assert!(line.contains("lead 16.0 of 32.0 m"), "{line}");
         assert!(
-            line.contains("resident 41 of 198 blocks 3.0 MiB (id 22 1.0 MiB, id 42 2.0 MiB)"),
-            "{line}"
-        );
-        assert!(line.contains("pool 7 layers (peak 9) 98.0 MiB"), "{line}");
-        assert!(line.contains("headroom 64 texels"), "{line}");
-        assert!(
             line.contains(
-                "mask pool 3 layers (peak 4) 12.0 MiB + 0 B retiring, headroom 32 texels"
+                "resident 41 of 198 blocks 3.0 MiB decoded (id 22 1.0 MiB, id 42 2.0 MiB)"
             ),
             "{line}"
         );
+        // Pool figures are the ledger rows' physical bytes: live of the
+        // usable layers, the spare and retiring generation apart.
+        assert!(
+            line.contains(
+                "pool 7 layers (peak 9) 40.0 MiB of 98.0 MiB + 14.0 MiB spare + 0 B retiring, \
+                 headroom 4.0 MiB, footprint peak 112.0 MiB"
+            ),
+            "{line}"
+        );
+        assert!(
+            line.contains(
+                "mask pool 3 layers (peak 4) 2.0 MiB of 9.0 MiB + 3.0 MiB spare + 1.0 MiB \
+                 retiring, headroom 512.0 KiB, footprint peak 13.0 MiB"
+            ),
+            "{line}"
+        );
+        let unread = format_line(5.0, &before, &now, None);
+        assert!(
+            unread.contains("pool rows unread, mask pool rows unread"),
+            "{unread}"
+        );
+        let no_mask = format_line(5.0, &before, &now, Some(&pools[..1]));
+        assert!(no_mask.contains("mask pool none,"), "{no_mask}");
         assert!(
             line.contains("install last 0.42 ms / max 3.10 ms"),
             "{line}"
@@ -693,7 +736,7 @@ mod tests {
         let (hub, _scope) = scoped_hub();
         let capture = LogCapture::start();
         let mut window = LightmapStreamingLogWindow::default();
-        window.observe(0.0, &LightmapStreamingLiveDiagnostics::default());
+        window.observe(0.0, &LightmapStreamingLiveDiagnostics::default(), || None);
         let live = LightmapStreamingLiveDiagnostics {
             installs: 1,
             drawn_not_resident: 6,
@@ -705,7 +748,7 @@ mod tests {
             },
             ..Default::default()
         };
-        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live);
+        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
         capture.assert_logged_once(
             log::Level::Info,
             "6 not resident (reach 0, in flight 2, permit 0, in-hand cap 3, budget 1, \
@@ -733,7 +776,7 @@ mod tests {
         let (hub, _scope) = scoped_hub();
         let capture = LogCapture::start();
         let mut window = LightmapStreamingLogWindow::default();
-        window.observe(1.0, &LightmapStreamingLiveDiagnostics::default());
+        window.observe(1.0, &LightmapStreamingLiveDiagnostics::default(), || None);
         window.observe(
             2.5,
             &LightmapStreamingLiveDiagnostics {
@@ -741,6 +784,7 @@ mod tests {
                 drawn_not_resident: 2,
                 ..Default::default()
             },
+            || None,
         );
         drop(window);
         assert_eq!(lines(&capture), 0);
@@ -763,6 +807,7 @@ mod tests {
                 last_frame_drawn_not_resident: 4,
                 ..Default::default()
             },
+            || None,
         );
         drop(window);
         assert!(lightmap_windows(&hub).is_empty());
@@ -778,10 +823,10 @@ mod tests {
             installs: 1,
             ..Default::default()
         };
-        window.observe(0.0, &live);
+        window.observe(0.0, &live, || None);
         let probe = AllocSnapshot::arm();
         for frame in 0..64 {
-            window.observe(f64::from(frame) / 60.0, &live);
+            window.observe(f64::from(frame) / 60.0, &live, || None);
         }
         assert_eq!(probe.allocs_since(), 0);
     }

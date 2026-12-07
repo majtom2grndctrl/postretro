@@ -507,7 +507,7 @@ def row(frame, phase="route", interval_us=16_000, changes=(), gap=False, **drain
 
 
 def record(rows):
-    return {"header": {"schema": "postretro.camera_route_playback.v1", "pacing": "frame-locked",
+    return {"header": {"schema": "postretro.camera_route_playback.v2", "pacing": "frame-locked",
                        "hold_frames": 2, "present_mode": "no-vsync",
                        "cap": {"source": "seed", "decoded_bytes_per_drain": 4194304},
                        "outcome": "complete", "gpu_clock": "unrecorded"},

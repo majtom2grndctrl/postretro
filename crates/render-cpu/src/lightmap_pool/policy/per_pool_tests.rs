@@ -28,6 +28,9 @@ macro_rules! pool_suites {
             mod compaction_tests {
                 include!("compaction_tests.rs");
             }
+            mod occupancy_tests {
+                include!("occupancy_tests.rs");
+            }
             mod proptests {
                 include!("proptests.rs");
             }

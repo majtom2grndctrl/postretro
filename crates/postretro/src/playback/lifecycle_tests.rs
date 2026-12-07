@@ -267,7 +267,7 @@ fn playback_level_installed_as_a_connected_client_aborts_instead_of_arming() {
         .expect("connect role yields an endpoint"),
     );
     run.app.map_path = Some(PathBuf::from("maps/host.prl"));
-    run.app.playback_level_installed();
+    run.app.playback_level_installed(false);
     assert!(
         run.app.playback.active.is_none() && run.app.playback.exit_pending,
         "never armed on a host's level"
@@ -281,6 +281,49 @@ fn playback_level_installed_as_a_connected_client_aborts_instead_of_arming() {
             .unwrap()
             .contains("connected client")
     );
+}
+
+#[test]
+fn playback_pawn_hold_names_what_install_moved_not_the_launch_flag() {
+    // Both launches name `--start-pose`. A pawnless install places only the
+    // camera, so the pawn holds at its spawn; an install whose start pose
+    // moved the pawn holds it there.
+    for (moved, held_at) in [(false, "spawn"), (true, "start_pose")] {
+        let mut run = playing(0, 2, &["--start-pose", "1,2,3,0,0"]);
+        let active = run.app.playback.active.as_mut().unwrap();
+        active.run = RouteRun::new(0, 2, Clock::FrameLocked);
+        assert_eq!(
+            active.record.header_json()["pawn_hold"]["held_at"],
+            "spawn",
+            "the launch flag alone names nothing"
+        );
+        run.app.map_path = Some(PathBuf::from("maps/route.prl"));
+        run.app.playback_level_installed(moved);
+        let active = run
+            .app
+            .playback
+            .active
+            .as_ref()
+            .expect("install keeps the run");
+        assert_eq!(
+            active.record.header_json()["pawn_hold"]["held_at"],
+            held_at,
+            "moved {moved}"
+        );
+    }
+}
+
+#[test]
+fn install_passes_whether_its_start_pose_moved_the_pawn_to_playback() {
+    let install = include_str!("../startup/lifecycle_install_presentation.rs");
+    let moved = at(install, "let start_pose_moved_pawn = ", 0);
+    let placed = at(install, "place_local_pawn(", moved);
+    let hook = at(
+        install,
+        "self.playback_level_installed(start_pose_moved_pawn);",
+        placed,
+    );
+    assert!(moved < placed && placed < hook);
 }
 
 #[test]
@@ -507,18 +550,9 @@ fn playback_records_how_settling_ended() {
     assert_eq!(record(&settled)["header"]["settle"], "settled");
 }
 
-#[test]
-fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
-    // The frame that sees the change logs it; the route goes on.
-    let mut run = playing(0, 3, &[]);
-    let ctx = run
-        .app
-        .session
-        .as_ref()
-        .unwrap()
-        .scripting
-        .script_ctx
-        .clone();
+/// Spawns the local player pawn playback follows.
+fn spawn_pawn(app: &App) -> postretro_entities::EntityId {
+    let ctx = &app.session.as_ref().unwrap().scripting.script_ctx;
     let pawn = ctx.registry.borrow_mut().spawn(Transform::default());
     ctx.registry
         .borrow_mut()
@@ -527,18 +561,52 @@ fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
             PlayerMovementComponent::from_descriptor(&crate::tests::minimal_player_descriptor()),
         )
         .unwrap();
+    pawn
+}
+
+/// Changes `pawn`'s movement component as a death or teleport would.
+fn edit_pawn(
+    app: &App,
+    pawn: postretro_entities::EntityId,
+    edit: impl FnOnce(&mut PlayerMovementComponent),
+) {
+    let ctx = &app.session.as_ref().unwrap().scripting.script_ctx;
+    let mut registry = ctx.registry.borrow_mut();
+    let mut movement = registry
+        .get_component::<PlayerMovementComponent>(pawn)
+        .unwrap()
+        .clone();
+    edit(&mut movement);
+    registry.set_component(pawn, movement).unwrap();
+}
+
+/// The `life_states` of each memory window in a written record, with its
+/// span.
+fn memory_life_states(record: &serde_json::Value) -> Vec<(String, Vec<serde_json::Value>)> {
+    record["memory_windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|window| {
+            (
+                window["span"].as_str().unwrap().to_string(),
+                window["life_states"].as_array().unwrap().clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
+    // The frame that sees the change logs it; the route goes on.
+    let mut run = playing(0, 3, &[]);
+    let pawn = spawn_pawn(&run.app);
     let now = Instant::now();
     frame(&mut run.app, now, true, true);
-    {
-        let mut registry = ctx.registry.borrow_mut();
-        let mut movement = registry
-            .get_component::<PlayerMovementComponent>(pawn)
-            .unwrap()
-            .clone();
+    edit_pawn(&run.app, pawn, |movement| {
         movement.life_state = movement.life_state.wrapping_add(1);
         movement.life_state_entry = movement.life_state_entry.wrapping_add(1);
-        registry.set_component(pawn, movement).unwrap();
-    }
+    });
     frame(&mut run.app, now, true, true);
     assert!(
         run.app.playback.active.is_some(),
@@ -551,6 +619,75 @@ fn playback_logs_a_pawn_life_state_change_on_its_frame_and_continues() {
     assert_eq!(life[0]["frame"], 1);
     assert_eq!(life[0]["pawn"], pawn.to_raw());
     assert_eq!(phases(&record), ["route", "route", "route"]);
+    // A change on a route frame is mid-run: the window holding that row
+    // names it, and the span before the first row does not.
+    let memory = memory_life_states(&record);
+    assert_eq!(memory[0].0, "before_first_row");
+    assert!(memory[0].1.is_empty());
+    assert_eq!(memory[1].0, "window");
+    assert_eq!(memory[1].1.len(), 1);
+    assert_eq!(memory[1].1[0]["frame"], 1);
+}
+
+#[test]
+fn playback_names_a_settling_life_state_change_before_the_first_row() {
+    // Arming seeds the pawn; a teleport during Settling reaches the first
+    // planned frame. It came before the route started: the span before the
+    // first row names it, and no route row, in the record or its events.
+    let mut run = playing(0, 3, &[]);
+    let pawn = spawn_pawn(&run.app);
+    let armed = run.app.playback_life_key();
+    assert!(armed.is_some(), "the followed pawn has a life key");
+    run.app.playback.active.as_mut().unwrap().life.seed(armed);
+    edit_pawn(&run.app, pawn, |movement| {
+        movement.teleport.generation = movement.teleport.generation.wrapping_add(1);
+    });
+    let now = Instant::now();
+    for _ in 0..3 {
+        frame(&mut run.app, now, true, true);
+    }
+    assert!(run.app.playback.active.is_none(), "the route completed");
+    let record = record(&run);
+    let life = record["life_states"].as_array().unwrap();
+    assert_eq!(life.len(), 1);
+    assert_eq!(life[0]["changes"], serde_json::json!(["teleport"]));
+    assert!(life[0]["frame"].is_null(), "no row names it: {}", life[0]);
+    let memory = memory_life_states(&record);
+    assert_eq!(memory[0].0, "before_first_row");
+    assert_eq!(memory[0].1.len(), 1);
+    assert_eq!(memory[0].1[0]["changes"], serde_json::json!(["teleport"]));
+    for (span, life_states) in &memory[1..] {
+        assert_eq!(span, "window");
+        assert!(life_states.is_empty(), "no window names it");
+    }
+}
+
+#[test]
+fn playback_names_a_settling_life_state_change_when_the_run_ends_before_its_first_row() {
+    // No planned frame runs to look, so the ending itself names the change
+    // in the span before the first row.
+    let level = PathBuf::from("maps/route.prl");
+    let mut run = playing(0, 3, &[]);
+    let pawn = spawn_pawn(&run.app);
+    let armed = run.app.playback_life_key();
+    run.app.playback.active.as_mut().unwrap().life.seed(armed);
+    edit_pawn(&run.app, pawn, |movement| {
+        movement.teleport.generation = movement.teleport.generation.wrapping_add(1);
+    });
+    run.app.active_level_source = Some(LevelSource::Path(level.clone()));
+    run.app
+        .enqueue_level_request(LevelRequest::Load(LevelSource::Path(level)));
+    run.app.drain_level_requests();
+    let record = record(&run);
+    assert!(record["rows"].as_array().unwrap().is_empty());
+    let life = record["life_states"].as_array().unwrap();
+    assert_eq!(life.len(), 1);
+    assert!(life[0]["frame"].is_null(), "no row names it: {}", life[0]);
+    let memory = memory_life_states(&record);
+    assert_eq!(memory.len(), 1);
+    assert_eq!(memory[0].0, "before_first_row");
+    assert_eq!(memory[0].1.len(), 1);
+    assert_eq!(memory[0].1[0]["changes"], serde_json::json!(["teleport"]));
 }
 
 #[test]
@@ -739,9 +876,10 @@ const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
 const MAIN: &str = include_str!("../main.rs");
 const BOOT_STATE: &str = include_str!("../startup/lifecycle_boot_state.rs");
 const SESSION_ENTRY: &str = include_str!("../startup/session_entry.rs");
-const PLAYBACK_SOURCES: [&str; 13] = [
+const PLAYBACK_SOURCES: [&str; 14] = [
     include_str!("mod.rs"),
     include_str!("lifecycle.rs"),
+    include_str!("memory.rs"),
     include_str!("recording.rs"),
     include_str!("recording_hooks.rs"),
     include_str!("args.rs"),

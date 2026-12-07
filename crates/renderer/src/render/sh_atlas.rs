@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_render_cpu::sh_compose::u16_slice_to_bytes;
@@ -12,11 +13,11 @@ use super::sh_allocation::{TextureAllocation, indirect_base_atlas_empty_payload}
 /// BC6H blobs remain compressed through upload and hardware-decode only in the
 /// compose pass; the uncompressed debug tag keeps its compact `Rgba16Float` texels.
 pub(super) fn upload_compact_base_atlas_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     section: &OctahedralShVolumeSection,
     allocation: TextureAllocation,
-) -> wgpu::Texture {
+) -> GpuTexture {
     let empty_compact_atlas = indirect_base_atlas_empty_payload(section);
     let zero_bc6h = [0u8; 16];
     let zero_rgba16f = [0u8; 8];
@@ -38,10 +39,10 @@ pub(super) fn upload_compact_base_atlas_texture(
 /// Dummy for the no-usable-probes path. It is `Rgba16Float` because every
 /// compose indirection word is a sentinel, so the texture is never sampled.
 pub(super) fn upload_compact_base_atlas_dummy(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     allocation: TextureAllocation,
-) -> wgpu::Texture {
+) -> GpuTexture {
     let zero_texel = [0u8; 8];
     device.new_texture_with_data(
         queue,
@@ -61,11 +62,11 @@ pub(super) fn base_atlas_format_label(format: wgpu::TextureFormat) -> &'static s
 }
 
 pub(super) fn upload_depth_moment_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     data_u16: &[u16],
     allocation: TextureAllocation,
-) -> wgpu::Texture {
+) -> GpuTexture {
     let size = allocation.extent;
     let texture = device.new_texture(&allocation.descriptor(Some("SH Depth Moments")));
     let byte_slice = u16_slice_to_bytes(data_u16);
@@ -90,9 +91,9 @@ pub(super) fn upload_depth_moment_texture(
 /// Create the stored-tile total octahedral atlas texture. No data is uploaded
 /// — wgpu zero-initializes; the compose pass overwrites every stored texel.
 pub(super) fn create_total_atlas_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     allocation: TextureAllocation,
     label: &str,
-) -> wgpu::Texture {
+) -> GpuTexture {
     device.new_texture(&allocation.descriptor(Some(label)))
 }

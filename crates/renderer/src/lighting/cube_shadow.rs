@@ -12,6 +12,7 @@
 
 use crate::lighting::spot_shadow::SHADOW_DEPTH_FORMAT;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use glam::{Mat4, Vec3};
 use postretro_level_loader::MapLight;
 
@@ -137,7 +138,7 @@ pub struct CubeShadowPool {
     /// Cube-array depth texture (`CUBE_COUNT × 6` layers). Held for ownership —
     /// access goes through the views below.
     #[allow(dead_code)]
-    pub array_texture: wgpu::Texture,
+    pub array_texture: GpuTexture,
     /// `CubeArray` view for sampling in the forward pass — bound into the shared
     /// group-5 BGL at binding 5 (`render/mod.rs`), sampled by the point-light
     /// case of the forward light loop.
@@ -167,7 +168,7 @@ impl CubeShadowPool {
     /// `DownlevelFlags::CUBE_ARRAY_TEXTURES`; passed in (not queried here) so the
     /// GPU-capability decision stays at the renderer's adapter boundary and the
     /// pure disable logic is exercisable via [`cube_pool_enabled`] without a GPU.
-    pub fn new(device: &wgpu::Device, cube_array_supported: bool) -> Option<Self> {
+    pub fn new(device: &GpuDevice, cube_array_supported: bool) -> Option<Self> {
         if !cube_pool_enabled(cube_array_supported) {
             return None;
         }

@@ -363,3 +363,29 @@ fn a_poisoned_phase_ledger_is_recovered_and_stays_exact() {
     assert_eq!(drained.ready.current_bytes, 0);
     workers.stop();
 }
+
+// The phases are the workers' host row: the decoded-size charge while a
+// chunk decodes, the ready charge until the frame takes it, then nothing; the
+// row leaves with the workers.
+#[test]
+fn sh_cpu_phase_host_row_tracks_reserved_capacity() {
+    let source = GatedDecodeSource::new(false);
+    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let row = workers.shared.phase_row.clone();
+    assert_eq!(row.reserved(), 0);
+    workers.publish_target_keys(&[0].into_iter().collect());
+    workers.submit(request()).unwrap();
+    source.wait_decoding();
+    assert_eq!(row.reserved(), DECODED, "charged at its decoded size");
+    assert_eq!(row.reserved(), phases(&workers).held_bytes());
+
+    source.open();
+    let delivered = completion(&workers);
+    assert!(matches!(delivered.result, ShWorkerResult::Prepared(_)));
+    assert_eq!(row.reserved(), 0, "the frame took the chunk");
+    let watch = row.watch();
+    drop(row);
+    workers.stop();
+    drop(workers);
+    assert!(!watch.is_reported(), "the row leaves with the workers");
+}

@@ -366,6 +366,34 @@ fn a_pool_refused_install_releases_its_payload_and_yields_until_the_horizon_chan
     assert!(c.is_targeted(2), "a new view asks the renderer again");
 }
 
+// The ready phase is the controller's host row: a decoded chunk's bytes from
+// admission until its drain installs or drops it, and the row leaves with
+// the controller.
+#[test]
+fn sh_controller_ready_host_row_tracks_ready_payloads() {
+    let mut c = level();
+    let set = corridor();
+    frame(&mut c, &set, 0, PORTAL, &[0], 0.0);
+    for id in [0, 1] {
+        mark_sampleable(&mut c, id);
+    }
+    assert_eq!(c.ready_row().reserved(), 0);
+    assert_eq!(c.take_next_request().unwrap().unwrap().cluster_id, 2);
+    admit(&mut c, 2);
+    assert_eq!(c.ready_row().reserved(), c.cpu().ready.current_bytes);
+    assert!(c.ready_row().reserved() > 0);
+
+    refuse_pool(&mut c, 2);
+    assert_eq!(
+        c.ready_row().reserved(),
+        0,
+        "the dropped payload left the row"
+    );
+    let watch = c.ready_row().watch();
+    drop(c);
+    assert!(!watch.is_reported(), "the row leaves with the controller");
+}
+
 #[test]
 fn an_outcome_is_rejected_whole_if_it_evicts_what_no_list_named_or_misplaces_a_refusal() {
     let mut c = level();

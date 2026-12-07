@@ -182,9 +182,9 @@ pub(super) struct ProbeResult {
 }
 
 pub(super) struct BoundLightmap {
-    pub(super) irradiance: wgpu::Texture,
-    pub(super) direction: wgpu::Texture,
-    pub(super) shadowmask: wgpu::Texture,
+    pub(super) irradiance: crate::render::GpuTexture,
+    pub(super) direction: crate::render::GpuTexture,
+    pub(super) shadowmask: crate::render::GpuTexture,
     pub(super) table: Vec<u8>,
     /// The frame uniforms' mask-present bit for this binding: set for a real
     /// id-42 pool, clear for the placeholder.

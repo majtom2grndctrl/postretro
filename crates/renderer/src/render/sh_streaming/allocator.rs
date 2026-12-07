@@ -21,6 +21,9 @@ pub(in crate::render) struct FirstFitRanges {
     /// allocation extended the high-water, so no hole exists. An undo is no
     /// release: it restores the pool exactly.
     released: bool,
+    /// Units allocations hold now: what the pool's live row and high-water
+    /// read, without walking the free list.
+    live: u32,
 }
 
 /// The exact inverse of one [`FirstFitRanges::allocate_undoable`]. Unlike
@@ -31,6 +34,7 @@ pub(in crate::render) struct AllocationUndo {
     previous_capacity: u32,
     consumed_free: Option<(u32, u32)>,
     remainder_start: Option<u32>,
+    len: u32,
 }
 
 impl FirstFitRanges {
@@ -47,6 +51,7 @@ impl FirstFitRanges {
             previous_capacity: self.capacity,
             consumed_free: None,
             remainder_start: None,
+            len,
         };
         if len == 0 {
             return Ok((PoolRange { start: 0, len: 0 }, undo));
@@ -62,6 +67,7 @@ impl FirstFitRanges {
                 self.free.insert(start + len, available - len);
                 undo.remainder_start = Some(start + len);
             }
+            self.live += len;
             return Ok((PoolRange { start, len }, undo));
         }
 
@@ -80,6 +86,7 @@ impl FirstFitRanges {
             self.free.remove(&tail_start);
             undo.consumed_free = tail;
         }
+        self.live += len;
         Ok((PoolRange { start, len }, undo))
     }
 
@@ -92,10 +99,22 @@ impl FirstFitRanges {
             self.free.insert(start, available);
         }
         self.capacity = undo.previous_capacity;
+        self.live -= undo.len;
     }
 
     pub(super) fn has_released(&self) -> bool {
         self.released
+    }
+
+    /// Units allocations hold now.
+    pub(super) const fn live_units(&self) -> u32 {
+        self.live
+    }
+
+    /// Every free range below the address high-water as `(start, len)`, in
+    /// address order. One ending at the high-water starts the tail run.
+    pub(super) fn free_ranges(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.free.iter().map(|(&start, &len)| (start, len))
     }
 
     pub(in crate::render) fn release(
@@ -106,6 +125,8 @@ impl FirstFitRanges {
             return Ok(());
         }
         self.released = true;
+        debug_assert!(self.live >= range.len, "released more than is live");
+        self.live = self.live.saturating_sub(range.len);
         let mut start = range.start;
         let mut len = range.len;
         if let Some((&previous_start, &previous_len)) = self.free.range(..start).next_back()
@@ -129,6 +150,11 @@ impl FirstFitRanges {
         Ok(())
     }
 }
+
+/// Entry pair zero: the missing-row sentinel every sparse pool holds.
+pub(super) const SENTINEL_ENTRIES: u32 = 1;
+/// The dummy f16 word every sparse tile pool holds, so live rows start even.
+pub(super) const SENTINEL_TILE_F16: u32 = 2;
 
 /// Sparse compose rows hold a pair into entry metadata and a separate f16-tile
 /// range. Pair zero remains the sole missing-row sentinel and is reset before
@@ -180,17 +206,19 @@ impl SparsePool {
     pub(super) fn new(row_count: usize) -> Self {
         Self {
             entries: FirstFitRanges {
-                capacity: 1,
+                capacity: SENTINEL_ENTRIES,
                 free: BTreeMap::new(),
                 released: false,
+                live: 0,
             },
             tiles: FirstFitRanges {
                 // Two f16 halves form one storage word. Reserve the dummy
                 // word so every live row starts on an even half offset; its
                 // entries may still have odd internal offsets.
-                capacity: 2,
+                capacity: SENTINEL_TILE_F16,
                 free: BTreeMap::new(),
                 released: false,
+                live: 0,
             },
             row_pairs: vec![[0, 0]; row_count],
             live: BTreeMap::new(),

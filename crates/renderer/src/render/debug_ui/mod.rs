@@ -8,29 +8,31 @@ use winit::window::Window;
 use super::BvhOverlayBudget;
 use super::BvhOverlayColorMode;
 use super::BvhOverlayDepthMode;
-use super::CameraCullPath;
 use super::CellOverlayState;
 use super::LightTermMask;
-use super::LightmapResidencyReport;
-use super::LocatorDiagnostics;
 use super::PortalOverlayState;
 use super::Renderer;
 use super::SdfShadowMode;
 use super::ShStreamingLiveDiagnostics;
-use super::SpatialCellSetDiagnostics;
 use super::WorldWireframeMode;
-use super::frame_timing::{FrameTimingSnapshot, PassTiming};
+use super::frame_timing::FrameTimingSnapshot;
 use super::sh_diagnostics::{MarkerMode, ShDiagnosticsState};
 
 mod cpu_timing_block;
 mod drain_cap_lever;
+mod memory_block;
 mod network_tab;
 mod pending_textures;
+mod performance_tab;
 mod planar_reflection;
+mod spatial_tab;
 mod streaming_tab;
 
 pub use cpu_timing_block::CpuTimingPanel;
 pub use drain_cap_lever::StreamingDrainCapLever;
+pub use memory_block::{
+    MEMORY_REFRESH_INTERVAL, MemoryFeed, MemoryPanel, MemorySection, memory_sections,
+};
 pub use network_tab::{NetworkLagLever, NetworkSessionRole};
 pub use pending_textures::PendingTextures;
 pub use streaming_tab::LightmapStreamingTab;
@@ -46,7 +48,7 @@ impl DebugUiGpu {
     /// Constructs `egui_wgpu::Renderer` against the swapchain format.
     /// No depth attachment, no MSAA, no dithering — the engine renders egui
     /// as a 2D overlay after the world draw.
-    pub fn new(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
+    pub fn new(device: &crate::render::GpuDevice, surface_format: wgpu::TextureFormat) -> Self {
         let options = egui_wgpu::RendererOptions {
             msaa_samples: 1,
             depth_stencil_format: None,
@@ -189,6 +191,9 @@ pub struct DiagnosticsState {
     pub cell_depth_mode: BvhOverlayDepthMode,
     pub portal_overlay_visible: bool,
     pub portal_depth_mode: BvhOverlayDepthMode,
+    /// The memory block's last snapshot, which the Performance and Streaming
+    /// tabs share.
+    pub memory: MemoryPanel,
     /// Tracks whether the slider state has been seeded from the live renderer
     /// values. The first time the panel renders, it pulls current values so
     /// the sliders don't snap the world to defaults on first open.
@@ -231,6 +236,7 @@ impl Default for DiagnosticsState {
             cell_depth_mode: cell_overlay.depth_mode,
             portal_overlay_visible: portal_overlay.visible,
             portal_depth_mode: portal_overlay.depth_mode,
+            memory: MemoryPanel::default(),
             seeded: false,
         }
     }
@@ -302,6 +308,9 @@ impl DebugUi {
 ///
 /// `network_lag` feeds the Network tab; `None` means no networked session. The
 /// tab edits the lever in place for the caller to apply.
+///
+/// `sh_mandatory` gives the SH session's mandatory set, which prices the
+/// memory block's SH pool rows; it is called only when that block reads.
 #[expect(
     clippy::too_many_arguments,
     reason = "Each tab receives its own prepared plain-data input at the renderer boundary."
@@ -318,6 +327,7 @@ pub fn draw_diagnostics_panel(
     door_occluder_rows: &[DoorOccluderDiagnosticsRow],
     blocked_portal_ids: &[u32],
     sh_streaming: Option<&ShStreamingLiveDiagnostics>,
+    sh_mandatory: &dyn Fn() -> Option<Vec<u32>>,
     lightmap_streaming: Option<LightmapStreamingTab<'_>>,
     streaming_reach: Option<&mut crate::render::StreamingReachLever>,
     drain_cap: &mut StreamingDrainCapLever,
@@ -375,13 +385,17 @@ pub fn draw_diagnostics_panel(
         match state.selected_tab {
             DiagnosticsTab::Lighting => draw_lighting_tab(ui, state, renderer),
             DiagnosticsTab::Volumes => draw_volumes_tab(ui, state, sh_state, renderer),
-            DiagnosticsTab::Performance => draw_performance_tab(
+            DiagnosticsTab::Performance => performance_tab::draw_performance_tab(
                 ui,
                 frame_timing,
                 cpu_timing,
-                renderer.lightmap_residency_report(),
+                renderer,
+                MemoryFeed {
+                    panel: &mut state.memory,
+                    sh_mandatory,
+                },
             ),
-            DiagnosticsTab::Spatial => draw_spatial_tab(ui, state, renderer),
+            DiagnosticsTab::Spatial => spatial_tab::draw_spatial_tab(ui, state, renderer),
             DiagnosticsTab::Agents => draw_agents_tab(ui, renderer, agent_rows),
             DiagnosticsTab::Doors => draw_doors_tab(ui, door_occluder_rows, blocked_portal_ids),
             DiagnosticsTab::Triggers => draw_triggers_tab(ui, trigger_rows),
@@ -392,6 +406,10 @@ pub fn draw_diagnostics_panel(
                 lightmap_streaming,
                 streaming_reach,
                 drain_cap,
+                MemoryFeed {
+                    panel: &mut state.memory,
+                    sh_mandatory,
+                },
             ),
             DiagnosticsTab::Network => network_tab::draw_network_tab(ui, renderer, network_lag),
         }
@@ -802,68 +820,6 @@ fn draw_volumes_tab(
     planar_reflection::draw(ui, renderer);
 }
 
-/// GPU and CPU windows sit side by side but never align: the GPU window counts
-/// completed readbacks, the CPU window counted in-level frames.
-fn draw_performance_tab(
-    ui: &mut egui::Ui,
-    frame_timing: Option<&FrameTimingSnapshot>,
-    cpu_timing: CpuTimingPanel<'_>,
-    lightmap_residency: Option<&LightmapResidencyReport>,
-) {
-    cpu_timing_block::draw_cpu_timing(ui, cpu_timing);
-    egui::CollapsingHeader::new("Lightmap memory")
-        .default_open(true)
-        .show(ui, |ui| match lightmap_residency {
-            Some(report) => {
-                for row in &report.allocations {
-                    ui.label(residency_bytes_label(row.name, row.bytes));
-                }
-                ui.label(residency_bytes_label("total", report.total_bytes));
-            }
-            None => {
-                ui.label("Lightmap memory unavailable");
-            }
-        });
-    egui::CollapsingHeader::new("GPU Timing")
-        .default_open(true)
-        .show(ui, |ui| match frame_timing {
-            Some(snapshot) if !snapshot.passes.is_empty() => {
-                for pass in &snapshot.passes {
-                    ui.label(pass_timing_label(pass, snapshot.readbacks));
-                }
-            }
-            _ => {
-                ui.label("GPU timing unavailable");
-            }
-        });
-}
-
-/// Same byte count the load log and capture report print, with MiB for
-/// reading at a glance.
-fn residency_bytes_label(name: &str, bytes: u64) -> String {
-    format!(
-        "{name}: {:.2} MiB ({bytes} B)",
-        bytes as f64 / (1024.0 * 1024.0)
-    )
-}
-
-/// `—` for a pass not sampled in the window, so it never reads as zero cost;
-/// `(n/N)` when it ran in only some readbacks, since the mean is per run.
-fn pass_timing_label(pass: &PassTiming, readbacks: u32) -> String {
-    let label = pass.label;
-    let timing = match pass.average_ms {
-        Some(ms) if pass.sampled_readbacks < readbacks => {
-            format!("{ms:.2} ms ({}/{readbacks})", pass.sampled_readbacks)
-        }
-        Some(ms) => format!("{ms:.2} ms"),
-        None => "—".to_string(),
-    };
-    match pass.malformed_readbacks {
-        0 => format!("{label}: {timing}"),
-        malformed => format!("{label}: {timing}, {malformed} malformed"),
-    }
-}
-
 fn agent_flags_label(row: &AgentDiagnosticsRow) -> String {
     let mut flags = Vec::new();
     if row.arrived {
@@ -1081,344 +1037,9 @@ fn trigger_pool_status_label(pool: &str, selected: bool) -> String {
     }
 }
 
-fn cell_set_diagnostic_label(value: SpatialCellSetDiagnostics, empty_note: &str) -> String {
-    match value {
-        SpatialCellSetDiagnostics::DrawAll => "DrawAll".to_string(),
-        SpatialCellSetDiagnostics::Cells { count } if count == 0 && !empty_note.is_empty() => {
-            format!("0 ({empty_note})")
-        }
-        SpatialCellSetDiagnostics::Cells { count } => count.to_string(),
-    }
-}
-
-fn locator_child_label(child: postretro_level_loader::CellLocatorChild) -> String {
-    match child {
-        postretro_level_loader::CellLocatorChild::Node(index) => format!("node {index}"),
-        postretro_level_loader::CellLocatorChild::Cell(index) => format!("cell {index}"),
-    }
-}
-
-fn locator_path_label(trace: &postretro_level_loader::CellLocatorTrace) -> String {
-    if trace.steps.is_empty() {
-        return format!("root {}", locator_child_label(trace.root));
-    }
-
-    let mut parts = Vec::with_capacity(trace.steps.len() + 1);
-    parts.push(format!("root {}", locator_child_label(trace.root)));
-    for step in &trace.steps {
-        let side = match step.selected_side {
-            postretro_level_loader::CellLocatorSide::Front => "front",
-            postretro_level_loader::CellLocatorSide::Back => "back",
-        };
-        parts.push(format!(
-            "node {} {side} ({:.3}) -> {}",
-            step.node_index,
-            step.signed_distance,
-            locator_child_label(step.selected_child)
-        ));
-    }
-    parts.join(" | ")
-}
-
-fn draw_spatial_tab(ui: &mut egui::Ui, state: &mut DiagnosticsState, renderer: &mut Renderer) {
-    egui::CollapsingHeader::new("Cell visibility")
-        .default_open(true)
-        .show(ui, |ui| {
-            let diagnostics = renderer.spatial_diagnostics();
-            egui::Grid::new("cell_visibility_diagnostics_grid")
-                .num_columns(2)
-                .striped(true)
-                .show(ui, |ui| {
-                    ui.label("Current cell");
-                    ui.label(
-                        diagnostics
-                            .current_cell
-                            .map(|cell| cell.to_string())
-                            .unwrap_or_else(|| "No level".to_string()),
-                    );
-                    ui.end_row();
-
-                    ui.label("Portal-reachable drawable cells");
-                    ui.label(cell_set_diagnostic_label(
-                        diagnostics.portal_drawable_cells,
-                        "",
-                    ));
-                    ui.end_row();
-
-                    ui.label("Fog-reachable cells");
-                    ui.label(cell_set_diagnostic_label(
-                        diagnostics.fog_reachable_cells,
-                        "fallback/all active",
-                    ));
-                    ui.end_row();
-
-                    match &diagnostics.locator {
-                        LocatorDiagnostics::NoLevel => {
-                            ui.label("Locator status");
-                            ui.label("No level");
-                            ui.end_row();
-                        }
-                        LocatorDiagnostics::Trace(trace) => {
-                            ui.label("Locator status");
-                            ui.label("OK");
-                            ui.end_row();
-
-                            ui.label("Locator result");
-                            ui.label(format!("cell {}", trace.result_cell));
-                            ui.end_row();
-
-                            ui.label("Locator descent path");
-                            ui.label(locator_path_label(trace));
-                            ui.end_row();
-                        }
-                    }
-                });
-        });
-
-    egui::CollapsingHeader::new("BVH cull baseline (full tree walk)")
-        .default_open(true)
-        .show(ui, |ui| {
-            let Some(diagnostics) = renderer.visibility_diagnostics() else {
-                ui.label("No BVH cull data loaded");
-                return;
-            };
-
-            ui.label("Would-be tree-walk cost, regardless of the active cull path.");
-
-            egui::Grid::new("visibility_diagnostics_grid")
-                .num_columns(2)
-                .striped(true)
-                .show(ui, |ui| {
-                    ui.label("BVH node visits");
-                    ui.label(diagnostics.estimated_node_visits.to_string());
-                    ui.end_row();
-
-                    ui.label("BVH leaf tests");
-                    ui.label(diagnostics.leaf_tests.to_string());
-                    ui.end_row();
-
-                    ui.label("Frustum rejects");
-                    ui.label(diagnostics.frustum_rejects.to_string());
-                    ui.end_row();
-
-                    ui.label("Visible-cell rejects");
-                    ui.label(diagnostics.visible_cell_rejects.to_string());
-                    ui.end_row();
-
-                    ui.label("Submitted BVH leaves");
-                    ui.label(diagnostics.submitted_leaves.to_string());
-                    ui.end_row();
-
-                    ui.label("Submitted indices");
-                    ui.label(diagnostics.submitted_index_count.to_string());
-                    ui.end_row();
-
-                    ui.label("Submitted bucket spans");
-                    ui.label(diagnostics.submitted_bucket_spans.to_string());
-                    ui.end_row();
-
-                    ui.label("Frontier subtrees");
-                    ui.label(diagnostics.frontier.frontier_subtrees.to_string());
-                    ui.end_row();
-
-                    ui.label("Frontier work");
-                    ui.label(diagnostics.frontier.total_estimated_work.to_string());
-                    ui.end_row();
-
-                    ui.label("Max subtree work");
-                    ui.label(diagnostics.frontier.max_subtree_work.to_string());
-                    ui.end_row();
-
-                    ui.label("Imbalance");
-                    ui.label(format!("{:.2}x", diagnostics.frontier.imbalance_ratio));
-                    ui.end_row();
-                });
-        });
-
-    egui::CollapsingHeader::new("World triangle wireframe")
-        .default_open(true)
-        .show(ui, |ui| {
-            let prev_mode = state.spatial_wireframe_mode;
-            egui::ComboBox::from_label("Mode")
-                .selected_text(state.spatial_wireframe_mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in WorldWireframeMode::ALL_VARIANTS {
-                        ui.selectable_value(&mut state.spatial_wireframe_mode, mode, mode.label());
-                    }
-                });
-            if state.spatial_wireframe_mode != prev_mode {
-                renderer.set_world_wireframe_mode(state.spatial_wireframe_mode);
-            }
-        });
-
-    egui::CollapsingHeader::new("Cell bounds")
-        .default_open(true)
-        .show(ui, |ui| {
-            if ui
-                .checkbox(&mut state.cell_overlay_visible, "Show runtime cell bounds")
-                .changed()
-            {
-                renderer.set_cell_overlay_visible(state.cell_overlay_visible);
-            }
-
-            let prev_depth_mode = state.cell_depth_mode;
-            egui::ComboBox::from_label("Cell depth")
-                .selected_text(state.cell_depth_mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in BvhOverlayDepthMode::ALL_VARIANTS {
-                        ui.selectable_value(&mut state.cell_depth_mode, mode, mode.label());
-                    }
-                });
-            if state.cell_depth_mode != prev_depth_mode {
-                renderer.set_cell_overlay_depth_mode(state.cell_depth_mode);
-            }
-
-            ui.label("Visible: green, hidden: blue, DrawAll fallback: amber");
-        });
-
-    egui::CollapsingHeader::new("Portals")
-        .default_open(true)
-        .show(ui, |ui| {
-            if ui
-                .checkbox(&mut state.portal_overlay_visible, "Show portal edges")
-                .changed()
-            {
-                renderer.set_portal_overlay_visible(state.portal_overlay_visible);
-            }
-
-            let prev_depth_mode = state.portal_depth_mode;
-            egui::ComboBox::from_label("Portal depth")
-                .selected_text(state.portal_depth_mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in BvhOverlayDepthMode::ALL_VARIANTS {
-                        ui.selectable_value(&mut state.portal_depth_mode, mode, mode.label());
-                    }
-                });
-            if state.portal_depth_mode != prev_depth_mode {
-                renderer.set_portal_overlay_depth_mode(state.portal_depth_mode);
-            }
-        });
-
-    egui::CollapsingHeader::new("BVH leaf AABBs")
-        .default_open(true)
-        .show(ui, |ui| {
-            if ui
-                .checkbox(
-                    &mut state.bvh_overlay_visible,
-                    "Show compiled BVH leaf boxes",
-                )
-                .changed()
-            {
-                renderer.set_bvh_overlay_visible(state.bvh_overlay_visible);
-            }
-
-            let prev_color_mode = state.bvh_color_mode;
-            egui::ComboBox::from_label("Color")
-                .selected_text(state.bvh_color_mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in BvhOverlayColorMode::ALL_VARIANTS {
-                        ui.selectable_value(&mut state.bvh_color_mode, mode, mode.label());
-                    }
-                });
-            if state.bvh_color_mode != prev_color_mode {
-                renderer.set_bvh_overlay_color_mode(state.bvh_color_mode);
-            }
-
-            let prev_depth_mode = state.bvh_depth_mode;
-            egui::ComboBox::from_label("Depth")
-                .selected_text(state.bvh_depth_mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in BvhOverlayDepthMode::ALL_VARIANTS {
-                        ui.selectable_value(&mut state.bvh_depth_mode, mode, mode.label());
-                    }
-                });
-            if state.bvh_depth_mode != prev_depth_mode {
-                renderer.set_bvh_overlay_depth_mode(state.bvh_depth_mode);
-            }
-
-            ui.separator();
-
-            ui.label("Max boxes");
-            let mut max_boxes = state.bvh_budget.max_boxes as u32;
-            if ui
-                .add(egui::Slider::new(&mut max_boxes, 1_u32..=4096))
-                .changed()
-            {
-                state.bvh_budget.max_boxes = max_boxes as usize;
-                renderer.set_bvh_overlay_budget(state.bvh_budget);
-            }
-
-            ui.label("Stride sampling");
-            let mut stride = state.bvh_budget.stride as u32;
-            if ui.add(egui::Slider::new(&mut stride, 1_u32..=64)).changed() {
-                state.bvh_budget.stride = stride as usize;
-                renderer.set_bvh_overlay_budget(state.bvh_budget);
-            }
-
-            if ui
-                .checkbox(
-                    &mut state.bvh_budget.visible_cells_only,
-                    "Visible cells only",
-                )
-                .changed()
-            {
-                renderer.set_bvh_overlay_budget(state.bvh_budget);
-            }
-        });
-
-    egui::CollapsingHeader::new("Camera cull")
-        .default_open(true)
-        .show(ui, |ui| {
-            let diag = renderer.camera_cull_diagnostics();
-            let (path_label, candidate_label) = match diag.path {
-                CameraCullPath::Candidate { candidate_leaves } => {
-                    ("Candidate (visible-cell)", candidate_leaves.to_string())
-                }
-                CameraCullPath::TreeWalk => ("Tree walk (whole BVH)", "n/a".to_string()),
-            };
-            ui.label(format!("Path: {path_label}"));
-            ui.label(format!("Candidate BVH leaves: {candidate_label}"));
-            ui.label(format!("Total BVH leaves: {}", diag.total_leaves));
-            ui.label(format!("Submitted BVH leaves: {}", diag.submitted_leaves));
-            // Candidate vs total exposes future indirect-compaction headroom.
-            if let Some(candidates) = diag.candidate_leaves()
-                && diag.total_leaves > 0
-            {
-                let pct = 100.0 * candidates as f32 / diag.total_leaves as f32;
-                ui.label(format!("Candidate / total: {pct:.1}%"));
-            }
-        });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn pass(average_ms: Option<f32>, sampled: u32, malformed: u32) -> PassTiming {
-        PassTiming {
-            label: "forward",
-            average_ms,
-            sampled_readbacks: sampled,
-            malformed_readbacks: malformed,
-        }
-    }
-
-    #[test]
-    fn pass_timing_label_distinguishes_unsampled_partial_and_full_passes() {
-        assert_eq!(pass_timing_label(&pass(None, 0, 0), 120), "forward: —");
-        assert_eq!(
-            pass_timing_label(&pass(Some(1.5), 60, 0), 120),
-            "forward: 1.50 ms (60/120)"
-        );
-        assert_eq!(
-            pass_timing_label(&pass(Some(1.5), 120, 0), 120),
-            "forward: 1.50 ms"
-        );
-        assert_eq!(
-            pass_timing_label(&pass(Some(1.5), 118, 2), 120),
-            "forward: 1.50 ms (118/120), 2 malformed"
-        );
-    }
 
     #[test]
     fn diagnostics_state_defaults_to_lighting_tab() {

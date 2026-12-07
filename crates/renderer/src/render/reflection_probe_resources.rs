@@ -4,6 +4,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a (Live lighting) · context/lib/resource_management.md §5.3
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use std::num::NonZeroU64;
 
 use postretro_level_format::SectionId;
@@ -77,7 +78,7 @@ impl ReflectionProbeLevelLayout {
     /// the SH atlases do.
     pub(crate) fn build(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         section: Option<&ReflectionProbesSection>,
     ) -> Option<ReflectionProbeResources> {
@@ -118,14 +119,14 @@ fn probe_array_format(section: &ReflectionProbesSection) -> Option<wgpu::Texture
 /// groups. A level with fluid surfaces and no probes binds
 /// [`Self::dummies`], which the fluid install owns.
 pub(crate) struct ReflectionProbeResources {
-    array: wgpu::Texture,
+    array: GpuTexture,
     array_view: wgpu::TextureView,
-    table: wgpu::Buffer,
-    distance: wgpu::Texture,
+    table: GpuBuffer,
+    distance: GpuTexture,
     distance_view: wgpu::TextureView,
     /// One RGB sum per lobe per probe at the cap, rewritten by the sums pass
     /// on every frame with a probe-term draw. Never the table or a tile.
-    sums: wgpu::Buffer,
+    sums: GpuBuffer,
     /// The installed probes the sums pass evaluates; 0 for the dummies.
     probe_count: u32,
     /// The sums pass's group 2, over `sums` and `table`; `None` for the
@@ -137,7 +138,7 @@ impl ReflectionProbeResources {
     /// Upload `section` (already a [`level_probe_section`]). Only
     /// [`ReflectionProbeLevelLayout::build`] calls this.
     fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         section: &ReflectionProbesSection,
         sums_layout: &wgpu::BindGroupLayout,
@@ -151,14 +152,14 @@ impl ReflectionProbeResources {
     /// never dispatches over them. No fragment reads any of them, since every
     /// probe index is then the no-probe value.
     pub(crate) fn dummies(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
     ) -> Self {
         Self::create(device, queue, None, None)
     }
 
     fn create(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         section: Option<&ReflectionProbesSection>,
         sums_layout: Option<&wgpu::BindGroupLayout>,
@@ -333,7 +334,7 @@ impl ReflectionProbeResources {
 
     /// The sums buffer, for readback and prefill (tests).
     #[cfg(test)]
-    pub(crate) fn sums_buffer(&self) -> &wgpu::Buffer {
+    pub(crate) fn sums_buffer(&self) -> &GpuBuffer {
         &self.sums
     }
 

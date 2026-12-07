@@ -3758,7 +3758,7 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
     // after group 5 holds its successor or the placeholder (P6).
     let change = code_only(wgsl_fn(reflection_source, "set_reflection_target"));
     assert!(change.starts_with(
-        "fnset_reflection_target(&mutself,device:&wgpu::Device,wanted:Option<(u32,u32)>,){\
+        "fnset_reflection_target(&mutself,device:&GpuDevice,wanted:Option<(u32,u32)>){\
          ifwanted==self.reflection.live_target_extent(){return;}"
     ));
     let created = change
@@ -3818,14 +3818,14 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
     // level's targets before anything else and re-keys the target last.
     let install = code_only(wgsl_fn(source, "install"));
     assert!(install.starts_with(
-        "fninstall(&mutself,device:&wgpu::Device,queue:&crate::render::uploads::UploadQueue,"
+        "fninstall(&mutself,device:&GpuDevice,queue:&crate::render::uploads::UploadQueue,"
     ));
     assert!(install.ends_with(
         "self.install_prepared(device,queue,prepared,volumes,reflection_probes,probes)}"
     ));
     let install = code_only(wgsl_fn(source, "install_prepared"));
     assert!(install.starts_with(
-        "fninstall_prepared(&mutself,device:&wgpu::Device,queue:&crate::render::uploads::UploadQueue,"
+        "fninstall_prepared(&mutself,device:&GpuDevice,queue:&crate::render::uploads::UploadQueue,"
     ));
     assert!(install.contains("->Option<InstalledFluidSurfaces>{self.clear_level_targets(device);"));
     assert!(install.ends_with(
@@ -3841,7 +3841,7 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
     assert_eq!(
         code_only(wgsl_fn(reflection_source, "set_reflection_quality")),
         "fnset_reflection_quality(&mutself,installed:Option<&InstalledFluidSurfaces>,\
-         device:&wgpu::Device,quality:FluidReflectionQuality,){\
+         device:&GpuDevice,quality:FluidReflectionQuality,){\
          ifself.reflection.quality==quality{return;}self.reflection.apply_preset(quality);\
          self.set_reflection_target(device,self.wanted_reflection_target(installed));}",
         "the tier it already holds builds nothing (P5)"
@@ -6503,6 +6503,7 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
     };
     for held in [
         "wgpu::Buffer",
+        "GpuBuffer",
         "wgpu::BindGroup,",
         "Option<wgpu::BindGroup>",
     ] {
@@ -6580,7 +6581,7 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
         "letprobes=ReflectionProbeResources::new(device,queue,section,&self.sums_layout);"
     ));
     assert!(code_only(wgsl_fn(probes, "build")).starts_with(
-        "fnbuild(&self,device:&wgpu::Device,\
+        "fnbuild(&self,device:&GpuDevice,\
          queue:&dyncrate::render::queue_writes::QueueWrites,\
          section:Option<&ReflectionProbesSection>,)->Option<ReflectionProbeResources>{\
          letsection=level_probe_section(section)?;"

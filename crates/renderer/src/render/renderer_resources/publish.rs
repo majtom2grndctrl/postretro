@@ -4,12 +4,15 @@
 // extent-bound group build and rebuild.
 // See: context/plans/done/level-load-pipeline/index.md (Per-load renderer resources, Settings and scene extent)
 
-use super::super::level_build::LevelBuildContext;
+use super::super::level_build::{LevelBuildContext, SceneTargetTextures};
 use super::super::level_resource_set::{
     LevelExtentGroups, LevelSetId, LevelShadowTier, PreviousLevelSet,
 };
 use super::super::renderer_types::FullRenderer;
 use super::*;
+use crate::render::GpuDevice;
+use crate::render::gpu_create::in_family;
+use postretro_memory::Family;
 use postretro_render_cpu::render_extent::Extent;
 
 /// Build one set's extent-bound groups at the build's snapshot extent: the
@@ -18,7 +21,7 @@ use postretro_render_cpu::render_extent::Extent;
 /// groups. Reads the scene targets the context captured; writes nothing
 /// renderer-wide.
 pub(super) fn build_level_extent_groups(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     ctx: &LevelBuildContext,
     shadow: &LevelShadowTier,
     fog_pixel_scale: u32,
@@ -34,13 +37,16 @@ pub(super) fn build_level_extent_groups(
             &scene.depth_view,
             scene.cube_sampling_view.as_ref(),
         ),
-        fog: ctx.fog.build_target(
-            device,
-            scene.extent.width,
-            scene.extent.height,
-            fog_pixel_scale,
-            &scene.depth_view,
-        ),
+        fog: in_family(Family::Fog, || {
+            ctx.fog.build_target(
+                device,
+                scene.extent.width,
+                scene.extent.height,
+                fog_pixel_scale,
+                &scene.depth_view,
+            )
+        }),
+        _scene_textures: scene.textures.clone(),
     }
 }
 
@@ -50,11 +56,12 @@ pub(super) fn build_level_extent_groups(
 /// reflection targets with their groups 5. Call after the renderer's scene
 /// targets exist at `extent`.
 pub(in crate::render) fn rebuild_level_extent_groups(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     full: &FullRenderer,
     level: &mut LevelResourceSet,
     extent: Extent,
 ) {
+    let _set_lifetime = postretro_memory::lifetime(level.id.lifetime());
     let cube_sampling_view = full.cube_shadow_pool.as_ref().map(|p| &p.sampling_view);
     level.extent.spot_shadow = level.shadow.tier.spot.bind_group(
         device,
@@ -63,17 +70,22 @@ pub(in crate::render) fn rebuild_level_extent_groups(
         &full.depth_view,
         cube_sampling_view,
     );
-    full.fog.resize_target(
-        device,
-        &mut level.extent.fog,
-        extent.width,
-        extent.height,
-        &full.depth_view,
-    );
-    full.sdf_shadow_pass
-        .rebind_level_extent(device, &mut level.sdf_shadow, &full.depth_view);
+    in_family(Family::Fog, || {
+        full.fog.resize_target(
+            device,
+            &mut level.extent.fog,
+            extent.width,
+            extent.height,
+            &full.depth_view,
+        )
+    });
+    in_family(Family::Shadows, || {
+        full.sdf_shadow_pass
+            .rebind_level_extent(device, &mut level.sdf_shadow, &full.depth_view)
+    });
     level.extent.extent = extent;
     level.extent.generation = full.scene_targets_generation;
+    level.extent._scene_textures = SceneTargetTextures::current(full);
 }
 
 impl Renderer {
@@ -154,8 +166,12 @@ impl Renderer {
             }
             (None, _) => None,
         };
+        // What publish builds belongs to the published set.
+        let _set_lifetime = postretro_memory::lifetime(id.lifetime());
         let before = gpu_creation_counts();
-        self.reconcile_published_fluid_targets(extent_changed);
+        in_family(Family::Fluid, || {
+            self.reconcile_published_fluid_targets(extent_changed)
+        });
         // A set built at the kept tier and the current scene targets lends
         // its own and builds nothing here; anything built means the tier
         // moved since its build (an extent rebuild already counted above).

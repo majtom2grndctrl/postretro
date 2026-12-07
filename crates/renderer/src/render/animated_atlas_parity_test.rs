@@ -12,6 +12,7 @@
 // and says so; a skipped run proves nothing. Set `POSTRETRO_REQUIRE_GPU` to any
 // non-empty value other than `0` to make a missing adapter fail the test.
 
+use crate::render::GpuDevice;
 use postretro_level_format::animated_light_chunks::{
     AnimatedLightChunk, AnimatedLightChunksSection,
 };
@@ -41,7 +42,7 @@ const PROBE_BYTES: usize = 16;
 const EIGHT_BIT_STEP: f32 = 1.0 / 255.0;
 
 struct GpuCtx {
-    device: wgpu::Device,
+    device: GpuDevice,
     queue: wgpu::Queue,
 }
 
@@ -68,7 +69,10 @@ fn try_init_gpu() -> Option<GpuCtx> {
         ..Default::default()
     }))
     .ok()?;
-    Some(GpuCtx { device, queue })
+    Some(GpuCtx {
+        device: GpuDevice::new(device),
+        queue,
+    })
 }
 
 fn gpu_or_skip(test: &str) -> Option<GpuCtx> {

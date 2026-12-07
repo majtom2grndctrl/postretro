@@ -1,10 +1,11 @@
 //! GPU proofs of production streamed SH upload and growth submission order.
 
 use super::UploadOrderSh;
+use crate::render::GpuDevice;
 use crate::render::gpu_test_harness::{GpuCtx, try_init_gpu_with_features};
 use crate::render::uploads::UploadQueue;
 
-fn read_first_word(device: &wgpu::Device, queue: &UploadQueue, source: &wgpu::Buffer) -> [u8; 4] {
+fn read_first_word(device: &GpuDevice, queue: &UploadQueue, source: &wgpu::Buffer) -> [u8; 4] {
     let output = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("SH growth ordering readback"),
         size: 4,

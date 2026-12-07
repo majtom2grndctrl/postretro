@@ -3,9 +3,10 @@
 use super::*;
 use crate::render::direct_sh_resources::{mesh_superset_entries, shared_direct_atlas_entry};
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 
 pub(super) fn create_sample_bind_groups(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     sh: &ShVolumeResources,
     dense: &DenseTextures,
     grid_info: &wgpu::Buffer,
@@ -98,12 +99,12 @@ pub(super) fn sample_bind_group_entries<'a>(
 }
 
 pub(super) fn create_grid_info(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     base: &ShStreamBaseMetadata,
     shape: AtlasShape,
     probe_occlusion_enabled: bool,
     depth_tiles: DepthTileGridWords,
-) -> wgpu::Buffer {
+) -> GpuBuffer {
     let extent = shape.extent();
     let grid_bytes = build_grid_info_bytes(ShGridInfoParams {
         grid_origin: base.grid_origin,

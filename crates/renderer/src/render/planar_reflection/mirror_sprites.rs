@@ -5,6 +5,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::smoke::{
     SmokeLevelCollections, SmokePass, align_up_to_dynamic_offset, build_instance_bind_group,
 };
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
 
 /// One collection's mirror sprites this frame: a region of the store.
@@ -24,7 +25,7 @@ struct SpriteBatch {
 /// by dynamic offset through the billboard pipeline's group-6 layout; the
 /// buffer and the bound window grow on demand, never per frame once warm.
 pub(super) struct MirrorSprites {
-    instance_buffer: wgpu::Buffer,
+    instance_buffer: GpuBuffer,
     instance_buffer_capacity: usize,
     /// The bound window: the largest padded region seen, monotonic, so the
     /// bind group rebuilds rarely (see `smoke::build_instance_bind_group`).
@@ -37,7 +38,8 @@ pub(super) struct MirrorSprites {
     batch_count: usize,
 }
 
-fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+fn create_instance_buffer(device: &GpuDevice, capacity: usize) -> GpuBuffer {
+    let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
     device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Planar Mirror Sprite Instance Buffer"),
         size: capacity as u64,
@@ -48,7 +50,7 @@ fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffe
 
 impl MirrorSprites {
     /// `layout` is the billboard pipeline's group-6 sprite-instance layout.
-    pub fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+    pub fn new(device: &GpuDevice, layout: &wgpu::BindGroupLayout) -> Self {
         let instance_window = align_up_to_dynamic_offset(1) as u64;
         let instance_buffer_capacity = 4 * instance_window as usize;
         let instance_buffer = create_instance_buffer(device, instance_buffer_capacity);
@@ -69,7 +71,7 @@ impl MirrorSprites {
     /// region per collection, and write them where any are live.
     pub fn upload<'a>(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         layout: &wgpu::BindGroupLayout,
         collections: impl IntoIterator<Item = (&'a str, &'a [u8])>,

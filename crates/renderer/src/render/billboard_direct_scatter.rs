@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
 use postretro_render_cpu::frame_uniforms::BillboardScatterMode;
@@ -30,6 +31,9 @@ pub(super) struct BillboardDirectScatterResources {
     /// Whole-resident ids 47/48 capacity. Streaming never folds this into
     /// pooled id34/id35 accounting.
     capacity_bytes: u64,
+    /// The base (or dummy) and composed volumes the views above read, held so
+    /// their ledger rows live as long as the views.
+    _textures: Vec<GpuTexture>,
 }
 
 /// This decision is intentionally level-fixed. It is made while resources are
@@ -53,7 +57,7 @@ impl BillboardDirectScatterResources {
         reason = "GPU resource construction needs the device, queue, section availability, validated section data, and allocation ledger together"
     )]
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         base_sh_usable: bool,
         base: Option<&BillboardDirectScatterVolumeSection>,
@@ -90,6 +94,7 @@ impl BillboardDirectScatterResources {
             dimension: Some(wgpu::TextureViewDimension::D3),
             ..Default::default()
         });
+        let mut textures = vec![base_texture];
 
         // A section-48 companion is exposed by the loader only when it is a
         // validated lockstep sibling of section 45. Still require a usable base
@@ -127,6 +132,7 @@ impl BillboardDirectScatterResources {
                 dimension: Some(wgpu::TextureViewDimension::D3),
                 ..Default::default()
             });
+            textures.push(composed);
             (sampled, Some(storage))
         } else {
             (base_view.clone(), None)
@@ -142,6 +148,7 @@ impl BillboardDirectScatterResources {
                 .map(|section| section.animation_descriptor_indices.clone())
                 .unwrap_or_default(),
             capacity_bytes: scatter_capacity_bytes(base, animated, binding_mode),
+            _textures: textures,
         }
     }
 
@@ -216,13 +223,13 @@ pub(super) fn append_shared_bind_group_layout_entries(
 }
 
 fn upload_base_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     section: Option<&BillboardDirectScatterVolumeSection>,
     base_section_present: bool,
     animated_section_present: bool,
     ledger: &mut ShAllocationLedger,
-) -> (wgpu::Texture, bool) {
+) -> (GpuTexture, bool) {
     let usable = section.filter(|section| scatter_fits(section.grid_dimensions, &device.limits()));
     if let (Some(section), None) = (section, usable) {
         let dimensions = section.grid_dimensions;
@@ -264,10 +271,10 @@ fn upload_base_texture(
 }
 
 fn upload_dummy_texture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     allocation: super::sh_allocation::TextureAllocation,
-) -> wgpu::Texture {
+) -> GpuTexture {
     device.new_texture_with_data(
         queue,
         &allocation.descriptor(Some("Billboard Direct Scatter Dummy Volume")),

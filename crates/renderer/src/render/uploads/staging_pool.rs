@@ -2,6 +2,8 @@
 // See: context/lib/rendering_pipeline.md §1, §4
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
+use postretro_memory::{Family, Lifetime};
 use std::sync::{
     Arc, Mutex, PoisonError,
     atomic::{AtomicU64, Ordering},
@@ -12,7 +14,7 @@ const LARGE_STAGING_STEP_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POOLED_STAGING_BYTES: u64 = 64 * 1024 * 1024;
 
 struct FreeBuffers {
-    buffers: Vec<wgpu::Buffer>,
+    buffers: Vec<GpuBuffer>,
     bytes: u64,
 }
 struct PoolState {
@@ -65,6 +67,9 @@ fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
 pub(crate) struct StagingPool {
     state: Arc<PoolState>,
     minimum: u64,
+    /// The lifetime open where the pool was made: its buffers, created on
+    /// later frames with no scope open, read in `staging` under it.
+    lifetime: Lifetime,
 }
 
 impl Default for StagingPool {
@@ -90,10 +95,11 @@ impl StagingPool {
                 allocation_proof: AllocationProof::default(),
             }),
             minimum,
+            lifetime: postretro_memory::current_claim().map_or(Lifetime::Device, |c| c.lifetime),
         }
     }
 
-    pub(crate) fn acquire(&mut self, device: &wgpu::Device, len: u64) -> wgpu::Buffer {
+    pub(crate) fn acquire(&mut self, device: &GpuDevice, len: u64) -> GpuBuffer {
         #[cfg(test)]
         {
             let (result, allocs) =
@@ -115,7 +121,7 @@ impl StagingPool {
     }
 
     #[inline]
-    fn acquire_inner(&mut self, device: &wgpu::Device, len: u64) -> wgpu::Buffer {
+    fn acquire_inner(&mut self, device: &GpuDevice, len: u64) -> GpuBuffer {
         self.state.acquired.fetch_add(1, Ordering::Relaxed);
         let requested_class = staging_buffer_size_with_minimum(len, self.minimum);
         let mut free = self
@@ -158,12 +164,15 @@ impl StagingPool {
             usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         };
-        gpu_call(|| device.new_buffer(&descriptor))
+        gpu_call(|| {
+            let _claim = postretro_memory::scope(Family::Staging, self.lifetime);
+            device.new_buffer(&descriptor)
+        })
     }
 
     /// wgpu fires this callback after the submission reading the buffer completes.
     /// The free vector is preallocated, including callbacks' return storage.
-    pub(crate) fn recycle(&self, buffer: wgpu::Buffer) {
+    pub(crate) fn recycle(&self, buffer: GpuBuffer) {
         #[cfg(test)]
         {
             let (_, allocs) =
@@ -182,7 +191,7 @@ impl StagingPool {
     }
 
     #[inline]
-    fn recycle_inner(&self, buffer: wgpu::Buffer) {
+    fn recycle_inner(&self, buffer: GpuBuffer) {
         let state = Arc::clone(&self.state);
         let remapped = gpu_call(|| buffer.clone());
         gpu_call(|| {
@@ -244,7 +253,7 @@ impl StagingPool {
 #[inline]
 fn return_mapped(
     state: &PoolState,
-    remapped: wgpu::Buffer,
+    remapped: GpuBuffer,
     result: Result<(), wgpu::BufferAsyncError>,
 ) {
     let mut free = state.free.lock().unwrap_or_else(PoisonError::into_inner);

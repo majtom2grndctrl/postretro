@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Dynamic direct, spot shadow maps)
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use glam::Mat4;
 
 #[cfg(test)]
@@ -35,7 +36,7 @@ pub struct SpotShadowTextures {
     /// Resolution shared by the live pool and its spot depth caches.
     pub resolution: u32,
     /// Array texture with SHADOW_POOL_SIZE layers, each `resolution × resolution`.
-    pub array_texture: wgpu::Texture,
+    pub array_texture: GpuTexture,
     /// Texture views for each slot (2D views for render attachments).
     pub views: Vec<wgpu::TextureView>,
     /// D2Array view of `array_texture`, bound at `@group(5) @binding(0)` for sampling.
@@ -44,7 +45,7 @@ pub struct SpotShadowTextures {
     pub compare_sampler: wgpu::Sampler,
     /// Uniform buffer of `SHADOW_POOL_SIZE` `mat4x4<f32>` bound at `@group(5) @binding(2)`.
     /// Contains light-space view-projection matrices per slot.
-    pub matrices_buffer: wgpu::Buffer,
+    pub matrices_buffer: GpuBuffer,
 }
 
 /// The active level's spot pool: its tier's shared textures plus this
@@ -107,7 +108,7 @@ impl SpotShadowPool {
     /// volume compute pass also binds group 5 but does not reference slots 3, 4,
     /// or 5 — unused BGL entries are valid.
     pub fn bind_group_layout(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         cube_array_supported: bool,
     ) -> wgpu::BindGroupLayout {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -220,7 +221,7 @@ impl SpotShadowTextures {
     /// shader's `@group(5)` layout expects. No bind group: bindings 3–5 are
     /// extent-bound or renderer-owned, so each level set builds its own
     /// through [`SpotShadowTextures::bind_group`].
-    pub fn new(device: &wgpu::Device, resolution: u32) -> Self {
+    pub fn new(device: &GpuDevice, resolution: u32) -> Self {
         let array_texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Spot Shadow Map Array"),
             size: wgpu::Extent3d {
@@ -303,7 +304,7 @@ impl SpotShadowTextures {
     /// group's entry set must match the BGL exactly.
     pub fn bind_group(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         layout: &wgpu::BindGroupLayout,
         sdf_shadow_factor_view: &wgpu::TextureView,
         scene_depth_view: &wgpu::TextureView,
@@ -328,7 +329,7 @@ impl SpotShadowTextures {
 // group's entry set must match the BGL exactly.
 #[allow(clippy::too_many_arguments)]
 fn build_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     array_view: &wgpu::TextureView,
     compare_sampler: &wgpu::Sampler,

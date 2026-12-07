@@ -12,7 +12,7 @@ Generate the full edge diagram on demand with `cargo run -p xtask -- crate-graph
 
 ## Layers
 
-- **Layer 0 (leaves):** audio, collision, foundation, level-format, net, render-data, stage-timing, telemetry, test-log-capture, xtask
+- **Layer 0 (leaves):** audio, collision, foundation, level-format, memory, net, render-data, stage-timing, telemetry, test-log-capture, xtask
 - **Layer 1:** entities, level-loader, model, script-compiler
 - **Layer 2:** combat-model, physics, scripting-core, visibility
 - **Layer 3:** camera-route, level-compiler, lighting, render-cpu, ui
@@ -42,6 +42,7 @@ recompiles every dependent.
 - **net** — 3 dependents (engine, netcode, sim)
 - **sim** — 3 dependents (ai, engine, netcode)
 - **camera-route** — 2 dependents (cli, engine)
+- **memory** — 2 dependents (engine, renderer)
 - **render-cpu** — 2 dependents (engine, renderer)
 - **telemetry** — 2 dependents (engine, level-compiler)
 - **ui** — 2 dependents (engine, renderer)

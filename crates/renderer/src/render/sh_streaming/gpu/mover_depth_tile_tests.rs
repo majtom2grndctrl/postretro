@@ -4,6 +4,7 @@
 //! growth, since the load's one table, not the session, owns them.
 //! See: context/lib/rendering_pipeline.md §4 (Mover state lighting, Cluster SH residency)
 
+use crate::render::GpuDevice;
 use postretro_level_format::mover_probe_channel::MoverProbeChannelSection;
 use postretro_level_format::probe_depth_tiles::PROBE_DEPTH_TILE_BORDERED_EDGE;
 
@@ -33,7 +34,7 @@ fn channel() -> MoverProbeChannelSection {
     )
 }
 
-fn fixture(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
+fn fixture(device: &GpuDevice, raw: &wgpu::Queue) -> UploadOrderSh {
     UploadOrderSh::with_map_tiles_and_channel(
         device,
         raw,
@@ -46,7 +47,7 @@ fn fixture(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
 
 /// One frame's live-tile step at the drain boundary, with `t` for mover 4
 /// (`None`: no state).
-fn hand_over(f: &mut UploadOrderSh, device: &wgpu::Device, queue: &UploadQueue, t: Option<f32>) {
+fn hand_over(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue, t: Option<f32>) {
     let states: Vec<MoverTravel> = t
         .map(|t| MoverTravel { mover_id: 4, t })
         .into_iter()
@@ -59,7 +60,7 @@ fn hand_over(f: &mut UploadOrderSh, device: &wgpu::Device, queue: &UploadQueue, 
 /// carries the frame's staged writes first).
 fn live_tile(
     f: &UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     tile: u16,
 ) -> Vec<[u16; 2]> {

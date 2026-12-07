@@ -6,6 +6,7 @@ use super::super::install_pipelines::InstallPipelines;
 use super::super::level_build::LevelBuildContext;
 use super::lights::LevelLightBuffers;
 use super::*;
+use crate::render::GpuDevice;
 
 /// The lightmap family's planned pool and built animated atlas, handed from
 /// the plan to the lightmap install.
@@ -30,7 +31,7 @@ pub(super) struct LevelLightmapFamily {
 /// a load's prep built on the pool; `None` (the main-thread oracle) plans
 /// here, from the SH volume's installed animated count.
 pub(super) fn plan_lightmap_family(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     sh_volume_resources: &ShVolumeResources,
     pipelines: &InstallPipelines,
     geometry: &LevelGeometry<'_>,
@@ -108,7 +109,7 @@ pub fn lightmap_family_inputs<'a>(
 /// fallback dummy with an empty table, so no vertex applies a compact offset
 /// against it.
 fn build_animated_lightmap(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     animation: &sh_volume::AnimatedLightBuffers,
     pipelines: &InstallPipelines,
     plan: Result<postretro_render_cpu::animated_lightmap::plan::AnimatedLightmapPlan, String>,
@@ -143,12 +144,12 @@ fn build_animated_lightmap(
 }
 
 pub(super) fn install_lightmap(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     writes: &dyn crate::render::queue_writes::QueueWrites,
     geometry: &LevelGeometry<'_>,
     gpu_lighting_payloads: postretro_level_loader::GpuLightingPayloads,
     plan: BuiltLightmapFamily,
-    emissive_volume_table: &wgpu::Buffer,
+    emissive_volume_table: &GpuBuffer,
     generation_floor: u64,
 ) -> LevelLightmapFamily {
     let BuiltLightmapFamily {
@@ -189,7 +190,7 @@ pub(super) fn install_lightmap(
 }
 
 pub(super) fn rebind_sdf_shadow(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     ctx: &LevelBuildContext,
     geometry: &LevelGeometry<'_>,
     light_buffers: &LevelLightBuffers,

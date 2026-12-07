@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §9
 
 use super::MeshPass;
+use crate::render::{GpuBuffer, GpuDevice};
 
 /// Mesh-side group-2 params uniform (binding 4): runtime-light count, the frame's
 /// render-clock time, and `light_term_mask`. `time` is the SAME render-clock
@@ -276,7 +277,7 @@ impl MeshPass {
 pub(in crate::render) struct LightGroupLayout {
     pub(in crate::render) pass: &'static str,
     pub(in crate::render) layout: wgpu::BindGroupLayout,
-    pub(in crate::render) light_params_buffer: wgpu::Buffer,
+    pub(in crate::render) light_params_buffer: GpuBuffer,
     pub(in crate::render) cube_array_supported: bool,
 }
 
@@ -341,7 +342,7 @@ impl LightGroupLayout {
     /// pin the invariant before the GPU sees it.
     pub(in crate::render) fn light_bind_groups(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         inputs: &LightGroupInputs<'_>,
     ) -> crate::render::LevelLightGroups {
         use crate::render::gpu_create::GpuCreate;
@@ -434,7 +435,7 @@ impl MeshPass {
     }
 
     #[cfg(test)]
-    pub(in crate::render) fn light_params_buffer_for_test(&self) -> &wgpu::Buffer {
+    pub(in crate::render) fn light_params_buffer_for_test(&self) -> &GpuBuffer {
         &self.light_params_buffer
     }
 

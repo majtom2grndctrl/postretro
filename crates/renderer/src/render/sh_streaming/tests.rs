@@ -447,6 +447,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         storage_refs: StorageRefs::with_probe_count(0),
         dense_slots: FirstFitRanges::default(),
         sparse_pools: BTreeMap::new(),
+        pool_high_water: ShPoolHighWater::default(),
         compose_words: Vec::new(),
         sampled_words: Vec::new(),
         installed: BTreeMap::new(),

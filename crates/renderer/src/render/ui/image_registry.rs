@@ -2,6 +2,7 @@
 // layout. See: context/lib/ui.md §5
 
 use super::*;
+use crate::render::GpuTexture;
 
 /// Small key→bind-group registry for `image` widget assets. The descriptor's
 /// `image` nodes reference a texture by string key; the renderer pre-registers
@@ -30,7 +31,7 @@ pub(crate) struct UiImageRegistry {
 
 pub(super) struct UiImageEntry {
     /// Kept alive so the bind group's texture view stays valid.
-    pub(super) _texture: wgpu::Texture,
+    pub(super) _texture: GpuTexture,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
@@ -42,7 +43,7 @@ impl UiImageRegistry {
     pub fn register_uploaded(
         &mut self,
         key: impl Into<String>,
-        texture: wgpu::Texture,
+        texture: GpuTexture,
         bind_group: wgpu::BindGroup,
         size: [u32; 2],
     ) {

@@ -4,6 +4,7 @@
 // See: context/lib/rendering_pipeline.md §7.3a, §10
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::num::NonZeroU64;
 
 use bytemuck::{Pod, Zeroable};
@@ -90,7 +91,7 @@ pub(crate) struct FluidSceneInputs {
     layout: wgpu::BindGroupLayout,
     /// Written only when the fog weight, the reflection style or the target
     /// scale changes.
-    uniform_buffer: wgpu::Buffer,
+    uniform_buffer: GpuBuffer,
     bind_group: wgpu::BindGroup,
     /// Group 5 over the current scene depth and the reflection target's
     /// placeholder, rebuilt with the scene targets. Releasing a level's
@@ -114,7 +115,7 @@ pub(crate) struct FluidSceneInputs {
 }
 
 fn create_bind_group(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     layout: &wgpu::BindGroupLayout,
     scene_depth: &wgpu::TextureView,
     uniform_buffer: &wgpu::Buffer,
@@ -146,14 +147,14 @@ fn create_bind_group(
 #[derive(Clone)]
 pub(crate) struct FluidSceneGroupLayout {
     layout: wgpu::BindGroupLayout,
-    uniform_buffer: wgpu::Buffer,
+    uniform_buffer: GpuBuffer,
 }
 
 impl FluidSceneGroupLayout {
     /// A set's live group over `scene_depth` and its `reflection_target`.
     pub(crate) fn build_live_group(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
         reflection_target: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
@@ -179,10 +180,13 @@ impl FluidSceneInputs {
     /// Build group 5 over the current scene depth and the reflection
     /// target's placeholder, at full init.
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
         reflection_target: &wgpu::TextureView,
     ) -> Self {
+        // Claimed here, not by the callers: the planar layer's group builds
+        // on a resize or tier change with no family of its own open.
+        let _claim = postretro_memory::family(postretro_memory::Family::Fluid);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Fluid Surface Scene Inputs BGL (group 5)"),
             entries: &fluid_scene_inputs_bind_group_layout_entries(),
@@ -237,7 +241,7 @@ impl FluidSceneInputs {
     /// group.
     pub fn rebuild(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
         reflection_target: &wgpu::TextureView,
     ) {
@@ -261,7 +265,7 @@ impl FluidSceneInputs {
     /// the live group is the placeholder's.
     pub fn rebuild_scene(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
         reflection_target: Option<&wgpu::TextureView>,
         placeholder: &wgpu::TextureView,

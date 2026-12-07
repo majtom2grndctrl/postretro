@@ -3,6 +3,7 @@
 //! landing after the install it was meant to precede.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
+use crate::render::GpuDevice;
 use std::collections::BTreeSet;
 
 use postretro_test_log_capture::LogCapture;
@@ -43,12 +44,7 @@ fn pool_of(layers: u32) -> AtlasShape {
 }
 
 /// `map` over a pool of `layers` one-brick layers, up to the device's layers.
-fn fixture(
-    device: &wgpu::Device,
-    raw: &wgpu::Queue,
-    map: SyntheticMap,
-    layers: u32,
-) -> UploadOrderSh {
+fn fixture(device: &GpuDevice, raw: &wgpu::Queue, map: SyntheticMap, layers: u32) -> UploadOrderSh {
     let mut f = UploadOrderSh::with_map(device, raw, 128, map);
     replace_shape(&mut f, device, raw, &device.limits(), pool_of(layers));
     f
@@ -57,7 +53,7 @@ fn fixture(
 /// `map` over the pool production sizes from a stored bound of `dense_slots`,
 /// with production's whole-map cap.
 fn bound_sized_fixture(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     raw: &wgpu::Queue,
     map: SyntheticMap,
     dense_slots: u32,
@@ -94,7 +90,7 @@ fn exact_pool(slots: u32) -> AtlasShape {
 /// One 8-tile cluster, then three 1-tile clusters with no sparse rows, in a pool
 /// exactly the map's size. One-tile layers make the cap exact, so fragmentation
 /// shows.
-fn map_sized_pool(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
+fn map_sized_pool(device: &GpuDevice, raw: &wgpu::Queue) -> UploadOrderSh {
     let map = SyntheticMap::new([16, 4, 4], [1, 1, 1])
         .direct_base_only()
         .with_empty_rows(27, &[0, 1, 2, 3])
@@ -118,7 +114,7 @@ fn map_sized_pool(device: &wgpu::Device, raw: &wgpu::Queue) -> UploadOrderSh {
 /// Install `clusters` with room to spare, as an earlier frame's work.
 fn settle_residents(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     clusters: &[u32],
 ) {
@@ -133,7 +129,7 @@ fn settle_residents(
 
 fn admit(
     f: &mut UploadOrderSh,
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &UploadQueue,
     mandatory: &[u32],
     victims: &[u32],
@@ -514,6 +510,84 @@ fn growth_with_generation_retiring_keeps_contents_until_done() {
     finish_retirement(&mut f, &device);
     assert_eq!(f.state.gpu.as_ref().unwrap().retiring_capacity_bytes(), 0);
     eprintln!("[ShPoolProof] old generation kept its contents, then freed; ran on GPU");
+}
+
+// Pin M12: a growth's replaced generation reads `retiring` beside the active
+// one until its work completes, then leaves the ledger.
+#[test]
+fn sh_pool_growth_reports_active_and_retiring_generations() {
+    use postretro_memory::{Family, Lifetime};
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth memory rows") else {
+        return;
+    };
+    const SET: Lifetime = Lifetime::LevelSet(7);
+    // The pools a level build makes, under that build's claim. Growth below
+    // runs with no scope open, as a frame's drain does.
+    let mut f = {
+        let _claim = postretro_memory::scope(Family::Sh, SET);
+        fixture(&device, &raw, bricks(3), 1)
+    };
+    let queue = UploadQueue::new(&device, raw, true);
+    settle_residents(&mut f, &device, &queue, &[0]);
+    let ledger = std::sync::Arc::clone(device.ledger());
+    assert_eq!(ledger.summary().bytes_of(Family::Sh, Lifetime::Retiring), 0);
+
+    let outcome = admit(&mut f, &device, &queue, &[0, 1], &[], &[1]);
+    assert_eq!(outcome.accepted, [1]);
+    assert_eq!(f.growth_events(), 1);
+    let retirement = hold_dense_retirement(&mut f);
+    let summary = ledger.summary();
+    let retiring = summary.bytes_of(Family::Sh, Lifetime::Retiring);
+    assert_eq!(
+        retiring,
+        f.state.gpu.as_ref().unwrap().retiring_capacity_bytes(),
+        "the retiring rows are the retired generation's bytes"
+    );
+    assert!(
+        summary.bytes_of(Family::Sh, SET) > 0,
+        "the grown generation reads in the pools' family and lifetime"
+    );
+    assert!(
+        summary.unclaimed.is_empty(),
+        "growth claims what it creates: {:#?}",
+        summary.unclaimed
+    );
+
+    retirement.store(true, Ordering::Release);
+    finish_retirement(&mut f, &device);
+    queue.complete_frame();
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert_eq!(
+        ledger.summary().bytes_of(Family::Sh, Lifetime::Retiring),
+        0,
+        "the retired generation leaves once its work completes"
+    );
+    eprintln!("[ShPoolProof] growth reported active and retiring generations; ran on GPU");
+}
+
+// The SH pools' retained upload scratch is their host row: the kept
+// capacity after a batch, capped at the retention limit.
+#[test]
+fn sh_upload_scratch_host_row_reads_the_retained_capacity() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH upload scratch row") else {
+        return;
+    };
+    let mut f = fixture(&device, &raw, bricks(2), 2);
+    let queue = UploadQueue::new(&device, raw, true);
+    settle_residents(&mut f, &device, &queue, &[0, 1]);
+    let gpu = f.state.gpu.as_ref().unwrap();
+    let kept = gpu.upload_scratch.capacity() as u64;
+    assert!(kept > 0, "an installing drain keeps its scratch");
+    assert_eq!(gpu.upload_scratch_row.reserved(), kept);
+    // Other tests' pools report rows too; this one's is among them.
+    assert!(
+        postretro_memory::host_readings().contains(&postretro_memory::HostReading {
+            owner: "sh streaming".into(),
+            name: "upload scratch".into(),
+            reserved_bytes: kept,
+        }),
+        "every snapshot reads the pools' row"
+    );
 }
 
 #[test]

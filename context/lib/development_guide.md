@@ -302,7 +302,7 @@ Traits earn their existence when there are (or will concretely be) multiple impl
 
 Do not write `unsafe` blocks. The crate stack (wgpu, winit, kira, gilrs, glam) provides safe APIs — there is no routine need for `unsafe` in engine code.
 
-Approved exceptions: the test-only counting allocator, which forwards every call to the system allocator (`testing_guide.md` §Resource bounds), and one planned read of the Metal device's allocated size for memory accounting, `dev-tools` only (`rendering_pipeline.md` §12, Memory Accounting).
+Two approved exceptions: the test-only counting allocator, which forwards every call to the system allocator (`testing_guide.md` §Resource bounds), and one read of the Metal device's allocated size for memory accounting, macOS `dev-tools` builds only (`rendering_pipeline.md` §12, Memory Accounting).
 
 If a situation appears to require `unsafe`, stop and consult the project owner. Do not proceed until the need is confirmed and a risk mitigation approach is agreed on. If `unsafe` is approved, document the rationale and invariants with a `// SAFETY:` comment.
 
@@ -432,7 +432,7 @@ When you find a misleading, stale, or code-restating comment in a file you're al
 ### 6.5 Telemetry
 
 - **Typed events beside log lines.** The engine and `prl-build` also emit their agent-facing diagnostics as typed events in one versioned JSON envelope, which a leaf crate owns. Each event is built at its log line's emit point from the snapshot that line formats. Telemetry never changes a log line or reporter output. No text is parsed back.
-- **Covered:** boot, mod-init and level-load phases, unload, geometry install, SH and lightmap streaming windows, CPU and GPU timing windows, camera-route playback windows, bake stages and the bake summary, captured log records, and run bracketing.
+- **Covered:** boot, mod-init and level-load phases, unload, geometry install, SH and lightmap streaming windows, CPU and GPU timing windows, camera-route playback windows and their memory windows, bake stages and the bake summary, captured log records, and run bracketing.
 - **Envelope.** Each event carries the run, a per-process sequence, monotonic time, the source process, the running level and its kind. Sequence is the order events enter the file and ring. Time may run backward across threads. A new kind or payload field is no version bump: readers skip kinds they do not know. Absent values read `null`, never zero. The CPU window omits them instead, since it reuses the capture report's shape.
 - **The run brackets itself.** `run_start` comes first and names every known producer's state: enabled, disabled (with its enabling variable), pending, or unsupported (with a reason). An absent family is therefore never read as zero. Telemetry switches on no producer. GPU timing reads pending until the adapter settles it. Headless and capture runs close no timing window, so they list timing unsupported. `run_end` comes last, on every exit the process controls, so a file without it was killed.
 - **Run header argv hides secrets.** The engine records its launch argv with each secret flag's value (`--password`) replaced by a fixed placeholder, in both the split and `=` forms. The flag registry marks a flag secret and finds its value token as the unknown-flag check does (§Build and run, Command-line flags; `networking.md` §Role model: never logged).

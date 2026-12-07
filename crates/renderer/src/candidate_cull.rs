@@ -4,6 +4,7 @@
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::install_pipelines::new_install_compute_pipeline;
+use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::HashSet;
 #[cfg(feature = "dev-tools")]
 use std::sync::Arc;
@@ -144,7 +145,7 @@ pub fn gather_candidate_leaves(
 struct SubmittedCounterReadback {
     /// Ring of 4-byte `MAP_READ | COPY_DST` buffers. The dispatch copies the
     /// counter into `slots[write_index]` each candidate frame.
-    slots: Vec<wgpu::Buffer>,
+    slots: Vec<GpuBuffer>,
     /// Per-slot "a `map_async` is in flight" flag — the buffer is busy, so no
     /// copy may target it until its map resolves and the main thread unmaps it.
     map_pending: Vec<Arc<AtomicBool>>,
@@ -168,7 +169,7 @@ impl SubmittedCounterReadback {
     /// `encode_copy` never has to skip a frame waiting on an in-flight map.
     const RING_DEPTH: usize = 3;
 
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &GpuDevice) -> Self {
         let slots = (0..Self::RING_DEPTH)
             .map(|i| {
                 device.new_buffer(&wgpu::BufferDescriptor {
@@ -213,7 +214,7 @@ impl SubmittedCounterReadback {
     /// Drive the async map state machine once per frame after `queue.submit`.
     /// Drains any landed value into `latest`, then kicks off maps for slots that
     /// were copied into but not yet mapped.
-    fn post_submit(&mut self, device: &wgpu::Device) {
+    fn post_submit(&mut self, device: &GpuDevice) {
         let _ = device.poll(wgpu::PollType::Poll);
 
         for slot in 0..Self::RING_DEPTH {
@@ -270,7 +271,7 @@ pub(crate) struct CandidateCullPipelines {
 }
 
 impl CandidateCullPipelines {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    pub(crate) fn new(device: &GpuDevice) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Candidate Cull Compute Shader"),
             source: wgpu::ShaderSource::Wgsl(CANDIDATE_CULL_SHADER_SOURCE.into()),
@@ -343,13 +344,13 @@ pub struct CandidateCullPipeline {
     pipeline: wgpu::ComputePipeline,
     bind_group_layout: wgpu::BindGroupLayout,
 
-    uniform_buffer: wgpu::Buffer,
-    candidate_buffer: wgpu::Buffer,
-    params_buffer: wgpu::Buffer,
+    uniform_buffer: GpuBuffer,
+    candidate_buffer: GpuBuffer,
+    params_buffer: GpuBuffer,
     /// 4-byte storage counter the kernel `atomicAdd`s per submitted leaf
     /// (binding 6). Cleared to 0 before each dispatch. Always present — the
     /// bind group layout requires it whether or not the readback is wired up.
-    submitted_counter_buffer: wgpu::Buffer,
+    submitted_counter_buffer: GpuBuffer,
     /// Deferred GPU→CPU readback ring for `submitted_counter_buffer`. Dev-tools
     /// only; absent in shipping builds (no ring allocation, no per-frame map).
     #[cfg(feature = "dev-tools")]
@@ -373,7 +374,7 @@ pub struct CandidateCullPipeline {
 
 impl CandidateCullPipeline {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         pipelines: &CandidateCullPipelines,
         total_leaves: u32,
     ) -> Self {
@@ -480,7 +481,7 @@ impl CandidateCullPipeline {
     #[allow(clippy::too_many_arguments)]
     pub fn dispatch(
         &mut self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         encoder: &mut wgpu::CommandEncoder,
         leaf_buffer: &wgpu::Buffer,
@@ -595,7 +596,7 @@ impl CandidateCullPipeline {
     /// Drive the deferred counter readback's map state machine. Call once per
     /// frame after `queue.submit`. Dev-tools only.
     #[cfg(feature = "dev-tools")]
-    pub fn post_submit(&mut self, device: &wgpu::Device) {
+    pub fn post_submit(&mut self, device: &GpuDevice) {
         self.submitted_readback.post_submit(device);
     }
 }

@@ -3,6 +3,7 @@
 // tiles (id 57), its grid-info words, and the load's reference table.
 // See: context/lib/rendering_pipeline.md §4, §10
 
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_format::probe_depth_tiles::{
     PROBE_DEPTH_TILE_BORDERED_EDGE, PROBE_DEPTH_TILE_TEXEL_BYTES, ProbeDepthTileTextureLayout,
     ProbeDepthTilesSection,
@@ -30,7 +31,7 @@ pub(super) struct ShDepthTiles {
     grid_words: DepthTileGridWords,
     /// Kept for live-tile writes: the renderer copies each live tile's
     /// blended texels in, the same `Rg16Float` texels id 59 uploads.
-    texture: wgpu::Texture,
+    texture: GpuTexture,
     view: wgpu::TextureView,
     layout: Option<ProbeDepthTileTextureLayout>,
     /// Id 59's tile count: the first live tile's index.
@@ -51,7 +52,7 @@ impl ShDepthTiles {
     /// and id 57 for the live ones; the dummy prices at 0 tile bytes.
     /// `whole_load_probes` is a whole-loaded level's id-34 probes.
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
         section: Option<&ProbeDepthTilesSection>,
         live_tiles: u32,
@@ -166,7 +167,7 @@ impl ShDepthTiles {
 
     /// The tile texture, for readback tests.
     #[cfg(test)]
-    pub(super) fn texture(&self) -> &wgpu::Texture {
+    pub(super) fn texture(&self) -> &GpuTexture {
         &self.texture
     }
 

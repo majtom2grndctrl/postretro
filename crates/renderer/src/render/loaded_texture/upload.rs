@@ -3,6 +3,7 @@
 // See: context/lib/resource_management.md
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuDevice, GpuTexture};
 use postretro_level_format::prm::PrmFormat;
 
 /// Row-layout classification for a `.prm`-backed upload format.
@@ -47,12 +48,12 @@ pub(super) fn upload_bytes_per_pixel(format: wgpu::TextureFormat) -> Option<Opti
 /// logical `width × height`; wgpu permits a block-compressed copy whose extent
 /// equals the mip level size even when not a multiple of the 4×4 block.
 pub fn upload_texture_data(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     format: wgpu::TextureFormat,
     levels: &[(u32, u32, &[u8])],
     label: &str,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     // `None` = block-compressed (BC5); `Some(bpp)` = uncompressed with that
     // bytes-per-pixel. Drives the per-level `bytes_per_row`/`rows_per_image`.
     let bytes_per_pixel: Option<u32> = upload_bytes_per_pixel(format)
@@ -120,14 +121,14 @@ pub fn upload_texture_data(
 /// asserted against the payload shape before the GPU descriptor is built.
 /// Logical dimensions and BC5 copy layout follow `upload_texture_data`.
 pub fn upload_texture_array_data(
-    device: &wgpu::Device,
+    device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     format: wgpu::TextureFormat,
     layers: &[Vec<(u32, u32, &[u8])>],
     array_layer_count: u32,
     mip_level_count: u32,
     label: &str,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (GpuTexture, wgpu::TextureView) {
     let bytes_per_pixel: Option<u32> = upload_bytes_per_pixel(format)
         .unwrap_or_else(|| panic!("upload_texture_array_data: unsupported format {format:?}"));
     assert_eq!(

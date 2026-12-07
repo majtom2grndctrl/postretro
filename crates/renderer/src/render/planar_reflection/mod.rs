@@ -32,6 +32,7 @@ mod tuning;
 
 use super::*;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_cpu::planar_reflection::{MirrorCamera, PlanarPreset, planar_preset};
@@ -48,7 +49,7 @@ pub(in crate::render) struct LentMirrorTargets(Option<PlanarTargets>);
 #[derive(Clone)]
 pub(in crate::render) struct PlanarMirrorLayout {
     pipelines: pipelines::PlanarPipelines,
-    inputs_buffer: wgpu::Buffer,
+    inputs_buffer: GpuBuffer,
 }
 
 impl PlanarMirrorLayout {
@@ -56,7 +57,7 @@ impl PlanarMirrorLayout {
     /// to lend.
     pub(in crate::render) fn build(
         &self,
-        device: &wgpu::Device,
+        device: &GpuDevice,
         scene_depth: &wgpu::TextureView,
         extent: (u32, u32),
     ) -> LentMirrorTargets {
@@ -94,10 +95,10 @@ pub(super) struct PlanarReflectionPass {
     compose_union: VisibleCells,
     /// The mirror's group 0: the main camera uniform with the mirror's
     /// raster view-projection and eye.
-    uniform_buffer: wgpu::Buffer,
+    uniform_buffer: GpuBuffer,
     uniform_bind_group: wgpu::BindGroup,
     uploaded_camera: Option<[u8; UNIFORM_SIZE]>,
-    inputs_buffer: wgpu::Buffer,
+    inputs_buffer: GpuBuffer,
     uploaded_inputs: Option<[f32; PLANAR_INPUT_FLOATS]>,
     pipelines: pipelines::PlanarPipelines,
     /// Mirror colour and depth at the planar layer's extent; they exist
@@ -136,7 +137,7 @@ impl PlanarReflectionPass {
     /// and world-material layouts) and the mirror's sprite store over the
     /// billboard pipeline's instance layout, at full init and at every tier.
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         camera_layout: &wgpu::BindGroupLayout,
         material_layout: &wgpu::BindGroupLayout,
         sprite_instance_layout: &wgpu::BindGroupLayout,

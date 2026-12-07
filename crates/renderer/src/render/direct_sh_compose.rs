@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Promoted static lights), §7.1
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::direct_sh_delta_volumes::DirectShDeltaVolumesSection;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
@@ -118,7 +119,7 @@ pub(crate) struct DirectShComposePipelines {
 
 impl DirectShComposePipelines {
     pub(crate) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let promotion_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -171,10 +172,13 @@ struct DirectShComposePipeline {
     bind_group: wgpu::BindGroup,
     /// Adapter-bounded rows of the flattened affinity grid for Pass A.
     dispatches: Vec<DynamicComposeDispatch>,
-    debug_override_buffer: wgpu::Buffer,
+    debug_override_buffer: GpuBuffer,
     /// Pass A has no shared group-0 binding, so this mirrors that group's
     /// frame snapshot in a private uniform.
-    light_term_mask_buffer: wgpu::Buffer,
+    light_term_mask_buffer: GpuBuffer,
+    /// The delta, compaction, affinity, indirection, grid and mover channel
+    /// buffers `bind_group` binds, held so their rows live as long as it does.
+    _buffers: [GpuBuffer; 7],
     /// Case 1 writes the promotion-free atlas from Pass A; Case 2 leaves it to
     /// Pass B.
     stores_promotion_free: bool,
@@ -192,14 +196,14 @@ struct DirectShComposePipeline {
 /// level-load transaction: GPU resources, baked inputs, and residency
 /// bookkeeping must stay in lockstep when the pass is built.
 struct PromotionPassInputs<'a> {
-    device: &'a wgpu::Device,
+    device: &'a GpuDevice,
     pipelines: &'a DirectShComposePipelines,
     direct: &'a DirectShResources,
     probe_indirection_words: &'a [u32],
     delta: Option<&'a DirectShDeltaVolumesSection>,
     weights_buffer: &'a wgpu::Buffer,
     /// Id 57's table and the frame's mover t′, shared by both passes.
-    mover_channel: &'a wgpu::Buffer,
+    mover_channel: &'a GpuBuffer,
     direct_delta_present: bool,
     sh_section_present: bool,
     ledger: &'a mut ShAllocationLedger,
@@ -222,14 +226,14 @@ impl DirectShComposeResources {
 
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         direct: &DirectShResources,
         animation: &AnimatedLightBuffers,
         probe_indirection_words: &[u32],
         delta: Option<&DirectShDeltaVolumesSection>,
         animated_delta: Option<&AnimatedDirectShDeltaVolumesSection>,
         weights_buffer: &wgpu::Buffer,
-        mover_channel: &wgpu::Buffer,
+        mover_channel: &GpuBuffer,
         pipelines: &DirectShComposePipelines,
         sh_section_present: bool,
         ledger: &mut ShAllocationLedger,
@@ -309,14 +313,14 @@ impl DirectShComposeResources {
 
     #[allow(clippy::too_many_arguments)]
     fn new_case2(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         direct: &DirectShResources,
         animation: &AnimatedLightBuffers,
         probe_indirection_words: &[u32],
         delta: Option<&DirectShDeltaVolumesSection>,
         animated_delta: &AnimatedDirectShDeltaVolumesSection,
         weights_buffer: &wgpu::Buffer,
-        mover_channel: &wgpu::Buffer,
+        mover_channel: &GpuBuffer,
         pipelines: &DirectShComposePipelines,
         direct_delta_present: bool,
         sh_section_present: bool,
@@ -754,6 +758,15 @@ fn build_promotion_pass(
         dispatches: grid_upload.dispatches,
         debug_override_buffer,
         light_term_mask_buffer,
+        _buffers: [
+            delta_subblocks_buffer,
+            delta_compaction_meta_buffer,
+            affinity_offsets_buffer,
+            affinity_lights_buffer,
+            probe_indirection_buffer,
+            grid_buffer,
+            mover_channel.clone(),
+        ],
         stores_promotion_free: outputs.stores_promotion_free,
         pending_copy_through: true,
         was_active: false,
@@ -763,7 +776,7 @@ fn build_promotion_pass(
     }
 }
 
-pub(super) fn nearest_sampler(device: &wgpu::Device, label: &str) -> wgpu::Sampler {
+pub(super) fn nearest_sampler(device: &GpuDevice, label: &str) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some(label),
         address_mode_u: wgpu::AddressMode::ClampToEdge,

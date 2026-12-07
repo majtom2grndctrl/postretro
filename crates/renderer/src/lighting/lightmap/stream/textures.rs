@@ -3,6 +3,7 @@
 // work is done.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
+use crate::render::{GpuDevice, GpuTexture};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,23 +14,23 @@ use super::super::pool::{
     shadowmask_descriptor,
 };
 use crate::render::gpu_create::GpuCreate;
-use crate::render::residency::texture_bytes;
+use crate::render::texture_bytes::texture_resource_bytes;
 
 /// One pool generation's textures, each `array_layers` deep. The last layer is
 /// the spare a repack stages moves through; the shader never samples it.
 pub(crate) enum PoolTextures {
     Lightmap {
-        irradiance: wgpu::Texture,
-        direction: wgpu::Texture,
+        irradiance: GpuTexture,
+        direction: GpuTexture,
     },
     Mask {
-        shadowmask: wgpu::Texture,
+        shadowmask: GpuTexture,
     },
 }
 
 impl PoolTextures {
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         pool: PoolKind,
         format: PoolFormat,
         array_layers: u32,
@@ -52,7 +53,7 @@ impl PoolTextures {
         }
     }
 
-    fn all(&self) -> impl Iterator<Item = &wgpu::Texture> {
+    fn all(&self) -> impl Iterator<Item = &GpuTexture> {
         let textures = match self {
             Self::Lightmap {
                 irradiance,
@@ -66,11 +67,11 @@ impl PoolTextures {
     pub(super) fn array_layers(&self) -> u32 {
         self.all()
             .next()
-            .map_or(0, wgpu::Texture::depth_or_array_layers)
+            .map_or(0, |texture| texture.depth_or_array_layers())
     }
 
     /// `plane`'s texture; `plane` is one of this pool's.
-    pub(super) fn plane(&self, plane: PoolPlane) -> &wgpu::Texture {
+    pub(super) fn plane(&self, plane: PoolPlane) -> &GpuTexture {
         match (self, plane) {
             (Self::Lightmap { irradiance, .. }, PoolPlane::Irradiance) => irradiance,
             (Self::Lightmap { direction, .. }, PoolPlane::Direction) => direction,
@@ -85,7 +86,7 @@ impl PoolTextures {
     /// Requested bytes of the generation, spare layer included.
     pub(super) fn bytes(&self) -> u64 {
         self.all()
-            .map(|texture| texture_bytes(texture.format(), texture.size()))
+            .map(|texture| texture_resource_bytes(texture).bytes)
             .sum()
     }
 

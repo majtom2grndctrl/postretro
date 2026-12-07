@@ -16,7 +16,11 @@ pub(crate) const APP_NAME_FLAG: &str = "--app-name";
 /// directory every build before per-game names used.
 const DEFAULT_APP_NAME: &str = "postretro";
 
-/// The one place the platform's per-user directories are resolved.
+/// The engine's one resolution of the platform's per-user directories. The
+/// only other is the `postretro` tool's read-only copy for `measure-memory`
+/// (`tool/src/measure_memory/first_launch.rs`): that verb reads this
+/// `settings.toml` before the engine's first launch to tell whether the run
+/// is one, and the tool cannot depend on the engine crate.
 ///
 /// Settings and saved state resolve together because the mod's save files key
 /// per-player rows by a claim id, and a migrated or implicit character's claim
@@ -231,12 +235,18 @@ mod tests {
             .to_path_buf()
     }
 
+    /// The engine's resolution, and the tool's one read-only copy of it:
+    /// `measure-memory` reads the settings file before launch to tell a first
+    /// launch, and the tool cannot depend on the engine. It passes the same
+    /// `("", "", <package name>)` the engine gets as `--app-name`.
     fn is_chokepoint(path: &Path) -> bool {
         path.ends_with("postretro/src/startup/app_dirs.rs")
+            || path.ends_with("tool/src/measure_memory/first_launch.rs")
     }
 
     /// Grep gate: the platform's per-user directories resolve in this file
-    /// alone, so settings and saved state can never disagree on the app name.
+    /// and in the tool's allowlisted read-only copy ([`is_chokepoint`]) only,
+    /// so settings and saved state can never disagree on the app name.
     #[test]
     fn no_crate_resolves_project_dirs_outside_the_chokepoint() {
         let mut sources = Vec::new();
@@ -255,7 +265,9 @@ mod tests {
             .collect();
         assert!(
             offenders.is_empty(),
-            "ProjectDirs::from outside app_dirs.rs: {offenders:?}"
+            "ProjectDirs::from outside app_dirs.rs and the allowlisted \
+             tool/src/measure_memory/first_launch.rs (measure-memory reads the engine's \
+             settings.toml before its first launch): {offenders:?}"
         );
     }
 

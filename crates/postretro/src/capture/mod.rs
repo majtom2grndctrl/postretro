@@ -6,12 +6,17 @@ mod driver;
 mod forced_movers;
 mod ghosts;
 mod lightmap;
+#[cfg(all(test, feature = "observe-live", feature = "dev-tools"))]
+mod memory_readers_tests;
 #[cfg(test)]
 mod mover_frame_tests;
 mod planar;
 mod prepared;
+mod publish;
 mod receivers;
 mod report;
+mod report_memory;
+mod report_residency;
 mod scene;
 mod setup;
 #[cfg(test)]

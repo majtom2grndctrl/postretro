@@ -2460,11 +2460,7 @@ impl App {
 
         let _ = observe_live::run_observe_ingress_stage(requests, |payload| {
             let has_installed_level = self.has_installed_level();
-            let world = if has_installed_level {
-                self.level.as_ref()
-            } else {
-                None
-            };
+            let world = self.level.as_ref().filter(|_| has_installed_level);
             let map = world.and_then(|_| {
                 self.active_level_source.as_ref().map(|source| {
                     crate::startup::lifecycle::level_identity(source, &self.content_root)
@@ -2482,10 +2478,11 @@ impl App {
                 registry.as_deref(),
                 world,
                 self.camera.yaw,
-                observe_live::LiveCpuTiming {
-                    gate: self.cpu_timer.gate(),
-                    last_window: self.cpu_timer.last_window(),
-                },
+                observe_live::LiveReads::of(
+                    &self.cpu_timer,
+                    self.renderer.as_ref(),
+                    self.session.as_ref(),
+                ),
             )
         });
     }

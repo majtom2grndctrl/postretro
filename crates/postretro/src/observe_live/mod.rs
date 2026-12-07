@@ -17,8 +17,14 @@ use serde::{Deserialize, Serialize};
 
 mod events;
 mod ingress;
+mod live_reads;
+#[cfg(test)]
+pub(crate) mod live_reads_tests;
 
-pub(crate) use ingress::{LiveCpuTiming, run_observe_ingress_stage, service_observe_request};
+pub(crate) use ingress::{run_observe_ingress_stage, service_observe_request};
+#[cfg(test)]
+pub(crate) use live_reads::LiveMemory;
+pub(crate) use live_reads::LiveReads;
 
 /// 2: the hello names the telemetry run, and the `events` verb exists.
 pub(crate) const OBSERVE_LIVE_PROTOCOL: u32 = 2;
@@ -570,7 +576,7 @@ mod tests {
                     Some(&registry),
                     Some(&world),
                     1.25,
-                    crate::observe_live::LiveCpuTiming::OFF,
+                    crate::observe_live::LiveReads::OFF,
                 )
             }),
             1
@@ -597,7 +603,7 @@ mod tests {
                     Some(&registry),
                     Some(&world),
                     1.25,
-                    crate::observe_live::LiveCpuTiming::OFF,
+                    crate::observe_live::LiveReads::OFF,
                 )
             }),
             1

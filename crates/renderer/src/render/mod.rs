@@ -419,8 +419,9 @@ pub use rigid_occluder_depth::MoverOccluderAabb;
 #[cfg(feature = "dev-tools")]
 pub use debug_ui::{
     AgentDiagnosticsRow, CpuTimingPanel, DebugUi, DoorOccluderDiagnosticsRow, LightmapStreamingTab,
-    NetworkLagLever, NetworkSessionRole, StreamingDrainCapLever, TriggerDiagnosticsRow,
-    draw_diagnostics_panel,
+    MEMORY_REFRESH_INTERVAL, MemoryFeed, MemoryPanel, MemorySection, NetworkLagLever,
+    NetworkSessionRole, StreamingDrainCapLever, TriggerDiagnosticsRow, draw_diagnostics_panel,
+    memory_sections,
 };
 // Every build: telemetry emits each closed window (`take_gpu_timing_window`).
 pub use frame_timing::{FrameTimingSnapshot, PassTiming};

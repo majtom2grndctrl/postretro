@@ -1,9 +1,11 @@
-// Performance tab: CPU stage timing, lightmap memory rows and GPU pass timing.
+// Performance tab: CPU stage timing, the memory ledger block, lightmap memory rows and GPU
+// pass timing.
 // See: context/lib/rendering_pipeline.md §12
 
-use super::super::LightmapResidencyReport;
+use super::super::Renderer;
 use super::super::frame_timing::{FrameTimingSnapshot, PassTiming};
 use super::cpu_timing_block::{self, CpuTimingPanel};
+use super::memory_block::{self, MemoryFeed};
 
 /// GPU and CPU windows sit side by side but never align: the GPU window counts
 /// completed readbacks, the CPU window counted in-level frames.
@@ -11,12 +13,14 @@ pub(super) fn draw_performance_tab(
     ui: &mut egui::Ui,
     frame_timing: Option<&FrameTimingSnapshot>,
     cpu_timing: CpuTimingPanel<'_>,
-    lightmap_residency: Option<&LightmapResidencyReport>,
+    renderer: &Renderer,
+    memory: MemoryFeed<'_>,
 ) {
     cpu_timing_block::draw_cpu_timing(ui, cpu_timing);
+    memory_block::draw_memory_block(ui, renderer, memory);
     egui::CollapsingHeader::new("Lightmap memory")
         .default_open(true)
-        .show(ui, |ui| match lightmap_residency {
+        .show(ui, |ui| match renderer.lightmap_residency_report() {
             Some(report) => {
                 for row in &report.allocations {
                     ui.label(residency_bytes_label(row.name, row.bytes));

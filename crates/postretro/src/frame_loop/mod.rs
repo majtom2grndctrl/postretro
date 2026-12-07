@@ -2758,13 +2758,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     let window = &ws.window;
                     let raw_input = debug_ui.winit_state.take_egui_input(window);
                     let timing_snapshot = renderer.frame_timing_snapshot().cloned();
-                    let cpu_timing_panel = if !app.cpu_timer.gate().is_enabled() {
-                        render::debug_ui::CpuTimingPanel::Off
-                    } else if let Some(window) = app.cpu_timer.last_window() {
-                        render::debug_ui::CpuTimingPanel::Window(window)
-                    } else {
-                        render::debug_ui::CpuTimingPanel::NotYetWindowed
-                    };
+                    let cpu_timing_panel = app.cpu_timer.debug_panel();
                     let panel_state = &mut debug_ui.panel_state;
                     let sh_state = &mut debug_ui.sh_diagnostics_state;
                     let sh_streaming_live = session
@@ -2818,6 +2812,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                                 &door_occluder_diagnostics.mover_rows,
                                 &door_occluder_diagnostics.blocked_portal_ids,
                                 sh_streaming_live,
+                                &|| {
+                                    session
+                                        .sh_streaming
+                                        .as_ref()
+                                        .map(|sh| sh.mandatory_targets())
+                                },
                                 lightmap_streaming.as_ref().map(|diagnostics| {
                                     render::debug_ui::LightmapStreamingTab { diagnostics }
                                 }),

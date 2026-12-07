@@ -20,6 +20,7 @@ use super::sh_diagnostics::{MarkerMode, ShDiagnosticsState};
 
 mod cpu_timing_block;
 mod drain_cap_lever;
+mod memory_block;
 mod network_tab;
 mod pending_textures;
 mod performance_tab;
@@ -29,6 +30,9 @@ mod streaming_tab;
 
 pub use cpu_timing_block::CpuTimingPanel;
 pub use drain_cap_lever::StreamingDrainCapLever;
+pub use memory_block::{
+    MEMORY_REFRESH_INTERVAL, MemoryFeed, MemoryPanel, MemorySection, memory_sections,
+};
 pub use network_tab::{NetworkLagLever, NetworkSessionRole};
 pub use pending_textures::PendingTextures;
 pub use streaming_tab::LightmapStreamingTab;
@@ -187,6 +191,9 @@ pub struct DiagnosticsState {
     pub cell_depth_mode: BvhOverlayDepthMode,
     pub portal_overlay_visible: bool,
     pub portal_depth_mode: BvhOverlayDepthMode,
+    /// The memory block's last snapshot, which the Performance and Streaming
+    /// tabs share.
+    pub memory: MemoryPanel,
     /// Tracks whether the slider state has been seeded from the live renderer
     /// values. The first time the panel renders, it pulls current values so
     /// the sliders don't snap the world to defaults on first open.
@@ -229,6 +236,7 @@ impl Default for DiagnosticsState {
             cell_depth_mode: cell_overlay.depth_mode,
             portal_overlay_visible: portal_overlay.visible,
             portal_depth_mode: portal_overlay.depth_mode,
+            memory: MemoryPanel::default(),
             seeded: false,
         }
     }
@@ -300,6 +308,9 @@ impl DebugUi {
 ///
 /// `network_lag` feeds the Network tab; `None` means no networked session. The
 /// tab edits the lever in place for the caller to apply.
+///
+/// `sh_mandatory` gives the SH session's mandatory set, which prices the
+/// memory block's SH pool rows; it is called only when that block reads.
 #[expect(
     clippy::too_many_arguments,
     reason = "Each tab receives its own prepared plain-data input at the renderer boundary."
@@ -316,6 +327,7 @@ pub fn draw_diagnostics_panel(
     door_occluder_rows: &[DoorOccluderDiagnosticsRow],
     blocked_portal_ids: &[u32],
     sh_streaming: Option<&ShStreamingLiveDiagnostics>,
+    sh_mandatory: &dyn Fn() -> Option<Vec<u32>>,
     lightmap_streaming: Option<LightmapStreamingTab<'_>>,
     streaming_reach: Option<&mut crate::render::StreamingReachLever>,
     drain_cap: &mut StreamingDrainCapLever,
@@ -377,7 +389,11 @@ pub fn draw_diagnostics_panel(
                 ui,
                 frame_timing,
                 cpu_timing,
-                renderer.lightmap_residency_report(),
+                renderer,
+                MemoryFeed {
+                    panel: &mut state.memory,
+                    sh_mandatory,
+                },
             ),
             DiagnosticsTab::Spatial => spatial_tab::draw_spatial_tab(ui, state, renderer),
             DiagnosticsTab::Agents => draw_agents_tab(ui, renderer, agent_rows),
@@ -390,6 +406,10 @@ pub fn draw_diagnostics_panel(
                 lightmap_streaming,
                 streaming_reach,
                 drain_cap,
+                MemoryFeed {
+                    panel: &mut state.memory,
+                    sh_mandatory,
+                },
             ),
             DiagnosticsTab::Network => network_tab::draw_network_tab(ui, renderer, network_lag),
         }

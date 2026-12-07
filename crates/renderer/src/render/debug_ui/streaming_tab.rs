@@ -11,6 +11,7 @@ use super::super::ShComposePassDiagnostics;
 use super::super::ShStreamingLiveDiagnostics;
 use super::super::{LightmapStreamingLiveDiagnostics, StreamingReachLever};
 use super::drain_cap_lever::{StreamingDrainCapLever, draw_drain_cap_lever};
+use super::memory_block::{MemoryFeed, draw_rows, pool_rows};
 
 /// The Streaming tab's lightmap input: the live counters, shown read-only.
 #[derive(Debug)]
@@ -25,6 +26,7 @@ pub(super) fn draw_streaming_tab(
     lightmap: Option<LightmapStreamingTab<'_>>,
     reach: Option<&mut StreamingReachLever>,
     drain_cap: &mut StreamingDrainCapLever,
+    memory: MemoryFeed<'_>,
 ) {
     // The reach is the level's, not a resource's: present for a level that
     // streams SH alone and after a lightmap decline.
@@ -49,7 +51,7 @@ pub(super) fn draw_streaming_tab(
             }
         });
     ui.separator();
-    draw_sh_streaming(ui, renderer, diagnostics);
+    draw_sh_streaming(ui, renderer, diagnostics, memory);
 }
 
 fn draw_lightmap_streaming(ui: &mut egui::Ui, tab: LightmapStreamingTab<'_>) {
@@ -76,6 +78,7 @@ fn draw_sh_streaming(
     ui: &mut egui::Ui,
     renderer: &mut Renderer,
     diagnostics: Option<&ShStreamingLiveDiagnostics>,
+    mut memory: MemoryFeed<'_>,
 ) {
     let mut force_full_resident = renderer.force_full_resident_sh_compose();
     if ui
@@ -107,6 +110,24 @@ fn draw_sh_streaming(
                     });
             });
     }
+    // The pools as the memory ledger states them, every figure physical:
+    // the same snapshot the Performance tab's memory block shows, read on
+    // its cadence, never per frame.
+    egui::CollapsingHeader::new("Pools (physical bytes)")
+        .id_salt("sh_streaming_pools")
+        .default_open(true)
+        .show(ui, |ui| {
+            memory.refresh(renderer);
+            let rows = memory.panel.snapshot().map_or_else(Vec::new, |snapshot| {
+                pool_rows(
+                    snapshot
+                        .pools
+                        .iter()
+                        .filter(|pool| pool.family == postretro_memory::Family::Sh),
+                )
+            });
+            draw_rows(ui, "sh_streaming_pool_grid", &rows);
+        });
 }
 
 struct StreamingSection {
@@ -125,15 +146,10 @@ fn streaming_sections(d: &ShStreamingLiveDiagnostics) -> [StreamingSection; 5] {
                 ("Queued clusters", d.queued_clusters.to_string()),
                 ("Ready clusters", d.ready_clusters.to_string()),
                 ("Permits in use", d.permits_in_use.to_string()),
+                // Physical bytes. Live, high-water and free room sit in the
+                // physical pool rows below; the source-unit occupancy is
+                // never set against this figure.
                 ("Pool capacity", format_bytes(d.active_capacity_bytes)),
-                (
-                    "Logical occupancy",
-                    format!(
-                        "{} ({})",
-                        format_bytes(d.logical_occupancy_bytes),
-                        format_percent(d.logical_occupancy_bytes, d.active_capacity_bytes),
-                    ),
-                ),
             ],
         },
         StreamingSection {
@@ -662,7 +678,16 @@ mod tests {
                 .map(|(_, value)| value.clone())
                 .unwrap()
         };
-        assert_eq!(value("Residency", "Logical occupancy"), "1.0 MiB (25%)");
+        // Capacity is physical; the source-unit occupancy is never shown as
+        // a share of it.
+        assert_eq!(value("Residency", "Pool capacity"), "4.0 MiB");
+        let residency = &sections[0].rows;
+        assert!(
+            residency
+                .iter()
+                .all(|(label, value)| !label.contains("ogical") && !value.contains('%')),
+            "{residency:?}"
+        );
         assert_eq!(
             value(
                 "Installs",

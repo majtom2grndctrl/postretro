@@ -6,6 +6,8 @@ mod driver;
 mod forced_movers;
 mod ghosts;
 mod lightmap;
+#[cfg(all(test, feature = "observe-live", feature = "dev-tools"))]
+mod memory_readers_tests;
 #[cfg(test)]
 mod mover_frame_tests;
 mod planar;

@@ -1,27 +1,25 @@
 // Synchronous offscreen capture of world geometry and authored receivers.
 // See: context/lib/rendering_pipeline.md §7.8
 
-#[cfg(test)]
-use std::collections::HashSet;
-use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 
 use super::cpu_windows::CaptureCpuWindows;
 #[cfg(test)]
 use glam::{Mat4, Vec3};
-use image::ImageEncoder as _;
 #[cfg(test)]
 use postretro_entities::ComponentKind;
 #[cfg(test)]
 use postretro_entities::EntityRegistry;
 
 use super::prepared::PreparedCapture;
+use super::publish::{
+    preflight_output_path, publish_staged_measurement_report, reject_output_source_aliases,
+    reject_path_alias, stage_measurement_report, write_capture_png,
+};
 use super::report::measurement_report;
 use super::scene::parse_scene;
 #[cfg(test)]
@@ -53,8 +51,6 @@ use crate::scripting_systems::mesh_render::MeshRenderCollector;
 use postretro_entities::ComponentValue;
 #[cfg(test)]
 use postretro_visibility::VisibleCells;
-const MAX_UNIQUE_FILE_ATTEMPTS: usize = 1024;
-static NEXT_UNIQUE_FILE_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Entry point wired from `startup::build_session`. Capture performs all work
 /// synchronously and always terminates, preventing winit startup on both success
@@ -169,203 +165,6 @@ fn run_capture_inner(scene_arg: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Reject an output that resolves to either capture input. Existing paths are
-/// canonicalized, so relative, absolute, and symlink spellings compare by the
-/// file they name rather than by their source text.
-fn reject_output_source_aliases(output: &Path, map: &Path, scene: &Path) -> Result<()> {
-    for (label, source) in [("map", map), ("scene JSON", scene)] {
-        reject_path_alias(output, source, &format!("capture {label}"))?;
-    }
-    Ok(())
-}
-
-fn reject_path_alias(output: &Path, source: &Path, source_label: &str) -> Result<()> {
-    if path_alias_key(output)? == path_alias_key(source)? {
-        bail!(
-            "output path must not alias the {source_label}: `{}`",
-            output.display()
-        );
-    }
-    Ok(())
-}
-
-fn path_alias_key(path: &Path) -> Result<PathBuf> {
-    match fs::canonicalize(path) {
-        Ok(canonical) => Ok(canonical),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            let absolute = if path.is_absolute() {
-                path.to_owned()
-            } else {
-                std::env::current_dir()
-                    .context("failed to resolve current directory for capture paths")?
-                    .join(path)
-            };
-            let mut normalized = PathBuf::new();
-            for component in absolute.components() {
-                match component {
-                    std::path::Component::CurDir => {}
-                    std::path::Component::ParentDir => {
-                        normalized.pop();
-                    }
-                    other => normalized.push(other.as_os_str()),
-                }
-            }
-            // A missing intermediate component (for example, `nested/..`) can
-            // make the initial canonicalization fail even when the normalized
-            // path names an existing source. Canonicalize that result when
-            // possible so it compares consistently with source paths.
-            match fs::canonicalize(&normalized) {
-                Ok(canonical) => Ok(canonical),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(normalized),
-                Err(err) => {
-                    Err(err).with_context(|| format!("failed to resolve `{}`", path.display()))
-                }
-            }
-        }
-        Err(err) => Err(err).with_context(|| format!("failed to resolve `{}`", path.display())),
-    }
-}
-
-/// Verify the atomic publication operations before renderer initialization.
-/// Existing targets must be regular files; the parent must support sibling
-/// creation and replacement rename.
-fn preflight_output_path(output: &Path) -> Result<()> {
-    if output.as_os_str().is_empty() {
-        bail!("output path is empty");
-    }
-    let parent = output
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let parent_metadata = fs::metadata(parent)
-        .with_context(|| format!("output parent does not exist: `{}`", parent.display()))?;
-    if !parent_metadata.is_dir() {
-        bail!("output parent is not a directory: `{}`", parent.display());
-    }
-
-    let output_exists = match fs::symlink_metadata(output) {
-        Ok(metadata) if !metadata.file_type().is_file() => {
-            bail!("output path is not a regular file: `{}`", output.display());
-        }
-        Ok(_) => true,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
-        Err(err) => {
-            return Err(err)
-                .with_context(|| format!("failed to inspect output `{}`", output.display()));
-        }
-    };
-    probe_atomic_publication(parent, output, output_exists)?;
-    Ok(())
-}
-
-fn probe_atomic_publication(parent: &Path, output: &Path, replacing: bool) -> Result<()> {
-    let mut source = create_unique_sibling_file(parent, "write-probe-source")
-        .with_context(|| format!("output parent is not writable: `{}`", parent.display()))?;
-    let mut destination = create_unique_sibling_file(parent, "write-probe-destination")
-        .with_context(|| format!("output parent is not writable: `{}`", parent.display()))?;
-    source
-        .file_mut()
-        .write_all(&[0])
-        .with_context(|| format!("output parent is not writable: `{}`", parent.display()))?;
-    source.close();
-    destination.close();
-    if !replacing {
-        fs::remove_file(destination.path())
-            .with_context(|| format!("output parent is not writable: `{}`", parent.display()))?;
-    }
-
-    fs::rename(source.path(), destination.path()).with_context(|| {
-        format!(
-            "output parent does not support atomic publication beside `{}`",
-            output.display()
-        )
-    })?;
-    source.persist();
-    fs::remove_file(destination.path()).with_context(|| {
-        format!(
-            "failed to remove output publication probe `{}`",
-            destination.path().display()
-        )
-    })?;
-    destination.persist();
-    Ok(())
-}
-
-/// Encode the complete PNG into a sibling file, then atomically replace the
-/// requested output. The sibling placement makes the rename atomic and keeps
-/// a failed encode from truncating an existing capture.
-fn write_capture_png(output: &Path, rgba: &[u8], width: u32, height: u32) -> Result<()> {
-    let mut temporary = create_capture_temp_file(output)?;
-    let temporary_path = temporary.path().to_owned();
-    {
-        let file = temporary.file_mut();
-        image::codecs::png::PngEncoder::new(&mut *file)
-            .write_image(rgba, width, height, image::ColorType::Rgba8.into())
-            .with_context(|| format!("failed to encode capture PNG `{}`", output.display()))?;
-        file.flush().with_context(|| {
-            format!("failed to flush capture PNG `{}`", temporary_path.display())
-        })?;
-        file.sync_all().with_context(|| {
-            format!("failed to sync capture PNG `{}`", temporary_path.display())
-        })?;
-    }
-    temporary.close();
-
-    fs::rename(temporary.path(), output)
-        .with_context(|| format!("failed to finalize capture PNG `{}`", output.display()))?;
-    temporary.persist();
-    Ok(())
-}
-
-/// Serialize the completed report beside its final path but keep it unnamed
-/// until the final PNG has published. `CaptureTempFile::Drop` removes this
-/// staged sibling on any later capture or PNG error.
-fn stage_measurement_report(
-    output: &Path,
-    report: &impl serde::Serialize,
-) -> Result<CaptureTempFile> {
-    let mut temporary = create_capture_temp_file(output)?;
-    let temporary_path = temporary.path().to_owned();
-    {
-        let file = temporary.file_mut();
-        serde_json::to_writer_pretty(&mut *file, report).with_context(|| {
-            format!("failed to encode measurement report `{}`", output.display())
-        })?;
-        file.write_all(b"\n").with_context(|| {
-            format!(
-                "failed to finalize measurement report `{}`",
-                temporary_path.display()
-            )
-        })?;
-        file.flush().with_context(|| {
-            format!(
-                "failed to flush measurement report `{}`",
-                temporary_path.display()
-            )
-        })?;
-        file.sync_all().with_context(|| {
-            format!(
-                "failed to sync measurement report `{}`",
-                temporary_path.display()
-            )
-        })?;
-    }
-    temporary.close();
-    Ok(temporary)
-}
-
-fn publish_staged_measurement_report(mut temporary: CaptureTempFile, output: &Path) -> Result<()> {
-    temporary.close();
-    fs::rename(temporary.path(), output).with_context(|| {
-        format!(
-            "failed to finalize measurement report `{}`",
-            output.display()
-        )
-    })?;
-    temporary.persist();
-    Ok(())
-}
-
 fn capture_git_revision() -> Option<String> {
     let output = std::process::Command::new("git")
         .args(["rev-parse", "--verify", "HEAD"])
@@ -377,99 +176,6 @@ fn capture_git_revision() -> Option<String> {
     let revision = String::from_utf8(output.stdout).ok()?;
     let revision = revision.trim();
     (!revision.is_empty()).then(|| revision.to_owned())
-}
-
-/// A newly-created capture file that removes itself unless it is renamed into
-/// place successfully.
-struct CaptureTempFile {
-    path: Option<PathBuf>,
-    file: Option<File>,
-}
-
-impl CaptureTempFile {
-    fn path(&self) -> &Path {
-        self.path
-            .as_deref()
-            .expect("temporary capture file path exists until persisted")
-    }
-
-    fn file_mut(&mut self) -> &mut File {
-        self.file
-            .as_mut()
-            .expect("temporary capture file remains open until finalization")
-    }
-
-    fn close(&mut self) {
-        drop(self.file.take());
-    }
-
-    fn persist(mut self) {
-        self.path = None;
-    }
-}
-
-impl Drop for CaptureTempFile {
-    fn drop(&mut self) {
-        if let Some(path) = self.path.take() {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
-fn create_capture_temp_file(output: &Path) -> Result<CaptureTempFile> {
-    let parent = output
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut label = OsString::from("capture-");
-    label.push(
-        output
-            .file_name()
-            .unwrap_or_else(|| std::ffi::OsStr::new("capture")),
-    );
-    create_unique_sibling_file(parent, &label).with_context(|| {
-        format!(
-            "failed to create temporary capture PNG beside `{}`",
-            output.display()
-        )
-    })
-}
-
-fn create_unique_sibling_file(
-    parent: &Path,
-    label: impl AsRef<std::ffi::OsStr>,
-) -> Result<CaptureTempFile> {
-    for _ in 0..MAX_UNIQUE_FILE_ATTEMPTS {
-        let path = unique_sibling_path(parent, label.as_ref());
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => {
-                return Ok(CaptureTempFile {
-                    path: Some(path),
-                    file: Some(file),
-                });
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => {
-                return Err(err).with_context(|| format!("failed to create `{}`", path.display()));
-            }
-        }
-    }
-    bail!("could not create a unique file in `{}`", parent.display())
-}
-
-fn unique_sibling_path(parent: &Path, label: &std::ffi::OsStr) -> PathBuf {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let sequence = NEXT_UNIQUE_FILE_ID.fetch_add(1, Ordering::Relaxed);
-    let mut name = OsString::from(".postretro-capture-");
-    name.push(label);
-    name.push(format!(
-        "-{}-{timestamp:032x}-{sequence:016x}.tmp",
-        std::process::id()
-    ));
-    parent.join(name)
 }
 
 #[cfg(test)]
@@ -1288,146 +994,6 @@ mod tests {
         assert!(
             !mover_collector.visible_at(&world, &main, mover_id, rest),
             "a ghost of the mover culls against the main view's cells, never the drawn set"
-        );
-    }
-
-    #[test]
-    fn output_must_not_alias_map_or_scene_path() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let map = directory.path().join("level.prl");
-        let scene = directory.path().join("scene.json");
-        fs::write(&map, b"map").expect("map fixture");
-        fs::write(&scene, b"scene").expect("scene fixture");
-
-        let map_alias = directory.path().join("nested").join("..").join("level.prl");
-        assert!(reject_output_source_aliases(&map_alias, &map, &scene).is_err());
-        assert!(reject_output_source_aliases(&scene, &map, &scene).is_err());
-        assert!(
-            reject_output_source_aliases(&directory.path().join("new.png"), &map, &scene).is_ok()
-        );
-    }
-
-    #[test]
-    fn measurement_report_must_not_alias_scene_map_or_png_output() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let map = directory.path().join("level.prl");
-        let scene = directory.path().join("scene.json");
-        let png = directory.path().join("capture.png");
-        fs::write(&map, b"map").expect("map fixture");
-        fs::write(&scene, b"scene").expect("scene fixture");
-
-        assert!(reject_output_source_aliases(&map, &map, &scene).is_err());
-        assert!(reject_output_source_aliases(&scene, &map, &scene).is_err());
-        assert!(reject_path_alias(&png, &png, "capture PNG output").is_err());
-        assert!(
-            reject_path_alias(
-                &directory.path().join("measurement.json"),
-                &png,
-                "capture PNG output"
-            )
-            .is_ok()
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn output_symlink_alias_and_non_regular_target_are_rejected() {
-        use std::os::unix::fs::symlink;
-
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let map = directory.path().join("level.prl");
-        let scene = directory.path().join("scene.json");
-        let output = directory.path().join("capture.png");
-        fs::write(&map, b"map").expect("map fixture");
-        fs::write(&scene, b"scene").expect("scene fixture");
-        symlink(&map, &output).expect("output symlink");
-
-        assert!(reject_output_source_aliases(&output, &map, &scene).is_err());
-        assert!(preflight_output_path(&output).is_err());
-    }
-
-    #[test]
-    fn output_preflight_exercises_atomic_publication_without_leaking_probes() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let output = directory.path().join("capture.png");
-
-        preflight_output_path(&output).expect("new output preflight");
-        assert_eq!(
-            fs::read_dir(directory.path()).expect("directory").count(),
-            0
-        );
-
-        fs::write(&output, b"existing").expect("existing output");
-        preflight_output_path(&output).expect("replacement output preflight");
-        assert_eq!(
-            fs::read(&output).expect("existing output intact"),
-            b"existing"
-        );
-        assert_eq!(
-            fs::read_dir(directory.path()).expect("directory").count(),
-            1
-        );
-    }
-
-    #[test]
-    fn staged_measurement_report_preserves_prior_report_until_final_publication() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let report = directory.path().join("measurement.json");
-        fs::write(&report, b"prior successful report").expect("prior report");
-
-        let staged = stage_measurement_report(&report, &serde_json::json!({ "run": "new" }))
-            .expect("stage replacement report");
-        assert_eq!(
-            fs::read(&report).expect("prior report stays visible"),
-            b"prior successful report"
-        );
-        drop(staged);
-        assert_eq!(
-            fs::read(&report).expect("prior report stays visible after staged failure"),
-            b"prior successful report"
-        );
-
-        let staged = stage_measurement_report(&report, &serde_json::json!({ "run": "new" }))
-            .expect("stage replacement report");
-        publish_staged_measurement_report(staged, &report).expect("publish report last");
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&fs::read(&report).expect("report"))
-                .expect("published JSON")["run"],
-            "new"
-        );
-    }
-
-    #[test]
-    fn unique_sibling_creation_is_not_limited_to_sixteen_candidates() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let files: Vec<_> = (0..64)
-            .map(|_| create_unique_sibling_file(directory.path(), "collision-test").expect("file"))
-            .collect();
-        let paths: HashSet<_> = files.iter().map(|file| file.path().to_owned()).collect();
-        assert_eq!(paths.len(), files.len());
-        drop(files);
-        assert_eq!(
-            fs::read_dir(directory.path()).expect("directory").count(),
-            0
-        );
-    }
-
-    #[test]
-    fn capture_png_replaces_existing_output_without_leaving_temp_file() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let output = directory.path().join("capture.png");
-        fs::write(&output, b"old capture").expect("existing capture");
-
-        write_capture_png(&output, &[1, 2, 3, 4], 1, 1).expect("write capture");
-
-        let decoded = image::open(&output).expect("decode capture").to_rgba8();
-        assert_eq!(decoded.as_raw(), &[1, 2, 3, 4]);
-        assert_eq!(
-            fs::read_dir(directory.path())
-                .expect("read capture directory")
-                .count(),
-            1,
-            "successful capture removes its temporary sibling"
         );
     }
 

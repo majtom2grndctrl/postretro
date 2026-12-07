@@ -10,6 +10,7 @@ mod lightmap;
 mod mover_frame_tests;
 mod planar;
 mod prepared;
+mod publish;
 mod receivers;
 mod report;
 mod scene;

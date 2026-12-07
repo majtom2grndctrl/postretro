@@ -162,7 +162,11 @@ fn refs_skips_js_shadowed_by_ts() {
 
 #[test]
 fn pin_r9_data_script_under_the_mod_root_prints_once() {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repository = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR")
+            .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
+    )
+    .join("../..");
     let file = repository.join("content/dev/maps/closet-reveal.map");
     let script = repository.join("content/dev/scripts/closet-reveal.ts");
     let text = std::fs::read_to_string(&script).expect("the dev data script");

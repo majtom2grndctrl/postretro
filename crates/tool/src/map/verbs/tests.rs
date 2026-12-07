@@ -3,7 +3,7 @@
 //! See: context/lib/testing_guide.md
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::map::output::Output;
 use crate::map::test_maps::{cuboid, entity, map, plain, worldspawn};
@@ -633,7 +633,10 @@ fn golden_cases() -> Vec<(&'static str, Vec<&'static str>)> {
 
 #[test]
 fn json_goldens_per_verb() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR")
+            .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
+    );
     let update = std::env::var_os("UPDATE_GOLDEN").is_some();
     for (name, mut args) in golden_cases() {
         args.push("--json");

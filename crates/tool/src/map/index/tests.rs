@@ -13,7 +13,11 @@ use crate::map::test_maps::{entity, map, parse as parse_map, plain, planes_brush
 use crate::map::view::ObjectId;
 
 fn dev_maps() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/maps");
+    let root = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR")
+            .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
+    )
+    .join("../../content/dev/maps");
     let mut maps = Vec::new();
     let mut pending = vec![root];
     while let Some(directory) = pending.pop() {

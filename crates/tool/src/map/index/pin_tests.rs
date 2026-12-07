@@ -3,8 +3,6 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use std::path::Path;
-
 use super::Index;
 use super::descriptor::{Malformed, parse};
 use crate::map::document::Document;
@@ -107,9 +105,12 @@ fn shared_ids(index: &Index<'_>) -> Vec<String> {
 }
 
 fn dev_map(name: &str) -> Document {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../content/dev/maps")
-        .join(name);
+    let path = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR")
+            .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
+    )
+    .join("../../content/dev/maps")
+    .join(name);
     Document::parse(std::fs::read_to_string(&path).expect("dev map reads")).expect("dev map parses")
 }
 

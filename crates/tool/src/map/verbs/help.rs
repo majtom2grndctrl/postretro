@@ -104,6 +104,17 @@ pub(crate) fn verb(name: &str) -> String {
              moved with texture lock reads as moved only.",
             false,
         ),
+        "changes" => (
+            "postretro map changes <map> [--since <rev>] [--json]",
+            "Diff the working map against its version at a git revision (default\n\
+             HEAD), in the repository that holds the map wherever you run this.\n\
+             Results group by region: removed objects under the old file's regions,\n\
+             the rest under the new file's, an object whose regions changed under\n\
+             both, and objects in no region last. A map with no version at the\n\
+             revision reports every object added. An unknown revision, or a map\n\
+             outside a git work tree, exits 2.",
+            false,
+        ),
         _ => return String::new(),
     };
     let mut text = format!("{about}\n\nUSAGE:\n  {usage}\n\n");

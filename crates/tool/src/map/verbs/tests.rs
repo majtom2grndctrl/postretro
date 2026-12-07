@@ -393,6 +393,16 @@ fn single_map_verbs_exit_two_on_directory() {
     let refused = run(&["measure", &maps.root(), "light@0,0,0", "--json"]);
     assert_eq!(refused.code, 2);
     assert_eq!(json(&refused)["error"]["kind"], "input");
+    let a = format!("{}/a.map", maps.root());
+    for args in [
+        vec!["diff", &maps.root(), &a, "--json"],
+        vec!["diff", &a, &maps.root(), "--json"],
+        vec!["changes", &maps.root(), "--json"],
+    ] {
+        let refused = run(&args);
+        assert_eq!(refused.code, 2, "{args:?}");
+        assert_eq!(json(&refused)["error"]["kind"], "input", "{args:?}");
+    }
 }
 
 #[test]

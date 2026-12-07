@@ -13,7 +13,7 @@ use glam::DVec3;
 use super::content;
 use crate::map::index::Index;
 use crate::map::index::number;
-use crate::map::view::{Container, ObjectId, Owner};
+use crate::map::view::{Container, Owner};
 
 /// Which object of `b` each object of `a` pairs with, and back.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -60,18 +60,6 @@ impl Matches {
 }
 
 impl Pairs {
-    /// The object of `b` paired with `object` of `a`.
-    pub(crate) fn forward(&self, object: ObjectId) -> Option<ObjectId> {
-        match object {
-            ObjectId::Worldspawn => self.worldspawn.then_some(ObjectId::Worldspawn),
-            ObjectId::Entity(at) => self.entities.forward[at].map(ObjectId::Entity),
-            ObjectId::Group(at) => self.groups.forward[at].map(ObjectId::Group),
-            ObjectId::Layer(at) => self.layers.forward[at].map(ObjectId::Layer),
-            ObjectId::Brush(at) => self.brushes.forward[at].map(ObjectId::Brush),
-            ObjectId::Face(_) | ObjectId::Region(_) => None,
-        }
-    }
-
     /// Whether container `a` pairs with container `b`.
     pub(crate) fn containers_pair(&self, a: Container, b: Container) -> bool {
         match (a, b) {

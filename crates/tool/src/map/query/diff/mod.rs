@@ -9,7 +9,7 @@ pub(crate) mod lock;
 pub(crate) mod pair;
 pub(crate) mod report;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub(crate) mod textures;
 
 use report::{Entry, Report, Sizes};

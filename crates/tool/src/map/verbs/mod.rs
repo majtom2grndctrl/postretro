@@ -5,6 +5,8 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 pub(crate) mod args;
+#[cfg(test)]
+mod changes_tests;
 pub(crate) mod help;
 pub(crate) mod json;
 #[cfg(test)]
@@ -30,7 +32,7 @@ use crate::map::view::ObjectId;
 
 /// Every read verb, for dispatch and help.
 pub(crate) const VERBS: &[&str] = &[
-    "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
+    "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff", "changes",
 ];
 
 /// One map as read, and how to name it.
@@ -115,6 +117,7 @@ pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
         "notes" => notes(&args),
         "refs" => refs(&args),
         "diff" => diff(&args),
+        "changes" => changes(&args),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -134,6 +137,10 @@ fn spec(verb: &str) -> Spec {
         },
         "measure" => Spec {
             second: true,
+            ..Spec::default()
+        },
+        "changes" => Spec {
+            valued: &["--since"],
             ..Spec::default()
         },
         _ => Spec::default(),
@@ -859,4 +866,84 @@ pub(crate) fn diff_text(
         out.push_str("no changes\n");
     }
     out
+}
+
+fn changes(args: &Args) -> Result<Output, Refusal> {
+    let [path] = args.positionals.as_slice() else {
+        return Err(usage("changes needs one map"));
+    };
+    let since = args.value("--since").unwrap_or("HEAD").to_string();
+    let input = loaded(path, false)?;
+    let file = input.maps[0].file.clone();
+    let committed = query::changes::committed(Path::new(path), &since)
+        .map_err(|message| Refusal::failure(Some(file.clone()), Failure::Input(message)))?;
+    let new_index = Index::build(&input.maps[0].document);
+    let sizes_tree = query::diff::textures::TextureSizes::for_map(Path::new(path));
+    let sizes = query::diff::report::Sizes {
+        old: &sizes_tree,
+        new: &sizes_tree,
+    };
+    let old_document = match committed {
+        query::changes::Committed::Text(text) => Some(Document::parse(text).map_err(|error| {
+            Refusal::failure(
+                Some(file.clone()),
+                Failure::Input(format!("{since}:{file}: {error}")),
+            )
+        })?),
+        query::changes::Committed::Absent => None,
+    };
+    let old_index = old_document.as_ref().map(Index::build);
+    let entries = match &old_index {
+        Some(old) => query::diff::diff(old, &new_index, &sizes),
+        None => query::changes::all_added(&new_index),
+    };
+    let groups = query::changes::grouped(old_index.as_ref(), &new_index, &entries);
+    // An absent old side never prints a descriptor; the new file stands in.
+    let old_for_print = old_index.as_ref().unwrap_or(&new_index);
+    let regions: Vec<Json> = groups
+        .iter()
+        .map(|(key, members)| {
+            let chosen: Vec<query::diff::report::Entry> =
+                members.iter().map(|&at| entries[at].clone()).collect();
+            let mut fields = Fields::new().with("region", key.as_deref().map(Json::descriptor));
+            if let Json::Object(more) =
+                query::diff::entries_json(old_for_print, &new_index, &chosen).build()
+            {
+                for (name, value) in more {
+                    fields.push(&name, value);
+                }
+            }
+            fields.build()
+        })
+        .collect();
+    let warnings = query::warnings_json(&new_index);
+    if args.json {
+        let out = Fields::new()
+            .with("file", file.as_str())
+            .with("since", since.as_str())
+            .with("regions", Json::Array(regions))
+            .with("warnings", warnings)
+            .build();
+        return Ok(printed(0, out.to_json(), String::new()));
+    }
+    let mut out = String::new();
+    for (key, members) in &groups {
+        let chosen: Vec<query::diff::report::Entry> =
+            members.iter().map(|&at| entries[at].clone()).collect();
+        let heading = key
+            .as_deref()
+            .map_or("no region".to_string(), |key| shell_word(key).into_owned());
+        let _ = writeln!(out, "{heading}:");
+        for line in diff_text(old_for_print, &new_index, &chosen).lines() {
+            let _ = writeln!(out, "  {line}");
+        }
+    }
+    if groups.is_empty() {
+        let _ = writeln!(out, "no changes since {since}");
+    }
+    let mut stderr = String::new();
+    for warning in &new_index.view.warnings {
+        let _ = writeln!(stderr, "postretro map: {file}: {warning}");
+    }
+    Ok(printed(0, out, stderr))
 }

@@ -50,6 +50,7 @@ skipping TrenchBroom's autosave/ folders):
   notes     each map_note's text, regions and nearest objects
   refs      where a name is used: key values, the data script, mod scripts
   diff      what changed between two versions of a map
+  changes   what changed in a map since a git revision, by region
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 

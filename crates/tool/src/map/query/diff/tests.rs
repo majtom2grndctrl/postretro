@@ -3,7 +3,7 @@
 //! See: context/lib/testing_guide.md
 
 mod entity_pins;
-mod fixtures;
+pub(crate) mod fixtures;
 mod group_pins;
 mod pins;
 mod texture_pins;

@@ -3,6 +3,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+pub(crate) mod changes;
 pub(crate) mod diff;
 pub(crate) mod ls;
 pub(crate) mod measure;

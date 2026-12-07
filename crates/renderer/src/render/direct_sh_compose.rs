@@ -176,6 +176,9 @@ struct DirectShComposePipeline {
     /// Pass A has no shared group-0 binding, so this mirrors that group's
     /// frame snapshot in a private uniform.
     light_term_mask_buffer: GpuBuffer,
+    /// The delta, compaction, affinity, indirection, grid and mover channel
+    /// buffers `bind_group` binds, held so their rows live as long as it does.
+    _buffers: [GpuBuffer; 7],
     /// Case 1 writes the promotion-free atlas from Pass A; Case 2 leaves it to
     /// Pass B.
     stores_promotion_free: bool,
@@ -200,7 +203,7 @@ struct PromotionPassInputs<'a> {
     delta: Option<&'a DirectShDeltaVolumesSection>,
     weights_buffer: &'a wgpu::Buffer,
     /// Id 57's table and the frame's mover t′, shared by both passes.
-    mover_channel: &'a wgpu::Buffer,
+    mover_channel: &'a GpuBuffer,
     direct_delta_present: bool,
     sh_section_present: bool,
     ledger: &'a mut ShAllocationLedger,
@@ -230,7 +233,7 @@ impl DirectShComposeResources {
         delta: Option<&DirectShDeltaVolumesSection>,
         animated_delta: Option<&AnimatedDirectShDeltaVolumesSection>,
         weights_buffer: &wgpu::Buffer,
-        mover_channel: &wgpu::Buffer,
+        mover_channel: &GpuBuffer,
         pipelines: &DirectShComposePipelines,
         sh_section_present: bool,
         ledger: &mut ShAllocationLedger,
@@ -317,7 +320,7 @@ impl DirectShComposeResources {
         delta: Option<&DirectShDeltaVolumesSection>,
         animated_delta: &AnimatedDirectShDeltaVolumesSection,
         weights_buffer: &wgpu::Buffer,
-        mover_channel: &wgpu::Buffer,
+        mover_channel: &GpuBuffer,
         pipelines: &DirectShComposePipelines,
         direct_delta_present: bool,
         sh_section_present: bool,
@@ -755,6 +758,15 @@ fn build_promotion_pass(
         dispatches: grid_upload.dispatches,
         debug_override_buffer,
         light_term_mask_buffer,
+        _buffers: [
+            delta_subblocks_buffer,
+            delta_compaction_meta_buffer,
+            affinity_offsets_buffer,
+            affinity_lights_buffer,
+            probe_indirection_buffer,
+            grid_buffer,
+            mover_channel.clone(),
+        ],
         stores_promotion_free: outputs.stores_promotion_free,
         pending_copy_through: true,
         was_active: false,

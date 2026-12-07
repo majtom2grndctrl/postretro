@@ -376,6 +376,7 @@ pub(in crate::render) fn build_model_entry(
     // Each material's textures stay on the entry, beside the bind group that
     // keeps them alive on the GPU, so their ledger rows live as long.
     let mut material_textures = Vec::with_capacity(diffuse.len());
+    let mut material_uniforms = Vec::with_capacity(diffuse.len());
     let distinct_bind_groups: Vec<wgpu::BindGroup> = plan
         .distinct_keys
         .iter()
@@ -388,10 +389,9 @@ pub(in crate::render) fn build_model_entry(
             // bind the world material bundle's surface map — the model
             // diffuse plan binds the neutral single-channel specular
             // placeholder — so their uniform is flat whatever the switch
-            // says. The uniform buffer handle is therefore deliberately not
-            // retained; the bind group keeps the buffer alive and nothing
-            // will ever rewrite it.
-            let bind_group = build_material_bind_group(
+            // says, and nothing rewrites it. Its buffer is held beside the
+            // textures only so its ledger row lives as long as the group.
+            let binding = build_material_bind_group(
                 device,
                 bind.texture_bgl,
                 &tex,
@@ -399,10 +399,10 @@ pub(in crate::render) fn build_model_entry(
                 SKINNED_MODEL_MATERIAL,
                 bind.surface_depth_quality,
                 &format!("Skinned Model Material {key_hex}"),
-            )
-            .bind_group;
+            );
             material_textures.push(tex);
-            bind_group
+            material_uniforms.push(binding.uniform_buffer);
+            binding.bind_group
         })
         .collect();
     // The resulting Vec is moved into the mesh pass (ownership transfer), so
@@ -450,6 +450,7 @@ pub(in crate::render) fn build_model_entry(
         },
     );
     entry.uploaded.material_textures = material_textures;
+    entry.uploaded.material_uniforms = material_uniforms;
     entry
 }
 

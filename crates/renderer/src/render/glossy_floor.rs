@@ -18,7 +18,7 @@ pub use targets::{
 };
 pub(crate) use targets::{GlossyFloorLayout, GlossyFloorTargets, binds_an_up_facing_face};
 
-use crate::render::GpuDevice;
+use crate::render::{GpuDevice, GpuTexture};
 use crate::render::SCENE_COLOR_FORMAT;
 use crate::render::gpu_create::GpuCreate;
 
@@ -74,6 +74,9 @@ pub(crate) struct GlossyFloorPass {
     scene_layout: wgpu::BindGroupLayout,
     /// Scene depth, rebuilt with the scene targets.
     scene_group: wgpu::BindGroup,
+    /// The layer placeholder `layout` holds a view of, held so its ledger
+    /// row lives as long as the view keeps its memory.
+    _placeholder: GpuTexture,
     /// Chains recorded so far; tests read it.
     #[cfg(test)]
     chains: std::cell::Cell<u32>,
@@ -192,7 +195,7 @@ impl GlossyFloorPass {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let placeholder = placeholder.create_view(&wgpu::TextureViewDescriptor::default());
+        let placeholder_view = placeholder.create_view(&wgpu::TextureViewDescriptor::default());
         let march = GlossyFloorMarchPipelines::new(device, &march_layout);
         let scene_group = march::scene_group(device, &scene_layout, scene_depth);
         Self {
@@ -204,10 +207,11 @@ impl GlossyFloorPass {
                 format,
                 level_layout,
                 march_sampler,
-                placeholder,
+                placeholder_view,
             ),
             scene_layout,
             scene_group,
+            _placeholder: placeholder,
             #[cfg(test)]
             chains: std::cell::Cell::new(0),
             #[cfg(test)]

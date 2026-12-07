@@ -151,9 +151,9 @@ pub(crate) struct UiPass {
     ring_bind_group: wgpu::BindGroup,
     /// 1×1 white texel bound for solid panels (degenerate UV slice). An
     /// untextured panel and a textured image then share one instanced batch.
-    /// Held to keep the view alive for `white_bind_group`, which references it.
-    #[allow(dead_code)]
-    white_view: wgpu::TextureView,
+    /// Held so its ledger row lives as long as `white_bind_group`, which
+    /// binds a view of it.
+    _white: GpuTexture,
     /// Bind group for the white-texel batch (panels). Rebuilt only if the
     /// uniform buffer changes, which it never does after construction.
     white_bind_group: wgpu::BindGroup,
@@ -301,7 +301,8 @@ impl UiPass {
             width: 1,
             height: 1,
         };
-        let white_view = upload_ui_texture(device, queue, &white).create_view(&Default::default());
+        let white_texture = upload_ui_texture(device, queue, &white);
+        let white_view = white_texture.create_view(&Default::default());
 
         let white_bind_group = device.new_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("UI White Panel Bind Group"),
@@ -342,7 +343,7 @@ impl UiPass {
             ring_instance_buffer,
             ring_instance_capacity: INITIAL_INSTANCE_CAPACITY,
             ring_bind_group,
-            white_view,
+            _white: white_texture,
             white_bind_group,
             image_bind_group_layout: bind_group_layout.clone(),
             image_sampler: sampler.clone(),

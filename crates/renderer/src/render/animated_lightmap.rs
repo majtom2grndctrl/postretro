@@ -146,6 +146,9 @@ struct DispatchState {
     /// each frame with the visibility-culled, grid-padded prefix via
     /// `queue.write_buffer`. Needs `COPY_DST`.
     dispatch_tiles_buffer: GpuBuffer,
+    /// The chunk-rect, offset-count, texel-light and debug-config buffers
+    /// `compute_bind_group` binds, held so their rows live as long as it does.
+    _bound_inputs: [GpuBuffer; 4],
     /// Device `max_compute_workgroups_per_dimension`, the per-axis bound for
     /// `compose_grid`.
     max_workgroups_per_dim: u32,
@@ -454,6 +457,12 @@ impl AnimatedLightmapResources {
                 compose_pipeline,
                 compute_bind_group,
                 dispatch_tiles_buffer,
+                _bound_inputs: [
+                    chunk_rects_buffer,
+                    offset_counts_buffer,
+                    texel_lights_buffer,
+                    debug_buffer,
+                ],
                 max_workgroups_per_dim: atlas.max_workgroups_per_dim,
                 // Pre-sized so `DrawAll` on the first frame doesn't realloc.
                 scratch_tiles: Vec::with_capacity(tile_capacity),

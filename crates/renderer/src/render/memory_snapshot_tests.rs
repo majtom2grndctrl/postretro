@@ -67,40 +67,30 @@ fn build_legacy(renderer: &mut Renderer, fill: u8) -> LevelSetId {
     take(renderer, &mut pending).expect("the off-main build succeeds")
 }
 
-#[test]
-fn renderer_creations_on_init_and_level_load_are_claimed() {
-    let test = "renderer_creations_on_init_and_level_load_are_claimed";
+/// A representative renderer life: full init; the legacy level built off-main,
+/// published and drawn; streamed SH through the main-thread install; fluid
+/// with its reflection targets at High. `check` reads the renderer at each
+/// stage and returns what it found; the stages' results come back in order,
+/// each with the set it drew (none at init). `None` when no GPU is available.
+fn representative_loads<T>(
+    test: &str,
+    mut check: impl FnMut(&Renderer, &str) -> T,
+) -> Option<Vec<(T, Option<LevelSetId>)>> {
+    let mut out = Vec::new();
     // Full init, then the legacy level off-main, published and drawn.
     {
-        let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
-            return;
-        };
-        let init = assert_claimed(&renderer, "full init");
-        assert!(init.ledger_total.bytes_value() > Some(0));
+        let mut renderer = offscreen_renderer_or_skip(test, 16, 16)?;
+        let init = check(&renderer, "full init");
+        out.push((init, None));
         let id = build_legacy(&mut renderer, 0x5A);
         publish_retire(&mut renderer, id);
         capture(&mut renderer, true);
-        let snapshot = assert_claimed(&renderer, "legacy level drawn");
-        for family in [
-            Family::WorldGeometry,
-            Family::Materials,
-            Family::Sh,
-            Family::Lights,
-            Family::Models,
-            Family::Particles,
-        ] {
-            assert!(
-                family_set_bytes(&snapshot, family, id) > 0,
-                "{family} holds the set's rows"
-            );
-        }
+        out.push((check(&renderer, "legacy level drawn"), Some(id)));
     }
 
     // Streamed SH through the main-thread install.
     {
-        let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
-            return;
-        };
+        let mut renderer = offscreen_renderer_or_skip(test, 16, 16)?;
         let (_temp, path) = crate::render::sh_streaming::write_nine_cluster_prl();
         let mut world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
         assert!(world.sh_stream_manifest().is_some(), "the fixture streams");
@@ -121,25 +111,157 @@ fn renderer_creations_on_init_and_level_load_are_claimed() {
             &world.environment_volumes.volumes,
             world.reflection_probes.as_ref(),
         );
-        let snapshot = assert_claimed(&renderer, "streamed level installed");
         let id = renderer.level().id;
-        assert!(family_set_bytes(&snapshot, Family::Sh, id) > 0);
+        out.push((check(&renderer, "streamed level installed"), Some(id)));
     }
 
     // Fluid with its reflection targets at High, built off-main and drawn.
     {
-        let Some(mut renderer) = offscreen_renderer_or_skip(test, FRAME, FRAME) else {
-            return;
-        };
+        let mut renderer = offscreen_renderer_or_skip(test, FRAME, FRAME)?;
         renderer.set_reflection_quality(FluidReflectionQuality::High);
         let tiers = tiers_now(&renderer);
         let id = build_fluid(&mut renderer, tiers);
         publish_retire(&mut renderer, id);
         capture_checked(&mut renderer, base_view());
-        let snapshot = assert_claimed(&renderer, "fluid level drawn");
-        assert!(family_set_bytes(&snapshot, Family::Fluid, id) > 0);
+        out.push((check(&renderer, "fluid level drawn"), Some(id)));
     }
+    Some(out)
+}
+
+#[test]
+fn renderer_creations_on_init_and_level_load_are_claimed() {
+    let test = "renderer_creations_on_init_and_level_load_are_claimed";
+    let Some(stages) = representative_loads(test, assert_claimed) else {
+        return;
+    };
+    let [
+        (init, None),
+        (legacy, Some(legacy_id)),
+        (streamed, Some(streamed_id)),
+        (fluid, Some(fluid_id)),
+    ] = stages.as_slice()
+    else {
+        panic!("four stages");
+    };
+    assert!(init.ledger_total.bytes_value() > Some(0));
+    for family in [
+        Family::WorldGeometry,
+        Family::Materials,
+        Family::Sh,
+        Family::Lights,
+        Family::Models,
+        Family::Particles,
+    ] {
+        assert!(
+            family_set_bytes(legacy, family, *legacy_id) > 0,
+            "{family} holds the set's rows"
+        );
+    }
+    assert!(family_set_bytes(streamed, Family::Sh, *streamed_id) > 0);
+    assert!(family_set_bytes(fluid, Family::Fluid, *fluid_id) > 0);
     eprintln!("[MemoryProof] init and three level loads claimed every creation; ran on GPU");
+}
+
+/// Allocations another crate makes on the renderer's device, past the
+/// creation chokepoint, by the label each gives its allocator allocations.
+/// Each is a named gap counted in `unattributed`.
+const FOREIGN_ALLOCATIONS: &[LabelPattern] = &[
+    // wgpu-core: the zero-init buffer, indirect draw and dispatch validation
+    // buffers, the default external-texture params buffer, queue-write
+    // staging. The `wgpu_staging` gap.
+    LabelPattern::Prefix("(wgpu internal) "),
+    // wgpu-hal DX12: one sampler index buffer per bind group that binds a
+    // sampler, named `<bind group label> (Internal Sampler Index Buffer)`, or
+    // bare for an unlabelled group. Owned by wgpu with the bind group.
+    LabelPattern::Contains("Internal Sampler Index Buffer"),
+    // glyphon: its glyph atlases, text vertices and viewport params. The
+    // `glyphon` gap.
+    LabelPattern::Prefix("glyphon "),
+    // egui-wgpu: the debug panel's textures, vertex, index and uniform
+    // buffers. The `egui_wgpu` gap.
+    LabelPattern::Prefix("egui_"),
+];
+
+enum LabelPattern {
+    Prefix(&'static str),
+    Contains(&'static str),
+}
+
+impl LabelPattern {
+    fn matches(&self, label: &str) -> bool {
+        match self {
+            LabelPattern::Prefix(prefix) => label.starts_with(prefix),
+            LabelPattern::Contains(part) => label.contains(part),
+        }
+    }
+}
+
+/// The name wgpu-hal gives an allocation whose resource has no label.
+fn allocation_name(row: &postretro_memory::Row) -> &str {
+    match (&row.label, row.kind) {
+        (Some(label), _) => label,
+        (None, postretro_memory::ResourceKind::Texture) => "Unlabeled texture",
+        (None, _) => "Unlabeled buffer",
+    }
+}
+
+/// Every renderer-labelled allocator allocation without a live ledger row,
+/// matched by label and count once the device is idle; `None` when the
+/// backend gives no allocator report.
+fn allocations_without_rows(renderer: &Renderer) -> Option<Vec<String>> {
+    complete_and_wait(renderer);
+    let report = renderer.device.generate_allocator_report()?;
+    let mut rows = std::collections::HashMap::<&str, usize>::new();
+    let snapshot = renderer.device.ledger().snapshot();
+    for row in &snapshot.rows {
+        if row.state == postretro_memory::RowState::Live {
+            *rows.entry(allocation_name(&row.row)).or_default() += 1;
+        }
+    }
+    let mut allocations = std::collections::BTreeMap::<&str, (usize, u64)>::new();
+    for allocation in &report.allocations {
+        let entry = allocations.entry(allocation.name.as_str()).or_default();
+        entry.0 += 1;
+        entry.1 += allocation.size;
+    }
+    Some(
+        allocations
+            .into_iter()
+            .filter(|(name, _)| !FOREIGN_ALLOCATIONS.iter().any(|p| p.matches(name)))
+            .filter_map(|(name, (count, bytes))| {
+                let held = rows.get(name).copied().unwrap_or(0);
+                (count > held)
+                    .then(|| format!("{name}: {count} allocations ({bytes} B), {held} live rows"))
+            })
+            .collect(),
+    )
+}
+
+// Every allocation the renderer makes has a live ledger row for as long as
+// its memory lives: a tracked handle dropped while a view or bind group keeps
+// the resource alive shows here as an allocation with no row.
+#[test]
+fn renderer_allocations_all_have_ledger_rows() {
+    let test = "renderer_allocations_all_have_ledger_rows";
+    let Some(stages) = representative_loads(test, |renderer, at| {
+        (at.to_owned(), allocations_without_rows(renderer))
+    }) else {
+        return;
+    };
+    let mut missing = Vec::new();
+    for ((at, found), _) in &stages {
+        let Some(found) = found else {
+            eprintln!("skipping {test}: the backend gives no allocator report");
+            return;
+        };
+        missing.extend(found.iter().map(|line| format!("{at}: {line}")));
+    }
+    assert!(
+        missing.is_empty(),
+        "renderer allocations without a live ledger row:\n{}",
+        missing.join("\n")
+    );
+    eprintln!("[MemoryProof] every renderer allocation has a live ledger row; ran on GPU");
 }
 
 // Pin M11: an unloaded set's rows stay pending-free until the work submitted

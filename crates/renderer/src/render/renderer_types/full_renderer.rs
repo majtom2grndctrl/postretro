@@ -3,7 +3,7 @@
 // See: context/lib/rendering_pipeline.md
 
 use super::*;
-use crate::render::GpuBuffer;
+use crate::render::{GpuBuffer, GpuTexture};
 
 /// Full-phase renderer: all the steady-state pipelines, passes, and resources.
 /// Built by `finish_full_init` from boot state alone (no level loaded). Every
@@ -227,6 +227,9 @@ pub(in crate::render) struct FullRenderer {
     /// Rounded up to `min_uniform_buffer_offset_alignment`.
     pub(in crate::render) shadow_vs_stride: u32,
 
+    /// Scene depth, held beside depth_view so its ledger row lives as long
+    /// as the view keeps its memory.
+    pub(in crate::render) depth_texture: GpuTexture,
     pub(in crate::render) depth_view: wgpu::TextureView,
     /// Ghost-only depth (`rendering_pipeline.md` §7.9), at the scene extent and
     /// rebuilt with `depth_view`. Seeded from scene depth on frames with

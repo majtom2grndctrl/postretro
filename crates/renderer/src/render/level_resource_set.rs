@@ -228,6 +228,9 @@ pub(in crate::render) struct LevelResourceSet {
     /// mirror light reach and its admission tags (`rendering_pipeline.md`
     /// §7.3a, Pool rank).
     pub(in crate::render) mirror_lighting: renderer_mirror_lights::MirrorLighting,
+    /// The spec-light and chunk-grid buffers the lighting, mirror and SDF
+    /// shadow groups bind, held as long as those groups.
+    pub(in crate::render) _light_buffers: super::renderer_resources::LevelLightBuffers,
     /// Maximum dynamic-direct prefix accepted from the scripting bridge.
     pub(in crate::render) dynamic_light_capacity: usize,
     pub(in crate::render) light_count: u32,

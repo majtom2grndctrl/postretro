@@ -79,8 +79,19 @@ pub struct LightmapResources {
     /// The placeholder a streamed level with no mask pool texture keeps bound
     /// across growth rebinds.
     streamed_shadowmask_placeholder: Option<GpuTexture>,
+    /// What the bind groups bind when the level does not stream.
+    _held: Option<HeldPool>,
     /// Highest drain generation this set or an earlier level accepted.
     generation_high_water: u64,
+}
+
+/// The textures and block table groups 4 and 6 bind for an all-resident pool
+/// or the neutral placeholders, held beside the groups so their ledger rows
+/// live as long as the groups do. A streamed pool's state holds its own, and
+/// its growth replaces them, so a streamed set holds none here.
+struct HeldPool {
+    _textures: [GpuTexture; 3],
+    _table: GpuBuffer,
 }
 
 /// Build the lightmap bind group layout. Callable before resources exist so
@@ -268,6 +279,10 @@ impl LightmapResources {
                 resource: table_buffer.as_entire_binding(),
             }],
         });
+        let held = stream.is_none().then(|| HeldPool {
+            _textures: [irradiance_tex, direction_tex, shadowmask_tex],
+            _table: table_buffer,
+        });
 
         Self {
             bind_group,
@@ -275,6 +290,7 @@ impl LightmapResources {
             shadowmask_present,
             residency,
             group4,
+            _held: held,
             generation_high_water: stream
                 .as_ref()
                 .map_or(generation_floor, LightmapStreamState::generation_high_water),

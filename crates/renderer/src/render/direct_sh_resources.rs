@@ -47,6 +47,9 @@ pub(super) struct DirectShResources {
     pub(super) intermediate_sampled_view: Option<wgpu::TextureView>,
     dynamic_direct_params_buffer: GpuBuffer,
     animated_descriptor_indices: Vec<u32>,
+    /// The base, composed, handoff and intermediate atlases the views above
+    /// read, held so their ledger rows live as long as the views.
+    _textures: Vec<GpuTexture>,
 }
 
 impl DirectShResources {
@@ -87,6 +90,7 @@ impl DirectShResources {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let mut textures = vec![base_atlas_texture];
         let (
             atlas_view,
             handoff_atlas_view,
@@ -102,6 +106,7 @@ impl DirectShResources {
                 "SH Direct Composed Atlas",
                 &direct_sources,
                 ledger,
+                &mut textures,
             );
             let (handoff_sampled, handoff_storage) = create_direct_composed_atlas_views(
                 device,
@@ -110,6 +115,7 @@ impl DirectShResources {
                 "SH Direct Promotion Handoff Atlas",
                 &direct_sources,
                 ledger,
+                &mut textures,
             );
             log_direct_atlas_bytes(direct_usage);
             if direct_usage.needs_intermediate_atlas {
@@ -132,6 +138,7 @@ impl DirectShResources {
                     dimension: Some(wgpu::TextureViewDimension::D2Array),
                     ..Default::default()
                 });
+                textures.push(intermediate);
                 (
                     atlas_sampled,
                     handoff_sampled,
@@ -195,6 +202,7 @@ impl DirectShResources {
             animated_descriptor_indices: animated_direct_delta_section
                 .map(|section| section.animation_descriptor_indices.clone())
                 .unwrap_or_default(),
+            _textures: textures,
         }
     }
 
@@ -442,7 +450,7 @@ fn create_direct_composed_atlas_texture(
 }
 
 /// One compose output: its sampled view for consumers and its storage view for
-/// the compose passes.
+/// the compose passes. The texture joins `held`, beside the views.
 fn create_direct_composed_atlas_views(
     device: &GpuDevice,
     kind: ShAllocationKind,
@@ -450,6 +458,7 @@ fn create_direct_composed_atlas_views(
     label: &str,
     sources: &[u16],
     ledger: &mut ShAllocationLedger,
+    held: &mut Vec<GpuTexture>,
 ) -> (wgpu::TextureView, wgpu::TextureView) {
     let texture = create_direct_composed_atlas_texture(
         device,
@@ -467,7 +476,9 @@ fn create_direct_composed_atlas_views(
             ..Default::default()
         })
     };
-    (view("Sampled"), view("Storage"))
+    let views = (view("Sampled"), view("Storage"));
+    held.push(texture);
+    views
 }
 
 /// Logs each whole-load direct atlas once per load, so a measurement can read

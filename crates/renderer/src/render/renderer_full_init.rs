@@ -70,7 +70,7 @@ pub(crate) fn build_full_renderer(
         .insert(1, create_mip_character_model_sampler(device, 1));
 
     let _scene_targets = family(Family::SceneTargets);
-    let (_depth_texture, depth_view) = create_depth_texture(device, scene.width, scene.height);
+    let (depth_texture, depth_view) = create_depth_texture(device, scene.width, scene.height);
     let ghost_depth = ghost_depth::GhostDepthTarget::new(device, scene.width, scene.height);
 
     // Post-scene compositor seam: a linear HDR `scene_color` target + sRGB
@@ -434,6 +434,7 @@ pub(crate) fn build_full_renderer(
         shadow_vs_bind_group,
         shadow_depth_pipeline,
         shadow_vs_stride,
+        depth_texture,
         depth_view,
         ghost_depth,
         ghost_order: ghost_order::GhostDrawOrder::default(),

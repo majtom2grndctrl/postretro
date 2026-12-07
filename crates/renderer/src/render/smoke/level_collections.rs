@@ -4,7 +4,25 @@
 
 use std::collections::HashMap;
 
-use super::{SpriteAssetCache, SpriteAssetResources, SpriteSheet};
+use super::{PrmSlots, SpriteAssetCache, SpriteAssetResources};
+use crate::render::GpuBuffer;
+
+/// One collection-id-specific draw binding. The bind group and uniform remain
+/// distinct even when the texture arrays it references are shared by asset.
+pub(crate) struct SpriteSheet {
+    /// Sprite sheet texture bind group (group 1 of the billboard pipeline).
+    pub(super) bind_group: wgpu::BindGroup,
+    /// The `SpriteDrawParams` uniform `bind_group` binds, held so its ledger
+    /// row lives as long as the group.
+    pub(super) params: GpuBuffer,
+    /// Number of animation frames. 1 when the collection has a single PNG.
+    #[allow(dead_code)]
+    pub(super) frame_count: u32,
+    /// Slots parsed from the baked sidecar. Decode fallback sheets are
+    /// diffuse-only, matching their runtime PNG upload.
+    #[allow(dead_code)]
+    pub(super) slot_mask: PrmSlots,
+}
 
 /// One level set's sprite collections: the collection-id draw bindings and
 /// the uploaded asset arrays beneath them. Dropped with the set, so releasing
@@ -66,10 +84,13 @@ impl SmokeLevelCollections {
         }
     }
 
-    /// Re-tag every uploaded sprite array to `lifetime`, the set now
-    /// holding it: collections carried from the set this one replaces read
-    /// under this set from here, and leave with it.
+    /// Re-tag every uploaded sprite array and draw-params uniform to
+    /// `lifetime`, the set now holding it: collections carried from the set
+    /// this one replaces read under this set from here, and leave with it.
     pub(in crate::render) fn retag_set_rows(&self, lifetime: postretro_memory::Lifetime) {
+        for sheet in self.sheets.values() {
+            sheet.params.set_lifetime(lifetime);
+        }
         for asset in self.sprite_assets.assets.values() {
             asset.diffuse_texture.set_lifetime(lifetime);
             for texture in [&asset.specular_texture, &asset.normal_texture]

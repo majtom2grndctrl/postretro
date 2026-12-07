@@ -172,10 +172,11 @@ pub struct ShVolumeResources {
     pub cell_size: [f32; 3],
     grid_info_buffer: GpuBuffer,
     probe_occlusion_enabled: bool,
-    /// Total atlas handle, retained so the diagnostics readback (and the
-    /// compose GPU tests) can copy it back to CPU. Carries `COPY_SRC`.
-    #[cfg(any(test, feature = "dev-tools"))]
+    /// The total and base atlases, held beside their views so their rows live
+    /// as long; the readback and compose tests copy the total (`COPY_SRC`).
+    #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
     pub total_atlas_texture: GpuTexture,
+    _base_atlas_texture: GpuTexture,
 }
 
 pub(super) struct ShVolumeSections<'a> {
@@ -896,12 +897,6 @@ impl ShVolumeResources {
             entries: &mesh_entries,
         });
 
-        // Retain the total atlas texture for the dev-tools readback. The
-        // `wgpu::Texture` handle is an Arc clone — the views above already keep
-        // the texture alive, this just gives the readback a handle to copy from.
-        #[cfg(any(test, feature = "dev-tools"))]
-        let total_atlas_texture = total_atlas_texture.clone();
-
         let animation = AnimatedLightBuffers {
             descriptors: anim_descriptors_buffer,
             anim_samples: anim_samples_buffer,
@@ -947,8 +942,8 @@ impl ShVolumeResources {
             cell_size,
             grid_info_buffer,
             probe_occlusion_enabled,
-            #[cfg(any(test, feature = "dev-tools"))]
             total_atlas_texture,
+            _base_atlas_texture: base_atlas_texture,
         })
     }
 

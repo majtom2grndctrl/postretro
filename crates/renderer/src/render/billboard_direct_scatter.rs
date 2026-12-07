@@ -31,6 +31,9 @@ pub(super) struct BillboardDirectScatterResources {
     /// Whole-resident ids 47/48 capacity. Streaming never folds this into
     /// pooled id34/id35 accounting.
     capacity_bytes: u64,
+    /// The base (or dummy) and composed volumes the views above read, held so
+    /// their ledger rows live as long as the views.
+    _textures: Vec<GpuTexture>,
 }
 
 /// This decision is intentionally level-fixed. It is made while resources are
@@ -91,6 +94,7 @@ impl BillboardDirectScatterResources {
             dimension: Some(wgpu::TextureViewDimension::D3),
             ..Default::default()
         });
+        let mut textures = vec![base_texture];
 
         // A section-48 companion is exposed by the loader only when it is a
         // validated lockstep sibling of section 45. Still require a usable base
@@ -128,6 +132,7 @@ impl BillboardDirectScatterResources {
                 dimension: Some(wgpu::TextureViewDimension::D3),
                 ..Default::default()
             });
+            textures.push(composed);
             (sampled, Some(storage))
         } else {
             (base_view.clone(), None)
@@ -143,6 +148,7 @@ impl BillboardDirectScatterResources {
                 .map(|section| section.animation_descriptor_indices.clone())
                 .unwrap_or_default(),
             capacity_bytes: scatter_capacity_bytes(base, animated, binding_mode),
+            _textures: textures,
         }
     }
 

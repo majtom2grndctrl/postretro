@@ -55,8 +55,9 @@ pub(super) struct LevelLighting {
 }
 
 /// The lighting bind group's spec-light and chunk-grid buffers, which the SDF
-/// shadow rebind binds again later in the install.
-pub(super) struct LevelLightBuffers {
+/// shadow rebind binds again later in the install. The set holds them as long
+/// as those groups, so their ledger rows live as long as their memory.
+pub(in crate::render) struct LevelLightBuffers {
     pub(super) spec_lights: GpuBuffer,
     pub(super) chunk_grid_info: GpuBuffer,
     pub(super) chunk_grid_offsets: GpuBuffer,

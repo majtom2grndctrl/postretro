@@ -1,8 +1,8 @@
 // Animated direct-scatter composition for billboard receivers.
 // See: context/lib/rendering_pipeline.md §7.4
 
-use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 
@@ -82,6 +82,9 @@ struct ComposePipeline {
     pending_copy_through: bool,
     was_active: bool,
     last_composed_mask: LightTermMask,
+    /// The grid, delta, CSR and descriptor-index buffers `bind_group` binds,
+    /// held so their rows live as long as it does.
+    _buffers: [GpuBuffer; 5],
 }
 
 /// The compose target is allocated only for the validated section-48 path.
@@ -240,6 +243,13 @@ impl BillboardDirectScatterComposeResources {
                 pending_copy_through: true,
                 was_active: false,
                 last_composed_mask: LightTermMask::ALL,
+                _buffers: [
+                    grid_buffer,
+                    delta_buffer,
+                    offset_buffer,
+                    light_buffer,
+                    descriptor_index_buffer,
+                ],
             }),
         }
     }

@@ -49,7 +49,9 @@ pub struct ScreenEffectsPass {
     /// cleared transparent every frame; the resolve composites it 1:1.
     ui_layer_texture: GpuTexture,
     ui_layer_view: wgpu::TextureView,
-    /// A zero-initialized 1×1 layer bound by capture, which has no UI.
+    /// A zero-initialized 1×1 layer bound by capture, which has no UI, held
+    /// beside its view so its ledger row lives as long as the view.
+    _empty_ui_layer: GpuTexture,
     empty_ui_layer_view: wgpu::TextureView,
     bind_group_layout: wgpu::BindGroupLayout,
     /// References `color_view` and `ui_layer_view`; rebuilt when either is.
@@ -79,7 +81,7 @@ impl ScreenEffectsPass {
     ) -> Self {
         let (color_texture, color_view) = create_scene_color(device, scene);
         let (ui_layer_texture, ui_layer_view) = create_ui_layer(device, surface);
-        let (_empty_ui_layer, empty_ui_layer_view) = create_ui_layer(device, Extent::new(1, 1));
+        let (empty_ui_layer, empty_ui_layer_view) = create_ui_layer(device, Extent::new(1, 1));
 
         // Both inputs are read with `textureLoad` at integer texel coordinates,
         // so the resolve needs no sampler.
@@ -156,6 +158,7 @@ impl ScreenEffectsPass {
             color_view,
             ui_layer_texture,
             ui_layer_view,
+            _empty_ui_layer: empty_ui_layer,
             empty_ui_layer_view,
             bind_group_layout,
             bind_group,

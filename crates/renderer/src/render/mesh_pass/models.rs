@@ -33,6 +33,8 @@ pub(in crate::render) struct UploadedModel {
     /// Each distinct material's textures, held beside the bind groups that
     /// already keep them alive on the GPU, so their ledger rows live as long.
     pub(in crate::render) material_textures: Vec<crate::render::LoadedTexture>,
+    /// Each distinct material's uniform buffer, held as its textures are.
+    pub(in crate::render) material_uniforms: Vec<crate::render::GpuBuffer>,
     /// Skeleton for pose sampling. Joint count == `skeleton.joints.len()` is the
     /// per-instance palette run length.
     pub(in crate::render) skeleton: Skeleton,
@@ -150,7 +152,8 @@ impl LevelModels {
         };
         for entry in self.entries.values() {
             let uploaded = &entry.uploaded;
-            for buffer in [&uploaded.vertex_buffer, &uploaded.index_buffer] {
+            let buffers = [&uploaded.vertex_buffer, &uploaded.index_buffer].into_iter();
+            for buffer in buffers.chain(&uploaded.material_uniforms) {
                 if set_owned(buffer.claim()) {
                     buffer.set_lifetime(lifetime);
                 }
@@ -308,6 +311,7 @@ impl MeshPass {
                 index_buffer,
                 submeshes,
                 material_textures: Vec::new(),
+                material_uniforms: Vec::new(),
                 skeleton,
                 pose_stack,
             },

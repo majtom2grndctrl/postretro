@@ -114,7 +114,8 @@ impl Renderer {
             .as_mut()
             .expect("scene targets rebuild only on a full renderer");
         let Extent { width, height } = scene;
-        let (_depth_texture, depth_view) = create_depth_texture(device, width, height);
+        let (depth_texture, depth_view) = create_depth_texture(device, width, height);
+        full.depth_texture = depth_texture;
         full.depth_view = depth_view;
         full.scene_targets_generation += 1;
         full.ghost_depth = ghost_depth::GhostDepthTarget::new(device, width, height);

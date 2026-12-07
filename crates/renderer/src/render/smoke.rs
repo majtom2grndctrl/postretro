@@ -26,7 +26,7 @@ use postretro_render_cpu::smoke::{SPRITE_INSTANCE_SIZE, SpriteFrame};
 use super::loaded_texture::{prm_format_to_wgpu, upload_texture_array_data};
 
 mod level_collections;
-pub(crate) use level_collections::SmokeLevelCollections;
+pub(crate) use level_collections::{SmokeLevelCollections, SpriteSheet};
 
 /// Byte size of `SpriteDrawParams` (two `vec4<f32>` values = 32 B).
 ///
@@ -697,6 +697,7 @@ impl SmokeRegistrar {
             collection_id.to_string(),
             SpriteSheet {
                 bind_group,
+                params: params_buffer,
                 frame_count,
                 slot_mask,
             },
@@ -705,20 +706,6 @@ impl SmokeRegistrar {
             .sprite_assets
             .record_collection(collection_id, asset_source.asset);
     }
-}
-
-/// One collection-id-specific draw binding. The bind group and uniform remain
-/// distinct even when the texture arrays it references are shared by asset.
-pub struct SpriteSheet {
-    /// Sprite sheet texture bind group (group 1 of the billboard pipeline).
-    pub bind_group: wgpu::BindGroup,
-    /// Number of animation frames. 1 when the collection has a single PNG.
-    #[allow(dead_code)]
-    pub frame_count: u32,
-    /// Slots parsed from the baked sidecar. Decode fallback sheets are
-    /// diffuse-only, matching their runtime PNG upload.
-    #[allow(dead_code)]
-    pub slot_mask: PrmSlots,
 }
 
 /// GPU-free shimmer classification. A normal map is the sole opt-in; a

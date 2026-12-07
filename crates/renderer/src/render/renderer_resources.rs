@@ -11,6 +11,7 @@ mod shadow_pools;
 mod world_geometry;
 
 pub use lightmap_shadow::lightmap_family_inputs;
+pub(in crate::render) use lights::LevelLightBuffers;
 pub(in crate::render) use publish::rebuild_level_extent_groups;
 
 use super::gpu_create::in_family;
@@ -443,6 +444,7 @@ pub(in crate::render) fn build_level_set_core(
         influence_buffer: lighting.influence_buffer,
         lighting_bind_group: lighting.lighting_bind_group,
         mirror_lighting: lighting.mirror_lighting,
+        _light_buffers: light_buffers,
         dynamic_light_capacity: lights.dynamic_light_capacity,
         light_count: lights.light_count,
         animated_baked_light_count: lights.animated_baked_light_count,

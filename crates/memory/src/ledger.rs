@@ -9,6 +9,8 @@ use std::thread::{self, ThreadId};
 use serde::{Deserialize, Serialize};
 
 use crate::claim::current_claim;
+use crate::peaks::{HeldBytes, LedgerPeaks};
+use crate::pool::HighWaterRead;
 use crate::row::{Allocation, Claim, Family, Lifetime, ResourceKind, Row};
 use crate::total::{Amount, Scope, Source, Total, signed};
 
@@ -44,6 +46,8 @@ struct State {
     /// Rows dropped on a recording thread: no epoch yet, stamped when the
     /// thread's guard ends.
     parked: Vec<Parked>,
+    /// Bytes every row holds, and their peaks since the window baseline.
+    held: HeldBytes,
 }
 
 #[derive(Debug)]
@@ -97,6 +101,7 @@ impl Ledger {
         let mut state = self.state();
         let id = state.next_id;
         state.next_id += 1;
+        state.held.add(row.family, row.bytes);
         state.live.insert(id, row);
         LedgerEntry {
             ledger: Arc::clone(self),
@@ -217,9 +222,21 @@ impl Ledger {
     /// work that could still use them has completed. Returns how many left.
     pub fn complete_through(&self, epoch: u64) -> usize {
         let mut state = self.state();
-        let before = state.pending.len();
-        state.pending.retain(|pending| pending.epoch > epoch);
-        before - state.pending.len()
+        let State { pending, held, .. } = &mut *state;
+        let before = pending.len();
+        pending.retain(|pending| {
+            let keep = pending.epoch > epoch;
+            if !keep {
+                held.remove(pending.row.family, pending.row.bytes);
+            }
+            keep
+        });
+        before - pending.len()
+    }
+
+    /// Requested bytes every row holds now, live and pending-free.
+    pub fn held_bytes(&self) -> u64 {
+        self.state().held.total()
     }
 
     /// Rows released and not yet completed, parked ones included.
@@ -229,10 +246,17 @@ impl Ledger {
     }
 
     /// Rows summed by family and lifetime under one lock, with the
-    /// `unclaimed` rows listed by label. Copies no row, so a reader can ask
-    /// for it on demand.
+    /// `unclaimed` rows listed by label and the peaks peeked. Copies no row,
+    /// so a reader can ask for it on demand.
     pub fn summary(&self) -> LedgerSummary {
-        let state = self.state();
+        self.summary_with(HighWaterRead::Peek)
+    }
+
+    /// [`Self::summary`], the peaks read as `read` asks: only the playback
+    /// window snapshot takes a window and moves their baseline.
+    pub fn summary_with(&self, read: HighWaterRead) -> LedgerSummary {
+        let mut state = self.state();
+        let peaks = state.held.read(read);
         let mut groups: BTreeMap<(Family, Lifetime), FamilyRow> = BTreeMap::new();
         let mut unclaimed = Vec::new();
         let rows = state
@@ -284,6 +308,7 @@ impl Ledger {
             epoch: state.epoch,
             families: groups.into_values().collect(),
             unclaimed,
+            peaks,
         }
     }
 
@@ -415,12 +440,14 @@ pub struct UnclaimedRow {
 }
 
 /// [`Ledger::summary`]: rows by family and lifetime, in family then
-/// lifetime order, and the `unclaimed` rows one by one.
+/// lifetime order, the `unclaimed` rows one by one, and the peaks since the
+/// window baseline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LedgerSummary {
     pub epoch: u64,
     pub families: Vec<FamilyRow>,
     pub unclaimed: Vec<UnclaimedRow>,
+    pub peaks: LedgerPeaks,
 }
 
 impl LedgerSummary {

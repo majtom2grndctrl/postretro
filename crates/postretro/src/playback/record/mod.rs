@@ -1,11 +1,13 @@
-// The playback record: a header and one row per recorded frame, filled
-// without per-frame allocation and written once when the run ends.
+// The playback record: a header, one row per recorded frame filled without
+// per-frame allocation, and the run's memory windows; published once, by
+// staged rename, when the run ends.
 // See: context/lib/rendering_pipeline.md §12
 
 mod header;
 mod row;
 
-use std::path::Path;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
 use postretro_camera_route::PoseFile;
 use postretro_renderer::{GpuTimingSupport, PlaybackGpuSample};
@@ -13,15 +15,17 @@ use serde::Serialize;
 
 use super::args::{Pacing, PlaybackArgs};
 use super::marks::{ChangeSet, LifeKey};
+use super::memory::PlaybackMemoryWindowEvent;
 use super::route::Identity;
 use super::run::{FramePlan, RowKind};
 pub(crate) use header::{
-    AdapterReport, CapReport, DisplayModeReport, RunContext, WindowModeReport,
+    AdapterReport, CapReport, DisplayModeReport, LifeStateEntry, PawnHold, RunContext,
+    WindowModeReport,
 };
-use header::{LevelReport, LifeStateEntry, ProjectionReport, RecordHeader, TimingState};
+use header::{LevelReport, ProjectionReport, RecordHeader, TimingState};
 pub(crate) use row::{RowCpu, RowDrain, RowFill, RowGpu};
 
-pub(crate) const SCHEMA: &str = "postretro.camera_route_playback.v1";
+pub(crate) const SCHEMA: &str = "postretro.camera_route_playback.v2";
 
 /// Rows reserved past the planned ones, so no-draw rows still fill without
 /// allocating. A run that outgrows the reservation still records: the push
@@ -52,6 +56,9 @@ pub(crate) struct PlaybackRecord {
     /// Local pawn life-state changes, each on the first row written from the
     /// frame that saw it on.
     life_states: Vec<LifeStateEntry>,
+    /// Every `playback_memory_window` event the run emitted, in order: the
+    /// span before the first row, then one per window.
+    memory_windows: Vec<PlaybackMemoryWindowEvent>,
     /// The previous push grew `rows`: the next row's interval spans the copy.
     #[serde(skip)]
     gap_next: bool,
@@ -95,6 +102,7 @@ impl PlaybackRecord {
             header: RecordHeader::new(args, file),
             rows: Vec::with_capacity(reserved_rows(args, file)),
             life_states: Vec::with_capacity(LIFE_STATE_SLACK),
+            memory_windows: Vec::new(),
             gap_next: false,
             unstamped_life: 0,
         }
@@ -125,6 +133,7 @@ impl PlaybackRecord {
     ) {
         self.life_states.push(LifeStateEntry {
             frame: None,
+            changes: life_changes(previous, now),
             pawn: now.map(|key| key.pawn),
             life_state: now.map(|key| key.life_state),
             life_state_name: name,
@@ -262,18 +271,114 @@ impl PlaybackRecord {
         &self.rows
     }
 
+    /// Every life-state change so far, in the order the frames saw them.
+    pub(crate) fn life_states(&self) -> &[LifeStateEntry] {
+        &self.life_states
+    }
+
+    pub(crate) fn set_pawn_hold(&mut self, hold: PawnHold) {
+        self.header.pawn_hold = hold;
+    }
+
+    pub(crate) fn set_telemetry_run(&mut self, run: Option<String>) {
+        self.header.telemetry_run = run;
+    }
+
+    /// Copies a memory window event the run emitted.
+    pub(crate) fn push_memory_window(&mut self, event: PlaybackMemoryWindowEvent) {
+        self.memory_windows.push(event);
+    }
+
     #[cfg(test)]
     pub(crate) fn header_json(&self) -> serde_json::Value {
         serde_json::to_value(&self.header).expect("the header serializes")
     }
 
-    /// The record's one write.
+    /// The record's one write, by staged rename: a kill before the rename
+    /// leaves no partial file at `path`, and any record already there stays.
     pub(crate) fn write(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self)
-            .map_err(|err| format!("serializing the playback record: {err}"))?;
-        std::fs::write(path, text)
-            .map_err(|err| format!("writing the playback record {}: {err}", path.display()))
+        self.stage(path)?.publish()
     }
+
+    /// Writes the whole record beside `path` and flushes it to disk; nothing
+    /// at `path` changes until [`StagedRecord::publish`].
+    pub(crate) fn stage(&self, path: &Path) -> Result<StagedRecord, String> {
+        let text = serde_json::to_vec_pretty(self)
+            .map_err(|err| format!("serializing the playback record: {err}"))?;
+        let staged = staging_path(path);
+        let written = std::fs::File::create(&staged).and_then(|mut file| {
+            file.write_all(&text)?;
+            file.sync_all()
+        });
+        match written {
+            Ok(()) => Ok(StagedRecord {
+                staged,
+                target: path.to_path_buf(),
+            }),
+            Err(err) => {
+                let _ = std::fs::remove_file(&staged);
+                Err(format!(
+                    "writing the playback record {}: {err}",
+                    path.display()
+                ))
+            }
+        }
+    }
+}
+
+/// A whole record written beside its path, not yet in place.
+#[derive(Debug)]
+pub(crate) struct StagedRecord {
+    staged: PathBuf,
+    target: PathBuf,
+}
+
+impl StagedRecord {
+    /// Renames the staged file over the record path, replacing any record
+    /// there in one step.
+    pub(crate) fn publish(self) -> Result<(), String> {
+        std::fs::rename(&self.staged, &self.target).map_err(|err| {
+            let _ = std::fs::remove_file(&self.staged);
+            format!(
+                "writing the playback record {}: {err}",
+                self.target.display()
+            )
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn staged_path(&self) -> &Path {
+        &self.staged
+    }
+}
+
+/// The staging file: beside the record, so the rename never crosses a
+/// volume, and named for this process so two runs never share one.
+fn staging_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.partial", std::process::id()));
+    path.with_file_name(name)
+}
+
+/// What differs between the life-state identity two frames saw, by name.
+fn life_changes(previous: Option<LifeKey>, now: Option<LifeKey>) -> Vec<&'static str> {
+    let (Some(previous), Some(now)) = (previous, now) else {
+        return vec!["pawn"];
+    };
+    let mut changes = Vec::new();
+    if previous.pawn != now.pawn {
+        changes.push("pawn");
+    }
+    if (previous.life_state, previous.life_state_entry) != (now.life_state, now.life_state_entry) {
+        changes.push("life_state");
+    }
+    if previous.teleport_generation != now.teleport_generation {
+        changes.push("teleport");
+    }
+    if previous.table_revision != now.table_revision {
+        changes.push("life_state_table");
+    }
+    changes
 }
 
 /// Rows reserved at launch: the hold, the planned route rows and the slack,

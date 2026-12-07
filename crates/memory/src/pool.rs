@@ -24,8 +24,9 @@ pub struct HighWater {
     peak: AtomicU64,
 }
 
-/// How a snapshot reads each pool's high-water.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// How a snapshot reads each pool's high-water and the ledger's peaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum HighWaterRead {
     /// The peak since the last window snapshot; the baseline stays.
     #[default]
@@ -418,6 +419,7 @@ mod tests {
             ("total.rs", include_str!("total.rs")),
             ("host.rs", include_str!("host.rs")),
             ("ledger.rs", include_str!("ledger.rs")),
+            ("peaks.rs", include_str!("peaks.rs")),
             ("row.rs", include_str!("row.rs")),
         ];
         let mut scanned = 0;

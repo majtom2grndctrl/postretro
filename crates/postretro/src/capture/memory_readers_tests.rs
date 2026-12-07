@@ -45,11 +45,17 @@ fn through_dev_panel(snapshot: &MemorySnapshot) -> MemorySnapshot {
     panel.snapshot().expect("the panel read").clone()
 }
 
-/// Task 6's readers join here: the `playback_memory_window` telemetry event
-/// and the v2 playback record, each rendering the snapshot through its own
-/// serialization and reading it back.
+/// The `playback_memory_window` telemetry event and the v2 playback record,
+/// each carrying the snapshot a played run's window read, through the sink's
+/// line and the written file.
 fn playback_readers() -> Vec<(&'static str, Reader)> {
-    Vec::new()
+    vec![
+        (
+            "playback memory window event",
+            crate::playback::through_memory_window_event,
+        ),
+        ("playback record", crate::playback::through_playback_record),
+    ]
 }
 
 // The capture block, the live section and the dev panel's data each carry

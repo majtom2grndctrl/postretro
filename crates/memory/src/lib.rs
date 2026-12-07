@@ -21,6 +21,7 @@
 mod claim;
 mod host;
 mod ledger;
+mod peaks;
 mod pool;
 mod row;
 mod snapshot;
@@ -32,6 +33,7 @@ pub use ledger::{
     ClosedEpoch, FamilyRow, Ledger, LedgerEntry, LedgerSnapshot, LedgerSummary, RecordingGuard,
     RowState, SnapshotRow, UnclaimedRow,
 };
+pub use peaks::{FamilyPeak, LedgerPeaks};
 pub use pool::{
     FREE_RUNS_LISTED, FreeRun, FreeRuns, HighWater, HighWaterRead, LayerRoom, Pool, PoolId,
     PoolPart, PoolRoom, PoolRow, RATIO_FIELD_WORDS, SOURCE_FIGURE_FIELD_WORDS,

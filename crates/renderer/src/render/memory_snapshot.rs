@@ -17,7 +17,8 @@ pub struct MemoryReads<'a> {
     /// mandatory set is the renderer's own.
     pub sh_mandatory_clusters: Option<&'a [u32]>,
     /// [`HighWaterRead::TakeWindow`] only from the playback window snapshot:
-    /// every other reader peeks and moves no baseline.
+    /// every other reader peeks and moves no baseline, the pools' high-water
+    /// and the ledger's peaks alike.
     pub high_water: HighWaterRead,
 }
 
@@ -62,7 +63,7 @@ impl Renderer {
         let backend = self.device.adapter_info().backend;
         let scope = device_scope(backend);
         MemorySnapshot::build(
-            ledger.summary(),
+            ledger.summary_with(reads.high_water),
             SnapshotParts {
                 unix_ms: unix_ms(),
                 independent_totals: independent_totals(&self.device, backend, &scope),

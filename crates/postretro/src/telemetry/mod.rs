@@ -88,7 +88,7 @@ pub(crate) fn engine_producers(
     ]
 }
 
-/// Playback's `playback_window` events. A build without playback's feature
+/// Playback's `playback_window` and `playback_memory_window` events. A build without playback's feature
 /// reads unsupported, whatever the launch names. In a build with it: enabled
 /// when the launch names a route in a windowed run; disabled, naming the
 /// flag, when it names none; unsupported in a headless or capture run.

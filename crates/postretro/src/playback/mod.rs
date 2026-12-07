@@ -5,6 +5,7 @@
 mod args;
 mod lifecycle;
 mod marks;
+mod memory;
 mod pacing;
 mod record;
 mod recording;
@@ -28,11 +29,16 @@ use crate::session::level_streaming::DrainAdmission;
 use args::{Pacing, PlaybackArgs};
 pub(crate) use marks::ChangeKind;
 use marks::{LifeWatch, Marks};
-use record::PlaybackRecord;
+use memory::PlaybackMemory;
+use record::{PawnHold, PlaybackRecord};
 use recording::Recorder;
 use run::{Clock, RouteRun};
 use stall::StallWatch;
 use window::PlaybackWindows;
+
+/// The memory window event and the record, as memory readers.
+#[cfg(all(test, feature = "observe-live"))]
+pub(crate) use memory::tests::{through_memory_window_event, through_playback_record};
 
 /// The pose a playing route draws this frame, at the route's projection.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,6 +97,8 @@ struct ActivePlayback {
     record: PlaybackRecord,
     /// The telemetry windows the record's rows close.
     windows: PlaybackWindows,
+    /// The memory windows beside them, and the span before the first row.
+    memory: PlaybackMemory,
     marks: Marks,
     life: LifeWatch,
     /// Why the installed level refused the route, until a Settling frame
@@ -167,6 +175,10 @@ impl Playback {
                 cut: file.poses.iter().map(|pose| pose.cut).collect(),
             },
         };
+        let mut record = PlaybackRecord::new(&args, &file);
+        record.set_pawn_hold(PawnHold::of_launch(
+            crate::startup::start_pose::start_pose_arg(launch).is_some(),
+        ));
         let mut playback = Self {
             present,
             ..Self::default()
@@ -175,8 +187,9 @@ impl Playback {
         playback.active = Some(Box::new(ActivePlayback {
             hfov: file.header.projection.hfov_degrees.to_radians(),
             run: RouteRun::new(args.hold, file.poses.len(), clock),
-            record: PlaybackRecord::new(&args, &file),
+            record,
             windows: PlaybackWindows::default(),
+            memory: PlaybackMemory::default(),
             marks: Marks::default(),
             life: LifeWatch::default(),
             args,

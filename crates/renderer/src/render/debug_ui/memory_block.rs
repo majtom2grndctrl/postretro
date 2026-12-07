@@ -126,6 +126,18 @@ pub fn memory_sections(snapshot: &MemorySnapshot) -> Vec<MemorySection> {
                 .collect(),
         },
         MemorySection {
+            title: "Peaks since the last playback window",
+            rows: std::iter::once(("ledger total".to_owned(), bytes(snapshot.peaks.total_bytes)))
+                .chain(
+                    snapshot
+                        .peaks
+                        .families
+                        .iter()
+                        .map(|peak| (peak.family.to_string(), bytes(peak.bytes))),
+                )
+                .collect(),
+        },
+        MemorySection {
             title: "Unclaimed",
             rows: snapshot
                 .unclaimed
@@ -384,8 +396,8 @@ pub(super) fn draw_memory_block(ui: &mut egui::Ui, renderer: &Renderer, mut feed
             feed.refresh(renderer);
             ui.label(
                 egui::RichText::new(format!(
-                    "Ledger snapshot, re-read every {} s while shown; pool high-water peeked, \
-                     never reset.",
+                    "Ledger snapshot, re-read every {} s while shown; pool high-water and \
+                     ledger peaks peeked, never reset.",
                     MEMORY_REFRESH_INTERVAL.as_secs()
                 ))
                 .weak(),
@@ -520,6 +532,7 @@ mod tests {
             [
                 "Totals",
                 "Families",
+                "Peaks since the last playback window",
                 "Unclaimed",
                 "Pools",
                 "Host",
@@ -550,6 +563,10 @@ mod tests {
             row(&sections, "Unclaimed", "forgotten buffer (buffer, device)"),
             "256 B live"
         );
+        let peaks = "Peaks since the last playback window";
+        assert_eq!(row(&sections, peaks, "ledger total"), bytes(ledger_bytes));
+        assert_eq!(row(&sections, peaks, "sh"), bytes(3 << 20));
+        assert_eq!(row(&sections, peaks, "unclaimed"), bytes(256));
         assert_eq!(
             row(&sections, "Families", "sh · level_set(2)"),
             "3.00 MiB (3145728 B) live, 0 B pending-free, 1 rows"

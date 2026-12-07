@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Join a camera-route playback record with a Metal System Trace export.
 
-A playback run (`--camera-route`) writes a per-frame record
-(`postretro.camera_route_playback.v1`) and wraps each frame's drain and frame
-encoders in a `pr-frame <k> <site>` debug group, where k is the record row's
+A playback run (`--camera-route`) writes a per-frame record (schema v2; v1
+reads the same) and wraps each frame's drain and frame encoders in a
+`pr-frame <k> <site>` debug group, where k is the record row's
 `frame` and the site is `lightmap`, `sh` or `frame`. The `sh` site also marks
 the SH and mover-channel pool growth copies and carries the mover depth-tile
 flushes made at the SH drain, so all of them count as SH drain GPU time. Marks

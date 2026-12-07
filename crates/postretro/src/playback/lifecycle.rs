@@ -139,6 +139,16 @@ impl App {
         let Some(plan) = active.run.begin_world_frame(now) else {
             return;
         };
+        if active.memory.needs_baseline() {
+            // The run's first row: load and Settling's peaks close apart, and
+            // the first window's count from here.
+            let snapshot = active
+                .memory
+                .read(self.renderer.as_ref(), self.session.as_ref());
+            active
+                .memory
+                .close_before_first_row(snapshot, &mut active.record);
+        }
         if let Some(previous) = active.life.observe(life_key) {
             let name = life_key.and_then(|key| {
                 self.session.as_ref().and_then(|session| {
@@ -213,6 +223,7 @@ impl App {
     pub(crate) fn playback_finish_frame(&mut self) {
         let fill = self.playback_row_fill();
         let session = self.session.as_ref();
+        let renderer = self.renderer.as_ref();
         let Some(active) = self.playback.active.as_mut() else {
             return;
         };
@@ -232,9 +243,17 @@ impl App {
             // during the hold still names a seeded cap.
             let cap = super::sample::cap_report(session);
             active.record.set_cap(cap);
-            active
-                .windows
-                .after_row(active.record.rows(), active.args.pacing.key(), cap);
+            // A window's close, and only its close, reads a memory snapshot.
+            if let Some(closed) =
+                active
+                    .windows
+                    .after_row(active.record.rows(), active.args.pacing.key(), cap)
+            {
+                let snapshot = active.memory.read(renderer, session);
+                active
+                    .memory
+                    .close_window(closed, snapshot, &mut active.record);
+            }
             // The run's first world frame disarms the stall timeout.
             if plan.kind != RowKind::NoDraw {
                 self.playback.stall = None;
@@ -328,14 +347,38 @@ impl App {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.set_frame_mark(None);
         }
+        // Every ending reads its final memory snapshot here, while the level
+        // is still installed and before the GPU wait, so the wait's own work
+        // never lands in it. A run that wrote no row closes the span before
+        // the first row instead: its load and Settling peaks.
+        let before_first_row = active.memory.needs_baseline();
+        let final_memory = (before_first_row || active.windows.has_open_rows(active.record.rows()))
+            .then(|| {
+                active
+                    .memory
+                    .read(self.renderer.as_ref(), self.session.as_ref())
+            })
+            .flatten();
         self.playback_finish_gpu(&mut active);
-        // The final partial window, before the record's write and so before
-        // `run_end`: no window follows the run's end.
-        active.windows.finish(
+        // The final partial window and its memory window, before the record's
+        // write and so before `run_end`: no window follows the run's end.
+        let closed = active.windows.finish(
             active.record.rows(),
             active.args.pacing.key(),
             super::sample::cap_report(self.session.as_ref()),
         );
+        match closed {
+            Some(closed) => active
+                .memory
+                .close_window(closed, final_memory, &mut active.record),
+            None if before_first_row => active
+                .memory
+                .close_before_first_row(final_memory, &mut active.record),
+            None => {}
+        }
+        active
+            .record
+            .set_telemetry_run(postretro_telemetry::with_hub(|hub| hub.run_id().to_owned()));
         let report = active.args.report.clone();
         match &ending {
             Ending::Complete => active.record.set_complete(),

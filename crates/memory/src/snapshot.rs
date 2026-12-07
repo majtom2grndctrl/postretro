@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::HostReading;
 use crate::ledger::{FamilyRow, LedgerSummary, UnclaimedRow};
+use crate::peaks::LedgerPeaks;
 use crate::pool::Pool;
 use crate::row::Family;
 use crate::total::{Amount, Scope, Source, Total, signed};
@@ -38,6 +39,9 @@ pub struct MemorySnapshot {
     /// driver memory.
     pub ledger_total: Total,
     pub pending_free_bytes: u64,
+    /// The ledger total and each family at their highest since the last
+    /// playback window closed. Only that window's snapshot takes them.
+    pub peaks: LedgerPeaks,
     pub swapchain: SwapchainRow,
     pub host_rows: Vec<HostReading>,
     /// Streaming pools by physical capacity, live, mandatory, high-water and
@@ -176,6 +180,7 @@ impl MemorySnapshot {
             ),
             families: summary.families,
             unclaimed: summary.unclaimed,
+            peaks: summary.peaks,
             swapchain: parts.swapchain,
             host_rows: parts.host_rows,
             pools: parts.pools,

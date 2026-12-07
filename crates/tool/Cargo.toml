@@ -27,7 +27,10 @@ blake3 = { workspace = true }
 # `postretro.toml` — the project marker and distribution manifest.
 serde = { workspace = true }
 toml = { workspace = true }
+# `map` read verbs: the embedded TrenchBroom game config is JSON, and
+# texture sizes and rendered images are PNG.
+serde_json = { workspace = true }
+png = { workspace = true }
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true

@@ -11,6 +11,7 @@ mod document;
 #[cfg(test)]
 mod document_tests;
 mod edit;
+mod game_config;
 mod geometry;
 #[cfg(test)]
 mod geometry_tests;

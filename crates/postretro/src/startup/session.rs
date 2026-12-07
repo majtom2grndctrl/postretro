@@ -827,16 +827,9 @@ fn same_dir_name(a: &OsStr, b: &OsStr) -> bool {
 /// root when no map is supplied. Windowed boot derives the root from argv; the
 /// headless observability path reuses this against the runspec map path.
 pub(crate) fn content_root_from_map(map_path: Option<&str>) -> PathBuf {
-    // `Path::new("maps/test.prl").parent()` returns `Some("maps")`, and
-    // `"maps".parent()` returns `Some("")` — an empty path, not `None`. Filter
-    // out the empty case so the `unwrap_or` fallback to `"."` actually fires.
-    let map_path = map_path.unwrap_or(DEFAULT_MAP_PATH);
-    Path::new(map_path)
-        .parent()
-        .and_then(|maps_dir| maps_dir.parent())
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."))
-        .to_path_buf()
+    postretro_level_format::content_root::content_root_for_map(Path::new(
+        map_path.unwrap_or(DEFAULT_MAP_PATH),
+    ))
 }
 
 #[cfg(test)]

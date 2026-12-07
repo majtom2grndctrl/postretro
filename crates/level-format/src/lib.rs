@@ -20,6 +20,7 @@ pub mod chunk_light_list;
 pub mod cluster_directory;
 pub mod cluster_sh_payloads;
 pub mod coded_plane;
+pub mod content_root;
 pub mod data_script;
 pub mod delta_sh_volumes;
 pub mod direct_sh_delta_volumes;

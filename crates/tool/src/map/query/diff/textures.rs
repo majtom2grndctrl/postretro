@@ -1,0 +1,162 @@
+//! Texture sizes as TrenchBroom finds them, for judging whether a moved
+//! face's offsets are the ones texture lock writes. TrenchBroom wraps a
+//! lock-shifted offset by the size of the texture it found, and by one
+//! texel when it found none.
+//!
+//! TrenchBroom looks a face's name up as `<content root>/textures/<name>.png`
+//! without regard to case and with no other alias, and never finds a name the
+//! game config excludes. The compiler's lookup (bare-stem alias, `textures/`
+//! strip, `\` reading) is not this one and is not used.
+//!
+//! See: context/lib/build_pipeline.md §Map editing
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use postretro_level_format::content_root::content_root_for_map;
+
+use crate::map::game_config::GameConfig;
+
+/// Width and height in texels; `[1, 1]` for a texture not found.
+pub(crate) type Size = [u32; 2];
+
+pub(crate) const NOT_FOUND: Size = [1, 1];
+
+/// One content tree's textures, keyed by lowercased `<collection>/<name>`.
+pub(crate) struct TextureSizes {
+    files: HashMap<String, PathBuf>,
+    read: std::cell::RefCell<HashMap<String, Size>>,
+}
+
+impl TextureSizes {
+    /// The textures of the content tree the map at `map` belongs to.
+    pub(crate) fn for_map(map: &Path) -> Self {
+        Self::in_folder(&content_root_for_map(map).join("textures"))
+    }
+
+    pub(crate) fn in_folder(textures: &Path) -> Self {
+        let mut files = HashMap::new();
+        let mut pending = vec![textures.to_path_buf()];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(directory) = pending.pop() {
+            let Ok(real) = fs::canonicalize(&directory) else {
+                continue;
+            };
+            if !seen.insert(real) {
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(&directory) else {
+                continue;
+            };
+            for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let is_png = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+                let Ok(relative) = path
+                    .with_extension("")
+                    .strip_prefix(textures)
+                    .map(Path::to_path_buf)
+                else {
+                    continue;
+                };
+                if is_png {
+                    let key: Vec<String> = relative
+                        .components()
+                        .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+                        .collect();
+                    files.entry(key.join("/")).or_insert(path);
+                }
+            }
+        }
+        Self {
+            files,
+            read: std::cell::RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// The size TrenchBroom wraps a face named `texture` by.
+    pub(crate) fn size(&self, texture: &str) -> Size {
+        if GameConfig::get().excludes(texture) {
+            return NOT_FOUND;
+        }
+        let key = texture.to_lowercase();
+        if let Some(size) = self.read.borrow().get(&key) {
+            return *size;
+        }
+        let size = self
+            .files
+            .get(&key)
+            .and_then(|path| png_size(path))
+            .unwrap_or(NOT_FOUND);
+        self.read.borrow_mut().insert(key, size);
+        size
+    }
+}
+
+/// A PNG's width and height from its header; `None` when it cannot be
+/// read, which TrenchBroom also fails to load.
+fn png_size(path: &Path) -> Option<Size> {
+    let file = fs::File::open(path).ok()?;
+    let reader = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .ok()?;
+    let info = reader.info();
+    (info.width > 0 && info.height > 0).then_some([info.width, info.height])
+}
+
+/// Per axis, the greatest common divisor of two sizes: the wrap both of two
+/// content trees agree on.
+pub(crate) fn common(a: Size, b: Size) -> Size {
+    fn gcd(mut a: u32, mut b: u32) -> u32 {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a.max(1)
+    }
+    [gcd(a[0], b[0]), gcd(a[1], b[1])]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_png(path: &Path, width: u32, height: u32) {
+        fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        let file = fs::File::create(path).expect("a png");
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().expect("a header");
+        writer
+            .write_image_data(&vec![0; (width * height) as usize])
+            .expect("pixels");
+    }
+
+    #[test]
+    fn sizes_follow_trenchbroom_lookup() {
+        let directory = tempfile::tempdir().expect("a temp dir");
+        let root = directory.path();
+        write_png(&root.join("textures/metal/Crate.png"), 64, 32);
+        write_png(&root.join("textures/metal/crate_n.png"), 64, 32);
+        let sizes = TextureSizes::for_map(&root.join("maps/a.map"));
+        assert_eq!(sizes.size("metal/crate"), [64, 32]);
+        assert_eq!(sizes.size("METAL/CRATE"), [64, 32]);
+        // No bare-stem alias, no `textures/` strip, no surface maps.
+        assert_eq!(sizes.size("crate"), NOT_FOUND);
+        assert_eq!(sizes.size("textures/metal/crate"), NOT_FOUND);
+        assert_eq!(sizes.size("metal/crate_n"), NOT_FOUND);
+        assert_eq!(sizes.size("metal/missing"), NOT_FOUND);
+    }
+
+    #[test]
+    fn two_trees_agree_on_their_common_divisor() {
+        assert_eq!(common([64, 64], [48, 48]), [16, 16]);
+        assert_eq!(common([64, 32], NOT_FOUND), [1, 1]);
+    }
+}

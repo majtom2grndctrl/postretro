@@ -11,7 +11,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::texture_mips::normalize_map_texture_name;
 
-/// The file's name under the mod root (`resolve_content_root`).
+/// The file's name under the mod root (`content_root_for_map`).
 pub(crate) const MATERIALS_TOML: &str = "materials.toml";
 
 /// The `emissive` key: a texture's glow strength.

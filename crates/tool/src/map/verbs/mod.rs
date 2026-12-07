@@ -30,7 +30,7 @@ use crate::map::view::ObjectId;
 
 /// Every read verb, for dispatch and help.
 pub(crate) const VERBS: &[&str] = &[
-    "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs",
+    "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
 ];
 
 /// One map as read, and how to name it.
@@ -114,6 +114,7 @@ pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
         "measure" => measure(&args),
         "notes" => notes(&args),
         "refs" => refs(&args),
+        "diff" => diff(&args),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -779,4 +780,83 @@ fn refs(args: &Args) -> Result<Output, Refusal> {
         );
     }
     Ok(printed(0, out, String::new()))
+}
+
+fn diff(args: &Args) -> Result<Output, Refusal> {
+    let [old_path, new_path] = args.positionals.as_slice() else {
+        return Err(usage("diff needs two maps"));
+    };
+    let old = loaded(old_path, false)?;
+    let new = loaded(new_path, false)?;
+    let (old_index, new_index) = (
+        Index::build(&old.maps[0].document),
+        Index::build(&new.maps[0].document),
+    );
+    let old_sizes = query::diff::textures::TextureSizes::for_map(Path::new(old_path));
+    let new_sizes = query::diff::textures::TextureSizes::for_map(Path::new(new_path));
+    let sizes = query::diff::report::Sizes {
+        old: &old_sizes,
+        new: &new_sizes,
+    };
+    let entries = query::diff::diff(&old_index, &new_index, &sizes);
+    let mut fields = Fields::new()
+        .with("old", old.maps[0].file.as_str())
+        .with("new", new.maps[0].file.as_str());
+    if let Json::Object(more) = query::diff::entries_json(&old_index, &new_index, &entries).build()
+    {
+        for (key, value) in more {
+            fields.push(&key, value);
+        }
+    }
+    let out = fields.build();
+    if args.json {
+        return Ok(printed(0, out.to_json(), String::new()));
+    }
+    Ok(printed(
+        0,
+        diff_text(&old_index, &new_index, &entries),
+        String::new(),
+    ))
+}
+
+/// One line per object, its reports indented under it.
+pub(crate) fn diff_text(
+    old: &Index<'_>,
+    new: &Index<'_>,
+    entries: &[query::diff::report::Entry],
+) -> String {
+    let mut out = String::new();
+    for entry in entries {
+        let json = query::diff::entry_json(old, new, entry);
+        let Json::Object(fields) = json else { continue };
+        let text = |key: &str| {
+            fields
+                .iter()
+                .find(|(name, _)| name == key)
+                .and_then(|(_, value)| match value {
+                    Json::Descriptor(text) => Some(shell_word(text).into_owned()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        };
+        match (entry.old, entry.new) {
+            (Some(_), Some(_)) => {
+                let _ = writeln!(out, "changed: {} -> {}", text("old"), text("new"));
+                let reports = Json::Object(fields.iter().skip(3).cloned().collect());
+                for line in reports.to_text().lines() {
+                    let _ = writeln!(out, "  {line}");
+                }
+            }
+            (Some(_), None) => {
+                let _ = writeln!(out, "removed: {}", text("old"));
+            }
+            _ => {
+                let _ = writeln!(out, "added: {}", text("new"));
+            }
+        }
+    }
+    if entries.is_empty() {
+        out.push_str("no changes\n");
+    }
+    out
 }

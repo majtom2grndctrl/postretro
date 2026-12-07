@@ -49,6 +49,7 @@ skipping TrenchBroom's autosave/ folders):
   measure   bounds and volume of one object, distance and gap to another
   notes     each map_note's text, regions and nearest objects
   refs      where a name is used: key values, the data script, mod scripts
+  diff      what changed between two versions of a map
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 

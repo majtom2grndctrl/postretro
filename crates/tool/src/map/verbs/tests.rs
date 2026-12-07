@@ -614,6 +614,10 @@ fn golden_cases() -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         ("notes", vec!["notes", GOLDEN_MAP]),
         ("refs", vec!["refs", GOLDEN_MAP, "door_east"]),
+        (
+            "diff",
+            vec!["diff", GOLDEN_MAP, "tests/fixtures/map/golden-edited.map"],
+        ),
     ]
 }
 

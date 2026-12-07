@@ -95,6 +95,15 @@ pub(crate) fn verb(name: &str) -> String {
              the mod root and each .js with no .ts of the same stem beside it.",
             false,
         ),
+        "diff" => (
+            "postretro map diff <old.map> <new.map> [--json]",
+            "Pair the objects of two versions of a map by their data and report what\n\
+             changed: keys, moved, reshaped, faces retextured, owner, group or layer,\n\
+             renamed, and readdressed (an object that did not change but prints a\n\
+             new descriptor). What pairs with nothing is removed or added. A face\n\
+             moved with texture lock reads as moved only.",
+            false,
+        ),
         _ => return String::new(),
     };
     let mut text = format!("{about}\n\nUSAGE:\n  {usage}\n\n");

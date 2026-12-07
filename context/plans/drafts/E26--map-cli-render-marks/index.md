@@ -20,19 +20,20 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 - **Marks replace `--descriptors`.** `--marks` draws a number on each selected object the view draws and writes no descriptor on the image. `--descriptors` goes, with no alias, since PostRetro is pre-release. A short number stays legible where a full descriptor overprints.
 - **The selection now decides what is marked, not only the window.** Without `--marks` the selection still sets only the window, as in E26.
   - `--marks` with no selection exits 2: it would mark every object in the map. A broad selection such as `in:<region>` alone would number H3's clutter. The ceiling below refuses it, and the guide's worked example narrows the selection, as `class:light in:<region>`, with the window rule below keeping the whole region in view.
-  - Selected faces, groups, layers, regions and `worldspawn` get no mark. Neither does a lone `map_region` or its brushes, though its outline draws: a region's name still draws, as in E26, and is its label.
+  - An object the view draws is one that shows at least one pixel of the image. One whose box reaches the window while its shape shows no pixel counts as not drawn.
+  - Selected faces, groups, layers, regions and `worldspawn` get no mark. Neither does any `map_region` entity, lone or one of several sharing a name, or its brushes, though its outline draws: a region's name still draws, as in E26, and is its label.
 - **The window follows `in:`.** With an `in:` term, the window is the box holding every region the `in:` terms name, plus the margin, whatever else the selection holds. So `class:light in:hall` shows the whole hall with its lights marked. Without an `in:` term, the window stays the selection's bounds plus the margin. This amends E26's rule, which clipped the selection's bounds to the regions' box.
 - **Marks have a ceiling of 64.** A selection that would draw more marks exits 1 and writes no image, as other refusals do. Instead of listing the objects, the refusal counts them by class, world brushes as `brush`, and suggests narrowing by `class:`, `bounds:` or a smaller `in:`. No flag lifts the ceiling: a render without `--marks` gives every drawn object's pixel box, and pages of marks would have the agent match numbers across copies of one picture.
-- **Numbers follow `find`.** Marks run from 1, in the order `find` prints the same terms, skipping selected objects the view does not draw. A brush entity takes one mark whether the selection holds the entity, its brushes or both, as `in:`, `bounds:` and `texture:` select brushes. The mark is numbered where the first of them falls in `find`'s order and counts once toward the ceiling, and the legend gives the entity's descriptor.
+- **Numbers follow `find`.** Marks run from 1, in the order `find` prints the same terms, skipping selected objects the view does not draw. A brush entity takes one mark when the view draws it and the selection holds it or any of its brushes, drawn or not, as `in:`, `bounds:` and `texture:` select brushes. The mark is numbered where the first of them falls in `find`'s order and counts once toward the ceiling, and the legend gives the entity's descriptor; brushes inside a marked entity are not listed apart.
 - **Placement.**
   - A mark's label sits at its object, inside the image.
-  - Marked objects whose labels would sit at the same pixel share one label, their numbers joined by `/` in number order, as `3/17`. A plan of a stacked arena puts upper and lower lights at one spot; the legend's descriptors, which carry height, tell them apart. Labels are otherwise not moved to avoid each other.
+  - Marked objects whose anchors fall on the same whole pixel share one label, their numbers joined by `/` in number order, as `3/17`. An anchor is a glyph's centre, or the centre of the part of a brush's outline the image shows; a brush entity's anchor is its first drawn brush's. A plan of a stacked arena puts upper and lower lights at one spot; the legend names each, and `show` gives its height. Labels are otherwise not moved to avoid each other.
   - The SVG and the PNG show the same drawing, marks included.
 - **The legend is output, not image.**
   - Under `--json`, `render` lists every object it drew, marked or not: its descriptor, how it is drawn (filled, outlined, glyph or note) and its pixel box. A marked object also carries its number. An agent can then name an unmarked glyph it sees without another query.
   - Selected objects that drew no mark are listed by descriptor.
   - A colour key lists each class drawn as a glyph, with its colour. Once unmarked objects carry no text, a glyph's colour is the only thing on the image that identifies its class.
-  - The text output prints the marked objects' numbers and descriptors and the colour key. It leaves out the full object list, which is for `--json`.
+  - The text output prints the marked objects' numbers and descriptors, then the selected objects that drew no mark, then the colour key. It leaves out the full object list, which is for `--json`.
   - Pixel coordinates are image pixels from the top-left corner. A pixel box is clipped to the image: it bounds the part of the object the image shows.
 - **Not in this brief.** Other friction from H3 belongs to the next read-surface brief:
   - choosing a plan height;
@@ -44,13 +45,16 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 ### Automated
 - [ ] With `--marks`, each selected point entity, brush entity or world brush the view draws carries one mark, regions excepted. A selection of 3 lights in a region holding many other point entities draws exactly 3 marks, numbered 1–3, and draws the others as glyphs with no text.
 - [ ] Marks are numbered in `find`'s order for the same terms. Each legend descriptor, passed to `show`, selects exactly the object it marks.
-- [ ] A selected object the view does not draw has no mark and is listed in the legend as unmarked. For example: a brush wholly above a plan cut, a face, or a group.
+- [ ] A selected object the view does not draw has no mark and is listed in the legend as unmarked. For example: a world brush wholly above a plan cut, a face, or a group.
 - [ ] Each pixel box is the smallest box inside the image holding the part of its object's shape the image shows, including for a brush reaching past the image's edge. Each label lies inside the image, including the label of an object at the image's edge.
 - [ ] A selected brush entity the view draws with several brushes carries one mark, and its pixel box contains every brush it draws, as the image shows it.
 - [ ] A selection holding two of a brush entity's brushes but not the entity, as `texture:<t>`, gives the entity one mark, numbered where its first brush falls in `find`'s order, with the entity's descriptor in the legend, and counts it once toward the ceiling.
-- [ ] A selection holding a named lone `map_region` and its brushes gives them no mark. Its outline and name draw, and the legend lists it as unmarked.
+- [ ] A selection holding a named lone `map_region` and its brushes gives them no mark. Its outline and name draw, and the legend lists it as unmarked. A selection holding one of several `map_region` entities sharing a name gives it no mark either.
+- [ ] A selection holding two of a brush entity's brushes, one wholly above the plan cut, gives the entity one mark and lists neither brush apart. A selection holding only that brush above the cut, while the entity draws through its other brushes, marks the entity.
+- [ ] A selected world brush whose box reaches the window while its shape shows no pixel of the image, such as an angled brush past a window corner, has no mark, is listed as unmarked, and is absent from the list of drawn objects.
 - [ ] Two marked lights at the same x and y and different heights, in a plan, share one label reading their numbers joined by `/` in number order, drawn once. The legend lists both, each with its own descriptor.
 - [ ] Three marked lights at the same x and y in a plan share one label reading their three numbers joined by `/` in number order.
+- [ ] Two marked lights at the same x and y near the image's right edge, in a plan, share one label, drawn once. Two marked world brushes that outline at the same place in a plan share one label.
 - [ ] `render class:light in:<region>` and `render in:<region>` give the same window when the region's lights all sit in one corner of it. A selection with no `in:` term keeps E26's window.
 - [ ] A selection with two `in:` terms gives the window of the box holding both regions whole, in either order, whatever the selection matches inside them.
 - [ ] `--marks` with no selection exits 2. `--descriptors` exits 2.
@@ -63,7 +67,7 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 - [ ] `--json` lists every object the view draws once, each with its pixel box; the marked ones carry their numbers. Without `--marks` the list is the same and carries no numbers.
 - [ ] Under `--json`, the object list orders drawn objects as `find` orders them, so marked objects appear in number order (pin R-1).
 - [ ] The colour key names each class drawn as a glyph exactly once, and a glyph's fill pixel that no other shape or label covers in the PNG has its class's colour from the key. A note glyph draws in the note colour.
-- [ ] `--json` prints the legend inside the one JSON object, and a golden file covers it. The text output lists the marks' numbers and descriptors and the colour key, and not the list of every drawn object.
+- [ ] `--json` prints the legend inside the one JSON object, and a golden file covers it. The text output lists the marks' numbers and descriptors, the selected objects that drew no mark, and the colour key, and not the list of every drawn object.
 - [ ] `render --help` names `--marks` and its ceiling of 64, and no help text names `--descriptors`.
 - [ ] `render --help` and the agent guide's render section say that with an `in:` term the window holds every named region whole, plus the margin, and that without one it is the selection's bounds plus the margin.
 - [ ] With `--marks`, every text the SVG holds is a mark's label or the name of a region it outlines, and every named region it outlines shows its name. Without `--marks`, its only text is region names.

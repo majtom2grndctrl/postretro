@@ -30,7 +30,13 @@ fn render(binary: &Path, map: &Path, image: &Path) -> (serde_json::Value, Vec<u8
     let output = Command::new(binary)
         .args(["map", "render"])
         .arg(map)
-        .args(["--plan", "32", "--descriptors", "-o"])
+        .args([
+            "bounds:-1,-1,-1..165,65,65",
+            "--plan",
+            "32",
+            "--marks",
+            "-o",
+        ])
         .arg(image)
         .arg("--json")
         .output()
@@ -89,5 +95,9 @@ fn render_from_a_binary_without_sdk_matches_a_checkout_build() {
         fog.contains("stroke=\"#2070d0\""),
         "see-through outline: {fog}"
     );
-    assert!(svg.contains(">fog_volume[100,0,0..164,64,64]</text>"));
+    // The world brush and the fog volume, numbered in file order.
+    assert!(
+        svg.contains(">1</text>") && svg.contains(">2</text>"),
+        "{svg}"
+    );
 }

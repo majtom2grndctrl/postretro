@@ -53,9 +53,9 @@ read at: cccb42ebb
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice: `draw` takes the selection; drawn = clipped shape shows pixels; marks, anchors, shared labels on backing boxes; per-object pixel boxes; AC 1 on the H3 scene | integrating executor | — | |
-| 2 | Window follows `in:` | integrating executor | — | |
-| 3 | `render` verb: `--marks` replaces `--descriptors`, no-selection exit 2, ceiling refusal with counts, legend in JSON and text, golden | integrating executor | 1, 2 | |
-| 4 | Remaining automated AC tests; bundle test; existing tests moved off `--descriptors` | integrating executor | 3 | |
-| 5 | Help, agent guide, changelog, `build_pipeline.md` §Read surface line, `map-editor-cli.md` render text and Drawing row | integrating executor | 3 | |
+| 1 | First slice: `draw` takes the selection; drawn = clipped shape shows pixels; marks, anchors, shared labels on backing boxes; per-object pixel boxes; AC 1 on the H3 scene | integrating executor | — | done |
+| 2 | Window follows `in:` | integrating executor | — | done |
+| 3 | `render` verb: `--marks` replaces `--descriptors`, no-selection exit 2, ceiling refusal with counts, legend in JSON and text, golden | integrating executor | 1, 2 | done |
+| 4 | Remaining automated AC tests; bundle test; existing tests moved off `--descriptors` | integrating executor | 3 | done: `cargo test -p postretro-cli` 488 passed |
+| 5 | Help, agent guide, changelog, `build_pipeline.md` §Read surface line, `map-editor-cli.md` render text and Drawing row | integrating executor | 3 | done but `build_pipeline.md` line, held for landing |
 | 6 | Preflight, review panel, fixes | integrating executor | 4, 5 | |

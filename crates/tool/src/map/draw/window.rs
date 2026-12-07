@@ -1,10 +1,12 @@
-//! Where a render looks: the selection's bounds, clipped to each region an
-//! `in:` term names, or the whole map; plus a margin, scaled to the image.
+//! Where a render looks: the regions the selection's `in:` terms name, the
+//! selection's bounds without one, or the whole map; plus a margin, scaled
+//! to the image.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
 use glam::DVec2;
 
+use super::PixelBox;
 use super::project::Projection;
 use crate::map::index::Index;
 use crate::map::query::bounds_of;
@@ -17,6 +19,9 @@ const IMAGE_SIDE: f64 = 1024.0;
 const MARGIN_SHARE: f64 = 0.05;
 /// The least margin, in map units.
 const MIN_MARGIN: f64 = 32.0;
+/// Square pixels below which a shape's part in the image counts as none:
+/// a sliver along an edge, at the hundredth-pixel rounding of its points.
+const MIN_SHOWN_AREA: f64 = 1e-4;
 
 /// The part of the image plane a render shows, in map units along the
 /// image's right and up axes, and its size in pixels.
@@ -78,6 +83,66 @@ impl Window {
     pub(crate) fn meets(&self, low: DVec2, high: DVec2) -> bool {
         low.x <= self.max.x && high.x >= self.min.x && low.y <= self.max.y && high.y >= self.min.y
     }
+
+    /// The box of the part of a convex pixel polygon the image shows, to a
+    /// hundredth of a pixel; `None` when that part has no area, so the
+    /// polygon paints no pixel. A box reaching the window can still miss
+    /// the image: an angled brush past a corner.
+    pub(crate) fn shown(&self, points: &[[f64; 2]]) -> Option<PixelBox> {
+        let (width, height) = (f64::from(self.width), f64::from(self.height));
+        let mut part = points.to_vec();
+        // Sutherland–Hodgman against each image edge: the axis, the edge's
+        // coordinate, and whether inside lies below it.
+        for (axis, edge, below) in [
+            (0, 0.0, false),
+            (0, width, true),
+            (1, 0.0, false),
+            (1, height, true),
+        ] {
+            let inside = |point: &[f64; 2]| {
+                if below {
+                    point[axis] <= edge
+                } else {
+                    point[axis] >= edge
+                }
+            };
+            let mut kept = Vec::with_capacity(part.len() + 1);
+            for index in 0..part.len() {
+                let (a, b) = (part[index], part[(index + 1) % part.len()]);
+                if inside(&a) {
+                    kept.push(a);
+                }
+                if inside(&a) != inside(&b) {
+                    let along = (edge - a[axis]) / (b[axis] - a[axis]);
+                    let mut point = [a[0] + (b[0] - a[0]) * along, a[1] + (b[1] - a[1]) * along];
+                    point[axis] = edge;
+                    kept.push(point);
+                }
+            }
+            part = kept;
+        }
+        let area = (0..part.len())
+            .map(|index| {
+                let (a, b) = (part[index], part[(index + 1) % part.len()]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum::<f64>()
+            .abs()
+            / 2.0;
+        if part.len() < 3 || area < MIN_SHOWN_AREA {
+            return None;
+        }
+        let hundredth = |value: f64| (value * 100.0).round() / 100.0 + 0.0;
+        let fold = |pick: fn(f64, f64) -> f64, axis: usize, start: f64| {
+            hundredth(part.iter().map(|point| point[axis]).fold(start, pick))
+        };
+        Some([
+            fold(f64::min, 0, f64::INFINITY),
+            fold(f64::min, 1, f64::INFINITY),
+            fold(f64::max, 0, f64::NEG_INFINITY),
+            fold(f64::max, 1, f64::NEG_INFINITY),
+        ])
+    }
 }
 
 /// Every brush and entity.
@@ -90,33 +155,26 @@ fn whole_map(index: &Index<'_>) -> Option<Bounds> {
         .reduce(Bounds::union)
 }
 
-/// The selection's bounds, clipped to the box holding every region an
-/// `in:` term names, so a floor spanning the map cannot widen the window.
-/// The union keeps the window independent of term order and shows each
-/// named region whole, even when two only share a wall. `None` when
-/// nothing selected has bounds, an empty group say.
+/// With an `in:` term, the box holding every region the `in:` terms name,
+/// whatever else the selection holds, so `class:light in:hall` shows the
+/// whole hall and a floor spanning the map cannot widen the window. The
+/// union keeps it independent of term order. Without one, the selection's
+/// bounds. `None` when nothing selected has bounds, an empty group say.
 fn selection_bounds(index: &Index<'_>, objects: &[ObjectId], terms: &[Term]) -> Option<Bounds> {
-    let bounds = objects
-        .iter()
-        .filter_map(|&object| bounds_of(index, object))
-        .reduce(Bounds::union)?;
     let mut regions = Vec::new();
     for term in terms {
         regions_named(index, term, &mut regions);
     }
-    let Some(clip) = regions
+    regions
         .iter()
         .map(|&region| index.meta.regions[region].bounds)
         .reduce(Bounds::union)
-    else {
-        return Some(bounds);
-    };
-    let (min, max) = (bounds.min.max(clip.min), bounds.max.min(clip.max));
-    Some(if min.cmple(max).all() {
-        Bounds { min, max }
-    } else {
-        clip
-    })
+        .or_else(|| {
+            objects
+                .iter()
+                .filter_map(|&object| bounds_of(index, object))
+                .reduce(Bounds::union)
+        })
 }
 
 fn regions_named(index: &Index<'_>, term: &Term, out: &mut Vec<usize>) {

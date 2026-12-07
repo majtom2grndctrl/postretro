@@ -25,6 +25,15 @@ someone holding the previous version's bundle takes.
 - Every entity but `worldspawn` has a `label` key: a stable name for map
   tools, separate from the scripting `name`. The compiler drops it.
 
+### Changed
+
+- `postretro map render --marks` numbers each selected object the image
+  draws and leaves every other object without text; the output maps each
+  number to its descriptor. It replaces `--descriptors`, from builds before
+  this release, which wrote every drawn object's descriptor on the image and
+  is now an unknown option. With an `in:` term the window holds each named
+  region whole.
+
 ## 0.2.0 — 2026-12-06
 
 ### Upgrading

@@ -238,6 +238,11 @@ fn agent_guide_states_required_facts() {
         // Which way a section looks; what a cut on a face plane draws.
         "| `--section x=<n>` | along +x | -y | +z | x below n |",
         "A brush touching the cut only with a face lies on the side its solid occupies",
+        // The render window and marks.
+        "With an `in:` term, the window holds every region the `in:` terms name, whole, plus a margin",
+        "Without one, it is the selection's bounds plus a margin",
+        "`--marks` needs a selection, and draws at most 64 marks.",
+        "postretro map render maps/e1m1.map class:light in:arrival_hall --plan 64 --marks",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }
@@ -247,6 +252,28 @@ fn agent_guide_states_required_facts() {
             !line.contains("content/dev"),
             "no content/dev path in the guide: {line}"
         );
+    }
+}
+
+#[test]
+fn render_help_names_marks_and_its_window_rule() {
+    let help = run(&["render".to_string(), "--help".to_string()]);
+    assert_eq!(help.code, 0);
+    let flat = help.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+    for phrase in [
+        "[--marks]",
+        "draws at most 64 marks",
+        "With an in: term the window holds every region the in: terms name, whole, plus a margin",
+        "without one it is the selection's bounds plus a margin",
+    ] {
+        assert!(flat.contains(phrase), "render --help states: {phrase}");
+    }
+    let mut every = vec![run(&["--help".to_string()]).stdout];
+    for verb in super::VERBS {
+        every.push(run(&[verb.to_string(), "--help".to_string()]).stdout);
+    }
+    for text in every {
+        assert!(!text.contains("--descriptors"), "{text}");
     }
 }
 

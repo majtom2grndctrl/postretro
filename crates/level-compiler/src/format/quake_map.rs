@@ -813,6 +813,14 @@ fn parse_color255(s: &str) -> Option<[f32; 3]> {
 pub const RESERVED_MAP_ENTITY_KEYS: &[&str] =
     &["classname", "origin", "_tags", "angle", "angles", "mangle"];
 
+/// Editor vocabulary on any entity: TrenchBroom's `_tb_*` bookkeeping, and
+/// `label`, the name map tooling gives an entity (the FGD's `MapLabel` base;
+/// never the scripting `name`). Every site that drops editor keys asks this,
+/// so none reaches a PRL section or a build-cache identity.
+pub fn is_editor_key(key: &str) -> bool {
+    key.starts_with("_tb_") || key == "label"
+}
+
 /// Parse three finite `angles` components into a normalized engine-space direction.
 /// Roll is ignored. Quake forward from (pitch, yaw):
 ///   qf = (cos(p)*cos(y), cos(p)*sin(y), sin(p))

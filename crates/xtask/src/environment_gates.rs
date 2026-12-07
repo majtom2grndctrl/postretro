@@ -162,7 +162,7 @@ fn workspace_root() -> PathBuf {
     crate::workspace_root().expect("workspace root")
 }
 
-fn is_identifier_char(c: char) -> bool {
+pub(crate) fn is_identifier_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
@@ -214,15 +214,8 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
 /// `choices` blocks are skipped, so only key names count.
 /// A `@BaseClass` has no title, so its body follows the name directly.
 /// `None` when `class` has no body in `fgd`.
-fn fgd_class_keys(fgd: &str, class: &str) -> Option<Vec<String>> {
-    let declaration = fgd.match_indices(class).find_map(|(at, _)| {
-        let before = fgd[..at].trim_end();
-        let after = &fgd[at + class.len()..];
-        (before.ends_with('=')
-            && !after.chars().next().is_some_and(is_identifier_char)
-            && after.trim_start().starts_with([':', '[']))
-        .then_some(at)
-    })?;
+pub(crate) fn fgd_class_keys(fgd: &str, class: &str) -> Option<Vec<String>> {
+    let declaration = fgd_class_name_at(fgd, class)?;
     // The body opens at the first `[` outside the class's quoted title.
     let mut quoted = false;
     let open = declaration
@@ -287,6 +280,19 @@ fn fgd_class_keys(fgd: &str, class: &str) -> Option<Vec<String>> {
         }
     }
     None
+}
+
+/// Where `class`'s name stands in its declaration: after the header's `=`,
+/// before its title's `:` or its body's `[`.
+pub(crate) fn fgd_class_name_at(fgd: &str, class: &str) -> Option<usize> {
+    fgd.match_indices(class).find_map(|(at, _)| {
+        let before = fgd[..at].trim_end();
+        let after = &fgd[at + class.len()..];
+        (before.ends_with('=')
+            && !after.chars().next().is_some_and(is_identifier_char)
+            && after.trim_start().starts_with([':', '[']))
+        .then_some(at)
+    })
 }
 
 /// Every class an FGD declares (`@…Class … = name : "Title"`, or an untitled

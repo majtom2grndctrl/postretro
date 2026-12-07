@@ -325,7 +325,7 @@ fn fgd_level_seam() -> Vec<FgdProperty> {
     let fgd = std::fs::read_to_string(fgd_path).expect("read committed postretro.fgd");
     assert!(
         fgd.contains(&format!(
-            "@SolidClass\n    color(240 160 40)\n    = {SEAM_CLASSNAME} :"
+            "@SolidClass base(MapLabel)\n    color(240 160 40)\n    = {SEAM_CLASSNAME} :"
         )),
         "`level_seam` is a brush entity"
     );

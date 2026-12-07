@@ -5720,7 +5720,7 @@ const TEST_ONLY_RENDERER_MODULES: [&str; 2] = [
 ];
 
 /// Every production renderer source: its path under `src`, components
-/// joined by `/` (testing_guide.md §Source-scanning tests), with its
+/// joined by `/` (testing_guide.md §Paths in assertions), with its
 /// [`production`] part. Test files (`*_test.rs`, `*_tests.rs`,
 /// `*_test_fixtures.rs`, `tests.rs`, anything under a `tests` or `*_tests`
 /// directory) and [`TEST_ONLY_RENDERER_MODULES`] are left out.

@@ -1,7 +1,7 @@
 // Glossy overlay source gates for its lifecycle: the probe layer from the
 // face's binding, the coplanar-mover guard's mark, clip path and timing pair,
 // no planar layer on a world face, and targets built at publish alone.
-// See: context/lib/testing_guide.md §3 (Source-scanning tests) · context/lib/rendering_pipeline.md §7.3a
+// See: context/lib/testing_guide.md §3 · context/lib/rendering_pipeline.md §7.3a
 
 use super::*;
 use crate::render::gpu_test_harness::wgsl_function;

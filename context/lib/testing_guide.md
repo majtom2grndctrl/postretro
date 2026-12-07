@@ -66,9 +66,9 @@ When testing code that bridges two subsystems, derive mock inputs from the sourc
 
 A test guarding two representations against divergence — a Rust enum vs. its generated SDK union, a registry vs. its committed snapshot — derives its expectation from the source of truth, never a second hand-written copy. Map each variant through an exhaustive `match` (no `_` arm) so a new variant is a compile error, not a silently-passing test. Comparing two hand-maintained lists proves only that someone updated both — not that either is correct.
 
-### Source-scanning tests
+### Paths in assertions
 
-A test that walks the source tree — a grep gate, a single-caller check — compares each relative path as its components joined by `/`, never as the host's path string. That string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other.
+A test that compares a path against a literal compares the path's components joined by `/`, never the host's path string. The host string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other. This covers a source-tree scan, such as a grep gate or a single-caller check, and a path made relative to a root, such as a directory walk's result. A path compared with another path the same host produced needs no conversion.
 
 ### Log assertions
 

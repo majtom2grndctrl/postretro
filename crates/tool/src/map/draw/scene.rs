@@ -273,8 +273,16 @@ fn draw_point(
     let object = ObjectId::Entity(entity);
     builder.push(GLYPHS, shape, (object, drawn));
     if descriptors && builder.described.insert(object) {
-        let at = [x + GLYPH_REACH + TEXT_GAP, y - font::HEIGHT / 2.0];
-        builder.text(at, index.descriptor(object));
+        let text = index.descriptor(object);
+        let size = [f64::from(window.width), f64::from(window.height)];
+        let extent = [font::width(text), font::HEIGHT];
+        // Right of the glyph; left of it when that would run off the image.
+        let mut at = [x + GLYPH_REACH + TEXT_GAP, y - font::HEIGHT / 2.0];
+        if at[0] + extent[0] > size[0] {
+            at[0] = x - GLYPH_REACH - TEXT_GAP - extent[0];
+        }
+        let at = [0, 1].map(|axis| at[axis].clamp(0.0, (size[axis] - extent[axis]).max(0.0)));
+        builder.text(at, text);
     }
 }
 

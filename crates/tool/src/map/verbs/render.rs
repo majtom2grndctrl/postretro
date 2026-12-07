@@ -11,12 +11,12 @@ use glam::DVec3;
 
 use super::args::Args;
 use super::json::{Fields, Json};
-use super::{Input, Refusal, find_all, loaded, parse_terms, path_and_terms, printed, usage};
+use super::{Input, Refusal, find_all, loaded, path_and_terms, printed, read_words, usage};
 use crate::map::draw::project::{Mode, Projection};
 use crate::map::draw::{self, Window};
 use crate::map::index::Index;
 use crate::map::output::{Failure, Output};
-use crate::map::select::Term;
+use crate::map::select::{self, Word};
 use crate::map::view::ObjectId;
 
 const VIEWS: &str = "--plan <z>, --section x=<n> or y=<n>, or --elevation +x|-x|+y|-y=<n>";
@@ -27,17 +27,18 @@ enum Format {
 }
 
 pub(super) fn render(args: &Args) -> Result<Output, Refusal> {
-    let (path, words) = path_and_terms(args, "render", false)?;
+    let (path, typed) = path_and_terms(args, "render", false)?;
     let projection = projection(args)?;
     let (target, format) = target(args)?;
     let input = loaded(&path, false)?;
     let index = Index::build(&input.maps[0].document);
     let file = input.maps[0].file.clone();
-    let terms = parse_terms(&input, &words)?;
-    let objects = if terms.is_empty() {
+    let words = read_words(&input, std::slice::from_ref(&index), &typed)?;
+    let terms = select::terms(&index, &words);
+    let objects = if words.is_empty() {
         None
     } else {
-        Some(selected(&input, &index, &terms, &words)?)
+        Some(selected(&input, &index, &words, &typed)?)
     };
     let selection = objects
         .as_deref()
@@ -85,12 +86,12 @@ pub(super) fn render(args: &Args) -> Result<Output, Refusal> {
 fn selected(
     input: &Input,
     index: &Index<'_>,
-    terms: &[Term],
-    words: &[String],
+    words: &[Word],
+    typed: &[String],
 ) -> Result<Vec<ObjectId>, Refusal> {
-    let found = find_all(input, std::slice::from_ref(index), terms)?;
+    let found = find_all(input, std::slice::from_ref(index), words)?;
     if found.objects.is_empty() {
-        let mut message = format!("nothing matches `{}`", words.join(" "));
+        let mut message = format!("nothing matches `{}`", typed.join(" "));
         for suggestion in &found.suggestions {
             let _ = write!(message, "; {suggestion}");
         }

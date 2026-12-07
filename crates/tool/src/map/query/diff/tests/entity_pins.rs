@@ -1,6 +1,7 @@
-//! `diff` pins on pairing entities and their brushes.
+//! Pins that `diff` pairs entities and their brushes by data and reports
+//! each change as one line.
 //!
-//! See: context/lib/testing_guide.md
+//! See: context/lib/build_pipeline.md §Read surface
 
 use super::super::tests::diff;
 use super::fixtures::*;
@@ -40,7 +41,8 @@ fn volume(class: &str, keys: &[(&str, &str)], brushes: &[String]) -> String {
 }
 
 #[test]
-fn pin_r60_a_brush_entity_rekeyed() {
+/// Research pin R-60 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_rekeyed_brush_entity_as_a_keys_change_only() {
     let brushes = [cube([0.0; 3], 16.0), cube([16.0, 0.0, 0.0], 16.0)];
     let a = map(&[ws(&[]), door(&[("speed", "100")], &brushes)]);
     let b = map(&[ws(&[]), door(&[("speed", "200")], &brushes)]);
@@ -63,7 +65,8 @@ fn pin_r60_a_brush_entity_rekeyed() {
 }
 
 #[test]
-fn pin_r64_equal_key_brush_entities() {
+/// Research pin R-64 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_the_removed_or_added_equal_key_volume_by_its_brush_position() {
     let trigger = |at: f64| {
         volume(
             "trigger_volume",
@@ -115,7 +118,8 @@ fn pin_r64_equal_key_brush_entities() {
 }
 
 #[test]
-fn pin_r65_a_brush_entity_moved_and_one_resized() {
+/// Research pin R-65 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_moved_brush_entity_and_one_resized_volume_among_many_volumes() {
     let emissive = |index: usize, grown: bool| {
         let at = 1000.0 + index as f64 * 40.0;
         let far = if grown { 40.0 } else { 16.0 };
@@ -153,7 +157,8 @@ fn pin_r65_a_brush_entity_moved_and_one_resized() {
 }
 
 #[test]
-fn pin_r66_co_located_twins_with_different_owners() {
+/// Research pin R-66 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_treats_co_located_twin_volumes_with_swapped_keys_as_unchanged() {
     let trigger = |mode: &str| {
         volume(
             "trigger_volume",
@@ -175,7 +180,8 @@ fn pin_r66_co_located_twins_with_different_owners() {
 }
 
 #[test]
-fn pin_r67_a_label_handed_over_and_swapped() {
+/// Research pin R-67 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_label_handed_over_or_swapped_as_keys_changes() {
     let a = map(&[
         ws(&[]),
         light([0.0; 3], &[("label", "lamp"), ("_color", "1 0 0")]),
@@ -230,7 +236,8 @@ fn pin_r67_a_label_handed_over_and_swapped() {
 }
 
 #[test]
-fn pin_r68_identical_objects_moved_together() {
+/// Research pin R-68 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_identical_objects_moved_together_as_moved_only() {
     let build = |lights: f64, stairs: f64| {
         let mut world = Vec::new();
         for step in 0..5 {
@@ -292,7 +299,8 @@ fn pin_r68_identical_objects_moved_together() {
 }
 
 #[test]
-fn pin_r70_a_descriptor_lost_without_an_edit_to_its_object() {
+/// Research pin R-70 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_duplicated_name_as_readdressed_plus_an_added_entity() {
     let a = map(&[
         ws(&[]),
         door(&[("name", "door_east")], &[cube([0.0; 3], 16.0)]),
@@ -313,7 +321,8 @@ fn pin_r70_a_descriptor_lost_without_an_edit_to_its_object() {
 }
 
 #[test]
-fn pin_r71_tied_objects_changed_differently() {
+/// Research pin R-71 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_tied_objects_changed_differently_as_removes_and_adds() {
     let a = map(&[ws(&[]), light([5.0; 3], &[]), light([5.0; 3], &[])]);
     let b = map(&[
         ws(&[]),
@@ -339,7 +348,8 @@ fn pin_r71_tied_objects_changed_differently() {
 }
 
 #[test]
-fn pin_r72_a_labelled_entity_beside_a_newcomer_at_its_old_place() {
+/// Research pin R-72 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_pairs_a_labelled_entity_by_label_beside_a_newcomer_at_its_old_place() {
     let a = map(&[
         ws(&[]),
         light([0.0; 3], &[("label", "lamp"), ("_color", "255 0 0")]),
@@ -362,7 +372,8 @@ fn pin_r72_a_labelled_entity_beside_a_newcomer_at_its_old_place() {
 }
 
 #[test]
-fn pin_r74_a_repeated_name_is_not_an_identity() {
+/// Research pin R-74 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_does_not_treat_a_repeated_name_as_an_identity() {
     let named = |at: f64, colour: &str| {
         light(
             [at, 0.0, 0.0],
@@ -385,7 +396,8 @@ fn pin_r74_a_repeated_name_is_not_an_identity() {
 }
 
 #[test]
-fn pin_r75_a_volume_deleted_and_another_drawn() {
+/// Research pin R-75 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_deleted_volume_and_a_newly_drawn_one_as_remove_and_add() {
     let fog = |brush: String| volume("fog_volume", &[("density", "0.2")], &[brush]);
     let v1 = || fog(cube([0.0; 3], 32.0));
     let v2 = || fog(cube([100.0, 0.0, 0.0], 32.0));
@@ -418,7 +430,8 @@ fn pin_r75_a_volume_deleted_and_another_drawn() {
 }
 
 #[test]
-fn pin_r80_a_class_changed() {
+/// Research pin R-80 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_changed_entity_class_as_a_classname_keys_change() {
     let a = map(&[
         ws(&[]),
         light([0.0; 3], &[("label", "lamp")]),
@@ -460,7 +473,8 @@ fn pin_r80_a_class_changed() {
 }
 
 #[test]
-fn pin_r82_identical_objects_moved_one_also_changed() {
+/// Research pin R-82 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_identical_objects_moved_with_one_changed_as_removes_and_adds() {
     let build = |shift: f64, green: bool| {
         let mut entities = vec![ws(&[]), group("9", "lamps", &[], &[])];
         for index in 0..3 {
@@ -490,7 +504,8 @@ fn pin_r82_identical_objects_moved_one_also_changed() {
 }
 
 #[test]
-fn pin_r83_a_row_moved_by_its_own_spacing() {
+/// Research pin R-83 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_row_shifted_by_its_own_spacing_as_one_move() {
     let row = |start: f64| {
         map(&[
             ws(&[]),
@@ -506,7 +521,8 @@ fn pin_r83_a_row_moved_by_its_own_spacing() {
 }
 
 #[test]
-fn pin_r84_moved_and_rekeyed_unnamed() {
+/// Research pin R-84 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_unnamed_objects_moved_and_rekeyed_as_removes_and_adds() {
     let a = map(&[
         ws(&[]),
         light([0.0; 3], &[("_color", "255 0 0")]),
@@ -540,7 +556,8 @@ fn pin_r84_moved_and_rekeyed_unnamed() {
 }
 
 #[test]
-fn pin_r85_worldspawn_as_the_world_changes() {
+/// Research pin R-85 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_does_not_report_worldspawn_changed_when_only_world_brushes_change() {
     let a = map(&[ws(&[cube([0.0; 3], 64.0)])]);
     let grown = map(&[ws(&[cube([0.0; 3], 64.0), cube([500.0, 0.0, 0.0], 64.0)])]);
     let grouped = map(&[ws(&[]), group("4", "g", &[], &[cube([0.0; 3], 64.0)])]);
@@ -559,7 +576,8 @@ fn pin_r85_worldspawn_as_the_world_changes() {
 }
 
 #[test]
-fn pin_r86_twins_regrouped_in_place() {
+/// Research pin R-86 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_twins_regrouped_in_place_as_container_swaps() {
     let build = |swap: bool| {
         let (p_group, q_group) = if swap { ("10", "9") } else { ("9", "10") };
         map(&[
@@ -583,7 +601,8 @@ fn pin_r86_twins_regrouped_in_place() {
 }
 
 #[test]
-fn pin_r91_a_lone_object_gains_a_twin() {
+/// Research pin R-91 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_lone_object_gaining_a_twin_as_an_added_twin() {
     let a = map(&[ws(&[cube([0.0; 3], 32.0)])]);
     let b = map(&[ws(&[cube([0.0; 3], 32.0), cube([0.0; 3], 32.0)])]);
     assert_eq!(diff(&a, &b), ["+ brush[0,0,0..32,32,32]~2"]);
@@ -591,7 +610,8 @@ fn pin_r91_a_lone_object_gains_a_twin() {
 }
 
 #[test]
-fn pin_r92_twins_labelled_apart() {
+/// Research pin R-92 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_twins_labelled_apart_as_keys_changes() {
     let a = map(&[ws(&[]), light([5.0; 3], &[]), light([5.0; 3], &[])]);
     let b = map(&[
         ws(&[]),
@@ -605,4 +625,72 @@ fn pin_r92_twins_labelled_apart() {
             "~ light@5,5,5~2 -> label:lamp_b: keys[label]"
         ]
     );
+}
+
+#[test]
+// Regression: a brush entity's changed `origin` was dropped from its keys
+// and its bounds did not move, so the edit went unreported.
+fn diff_reports_a_brush_entity_origin_change_as_a_key_change() {
+    let rotator = |origin: &str| {
+        door(
+            &[("name", "fan"), ("origin", origin)],
+            &[cube([0.0; 3], 16.0)],
+        )
+    };
+    let a = map(&[ws(&[]), rotator("8 8 8"), light([100.0; 3], &[])]);
+    let b = map(&[ws(&[]), rotator("8 8 0"), light([120.0, 100.0, 100.0], &[])]);
+    assert_eq!(
+        diff(&a, &b),
+        [
+            "~ name:fan -> name:fan: keys[origin]",
+            "~ light@100,100,100 -> light@120,100,100: moved",
+        ]
+    );
+}
+
+#[test]
+// Regression: a brush entity whose brushes were resized read as moved when
+// its overall bounds kept their size.
+fn diff_reports_a_brush_entity_with_resized_brushes_as_reshaped_when_its_bounds_keep_their_size() {
+    let trigger = |brushes: &[String]| volume("trigger_volume", &[], brushes);
+    let a = map(&[
+        ws(&[]),
+        trigger(&[
+            block([0.0; 3], [64.0, 16.0, 16.0]),
+            block([64.0, 0.0, 0.0], [128.0, 16.0, 16.0]),
+        ]),
+    ]);
+    let b = map(&[
+        ws(&[]),
+        trigger(&[
+            block([16.0, 0.0, 0.0], [64.0, 16.0, 16.0]),
+            block([64.0, 0.0, 0.0], [144.0, 16.0, 16.0]),
+        ]),
+    ]);
+    let lines = diff(&a, &b);
+    assert_eq!(
+        lines.first().map(String::as_str),
+        Some("~ trigger_volume[0,0,0..128,16,16] -> trigger_volume[16,0,0..144,16,16]: reshaped"),
+        "{lines:#?}"
+    );
+    // Moved by one translation, brush for brush, it still reads as moved.
+    let c = map(&[
+        ws(&[]),
+        trigger(&[
+            block([16.0, 0.0, 0.0], [80.0, 16.0, 16.0]),
+            block([80.0, 0.0, 0.0], [144.0, 16.0, 16.0]),
+        ]),
+    ]);
+    assert_eq!(
+        diff(&a, &c).first().map(String::as_str),
+        Some("~ trigger_volume[0,0,0..128,16,16] -> trigger_volume[16,0,0..144,16,16]: moved")
+    );
+}
+
+#[test]
+fn diff_reports_a_worldspawn_in_one_file_only_as_removed_or_added() {
+    let a = map(&[ws(&[]), light([0.0; 3], &[])]);
+    let b = map(&[light([0.0; 3], &[])]);
+    assert_eq!(diff(&a, &b), ["- worldspawn"]);
+    assert_eq!(diff(&b, &a), ["+ worldspawn"]);
 }

@@ -213,6 +213,20 @@ pub(crate) fn brush_planes(index: &Index<'_>, brush: usize, reference: DVec3) ->
     faces.join("|")
 }
 
+/// A brush entity's brushes' planes relative to its bounds' low corner,
+/// nothing else: equal when every brush is the other's moved by one
+/// translation.
+pub(crate) fn entity_planes(index: &Index<'_>, entity: usize) -> Vec<String> {
+    let held = &index.view.entities[entity];
+    let mut brushes: Vec<String> = held
+        .brushes
+        .clone()
+        .map(|brush| brush_planes(index, brush, held.bounds.min))
+        .collect();
+    brushes.sort();
+    brushes
+}
+
 /// A face's plane relative to `reference`, for matching faces across a
 /// move.
 pub(crate) fn face_plane(normal: DVec3, distance: f64, reference: DVec3) -> String {

@@ -26,11 +26,11 @@ use args::{Args, Spec};
 use json::{Fields, Json};
 
 use crate::map::document::Document;
-use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
+use crate::map::index::{Ambiguous, Index, Several};
 use crate::map::output::{Failure, Output};
 use crate::map::query::{self, kind_name};
-use crate::map::select::{self, Suggestion, Term};
+use crate::map::select::{self, Suggestion, Word};
 use crate::map::view::ObjectId;
 
 /// Every read verb, for dispatch and help.
@@ -228,10 +228,41 @@ fn loaded(path: &str, directory_allowed: bool) -> Result<Input, Refusal> {
         .map_err(|(file, failure)| Refusal::failure(file, failure))
 }
 
-fn parse_terms(input: &Input, words: &[String]) -> Result<Vec<Term>, Refusal> {
-    select::parse_all(words).map_err(|malformed| {
+/// A selection's words; one the grammar cannot read and no map prints as
+/// a descriptor exits 2.
+fn read_words(
+    input: &Input,
+    indices: &[Index<'_>],
+    typed: &[String],
+) -> Result<Vec<Word>, Refusal> {
+    let words = select::words(typed);
+    select::check(&words, indices).map_err(|malformed| {
         Refusal::failure(Some(input.typed.clone()), Failure::Input(malformed.0))
-    })
+    })?;
+    Ok(words)
+}
+
+/// An ambiguous word, refused with exit 1, listing what it names.
+fn ambiguous(input: &Input, map: usize, index: &Index<'_>, ambiguous: Ambiguous) -> Refusal {
+    let message = match &ambiguous.several {
+        Several::Groups => {
+            "a path step or scope names several groups; name one of them".to_string()
+        }
+        Several::Regions(text) => {
+            format!("`in:{text}` names several regions; name one of them by its descriptor")
+        }
+    };
+    let file = &input.maps[map].file;
+    Refusal {
+        file: Some(file.clone()),
+        failure: Failure::Refused(message),
+        candidates: ambiguous
+            .objects
+            .iter()
+            .map(|&object| (file.clone(), index.descriptor(object).to_string()))
+            .collect(),
+        with_files: false,
+    }
 }
 
 fn printed(code: i32, stdout: String, stderr: String) -> Output {
@@ -250,27 +281,13 @@ struct Found {
     suggestions: Vec<Suggestion>,
 }
 
-fn find_all(input: &Input, indices: &[Index<'_>], terms: &[Term]) -> Result<Found, Refusal> {
+fn find_all(input: &Input, indices: &[Index<'_>], words: &[Word]) -> Result<Found, Refusal> {
     let mut objects = Vec::new();
     let mut suggestions: Option<Vec<Suggestion>> = None;
     for (map, index) in indices.iter().enumerate() {
-        let selection = select::select(index, terms).map_err(|ambiguous| Refusal {
-            file: Some(input.maps[map].file.clone()),
-            failure: Failure::Refused(
-                "a path step or scope names several groups; name one of them".to_string(),
-            ),
-            candidates: ambiguous
-                .0
-                .iter()
-                .map(|&object| {
-                    (
-                        input.maps[map].file.clone(),
-                        index.descriptor(object).to_string(),
-                    )
-                })
-                .collect(),
-            with_files: false,
-        })?;
+        let terms = select::terms(index, words);
+        let selection = select::select(index, &terms)
+            .map_err(|refused| ambiguous(input, map, index, refused))?;
         objects.extend(selection.objects.into_iter().map(|object| (map, object)));
         // A suggestion stands when the term named nothing in any map.
         suggestions = Some(match suggestions {
@@ -317,13 +334,13 @@ fn suggestions_json(suggestions: &[Suggestion]) -> Json {
 }
 
 /// A selection that must name exactly one object, or any number with
-/// `--all`.
+/// `--all`. `all` is `None` for a verb that takes no `--all`.
 fn exactly_one(
     input: &Input,
     indices: &[Index<'_>],
     found: &Found,
     words: &[String],
-    all: bool,
+    all: Option<bool>,
 ) -> Result<(), Refusal> {
     if found.objects.is_empty() {
         let mut message = format!("nothing matches `{}`", words.join(" "));
@@ -335,11 +352,16 @@ fn exactly_one(
             Failure::Refused(message),
         ));
     }
-    if found.objects.len() > 1 && !all {
+    if found.objects.len() > 1 && all != Some(true) {
+        let advice = if all.is_some() {
+            "name one, or pass --all"
+        } else {
+            "name one"
+        };
         return Err(Refusal {
             file: Some(input.typed.clone()),
             failure: Failure::Refused(format!(
-                "`{}` matches {} objects; name one, or pass --all",
+                "`{}` matches {} objects; {advice}",
                 words.join(" "),
                 found.objects.len()
             )),
@@ -420,11 +442,11 @@ fn files_output(json: bool, files: Vec<Json>) -> Output {
 }
 
 fn find(args: &Args) -> Result<Output, Refusal> {
-    let (path, words) = path_and_terms(args, "find", false)?;
+    let (path, typed) = path_and_terms(args, "find", false)?;
     let input = loaded(&path, true)?;
-    let terms = parse_terms(&input, &words)?;
     let indices = indices(&input);
-    let found = find_all(&input, &indices, &terms)?;
+    let words = read_words(&input, &indices, &typed)?;
+    let found = find_all(&input, &indices, &words)?;
     if args.json {
         let objects: Vec<Json> = found
             .objects
@@ -459,12 +481,12 @@ fn find(args: &Args) -> Result<Output, Refusal> {
 }
 
 fn show(args: &Args) -> Result<Output, Refusal> {
-    let (path, words) = path_and_terms(args, "show", true)?;
+    let (path, typed) = path_and_terms(args, "show", true)?;
     let input = loaded(&path, true)?;
-    let terms = parse_terms(&input, &words)?;
     let indices = indices(&input);
-    let found = find_all(&input, &indices, &terms)?;
-    exactly_one(&input, &indices, &found, &words, args.all)?;
+    let words = read_words(&input, &indices, &typed)?;
+    let found = find_all(&input, &indices, &words)?;
+    exactly_one(&input, &indices, &found, &typed, Some(args.all))?;
     let objects: Vec<Json> = found
         .objects
         .iter()
@@ -497,16 +519,16 @@ fn show(args: &Args) -> Result<Output, Refusal> {
 }
 
 fn get(args: &Args) -> Result<Output, Refusal> {
-    let (path, mut words) = path_and_terms(args, "get", true)?;
-    let key = words.pop().expect("terms are required");
-    if words.is_empty() {
+    let (path, mut typed) = path_and_terms(args, "get", true)?;
+    let key = typed.pop().expect("terms are required");
+    if typed.is_empty() {
         return Err(usage("get needs a selection and a key"));
     }
     let input = loaded(&path, true)?;
-    let terms = parse_terms(&input, &words)?;
     let indices = indices(&input);
-    let found = find_all(&input, &indices, &terms)?;
-    exactly_one(&input, &indices, &found, &words, args.all)?;
+    let words = read_words(&input, &indices, &typed)?;
+    let found = find_all(&input, &indices, &words)?;
+    exactly_one(&input, &indices, &found, &typed, Some(args.all))?;
     let mut values = Vec::new();
     let mut lacking = Vec::new();
     for &(map, object) in &found.objects {
@@ -536,7 +558,7 @@ fn get(args: &Args) -> Result<Output, Refusal> {
     if !args.all
         && let Some((file, descriptor, close)) = lacking.first()
     {
-        let mut message = format!("`{descriptor}` has no key `{key}`");
+        let mut message = format!("{} has no key `{key}`", shell_word(descriptor));
         if !close.is_empty() {
             let quoted: Vec<String> = close.iter().map(|name| format!("`{name}`")).collect();
             let _ = write!(message, "; did you mean {}?", quoted.join(", "));
@@ -591,24 +613,28 @@ fn get(args: &Args) -> Result<Output, Refusal> {
     for (file, descriptor, _) in &lacking {
         let _ = writeln!(
             stderr,
-            "postretro map: {file}: `{descriptor}` has no key `{key}`"
+            "postretro map: {file}: {} has no key `{key}`",
+            shell_word(descriptor)
         );
     }
     Ok(printed(code, out, stderr))
 }
 
 fn textures(args: &Args) -> Result<Output, Refusal> {
-    let (path, words) = path_and_terms(args, "textures", false)?;
+    let (path, typed) = path_and_terms(args, "textures", false)?;
     let input = loaded(&path, true)?;
-    let terms = parse_terms(&input, &words)?;
     let indices = indices(&input);
+    let words = read_words(&input, &indices, &typed)?;
     let mut rows = Vec::new();
     let mut text = String::new();
     let selected = if words.is_empty() {
         None
     } else {
-        Some(find_all(&input, &indices, &terms)?)
+        Some(find_all(&input, &indices, &words)?)
     };
+    let suggestions = selected
+        .as_ref()
+        .map_or(&[][..], |found| found.suggestions.as_slice());
     for (map, index) in indices.iter().enumerate() {
         let faces: Vec<usize> = match &selected {
             None => (0..index.view.faces.len()).collect(),
@@ -646,12 +672,13 @@ fn textures(args: &Args) -> Result<Output, Refusal> {
             0,
             Fields::new()
                 .with("textures", Json::Array(rows))
+                .with("suggestions", suggestions_json(suggestions))
                 .build()
                 .to_json(),
             String::new(),
         ));
     }
-    Ok(printed(0, text, String::new()))
+    Ok(printed(0, text, suggestions_text(suggestions)))
 }
 
 fn stats(args: &Args) -> Result<Output, Refusal> {
@@ -681,10 +708,10 @@ fn measure(args: &Args) -> Result<Output, Refusal> {
     let (path, words) = path_and_terms(args, "measure", true)?;
     let input = loaded(&path, false)?;
     let indices = indices(&input);
-    let operand = |words: &[String]| -> Result<ObjectId, Refusal> {
-        let terms = parse_terms(&input, words)?;
-        let found = find_all(&input, &indices, &terms)?;
-        exactly_one(&input, &indices, &found, words, false)?;
+    let operand = |typed: &[String]| -> Result<ObjectId, Refusal> {
+        let words = read_words(&input, &indices, typed)?;
+        let found = find_all(&input, &indices, &words)?;
+        exactly_one(&input, &indices, &found, typed, None)?;
         Ok(found.objects[0].1)
     };
     let a = operand(&words)?;
@@ -742,6 +769,9 @@ fn refs(args: &Args) -> Result<Output, Refusal> {
     let [path, name] = args.positionals.as_slice() else {
         return Err(usage("refs needs a map or a directory, and a name"));
     };
+    if name.is_empty() {
+        return Err(usage("refs needs a name that is not empty"));
+    }
     let input = loaded(path, true)?;
     let mut keys = Vec::new();
     let mut scripts = std::collections::BTreeMap::new();
@@ -779,10 +809,14 @@ fn refs(args: &Args) -> Result<Output, Refusal> {
         if input.is_directory {
             let _ = write!(out, "{}: ", field(row, "file"));
         }
+        // A dropped group or layer has no descriptor; its row names it.
+        let mut owner = field(row, "descriptor");
+        if owner.is_empty() {
+            owner = field(row, "container");
+        }
         let _ = writeln!(
             out,
-            "{}: {} = {}",
-            field(row, "descriptor"),
+            "{owner}: {} = {}",
             field(row, "key"),
             field(row, "value")
         );

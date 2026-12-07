@@ -26,6 +26,11 @@ read at: 5fa1991bd
 - **Render choices** (task 12; clarifications that keep the brief's meaning). Every point entity whose origin lies in the window draws as its glyph, in every view and whatever its depth: the brief says entities draw as class glyphs and sets no cut rule for them, and a plan cut below ceiling lights must still show them (H3). The selection sets the window only; everything the view draws inside it draws. Margin 5% of the window's longer side, at least 32 units; the image's longer side 1024 px; coordinates quantized to 0.01 px so the SVG states exactly what the PNG fills. Cut solids fill; brushes beyond the cut outline grey; `transparent`-tagged classes outline blue, cut or beyond; regions outline magenta with their name; notes draw a page glyph. World brushes label with their brush descriptor, a brush entity once with its entity descriptor. Labels are not placed to avoid each other, so a crowded window's PNG text overlaps; the SVG carries every descriptor as text.
 - **Which way a section looks, and a cut on a face plane** (delegated by the brief). A `--section` looks along the positive axis, its near side the lower coordinate, +z up, the viewer's right as image right (-y looking along +x, +x looking along +y). A brush touching the cut only with a face lies on the side its solid occupies, so a top face on a plan cut outlines and a bottom face on it does not draw. Both are stated in the agent guide's Render section.
 - **Glob syntax** (not delegated by the brief; a clarification that keeps its meaning). `*` matches any run, `?` one character, case-sensitive, matched against the whole value. Nothing else is special, so `[` in a glob is literal.
+- **Found by its exact printed text first** (review; a clarification of "every result prints a descriptor that selects exactly that object again"). A word equal to a descriptor the map prints selects that object before the grammar parses it. A classname outside the grammar (empty, or holding `: @ [ / # ~ ] ( )`) and a brush entity of class `group` then still select themselves; the grammar itself is unchanged.
+- **Several `in:` terms clip to the union of their regions** (review; a clarification of "clipped to the region's bounds when the selection has an `in:` term"). The window is the selection's bounds plus margin, clipped to the box holding every named region, so term order does not matter and two regions sharing a wall do not shrink the image to the wall.
+- **A brush entity's `origin` reports as a key** (review; a clarification of "`origin` reports as moved, never as a key"). A brush entity's place is its brushes; its `origin` key is ordinary data the compiler reads, so a change to it reports under keys rather than vanishing.
+- **Where `diff` finds textures** (review; a clarification of "directly in a mod's `maps/` folder"). Sizes come from `textures/` in the folder above the map's folder, the compiler's content-root rule, read from the map's absolute path so the working directory plays no part. That covers `maps/` and a sibling such as `scratch/`; a name the game config excludes counts as not found. The agent guide states this rule.
+- **A worldspawn present in one file only reports as added or removed** (review; "everything unpaired is removed or added"). TrenchBroom always writes one, so only hand-written or generated maps reach it.
 
 ## Shape
 Module layout under `crates/tool/src/map/`, following design doc §6.1 without a disk cache. Each module depends only on those above it.
@@ -58,7 +63,7 @@ Row ids number the brief's Acceptance rows in order within each block. Test name
 | D7 group addresses | `group_addresses_print_and_select_alone` | achievable as stated |
 | D8 `group#<id>/class:light`, `link:<id>` | `scoped_class_and_link_terms_select_members` | achievable as stated |
 | D9 45° slope normal | `oblique_normal_prints_four_decimals_and_parses_five` | achievable as stated |
-| D10 pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40, R-41, R-43–R-46, R-49, R-54, R-56, R-59 | one test per pin, named `pin_r<n>_…` | achievable as stated |
+| D10 pins R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39, R-40, R-41, R-43–R-46, R-49, R-54, R-56, R-59 | one test per pin, named for its behaviour, with a `Research pin R-<n>` doc line | achievable as stated |
 | S1 ambiguous `show`/`get`, `--all` | `ambiguous_show_and_get_refuse_and_all_succeeds` | achievable as stated |
 | S2 no-match exits | `no_match_exit_statuses_per_verb` | achievable as stated |
 | S3 `get` missing key, `get --all` | `get_missing_key_suggests_and_get_all_names_lacking` | achievable as stated |
@@ -67,13 +72,13 @@ Row ids number the brief's Acceptance rows in order within each block. Test name
 | S6 `class:ligth` suggests | `unknown_terms_suggest_close_matches` | achievable as stated |
 | S7 `key:` forms | `key_terms_match_presence_and_value_glob` | achievable as stated |
 | S8 `group:`/`layer:` | `group_and_layer_globs_select_members_not_containers` | achievable as stated |
-| S9 pins R-27, R-34, R-50, R-55 | `pin_r<n>_…` | achievable as stated |
+| S9 pins R-27, R-34, R-50, R-55 | the test whose doc line reads `Research pin R-<n>` | achievable as stated |
 | G1 point on face in; diagonal out | `region_membership_uses_solids_not_bounds` | achievable as stated |
 | G2 overlapping and nested regions | `object_in_overlapping_and_nested_regions_lists_both` | achievable as stated |
 | G3 `in:<r> kind:face`; no-solid brush | `region_faces_and_no_solid_brush` | achievable as stated |
 | G4 unnamed region | `unnamed_region_counts_prints_geometric_and_ls_flags` | achievable as stated |
 | G5 locked reported | `region_lock_reported_by_show_and_ls` | achievable as stated |
-| G6 pins R-8, R-21, R-36 | `pin_r<n>_…` | achievable as stated |
+| G6 pins R-8, R-21, R-36 | the test whose doc line reads `Research pin R-<n>` | achievable as stated |
 | L1 PRL bytes identical with and without `label` | `level-compiler/tests/label_key_compile.rs`, mirroring `map_markers_compile.rs` | achievable as stated |
 | L2 brush owner digest ignores `label` | `brush_owner_digest_ignores_label` in `parse/brush_sources.rs` | achievable as stated |
 | L3 `docs/level_design.md` names the base | review of the doc diff; a grep test in xtask that the doc names the base class | achievable as stated |
@@ -82,11 +87,11 @@ Row ids number the brief's Acceptance rows in order within each block. Test name
 | C2 keys changed; faces retextured | `diff_reports_keys_changed_and_faces_retextured` | achievable as stated |
 | C3 texture-lock move reports moved only | `diff_texture_locked_move_reports_moved_only` | achievable as stated |
 | C4 translated copies | `diff_translated_copies_pair_only_on_one_translation` | achievable as stated |
-| C5 pins R-1–R-3, R-14, R-17–R-20, R-25, R-31–R-33, R-38, R-40, R-42, R-44, R-47, R-48, R-51–R-53, R-57, R-58, R-60–R-77, R-79–R-89, R-91–R-98, R-100–R-107 | `pin_r<n>_…`, each running `diff a b` and, where the pin says so, `diff b a` | achievable as stated |
+| C5 pins R-1–R-3, R-14, R-17–R-20, R-25, R-31–R-33, R-38, R-40, R-42, R-44, R-47, R-48, R-51–R-53, R-57, R-58, R-60–R-77, R-79–R-89, R-91–R-98, R-100–R-107 | the test whose doc line reads `Research pin R-<n>`, each running `diff a b` and, where the pin says so, `diff b a` | achievable as stated |
 | C6 `changes` default `HEAD`; untracked map | `changes_defaults_to_head_and_untracked_reports_all_added` (temp git repo) | achievable as stated |
 | C7 unknown revision; outside a work tree | `changes_exit_two_on_bad_revision_or_no_work_tree` | achievable as stated |
 | C8 grouping by region | `changes_groups_removed_by_old_regions_others_by_new` | achievable as stated |
-| C9 pins R-4, R-37, R-78, R-90, R-99, R-102 | `pin_r<n>_…`; R-4 builds two temp repositories | achievable as stated |
+| C9 pins R-4, R-37, R-78, R-90, R-99, R-102 | the test whose doc line reads `Research pin R-<n>`; R-4 builds two temp repositories | achievable as stated |
 | R1 plan cut | `plan_fills_cut_outlines_below_skips_above` | achievable as stated |
 | R2 section and elevation | `section_and_elevation_follow_view_direction` | achievable as stated |
 | R3 transparent classes outline | `transparent_tagged_classes_draw_as_outlines` (reads the embedded config) | achievable as stated |
@@ -95,13 +100,13 @@ Row ids number the brief's Acceptance rows in order within each block. Test name
 | R6 collection colours differ; many objects windowed | `texture_colours_distinct_and_many_objects_window` | achievable as stated |
 | R7 area-weighted fill texture | `fill_texture_is_largest_face_area` | achievable as stated |
 | R8 region outline and name | `regions_draw_outline_with_name` | achievable as stated |
-| R9 pins R-26, R-29, R-30 | `pin_r<n>_…`; R-30 runs the built binary copied to a temp folder with no `sdk/` beside it, and once from an `xtask sdk-dist` bundle during preflight, both compared byte for byte | achievable as stated |
+| R9 pins R-26, R-29, R-30 | the test whose doc line reads `Research pin R-<n>`; R-30 runs the built binary copied to a temp folder with no `sdk/` beside it, and once from an `xtask sdk-dist` bundle during preflight, both compared byte for byte | achievable as stated |
 | O1 `refs` keys, `_tags`, data script, whole words | `refs_finds_keys_tags_and_script_whole_words` | achievable as stated |
 | O2 `refs` without a project | `refs_without_project_scans_map_and_data_script` | achievable as stated |
 | O3 `.js` beside `.ts` | `refs_skips_js_shadowed_by_ts` | achievable as stated |
 | O4 `notes` | `notes_list_text_regions_and_nearest` (R-28) | achievable as stated |
 | O5 `textures` | `textures_count_faces_once_per_name` | achievable as stated |
-| O6 pins R-9, R-10, R-12, R-22, R-23 | `pin_r<n>_…` | achievable as stated |
+| O6 pins R-9, R-10, R-12, R-22, R-23 | the test whose doc line reads `Research pin R-<n>` | achievable as stated |
 | K1 one JSON object per run; golden files per verb | `json_goldens_per_verb` over `tests/fixtures/map/golden/` | achievable as stated |
 | K2 walk order; unreadable map exits 2 | `directory_walk_orders_by_path_and_refuses_unreadable` | achievable as stated |
 | K3 single-map verbs refuse a directory | `single_map_verbs_exit_two_on_directory` | achievable as stated |
@@ -109,7 +114,7 @@ Row ids number the brief's Acceptance rows in order within each block. Test name
 | K5 no verb writes | `read_verbs_change_no_file` (snapshots bytes and mtimes of project root, map dir and cwd around every verb) | achievable as stated |
 | K6 `--agent-guide` byte for byte; its commands exit as stated | `agent_guide_prints_doc_and_its_commands_exit_as_stated`: the guide marks each command's exit status; the test runs each against a fixture map holding the named objects | achievable as stated |
 | K7 guide states the required facts; no `cargo` or `content/dev` | `agent_guide_states_required_facts` (phrase checks) plus owner read | achievable as stated |
-| K8 pins R-5, R-6 | `pin_r<n>_…` | achievable as stated |
+| K8 pins R-5, R-6 | the test whose doc line reads `Research pin R-<n>` | achievable as stated |
 | M1 cold `find`/`show` timing on a ~67,000-brush tiled fixture | `#[ignore]` measurement harness tiling `stress-env-volumes.map`, release build, one thread, median of five fresh processes, parse/index/query split; figure recorded here | measure and report |
 
 M1 figure, 2026-12-06, Intel i9-9980HK, 32 GB, macOS 26.7.3, release, one thread, median of five fresh processes on 69,066 brushes: `find class:light` parse 697 ms, index 763 ms, query 18 ms, 1,759 ms end to end; `show <one fluid_volume>` parse 702 ms, index 772 ms, query 0 ms, 1,700 ms end to end. Parse and index are 99% of a cold run, so a persisted index would remove nearly all of it; making parse and index faster would also cut it. Not gated: the owner decides whether a persisted index is next.
@@ -123,7 +128,7 @@ M1 figure, 2026-12-06, Intel i9-9980HK, 32 GB, macOS 26.7.3, release, one thread
 |---|---|---|---|---|
 | 1 | **Riskiest premise.** `view/` (typed objects, tolerant solid, containers as TrenchBroom loads them, linked instances), `index/` (canonical numbers, descriptor precedence, ties, link-scoped labels, group paths, shell quoting, descriptor parser and lookup). Rename `selection.rs` to `scope.rs` reading the shared containers; merge tests unchanged. Proof: D1, D3 over every `content/dev` map, plus D2, D5–D7, D9 | integrating executor | — | done: `index::tests` (D1 over 82 maps, D3 reorder of every map, D2, D5, D6, D7, D9, number spellings); merge and scope tests unchanged and green. Premise holds: every dev-map object's descriptor selects it alone |
 | 2 | Container and descriptor edge pins: R-7, R-11, R-13, R-15, R-16, R-24, R-35, R-39–R-41, R-43–R-46, R-49, R-54, R-56, R-59; D4, D10 | integrating executor | 1 | done: `index::pin_tests` (each pin at the view and index level, D4 as `linked_label_prints_instance_scoped_descriptors`). The verb halves (`ls`/`show` warnings, exit 1 listings, `ls` unnamed-region flag of R-39, R-24's one-region `region:yard`) land with tasks 3 and 5 |
-| 3 | `meta/`: regions, locks, notes, labels; positive-volume membership. G1–G6 | integrating executor | 1 | done: `meta::tests` (G1, G2, G3 membership, G4 membership and print, G5 lock flag, R-8, R-21 and R-36 membership); `pin_r24` now selects one region object. `in:` with `kind:face` (G3) and R-34 land with task 4; the `ls` flag (G4) and `show`/`ls` lock report (G5) with task 5; R-21's render window with task 12 |
+| 3 | `meta/`: regions, locks, notes, labels; positive-volume membership. G1–G6 | integrating executor | 1 | done: `meta::tests` (G1, G2, G3 membership, G4 membership and print, G5 lock flag, R-8, R-21 and R-36 membership); the R-24 test now selects one region object. `in:` with `kind:face` (G3) and R-34 land with task 4; the `ls` flag (G4) and `show`/`ls` lock report (G5) with task 5; R-21's render window with task 12 |
 | 4 | `select/`: term grammar, path steps, scopes, `in:`, `group:`/`layer:`, `link:`, `bounds:`, `key:`, `texture:`, `kind:`, refusal and suggestions. D8, S5–S9 | integrating executor | 2, 3 | done: `select::tests` (D8, S5, S6, S7, S8, R-27, R-34, R-43's `group:` half, R-50, R-55, R-53's selections, G3's `in:` with `kind:face`, ambiguous step refusal). Exit statuses for S6 and the R-55 malformed terms land with task 5 |
 | 5 | `verbs/` and the first read verbs: argument parsing, directory walk, text and JSON writers, `ls`, `show`, `get`, `find`, `textures`, `stats`, `measure`, `notes`. S1–S4, O4, O5, R-12, R-23, K1–K4, K8 | integrating executor | 4 | done: `verbs::tests` (S1–S4, O4 with R-28, O5, R-5, R-6, R-12, R-23, K2–K4, the `ls`/`show` warnings of R-41 and R-56, G4's and R-39's `ls` flag, G5's lock report, S6's exit 0 with a suggestion, R-45's exit 1 and R-55's exit 2) and `json_goldens_per_verb` over `crates/tool/tests/fixtures/map/golden/` (K1 for these eight verbs; `UPDATE_GOLDEN=1` rewrites). JSON is an ordered value of the tool's own, so key order holds whatever `serde_json` features the build unifies |
 | 6 | Label key: shared FGD base on every class but `worldspawn`; compiler drop in `is_runtime_map_entity_key` and `brush_owner_digests`; `docs/level_design.md`; xtask FGD gate; `build_pipeline.md` §Custom FGD row stays as decided. L1–L4 | delegated worker, sequential on the feature branch | — | done: base `MapLabel`; one predicate `quake_map::is_editor_key` (`_tb_*` and `label`) behind both compiler sites, so teleport, ghost-link and seam companions drop it too. L1 `tests/label_key_compile.rs` (2 passed), L2 `parse::brush_sources::tests::brush_owner_digest_ignores_label`, L3 doc paragraph plus `xtask::label_gates::level_design_doc_names_the_label_base`, L4 `xtask::label_gates::every_fgd_class_but_worldspawn_declares_label` with pass and fail fixtures (5 passed). Rerun by the executor |

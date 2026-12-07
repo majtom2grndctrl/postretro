@@ -2061,11 +2061,7 @@ mod tests {
     }
 
     #[test]
-    fn content_root_uses_map_directory_grandparent() {
-        assert_eq!(
-            content_root_for_map(Path::new("content/example/maps/test.map")),
-            PathBuf::from("content/example")
-        );
+    fn resolve_texture_root_uses_the_map_content_root() {
         assert_eq!(
             resolve_texture_root(Path::new("content/example/maps/test.map")),
             PathBuf::from("content/example/textures")

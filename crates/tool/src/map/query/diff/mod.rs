@@ -24,7 +24,7 @@ pub(crate) fn diff(old: &Index<'_>, new: &Index<'_>, sizes: &Sizes<'_>) -> Vec<E
     report::diff(old, new, &pairs, sizes)
 }
 
-fn reports_json(old: &Index<'_>, new: &Index<'_>, reports: &[Report], fields: &mut Fields) {
+fn reports_json(new: &Index<'_>, reports: &[Report], fields: &mut Fields) {
     let from_to = |from: Json, to: Json| Fields::new().with("from", from).with("to", to).build();
     for report in reports {
         match report {
@@ -78,7 +78,6 @@ fn reports_json(old: &Index<'_>, new: &Index<'_>, reports: &[Report], fields: &m
             Report::Readdressed => fields.push("readdressed", true),
         }
     }
-    let _ = old;
 }
 
 /// One entry as `diff` and `changes` print it.
@@ -97,7 +96,7 @@ pub(crate) fn entry_json(old: &Index<'_>, new: &Index<'_>, entry: &Entry) -> Jso
             .new
             .map(|object| Json::descriptor(new.descriptor(object))),
     );
-    reports_json(old, new, &entry.reports, &mut fields);
+    reports_json(new, &entry.reports, &mut fields);
     fields.build()
 }
 

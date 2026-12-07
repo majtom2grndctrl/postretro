@@ -3,14 +3,16 @@
 //! See: context/lib/testing_guide.md
 
 use super::glob::Glob;
-use super::{Selection, parse, parse_all, select};
+use super::{Selection, check, parse, select, terms, words};
 use crate::map::index::{Ambiguous, Index};
 use crate::map::test_maps::{cuboid, entity, map, parse as parse_map, plain, worldspawn};
 use crate::map::view::ObjectId;
 
-fn run(index: &Index<'_>, words: &[&str]) -> Selection {
-    let terms = parse_all(words).unwrap_or_else(|error| panic!("{words:?}: {error:?}"));
-    select(index, &terms).unwrap_or_else(|error| panic!("{words:?}: {error:?}"))
+fn run(index: &Index<'_>, typed: &[&str]) -> Selection {
+    let words = words(typed);
+    check(&words, std::slice::from_ref(index))
+        .unwrap_or_else(|error| panic!("{typed:?}: {error:?}"));
+    select(index, &terms(index, &words)).unwrap_or_else(|error| panic!("{typed:?}: {error:?}"))
 }
 
 fn found(index: &Index<'_>, words: &[&str]) -> Vec<String> {
@@ -220,8 +222,9 @@ fn group_and_layer_globs_select_members_not_containers() {
     );
 }
 
+/// Research pin R-27 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r27_bounds_at_its_faces() {
+fn bounds_term_matches_objects_touching_its_faces() {
     let document = parse_map(&map(&[
         worldspawn(&[plain([64.0, 0.0, 0.0], [128.0, 64.0, 64.0])]),
         light(1, "64 32 32", &[]),
@@ -233,8 +236,9 @@ fn pin_r27_bounds_at_its_faces() {
     );
 }
 
+/// Research pin R-34 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r34_regions_a_name_cannot_reach() {
+fn in_term_scopes_to_regions_a_name_cannot_reach() {
     let document = parse_map(&map(&[
         worldspawn(&[plain([208.0; 3], [216.0; 3])]),
         entity(
@@ -269,8 +273,8 @@ fn pin_r34_regions_a_name_cannot_reach() {
 
 /// Linked instances 212 and 300. 212 holds a light at the origin, a brush
 /// textured `neon/glow_panel`, groups named `worldspawn`, `fixture` (two
-/// lights), `door:north`, `lamp*` and `lamp_a`, and groups R-45's names
-/// cannot step into.
+/// lights), `door:north`, `lamp*` and `lamp_a`, and groups whose names
+/// a path step cannot hold.
 fn instances() -> String {
     let mut entities = vec![
         worldspawn(&[]),
@@ -322,8 +326,9 @@ fn instances() -> String {
     map(&entities)
 }
 
+/// Research pin R-43 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r43_group_filter_inside_a_scope() {
+fn group_filter_inside_a_scope_is_not_a_path_step() {
     let document = parse_map(&instances());
     let index = Index::build(&document);
     assert_eq!(found(&index, &["group#212/fixture"]), ["group#212/fixture"]);
@@ -335,8 +340,9 @@ fn pin_r43_group_filter_inside_a_scope() {
     assert!(parse("group#212/door:north").is_err());
 }
 
+/// Research pin R-50 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r50_terms_and_steps_in_one_scope() {
+fn terms_and_path_steps_combine_in_one_scope() {
     let document = parse_map(&instances());
     let index = Index::build(&document);
     assert_eq!(found(&index, &["group#212/light@0,0,0"]), ["light@0,0,0"]);
@@ -349,8 +355,9 @@ fn pin_r50_terms_and_steps_in_one_scope() {
     assert!(found(&index, &["group#212/worldspawn"]).is_empty());
 }
 
+/// Research pin R-55 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r55_segments_the_step_test_excludes() {
+fn path_steps_the_step_test_excludes_fail_to_parse() {
     let document = parse_map(&instances());
     let index = Index::build(&document);
     for word in ["group#212/x~2", "group#212/a#b", "group#212/w[1]"] {
@@ -381,15 +388,16 @@ fn ambiguous_steps_and_scopes_refuse() {
         ),
     ]));
     let index = Index::build(&document);
-    let terms = parse_all(&["group#212/fixture/class:light"]).expect("parses");
+    let words = words(&["group#212/fixture/class:light"]);
     assert_eq!(
-        select(&index, &terms),
-        Err(Ambiguous(vec![ObjectId::Group(1), ObjectId::Group(2)]))
+        select(&index, &terms(&index, &words)),
+        Err(Ambiguous::groups(vec![1, 2]))
     );
 }
 
+/// Research pin R-53 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r53_containers_trenchbroom_will_not_load() {
+fn kind_group_finds_none_when_trenchbroom_will_not_load_the_containers() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         group(1, "3", "", &[], &[plain([0.0; 3], [8.0; 3])]),
@@ -432,4 +440,88 @@ fn malformed_terms_are_refused() {
     ] {
         assert!(parse(word).is_err(), "{word}");
     }
+}
+
+#[test]
+fn scoped_layer_find_matches_scope_members_in_that_layer() {
+    let document = parse_map(&map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[
+                ("classname", "func_group"),
+                ("_tb_type", "_tb_layer"),
+                ("_tb_name", "props"),
+                ("_tb_id", "3"),
+            ],
+            &[],
+        ),
+        group(2, "5", "fixture", &[("_tb_layer", "3")], &[]),
+        group(3, "6", "bulbs", &[("_tb_group", "5")], &[]),
+        light(4, "1 1 1", &[("_tb_group", "6")]),
+        group(5, "7", "loose", &[], &[]),
+        light(6, "40 0 0", &[("_tb_group", "7")]),
+    ]));
+    let index = Index::build(&document);
+    assert_eq!(
+        found(&index, &["group#5/layer:props"]),
+        ["group#6", "light@1,1,1"]
+    );
+    assert!(found(&index, &["group#7/layer:props"]).is_empty());
+    assert_eq!(
+        found(&index, &["group#7/layer:Default Layer"]),
+        ["light@40,0,0"]
+    );
+}
+
+#[test]
+fn flat_bounds_find_matches_point_entities_only() {
+    let document = parse_map(&map(&[
+        worldspawn(&[plain([0.0; 3], [64.0; 3])]),
+        light(1, "32 32 64", &[]),
+        light(2, "32 32 0", &[]),
+        light(3, "32 32 65", &[]),
+    ]));
+    let index = Index::build(&document);
+    // The box lies on the brush's top face and holds two origins.
+    assert_eq!(
+        found(&index, &["bounds:0,0,64..64,64,64"]),
+        ["light@32,32,64"]
+    );
+    assert_eq!(found(&index, &["bounds:0,0,0..64,64,0"]), ["light@32,32,0"]);
+    // A flat box through the brush's middle holds no solid.
+    assert!(found(&index, &["bounds:0,0,32..64,64,32"]).is_empty());
+}
+
+#[test]
+fn empty_identity_terms_parse_as_malformed() {
+    for word in ["label:", "name:", "region:", "group#5/label:"] {
+        assert!(parse(word).is_err(), "{word}");
+    }
+}
+
+#[test]
+fn malformed_scoped_word_reports_the_whole_word() {
+    for word in ["group#10/", "group#10/kind:wall", "group#10/fixture/frob:x"] {
+        let error = parse(word).expect_err(word);
+        assert!(
+            error.0.contains(&format!("`{word}`")),
+            "{word}: {}",
+            error.0
+        );
+    }
+}
+
+#[test]
+fn texture_suggestions_compare_the_name_after_the_collection() {
+    let document = parse_map(&map(&[worldspawn(&[cuboid(
+        [0.0; 3],
+        [8.0; 3],
+        ["concrete/wall"; 6],
+    )])]));
+    let index = Index::build(&document);
+    let selection = run(&index, &["texture:wall"]);
+    assert!(selection.objects.is_empty());
+    assert_eq!(selection.suggestions.len(), 1);
+    assert_eq!(selection.suggestions[0].close, ["concrete/wall"]);
 }

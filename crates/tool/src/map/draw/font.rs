@@ -10,7 +10,8 @@ pub(crate) const ROWS: usize = 7;
 pub(crate) const SCALE: usize = 2;
 /// Image pixels from one glyph's left edge to the next's.
 pub(crate) const ADVANCE: f64 = ((COLUMNS + 1) * SCALE) as f64;
-/// Image pixels from the top of a line to its baseline.
+/// Image pixels from the top of a glyph box to its bottom; the text height
+/// used for centring.
 pub(crate) const HEIGHT: f64 = (ROWS * SCALE) as f64;
 
 /// A character outside printable ASCII.

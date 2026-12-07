@@ -1,6 +1,7 @@
-//! `diff` pins that need no texture found: pairing and reports.
+//! Pins that `diff` pairs objects by data and reports each change as one
+//! line, for cases that need no texture lookup.
 //!
-//! See: context/lib/testing_guide.md
+//! See: context/lib/build_pipeline.md §Read surface
 
 use super::super::tests::diff;
 use super::fixtures::*;
@@ -204,7 +205,8 @@ fn diff_translated_copies_pair_only_on_one_translation() {
 }
 
 #[test]
-fn pin_r1_rewritten_without_an_object_change() {
+/// Research pin R-1 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_ignores_a_respelled_save_with_no_object_change() {
     let a = map(&[
         ws(&[textured_box(
             [0.0; 3],
@@ -236,7 +238,8 @@ fn pin_r1_rewritten_without_an_object_change() {
 }
 
 #[test]
-fn pin_r2_one_light_then_two_translated_copies() {
+/// Research pin R-2 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_one_light_replaced_by_two_translated_lights_as_remove_and_adds() {
     let a = map(&[ws(&[]), light([0.0; 3], &[])]);
     let b = map(&[
         ws(&[]),
@@ -250,7 +253,8 @@ fn pin_r2_one_light_then_two_translated_copies() {
 }
 
 #[test]
-fn pin_r3_identical_objects_in_unequal_numbers() {
+/// Research pin R-3 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_identical_objects_in_unequal_numbers_with_a_twin_count() {
     let lights = |count: usize| {
         let mut entities = vec![ws(&[])];
         entities.extend((0..count).map(|_| light([5.0; 3], &[])));
@@ -270,7 +274,8 @@ fn three_bricks() -> Vec<String> {
 }
 
 #[test]
-fn pin_r14_author_groups_world_brushes_then_ungroups_them() {
+/// Research pin R-14 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_grouping_then_ungrouping_world_brushes_as_container_changes() {
     let one = map(&[ws(&three_bricks())]);
     let two = map(&[
         ws(&[]),
@@ -298,7 +303,8 @@ fn pin_r14_author_groups_world_brushes_then_ungroups_them() {
 }
 
 #[test]
-fn pin_r17_a_name_repeated_in_both_files() {
+/// Research pin R-17 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_pairs_by_data_when_a_name_repeats_in_both_files() {
     let door =
         |at: f64, colour: &str| light([at, 0.0, 0.0], &[("name", "door"), ("_color", colour)]);
     let a = map(&[ws(&[]), door(0.0, "255 0 0"), door(50.0, "0 0 255")]);
@@ -307,7 +313,8 @@ fn pin_r17_a_name_repeated_in_both_files() {
 }
 
 #[test]
-fn pin_r18_one_of_many_identical_objects_moved() {
+/// Research pin R-18 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_one_moved_object_in_a_row_of_identical_objects_as_moved_only() {
     let row = |moved: bool| {
         let shift = |index: usize| if moved && index == 2 { 500.0 } else { 0.0 };
         let mut world = Vec::new();
@@ -331,7 +338,8 @@ fn pin_r18_one_of_many_identical_objects_moved() {
 }
 
 #[test]
-fn pin_r19_author_groups_point_entities_then_moves_one_to_a_layer() {
+/// Research pin R-19 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_grouped_point_entities_then_a_layer_move_as_container_changes() {
     let lights = |extra: [&[(&str, &str)]; 3]| -> Vec<String> {
         (0..3)
             .map(|index| light([index as f64 * 10.0, 0.0, 0.0], extra[index]))
@@ -369,14 +377,16 @@ fn pin_r19_author_groups_point_entities_then_moves_one_to_a_layer() {
 }
 
 #[test]
-fn pin_r20_the_level_grows() {
+/// Research pin R-20 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_brush_added_to_the_world_as_added_only() {
     let a = map(&[ws(&[cube([0.0; 3], 64.0)])]);
     let b = map(&[ws(&[cube([0.0; 3], 64.0), cube([500.0, 0.0, 0.0], 64.0)])]);
     assert_eq!(diff(&a, &b), ["+ brush[500,0,0..564,64,64]"]);
 }
 
 #[test]
-fn pin_r25_reshape_within_the_bounds() {
+/// Research pin R-25 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_brush_reshaped_within_its_bounds_as_reshaped() {
     // The cube's own faces, plus one plane cutting a vertical edge.
     let bevel =
         crate::map::test_maps::planes_brush(&[([1.0, 1.0, 0.0], [64.0, 48.0, 0.0])], "wall");
@@ -390,7 +400,8 @@ fn pin_r25_reshape_within_the_bounds() {
 }
 
 #[test]
-fn pin_r31_brush_moved_between_brush_entities() {
+/// Research pin R-31 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_brush_moved_between_brush_entities_as_an_owner_change() {
     let door_brushes = [
         cube([0.0; 3], 16.0),
         block([16.0, 0.0, 0.0], [48.0, 16.0, 16.0]),
@@ -434,7 +445,8 @@ fn pin_r31_brush_moved_between_brush_entities() {
 }
 
 #[test]
-fn pin_r32_the_level_grows_and_its_world_keys_change() {
+/// Research pin R-32 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_world_growth_beside_a_worldspawn_key_change() {
     let a = map(&[ws_keys(
         &[("data_script", "../scripts/a.ts")],
         &[cube([0.0; 3], 64.0)],
@@ -453,7 +465,8 @@ fn pin_r32_the_level_grows_and_its_world_keys_change() {
 }
 
 #[test]
-fn pin_r33_a_recoloured_light_in_a_tie() {
+/// Research pin R-33 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_reports_a_recoloured_light_in_a_tied_pair_as_a_keys_change() {
     let a = map(&[
         ws(&[]),
         light([5.0; 3], &[("_color", "255 0 0")]),
@@ -471,7 +484,8 @@ fn pin_r33_a_recoloured_light_in_a_tie() {
 }
 
 #[test]
-fn pin_r38_one_plane_spelled_by_other_points() {
+/// Research pin R-38 (context/plans/done/E26--map-cli-read-surface/research.md).
+fn diff_ignores_a_plane_respelled_by_other_points() {
     for standard in [false, true] {
         let a = map(&[ws(&[textured_box(
             [0.0; 3],

@@ -72,8 +72,9 @@ fn with_top(size: f64, scale: f64, standard: bool, top: f64) -> [[f64; 2]; 6] {
 const MOVED: &str = "~ brush[0,0,0..64,64,64] -> brush[100,0,0..164,64,64]: moved";
 const RETEXTURED: &str = "~ brush[0,0,0..64,64,64] -> brush[100,0,0..164,64,64]: moved, retextured";
 
+/// Research pin R-98 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r98_a_locked_move_past_a_textures_width_texture_found() {
+fn diff_treats_texture_lock_offset_shift_modulo_texture_width_as_moved_when_texture_found() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let sizes = content_tree(directory.path(), 64);
     for standard in [false, true] {
@@ -105,8 +106,9 @@ fn pin_r98_a_locked_move_past_a_textures_width_texture_found() {
     }
 }
 
+/// Research pin R-81 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r81_a_move_without_texture_lock() {
+fn diff_reports_an_unlocked_move_as_retextured_when_texture_found() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let sizes = content_tree(directory.path(), 64);
     for standard in [false, true] {
@@ -143,8 +145,9 @@ fn pin_r81_a_move_without_texture_lock() {
     );
 }
 
+/// Research pin R-100 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r100_a_locked_move_texture_not_found() {
+fn diff_accepts_whole_texel_lock_shifts_as_moved_when_texture_not_found() {
     let a = moved_box(0.0, TEXTURE, NO_OFFSETS, 1.0, false);
     for (top, expected) in [(28.0, MOVED), (29.0, MOVED), (28.5, RETEXTURED)] {
         let b = moved_box(100.0, TEXTURE, with_top(64.0, 1.0, false, top), 1.0, false);
@@ -152,8 +155,9 @@ fn pin_r100_a_locked_move_texture_not_found() {
     }
 }
 
+/// Research pin R-101 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r101_locked_moves_as_trenchbroom_writes_them() {
+fn diff_reports_trenchbroom_locked_moves_east_and_west_as_moved_both_ways() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let sizes = content_tree(directory.path(), 64);
     let a = moved_box(0.0, TEXTURE, NO_OFFSETS, 1.0, false);
@@ -186,8 +190,9 @@ fn pin_r101_locked_moves_as_trenchbroom_writes_them() {
     );
 }
 
+/// Research pin R-103 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r103_a_locked_move_by_a_fractional_texel_count() {
+fn diff_accepts_a_fractional_texel_lock_shift_as_moved_at_scale_075() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let sizes = content_tree(directory.path(), 64);
     let a = moved_box(0.0, TEXTURE, NO_OFFSETS, 0.75, false);
@@ -209,8 +214,9 @@ fn pin_r103_a_locked_move_by_a_fractional_texel_count() {
     assert_eq!(diff_sized(&a, &b2, &sizes, &sizes), [RETEXTURED]);
 }
 
+/// Research pin R-104 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r104_a_move_without_texture_lock_texture_not_found() {
+fn diff_reports_an_unlocked_move_as_moved_only_when_texture_not_found() {
     for standard in [false, true] {
         let a = moved_box(0.0, TEXTURE, NO_OFFSETS, 1.0, standard);
         let b = moved_box(100.0, TEXTURE, NO_OFFSETS, 1.0, standard);
@@ -218,8 +224,9 @@ fn pin_r104_a_move_without_texture_lock_texture_not_found() {
     }
 }
 
+/// Research pin R-105 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r105_texture_names_trenchbroom_does_and_does_not_find() {
+fn diff_resolves_texture_names_the_way_trenchbroom_finds_them() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let sizes = content_tree(directory.path(), 64);
     let names = ["plate", "textures/metal/plate", "METAL/PLATE"];
@@ -254,8 +261,9 @@ fn pin_r105_texture_names_trenchbroom_does_and_does_not_find() {
     );
 }
 
+/// Research pin R-106 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r106_two_content_trees_two_sizes() {
+fn diff_uses_each_sides_content_tree_texture_size_for_lock_shifts() {
     let first = tempfile::tempdir().expect("a temp dir");
     let second = tempfile::tempdir().expect("a temp dir");
     let sixty_four = content_tree(first.path(), 64);
@@ -284,8 +292,9 @@ fn pin_r106_two_content_trees_two_sizes() {
     }
 }
 
+/// Research pin R-107 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r107_a_locked_move_far_from_the_origin() {
+fn diff_accepts_a_locked_move_shift_as_moved_far_from_the_origin() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let sizes = content_tree(directory.path(), 64);
     let far = |shift: f64, top: Option<f64>| {

@@ -26,8 +26,9 @@ fn mirrored(a: &str, b: &str) -> (Vec<String>, Vec<String>) {
     (diff(a, b), diff(b, a))
 }
 
+/// Research pin R-40 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r40_a_sibling_sync_renumbers_nested_groups() {
+fn diff_ignores_nested_group_ids_renumbered_by_a_sibling_sync() {
     let build = |fixture_a: &str, fixture_b: &str| {
         map(&[
             ws(&[]),
@@ -54,8 +55,9 @@ fn pin_r40_a_sibling_sync_renumbers_nested_groups() {
     assert!(diff(&build("213", "301"), &build("913", "801")).is_empty());
 }
 
+/// Research pin R-42 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r42_a_reused_id() {
+fn diff_reports_a_reused_group_id_as_a_rename_with_content_removed_and_added() {
     let a = map(&[ws(&[]), group("9", "crate", &[], &[cube([0.0; 3], 16.0)])]);
     let b = map(&[
         ws(&[]),
@@ -72,8 +74,9 @@ fn pin_r42_a_reused_id() {
     );
 }
 
+/// Research pin R-44 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r44_which_groups_are_linked_instances() {
+fn diff_readdresses_a_linked_instance_fixture_and_removes_a_deleted_twin() {
     let build = |with_300: bool| {
         let mut entities = vec![
             ws(&[]),
@@ -105,8 +108,9 @@ fn pin_r44_which_groups_are_linked_instances() {
     );
 }
 
+/// Research pin R-47 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r47_a_renamed_group() {
+fn diff_reports_a_renamed_group_and_its_moved_members_separately() {
     let build = |name: &str, shift: f64| {
         map(&[
             ws(&[]),
@@ -128,8 +132,9 @@ fn pin_r47_a_renamed_group() {
     );
 }
 
+/// Research pin R-48 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r48_a_reused_outer_id() {
+fn diff_follows_a_renamed_outer_group_whose_nested_id_changed() {
     let a = map(&[
         ws(&[]),
         linked("212", "room", "room", None, &[]),
@@ -157,8 +162,9 @@ fn pin_r48_a_reused_outer_id() {
     );
 }
 
+/// Research pin R-51 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r51_a_rename_on_one_linked_instance() {
+fn diff_reports_a_rename_on_one_linked_instance_alone() {
     let build = |name: &str| {
         map(&[
             ws(&[]),
@@ -176,8 +182,9 @@ fn pin_r51_a_rename_on_one_linked_instance() {
     );
 }
 
+/// Research pin R-52 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r52_layers_renamed_and_reused() {
+fn diff_reports_renamed_layers_and_reused_layer_ids_by_content() {
     let a = map(&[
         ws(&[]),
         layer(
@@ -208,8 +215,9 @@ fn pin_r52_layers_renamed_and_reused() {
     );
 }
 
+/// Research pin R-53 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r53_trenchbroom_saves_containers_it_will_not_load() {
+fn diff_ignores_containers_trenchbroom_saves_but_will_not_load() {
     let a = map(&[
         ws(&[]),
         group("3", "", &[], &[cube([0.0; 3], 8.0)]),
@@ -228,8 +236,9 @@ fn pin_r53_trenchbroom_saves_containers_it_will_not_load() {
     assert!(diff(&a, &b).is_empty());
 }
 
+/// Research pin R-57 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r57_a_linked_copy_made_then_edited() {
+fn diff_reports_a_linked_copy_made_then_edited_as_an_added_instance() {
     let a = map(&[
         ws(&[]),
         linked("212", "booth", "booth", None, &[]),
@@ -264,8 +273,9 @@ fn pin_r57_a_linked_copy_made_then_edited() {
     );
 }
 
+/// Research pin R-58 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r58_a_freed_id_lands_on_a_nested_group() {
+fn diff_lands_a_freed_group_id_on_a_nested_group_without_mispairing() {
     let a = map(&[
         ws(&[]),
         linked("212", "room", "room", None, &[]),
@@ -292,8 +302,9 @@ fn pin_r58_a_freed_id_lands_on_a_nested_group() {
     );
 }
 
+/// Research pin R-61 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r61_container_edits_as_trenchbroom_writes_them() {
+fn diff_reports_container_edits_as_trenchbroom_writes_them() {
     let a = map(&[
         ws(&[]),
         layer("3", "rooms", &[]),
@@ -354,8 +365,10 @@ fn pin_r61_container_edits_as_trenchbroom_writes_them() {
     );
 }
 
-/// R-45's instances with sibling `fixture` groups of distinct link ids and
+/// Linked instances with sibling `fixture` groups of distinct link ids and
 /// linked twins sharing one link id, nested ids from `base`.
+///
+/// Research pin R-45 (context/plans/done/E26--map-cli-read-surface/research.md).
 fn printed_by_bounds(base: u32, reversed: bool) -> String {
     let mut entities = vec![ws(&[])];
     for (outer, offset) in [("212", 0.0), ("300", 1000.0)] {
@@ -382,16 +395,18 @@ fn printed_by_bounds(base: u32, reversed: bool) -> String {
     map(&entities)
 }
 
+/// Research pin R-62 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r62_groups_that_print_their_bounds() {
+fn diff_ignores_reordering_and_id_shifts_of_instances_printed_by_bounds() {
     let a = printed_by_bounds(400, false);
     assert!(diff(&a, &a).is_empty());
     assert!(diff(&a, &printed_by_bounds(400, true)).is_empty());
     assert!(diff(&a, &printed_by_bounds(700, false)).is_empty());
 }
 
+/// Research pin R-63 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r63_a_linked_prefab_edited() {
+fn diff_reports_an_edited_linked_prefab_as_moves_and_readdresses_only() {
     let build = |moved: f64, ids_212: [&str; 2]| {
         let mut entities = vec![ws(&[])];
         for (outer, offset, ids) in [("212", 0.0, ids_212), ("300", 1000.0, ["301", "302"])] {
@@ -438,8 +453,9 @@ fn pin_r63_a_linked_prefab_edited() {
     }
 }
 
+/// Research pin R-69 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r69_a_nested_group_renamed() {
+fn diff_reports_a_renamed_nested_group_and_readdresses_its_members() {
     let build = |name: &str| {
         map(&[
             ws(&[]),
@@ -460,8 +476,9 @@ fn pin_r69_a_nested_group_renamed() {
     );
 }
 
+/// Research pin R-73 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r73_separate_linked_groups() {
+fn diff_readdresses_nested_groups_when_an_outer_instance_is_separated() {
     let build = |outer_link_300: &str| {
         map(&[
             ws(&[]),
@@ -484,8 +501,9 @@ fn pin_r73_separate_linked_groups() {
     );
 }
 
+/// Research pin R-76 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r76_nested_groups_without_a_link_id() {
+fn diff_treats_nested_groups_with_and_without_link_ids_as_equal() {
     let build = |links: bool| {
         let nested = |id: &str, parent: &str, at: f64| {
             if links {
@@ -511,8 +529,9 @@ fn pin_r76_nested_groups_without_a_link_id() {
     assert!(diff(&build(false), &build(true)).is_empty());
 }
 
+/// Research pin R-77 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r77_a_group_dragged_out_of_a_linked_instance() {
+fn diff_reports_a_group_dragged_out_of_a_linked_instance_in_both_directions() {
     let a = map(&[
         ws(&[]),
         linked("212", "room", "room", None, &[]),
@@ -545,8 +564,9 @@ fn pin_r77_a_group_dragged_out_of_a_linked_instance() {
     );
 }
 
+/// Research pin R-79 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r79_linked_twins_trade_places() {
+fn diff_reports_linked_twins_trading_places_as_light_moves() {
     let build = |flipped: bool| {
         let (left, right) = if flipped { (60.0, 0.0) } else { (0.0, 60.0) };
         let mut entities = vec![ws(&[])];
@@ -580,8 +600,9 @@ fn pin_r79_linked_twins_trade_places() {
     assert_eq!(backward.len(), 2);
 }
 
+/// Research pin R-87 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r87_ids_respelled_by_a_save() {
+fn diff_ignores_group_ids_respelled_by_a_save() {
     let build = |ids: [&str; 3]| {
         map(&[
             ws(&[]),
@@ -593,8 +614,9 @@ fn pin_r87_ids_respelled_by_a_save() {
     assert!(diff(&build(["05", "+7", "8x"]), &build(["5", "7", "8"])).is_empty());
 }
 
+/// Research pin R-88 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r88_groups_with_no_link_id() {
+fn diff_treats_groups_without_link_ids_as_unlinked() {
     let build = |links: bool| {
         let extra = |link: &'static str,
                      parent: Option<&'static str>|
@@ -627,8 +649,9 @@ fn pin_r88_groups_with_no_link_id() {
     assert!(diff(&index_text, &build(true)).is_empty());
 }
 
+/// Research pin R-89 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r89_renamed_and_relayered() {
+fn diff_reports_a_group_renamed_and_relayered_on_one_line() {
     let build = |name: &str, layer_id: &str| {
         map(&[
             ws(&[]),
@@ -648,8 +671,9 @@ fn pin_r89_renamed_and_relayered() {
     );
 }
 
+/// Research pin R-93 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r93_layers_rebuilt_and_emptied() {
+fn diff_reports_layers_rebuilt_under_a_new_id_and_emptied() {
     let a = map(&[
         ws(&[]),
         layer("3", "walls", &[cube([0.0; 3], 8.0), cube([20.0; 3], 8.0)]),
@@ -682,8 +706,9 @@ fn pin_r93_layers_rebuilt_and_emptied() {
     );
 }
 
+/// Research pin R-94 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r94_a_group_regrouped_inside_a_linked_instance() {
+fn diff_pairs_a_regrouped_group_inside_a_linked_instance_by_link_and_bounds() {
     let a = map(&[
         ws(&[]),
         linked("212", "room", "room", None, &[]),
@@ -717,8 +742,9 @@ fn pin_r94_a_group_regrouped_inside_a_linked_instance() {
     );
 }
 
+/// Research pin R-95 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r95_linked_twins_edited() {
+fn diff_reports_edited_linked_twins_as_moves_in_both_directions() {
     let build = |moved: f64| {
         let mut entities = vec![ws(&[])];
         for (outer, offset, ids) in [
@@ -746,8 +772,9 @@ fn pin_r95_linked_twins_edited() {
     assert_eq!(backward.len(), 4);
 }
 
+/// Research pin R-96 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r96_separate_inside_a_linked_instance() {
+fn diff_reports_a_separated_group_in_one_linked_instance_as_removed_and_added() {
     let a = map(&[
         ws(&[]),
         linked("212", "room", "room", None, &[]),
@@ -776,8 +803,9 @@ fn pin_r96_separate_inside_a_linked_instance() {
     );
 }
 
+/// Research pin R-97 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r97_linked_twins_moved_in_one_instance() {
+fn diff_reports_linked_twins_moved_in_one_instance_as_moves_with_readdress() {
     let build = |moved: f64, ids_212: [&str; 2]| {
         let mut entities = vec![ws(&[])];
         for (outer, offset, ids) in [("212", 0.0, ids_212), ("300", 1000.0, ["301", "302"])] {

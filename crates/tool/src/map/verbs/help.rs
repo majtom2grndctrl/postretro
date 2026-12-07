@@ -15,19 +15,24 @@ SELECTION:
     texture:<glob>  link:<id>  in:<region name or descriptor>
     group:<name glob>  layer:<name glob>  bounds:x,y,z..x,y,z
     <group descriptor>/<term>   the term's objects inside that group
-  Globs take * and ?. Faces are selected only by a face descriptor or
-  kind:face. Run `postretro map --agent-guide` for the full guide.";
+  A word equal to a descriptor the map prints selects that object before
+  the grammar reads it. Globs take * and ?. Faces are selected only by a
+  face descriptor or kind:face. Run `postretro map --agent-guide` for the
+  full guide.";
 
 const COMMON: &str = "\
 OPTIONS:
-  --json     print one JSON object on stdout: the result, or the failure
+  --json     print one JSON object on stdout: the result, or the failure;
+             ignored beside --help, which prints text
   -h, --help print this help";
 
 const EXIT: &str = "\
 EXIT STATUS:
   0  done
   1  refused: nothing matches, or the selection names more than one object
-     where one is needed
+     where one is needed; get's key is missing (with --all, on any match);
+     a path step or group scope names several groups, or an in: names
+     several regions
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 /// The help text for one verb.
@@ -56,14 +61,17 @@ pub(crate) fn verb(name: &str) -> String {
         ),
         "get" => (
             "postretro map get <map or directory> <term>… <key> [--all] [--json]",
-            "Print one key's value on one object. --all prints the value on every\n\
-             match and exits 1 naming those that lack the key.",
+            "Print one key's value on one object; exit 1 when it lacks the key.\n\
+             --all prints the value on every match and exits 1 naming those that\n\
+             lack the key.",
             true,
         ),
         "textures" => (
             "postretro map textures <map or directory> [<term>…] [--json]",
             "List each texture once with the number of faces that carry it, over\n\
-             the whole map or the faces of the selected objects.",
+             the whole map or the faces of the selected objects. A term naming a\n\
+             class, key, texture, region, label or name the map lacks suggests\n\
+             close matches.",
             true,
         ),
         "stats" => (
@@ -83,7 +91,8 @@ pub(crate) fn verb(name: &str) -> String {
         "notes" => (
             "postretro map notes <map or directory> [--json]",
             "List each map_note: its text, the regions it sits in, and the three\n\
-             entities or world brushes nearest its origin.",
+             entities or world brushes nearest its origin, or the centre of its\n\
+             brushes when it has no origin; a note with neither lists none.",
             false,
         ),
         "refs" => (
@@ -92,7 +101,10 @@ pub(crate) fn verb(name: &str) -> String {
              holds it as a space-separated token (a target, a _tags entry), then\n\
              every line naming it as a whole word in the worldspawn data_script and,\n\
              when a postretro.toml sits above the map, in every .ts and .luau under\n\
-             the mod root and each .js with no .ts of the same stem beside it.",
+             the mod root and each .js with no .ts of the same stem beside it. A\n\
+             key on a group or layer TrenchBroom will drop prints as `dropped group\n\
+             \"x\" (_tb_id \"3\")`; in JSON its descriptor is null and container\n\
+             names it.",
             false,
         ),
         "diff" => (
@@ -136,10 +148,11 @@ pub(crate) fn verb(name: &str) -> String {
              draws as a glyph, one colour per class, whatever its depth; map_note\n\
              as a note glyph.\n\
              \n\
-             The window is the selection's bounds plus a margin, clipped to the\n\
-             region's bounds when the selection has an in: term; the whole map when\n\
-             no selection is given. Everything the view draws inside the window is\n\
-             drawn. --descriptors writes each drawn object's descriptor on the image.",
+             The window is the selection's bounds plus a margin, clipped to the box\n\
+             holding every region its in: terms name, whatever their order; the\n\
+             whole map when no selection is given. Everything the view draws inside\n\
+             the window is drawn. --descriptors writes each drawn object's\n\
+             descriptor on the image.",
             true,
         ),
         _ => return String::new(),

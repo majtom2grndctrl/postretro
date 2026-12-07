@@ -232,8 +232,9 @@ fn changes_groups_removed_by_old_regions_others_by_new() {
     );
 }
 
+/// Research pin R-37 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r37_unnamed_region_in_changes() {
+fn changes_keys_an_unnamed_region_by_its_bounds() {
     let repository = Repository::new();
     let u = region(None, [0.0; 3], [100.0; 3]);
     let file = repository.write(
@@ -268,8 +269,9 @@ fn pin_r37_unnamed_region_in_changes() {
     );
 }
 
+/// Research pin R-78 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r78_a_renamed_group_in_changes() {
+fn changes_reports_a_renamed_group_as_modified_in_place() {
     let repository = Repository::new();
     let build = |name: &str| {
         map(&[
@@ -292,8 +294,9 @@ fn pin_r78_a_renamed_group_in_changes() {
     );
 }
 
+/// Research pin R-90 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r90_a_volume_resized_across_regions() {
+fn changes_reports_a_resized_volume_under_both_regions_it_spans() {
     let repository = Repository::new();
     let build = |far: f64| {
         map(&[
@@ -343,8 +346,9 @@ fn pin_r90_a_volume_resized_across_regions() {
     );
 }
 
+/// Research pin R-99 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r99_a_region_resized_around_untouched_objects() {
+fn changes_reports_a_resized_region_without_untouched_objects() {
     let repository = Repository::new();
     let build = |far: f64| {
         map(&[
@@ -389,8 +393,9 @@ fn pin_r99_a_region_resized_around_untouched_objects() {
     );
 }
 
+/// Research pin R-102 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r102_texture_sizes_under_changes() {
+fn changes_reports_retextured_faces_but_not_a_locked_move() {
     let repository = Repository::new();
     let texture = repository.root().join("mod/textures/metal/plate.png");
     std::fs::create_dir_all(texture.parent().expect("a folder")).expect("a folder");
@@ -440,8 +445,9 @@ fn pin_r102_texture_sizes_under_changes() {
     );
 }
 
+/// Research pin R-53 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r53_changes_on_containers_trenchbroom_drops() {
+fn changes_reports_nothing_when_trenchbroom_drops_containers() {
     use crate::map::query::diff::tests::fixtures::group;
     let repository = Repository::new();
     let a = map(&[
@@ -468,4 +474,45 @@ fn pin_r53_changes_on_containers_trenchbroom_drops() {
     let value: serde_json::Value = serde_json::from_str(&output.stdout).expect("JSON");
     assert_eq!(value["regions"], serde_json::json!([]));
     assert_eq!(value["warnings"], serde_json::json!([]));
+}
+
+#[test]
+fn changes_lists_a_removed_worldspawn_under_no_region() {
+    let repository = Repository::new();
+    let hall = region(Some("hall"), [0.0; 3], [100.0; 3]);
+    let file = repository.write(
+        "maps/x.map",
+        &map(&[ws(&[]), hall.clone(), light([10.0; 3], &[])]),
+    );
+    repository.commit("one");
+    repository.write("maps/x.map", &map(&[hall, light([10.0; 3], &[])]));
+    assert_eq!(
+        grouped(&run(&["changes", &file, "--json"])),
+        [("none".to_string(), vec!["- worldspawn".to_string()])]
+    );
+    let text = run(&["changes", &file]);
+    assert_eq!(
+        text.stdout, "no region:\n  removed: worldspawn\n",
+        "{text:?}"
+    );
+}
+
+#[test]
+fn changes_json_matches_its_golden() {
+    let fixtures = PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR")
+            .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
+    )
+    .join("tests/fixtures/map");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).expect("a fixture");
+    let repository = Repository::new();
+    let file = repository.write("maps/golden.map", &read("golden.map"));
+    repository.commit("one");
+    repository.write("maps/golden.map", &read("golden-edited.map"));
+    let output = run(&["changes", &file, "--json"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    // The map sits in a temp repository; the golden names it `<map>`.
+    let typed = serde_json::to_string(&file).expect("a JSON string");
+    let stdout = output.stdout.replace(&typed, "\"<map>\"");
+    super::tests::assert_golden("changes", &stdout);
 }

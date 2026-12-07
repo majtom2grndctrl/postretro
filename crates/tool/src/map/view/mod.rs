@@ -14,8 +14,8 @@ use glam::DVec3;
 use super::document::{Document, Entity};
 use super::geometry::{Hull, Plane};
 use containers::{
-    ContainerTable, DEFAULT_LAYER_NAME, GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, NAME_KEY, Warning,
-    container_kind, parse_id,
+    ContainerTable, DEFAULT_LAYER_NAME, GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, TB_NAME_KEY,
+    Warning, container_kind, parse_id,
 };
 
 pub(crate) const WORLDSPAWN: &str = "worldspawn";
@@ -211,7 +211,7 @@ impl<'d> View<'d> {
             layers.push(Layer {
                 source: Some(source),
                 id: entity.property(ID_KEY).and_then(parse_id),
-                name: entity.property(NAME_KEY).unwrap_or_default().to_string(),
+                name: entity.property(TB_NAME_KEY).unwrap_or_default().to_string(),
             });
         }
         let mut entity_count = 0;
@@ -251,7 +251,7 @@ impl<'d> View<'d> {
                     .property(ID_KEY)
                     .and_then(parse_id)
                     .expect("a kept group has an id"),
-                name: entity.property(NAME_KEY).unwrap_or_default().to_string(),
+                name: entity.property(TB_NAME_KEY).unwrap_or_default().to_string(),
                 link_id: entity
                     .property(LINK_KEY)
                     .filter(|id| !id.is_empty())

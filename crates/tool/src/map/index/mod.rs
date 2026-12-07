@@ -14,17 +14,38 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::document::Document;
+pub(crate) use super::meta::NAME_KEY;
 use super::meta::{Meta, REGION_CLASS};
 use super::view::{Container, ObjectId, View};
 use descriptor::{Address, GroupBase, GroupPath, prints_as_identity, prints_as_step, shell_word};
 
 pub(crate) const LABEL_KEY: &str = "label";
-pub(crate) const NAME_KEY: &str = "name";
 
-/// A path step or scope that names several groups where it needs one:
-/// exit status 1, listing them.
+/// A word that names several groups or regions where it needs one: exit
+/// status 1, listing them.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Ambiguous(pub(crate) Vec<ObjectId>);
+pub(crate) struct Ambiguous {
+    pub(crate) several: Several,
+    pub(crate) objects: Vec<ObjectId>,
+}
+
+/// What an ambiguous word names several of.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Several {
+    /// A path step or `/` scope.
+    Groups,
+    /// `in:` with this value.
+    Regions(String),
+}
+
+impl Ambiguous {
+    pub(crate) fn groups(groups: Vec<usize>) -> Self {
+        Self {
+            several: Several::Groups,
+            objects: groups.into_iter().map(ObjectId::Group).collect(),
+        }
+    }
+}
 
 pub(crate) struct Index<'d> {
     pub(crate) view: View<'d>,
@@ -254,6 +275,19 @@ impl<'d> Index<'d> {
         }
     }
 
+    /// The objects that print exactly `text` as their descriptor. A word
+    /// found here selects them before the grammar reads it, so a classname
+    /// the grammar cannot parse, or a brush entity of class `group`, still
+    /// selects itself. Usually one object; two only when an identity and a
+    /// classname outside the grammar spell the same text. A scan rather
+    /// than a table: a selection holds a few words, while a table would
+    /// copy every descriptor, faces included, on every run.
+    pub(crate) fn printed(&self, text: &str) -> Vec<ObjectId> {
+        self.objects()
+            .filter(|&object| self.descriptor(object) == text)
+            .collect()
+    }
+
     /// The object's descriptor, as `--json` prints it.
     pub(crate) fn descriptor(&self, object: ObjectId) -> &str {
         match object {
@@ -366,6 +400,14 @@ impl<'d> Index<'d> {
                 .map(|region| self.meta.regions[region].object)
                 .into_iter()
                 .collect(),
+            // `group[…]` is a geometric form a brush entity of class `group`
+            // prints too; its `~N` counts both, as printing does.
+            Address::Group(GroupPath {
+                base: GroupBase::Shape { text, tie },
+                steps,
+            }) if steps.is_empty() => {
+                pick(self.shapes.get(text).cloned().unwrap_or_default(), *tie)
+            }
             Address::Group(path) => self
                 .resolve_group(path)?
                 .into_iter()
@@ -402,7 +444,7 @@ impl<'d> Index<'d> {
                 let group = match groups.as_slice() {
                     [] => return Ok(Vec::new()),
                     [one] => *one,
-                    _ => return Err(Ambiguous(groups.into_iter().map(ObjectId::Group).collect())),
+                    _ => return Err(Ambiguous::groups(groups)),
                 };
                 self.resolve(inner)?
                     .into_iter()
@@ -416,35 +458,23 @@ impl<'d> Index<'d> {
     pub(crate) fn resolve_group(&self, path: &GroupPath) -> Result<Vec<usize>, Ambiguous> {
         let mut current: Vec<usize> = match &path.base {
             GroupBase::Id(id) => self.group_ids.get(id).copied().into_iter().collect(),
-            GroupBase::Shape { text, tie } => pick(
-                self.shapes
-                    .get(text)
-                    .map(|holders| {
-                        holders
-                            .iter()
-                            .filter(|object| matches!(object, ObjectId::Group(_)))
-                            .copied()
-                            .collect()
+            // `~N` counts every holder of the shape, as printing does, and
+            // then names a group or nothing.
+            GroupBase::Shape { text, tie } => {
+                pick(self.shapes.get(text).cloned().unwrap_or_default(), *tie)
+                    .into_iter()
+                    .filter_map(|object| match object {
+                        ObjectId::Group(index) => Some(index),
+                        _ => None,
                     })
-                    .unwrap_or_default(),
-                *tie,
-            )
-            .into_iter()
-            .filter_map(|object| match object {
-                ObjectId::Group(index) => Some(index),
-                _ => None,
-            })
-            .collect(),
+                    .collect()
+            }
         };
         for step in &path.steps {
             let parent = match current.as_slice() {
                 [] => return Ok(Vec::new()),
                 [one] => *one,
-                _ => {
-                    return Err(Ambiguous(
-                        current.into_iter().map(ObjectId::Group).collect(),
-                    ));
-                }
+                _ => return Err(Ambiguous::groups(current)),
             };
             current = self.view.groups[parent]
                 .children
@@ -453,9 +483,7 @@ impl<'d> Index<'d> {
                 .filter(|&child| &self.view.groups[child].name == step)
                 .collect();
             if current.len() > 1 {
-                return Err(Ambiguous(
-                    current.into_iter().map(ObjectId::Group).collect(),
-                ));
+                return Err(Ambiguous::groups(current));
             }
         }
         Ok(current)

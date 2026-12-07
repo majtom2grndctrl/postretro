@@ -1,4 +1,4 @@
-//! M1: cold `find` and `show` time on a stress fixture of about 67,000
+//! Cold `find` and `show` time on a stress fixture of about 67,000
 //! brushes, tiled from `stress-env-volumes.map` into a temp folder and never
 //! committed. Reported, not gated: it decides whether a persisted index is
 //! next.
@@ -223,7 +223,9 @@ fn stress_child() {
     let parsed = Instant::now();
     let index = Index::build(&document);
     let indexed = Instant::now();
-    let terms = select::parse_all(&[term]).expect("a term");
+    let words = select::words(&[term]);
+    select::check(&words, std::slice::from_ref(&index)).expect("a term");
+    let terms = select::terms(&index, &words);
     let objects = select::select(&index, &terms).expect("a selection").objects;
     let printed: usize = match verb.as_str() {
         "find" => objects

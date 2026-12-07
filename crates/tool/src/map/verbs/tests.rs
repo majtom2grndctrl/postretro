@@ -169,8 +169,9 @@ fn measure_reports_both_operands_and_refuses_ambiguous() {
     assert_eq!(ambiguous.code, 1);
 }
 
+/// Research pin R-12 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r12_distance_gap_and_summed_volume() {
+fn measure_reports_distance_gap_and_summed_volume() {
     let maps = Maps::new();
     let file = maps.write(
         "a.map",
@@ -206,7 +207,7 @@ fn pin_r12_distance_gap_and_summed_volume() {
 #[test]
 fn notes_list_text_regions_and_nearest() {
     let maps = Maps::new();
-    // R-28: a note in a group in a custom layer, 16 from a one-brush door,
+    // Research pin R-28: a note in a group in a custom layer, 16 from a one-brush door,
     // 32 from a light, 48 from a world crate, 64 from a second light.
     let file = maps.write(
         "a.map",
@@ -321,8 +322,9 @@ fn textures_count_faces_once_per_name() {
     );
 }
 
+/// Research pin R-23 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r23_fog_count_at_and_past_the_cap() {
+fn stats_flags_a_fog_count_only_past_the_cap() {
     let cap = postretro_level_format::fog_volumes::MAX_FOG_VOLUMES;
     let fog = |count: usize| {
         let mut entities = vec![worldspawn(&[])];
@@ -453,8 +455,9 @@ fn walk_skips_autosave_and_empty_directory_results() {
     assert_eq!(run(&["show", &empty.root(), "worldspawn"]).code, 1);
 }
 
+/// Research pin R-5 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r5_one_label_in_two_maps_of_a_walk() {
+fn show_over_a_directory_refuses_a_label_in_two_maps() {
     let maps = Maps::new();
     let lamp = map(&[worldspawn(&[]), light(1, "0 0 0", &[("label", "lamp")])]);
     let a = maps.write("a.map", &lamp);
@@ -469,9 +472,10 @@ fn pin_r5_one_label_in_two_maps_of_a_walk() {
     assert_eq!(run(&["show", &a, "label:lamp"]).code, 0);
 }
 
+/// Research pin R-6 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[cfg(unix)]
 #[test]
-fn pin_r6_walk_meets_a_link_to_its_own_parent() {
+fn directory_walk_skips_a_link_to_its_own_parent() {
     let maps = Maps::new();
     maps.write("a.map", &three_lights());
     std::os::unix::fs::symlink(maps.directory.path(), maps.directory.path().join("loop"))
@@ -612,8 +616,225 @@ fn find_exit_statuses_for_suggestions_malformed_terms_and_ambiguous_steps() {
     assert_eq!(run(&["find", &nested, "group#212/x~2"]).code, 2);
 }
 
+/// Classnames the grammar cannot parse, and a brush entity of class `group`
+/// tied by bounds with a group that prints `group[…]`.
+fn hostile_classnames() -> String {
+    let point = |n: usize, class: Option<&str>, x: f64| {
+        let origin = format!("{x} 0 0");
+        let mut keys = vec![("origin", origin.as_str())];
+        keys.extend(class.map(|class| ("classname", class)));
+        entity(n, &keys, &[])
+    };
+    let instance = |n: usize, id: &str| {
+        entity(
+            n,
+            &[
+                ("classname", "func_group"),
+                ("_tb_type", "_tb_group"),
+                ("_tb_name", "inst"),
+                ("_tb_id", id),
+                ("_tb_linked_group_id", "link"),
+            ],
+            &[],
+        )
+    };
+    let child = |n: usize, id: &str, parent: &str, at: f64| {
+        entity(
+            n,
+            &[
+                ("classname", "func_group"),
+                ("_tb_type", "_tb_group"),
+                ("_tb_name", "a:b"),
+                ("_tb_id", id),
+                ("_tb_group", parent),
+            ],
+            &[plain([at; 3], [at + 8.0; 3])],
+        )
+    };
+    map(&[
+        worldspawn(&[plain([0.0; 3], [64.0; 3])]),
+        point(1, Some("info:thing"), 100.0),
+        point(2, Some("a/b"), 110.0),
+        point(3, Some("a(b)"), 120.0),
+        point(4, Some("layer#3"), 130.0),
+        point(5, Some(""), 140.0),
+        point(6, None, 150.0),
+        entity(
+            7,
+            &[("classname", "group")],
+            &[plain([200.0; 3], [208.0; 3])],
+        ),
+        instance(8, "10"),
+        child(9, "11", "10", 200.0),
+        instance(10, "12"),
+        child(11, "13", "12", 300.0),
+    ])
+}
+
+#[test]
+fn printed_descriptors_show_selects_exactly_that_object() {
+    let maps = Maps::new();
+    let file = maps.write("a.map", &hostile_classnames());
+    let descriptors = |words: &[&str]| -> Vec<String> {
+        let mut args = vec!["find", file.as_str()];
+        args.extend_from_slice(words);
+        args.push("--json");
+        let found = json(&run(&args));
+        found["objects"]
+            .as_array()
+            .expect("objects")
+            .iter()
+            .map(|object| {
+                object["descriptor"]
+                    .as_str()
+                    .expect("a descriptor")
+                    .to_string()
+            })
+            .collect()
+    };
+    let mut every = descriptors(&[]);
+    for printed in [
+        "info:thing@100,0,0",
+        "a/b@110,0,0",
+        "a(b)@120,0,0",
+        "layer#3@130,0,0",
+        "@140,0,0",
+        "@150,0,0",
+        "group[200,200,200..208,208,208]~1",
+        "group[200,200,200..208,208,208]~3",
+    ] {
+        assert!(every.iter().any(|d| d == printed), "{printed}: {every:?}");
+    }
+    every.extend(descriptors(&["kind:face"]));
+    for descriptor in &every {
+        let shown = run(&["show", &file, descriptor, "--json"]);
+        assert_eq!(shown.code, 0, "{descriptor}: {shown:?}");
+        let objects = json(&shown)["objects"].clone();
+        assert_eq!(objects.as_array().map(Vec::len), Some(1), "{descriptor}");
+        assert_eq!(objects[0]["descriptor"], descriptor.as_str());
+    }
+    // A tie typed in another spelling counts groups and entities together.
+    let group = json(&run(&[
+        "show",
+        &file,
+        "group[200.0,200,200..208,208,208]~3",
+        "--json",
+    ]));
+    assert_eq!(group["objects"][0]["kind"], "group");
+}
+
+#[test]
+fn measure_ambiguous_operand_refusal_omits_all() {
+    let maps = Maps::new();
+    let file = maps.write("a.map", &three_lights());
+    let measured = run(&["measure", &file, "class:light"]);
+    assert_eq!(measured.code, 1);
+    assert!(measured.stderr.contains("name one"), "{}", measured.stderr);
+    assert!(!measured.stderr.contains("--all"), "{}", measured.stderr);
+    let shown = run(&["show", &file, "class:light"]);
+    assert!(shown.stderr.contains("pass --all"), "{}", shown.stderr);
+}
+
+#[test]
+fn ambiguous_in_find_refusal_names_regions() {
+    let maps = Maps::new();
+    let region = |n: usize| {
+        entity(
+            n,
+            &[("classname", "map_region")],
+            &[plain([0.0; 3], [64.0; 3])],
+        )
+    };
+    let file = maps.write(
+        "a.map",
+        &map(&[
+            worldspawn(&[]),
+            region(1),
+            region(2),
+            light(3, "32 32 32", &[]),
+        ]),
+    );
+    let refused = run(&["find", &file, "in:map_region[0,0,0..64,64,64]"]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.contains("several regions"),
+        "{}",
+        refused.stderr
+    );
+    assert!(!refused.stderr.contains("groups"), "{}", refused.stderr);
+    assert!(
+        refused.stderr.contains("map_region[0,0,0..64,64,64]~1")
+            && refused.stderr.contains("map_region[0,0,0..64,64,64]~2"),
+        "{}",
+        refused.stderr
+    );
+    let one = json(&run(&[
+        "find",
+        &file,
+        "in:map_region[0,0,0..64,64,64]~2",
+        "class:light",
+        "--json",
+    ]));
+    assert_eq!(one["objects"][0]["descriptor"], "light@32,32,32");
+}
+
+#[test]
+fn textures_unknown_texture_prints_suggestions() {
+    let maps = Maps::new();
+    let file = maps.write(
+        "a.map",
+        &map(&[worldspawn(&[cuboid(
+            [0.0; 3],
+            [8.0; 3],
+            ["concrete/wall"; 6],
+        )])]),
+    );
+    let text = run(&["textures", &file, "texture:concrete/wal"]);
+    assert_eq!((text.code, text.stdout.as_str()), (0, ""));
+    assert!(
+        text.stderr.contains("did you mean `concrete/wall`"),
+        "{}",
+        text.stderr
+    );
+    let suggested = json(&run(&["textures", &file, "texture:concrete/wal", "--json"]));
+    assert_eq!(suggested["textures"], serde_json::json!([]));
+    assert!(
+        suggested["suggestions"][0]
+            .as_str()
+            .is_some_and(|line| line.contains("concrete/wall"))
+    );
+}
+
+#[test]
+fn get_missing_key_quotes_descriptor_as_one_shell_word() {
+    let maps = Maps::new();
+    let file = maps.write(
+        "a.map",
+        &map(&[
+            worldspawn(&[]),
+            light(1, "0 0 0", &[("label", "lamp one"), ("_color", "1 1 1")]),
+            light(2, "8 0 0", &[("label", "lamp two")]),
+        ]),
+    );
+    let one = run(&["get", &file, "label:lamp two", "_color"]);
+    assert_eq!(one.code, 1);
+    assert!(
+        one.stderr.contains("'label:lamp two' has no key `_color`"),
+        "{}",
+        one.stderr
+    );
+    let all = run(&["get", &file, "class:light", "_color", "--all"]);
+    assert_eq!(all.code, 1);
+    assert!(
+        all.stderr.contains("'label:lamp two' has no key `_color`"),
+        "{}",
+        all.stderr
+    );
+}
+
 /// The fixture every golden file reads, and the cases each verb pins.
-const GOLDEN_MAP: &str = "tests/fixtures/map/golden.map";
+/// `changes` needs a repository; its golden is pinned in `changes_tests`.
+pub(super) const GOLDEN_MAP: &str = "tests/fixtures/map/golden.map";
 
 fn golden_cases() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
@@ -664,29 +885,30 @@ fn golden_cases() -> Vec<(&'static str, Vec<&'static str>)> {
     ]
 }
 
-#[test]
-fn json_goldens_per_verb() {
-    let root = std::path::PathBuf::from(
+/// Compare `stdout` with the golden file `<name>.json`, or write it under
+/// `UPDATE_GOLDEN`.
+pub(super) fn assert_golden(name: &str, stdout: &str) {
+    let path = PathBuf::from(
         std::env::var("CARGO_MANIFEST_DIR")
             .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
-    );
-    let update = std::env::var_os("UPDATE_GOLDEN").is_some();
+    )
+    .join("tests/fixtures/map/golden")
+    .join(format!("{name}.json"));
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, stdout).expect("a golden writes");
+        return;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("{}: missing; run with UPDATE_GOLDEN=1", path.display()));
+    assert_eq!(stdout, expected, "{name} drifted from its golden file");
+}
+
+#[test]
+fn json_goldens_per_verb() {
     for (name, mut args) in golden_cases() {
         args.push("--json");
         let output = run(&args);
         json(&output);
-        let path = root
-            .join("tests/fixtures/map/golden")
-            .join(format!("{name}.json"));
-        if update {
-            std::fs::write(&path, &output.stdout).expect("a golden writes");
-            continue;
-        }
-        let expected = std::fs::read_to_string(&path)
-            .unwrap_or_else(|_| panic!("{}: missing; run with UPDATE_GOLDEN=1", path.display()));
-        assert_eq!(
-            output.stdout, expected,
-            "{name} drifted from its golden file"
-        );
+        assert_golden(name, &output.stdout);
     }
 }

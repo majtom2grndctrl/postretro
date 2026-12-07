@@ -21,7 +21,9 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 /// The known values closest to `typed`, nearest first, ties by text.
-/// Wildcards in `typed` are left out of the comparison.
+/// Wildcards in `typed` are left out of the comparison. A value holding `/`
+/// also compares by the part after its last `/`, so `wall` finds a texture
+/// `concrete/wall`.
 pub(crate) fn close_matches<'a>(
     typed: &str,
     known: impl IntoIterator<Item = &'a str>,
@@ -30,7 +32,13 @@ pub(crate) fn close_matches<'a>(
     let reach = (typed.chars().count() / 3).max(2);
     let mut scored: Vec<(usize, &str)> = known
         .into_iter()
-        .map(|value| (distance(&typed, value), value))
+        .map(|value| {
+            let whole = distance(&typed, value);
+            let tail = value
+                .rsplit_once('/')
+                .map_or(whole, |(_, tail)| distance(&typed, tail));
+            (whole.min(tail), value)
+        })
         .filter(|&(score, _)| score <= reach)
         .collect();
     scored.sort_unstable();

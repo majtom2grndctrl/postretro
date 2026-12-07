@@ -172,7 +172,7 @@ fn translated<K: Hash + Eq>(
 }
 
 /// The parent an entity or brush steps run under first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Parent {
     Group(usize),
     Layer(usize),
@@ -225,7 +225,11 @@ impl Pairing<'_, '_> {
         let mut taken_a = std::collections::HashSet::new();
         let mut taken_b = std::collections::HashSet::new();
         let mut parents: Vec<Parent> = under.keys().copied().collect();
-        parents.sort_unstable_by_key(|parent| format!("{parent:?}"));
+        // Visit order cannot change the result. Each item sits under exactly
+        // one parent, so the per-parent runs see disjoint items, and a run
+        // reads only the state from before this step; sorting just keeps the
+        // output deterministic.
+        parents.sort_unstable();
         for parent in parents {
             let (left, right) = &under[&parent];
             if left.is_empty() || right.is_empty() {
@@ -271,6 +275,39 @@ pub(crate) fn pair(a: &Index<'_>, b: &Index<'_>) -> Pairs {
     pair_entities(&mut pairing);
     pair_brushes(&mut pairing);
     pairing.pairs
+}
+
+/// Run the step list over one kind of item. Identity steps run parents-first,
+/// then map-wide, each before the next. The remaining steps pair by place and
+/// run parents-first all together before any runs map-wide, so a twin found in
+/// its own parent is never taken by a stranger that only shares its place,
+/// while one that only changed parent still pairs by content.
+fn run_schedule(
+    pairing: &mut Pairing<'_, '_>,
+    identity_steps: usize,
+    steps: &[Box<StepRun<'_>>],
+    parent_a: &dyn Fn(usize) -> Parent,
+    parent_b: &dyn Fn(usize) -> Parent,
+    matches: impl Fn(&Pairs) -> &Matches,
+    matches_mut: impl Fn(&mut Pairs) -> &mut Matches,
+) {
+    let schedule = (0..identity_steps)
+        .map(|step| (step, false))
+        .chain((identity_steps..steps.len()).map(|step| (step, true)))
+        .chain((identity_steps..steps.len()).map(|step| (step, false)));
+    for (step, parents_only) in schedule {
+        let found = pairing.step(
+            matches(&pairing.pairs).unpaired_a(),
+            matches(&pairing.pairs).unpaired_b(),
+            parent_a,
+            parent_b,
+            steps[step].as_ref(),
+            parents_only,
+        );
+        for (x, y) in found {
+            matches_mut(&mut pairing.pairs).join(x, y);
+        }
+    }
 }
 
 fn pair_containers(pairing: &mut Pairing<'_, '_>) {
@@ -557,29 +594,15 @@ fn pair_entities(pairing: &mut Pairing<'_, '_>) {
             overlapping_volumes(a, b, &keys_a, &keys_b, left, right)
         }),
     ];
-    // Identity steps run parents-first, then map-wide, each before the
-    // next. Steps that pair by place run parents-first all together before
-    // any runs map-wide, so a twin found in its own parent is never taken
-    // by a stranger that only shares its place (R-79), while one that only
-    // changed parent still pairs by content (R-86).
-    let identity_steps = 4;
-    let schedule = (0..identity_steps)
-        .map(|step| (step, false))
-        .chain((identity_steps..steps.len()).map(|step| (step, true)))
-        .chain((identity_steps..steps.len()).map(|step| (step, false)));
-    for (step, parents_only) in schedule {
-        let found = pairing.step(
-            pairing.pairs.entities.unpaired_a(),
-            pairing.pairs.entities.unpaired_b(),
-            &parent_a,
-            &parent_b,
-            steps[step].as_ref(),
-            parents_only,
-        );
-        for (x, y) in found {
-            pairing.pairs.entities.join(x, y);
-        }
-    }
+    run_schedule(
+        pairing,
+        4,
+        &steps,
+        &parent_a,
+        &parent_b,
+        |pairs| &pairs.entities,
+        |pairs| &mut pairs.entities,
+    );
 }
 
 /// Brush entities of equal classname and keys whose bounds overlap with
@@ -664,27 +687,13 @@ fn pair_brushes(pairing: &mut Pairing<'_, '_>) {
             )
         }),
     ];
-    // Identity steps run parents-first, then map-wide, each before the
-    // next. Steps that pair by place run parents-first all together before
-    // any runs map-wide, so a twin found in its own parent is never taken
-    // by a stranger that only shares its place (R-79), while one that only
-    // changed parent still pairs by content (R-86).
-    let identity_steps = 1;
-    let schedule = (0..identity_steps)
-        .map(|step| (step, false))
-        .chain((identity_steps..steps.len()).map(|step| (step, true)))
-        .chain((identity_steps..steps.len()).map(|step| (step, false)));
-    for (step, parents_only) in schedule {
-        let found = pairing.step(
-            pairing.pairs.brushes.unpaired_a(),
-            pairing.pairs.brushes.unpaired_b(),
-            &parent_a,
-            &parent_b,
-            steps[step].as_ref(),
-            parents_only,
-        );
-        for (x, y) in found {
-            pairing.pairs.brushes.join(x, y);
-        }
-    }
+    run_schedule(
+        pairing,
+        1,
+        &steps,
+        &parent_a,
+        &parent_b,
+        |pairs| &pairs.brushes,
+        |pairs| &mut pairs.brushes,
+    );
 }

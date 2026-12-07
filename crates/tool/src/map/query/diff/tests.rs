@@ -1,4 +1,4 @@
-//! `diff`: pairing and reports, against the research pins.
+//! `diff`: how objects pair across two maps, and what the reports say of each pair.
 //!
 //! See: context/lib/testing_guide.md
 

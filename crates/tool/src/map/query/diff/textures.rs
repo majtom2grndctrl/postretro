@@ -30,9 +30,12 @@ pub(crate) struct TextureSizes {
 }
 
 impl TextureSizes {
-    /// The textures of the content tree the map at `map` belongs to.
+    /// The textures of the content tree the map at `map` belongs to. The
+    /// root comes from the map's absolute path: a bare `t.map` typed inside
+    /// `maps/` has no grandparent, and the working directory is not its mod.
     pub(crate) fn for_map(map: &Path) -> Self {
-        Self::in_folder(&content_root_for_map(map).join("textures"))
+        let map = std::path::absolute(map).unwrap_or_else(|_| map.to_path_buf());
+        Self::in_folder(&content_root_for_map(&map).join("textures"))
     }
 
     pub(crate) fn in_folder(textures: &Path) -> Self {

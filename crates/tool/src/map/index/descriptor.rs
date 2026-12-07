@@ -1,6 +1,7 @@
 //! Descriptor text: what a read verb prints for an object and accepts back.
-//! The grammar is the brief's; selection filters (`class:` and the rest)
-//! extend it in `select`.
+//! The grammar is in docs/map-agent-guide.md (Descriptors) and
+//! context/lib/build_pipeline.md (Map editing); selection filters (`class:`
+//! and the rest) extend it in `select`.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -154,7 +155,8 @@ pub(crate) fn parse(word: &str) -> Result<Address, Malformed> {
             None => Address::Group(path),
             Some(term) => Address::Scoped {
                 scope: path,
-                inner: Box::new(parse(term)?),
+                // The error names the word as typed, scope and all.
+                inner: Box::new(parse(term).map_err(|_| malformed(word))?),
             },
         });
     }
@@ -166,14 +168,20 @@ pub(crate) fn parse_leaf(word: &str) -> Result<Address, Malformed> {
     if word == "worldspawn" {
         return Ok(Address::Worldspawn);
     }
-    if let Some(value) = word.strip_prefix("label:") {
-        return Ok(Address::Label(value.to_string()));
+    // An empty label or name counts as absent, so it names nothing.
+    let value = |value: &str| {
+        (!value.is_empty())
+            .then(|| value.to_string())
+            .ok_or_else(|| malformed(word))
+    };
+    if let Some(label) = word.strip_prefix("label:") {
+        return value(label).map(Address::Label);
     }
-    if let Some(value) = word.strip_prefix("name:") {
-        return Ok(Address::Name(value.to_string()));
+    if let Some(name) = word.strip_prefix("name:") {
+        return value(name).map(Address::Name);
     }
-    if let Some(value) = word.strip_prefix("region:") {
-        return Ok(Address::Region(value.to_string()));
+    if let Some(name) = word.strip_prefix("region:") {
+        return value(name).map(Address::Region);
     }
     if let Some(id) = word.strip_prefix("layer#") {
         if id == "default" {

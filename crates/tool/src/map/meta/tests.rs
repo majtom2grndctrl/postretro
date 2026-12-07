@@ -187,8 +187,9 @@ fn region_lock_reported() {
     assert_eq!(index.meta.regions[3].object, ObjectId::Region(3));
 }
 
+/// Research pin R-8 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r8_partial_and_edge_contact() {
+fn region_membership_excludes_partial_and_edge_contact_brushes() {
     let document = parse(&map(&[
         worldspawn(&[
             plain([64.0, 64.0, 0.0], [128.0, 128.0, 64.0]),
@@ -251,8 +252,9 @@ fn room(wall_keys: &[(&str, &str)], extra: Vec<String>) -> String {
     map(&entities)
 }
 
+/// Research pin R-21 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r21_containers_and_a_region() {
+fn region_members_include_group_contents_and_exclude_worldspawn_and_group() {
     let group = entity(
         2,
         &[
@@ -282,8 +284,9 @@ fn pin_r21_containers_and_a_region() {
     assert!(!inside.contains(&ObjectId::Group(0)));
 }
 
+/// Research pin R-36 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r36_containers_that_own_brushes() {
+fn region_members_include_brushes_owned_by_layers_and_groups() {
     let group = entity(
         2,
         &[

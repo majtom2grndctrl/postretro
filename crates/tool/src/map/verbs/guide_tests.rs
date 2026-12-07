@@ -1,4 +1,4 @@
-//! The agent guide, and the read verbs' promise to write nothing: K5–K7.
+//! The agent guide's commands run as written, and read verbs write nothing.
 //!
 //! See: context/lib/testing_guide.md
 

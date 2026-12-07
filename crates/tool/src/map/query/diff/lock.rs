@@ -127,6 +127,17 @@ impl Alignment {
         }
     }
 
+    /// This alignment with each zero scale read as 1.
+    fn unit_scaled(&self) -> Self {
+        let mut scaled = self.clone();
+        for scale in &mut scaled.scale {
+            if *scale == 0.0 {
+                *scale = 1.0;
+            }
+        }
+        scaled
+    }
+
     /// Everything but the offsets agrees.
     fn same_projection(&self, other: &Self) -> bool {
         let close = |a: f64, b: f64| (a - b).abs() <= SLACK;
@@ -161,7 +172,9 @@ pub(crate) fn locked(
     centre: DVec3,
     size: Size,
 ) -> bool {
-    if !before.same_projection(after) || before.scale.contains(&0.0) {
+    // TrenchBroom and the compilers read a zero scale as 1.
+    let (before, after) = (&before.unit_scaled(), &after.unit_scaled());
+    if !before.same_projection(after) {
         return false;
     }
     (0..2).all(|axis| {
@@ -207,6 +220,16 @@ mod tests {
         assert!(!locked(&before, &valve(28.5, 1.0), moved, centre, [1, 1]));
         // Offsets left alone after a move are not the lock shift.
         assert!(!locked(&before, &valve(0.0, 1.0), moved, centre, [64, 64]));
+    }
+
+    #[test]
+    fn zero_scale_reads_as_one_scale() {
+        let moved = DVec3::new(100.0, 0.0, 0.0);
+        let centre = DVec3::new(32.0, 32.0, 64.0);
+        let before = valve(0.0, 0.0);
+        assert!(locked(&before, &valve(-36.0, 0.0), moved, centre, [64, 64]));
+        assert!(locked(&before, &valve(-36.0, 1.0), moved, centre, [64, 64]));
+        assert!(!locked(&before, &valve(0.0, 0.0), moved, centre, [64, 64]));
     }
 
     #[test]

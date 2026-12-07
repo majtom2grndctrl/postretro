@@ -511,8 +511,9 @@ fn render_with_selection_needs_a_match_and_writes_only_its_image() {
     assert_eq!(after, ["only.png"]);
 }
 
+/// Research pin R-21 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r21_render_in_region_windows_on_its_objects() {
+fn render_in_region_windows_the_view_on_the_regions_objects() {
     let wall = |min: [f64; 3], max: [f64; 3]| plain(min, max);
     let text = map(&[
         worldspawn(&[
@@ -581,8 +582,9 @@ fn pin_r21_render_in_region_windows_on_its_objects() {
     );
 }
 
+/// Research pin R-26 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r26_face_lines_reversed_write_identical_bytes() {
+fn render_with_face_lines_reversed_writes_identical_bytes() {
     // Faces in -x, -y, -z, +z, +y, +x order: a concrete top on metal, and
     // a cube whose concrete and metal areas tie.
     let brushes = [
@@ -625,8 +627,9 @@ fn pin_r26_face_lines_reversed_write_identical_bytes() {
     }
 }
 
+/// Research pin R-29 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r29_region_window_ignores_a_spanning_floor() {
+fn render_region_window_ignores_a_spanning_floor() {
     let text = map(&[
         worldspawn(&[
             plain([-4096.0, -4096.0, -16.0], [4096.0, 4096.0, 0.0]),
@@ -655,6 +658,38 @@ fn pin_r29_region_window_ignores_a_spanning_floor() {
         json(&output)["window"],
         serde_json::json!({"x": [-32, 288], "y": [-32, 288]})
     );
+}
+
+#[test]
+fn render_with_two_in_terms_windows_both_regions_in_any_order() {
+    // A floor spanning two regions that share a wall at x=512: the window
+    // used to follow the last `in:` term, or shrink to the wall.
+    let text = map(&[
+        worldspawn(&[plain([0.0, 0.0, -16.0], [1024.0, 256.0, 0.0])]),
+        entity(
+            1,
+            &[("classname", "map_region"), ("name", "west")],
+            &[plain([0.0, 0.0, -16.0], [512.0, 256.0, 128.0])],
+        ),
+        entity(
+            2,
+            &[("classname", "map_region"), ("name", "east")],
+            &[plain([512.0, 0.0, -16.0], [1024.0, 256.0, 128.0])],
+        ),
+    ]);
+    let scratch = Scratch::new();
+    let file = scratch.write("a.map", &text);
+    let target = scratch.path("a.png");
+    let window = |first: &str, second: &str| {
+        let output = run(&[
+            "render", &file, first, second, "--plan", "64", "-o", &target, "--json",
+        ]);
+        assert_eq!(output.code, 0, "{output:?}");
+        json(&output)["window"].clone()
+    };
+    let both = window("in:west", "in:east");
+    assert_eq!(both, window("in:east", "in:west"));
+    assert_eq!(both["x"], serde_json::json!([-51.2, 1075.2]));
 }
 
 #[test]

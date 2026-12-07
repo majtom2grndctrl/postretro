@@ -14,7 +14,7 @@ use crate::map::view::{Bounds, ObjectId, Owner, View};
 pub(crate) const REGION_CLASS: &str = "map_region";
 pub(crate) const NOTE_CLASS: &str = "map_note";
 const LOCKED_KEY: &str = "locked";
-const NAME_KEY: &str = "name";
+pub(crate) const NAME_KEY: &str = "name";
 
 /// One region: a lone `map_region`, or every `map_region` sharing a name.
 #[derive(Debug)]

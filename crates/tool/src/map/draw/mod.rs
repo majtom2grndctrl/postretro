@@ -42,7 +42,7 @@ pub(crate) enum Drawn {
     /// Cut, and filled with this colour.
     Filled(Rgb),
     /// Drawn as an outline in this colour: beyond the cut, in elevation,
-    /// or of a class the game config draws see-through.
+    /// of a class the game config draws see-through, or a `map_region`.
     Outlined(Rgb),
     /// A point entity's class glyph.
     Glyph,

@@ -5,7 +5,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use super::diff::report::{Entry, Report};
 use crate::map::index::Index;
@@ -19,16 +19,36 @@ pub(crate) enum Committed {
     Absent,
 }
 
+/// Variables `git rev-parse --local-env-vars` lists: each one redirects which
+/// repository, object store, index or config git reads. A hook or wrapper can
+/// set them, so `git` clears all of them and finds the repository from the
+/// map's own folder.
+const GIT_LOCAL_ENV_VARS: [&str; 15] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+];
+
 /// `git` run against the repository holding `directory`, with the caller's
 /// repository variables cleared so they cannot point it elsewhere.
 fn git(directory: &Path) -> Command {
     let mut command = Command::new("git");
-    command
-        .arg("-C")
-        .arg(directory)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
+    command.arg("-C").arg(directory);
+    for name in GIT_LOCAL_ENV_VARS {
+        command.env_remove(name);
+    }
     command
 }
 
@@ -73,6 +93,8 @@ pub(crate) fn committed(map: &Path, revision: &str) -> Result<Committed, String>
     let present = git(&root)
         .args(["cat-file", "-e", "--end-of-options"])
         .arg(&object)
+        // Absence is a normal answer; git's own `fatal:` text is not ours to print.
+        .stderr(Stdio::null())
         .status()
         .map_err(|error| format!("could not run git: {error}"))?;
     if !present.success() {

@@ -10,49 +10,90 @@ use std::path::{Path, PathBuf};
 use crate::map::index::Index;
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::ObjectId;
+use crate::map::view::containers::{ContainerKind, Warning};
 use crate::project::Project;
 
 /// Extensions the compiler accepts for a worldspawn `data_script`.
 const DATA_SCRIPT_EXTENSIONS: [&str; 3] = ["ts", "js", "luau"];
 
-/// Whether `value` equals `name` or holds it as a space-delimited token.
+/// Whether `value` equals `name` or holds it as a space-delimited token. An
+/// empty name matches nothing; the empty tokens a doubled, leading or
+/// trailing space leaves are not tokens.
 pub(crate) fn holds_token(value: &str, name: &str) -> bool {
-    value == name || value.split(' ').any(|token| token == name)
+    !name.is_empty() && (value == name || value.split(' ').any(|token| token == name))
 }
 
 /// Every key value in the map that holds `name`, in file order.
 pub(crate) fn key_matches(index: &Index<'_>, file: &str, name: &str) -> Vec<Json> {
     let view = &index.view;
-    let mut owners: Vec<(usize, ObjectId)> = Vec::new();
-    owners.extend(view.worldspawn.map(|source| (source, ObjectId::Worldspawn)));
+    // A group or layer the view drops has no object and no descriptor, but
+    // its keys are still in the file: name it by kind, name and id instead.
+    let dropped: Vec<(usize, String)> = view
+        .warnings
+        .iter()
+        .filter_map(|warning| match warning {
+            Warning::Dropped {
+                kind,
+                entity,
+                name,
+                id,
+                ..
+            } => {
+                let noun = match kind {
+                    ContainerKind::Group => "group",
+                    ContainerKind::Layer => "layer",
+                };
+                Some((
+                    *entity,
+                    format!("dropped {noun} \"{name}\" (_tb_id \"{id}\")"),
+                ))
+            }
+            Warning::SharedId { .. } => None,
+        })
+        .collect();
+    let mut owners: Vec<(usize, Option<ObjectId>)> = Vec::new();
+    owners.extend(
+        view.worldspawn
+            .map(|source| (source, Some(ObjectId::Worldspawn))),
+    );
     owners.extend(
         view.entities
             .iter()
             .enumerate()
-            .map(|(at, entity)| (entity.source, ObjectId::Entity(at))),
+            .map(|(at, entity)| (entity.source, Some(ObjectId::Entity(at)))),
     );
     owners.extend(
         view.groups
             .iter()
             .enumerate()
-            .map(|(at, group)| (group.source, ObjectId::Group(at))),
+            .map(|(at, group)| (group.source, Some(ObjectId::Group(at)))),
     );
-    owners.extend(
-        view.layers
-            .iter()
-            .enumerate()
-            .filter_map(|(at, layer)| layer.source.map(|source| (source, ObjectId::Layer(at)))),
-    );
-    owners.sort_unstable();
+    owners.extend(view.layers.iter().enumerate().filter_map(|(at, layer)| {
+        layer
+            .source
+            .map(|source| (source, Some(ObjectId::Layer(at))))
+    }));
+    owners.extend(dropped.iter().map(|(source, _)| (*source, None)));
+    owners.sort_unstable_by_key(|(source, _)| *source);
     let mut rows = Vec::new();
     for (source, object) in owners {
         for (key, value) in &view.document.entities[source].properties {
             if holds_token(value, name) {
+                let row = Fields::new().with("file", file);
+                let row = match object {
+                    Some(object) => {
+                        row.with("descriptor", Json::descriptor(index.descriptor(object)))
+                    }
+                    None => {
+                        let label = dropped
+                            .iter()
+                            .find(|(entity, _)| *entity == source)
+                            .map_or("", |(_, label)| label.as_str());
+                        row.with("descriptor", Json::Null).with("container", label)
+                    }
+                };
                 rows.push(
-                    Fields::new()
-                        .with("file", file)
-                        .with("descriptor", Json::descriptor(index.descriptor(object)))
-                        .with("key", key.as_str())
+                    row.with("key", key.as_str())
                         .with("value", value.as_str())
                         .build(),
                 );

@@ -90,11 +90,13 @@ fn whole_map(index: &Index<'_>) -> Option<Bounds> {
         .reduce(Bounds::union)
 }
 
-/// The selection's bounds, clipped to the bounds of each region an `in:`
-/// term names, so a floor spanning the map cannot widen the window.
-/// `None` when nothing selected has bounds, an empty group say.
+/// The selection's bounds, clipped to the box holding every region an
+/// `in:` term names, so a floor spanning the map cannot widen the window.
+/// The union keeps the window independent of term order and shows each
+/// named region whole, even when two only share a wall. `None` when
+/// nothing selected has bounds, an empty group say.
 fn selection_bounds(index: &Index<'_>, objects: &[ObjectId], terms: &[Term]) -> Option<Bounds> {
-    let mut bounds = objects
+    let bounds = objects
         .iter()
         .filter_map(|&object| bounds_of(index, object))
         .reduce(Bounds::union)?;
@@ -102,16 +104,19 @@ fn selection_bounds(index: &Index<'_>, objects: &[ObjectId], terms: &[Term]) -> 
     for term in terms {
         regions_named(index, term, &mut regions);
     }
-    for region in regions {
-        let clip = index.meta.regions[region].bounds;
-        let (min, max) = (bounds.min.max(clip.min), bounds.max.min(clip.max));
-        bounds = if min.cmple(max).all() {
-            Bounds { min, max }
-        } else {
-            clip
-        };
-    }
-    Some(bounds)
+    let Some(clip) = regions
+        .iter()
+        .map(|&region| index.meta.regions[region].bounds)
+        .reduce(Bounds::union)
+    else {
+        return Some(bounds);
+    };
+    let (min, max) = (bounds.min.max(clip.min), bounds.max.min(clip.max));
+    Some(if min.cmple(max).all() {
+        Bounds { min, max }
+    } else {
+        clip
+    })
 }
 
 fn regions_named(index: &Index<'_>, term: &Term, out: &mut Vec<usize>) {

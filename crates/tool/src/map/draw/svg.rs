@@ -43,14 +43,22 @@ pub(crate) fn write(drawing: &Drawing) -> String {
                 );
             }
             Shape::Text { at, text, colour } => {
+                // The PNG's bitmap font fixes the box: `font::width` wide,
+                // `font::HEIGHT` tall, drawn from `at` downward. A monospace
+                // face advances ~0.6 em, so size the em from the advance, put
+                // the baseline on the box bottom, and let `textLength` pin the
+                // width whatever face the viewer picks.
+                let em = font::ADVANCE / 0.6;
                 let _ = writeln!(
                     out,
                     "<text x=\"{}\" y=\"{}\" fill=\"{}\" font-family=\"monospace\" \
-                     font-size=\"{}\" xml:space=\"preserve\">{}</text>",
+                     font-size=\"{}\" textLength=\"{}\" \
+                     lengthAdjust=\"spacingAndGlyphs\" xml:space=\"preserve\">{}</text>",
                     number(at[0]),
                     number(at[1] + font::HEIGHT),
                     colour.hex(),
-                    number(font::HEIGHT),
+                    number(em),
+                    number(font::width(text)),
                     escape(text)
                 );
             }

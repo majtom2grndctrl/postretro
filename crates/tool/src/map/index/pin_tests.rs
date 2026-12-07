@@ -1,7 +1,8 @@
-//! Container and descriptor pins from the E26 research: groups and layers
-//! as TrenchBroom loads them, and descriptors at the edges of the grammar.
+//! Descriptors and containers at the edges of their grammar: groups and
+//! layers as TrenchBroom loads them, and descriptor spellings, quoting and
+//! collisions.
 //!
-//! See: context/lib/testing_guide.md
+//! See: context/lib/build_pipeline.md §Map editing
 
 use super::Index;
 use super::descriptor::{Malformed, parse};
@@ -114,8 +115,9 @@ fn dev_map(name: &str) -> Document {
     Document::parse(std::fs::read_to_string(&path).expect("dev map reads")).expect("dev map parses")
 }
 
+/// Research pin R-7 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r7_faceless_plane_brush_prints_its_solid_and_every_face_line() {
+fn faceless_plane_brush_descriptor_prints_solid_and_every_face_line() {
     use crate::map::geometry::{Plane, Solid};
     for (map_name, name) in [
         ("combat-demo.map", Some("ammo_pickup_volume")),
@@ -164,8 +166,9 @@ fn pin_r7_faceless_plane_brush_prints_its_solid_and_every_face_line() {
     }
 }
 
+/// Research pin R-11 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r11_spellings_of_one_descriptor() {
+fn descriptor_spellings_of_one_object_select_the_same_object() {
     let document = parse_map(&map(&[
         worldspawn(&[plain([-0.0004, 0.0, 0.0], [16.5, 64.0, 64.0])]),
         light(1, "1024 512 304", &[]),
@@ -231,8 +234,9 @@ fn nested_links() -> String {
     ])
 }
 
+/// Research pin R-13 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r13_labels_under_nested_links() {
+fn nested_linked_groups_print_labels_under_their_link_paths() {
     let document = parse_map(&nested_links());
     let index = Index::build(&document);
     assert_eq!(
@@ -274,8 +278,9 @@ fn linked_label_prints_instance_scoped_descriptors() {
     );
 }
 
+/// Research pin R-15 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r15_labelled_object_in_a_tie() {
+fn labelled_object_in_a_tie_prints_label_and_unlabelled_gets_ordinal() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         light(1, "8 8 8", &[("label", "lamp")]),
@@ -291,8 +296,9 @@ fn pin_r15_labelled_object_in_a_tie() {
     );
 }
 
+/// Research pin R-16 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r16_values_that_hold_descriptor_syntax() {
+fn labels_holding_descriptor_syntax_print_as_label_descriptors() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         light(1, "0 0 0", &[("label", "lamp~2")]),
@@ -327,8 +333,9 @@ fn pin_r16_values_that_hold_descriptor_syntax() {
     }
 }
 
+/// Research pin R-24 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r24_region_names_that_collide() {
+fn region_names_that_collide_with_entities_or_each_other_stay_selectable() {
     let region = |n: usize, name: &str, at: f64| {
         entity(
             n,
@@ -364,8 +371,9 @@ fn pin_r24_region_names_that_collide() {
     }
 }
 
+/// Research pin R-35 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r35_pasted_descriptors_are_one_shell_word() {
+fn descriptors_with_shell_metacharacters_survive_quoting_as_one_word() {
     let document = parse_map(&map(&[
         worldspawn(&[plain([0.0; 3], [64.0; 3])]),
         light(1, "0 0 0", &[("label", "it's")]),
@@ -404,8 +412,9 @@ fn pin_r35_pasted_descriptors_are_one_shell_word() {
     assert_eq!(index.descriptor(ObjectId::Entity(0)), "label:it's");
 }
 
+/// Research pin R-39 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r39_empty_label_and_name_values() {
+fn empty_label_and_name_values_print_geometry_descriptors() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         light(1, "0 0 0", &[("label", "")]),
@@ -485,8 +494,9 @@ fn renumbered(ids: [&str; 4]) -> String {
     ])
 }
 
+/// Research pin R-40 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r40_sibling_sync_renumbering_keeps_descriptors() {
+fn sibling_sync_renumbering_keeps_descriptors_unchanged() {
     let before = parse_map(&renumbered(["213", "214", "301", "302"]));
     let after = parse_map(&renumbered(["913", "914", "801", "802"]));
     let (old, new) = (Index::build(&before), Index::build(&after));
@@ -503,8 +513,9 @@ fn pin_r40_sibling_sync_renumbering_keeps_descriptors() {
     round_trips(&new);
 }
 
+/// Research pin R-41 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r41_one_id_on_two_groups() {
+fn one_id_on_two_groups_keeps_first_and_drops_the_duplicate() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         group(1, "5", "crate", &[], 0.0),
@@ -569,8 +580,9 @@ fn instances_holding(names: &[&str], light_label: Option<&str>) -> String {
     map(&entities)
 }
 
+/// Research pin R-43 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r43_a_path_step_beside_a_filter() {
+fn group_path_step_beside_a_filter_resolves_as_path_step() {
     let document = parse_map(&instances_holding(
         &["fixture", "door:north", "lamp*", "lamp_a"],
         None,
@@ -602,8 +614,9 @@ fn pin_r43_a_path_step_beside_a_filter() {
     round_trips(&index);
 }
 
+/// Research pin R-44 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r44_which_groups_are_linked_instances() {
+fn only_groups_in_linked_instances_print_path_descriptors() {
     let full = |with_300: bool| {
         let mut entities = vec![
             worldspawn(&[]),
@@ -663,8 +676,9 @@ fn pin_r44_which_groups_are_linked_instances() {
     assert_eq!(select(&index, "group#212/fixture"), [fixture]);
 }
 
+/// Research pin R-45 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r45_names_a_path_step_cannot_hold() {
+fn group_names_a_path_step_cannot_hold_fall_back_to_bracket_descriptors() {
     let names = [
         "fixture", "fixture", " hall", "a#b", "x~2", "p@q", "w[1]", "n/s",
     ];
@@ -688,12 +702,16 @@ fn pin_r45_names_a_path_step_cannot_hold() {
     let address = parse("group#212/fixture").expect("a path");
     assert_eq!(
         index.resolve(&address),
-        Err(super::Ambiguous(fixtures.to_vec()))
+        Err(super::Ambiguous {
+            several: super::Several::Groups,
+            objects: fixtures.to_vec(),
+        })
     );
 }
 
+/// Research pin R-46 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r46_duplicate_ids_across_groups_and_layers() {
+fn duplicate_ids_across_groups_and_layers_drop_the_later_container() {
     let layer =
         |n: usize, id: &str, name: &str, at: f64| container(n, "_tb_layer", id, name, &[], at);
     let first = parse_map(&map(&[
@@ -737,8 +755,9 @@ fn pin_r46_duplicate_ids_across_groups_and_layers() {
     assert_eq!(shared_ids(&index), ["3"]);
 }
 
+/// Research pin R-49 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r49_groups_trenchbroom_will_not_load() {
+fn groups_trenchbroom_will_not_load_are_dropped_and_members_fall_to_default_layer() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         group(1, "3", "", &[], 0.0),
@@ -773,8 +792,9 @@ fn pin_r49_groups_trenchbroom_will_not_load() {
     assert!(shared_ids(&index).is_empty());
 }
 
+/// Research pin R-54 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r54_a_dropped_group_before_a_duplicate_of_its_id() {
+fn dropped_group_before_a_duplicate_id_leaves_the_later_group_loaded() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         group(1, "5", "", &[], 0.0),
@@ -809,9 +829,10 @@ fn pin_r54_a_dropped_group_before_a_duplicate_of_its_id() {
     assert_eq!(shared_ids(&index), ["5"]);
 }
 
+/// Research pin R-56 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r56_the_compiler_warning() {
-    // R-41's, R-46's and R-49's maps assert it in their own pins; the
+fn shared_id_warning_names_the_id_and_the_compiler_outcome() {
+    // The shared-id, duplicate-id and unloadable-group tests assert it; the
     // warning's text names the shared id and what the compiler does.
     let warning = Warning::SharedId {
         id: "5".to_string(),
@@ -823,8 +844,9 @@ fn pin_r56_the_compiler_warning() {
     );
 }
 
+/// Research pin R-59 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r59_ids_as_trenchbroom_parses_them() {
+fn group_ids_print_as_trenchbroom_parses_them() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         group(1, "05", "a", &[], 0.0),

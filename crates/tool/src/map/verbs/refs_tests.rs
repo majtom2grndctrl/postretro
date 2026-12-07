@@ -160,8 +160,9 @@ fn refs_skips_js_shadowed_by_ts() {
     assert_eq!(files, ["a.ts", "b.js", "c.luau"]);
 }
 
+/// Research pin R-9 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r9_data_script_under_the_mod_root_prints_once() {
+fn refs_prints_a_data_script_under_the_mod_root_once() {
     let repository = std::path::PathBuf::from(
         std::env::var("CARGO_MANIFEST_DIR")
             .expect("cargo sets CARGO_MANIFEST_DIR for its test runs"),
@@ -201,8 +202,9 @@ fn pin_r9_data_script_under_the_mod_root_prints_once() {
     );
 }
 
+/// Research pin R-10 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r10_map_and_working_directory_in_different_projects() {
+fn refs_scans_the_maps_project_not_the_working_directorys() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let a = directory.path().join("a");
     let b = directory.path().join("b");
@@ -215,8 +217,9 @@ fn pin_r10_map_and_working_directory_in_different_projects() {
     assert_eq!(script_lines(&found), [("mine.ts".to_string(), 1)]);
 }
 
+/// Research pin R-22 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn pin_r22_refs_over_a_directory_of_one_project() {
+fn refs_over_a_directory_scans_the_scripts_of_its_one_project() {
     let directory = tempfile::tempdir().expect("a temp dir");
     let root = directory.path();
     project(root, "m");
@@ -265,4 +268,48 @@ fn whole_word_matching() {
     assert!(holds_word("a door_east b", "door_east"));
     assert!(holds_token("lamps door_east", "door_east"));
     assert!(!holds_token("door_east_lamp", "door_east"));
+}
+
+#[test]
+fn refs_empty_name_exits_as_a_usage_error() {
+    let directory = tempfile::tempdir().expect("a temp dir");
+    let file = write(directory.path(), "a.map", &door_map(""));
+    let refused = run(&["refs", &file, ""]);
+    assert_eq!(refused.code, 2, "{refused:?}");
+    let refused = run(&["refs", &file, "", "--json"]);
+    assert_eq!(refused.code, 2);
+    let error: serde_json::Value = serde_json::from_str(&refused.stdout).expect("one JSON object");
+    assert_eq!(error["error"]["kind"], "input");
+}
+
+#[test]
+fn refs_dropped_group_row_names_its_container() {
+    let directory = tempfile::tempdir().expect("a temp dir");
+    let group = |n: usize, name: &str, extra: &[(&str, &str)]| {
+        let mut keys = vec![
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_name", name),
+            ("_tb_id", "3"),
+        ];
+        keys.extend_from_slice(extra);
+        entity(n, &keys, &[])
+    };
+    let file = write(
+        directory.path(),
+        "a.map",
+        &map(&[
+            entity(0, &[("classname", "worldspawn")], &[]),
+            group(1, "kept", &[]),
+            group(2, "x", &[("_tags", "door_east")]),
+        ]),
+    );
+    let text = run(&["refs", &file, "door_east"]);
+    assert_eq!(text.code, 0, "{text:?}");
+    assert_eq!(
+        text.stdout,
+        "dropped group \"x\" (_tb_id \"3\"): _tags = door_east\n"
+    );
+    let found = json(&run(&["refs", &file, "door_east", "--json"]));
+    assert_eq!(found["keys"][0]["descriptor"], serde_json::Value::Null);
 }

@@ -14,9 +14,9 @@ use std::collections::{BTreeSet, HashSet};
 use glob::Glob;
 use suggest::close_matches;
 
-use crate::map::geometry::Hull;
+use crate::map::geometry::{Hull, ON_PLANE_EPSILON};
 use crate::map::index::descriptor::{self, Address, GroupPath, Malformed};
-use crate::map::index::{Ambiguous, Index, LABEL_KEY, NAME_KEY, number};
+use crate::map::index::{Ambiguous, Index, LABEL_KEY, NAME_KEY, Several, number};
 use crate::map::view::{Bounds, ObjectId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,9 @@ pub(crate) enum Kind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Term {
+    /// A word equal to a descriptor some map prints: the objects this map
+    /// prints it for, none when only another map does.
+    Printed(Vec<ObjectId>),
     Descriptor(Address),
     Class(Glob),
     Kind(Kind),
@@ -83,7 +86,58 @@ pub(crate) struct Selection {
     pub(crate) suggestions: Vec<Suggestion>,
 }
 
-/// Parse one term.
+/// A selection word as typed, and how the grammar reads it.
+#[derive(Debug, Clone)]
+pub(crate) struct Word {
+    pub(crate) text: String,
+    pub(crate) term: Result<Term, Malformed>,
+}
+
+/// Read every word of a selection by the grammar. A malformed word stands
+/// until [`check`] finds no map that prints it.
+pub(crate) fn words<S: AsRef<str>>(typed: &[S]) -> Vec<Word> {
+    typed
+        .iter()
+        .map(|word| Word {
+            text: word.as_ref().to_string(),
+            term: parse(word.as_ref()),
+        })
+        .collect()
+}
+
+/// The first word the grammar cannot read and no map in `indices` prints
+/// as a descriptor: exit status 2.
+pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Malformed> {
+    for word in words {
+        if let Err(malformed) = &word.term
+            && indices
+                .iter()
+                .all(|index| index.printed(&word.text).is_empty())
+        {
+            return Err(malformed.clone());
+        }
+    }
+    Ok(())
+}
+
+/// The terms one map reads `words` as. A word equal to a descriptor the
+/// map prints selects that object before the grammar reads it, so every
+/// printed descriptor selects its object again, a classname the grammar
+/// cannot parse included.
+pub(crate) fn terms(index: &Index<'_>, words: &[Word]) -> Vec<Term> {
+    words
+        .iter()
+        .map(|word| {
+            let printed = index.printed(&word.text);
+            match &word.term {
+                Ok(term) if printed.is_empty() => term.clone(),
+                _ => Term::Printed(printed),
+            }
+        })
+        .collect()
+}
+
+/// Parse one term by the grammar.
 pub(crate) fn parse(word: &str) -> Result<Term, Malformed> {
     let malformed = || Malformed(format!("`{word}` is not a descriptor or selection term"));
     if let Some((path, rest)) = descriptor::split_group_path(word)? {
@@ -91,7 +145,8 @@ pub(crate) fn parse(word: &str) -> Result<Term, Malformed> {
             None => Term::Descriptor(Address::Group(path)),
             Some(rest) => Term::Scoped {
                 scope: path,
-                inner: Box::new(parse(rest)?),
+                // The error names the word as typed, scope and all.
+                inner: Box::new(parse(rest).map_err(|_| malformed())?),
             },
         });
     }
@@ -146,14 +201,12 @@ pub(crate) fn parse(word: &str) -> Result<Term, Malformed> {
     descriptor::parse_leaf(word).map(Term::Descriptor)
 }
 
-/// Parse every word of a selection.
-pub(crate) fn parse_all<S: AsRef<str>>(words: &[S]) -> Result<Vec<Term>, Malformed> {
-    words.iter().map(|word| parse(word.as_ref())).collect()
-}
-
 fn admits_faces(term: &Term) -> bool {
     match term {
         Term::Kind(Kind::Face) | Term::Descriptor(Address::Face { .. }) => true,
+        Term::Printed(objects) => objects
+            .iter()
+            .any(|object| matches!(object, ObjectId::Face(_))),
         Term::Scoped { inner, .. } => admits_faces(inner),
         _ => false,
     }
@@ -161,7 +214,7 @@ fn admits_faces(term: &Term) -> bool {
 
 fn names_a_set(term: &Term) -> bool {
     match term {
-        Term::Descriptor(_) => true,
+        Term::Printed(_) | Term::Descriptor(_) => true,
         Term::Scoped { inner, .. } => names_a_set(inner),
         _ => false,
     }
@@ -172,14 +225,27 @@ enum Matcher {
     Set(HashSet<ObjectId>),
     Class(Glob),
     Kind(Kind),
-    Key { key: String, value: Option<Glob> },
-    Texture { glob: Glob, faces: bool },
+    Key {
+        key: String,
+        value: Option<Glob>,
+    },
+    Texture {
+        glob: Glob,
+        faces: bool,
+    },
     InsideAny(Vec<usize>),
     InRegion(usize),
-    Group { glob: Glob, scope: Option<usize> },
-    Layer { glob: Glob, scope: Option<usize> },
-    Bounds(Box<Hull>, Bounds),
-    Scoped { group: usize, inner: Box<Matcher> },
+    Group {
+        glob: Glob,
+        scope: Option<usize>,
+    },
+    Layer(Glob),
+    /// The box, and its hull when it has volume.
+    Bounds(Option<Box<Hull>>, Bounds),
+    Scoped {
+        group: usize,
+        inner: Box<Matcher>,
+    },
     Nothing,
 }
 
@@ -235,6 +301,7 @@ fn collect_scoped(
     out: &mut Vec<ObjectId>,
 ) -> Result<(), Ambiguous> {
     match term {
+        Term::Printed(objects) => out.extend(objects),
         Term::Descriptor(address) => out.extend(index.resolve(address)?),
         Term::Scoped { inner, .. } => collect_scoped(index, inner, out)?,
         _ => {}
@@ -247,7 +314,7 @@ fn one_group(index: &Index<'_>, scope: &GroupPath) -> Result<Option<usize>, Ambi
     match groups.as_slice() {
         [] => Ok(None),
         [one] => Ok(Some(*one)),
-        _ => Err(Ambiguous(groups.into_iter().map(ObjectId::Group).collect())),
+        _ => Err(Ambiguous::groups(groups)),
     }
 }
 
@@ -272,6 +339,7 @@ fn prepare(
             .chain(view.worldspawn_entity())
     };
     Ok(match term {
+        Term::Printed(objects) => Matcher::Set(objects.iter().copied().collect()),
         Term::Descriptor(address) => {
             let objects = index.resolve(address)?;
             if objects.is_empty() {
@@ -346,15 +414,11 @@ fn prepare(
             glob: glob.clone(),
             scope,
         },
-        Term::Layer(glob) => Matcher::Layer {
-            glob: glob.clone(),
-            scope,
-        },
-        Term::Bounds(bounds) => match Hull::of_box(bounds.min, bounds.max) {
-            Some(hull) => Matcher::Bounds(Box::new(hull), *bounds),
-            // A flat or empty box overlaps nothing with volume.
-            None => Matcher::Nothing,
-        },
+        // A layer holds a scope's objects through the scope's own layer.
+        Term::Layer(glob) => Matcher::Layer(glob.clone()),
+        Term::Bounds(bounds) => {
+            Matcher::Bounds(Hull::of_box(bounds.min, bounds.max).map(Box::new), *bounds)
+        }
         Term::Scoped { scope: path, inner } => match one_group(index, path)? {
             Some(group) => Matcher::Scoped {
                 group,
@@ -374,7 +438,8 @@ fn region_names<'a>(index: &'a Index<'_>) -> Vec<&'a str> {
         .collect()
 }
 
-/// `in:`'s region: by name first, else by descriptor.
+/// `in:`'s region: by name first, else by descriptor, a descriptor the map
+/// prints before the grammar reads the text.
 pub(crate) fn region_named_or_described(
     index: &Index<'_>,
     text: &str,
@@ -382,10 +447,15 @@ pub(crate) fn region_named_or_described(
     if let Some(region) = index.meta.region_named(text) {
         return Ok(Some(region));
     }
-    let Ok(address) = descriptor::parse(text) else {
-        return Ok(None);
+    let printed = index.printed(text);
+    let objects = if printed.is_empty() {
+        let Ok(address) = descriptor::parse(text) else {
+            return Ok(None);
+        };
+        index.resolve(&address)?
+    } else {
+        printed
     };
-    let objects = index.resolve(&address)?;
     let regions: Vec<usize> = objects
         .iter()
         .filter_map(|&object| index.meta.region_for(object))
@@ -393,7 +463,13 @@ pub(crate) fn region_named_or_described(
     match regions.as_slice() {
         [] => Ok(None),
         [one] => Ok(Some(*one)),
-        _ => Err(Ambiguous(objects)),
+        _ => Err(Ambiguous {
+            several: Several::Regions(text.to_string()),
+            objects: regions
+                .iter()
+                .map(|&region| index.meta.regions[region].object)
+                .collect(),
+        }),
     }
 }
 
@@ -432,13 +508,10 @@ fn matches(index: &Index<'_>, matcher: &Matcher, object: ObjectId) -> bool {
             .enclosing_groups(object)
             .take_while(|&group| Some(group) != *scope)
             .any(|group| glob.matches(&view.groups[group].name)),
-        Matcher::Layer { glob, scope } => {
-            scope.is_none()
-                && index
-                    .layer_of(object)
-                    .is_some_and(|layer| glob.matches(&view.layers[layer].name))
-        }
-        Matcher::Bounds(hull, bounds) => within_bounds(index, hull, bounds, object),
+        Matcher::Layer(glob) => index
+            .layer_of(object)
+            .is_some_and(|layer| glob.matches(&view.layers[layer].name)),
+        Matcher::Bounds(hull, bounds) => within_bounds(index, hull.as_deref(), bounds, object),
         Matcher::Scoped { group, inner } => {
             index.contains(*group, object) && matches(index, inner, object)
         }
@@ -446,9 +519,19 @@ fn matches(index: &Index<'_>, matcher: &Matcher, object: ObjectId) -> bool {
     }
 }
 
-fn within_bounds(index: &Index<'_>, hull: &Hull, bounds: &Bounds, object: ObjectId) -> bool {
+/// A solid needs positive-volume overlap with the box, so a flat box holds
+/// none; a point entity needs its origin inside or on the box, flat or not.
+fn within_bounds(
+    index: &Index<'_>,
+    hull: Option<&Hull>,
+    bounds: &Bounds,
+    object: ObjectId,
+) -> bool {
     let view = &index.view;
     let brush_in = |brush: usize| {
+        let Some(hull) = hull else {
+            return false;
+        };
         let brush = &view.brushes[brush];
         brush.hull.as_ref().is_some_and(|own| {
             (0..3).all(|axis| {
@@ -461,7 +544,10 @@ fn within_bounds(index: &Index<'_>, hull: &Hull, bounds: &Bounds, object: Object
         ObjectId::Brush(brush) => brush_in(brush),
         ObjectId::Face(face) => brush_in(view.faces[face].brush),
         ObjectId::Entity(entity) => match view.entities[entity].origin {
-            Some(origin) => hull.holds(origin),
+            Some(origin) => (0..3).all(|axis| {
+                origin[axis] >= bounds.min[axis] - ON_PLANE_EPSILON
+                    && origin[axis] <= bounds.max[axis] + ON_PLANE_EPSILON
+            }),
             None => view.entities[entity].brushes.clone().any(brush_in),
         },
         ObjectId::Region(region) => index.meta.regions[region]

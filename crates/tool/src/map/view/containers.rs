@@ -12,7 +12,7 @@ use crate::map::document::{Document, Entity};
 pub(crate) const GROUP_CLASS: &str = "func_group";
 pub(crate) const TYPE_KEY: &str = "_tb_type";
 pub(crate) const ID_KEY: &str = "_tb_id";
-pub(crate) const NAME_KEY: &str = "_tb_name";
+pub(crate) const TB_NAME_KEY: &str = "_tb_name";
 pub(crate) const GROUP_KEY: &str = "_tb_group";
 pub(crate) const LAYER_KEY: &str = "_tb_layer";
 pub(crate) const LINK_KEY: &str = "_tb_linked_group_id";
@@ -155,7 +155,7 @@ impl ContainerTable {
                 continue;
             };
             let id_text = entity.property(ID_KEY).unwrap_or_default();
-            let name = entity.property(NAME_KEY).unwrap_or_default();
+            let name = entity.property(TB_NAME_KEY).unwrap_or_default();
             let id = parse_id(id_text);
             if kind == ContainerKind::Group
                 && let Some(id) = id

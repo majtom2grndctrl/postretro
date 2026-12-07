@@ -91,11 +91,15 @@ fn container_text(index: &Index<'_>, container: Container) -> String {
         .to_string()
 }
 
+/// Keys changed between two versions of one entity. A point entity's
+/// `origin` is its place and reports as moved; a brush entity's place is its
+/// brushes, so its `origin` is data like any other key.
 fn key_changes(
     a: &crate::map::document::Entity,
     b: &crate::map::document::Entity,
+    place_is_origin: bool,
 ) -> Vec<KeyChange> {
-    let counts = |key: &str| !key.starts_with("_tb_") && key != "origin";
+    let counts = |key: &str| !key.starts_with("_tb_") && !(place_is_origin && key == "origin");
     let mut changes = Vec::new();
     for (key, value) in &a.properties {
         if counts(key) && b.property(key) != Some(value.as_str()) {
@@ -116,10 +120,6 @@ fn key_changes(
         }
     }
     changes
-}
-
-fn size_of(bounds: &Bounds) -> String {
-    number::point(bounds.max - bounds.min)
 }
 
 fn is_zero(offset: DVec3) -> bool {
@@ -145,7 +145,7 @@ pub(crate) fn diff(a: &Index<'_>, b: &Index<'_>, pairs: &Pairs, sizes: &Sizes<'_
     if pairs.worldspawn
         && let (Some(old), Some(new)) = (a.view.worldspawn_entity(), b.view.worldspawn_entity())
     {
-        let keys = key_changes(old, new);
+        let keys = key_changes(old, new, false);
         let reports = if keys.is_empty() {
             Vec::new()
         } else {
@@ -228,7 +228,13 @@ pub(crate) fn diff(a: &Index<'_>, b: &Index<'_>, pairs: &Pairs, sizes: &Sizes<'_
             .map(|(at, _)| wrap(at))
             .collect()
     };
+    // Worldspawn pairs with itself, so it is alone only when one file
+    // lacks it.
+    let worldspawn_alone = |held: &Index<'_>| {
+        (!pairs.worldspawn && held.view.worldspawn.is_some()).then_some(ObjectId::Worldspawn)
+    };
     let removed: Vec<ObjectId> = [
+        worldspawn_alone(a).into_iter().collect(),
         alone(&pairs.layers.forward, ObjectId::Layer),
         alone(&pairs.groups.forward, ObjectId::Group),
         alone(&pairs.entities.forward, ObjectId::Entity),
@@ -236,6 +242,7 @@ pub(crate) fn diff(a: &Index<'_>, b: &Index<'_>, pairs: &Pairs, sizes: &Sizes<'_
     ]
     .concat();
     let added: Vec<ObjectId> = [
+        worldspawn_alone(b).into_iter().collect(),
         alone(&pairs.layers.back, ObjectId::Layer),
         alone(&pairs.groups.back, ObjectId::Group),
         alone(&pairs.entities.back, ObjectId::Entity),
@@ -269,7 +276,7 @@ pub(crate) fn diff(a: &Index<'_>, b: &Index<'_>, pairs: &Pairs, sizes: &Sizes<'_
 fn entity_reports(a: &Index<'_>, b: &Index<'_>, x: usize, y: usize, pairs: &Pairs) -> Vec<Report> {
     let mut reports = Vec::new();
     let (old, new) = (&a.view.entities[x], &b.view.entities[y]);
-    let keys = key_changes(a.view.entity(x), b.view.entity(y));
+    let keys = key_changes(a.view.entity(x), b.view.entity(y), !old.is_brush_entity());
     if !keys.is_empty() {
         reports.push(Report::Keys(keys));
     }
@@ -284,8 +291,10 @@ fn entity_reports(a: &Index<'_>, b: &Index<'_>, x: usize, y: usize, pairs: &Pair
             }
         }
         _ => {
+            // Moved only when every brush is its old self carried by one
+            // translation; bounds that keep their size can hide a resize.
             if number::bounds(&old.bounds) != number::bounds(&new.bounds) {
-                if size_of(&old.bounds) == size_of(&new.bounds) {
+                if content::entity_planes(a, x) == content::entity_planes(b, y) {
                     reports.push(Report::Moved {
                         from: format!("{old_class}[{}]", number::bounds(&old.bounds)),
                         to: format!("{new_class}[{}]", number::bounds(&new.bounds)),

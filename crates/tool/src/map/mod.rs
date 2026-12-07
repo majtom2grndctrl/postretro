@@ -86,8 +86,9 @@ first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
-  1  refused (nothing matches, or a selection names more than one object
-     where one is needed), or --check found changes
+  1  refused (nothing matches, a selection names more than one object
+     where one is needed, a path step or in: names several groups or
+     regions, or get's key is missing), or --check found changes
   2  bad arguments, or a file that cannot be read as an editable map
      (the format is Standard or Valve 220)
 ";

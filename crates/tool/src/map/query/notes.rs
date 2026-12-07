@@ -36,6 +36,22 @@ fn candidates(index: &Index<'_>) -> Vec<(ObjectId, Bounds)> {
     objects
 }
 
+/// Where a note sits: its origin, else the centre of its solid brushes. `None`
+/// when it has neither, so it lists no nearest objects rather than measuring
+/// from 0,0,0 (a brush-carrying note has no origin).
+fn note_position(index: &Index<'_>, note: usize) -> Option<DVec3> {
+    let view = &index.view;
+    let entity = &view.entities[note];
+    entity.origin.or_else(|| {
+        view.brushes[entity.brushes.clone()]
+            .iter()
+            .filter(|brush| brush.hull.is_some())
+            .map(|brush| brush.bounds)
+            .reduce(Bounds::union)
+            .map(|bounds| bounds.center())
+    })
+}
+
 pub(crate) fn notes(index: &Index<'_>, file: &str) -> Vec<Json> {
     let view = &index.view;
     let nearby = candidates(index);
@@ -45,12 +61,14 @@ pub(crate) fn notes(index: &Index<'_>, file: &str) -> Vec<Json> {
         .iter()
         .map(|&note| {
             let object = ObjectId::Entity(note);
-            let origin = view.entities[note].origin.unwrap_or_default();
-            let mut ranked: Vec<(f64, usize)> = nearby
-                .iter()
-                .enumerate()
-                .map(|(order, (_, bounds))| (distance_to(origin, bounds), order))
-                .collect();
+            let mut ranked: Vec<(f64, usize)> = match note_position(index, note) {
+                Some(origin) => nearby
+                    .iter()
+                    .enumerate()
+                    .map(|(order, (_, bounds))| (distance_to(origin, bounds), order))
+                    .collect(),
+                None => Vec::new(),
+            };
             // Ties keep file order: the sort is stable and `order` breaks
             // exact equality the same way.
             ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

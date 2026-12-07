@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::document::{Document, Entity};
+use super::view::WORLDSPAWN;
 use super::view::containers::{ContainerTable, GROUP_CLASS, GROUP_KEY, LINK_KEY, parse_id};
 
 /// How a brush edit treats one entity.
@@ -44,8 +45,6 @@ pub(crate) struct Selection {
     pub(crate) scopes: Vec<Scope>,
     pub(crate) link_sets: Vec<LinkSet>,
 }
-
-const WORLDSPAWN: &str = "worldspawn";
 
 fn link_id(entity: &Entity) -> Option<&str> {
     entity.property(LINK_KEY).filter(|id| !id.is_empty())

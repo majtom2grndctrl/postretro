@@ -1,4 +1,4 @@
-//! R-30: `postretro map render` draws from the game config embedded at build
+//! `postretro map render` draws from the game config embedded at build
 //! time, so a binary with no `sdk/` beside it draws what a checkout build
 //! draws. A process test, since it runs a copy of the built binary from a
 //! folder of its own. The SDK-bundle half runs during preflight.
@@ -51,7 +51,7 @@ fn render(binary: &Path, map: &Path, image: &Path) -> (serde_json::Value, Vec<u8
 }
 
 #[test]
-fn pin_r30_render_from_a_binary_without_sdk_matches_a_checkout_build() {
+fn render_from_a_binary_without_sdk_matches_a_checkout_build() {
     let folder = tempfile::tempdir().expect("a temp dir");
     let built = Path::new(env!("CARGO_BIN_EXE_postretro"));
     let alone = folder.path().join("bin");

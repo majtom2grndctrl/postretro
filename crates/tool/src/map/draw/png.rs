@@ -13,6 +13,9 @@ pub(crate) fn encode(drawing: &Drawing) -> Result<Vec<u8>, String> {
     let mut encoder = png::Encoder::new(&mut bytes, drawing.width, drawing.height);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
+    // Encoder settings are fixed so reruns give the same bytes. A `png` crate
+    // upgrade may change the bytes (and the render golden); that is expected,
+    // not a bug.
     encoder.set_compression(png::Compression::Balanced);
     let mut writer = encoder
         .write_header()

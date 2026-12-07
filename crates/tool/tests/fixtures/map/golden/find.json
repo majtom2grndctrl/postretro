@@ -1,0 +1,1 @@
+{"objects":[{"file":"tests/fixtures/map/golden.map","descriptor":"label:east_door_lamp","kind":"entity"},{"file":"tests/fixtures/map/golden.map","descriptor":"light@128,64,96","kind":"entity"},{"file":"tests/fixtures/map/golden.map","descriptor":"light@300,300,96","kind":"entity"}],"suggestions":[]}

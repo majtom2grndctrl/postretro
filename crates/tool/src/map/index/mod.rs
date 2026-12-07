@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use super::document::Document;
 use super::meta::{Meta, REGION_CLASS};
-use super::view::{ObjectId, View};
+use super::view::{Container, ObjectId, View};
 use descriptor::{Address, GroupBase, GroupPath, prints_as_identity, prints_as_step, shell_word};
 
 pub(crate) const LABEL_KEY: &str = "label";
@@ -314,6 +314,21 @@ impl<'d> Index<'d> {
                 (entity, number + 1, face.line + 1)
             }
         }
+    }
+
+    /// The layer an object sits in at any depth; `None` for worldspawn, a
+    /// layer, and a region several entities form.
+    pub(crate) fn layer_of(&self, object: ObjectId) -> Option<usize> {
+        let groups = &self.view.groups;
+        let mut cursor = self.view.container_of(object)?;
+        // Parents are acyclic by construction; the bound is a guard.
+        for _ in 0..=groups.len() {
+            match cursor {
+                Container::Layer(layer) => return Some(layer),
+                Container::Group(group) => cursor = groups[group].parent,
+            }
+        }
+        None
     }
 
     /// Whether `object` sits inside `group`, at any depth.

@@ -17,7 +17,7 @@ use suggest::close_matches;
 use crate::map::geometry::Hull;
 use crate::map::index::descriptor::{self, Address, GroupPath, Malformed};
 use crate::map::index::{Ambiguous, Index, LABEL_KEY, NAME_KEY, number};
-use crate::map::view::{Bounds, Container, ObjectId};
+use crate::map::view::{Bounds, ObjectId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -406,7 +406,7 @@ fn matches(index: &Index<'_>, matcher: &Matcher, object: ObjectId) -> bool {
         Matcher::Class(glob) => entity(object).is_some_and(|e| glob.matches(e.classname())),
         Matcher::Kind(kind) => matches!(
             (kind, object),
-            (Kind::Entity, ObjectId::Entity(_) | ObjectId::Worldspawn)
+            (Kind::Entity, ObjectId::Entity(_))
                 | (Kind::Brush, ObjectId::Brush(_))
                 | (Kind::Face, ObjectId::Face(_))
                 | (Kind::Group, ObjectId::Group(_))
@@ -431,7 +431,8 @@ fn matches(index: &Index<'_>, matcher: &Matcher, object: ObjectId) -> bool {
             .any(|group| glob.matches(&view.groups[group].name)),
         Matcher::Layer { glob, scope } => {
             scope.is_none()
-                && layer_of(index, object)
+                && index
+                    .layer_of(object)
                     .is_some_and(|layer| glob.matches(&view.layers[layer].name))
         }
         Matcher::Bounds(hull, bounds) => within_bounds(index, hull, bounds, object),
@@ -439,24 +440,6 @@ fn matches(index: &Index<'_>, matcher: &Matcher, object: ObjectId) -> bool {
             index.contains(*group, object) && matches(index, inner, object)
         }
         Matcher::Nothing => false,
-    }
-}
-
-/// The layer an object sits in at any depth; `None` for worldspawn, a
-/// layer and a region several entities form.
-fn layer_of(index: &Index<'_>, object: ObjectId) -> Option<usize> {
-    let view = &index.view;
-    let mut cursor = view.container_of(object)?;
-    let mut steps = 0;
-    loop {
-        match cursor {
-            Container::Layer(layer) => return Some(layer),
-            Container::Group(group) => cursor = view.groups[group].parent,
-        }
-        steps += 1;
-        if steps > view.groups.len() {
-            return None;
-        }
     }
 }
 

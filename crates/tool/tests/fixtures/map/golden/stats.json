@@ -1,0 +1,1 @@
+{"files":[{"file":"tests/fixtures/map/golden.map","brushes":7,"faces":42,"entities":{"fog_volume":1,"func_door":1,"light":3,"map_note":1,"map_region":2,"worldspawn":1},"reflection_volumes":0,"fog_volumes":{"count":1,"cap":16,"over_cap":false}}]}

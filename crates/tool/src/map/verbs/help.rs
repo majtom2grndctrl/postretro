@@ -1,0 +1,100 @@
+//! `--help` for each read verb.
+//!
+//! See: context/lib/build_pipeline.md §Map editing
+
+const SELECTION: &str = "\
+SELECTION:
+  One or more terms, each one shell word; an object matches when every term
+  does. A descriptor names objects:
+    label:<l>  name:<n>  region:<n>  worldspawn
+    group#<id>  group#<id>/<name>  group[…]  layer#<id>  layer#default
+    <class>@x,y,z  <class>[x,y,z..x,y,z]  brush[x,y,z..x,y,z]
+    <brush>:+z  <brush>:(nx,ny,nz)  <any>~N
+  Filters narrow:
+    class:<glob>  kind:<entity|brush|face|group|layer>  key:<k>  key:<k>=<glob>
+    texture:<glob>  link:<id>  in:<region name or descriptor>
+    group:<name glob>  layer:<name glob>  bounds:x,y,z..x,y,z
+    <group descriptor>/<term>   the term's objects inside that group
+  Globs take * and ?. Faces are selected only by a face descriptor or
+  kind:face. Run `postretro map --agent-guide` for the full guide.";
+
+const COMMON: &str = "\
+OPTIONS:
+  --json     print one JSON object on stdout: the result, or the failure
+  -h, --help print this help";
+
+const EXIT: &str = "\
+EXIT STATUS:
+  0  done
+  1  refused: nothing matches, or the selection names more than one object
+     where one is needed
+  2  bad arguments, a malformed term, or a map that cannot be read";
+
+/// The help text for one verb.
+pub(crate) fn verb(name: &str) -> String {
+    let (usage, about, takes_selection) = match name {
+        "ls" => (
+            "postretro map ls <map or directory> [--json]",
+            "Summarize each map: entity counts by class, brushes, faces, layers,\n\
+             groups, regions (flagging unnamed ones), notes, and any group or layer\n\
+             TrenchBroom or the compiler reads differently from how it is written.",
+            false,
+        ),
+        "find" => (
+            "postretro map find <map or directory> [<term>…] [--json]",
+            "List the descriptor of every object the selection matches. No match\n\
+             prints an empty result and exits 0; a term naming a class, key,\n\
+             texture, region, label or name the map lacks suggests close matches.",
+            true,
+        ),
+        "show" => (
+            "postretro map show <map or directory> <term>… [--all] [--json]",
+            "Print everything the map says about one object: keys, bounds, volume,\n\
+             container, layer, link, regions. --all shows every match instead of\n\
+             refusing more than one.",
+            true,
+        ),
+        "get" => (
+            "postretro map get <map or directory> <term>… <key> [--all] [--json]",
+            "Print one key's value on one object. --all prints the value on every\n\
+             match and exits 1 naming those that lack the key.",
+            true,
+        ),
+        "textures" => (
+            "postretro map textures <map or directory> [<term>…] [--json]",
+            "List each texture once with the number of faces that carry it, over\n\
+             the whole map or the faces of the selected objects.",
+            true,
+        ),
+        "stats" => (
+            "postretro map stats <map or directory> [--json]",
+            "Count brushes, faces, entities by class and reflection volumes, and\n\
+             fog volumes against the engine's fog cap, flagging a count over it.",
+            false,
+        ),
+        "measure" => (
+            "postretro map measure <map> <term>… [-- <term>…] [--json]",
+            "Report one object's bounds and brush volume. Given a second selection\n\
+             after `--`, also the distance between their centres and the gap between\n\
+             their bounds on each axis; a negative gap means overlap. Each selection\n\
+             must name exactly one object.",
+            true,
+        ),
+        "notes" => (
+            "postretro map notes <map or directory> [--json]",
+            "List each map_note: its text, the regions it sits in, and the three\n\
+             entities or world brushes nearest its origin.",
+            false,
+        ),
+        _ => return String::new(),
+    };
+    let mut text = format!("{about}\n\nUSAGE:\n  {usage}\n\n");
+    if takes_selection {
+        text.push_str(SELECTION);
+        text.push_str("\n\n");
+    }
+    text.push_str(COMMON);
+    text.push_str("\n\n");
+    text.push_str(EXIT);
+    text
+}

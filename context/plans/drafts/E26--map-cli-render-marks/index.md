@@ -19,9 +19,10 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 
 - **Marks replace `--descriptors`.** `--marks` draws a number on each selected object the view draws and writes no descriptor on the image. `--descriptors` goes, with no alias (pre-release; `docs/changelog.md` records it). A short number stays legible where a full descriptor overprints.
 - **The selection now decides what is marked, not only the window.** Without `--marks` the selection still sets only the window, as in E26.
-  - `--marks` with no selection exits 2: it would mark every object in the map. A broad selection such as `in:<region>` alone still marks everything in the region, which is H3's clutter in numbers. The guide's worked example therefore narrows the selection, as `class:light in:<region>`, and the window rule below keeps the whole region in view.
+  - `--marks` with no selection exits 2: it would mark every object in the map. A broad selection such as `in:<region>` alone would number H3's clutter. The ceiling below refuses it, and the guide's worked example narrows the selection, as `class:light in:<region>`, with the window rule below keeping the whole region in view.
   - Selected faces, groups, layers, regions and `worldspawn` draw nothing of their own, so they get no mark.
 - **The window follows `in:`.** With an `in:` term, the window is the box holding every region the `in:` terms name, plus the margin, whatever else the selection holds. So `class:light in:hall` shows the whole hall with its lights marked. Without an `in:` term, the window stays the selection's bounds plus the margin. This amends E26's rule, which clipped the selection's bounds to the regions' box.
+- **Marks have a ceiling of 64.** A selection that would draw more marks exits 1 and writes no image, as other refusals do. Instead of listing the objects, the refusal counts them by class and suggests narrowing by `class:`, `bounds:` or a smaller `in:`. No flag lifts the ceiling: a render without `--marks` gives every drawn object's pixel box, and pages of marks would have the agent match numbers across copies of one picture.
 - **Numbers follow `find`.** Marks run from 1, in the order `find` prints the same terms, skipping selected objects the view does not draw. A brush entity takes one mark, as it took one label.
 - **Placement.**
   - A number sits where E26 placed the object's descriptor, kept inside the image.
@@ -47,6 +48,8 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 - [ ] Each mark's pixel box contains the shape it marks, and each mark's text lies inside the image, including the mark of an object at the image's edge.
 - [ ] `render class:light in:<region>` and `render in:<region>` give the same window. A selection with no `in:` term keeps E26's window.
 - [ ] `--marks` with no selection exits 2. `--descriptors` exits 2.
+- [ ] A selection that would draw 65 marks exits 1 and writes no image. Its message counts the objects by class, the counts sum to 65, and it names `class:`, `bounds:` and `in:`. `--json` carries the same counts.
+- [ ] A selection that draws exactly 64 marks renders. A selection over the ceiling, rendered without `--marks`, renders and lists every drawn object.
 - [ ] The SVG and the PNG of one request show the same mark numbers. Each brush the SVG fills still has its fill colour at that fill's centre pixel in the PNG. This replaces E26's row on descriptors in the SVG text.
 - [ ] Rerunning a render with marks writes identical bytes and an identical legend, object list and colour key.
 - [ ] `--json` lists every object the view draws once, each with a pixel box containing its shape; the marked ones carry their numbers. Without `--marks` the list is the same and carries no numbers.
@@ -56,7 +59,7 @@ The agent looks at the PNG, sees "3 is the lamp by the north door", and reads 3'
 
 ### Manual
 - [ ] A fresh agent gets only `--help` and `--agent-guide`. It works on a copy of `campaign-test` with a `map_region` around the west room, as E26's H3 did. It renders the region's lights with marks, names three objects from the image by descriptor, and confirms each with `show`. The marks it names are legible in the PNG.
-- [ ] Owner looks at a marked render of a crowded window.
+- [ ] Owner looks at a marked render of a crowded window with 64 marks and judges whether the ceiling stays legible.
 
 ## Path
 

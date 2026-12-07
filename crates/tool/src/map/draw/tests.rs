@@ -515,7 +515,7 @@ fn render_with_selection_needs_a_match_and_writes_only_its_image() {
 
 /// Research pin R-21 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn render_in_region_windows_the_view_on_the_regions_objects() {
+fn render_in_region_windows_the_whole_region() {
     let wall = |min: [f64; 3], max: [f64; 3]| plain(min, max);
     let text = map(&[
         worldspawn(&[

@@ -50,6 +50,9 @@ someone holding the previous version's bundle takes.
   result names its object by a descriptor that survives the next save, and
   every command has `--json`. None writes a map. `postretro map --agent-guide`
   prints `docs/map-agent-guide.md`, the guide for agents and scripts.
+  `render --marks` numbers the selected objects on the image and the output
+  maps each number to its descriptor; it replaces `--descriptors`, which
+  builds before this release had.
 - Every entity but `worldspawn` has a `label` key: a stable name for map
   tools, separate from the scripting `name`. The compiler drops it.
 - `postretro measure-memory <level>` plays a camera route unattended, samples
@@ -64,15 +67,6 @@ someone holding the previous version's bundle takes.
 - A report is written by staged rename: a run that dies mid-write leaves any
   earlier report whole. If the final rename fails, the finished report stays as
   `<name>.<pid>.partial`, and the error names it.
-
-### Changed
-
-- `postretro map render --marks` numbers each selected object the image
-  draws and leaves every other object without text; the output maps each
-  number to its descriptor. It replaces `--descriptors`, from builds before
-  this release, which wrote every drawn object's descriptor on the image and
-  is now an unknown option. With an `in:` term the window holds each named
-  region whole.
 
 ## 0.2.0 — 2026-12-06
 

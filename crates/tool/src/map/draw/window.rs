@@ -8,6 +8,7 @@ use glam::DVec2;
 
 use super::PixelBox;
 use super::project::Projection;
+use super::raster;
 use crate::map::index::Index;
 use crate::map::query::bounds_of;
 use crate::map::select::{self, Term};
@@ -19,9 +20,6 @@ const IMAGE_SIDE: f64 = 1024.0;
 const MARGIN_SHARE: f64 = 0.05;
 /// The least margin, in map units.
 const MIN_MARGIN: f64 = 32.0;
-/// Square pixels below which a shape's part in the image counts as none:
-/// a sliver along an edge, at the hundredth-pixel rounding of its points.
-const MIN_SHOWN_AREA: f64 = 1e-4;
 
 /// The part of the image plane a render shows, in map units along the
 /// image's right and up axes, and its size in pixels.
@@ -53,8 +51,9 @@ impl Window {
         }
     }
 
-    /// The window a view of `index` shows: around `selection`, the objects
-    /// a selection's `terms` matched, or the whole map without one.
+    /// The window a view of `index` shows: from `selection`, the objects a
+    /// selection's `terms` matched, as [`selection_bounds`] reads them, or
+    /// the whole map without one.
     pub(crate) fn of(
         index: &Index<'_>,
         projection: &Projection,
@@ -85,10 +84,14 @@ impl Window {
     }
 
     /// The box of the part of a convex pixel polygon the image shows, to a
-    /// hundredth of a pixel; `None` when that part has no area, so the
-    /// polygon paints no pixel. A box reaching the window can still miss
-    /// the image: an angled brush past a corner.
+    /// hundredth of a pixel; `None` when the polygon paints no pixel of the
+    /// image, by the rasterizer's own rule. A box reaching the window can
+    /// still miss the image: an angled brush past a corner, or one grazing
+    /// it with a sliver that covers no pixel centre and no outline sample.
     pub(crate) fn shown(&self, points: &[[f64; 2]]) -> Option<PixelBox> {
+        if !raster::shows(points, self.width, self.height) {
+            return None;
+        }
         let (width, height) = (f64::from(self.width), f64::from(self.height));
         let mut part = points.to_vec();
         // Sutherland–Hodgman against each image edge: the axis, the edge's
@@ -121,15 +124,7 @@ impl Window {
             }
             part = kept;
         }
-        let area = (0..part.len())
-            .map(|index| {
-                let (a, b) = (part[index], part[(index + 1) % part.len()]);
-                a[0] * b[1] - b[0] * a[1]
-            })
-            .sum::<f64>()
-            .abs()
-            / 2.0;
-        if part.len() < 3 || area < MIN_SHOWN_AREA {
+        if part.is_empty() {
             return None;
         }
         let hundredth = |value: f64| (value * 100.0).round() / 100.0 + 0.0;

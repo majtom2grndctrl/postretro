@@ -58,7 +58,7 @@ enum Class {
     Region,
 }
 
-/// A shape, and the object it draws unless it is text.
+/// A shape, and the object it draws unless it is text or a label's box.
 type Painted = (Shape, Option<(ObjectId, Drawn)>);
 
 #[derive(Default)]

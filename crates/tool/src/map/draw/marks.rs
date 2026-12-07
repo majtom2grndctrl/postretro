@@ -20,6 +20,8 @@ pub(crate) const CEILING: usize = 64;
 
 /// Pixels between a label's text and its box's edge.
 const PAD: f64 = 2.0;
+/// Pixels between the lines of a label too wide for one.
+const LINE_GAP: f64 = 2.0;
 /// Pixels between a glyph's edge and the label beside it.
 const GLYPH_GAP: f64 = 6.0;
 
@@ -113,23 +115,48 @@ pub(crate) fn labels(objects: &[Shown], window: &Window) -> Vec<Shape> {
     }
     let mut shapes = Vec::new();
     for (first, numbers) in shared.into_values() {
-        let text = numbers
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join("/");
-        label(first, &text, window, &mut shapes);
+        label(first, &lines(&numbers, window), window, &mut shapes);
     }
     shapes
 }
 
+/// A shared label's numbers joined by `/`, broken after a `/` into lines
+/// that fit the image's width, so a tall stack still lies inside it.
+fn lines(numbers: &[usize], window: &Window) -> Vec<String> {
+    let room = f64::from(window.width) - 1.0 - 2.0 * PAD;
+    let fits = |text: &str| ink(text) <= room;
+    let mut lines = vec![String::new()];
+    for (place, number) in numbers.iter().enumerate() {
+        let mut piece = number.to_string();
+        if place + 1 < numbers.len() {
+            piece.push('/');
+        }
+        let line = lines.last_mut().expect("one line at least");
+        if !line.is_empty() && !fits(&format!("{line}{piece}")) {
+            lines.push(piece);
+        } else {
+            line.push_str(&piece);
+        }
+    }
+    lines
+}
+
+/// Pixels a line of text inks across: the last glyph's trailing gap is
+/// not ink.
+fn ink(text: &str) -> f64 {
+    font::width(text) - (font::ADVANCE - (font::COLUMNS * font::SCALE) as f64)
+}
+
 /// One label: right of a glyph, or left of it where that runs off the
 /// image; centred on a brush's anchor. Its box stays inside the image.
-fn label(first: &Shown, text: &str, window: &Window, shapes: &mut Vec<Shape>) {
+fn label(first: &Shown, lines: &[String], window: &Window, shapes: &mut Vec<Shape>) {
     let (width, height) = (f64::from(window.width), f64::from(window.height));
-    // The last glyph's trailing gap is not ink.
-    let ink = font::width(text) - (font::ADVANCE - (font::COLUMNS * font::SCALE) as f64);
-    let size = [ink + 2.0 * PAD, font::HEIGHT + 2.0 * PAD];
+    let widest = lines.iter().map(|line| ink(line)).fold(0.0, f64::max);
+    let count = lines.len() as f64;
+    let size = [
+        widest + 2.0 * PAD,
+        count * font::HEIGHT + (count - 1.0) * LINE_GAP + 2.0 * PAD,
+    ];
     let [x, y] = first.anchor;
     let mut left = match first.drawn {
         Drawn::Glyph | Drawn::Note => {
@@ -153,9 +180,14 @@ fn label(first: &Shown, text: &str, window: &Window, shapes: &mut Vec<Shape>) {
         fill: Some(colour::BACKGROUND),
         stroke: colour::TEXT,
     });
-    shapes.push(Shape::Text {
-        at: [left + PAD, top + PAD],
-        text: text.to_string(),
-        colour: colour::TEXT,
-    });
+    for (row, line) in lines.iter().enumerate() {
+        shapes.push(Shape::Text {
+            at: [
+                left + PAD,
+                top + PAD + row as f64 * (font::HEIGHT + LINE_GAP),
+            ],
+            text: line.clone(),
+            colour: colour::TEXT,
+        });
+    }
 }

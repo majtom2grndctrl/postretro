@@ -32,7 +32,7 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | Exit status | Meaning |
 |---|---|
 | 0 | Done. `find` with no match is still 0, with an empty result. |
-| 1 | Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions. A refusal over several objects lists them. |
+| 1 | Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
 Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label or name) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message.
@@ -168,7 +168,7 @@ Views are orthographic and unlit. The `-o` extension picks SVG or PNG; the two s
 - A brush entity takes one mark when the selection holds it or any of its brushes.
 - Numbers run from 1 in the order `find` prints the same terms, skipping selected objects the view does not draw.
 - Marks on the same pixel share one label, their numbers joined by `/`, as `3/17`. In a plan, a light above another reads this way; `show` gives each one's height.
-- `--marks` needs a selection, and draws at most 64 marks. A selection that would draw more exits 1, writes no image, and counts the objects by class, world brushes as `brush`. Narrow it with `class:`, `bounds:` or a smaller `in:`.
+- `--marks` needs a selection, and draws at most 64 marks. A selection that would draw more exits 1, writes no image, and counts the objects by class, world brushes as `brush`; under `--json` the error's `counts` maps each class to its count. Narrow it with `class:`, `bounds:` or a smaller `in:`.
 
 **The legend.** The output maps each number to its descriptor, lists the selected objects that drew no mark, and gives the colour of each class drawn as a glyph, since a glyph's colour is all the image shows of its class. `--json` also lists every object drawn, marked or not, in `find`'s order: its `descriptor`, how it is `drawn` (`filled`, `outlined`, `glyph` or `note`), its `box` in image pixels from the top-left corner as `[left, top, right, bottom]`, clipped to the image, and its `mark` when it has one. Under `--json` the selected objects that drew no mark are `unmarked`, and the key is `colours`. Text output prints the marks, the unmarked objects and the key, not the full list.
 

@@ -767,7 +767,7 @@ fn marks_over_the_ceiling_refuse_with_counts() {
         "brush 25",
         "class:",
         "bounds:",
-        "in:",
+        "or a smaller in:",
     ] {
         assert!(text.stderr.contains(phrase), "{phrase}: {}", text.stderr);
     }
@@ -1056,4 +1056,68 @@ fn svg_text_is_only_labels_and_region_names() {
         assert!(labels.contains(text) || text == "yard", "{text}");
     }
     assert!(texts.contains(&"yard".to_string()));
+}
+
+// Regression: a brush grazing an image corner with a sliver of area counted
+// as drawn and took a mark while the raster painted none of it.
+#[test]
+fn brush_grazing_an_image_corner_with_no_pixel_is_not_drawn() {
+    // In pixels, the cut polygon past the top-left corner leaves only the
+    // triangle (0,0), (0.1,0), (0,0.1) inside the image: no pixel centre,
+    // and no outline sample.
+    let graze = planes_brush(
+        &[
+            ([1.0, -1.0, 0.0], [-319.96875, 0.0, 0.0]),
+            ([-1.0, 0.0, 0.0], [-100.0, 0.0, 0.0]),
+            ([0.0, 1.0, 0.0], [0.0, 350.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.0, 0.0, 64.0]),
+            ([0.0, 0.0, -1.0], [0.0, 0.0, 0.0]),
+        ],
+        "wall",
+    );
+    let text = map(&[worldspawn(&[graze])]);
+    let document = parse(&text);
+    let index = Index::build(&document);
+    let projection = Projection::plan(32.0);
+    let window = Window::around(DVec2::ZERO, DVec2::splat(256.0));
+    let drawing = draw(&index, &projection, &window, Some(&[ObjectId::Brush(0)]));
+    let marking = drawing.marking.clone().expect("marks");
+    assert!(marking.marked.is_empty(), "{drawing:?}");
+    assert_eq!(marking.unmarked, [ObjectId::Brush(0)]);
+    assert!(drawing.objects.is_empty());
+    let (pixels, _) = png_pixels(&super::png::encode(&drawing).expect("a PNG"));
+    let background = [
+        colour::BACKGROUND.0,
+        colour::BACKGROUND.1,
+        colour::BACKGROUND.2,
+    ];
+    assert!(
+        pixels.chunks(3).all(|pixel| pixel == background),
+        "nothing is painted"
+    );
+}
+
+#[test]
+fn a_stack_too_wide_for_one_line_wraps_inside_the_image() {
+    let mut entities = vec![worldspawn(&[plain([0.0, 0.0, -16.0], [64.0, 64.0, 0.0])])];
+    for at in 0..60 {
+        entities.push(light(1 + at, [32.0, 32.0, 8.0 + at as f64]));
+    }
+    let scratch = Scratch::new();
+    let file = scratch.write("a.map", &map(&entities));
+    let words = ["class:light", "--plan", "4", "--marks"];
+    assert_eq!(marks(&report(&scratch, &file, &words)).len(), 60);
+    let svg = render_svg(&scratch, &file, &words);
+    let (width, height) = svg_size(&svg);
+    let texts = svg_texts(&svg);
+    assert!(texts.len() > 1, "the label wraps: {svg}");
+    let joined: String = texts.iter().map(|(text, _)| text.as_str()).collect();
+    let expected: Vec<String> = (1..=60).map(|number| number.to_string()).collect();
+    assert_eq!(joined, expected.join("/"));
+    for (text, [left, top, right, bottom]) in &texts {
+        assert!(
+            *left >= 0.0 && *top >= 0.0 && *right <= width && *bottom <= height,
+            "{text} at {left},{top}..{right},{bottom}"
+        );
+    }
 }

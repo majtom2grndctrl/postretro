@@ -9,6 +9,9 @@ read at: cccb42ebb
 - Path omits one consumer of `--descriptors`: `crates/tool/tests/map_render_bundle.rs` renders the whole map with it and reads a descriptor from the SVG text. It moves to a selection with `--marks` and reads a mark label instead.
 - E26's pin R-21 test (`render_in_region_windows_the_view_on_the_regions_objects`) asserts the clipped-selection window this brief amends. Its expectation moves to the region's box plus margin.
 
+## Review loop
+- Round 1 (solo reviewer, four lenses): drawn decided by clipped area, so a corner graze with no painted pixel took a mark → drawn now follows the rasterizer's coverage rule (`raster::shows`), regression test added. Exit tables and `--json` `counts` undocumented → guide and help name them. A stack of ~30+ marks overflowed the image → shared labels wrap after a `/`. Help omitted `worldspawn`; stale comments, a test name, a vacuous `in:` assertion, and a weak bundle-test check fixed. Changelog entry folded into the Unreleased `render` line.
+
 ## Delegated answers
 - How a mark is drawn — digits on a small backing box: background fill, text-colour edge, two pixels of padding, the whole box clamped inside the image. A box keeps the digits legible over any fill or outline; plain digits on a mid-tone texture fill are not.
 - Legend field names under `--json` — `objects` (every drawn object, in `find`'s order: `descriptor`, `drawn` as `filled` | `outlined` | `glyph` | `note`, `box` as `[left, top, right, bottom]` image pixels, and `mark` when numbered), `unmarked` (descriptors; present with `--marks` only), `colours` (`class`, `colour` as `#rrggbb`, sorted by class). The ceiling refusal's `error` carries `counts`, an object of class to count. `mark` names the number by what it is on the image; `colours` is the key's content.
@@ -58,4 +61,4 @@ read at: cccb42ebb
 | 3 | `render` verb: `--marks` replaces `--descriptors`, no-selection exit 2, ceiling refusal with counts, legend in JSON and text, golden | integrating executor | 1, 2 | done |
 | 4 | Remaining automated AC tests; bundle test; existing tests moved off `--descriptors` | integrating executor | 3 | done: `cargo test -p postretro-cli` 488 passed |
 | 5 | Help, agent guide, changelog, `build_pipeline.md` §Read surface line, `map-editor-cli.md` render text and Drawing row | integrating executor | 3 | done but `build_pipeline.md` line, held for landing |
-| 6 | Preflight, review panel, fixes | integrating executor | 4, 5 | |
+| 6 | Preflight, review panel, fixes | integrating executor | 4, 5 | review round 1 fixed; preflight needs the owner (`/preflight` is user-invoked) |

@@ -32,7 +32,7 @@ EXIT STATUS:
   1  refused: nothing matches, or the selection names more than one object
      where one is needed; get's key is missing (with --all, on any match);
      a path step or group scope names several groups, or an in: names
-     several regions
+     several regions; render --marks would draw more than 64 marks
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 /// The help text for one verb.
@@ -147,7 +147,7 @@ pub(crate) fn verb(name: &str) -> String {
              TrenchBroom config draws see-through outline instead of filling;\n\
              map_region outlines with its name. Every point entity in the window\n\
              draws as a glyph, one colour per class, whatever its depth; map_note\n\
-             as a note glyph. Nothing else carries text.\n\
+             as a note glyph. Nothing else carries text but --marks labels.\n\
              \n\
              With an in: term the window holds every region the in: terms name,\n\
              whole, plus a margin, whatever else the selection holds; without one it\n\
@@ -156,11 +156,12 @@ pub(crate) fn verb(name: &str) -> String {
              drawn.\n\
              \n\
              --marks draws a number on each selected object the view draws: a point\n\
-             entity, a brush entity, or a world brush. Regions, faces, groups and\n\
-             layers take none. Numbers follow find's order; marks on one spot share\n\
-             a label, as 3/17. It needs a selection, and draws at most 64 marks: a\n\
-             selection that would draw more exits 1, writes no image, and counts\n\
-             them by class; narrow it with class:, bounds: or a smaller in:.\n\
+             entity, a brush entity, or a world brush. Regions, faces, groups,\n\
+             layers and worldspawn take none. Numbers follow find's order; marks\n\
+             on one spot share a label, as 3/17. It needs a selection, and draws at\n\
+             most 64 marks: a selection that would draw more exits 1, writes no\n\
+             image, and counts them by class (under --json, the error's counts);\n\
+             narrow it with class:, bounds: or a smaller in:.\n\
              \n\
              The output's legend gives each mark's number and descriptor, the\n\
              selected objects that drew no mark, and each glyph class's colour.\n\

@@ -41,8 +41,9 @@ more cache churn.
    when the first fails, and report each on its own line so a failure names
    its reducer:
    - **Telemetry reducer:** `python3 -m unittest discover -s tools/tests -p test_telemetry_reduce.py`
-   - **Playback trace reducer:** `python3 -m unittest discover -s tools/tests -p test_playback_trace_reduce.py`
-     — the playback record and Metal System Trace reducer.
+   - **Playback trace reducer:** `python3 -m unittest discover -s tools/tests -p "test_playback_trace_*.py"`
+     — the playback record and Metal System Trace reducer, and its memory mode
+     (`test_playback_trace_memory.py`).
 
 Clippy gets its **own target dir** on purpose. It compiles the whole workspace
 under the clippy driver, which writes different fingerprints than the `rustc`

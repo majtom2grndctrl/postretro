@@ -188,8 +188,22 @@ budget with one charged or missing; `--all-frames` lists every frame. Add
 a record no frame mark matches exits 2. The script's docstring defines the
 join, matched frames and the over-budget charge. Recording a run, its trace and the poll on a
 Mac: `docs/camera-routes.md` §"GPU time on a Mac".
+Its `memory` mode needs no trace. It summarizes what used GPU and host memory
+over one run from the run's memory window snapshots: per family p50 and peak,
+per pool slack in physical bytes, host rows and `unattributed`, with the span
+before the first row, hold-only windows and windows after a mid-run change
+reported apart:
+
+```sh
+python3 tools/playback_trace_reduce.py memory --record <run.playback.json> \
+    --events <telemetry.jsonl> --run <telemetry run id> [--samples <samples.jsonl>] [--json]
+```
+
+It reads the record only when the record names that telemetry run, refusing
+an aborted one; otherwise it reads the run's own events and marks the summary
+partial. The script's docstring defines the selection and the samples format.
 Its tests run with
-`python3 -m unittest discover -s tools/tests -p test_playback_trace_reduce.py`.
+`python3 -m unittest discover -s tools/tests -p "test_playback_trace_*.py"`.
 
 ### `texture-tool/`
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Join a camera-route playback record with a Metal System Trace export.
+"""Join a camera-route playback record with a Metal System Trace export, or,
+in `memory` mode, summarize what used memory over the run (see Memory mode).
 
 A playback run (`--camera-route`) writes a per-frame record (schema v2; v1
 reads the same) and wraps each frame's drain and frame encoders in a
@@ -164,12 +165,56 @@ over-budget table lists only rows with a drain charged or a reading missing,
 and the per-frame table only frames with a drain, or over budget with one in
 flight; `--all-frames` lists every one.
 
+Memory mode
+-----------
+`memory` needs no trace. It summarizes what used GPU and host memory over one
+run from its memory window snapshots (`rendering_pipeline.md` §12, Memory
+Accounting): per family p50 at window close and peak since the previous close,
+per pool capacity, live, high-water and slack in the pool's own physical
+bytes, host rows, and `unattributed`, device and host. It writes
+`postretro.memory_summary.v1`, text by default or JSON with `--json`.
+
+* Which run. `--run` names the telemetry run. The record at `--record` is read
+  only when its header's `telemetry_run` is that run: a complete one is the
+  summary's source, an aborted one is refused naming its reason, and a record
+  of any schema but `postretro.camera_route_playback.v2` is an error. With no
+  record of that run at the path, the run never published one: its own
+  `playback_memory_window` events in `--events` are read alone and the
+  summary is partial. A run whose events hold no memory window (it ended
+  before its first window closed) is an error, never an empty summary.
+* Apart from the route. The span before the first row (load and Settling) is
+  named and never a route peak. Windows holding no route row, and every window
+  from the first mid-run change on (a change-marked row, or a pawn life-state
+  change or teleport its event names), are reported apart with their counts.
+  From events alone, a `playback_window`'s marked route rows set windows apart
+  the same way, since the event does not tell a change from a gap.
+* Samples. `--samples` is the measuring verb's JSONL: a `{"kind": "samples",
+  "schema": "postretro.memory_samples.v1"}` line, one `{"kind": "series",
+  "series", "source": {"kind": "os_process", "measure"}, "extent": "process" |
+  "system_wide", "platform", "cadence_ms"}` line per series, `{"kind":
+  "sample", "series", "unix_ms", "bytes"}` points (or `"unavailable":
+  reason`), and an optional `{"kind": "process_end", "unix_ms"}`. Host
+  `unattributed` is a process series' total less every host row, each
+  snapshot paired by wall clock with that series' nearest sample; one farther
+  than the series' cadence leaves the snapshot unavailable, naming the gap. A
+  system-wide series never feeds `unattributed`. A killed run's time from its
+  last memory window to the kill is covered by the samples alone, labelled.
+* Statements. Every host figure names the engine's build profile, and a
+  debug-assertion engine's summary says its host figures are not a release
+  engine's. Route peaks are lower bounds on the map's worst camera cell. The
+  route's ledger peak is set beside the 2 GB target (read as 2 GiB) as a fact,
+  never a failure. Unavailable figures keep their reason; none reads 0.
+
+A refused or unreadable input exits 2; any summary, partial included, exits 0.
+
 Standard library only. Usage:
 
     python3 tools/playback_trace_reduce.py --record <playback.json> \
         --trace-dir <dir of exported tables, .xml or .xml.xz> \
         [--toc <toc.xml>] [--ioreg <ioreg log>] [--budget-ms 16.667] \
         [--all-frames] [--json]
+    python3 tools/playback_trace_reduce.py memory --record <playback.json> \
+        --events <telemetry.jsonl> --run <run id> [--samples <samples.jsonl>] [--json]
 """
 
 import argparse
@@ -194,6 +239,7 @@ from playback_reduce.common import (  # noqa: E402
 )
 from playback_reduce.clock import clock_summary, parse_ioreg, route_span_ns  # noqa: E402
 from playback_reduce.join import reduce_run  # noqa: E402
+from playback_reduce.memory_render import memory_main, reduce_memory  # noqa: E402,F401
 from playback_reduce.render import render_text  # noqa: E402
 from playback_reduce.trace_input import find_exports, read_toc_start, read_trace  # noqa: E402
 
@@ -234,6 +280,9 @@ def reduce_paths(record_path, trace_dir, ioreg_path=None, toc_path=None,
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["memory"]:
+        return memory_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Join a camera-route playback record with a Metal System Trace export.")
     parser.add_argument("--record", type=Path, required=True, help="playback record JSON")

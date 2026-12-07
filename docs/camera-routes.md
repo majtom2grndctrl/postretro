@@ -193,10 +193,10 @@ A figure the trace can't settle reads `missing`, never a guess. A trace from a b
 `postretro measure-memory` plays a route and reports what used GPU and host memory over the whole run, with no one watching. It needs Python 3 on your PATH as `python3`, because the report is written by `tools/playback_trace_reduce.py`, which the bundle ships.
 
 ```bash
-bin/postretro measure-memory maps/<name>.prl
+<install>/bin/postretro measure-memory maps/<name>.prl
 ```
 
-The level path is inside your mod folder, as for `postretro run`. Each launch makes its own run folder, `memory-<name>-<number>`, inside the folder you name with `--out` (the folder you run it in, by default; it must already exist). Two launches never share a folder, so an earlier run's files stay where they are.
+Run it from your project's folder, the one holding `postretro.toml`, where `<install>` is the SDK bundle's folder. From the bundle root it finds only the starter, which has no level. Compile the level first, as `external-projects.md` shows. The level path is inside your mod folder, as for `postretro run`. Each launch makes its own run folder, `memory-<name>-<number>`, inside the folder you name with `--out` (the folder you run it in, by default; it must already exist). Two launches never share a folder, so an earlier run's files stay where they are.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -216,7 +216,7 @@ If the engine shows the accessibility panel anyway, or can't play routes, the co
 
 While the engine runs, the command reads its memory from the operating system on its own schedule: working set and private bytes on Windows; resident size, physical footprint and the whole machine's video memory in use (`ioreg`) on macOS; resident size on Linux. A slow reading only leaves gaps in its own figures. It never holds up the engine.
 
-When the engine exits, the command prints the memory summary and keeps it in the run folder as `memory-summary.txt` and `memory-summary.json`, beside the report (`playback.json`), the telemetry file, the samples and the engine's log. The summary gives the largest memory users at their typical and peak sizes, how much of each streaming pool is unused, what no row accounts for, and the run's peak beside the 2 GB target. A route's peaks are lower bounds: a camera spot the route never visits can need more. If the run ends early, the summary is marked partial and covers what the run reached.
+When the engine exits, the command prints the memory summary and keeps it in the run folder as `memory-summary.txt` and `memory-summary.json`, beside the report (`playback.json`), the telemetry file (`telemetry.jsonl`, which also holds the engine's log lines) and the samples. If the engine printed anything to its console, such as an error or a crash, that is kept as `engine.log`; a clean run prints nothing and leaves no `engine.log`. The summary gives the largest memory users at their typical and peak sizes, how much of each streaming pool is unused, what no row accounts for, and the run's peak beside the 2 GB target. A route's peaks are lower bounds: a camera spot the route never visits can need more. If the run ends early, the summary is marked partial and covers what the run reached.
 
 The bundle's engine is a debug build, and the summary says so: its host memory is not a release engine's.
 

@@ -316,22 +316,73 @@ pub(super) fn parse_footprint(text: &str) -> Result<u64, String> {
     Ok((number * scale).round() as u64)
 }
 
-/// Every `"inUseVidMemoryBytes"=<n>` in `ioreg -r -c IOAccelerator`, summed.
+/// `inUseVidMemoryBytes` from each accelerator's `"PerformanceStatistics"`
+/// dict in `ioreg -r -c IOAccelerator`, summed over accelerators. ioreg can
+/// list one accelerator more than once under the same registry id, and each
+/// listing also carries `"PerformanceStatisticsAccum"`, which repeats the key:
+/// an accelerator counts once, from its first `"PerformanceStatistics"`.
 pub(super) fn parse_ioreg_vram(text: &str) -> Result<u64, String> {
+    const DICT: &str = "\"PerformanceStatistics\" =";
     const KEY: &str = "\"inUseVidMemoryBytes\"=";
+    let mut counted_ids: Vec<&str> = Vec::new();
+    // The registry id of the accelerator whose listing the line belongs to,
+    // and whether that listing has already given its figure.
+    let mut current_id: Option<&str> = None;
+    let mut listing_counted = false;
     let mut found = false;
     let mut total = 0u64;
-    for (at, _) in text.match_indices(KEY) {
-        let after = &text[at + KEY.len()..];
-        let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-        if let Ok(bytes) = digits.parse::<u64>() {
-            total += bytes;
-            found = true;
+    for line in text.lines() {
+        if line.contains("+-o ") {
+            current_id = line
+                .split_once(", id ")
+                .map(|(_, after)| after.split([',', '>']).next().unwrap_or(after).trim());
+            listing_counted = false;
+            continue;
         }
+        let Some((_, dict)) = line.split_once(DICT) else {
+            continue;
+        };
+        let dict = dict_body(dict);
+        let Some((_, after)) = dict.split_once(KEY) else {
+            continue;
+        };
+        let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+        let Ok(bytes) = digits.parse::<u64>() else {
+            continue;
+        };
+        if listing_counted || current_id.is_some_and(|id| counted_ids.contains(&id)) {
+            continue;
+        }
+        listing_counted = true;
+        counted_ids.extend(current_id);
+        total += bytes;
+        found = true;
     }
     found
         .then_some(total)
-        .ok_or_else(|| "ioreg lists no inUseVidMemoryBytes".to_string())
+        .ok_or_else(|| "ioreg lists no inUseVidMemoryBytes in PerformanceStatistics".to_string())
+}
+
+/// `text` from its first `{` through the brace that closes it, or all of it
+/// when it opens none or never closes.
+fn dict_body(text: &str) -> &str {
+    let Some(open) = text.find('{') else {
+        return text;
+    };
+    let mut depth = 0usize;
+    for (at, c) in text[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[open..=open + at];
+                }
+            }
+            _ => {}
+        }
+    }
+    &text[open..]
 }
 
 // ---------------------------------------------------------------- Linux

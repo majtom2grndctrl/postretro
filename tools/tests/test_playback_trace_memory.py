@@ -569,6 +569,29 @@ class RunSelectionTest(MemoryCase):
         self.assertFalse(summary["events"]["read"])
         self.assertEqual(family(summary, "sh")["peak_bytes"], 400 * MIB)
 
+    def test_sample_point_counts_leave_out_unavailable_points(self):
+        # A point the sampler could not read is counted apart, by reason,
+        # never as a point with bytes.
+        times = snapshot_times(5)
+        samples = samples_lines([("process", "process", 1000, "working_set")],
+                                {"process": process_points(times)
+                                 + [(times[-1] + 900, None)]})
+        summary = self.reduce(complete_fixture(), samples=samples)
+        series = {s["series"]: s for s in summary["samples"]["series"]}["process"]
+        self.assertEqual(series["points"], len(times))
+        self.assertEqual(series["points_without_bytes"], 1)
+        self.assertEqual(series["unavailable"],
+                         [{"reason": "the process query failed", "points": 1}])
+        _, out, _ = self.cli()
+        self.assertIn(f"{len(times)} point(s), 1 unavailable: the process query failed", out)
+
+        clean = samples_lines([("process", "process", 1000, "working_set")],
+                              {"process": process_points(times)})
+        self.reduce(complete_fixture(), samples=clean)
+        _, out, _ = self.cli()
+        self.assertIn(f"{len(times)} point(s), p50", out)
+        self.assertNotIn("unavailable: the process query failed", out)
+
     def test_kill_gap_covered_by_verb_samples(self):
         # Pin M2: killed 1.5 s after window 1 closed; the verb's samples ran
         # until the process died, and only they cover that span.

@@ -16,7 +16,9 @@ use super::os_samplers::{
 };
 use super::prechecks::{self, REDUCER_SCRIPT};
 use super::watch::{PANEL_LOG_LINE, Seen, observe_line};
-use super::{claim_run_dir, engine_launch_args, plan_route, stop_cause};
+use super::{
+    claim_run_dir, engine_launch_args, keep_engine_output, log_tail, plan_route, stop_cause,
+};
 use crate::project::{MARKER_FILE, Project};
 
 fn os(args: &[&str]) -> Vec<OsString> {
@@ -415,16 +417,75 @@ fn os_sample_outputs_parse_to_bytes_or_name_why_not() {
     );
     assert!(parse_footprint("no figure").is_err());
 
-    let ioreg = "| \"PerformanceStatistics\" = {\"inUseVidMemoryBytes\"=1000,\"x\"=1}\n\
+    let ioreg = "+-o A  <class A, id 0x1, registered>\n\
+                 | \"PerformanceStatistics\" = {\"inUseVidMemoryBytes\"=1000,\"x\"=1}\n\
+                 +-o B  <class B, id 0x2, registered>\n\
                  | \"PerformanceStatistics\" = {\"inUseVidMemoryBytes\"=24}";
     assert_eq!(parse_ioreg_vram(ioreg), Ok(1024));
     assert!(parse_ioreg_vram("").is_err());
+    assert!(
+        parse_ioreg_vram(
+            "+-o A  <class A, id 0x1>\n\"PerformanceStatisticsAccum\" = {\"inUseVidMemoryBytes\"=5}"
+        )
+        .is_err(),
+        "the running total alone is not a reading"
+    );
 
     assert_eq!(
         parse_vm_rss("Name:\tx\nVmRSS:\t   300 kB\n"),
         Ok(300 * 1024)
     );
     assert!(parse_vm_rss("Name:\tx\n").is_err());
+}
+
+/// The shape an Intel Mac with a Radeon Pro 5300M prints: the AMD
+/// accelerator listed twice under one registry id, each listing carrying the
+/// key in both `PerformanceStatisticsAccum` and `PerformanceStatistics`, and
+/// the integrated GPU at zero. The AMD figure counts once.
+#[test]
+fn ioreg_vram_counts_each_accelerator_once_from_its_performance_statistics() {
+    let amd = "+-o AMDRadeonX6000_AMDNavi14GraphicsAccelerator  <class \
+               AMDRadeonX6000_AMDNavi14GraphicsAccelerator, id 0x10000068c, registered, matched, \
+               active, busy 0 (0 ms), retain 34>\n\
+               \x20 {\n\
+               \x20   \"IOClass\" = \"AMDRadeonX6000_AMDNavi14GraphicsAccelerator\"\n\
+               \x20   \"PerformanceStatisticsAccum\" = {\"Device Utilization %\"=0,\
+               \"inUseVidMemoryBytes\"=2647068672,\"vramFreeBytes\"=1647068672}\n\
+               \x20   \"PerformanceStatistics\" = {\"Device Utilization %\"=12,\
+               \"inUseVidMemoryBytes\"=2647068672,\"vramFreeBytes\"=1647068672}\n\
+               \x20 }\n\
+               \x20 \n";
+    let intel = "+-o IntelAccelerator  <class IntelAccelerator, id 0x100000500, registered, \
+                 matched, active, busy 0 (0 ms), retain 20>\n\
+                 \x20 {\n\
+                 \x20   \"PerformanceStatistics\" = {\"inUseVidMemoryBytes\"=0,\
+                 \"Device Utilization %\"=0}\n\
+                 \x20   \"PerformanceStatisticsAccum\" = {\"inUseVidMemoryBytes\"=0}\n\
+                 \x20 }\n";
+    let text = format!("{amd}{amd}{intel}");
+    assert_eq!(parse_ioreg_vram(&text), Ok(2_647_068_672));
+}
+
+/// A clean run prints nothing to the console (its log lines go to the
+/// telemetry file), so its empty output file is removed; a run that printed
+/// an error or a panic keeps it.
+#[test]
+fn an_empty_engine_output_file_is_removed_and_a_printed_one_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = dir.path().join("empty.log");
+    std::fs::write(&empty, "").unwrap();
+    assert!(!keep_engine_output(&empty));
+    assert!(!empty.exists());
+    assert_eq!(
+        log_tail(&empty, 5),
+        "(the engine printed nothing to its console)"
+    );
+
+    let printed = dir.path().join("printed.log");
+    std::fs::write(&printed, "a\nthread 'main' panicked\n").unwrap();
+    assert!(keep_engine_output(&printed));
+    assert!(printed.exists());
+    assert_eq!(log_tail(&printed, 1), "thread 'main' panicked");
 }
 
 // ---------------------------------------------------------------- run folders and routes

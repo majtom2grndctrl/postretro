@@ -26,6 +26,14 @@ def unavailable_text(block):
     return "; ".join(f"{u['reason']} ({u['windows']} window(s))" for u in block["unavailable"])
 
 
+def points_text(series):
+    """`N point(s)` with bytes, then the points without bytes apart, by reason."""
+    text = f"{series['points']} point(s)"
+    for gap in series.get("unavailable") or []:
+        text += f", {gap['points']} unavailable: {gap['reason']}"
+    return text
+
+
 def signed_line(block):
     if block["state"] == "unavailable":
         return f"unavailable: {unavailable_text(block)}"
@@ -222,7 +230,7 @@ def render_memory_text(s):
             out.append(f"  {after['reason']}")
         for series in after["series"]:
             out.append(f"  {series['series']} ({source_text(series['source'])}, "
-                       f"{series['extent']}): {series['points']} point(s), max "
+                       f"{series['extent']}): {points_text(series)}, max "
                        f"{mib(series['max_bytes'])}, last {mib(series['last_bytes'])}")
     if s["life_changes"]:
         out.append("")
@@ -244,7 +252,7 @@ def render_memory_text(s):
             label = f"; {series['label']}" if series["label"] else ""
             out.append(f"  {series['series']} ({source_text(series['source'])}, "
                        f"{scope_text(series['scope'])}, every {series['cadence_ms']} ms): "
-                       f"{series['points']} point(s), p50 {mib(series['p50_bytes'])}, max "
+                       f"{points_text(series)}, p50 {mib(series['p50_bytes'])}, max "
                        f"{mib(series['max_bytes'])}{label}")
     return "\n".join(out) + "\n"
 

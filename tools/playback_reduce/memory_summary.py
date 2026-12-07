@@ -490,14 +490,27 @@ def after_last_window_block(selected, samples, build_profile):
             "source": series["source"],
             "extent": series["extent"],
             "build_profile": build_profile,
-            "points": len(points),
+            "points": len(valued),
+            "unavailable": unavailable_points(points),
             "max_bytes": max(valued) if valued else None,
             "last_bytes": valued[-1] if valued else None,
         })
     return block
 
 
+def unavailable_points(points):
+    """The points that gave no bytes, counted by reason, sorted by reason."""
+    counts = {}
+    for point in points:
+        if point[1] is None:
+            reason = point[2] or "the sampler gave no bytes"
+            counts[reason] = counts.get(reason, 0) + 1
+    return [{"reason": r, "points": n} for r, n in sorted(counts.items())]
+
+
 def samples_block(samples, build_profile):
+    """Per series: `points` counts the points with bytes; points without
+    bytes are counted apart, by reason, never in `points`."""
     if samples is None:
         return {"given": False, "reason": NO_SAMPLES, "series": []}
     out = []
@@ -509,8 +522,9 @@ def samples_block(samples, build_profile):
             "scope": {"extent": series["extent"], "platform": series.get("platform"),
                       "build_profile": build_profile},
             "cadence_ms": series["cadence_ms"],
-            "points": len(series["points"]),
+            "points": len(valued),
             "points_without_bytes": len(series["points"]) - len(valued),
+            "unavailable": unavailable_points(series["points"]),
             "p50_bytes": p50(valued),
             "max_bytes": max(valued) if valued else None,
             "feeds_unattributed": series["extent"] == "process",

@@ -29,8 +29,17 @@ impl Write for Shared {
 }
 
 impl Shared {
+    /// Every whole line so far. A sampler thread may be mid-line: `writeln!`
+    /// reaches the writer in several writes, so a line counts once its
+    /// newline has landed.
     fn lines(&self) -> Vec<Value> {
-        let bytes = self.0.lock().unwrap().clone();
+        let mut bytes = self.0.lock().unwrap().clone();
+        bytes.truncate(
+            bytes
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(0, |at| at + 1),
+        );
         String::from_utf8(bytes)
             .unwrap()
             .lines()

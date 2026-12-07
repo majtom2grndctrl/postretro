@@ -271,7 +271,13 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     println!("  samples: {} (engine pid {pid})", paths.samples.display());
     println!("  telemetry: {}", paths.events.display());
     println!("  record: {}", paths.record.display());
-    println!("  engine log: {}", paths.engine_log.display());
+    if keep_engine_output(&paths.engine_log) {
+        println!("  engine console output: {}", paths.engine_log.display());
+    } else {
+        println!(
+            "  engine console output: none (its log lines are `log` events in the telemetry file)"
+        );
+    }
 
     let status = match ended {
         Ended::Stopped(cause) => return Err(format!("run stopped: {cause}")),
@@ -281,7 +287,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     let Some(run_id) = tail.seen.run_id.clone() else {
         return Err(format!(
             "the engine ({status}) wrote no run_start to {}, so the run has no id to reduce; \
-             its log ends:\n{}",
+             its console output ends:\n{}",
             paths.events.display(),
             log_tail(&paths.engine_log, 20)
         ));
@@ -427,10 +433,29 @@ fn reduce(reducer: &Path, paths: &RunPaths, run_id: &str) -> Result<bool, String
     Ok(true)
 }
 
-/// The last `lines` lines of the engine's log, for a failure that has no
-/// other explanation.
+/// Whether the engine printed anything to its console. With a telemetry sink
+/// its log lines go to the sink as `log` events, and stdout and stderr carry
+/// only what env_logger passes at its default filter (errors) and panic
+/// output, so a clean run leaves the file empty. An empty file is removed
+/// rather than left looking like a log.
+fn keep_engine_output(path: &Path) -> bool {
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.len() > 0 => true,
+        Ok(_) => {
+            let _ = std::fs::remove_file(path);
+            false
+        }
+        Err(_) => false,
+    }
+}
+
+/// The last `lines` lines of the engine's console output, for a failure
+/// that has no other explanation.
 fn log_tail(path: &Path, lines: usize) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
+    if text.trim().is_empty() {
+        return "(the engine printed nothing to its console)".to_string();
+    }
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
 }

@@ -120,7 +120,7 @@ Row ids number the brief's Acceptance rows in order within each block. Each proo
 M1 figure, 2026-12-06, Intel i9-9980HK, 32 GB, macOS 26.7.3, release, one thread, median of five fresh processes on 69,066 brushes: `find class:light` parse 697 ms, index 763 ms, query 18 ms, 1,759 ms end to end; `show <one fluid_volume>` parse 702 ms, index 772 ms, query 0 ms, 1,700 ms end to end. Parse and index are 99% of a cold run, so a persisted index would remove nearly all of it; making parse and index faster would also cut it. Not gated: the owner decides whether a persisted index is next.
 | H1 `label` in TrenchBroom inspector | owner, 2026-12-02 | done | done (owner) |
 | H2 `_tb_id` survives saves | TrenchBroom source, 2026-12-02 | done | done (source read) |
-| H3 fresh agent session with only `--help` and `--agent-guide` | owner, after landing | manual | outstanding: owner, after landing |
+| H3 fresh agent session with only `--help` and `--agent-guide` | fresh Sonnet agent, 2026-12-07, on a copy of `campaign-test` with two `map_region`s added | manual | pass: 11 tool calls, no failed command; found `in:west_hall`'s six lights, read `_color`, rendered the plan, named and `show`ed three objects. The `--descriptors` PNG was mostly overprinted by 264 `billboard_emitter` labels; three labels stayed legible |
 
 ## Review loop
 - Round 1, nine reviewers over the branch (descriptors, index, selection and JSON, `changes`, diff pairing, render, the docs, two hygiene passes): 20 should-fix and about 15 nits, none must-fix. Fixed in fe37bddfd, with the five clarifications marked "review;" above and the research-pin tests renamed by behaviour.

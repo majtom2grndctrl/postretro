@@ -1,7 +1,7 @@
 # E20--memory-visibility — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 47d633ffe
 
 Source re-read at 47d633ffe against every symbol the Decisions and Path cite. No crate, tool or doc changed between the brief's read commit 9e6449da0 and 47d633ffe. Every cited symbol exists. No Decision premise is false. The Path needs the corrections below.

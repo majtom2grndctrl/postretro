@@ -25,6 +25,9 @@ use postretro_render_cpu::smoke::{SPRITE_INSTANCE_SIZE, SpriteFrame};
 
 use super::loaded_texture::{prm_format_to_wgpu, upload_texture_array_data};
 
+mod level_collections;
+pub(crate) use level_collections::SmokeLevelCollections;
+
 /// Byte size of `SpriteDrawParams` (two `vec4<f32>` values = 32 B).
 ///
 /// The first `vec4` remains byte-for-byte compatible with the former layout;
@@ -701,67 +704,6 @@ impl SmokeRegistrar {
         level
             .sprite_assets
             .record_collection(collection_id, asset_source.asset);
-    }
-}
-
-/// One level set's sprite collections: the collection-id draw bindings and
-/// the uploaded asset arrays beneath them. Dropped with the set, so releasing
-/// a level frees its sheets and creates nothing.
-pub(crate) struct SmokeLevelCollections {
-    /// Loaded sprite-frame arrays keyed by collection id. Populated at level load.
-    sheets: HashMap<String, SpriteSheet>,
-    /// Uploaded texture arrays keyed by asset reference. Multiple collection
-    /// ids may bind the same asset views while retaining distinct group-1 draw
-    /// bindings and `SpriteDrawParams` uniforms.
-    sprite_assets: SpriteAssetCache<SpriteAssetResources>,
-}
-
-impl Default for SmokeLevelCollections {
-    fn default() -> Self {
-        Self {
-            sheets: HashMap::new(),
-            sprite_assets: SpriteAssetCache::new(),
-        }
-    }
-}
-
-impl SmokeLevelCollections {
-    /// Every registered collection id, sorted (tests and the set summary).
-    #[cfg(any(test, feature = "test-seams"))]
-    pub(crate) fn collection_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.sheets.keys().cloned().collect();
-        ids.sort();
-        ids
-    }
-
-    /// Whether any collection is registered. Used by the renderer to skip the
-    /// pass entirely on levels with no emitters.
-    pub fn has_any_sheet(&self) -> bool {
-        !self.sheets.is_empty()
-    }
-
-    /// Collection `collection`'s group-1 bind group (frame array, sampler and
-    /// draw params), if it registered this level.
-    pub(super) fn sheet_bind_group(&self, collection: &str) -> Option<&wgpu::BindGroup> {
-        self.sheets.get(collection).map(|sheet| &sheet.bind_group)
-    }
-
-    /// Move every collection of `other` in, keeping one this set already
-    /// registered.
-    pub(super) fn absorb(&mut self, other: &mut SmokeLevelCollections) {
-        let other = std::mem::take(other);
-        for (asset, resource) in other.sprite_assets.assets {
-            self.sprite_assets.assets.entry(asset).or_insert(resource);
-        }
-        for (collection, asset) in other.sprite_assets.collection_assets {
-            self.sprite_assets
-                .collection_assets
-                .entry(collection)
-                .or_insert(asset);
-        }
-        for (collection, sheet) in other.sheets {
-            self.sheets.entry(collection).or_insert(sheet);
-        }
     }
 }
 

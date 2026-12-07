@@ -30,6 +30,7 @@ use super::receivers::{
     CaptureCullViews, capture_mesh_models, collect_capture_receiver_draws_with_mirror,
     spawn_capture_receiver_registry,
 };
+use super::report_memory::{CaptureMemoryReport, CaptureShStreaming};
 use super::scene::CaptureScene;
 use super::setup::{
     apply_scene_reflection, apply_scene_specular, capture_camera, capture_level_geometry,
@@ -567,6 +568,16 @@ impl PreparedCapture {
         &self,
     ) -> Option<crate::render::ReflectionProbeResidencyReport> {
         self.renderer.reflection_probe_residency_report()
+    }
+
+    /// The memory block: the renderer's snapshot now, at this static pose.
+    /// A level whose SH streams opened its session only after the sync-proof
+    /// gate passed, so a session here means sync-proof streaming.
+    pub(super) fn memory_report(&self) -> CaptureMemoryReport {
+        CaptureMemoryReport::new(
+            self.renderer.memory_snapshot(),
+            CaptureShStreaming::for_session(self.sh_streaming.is_some()),
+        )
     }
 
     pub(super) const fn lightmap_streaming(&self) -> CaptureLightmapResidency {

@@ -1,0 +1,83 @@
+// One level set's sprite collections: the collection-id draw bindings and the
+// uploaded asset arrays beneath them, and their re-tag when a set carries them.
+// See: context/lib/rendering_pipeline.md §7.4 · §12 (Memory Accounting)
+
+use std::collections::HashMap;
+
+use super::{SpriteAssetCache, SpriteAssetResources, SpriteSheet};
+
+/// One level set's sprite collections: the collection-id draw bindings and
+/// the uploaded asset arrays beneath them. Dropped with the set, so releasing
+/// a level frees its sheets and creates nothing.
+pub(crate) struct SmokeLevelCollections {
+    /// Loaded sprite-frame arrays keyed by collection id. Populated at level load.
+    pub(super) sheets: HashMap<String, SpriteSheet>,
+    /// Uploaded texture arrays keyed by asset reference. Multiple collection
+    /// ids may bind the same asset views while retaining distinct group-1 draw
+    /// bindings and `SpriteDrawParams` uniforms.
+    pub(super) sprite_assets: SpriteAssetCache<SpriteAssetResources>,
+}
+
+impl Default for SmokeLevelCollections {
+    fn default() -> Self {
+        Self {
+            sheets: HashMap::new(),
+            sprite_assets: SpriteAssetCache::new(),
+        }
+    }
+}
+
+impl SmokeLevelCollections {
+    /// Every registered collection id, sorted (tests and the set summary).
+    #[cfg(any(test, feature = "test-seams"))]
+    pub(crate) fn collection_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.sheets.keys().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    /// Whether any collection is registered. Used by the renderer to skip the
+    /// pass entirely on levels with no emitters.
+    pub fn has_any_sheet(&self) -> bool {
+        !self.sheets.is_empty()
+    }
+
+    /// Collection `collection`'s group-1 bind group (frame array, sampler and
+    /// draw params), if it registered this level.
+    pub(in crate::render) fn sheet_bind_group(&self, collection: &str) -> Option<&wgpu::BindGroup> {
+        self.sheets.get(collection).map(|sheet| &sheet.bind_group)
+    }
+
+    /// Move every collection of `other` in, keeping one this set already
+    /// registered.
+    pub(in crate::render) fn absorb(&mut self, other: &mut SmokeLevelCollections) {
+        let other = std::mem::take(other);
+        for (asset, resource) in other.sprite_assets.assets {
+            self.sprite_assets.assets.entry(asset).or_insert(resource);
+        }
+        for (collection, asset) in other.sprite_assets.collection_assets {
+            self.sprite_assets
+                .collection_assets
+                .entry(collection)
+                .or_insert(asset);
+        }
+        for (collection, sheet) in other.sheets {
+            self.sheets.entry(collection).or_insert(sheet);
+        }
+    }
+
+    /// Re-tag every uploaded sprite array to `lifetime`, the set now
+    /// holding it: collections carried from the set this one replaces read
+    /// under this set from here, and leave with it.
+    pub(in crate::render) fn retag_set_rows(&self, lifetime: postretro_memory::Lifetime) {
+        for asset in self.sprite_assets.assets.values() {
+            asset.diffuse_texture.set_lifetime(lifetime);
+            for texture in [&asset.specular_texture, &asset.normal_texture]
+                .into_iter()
+                .flatten()
+            {
+                texture.set_lifetime(lifetime);
+            }
+        }
+    }
+}

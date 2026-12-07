@@ -12,7 +12,8 @@ use postretro_render_data::material::TextureMaterial;
 use crate::render::fluid_reflection_frame_test_fixtures::{FRAME, base_view, capture_checked};
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::level_build::tests::{
-    build_fluid, legacy_fixture, publish_retire, take, tiers_now,
+    MODEL, build_fluid, dev_root, legacy_fixture, parsed_model, publish_retire, smoke_registration,
+    take, tiers_now,
 };
 use crate::render::level_resource_set_tests::capture;
 use crate::render::{LevelSetId, OFFSCREEN_SWAPCHAIN_ABSENT, Renderer, level_world_to_geometry};
@@ -273,6 +274,99 @@ fn carried_textures_report_under_the_new_set() {
     );
     assert_eq!(set_bytes(&snapshot, first), 0, "the retired set left whole");
     eprintln!("[MemoryProof] carried materials re-tagged to the new set; ran on GPU");
+}
+
+// The oracle carries the replaced set's skinned models and sprite collections
+// into the next set: their rows, each model's material textures and each
+// sprite array included, move to the new set's lifetime, so the retired set's
+// figure leaves whole.
+#[test]
+fn carried_models_and_sprites_report_under_the_new_set() {
+    let test = "carried_models_and_sprites_report_under_the_new_set";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let (_temp, path) = crate::render::sh_streaming::write_nine_cluster_prl();
+    let root = tempfile::tempdir().unwrap();
+    let install = |renderer: &mut Renderer| {
+        let mut world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
+        let materials = vec![TextureMaterial::DEFAULT; world.texture_names.len()];
+        renderer.install_textures(
+            &world.texture_names,
+            &world.texture_cache_keys,
+            root.path(),
+            &materials,
+        );
+        renderer.normalize_world_uvs(&mut world);
+        let payloads = world.take_gpu_lighting_payloads();
+        renderer
+            .install_level_geometry(&level_world_to_geometry(&world, &materials), payloads)
+            .expect("streamed install");
+        renderer.level().id
+    };
+    let first = install(&mut renderer);
+    let dev = dev_root();
+    assert!(
+        renderer
+            .upload_parsed_skinned_model(
+                MODEL,
+                &dev.join(MODEL),
+                &Ok(parsed_model()),
+                &dev.join("cache"),
+            )
+            .is_some()
+    );
+    renderer.register_smoke_collection(
+        "proof",
+        "smoke_puff",
+        &dev.join("textures"),
+        &dev.join("cache"),
+        smoke_registration(),
+    );
+    complete_and_wait(&renderer);
+    let loaded = renderer.memory_snapshot();
+    let models = family_set_bytes(&loaded, Family::Models, first);
+    let particles = family_set_bytes(&loaded, Family::Particles, first);
+    assert!(particles > 0, "the first set holds its sprite arrays");
+    let handle = postretro_model::ModelHandle::from(MODEL.to_string());
+    let uploaded = renderer
+        .level()
+        .models
+        .get(&handle)
+        .expect("the model uploaded into the first set");
+    assert!(
+        !uploaded.material_textures.is_empty(),
+        "the entry holds its material textures"
+    );
+    assert!(
+        models > uploaded.vertex_buffer.size() + uploaded.index_buffer.size(),
+        "the model's rows count its material textures beside its mesh buffers"
+    );
+
+    let second = install(&mut renderer);
+    assert_ne!(first, second);
+    complete_and_wait(&renderer);
+    let snapshot = assert_claimed(&renderer, "carried models and sprites");
+    assert_eq!(
+        family_set_bytes(&snapshot, Family::Models, second),
+        models,
+        "the carried model, its material textures included, reads under the set holding it"
+    );
+    assert_eq!(
+        family_set_bytes(&snapshot, Family::Particles, second),
+        particles,
+        "the carried sprite arrays read under the set holding them"
+    );
+    assert_eq!(set_bytes(&snapshot, first), 0, "the retired set left whole");
+    let carried = renderer
+        .level()
+        .models
+        .get(&handle)
+        .expect("the model carried into the second set");
+    for material in &carried.material_textures {
+        assert_eq!(material.diffuse_texture.claim().lifetime, second.lifetime());
+    }
+    eprintln!("[MemoryProof] carried models and sprites re-tagged to the new set; ran on GPU");
 }
 
 #[test]

@@ -30,6 +30,9 @@ pub(in crate::render) struct UploadedModel {
     /// the merged index buffer, in submesh order. Distinct keys are deduped
     /// upstream, so submeshes reusing a material share a (cloned) bind group.
     pub(in crate::render) submeshes: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
+    /// Each distinct material's textures, held beside the bind groups that
+    /// already keep them alive on the GPU, so their ledger rows live as long.
+    pub(in crate::render) material_textures: Vec<crate::render::LoadedTexture>,
     /// Skeleton for pose sampling. Joint count == `skeleton.joints.len()` is the
     /// per-instance palette run length.
     pub(in crate::render) skeleton: Skeleton,
@@ -142,13 +145,26 @@ impl LevelModels {
     /// entry) to `lifetime`, the set now holding it. A cached entry reads
     /// device lifetime and keeps it: other sets may draw it too.
     pub(in crate::render) fn retag_set_rows(&self, lifetime: postretro_memory::Lifetime) {
+        let set_owned = |claim: postretro_memory::Claim| {
+            matches!(claim.lifetime, postretro_memory::Lifetime::LevelSet(_))
+        };
         for entry in self.entries.values() {
-            for buffer in [&entry.uploaded.vertex_buffer, &entry.uploaded.index_buffer] {
-                if matches!(
-                    buffer.claim().lifetime,
-                    postretro_memory::Lifetime::LevelSet(_)
-                ) {
+            let uploaded = &entry.uploaded;
+            for buffer in [&uploaded.vertex_buffer, &uploaded.index_buffer] {
+                if set_owned(buffer.claim()) {
                     buffer.set_lifetime(lifetime);
+                }
+            }
+            for material in &uploaded.material_textures {
+                for texture in [
+                    &material.diffuse_texture,
+                    &material.specular_texture,
+                    &material.normal_texture,
+                    &material.emissive_texture,
+                ] {
+                    if set_owned(texture.claim()) {
+                        texture.set_lifetime(lifetime);
+                    }
                 }
             }
         }
@@ -291,6 +307,7 @@ impl MeshPass {
                 vertex_buffer,
                 index_buffer,
                 submeshes,
+                material_textures: Vec::new(),
                 skeleton,
                 pose_stack,
             },

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::lightmap::CaptureLightmapResidency;
 use super::prepared::measurement_animation_time_seconds;
+use super::report_memory::CaptureMemoryReport;
 use super::report_residency::{
     LightmapResidencyReportJson, LightmapStreamingReportJson, ReflectionProbeResidencyReportJson,
     ShResidencyReportJson,
@@ -95,6 +96,7 @@ pub(super) fn measurement_report(
             partial_frames,
         },
         cpu_stages,
+        memory: None,
     }
 }
 
@@ -122,6 +124,12 @@ impl MeasurementReport {
         planar: Option<super::planar::CapturePlanarReport>,
     ) -> Self {
         self.planar_reflection = planar;
+        self
+    }
+
+    /// Attach the memory block.
+    pub(super) fn with_memory(mut self, memory: CaptureMemoryReport) -> Self {
+        self.memory = Some(memory);
         self
     }
 }
@@ -214,6 +222,10 @@ pub(super) struct MeasurementReport {
     /// Renderer recording stages over complete post-warmup windows. Capture
     /// runs no tick or walk per sample, so only recording stages appear.
     cpu_stages: crate::cpu_timing::CpuStagesReport,
+    /// What the device and process held after the sample frames, stamped
+    /// static pose and with the SH streaming mode it was taken under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    memory: Option<CaptureMemoryReport>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

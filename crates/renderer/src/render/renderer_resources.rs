@@ -210,6 +210,7 @@ impl Renderer {
         level.models = std::mem::take(&mut full.pending_models);
         level.models.retag_set_rows(level.id.lifetime());
         level.smoke = std::mem::take(&mut full.pending_smoke);
+        level.smoke.retag_set_rows(level.id.lifetime());
         let id = level.id;
         full.resident_levels.push(level);
         Ok(id)

@@ -13,6 +13,7 @@ mod prepared;
 mod publish;
 mod receivers;
 mod report;
+mod report_memory;
 mod report_residency;
 mod scene;
 mod setup;

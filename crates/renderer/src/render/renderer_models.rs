@@ -373,6 +373,9 @@ pub(in crate::render) fn build_model_entry(
     let PreparedModelMaterials { plan, diffuse } = materials;
     // Build one material bind group per distinct key (deduped). Indexed
     // parallel to `plan.distinct_keys` so each submesh draw indexes into it.
+    // Each material's textures stay on the entry, beside the bind group that
+    // keeps them alive on the GPU, so their ledger rows live as long.
+    let mut material_textures = Vec::with_capacity(diffuse.len());
     let distinct_bind_groups: Vec<wgpu::BindGroup> = plan
         .distinct_keys
         .iter()
@@ -388,7 +391,7 @@ pub(in crate::render) fn build_model_entry(
             // says. The uniform buffer handle is therefore deliberately not
             // retained; the bind group keeps the buffer alive and nothing
             // will ever rewrite it.
-            build_material_bind_group(
+            let bind_group = build_material_bind_group(
                 device,
                 bind.texture_bgl,
                 &tex,
@@ -397,7 +400,9 @@ pub(in crate::render) fn build_model_entry(
                 bind.surface_depth_quality,
                 &format!("Skinned Model Material {key_hex}"),
             )
-            .bind_group
+            .bind_group;
+            material_textures.push(tex);
+            bind_group
         })
         .collect();
     // The resulting Vec is moved into the mesh pass (ownership transfer), so
@@ -434,7 +439,7 @@ pub(in crate::render) fn build_model_entry(
     }
     // The full clip set is handed to the entry; per-instance sample
     // parameters select clips during palette sampling.
-    MeshPass::upload_model(
+    let mut entry = MeshPass::upload_model(
         device,
         mesh,
         submesh_materials,
@@ -443,7 +448,9 @@ pub(in crate::render) fn build_model_entry(
             clips: clips.clone(),
             pose_stack: pose_stack.clone(),
         },
-    )
+    );
+    entry.uploaded.material_textures = material_textures;
+    entry
 }
 
 pub(super) fn loaded_texture_dimensions(textures: &[LoadedTexture]) -> Vec<[u32; 2]> {

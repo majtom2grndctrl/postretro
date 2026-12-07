@@ -66,14 +66,14 @@ pub(in crate::render) fn dev_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev")
 }
 
-const MODEL: &str = "models/pose-modifier-fixture/joint_zones.gltf";
+pub(in crate::render) const MODEL: &str = "models/pose-modifier-fixture/joint_zones.gltf";
 
-fn parsed_model() -> postretro_model::gltf_loader::LoadedModel {
+pub(in crate::render) fn parsed_model() -> postretro_model::gltf_loader::LoadedModel {
     postretro_model::gltf_loader::load_model(&dev_root().join(MODEL))
         .expect("the fixture model parses")
 }
 
-fn smoke_registration() -> SpriteCollectionRegistration {
+pub(in crate::render) fn smoke_registration() -> SpriteCollectionRegistration {
     SpriteCollectionRegistration {
         baked_sidecar_eligible: false,
         spec_intensity: 0.0,

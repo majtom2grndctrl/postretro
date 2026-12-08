@@ -87,7 +87,7 @@ The tree, the split timers and the tile-parametrised prefilter are committed so 
   - Signal: per probe. The share is changed triangles over the triangles inside the probe's reach box, where the reach box is the capture point ± effective reach, or the map bounds at full reach. It is cheap, order-free and computed before any record is read. This follows the per-light and per-layer signals.
   - Above the threshold, that probe re-captures whole and writes whole records. This is the cold path, per probe.
   - A light edit never consults the cutoff.
-  - The threshold is a new `DenseSignal::ReflectionProbeReach` arm in `reach_geometry/dense.rs`. Its value is measured in task 8 on the routine fixture by the existing method: diff time against whole time, with margin on the diffing side. It starts at 0.70, the map-wide record share, until measured, and the measured figure is recorded here.
+  - The threshold is a new `DenseSignal::ReflectionProbeReach` arm in `reach_geometry/dense.rs`. Its value is measured in task 9 on the routine fixture by the existing method: diff time against whole time, with margin on the diffing side. It starts at 0.70, the map-wide record share, until measured, and the measured figure is recorded here.
 - **How probe parts pack into cache files** (built in task 7).
   - Each probe keeps up to three files under `reflection-probes/{entries,summaries,records}/`, named by key digest and written through the entry-file chokepoint (`cache/probe_parts.rs`): its encoded tiles, its sorted stable face ids, and its records as one blob. Large parts are zstd-coded by the entry format.
   - The category is never spared and never journaled, so it cannot count against `--cache-max-size` or the SH ray-record ceiling.
@@ -178,6 +178,55 @@ Per probe, two keys:
    - Progress publishes cached plus fresh per probe.
    - One `[cache] reflection_probes` line reports probes hit and captured whole, with entry and summary bytes from `probe_part_tally`. Re-shade and partial counts arrive in task 9.
 7. **Code layout.** New code lives in a `reflection_probes/probe_cache/` module (keys, summary, derived inputs, entry codec, lookup). `mod.rs` stays under 800 lines.
+
+## Task 9 design (integrating executor, 2026-12-08)
+
+The design comes from a read-only design pass and was reviewed by the integrating executor.
+
+- **Keys.**
+  - **`R`, the ray key,** is task 8's `I` less three things: the whole-map geometry digest, the capture's `max_distance`, and the shading constants, which move into `D`. Kept covering sides fold id, plane and polygon; their texture projection moves to `D`.
+  - **`G`** digests the sorted triangle boxes once per build.
+  - **`I = H(R, G)`** and **`E = H(I, D)`**. Task 10 swaps `G` for its reach-box digest.
+  - **`D` gains** each summary face's vertex UVs and normal, and each kept covering side's projection, so an id-preserving texture-scale edit still reaches the key.
+- **Records** are one blob per probe under `R`:
+  - a 56-byte header, with stamp `G_r`, interior and counts;
+  - one u32 per primary ray in capture order: 2 bits of kind, then a 30-bit fold of `StableTriangleId` (SH's truncated id; for a fill, the lit triangle);
+  - per fill, one or two side words: a 31-bit fold of the distance side's `StableSideId`, plus the shading side's when it differs.
+  - Sizes by kind: 4 B for a miss, hit or leak guard; 8 B for a fill; 12 B for a fill shaded by another side.
+  - An unresolvable or ambiguous fold re-traces the ray.
+- **Geometry snapshot (a Path addition to the packing answer).**
+  - A shared `ProbePart::Geometry` part under `H(G)` holds sorted triangle boxes, 52 B per triangle. It is written once per build, before the first record set stamped `G`, and evicts in the records tier.
+  - It stores geometry only, with no lighting, texture or per-light value, the shape of SH's baseline triangles.
+  - The probe category stored no prior geometry, so without this part the changed set between a record's build and this one is not at hand. SH's baseline cannot serve: it sits outside the probe budget (PR21).
+- **Lookup.**
+  - `S` hit, entry hit: serve.
+  - `S` hit, entry miss (a light edit, a mip flip up, a lost entry): re-shade from the records, judging first when the stamp is not `G`. This path never consults the dense cutoff.
+  - `S` miss (a geometry edit or a lost summary): read the records, check the dense cutoff, judge.
+  - No usable records (absent, or a snapshot missing or oversized): capture whole.
+- **Judge, per ray.** It re-traces when the changed set crosses the primary segment, bounded by kind: miss ∞, hit at its distance, leak guard ∞, fill at the fill distance.
+  - The shadow test is exact. Shading's SDF direct term takes a `visible` callback, and the judge answers it with "does the changed set cross this shadow segment". The judge therefore tests exactly the segments a cold capture traces, as AC 4's oracle requires.
+  - Verdicts:
+    - clean: serve the entry found under the stamp's keys;
+    - shadow only: re-shade, tracing no primary ray;
+    - crossing: re-trace exactly the crossing rays, then re-shade.
+- **Re-stamping (executor amendment).**
+  - On a clean or shadow-only verdict, the records keep their stamp `G_r` and are not rewritten. The summary and entry move or write under the current `I` and `E`, so the next no-op build finds them without reading records.
+  - Records rewrite, stamped `G`, only when a ray re-traced or the probe captured whole.
+  - Judging against `G_r` sees every change since `G_r`, which is conservative and exact.
+  - Losing `G_r`'s snapshot costs that probe a whole capture, never bytes.
+  - Superseded summaries and entries are moved, not left to crowd records out.
+- **Re-shade** shares the cold path from the outcome onwards. `capture_row` takes an outcome source, either traced (optionally recording) or recorded, and both feed one `radiance_of(outcome)`.
+  - Hits and leak guards re-intersect their recorded triangle (`SceneTracer::rehit`), and `SurfaceHit` gains the triangle offset.
+  - Fills rebuild from their record (`Fill::distance_side`; ties go to the smallest `StableSideId`).
+  - A unit test rebuilds every cold outcome from its record.
+- **Pricing.** 4 B × 4 × interior² plus the header, per probe, against the probe budget less this build's entries and the snapshot. Probes in placement order keep records until the ceiling. One warning per build names the probes priced off.
+- **Dense cutoff.** The `DenseSignal::ReflectionProbeReach` share is changed triangles since `G_r` over the snapshot's triangles: map-wide until task 10. It is computed after the record header is read, before any ray is judged.
+- **AC 31 (clarification).** A probe's in-flight record set is part of its per-probe working set, so the bound's shape (workers × one probe's working set, plus the section) is unchanged. The heavy peak test re-runs with records on.
+- **Known costs, time only, never bytes.**
+  - Before task 10, a geometry edit makes every probe with records read and judge its whole record set.
+  - A leak-guard ray re-traces on any change along its line.
+  - A texture rename re-traces the rays that hit that face.
+- **Layout.** A new `reflection_probes/probe_records/` module holds `record`, `resolve`, `snapshot`, `judge`, `source`, `price`, `plan` and `log`. The summary type is renamed `HitFaceSummary` for the fence gate.
 
 ## Tasks
 

@@ -339,6 +339,28 @@ mod = "dev"
         assert_eq!(manifest.package.mod_name, "dev");
     }
 
+    // The tile size is the game's ship choice, so a recipe may name it;
+    // `prl-build --release` honours it.
+    #[test]
+    fn a_recipe_may_name_the_reflection_probe_tile() {
+        let manifest = Manifest::parse(
+            r#"
+[package]
+name = "dev"
+mod = "dev"
+[[recipes]]
+output = "maps/custom.prl"
+source = "content/dev/maps/source.map"
+args = ["--reflection-probe-tile", "512"]
+"#,
+        )
+        .expect("the tile flag is the recipe's to set");
+        assert_eq!(
+            manifest.recipes[0].args,
+            ["--reflection-probe-tile", "512"]
+        );
+    }
+
     #[test]
     fn parses_recipe_and_density() {
         let manifest = Manifest::parse(

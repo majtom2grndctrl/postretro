@@ -1,6 +1,7 @@
 // Capture exclusion: masked primary rays, hull exits, the leak guard and the face → brush table through the cut.
 // See: context/lib/resource_management.md §5.2 (Exclusion)
 
+use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
 use glam::{DVec3, Vec3};
 use postretro_level_format::alpha_lights::AlphaShadowType;
 use postretro_level_format::octahedral::irradiance_tile_source_texel;
@@ -9,7 +10,7 @@ use postretro_level_format::reflection_probes::{
 };
 
 use super::capture::{
-    RowCapture, SUPERSAMPLE_OFFSETS, TILE_INTERIOR, capture_row, encode_tile, octahedral_direction,
+    RowCapture, SUPERSAMPLE_OFFSETS, capture_row, encode_tile, octahedral_direction,
     sample_angle,
 };
 use super::capture_bounds::{HELD_DEPTH_SLACK_M, Held, nearest_held};
@@ -60,7 +61,7 @@ pub(super) fn read(
         .radiance(
             origin,
             direction,
-            sample_angle(),
+            sample_angle(TILE_INTERIOR),
             excluded,
             &mut ShadeScratch::default(),
         )
@@ -74,7 +75,7 @@ pub(super) fn only_probe(probes: &[PlacedProbe]) -> &PlacedProbe {
 
 /// The mip a fixture texture (one texel per map unit) reads at `distance`.
 fn wall_lod(distance: f32) -> f32 {
-    (distance * sample_angle() / 0.0254).max(1.0).log2().round()
+    (distance * sample_angle(TILE_INTERIOR) / 0.0254).max(1.0).log2().round()
 }
 
 // Directions through the pillar's body read the wall behind it,

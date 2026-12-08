@@ -417,6 +417,7 @@ impl CaptureFixture {
             prm_root: self.prm_dir.path(),
             glossy_reflections: self.glossy_reflections,
             probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
+            tile: super::tile::ProbeTile::DEFAULT,
         })
     }
 
@@ -450,6 +451,7 @@ impl CaptureFixture {
             deltas: None,
             sdf: SdfLights::new(&self.alpha_lights, &self.chunk_list),
             max_distance: self.world.bounds().diagonal() as f32 + 1.0,
+            tile: super::tile::ProbeTile::DEFAULT,
         };
         f(&scene, &probes)
     }

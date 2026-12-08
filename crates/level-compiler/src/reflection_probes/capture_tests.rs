@@ -1,6 +1,7 @@
 // Capture completeness: reference state, animated direct and indirect, sdf lights and light share.
 // See: context/lib/resource_management.md §5.2 · rendering_pipeline.md §4, §7.3a
 
+use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
 use glam::Vec3;
 use log::Level as LogLevel;
 use postretro_level_format::alpha_lights::{AlphaLightsSection, AlphaShadowType};
@@ -9,7 +10,7 @@ use postretro_level_format::reflection_probes::{
 };
 use postretro_test_log_capture::LogCapture;
 
-use super::capture::{TILE_INTERIOR, octahedral_direction};
+use super::capture::{octahedral_direction};
 use super::reference::reference_value;
 use super::reflection_probes_test_fixtures::rect;
 use super::sdf_lights::SdfLights;

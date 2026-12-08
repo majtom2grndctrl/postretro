@@ -1,9 +1,10 @@
 // Colour mip prefilter tests: spread per mip, per-mip borders, the probe's hemisphere alone, the chain's layout and mip 0's bytes.
 // See: context/lib/resource_management.md §5.4 (Colour mips) · testing_guide.md
 
+use crate::reflection_probes::reflection_probes_test_fixtures::{CAPTURE_MIP0_TEXEL_ANGLE, TILE_INTERIOR};
 use super::*;
-use crate::reflection_probes::capture::TILE_INTERIOR;
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
+use postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION;
 use postretro_level_format::reflection_probes::{
     reflection_lobe_half_width, reflection_probe_colour_chain_bytes,
     reflection_probe_mip_half_width,

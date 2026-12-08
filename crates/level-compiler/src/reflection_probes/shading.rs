@@ -49,6 +49,8 @@ pub(crate) struct CaptureScene<'a> {
     pub sdf: SdfLights,
     /// Longest ray worth tracing: past the world bounds nothing is hit.
     pub max_distance: f32,
+    /// The tile every probe captures at.
+    pub tile: super::tile::ProbeTile,
 }
 
 /// Each animated light's contribution at one hit, by AnimatedBakedLights

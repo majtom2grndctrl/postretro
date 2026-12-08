@@ -99,6 +99,16 @@ pub(super) fn draw_config(frame: &mut ratatui::Frame<'_>, form: &FormState) {
             lightmap_bake::MIN_ATLAS_DIMENSION
         ),
     );
+    append_field(
+        &mut lines,
+        form,
+        ConfigField::ReflectionProbeTile,
+        "Reflection probe tile",
+        format!("{}²", form.probe_tile.dimension()),
+        "128² iterates fastest; 512² is sharpest. Both build modes honour it, so a \
+         Production build ships at the size shown."
+            .to_owned(),
+    );
     lines.extend([Line::default(), section_heading("Build strategy")]);
     append_field(
         &mut lines,

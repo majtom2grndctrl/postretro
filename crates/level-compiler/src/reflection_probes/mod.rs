@@ -43,7 +43,7 @@ mod sh_sample;
 mod shading;
 mod share;
 mod stage_key;
-mod tile;
+pub(crate) mod tile;
 mod world_reflectors;
 
 #[cfg(test)]
@@ -94,6 +94,8 @@ mod probe_cap_warm_tests;
 mod progress_tests;
 #[cfg(test)]
 mod reflection_probes_test_fixtures;
+#[cfg(test)]
+mod tile_size_tests;
 #[cfg(test)]
 mod tests;
 
@@ -148,6 +150,7 @@ use placement_memo::{place_or_replay, placement_key};
 use probe_capture::capture_section;
 use probe_capture::{capture_probes, capture_units};
 pub(crate) use probe_capture::CapturePhaseTimes;
+pub(crate) use tile::ProbeTile;
 use probe_log::log_probes;
 use roster::{check_roster, references};
 use sdf_lights::SdfLights;
@@ -272,6 +275,9 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// The most probes placement keeps: `MAX_REFLECTION_PROBES`, which the
     /// id-54 format and the runtime's texture array bound; tests lower it.
     pub probe_cap: usize,
+    /// `prl-build --reflection-probe-tile`: the tile edge every probe
+    /// captures at, which the section header carries.
+    pub tile: ProbeTile,
 }
 
 /// The bindings placement gives `environment` over a compiled static world,
@@ -500,7 +506,7 @@ fn bake_or_load_with(
         },
     )?;
     // One unit for placement, then each probe's capture rows and prefilter.
-    control.publish_total(1 + capture_units(probes.len()));
+    control.publish_total(1 + capture_units(probes.len(), inputs.tile));
     control.advance(
         if placement == MemoUse::Hit {
             UnitKind::Cached
@@ -609,7 +615,7 @@ fn bake_or_load_with(
         })
     {
         log::info!("[cache] reflection_probes hit");
-        control.advance_cached(capture_units(probes.len()));
+        control.advance_cached(capture_units(probes.len(), inputs.tile));
         log_probes(&section, &reports);
         warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
         return Ok(ReflectionProbeOutcome {
@@ -669,6 +675,7 @@ fn bake_or_load_with(
         deltas,
         sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
         max_distance: bounds.diagonal() as f32 + 1.0,
+        tile: inputs.tile,
     };
     let (section, reports, phase_times) =
         capture_probes(&scene, &probes, &exclusions, &references, control)?;

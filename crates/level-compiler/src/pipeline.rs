@@ -834,6 +834,7 @@ fn run_after_parsing(
             prm_root: &prm_root,
             glossy_reflections: args.glossy_reflections,
             probe_cap: args.reflection_probe_cap,
+            tile: args.reflection_probe_tile,
         },
         stage_cache.as_ref(),
         &reflection_control,

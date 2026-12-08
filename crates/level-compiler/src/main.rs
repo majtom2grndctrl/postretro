@@ -129,6 +129,8 @@ mod face_identity_map_tests;
 mod live_bytes;
 #[cfg(test)]
 mod probe_entry_locality_tests;
+#[cfg(test)]
+mod reflection_probe_cli_tests;
 
 use std::collections::HashSet;
 use std::fmt::Display;

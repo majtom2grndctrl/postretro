@@ -224,6 +224,16 @@ pub(super) fn with_inputs<R>(
     environment: &EnvironmentVolumesSection,
     f: impl FnOnce(&ReflectionProbeInputs<'_>) -> R,
 ) -> R {
+    with_inputs_at(room, environment, super::tile::ProbeTile::DEFAULT, f)
+}
+
+/// [`with_inputs`] with every probe captured at `tile`.
+pub(super) fn with_inputs_at<R>(
+    room: &LitFloorRoom,
+    environment: &EnvironmentVolumesSection,
+    tile: super::tile::ProbeTile,
+    f: impl FnOnce(&ReflectionProbeInputs<'_>) -> R,
+) -> R {
     let (bvh, primitives, _) = build_bvh(&room.geometry).unwrap();
     let tree = empty_tree();
     let exterior = HashSet::new();
@@ -259,6 +269,7 @@ pub(super) fn with_inputs<R>(
         prm_root: room.prm_dir.path(),
         glossy_reflections: extras.glossy_reflections,
         probe_cap: MAX_REFLECTION_PROBES,
+        tile,
     })
 }
 
@@ -636,40 +647,65 @@ fn placed_key(
         &[ProbeExclusion<'_>],
     ) -> anyhow::Result<crate::cache::CacheKey>,
 ) -> String {
-    with_inputs(room, environment, |inputs| {
-        let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
-        let bounds = WorldBounds::from_positions(
-            room.geometry.geometry.vertices.iter().map(|v| &v.position),
+    with_inputs(room, environment, |inputs| placed_key_of(inputs, key))
+}
+
+/// The production stage key over `inputs`, placement run as the stage runs
+/// it.
+pub(super) fn stage_key_of(inputs: &ReflectionProbeInputs<'_>) -> String {
+    placed_key_of(inputs, |inputs, probes, exclusions| {
+        cache_key(
+            inputs,
+            probes,
+            exclusions,
+            &ExclusionConstants::PRODUCTION,
+            crate::ray_traversal::TRACER_EPOCH,
         )
-        .unwrap();
-        let classifier = PointClassifier::new(inputs.tree, inputs.exterior_leaves, environment);
-        let control = BakeControl::unrestricted();
-        let probes = place_probes(
-            environment,
-            inputs.reflection_volumes,
-            &[],
-            &PlacementScene {
-                tracer: &tracer,
-                bounds: &bounds,
-                classifier: &classifier,
-                governor: control.governor(),
-                log: &super::placement_log::PlacementLog::default(),
-            },
-            MAX_REFLECTION_PROBES,
-        )
-        .unwrap();
-        let brush_faces = BrushFaces::new(inputs.face_brushes, 0);
-        let brushes = CaptureBrushes {
-            volumes: inputs.brush_volumes,
-            face_brushes: inputs.face_brushes,
-            faces: &brush_faces,
-        };
-        let exclusions: Vec<ProbeExclusion<'_>> = probes
-            .iter()
-            .map(|probe| ProbeExclusion::new(&tracer, brushes, &[], probe))
-            .collect();
-        key(inputs, &probes, &exclusions).unwrap().as_filename()
     })
+}
+
+/// `key` over `inputs`, placement run as the stage runs it.
+fn placed_key_of(
+    inputs: &ReflectionProbeInputs<'_>,
+    key: impl Fn(
+        &ReflectionProbeInputs<'_>,
+        &[PlacedProbe],
+        &[ProbeExclusion<'_>],
+    ) -> anyhow::Result<crate::cache::CacheKey>,
+) -> String {
+    let environment = inputs.environment_volumes;
+    let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
+    let bounds = WorldBounds::from_positions(
+        inputs.geometry.geometry.vertices.iter().map(|v| &v.position),
+    )
+    .unwrap();
+    let classifier = PointClassifier::new(inputs.tree, inputs.exterior_leaves, environment);
+    let control = BakeControl::unrestricted();
+    let probes = place_probes(
+        environment,
+        inputs.reflection_volumes,
+        &[],
+        &PlacementScene {
+            tracer: &tracer,
+            bounds: &bounds,
+            classifier: &classifier,
+            governor: control.governor(),
+            log: &super::placement_log::PlacementLog::default(),
+        },
+        MAX_REFLECTION_PROBES,
+    )
+    .unwrap();
+    let brush_faces = BrushFaces::new(inputs.face_brushes, 0);
+    let brushes = CaptureBrushes {
+        volumes: inputs.brush_volumes,
+        face_brushes: inputs.face_brushes,
+        faces: &brush_faces,
+    };
+    let exclusions: Vec<ProbeExclusion<'_>> = probes
+        .iter()
+        .map(|probe| ProbeExclusion::new(&tracer, brushes, &[], probe))
+        .collect();
+    key(inputs, &probes, &exclusions).unwrap().as_filename()
 }
 
 /// The legacy key, which serialised the geometry and every section it read:

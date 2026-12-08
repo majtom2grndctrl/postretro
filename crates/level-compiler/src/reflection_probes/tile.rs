@@ -22,6 +22,31 @@ impl ProbeTile {
         dimension: REFLECTION_PROBE_TILE_DIMENSION,
     };
 
+    /// The tile edges an author may pick, `--reflection-probe-tile`. The
+    /// menu stops at 512 until probes stream: 1024² tiles at the probe cap
+    /// would not fit the VRAM floor whole-resident.
+    pub(crate) const AUTHORED: [u32; 3] = [128, 256, 512];
+
+    /// The authored tile of edge `dimension`, or `None` off the menu.
+    pub(crate) fn authored(dimension: u32) -> Option<Self> {
+        Self::AUTHORED
+            .contains(&dimension)
+            .then_some(Self { dimension })
+    }
+
+    /// The authored tile `steps` places along [`Self::AUTHORED`] from this
+    /// one, wrapping; a tile off the menu starts from the first.
+    pub(crate) fn cycle(self, steps: isize) -> Self {
+        let at = Self::AUTHORED
+            .iter()
+            .position(|&edge| edge == self.dimension)
+            .unwrap_or(0) as isize;
+        let len = Self::AUTHORED.len() as isize;
+        Self {
+            dimension: Self::AUTHORED[(at + steps).rem_euclid(len) as usize],
+        }
+    }
+
     /// The tile whose interior is `interior` texels square.
     pub(crate) fn of_interior(interior: u32) -> Self {
         Self {

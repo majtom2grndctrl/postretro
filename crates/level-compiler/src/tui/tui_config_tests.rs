@@ -282,3 +282,27 @@ fn configuration_keeps_cli_voxel_size_unchanged() {
 
     assert!((args.voxel_size - 0.25).abs() < f32::EPSILON);
 }
+
+#[test]
+fn the_reflection_probe_tile_row_cycles_and_writes_back_in_either_build_mode() {
+    let mut args = args_from(&["--reflection-probe-tile", "256"]);
+    let mut form = FormState::from_args(&args, None, None);
+    assert_eq!(form.probe_tile.dimension(), 256, "the row starts at the flag");
+    form.selected = ConfigField::ReflectionProbeTile;
+    handle_key(&mut form, key(KeyCode::Right));
+    assert_eq!(form.probe_tile.dimension(), 512);
+    handle_key(&mut form, key(KeyCode::Right));
+    assert_eq!(form.probe_tile.dimension(), 128, "the menu wraps");
+    handle_key(&mut form, key(KeyCode::Left));
+    assert_eq!(form.probe_tile.dimension(), 512);
+    apply_outcome(&mut args, &form).unwrap();
+    assert_eq!(args.reflection_probe_tile.dimension(), 512);
+
+    // Production honours the tile too: a ship bake keeps the size shown.
+    form.build_mode = BuildMode::Production;
+    handle_key(&mut form, key(KeyCode::Char(' ')));
+    assert_eq!(form.probe_tile.dimension(), 128);
+    apply_outcome(&mut args, &form).unwrap();
+    assert!(args.release);
+    assert_eq!(args.reflection_probe_tile.dimension(), 128);
+}

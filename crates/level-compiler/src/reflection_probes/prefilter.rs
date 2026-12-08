@@ -4,10 +4,7 @@
 use std::time::{Duration, Instant};
 
 use glam::{DVec3, Vec3};
-use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_DIMENSION, reflection_probe_full_colour_mip_count,
-    reflection_probe_mip_exponent, reflection_probe_mip0_texel_angle,
-};
+use postretro_level_format::reflection_probes::reflection_probe_mip_exponent;
 
 use super::capture::{bordered_rgba_at, encode_tile, octahedral_direction};
 use super::placement::PlacedProbe;
@@ -27,28 +24,25 @@ const PREFILTER_BLOCK: u32 = 6;
 /// Linear interpolation in it stays within about 2e-5 of the lobe's peak at
 /// mip 1, the narrowest.
 const PREFILTER_TABLE_STEPS: usize = 4096;
-/// α₀ of the tile the compiler captures, the engine's: each mip's lobe is
-/// the one the runtime's exponent → mip function maps to it at this size.
-pub(super) const CAPTURE_MIP0_TEXEL_ANGLE: f32 =
-    reflection_probe_mip0_texel_angle(REFLECTION_PROBE_TILE_DIMENSION);
 /// Bumped when the prefilter's output for the same capture changes; keyed
 /// into the stage cache for sections that carry mips.
 pub(super) const PREFILTER_VERSION: u32 = 2;
 
-/// Colour mips the section carries: the full chain to one BC6H block when
-/// any probe binds a world face, else mip 0 alone. Water reads mip 0 only,
-/// so a section binding only water keeps exactly the bytes it had.
-pub(super) fn colour_mip_count(probes: &[PlacedProbe]) -> u32 {
+/// Colour mips the section carries at `tile`: the full chain to one BC6H
+/// block when any probe binds a world face, else mip 0 alone. Water reads
+/// mip 0 only, so a section binding only water keeps exactly the bytes it
+/// had.
+pub(super) fn colour_mip_count(probes: &[PlacedProbe], tile: ProbeTile) -> u32 {
     if probes.iter().any(|probe| !probe.world_faces.is_empty()) {
-        reflection_probe_full_colour_mip_count(REFLECTION_PROBE_TILE_DIMENSION)
+        tile.full_colour_mip_count()
     } else {
         1
     }
 }
 
 /// What the stage key reads of the prefilter: its version, cutoff and
-/// block, and each mip's lobe exponent.
-pub(super) fn key_bytes(mip_count: u32) -> Vec<u8> {
+/// block, and each mip's lobe exponent at `tile`.
+pub(super) fn key_bytes(mip_count: u32, tile: ProbeTile) -> Vec<u8> {
     let mut out = Vec::new();
     for value in [
         PREFILTER_VERSION,
@@ -59,7 +53,7 @@ pub(super) fn key_bytes(mip_count: u32) -> Vec<u8> {
         out.extend_from_slice(&value.to_le_bytes());
     }
     for value in std::iter::once(PREFILTER_CUTOFF).chain(
-        (1..mip_count).map(|mip| reflection_probe_mip_exponent(mip, CAPTURE_MIP0_TEXEL_ANGLE)),
+        (1..mip_count).map(|mip| reflection_probe_mip_exponent(mip, tile.mip0_texel_angle())),
     ) {
         out.extend_from_slice(&value.to_le_bytes());
     }

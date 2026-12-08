@@ -3,8 +3,8 @@
 
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_TILE_BORDER,
-    REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeRecord, ReflectionProbesSection,
+    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_TILE_BORDER, ReflectionProbeRecord,
+    ReflectionProbesSection,
 };
 use std::time::{Duration, Instant};
 
@@ -12,12 +12,13 @@ use rayon::prelude::*;
 
 use crate::bake_control::BakeControl;
 
-use super::capture::{RowCapture, TILE_INTERIOR, capture_row, encode_distance_tile};
+use super::capture::{RowCapture, capture_row, encode_distance_tile};
 use super::capture_exclusion::ProbeExclusion;
 use super::placement::{PlacedProbe, fluid_bindings, world_bindings};
 use super::prefilter::{ChainTimes, colour_mip_count, encode_colour_chain_timed};
 use super::shading::CaptureScene;
 use super::share::{ShareHemisphere, ShareReport, ShareSums};
+use super::tile::ProbeTile;
 
 /// [`capture_probes`] with each probe's primary rays skipping its
 /// `excluded` brushes (sorted brush indices, one set per probe).
@@ -56,10 +57,10 @@ pub(crate) struct CapturePhaseTimes {
     pub(crate) encode: Duration,
 }
 
-/// Progress units capturing `probes` probes advances: one per tile row,
-/// plus one per probe's colour-mip prefilter.
-pub(super) fn capture_units(probes: usize) -> usize {
-    probes * (TILE_INTERIOR as usize + 1)
+/// Progress units capturing `probes` probes of `tile` advances: one per
+/// tile row, plus one per probe's colour-mip prefilter.
+pub(super) fn capture_units(probes: usize, tile: ProbeTile) -> usize {
+    probes * (tile.interior() as usize + 1)
 }
 
 /// Capture every probe's colour and distance tiles and light share, each
@@ -81,9 +82,10 @@ pub(super) fn capture_probes(
         exclusions.len(),
         probes.len()
     );
-    let rows_per_tile = TILE_INTERIOR as usize;
+    let tile = scene.tile;
+    let rows_per_tile = tile.interior() as usize;
     let items: Vec<(usize, u32)> = (0..probes.len())
-        .flat_map(|probe| (0..TILE_INTERIOR).map(move |row| (probe, row)))
+        .flat_map(|probe| (0..tile.interior()).map(move |row| (probe, row)))
         .collect();
     let rows = items
         .par_iter()
@@ -107,7 +109,7 @@ pub(super) fn capture_probes(
         ..CapturePhaseTimes::default()
     };
     let rows: Vec<RowCapture> = rows.into_iter().map(|(row, _)| row).collect();
-    let mip_count = colour_mip_count(probes);
+    let mip_count = colour_mip_count(probes, tile);
     let chains: Vec<(Vec<u8>, ChainTimes)> = rows
         .par_chunks(rows_per_tile)
         .zip(probes.par_iter())
@@ -147,7 +149,7 @@ pub(super) fn capture_probes(
         .collect();
 
     let section = ReflectionProbesSection {
-        tile_dimension: REFLECTION_PROBE_TILE_DIMENSION,
+        tile_dimension: tile.dimension(),
         tile_border: REFLECTION_PROBE_TILE_BORDER,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
         // The full prefiltered chain when a world face binds, else mip 0.

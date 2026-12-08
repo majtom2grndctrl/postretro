@@ -661,3 +661,12 @@ fn six_lobe_weights_equal_the_five_lobe_weights_on_the_horizon_and_axes() {
         assert_eq!(six[5], 0.0, "{d:?}");
     }
 }
+
+// The authored tile size moves neither of these: polished glossy faces read
+// mip 1 at the least, so they sharpen as the tile grows, and probe streaming,
+// not the tile size, lifts the per-level cap.
+#[test]
+fn the_minimum_blur_mip_and_the_probe_cap_are_pinned() {
+    assert_eq!(REFLECTION_PROBE_MIN_BLUR_MIP, 1.0);
+    assert_eq!(MAX_REFLECTION_PROBES, 256);
+}

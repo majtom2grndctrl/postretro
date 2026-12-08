@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::cli::{TuiPreference, default_jobs, parse_protect_aabb};
 use crate::map_format::{DEFAULT_MAP_FORMAT, MapFormat};
+use crate::reflection_probes::ProbeTile;
 use crate::{
     bake_fidelity, cache, chart_dump, delta_sections, lightmap_bake, mover_probe_channel, sdf_bake,
     sh_bake, sh_density, size_options, texel_footprint, working_set,
@@ -114,6 +115,11 @@ pub(crate) struct Args {
     /// `MAX_REFLECTION_PROBES`. No flag sets it; an in-process test lowers it
     /// below a map's probe count to change which probes the cap keeps.
     pub(crate) reflection_probe_cap: usize,
+    /// `--reflection-probe-tile`: the tile edge every reflection probe
+    /// captures at, one of [`ProbeTile::AUTHORED`]. Interactive and
+    /// `--release` builds both honour it, so a recipe sets a game's ship
+    /// size. A probe-stage input, so it keys that stage.
+    pub(crate) reflection_probe_tile: ProbeTile,
     /// The probe depth tile range id 59 and the mover probe channel's live
     /// tiles share: the 15-bit tile reference's, or less to test the trim
     /// and the range error on a small map.
@@ -181,6 +187,12 @@ pub(crate) fn parse_args() -> anyhow::Result<Args> {
 
 /// Usage text for `-h`/`--help`. Built from the live default constants so the
 /// printed defaults never drift from the values the parser actually applies.
+/// The authored tile edges, as `--help` and the flag's error list them.
+fn authored_tiles() -> String {
+    let edges: Vec<String> = ProbeTile::AUTHORED.iter().map(u32::to_string).collect();
+    edges.join(", ")
+}
+
 pub(crate) fn help_text() -> String {
     format!(
         "prl-build — Postretro level compiler (.map -> .prl)\n\
@@ -216,6 +228,7 @@ pub(crate) fn help_text() -> String {
          --uncompressed-irradiance  Store the lightmap irradiance atlas uncompressed as Rgba16Float instead of BC6H — larger; for debugging/quality comparison (default: off, BC6H)\n    \
          --whole-load-sh            Write the SH bodies of ids 27/34/35/41/45 beside id 50 so POSTRETRO_SH_STREAMING=off can load the level; larger, a dev and test seam (default: off, streaming reads only their metadata)\n    \
          --glossy-reflections       Give glossy world faces reflection probes: floors, walls, ceilings and slopes, derived or in a reflection_volume. A material reflects only where some texel has `_s` above 0 and `_p` sharpness above exponent {glossy_floor}; a dev seam until large-map probe support lands (default: off, only water binds probes)\n    \
+         --reflection-probe-tile <N> Reflection probe tile edge in texels: {probe_tiles} (default: {probe_tile}). Interactive and --release builds both honour it\n    \
          --probe-depth-tile-cap <N> Probe depth tiles (id 59's and the movers' live tiles together) a level may hold, at most {probe_depth_tile_max}; lower only to test the tile trim and range error (default: {probe_depth_tile_max})\n    \
          --mover-payload-resident-bar <SIZE> Bytes of each mover probe channel payload block kept resident in id 57 before it streams with id 50's cells, at most {mover_payload_bar}; lower only to test streamed placement (default: {mover_payload_bar})\n    \
          --direction-texel-scale <N> Per-axis static-direction atlas reduction, power of two in 1..={direction_texel_scale_max} (default: {direction_texel_scale})\n    \
@@ -247,6 +260,8 @@ pub(crate) fn help_text() -> String {
         mover_payload_bar = size_options::format_size_for_help(mover_payload_resident_bar_max()),
         pack_heuristics = lightmap_bake::PackHeuristic::names().join(", "),
         glossy_floor = postretro_level_format::glossy_opt_in::GLOSSY_SHARPNESS_FLOOR_EXPONENT,
+        probe_tiles = authored_tiles(),
+        probe_tile = ProbeTile::DEFAULT.dimension(),
     )
 }
 
@@ -313,6 +328,7 @@ where
     let mut uncompressed_irradiance = false;
     let mut whole_load_sh = false;
     let mut glossy_reflections = false;
+    let mut reflection_probe_tile = ProbeTile::DEFAULT;
     let mut probe_depth_tile_cap = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
     let mut mover_payload_resident_bar: Option<u64> = None;
     let mut direction_texel_scale = lightmap_bake::DIRECTION_TEXEL_SCALE;
@@ -483,6 +499,19 @@ where
             "--glossy-reflections" => {
                 glossy_reflections = true;
             }
+            "--reflection-probe-tile" => {
+                let value = flag_value(&mut args, "--reflection-probe-tile")?;
+                reflection_probe_tile = value
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(ProbeTile::authored)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "--reflection-probe-tile must be one of {}, got `{value}`",
+                            authored_tiles()
+                        )
+                    })?;
+            }
             "--probe-depth-tile-cap" => {
                 let value = flag_value(&mut args, "--probe-depth-tile-cap")?;
                 let max = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
@@ -642,6 +671,7 @@ where
         whole_load_sh,
         glossy_reflections,
         reflection_probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
+        reflection_probe_tile,
         probe_depth_tile_cap,
         mover_payload_resident_bar,
         direction_texel_scale,

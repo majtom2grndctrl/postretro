@@ -11,6 +11,15 @@ use postretro_level_format::texture_names::TextureNamesSection;
 
 use crate::geometry::{FaceIndexRange, GeometryResult};
 
+/// Interior texels per edge of the default tile, for tests written at it.
+pub(crate) const TILE_INTERIOR: u32 = postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION
+    - 2 * postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_BORDER;
+/// α₀ of the default tile, for tests written at it.
+pub(crate) const CAPTURE_MIP0_TEXEL_ANGLE: f32 =
+    postretro_level_format::reflection_probes::reflection_probe_mip0_texel_angle(
+        postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION,
+    );
+
 /// Texels per meter on every fixture face.
 pub(crate) const FIXTURE_TEXELS_PER_METER: f32 = 32.0;
 

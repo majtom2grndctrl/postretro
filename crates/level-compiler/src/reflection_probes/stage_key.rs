@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_TILE_BORDER,
-    REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbesSection,
+    ReflectionProbesSection,
 };
 
 use super::capture::SUPERSAMPLE_OFFSETS;
@@ -249,9 +249,13 @@ pub(super) fn cache_key_from(
     );
     // The colour chain's prefilter, only where it writes mips: a section
     // binding only water keeps mip 0 alone, and its key.
-    let mip_count = colour_mip_count(probes);
+    let mip_count = colour_mip_count(probes, inputs.tile);
     if mip_count > 1 {
-        fold_section(&mut hasher, "colour mips", &prefilter_key_bytes(mip_count));
+        fold_section(
+            &mut hasher,
+            "colour mips",
+            &prefilter_key_bytes(mip_count, inputs.tile),
+        );
     }
     // Resolved values only: an edit that resolves the same keys the same.
     let overrides: Vec<u8> = inputs
@@ -381,7 +385,7 @@ pub(super) fn cache_key_from(
     );
     let mut constants = Vec::new();
     for value in [
-        REFLECTION_PROBE_TILE_DIMENSION,
+        inputs.tile.dimension(),
         REFLECTION_PROBE_TILE_BORDER,
         u32::from(PRODUCTION_PROBE_OCCLUSION),
         REFERENCE_MEAN_SAMPLES,

@@ -9,6 +9,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 use crate::bake_fidelity::BakeFidelity;
+use crate::reflection_probes::ProbeTile;
 use crate::{
     Args, lightmap_bake, logger::LogSink, resolve_lightmap_density, resolve_sh_density_fidelity,
     sh_bake, sh_density,
@@ -67,23 +68,28 @@ enum ConfigField {
     ShDensityFidelity,
     SoftShadowSamples,
     DirectionTexelScale,
+    ReflectionProbeTile,
     BuildMode,
     BakeFidelity,
 }
 
 impl ConfigField {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::ProbeSpacing,
         Self::LightmapDensity,
         Self::ShDensityFidelity,
         Self::SoftShadowSamples,
         Self::DirectionTexelScale,
+        Self::ReflectionProbeTile,
         Self::BuildMode,
         Self::BakeFidelity,
     ];
 
     fn is_numeric(self) -> bool {
-        !matches!(self, Self::BuildMode | Self::BakeFidelity)
+        !matches!(
+            self,
+            Self::ReflectionProbeTile | Self::BuildMode | Self::BakeFidelity
+        )
     }
 
     fn next(self, delta: isize) -> Self {
@@ -123,6 +129,8 @@ struct FormState {
     sh_density_fidelity: String,
     soft_shadow_samples: String,
     direction_texel_scale: String,
+    /// The reflection-probe tile both build modes capture at.
+    probe_tile: ProbeTile,
     lightmap_density_touched: bool,
     sh_density_fidelity_touched: bool,
     density_source: DensitySource,
@@ -172,6 +180,7 @@ impl FormState {
             .to_string(),
             soft_shadow_samples: args.soft_shadow_samples.to_string(),
             direction_texel_scale: args.direction_texel_scale.to_string(),
+            probe_tile: args.reflection_probe_tile,
             // The screen is gated off for CLI density overrides. Keep the form
             // defensive anyway: a density supplied to this form is already an
             // explicit value and should not be discarded if it is confirmed.
@@ -216,7 +225,9 @@ impl FormState {
             ConfigField::ShDensityFidelity => Some(&self.sh_density_fidelity),
             ConfigField::SoftShadowSamples => Some(&self.soft_shadow_samples),
             ConfigField::DirectionTexelScale => Some(&self.direction_texel_scale),
-            ConfigField::BuildMode | ConfigField::BakeFidelity => None,
+            ConfigField::ReflectionProbeTile
+            | ConfigField::BuildMode
+            | ConfigField::BakeFidelity => None,
         }
     }
 
@@ -227,7 +238,9 @@ impl FormState {
             ConfigField::ShDensityFidelity => Some(&mut self.sh_density_fidelity),
             ConfigField::SoftShadowSamples => Some(&mut self.soft_shadow_samples),
             ConfigField::DirectionTexelScale => Some(&mut self.direction_texel_scale),
-            ConfigField::BuildMode | ConfigField::BakeFidelity => None,
+            ConfigField::ReflectionProbeTile
+            | ConfigField::BuildMode
+            | ConfigField::BakeFidelity => None,
         }
     }
 
@@ -373,8 +386,8 @@ fn validate_field(field: ConfigField, value: &str) -> Result<ValidatedField, Str
             }
             Ok(ValidatedField::DirectionTexelScale(parsed))
         }
-        ConfigField::BuildMode | ConfigField::BakeFidelity => {
-            unreachable!("build mode and fidelity have no numeric buffer")
+        ConfigField::ReflectionProbeTile | ConfigField::BuildMode | ConfigField::BakeFidelity => {
+            unreachable!("choice rows have no numeric buffer")
         }
     }
 }
@@ -415,6 +428,7 @@ fn apply_outcome(args: &mut Args, form: &FormState) -> Result<(), String> {
     args.probe_spacing = metric(ConfigField::ProbeSpacing)?;
     args.soft_shadow_samples = samples;
     args.direction_texel_scale = direction_texel_scale;
+    args.reflection_probe_tile = form.probe_tile;
     args.lightmap_density = form
         .lightmap_density_touched
         .then(|| metric(ConfigField::LightmapDensity))
@@ -527,6 +541,16 @@ fn handle_key(form: &mut FormState, key: KeyEvent) -> Option<FormOutcome> {
                 1
             };
             form.move_selection(delta);
+            None
+        }
+        KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
+            if form.selected == ConfigField::ReflectionProbeTile =>
+        {
+            // Both build modes honour the tile, so it cycles in either.
+            form.probe_tile = form
+                .probe_tile
+                .cycle(if key.code == KeyCode::Left { -1 } else { 1 });
+            form.validation_error = None;
             None
         }
         KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')

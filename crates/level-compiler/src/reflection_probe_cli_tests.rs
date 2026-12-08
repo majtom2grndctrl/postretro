@@ -1,0 +1,66 @@
+// prl-build's reflection-probe flags: the tile size's menu, its refusals, and a dist recipe's command line.
+// See: context/lib/build_pipeline.md §Build Cache (CLI flags)
+
+use crate::args::parse_args_from;
+
+fn parse(flags: &[&str]) -> anyhow::Result<crate::args::Args> {
+    parse_args_from(
+        std::iter::once("input.map")
+            .chain(flags.iter().copied())
+            .map(str::to_owned),
+    )
+}
+
+#[test]
+fn the_tile_defaults_to_128() {
+    assert_eq!(parse(&[]).unwrap().reflection_probe_tile.dimension(), 128);
+}
+
+#[test]
+fn the_tile_flag_accepts_each_listed_value() {
+    for edge in ["128", "256", "512"] {
+        let args = parse(&["--reflection-probe-tile", edge]).unwrap();
+        assert_eq!(
+            args.reflection_probe_tile.dimension().to_string(),
+            edge,
+            "{edge}"
+        );
+    }
+}
+
+#[test]
+fn the_tile_flag_refuses_every_other_value() {
+    for value in ["64", "1024", "100", "-128", "0", "abc", "", "128.0", "nan"] {
+        let error = parse(&["--reflection-probe-tile", value])
+            .err()
+            .unwrap_or_else(|| panic!("`{value}` parsed"))
+            .to_string();
+        assert!(
+            error.contains("--reflection-probe-tile must be one of 128, 256, 512"),
+            "`{value}`: {error}"
+        );
+    }
+    assert!(parse(&["--reflection-probe-tile"]).is_err(), "a missing value");
+}
+
+// `postretro dist` bakes each recipe as `<source> --release --no-tui
+// --baked-root <r> --cache-dir <c> <recipe args> -o <out>`
+// (`crates/tool/src/dist/stages.rs`): a recipe naming the tile ships at it.
+#[test]
+fn a_release_bake_from_a_recipe_honours_the_tile() {
+    let args = parse(&[
+        "--release",
+        "--no-tui",
+        "--baked-root",
+        "baked",
+        "--cache-dir",
+        "cache",
+        "--reflection-probe-tile",
+        "512",
+        "-o",
+        "out.prl",
+    ])
+    .unwrap();
+    assert!(args.release);
+    assert_eq!(args.reflection_probe_tile.dimension(), 512);
+}

@@ -88,10 +88,11 @@ Consequences for a modal enemy rifle:
 - Modes are `defineAttackMode` handles attached in the weapon's parameters, replacing inline mode objects that needed type casts. Handles are shared across weapons, need no `defineMod` registration, and an NPC attack names one.
 - Reach varies by a relative `rangeScale` on the mode, so a shared mode stays reusable; the NPC reach gate reads it.
 - One recovery per gun across its modes; the migrated NPCs' pacing is re-tuned by hand.
-- Helpers are the `attackMode` family: `attackMode.cycle()`, `attackMode.select(m)`, `attackMode.is(m)`; the command is `attack_mode_cycle`.
+- Helpers are the `attackMode` family: `attackMode.cycle()`, `attackMode.select(m)`, `attackMode.is(m)`; the command is `attack_mode_cycle` (replaced after review round 1).
 - After validation: a selection applies on its press, busy or idle, so no pending target exists; the carried mode is saved character data and a wire field; the client owns selection and the host converges to it, as with weapon switches.
 - After review round 1: elemental switching (shock, corrosive) was always in scope, so a mode may set `damageType`. A mode has identity (its handle) and an index (its list position); index commands, shaped like `select_wieldable_N`, let an author map modes to inputs, such as one D-pad direction per element, replacing `attack_mode_cycle` with next and previous cycle commands; the bound drops to 10 so every mode has one. `modeSwitchMs` stays, as a game-design choice games make differently. `Fire`, not weapon switching, gates selection. A start captures the mode's whole contribution. The mode rides the disconnect harvest and reaches a client with an acquired instance. Interning appends within a session. Equal declarations of one name are one mode. The dev HUD shows the label. `defineAttack`'s `weapon` becomes a handle here.
 - After review round 2: the mouse wheel stays with weapon switching, so the mode cycle commands are digital presses with no wheel default. Per-slot host data names the instance, and a client adopts the host's mode only when it changes. The owner alone gates selection on life state. Release ends a switch hold. A no-op selector press is fully inert. Observers hear no selection cue, as with weapon switches. A mode may set its own projectile and splash, so one gun can switch between hitscan and a straight-flying projectile; a dev selector rifle with semi, burst, auto and a projectile mode is the playtest's selector consumer.
+- Owner API review, 2026-12-08: the example's manifest sets defaults for both device classes, since keyboard and mouse and gamepad are equal; the weapon names no keys or verbs; the alt-fire route is optional per weapon; scripts read the mode and never select it. Replacing the manifest's `input.commands` map with a `bindCommand()` function is a separate brief; this brief keeps the map form, and whichever lands second rewrites the other's example.
 
 Recovery is set per shot (`advance_weapon_activation_with_shell_preemption` writes `cooldown_remaining_ms` from the executing program's `recovery_ms` on each accepted shot), so a burst in flight after a selection would overwrite a raised recovery. `modeSwitchMs` is therefore a hold on new starts beside recovery, not a raise of it.
 
@@ -102,6 +103,8 @@ Recovery is set per shot (`advance_weapon_activation_with_shell_preemption` writ
 - Unstated divergence: weapon switches follow "the client owns selection, so the host converges to it, never the reverse" (`networking.md` §Combat authority); this brief made the host authoritative with refusal.
 - Path's strongest rival named a shape the owner had already ruled out.
 Locks the verdict rests on: one brief for players and NPCs; NPC attacks naming a mode handle; `attackMode.is` pulling in interning and the per-player value. The owner accepted all three findings the same day (§Owner rulings), and Path's rival was replaced.
+
+Since that verdict the Problem gained elemental switching (per-mode damage type, index commands) and per-mode projectiles. Re-run `/validate-plan` before promotion (`draft-brief` §Working open questions).
 
 ## Existing lifecycle
 

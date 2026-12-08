@@ -1,12 +1,12 @@
 # reflection-probe-bake-optimisation — plan of record
 
 mode: resumable
-status: blocked
+status: approved
 read at: c956b4228
 
 The brief was read at 20b82be30. Since then, no source in level-compiler, level-format, renderer, render-cpu, cache, reach_geometry, ray_record, tui or `main.rs` has changed. The cited symbols were re-read at c956b4228. At planning, no Decision premise was false.
 
-## Block (task 1, 2026-12-08)
+## Block (task 1, 2026-12-08), resolved
 
 Task 1's measurement falsifies the premise behind Decision *Exact prefilter*: that the per-texel block scan is the prefilter's dominant, quartic cost.
 
@@ -36,7 +36,9 @@ Projected at 512², capture is about 5.3 s per probe (4× per doubling) and the 
 
 **Consequence.** The rewrite pays only at ship sizes. No byte-exact rewrite that keeps today's taps can make cold cost grow with probe count times tile area. The taps grow about n² log n. The Problem's line "Cold capture cost grows with probe count times tile area" is unreachable under "Its bytes are unchanged." Cutting taps changes bytes, which needs a new Decision.
 
-The owner decides between:
+**Owner ruling (2026-12-08).** Keep the exact prefilter as the one production path. Tune its lookup so it costs less at small tiles (task 1b), then continue with task 3. A size-switched path was considered and declined, so AC 2 stands as written.
+
+The options the owner weighed:
 - keeping the tree as built;
 - tuning the tree to break even;
 - retiring the Decision and AC 1–2 (keeping the scan);
@@ -129,6 +131,7 @@ Test names are proposed. Heavy rows are `#[ignore]`-gated, with the run command 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | **First slice: split timers and the exact prefilter on today's stage.** Add capture, prefilter and encode timers, logged and in the Build Summary. Rewrite `prefilter_mip` to visit only candidate blocks via a direction-binned lookup, keeping today's taps, cutoff test and row-major block order. Keep the full scan as a `#[cfg(test)]` reference. Take tile size as a parameter so tests run at 256². Measure the split on `glossy-reflections-test` at 128², and the prefilter alone at 256² in process. If the cost model is wrong, report before task 8. Proves 1, 2 | integrating executor | — | built; AC 1–2 pass; premise false (see Block) |
+| 1b | **Tune the exact prefilter at small tiles** (owner ruling). Cut per-texel lookup overhead: per-mip node floors, no per-node `cos`, no per-texel allocation, and an in-order walk or cheaper ordering in place of the sort. Bytes stay equal to the full scan, and AC 1–2 must still pass. Measure-and-report: the result is the figure at 128²–1024², not a gate | integrating executor | 1 | |
 | 2 | **Glossy fixtures.** Swap glossy `_p`/`_s` textures into floors, walls and ceilings of `stress-warren-mini` and `stress-warren-lit`, in place, as new maps beside them. Re-check every reference to both maps first. Record each one's glossy census probe count here. Name a >256 fixture if the mini falls short | delegated worker (content only) | — | done: `stress-warren-mini-glossy` census 346 groups. Placement derived 531 probes, capped to 256 (275 dropped). Cold build 16:46 dev; lit-glossy created, not built |
 | 3 | **Behaviour-preserving splits.** Move `Args` and `parse_args_from` out of `main.rs` into a module, re-pointing `help_sync_tests`. Move TUI rows out of `tui_config.rs`. `mod.rs` stays under 800 by placing new code in submodules | integrating executor | — | |
 | 4 | **Authored tile size.** Make tile size a stage input in place of every compiler read of `TILE_INTERIOR`, `CAPTURE_MIP0_TEXEL_ANGLE`, `REFLECTION_PROBE_TILE_DIMENSION`, the header write and the keys. Add `--reflection-probe-tile`, a three-value cycling TUI row, and recipe pass-through. Add the pin test and the grep gates. Proves 24–26 (tile half), 27 (tile half), 28 (tile half), 29 | integrating executor | 3 | |

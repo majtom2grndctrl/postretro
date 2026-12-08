@@ -561,7 +561,7 @@ fn examined_blocks_grow_under_six_per_doubling() {
 #[test]
 #[ignore = "manual measurement: prints the prefilter's cost per probe"]
 fn prefilter_cost_per_probe() {
-    for dimension in [128u32, 256, 512] {
+    for dimension in [128u32, 256, 512, 1024] {
         let tile = ProbeTile::of_interior(dimension - 2);
         let rows = noisy_capture(tile.interior());
         let rows = as_rows(&rows);
@@ -571,13 +571,13 @@ fn prefilter_cost_per_probe() {
             prefilter_mip(&source, mip);
         }
         let exact = started.elapsed();
-        let scan = (dimension <= 256).then(|| {
+        let scan = {
             let started = std::time::Instant::now();
             for mip in 1..tile.full_colour_mip_count() {
                 full_scan(&source, mip);
             }
             started.elapsed()
-        });
+        };
         println!("{dimension}²: exact {exact:?}, full scan {scan:?}");
     }
 }

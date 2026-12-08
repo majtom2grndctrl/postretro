@@ -12,17 +12,19 @@ Task 1's measurement falsifies the premise behind Decision *Exact prefilter*: th
 
 The exact prefilter was built as specified, as a bounding-cone quadtree over source blocks. AC 1 and AC 2 pass: its bytes equal the retained full scan at 128² and 256², and blocks visited grow 5.51× then 4.88× per doubling. But it does not run faster.
 
-**Prefilter, one probe, full chain, up hemisphere** (`prefilter_cost_per_probe`, dev profile):
+**Prefilter, one probe, full chain, up hemisphere** (`prefilter_cost_per_probe`, dev profile, `nice 10`, the median of three runs on 2026-12-08):
 
-| Tile | Full scan (today) | Exact (tree) |
-|---|---|---|
-| 128² | 44.5 ms | 55.5 ms |
-| 256² | 259.2 ms | 301.6 ms |
-| 512² | not run | 1464 ms |
+| Tile | Full scan (today) | Growth | Exact (tree) | Growth | Exact vs scan |
+|---|---|---|---|---|---|
+| 128² | 33 ms | — | 41 ms | — | +24% |
+| 256² | 197 ms | 6.0× | 225 ms | 5.5× | +14% |
+| 512² | 1.28 s | 6.5× | 1.14 s | 5.0× | −11% |
+| 1024² | 11.2 s | 8.8× | 5.7 s | 5.0× | −50% |
 
-- **Scan growth:** today's scan grows 5.8× per doubling, not 16×.
-- **Exact growth:** the exact path grows 5.4× then 4.9× per doubling, and is 16–25% slower.
-- **Taps dominate:** the lobe taps, about n² log n, carry the cost. The block scan was a small share.
+- **Scan growth:** the scan's quartic term emerges only at large tiles. It grows 6× per doubling up to 512² and 8.8× at 1024², heading for 16×.
+- **Exact growth:** the exact path grows a steady 5× per doubling, the taps' n² log n.
+- **Crossover:** between 256² and 512². The exact path is 14–24% slower at iteration sizes, 11% faster at 512² and twice as fast at 1024².
+- **Taps dominate** below 512². The block scan was a small share there.
 
 **Stage split on `stress-warren-mini-glossy`** at 128², 256 probes (cap), worker-summed:
 - capture 83.9 s;
@@ -32,7 +34,7 @@ The exact prefilter was built as specified, as a bounding-cone quadtree over sou
 
 Projected at 512², capture is about 5.3 s per probe (4× per doubling) and the prefilter about 1.5 s.
 
-**Consequence.** No byte-exact rewrite that keeps today's taps can make cold cost grow with probe count times tile area. The taps grow about n² log n. The Problem's line "Cold capture cost grows with probe count times tile area" is unreachable under "Its bytes are unchanged." Cutting taps changes bytes, which needs a new Decision.
+**Consequence.** The rewrite pays only at ship sizes. No byte-exact rewrite that keeps today's taps can make cold cost grow with probe count times tile area. The taps grow about n² log n. The Problem's line "Cold capture cost grows with probe count times tile area" is unreachable under "Its bytes are unchanged." Cutting taps changes bytes, which needs a new Decision.
 
 The owner decides between:
 - keeping the tree as built;

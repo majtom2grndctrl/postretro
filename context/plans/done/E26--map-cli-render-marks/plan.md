@@ -1,7 +1,7 @@
 # E26--map-cli-render-marks — plan of record
 
 mode: compact
-status: active
+status: done
 read at: cccb42ebb
 
 ## Corrections
@@ -62,5 +62,5 @@ read at: cccb42ebb
 | 2 | Window follows `in:` | integrating executor | — | done |
 | 3 | `render` verb: `--marks` replaces `--descriptors`, no-selection exit 2, ceiling refusal with counts, legend in JSON and text, golden | integrating executor | 1, 2 | done |
 | 4 | Remaining automated AC tests; bundle test; existing tests moved off `--descriptors` | integrating executor | 3 | done: `cargo test -p postretro-cli` 488 passed |
-| 5 | Help, agent guide, changelog, `build_pipeline.md` §Read surface line, `map-editor-cli.md` render text and Drawing row | integrating executor | 3 | done but `build_pipeline.md` line, held for landing |
+| 5 | Help, agent guide, changelog, `build_pipeline.md` §Read surface line, `map-editor-cli.md` render text and Drawing row | integrating executor | 3 | done; `build_pipeline.md` line and index router at landing |
 | 6 | Preflight, review panel, fixes | integrating executor | 4, 5 | review rounds 1–2 fixed; `cargo test -p postretro-cli` 521 passed, clippy clean; preflight passed: fmt, clippy, `cargo test` 19,660 passed 0 failed, release check, crate graph, both reducers |

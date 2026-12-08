@@ -918,7 +918,7 @@ fn object_list_is_the_same_with_and_without_marks() {
     }
 }
 
-/// Research pin R-1 (context/plans/in-progress/E26--map-cli-render-marks/research.md).
+/// Research pin R-1 (context/plans/done/E26--map-cli-render-marks/research.md).
 #[test]
 fn object_list_follows_find_order() {
     let scratch = Scratch::new();

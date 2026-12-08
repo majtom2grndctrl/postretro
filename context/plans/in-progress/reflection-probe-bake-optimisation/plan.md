@@ -128,6 +128,46 @@ Test names are proposed. Heavy rows are `#[ignore]`-gated, with the run command 
 | 36 | Reach default: owner walk on glossy fixture and a water map | owner, in-engine | manual |
 | 37 | Owner IP review | signed off 2026-12-07 | done |
 
+## Task 8 design (integrating executor, 2026-12-08)
+
+Per probe, two keys:
+
+1. **Identity key `I`.** It folds everything that fixes the probe's primary rays and what they hit:
+   - stage version and tracer epoch;
+   - tile, supersample and capture constants;
+   - the glossy gate;
+   - exclusion constants, plus the floor constants when this probe reads them;
+   - the section-wide colour mip count and prefilter key;
+   - placement output: capture point, box, facing normal, and bound world faces as stable face ids;
+   - transparent faces as stable face ids;
+   - exclusion as stable ids: excluded brushes (`StableBrushId`) with their hull planes, contacts in stable order, and kept candidates' sides (`StableSideId`), planes and faces (stable face ids);
+   - the static geometry's stable digest, whole map for now (tasks 9 and 10 scope it).
+
+   `I` folds no global entity, face, brush or light index, and no id-52 piece identity (Block 2).
+2. **Summary `S`.** Stored under `I`: the sorted, deduplicated stable face ids that primary rays hit, leak-guard to, or fill from. A fill names the covering side's face pool by the lit face. Under one `I` the primary rays are fixed, so `S` is exact for any build sharing `I`.
+3. **Entry key `E = H(I, D)`.** `D` digests what shading can read, derived at lookup from `S`'s faces against the current sections:
+   - each face's lightmap block (id 22);
+   - its weight-map blocks (id 25);
+   - SH base, delta and depth-tile data over the probe-grid cells its bounds touch (ids 34, 27, 59);
+   - the SDF chunk cells its bounds touch, with their light lists and the lights' content in relative order (id 23, alpha lights);
+   - its emissive volume and glow (id 62);
+   - its material's texture key and emissive strength;
+   - the animation descriptors those structures reference.
+
+   `D` stores nothing; it is recomputed every build.
+4. **Lookup.**
+   - Compute `I`, then read `S`.
+   - No `S` (a geometry edit, or a lost summary): capture whole, then write the entry and `S`.
+   - Otherwise compute `D` and read the entry. A hit serves the tiles and shares; a miss re-captures whole (task 9 re-shades from records instead).
+5. **Entry contents.** The probe's whole encoded colour chain, its distance tile, and its share result (the per-probe share entries and report the section stores today).
+   - The section assembles from placement (records, bindings, source entities) plus per-probe entries in placement order.
+   - On a mip-count flip down, cached chains serve truncated to mip 0.
+   - **Roster indices:** PR13 needs a share table's roster indices to equal cold after an unreached animated light is inserted ahead. The worker establishes whether a stable animated-light identity exists to remap through. If none does exactly, `D` folds the absolute indices, and the shortfall against PR13 goes to the owner.
+6. **Stage.** The whole-section key, `parse_cache_payload`/`cache_payload` and `stage_key_legacy.rs` retire.
+   - Progress publishes cached plus fresh per probe.
+   - One `[cache] reflection_probes` line reports probes hit and captured whole, with entry and summary bytes from `probe_part_tally`. Re-shade and partial counts arrive in task 9.
+7. **Code layout.** New code lives in a `reflection_probes/probe_cache/` module (keys, summary, derived inputs, entry codec, lookup). `mod.rs` stays under 800 lines.
+
 ## Tasks
 
 | # | Task | Owner | Depends on | Status |

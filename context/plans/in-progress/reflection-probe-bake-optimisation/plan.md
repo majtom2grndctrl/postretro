@@ -1,0 +1,107 @@
+# reflection-probe-bake-optimisation — plan of record
+
+mode: resumable
+status: proposed
+read at: c956b4228
+
+The brief was read at 20b82be30. Since then, no source in level-compiler, level-format, renderer, render-cpu, cache, reach_geometry, ray_record, tui or `main.rs` has changed. The cited symbols were re-read at c956b4228. No Decision premise is false.
+
+## Corrections
+- **Ray-record precedent paths (Path, Precedents).**
+  - `ray_record_price` is in `surface_radiance/working_set.rs`.
+  - `RayRecordVerdict`, `RayRecordPrice` and the ceiling are in `cache/ray_records/footprint.rs`.
+  - `chunk_memo.rs` is `surface_radiance/ray_record/chunk_memo.rs`.
+  - The id-34 child listing is `VolumeListing` and `mark_listed_manifest` in `surface_radiance/ray_record/stage_records.rs`.
+  - The build follows these paths.
+- **`TOOL_OWNED_ARGS` lives in `crates/tool/src/manifest.rs`, not the compiler.**
+  - The reach and probe-budget refusals are added there.
+  - The tile flag stays allowed.
+- **No bake cancellation exists (PR19, "cancel through the bake control").**
+  - `BakeControl` has no stop. A TUI quit leaves the bake running, and only Ctrl-C kills the process.
+  - The stopped-build row uses the cache's `#[cfg(test)]` `with_entry_write_hook`. It aborts the stage after the k-th probe part is published, then rebuilds. This stops the build at the same point a kill would, so the row means the same thing.
+- **PR3 shrinks `--cache-max-size` to price records off.** The Decision prices records against the probe budget. PR3's build 2 therefore shrinks `--reflection-probe-cache-max-size` instead.
+- **The "Tests pinning these maps" list (research §Fixtures) is stale.**
+  - None of the four named tests reads `stress-warren-mini` or `stress-warren-lit`.
+  - `warm_equals_cold_heavy.rs` reads `glossy-reflections-test` and `reflection-lake-test`.
+  - Swapping textures in place still breaks no pinned test. Task 2 re-checks every reference to both maps before editing.
+- **Prefilter encode is already parallel across probes** (research §Cost says serial). Capture still holds every probe's rows until encode, so the Lifetime premise stands.
+- **`stage_key_legacy.rs` is already `#[cfg(test)]`.** It is a test oracle for the whole-section key. Retiring it removes the test oracle with the key it checks.
+- **`fill` pooling uses `FILL_TOLERANCE_M`.** This is 1.5 × the region-classification epsilon, not a literal 1.5 mm. Records name the covering sides the code picks, whatever the tolerance.
+- **The working-set gates have no shared trait.** The probe stage gets no `--working-set-max-size` gate. The brief bounds its peak structurally (Bounded lifetime) and proves it by test, and it asks for no gate.
+
+## Delegated answers
+- **Probe dense-change cutoff: signal and threshold.**
+  - Signal: per probe. The share is changed triangles over the triangles inside the probe's reach box, where the reach box is the capture point ± effective reach, or the map bounds at full reach. It is cheap, order-free and computed before any record is read. This follows the per-light and per-layer signals.
+  - Above the threshold, that probe re-captures whole and writes whole records. This is the cold path, per probe.
+  - A light edit never consults the cutoff.
+  - The threshold is a new `DenseSignal::ReflectionProbeReach` arm in `reach_geometry/dense.rs`. Its value is measured in task 8 on the routine fixture by the existing method: diff time against whole time, with margin on the diffing side. It starts at 0.70, the map-wide record share, until measured, and the measured figure is recorded here.
+- **How probe parts pack into cache files.** Each probe stores up to three entries through the one `cache/entry_file.rs` chokepoint:
+  - `"reflection_probe_entry"`: encoded tiles. It is zstd-coded by the entry format above 4 KiB.
+  - `"reflection_probe_summary"`: sorted stable face ids, raw when small.
+  - `"reflection_probe_records"`: one zstd-coded blob per probe. These are not ray-record chunks, so they need no manifest or refs sidecar.
+  - A tag in the entry header puts all three in the probe category. Records evict first within the category.
+  - No section-level memo is added: the section assembles from per-probe entries. That keeps every eviction whole per part, and it adds no torn-set state beyond PR4's.
+
+## AC-to-proof
+
+Test names are proposed. Heavy rows are `#[ignore]`-gated, with the run command in the file.
+
+| # | AC (short) | Proof | Status |
+|---|---|---|---|
+| 1 | Prefilter byte-identical to full-scan reference at 128², 256² | `prefilter_tests::exact_prefilter_matches_full_scan_{128,256}` (retained `#[cfg(test)]` reference) | achievable as stated |
+| 2 | Blocks examined per output texel grow < 6× per doubling (culled or not) | `prefilter_tests::examined_blocks_grow_under_six_per_doubling` (counter of every block visited, culled included) | achievable as stated |
+| 3 | No-op build: no probe re-captured, re-shaded or re-prefiltered | `probe_cache_tests::noop_build_does_no_probe_work` (counters) | achievable as stated |
+| 4 | Brush edit vs brute-force segment oracle: primary-crossing re-traces exactly those rays; shadow-only re-shades; others hit | `probe_cache_tests::brush_edit_matches_segment_oracle` | achievable as stated |
+| 5 | Edit past reach on no segment re-captures nothing; past reach on a shadow segment re-shades (records) / re-captures (none); box-fit change re-captures (PR9, PR10, PR22) | `probe_reach_tests::{edit_past_reach_*, shadow_segment_past_reach_*, box_fit_edit_*, reach_boundary_equals_cold}` | achievable as stated |
+| 6 | Per shading input (ids 22, 25, 34, 27, 59, 23 cell, 62, texture means): sampled edit invalidates; outside summary-derived inputs hits; with records no primary ray; priced off re-captures only summary-named probes | `probe_invalidation_tests::per_input_*` (one per input, records on and off) | achievable as stated |
+| 7 | Re-save with brush/side order reversed hits every entry, tiles equal, on the coincident/fill-tie/exit-tie fixture (PR14) | `probe_identity_tests::reversed_resave_hits_every_entry` | achievable as stated |
+| 8 | Edited fill covering side re-shades/re-captures and equals cold; unedited hits | `probe_invalidation_tests::fill_covering_side_edit` | achievable as stated |
+| 9 | Unreached entity/light/animated light ahead of every probe hits; lowered-cap re-pick captures only the newly kept (PR13) | `probe_identity_tests::{prepended_entities_hit, cap_repick_captures_only_new}` | achievable as stated |
+| 10 | Placement miss changing no placement hits every entry; warnings replay | `probe_cache_tests::placement_miss_without_change_hits` | achievable as stated |
+| 11 | Mip-count flip up re-shades (records) / re-captures; flip down serves truncated chains; no-op after each does nothing (PR12) | `probe_cache_tests::mip_count_flips` | achievable as stated |
+| 12 | Light + brush edit in one build does only each probe's own work (PR1) | `probe_records_tests::light_and_brush_edit_one_build` | achievable as stated |
+| 13 | Brush edit past dense cutoff takes cold path; light edit reaching every probe re-shades all, no primary ray, no cold path (PR2) | `probe_records_tests::dense_brush_cold_light_never_cold` | achievable as stated |
+| 14 | Records priced on/off/on; loss of only entry, only records, only summary cost locality not bytes (PR3, PR4, PR5) | `probe_records_tests::{pricing_on_off_on, partial_loss_*, stale_record_retraces}` | achievable as stated (PR3 per Corrections) |
+| 15 | Tile size changed and back hits first entries, reads no other-size record (PR11); glossy gate misses every entry; reach change misses exactly moved probes | `probe_cache_tests::{tile_size_round_trip, glossy_gate_misses_all}`, `probe_reach_tests::reach_change_misses_moved_only` | achievable as stated |
+| 16 | `high` after `low` reads no `low` part; `low` after `high` + brush edit serves `high` unmarked, marks only clipped re-captures (PR6, PR7, PR8) | `probe_reach_tests::{high_after_low_reads_no_low, low_after_high_serves_high, reach_grows_with_records}` | achievable as stated |
+| 17 | Probe cache line counts and bytes equal counters and cache tally; one priced-off warning on PR3 build 2 only | `probe_records_tests::cache_line_matches_counters` (log capture) | achievable as stated |
+| 18 | Record and summary sizes by type; record count = primary ray count; one entry, summary and record set per probe after cold | `probe_records_tests::{record_sizes_by_type, one_part_each_per_probe}` | achievable as stated |
+| 19 | Probe parts count only against probe budget; no SH verdict change or other-stage eviction; records evict first (PR21) | `cache::prune` tests `probe_category_isolated_from_sh_ceiling`, `probe_records_evict_before_entries` | achievable as stated |
+| 20 | Grep gate: no PRL writer, level-format, engine or renderer source names record, summary or re-shade types | `tests/probe_record_fence_gate.rs` | achievable as stated |
+| 21 | `--release` beside a warm cache: zero probe reads/writes by tally, equals `--no-cache` release (PR17) | `probe_cache_tests::release_ignores_warm_probe_cache` (`CacheTestAccess`) | achievable as stated |
+| 22 | Interactive `high` equals `--release`, glossy included | `probe_reach_tests::interactive_high_equals_release_glossy` | achievable as stated |
+| 23 | Box wider than reach captures its walls; *(heavy)* clipped vs full differs only past reach, exactly those probes marked approximate with a projected time | `probe_reach_tests::box_wider_than_reach_keeps_walls`; heavy `tests/reflection_probe_reach_heavy.rs` | achievable as stated |
+| 24 | Grep gate: no production compiler source reads tile constants outside the default's definition | `tests/probe_tile_constant_gate.rs` (compiler half) | achievable as stated |
+| 25 | Pin min-blur mip index and probe cap | `level-format` test `probe_min_blur_and_cap_pinned` | achievable as stated |
+| 26 | Tile flag accepts 128/256/512, refuses others; reach refuses negative/NaN/inf/non-numeric; both in help-sync | parser unit tests + existing `help_lists_every_flag_the_parser_accepts` | achievable as stated |
+| 27 | Reach beside `--release`/`--bake-fidelity high` is a usage error; recipe naming reach refused; recipe naming tile bakes at that size | parser tests; `crates/tool` manifest test; `crates/tool` recipe bake test | achievable as stated |
+| 28 | Each TUI row writes its argument; reach row only at `low`; reach survives toggles and emits the shown value (PR23) | `tui_config` tests | achievable as stated |
+| 29 | Section decodes with header size at each tile size; grep gate: no production runtime source reads the constant | `level-format` round-trip per size; `tests/probe_tile_constant_gate.rs` (runtime half) | achievable as stated |
+| 30 | *(heavy)* Raised cap: glossy routine fixture places > 256; sections byte-identical at `--jobs 1` and `--jobs 4` before decode | `tests/reflection_probe_scale_heavy.rs::jobs_determinism_over_cap` | achievable as stated; fixture named in task 2 if the mini places ≤ 256 |
+| 31 | *(heavy)* 512² peak above inputs ≤ workers × float set + encoded section; flat N→2N, grows with workers | `reflection_probe_scale_heavy` peak tests via `alloc_probe::PeakWindow` + `run_alone_in_process` | achievable as stated |
+| 32 | Cold counters: primary rays = 4 × interior texels per probe per size; key work ≤ linear in probe count | `probe_cache_tests::{primary_rays_per_probe, key_work_linear}` | achievable as stated |
+| 33 | Partly warm progress cached + fresh = total per size; stopped mid-stage leaves parts whole or absent, next build equals cold (PR18, PR19, PR20) | `probe_cache_tests::{partial_warm_progress_*, stopped_mid_stage_*, equal_placement_jobs4}` | achievable as stated (stop per Corrections) |
+| 34 | Edges equal cold: no probes writes nothing; one probe hits on no-op; reach 0 full and unmarked; default reach boundary at 2× box corner; moved capture point re-traces every ray (PR15, PR16) | `probe_reach_tests::edge_*`, `probe_cache_tests::edge_*` | achievable as stated |
+| 35 | Timed scale run (probe count; cold, no-op, one-brush, one-light at 128/256/512, `low` default reach and `high`, plus `--release` cold; split timers; bytes per probe) | executor runs per `testing_guide.md` §Resource bounds, figures reported | manual (measure and report) |
+| 36 | Reach default: owner walk on glossy fixture and a water map | owner, in-engine | manual |
+| 37 | Owner IP review | signed off 2026-12-07 | done |
+
+## Tasks
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | **First slice: split timers and the exact prefilter on today's stage.** Add capture, prefilter and encode timers, logged and in the Build Summary. Rewrite `prefilter_mip` to visit only candidate blocks via a direction-binned lookup, keeping today's taps, cutoff test and row-major block order. Keep the full scan as a `#[cfg(test)]` reference. Take tile size as a parameter so tests run at 256². Measure the split on `glossy-reflections-test` at 128², and the prefilter alone at 256² in process. If the cost model is wrong, report before task 8. Proves 1, 2 | integrating executor | — | |
+| 2 | **Glossy fixtures.** Swap glossy `_p`/`_s` textures into floors, walls and ceilings of `stress-warren-mini` and `stress-warren-lit`, in place, as new maps beside them. Re-check every reference to both maps first. Record each one's glossy census probe count here. Name a >256 fixture if the mini falls short | delegated worker (content only) | — | |
+| 3 | **Behaviour-preserving splits.** Move `Args` and `parse_args_from` out of `main.rs` into a module, re-pointing `help_sync_tests`. Move TUI rows out of `tui_config.rs`. `mod.rs` stays under 800 by placing new code in submodules | integrating executor | — | |
+| 4 | **Authored tile size.** Make tile size a stage input in place of every compiler read of `TILE_INTERIOR`, `CAPTURE_MIP0_TEXEL_ANGLE`, `REFLECTION_PROBE_TILE_DIMENSION`, the header write and the keys. Add `--reflection-probe-tile`, a three-value cycling TUI row, and recipe pass-through. Add the pin test and the grep gates. Proves 24–26 (tile half), 27 (tile half), 28 (tile half), 29 | integrating executor | 3 | |
+| 5 | **Per-probe pipeline, bounded lifetime.** Run capture → prefilter → encode per probe on workers, releasing float rows. Assemble the section from encoded parts. Fix the colour mip count from placement before capture. Proves 30, 31, 32 (ray counter) | integrating executor | 1, 4 | |
+| 6 | **Stable-identity ties.** Give brushes and brush sides stable identities, built on `SourceSideDigest` and burying's per-brush digest. Re-tie `hit_order`, `nearest_on_face`, `nearest_held` and `tied_slots`, then placement and the key's global indices. The SDF selection keeps light order: fold relative light order only. Bump the capture stage version. Groundwork for 7, 9 | integrating executor | 5 | |
+| 7 | **Probe cache category.** Add a separate category and budget `--reflection-probe-cache-max-size` to `StageCache` and the prune sweep. Records evict first within it. Add a per-category access tally and test counters, and refuse the flag in recipes. Proves 19 | integrating executor | 3 | |
+| 8 | **Per-probe entries and hit-face summaries, no records yet.** Key each probe on its placement plus the stable-identity content its rays and shading reach. Store the summary and derive inputs when comparing builds. Retire the whole-section key and `stage_key_legacy.rs`. Serve truncated chains on a mip-count flip down. Add the probe cache line and progress units. Proves 3, 7, 9, 10, 11 (no-records half), 15 (tile and gate), 21, 32 (key work), 33, 34 (cache edges), 6 (priced-off half) | integrating executor | 5, 6, 7 | |
+| 9 | **Primary-ray records and re-shade.** Write records per the IP fences. Price them against the probe budget, with a warning. Light edits re-shade, re-tracing shadow rays only. Geometry edits re-trace rays crossing a changed triangle's padded box. Add the per-probe dense cutoff and measure its threshold (Delegated answers). Re-shade on a mip-count flip up. Proves 4, 6, 8, 11, 12, 13, 14, 17, 18, 20 | integrating executor | 8 | |
+| 10 | **Capture reach at `low`.** Compute effective reach from the box corner and the flag, clip primary rays only, and fold it into the key. A `low` build reads the `high` entry first. Mark probes approximate with a projected time. Add `--reflection-probe-reach`, its usage errors, its `TOOL_OWNED_ARGS` refusal, and the low-only TUI row. Proves 5, 15 (reach), 16, 22, 23, 26–28 (reach half), 34 (reach edges) | integrating executor | 8, 9 | |
+| 11 | **Heavy runs and the manual scale run.** Run rows 23 (heavy), 30 and 31, then the timed scale run on the lit fixture (row 35). Report the figures; they set no gate | integrating executor | 2, 10 | |
+
+Task 2 can run concurrently with tasks 1 and 3: it touches content only. Every other task runs on the feature branch in sequence.
+
+Each task commits with its `plan.md` row update, after focused tests. Disk is checked after each task (15 GB floor).

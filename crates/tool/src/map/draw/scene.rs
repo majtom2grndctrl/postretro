@@ -1,18 +1,19 @@
 //! What a render draws of a map, as a display list: cut brushes filled,
 //! outlines beyond the cut, see-through classes and regions outlined,
-//! point entities as glyphs, and the text over them. Paint order is by
-//! layer, then file order, so reruns build the same list.
+//! point entities as glyphs, and the text over them; and the legend of
+//! what it drew. Paint order is by layer, then file order, so reruns build
+//! the same list.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glam::DVec2;
 
 use super::colour::{self, Rgb};
-use super::font;
+use super::marks;
 use super::project::{Part, Projection};
-use super::{Drawing, Drawn, Mark, Shape, Window};
+use super::{Drawing, Drawn, PixelBox, Record, Shape, Shown, Window};
 use crate::map::game_config::GameConfig;
 use crate::map::index::{Index, NAME_KEY};
 use crate::map::meta::{NOTE_CLASS, REGION_CLASS};
@@ -44,8 +45,7 @@ const NOTE_GLYPH: [[f64; 2]; 5] = [
     [5.0, 5.0],
     [-5.0, 5.0],
 ];
-/// Half a glyph's width, and the gap before its text.
-const GLYPH_REACH: f64 = 5.0;
+/// The gap between a region's outline corner and its name.
 const TEXT_GAP: f64 = 3.0;
 
 /// How a brush's class draws.
@@ -58,15 +58,16 @@ enum Class {
     Region,
 }
 
-/// A shape, and the object it draws unless it is text.
+/// A shape, and the object it draws unless it is text or a label's box.
 type Painted = (Shape, Option<(ObjectId, Drawn)>);
 
 #[derive(Default)]
 struct Builder {
     layers: [Vec<Painted>; 5],
-    /// Objects whose descriptor, or region name, is already written.
-    described: HashSet<ObjectId>,
+    /// Regions whose name is already written.
     named: HashSet<ObjectId>,
+    /// Every object drawn so far, unordered.
+    shown: HashMap<ObjectId, Shown>,
 }
 
 impl Builder {
@@ -85,12 +86,60 @@ impl Builder {
         ));
     }
 
-    fn finish(self, window: &Window) -> Drawing {
+    /// Note that `object` drew `pixels` of the image. A brush entity's
+    /// first drawn brush sets its anchor; its box grows to hold them all.
+    fn saw(&mut self, object: ObjectId, drawn: Drawn, pixels: PixelBox, anchor: [f64; 2]) {
+        self.shown
+            .entry(object)
+            .and_modify(|shown| {
+                if matches!(drawn, Drawn::Filled(_)) && !matches!(shown.drawn, Drawn::Filled(_)) {
+                    shown.drawn = drawn;
+                }
+                shown.pixels = [
+                    shown.pixels[0].min(pixels[0]),
+                    shown.pixels[1].min(pixels[1]),
+                    shown.pixels[2].max(pixels[2]),
+                    shown.pixels[3].max(pixels[3]),
+                ];
+            })
+            .or_insert(Shown {
+                object,
+                drawn,
+                pixels,
+                anchor,
+                mark: None,
+            });
+    }
+
+    fn finish(
+        mut self,
+        index: &Index<'_>,
+        window: &Window,
+        selection: Option<&[ObjectId]>,
+    ) -> Drawing {
+        let mut objects: Vec<Shown> = self.shown.into_values().collect();
+        objects.sort_by_key(|shown| index.file_order(shown.object));
+        let marking = selection.map(|selection| marks::mark(index, selection, &mut objects));
+        for shape in marks::labels(&objects, window) {
+            self.layers[TEXT].push((shape, None));
+        }
+        let mut colours = BTreeMap::new();
+        for shown in &objects {
+            let ObjectId::Entity(entity) = shown.object else {
+                continue;
+            };
+            let classname = index.view.entity(entity).classname();
+            match shown.drawn {
+                Drawn::Glyph => colours.insert(classname.to_string(), colour::of_name(classname)),
+                Drawn::Note => colours.insert(classname.to_string(), colour::NOTE),
+                Drawn::Filled(_) | Drawn::Outlined(_) => None,
+            };
+        }
         let mut shapes = Vec::new();
-        let mut marks = Vec::new();
-        for (shape, mark) in self.layers.into_iter().flatten() {
-            if let Some((object, drawn)) = mark {
-                marks.push(Mark {
+        let mut records = Vec::new();
+        for (shape, record) in self.layers.into_iter().flatten() {
+            if let Some((object, drawn)) = record {
+                records.push(Record {
                     object,
                     drawn,
                     shape: shapes.len(),
@@ -102,27 +151,31 @@ impl Builder {
             width: window.width,
             height: window.height,
             shapes,
-            marks,
+            records,
+            objects,
+            marking,
+            colours: colours.into_iter().collect(),
         }
     }
 }
 
-/// The display list for one view of the map through `window`. With
-/// `descriptors`, each drawn object's descriptor is written on it.
+/// The display list for one view of the map through `window`, and the
+/// legend of what it drew. With a `selection`, in `find`'s order, each
+/// selected object it draws carries a number.
 pub(crate) fn draw(
     index: &Index<'_>,
     projection: &Projection,
     window: &Window,
-    descriptors: bool,
+    selection: Option<&[ObjectId]>,
 ) -> Drawing {
     let mut builder = Builder::default();
     for brush in 0..index.view.brushes.len() {
-        draw_brush(index, projection, window, descriptors, brush, &mut builder);
+        draw_brush(index, projection, window, brush, &mut builder);
     }
     for entity in 0..index.view.entities.len() {
-        draw_point(index, projection, window, descriptors, entity, &mut builder);
+        draw_point(index, projection, window, entity, &mut builder);
     }
-    builder.finish(window)
+    builder.finish(index, window, selection)
 }
 
 /// What names a brush in the image, and how its class draws.
@@ -147,7 +200,6 @@ fn draw_brush(
     index: &Index<'_>,
     projection: &Projection,
     window: &Window,
-    descriptors: bool,
     brush: usize,
     builder: &mut Builder,
 ) {
@@ -168,12 +220,18 @@ fn draw_brush(
     }
     let points: Vec<[f64; 2]> = outline.iter().map(|&point| window.pixel(point)).collect();
     let (object, class) = class_of(index, brush);
+    // A brush whose box reaches the window can still show no pixel of the
+    // image: it is not drawn. Only a fill paints its interior.
+    let filled = cut && class == Class::Solid;
+    let Some(pixels) = window.shown(&points, filled) else {
+        return;
+    };
     let outlined = |stroke: Rgb| Shape::Polygon {
         points: points.clone(),
         fill: None,
         stroke,
     };
-    match (cut, class) {
+    let drawn = match (cut, class) {
         (true, Class::Solid) => {
             let fill = colour::of_name(&colour::fill_texture(index, brush).unwrap_or_default());
             let shape = Shape::Polygon {
@@ -181,53 +239,40 @@ fn draw_brush(
                 fill: Some(fill),
                 stroke: colour::FILL_EDGE,
             };
-            builder.push(FILLS, shape, (object, Drawn::Filled(fill)));
+            let drawn = Drawn::Filled(fill);
+            builder.push(FILLS, shape, (object, drawn));
+            drawn
         }
         (_, Class::Region) => {
-            let stroke = colour::REGION;
-            builder.push(
-                OUTLINES,
-                outlined(stroke),
-                (object, Drawn::Outlined(stroke)),
-            );
+            let drawn = Drawn::Outlined(colour::REGION);
+            builder.push(OUTLINES, outlined(colour::REGION), (object, drawn));
             let name = region_name(index, object);
             if let Some(name) = name.filter(|_| builder.named.insert(object)) {
                 // Inside the outline's top-left corner, or the image's when
                 // the region reaches past it.
-                let corner = pixel_extent(&points).0.map(|value| value.max(0.0));
-                builder.text([corner[0] + TEXT_GAP, corner[1] + TEXT_GAP], name);
+                builder.text([pixels[0] + TEXT_GAP, pixels[1] + TEXT_GAP], name);
             }
+            drawn
         }
         (true, Class::SeeThrough) => {
-            let stroke = colour::SEE_THROUGH;
-            builder.push(
-                OUTLINES,
-                outlined(stroke),
-                (object, Drawn::Outlined(stroke)),
-            );
+            let drawn = Drawn::Outlined(colour::SEE_THROUGH);
+            builder.push(OUTLINES, outlined(colour::SEE_THROUGH), (object, drawn));
+            drawn
         }
         (false, Class::SeeThrough) => {
-            let stroke = colour::SEE_THROUGH;
-            builder.push(BEYOND, outlined(stroke), (object, Drawn::Outlined(stroke)));
+            let drawn = Drawn::Outlined(colour::SEE_THROUGH);
+            builder.push(BEYOND, outlined(colour::SEE_THROUGH), (object, drawn));
+            drawn
         }
         (false, Class::Solid) => {
-            let stroke = colour::BEYOND;
-            builder.push(BEYOND, outlined(stroke), (object, Drawn::Outlined(stroke)));
+            let drawn = Drawn::Outlined(colour::BEYOND);
+            builder.push(BEYOND, outlined(colour::BEYOND), (object, drawn));
+            drawn
         }
-    }
-    if descriptors && builder.described.insert(object) {
-        let text = index.descriptor(object);
-        let (low, high) = pixel_extent(&points);
-        // Centred on the part of the outline the image shows, and kept
-        // inside the image where it fits.
-        let size = [f64::from(window.width), f64::from(window.height)];
-        let extent = [font::width(text), font::HEIGHT];
-        let at = [0, 1].map(|axis| {
-            let (low, high) = (low[axis].max(0.0), high[axis].min(size[axis]));
-            ((low + high - extent[axis]) / 2.0).clamp(0.0, (size[axis] - extent[axis]).max(0.0))
-        });
-        builder.text(at, text);
-    }
+    };
+    // Centred on the part of the outline the image shows.
+    let anchor = [(pixels[0] + pixels[2]) / 2.0, (pixels[1] + pixels[3]) / 2.0];
+    builder.saw(object, drawn, pixels, anchor);
 }
 
 fn region_name<'d>(index: &Index<'d>, object: ObjectId) -> Option<&'d str> {
@@ -245,7 +290,6 @@ fn draw_point(
     index: &Index<'_>,
     projection: &Projection,
     window: &Window,
-    descriptors: bool,
     entity: usize,
     builder: &mut Builder,
 ) {
@@ -265,25 +309,18 @@ fn draw_point(
     } else {
         (&CLASS_GLYPH, colour::of_name(classname), Drawn::Glyph)
     };
+    let points: Vec<[f64; 2]> = glyph.iter().map(|[dx, dy]| [x + dx, y + dy]).collect();
+    let Some(pixels) = window.shown(&points, true) else {
+        return;
+    };
     let shape = Shape::Polygon {
-        points: glyph.iter().map(|[dx, dy]| [x + dx, y + dy]).collect(),
+        points,
         fill: Some(fill),
         stroke: colour::GLYPH_EDGE,
     };
     let object = ObjectId::Entity(entity);
     builder.push(GLYPHS, shape, (object, drawn));
-    if descriptors && builder.described.insert(object) {
-        let text = index.descriptor(object);
-        let size = [f64::from(window.width), f64::from(window.height)];
-        let extent = [font::width(text), font::HEIGHT];
-        // Right of the glyph; left of it when that would run off the image.
-        let mut at = [x + GLYPH_REACH + TEXT_GAP, y - font::HEIGHT / 2.0];
-        if at[0] + extent[0] > size[0] {
-            at[0] = x - GLYPH_REACH - TEXT_GAP - extent[0];
-        }
-        let at = [0, 1].map(|axis| at[axis].clamp(0.0, (size[axis] - extent[axis]).max(0.0)));
-        builder.text(at, text);
-    }
+    builder.saw(object, drawn, pixels, [x, y]);
 }
 
 /// The box a map-space outline covers.
@@ -291,18 +328,5 @@ fn extent(outline: &[DVec2]) -> (DVec2, DVec2) {
     outline.iter().fold(
         (DVec2::INFINITY, DVec2::NEG_INFINITY),
         |(low, high), &point| (low.min(point), high.max(point)),
-    )
-}
-
-/// The box pixel points cover, top-left then bottom-right.
-fn pixel_extent(points: &[[f64; 2]]) -> ([f64; 2], [f64; 2]) {
-    points.iter().fold(
-        ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]),
-        |(low, high), point| {
-            (
-                [low[0].min(point[0]), low[1].min(point[1])],
-                [high[0].max(point[0]), high[1].max(point[1])],
-            )
-        },
     )
 }

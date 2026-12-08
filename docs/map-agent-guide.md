@@ -18,7 +18,7 @@ postretro map find maps/e1m1.map 'group#212/label:lamp'                  # exit 
 postretro map find maps/e1m1.map 'texture:concrete_*' kind:face          # exit 0
 postretro map measure maps/e1m1.map region:arrival_hall -- label:east_door_lamp   # exit 0
 postretro map diff maps/e1m1.map scratch/e1m1-sketch.map                 # exit 0
-postretro map render maps/e1m1.map in:arrival_hall --plan 64 --descriptors -o hall.png   # exit 0
+postretro map render maps/e1m1.map class:light in:arrival_hall --plan 64 --marks -o hall.png   # exit 0
 postretro map refs maps/e1m1.map door_east                               # exit 0
 postretro map notes maps/e1m1.map --json                                 # exit 0
 postretro map show maps/e1m1.map label:no_such_lamp                      # exit 1
@@ -32,7 +32,7 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | Exit status | Meaning |
 |---|---|
 | 0 | Done. `find` with no match is still 0, with an empty result. |
-| 1 | Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions. A refusal over several objects lists them. |
+| 1 | Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
 Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label or name) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message.
@@ -135,7 +135,7 @@ A layer, or a group outside any linked instance, given a reused id reads as the 
 ## Render
 
 ```sh
-postretro map render <map> [terms…] --plan <z> -o <image.svg|image.png>
+postretro map render <map> [terms…] --plan <z> [--marks] -o <image.svg|image.png>
 postretro map render <map> [terms…] --section x=<n> -o <image>          # or y=<n>
 postretro map render <map> [terms…] --elevation +x=<n> -o <image>       # or -x, +y, -y
 ```
@@ -160,18 +160,27 @@ Views are orthographic and unlit. The `-o` extension picks SVG or PNG; the two s
 - Classes the SDK's TrenchBroom game config draws see-through (fog, trigger and other volumes) outline instead of filling, as they look in the editor. A `map_region` outlines with its name; an unnamed one outlines alone.
 - Every point entity in the window draws as a glyph, one colour per class, whatever its depth, so a plan cut at floor height still shows ceiling lights. A `map_note` draws as a note glyph.
 
-**The window.** The selection sets the window only: its bounds plus a margin, however many objects it holds, clipped to the box holding every region the selection's `in:` terms name, whatever their order, and the whole map when there is no selection. Everything the view draws inside the window is drawn. A selection that matches nothing exits 1.
+**The window.** With an `in:` term, the window holds every region the `in:` terms name, whole, plus a margin, whatever else the selection holds: `class:light in:arrival_hall` shows the whole hall. Without one, it is the selection's bounds plus a margin, and the whole map when there is no selection. Everything the view draws inside the window is drawn. A selection that matches nothing exits 1.
 
-**Descriptors.** `--descriptors` writes each drawn object's descriptor on the image; a point entity's sits right of its glyph, or left of it near the image's right edge. In a crowded window the labels overlap; the SVG holds every descriptor as a `<text>` element, so read it from there.
+**Marks.** `--marks` draws a short number on each selected object the view draws: a point entity, a brush entity or a world brush. Everything else in the window draws without text, for context, except region names. An object the view draws shows at least one pixel of the image.
+
+- Regions, faces, groups, layers and `worldspawn` take no mark. A region's name is its label.
+- A brush entity takes one mark when the selection holds it or any of its brushes.
+- Numbers run from 1 in the order `find` prints the same terms, skipping selected objects the view does not draw.
+- Marks on the same pixel share one label, their numbers joined by `/`, as `3/17`. In a plan, a light above another reads this way; `show` gives each one's height.
+- Labels are not moved apart. In a dense cluster a higher-numbered label can hide a lower one, and two touching labels can read as one number: `16` beside `61` reads `161`. Where labels crowd, read each mark's place from its `box` under `--json`, or narrow the selection.
+- `--marks` needs a selection, and draws at most 64 marks. A selection that would draw more exits 1, writes no image, and counts the objects by class, world brushes as `brush`; under `--json` the error's `counts` maps each class to its count. Narrow it with `class:`, `bounds:` or a smaller `in:`.
+
+**The legend.** The output maps each number to its descriptor, lists the selected objects that drew no mark, and gives the colour of each class drawn as a glyph, since a glyph's colour is all the image shows of its class. `--json` also lists every object drawn, marked or not, in `find`'s order: its `descriptor`, how it is `drawn` (`filled`, `outlined`, `glyph` or `note`), its `box` in image pixels from the top-left corner as `[left, top, right, bottom]`, clipped to the image, and its `mark` when it has one. Under `--json` the selected objects that drew no mark are `unmarked`, and the key is `colours`. Text output prints the marks, the unmarked objects and the key, not the full list.
 
 ## A worked example
 
-Find the lights in a region, read their colours, and draw the region:
+Find the lights in a region, draw the region with each light numbered, and read one light's colour:
 
 ```sh
 postretro map find maps/e1m1.map class:light in:arrival_hall --json      # exit 0
+postretro map render maps/e1m1.map class:light in:arrival_hall --plan 64 --marks -o hall.png --json   # exit 0
 postretro map get maps/e1m1.map label:east_door_lamp _color              # exit 0
-postretro map render maps/e1m1.map in:arrival_hall --plan 64 --descriptors -o hall.svg   # exit 0
 ```
 
-The SVG holds each drawn object's descriptor as text, so objects seen in the image can be passed straight back to `show` or `get`.
+Look at `hall.png`: the whole hall, its lights numbered. The render's `objects` list gives each number's descriptor, which `show` and `get` take back, so "3 is the lamp by the east door" becomes a descriptor to query.

@@ -103,14 +103,15 @@ const spray = defineAttack({ weapon: modalRifle, mode: burst /* positioning, dra
 export const onBurst = players().on(becomes(attackMode.is(burst)), [/* reactions */]);
 ```
 ```ts
-// The manifest `input` block maps indices to the D-pad, as it binds any command.
+// The manifest `input` block sets this game's default bindings for each device class, as for any command.
+// Defaults only: players rebind every command, keyboard and mouse or gamepad, in the controls panel.
 export default defineMod({
   name: "Acme Elements", id: "acme.elements", version: "1.0.0",
   damageTypes: [shock, corrosive],
   input: { commands: {
     cycle_wieldable_previous: { gamepad: [] }, // frees dpad_left; dpad_right still cycles weapons
-    select_attack_mode_1: { gamepad: [{ input: "dpad_left" }] },
-    select_attack_mode_2: { gamepad: [{ input: "dpad_down" }] },
+    select_attack_mode_1: { keyboardMouse: [{ input: "KeyV" }], gamepad: [{ input: "dpad_left" }] },
+    select_attack_mode_2: { keyboardMouse: [{ input: "KeyB" }], gamepad: [{ input: "dpad_down" }] },
   } },
   playerEvents: [onBurst],
 });

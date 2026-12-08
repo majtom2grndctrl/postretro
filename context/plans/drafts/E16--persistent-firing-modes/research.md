@@ -69,6 +69,9 @@ Consequences for a modal enemy rifle:
 | Binding names | `crates/script-compiler/src/lib.rs` inserts binding names for `defineDefenseLayer` and `defineAttackToken`; `defineAttackMode` joins that list. |
 | NPC charge release | `AiWeaponControllers::advance_actor` times an explicit charge release from the weapon's own installed primary program, not the executing action. |
 | Disconnect | Disconnect harvests the pawn into the seat's carried state (`harvest_pawn`, `seat.rs`, reading each slot's canonical name and magazine), then despawns the pawn, which cascades to every inventory wieldable. No instance survives disconnect; only the harvest carries state to a rejoin into the held seat. |
+| Damage type | `WeaponDescriptor.damage_type` (`combat.rs`) is one optional handle typing every hit the weapon deals, hitscan, projectile and splash; absent, the mod's default. Statuses come from impact policies run on typed hits (`entity_model.md` §Components, Status effects). |
+| Commands | `Command` (`postretro/src/input/commands.rs`) has `select_wieldable_1`…`_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`. Mod-defined commands (`<mod_id>.<name>`) are reserved, not built (`input.md` §2). Life-state capabilities are separate per verb: `fire`, `switch_weapon`, `reload`, … (`LifeStateProfile`, `foundation/src/movement/life_state.rs`). |
+| Elemental content | `damage-triangle.ts` declares `arc_rifle` (shock) and `acid_rifle` (corrosive) as reference-rifle copies; `start-script.ts` registers them; `e16_content_tests.rs` and the `e16-luau-mod` fixture name them. No map places them. |
 | NPC mounts | Muzzle resolves per canonical weapon (`npc_muzzle_mount`); the near-path gate reads the muzzle and projectile radius, not range. Each content pair has two `mesh.mounts` entries on one model; `npc_muzzle_tests.rs` asserts the rifle pair shares it. |
 
 | Weapon | Damage | Range | Trigger | Steps | Recovery |
@@ -87,6 +90,7 @@ Consequences for a modal enemy rifle:
 - One recovery per gun across its modes; the migrated NPCs' pacing is re-tuned by hand.
 - Helpers are the `attackMode` family: `attackMode.cycle()`, `attackMode.select(m)`, `attackMode.is(m)`; the command is `attack_mode_cycle`.
 - After validation: a selection applies on its press, busy or idle, so no pending target exists; the carried mode is saved character data and a wire field; the client owns selection and the host converges to it, as with weapon switches.
+- After review round 1: elemental switching (shock, corrosive) was always in scope, so a mode may set `damageType`. A mode has identity (its handle) and an index (its list position); index commands, shaped like `select_wieldable_N`, let an author map modes to inputs, such as one D-pad direction per element, replacing `attack_mode_cycle` with next and previous cycle commands; the bound drops to 10 so every mode has one. `modeSwitchMs` stays, as a game-design choice games make differently. `Fire`, not weapon switching, gates selection. A start captures the mode's whole contribution. The mode rides the disconnect harvest and reaches a client with an acquired instance. Interning appends within a session. Equal declarations of one name are one mode. The dev HUD shows the label. `defineAttack`'s `weapon` becomes a handle here.
 
 Recovery is set per shot (`advance_weapon_activation_with_shell_preemption` writes `cooldown_remaining_ms` from the executing program's `recovery_ms` on each accepted shot), so a burst in flight after a selection would overwrite a raised recovery. `modeSwitchMs` is therefore a hold on new starts beside recovery, not a raise of it.
 
@@ -154,7 +158,9 @@ Review round 1 at 7d7f503b9. Each row has an Acceptance row citing it.
 | O9 | Switch to a weapon in burst; switch between two weapons in burst; empty hand or modeless weapon | the per-player value re-tenanted at the host's repoint | `becomes` fires once at the repoint; between two weapons in burst, nothing; an empty hand or modeless weapon reads false for every mode |
 | O10 | More selection presses than the lane retains, before the host drains them | overflow drops the newest silently | host and owner agree within a round trip on the host's mode; no observer cue for a dropped press; the next press converges the host |
 
-Held for the owner's ruling on `modeSwitchMs`: a delay authored under one tick (held on the press tick, admitted on the next); whether a later applied press restarts the hold; how the host times the hold for a press it applied late.
+| O11 | `modeSwitchMs` authored under one tick | press, then the next tick's start | the press's tick holds; a start is admitted on the next tick |
+| O12 | A second selection applied during a hold | press A, press B inside A's hold, then a start | starts wait until `modeSwitchMs` after press B; recovery is untouched |
+| O13 | A press the host applies after its tick resolved, behind a burst | owner holds from the press's client tick; host applies the press late | host and owner admit the next start on the same client tick, counted from the press's client tick |
 
 ## Build-time size flags
 

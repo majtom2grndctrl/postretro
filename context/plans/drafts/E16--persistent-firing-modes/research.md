@@ -143,7 +143,7 @@ Cancellation/resource policy: `context/lib/entity_model.md` §Weapon activations
 
 ## Ordering pins
 
-Review round 1 at 7d7f503b9. Each row has an Acceptance row citing it.
+Review round 1 at 7d7f503b9 (O1–O10); owner rulings after it (O11–O13); review round 2 at 98b86f2b1 (O14–O21). Each row has an Acceptance row citing it.
 
 | Id | Scenario | Ordering | Expected outcome |
 |---|---|---|---|
@@ -157,10 +157,18 @@ Review round 1 at 7d7f503b9. Each row has an Acceptance row citing it.
 | O8 | An NPC attack in one mode requested while the same weapon runs another attack's burst | a request on a live execution of the same weapon (no cancel, unlike today's two-weapon request) | nothing starts until the burst ends; its remaining shots count for the attack that started it; the waiting attack fires its own mode after the shared recovery |
 | O9 | Switch to a weapon in burst; switch between two weapons in burst; empty hand or modeless weapon | the per-player value re-tenanted at the host's repoint | `becomes` fires once at the repoint; between two weapons in burst, nothing; an empty hand or modeless weapon reads false for every mode |
 | O10 | More selection presses than the lane retains, before the host drains them | overflow drops the newest silently | host and owner agree within a round trip on the host's mode; no observer cue for a dropped press; the next press converges the host |
-
 | O11 | `modeSwitchMs` authored under one tick | press, then the next tick's start | the press's tick holds; a start is admitted on the next tick |
 | O12 | A second selection applied during a hold | press A, press B inside A's hold, then a start | starts wait until `modeSwitchMs` after press B; recovery is untouched |
 | O13 | A press the host applies after its tick resolved, behind a burst | owner holds from the press's client tick; host applies the press late | host and owner admit the next start on the same client tick, counted from the press's client tick |
+| O14 | An alt-fire selector pressed during a fire-blocking vault and held past the vault's end | the selection applies on the press; the vault's press hold remembers the same press and replays it on the first open tick | the press selects once; the gate's opening neither selects again nor starts anything until alt-fire is released and pressed again, on host and owner |
+| O15 | Several selector inputs reach one fixed tick: wheel notches both ways, an index command with a cycle, alt-fire's route with a command; and none | the owner applies them in one fixed order and the command carries one resulting mode | host and owner end on that mode; the owner's cue and switch hold count one change against the mode the tick began in, as the host does, so a tick that returns to its starting mode plays no cue and holds nothing; a tick with no selector input sends no selection |
+| O16 | A connected client drops a weapon in one mode and, on the same tick, picks up another instance of the same weapon, in another mode, into the slot it left | drop then use in one resolution; the slot names the same canonical weapon before and after | the client's slot takes the picked-up instance's host mode; its first start after switching to it fires that mode with no correction |
+| O17 | A tuning payload resent while the owner's selection is pending: the host applied an earlier press, or changed another tuning field | the host builds the payload from its applied modes before it processes the owner's latest press | a same-canonical instance keeps the owner's predicted mode and its live execution; only an acquired instance takes the payload's mode |
+| O19 | A client joins after a host hot reload removed one mode and added another | host interning kept the removed mode's number; the joiner learns its numbers from the host after the reload | every number the joiner sends names, on the host, the mode it chose |
+| O20 | A selection the host has not applied when its owner disconnects | the harvest reads the host's applied modes; the client's pending press leaves with its records | the rejoin into the held seat starts each slot at the harvested mode on host and owner, with no pending owner prediction |
+| O21 | Alt-fire held after it made a selection, then a switch to a weapon whose secondary is a hold activation | the latch is set on the selection; the switch repoints while alt-fire stays held | the held alt-fire stays inert on the incoming weapon until released, on host and owner |
+
+O18 is held for the owner's ruling on a switch hold when its weapon changes hands.
 
 ## Build-time size flags
 

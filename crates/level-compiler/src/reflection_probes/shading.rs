@@ -51,6 +51,9 @@ pub(crate) struct CaptureScene<'a> {
     pub max_distance: f32,
     /// The tile every probe captures at.
     pub tile: super::tile::ProbeTile,
+    /// Whether rows keep a note per texel for a test to read back.
+    #[cfg(test)]
+    pub texel_notes: bool,
 }
 
 impl<'a> CaptureScene<'a> {
@@ -106,6 +109,8 @@ impl<'a> CaptureScene<'a> {
             sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
             max_distance,
             tile: inputs.tile,
+            #[cfg(test)]
+            texel_notes: inputs.texel_notes,
         })
     }
 }
@@ -151,13 +156,17 @@ pub(crate) struct ShadeScratch {
 impl CaptureScene<'_> {
     /// The surface a capture ray from `origin` along unit `direction` reads
     /// under the probe's `exclusion`, its distance measured from `origin`.
+    /// It reads at most the probe's reach: past it the static world is
+    /// absent, so a clipped ray reads a miss, or the leak guard where it
+    /// crossed an excluded brush first, as any ray that meets nothing does.
     pub(crate) fn trace(
         &self,
         origin: Vec3,
         direction: Vec3,
         exclusion: &ProbeExclusion<'_>,
     ) -> RayOutcome {
-        exclusion.trace(&self.tracer, origin, direction, self.max_distance)
+        let reach = self.max_distance.min(exclusion.reach().metres());
+        exclusion.trace(&self.tracer, origin, direction, reach)
     }
 
     /// Radiance arriving at `origin` from unit `direction`, split as the

@@ -9,7 +9,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 use crate::bake_fidelity::BakeFidelity;
-use crate::reflection_probes::ProbeTile;
+use crate::reflection_probes::{CaptureReach, ProbeTile};
 use crate::{
     Args, lightmap_bake, logger::LogSink, resolve_lightmap_density, resolve_sh_density_fidelity,
     sh_bake, sh_density,
@@ -71,10 +71,11 @@ enum ConfigField {
     ReflectionProbeTile,
     BuildMode,
     BakeFidelity,
+    ReflectionProbeReach,
 }
 
 impl ConfigField {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::ProbeSpacing,
         Self::LightmapDensity,
         Self::ShDensityFidelity,
@@ -83,6 +84,7 @@ impl ConfigField {
         Self::ReflectionProbeTile,
         Self::BuildMode,
         Self::BakeFidelity,
+        Self::ReflectionProbeReach,
     ];
 
     fn is_numeric(self) -> bool {
@@ -139,6 +141,11 @@ struct FormState {
     /// The mover-bounce fidelity an incremental build bakes; Production
     /// always bakes high and names none.
     fidelity: BakeFidelity,
+    /// The reflection-probe reach in metres a `low` build captures at;
+    /// empty for the default, twice each probe's box corner. Kept through a
+    /// switch to `high` or Production, which capture full reach and name
+    /// none, so switching back emits what the row shows.
+    probe_reach: String,
     selected: ConfigField,
     editing: Option<ConfigField>,
     validation_error: Option<String>,
@@ -196,6 +203,10 @@ impl FormState {
                 BuildMode::IncrementalBuild
             },
             fidelity: args.bake_mode().fidelity(),
+            probe_reach: args
+                .reflection_probe_reach
+                .map(|metres| metres.to_string())
+                .unwrap_or_default(),
             selected: ConfigField::ProbeSpacing,
             editing: None,
             validation_error: None,
@@ -218,9 +229,22 @@ impl FormState {
         }
     }
 
+    /// Whether the reach row applies: an incremental build at fidelity
+    /// `low`, the only build that clips. Elsewhere it is inert.
+    fn reach_applies(&self) -> bool {
+        self.build_mode == BuildMode::IncrementalBuild && self.fidelity == BakeFidelity::Low
+    }
+
+    /// Whether `field` takes typing now: a numeric row, the reach row only
+    /// where it applies.
+    fn editable(&self, field: ConfigField) -> bool {
+        field.is_numeric() && (field != ConfigField::ReflectionProbeReach || self.reach_applies())
+    }
+
     fn value(&self, field: ConfigField) -> Option<&str> {
         match field {
             ConfigField::ProbeSpacing => Some(&self.probe_spacing),
+            ConfigField::ReflectionProbeReach => Some(&self.probe_reach),
             ConfigField::LightmapDensity => Some(&self.lightmap_density),
             ConfigField::ShDensityFidelity => Some(&self.sh_density_fidelity),
             ConfigField::SoftShadowSamples => Some(&self.soft_shadow_samples),
@@ -234,6 +258,7 @@ impl FormState {
     fn value_mut(&mut self, field: ConfigField) -> Option<&mut String> {
         match field {
             ConfigField::ProbeSpacing => Some(&mut self.probe_spacing),
+            ConfigField::ReflectionProbeReach => Some(&mut self.probe_reach),
             ConfigField::LightmapDensity => Some(&mut self.lightmap_density),
             ConfigField::ShDensityFidelity => Some(&mut self.sh_density_fidelity),
             ConfigField::SoftShadowSamples => Some(&mut self.soft_shadow_samples),
@@ -245,7 +270,7 @@ impl FormState {
     }
 
     fn commit_selected(&mut self) -> bool {
-        if !self.selected.is_numeric() {
+        if !self.editable(self.selected) {
             self.validation_error = None;
             self.editing = None;
             return true;
@@ -270,7 +295,7 @@ impl FormState {
 
     fn validate_all(&mut self) -> bool {
         for field in ConfigField::ALL {
-            if !field.is_numeric() {
+            if !self.editable(field) {
                 continue;
             }
             if let Err(error) = validate_field(field, self.value(field).expect("numeric value")) {
@@ -292,7 +317,7 @@ impl FormState {
 
     fn append_character(&mut self, character: char) {
         let field = self.selected;
-        if !field.is_numeric() || !(character.is_ascii_digit() || character == '.') {
+        if !self.editable(field) || !(character.is_ascii_digit() || character == '.') {
             return;
         }
 
@@ -316,7 +341,7 @@ impl FormState {
 
     fn backspace(&mut self) {
         let field = self.selected;
-        if !field.is_numeric() {
+        if !self.editable(field) {
             return;
         }
         self.editing = Some(field);
@@ -336,6 +361,8 @@ enum ValidatedField {
     Metric(f32),
     Samples(u32),
     DirectionTexelScale(u32),
+    /// Metres, or `None` for the default.
+    Reach(Option<f32>),
 }
 
 /// Apply the parser's quality limits to an in-progress form field.
@@ -386,6 +413,18 @@ fn validate_field(field: ConfigField, value: &str) -> Result<ValidatedField, Str
             }
             Ok(ValidatedField::DirectionTexelScale(parsed))
         }
+        ConfigField::ReflectionProbeReach => {
+            if value.is_empty() {
+                return Ok(ValidatedField::Reach(None));
+            }
+            CaptureReach::parse_metres(value)
+                .map(|metres| ValidatedField::Reach(Some(metres)))
+                .map_err(|_| {
+                    "must be a distance in metres, 0 or more (0 is full reach); empty is the \
+                     default"
+                        .to_owned()
+                })
+        }
         ConfigField::ReflectionProbeTile | ConfigField::BuildMode | ConfigField::BakeFidelity => {
             unreachable!("choice rows have no numeric buffer")
         }
@@ -398,8 +437,8 @@ fn apply_outcome(args: &mut Args, form: &FormState) -> Result<(), String> {
         match validate_field(field, form.value(field).expect("numeric value"))? {
             ValidatedField::Metric(value) => Ok(value),
             ValidatedField::Samples(_) => unreachable!("metric field validated as samples"),
-            ValidatedField::DirectionTexelScale(_) => {
-                unreachable!("metric field validated as direction scale")
+            ValidatedField::DirectionTexelScale(_) | ValidatedField::Reach(_) => {
+                unreachable!("metric field validated as another kind")
             }
         }
     };
@@ -410,8 +449,8 @@ fn apply_outcome(args: &mut Args, form: &FormState) -> Result<(), String> {
     )? {
         ValidatedField::Samples(value) => value,
         ValidatedField::Metric(_) => unreachable!("sample field validated as metric"),
-        ValidatedField::DirectionTexelScale(_) => {
-            unreachable!("sample field validated as direction scale")
+        ValidatedField::DirectionTexelScale(_) | ValidatedField::Reach(_) => {
+            unreachable!("sample field validated as another kind")
         }
     };
     let direction_texel_scale = match validate_field(
@@ -420,15 +459,26 @@ fn apply_outcome(args: &mut Args, form: &FormState) -> Result<(), String> {
             .expect("numeric value"),
     )? {
         ValidatedField::DirectionTexelScale(value) => value,
-        ValidatedField::Metric(_) | ValidatedField::Samples(_) => {
+        ValidatedField::Metric(_) | ValidatedField::Samples(_) | ValidatedField::Reach(_) => {
             unreachable!("direction scale field validated as another kind")
         }
+    };
+    // Only a `low` incremental build clips; any other names no reach, as
+    // the parser refuses one beside `high` or `--release`.
+    let reach = if form.reach_applies() {
+        match validate_field(ConfigField::ReflectionProbeReach, &form.probe_reach)? {
+            ValidatedField::Reach(reach) => reach,
+            _ => unreachable!("reach field validated as another kind"),
+        }
+    } else {
+        None
     };
 
     args.probe_spacing = metric(ConfigField::ProbeSpacing)?;
     args.soft_shadow_samples = samples;
     args.direction_texel_scale = direction_texel_scale;
     args.reflection_probe_tile = form.probe_tile;
+    args.reflection_probe_reach = reach;
     args.lightmap_density = form
         .lightmap_density_touched
         .then(|| metric(ConfigField::LightmapDensity))

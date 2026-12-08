@@ -128,6 +128,17 @@ pub(super) fn draw_config(frame: &mut ratatui::Frame<'_>, form: &FormState) {
          (fast, approximate). High: each mover's own light_bounces, as shipped (slow)."
             .to_owned(),
     );
+    append_field(
+        &mut lines,
+        form,
+        ConfigField::ReflectionProbeReach,
+        "Reflection probe reach",
+        reach_value(form),
+        "Low only: how far each probe's capture sees, never under its own box's farthest \
+         corner; past it the Build Summary marks the probe approximate. Empty: twice each \
+         box corner. 0: full reach. High and Production always capture full reach."
+            .to_owned(),
+    );
     if let Some(error) = &form.validation_error {
         lines.push(Line::from(Span::styled(
             format!("Invalid value: {error}"),
@@ -142,6 +153,18 @@ pub(super) fn draw_config(frame: &mut ratatui::Frame<'_>, form: &FormState) {
         ))),
         rows[1],
     );
+}
+
+/// The reach field as the form shows it: inert, and full, at `high` or in
+/// Production, which keep the typed value for a switch back.
+pub(super) fn reach_value(form: &FormState) -> String {
+    if !form.reach_applies() {
+        return "full (high fidelity)".to_owned();
+    }
+    match form.probe_reach.as_str() {
+        "" => "twice each box corner".to_owned(),
+        metres => format!("{metres} m"),
+    }
 }
 
 /// The fidelity field as the form shows it: Production bakes high.

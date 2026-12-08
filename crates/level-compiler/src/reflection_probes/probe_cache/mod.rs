@@ -13,3 +13,4 @@ pub(in crate::reflection_probes) use entry::entry_bytes;
 pub(in crate::reflection_probes) use fold::Fold;
 pub(super) use identity::IdentityScene;
 pub(super) use lookup::{Lookup, ProbeCache, Served};
+pub(in crate::reflection_probes) use summary::HitFaceSummary;

@@ -135,6 +135,8 @@ pub(super) struct Extras {
     pub area_glow: Option<postretro_level_format::area_glow::AreaGlowSection>,
     /// `prl-build --glossy-reflections`.
     pub glossy_reflections: bool,
+    /// The capture reach: full unless a test clips it.
+    pub reach: super::probe_reach::CaptureReach,
 }
 
 impl Default for Extras {
@@ -152,6 +154,7 @@ impl Default for Extras {
             emissive_volumes: Vec::new(),
             area_glow: None,
             glossy_reflections: false,
+            reach: super::probe_reach::CaptureReach::Full,
         }
     }
 }
@@ -270,6 +273,8 @@ pub(super) fn with_inputs_at<R>(
         glossy_reflections: extras.glossy_reflections,
         probe_cap: MAX_REFLECTION_PROBES,
         tile,
+        reach: extras.reach,
+        texel_notes: false,
     })
 }
 

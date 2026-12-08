@@ -36,6 +36,7 @@ mod prefilter_blocks;
 mod probe_cache;
 mod probe_capture;
 mod probe_log;
+mod probe_reach;
 mod probe_records;
 mod reference;
 mod roster;
@@ -99,6 +100,12 @@ mod probe_cap_warm_tests;
 mod probe_identity_tests;
 #[cfg(test)]
 mod probe_invalidation_tests;
+#[cfg(test)]
+mod probe_reach_heavy_tests;
+#[cfg(test)]
+mod probe_reach_test_fixtures;
+#[cfg(test)]
+mod probe_reach_tests;
 #[cfg(test)]
 mod probe_records_test_fixtures;
 #[cfg(test)]
@@ -169,7 +176,10 @@ use probe_capture::capture_section;
 use probe_capture::{CapturedSection, capture_probes, capture_units};
 pub(crate) use probe_capture::CapturePhaseTimes;
 pub(crate) use tile::ProbeTile;
-use probe_log::log_probes;
+use probe_log::{log_phase_times, log_probes};
+pub(crate) use probe_reach::{CaptureReach, ReachReport};
+#[cfg(test)]
+pub(crate) use probe_reach::{TexelNotes, file_texel_notes, take_texel_notes};
 use probe_records::{CurrentGeometry, PartTally, RecordAdmission, WorkCounts, log_cache_line};
 use roster::{check_roster, references};
 use self_transparency::transparent_faces;
@@ -223,7 +233,10 @@ const STAGE_ID: &str = "reflection_probes";
 /// 21: primary-ray records; the identity key splits into a ray key and the
 /// static triangle set, and the derived inputs gain face UVs, covering-side
 /// projections and the shading constants.
-const STAGE_VERSION: u32 = 21;
+/// 22: capture reach at `low`: the ray key folds effective reach, a clipped
+/// probe keys on its reach box's triangles and its shadow scope's, and an
+/// entry keeps its clip note.
+const STAGE_VERSION: u32 = 22;
 
 /// What the stage reads. Everything here enters its cache key.
 pub(crate) struct ReflectionProbeInputs<'a> {
@@ -297,6 +310,12 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// `prl-build --reflection-probe-tile`: the tile edge every probe
     /// captures at, which the section header carries.
     pub tile: ProbeTile,
+    /// `--reflection-probe-reach` under the bake mode: how far each probe's
+    /// primary rays read. Full at `high` and `--release`.
+    pub reach: CaptureReach,
+    /// Whether capture rows keep a note per texel for a test to read back.
+    #[cfg(test)]
+    pub texel_notes: bool,
 }
 
 /// The bindings placement gives `environment` over a compiled static world,
@@ -346,6 +365,11 @@ pub(crate) struct ReflectionProbeOutcome {
     pub(crate) capture: MemoUse,
     /// Where a fresh capture's time went; zero when nothing was captured.
     pub(crate) phase_times: CapturePhaseTimes,
+    /// What each probe's capture clipped: the Build Summary's reach block.
+    pub(crate) reach: ReachReport,
+    /// Each probe's effective reach and texel notes, when kept.
+    #[cfg(test)]
+    pub(crate) texel_notes: TexelNotes,
     /// Primary rays a fresh capture traced; zero when nothing was captured.
     #[cfg(test)]
     pub(crate) primary_rays: u64,
@@ -610,12 +634,15 @@ fn bake_or_load_with(
         #[cfg(test)]
         Reflectors::BoundOnly => probes.iter().map(|p| p.world_faces.clone()).collect(),
     };
+    let max_distance = bounds.diagonal() as f32 + 1.0;
     let exclusions: Vec<ProbeExclusion<'_>> = probes
         .iter()
         .zip(&excluded)
         .zip(transparent)
         .map(|((probe, set), faces)| {
-            ProbeExclusion::new(&tracer, brushes, set, probe).with_transparent_faces(&tracer, faces)
+            ProbeExclusion::new(&tracer, brushes, set, probe)
+                .with_transparent_faces(&tracer, faces)
+                .with_reach(inputs.reach.effective(probe, max_distance))
         })
         .collect();
     for (index, exclusion) in exclusions.iter().enumerate() {
@@ -625,7 +652,6 @@ fn bake_or_load_with(
         );
     }
 
-    let max_distance = bounds.diagonal() as f32 + 1.0;
     let scene = CaptureScene::of_stage(inputs, tracer, brushes, &references, max_distance)?;
     let mip_count = colour_mip_count(&probes, inputs.tile);
     // Each probe's keys, summary, derived inputs and records are read only
@@ -700,6 +726,8 @@ fn bake_or_load_with(
     }
     log_probes(section, reports);
     warn_hidden_reflectors(section, &probes, inputs.environment_volumes, &world_faces);
+    let reach = ReachReport::new(inputs.reach, &probes, &exclusions, &captured.clips);
+    reach.log();
     Ok(ReflectionProbeOutcome {
         #[cfg(test)]
         primary_rays: captured.primary_rays,
@@ -734,18 +762,11 @@ fn bake_or_load_with(
             Some(_) => MemoUse::Miss,
         },
         phase_times: captured.times,
+        reach,
+        #[cfg(test)]
+        texel_notes: TexelNotes {
+            reach: exclusions.iter().map(ProbeExclusion::reach).collect(),
+            notes: captured.notes,
+        },
     })
-}
-
-/// One line naming where a fresh capture's time went, summed over workers.
-fn log_phase_times(times: &CapturePhaseTimes) {
-    log::info!(
-        "[ReflectionProbes] phase times (summed over workers): capture {:.2} s, judge {:.2} s, \
-         re-shade {:.2} s, prefilter {:.2} s, encode {:.2} s",
-        times.capture.as_secs_f64(),
-        times.judge.as_secs_f64(),
-        times.reshade.as_secs_f64(),
-        times.prefilter.as_secs_f64(),
-        times.encode.as_secs_f64(),
-    );
 }

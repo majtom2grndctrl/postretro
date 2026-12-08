@@ -20,8 +20,11 @@ use crate::geometry::GeometryResult;
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
 use crate::reflection_probes::placement::PlacedProbe;
 use crate::reflection_probes::prefilter::key_bytes as prefilter_key_bytes;
+use crate::reflection_probes::probe_reach::{
+    ClipNote, GeometryScope, TriangleSet, shadow_boxes, with_shadow,
+};
 use crate::reflection_probes::probe_records::{
-    CurrentGeometry, ProbeRecordSet, RecordAdmission, Snapshots,
+    CurrentGeometry, ProbeRecordSet, RecordAdmission, Snapshots, Stamp,
 };
 use crate::reflection_probes::share::ProbeShares;
 use crate::reflection_probes::tile::ProbeTile;
@@ -50,11 +53,12 @@ pub(in crate::reflection_probes) struct ProbeCache<'a> {
     identities: AtomicU64,
 }
 
-/// One probe's lookup: its ray key `R`, its identity key `I = H(R, G)`, the
-/// summary read under `I`, and, with a summary, its entry key and the lights
-/// its derived inputs name.
+/// One probe's lookup: its ray key `R`, the static triangles its keys read,
+/// its identity key `I = H(R, G)`, the summary read under `I`, and, with a
+/// summary, its entry key and the lights its derived inputs name.
 pub(in crate::reflection_probes) struct Lookup {
     pub(in crate::reflection_probes) ray_key: CacheKey,
+    pub(in crate::reflection_probes) scope: GeometryScope,
     pub(in crate::reflection_probes) identity: CacheKey,
     pub(in crate::reflection_probes) summary: Option<HitFaceSummary>,
     entry: Option<(CacheKey, Derived)>,
@@ -65,6 +69,8 @@ pub(in crate::reflection_probes) struct Served {
     pub(in crate::reflection_probes) colour: Vec<u8>,
     pub(in crate::reflection_probes) distance: Vec<u8>,
     pub(in crate::reflection_probes) share: ProbeShares,
+    /// What its capture clipped, as the entry kept it.
+    pub(in crate::reflection_probes) clip: ClipNote,
 }
 
 impl<'a> ProbeCache<'a> {
@@ -96,9 +102,10 @@ impl<'a> ProbeCache<'a> {
         }
     }
 
-    /// Key `probe`: its ray key, its identity under this build's geometry,
-    /// then, when a summary is stored under it, its derived inputs and entry
-    /// key. No summary (a geometry edit, or one lost) leaves the probe to its
+    /// Key `probe` at its `exclusion`'s reach: its ray key, its identity
+    /// under this build's triangles in its scope, then, when a summary is
+    /// stored under it, its derived inputs and entry key. No summary (a
+    /// geometry edit in its scope, or one lost) leaves the probe to its
     /// records or a whole capture.
     pub(in crate::reflection_probes) fn look_up(
         &self,
@@ -108,18 +115,54 @@ impl<'a> ProbeCache<'a> {
         #[cfg(test)]
         self.identities.fetch_add(1, Ordering::Relaxed);
         let ray_key = self.identity.ray_key(probe, exclusion);
-        let identity = IdentityScene::identity(&ray_key, &self.current.stamp());
+        let scope = GeometryScope::of(probe, exclusion.reach());
+        let identity = IdentityScene::identity(&ray_key, &self.current.set().scope_digest(&scope));
         let summary = self.summary_at(&identity);
         let entry = summary
             .as_ref()
-            .and_then(|summary| self.derived.derive(summary, exclusion))
+            .and_then(|summary| self.derive(summary, exclusion, &scope, self.current.set()))
             .map(|derived| (entry_key(&identity, &derived), derived));
         Lookup {
             ray_key,
+            scope,
             identity,
             summary,
             entry,
         }
+    }
+
+    /// What `summary`'s shading reads, over the static triangles `set`: its
+    /// derived inputs, and for a clipped probe the triangles its shadow
+    /// segments can meet, which no reach box holds.
+    fn derive(
+        &self,
+        summary: &HitFaceSummary,
+        exclusion: &ProbeExclusion<'_>,
+        scope: &GeometryScope,
+        set: &TriangleSet,
+    ) -> Option<Derived> {
+        let mut derived = self.derived.derive(summary, exclusion)?;
+        if let GeometryScope::Reach(_) = scope {
+            let boxes = shadow_boxes(&self.derived, summary)?;
+            derived.digest = with_shadow(derived.digest, set.digest_within(&boxes));
+        }
+        Some(derived)
+    }
+
+    /// The identity key and derived inputs `lookup`'s probe had over the
+    /// geometry its records' `stamp` names; `None` when that geometry is
+    /// lost or a summary face is not in this build's.
+    fn keys_at(
+        &self,
+        lookup: &Lookup,
+        exclusion: &ProbeExclusion<'_>,
+        summary: &HitFaceSummary,
+        stamp: &Stamp,
+    ) -> Option<(CacheKey, Derived)> {
+        let set = stamp.triangles(&self.current)?;
+        let identity = IdentityScene::identity(&lookup.ray_key, &set.scope_digest(&lookup.scope));
+        let derived = self.derive(summary, exclusion, &lookup.scope, set)?;
+        Some((identity, derived))
     }
 
     fn summary_at(&self, identity: &CacheKey) -> Option<HitFaceSummary> {
@@ -150,7 +193,7 @@ impl<'a> ProbeCache<'a> {
         derived: &Derived,
     ) -> Option<(Served, Vec<u8>)> {
         let bytes = self.cache.get_probe_part(ProbePart::Entry, key)?;
-        let Some(ProbeEntry { tiles, share }) = ProbeEntry::from_bytes(&bytes) else {
+        let Some(ProbeEntry { tiles, share, clip }) = ProbeEntry::from_bytes(&bytes) else {
             log::warn!("[cache] corrupt reflection-probe entry; capturing the probe whole");
             return None;
         };
@@ -177,6 +220,7 @@ impl<'a> ProbeCache<'a> {
             colour,
             distance,
             share: share.resolve(&derived.lights)?,
+            clip,
         };
         Some((served, bytes))
     }
@@ -187,7 +231,7 @@ impl<'a> ProbeCache<'a> {
     /// summary, from the `faces` its rays shaded. A summary equal to the one
     /// read is not rewritten. With `superseded`, the summary and entry filed
     /// under the probe's records' earlier stamp are removed: its new records
-    /// replace those.
+    /// replace those. The entry keeps `clip`, what its capture clipped.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::reflection_probes) fn store(
         &self,
@@ -196,6 +240,7 @@ impl<'a> ProbeCache<'a> {
         faces: &[u32],
         tiles: [&[u8]; 2],
         shares: &ProbeShares,
+        clip: ClipNote,
         records: Option<&ProbeRecordSet>,
         superseded: Option<[u8; 32]>,
     ) {
@@ -206,7 +251,8 @@ impl<'a> ProbeCache<'a> {
                 .put_probe_part(ProbePart::Records, &lookup.ray_key, &records.to_bytes());
         }
         let summary = HitFaceSummary::of_faces(self.geometry(), faces.iter().copied());
-        let Some(derived) = self.derived.derive(&summary, exclusion) else {
+        let Some(derived) = self.derive(&summary, exclusion, &lookup.scope, self.current.set())
+        else {
             return;
         };
         let Some(share) = EntryShare::ranked(shares, &derived.lights) else {
@@ -221,6 +267,7 @@ impl<'a> ProbeCache<'a> {
             self.mip_count,
             [&self.prefilter, colour, distance],
             &share,
+            &clip,
         );
         self.cache
             .put_probe_part(ProbePart::Entry, &entry_key(&lookup.identity, &derived), &entry);
@@ -229,8 +276,10 @@ impl<'a> ProbeCache<'a> {
                 .put_probe_part(ProbePart::Summary, &lookup.identity, &summary.to_bytes());
         }
         if let Some(stamp) = superseded {
-            let old = IdentityScene::identity(&lookup.ray_key, &stamp);
-            if old.digest_bytes() != lookup.identity.digest_bytes() {
+            let stamp = self.snapshots.stamp(self.cache, &self.current, stamp);
+            if let Some((old, derived)) = self.keys_at(lookup, exclusion, &summary, &stamp)
+                && old.digest_bytes() != lookup.identity.digest_bytes()
+            {
                 self.cache
                     .remove_superseded_probe_part(ProbePart::Entry, &entry_key(&old, &derived));
                 self.cache
@@ -248,13 +297,14 @@ impl<'a> ProbeCache<'a> {
         &self,
         lookup: &Lookup,
         exclusion: &ProbeExclusion<'_>,
-        stamp: &[u8; 32],
+        stamp: &Stamp,
         faces: &[u32],
     ) -> Option<Served> {
         let summary = HitFaceSummary::of_faces(self.geometry(), faces.iter().copied());
-        let derived = self.derived.derive(&summary, exclusion)?;
-        let home = entry_key(&IdentityScene::identity(&lookup.ray_key, stamp), &derived);
-        let (served, bytes) = self.serve_entry(&home, &derived)?;
+        let (home_identity, home_derived) = self.keys_at(lookup, exclusion, &summary, stamp)?;
+        let home = entry_key(&home_identity, &home_derived);
+        let (served, bytes) = self.serve_entry(&home, &home_derived)?;
+        let derived = self.derive(&summary, exclusion, &lookup.scope, self.current.set())?;
         let now = entry_key(&lookup.identity, &derived);
         if now.digest_bytes() != home.digest_bytes() {
             self.cache.put_probe_part(ProbePart::Entry, &now, &bytes);

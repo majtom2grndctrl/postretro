@@ -835,10 +835,18 @@ fn run_after_parsing(
             glossy_reflections: args.glossy_reflections,
             probe_cap: args.reflection_probe_cap,
             tile: args.reflection_probe_tile,
+            reach: reflection_probes::CaptureReach::of(
+                args.bake_mode(),
+                args.reflection_probe_reach,
+            ),
+            #[cfg(test)]
+            texel_notes: args.reflection_probe_texel_notes,
         },
         stage_cache.as_ref(),
         &reflection_control,
     )?;
+    #[cfg(test)]
+    reflection_probes::file_texel_notes(reflection_probes.texel_notes.clone());
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -957,6 +965,7 @@ fn run_after_parsing(
         mover_depth_reservation: &mover_depth_reservation,
         mover_bounce_summary,
         mover_placement_summary,
+        reflection_probe_reach_summary: reflection_probes.reach.summary_lines(),
         cost_causes,
         timings,
         reporter: &reporter,

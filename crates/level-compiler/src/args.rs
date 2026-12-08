@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::cli::{TuiPreference, default_jobs, parse_protect_aabb};
 use crate::map_format::{DEFAULT_MAP_FORMAT, MapFormat};
-use crate::reflection_probes::ProbeTile;
+use crate::reflection_probes::{CaptureReach, ProbeTile};
 use crate::{
     bake_fidelity, cache, chart_dump, delta_sections, lightmap_bake, mover_probe_channel, sdf_bake,
     sh_bake, sh_density, size_options, texel_footprint, working_set,
@@ -123,6 +123,15 @@ pub(crate) struct Args {
     /// `--reflection-probe-cache-max-size`: the reflection-probe category's
     /// budget, swept at build start apart from `cache_max_bytes`.
     pub(crate) reflection_probe_cache_max_bytes: u64,
+    /// `--reflection-probe-reach` in metres as typed; `None` when not named,
+    /// which at `low` reads twice each probe's box corner. 0 is full reach.
+    /// The parser refuses it beside `--release` or `--bake-fidelity high`,
+    /// and only a `low` build reads it ([`CaptureReach::of`]).
+    pub(crate) reflection_probe_reach: Option<f32>,
+    /// Whether the probe stage keeps a note per texel for an in-process
+    /// test to read back.
+    #[cfg(test)]
+    pub(crate) reflection_probe_texel_notes: bool,
     /// The probe depth tile range id 59 and the mover probe channel's live
     /// tiles share: the 15-bit tile reference's, or less to test the trim
     /// and the range error on a small map.
@@ -233,6 +242,7 @@ pub(crate) fn help_text() -> String {
          --whole-load-sh            Write the SH bodies of ids 27/34/35/41/45 beside id 50 so POSTRETRO_SH_STREAMING=off can load the level; larger, a dev and test seam (default: off, streaming reads only their metadata)\n    \
          --glossy-reflections       Give glossy world faces reflection probes: floors, walls, ceilings and slopes, derived or in a reflection_volume. A material reflects only where some texel has `_s` above 0 and `_p` sharpness above exponent {glossy_floor}; a dev seam until large-map probe support lands (default: off, only water binds probes)\n    \
          --reflection-probe-tile <N> Reflection probe tile edge in texels: {probe_tiles} (default: {probe_tile}). Interactive and --release builds both honour it\n    \
+         --reflection-probe-reach <METERS> At --bake-fidelity low, how far each reflection probe's capture sees, never under its own box's farthest corner, so its room stays whole; past it a probe sees nothing and the Build Summary marks it approximate; 0 is full reach; not allowed with --release or --bake-fidelity high, which always capture full reach (default: twice each probe's box corner)\n    \
          --probe-depth-tile-cap <N> Probe depth tiles (id 59's and the movers' live tiles together) a level may hold, at most {probe_depth_tile_max}; lower only to test the tile trim and range error (default: {probe_depth_tile_max})\n    \
          --mover-payload-resident-bar <SIZE> Bytes of each mover probe channel payload block kept resident in id 57 before it streams with id 50's cells, at most {mover_payload_bar}; lower only to test streamed placement (default: {mover_payload_bar})\n    \
          --direction-texel-scale <N> Per-axis static-direction atlas reduction, power of two in 1..={direction_texel_scale_max} (default: {direction_texel_scale})\n    \
@@ -335,6 +345,7 @@ where
     let mut glossy_reflections = false;
     let mut reflection_probe_tile = ProbeTile::DEFAULT;
     let mut reflection_probe_cache_max_bytes = cache::DEFAULT_PROBE_MAX_BYTES;
+    let mut reflection_probe_reach: Option<f32> = None;
     let mut probe_depth_tile_cap = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
     let mut mover_payload_resident_bar: Option<u64> = None;
     let mut direction_texel_scale = lightmap_bake::DIRECTION_TEXEL_SCALE;
@@ -510,6 +521,10 @@ where
                 reflection_probe_cache_max_bytes =
                     size_options::parse_size("--reflection-probe-cache-max-size", &size_str)?;
             }
+            "--reflection-probe-reach" => {
+                let value = flag_value(&mut args, CaptureReach::FLAG)?;
+                reflection_probe_reach = Some(CaptureReach::parse_metres(&value)?);
+            }
             "--reflection-probe-tile" => {
                 let value = flag_value(&mut args, "--reflection-probe-tile")?;
                 reflection_probe_tile = value
@@ -654,6 +669,20 @@ where
     if release && bake_fidelity.is_some() {
         anyhow::bail!("--release always bakes high fidelity; remove --bake-fidelity or --release");
     }
+    if reflection_probe_reach.is_some() {
+        if release {
+            anyhow::bail!(
+                "--release always captures reflection probes at full reach; remove \
+                 --reflection-probe-reach or --release"
+            );
+        }
+        if bake_fidelity == Some(bake_fidelity::BakeFidelity::High) {
+            anyhow::bail!(
+                "--bake-fidelity high always captures reflection probes at full reach; remove \
+                 --reflection-probe-reach or --bake-fidelity high"
+            );
+        }
+    }
 
     let output = output.unwrap_or_else(|| input.with_extension("prl"));
 
@@ -684,6 +713,9 @@ where
         reflection_probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
         reflection_probe_tile,
         reflection_probe_cache_max_bytes,
+        reflection_probe_reach,
+        #[cfg(test)]
+        reflection_probe_texel_notes: false,
         probe_depth_tile_cap,
         mover_payload_resident_bar,
         direction_texel_scale,

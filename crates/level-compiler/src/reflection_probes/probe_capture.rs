@@ -20,6 +20,9 @@ use super::placement::{PlacedProbe, fluid_bindings, world_bindings};
 use super::prefilter::colour_mip_count;
 use super::prefilter::encode_colour_chain_timed;
 use super::probe_cache::{Lookup, ProbeCache, Served};
+use super::probe_reach::ClipNote;
+#[cfg(test)]
+use super::probe_reach::TexelNote;
 use super::probe_records::{
     CaptureWhy, Judgement, Plan, ProbeRecordSet, ProbeResolver, ProbeWork, RecordedProbe,
     Recorded, Recording, RowRecords, RowWork, Stamp, judge_row, rays_per_row,
@@ -89,10 +92,17 @@ pub(super) struct CapturedSection {
     pub(super) times: CapturePhaseTimes,
     /// Per probe, in placement order, what its capture cost.
     pub(super) work: Vec<ProbeWork>,
+    /// Per probe, in placement order, what its capture clipped, as captured
+    /// or as its entry kept it.
+    pub(super) clips: Vec<ClipNote>,
     /// Per probe, in placement order, the primary rays traced again from
     /// its records, by index in capture order.
     #[cfg(test)]
     pub(super) retraced: Vec<Vec<u32>>,
+    /// Per probe, in placement order, its texel notes when the scene keeps
+    /// them; empty for a probe served from its entry.
+    #[cfg(test)]
+    pub(super) notes: Vec<Vec<TexelNote>>,
     /// Primary rays traced, one per supersample of every interior texel a
     /// trace answered.
     #[cfg(test)]
@@ -130,6 +140,9 @@ struct EncodedProbe {
     /// Its new records, stamped with this build's geometry.
     records: Option<ProbeRecordSet>,
     work: ProbeWork,
+    clip: ClipNote,
+    #[cfg(test)]
+    notes: Vec<TexelNote>,
     /// Rays traced again from its records, by index in capture order.
     #[cfg(test)]
     retraced: Vec<u32>,
@@ -194,8 +207,11 @@ pub(super) fn capture_probes(
     let mut shares = Vec::with_capacity(probes.len());
     let mut times = CapturePhaseTimes::default();
     let mut work_done = Vec::with_capacity(probes.len());
+    let mut clips = Vec::with_capacity(probes.len());
     #[cfg(test)]
     let mut retraced_rays = Vec::with_capacity(probes.len());
+    #[cfg(test)]
+    let mut notes = Vec::with_capacity(probes.len());
     #[cfg(test)]
     let mut primary_rays = 0;
     let mut start = 0;
@@ -215,7 +231,7 @@ pub(super) fn capture_probes(
                 };
                 let _permit = control.governor().enter();
                 let (lookup, plan) = cache.plan(index, &probes[index], &exclusions[index]);
-                if matches!(plan, Plan::Served(_)) {
+                if matches!(plan, Plan::Served(..)) {
                     control.advance_cached(probe_units(tile));
                 }
                 (Some(lookup), plan)
@@ -236,6 +252,7 @@ pub(super) fn capture_probes(
                         &probe.faces,
                         [&probe.colour, &probe.distance],
                         &probe.share,
+                        probe.clip,
                         probe.records.as_ref(),
                         work.superseded.filter(|_| probe.records.is_some()),
                     );
@@ -250,8 +267,12 @@ pub(super) fn capture_probes(
                     distances.extend(served.distance);
                     shares.push(served.share);
                     work_done.push(work);
+                    clips.push(served.clip);
                     #[cfg(test)]
-                    retraced_rays.push(Vec::new());
+                    {
+                        retraced_rays.push(Vec::new());
+                        notes.push(Vec::new());
+                    }
                 }
                 Slot::Shaded => {
                     let probe = captured.next().expect("one capture per shaded probe");
@@ -259,6 +280,7 @@ pub(super) fn capture_probes(
                     distances.extend(probe.distance);
                     shares.push(probe.share);
                     work_done.push(probe.work);
+                    clips.push(probe.clip);
                     times.capture += probe.times.capture;
                     times.reshade += probe.times.reshade;
                     times.prefilter += probe.times.prefilter;
@@ -267,6 +289,7 @@ pub(super) fn capture_probes(
                     {
                         primary_rays += probe.primary_rays;
                         retraced_rays.push(probe.retraced);
+                        notes.push(probe.notes);
                     }
                 }
             }
@@ -304,8 +327,11 @@ pub(super) fn capture_probes(
         reports: shares.iter().map(|share| share.report).collect(),
         times,
         work: work_done,
+        clips,
         #[cfg(test)]
         retraced: retraced_rays,
+        #[cfg(test)]
+        notes,
         #[cfg(test)]
         primary_rays,
     })
@@ -313,9 +339,9 @@ pub(super) fn capture_probes(
 
 /// Judge the window's probes whose plan asks it, rows in parallel, and turn
 /// every plan into a slot: served, or a work item the window shades. A
-/// probe whose summary missed and whose judgement is clean serves the entry
-/// filed under its records' stamp; any other judged probe re-shades,
-/// re-tracing the rays its judgement names. Records rewrite, stamped with
+/// judged probe whose judgement is clean serves the entry filed under its
+/// records' stamp when one is; any other re-shades, re-tracing the rays its
+/// judgement names. Records rewrite, stamped with
 /// this build's geometry, only when a ray re-traced against an earlier
 /// stamp; a clean or shadow-only verdict keeps them.
 #[allow(clippy::too_many_arguments)]
@@ -383,8 +409,8 @@ fn judge_window(
     for (at, plan) in plans.into_iter().enumerate() {
         let index = start + at;
         let (source, superseded) = match plan {
-            Plan::Served(served) => {
-                slots.push(Slot::Served(served, ProbeWork::Hit));
+            Plan::Served(served, work) => {
+                slots.push(Slot::Served(served, work));
                 continue;
             }
             Plan::Capture { why, superseded } => {
@@ -399,18 +425,17 @@ fn judge_window(
                 },
                 None,
             ),
-            Plan::Judge {
-                records,
-                summary_hit,
-            } => {
+            // With its summary read, only the entry under this build's keys
+            // was missing; a clean verdict may still find the one filed
+            // under the stamp's (a shadow-scope edit no segment crosses).
+            Plan::Judge { records } => {
                 let judgement = judged.next().expect("one judgement per judged probe");
                 if judgement.is_clean()
-                    && !summary_hit
                     && let (Some(cache), Some(lookup)) = (cache, &lookups[at])
                     && let Some(served) = cache.serve_judged(
                         lookup,
                         &exclusions[index],
-                        &records.set.stamp,
+                        &records.stamp,
                         &judgement.faces,
                     )
                 {
@@ -550,10 +575,17 @@ fn capture_window(
             let distance = encode_distance_tile(&distance_rows);
             let mut share = ShareSums::default();
             let mut faces = Vec::new();
+            let mut clipped = 0;
             for (row, ..) in &rows {
                 share.merge(&row.shares);
                 faces.extend_from_slice(&row.faces);
+                clipped += row.clipped;
             }
+            #[cfg(test)]
+            let notes = rows
+                .iter()
+                .flat_map(|(row, ..)| row.notes.iter().copied())
+                .collect();
             faces.sort_unstable();
             faces.dedup();
             let shading: Duration = rows.iter().map(|(.., elapsed)| *elapsed).sum();
@@ -591,6 +623,13 @@ fn capture_window(
                 faces,
                 records,
                 work: work_done,
+                clip: ClipNote {
+                    clipped,
+                    rays: u64::from(per_row) * u64::from(interior),
+                    time: shading,
+                },
+                #[cfg(test)]
+                notes,
                 #[cfg(test)]
                 retraced,
                 times: CapturePhaseTimes {

@@ -53,9 +53,16 @@ pub(crate) struct RowCapture {
     /// The faces the row's rays shaded, sorted and deduplicated: its share
     /// of the probe's hit-face summary. Never stored in the PRL.
     pub faces: Vec<u32>,
+    /// Primary rays that clipped: read a miss at a clipped reach with a face
+    /// past it ([`CaptureScene::clips_ray`]).
+    pub clipped: u64,
     /// Primary rays the row traced; a ray its record answered counts none.
     #[cfg(test)]
     pub primary_rays: u64,
+    /// Per texel, when the scene keeps them, its farthest read and clipped
+    /// supersamples.
+    #[cfg(test)]
+    pub notes: Vec<super::probe_reach::TexelNote>,
 }
 
 /// Where a capture row's primary-ray outcomes come from: a trace, or a
@@ -152,12 +159,18 @@ pub(crate) fn capture_row_with(
         distances: Vec::with_capacity(texels as usize),
         shares: ShareSums::default(),
         faces: Vec::new(),
+        clipped: 0,
         #[cfg(test)]
         primary_rays: 0,
+        #[cfg(test)]
+        notes: Vec::new(),
     };
+    let clips = exclusion.reach().clips();
     for column in 0..texels {
         let mut sum = Vec3::ZERO;
         let mut inverse_distance = 0.0;
+        #[cfg(test)]
+        let mut note = super::probe_reach::TexelNote::default();
         for sample in 0..samples {
             let (u, v) = sample_uv(texels, row, column, sample);
             let direction = octahedral_direction(u, v);
@@ -166,9 +179,15 @@ pub(crate) fn capture_row_with(
                 source.outcome(scene, exclusion, ray, capture_point, direction)?;
             let (static_radiance, distance) =
                 scene.radiance_of(&outcome, capture_point, direction, angle, &mut scratch)?;
+            let clipped = clips
+                && matches!(outcome, RayOutcome::Miss)
+                && scene.clips_ray(capture_point, direction, exclusion);
+            out.clipped += u64::from(clipped);
             #[cfg(test)]
             {
                 out.primary_rays += u64::from(_traced);
+                note.reads[sample] = distance.unwrap_or(0.0);
+                note.clipped[sample] = clipped;
             }
             // Neighbouring rays mostly shade one face: push only a change.
             if let Some(face) = scratch.shaded_face
@@ -196,6 +215,10 @@ pub(crate) fn capture_row_with(
         }
         out.texels.push(sum / samples as f32);
         out.distances.push(inverse_distance / samples as f32);
+        #[cfg(test)]
+        if scene.texel_notes {
+            out.notes.push(note);
+        }
     }
     out.faces.sort_unstable();
     out.faces.dedup();

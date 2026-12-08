@@ -7,6 +7,7 @@ use super::capture_bounds::{HeldDepth, ProjectionBox};
 use super::capture_fill::{Fill, KeptCandidate};
 use super::hit::{FaceMask, SceneTracer, SurfaceHit};
 use super::placement::PlacedProbe;
+use super::probe_reach::ProbeReach;
 use crate::map_data::BrushSide;
 use crate::partition::Aabb;
 use crate::partition::brush_bsp::REGION_CLASSIFICATION_EPSILON;
@@ -111,6 +112,10 @@ pub(crate) struct ProbeExclusion<'a> {
     /// Every kept brush some excluded brush touches, sorted by brush.
     kept: Vec<KeptCandidate>,
     projection_box: ProjectionBox,
+    /// How far its primary rays read: past it the static world is absent to
+    /// them ([`super::probe_reach`]). Shadow rays and the box fit keep full
+    /// reach.
+    reach: ProbeReach,
     /// Whether reads past a [`HeldDepth`] take the leak guard; off only so
     /// the no-leak oracle can show it catches the trace without it.
     #[cfg(test)]
@@ -267,9 +272,26 @@ impl<'a> ProbeExclusion<'a> {
             contacts,
             kept,
             projection_box,
+            reach: ProbeReach::Full,
             #[cfg(test)]
             held_depth_check: HeldDepthCheck::Bounds,
         }
+    }
+
+    /// This exclusion with its primary rays reading at most `reach`.
+    pub(crate) fn with_reach(mut self, reach: ProbeReach) -> Self {
+        self.reach = reach;
+        self
+    }
+
+    /// How far its primary rays read.
+    pub(crate) fn reach(&self) -> ProbeReach {
+        self.reach
+    }
+
+    /// The faces absent from every primary ray, as the tracer masks them.
+    pub(crate) fn transparent_mask(&self) -> &FaceMask {
+        &self.transparent
     }
 
     /// This exclusion with `faces` (sorted id-17 faces) absent from every

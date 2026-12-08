@@ -239,8 +239,11 @@ fn is_normal_component(component: &str) -> bool {
 /// naming one would silently override the tool's and reintroduce exactly the
 /// placeholder degradation the flags exist to close. `--release` reads and
 /// writes no cache, so the reflection-probe cache budget means nothing in a
-/// recipe, and naming it is refused rather than silently ignored.
-const TOOL_OWNED_ARGS: [&str; 8] = [
+/// recipe, and naming it is refused rather than silently ignored. It also
+/// captures every reflection probe at full reach, and prl-build refuses
+/// `--reflection-probe-reach` beside it, so a recipe naming that flag fails
+/// here too.
+const TOOL_OWNED_ARGS: [&str; 9] = [
     "-o",
     "--release",
     "--bake-fidelity",
@@ -249,6 +252,7 @@ const TOOL_OWNED_ARGS: [&str; 8] = [
     "--baked-root",
     "--cache-dir",
     "--reflection-probe-cache-max-size",
+    "--reflection-probe-reach",
 ];
 
 fn validate_args(args: &[String], label: &str) -> Result<Option<f32>, String> {
@@ -360,6 +364,33 @@ args = ["--reflection-probe-cache-max-size", "1GiB"]
             error.contains("args may not contain `--reflection-probe-cache-max-size`"),
             "{error}"
         );
+    }
+
+    // Capture reach is an interactive `low` approximation; `dist` bakes
+    // every recipe with `--release`, which always captures full reach.
+    #[test]
+    fn a_recipe_naming_the_reflection_probe_reach_is_refused() {
+        for args in [
+            r#"["--reflection-probe-reach", "40"]"#,
+            r#"["--reflection-probe-reach=40"]"#,
+        ] {
+            let error = Manifest::parse(&format!(
+                r#"
+[package]
+name = "dev"
+mod = "dev"
+[[recipes]]
+output = "maps/custom.prl"
+source = "content/dev/maps/source.map"
+args = {args}
+"#
+            ))
+            .unwrap_err();
+            assert!(
+                error.contains("args may not contain `--reflection-probe-reach`"),
+                "{args}: {error}"
+            );
+        }
     }
 
     // The tile size is the game's ship choice, so a recipe may name it;

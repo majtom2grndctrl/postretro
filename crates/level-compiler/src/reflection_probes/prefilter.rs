@@ -71,6 +71,7 @@ pub(super) fn key_bytes(mip_count: u32) -> Vec<u8> {
 /// probe's `hemisphere` prefiltered ([`prefilter_mip`]) and wrapped in its
 /// own 1-texel border by the SH atlas's rule, each BC6H. `rows` are the
 /// mip-0 interior rows.
+#[cfg(test)]
 pub(super) fn encode_colour_chain(
     rows: &[&[Vec3]],
     mip_count: u32,

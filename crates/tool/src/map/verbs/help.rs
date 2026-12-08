@@ -158,10 +158,11 @@ pub(crate) fn verb(name: &str) -> String {
              --marks draws a number on each selected object the view draws: a point\n\
              entity, a brush entity, or a world brush. Regions, faces, groups,\n\
              layers and worldspawn take none. Numbers follow find's order; marks\n\
-             on one spot share a label, as 3/17. It needs a selection, and draws at\n\
-             most 64 marks: a selection that would draw more exits 1, writes no\n\
-             image, and counts them by class (under --json, the error's counts);\n\
-             narrow it with class:, bounds: or a smaller in:.\n\
+             on one spot share a label, as 3/17. Labels are not moved apart: in a\n\
+             dense cluster one can cover or touch another. It needs a selection,\n\
+             and draws at most 64 marks: a selection that would draw more exits 1,\n\
+             writes no image, and counts them by class (under --json, the error's\n\
+             counts); narrow it with class:, bounds: or a smaller in:.\n\
              \n\
              The output's legend gives each mark's number and descriptor, the\n\
              selected objects that drew no mark, and each glyph class's colour.\n\

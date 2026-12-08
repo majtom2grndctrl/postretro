@@ -24,19 +24,19 @@ A requested capability, anticipated by the owner for players; no modder has hit 
 - **Mode identity interns to a number.** The condition algebra is number and bool only, and a compared identity binds as an engine-interned number (`scripting.md` §11, decided there and built here). Each mode's name interns game-wide; the number is never authored, persisted or stored in the carried loadout, follows host tuning in co-op, and an unlisted mode fails install, naming the condition.
 - **The applied mode is an owner-private per-player value.** Per-player values are number or bool, so the value is the active weapon's interned mode. It joins `done/E16--player-events`' catalog through its one pawn-to-value lookup, repairs the owner on admission, resume and client re-materialization, and backs `attackMode.is(mode)` per player on the host and in `players().on`. The HUD reads local facts derived from the instance and installed tuning: the mode's name, label and icon, as `player.weaponResource` is local. The owner's HUD shows its prediction at once and converges silently on correction.
 - **One positioned cue per applied change**, at the pawn emitter. The owner hears it at the press; observers hear it when the host applies the change, through a new observer weapon cue kind. Acknowledgement never replays it; a no-op plays none, and the host plays none for a press it ignores. Fire and impact cues keep their captured action's sounds.
-- **NPC attacks fire a mode.** `defineAttack` gains `mode`, a mode its weapon lists; an attack naming none fires the weapon's default. An NPC keeps no selection: each start resolves its attack's mode and captures that action, so no mode carries from one attack to the next, no cue plays, and `modeSwitchMs` never applies. The NPC reach gate reads the weapon's `range` scaled by the attack's mode. A whiffed release cools down by its mode's primary recovery. Graph policy picks the attack (`entity_model.md` §7c).
+- **NPC attacks fire a mode.** `defineAttack` gains `mode`, a mode its weapon lists; an attack naming none fires the weapon's default. An NPC keeps no selection: each start resolves its attack's mode and captures that action, so no mode carries from one attack to the next, no cue plays, and `modeSwitchMs` never applies. The NPC reach gate reads the weapon's `range` scaled by the attack's mode. A whiffed release cools down by its mode's primary recovery.
 - **One modal weapon is one identity.** One `mesh.mounts` entry (`done/E10--npc-weapon-mounts`), one `carries` guard and set entry under `drafts/E10--npc-equipment-sets`, one override under `drafts/descriptor-instance-overrides`.
 - **First consumers migrate here.** The limitator and the rifle squads carry one modal rifle whose modes replace `enemy_rifle_burst` and `enemy_rifle_long`. The arm-cannon mutant carries one modal cannon whose modes replace `arm_cannon_burst` and `arm_cannon`. Every `content/` and test call site migrates in the same change (pre-stable, `index.md`). One recovery per gun changes their pacing; the manual check re-tunes it. A player fixture weapon proves the player route.
 - **Bounds.** At most 16 modes per weapon. A Luau mode name is nonempty ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`. A default, a `select` target and an attack's mode must be listed by the weapon. Each mode's programs obey existing activation ceilings. Selection presses stay within the press lane's retention bound; render-only frames advance no selection.
 - **Retire the unused `FireMode` enum** in `combat.rs` and its test helpers.
 - **Non-goals.**
-  - An NPC choosing a mode on its own: its attack sets the mode, and graph policy picks the attack.
+  - An NPC choosing a mode on its own: its attack sets the mode, and graph policy picks the attack (`entity_model.md` §7c).
   - An NPC secondary lane: NPCs drive primary only (`AiWeaponControllers::advance_actor`), so an NPC attack reaches only its mode's `primary`.
   - Brain guards on an NPC's mode: no NPC keeps a selection to read.
-  - ADS itself. This brief reserves the route; view, FOV and accuracy belong to the roadmap ADS item.
+  - ADS itself. The closed route set grows an `aim` route later; view, FOV and accuracy belong to the roadmap ADS item.
   - A stat-modifier or progression system: augments own modification and how it composes with modes.
   - Mode availability or unlocks. Additive later: cycle skips an unavailable mode, `select` refuses it.
-  - Per-mode resources, reload, placement, damage bases or absolute range; per-mode commands or `select` on a dedicated binding; hold-to-cycle.
+  - Per-mode resources, reload, placement, damage bases or absolute range; per-mode commands or `select` on a dedicated binding, since the engine names no modes and its one command cycles; hold-to-cycle.
   - Saving a mode outside the carried loadout: general entity save/load stays an engine non-goal (`entity_model.md`).
   - A reference weapon overhaul or a new HUD design.
 
@@ -87,14 +87,16 @@ Luau mirrors it with `Postretro.defineAttackMode("burst", { … })`, `Postretro.
 ## Acceptance
 ### Automated
 **Authoring**
-- [ ] The Scripting surface example installs as a TS fixture with an equivalent Luau fixture and lowers to the same descriptors. A missing default, `select` target or attack mode the weapon does not list, two modes of one name, more than 16 modes, an invalid mode program, an invalid `rangeScale` and an invalid `modeSwitchMs` each fail with a field path. Existing weapons and activation tests keep behavior unchanged.
-- [ ] One mode listed by two weapons fires each weapon's own bases scaled by that mode; `attackMode.is(mode)` reads true for a player holding either weapon in it.
+- [ ] The Scripting surface example installs as a TS fixture with an equivalent Luau fixture and lowers to the same descriptors. A missing default, `select` target or attack mode the weapon does not list, two modes of one name, more than 16 modes, a Luau mode name that is empty, over 64 bytes or outside the allowed characters, an invalid mode program, an invalid `rangeScale` and an invalid `modeSwitchMs` each fail with a field path. Existing weapons and activation tests keep behavior unchanged.
+- [ ] One mode listed by two weapons fires each weapon's own bases scaled by that mode; `attackMode.is(mode)` reads true for a player holding either weapon in it. A step's range scale composes with the mode's reach scale on the shot's flight range.
 
 **Input composition**
 - [ ] `attack_mode_cycle` is bound and listed only when a weapon lists two or more modes. Alt-fire is relevant when any route uses it and unbound when none does. Cycle on the command and on alt-fire wraps in order; `select` reaches its target. A held selector changes once; a no-op plays no cue and adds no delay. A selector press with a fresh primary on one tick selects once and fires nothing. A press and release between fixed ticks survive to the next real command.
 
 **Apply on press and delay**
 - [ ] A press while idle, charging, executing, recovering, reloading, raising, lowering, depleted or overheated changes the mode on that tick, and the next start fires the new mode. Presses on consecutive ticks step twice. A selection leaves resources, bloom, reload progress and recovery unchanged, and a press on the same tick as a fresh reload or a cancel still applies.
+- [ ] With the trigger held, a selection applies before that tick's start decision on host and owner: into a hold mode it starts that mode on the first tick its gates allow, on the same tick on both; into a press mode it fires nothing until a fresh press (research O3).
+- [ ] A selection pressed on a switch's tick, with a zero and a positive lower time, and one pressed while lowering change the same instance on host and owner, and the other weapon keeps its mode (research O4).
 - [ ] With `modeSwitchMs` 0 the next start obeys only existing recovery. With a positive value, no start in either lane comes sooner than that long after the press, including when a burst in flight sets recovery after the press; recovery is never shortened.
 
 **Captured execution**
@@ -102,28 +104,36 @@ Luau mirrors it with `Postretro.defineAttackMode("burst", { … })`, `Postretro.
 
 **Instance lifetime**
 - [ ] Two instances of one weapon select independently. Holster, drop to another player, death, suspension and disconnect on retained instances keep the applied mode; hot replacement and a component round-trip follow the stated policy. Despawn and reuse inherit nothing; serialized executions never resume.
+- [ ] A selection and a drop pressed on one tick leave the dropped weapon in the selected mode for whoever picks it up, on host and owner alike (research O5).
 - [ ] A carried mode survives a level transition, a checkpoint, a join seed and a character save round-trip. In each of these and in restore, a mode name the weapon does not list, or a missing one, falls back to the default with one warning.
+- [ ] A selection the host has not applied when a level transition, checkpoint or session end carries the loadout leaves host and owner on the carried mode in the next level, with no pending owner prediction; one applied on the exit tick is carried (research O6).
 
 **Co-op convergence**
-- [ ] Host and client tests cover rapid select→fire, a press during a burst, several selections before the host processes them, a duplicated press, a press the host ignores because the instance no longer lists its mode, admission and resume repair, client re-materialization after reacquire, differing local content, tick wrap and session replacement. The host converges to the owner's selection and program; a host value from before the host processed the owner's latest press never rewinds the owner's prediction.
+- [ ] Host and client tests cover rapid select→fire, a press during a burst, a press during a charge followed by its release (research O7), several selections before the host processes them, a press the host still holds behind a live execution or an older start after its client tick has resolved, a duplicated press, a press the host ignores because the instance no longer lists its mode, admission and resume repair, client re-materialization after reacquire, differing local content, tick wrap and session replacement. The host converges to the owner's selection and program; a host value from before the host processed the owner's latest press never rewinds the owner's prediction. After a press the host ignores, host and owner settle on the host's mode and observers hear no cue.
+- [ ] A selection pressed during a burst the host started late, so the host applies it several ticks after resolving its tick, never returns the owner's mode, HUD or next start to the earlier value in between (research O1).
+- [ ] Over a delayed link, switching between two weapons in different modes never gives the incoming weapon the outgoing weapon's mode on the owner, in its HUD or its next start (research O2).
 - [ ] A selection press followed by a primary start on the next client tick fires the new mode on the host and in owner prediction, under conditioned delay and while the host holds the start for cadence.
 
 **Per-player value and presentation**
 - [ ] On the host the applied mode reads per player. `players().on(becomes(attackMode.is(burst)))` fires once for the changing player only, on two weapons listing `burst` at different positions; a condition naming a mode no weapon lists fails install.
+- [ ] Switching to a weapon in burst fires the burst condition once at the host's repoint, switching between two weapons both in burst fires nothing, and an empty hand or a weapon without modes reads false for every mode (research O9).
 - [ ] HUD mode name, label and icon follow the active weapon on single player, host and connected owner, never another instance's, and show the owner's selection from the press.
 - [ ] One applied change plays one positioned cue: for the owner at the press, for observers when the host applies it. None plays on a no-op or on acknowledgement, and none reaches observers for a press the host ignores.
 
 **NPC attacks**
 - [ ] An NPC attack fires the mode it names. The reach gate passes a target inside the weapon's range scaled by that mode and refuses one past it, for a scale above 1 and below 1.
 - [ ] Two attacks on one weapon in different modes, run in either order on one NPC, each fire their own mode and share the weapon's one resource and recovery. After an attack in another mode, an attack naming no mode fires the default, and a burst keeps its program to its last shot.
+- [ ] An attack requested in one mode while its weapon runs another attack's burst starts nothing until that burst ends, the burst's shots count for the attack that started it, and the waiting attack then fires its own mode after the shared recovery (research O8).
+- [ ] An NPC attack naming a mode whose primary is charged releases at that mode's full charge, not at the weapon's own primary's, including on a weapon whose own primary is uncharged.
 - [ ] An NPC start plays no selection cue and adds no `modeSwitchMs` delay. A whiffed release cools down by its mode's primary recovery.
 - [ ] An attack naming a mode its weapon does not list, or a mode on a weapon without modes, rejects load in both runtimes, naming the attack.
 
 **First consumers**
 - [ ] The limitator and each rifle squad carry one modal rifle: `shoot` and `spray` fire three shots 120 ms apart and `longshot` one shot, each with today's damage, reach and projectile. The arm-cannon mutant's `shoot`, `spray` and `longshot` fire today's damage, reach, shot count and spacing from one modal cannon. Each modal gun has one `mesh.mounts` entry.
-- [ ] No `content/` descriptor, test or doc names `enemy_rifle_burst`, `enemy_rifle_long` or `arm_cannon_burst`, and no code keeps the retired weapon fire-mode enum (a grep gate).
+- [ ] No `content/` descriptor, test or doc names `enemy_rifle_burst`, `enemy_rifle_long` or `arm_cannon_burst`, no attack names the single-shot cannon unless it is the modal cannon, and no code keeps the retired weapon fire-mode enum (a grep gate).
 
 **Bounds and delivery**
+- [ ] Selection presses past the retention bound leave host and owner on one mode within a round trip, play no observer cue for a dropped press, and the next press converges the host (research O10).
 - [ ] Boundary-size fixtures prove finite descriptor work and selection-press retention. Render-only frames change no simulation state. SDK types, author docs and context contracts ship; author-doc commands run from an SDK bundle.
 
 ### Manual
@@ -133,9 +143,9 @@ Luau mirrors it with `Postretro.defineAttackMode("burst", { … })`, `Postretro.
 ## Path
 - Seams: `research.md` (re-read at 822965ec9).
   - Intake: `PressEdges` (`command_queue/press_edges.rs`) holds use and drop edges in hard-coded lanes; reload is a separate level lane on the same `PressGate`. `switch_gate` joins `order_gate`, so starts and presses after a retained switch wait for it.
-  - Owner convergence: snapshots echo `last_processed_client_tick` (`net/src/replication.rs`), which tells the owner whether the host has processed its latest selection press; `PendingSwitchDeclaration` (`client_switch.rs`) is the precedent for several unacknowledged changes.
+  - Owner convergence: `last_processed_client_tick` (`net/src/replication.rs`) is the resolved-command cursor, not proof a press applied: presses wait behind older starts, a live execution and retained switches (`activation_admission.rs`), and `press_stamped_mid_burst_waits_until_the_late_bursts_clock_reaches_it` delivers one resolutions after its tick. The owner needs a per-press acknowledgement or a host value stamped with the last applied selection, and a value that names the instance it describes, as the owner-private weapon projection carries its slot (`state_slots/owner_source.rs`). `PendingSwitchDeclaration` (`client_switch.rs`) is the precedent for several unacknowledged changes.
   - Carry: `CarriedState`, the exhaustive `carried_fields` in `seat.rs`, `CarriedLoadoutWire` and the join-seed check against the host's mod (`networking.md` §Session-state ledger) gain the mode name; the character save holds the same loadout.
-  - Capture: `ActivationCursor` stores a lane, not an action, and `advance_weapon_activation_with_shell_preemption` re-resolves `action_program` and `action_descriptor` from that lane every tick. Activation shot keys carry no action; host ordinal validation must use the captured action.
+  - Capture: `ActivationCursor` stores a lane, not an action, and `advance_weapon_activation_with_shell_preemption` re-resolves `action_program` and `action_descriptor` from that lane every tick. Activation shot keys carry no action; host ordinal validation must use the captured action. A second reader sits outside that function: the NPC controller times an explicit charge release from the weapon's own primary program (`AiWeaponControllers::advance_actor`).
   - Recovery: `WEAPON_COOLDOWN_SLOT` and `reconcile_client_weapon_cooldown_from_slot_table` predict and correct cooldown.
   - Per-player value: `PlayerSlot` and `player_slot_value` (`scripting-core/src/player_slots.rs`), the catalog entry (`engine_state_catalog.rs`), `ReplicatedWireShape` (netcode `state_slots.rs`). `every_catalog_per_player_slot_has_a_per_pawn_source_of_its_type` rejects a non-number, non-bool slot. `PlayerSlot::ALL` is bounded at 32.
   - Interning: nothing in `foundation/src/ir/` interns identities today; `IrType` is number and bool.

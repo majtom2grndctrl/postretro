@@ -64,6 +64,11 @@ Consequences for a modal enemy rifle:
 | Capture | Holds: `ActivationCursor` carries no action identity; `advance_weapon_activation_with_shell_preemption` re-resolves the lane's program every tick and cancels when none resolves. |
 | NPC start | `WeaponAttackRequest { canonical_weapon, attack_name, clip_moment }`. A switch to another weapon dry-runs the start (`WeaponActivationCheckpoint`) and withholds it unless the shot would launch. A request for the running weapon does not restart it. |
 | NPC cooldown | Per attack name. Fire and skipped shots set it from the executed activation's recovery (`commit_attack_fire`, `commit_skipped_shot`); only the whiffed-release path reads `ResolvedProjectileAttack::cooldown_ms`, the weapon's `primary.recovery_ms`. |
+| Press acknowledgement | `last_processed_client_tick` (`crates/net/src/replication.rs`) is the resolved-command cursor. Presses are delivered after their tick resolves when held behind older starts, a live execution or retained switches (`activation_admission.rs`), so the echo does not prove a press applied. Owner-private weapon values describe only the host's active weapon, correlated by host wieldable slot (`state_slots/owner_source.rs`). |
+| Recovery slot | `WEAPON_COOLDOWN_SLOT` (`netcode/src/state_slots.rs`) and `reconcile_client_weapon_cooldown_from_slot_table` predict and correct cooldown; no second hold exists. |
+| Binding names | `crates/script-compiler/src/lib.rs` inserts binding names for `defineDefenseLayer` and `defineAttackToken`; `defineAttackMode` joins that list. |
+| NPC charge release | `AiWeaponControllers::advance_actor` times an explicit charge release from the weapon's own installed primary program, not the executing action. |
+| Disconnect | Disconnect harvests the pawn into the seat's carried state (`harvest_pawn`, `seat.rs`, reading each slot's canonical name and magazine), then despawns the pawn, which cascades to every inventory wieldable. No instance survives disconnect; only the harvest carries state to a rejoin into the held seat. |
 | NPC mounts | Muzzle resolves per canonical weapon (`npc_muzzle_mount`); the near-path gate reads the muzzle and projectile radius, not range. Each content pair has two `mesh.mounts` entries on one model; `npc_muzzle_tests.rs` asserts the rifle pair shares it. |
 
 | Weapon | Damage | Range | Trigger | Steps | Recovery |
@@ -131,6 +136,25 @@ Cancellation/resource policy: `context/lib/entity_model.md` §Weapon activations
 | Every selector press applies at most once | Render latch, fixed intake, press-lane delivery, the resulting mode on the wire, owner convergence | Input composition; Co-op convergence; Bounds and delivery |
 | A carried mode survives every carry path | Carried loadout, join-seed check, character save, restore fallback | Instance lifetime |
 | Feedback describes that same selection | HUD publication, owner cue, host acknowledgement, observer cue | Per-player value and presentation |
+
+## Ordering pins
+
+Review round 1 at 7d7f503b9. Each row has an Acceptance row citing it.
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| O1 | A selection pressed during a burst the host started late | the host resolves the press's tick, snapshots, then applies the press when the burst's clock reaches it (`press_stamped_mid_burst_waits_until_the_late_bursts_clock_reaches_it`) | the owner keeps its predicted mode through every snapshot until one reflects the applied press; HUD and next start never return to the earlier mode |
+| O2 | A switch between weapons in different modes, no selection pending | owner repoints; host snapshots describe the outgoing weapon until the host processes the switch | a host value repairs only the instance it describes; the incoming weapon keeps its own mode on the owner |
+| O3 | Trigger held; selection into a mode whose primary is hold or press | selection and the tick's start decision on one tick | the selection applies before that tick's start decision on host and owner; a held trigger starts a hold mode on the first tick its gates allow; a press mode starts nothing until a fresh press |
+| O4 | Selection and switch on one tick, lower time 0 and positive; selection during lowering | switch begin, possible repoint, selection on one tick | host and owner change the same instance, the one that tick fired from; the other keeps its mode; cue and HUD follow that instance |
+| O5 | Selection and drop pressed on one tick | the drop stage precedes the weapon stage | the dropped instance carries the selected mode; whoever picks it up holds it in that mode; the owner's next weapon keeps its own |
+| O6 | Selection pressed within the playout lead before a level transition, checkpoint or session end | host carries before applying the press; the participation epoch drops the press | the next level starts each slot at the host's carried mode on host and owner; the owner's pending selection clears at the participation change; a selection applied on the exit tick is the one carried |
+| O7 | Selection during a primary charge, then release, in co-op | the host applies the press at once (a charge waits on nothing); the release arrives later | the release fires the charge's captured action on host and owner |
+| O8 | An NPC attack in one mode requested while the same weapon runs another attack's burst | a request on a live execution of the same weapon (no cancel, unlike today's two-weapon request) | nothing starts until the burst ends; its remaining shots count for the attack that started it; the waiting attack fires its own mode after the shared recovery |
+| O9 | Switch to a weapon in burst; switch between two weapons in burst; empty hand or modeless weapon | the per-player value re-tenanted at the host's repoint | `becomes` fires once at the repoint; between two weapons in burst, nothing; an empty hand or modeless weapon reads false for every mode |
+| O10 | More selection presses than the lane retains, before the host drains them | overflow drops the newest silently | host and owner agree within a round trip on the host's mode; no observer cue for a dropped press; the next press converges the host |
+
+Held for the owner's ruling on `modeSwitchMs`: a delay authored under one tick (held on the press tick, admitted on the next); whether a later applied press restarts the hold; how the host times the hold for a press it applied late.
 
 ## Build-time size flags
 

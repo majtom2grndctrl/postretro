@@ -82,6 +82,14 @@ Consequences for a modal enemy rifle:
 - One recovery per gun across its modes; the migrated NPCs' pacing is re-tuned by hand.
 - Helpers are the `attackMode` family: `attackMode.cycle()`, `attackMode.select(m)`, `attackMode.is(m)`; the command is `attack_mode_cycle`.
 
+## Validation history
+`/validate-plan` at 5f8b7e213 returned Reshape (narrow), 2026-12-07. Held: shared mode handles, instance-owned selection, capture at start, the press lane, NPC attacks naming a mode, the migration. Findings for the owner:
+- Apply-on-press is the unstated rival to "a busy press waits": capture already keeps live work on its action, so a selection could apply on its press tick, removing the pending target, its discard list and the divergence from "blocked presses are consumed", and the risk that host and owner disagree on the first idle tick when the host holds starts for cadence. Cost: cue and delay start at the press.
+- False premise: the carried loadout is not host-local. A character save holds the whole carried loadout (`scripting.md` §5), and `CarriedLoadoutWire` carries it in the join seed, level starts, checkpoints and `FinalCharacter` (`networking.md` §Session-state ledger).
+- Unstated divergence: weapon switches follow "the client owns selection, so the host converges to it, never the reverse" (`networking.md` §Combat authority); this brief made the host authoritative with refusal.
+- Path's strongest rival named a shape the owner had already ruled out.
+Locks the verdict rests on: one brief for players and NPCs; NPC attacks naming a mode handle; `attackMode.is` pulling in interning and the per-player value.
+
 ## Existing lifecycle
 
 This diagram shows read call sites, before the proposed selector. It identifies where one mode ID must remain bound; it does not claim the new behavior exists.

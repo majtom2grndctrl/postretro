@@ -60,7 +60,7 @@ No filing found claims any of:
 | Godot ReflectionProbe `max_distance`, 4.0 docs | 2023-03 | A capture distance that "is always at least equal to the probe's extents", the brief's floor rule with extents for farthest corner (E1) |
 | Shake (ICFP 2012); "Build Systems à la Carte" (ICFP 2018); Unity GI cache (2018.3); UberBake (TOG 2020) | 2012–2020 | Dependency-keyed incremental builds and bakes |
 
-**Correction to a prior record.** `plans/done/reflection-probe-fluid-pass-performance/ip-check.md` says McAuley's Far Cry 4 slide text has no cube-map G-buffer. The archive.org full text describes one, possibly from speaker notes. Correct that row at this brief's promotion, after the owner confirms the source.
+**Correction to a prior record.** `plans/done/reflection-probe-fluid-pass-performance/ip-check.md` says McAuley's Far Cry 4 slide text has no cube-map G-buffer. The archive.org full text describes one, possibly from speaker notes. The owner accepted the archive.org text as the source, and the row was corrected at this brief's promotion (2026-12-07).
 
 ## Summary scope
 

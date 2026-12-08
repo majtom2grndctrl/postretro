@@ -389,7 +389,7 @@ slot rather than slots of their own.
 
 ## 5. Reflection Probes
 
-A reflection probe is a compile-time capture of the static world, stored for distance-corrected, box-projected lookup. The record is reflector-agnostic: a capture point, a world-space projection box, a full-sphere octahedral colour tile and a distance tile beside it. Both tiles share a fixed engine tile size (128, carried in the section header, so a later authored size is additive) and the SH atlas's direction mapping and border convention (`rendering_pipeline.md` §4, Indirect). Water and glossy static world faces read it (`rendering_pipeline.md` §7.3a); glossy faces at an engine-owned base reflectance until a `materials.toml` override exists (§5.4). §5.1–§5.3 state water's rules; §5.4 states what glossy faces change.
+A reflection probe is a compile-time capture of the static world, stored for distance-corrected, box-projected lookup. The record is reflector-agnostic: a capture point, a world-space projection box, a full-sphere octahedral colour tile and a distance tile beside it. Both tiles share a fixed engine tile size (128, carried in the section header; a planned `--reflection-probe-tile` authors it at 128, 256 or 512) and the SH atlas's direction mapping and border convention (`rendering_pipeline.md` §4, Indirect). Water and glossy static world faces read it (`rendering_pipeline.md` §7.3a); glossy faces at an engine-owned base reflectance until a `materials.toml` override exists (§5.4). §5.1–§5.3 state water's rules; §5.4 states what glossy faces change.
 
 ### 5.1 Placement
 

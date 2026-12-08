@@ -5,7 +5,7 @@ Read at 20b82be30 unless a section says otherwise. Derivation behind `index.md`;
 ## Scale
 
 - **Glossy census** (`plans/done/glossy-world-reflections/plan.md`): six of twelve private maps pass 256 probes. The two largest estimate 1745 and 2229 probes, almost all glossy groups.
-- **Streaming dependency:** the streaming draft (`drafts/reflection-probe-streaming/index.md`) names this brief as making that count "manageable to compile". That draft lifts the cap; this one does not.
+- **Streaming dependency:** the streaming draft (`drafts/reflection-probe-streaming/index.md`) names this brief as making that count "manageable to compile". That draft lifts the cap; this brief does not.
 - **Shipped cap:** `MAX_REFLECTION_PROBES` = 256 reaches placement through the prl-build args and the stage inputs.
   - Tests lower it in process (`probe_cap_warm_tests.rs`).
   - `ReflectionProbesSection::from_bytes` refuses more than 256, and the stage's own cache hit decodes through it. An over-cap section can neither cache nor pack today, so scale runs measure before encode.

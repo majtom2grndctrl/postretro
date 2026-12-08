@@ -55,7 +55,7 @@ When this is done:
   - A `prl-build` flag and a pre-bake TUI choice row: 128, 256 and 512, default 128. The menu stops at 512 until streaming, because 1024 whole-resident is too large at the cap (`research.md` §Scale).
   - Interactive and `--release` builds both honour it, so a `dist` recipe sets a game's ship size.
   - The runtime already reads the size from section 54's header (`resource_management.md` §5).
-- **Glossy minimum blur stays a mip index** (owner). Polished glossy faces sharpen as tile size grows. The streaming brief therefore sizes its world-face pool from the authored size, not a fixed 64² (Open questions).
+- **Glossy minimum blur stays a mip index** (owner). Polished glossy faces sharpen as tile size grows. The streaming brief therefore sizes its world-face pool from the authored size, not a fixed 64² (its Open questions, Probe tile sizes).
 - **Exact prefilter.** The prefilter drops its quartic per-texel block scan. Its bytes are unchanged.
 - **Bounded lifetime.** The stage's peak above its inputs is bounded by workers × one probe's float working set plus the encoded section (`development_guide.md` §1.4).
 - **Observability.** Each build logs one probe cache line: probes hit, re-shaded, partly re-traced and captured whole, with entry and record bytes. It warns once when any probe's records are priced off.
@@ -169,8 +169,8 @@ Scale, bounds and edges
   - Scale: `stress-warren-lit`, made glossy the same way.
   - Scale runs warm every other stage once, then re-run the probe stage alone.
 - **Large files.** `level-compiler/src/main.rs` and `tui/tui_config.rs` are past 800 lines. If the work grows them, split the flag parse or the TUI rows first, behaviour-preserving. `reflection_probes/mod.rs` nears the limit.
-- **Docs at promotion.**
-  - `build_pipeline.md`: step 14, §Build Cache (Local-edit locality *Exempt*, Bake fidelity, Eviction) and the flag table.
+- **Docs at landing.** Promotion left planned notes in `build_pipeline.md` (step 14; §Build Cache: Local-edit locality, Bake fidelity, Eviction) and `resource_management.md` §5. Landing makes them current and updates:
+  - `build_pipeline.md`: the same sections and the flag table.
   - `development_guide.md` §Build and run, on what `low` approximates.
   - `resource_management.md` §5.
   - `docs/level_design.md`: Common options and Fluid reflections.
@@ -185,5 +185,4 @@ Scale, bounds and edges
 | Probe cache budget | `--reflection-probe-cache-max-size <size>`, default 8 GiB, same size syntax as `--cache-max-size` | none | tool-owned, refused (release reads no cache) |
 
 ## Open questions
-- Streaming's world-face pool sized from the authored tile size: `reflection-probe-streaming` re-grounds it before its own promotion. It blocks streaming, not this brief — **delegated**: note it on the streaming draft at this brief's promotion
 - The probe dense-change cutoff's signal (a share of the map or of each probe's reach) and its threshold, measured on the routine fixture, and how probe parts pack into cache files — **delegated**: report in the plan of record

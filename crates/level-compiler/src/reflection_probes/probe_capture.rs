@@ -6,6 +6,8 @@ use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_TILE_BORDER,
     REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeRecord, ReflectionProbesSection,
 };
+use std::time::{Duration, Instant};
+
 use rayon::prelude::*;
 
 use crate::bake_control::BakeControl;
@@ -13,7 +15,7 @@ use crate::bake_control::BakeControl;
 use super::capture::{RowCapture, TILE_INTERIOR, capture_row, encode_distance_tile};
 use super::capture_exclusion::ProbeExclusion;
 use super::placement::{PlacedProbe, fluid_bindings, world_bindings};
-use super::prefilter::{colour_mip_count, encode_colour_chain};
+use super::prefilter::{ChainTimes, colour_mip_count, encode_colour_chain_timed};
 use super::shading::CaptureScene;
 use super::share::{ShareHemisphere, ShareReport, ShareSums};
 
@@ -39,6 +41,19 @@ pub(super) fn capture_section(
         .map(|(probe, excluded)| ProbeExclusion::new(&scene.tracer, scene.brushes, excluded, probe))
         .collect();
     capture_probes(scene, probes, &exclusions, references, control)
+        .map(|(section, reports, _)| (section, reports))
+}
+
+/// Where a capture's time went, each phase summed over every worker that
+/// ran it, so the three can exceed the stage's wall time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct CapturePhaseTimes {
+    /// Tracing and shading every tile row.
+    pub(crate) capture: Duration,
+    /// The colour-mip prefilter.
+    pub(crate) prefilter: Duration,
+    /// BC6H colour chains and the distance tiles.
+    pub(crate) encode: Duration,
 }
 
 /// Progress units capturing `probes` probes advances: one per tile row,
@@ -59,7 +74,7 @@ pub(super) fn capture_probes(
     exclusions: &[ProbeExclusion<'_>],
     references: &[[f32; 3]],
     control: &BakeControl,
-) -> anyhow::Result<(ReflectionProbesSection, Vec<ShareReport>)> {
+) -> anyhow::Result<(ReflectionProbesSection, Vec<ShareReport>, CapturePhaseTimes)> {
     anyhow::ensure!(
         exclusions.len() == probes.len(),
         "{} exclusion(s) for {} probe(s)",
@@ -74,6 +89,7 @@ pub(super) fn capture_probes(
         .par_iter()
         .map(|&(probe, row)| {
             let _permit = control.governor().enter();
+            let started = Instant::now();
             let captured = capture_row(
                 scene,
                 probes[probe].capture_point_vec3(),
@@ -83,22 +99,34 @@ pub(super) fn capture_probes(
                 references,
             );
             control.advance_fresh(1);
-            captured
+            captured.map(|captured| (captured, started.elapsed()))
         })
-        .collect::<anyhow::Result<Vec<RowCapture>>>()?;
+        .collect::<anyhow::Result<Vec<(RowCapture, Duration)>>>()?;
+    let mut times = CapturePhaseTimes {
+        capture: rows.iter().map(|(_, elapsed)| *elapsed).sum(),
+        ..CapturePhaseTimes::default()
+    };
+    let rows: Vec<RowCapture> = rows.into_iter().map(|(row, _)| row).collect();
     let mip_count = colour_mip_count(probes);
-    let tiles: Vec<Vec<u8>> = rows
+    let chains: Vec<(Vec<u8>, ChainTimes)> = rows
         .par_chunks(rows_per_tile)
         .zip(probes.par_iter())
         .map(|(rows, probe)| {
             let _permit = control.governor().enter();
             let texels: Vec<&[glam::Vec3]> = rows.iter().map(|r| r.texels.as_slice()).collect();
-            let tile = encode_colour_chain(&texels, mip_count, ShareHemisphere::of(&probe.facing));
+            let chain =
+                encode_colour_chain_timed(&texels, mip_count, ShareHemisphere::of(&probe.facing));
             // The colour-mip prefilter and encode: one unit per probe.
             control.advance_fresh(1);
-            tile
+            chain
         })
         .collect();
+    for (_, chain) in &chains {
+        times.prefilter += chain.prefilter;
+        times.encode += chain.encode;
+    }
+    let tiles: Vec<Vec<u8>> = chains.into_iter().map(|(tile, _)| tile).collect();
+    let started = Instant::now();
     let distances: Vec<u8> = rows
         .chunks(rows_per_tile)
         .flat_map(|rows| {
@@ -106,6 +134,7 @@ pub(super) fn capture_probes(
             encode_distance_tile(&texels)
         })
         .collect();
+    times.encode += started.elapsed();
     let shares: Vec<_> = rows
         .chunks(rows_per_tile)
         .map(|rows| {
@@ -142,5 +171,9 @@ pub(super) fn capture_probes(
         distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
         distances,
     };
-    Ok((section, shares.iter().map(|share| share.report).collect()))
+    Ok((
+        section,
+        shares.iter().map(|share| share.report).collect(),
+        times,
+    ))
 }

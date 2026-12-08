@@ -1,16 +1,19 @@
 // Reflection-probe colour mips: each probe's capture prefiltered per mip by the lobe the exponent → mip function maps to it, bordered and BC6H-encoded.
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces) · build_pipeline.md §PRL section IDs (id 54)
 
+use std::time::{Duration, Instant};
+
 use glam::{DVec3, Vec3};
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION,
-    reflection_probe_colour_mip_dimension, reflection_probe_full_colour_mip_count,
+    REFLECTION_PROBE_TILE_DIMENSION, reflection_probe_full_colour_mip_count,
     reflection_probe_mip_exponent, reflection_probe_mip0_texel_angle,
 };
 
-use super::capture::{TILE_INTERIOR, bordered_rgba_at, encode_tile, octahedral_direction};
+use super::capture::{bordered_rgba_at, encode_tile, octahedral_direction};
 use super::placement::PlacedProbe;
+use super::prefilter_blocks::{BlockCone, BlockTree};
 use super::share::ShareHemisphere;
+use super::tile::ProbeTile;
 use crate::bc6h::encode_bc6h_rgb_from_f32_rgba;
 
 /// Kernel weight, relative to its peak, below which a source texel adds
@@ -73,12 +76,35 @@ pub(super) fn encode_colour_chain(
     mip_count: u32,
     hemisphere: ShareHemisphere,
 ) -> Vec<u8> {
+    encode_colour_chain_timed(rows, mip_count, hemisphere).0
+}
+
+/// [`encode_colour_chain`] with the time it spent prefiltering and the time
+/// it spent encoding, apart.
+pub(super) fn encode_colour_chain_timed(
+    rows: &[&[Vec3]],
+    mip_count: u32,
+    hemisphere: ShareHemisphere,
+) -> (Vec<u8>, ChainTimes) {
+    let tile = ProbeTile::of_interior(rows.len() as u32);
+    let started = Instant::now();
+    let mips = prefiltered_mips(rows, mip_count, hemisphere);
+    let prefilter = started.elapsed();
+    let started = Instant::now();
     let mut out = encode_tile(rows);
-    for (mip, rgba) in (1..).zip(prefiltered_mips(rows, mip_count, hemisphere)) {
-        let dimension = mip_dimension(mip);
+    for (mip, rgba) in (1..).zip(mips) {
+        let dimension = tile.mip_dimension(mip);
         out.extend(encode_bc6h_rgb_from_f32_rgba(&rgba, dimension, dimension));
     }
-    out
+    let encode = started.elapsed();
+    (out, ChainTimes { prefilter, encode })
+}
+
+/// Where one colour chain's time went.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct ChainTimes {
+    pub(super) prefilter: Duration,
+    pub(super) encode: Duration,
 }
 
 /// Mips 1..`mip_count` before encoding: each [`prefilter_mip`]'s interior in
@@ -92,29 +118,26 @@ pub(super) fn prefiltered_mips(
         return Vec::new();
     }
     let source = PrefilterSource::new(rows, hemisphere);
+    let tile = source.tile;
     (1..mip_count)
         .map(|mip| {
-            bordered_rgba_at(
-                &rows_of(&prefilter_mip(&source, mip), mip),
-                mip_dimension(mip),
-            )
+            let texels = prefilter_mip(&source, mip);
+            let rows: Vec<&[Vec3]> = texels.chunks(tile.mip_interior(mip) as usize).collect();
+            bordered_rgba_at(&rows, tile.mip_dimension(mip))
         })
         .collect()
 }
 
-/// Edge of colour mip `mip` of the engine tile, border included.
+/// Edge of colour mip `mip` of the default tile, border included.
+#[cfg(test)]
 pub(super) fn mip_dimension(mip: u32) -> u32 {
-    reflection_probe_colour_mip_dimension(REFLECTION_PROBE_TILE_DIMENSION, mip)
+    ProbeTile::DEFAULT.mip_dimension(mip)
 }
 
-/// Interior texels per edge of colour mip `mip`.
+/// Interior texels per edge of colour mip `mip` of the default tile.
+#[cfg(test)]
 pub(super) fn mip_interior(mip: u32) -> u32 {
-    mip_dimension(mip) - 2 * REFLECTION_PROBE_TILE_BORDER
-}
-
-/// `texels` (row-major, `mip`'s interior) as rows.
-pub(super) fn rows_of(texels: &[Vec3], mip: u32) -> Vec<&[Vec3]> {
-    texels.chunks(mip_interior(mip) as usize).collect()
+    ProbeTile::DEFAULT.mip_interior(mip)
 }
 
 /// The direction at interior texel `(x, y)`'s centre of an `interior`-texel
@@ -158,10 +181,14 @@ fn texel_solid_angle(x: u32, y: u32, interior: u32) -> f32 {
 /// and leak that room's light into the wall. Only mip 0 holds them, as
 /// captured; water reads mip 0 alone.
 pub(super) struct PrefilterSource {
+    tile: ProbeTile,
     blocks: Vec<SourceBlock>,
+    tree: BlockTree,
 }
 
 struct SourceBlock {
+    /// The block's place on the block grid, `(bx, by)`.
+    grid: [u32; 2],
     centre: Vec3,
     /// The largest angle from `centre` to a member, in radians.
     radius: f32,
@@ -175,12 +202,16 @@ struct SourceTexel {
 }
 
 impl PrefilterSource {
-    /// `rows`: the mip-0 interior rows, [`TILE_INTERIOR`] square. Keeps the
-    /// texels `hemisphere` holds, by the share sums' own test, so a texel on
-    /// its horizon counts; a block holding none is left out.
+    /// `rows`: the mip-0 interior rows, square; their count sets the tile.
+    /// Keeps the texels `hemisphere` holds, by the share sums' own test, so a
+    /// texel on its horizon counts; a block holding none is left out.
     pub(super) fn new(rows: &[&[Vec3]], hemisphere: ShareHemisphere) -> Self {
-        let interior = TILE_INTERIOR;
-        assert_eq!(rows.len(), interior as usize, "interior rows");
+        let interior = rows.len() as u32;
+        assert!(
+            rows.iter().all(|row| row.len() == interior as usize),
+            "square interior rows"
+        );
+        let tile = ProbeTile::of_interior(interior);
         let per_edge = interior.div_ceil(PREFILTER_BLOCK);
         let mut blocks = Vec::with_capacity((per_edge * per_edge) as usize);
         for by in 0..per_edge {
@@ -209,6 +240,7 @@ impl PrefilterSource {
                     .map(|texel| texel.direction.dot(centre).clamp(-1.0, 1.0).acos())
                     .fold(0.0f32, f32::max);
                 blocks.push(SourceBlock {
+                    grid: [bx, by],
                     centre,
                     // A hair of slack for rounding in the cull's own dot.
                     radius: radius + 1.0e-3,
@@ -216,7 +248,17 @@ impl PrefilterSource {
                 });
             }
         }
-        Self { blocks }
+        let tree = BlockTree::new(
+            &blocks
+                .iter()
+                .map(|block| BlockCone {
+                    grid: block.grid,
+                    centre: block.centre,
+                    radius: block.radius,
+                })
+                .collect::<Vec<_>>(),
+        );
+        Self { tile, blocks, tree }
     }
 }
 
@@ -242,49 +284,103 @@ pub(super) fn prefilter_weight(cos_angle: f32, exponent: f32) -> f32 {
 /// reaches no texel in the hemisphere stores 0: only a texel far behind the
 /// horizon, which no lookup's filter taps. The distance tile and
 /// capture-shadow weight never enter: only colour is blurred.
+///
+/// Each lookup visits only the blocks the source's cone tree offers, a
+/// superset of those its lobe can reach, then applies the per-block cull to
+/// each and sums the survivors in block order. The survivors and their
+/// order are exactly a scan of every block's, so the bytes equal it; only
+/// the blocks visited shrink, from all of them to those near the lobe.
 pub(super) fn prefilter_mip(source: &PrefilterSource, mip: u32) -> Vec<Vec3> {
-    let lobe = PrefilterLobe::new(reflection_probe_mip_exponent(mip, CAPTURE_MIP0_TEXEL_ANGLE));
+    let tile = source.tile;
+    let lobe = PrefilterLobe::new(reflection_probe_mip_exponent(mip, tile.mip0_texel_angle()));
     // Per block, the dot below which no member can reach the cutoff angle.
     let cull: Vec<f32> = source
         .blocks
         .iter()
-        .map(|block| {
-            let reach = lobe.cutoff + block.radius;
-            if reach >= std::f32::consts::PI {
-                f32::NEG_INFINITY
-            } else {
-                reach.cos()
-            }
-        })
+        .map(|block| block_floor(&lobe, block))
         .collect();
-    let interior = mip_interior(mip);
+    let interior = tile.mip_interior(mip);
     let mut out = Vec::with_capacity((interior * interior) as usize);
+    let mut candidates = Vec::new();
     for y in 0..interior {
         for x in 0..interior {
             let lookup = texel_direction(x, y, interior);
+            candidates.clear();
+            source.tree.candidates(lookup, lobe.cutoff, &mut candidates);
+            candidates.sort_unstable();
+            #[cfg(test)]
+            examined::add(candidates.len());
             let mut sum = DVec3::ZERO;
             let mut weight = 0.0f64;
-            for (block, &floor) in source.blocks.iter().zip(&cull) {
-                if lookup.dot(block.centre) < floor {
+            for &index in &candidates {
+                let block = &source.blocks[index as usize];
+                if lookup.dot(block.centre) < cull[index as usize] {
                     continue;
                 }
-                for texel in &block.texels {
-                    let w = lobe.weight(lookup.dot(texel.direction));
-                    if w > 0.0 {
-                        let w = f64::from(w * texel.solid_angle);
-                        sum += texel.radiance.as_dvec3() * w;
-                        weight += w;
-                    }
-                }
+                accumulate(&lobe, lookup, block, &mut sum, &mut weight);
             }
-            out.push(if weight > 0.0 {
-                (sum / weight).as_vec3()
-            } else {
-                Vec3::ZERO
-            });
+            out.push(mean(sum, weight));
         }
     }
     out
+}
+
+/// The dot with `block`'s centre below which no member can reach `lobe`'s
+/// cutoff angle.
+fn block_floor(lobe: &PrefilterLobe, block: &SourceBlock) -> f32 {
+    let reach = lobe.cutoff + block.radius;
+    if reach >= std::f32::consts::PI {
+        f32::NEG_INFINITY
+    } else {
+        reach.cos()
+    }
+}
+
+/// Adds `block`'s texels under `lobe` at `lookup` to the running sums, in
+/// row-major texel order.
+fn accumulate(
+    lobe: &PrefilterLobe,
+    lookup: Vec3,
+    block: &SourceBlock,
+    sum: &mut DVec3,
+    weight: &mut f64,
+) {
+    for texel in &block.texels {
+        let w = lobe.weight(lookup.dot(texel.direction));
+        if w > 0.0 {
+            let w = f64::from(w * texel.solid_angle);
+            *sum += texel.radiance.as_dvec3() * w;
+            *weight += w;
+        }
+    }
+}
+
+fn mean(sum: DVec3, weight: f64) -> Vec3 {
+    if weight > 0.0 {
+        (sum / weight).as_vec3()
+    } else {
+        Vec3::ZERO
+    }
+}
+
+/// Blocks [`prefilter_mip`] visits, culled or not, counted on the calling
+/// thread for the growth test.
+#[cfg(test)]
+pub(super) mod examined {
+    use std::cell::Cell;
+
+    thread_local! {
+        static VISITED: Cell<u64> = const { Cell::new(0) };
+    }
+
+    pub(super) fn add(blocks: usize) {
+        VISITED.with(|visited| visited.set(visited.get() + blocks as u64));
+    }
+
+    /// The count since the last take, resetting it.
+    pub(in crate::reflection_probes) fn take() -> u64 {
+        VISITED.with(|visited| visited.replace(0))
+    }
 }
 
 /// One mip's lobe, [`prefilter_weight`] cut at [`PREFILTER_CUTOFF`] and

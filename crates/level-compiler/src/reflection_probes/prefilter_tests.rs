@@ -2,6 +2,7 @@
 // See: context/lib/resource_management.md §5.4 (Colour mips) · testing_guide.md
 
 use super::*;
+use crate::reflection_probes::capture::TILE_INTERIOR;
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::reflection_probes::{
     reflection_lobe_half_width, reflection_probe_colour_chain_bytes,
@@ -416,5 +417,167 @@ fn the_chain_keeps_mip_zero_byte_identical_and_has_the_formats_length() {
                 MIPS
             )
         );
+    }
+}
+
+/// Interior rows of an `interior`-texel capture: a bright smooth sky with
+/// hash noise over three decades, so every lobe sums unequal texels.
+fn noisy_capture(interior: u32) -> Vec<Vec<Vec3>> {
+    let noise = |x: u32, y: u32, channel: u32| {
+        let mut h = x.wrapping_mul(0x9E37_79B9) ^ y.wrapping_mul(0x85EB_CA6B) ^ channel;
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x2C1B_3C6D);
+        h ^= h >> 12;
+        (h & 0xFFFF) as f32 / 65535.0
+    };
+    (0..interior)
+        .map(|y| {
+            (0..interior)
+                .map(|x| {
+                    let d = texel_direction(x, y, interior);
+                    let sky = 1.0 + d.y.max(0.0) * 8.0;
+                    Vec3::new(
+                        sky * 10f32.powf(3.0 * noise(x, y, 0) - 1.0),
+                        sky * noise(x, y, 1),
+                        0.01 + noise(x, y, 2),
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Today's scan, retained as the oracle: every block tested against the
+/// lobe's cull, survivors summed in block order.
+fn full_scan(source: &PrefilterSource, mip: u32) -> Vec<Vec3> {
+    let tile = source.tile;
+    let lobe = PrefilterLobe::new(reflection_probe_mip_exponent(mip, tile.mip0_texel_angle()));
+    let cull: Vec<f32> = source
+        .blocks
+        .iter()
+        .map(|block| block_floor(&lobe, block))
+        .collect();
+    let interior = tile.mip_interior(mip);
+    let mut out = Vec::new();
+    for y in 0..interior {
+        for x in 0..interior {
+            let lookup = texel_direction(x, y, interior);
+            let (mut sum, mut weight) = (DVec3::ZERO, 0.0f64);
+            for (block, &floor) in source.blocks.iter().zip(&cull) {
+                if lookup.dot(block.centre) < floor {
+                    continue;
+                }
+                accumulate(&lobe, lookup, block, &mut sum, &mut weight);
+            }
+            out.push(mean(sum, weight));
+        }
+    }
+    out
+}
+
+fn exact_prefilter_matches_full_scan_at(dimension: u32) {
+    let tile = ProbeTile::of_interior(dimension - 2);
+    assert_eq!(tile.dimension(), dimension);
+    let rows = noisy_capture(tile.interior());
+    let rows = as_rows(&rows);
+    for hemisphere in hemispheres() {
+        let source = PrefilterSource::new(&rows, hemisphere);
+        for mip in 1..tile.full_colour_mip_count() {
+            let fast = prefilter_mip(&source, mip);
+            let oracle = full_scan(&source, mip);
+            assert_eq!(fast.len(), oracle.len());
+            for (index, (a, b)) in fast.iter().zip(&oracle).enumerate() {
+                assert_eq!(
+                    a.to_array().map(f32::to_bits),
+                    b.to_array().map(f32::to_bits),
+                    "{dimension}² {hemisphere:?} mip {mip} texel {index}"
+                );
+            }
+        }
+        // And the encoded chain, the bytes id 54 stores.
+        let mips = tile.full_colour_mip_count();
+        let chain = encode_colour_chain(&rows, mips, hemisphere);
+        let mut expected = encode_tile(&rows);
+        for mip in 1..mips {
+            let texels = full_scan(&source, mip);
+            let mip_rows: Vec<&[Vec3]> = texels.chunks(tile.mip_interior(mip) as usize).collect();
+            let edge = tile.mip_dimension(mip);
+            expected.extend(encode_bc6h_rgb_from_f32_rgba(
+                &bordered_rgba_at(&mip_rows, edge),
+                edge,
+                edge,
+            ));
+        }
+        assert!(chain == expected, "{dimension}² {hemisphere:?} chain bytes");
+    }
+}
+
+#[test]
+fn exact_prefilter_matches_full_scan_128() {
+    exact_prefilter_matches_full_scan_at(128);
+}
+
+#[test]
+fn exact_prefilter_matches_full_scan_256() {
+    exact_prefilter_matches_full_scan_at(256);
+}
+
+/// Blocks visited, culled or not, summed over every output texel of the
+/// full chain of one `dimension` tile, under an up-facing probe.
+fn blocks_examined_over_chain(dimension: u32) -> u64 {
+    let tile = ProbeTile::of_interior(dimension - 2);
+    let rows = noisy_capture(tile.interior());
+    let rows = as_rows(&rows);
+    let source = PrefilterSource::new(&rows, ShareHemisphere::Up);
+    examined::take();
+    for mip in 1..tile.full_colour_mip_count() {
+        prefilter_mip(&source, mip);
+    }
+    examined::take()
+}
+
+// Doubling the tile edge multiplies the blocks the prefilter visits by under
+// 6, against 16 for a scan of every block (4× the output texels, each
+// scanning 4× the blocks). Counted over the whole chain, culled blocks
+// included, so a count of lobe-only blocks cannot pass it.
+#[test]
+fn examined_blocks_grow_under_six_per_doubling() {
+    let counts: Vec<u64> = [128, 256, 512]
+        .into_iter()
+        .map(blocks_examined_over_chain)
+        .collect();
+    for pair in counts.windows(2) {
+        let growth = pair[1] as f64 / pair[0] as f64;
+        assert!(growth < 6.0, "blocks visited {counts:?}: growth {growth:.2}");
+        println!("blocks visited {counts:?}: growth {growth:.2}");
+    }
+}
+
+// Manual measurement for the brief's cost model (plan task 1): one probe's
+// full chain, the retained full scan against the exact prefilter, per tile
+// size. Prints wall times; asserts nothing.
+//   cargo test -p postretro-level-compiler --bin prl-build \
+//     prefilter_cost_per_probe -- --ignored --nocapture
+#[test]
+#[ignore = "manual measurement: prints the prefilter's cost per probe"]
+fn prefilter_cost_per_probe() {
+    for dimension in [128u32, 256, 512] {
+        let tile = ProbeTile::of_interior(dimension - 2);
+        let rows = noisy_capture(tile.interior());
+        let rows = as_rows(&rows);
+        let source = PrefilterSource::new(&rows, ShareHemisphere::Up);
+        let started = std::time::Instant::now();
+        for mip in 1..tile.full_colour_mip_count() {
+            prefilter_mip(&source, mip);
+        }
+        let exact = started.elapsed();
+        let scan = (dimension <= 256).then(|| {
+            let started = std::time::Instant::now();
+            for mip in 1..tile.full_colour_mip_count() {
+                full_scan(&source, mip);
+            }
+            started.elapsed()
+        });
+        println!("{dimension}²: exact {exact:?}, full scan {scan:?}");
     }
 }

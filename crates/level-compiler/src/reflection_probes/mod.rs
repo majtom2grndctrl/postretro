@@ -32,6 +32,7 @@ mod placement_log;
 mod placement_memo;
 mod plane_basis;
 mod prefilter;
+mod prefilter_blocks;
 mod probe_capture;
 mod probe_log;
 mod reference;
@@ -42,6 +43,7 @@ mod sh_sample;
 mod shading;
 mod share;
 mod stage_key;
+mod tile;
 mod world_reflectors;
 
 #[cfg(test)]
@@ -145,6 +147,7 @@ use placement_memo::{place_or_replay, placement_key};
 #[cfg(test)]
 use probe_capture::capture_section;
 use probe_capture::{capture_probes, capture_units};
+pub(crate) use probe_capture::CapturePhaseTimes;
 use probe_log::log_probes;
 use roster::{check_roster, references};
 use sdf_lights::SdfLights;
@@ -315,6 +318,8 @@ pub(crate) struct ReflectionProbeOutcome {
     /// The whole-stage capture entry. Read by tests only.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) capture: MemoUse,
+    /// Where a fresh capture's time went; zero when nothing was captured.
+    pub(crate) phase_times: CapturePhaseTimes,
 }
 
 /// Id 54 for the level, from the cache when its key hits.
@@ -509,6 +514,7 @@ fn bake_or_load_with(
             section: None,
             placement,
             capture: MemoUse::NotRun,
+            phase_times: CapturePhaseTimes::default(),
         });
     }
 
@@ -610,6 +616,7 @@ fn bake_or_load_with(
             section: Some(section),
             placement,
             capture: MemoUse::Hit,
+            phase_times: CapturePhaseTimes::default(),
         });
     }
     let capture = if keyed.is_some() {
@@ -663,7 +670,9 @@ fn bake_or_load_with(
         sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
         max_distance: bounds.diagonal() as f32 + 1.0,
     };
-    let (section, reports) = capture_probes(&scene, &probes, &exclusions, &references, control)?;
+    let (section, reports, phase_times) =
+        capture_probes(&scene, &probes, &exclusions, &references, control)?;
+    log_phase_times(&phase_times);
     if let Some((cache, key)) = &keyed {
         cache.put(key, &cache_payload(&section, &reports));
     }
@@ -673,5 +682,17 @@ fn bake_or_load_with(
         section: Some(section),
         placement,
         capture,
+        phase_times,
     })
+}
+
+/// One line naming where a fresh capture's time went, summed over workers.
+fn log_phase_times(times: &CapturePhaseTimes) {
+    log::info!(
+        "[ReflectionProbes] phase times (summed over workers): capture {:.2} s, prefilter {:.2} s, \
+         encode {:.2} s",
+        times.capture.as_secs_f64(),
+        times.prefilter.as_secs_f64(),
+        times.encode.as_secs_f64(),
+    );
 }

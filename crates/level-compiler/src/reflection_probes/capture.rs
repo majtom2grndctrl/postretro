@@ -50,6 +50,9 @@ pub(crate) struct RowCapture {
     /// point|₁`, a miss counting 0.
     pub distances: Vec<f32>,
     pub shares: ShareSums,
+    /// Primary rays the row traced.
+    #[cfg(test)]
+    pub primary_rays: u64,
 }
 
 /// One supersample's stored distance quantity: `1 / |hit − capture point|₁`
@@ -90,6 +93,8 @@ pub(crate) fn capture_row(
         texels: Vec::with_capacity(texels as usize),
         distances: Vec::with_capacity(texels as usize),
         shares: ShareSums::default(),
+        #[cfg(test)]
+        primary_rays: 0,
     };
     for column in 0..texels {
         let mut sum = Vec3::ZERO;
@@ -100,6 +105,10 @@ pub(crate) fn capture_row(
             let direction = octahedral_direction(u, v);
             let (static_radiance, distance) =
                 scene.radiance(capture_point, direction, angle, exclusion, &mut scratch)?;
+            #[cfg(test)]
+            {
+                out.primary_rays += 1;
+            }
             inverse_distance += inverse_l1_distance(distance, direction);
             let animated = scratch.animated.lights();
             let capture = animated

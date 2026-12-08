@@ -95,6 +95,8 @@ mod progress_tests;
 #[cfg(test)]
 mod reflection_probes_test_fixtures;
 #[cfg(test)]
+mod probe_window_tests;
+#[cfg(test)]
 mod tile_size_tests;
 #[cfg(test)]
 mod tests;
@@ -326,6 +328,9 @@ pub(crate) struct ReflectionProbeOutcome {
     pub(crate) capture: MemoUse,
     /// Where a fresh capture's time went; zero when nothing was captured.
     pub(crate) phase_times: CapturePhaseTimes,
+    /// Primary rays a fresh capture traced; zero when nothing was captured.
+    #[cfg(test)]
+    pub(crate) primary_rays: u64,
 }
 
 /// Id 54 for the level, from the cache when its key hits.
@@ -521,6 +526,8 @@ fn bake_or_load_with(
             placement,
             capture: MemoUse::NotRun,
             phase_times: CapturePhaseTimes::default(),
+            #[cfg(test)]
+            primary_rays: 0,
         });
     }
 
@@ -623,6 +630,8 @@ fn bake_or_load_with(
             placement,
             capture: MemoUse::Hit,
             phase_times: CapturePhaseTimes::default(),
+            #[cfg(test)]
+            primary_rays: 0,
         });
     }
     let capture = if keyed.is_some() {
@@ -677,8 +686,8 @@ fn bake_or_load_with(
         max_distance: bounds.diagonal() as f32 + 1.0,
         tile: inputs.tile,
     };
-    let (section, reports, phase_times) =
-        capture_probes(&scene, &probes, &exclusions, &references, control)?;
+    let captured = capture_probes(&scene, &probes, &exclusions, &references, control)?;
+    let (section, reports, phase_times) = (captured.section, captured.reports, captured.times);
     log_phase_times(&phase_times);
     if let Some((cache, key)) = &keyed {
         cache.put(key, &cache_payload(&section, &reports));
@@ -690,6 +699,8 @@ fn bake_or_load_with(
         placement,
         capture,
         phase_times,
+        #[cfg(test)]
+        primary_rays: captured.primary_rays,
     })
 }
 

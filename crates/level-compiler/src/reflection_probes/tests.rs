@@ -696,10 +696,12 @@ fn placed_key_of(
     )
     .unwrap();
     let brush_faces = BrushFaces::new(inputs.face_brushes, 0);
+    let brush_ids = crate::brush_identity::StableBrushId::of_all(inputs.brush_volumes);
     let brushes = CaptureBrushes {
         volumes: inputs.brush_volumes,
         face_brushes: inputs.face_brushes,
         faces: &brush_faces,
+        ids: &brush_ids,
     };
     let exclusions: Vec<ProbeExclusion<'_>> = probes
         .iter()

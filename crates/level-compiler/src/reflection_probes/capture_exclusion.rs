@@ -238,8 +238,15 @@ impl<'a> ProbeExclusion<'a> {
             tracer.geometry(),
             &kept_brushes,
         );
+        // Excluded neighbours in stable order, so a tie between them goes to
+        // the same brush whatever the file's brush order.
+        let stable = |slot: &usize| (brushes.ids[excluded[*slot] as usize], *slot);
         let contacts = touching
             .into_iter()
+            .map(|(kept, mut others)| {
+                others.sort_unstable_by_key(stable);
+                (kept, others)
+            })
             .map(|(kept, excluded)| Contacts {
                 kept: kept
                     .iter()
@@ -343,7 +350,8 @@ impl<'a> ProbeExclusion<'a> {
     }
 
     /// The contacts of the excluded brush in `slot` of [`Self::excluded`]:
-    /// its kept brushes, then its other excluded brushes, each ascending.
+    /// its kept brushes, ascending, then its other excluded brushes in
+    /// stable brush order, the order an exit tie between them reads.
     pub(crate) fn contacts_of(&self, slot: usize) -> (Vec<u32>, Vec<u32>) {
         let contacts = &self.contacts[slot];
         (

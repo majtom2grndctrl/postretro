@@ -97,6 +97,8 @@ mod reflection_probes_test_fixtures;
 #[cfg(test)]
 mod probe_window_tests;
 #[cfg(test)]
+mod stable_tie_tests;
+#[cfg(test)]
 mod tile_size_tests;
 #[cfg(test)]
 mod tests;
@@ -206,7 +208,9 @@ const STAGE_ID: &str = "reflection_probes";
 /// within τ, not only the one the tracer's triangle-order tie names.
 /// 18: the key folds digests, taken once per build, for the geometry and
 /// ids 22, 25, 27, 34, 52 and 59, not their serialised bytes.
-const STAGE_VERSION: u32 = 18;
+/// 19: closest-hit, fill and excluded-hull ties break on stable identity
+/// (triangle, face and brush), not index.
+const STAGE_VERSION: u32 = 19;
 
 /// What the stage reads. Everything here enters its cache key.
 pub(crate) struct ReflectionProbeInputs<'a> {
@@ -568,10 +572,12 @@ fn bake_or_load_with(
         probes.len()
     );
     let brush_faces = BrushFaces::new(inputs.face_brushes, inputs.brush_volumes.len());
+    let brush_ids = crate::brush_identity::StableBrushId::of_all(inputs.brush_volumes);
     let brushes = CaptureBrushes {
         volumes: inputs.brush_volumes,
         face_brushes: inputs.face_brushes,
         faces: &brush_faces,
+        ids: &brush_ids,
     };
     let transparent = match reflectors {
         Reflectors::SelfTransparent => transparent_faces(inputs.geometry, &probes, &world_faces),

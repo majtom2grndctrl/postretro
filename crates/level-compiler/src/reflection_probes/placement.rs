@@ -64,8 +64,14 @@ pub(crate) struct FaceGeometry {
 }
 
 impl FaceGeometry {
+    /// The polygon's normal, area and area centroid. Summed from the
+    /// polygon's least corner (`total_cmp` x, y, z), so a re-save that
+    /// starts the same polygon at another corner moves no bit.
     pub(crate) fn from_polygon(points: &[DVec3]) -> Option<Self> {
-        let first = *points.first()?;
+        let start = (0..points.len()).min_by(|&a, &b| corner_cmp(points[a], points[b]))?;
+        let rotated: Vec<DVec3> = points[start..].iter().chain(&points[..start]).copied().collect();
+        let points = rotated.as_slice();
+        let first = points[0];
         let mut newell = DVec3::ZERO;
         for (i, &p) in points.iter().enumerate() {
             let q = points[(i + 1) % points.len()];
@@ -94,6 +100,22 @@ impl FaceGeometry {
     pub(crate) fn is_up_facing(&self) -> bool {
         self.normal.y >= UP_FACING_MIN_COS
     }
+
+    /// A total order over faces by content alone: centroid, then area, then
+    /// normal, bit for bit. Sums and ties over a probe's faces run in it, so
+    /// a re-save that renumbers faces moves no capture point.
+    pub(crate) fn content_cmp(&self, other: &Self) -> std::cmp::Ordering {
+        corner_cmp(self.centroid, other.centroid)
+            .then(self.area.total_cmp(&other.area))
+            .then(corner_cmp(self.normal, other.normal))
+    }
+}
+
+/// `total_cmp` over x, then y, then z.
+fn corner_cmp(a: DVec3, b: DVec3) -> std::cmp::Ordering {
+    a.x.total_cmp(&b.x)
+        .then(a.y.total_cmp(&b.y))
+        .then(a.z.total_cmp(&b.z))
 }
 
 /// Where a reflector face comes from: the numbering its binding uses.

@@ -2,14 +2,13 @@
 // See: context/lib/build_pipeline.md §Ray traversal · resource_management.md §5
 
 use glam::Vec3;
-use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
-use postretro_level_format::texture_names::TextureNamesSection;
 
 use super::*;
 use crate::bvh_build::build_bvh;
-use crate::geometry::FaceIndexRange;
 use crate::ray_traversal::TRACER_TOLERANCE_METERS;
-use crate::reflection_probes::reflection_probes_test_fixtures::{RoomFace, box_room};
+use crate::reflection_probes::reflection_probes_test_fixtures::{
+    RoomFace, UV_PER_METER, box_room, seam_triangles, triangle_faces,
+};
 
 #[test]
 fn closest_hit_returns_the_floor_face_uv_and_barycentrics_below_a_point() {
@@ -103,50 +102,6 @@ fn closest_hit_culls_back_faces_as_the_world_pass_does() {
         .expect("the floor faces the ray");
     assert_eq!(hit.face, RoomFace::Floor as u32);
     assert!((hit.distance - 4.0).abs() < 1e-5, "{}", hit.distance);
-}
-
-/// UV units per metre of x on [`triangle_faces`] geometry.
-const UV_PER_METER: f32 = 100.0;
-
-/// Geometry with one face per triangle, each wound as given. A corner's UV
-/// is `(x, z)` at [`UV_PER_METER`] and its lightmap UV is `(x, 0)` clamped
-/// to `[0, 1]`, so an interpolated attribute names the point it was read at.
-fn triangle_faces(triangles: &[[Vec3; 3]]) -> GeometryResult {
-    let mut vertices = Vec::with_capacity(triangles.len() * 3);
-    let mut faces = Vec::with_capacity(triangles.len());
-    let mut face_index_ranges = Vec::with_capacity(triangles.len());
-    for (i, &[a, b, c]) in triangles.iter().enumerate() {
-        let normal = (b - a).cross(c - a).normalize_or(Vec3::Y);
-        vertices.extend([a, b, c].map(|p| {
-            Vertex::new(
-                p.to_array(),
-                [p.x * UV_PER_METER, p.z * UV_PER_METER],
-                normal.to_array(),
-                [1.0, 0.0, 0.0],
-                true,
-                [p.x.clamp(0.0, 1.0), 0.0],
-                1,
-            )
-        }));
-        faces.push(FaceMeta {
-            leaf_index: 0,
-            texture_index: 0,
-        });
-        face_index_ranges.push(FaceIndexRange {
-            index_offset: (i * 3) as u32,
-            index_count: 3,
-        });
-    }
-    GeometryResult {
-        geometry: GeometrySection {
-            vertices,
-            indices: (0..triangles.len() as u32 * 3).collect(),
-            faces,
-        },
-        texture_names: TextureNamesSection { names: Vec::new() },
-        face_index_ranges,
-        face_ids: Vec::new(),
-    }
 }
 
 // A tolerance hit on a sliver has corner weights far outside [0, 1]: here
@@ -328,8 +283,20 @@ fn front_hits(
 
 /// The first of `hits` in hit order: the nearest, and at one distance the
 /// lowest face, which on [`triangle_faces`] geometry is the lowest triangle.
-fn first_of(hits: impl Iterator<Item = (f32, u32)>) -> Option<(f32, u32)> {
-    hits.min_by(|a, b| a.partial_cmp(b).expect("hit distances are never NaN"))
+fn first_of(
+    geometry: &GeometryResult,
+    hits: impl Iterator<Item = (f32, u32)>,
+) -> Option<(f32, u32)> {
+    hits.min_by(|&a, &b| hit_cmp(geometry, a, b))
+}
+
+/// Hit order over `(distance, face)` of one-triangle faces: nearer first,
+/// then the smaller stable triangle id (the face's id, its one triangle's
+/// ordinal 0).
+fn hit_cmp(geometry: &GeometryResult, (ta, a): (f32, u32), (tb, b): (f32, u32)) -> std::cmp::Ordering {
+    ta.partial_cmp(&tb)
+        .expect("hit distances are never NaN")
+        .then_with(|| geometry.face_id(a as usize).cmp(&geometry.face_id(b as usize)))
 }
 
 /// Whether `hit` is the brute-force `expected`: the same distance and face.
@@ -342,7 +309,7 @@ fn matches(hit: Option<SurfaceHit>, expected: Option<(f32, u32)>) -> bool {
 // rounding-stress fixture: shared sliver edges, two sloped faces' crossing
 // line and large triangles far from the origin. The first kept front face
 // in hit order matches in distance and face (a tie names the lower
-// triangle), and so does the first masked one before it, from the origin's
+// stable triangle id), and so does the first masked one before it, from the origin's
 // epsilon, up to a hit's own distance, and from it as a re-trace does. The
 // rays stay inside the prune slack's envelope, as that fixture's do.
 #[test]
@@ -439,7 +406,7 @@ fn nearest_matches_brute_force_on_random_rounding_stress() {
 
         // Unmasked: the plain closest hit.
         let all = front_hits(&geometry, |_| false, ray, (RAY_EPSILON, f32::INFINITY));
-        let expected = first_of(all.iter().map(|&(t, face, _)| (t, face)));
+        let expected = first_of(&geometry, all.iter().map(|&(t, face, _)| (t, face)));
         assert!(
             matches(
                 tracer.closest_hit(origin, direction, f32::INFINITY),
@@ -460,13 +427,17 @@ fn nearest_matches_brute_force_on_random_rounding_stress() {
         for (min, max) in bounds {
             let found = front_hits(&geometry, is_masked, ray, (min, max));
             let kept = first_of(
+                &geometry,
                 found
                     .iter()
                     .filter(|&&(.., masked)| !masked)
                     .map(|&(t, face, _)| (t, face)),
             );
-            let before_kept = |hit: (f32, u32)| kept.is_none_or(|first| hit < first);
+            let before_kept = |hit: (f32, u32)| {
+                kept.is_none_or(|first| hit_cmp(&geometry, hit, first).is_lt())
+            };
             let skipped = first_of(
+                &geometry,
                 found
                     .iter()
                     .filter(|&&(t, face, masked)| masked && before_kept((t, face)))
@@ -485,7 +456,7 @@ fn nearest_matches_brute_force_on_random_rounding_stress() {
             );
             skips += usize::from(skipped.is_some());
             let unmasked = tracer.closest_hit_masked(origin, direction, min, max, &none, &none);
-            let any = first_of(found.iter().map(|&(t, face, _)| (t, face)));
+            let any = first_of(&geometry, found.iter().map(|&(t, face, _)| (t, face)));
             assert!(
                 matches(unmasked.hit, any) && unmasked.skipped.is_none(),
                 "ray {i}: {origin} {direction} in ({min}, {max}): {unmasked:?} vs {any:?}"
@@ -496,25 +467,20 @@ fn nearest_matches_brute_force_on_random_rounding_stress() {
     assert!(hits > 100 && skips > 50, "{hits} hits, {skips} skips");
 }
 
-/// Two triangles facing up on y = 0 that share their hypotenuse x + z = 1:
-/// the one holding the origin corner, and the one holding (1, 0, 1).
-fn seam_triangles() -> [[Vec3; 3]; 2] {
-    let (x, z) = (Vec3::X, Vec3::Z);
-    [[Vec3::ZERO, z, x], [x, z, x + z]]
-}
 
 // Regression: hits at one `f32` distance went to whichever triangle the
 // traversal reached first, so a masked trace dropped a skipped face that an
 // unmasked one kept. A ray crossing 0.14 mm inside one triangle of a seam
 // takes a real hit on it and a tolerance hit on its neighbour, at the same
-// distance. In either index order the lower triangle comes first, kept or
-// skipped, and once ignored it yields to the other.
+// distance. The triangle of smaller stable id comes first, kept or skipped,
+// in either index order, and once ignored it yields to the other.
 #[test]
-fn hits_at_one_distance_go_to_the_lower_triangle_kept_skipped_or_ignored() {
+fn hits_at_one_distance_go_to_the_smaller_stable_triangle_kept_skipped_or_ignored() {
     // 0.1 mm off the seam along x and z, inside the origin's triangle.
     let crossing = Vec3::new(0.5 - 1.0e-4, 0.0, 0.5 - 1.0e-4);
     let origin = crossing + Vec3::Y;
     let [near, far] = seam_triangles();
+    let mut winners = Vec::new();
     for triangles in [[near, far], [far, near]] {
         let geometry = triangle_faces(&triangles);
         let (bvh, primitives, _) = build_bvh(&geometry).unwrap();
@@ -524,24 +490,31 @@ fn hits_at_one_distance_go_to_the_lower_triangle_kept_skipped_or_ignored() {
             tracer.closest_hit_masked(origin, Vec3::NEG_Y, RAY_EPSILON, 10.0, mask, ignored)
         };
 
+        // The winner by stable id, and the other: never by index.
+        let (lower_id, upper_id) = if geometry.face_id(0) < geometry.face_id(1) {
+            (0, 1)
+        } else {
+            (1, 0)
+        };
         let first = tracer
             .closest_hit(origin, Vec3::NEG_Y, 10.0)
             .expect("the seam faces the ray");
-        assert_eq!(first.face, 0, "{triangles:?}");
+        assert_eq!(first.face, lower_id, "{triangles:?}");
+        winners.push(triangles[lower_id as usize]);
         assert!((first.distance - 1.0).abs() < 1e-6, "{first:?}");
 
-        let lower = tracer.face_mask([0]);
+        let lower = tracer.face_mask([lower_id]);
         let skipping_lower = trace(&lower, &none);
         assert_eq!(skipping_lower.skipped, Some(first), "{triangles:?}");
         let second = skipping_lower.hit.expect("the upper triangle is kept");
         // The tie itself, exactly: both hits at one `f32` distance.
         assert_eq!(
             (second.face, second.distance),
-            (1, first.distance),
+            (upper_id, first.distance),
             "{triangles:?}"
         );
 
-        let skipping_upper = trace(&tracer.face_mask([1]), &none);
+        let skipping_upper = trace(&tracer.face_mask([upper_id]), &none);
         assert_eq!(skipping_upper.hit, Some(first), "{triangles:?}");
         assert_eq!(
             skipping_upper.skipped, None,
@@ -560,5 +533,6 @@ fn hits_at_one_distance_go_to_the_lower_triangle_kept_skipped_or_ignored() {
             (None, Some(second)),
             "{triangles:?}"
         );
-    }
+    }    // The same triangle wins whichever index the file gives it.
+    assert_eq!(winners[0], winners[1]);
 }

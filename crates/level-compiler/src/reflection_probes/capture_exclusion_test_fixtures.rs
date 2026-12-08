@@ -167,6 +167,7 @@ pub(super) struct CaptureFixture {
     pub world: PlacementFixture,
     /// `world.face_brushes` inverted.
     pub brush_faces: BrushFaces,
+    pub brush_ids: Vec<crate::brush_identity::StableBrushId>,
     pub keys: HashMap<String, [u8; 32]>,
     pub prm_dir: tempfile::TempDir,
     pub lightmap: LightmapSection,
@@ -198,6 +199,7 @@ impl CaptureFixture {
             .0;
         Self {
             brush_faces: BrushFaces::new(&world.face_brushes, world.brushes.len()),
+            brush_ids: crate::brush_identity::StableBrushId::of_all(&world.brushes),
             world,
             keys,
             prm_dir,
@@ -380,6 +382,7 @@ impl CaptureFixture {
             volumes: &self.world.brushes,
             face_brushes: &self.world.face_brushes,
             faces: &self.brush_faces,
+            ids: &self.brush_ids,
         }
     }
 

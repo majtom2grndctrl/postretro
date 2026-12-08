@@ -102,7 +102,7 @@ impl KeptCandidate {
 /// hull or touching it ([`FILL_TOLERANCE_M`]). Every candidate side on that
 /// crossing's plane pools its surviving faces, so a brush that lost the
 /// coplanar dedupe never decides; the fill reads the nearest point on them,
-/// ties to the lowest post-cut face. `None` when no side is crossed, or the
+/// ties to the smallest stable face id. `None` when no side is crossed, or the
 /// first crossed has no surviving face: the exit decides instead. It runs
 /// per excluded hull per capture ray, so it allocates nothing.
 pub(super) fn find_fill(
@@ -214,9 +214,10 @@ struct Nearest {
 }
 
 /// Fold the point of `face` nearest `point` into `best`. A nearer point
-/// replaces it, and an equally near one only from a lower face, so the
-/// result never depends on the order faces are visited: ties go to the
-/// lowest index, and within a face to its first triangle.
+/// replaces it, and an equally near one only from a face of smaller stable
+/// id, so the result never depends on the order faces are visited or
+/// numbered: ties go to the smallest stable face id, and within a face to
+/// its first triangle in canonical fan order.
 fn nearest_on_face(
     tracer: &SceneTracer<'_>,
     face: u32,
@@ -235,7 +236,11 @@ fn nearest_on_face(
         let (nearest, barycentric) = closest_point_on_triangle(point, a, b, c);
         let squared = nearest.distance_squared(point);
         let replaces = best.as_ref().is_none_or(|best| {
-            squared < best.squared || (squared == best.squared && face < best.hit.face)
+            squared < best.squared
+                || (squared == best.squared
+                    && face != best.hit.face
+                    && tracer.geometry().face_id(face as usize)
+                        < tracer.geometry().face_id(best.hit.face as usize))
         });
         if replaces {
             *best = Some(Nearest {
@@ -332,3 +337,7 @@ fn face_plane(geometry: &GeometryResult, face: usize) -> Option<(DVec3, f64)> {
             Some((normal, normal.dot(a)))
         })
 }
+
+#[cfg(test)]
+#[path = "capture_fill_tie_tests.rs"]
+mod tie_tests;

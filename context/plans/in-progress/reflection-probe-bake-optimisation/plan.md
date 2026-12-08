@@ -1,7 +1,7 @@
 # reflection-probe-bake-optimisation — plan of record
 
 mode: resumable
-status: approved
+status: blocked
 read at: c956b4228
 
 The brief was read at 20b82be30. Since then, no source in level-compiler, level-format, renderer, render-cpu, cache, reach_geometry, ray_record, tui or `main.rs` has changed. The cited symbols were re-read at c956b4228. At planning, no Decision premise was false.
@@ -82,6 +82,23 @@ The tree, the split timers and the tile-parametrised prefilter are committed so 
   - A tag in the entry header puts all three in the probe category. Records evict first within the category.
   - No section-level memo is added: the section assembles from per-probe entries. That keeps every eviction whole per part, and it adds no torn-set state beyond PR4's.
 
+## Block 2 (task 6, 2026-12-08)
+
+Decision *Capture ties on stable identity* says "A re-save or a distant edit then moves no probe's tiles." For water that a brush cuts, a re-save does move them, through an input outside the probe stage.
+
+**Evidence.**
+- `environment_volumes/surface.rs` `fluid_surface_pieces` cuts each water side by the solid brushes over it, in brush-index order. Each cut is a successive split by the remover's planes, in side order. Burial between a volume's own brushes goes to the lower brush index (`sibling < own`).
+- Reversing brush and side order therefore cuts the same water into different pieces. A pool with two pillars standing in it gave 8 pieces in one save and 8 differently shaped pieces in the other.
+- Placement's capture point is the area centroid of those pieces. Summed in content order, it still rounds differently: 0.0 against −9.5e-17 m. Every primary ray's origin then moves, and the tiles with it.
+- A distant edit that inserts or deletes a brush keeps the other brushes' relative order, so it does not trigger this. A re-save that reorders brushes or sides does: PR14.
+- Glossy world faces come from face extraction, which is already order-free, so this is water-only.
+
+**Built and unaffected.** The capture's own ties: tracer, fill and excluded-hull exit. With the pillars beside the pool, a reversed re-save captures identical tiles.
+
+**Owner decides:**
+- **(a)** Extend stable ordering into id 52's surface cut: solid candidates by `StableBrushId`, each remover's planes in canonical order, and sibling burial by stable id. This changes id-52 piece shapes on existing maps (same area, different cuts) and needs an id-52 stage version bump. AC 7 then holds as written.
+- **(b)** Restate AC 7: "on a fixture whose water no brush cuts". Water cut by brushes re-captures after a re-save and still equals cold. File id 52's cut order as a follow-up.
+
 ## AC-to-proof
 
 Test names are proposed. Heavy rows are `#[ignore]`-gated, with the run command in the file.
@@ -136,7 +153,7 @@ Test names are proposed. Heavy rows are `#[ignore]`-gated, with the run command 
 | 3 | **Behaviour-preserving splits.** Move `Args` and `parse_args_from` out of `main.rs` into a module, re-pointing `help_sync_tests`. Move TUI rows out of `tui_config.rs`. `mod.rs` stays under 800 by placing new code in submodules | integrating executor | — || done: `args.rs` holds `Args`, `--help` and `parse_args_from`, and `help_sync_tests` reads it; `main.rs` is 3269 lines. `tui_config.rs` is 576 lines, with drawing in `tui_config_draw.rs` and tests in `tui_config_tests.rs`. The full `prl-build` bin suite passes (3257) |
 | 4 | **Authored tile size.** Make tile size a stage input in place of every compiler read of `TILE_INTERIOR`, `CAPTURE_MIP0_TEXEL_ANGLE`, `REFLECTION_PROBE_TILE_DIMENSION`, the header write and the keys. Add `--reflection-probe-tile`, a three-value cycling TUI row, and recipe pass-through. Add the pin test and the grep gates. Proves 24–26 (tile half), 27 (tile half), 28 (tile half), 29 | integrating executor | 3 || done. `ProbeTile` (`reflection_probes/tile.rs`) is the one default and an input on `ReflectionProbeInputs` and `CaptureScene`. Tests read the default through `reflection_probes_test_fixtures`. Proofs: `reflection_probe_cli_tests` (26, 27 prl-build half), `postretro-cli` `a_recipe_may_name_the_reflection_probe_tile` (27 recipe half), `tui_config_tests::the_reflection_probe_tile_row_*` (28), `tile_size_tests` (29, plus the key), `tests/probe_tile_constant_gate.rs` (24, 29 runtime half), level-format `the_minimum_blur_mip_and_the_probe_cap_are_pinned` (25). The bin suite passes (3265) |
 | 5 | **Per-probe pipeline, bounded lifetime.** Run capture → prefilter → encode per probe on workers, releasing float rows. Assemble the section from encoded parts. Fix the colour mip count from placement before capture. Proves 30, 31, 32 (ray counter) | integrating executor | 1, 4 || done. `capture_probes` runs probes a governor-wide window at a time: rows in parallel, then each probe prefiltered and encoded, its float rows released. The output buffers are sized exactly. Proofs: `probe_window_tests::the_section_is_byte_identical_whatever_the_window`, `primary_rays_are_four_per_interior_texel_per_probe_at_each_size` (32, ray half). Heavy `the_stage_peak_follows_workers_not_probes` (31), run 2026-12-08, peak above inputs at 512²: 1 probe/1 worker 11.9 MiB (section 0.8); 8/2 28.2 MiB; 16/2 34.2 MiB; 8/4 50.4 MiB; 16/4 56.4 MiB. N to 2N grows by exactly the section (6.0 MiB). It covers no cache write yet; task 8 re-runs it with per-probe entries. Row 30 needs a test seam that takes the in-memory section before pack (pack validates through `from_bytes`, which refuses past 256), so its test is written in task 11 |
-| 6 | **Stable-identity ties.** Give brushes and brush sides stable identities, built on `SourceSideDigest` and burying's per-brush digest. Re-tie `hit_order`, `nearest_on_face`, `nearest_held` and `tied_slots`, then placement and the key's global indices. The SDF selection keeps light order: fold relative light order only. Bump the capture stage version. Groundwork for 7, 9 | integrating executor | 5 | |
+| 6 | **Stable-identity ties.** Give brushes and brush sides stable identities, built on `SourceSideDigest` and burying's per-brush digest. Re-tie `hit_order`, `nearest_on_face`, `nearest_held` and `tied_slots`, then placement and the key's global indices. The SDF selection keeps light order: fold relative light order only. Bump the capture stage version. Groundwork for 7, 9 | integrating executor | 5 || built; blocked on id 52 (see Block 2). `brush_identity.rs` adds `StableSideId` and `StableBrushId`. Closest hit ties on `triangle_id`, the fill on `face_id`, and excluded contacts and tied slots on `StableBrushId`. Placement sums capture points over faces in content order, from each polygon's least corner. Capture stage v19, placement v4. Proofs: `hit::tests::hits_at_one_distance_go_to_the_smaller_stable_triangle_*`, `capture_fill::tie_tests::*` and `stable_tie_tests::excluded_contacts_*` each fail with the old index tie restored; `stable_tie_tests::a_reversed_resave_captures_the_same_tiles` is an integration check with the pillars beside the pool |
 | 7 | **Probe cache category.** Add a separate category and budget `--reflection-probe-cache-max-size` to `StageCache` and the prune sweep. Records evict first within it. Add a per-category access tally and test counters, and refuse the flag in recipes. Proves 19 | integrating executor | 3 | |
 | 8 | **Per-probe entries and hit-face summaries, no records yet.** Key each probe on its placement plus the stable-identity content its rays and shading reach. Store the summary and derive inputs when comparing builds. Retire the whole-section key and `stage_key_legacy.rs`. Serve truncated chains on a mip-count flip down. Add the probe cache line and progress units. Proves 3, 7, 9, 10, 11 (no-records half), 15 (tile and gate), 21, 32 (key work), 33, 34 (cache edges), 6 (priced-off half) | integrating executor | 5, 6, 7 | |
 | 9 | **Primary-ray records and re-shade.** Write records per the IP fences. Price them against the probe budget, with a warning. Light edits re-shade, re-tracing shadow rays only. Geometry edits re-trace rays crossing a changed triangle's padded box. Add the per-probe dense cutoff and measure its threshold (Delegated answers). Re-shade on a mip-count flip up. Proves 4, 6, 8, 11, 12, 13, 14, 17, 18, 20 | integrating executor | 8 | |

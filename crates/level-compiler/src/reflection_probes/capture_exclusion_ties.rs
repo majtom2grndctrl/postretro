@@ -13,10 +13,11 @@ use crate::reflection_probes::hit::{FaceMask, MaskedHit, SceneTracer, SurfaceHit
 
 impl ProbeExclusion<'_> {
     /// Every excluded hull the ray meets at `skipped`, its first skipped hit
-    /// on the hull in `slot`, with each one's hit distance, by slot. The
-    /// tracer breaks a tie between faces at one distance by triangle order,
-    /// so two coplanar excluded fronts meeting at an edge the ray grazes
-    /// within τ name either hull; exclusion must not trust that winner. A
+    /// on the hull in `slot`, with each one's hit distance, in stable brush
+    /// order. The tracer breaks a tie between faces at one distance by
+    /// stable triangle id, so two coplanar excluded fronts meeting at an edge
+    /// the ray grazes within τ name either hull; exclusion must not trust
+    /// that winner. A
     /// hull is tied when, with the hulls already found ignored, the next
     /// skipped hit names it within τ (`TRACER_TOLERANCE_METERS`) along the
     /// ray of `skipped`. The tracer runs again only when another excluded
@@ -64,7 +65,11 @@ impl ProbeExclusion<'_> {
             tied.push((other, next.distance));
             passed = passed.union(&tracer.face_mask(faces_of(other)));
         }
-        tied.sort_unstable_by_key(|&(slot, _)| slot);
+        // Stable brush order, so the merge reads the same whatever the
+        // file's brush order.
+        tied.sort_unstable_by_key(|&(slot, _)| {
+            (self.brushes.ids[self.excluded[slot] as usize], slot)
+        });
         tied
     }
 

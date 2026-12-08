@@ -11,6 +11,7 @@ pub(crate) mod area_light;
 pub(crate) mod bake_content_keys;
 pub mod bake_control;
 pub(crate) mod bake_fidelity;
+pub(crate) mod brush_identity;
 pub mod bc5;
 pub mod bc6h;
 pub mod billboard_direct_scatter_bake;

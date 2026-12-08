@@ -14,6 +14,12 @@ read at: cccb42ebb
 - Round 2 (solo reviewer, fix commit only): no must-fix. An outline enclosing the whole image counted its interior as shown, against the brief's "shows at least one pixel" → the interior counts only for a fill, test added. Comments on zero-width edge boxes and label height; help wording on what carries text.
 - `origin/main` merged at ffddebf1e (E20 memory visibility); clean, tool tests green after.
 
+## Follow-ups from the M1 rerun
+For the next read-surface brief; none breaks a Decision here.
+- An unselected glyph under a marked one is hidden: `light_spot@-1184,2080,272` sits beneath mark 1, so the image does not show that two lights stack there.
+- To name an unmarked glyph, the agent re-rendered with a wider selection instead of reading `--json` `objects`. Text output leaves out drawn-but-unmarked objects, as the brief decides; the guide could point agents at `--json` for that.
+- Two class colours were close (`light` #43c6b6, `light_spot` #49818f); class colour is the only cue for an unmarked glyph's class.
+
 ## Delegated answers
 - How a mark is drawn — digits on a small backing box: background fill, text-colour edge, two pixels of padding, the whole box clamped inside the image. A box keeps the digits legible over any fill or outline; plain digits on a mid-tone texture fill are not.
 - Legend field names under `--json` — `objects` (every drawn object, in `find`'s order: `descriptor`, `drawn` as `filled` | `outlined` | `glyph` | `note`, `box` as `[left, top, right, bottom]` image pixels, and `mark` when numbered), `unmarked` (descriptors; present with `--marks` only), `colours` (`class`, `colour` as `#rrggbb`, sorted by class). The ceiling refusal's `error` carries `counts`, an object of class to count. `mark` names the number by what it is on the image; `colours` is the key's content.
@@ -51,7 +57,7 @@ read at: cccb42ebb
 | 27 help and guide state the window rule | `render_help_and_guide_state_the_window_rule` | achievable as stated | pass |
 | 28 SVG text is only mark labels and outlined region names; without `--marks` only region names | `svg_text_is_only_labels_and_region_names` | achievable as stated | pass |
 | 29 guide render section uses `--marks`, worked example `class:light in:<region>`, commands exit as stated | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, `agent_guide_states_required_facts` | achievable as stated | pass |
-| M1 fresh agent H3 rerun with marks | owner, fresh agent | manual | outstanding: owner |
+| M1 fresh agent H3 rerun with marks | fresh Sonnet agent, 2026-12-07, only `--help` and `--agent-guide`, on a copy of `campaign-test` with `map_region` `west_hall` around the west room | manual | pass: no failed command, 11 commands plus 2 image reads (H3: 11 tool calls). It found `--marks` from the guide, rendered `class:light in:west_hall`, and named three objects from the image (marks 1 and 4, and one unmarked glyph), confirming each with `show`. Marks 1–5 were legible, with no overprint among ~270 emitters |
 | M2 64-mark crowded window legibility | owner, by eye | manual | outstanding: owner |
 
 ## Tasks

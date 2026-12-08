@@ -285,39 +285,33 @@ pub(super) fn prefilter_weight(cos_angle: f32, exponent: f32) -> f32 {
 /// horizon, which no lookup's filter taps. The distance tile and
 /// capture-shadow weight never enter: only colour is blurred.
 ///
-/// Each lookup visits only the blocks the source's cone tree offers, a
-/// superset of those its lobe can reach, then applies the per-block cull to
-/// each and sums the survivors in block order. The survivors and their
-/// order are exactly a scan of every block's, so the bytes equal it; only
-/// the blocks visited shrink, from all of them to those near the lobe.
+/// Each lookup walks the source's cone tree, pruning whole subtrees its lobe
+/// cannot reach, and applies the per-block cull to each block it reaches.
+/// It sums the survivors in block order. The survivors and their order are
+/// exactly a scan of every block's, so the bytes equal it; only the blocks
+/// tested shrink, from all of them to those near the lobe.
 pub(super) fn prefilter_mip(source: &PrefilterSource, mip: u32) -> Vec<Vec3> {
     let tile = source.tile;
     let lobe = PrefilterLobe::new(reflection_probe_mip_exponent(mip, tile.mip0_texel_angle()));
-    // Per block, the dot below which no member can reach the cutoff angle.
-    let cull: Vec<f32> = source
-        .blocks
-        .iter()
-        .map(|block| block_floor(&lobe, block))
-        .collect();
+    let floors = source.tree.floors(lobe.cutoff);
     let interior = tile.mip_interior(mip);
     let mut out = Vec::with_capacity((interior * interior) as usize);
-    let mut candidates = Vec::new();
+    let (mut stack, mut survivors) = (Vec::new(), Vec::new());
     for y in 0..interior {
         for x in 0..interior {
             let lookup = texel_direction(x, y, interior);
-            candidates.clear();
-            source.tree.candidates(lookup, lobe.cutoff, &mut candidates);
-            candidates.sort_unstable();
+            survivors.clear();
+            let _tested = source
+                .tree
+                .survivors(lookup, &floors, &mut stack, &mut survivors);
             #[cfg(test)]
-            examined::add(candidates.len());
+            examined::add(_tested);
+            // The scan's order: survivors summed in block order.
+            survivors.sort_unstable();
             let mut sum = DVec3::ZERO;
             let mut weight = 0.0f64;
-            for &index in &candidates {
-                let block = &source.blocks[index as usize];
-                if lookup.dot(block.centre) < cull[index as usize] {
-                    continue;
-                }
-                accumulate(&lobe, lookup, block, &mut sum, &mut weight);
+            for &index in &survivors {
+                accumulate(&lobe, lookup, &source.blocks[index as usize], &mut sum, &mut weight);
             }
             out.push(mean(sum, weight));
         }
@@ -325,6 +319,7 @@ pub(super) fn prefilter_mip(source: &PrefilterSource, mip: u32) -> Vec<Vec3> {
     out
 }
 
+#[cfg(test)]
 /// The dot with `block`'s centre below which no member can reach `lobe`'s
 /// cutoff angle.
 fn block_floor(lobe: &PrefilterLobe, block: &SourceBlock) -> f32 {

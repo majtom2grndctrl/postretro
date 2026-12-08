@@ -6,7 +6,7 @@ use postretro_level_format::lightmap::f32_to_f16_bits;
 use postretro_level_format::octahedral::irradiance_tile_source_texel;
 use postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_BORDER;
 
-use super::capture_exclusion::ProbeExclusion;
+use super::capture_exclusion::{ProbeExclusion, RayOutcome};
 use super::shading::{CaptureScene, ShadeScratch};
 use super::share::{ShareHemisphere, ShareSums, sample_solid_angle};
 use crate::bc6h::encode_bc6h_rgb_from_f32_rgba;
@@ -53,9 +53,43 @@ pub(crate) struct RowCapture {
     /// The faces the row's rays shaded, sorted and deduplicated: its share
     /// of the probe's hit-face summary. Never stored in the PRL.
     pub faces: Vec<u32>,
-    /// Primary rays the row traced.
+    /// Primary rays the row traced; a ray its record answered counts none.
     #[cfg(test)]
     pub primary_rays: u64,
+}
+
+/// Where a capture row's primary-ray outcomes come from: a trace, or a
+/// probe's records with the rays an edit reaches traced again. Whatever the
+/// source, the row shades each outcome through one path
+/// ([`CaptureScene::radiance_of`]).
+pub(crate) trait OutcomeSource {
+    /// The outcome of the row's ray `ray` (column × supersamples, then
+    /// supersample) from `origin` along unit `direction`, and whether it was
+    /// traced.
+    fn outcome(
+        &mut self,
+        scene: &CaptureScene<'_>,
+        exclusion: &ProbeExclusion<'_>,
+        ray: u32,
+        origin: Vec3,
+        direction: Vec3,
+    ) -> anyhow::Result<(RayOutcome, bool)>;
+}
+
+/// Every outcome traced: a cold capture's row.
+pub(crate) struct Traced;
+
+impl OutcomeSource for Traced {
+    fn outcome(
+        &mut self,
+        scene: &CaptureScene<'_>,
+        exclusion: &ProbeExclusion<'_>,
+        _: u32,
+        origin: Vec3,
+        direction: Vec3,
+    ) -> anyhow::Result<(RayOutcome, bool)> {
+        Ok((scene.trace(origin, direction, exclusion), true))
+    }
 }
 
 /// One supersample's stored distance quantity: `1 / |hit − capture point|₁`
@@ -79,6 +113,7 @@ pub(crate) fn inverse_l1_distance(distance: Option<f32>, direction: Vec3) -> f32
 /// so the bytes never depend on the worker count. Primary rays skip the
 /// probe's `exclusion`; with nothing excluded the row is the unfiltered one.
 /// The scene's tile sets the row's width and its rays' directions.
+#[cfg(test)]
 pub(crate) fn capture_row(
     scene: &CaptureScene<'_>,
     capture_point: Vec3,
@@ -87,9 +122,29 @@ pub(crate) fn capture_row(
     row: u32,
     references: &[[f32; 3]],
 ) -> anyhow::Result<RowCapture> {
+    capture_row_with(
+        scene,
+        capture_point,
+        hemisphere,
+        exclusion,
+        row,
+        references,
+        &mut Traced,
+    )
+}
+
+/// [`capture_row`]'s row with each primary ray's outcome from `source`.
+pub(crate) fn capture_row_with(
+    scene: &CaptureScene<'_>,
+    capture_point: Vec3,
+    hemisphere: ShareHemisphere,
+    exclusion: &ProbeExclusion<'_>,
+    row: u32,
+    references: &[[f32; 3]],
+    source: &mut impl OutcomeSource,
+) -> anyhow::Result<RowCapture> {
     let texels = scene.tile.interior();
     let angle = sample_angle(texels);
-    let interior = texels as f32;
     let samples = SUPERSAMPLE_OFFSETS.len();
     let mut scratch = ShadeScratch::default();
     let mut out = RowCapture {
@@ -103,15 +158,17 @@ pub(crate) fn capture_row(
     for column in 0..texels {
         let mut sum = Vec3::ZERO;
         let mut inverse_distance = 0.0;
-        for [dx, dy] in SUPERSAMPLE_OFFSETS {
-            let u = (column as f32 + 0.5 + dx) / interior;
-            let v = (row as f32 + 0.5 + dy) / interior;
+        for sample in 0..samples {
+            let (u, v) = sample_uv(texels, row, column, sample);
             let direction = octahedral_direction(u, v);
+            let ray = column * samples as u32 + sample as u32;
+            let (outcome, _traced) =
+                source.outcome(scene, exclusion, ray, capture_point, direction)?;
             let (static_radiance, distance) =
-                scene.radiance(capture_point, direction, angle, exclusion, &mut scratch)?;
+                scene.radiance_of(&outcome, capture_point, direction, angle, &mut scratch)?;
             #[cfg(test)]
             {
-                out.primary_rays += 1;
+                out.primary_rays += u64::from(_traced);
             }
             // Neighbouring rays mostly shade one face: push only a change.
             if let Some(face) = scratch.shaded_face
@@ -145,6 +202,18 @@ pub(crate) fn capture_row(
     // A probe holds every row until it encodes: keep only the faces.
     out.faces.shrink_to_fit();
     Ok(out)
+}
+
+/// Octahedral `(u, v)` of supersample `sample` of texel (`column`, `row`)
+/// of an `interior`-texel tile: where the capture aims that primary ray. A
+/// record's judge aims it the same way.
+pub(crate) fn sample_uv(interior: u32, row: u32, column: u32, sample: usize) -> (f32, f32) {
+    let [dx, dy] = SUPERSAMPLE_OFFSETS[sample];
+    let texels = interior as f32;
+    (
+        (column as f32 + 0.5 + dx) / texels,
+        (row as f32 + 0.5 + dy) / texels,
+    )
 }
 
 /// Assemble interior rows into the bordered tile and encode it BC6H. Border

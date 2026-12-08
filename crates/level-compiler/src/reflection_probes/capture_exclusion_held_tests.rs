@@ -480,6 +480,7 @@ fn reads_past_a_carried_kept_depth_take_the_leak_guard_and_reads_at_it_stand() {
             side: 0,
             texture_index: 0,
             lit: surface_at(distance),
+            distance_side: (r6.kept, 0),
         };
         for distance in at {
             let hit = surface_at(distance);

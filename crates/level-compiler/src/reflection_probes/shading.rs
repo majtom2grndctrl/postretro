@@ -166,6 +166,7 @@ impl CaptureScene<'_> {
     /// beside it the hit's distance along `direction`. Black with no animated
     /// terms and no distance on a miss. The surface comes from
     /// [`Self::trace`] and shades through [`Self::shade`].
+    #[cfg(test)]
     pub(crate) fn radiance(
         &self,
         origin: Vec3,
@@ -175,7 +176,21 @@ impl CaptureScene<'_> {
         scratch: &mut ShadeScratch,
     ) -> anyhow::Result<(Vec3, Option<f32>)> {
         let outcome = self.trace(origin, direction, exclusion);
-        let Some((surface, distance)) = self.surface_of(&outcome, origin, direction) else {
+        self.radiance_of(&outcome, origin, direction, sample_angle, scratch)
+    }
+
+    /// [`Self::radiance`] for a ray whose `outcome` is known, traced or
+    /// rebuilt from its record: every capture path shades through here, so a
+    /// re-shade cannot drift from a cold capture.
+    pub(crate) fn radiance_of(
+        &self,
+        outcome: &RayOutcome,
+        origin: Vec3,
+        direction: Vec3,
+        sample_angle: f32,
+        scratch: &mut ShadeScratch,
+    ) -> anyhow::Result<(Vec3, Option<f32>)> {
+        let Some((surface, distance)) = self.surface_of(outcome, origin, direction) else {
             scratch.animated.clear();
             scratch.shaded_face = None;
             return Ok((Vec3::ZERO, None));
@@ -252,13 +267,7 @@ impl CaptureScene<'_> {
             .lightmap
             .irradiance(surface.lightmap_block, surface.lightmap_uv)?;
         if !self.sdf.is_empty() {
-            let selection = self.sdf.select(surface.position);
-            let shadow_origin = surface.position + surface.normal * SDF_SHADOW_NORMAL_OFFSET_M;
-            direct += self
-                .sdf
-                .direct(&selection, surface.position, surface.normal, |light| {
-                    self.tracer.segment_clear(shadow_origin, light)
-                });
+            direct += self.sdf_direct(surface, |from, to| self.tracer.segment_clear(from, to));
         }
         let slots = self.deltas.as_ref().map(|_| &mut scratch.slots);
         let mut indirect = self
@@ -297,6 +306,29 @@ impl CaptureScene<'_> {
             }
         };
         Ok(shade(material.albedo, direct, indirect, emissive))
+    }
+}
+
+impl CaptureScene<'_> {
+    /// The selected sdf lights' direct light at `surface`, each shadow
+    /// segment `from → to` answered by `visible`: shading traces it, and a
+    /// record's judge asks whether an edit crosses it. Both see exactly the
+    /// segments a cold capture traces, as the selection and its culls decide
+    /// them.
+    pub(crate) fn sdf_direct(
+        &self,
+        surface: &SurfacePoint,
+        visible: impl Fn(Vec3, Vec3) -> bool,
+    ) -> Vec3 {
+        if self.sdf.is_empty() {
+            return Vec3::ZERO;
+        }
+        let selection = self.sdf.select(surface.position);
+        let shadow_origin = surface.position + surface.normal * SDF_SHADOW_NORMAL_OFFSET_M;
+        self.sdf
+            .direct(&selection, surface.position, surface.normal, |light| {
+                visible(shadow_origin, light)
+            })
     }
 }
 

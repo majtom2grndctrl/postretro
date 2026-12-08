@@ -1,4 +1,4 @@
-// Reflection-probe cache lookup: each probe's summary and entry read and served, and what a fresh capture writes.
+// Reflection-probe cache lookup: each probe's ray and identity keys, its summary and entry read and served, and what a fresh capture writes.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 
 #[cfg(test)]
@@ -14,37 +14,49 @@ use super::derived::{Derived, DerivedScene};
 use super::entry::{EntryShare, EntryTiles, ProbeEntry};
 use super::fold::Fold;
 use super::identity::IdentityScene;
-use super::summary::Summary;
+use super::summary::HitFaceSummary;
 use crate::cache::{CacheKey, ProbePart, StageCache};
+use crate::geometry::GeometryResult;
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
 use crate::reflection_probes::placement::PlacedProbe;
 use crate::reflection_probes::prefilter::key_bytes as prefilter_key_bytes;
+use crate::reflection_probes::probe_records::{
+    CurrentGeometry, ProbeRecordSet, RecordAdmission, Snapshots,
+};
 use crate::reflection_probes::share::ProbeShares;
 use crate::reflection_probes::tile::ProbeTile;
 use crate::reflection_probes::{STAGE_ID, STAGE_VERSION};
 
 /// One build's probe cache: the cache handle, each key's build-wide part,
-/// and the section's colour chain. Built only for a build with a cache, so
-/// `--release` and `--no-cache` read and write no probe part.
+/// the section's colour chain, and the records' geometry and pricing. Built
+/// only for a build with a cache, so `--release` and `--no-cache` read and
+/// write no probe part.
 pub(in crate::reflection_probes) struct ProbeCache<'a> {
-    cache: &'a StageCache,
+    pub(in crate::reflection_probes) cache: &'a StageCache,
     identity: IdentityScene<'a>,
-    derived: DerivedScene<'a>,
-    tile: ProbeTile,
+    pub(in crate::reflection_probes) derived: DerivedScene<'a>,
+    pub(in crate::reflection_probes) tile: ProbeTile,
     /// The section's colour mip count, which no key folds: a chain cached at
     /// the full count serves truncated to mip 0 when the count falls to 1.
     mip_count: u32,
     /// The prefilter's key bytes at `mip_count`; empty at 1.
     prefilter: Vec<u8>,
+    /// This build's static triangles: the stamp `G` and what records
+    /// resolve through.
+    pub(in crate::reflection_probes) current: CurrentGeometry,
+    pub(in crate::reflection_probes) snapshots: Snapshots,
+    pub(in crate::reflection_probes) admission: RecordAdmission,
     #[cfg(test)]
     identities: AtomicU64,
 }
 
-/// One probe's lookup: its identity key, the summary read under it, and,
-/// with a summary, its entry key and the lights its derived inputs name.
+/// One probe's lookup: its ray key `R`, its identity key `I = H(R, G)`, the
+/// summary read under `I`, and, with a summary, its entry key and the lights
+/// its derived inputs name.
 pub(in crate::reflection_probes) struct Lookup {
-    identity: CacheKey,
-    summary: Option<Summary>,
+    pub(in crate::reflection_probes) ray_key: CacheKey,
+    pub(in crate::reflection_probes) identity: CacheKey,
+    pub(in crate::reflection_probes) summary: Option<HitFaceSummary>,
     entry: Option<(CacheKey, Derived)>,
 }
 
@@ -62,6 +74,8 @@ impl<'a> ProbeCache<'a> {
         derived: DerivedScene<'a>,
         tile: ProbeTile,
         mip_count: u32,
+        current: CurrentGeometry,
+        admission: RecordAdmission,
     ) -> Self {
         Self {
             cache,
@@ -74,14 +88,18 @@ impl<'a> ProbeCache<'a> {
             } else {
                 Vec::new()
             },
+            current,
+            snapshots: Snapshots::default(),
+            admission,
             #[cfg(test)]
             identities: AtomicU64::new(0),
         }
     }
 
-    /// Key `probe`: its identity, then, when a summary is stored under it,
-    /// its derived inputs and entry key. No summary (a geometry edit, or one
-    /// lost) leaves the probe to capture whole.
+    /// Key `probe`: its ray key, its identity under this build's geometry,
+    /// then, when a summary is stored under it, its derived inputs and entry
+    /// key. No summary (a geometry edit, or one lost) leaves the probe to its
+    /// records or a whole capture.
     pub(in crate::reflection_probes) fn look_up(
         &self,
         probe: &PlacedProbe,
@@ -89,34 +107,48 @@ impl<'a> ProbeCache<'a> {
     ) -> Lookup {
         #[cfg(test)]
         self.identities.fetch_add(1, Ordering::Relaxed);
-        let identity = self.identity.key(probe, exclusion);
-        let summary = self
-            .cache
-            .get_probe_part(ProbePart::Summary, &identity)
-            .and_then(|bytes| {
-                let summary = Summary::from_bytes(&bytes);
-                if summary.is_none() {
-                    log::warn!("[cache] corrupt reflection-probe summary; capturing the probe whole");
-                }
-                summary
-            });
+        let ray_key = self.identity.ray_key(probe, exclusion);
+        let identity = IdentityScene::identity(&ray_key, &self.current.stamp());
+        let summary = self.summary_at(&identity);
         let entry = summary
             .as_ref()
             .and_then(|summary| self.derived.derive(summary, exclusion))
             .map(|derived| (entry_key(&identity, &derived), derived));
         Lookup {
+            ray_key,
             identity,
             summary,
             entry,
         }
     }
 
-    /// The probe's entry, served at the section's colour mip count: whole
-    /// when its chain matches, truncated to mip 0 when the section binds no
-    /// world face and the chain is full. A chain shorter than the section
-    /// needs, or under another prefilter, misses.
+    fn summary_at(&self, identity: &CacheKey) -> Option<HitFaceSummary> {
+        self.cache
+            .get_probe_part(ProbePart::Summary, identity)
+            .and_then(|bytes| {
+                let summary = HitFaceSummary::from_bytes(&bytes);
+                if summary.is_none() {
+                    log::warn!("[cache] corrupt reflection-probe summary; capturing the probe whole");
+                }
+                summary
+            })
+    }
+
+    /// The probe's entry, served at the section's colour mip count.
     pub(in crate::reflection_probes) fn serve(&self, lookup: &Lookup) -> Option<Served> {
         let (key, derived) = lookup.entry.as_ref()?;
+        self.serve_entry(key, derived).map(|(served, _)| served)
+    }
+
+    /// The entry under `key` with its bytes, served at the section's colour
+    /// mip count: whole when its chain matches, truncated to mip 0 when the
+    /// section binds no world face and the chain is full. A chain shorter
+    /// than the section needs, or under another prefilter, misses.
+    pub(in crate::reflection_probes) fn serve_entry(
+        &self,
+        key: &CacheKey,
+        derived: &Derived,
+    ) -> Option<(Served, Vec<u8>)> {
         let bytes = self.cache.get_probe_part(ProbePart::Entry, key)?;
         let Some(ProbeEntry { tiles, share }) = ProbeEntry::from_bytes(&bytes) else {
             log::warn!("[cache] corrupt reflection-probe entry; capturing the probe whole");
@@ -141,27 +173,39 @@ impl<'a> ProbeCache<'a> {
         }
         // Mip 0 leads the chain, encoded from the capture alone.
         colour.truncate(chain(self.mip_count)?);
-        Some(Served {
+        let served = Served {
             colour,
             distance,
             share: share.resolve(&derived.lights)?,
-        })
+        };
+        Some((served, bytes))
     }
 
-    /// File a fresh capture of the probe `lookup` keyed: its summary from
-    /// the `faces` its rays shaded, and its entry under the inputs that
-    /// summary derives. A summary equal to the one read is not rewritten.
+    /// File a fresh capture or re-shade of the probe `lookup` keyed, in
+    /// order: its `records` (stamped with this build's geometry, after its
+    /// snapshot), its entry under the inputs its summary derives, then its
+    /// summary, from the `faces` its rays shaded. A summary equal to the one
+    /// read is not rewritten. With `superseded`, the summary and entry filed
+    /// under the probe's records' earlier stamp are removed: its new records
+    /// replace those.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::reflection_probes) fn store(
         &self,
         lookup: &Lookup,
         exclusion: &ProbeExclusion<'_>,
         faces: &[u32],
-        colour: &[u8],
-        distance: &[u8],
+        tiles: [&[u8]; 2],
         shares: &ProbeShares,
+        records: Option<&ProbeRecordSet>,
+        superseded: Option<[u8; 32]>,
     ) {
-        let geometry = self.derived_geometry();
-        let summary = Summary::of_faces(geometry, faces.iter().copied());
+        if let Some(records) = records
+            && self.snapshots.file_current(self.cache, &self.current)
+        {
+            self.cache
+                .put_probe_part(ProbePart::Records, &lookup.ray_key, &records.to_bytes());
+        }
+        let summary = HitFaceSummary::of_faces(self.geometry(), faces.iter().copied());
         let Some(derived) = self.derived.derive(&summary, exclusion) else {
             return;
         };
@@ -172,6 +216,7 @@ impl<'a> ProbeCache<'a> {
             );
             return;
         };
+        let [colour, distance] = tiles;
         let entry = ProbeEntry::bytes_of(
             self.mip_count,
             [&self.prefilter, colour, distance],
@@ -183,9 +228,45 @@ impl<'a> ProbeCache<'a> {
             self.cache
                 .put_probe_part(ProbePart::Summary, &lookup.identity, &summary.to_bytes());
         }
+        if let Some(stamp) = superseded {
+            let old = IdentityScene::identity(&lookup.ray_key, &stamp);
+            if old.digest_bytes() != lookup.identity.digest_bytes() {
+                self.cache
+                    .remove_superseded_probe_part(ProbePart::Entry, &entry_key(&old, &derived));
+                self.cache
+                    .remove_superseded_probe_part(ProbePart::Summary, &old);
+            }
+        }
     }
 
-    fn derived_geometry(&self) -> &crate::geometry::GeometryResult {
+    /// Serve the probe from the entry filed under its records' `stamp`, its
+    /// summary rebuilt from the `faces` its judged rays shade: a probe whose
+    /// records an edit does not reach. The entry and summary are filed again
+    /// under this build's keys, so the next build finds them without reading
+    /// records; the stamp's own stay for a later build's judge.
+    pub(in crate::reflection_probes) fn serve_judged(
+        &self,
+        lookup: &Lookup,
+        exclusion: &ProbeExclusion<'_>,
+        stamp: &[u8; 32],
+        faces: &[u32],
+    ) -> Option<Served> {
+        let summary = HitFaceSummary::of_faces(self.geometry(), faces.iter().copied());
+        let derived = self.derived.derive(&summary, exclusion)?;
+        let home = entry_key(&IdentityScene::identity(&lookup.ray_key, stamp), &derived);
+        let (served, bytes) = self.serve_entry(&home, &derived)?;
+        let now = entry_key(&lookup.identity, &derived);
+        if now.digest_bytes() != home.digest_bytes() {
+            self.cache.put_probe_part(ProbePart::Entry, &now, &bytes);
+        }
+        if lookup.summary.as_ref() != Some(&summary) {
+            self.cache
+                .put_probe_part(ProbePart::Summary, &lookup.identity, &summary.to_bytes());
+        }
+        Some(served)
+    }
+
+    pub(in crate::reflection_probes) fn geometry(&self) -> &GeometryResult {
         self.identity.geometry()
     }
 

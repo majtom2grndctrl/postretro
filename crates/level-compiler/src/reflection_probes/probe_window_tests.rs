@@ -105,13 +105,19 @@ fn peak_at_512(count: usize, permits: usize) -> (usize, usize) {
                 count as u64,
                 "every probe files its entry"
             );
+            assert_eq!(
+                cache.probe_part_tally(crate::cache::ProbePart::Records).writes,
+                count as u64,
+                "every probe files its records: each in-flight record set is in the peak"
+            );
             (peak, section.tiles.len() + section.distances.len())
         })
     })
 }
 
 // At 512² the stage holds at most a window of probes' float rows beside the
-// encoded section, each probe's entry write included: its peak above its
+// encoded section, each probe's entry and record writes included (a probe's
+// in-flight records are part of its working set): its peak above its
 // inputs stays within workers × one probe's float working set plus the
 // section, flat from N to 2N probes and growing with workers. One probe's float working set is measured: the peak
 // of one probe at one worker, less its section. 25% margin on each bound.

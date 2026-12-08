@@ -39,11 +39,7 @@ use crate::cache::{ProbePart, StageCache};
 
 /// The files of one probe part under a cache at `root`, sorted.
 pub(super) fn part_files(root: &Path, part: ProbePart) -> Vec<String> {
-    let dir = root.join("reflection-probes").join(match part {
-        ProbePart::Entry => "entries",
-        ProbePart::Summary => "summaries",
-        ProbePart::Records => "records",
-    });
+    let dir = root.join("reflection-probes").join(part.dir());
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .map(|entries| {
             entries
@@ -91,6 +87,23 @@ pub(super) const ROOM_FACES: u32 = 6;
 /// `wall{r}`, each a solid `.prm` of its own key. No ray from inside one
 /// room reaches another.
 pub(super) fn rooms(count: u32) -> LitFloorRoom {
+    rooms_with(count, |_| {})
+}
+
+/// [`rooms`] with `more` faces pushed after every room's six, so no room's
+/// face moves.
+pub(super) fn rooms_with(count: u32, more: impl FnOnce(&mut GeometryBuilder)) -> LitFloorRoom {
+    rooms_open(count, None, more)
+}
+
+/// [`rooms_with`], room `open`'s floor turned to face down, so a ray from
+/// inside passes its back and misses. Box fit casts no ray below the
+/// horizon, so what lies under it fits no box.
+pub(super) fn rooms_open(
+    count: u32,
+    open: Option<u32>,
+    more: impl FnOnce(&mut GeometryBuilder),
+) -> LitFloorRoom {
     let mut builder = GeometryBuilder::default();
     let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
     let mut names = Vec::new();
@@ -113,7 +126,11 @@ pub(super) fn rooms(count: u32) -> LitFloorRoom {
             names.push(name);
         }
         let faces = [
-            (Vec3::Y, rect(lo, hi, 1, lo.y), floor),
+            (
+                if open == Some(r) { Vec3::NEG_Y } else { Vec3::Y },
+                rect(lo, hi, 1, lo.y),
+                floor,
+            ),
             (Vec3::NEG_Y, rect(lo, hi, 1, hi.y), wall),
             (Vec3::X, rect(lo, hi, 0, lo.x), wall),
             (Vec3::NEG_X, rect(lo, hi, 0, hi.x), wall),
@@ -125,6 +142,7 @@ pub(super) fn rooms(count: u32) -> LitFloorRoom {
             builder.push_face(normal, &corners, texture, lo, block, uvs);
         }
     }
+    more(&mut builder);
     LitFloorRoom {
         geometry: builder.finish(names),
         lightmap: LightmapSection {
@@ -307,7 +325,12 @@ pub(super) fn room_face(room: u32, face: u32) -> usize {
 /// and room 2's west walls, and an sdf light in each room, windowed by a
 /// chunk grid of one cell per room.
 pub(super) fn lit_rooms() -> LitFloorRoom {
-    let mut room = rooms(3);
+    lit_rooms_with(|_| {})
+}
+
+/// [`lit_rooms`] with `more` faces pushed after the rooms'.
+pub(super) fn lit_rooms_with(more: impl FnOnce(&mut GeometryBuilder)) -> LitFloorRoom {
+    let mut room = rooms_with(3, more);
     room.extras.sh = rooms_sh(|_, _, _| [0.25; 3]);
     room.extras.sh.animation_descriptors = vec![
         descriptor([1.0, 0.5, 0.25], vec![1.0, 0.0, 0.0, 1.0]),

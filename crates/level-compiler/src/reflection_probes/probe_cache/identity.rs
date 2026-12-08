@@ -1,27 +1,22 @@
-// Reflection-probe identity key: what fixes one probe's primary rays and what they hit, by stable identity.
+// Reflection-probe ray key and identity key: what fixes one probe's primary rays, and those rays over one state of the static geometry.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Stable identity, Reflection-probe locality)
 
-use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_TILE_BORDER,
-};
+use postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_BORDER;
 
 use super::fold::{Fold, stable_faces};
 use crate::brush_identity::StableSideId;
 use crate::cache::CacheKey;
-use crate::geometry::{GeometryResult, StableFaceId};
-use crate::map_data::{BrushVolume, TextureProjection};
+use crate::geometry::GeometryResult;
+use crate::map_data::BrushVolume;
 use crate::reflection_probes::capture::SUPERSAMPLE_OFFSETS;
 use crate::reflection_probes::capture_brushes::CaptureBrushes;
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
 use crate::reflection_probes::exclusion::{ExclusionConstants, ScreenSpaceLayers, classifies};
 use crate::reflection_probes::placement::PlacedProbe;
-use crate::reflection_probes::reference::REFERENCE_MEAN_SAMPLES;
-use crate::reflection_probes::sh_sample::PRODUCTION_PROBE_OCCLUSION;
-use crate::reflection_probes::shading::PRODUCTION_INDIRECT_WEIGHT;
 use crate::reflection_probes::tile::ProbeTile;
 use crate::reflection_probes::{STAGE_ID, STAGE_VERSION};
 
-/// The build-wide part of every probe's identity key, folded once, and what
+/// The build-wide part of every probe's ray key, folded once, and what
 /// each probe's own part reads.
 pub(in crate::reflection_probes) struct IdentityScene<'a> {
     prefix: [u8; 32],
@@ -31,40 +26,30 @@ pub(in crate::reflection_probes) struct IdentityScene<'a> {
 }
 
 impl<'a> IdentityScene<'a> {
-    /// `max_distance` is the capture's ray length, a function of the map
-    /// bounds the geometry digest already fixes, folded for clarity.
-    /// `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary and shadow
-    /// rays trace.
+    /// `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary rays trace.
+    /// Neither the capture's ray length nor the shading constants enter: a
+    /// ray a longer length newly reaches meets a triangle past the old
+    /// bounds, an added one the records' judge sees, and shading reaches the
+    /// entry key through the derived inputs.
     pub(in crate::reflection_probes) fn new(
         geometry: &'a GeometryResult,
         brushes: CaptureBrushes<'a>,
         constants: &ExclusionConstants,
         glossy_reflections: bool,
         tile: ProbeTile,
-        max_distance: f32,
         tracer_epoch: u32,
     ) -> Self {
-        let mut fold = Fold::new("reflection probe identity");
+        let mut fold = Fold::new("reflection probe rays");
         fold.u32(tracer_epoch);
-        for value in [
-            tile.dimension(),
-            REFLECTION_PROBE_TILE_BORDER,
-            u32::from(PRODUCTION_PROBE_OCCLUSION),
-            REFERENCE_MEAN_SAMPLES,
-            REFLECTION_PROBE_LIGHTS_PER_PROBE as u32,
-        ] {
-            fold.u32(value);
-        }
+        fold.u32(tile.dimension());
+        fold.u32(REFLECTION_PROBE_TILE_BORDER);
         for value in SUPERSAMPLE_OFFSETS.iter().flatten() {
             fold.f32(*value);
         }
-        fold.f32(PRODUCTION_INDIRECT_WEIGHT);
-        fold.f32(max_distance);
         // The gate itself: toggling it re-captures even a probe whose
         // placement it leaves unchanged.
         fold.u8(u8::from(glossy_reflections));
         fold.bytes(&constants.key_bytes());
-        fold.digest(&stable_geometry(geometry));
         Self {
             prefix: fold.finish(),
             floor_constants: constants.floor_key_bytes(),
@@ -78,15 +63,17 @@ impl<'a> IdentityScene<'a> {
         self.geometry
     }
 
-    /// `probe`'s identity key under its `exclusion`. It folds no global
-    /// entity, face, brush or light index and no id-52 piece: placement
-    /// enters as its output, faces and brushes by stable identity.
-    pub(in crate::reflection_probes) fn key(
+    /// `probe`'s ray key `R` under its `exclusion`: everything that fixes
+    /// its primary rays and the rules they trace by, never the static world
+    /// they cross. It folds no global entity, face, brush or light index and
+    /// no id-52 piece: placement enters as its output, faces and brushes by
+    /// stable identity. A probe's records are filed under it.
+    pub(in crate::reflection_probes) fn ray_key(
         &self,
         probe: &PlacedProbe,
         exclusion: &ProbeExclusion<'_>,
     ) -> CacheKey {
-        let mut fold = Fold::new("reflection probe identity, one probe");
+        let mut fold = Fold::new("reflection probe rays, one probe");
         fold.digest(&self.prefix);
         for value in probe
             .capture_point
@@ -107,6 +94,16 @@ impl<'a> IdentityScene<'a> {
         fold.faces(&stable_faces(self.geometry, &probe.world_faces));
         fold.faces(&stable_faces(self.geometry, exclusion.transparent_faces()));
         self.fold_exclusion(&mut fold, exclusion);
+        CacheKey::new(STAGE_ID, STAGE_VERSION, &fold.finish())
+    }
+
+    /// The identity key `I = H(R, G)`: `ray_key`'s rays over the static
+    /// geometry whose triangle set digests to `stamp`. A summary is filed
+    /// under it, since under one `I` the rays' outcomes are fixed.
+    pub(in crate::reflection_probes) fn identity(ray_key: &CacheKey, stamp: &[u8; 32]) -> CacheKey {
+        let mut fold = Fold::new("reflection probe identity");
+        fold.digest(ray_key.digest_bytes());
+        fold.digest(stamp);
         CacheKey::new(STAGE_ID, STAGE_VERSION, &fold.finish())
     }
 
@@ -151,47 +148,6 @@ impl<'a> IdentityScene<'a> {
     }
 }
 
-/// The static geometry the capture traces and shades, in stable-face order:
-/// each face's id, its triangles' corners in canonical order with their
-/// normals and texture UVs, and its texture's name. Global indices into
-/// other sections (lightmap and animated blocks) stay out, as do lightmap
-/// UVs: the derived inputs fold what those name, per hit face. Whole map for
-/// now: an edit anywhere re-keys every probe.
-fn stable_geometry(geometry: &GeometryResult) -> [u8; 32] {
-    let section = &geometry.geometry;
-    let mut faces: Vec<(StableFaceId, usize)> = (0..geometry.face_index_ranges.len())
-        .map(|face| (geometry.face_id(face), face))
-        .collect();
-    faces.sort_unstable();
-    let mut fold = Fold::new("reflection probe stable geometry");
-    fold.u64(faces.len() as u64);
-    for (id, face) in faces {
-        fold.faces(&[id]);
-        let range = geometry.face_index_ranges[face];
-        let first = range.index_offset as usize;
-        let indices = &section.indices[first..first + range.index_count as usize];
-        fold.u64(indices.len() as u64);
-        for &index in indices {
-            let vertex = &section.vertices[index as usize];
-            for value in vertex.position.iter().chain(&vertex.uv) {
-                fold.f32(*value);
-            }
-            for value in vertex.normal_oct {
-                fold.u16(value);
-            }
-        }
-        let texture = section.faces[face].texture_index as usize;
-        fold.str(
-            geometry
-                .texture_names
-                .names
-                .get(texture)
-                .map_or("", String::as_str),
-        );
-    }
-    fold.finish()
-}
-
 /// A hull's planes as a set: exit and contact tests take extrema over them,
 /// so their order reads nothing.
 fn hull_planes(fold: &mut Fold, volume: &BrushVolume) {
@@ -212,53 +168,22 @@ fn hull_planes(fold: &mut Fold, volume: &BrushVolume) {
     }
 }
 
-/// A kept candidate's sides in stable order: each plane, canonical polygon,
-/// texture and projection.
+/// A kept candidate's sides in stable order: each one's identity (its
+/// polygon and texture name), plane and canonical polygon. Their texture
+/// projection reaches the entry key through the derived inputs.
 fn hull_sides(fold: &mut Fold, volume: &BrushVolume) {
     let mut sides: Vec<_> = volume.sides.iter().map(|side| (StableSideId::of(side), side)).collect();
     sides.sort_unstable_by_key(|(id, _)| *id);
     fold.u64(sides.len() as u64);
-    for (_, side) in sides {
+    for (id, side) in sides {
+        fold.u128(id.polygon);
+        fold.u64(id.texture);
         for value in side.normal.to_array().into_iter().chain([side.distance]) {
             fold.f64(value);
         }
         fold.u64(side.vertices.len() as u64);
         for value in side.vertices.iter().flat_map(|v| v.to_array()) {
             fold.f64(value);
-        }
-        fold.str(&side.texture);
-        match &side.tex_projection {
-            TextureProjection::Standard {
-                u_offset,
-                v_offset,
-                angle,
-                scale_u,
-                scale_v,
-            } => {
-                fold.u8(0);
-                for value in [*u_offset, *v_offset, *angle, *scale_u, *scale_v] {
-                    fold.f64(value);
-                }
-            }
-            TextureProjection::Valve {
-                u_axis,
-                u_offset,
-                v_axis,
-                v_offset,
-                scale_u,
-                scale_v,
-            } => {
-                fold.u8(1);
-                for value in u_axis
-                    .to_array()
-                    .into_iter()
-                    .chain([*u_offset])
-                    .chain(v_axis.to_array())
-                    .chain([*v_offset, *scale_u, *scale_v])
-                {
-                    fold.f64(value);
-                }
-            }
         }
     }
 }

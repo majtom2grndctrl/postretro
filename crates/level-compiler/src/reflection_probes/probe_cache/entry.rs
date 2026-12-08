@@ -110,6 +110,13 @@ impl EntryShare {
 /// Bytes one stored share takes: its rank, reference and shares.
 const SHARE_BYTES: usize = 4 + 4 * 3 + 4 * 3 * LOBES;
 
+/// Bytes an entry takes before compression around `tiles` bytes of
+/// prefilter key, colour chain and distance tile: what a record price sets
+/// aside for it.
+pub(in crate::reflection_probes) fn entry_bytes(tiles: usize) -> usize {
+    MAGIC.len() + 4 + 3 * 8 + tiles + K * SHARE_BYTES + ShareReport::BYTES
+}
+
 impl ProbeEntry {
     #[cfg(test)]
     pub(in crate::reflection_probes) fn to_bytes(&self) -> Vec<u8> {

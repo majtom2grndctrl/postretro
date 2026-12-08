@@ -13,11 +13,11 @@ const FACE_BYTES: usize = 16 + 8;
 /// builds are compared, never stored (IP fence). Under one identity key the
 /// primary rays are fixed, so the summary is exact for any build sharing it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::reflection_probes) struct Summary {
+pub(in crate::reflection_probes) struct HitFaceSummary {
     faces: Vec<StableFaceId>,
 }
 
-impl Summary {
+impl HitFaceSummary {
     /// The summary of the shaded `faces` (Geometry face indices, any order,
     /// repeats allowed).
     pub(in crate::reflection_probes) fn of_faces(
@@ -85,17 +85,17 @@ mod tests {
 
     #[test]
     fn a_summary_round_trips_and_refuses_what_it_never_wrote() {
-        let summary = Summary {
+        let summary = HitFaceSummary {
             faces: vec![face(1, 0), face(1, 2), face(u128::MAX, 7)],
         };
         let bytes = summary.to_bytes();
         assert_eq!(bytes.len(), 4 + 8 + 3 * FACE_BYTES, "24 B per face");
-        assert_eq!(Summary::from_bytes(&bytes), Some(summary));
-        assert_eq!(Summary::from_bytes(&bytes[..bytes.len() - 1]), None);
-        let unsorted = Summary {
+        assert_eq!(HitFaceSummary::from_bytes(&bytes), Some(summary));
+        assert_eq!(HitFaceSummary::from_bytes(&bytes[..bytes.len() - 1]), None);
+        let unsorted = HitFaceSummary {
             faces: vec![face(2, 0), face(1, 0)],
         };
-        assert_eq!(Summary::from_bytes(&unsorted.to_bytes()), None);
-        assert_eq!(Summary::from_bytes(b"RPE1"), None);
+        assert_eq!(HitFaceSummary::from_bytes(&unsorted.to_bytes()), None);
+        assert_eq!(HitFaceSummary::from_bytes(b"RPE1"), None);
     }
 }

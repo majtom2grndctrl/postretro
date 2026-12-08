@@ -17,6 +17,7 @@ use super::reflection_probes_test_fixtures::{fluid_volume, up_rect, volumes};
 use super::tests::{LitFloorRoom, every_term_room, lit_floor_room, pool, with_inputs, with_inputs_at};
 use super::tile::ProbeTile;
 use super::*;
+use super::probe_records::{CaptureWhy, ProbeWork};
 use crate::cache::{ProbePart, StageCache};
 use crate::governor::Governor;
 use crate::reporter::StageProgress;
@@ -116,14 +117,24 @@ fn flip_room(glossy: bool) -> LitFloorRoom {
     room
 }
 
-// AC 11, no-records half (PR12): the first world-face probe raises the
-// section's colour mip count, and the water probe re-captures; removing it
+// AC 11 (PR12): the first world-face probe raises the section's colour mip
+// count; the water probe re-shades from its records, tracing no primary
+// ray, or with records priced off re-captures; removing the world face
 // serves the water probe's cached chain truncated to mip 0, with no capture
 // work; a no-op build after each flip does nothing. Each equals cold.
 #[test]
 fn mip_count_flips() {
+    for records in [true, false] {
+        mip_count_flips_with(records);
+    }
+}
+
+fn mip_count_flips_with(records: bool) {
     let environment = room_pools(&[0]);
     let (_dir, cache) = fresh_cache();
+    if !records {
+        cache.prune_probe_parts(1);
+    }
     let build = |glossy: bool| {
         let room = flip_room(glossy);
         let outcome = warm(&room, &environment, &cache);
@@ -139,6 +150,13 @@ fn mip_count_flips() {
     let up = build(true);
     assert!(mip_count(&up) > 1, "a world face binds");
     assert_eq!(up.served, [false, false], "flip up: the water probe re-captures");
+    let (water_work, world_work) = if records {
+        (ProbeWork::Reshaded, CaptureWhy::NoRecords)
+    } else {
+        (ProbeWork::CapturedWhole(CaptureWhy::PricedOff), CaptureWhy::PricedOff)
+    };
+    assert_eq!(up.work, [water_work, ProbeWork::CapturedWhole(world_work)], "records {records}");
+    assert!(up.retraced[0].is_empty());
     let noop = build(true);
     assert_eq!(split(&noop), (2, 0), "no-op after flip up");
     assert_eq!((noop.primary_rays, noop.phase_times), (0, CapturePhaseTimes::default()));
@@ -195,7 +213,7 @@ fn glossy_gate_misses_all() {
 /// refreshes a part's mtime, so an unchanged list proves no read or write.
 fn probe_parts(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>, SystemTime)> {
     let mut out = Vec::new();
-    for part in ["entries", "summaries", "records"] {
+    for part in ProbePart::ALL.map(ProbePart::dir) {
         let dir = root.join("reflection-probes").join(part);
         for entry in std::fs::read_dir(&dir).into_iter().flatten() {
             let path = entry.unwrap().path();
@@ -220,7 +238,11 @@ fn release_ignores_warm_probe_cache() {
         assert_eq!(split(&warm(&room, &environment, &cache)), (2, 0));
     }
     let before = probe_parts(dir.path());
-    assert_eq!(before.len(), 4, "an entry and a summary per probe");
+    assert_eq!(
+        before.len(),
+        7,
+        "an entry, a summary and a record set per probe, and the build's geometry snapshot"
+    );
     let args = |flag: &str| {
         crate::parse_args_from(
             [
@@ -315,10 +337,11 @@ fn one_worker<R: Send>(f: impl FnOnce(&BakeControl) -> R + Send) -> R {
         .install(|| f(&control))
 }
 
-// AC 33 (PR19): a build stopped right after its third probe part publishes
-// (probe 0's entry and summary, probe 1's entry) leaves every part whole or
-// absent; the next build serves probe 0, captures the rest whole, and
-// equals cold.
+// AC 33 (PR19): a build stopped right after its fifth probe part publishes
+// (the geometry snapshot, probe 0's records, entry and summary, then probe
+// 1's records) leaves every part whole or absent; the next build serves
+// probe 0, re-shades probe 1 from its records, captures the rest whole,
+// and equals cold.
 #[test]
 fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold() {
     let room = every_term_room();
@@ -328,8 +351,8 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
     let stopping = {
         let published = Arc::clone(&published);
         StageCache::new(dir.path()).unwrap().with_entry_write_hook(move |stage| {
-            if stage == STAGE_ID && published.fetch_add(1, Ordering::SeqCst) + 1 == 3 {
-                panic!("the build stops after its third probe part");
+            if stage == STAGE_ID && published.fetch_add(1, Ordering::SeqCst) + 1 == 5 {
+                panic!("the build stops after its fifth probe part");
             }
         })
     };
@@ -341,18 +364,15 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
         })
     }));
     assert!(stopped.is_err(), "the build stopped");
-    assert_eq!(published.load(Ordering::SeqCst), 3);
-    let (entries, summaries) = (
-        part_files(dir.path(), ProbePart::Entry),
-        part_files(dir.path(), ProbePart::Summary),
-    );
-    assert_eq!((entries.len(), summaries.len()), (2, 1));
-    for (part, names) in [("entries", &entries), ("summaries", &summaries)] {
-        for name in names {
-            let path = dir.path().join("reflection-probes").join(part).join(name);
+    assert_eq!(published.load(Ordering::SeqCst), 5);
+    let counts = ProbePart::ALL.map(|part| part_files(dir.path(), part).len());
+    assert_eq!(counts, [1, 1, 2, 1], "entries, summaries, records, snapshots");
+    for part in ProbePart::ALL {
+        for name in part_files(dir.path(), part) {
+            let path = dir.path().join("reflection-probes").join(part.dir()).join(&name);
             assert!(
                 crate::cache::decode_entry_file_for_test(&path).is_some(),
-                "{part}/{name} is whole"
+                "{part:?}/{name} is whole"
             );
         }
     }
@@ -367,6 +387,11 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
         })
     });
     assert_eq!(resumed.served, [true, false, false, false]);
+    assert_eq!(
+        resumed.work[1],
+        probe_records::ProbeWork::Reshaded,
+        "probe 1's records outlived its entry"
+    );
     assert_eq!(bytes(&resumed), cold(&room, &environment));
 }
 
@@ -464,9 +489,10 @@ fn cache_line_reports_hits_and_part_bytes() {
     logs.assert_logged_once(
         LogLevel::Info,
         &format!(
-            "[cache] reflection_probes miss: 1 of 2 probe(s) hit, 1 captured whole; entries \
-             {entry_read} B read, {entry_written} B written; summaries {summary_read} B read, \
-             {summary_written} B written"
+            "[cache] reflection_probes miss: 1 of 2 probe(s) hit (0 after judging records), 0 \
+             re-shaded, 0 partly re-traced (0 rays), 1 captured whole (0 past the dense-change \
+             cutoff); entries {entry_read} B read, {entry_written} B written; summaries \
+             {summary_read} B read, {summary_written} B written"
         ),
     );
 }

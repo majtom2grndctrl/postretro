@@ -34,6 +34,8 @@ pub(crate) use probe_gather::{gather_recorded_probes, gathered_bytes};
 pub(crate) use resolved::{ResolvedPatchRays, ResolvedRay, resolved_patch_bytes};
 pub(crate) use session::RecordSession;
 pub(crate) use stage_records::{StageRecords, VolumeListing, mark_listed_manifest};
+// Reflection-probe records fold triangles the same way.
+pub(crate) use record::truncated_triangle_id;
 
 #[cfg(test)]
 pub(crate) use buckets::{patch_bucket, probe_brick};
@@ -47,7 +49,7 @@ pub(crate) use record::PatchRays;
 pub(crate) use record::ProbeSampleKey;
 #[cfg(test)]
 pub(crate) use record::{
-    PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord, truncated_triangle_id,
+    PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord,
 };
 #[cfg(test)]
 pub(crate) use resolved::RESOLVED_KIND;

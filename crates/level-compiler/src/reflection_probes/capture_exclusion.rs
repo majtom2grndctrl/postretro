@@ -7,6 +7,7 @@ use super::capture_bounds::{HeldDepth, ProjectionBox};
 use super::capture_fill::{Fill, KeptCandidate};
 use super::hit::{FaceMask, SceneTracer, SurfaceHit};
 use super::placement::PlacedProbe;
+use crate::map_data::BrushSide;
 use crate::partition::Aabb;
 use crate::partition::brush_bsp::REGION_CLASSIFICATION_EPSILON;
 
@@ -335,6 +336,42 @@ impl<'a> ProbeExclusion<'a> {
     /// candidates whose sides a fill reads and whose hulls are kept solid.
     pub(crate) fn kept_contacts(&self) -> impl Iterator<Item = u32> + '_ {
         self.kept.iter().map(|candidate| candidate.brush)
+    }
+
+    /// Every side of every kept contact candidate, as (brush, side index,
+    /// side): the sides a fill record may name.
+    pub(crate) fn kept_sides(&self) -> impl Iterator<Item = (u32, u32, &BrushSide)> + '_ {
+        let volumes = self.brushes.volumes;
+        self.kept.iter().flat_map(move |candidate| {
+            volumes[candidate.brush as usize]
+                .sides
+                .iter()
+                .enumerate()
+                .map(move |(index, side)| (candidate.brush, index as u32, side))
+        })
+    }
+
+    /// The fill a primary ray from `origin` along unit `direction` read, as
+    /// its record names it: the sides that set its distance and shaded it,
+    /// and its lit triangle's index-buffer offset
+    /// ([`super::capture_fill::fill_of_record`]).
+    pub(crate) fn fill_from_record(
+        &self,
+        tracer: &SceneTracer<'_>,
+        (origin, direction): (Vec3, Vec3),
+        distance_side: (u32, u32),
+        shading_side: (u32, u32),
+        lit: u32,
+    ) -> Option<Fill> {
+        super::capture_fill::fill_of_record(
+            tracer,
+            self.brushes.volumes,
+            &self.kept,
+            (origin.as_dvec3(), direction.as_dvec3()),
+            distance_side,
+            shading_side,
+            lit,
+        )
     }
 
     /// The post-cut faces of the excluded brush in `slot` of

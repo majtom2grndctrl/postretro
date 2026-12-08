@@ -624,7 +624,7 @@ pub(super) fn stage_key_of(inputs: &ReflectionProbeInputs<'_>) -> String {
     super::probe_cache_test_fixtures::entry_keys(inputs)
 }
 
-/// Each placed probe's identity key over the stage inputs of `room` and
+/// Each placed probe's ray key over the stage inputs of `room` and
 /// `environment` under `tracer_epoch`, placement and exclusion run as the
 /// stage runs them.
 fn identity_keys_under(
@@ -669,14 +669,13 @@ fn identity_keys_under(
             &ExclusionConstants::PRODUCTION,
             inputs.glossy_reflections,
             inputs.tile,
-            bounds.diagonal() as f32 + 1.0,
             tracer_epoch,
         );
         probes
             .iter()
             .map(|probe| {
                 let exclusion = ProbeExclusion::new(&tracer, brushes, &[], probe);
-                identity.key(probe, &exclusion).as_filename()
+                identity.ray_key(probe, &exclusion).as_filename()
             })
             .collect()
     })
@@ -1022,12 +1021,14 @@ fn only_a_build_with_a_cache_logs_its_lookup() {
         bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
         logs.assert_logged_once(
             LogLevel::Info,
-            "[cache] reflection_probes miss: 0 of 1 probe(s) hit, 1 captured whole",
+            "[cache] reflection_probes miss: 0 of 1 probe(s) hit (0 after judging records), 0 \
+             re-shaded, 0 partly re-traced (0 rays), 1 captured whole",
         );
         bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
         logs.assert_logged_once(
             LogLevel::Info,
-            "[cache] reflection_probes hit: 1 of 1 probe(s) hit, 0 captured whole",
+            "[cache] reflection_probes hit: 1 of 1 probe(s) hit (0 after judging records), 0 \
+             re-shaded, 0 partly re-traced (0 rays), 0 captured whole",
         );
     });
 }

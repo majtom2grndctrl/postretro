@@ -8,13 +8,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::Vec3;
 use postretro_level_format::emissive::EmissiveTexture;
+use postretro_level_format::reflection_probes::REFLECTION_PROBE_LIGHTS_PER_PROBE;
 
 use super::fold::Fold;
-use super::summary::Summary;
+use super::summary::HitFaceSummary;
+use crate::brush_identity::StableSideId;
 use crate::geometry::StableFaceId;
+use crate::map_data::TextureProjection;
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
 use crate::reflection_probes::emissive_factor::AreaGlowTerm;
-use crate::reflection_probes::shading::CaptureScene;
+use crate::reflection_probes::reference::REFERENCE_MEAN_SAMPLES;
+use crate::reflection_probes::sh_sample::PRODUCTION_PROBE_OCCLUSION;
+use crate::reflection_probes::shading::{CaptureScene, PRODUCTION_INDIRECT_WEIGHT};
 
 /// How far past a face's corners a hit on it may lie: the tracer's
 /// tolerance (a tolerance hit's point is up to τ off its triangle) and the
@@ -131,6 +136,16 @@ impl<'a> DerivedScene<'a> {
             })
             .collect();
         let mut params = Fold::new("derived input parameters");
+        // The shading constants: an edit to one re-shades every probe from
+        // its records, which no ray key holds.
+        for value in [
+            u32::from(PRODUCTION_PROBE_OCCLUSION),
+            REFERENCE_MEAN_SAMPLES,
+            REFLECTION_PROBE_LIGHTS_PER_PROBE as u32,
+        ] {
+            params.u32(value);
+        }
+        params.f32(PRODUCTION_INDIRECT_WEIGHT);
         params.bytes(&scene.sh.key_params());
         params.u8(u8::from(scene.animated_direct.is_some()));
         params.u8(u8::from(scene.deltas.is_some()));
@@ -163,7 +178,7 @@ impl<'a> DerivedScene<'a> {
     /// summary face is not in this build's geometry.
     pub(in crate::reflection_probes) fn derive(
         &self,
-        summary: &Summary,
+        summary: &HitFaceSummary,
         exclusion: &ProbeExclusion<'_>,
     ) -> Option<Derived> {
         let geometry = self.scene.tracer.geometry();
@@ -231,8 +246,20 @@ impl<'a> DerivedScene<'a> {
             fold.faces(&[*id]);
             self.fold_face(&mut fold, face, vertices(face), &rank);
         }
-        // A fill reads its covering side's material, which may not be any
-        // hit face's.
+        // A fill reads its covering side's projection and material, which
+        // may not be any hit face's. The ray key holds each side's identity
+        // and plane, never its projection.
+        let mut projections: Vec<(StableSideId, &TextureProjection)> = exclusion
+            .kept_sides()
+            .map(|(_, _, side)| (StableSideId::of(side), &side.tex_projection))
+            .collect();
+        projections.sort_unstable_by_key(|(id, _)| *id);
+        fold.u64(projections.len() as u64);
+        for (id, projection) in projections {
+            fold.u128(id.polygon);
+            fold.u64(id.texture);
+            fold_projection(&mut fold, projection);
+        }
         let mut covering: Vec<&str> = exclusion
             .kept_contacts()
             .flat_map(|brush| &self.scene.brushes.volumes[brush as usize].sides)
@@ -283,9 +310,9 @@ impl<'a> DerivedScene<'a> {
         })
     }
 
-    /// One summary face: per corner its lightmap UV and what its lightmap
-    /// and animated blocks hold, then its emissive factor, area glow and
-    /// material.
+    /// One summary face: per corner its texture UV, normal, lightmap UV and
+    /// what its lightmap and animated blocks hold, then its emissive factor,
+    /// area glow and material.
     fn fold_face<'v>(
         &self,
         fold: &mut Fold,
@@ -294,6 +321,14 @@ impl<'a> DerivedScene<'a> {
         rank: &impl Fn(u32) -> u32,
     ) {
         for vertex in vertices {
+            // Texture UV and normal: an edit that moves no triangle id (a
+            // texture scale or offset) still reaches the entry key.
+            for value in vertex.uv {
+                fold.f32(value);
+            }
+            for value in vertex.normal_oct {
+                fold.u16(value);
+            }
             for value in vertex.lightmap_uv {
                 fold.u16(value);
             }
@@ -418,5 +453,42 @@ impl<'a> DerivedScene<'a> {
     #[cfg(test)]
     pub(in crate::reflection_probes) fn work(&self) -> u64 {
         self.work.load(Ordering::Relaxed)
+    }
+}
+
+/// A covering side's texture projection, which a fill's UV reads.
+fn fold_projection(fold: &mut Fold, projection: &TextureProjection) {
+    match projection {
+        TextureProjection::Standard {
+            u_offset,
+            v_offset,
+            angle,
+            scale_u,
+            scale_v,
+        } => {
+            fold.u8(0);
+            for value in [*u_offset, *v_offset, *angle, *scale_u, *scale_v] {
+                fold.f64(value);
+            }
+        }
+        TextureProjection::Valve {
+            u_axis,
+            u_offset,
+            v_axis,
+            v_offset,
+            scale_u,
+            scale_v,
+        } => {
+            fold.u8(1);
+            for value in u_axis
+                .to_array()
+                .into_iter()
+                .chain([*u_offset])
+                .chain(v_axis.to_array())
+                .chain([*v_offset, *scale_u, *scale_v])
+            {
+                fold.f64(value);
+            }
+        }
     }
 }

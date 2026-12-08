@@ -329,6 +329,40 @@ impl<'a> SceneTracer<'a> {
         crate::ray_traversal::segment_clear(self.bvh, self.primitives, self.geometry, from, to)
     }
 
+    /// The hit a trace from `origin` along unit `direction` reports when the
+    /// triangle at index-buffer offset `triangle` is its answer: the shipped
+    /// hit test on that one triangle, from the same origin, its weights taken
+    /// as [`Self::nearest`] takes them. The hit test's `t` reads neither
+    /// bound, so the distance equals the traced one bit for bit. `None` when
+    /// the ray does not reach the triangle's front. A reflection-probe record
+    /// re-intersects through this, so it never carries a distance.
+    pub(crate) fn rehit(&self, origin: Vec3, direction: Vec3, triangle: u32) -> Option<SurfaceHit> {
+        let ray = TraceRay::new(origin, direction);
+        let tri = triangle as usize;
+        let points = triangle_points(self.geometry, tri);
+        let hit = ray.hit(points, RAY_EPSILON, f32::INFINITY)?;
+        if !hit.front {
+            return None;
+        }
+        let geom = &self.geometry.geometry;
+        Some(SurfaceHit {
+            distance: hit.t as f32,
+            face: self.geometry.face_of_triangle(triangle) as u32,
+            triangle: [geom.indices[tri], geom.indices[tri + 1], geom.indices[tri + 2]],
+            barycentric: surface_weights(&ray, points, hit.t, hit.barycentric),
+        })
+    }
+
+    /// The index-buffer offset of `hit`'s triangle: the one of its face's
+    /// fan whose corners it names. A fan never repeats a corner triple.
+    pub(crate) fn triangle_offset(&self, hit: &SurfaceHit) -> Option<u32> {
+        let range = self.geometry.face_index_ranges.get(hit.face as usize)?;
+        let indices = &self.geometry.geometry.indices;
+        (range.index_offset..range.index_offset + range.index_count)
+            .step_by(3)
+            .find(|&at| indices[at as usize..at as usize + 3] == hit.triangle)
+    }
+
     fn face_for_offset(&self, index_offset: u32) -> Option<u32> {
         self.face_by_offset
             .binary_search_by_key(&index_offset, |&(offset, _)| offset)

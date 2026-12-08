@@ -852,6 +852,8 @@ fn run_after_parsing(
     if phases != reflection_probes::CapturePhaseTimes::default() {
         let label = StageId::ReflectionProbes.label();
         timings.sub_row(label, "Capture", phases.capture);
+        timings.sub_row(label, "Judge", phases.judge);
+        timings.sub_row(label, "Re-shade", phases.reshade);
         timings.sub_row(label, "Prefilter", phases.prefilter);
         timings.sub_row(label, "Encode", phases.encode);
     }

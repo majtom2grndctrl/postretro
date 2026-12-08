@@ -7,6 +7,7 @@ use super::capture_bounds::outside_by;
 use super::capture_brushes::BrushFaces;
 use super::capture_exclusion::CONTACT_TOLERANCE_M;
 use super::hit::{SceneTracer, SurfaceHit, SurfacePoint};
+use crate::brush_identity::StableSideId;
 use crate::geometry::{GeometryResult, brush_side_texel_uv};
 use crate::map_data::{BrushSide, BrushVolume};
 
@@ -52,6 +53,10 @@ pub(crate) struct Fill {
     /// lightmap, animated block, texel density, SH and sdf light it reads.
     /// Its `distance` is the fill's.
     pub lit: SurfaceHit,
+    /// The covering side whose crossing set `distance`, as (brush, side of
+    /// `BrushVolume::sides`): the nearest crossing, ties to the smaller
+    /// [`StableSideId`]. Often the shading side itself.
+    pub distance_side: (u32, u32),
 }
 
 impl KeptCandidate {
@@ -120,11 +125,30 @@ pub(super) fn find_fill(
             .enumerate()
             .map(move |(index, side)| (slot, index, side))
     };
-    let first = slots
-        .iter()
-        .flat_map(|&slot| sides(slot))
-        .filter_map(|(_, _, side)| crossing(side, ray, excluded))
-        .min_by(f64::total_cmp)?;
+    // The nearest crossing names its side: at one distance, the smaller
+    // stable side id, so the name never follows brush or side order.
+    let mut nearest: Option<(f64, usize, usize)> = None;
+    for (slot, index, side) in slots.iter().flat_map(|&slot| sides(slot)) {
+        let Some(t) = crossing(side, ray, excluded) else {
+            continue;
+        };
+        let replaces = nearest.is_none_or(|(best, best_slot, best_index)| {
+            match t.total_cmp(&best) {
+                std::cmp::Ordering::Less => true,
+                std::cmp::Ordering::Greater => false,
+                std::cmp::Ordering::Equal => {
+                    let id = |slot: usize, index: usize| {
+                        StableSideId::of(&volumes[candidates[slot].brush as usize].sides[index])
+                    };
+                    id(slot, index) < id(best_slot, best_index)
+                }
+            }
+        });
+        if replaces {
+            nearest = Some((t, slot, index));
+        }
+    }
+    let (first, first_slot, first_index) = nearest?;
     let (origin, direction) = ray;
     let point = origin + direction * first;
     // Every crossed side on the first crossing's plane pools its faces. A
@@ -162,7 +186,70 @@ pub(super) fn find_fill(
         side: index as u32,
         texture_index,
         lit: SurfaceHit { distance, ..lit },
+        distance_side: (candidates[first_slot].brush, first_index as u32),
     })
+}
+
+/// The fill a primary ray's record names, rebuilt without a trace: the
+/// distance from `distance_side`'s plane crossing, the lit point the
+/// nearest point to the fill on the recorded `lit` triangle (an index-buffer
+/// offset), and the material and projection from `shading_side`. The same
+/// arithmetic as [`find_fill`], so a fill a trace found rebuilds equal.
+/// `None` when either side is no kept candidate's, the ray does not head
+/// into the distance side, or the shading side pooled no face holding the
+/// lit triangle.
+pub(super) fn fill_of_record(
+    tracer: &SceneTracer<'_>,
+    volumes: &[BrushVolume],
+    candidates: &[KeptCandidate],
+    (origin, direction): (DVec3, DVec3),
+    distance_side: (u32, u32),
+    shading_side: (u32, u32),
+    lit: u32,
+) -> Option<Fill> {
+    let slot_of = |brush: u32| candidates.binary_search_by_key(&brush, |c| c.brush).ok();
+    slot_of(distance_side.0)?;
+    let shading_slot = slot_of(shading_side.0)?;
+    let side = volumes[distance_side.0 as usize]
+        .sides
+        .get(distance_side.1 as usize)?;
+    let first = plane_crossing(side, (origin, direction))?;
+    let covering = candidates[shading_slot].sides.get(shading_side.1 as usize)?;
+    let geometry = tracer.geometry();
+    let face = geometry.face_of_triangle(lit) as u32;
+    // The shading side pooled the lit face.
+    if !covering.faces.contains(&face) {
+        return None;
+    }
+    let section = &geometry.geometry;
+    let at = lit as usize;
+    let corners = [section.indices[at], section.indices[at + 1], section.indices[at + 2]];
+    let [a, b, c] = corners.map(|i| Vec3::from(section.vertices[i as usize].position).as_dvec3());
+    let (_, barycentric) = closest_point_on_triangle(origin + direction * first, a, b, c);
+    let texture_index = covering
+        .texture_index
+        .unwrap_or_else(|| section.faces[face as usize].texture_index);
+    let distance = first as f32;
+    Some(Fill {
+        distance,
+        brush: shading_side.0,
+        side: shading_side.1,
+        texture_index,
+        lit: SurfaceHit {
+            distance,
+            face,
+            triangle: corners,
+            barycentric: barycentric.map(|w| w as f32),
+        },
+        distance_side,
+    })
+}
+
+/// Where the ray `(origin, unit direction)` crosses `side`'s plane heading
+/// into its brush; `None` heading out or along it.
+fn plane_crossing(side: &BrushSide, (origin, direction): (DVec3, DVec3)) -> Option<f64> {
+    let rate = side.normal.dot(direction);
+    (rate < 0.0).then(|| (side.distance - side.normal.dot(origin)) / rate)
 }
 
 /// Where the ray crosses into `side`'s brush through `side`: no earlier
@@ -175,11 +262,7 @@ fn crossing(
     (origin, direction): (DVec3, DVec3),
     (hull, entry): (&BrushVolume, f64),
 ) -> Option<f64> {
-    let rate = side.normal.dot(direction);
-    if rate >= 0.0 {
-        return None;
-    }
-    let t = (side.distance - side.normal.dot(origin)) / rate;
+    let t = plane_crossing(side, (origin, direction))?;
     let point = origin + direction * t;
     let touches = t >= entry - FILL_TOLERANCE_M && outside_by(hull, point) <= FILL_TOLERANCE_M;
     (touches && polygon_holds(side, point)).then_some(t)

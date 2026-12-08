@@ -57,6 +57,33 @@ fn a_part_round_trips_and_tallies_its_reads_and_writes() {
 }
 
 #[test]
+fn touch_refreshes_without_reading_and_superseded_parts_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = StageCache::new(dir.path()).unwrap();
+    assert!(!cache.touch_probe_part(ProbePart::Geometry, &key("g")));
+    assert!(cache.put_probe_part(ProbePart::Geometry, &key("g"), &payload(100, 2)));
+    age(&cache, ProbePart::Geometry, &key("g"), 3600);
+    assert!(cache.touch_probe_part(ProbePart::Geometry, &key("g")));
+    let modified = fs::metadata(cache.probe_part_path(ProbePart::Geometry, &key("g")))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert!(modified > SystemTime::now() - Duration::from_secs(60), "touch refreshed the mtime");
+    assert_eq!(cache.probe_part_tally(ProbePart::Geometry).reads, 0, "touch reads nothing");
+    cache.remove_superseded_probe_part(ProbePart::Geometry, &key("g"));
+    assert!(!cache.touch_probe_part(ProbePart::Geometry, &key("g")));
+}
+
+#[test]
+fn the_probe_budget_is_the_sweeps_else_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = StageCache::new(dir.path()).unwrap();
+    assert_eq!(cache.probe_budget(), DEFAULT_PROBE_MAX_BYTES);
+    cache.prune_probe_parts(1 << 20);
+    assert_eq!(cache.probe_budget(), 1 << 20);
+}
+
+#[test]
 fn records_evict_before_entries_and_summaries_least_recently_used_first() {
     let dir = tempfile::tempdir().unwrap();
     let cache = StageCache::new(dir.path()).unwrap();

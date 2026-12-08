@@ -1,6 +1,6 @@
 # Persistent firing modes — grounding
 
-Read at `ecc6adc` (main), after weapon activations, activation start-lane/cadence, and switch-lane work landed. Mode selection in `index.md` is proposed work.
+Read at `ecc6adc` (main), after weapon activations, activation start-lane/cadence, and switch-lane work landed. Re-read at 822965ec9: §Re-read at 822965ec9 lists what changed; rows below are corrected where they differ. Mode selection in `index.md` is proposed work.
 
 ## Existing seams
 
@@ -18,7 +18,7 @@ Read at `ecc6adc` (main), after weapon activations, activation start-lane/cadenc
 | Relevance | `context/lib/input.md` §2: alt-fire is relevant only from a secondary activation, derived by exhaustive match. A selector-role secondary is not an activation; relevance must count it or alt-fire is unbound. |
 | Edge intake | `crates/netcode/src/activation_edges.rs`: `ActivationEdges` retains starts (`observe_start`, `due_start`, `LaneRefusal`) and release/cancel edges under `MAX_RETAINED_ACTIVATION_EDGES` and `RETENTION_TICKS`. Built around execution tokens and cadence (`command_queue/activation_cadence.rs`). |
 | Press lane | `context/lib/networking.md` §Host input command queue: reload, use and drop ride in-band rising-edge lanes observed before stale-drop and trim, delivered once, in client-tick order with activation starts (`PressEdges`, `PressGate` in `crates/netcode/`). §Switches keep the client's order records the Control lane's gap: a switch arriving after input stamped later cannot reorder it. |
-| Switch lane | `crates/net/src/wire/control.rs`: `ClientSwitchDeclaration { declaration_id, slot, client_tick }` on reliable Control. Client predicts the equip and keeps a `PendingSwitchDeclaration` rollback chain (`crates/netcode/src/endpoint.rs`). Host retains in `command_queue/switch_lane.rs`, applies in client-tick order behind `PressGate` / `switch_gate`, and answers `SwitchAccepted` / `SwitchRefused`. `resolve_switch_outcome` (`crates/netcode/src/lib.rs`) accepts only the front declaration. Closest precedent for a discrete, acknowledged, predicted weapon-state change. |
+| Switch lane | Re-read at 822965ec9. `ClientSwitchDeclaration { declaration_id, slot, client_tick, kind }` (`crates/net/src/wire.rs`) rides reliable-ordered Input since PRLC / `WIRE_VERSION` 33, answered by `SwitchAccepted` / `SwitchRefused` on Input. Host intake `host_retain_switch_declaration` (`host_switch.rs`), retention `SwitchLane` (`command_queue/switch_lane.rs`, 64 retained, 120-tick lead). `switch_gate` joins `order_gate` and start delivery (`activation_admission.rs`), so starts and presses stamped at or after a retained switch wait for it; only overflow or the forced wait release escapes. Client rollback chain: `PendingSwitchDeclaration`, `resolve_switch_outcome` (`client_switch.rs`). The Control-lane gap the first draft cited no longer exists. |
 | Correction | `crates/postretro/src/client_weapon/reconcile.rs`: `ActivationRecords` binds local weapon identity to host identity on initiation acceptance, ignores mismatched host IDs, retains per-token shots, and limits recovery correction to the latest request per local instance. |
 | Host tuning | `crates/combat-model/src/carried_loadout.rs`: `WieldableTuningPayload` carries host primary/secondary programs; `TuningPayload::new` strips owner-local sounds. Payload carries no active slot or magazine. `TUNING_PAYLOAD_EPOCH` versions it. |
 | Owner state | `crates/netcode/src/state_slots.rs`: magazine, heat, cell, reload, cooldown reach the owner as owner-private snapshot slots keyed by host wieldable (`WeaponSlotProjection`), repaired by baseline refresh. No reliable per-weapon state acknowledgement exists. Admission sends no authoritative active slot; the client defaults to the first occupied slot. |
@@ -47,6 +47,40 @@ Read at `bb7323fc5`, after the owner widened the brief to enemy weapons (2026-11
 Consequences for a modal enemy rifle:
 - The burst and the long shot differ in damage, range, trigger, steps and recovery. Steps, trigger and recovery are per-action today; damage and the flight range ride shot scales. Only the reach gate needs a per-mode number.
 - One weapon means one recovery for all three attacks. Today `longshot`'s rifle recovers separately from the bursts'.
+
+## Re-read at 822965ec9
+
+| Seam | Observed at HEAD |
+|---|---|
+| Press lane | `PressEdges` (`command_queue/press_edges.rs`) holds only use and drop edges, in hard-coded lanes (struct fields, the `observe` array, `deliver`, `fronts`). Reload is a separate level lane (`pending_reload_presses`) through the same `oldest_due_press` / `deliver_presses` path. `PressGate`'s comment admits any client-stamped input the host must apply in order. |
+| Owner outcomes | `ActivationOutcome` (`InitiationAccepted`, `InitiationRejected`, `ExecutionAccepted`, `Cancelled`, `Completed`) rides `ServerMessage::ActivationOutcomes` on Input. |
+| Versions | `WIRE_VERSION` 46, `SNAPSHOT_VERSION` 29, `TUNING_PAYLOAD_EPOCH` 19. |
+| Carried state | `CarriedState` now also carries `life_state` and defense `layers`; `carried_fields` in `seat.rs` still destructures every field. |
+| Per-player values | `PlayerSlot` (`scripting-core/src/player_slots.rs`), one lookup `player_slot_value`, bounded at 32 (`entity_scope.rs`). `every_catalog_per_player_slot_has_a_per_pawn_source_of_its_type` panics on a non-number, non-bool slot, so a string mode cannot be a per-player value. `player.weaponResource` is an Enum published locally on every role (`ReplicationScope::None`), the precedent for a local HUD string. |
+| Interning | Not built: `IrType` and `IrValue` are number and bool, and nothing in `foundation/src/ir/` interns an identity. `scripting.md` §11 records the rule as decided. |
+| Player events | `players().on(becomes(cond), [reactions])` in `defineMod({ playerEvents })`; `becomes` takes a `BoolRef`. |
+| HUD | `stateEquals` branches on string and enum slots (`hud.ts` on `player.weaponResource`, `player.lifeState`). `publish_local_weapon_state` writes `player.weapon.current`, `.pending`, `.switching`, `player.spread`, `player.weaponCharging`, `player.weaponChargeProgress`, `player.weaponResource`. |
+| Relevance | `RelevanceFacts.secondary`, filled by `registry_facts` and `tuning_facts` (`app/bindings.rs`) from `secondary.is_some()`. |
+| Capture | Holds: `ActivationCursor` carries no action identity; `advance_weapon_activation_with_shell_preemption` re-resolves the lane's program every tick and cancels when none resolves. |
+| NPC start | `WeaponAttackRequest { canonical_weapon, attack_name, clip_moment }`. A switch to another weapon dry-runs the start (`WeaponActivationCheckpoint`) and withholds it unless the shot would launch. A request for the running weapon does not restart it. |
+| NPC cooldown | Per attack name. Fire and skipped shots set it from the executed activation's recovery (`commit_attack_fire`, `commit_skipped_shot`); only the whiffed-release path reads `ResolvedProjectileAttack::cooldown_ms`, the weapon's `primary.recovery_ms`. |
+| NPC mounts | Muzzle resolves per canonical weapon (`npc_muzzle_mount`); the near-path gate reads the muzzle and projectile radius, not range. Each content pair has two `mesh.mounts` entries on one model; `npc_muzzle_tests.rs` asserts the rifle pair shares it. |
+
+| Weapon | Damage | Range | Trigger | Steps | Recovery |
+|---|---|---|---|---|---|
+| `enemy_rifle_burst` | 6 | 12 | press | 3 shots, 120 ms apart | 1000 |
+| `enemy_rifle_long` | 10 | 20 | hold | 1 shot | 750 |
+| `arm_cannon_burst` | 8 | 14 | press | 3 shots, 150 ms apart | 1200 |
+| `arm_cannon` | 14 | 20 | press | 1 shot | 1500 |
+
+`enemy_rifle` (10, 12 m) is the traps' single shot; no attack names it. No NPC weapon declares `secondary`. Call sites: `limitator.ts`, `rifle-squads.ts` (by spread), `arm-cannon.ts`, `mounts-surface.ts` / `.luau`, `start-script.ts`; tests in `clip_timed_shipped_tests.rs`, `npc_muzzle_tests.rs`, `weapon_mount_content_tests.rs`, `data_descriptors/tests/mounts.rs`, `surface_example_tests.rs`.
+
+## Owner rulings, 2026-12-07
+- One brief. The player case was the brief's reason; players must not fall behind NPCs, and "NPC" covers enemies, friendlies and companions.
+- Modes are `defineAttackMode` handles attached in the weapon's parameters, replacing inline mode objects that needed type casts. Handles are shared across weapons, need no `defineMod` registration, and an NPC attack names one.
+- Reach varies by a relative `rangeScale` on the mode, so a shared mode stays reusable; the NPC reach gate reads it.
+- One recovery per gun across its modes; the migrated NPCs' pacing is re-tuned by hand.
+- Helpers are the `attackMode` family: `attackMode.cycle()`, `attackMode.select(m)`, `attackMode.is(m)`; the command is `attack_mode_cycle`.
 
 ## Existing lifecycle
 
@@ -79,12 +113,12 @@ Cancellation/resource policy: `context/lib/entity_model.md` §Weapon activations
 
 | Invariant | Seams to preserve | Proof |
 |---|---|---|
-| Selection belongs to one instance and owner lifetime | Component, drop, client re-materialization, inventory carry, host request binding, correction | AC5–6 |
-| Captured activation identity stays fixed | Start, charge release, due-shot lookup, prediction/correction, delayed impacts | AC4, AC6–7 |
-| Selection cannot create resource/recovery state | Selector gate, reload priority, primary gate, cancellation | AC2–3 |
-| A pending target is transient and never fires | Busy detection, idle-tick apply before the start gate, discard on switch/drop/death/suspension/disconnect/restore | AC3, AC5 |
-| Every accepted selector press applies at most once | Render latch, fixed intake, host admission, deduplication, correction | AC2, AC6, AC8 |
-| Feedback describes that same selection | HUD publication, owner cue, host acknowledgement, observer cue | AC7 |
+| Selection belongs to one instance and owner lifetime | Component, drop, client re-materialization, inventory carry, host request binding, correction | Instance lifetime; Co-op convergence |
+| Captured activation identity stays fixed | Start, charge release, due-shot lookup, prediction/correction, delayed impacts | Captured execution; Co-op convergence; NPC attacks |
+| Selection cannot create resource/recovery state | Selector gate, reload priority, primary gate, cancellation | Input composition; Gates, pending and delay |
+| A pending target is transient and never fires | Busy detection, idle-tick apply before the start gate, discard on switch/drop/death/suspension/disconnect/restore | Gates, pending and delay; Instance lifetime |
+| Every accepted selector press applies at most once | Render latch, fixed intake, host admission, deduplication, correction | Input composition; Co-op convergence; Bounds and delivery |
+| Feedback describes that same selection | HUD publication, owner cue, host acknowledgement, observer cue | Per-player value and presentation |
 
 ## Build-time size flags
 

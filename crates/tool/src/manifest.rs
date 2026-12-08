@@ -237,8 +237,10 @@ fn is_normal_component(component: &str) -> bool {
 /// and `--cache-dir` are the pair that must stay consistent across the compiler
 /// and the engine: prl-build reads the last occurrence of each, so a recipe
 /// naming one would silently override the tool's and reintroduce exactly the
-/// placeholder degradation the flags exist to close.
-const TOOL_OWNED_ARGS: [&str; 7] = [
+/// placeholder degradation the flags exist to close. `--release` reads and
+/// writes no cache, so the reflection-probe cache budget means nothing in a
+/// recipe, and naming it is refused rather than silently ignored.
+const TOOL_OWNED_ARGS: [&str; 8] = [
     "-o",
     "--release",
     "--bake-fidelity",
@@ -246,6 +248,7 @@ const TOOL_OWNED_ARGS: [&str; 7] = [
     "--no-tui",
     "--baked-root",
     "--cache-dir",
+    "--reflection-probe-cache-max-size",
 ];
 
 fn validate_args(args: &[String], label: &str) -> Result<Option<f32>, String> {
@@ -337,6 +340,26 @@ mod = "dev"
             Manifest::parse("[package]\nname = \"dev\"\nmod = \"dev\"\nversion = \"1.0\"\n")
                 .expect("an unrelated key is ignored");
         assert_eq!(manifest.package.mod_name, "dev");
+    }
+
+    #[test]
+    fn a_recipe_naming_the_reflection_probe_cache_budget_is_refused() {
+        let error = Manifest::parse(
+            r#"
+[package]
+name = "dev"
+mod = "dev"
+[[recipes]]
+output = "maps/custom.prl"
+source = "content/dev/maps/source.map"
+args = ["--reflection-probe-cache-max-size", "1GiB"]
+"#,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("args may not contain `--reflection-probe-cache-max-size`"),
+            "{error}"
+        );
     }
 
     // The tile size is the game's ship choice, so a recipe may name it;

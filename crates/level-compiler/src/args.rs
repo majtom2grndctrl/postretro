@@ -120,6 +120,9 @@ pub(crate) struct Args {
     /// `--release` builds both honour it, so a recipe sets a game's ship
     /// size. A probe-stage input, so it keys that stage.
     pub(crate) reflection_probe_tile: ProbeTile,
+    /// `--reflection-probe-cache-max-size`: the reflection-probe category's
+    /// budget, swept at build start apart from `cache_max_bytes`.
+    pub(crate) reflection_probe_cache_max_bytes: u64,
     /// The probe depth tile range id 59 and the mover probe channel's live
     /// tiles share: the 15-bit tile reference's, or less to test the trim
     /// and the range error on a small map.
@@ -219,6 +222,7 @@ pub(crate) fn help_text() -> String {
          --cache-dir <PATH>         Override the stage-cache directory (default: <workspace>/.build-caches/prl-cache)\n    \
          --baked-root <DIR>         Directory that CONTAINS materials/; .prm sidecars are written to <DIR>/materials/. Pass the engine the same directory. (default: <workspace>/baked)\n    \
          --cache-max-size <SIZE>    Stage-cache budget: the build-start prune keeps every map's last-build entries and evicts the rest, oldest first, down to this, then, if still over, the oldest referenced ray-record chunks (that map re-bakes SH in full); accepts e.g. 2GiB, 512MiB, or a byte count (default: {cache_max})\n    \
+         --reflection-probe-cache-max-size <SIZE> Reflection-probe cache budget, apart from --cache-max-size: each probe's entry, face summary and ray records; the build-start sweep evicts records first, then entries and summaries, least recently used first; same size syntax (default: {probe_cache_max})\n    \
          --sh-delta-max-size <SIZE> Aggregate raw payload cap for ids 27, 41, and 45 after the compiler delta policy; accepts e.g. 256MiB or a byte count (default: {delta_max})\n    \
          --mover-payload-max-size <SIZE> Cap on the mover probe channel's per-mover lighting blocks (id 57); past it the build fails by name, never dropping or coarsening; accepts e.g. 512MiB or a byte count (default: {mover_payload_max})\n    \
          --working-set-max-size <SIZE> Per-stage host-RAM budget: the SH base and SH-delta gates refuse past it; the lightmap bake admits work within it and reports an overrun; accepts e.g. 16GiB or a byte count (default: {delta_working_set_max})\n    \
@@ -261,6 +265,7 @@ pub(crate) fn help_text() -> String {
         pack_heuristics = lightmap_bake::PackHeuristic::names().join(", "),
         glossy_floor = postretro_level_format::glossy_opt_in::GLOSSY_SHARPNESS_FLOOR_EXPONENT,
         probe_tiles = authored_tiles(),
+        probe_cache_max = size_options::format_size_for_help(cache::DEFAULT_PROBE_MAX_BYTES),
         probe_tile = ProbeTile::DEFAULT.dimension(),
     )
 }
@@ -329,6 +334,7 @@ where
     let mut whole_load_sh = false;
     let mut glossy_reflections = false;
     let mut reflection_probe_tile = ProbeTile::DEFAULT;
+    let mut reflection_probe_cache_max_bytes = cache::DEFAULT_PROBE_MAX_BYTES;
     let mut probe_depth_tile_cap = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
     let mut mover_payload_resident_bar: Option<u64> = None;
     let mut direction_texel_scale = lightmap_bake::DIRECTION_TEXEL_SCALE;
@@ -498,6 +504,11 @@ where
             }
             "--glossy-reflections" => {
                 glossy_reflections = true;
+            }
+            "--reflection-probe-cache-max-size" => {
+                let size_str = flag_value(&mut args, "--reflection-probe-cache-max-size")?;
+                reflection_probe_cache_max_bytes =
+                    size_options::parse_size("--reflection-probe-cache-max-size", &size_str)?;
             }
             "--reflection-probe-tile" => {
                 let value = flag_value(&mut args, "--reflection-probe-tile")?;
@@ -672,6 +683,7 @@ where
         glossy_reflections,
         reflection_probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
         reflection_probe_tile,
+        reflection_probe_cache_max_bytes,
         probe_depth_tile_cap,
         mover_payload_resident_bar,
         direction_texel_scale,

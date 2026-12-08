@@ -64,3 +64,14 @@ fn a_release_bake_from_a_recipe_honours_the_tile() {
     assert!(args.release);
     assert_eq!(args.reflection_probe_tile.dimension(), 512);
 }
+
+#[test]
+fn the_probe_cache_budget_defaults_to_8_gib_and_takes_the_size_syntax() {
+    assert_eq!(
+        parse(&[]).unwrap().reflection_probe_cache_max_bytes,
+        8 * 1024 * 1024 * 1024
+    );
+    let args = parse(&["--reflection-probe-cache-max-size", "512MiB"]).unwrap();
+    assert_eq!(args.reflection_probe_cache_max_bytes, 512 * 1024 * 1024);
+    assert!(parse(&["--reflection-probe-cache-max-size", "lots"]).is_err());
+}

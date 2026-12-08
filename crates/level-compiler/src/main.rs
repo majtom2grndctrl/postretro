@@ -612,6 +612,9 @@ fn construct_stage_cache(args: &Args) -> Option<cache::StageCache> {
     // records, a few unlinks); best-effort, never fails the build.
     match cache::StageCache::open_for_build(&dir, &args.input, args.cache_max_bytes) {
         Ok(cache) => {
+            // The reflection-probe category sweeps apart, under its own
+            // budget: neither sweep counts or touches the other's files.
+            cache.prune_probe_parts(args.reflection_probe_cache_max_bytes);
             log::info!("[prl-build] cache directory: {}", dir.display());
             Some(cache)
         }

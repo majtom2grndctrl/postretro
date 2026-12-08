@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 mod entry;
 mod entry_file;
 mod identity;
+// The library target, which runs no probe stage, reads none of it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod probe_parts;
 mod prune;
 mod ray_records;
 mod records;
@@ -24,6 +27,8 @@ use entry_file::HEADER_BYTES;
 #[allow(unused_imports)] // Consumed by binary-only tests, not the library test target.
 pub(crate) use entry_file::decode_entry_file_for_test;
 pub use identity::{Baseline, EntryIdentity};
+#[allow(unused_imports)] // The library target runs no probe stage.
+pub(crate) use probe_parts::{DEFAULT_PROBE_MAX_BYTES, ProbePart, ProbePartTally};
 pub use ray_records::{
     ChunkRead, ChunkRef, RAY_RECORD_BYTES, RayEvictionCost, RayRecordCeiling, RayRecordChunk,
     RayRecordFootprint, RayRecordManifest, RayRecordPrice, RayRecordVerdict,
@@ -118,6 +123,9 @@ pub struct StageCache {
     /// When [`Self::open_for_build`] began and ended: the build-start prune
     /// and the journal's start, which the Build Summary rows.
     opened: Option<(Instant, Instant)>,
+    /// This build's reflection-probe part reads and writes, by part.
+    #[cfg_attr(not(test), allow(dead_code))] // Read by the binary's probe stage.
+    probe_parts: Arc<probe_parts::Tally>,
     #[cfg(test)]
     test_accesses: Arc<Mutex<HashMap<String, CacheTestAccess>>>,
     #[cfg(test)]
@@ -190,6 +198,7 @@ impl StageCache {
             map_identity: Arc::from(&[][..]),
             ray_records: Arc::new(ray_records::BuildState::default()),
             opened: None,
+            probe_parts: Arc::new(probe_parts::Tally::default()),
             #[cfg(test)]
             test_accesses: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]

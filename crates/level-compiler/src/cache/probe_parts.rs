@@ -1,0 +1,214 @@
+// Reflection-probe cache parts: each probe's entry, summary and record set, in their own category under their own budget.
+// See: context/lib/build_pipeline.md §Build Cache (Eviction, Local-edit locality: Reflection-probe locality)
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
+
+use super::entry_file::{publish_file, read_entry_file_sized, write_entry_file};
+use super::prune::{ScannedFile, scan_subdir};
+use super::{CacheKey, StageCache, hex_encode, human_bytes};
+
+/// Default budget for the reflection-probe category, in bytes (8 GiB),
+/// `--reflection-probe-cache-max-size`. Outside `--cache-max-size` and the SH
+/// ray-record ceiling: the probe stage's parts never count against either.
+pub(crate) const DEFAULT_PROBE_MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
+/// The category's directory under the cache root.
+const PROBE_DIR: &str = "reflection-probes";
+
+/// One part of one probe's cache state. Each evicts whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProbePart {
+    /// The probe's whole encoded tiles.
+    Entry,
+    /// The stable ids of the faces its rays hit or fill from.
+    Summary,
+    /// Its primary rays' outcomes. Evicted first.
+    Records,
+}
+
+impl ProbePart {
+    const ALL: [Self; 3] = [Self::Entry, Self::Summary, Self::Records];
+
+    fn dir(self) -> &'static str {
+        match self {
+            Self::Entry => "entries",
+            Self::Summary => "summaries",
+            Self::Records => "records",
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Bytes on disk this build read and wrote, per part.
+#[derive(Debug, Default)]
+pub(super) struct Tally {
+    read: [AtomicU64; 3],
+    written: [AtomicU64; 3],
+    reads: [AtomicU64; 3],
+    writes: [AtomicU64; 3],
+}
+
+/// A snapshot of [`Tally`] for one part.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ProbePartTally {
+    pub(crate) reads: u64,
+    pub(crate) read_bytes: u64,
+    pub(crate) writes: u64,
+    pub(crate) written_bytes: u64,
+}
+
+impl StageCache {
+    fn probe_part_path(&self, part: ProbePart, key: &CacheKey) -> PathBuf {
+        self.dir
+            .join(PROBE_DIR)
+            .join(part.dir())
+            .join(hex_encode(&self.stored_digest(key)))
+    }
+
+    /// Load and validate one probe part. A miss returns `None` silently; a
+    /// corrupt part misses with a warning. A hit refreshes the part's mtime,
+    /// so the category's sweep evicts the least recently used first.
+    pub(crate) fn get_probe_part(&self, part: ProbePart, key: &CacheKey) -> Option<Vec<u8>> {
+        let path = self.probe_part_path(part, key);
+        let read = read_entry_file_sized(&path)?;
+        if let Ok(file) = fs::File::options().append(true).open(&path) {
+            let _ = file.set_modified(SystemTime::now());
+        }
+        let tally = &self.probe_parts;
+        tally.reads[part.index()].fetch_add(1, Ordering::Relaxed);
+        tally.read[part.index()].fetch_add(read.file_bytes, Ordering::Relaxed);
+        Some(read.payload)
+    }
+
+    /// Write one probe part atomically, best-effort as [`Self::put`]. Not
+    /// recorded in the use journal: the category is never spared, and its
+    /// bytes never count against `--cache-max-size` or the SH ray-record
+    /// ceiling.
+    pub(crate) fn put_probe_part(&self, part: ProbePart, key: &CacheKey, bytes: &[u8]) -> bool {
+        let path = self.probe_part_path(part, key);
+        if let Some(parent) = path.parent()
+            && let Err(err) = fs::create_dir_all(parent)
+        {
+            log::warn!("[cache] cannot create {}: {err}", parent.display());
+            return false;
+        }
+        let mut file_bytes = 0;
+        let published = publish_file(&path, |tmp| {
+            file_bytes = write_entry_file(tmp, bytes)?;
+            Ok(())
+        });
+        if published {
+            let tally = &self.probe_parts;
+            tally.writes[part.index()].fetch_add(1, Ordering::Relaxed);
+            tally.written[part.index()].fetch_add(file_bytes, Ordering::Relaxed);
+        }
+        #[cfg(test)]
+        if published && let Some(hook) = &self.test_seams.after_entry_write {
+            hook(&key.stage_id);
+        }
+        published
+    }
+
+    /// This build's reads and writes of `part`.
+    pub(crate) fn probe_part_tally(&self, part: ProbePart) -> ProbePartTally {
+        let tally = &self.probe_parts;
+        let i = part.index();
+        ProbePartTally {
+            reads: tally.reads[i].load(Ordering::Relaxed),
+            read_bytes: tally.read[i].load(Ordering::Relaxed),
+            writes: tally.writes[i].load(Ordering::Relaxed),
+            written_bytes: tally.written[i].load(Ordering::Relaxed),
+        }
+    }
+
+    /// Delete one probe part, as an eviction would (test only).
+    #[cfg(test)]
+    #[allow(dead_code)] // Consumed by binary-only probe cache tests.
+    pub(crate) fn remove_probe_part(&self, part: ProbePart, key: &CacheKey) -> bool {
+        fs::remove_file(self.probe_part_path(part, key)).is_ok()
+    }
+
+    /// Bytes the category holds on disk, every part and live stage file.
+    pub(crate) fn probe_category_bytes(&self) -> u64 {
+        let now = SystemTime::now();
+        ProbePart::ALL
+            .into_iter()
+            .map(|part| {
+                let (scan, _) = scan_subdir(&self.dir.join(PROBE_DIR).join(part.dir()), now);
+                scan.files.iter().map(|file| file.size).sum::<u64>() + scan.tmp_bytes
+            })
+            .sum()
+    }
+
+    /// Bound the reflection-probe category to `max_bytes`: evict record sets,
+    /// least recently used first, then entries and summaries together, least
+    /// recently used first, until it fits. No part is spared: losing one
+    /// costs its probe locality, never bytes, since every path ends in what a
+    /// cold capture writes. Run at build start, beside [`Self::prune_to_budget`],
+    /// which neither counts nor touches this category. Best-effort.
+    pub(crate) fn prune_probe_parts(&self, max_bytes: u64) {
+        let now = SystemTime::now();
+        let root = self.dir.join(PROBE_DIR);
+        let mut total: u64 = 0;
+        let mut records = Vec::new();
+        let mut rest = Vec::new();
+        for part in ProbePart::ALL {
+            let (scan, listed) = scan_subdir(&root.join(part.dir()), now);
+            if !listed {
+                log::warn!("[cache] reflection-probe prune skipped: a part directory is unreadable");
+                return;
+            }
+            total = total.saturating_add(scan.tmp_bytes);
+            total = scan
+                .files
+                .iter()
+                .fold(total, |total, file| total.saturating_add(file.size));
+            let into = if part == ProbePart::Records {
+                &mut records
+            } else {
+                &mut rest
+            };
+            into.extend(scan.files);
+        }
+        if total <= max_bytes {
+            return;
+        }
+        records.sort_by_key(|file: &ScannedFile| file.mtime);
+        rest.sort_by_key(|file: &ScannedFile| file.mtime);
+        let (mut evicted, mut reclaimed) = (0usize, 0u64);
+        for file in records.iter().chain(&rest) {
+            if total <= max_bytes {
+                break;
+            }
+            match fs::remove_file(&file.path) {
+                Ok(()) => {
+                    total = total.saturating_sub(file.size);
+                    evicted += 1;
+                    reclaimed = reclaimed.saturating_add(file.size);
+                }
+                Err(err) => log::warn!(
+                    "[cache] reflection-probe prune: failed to remove {}: {err}",
+                    file.path.display()
+                ),
+            }
+        }
+        if evicted > 0 {
+            log::info!(
+                "[cache] reflection-probe prune: evicted {evicted} part(s) ({} reclaimed), now ~{} (budget {})",
+                human_bytes(reclaimed),
+                human_bytes(total),
+                human_bytes(max_bytes),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "probe_parts_tests.rs"]
+mod tests;

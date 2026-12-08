@@ -33,6 +33,7 @@ mod placement_memo;
 mod plane_basis;
 mod prefilter;
 mod prefilter_blocks;
+mod probe_cache;
 mod probe_capture;
 mod probe_log;
 mod reference;
@@ -42,7 +43,6 @@ mod self_transparency;
 mod sh_sample;
 mod shading;
 mod share;
-mod stage_key;
 pub(crate) mod tile;
 mod world_reflectors;
 
@@ -89,7 +89,15 @@ pub(crate) mod placement_test_fixtures;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
+mod probe_cache_test_fixtures;
+#[cfg(test)]
+mod probe_cache_tests;
+#[cfg(test)]
 mod probe_cap_warm_tests;
+#[cfg(test)]
+mod probe_identity_tests;
+#[cfg(test)]
+mod probe_invalidation_tests;
 #[cfg(test)]
 mod progress_tests;
 #[cfg(test)]
@@ -124,55 +132,45 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;
-use crate::cache::StageCache;
+use crate::cache::{ProbePart, StageCache};
 use crate::digest::{Digested, GeometryDigests, GeometryState};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapReflectionVolume, ReflectionCapture};
 use crate::partition::BspTree;
 use crate::reporter::UnitKind;
 
-use crate::surface_materials::SurfaceMaterials;
-use animated_direct::AnimatedDirectSampler;
 use box_fit::WorldBounds;
 use capture_brushes::{BrushFaces, CaptureBrushes};
 use capture_exclusion::ProbeExclusion;
 use capture_point::PointClassifier;
 use capture_visibility::warn_hidden_reflectors;
-use delta_sample::DeltaShSampler;
-use emissive_factor::{AreaGlowFaces, EmissiveFaceFactors};
 use exclusion::{ExclusionConstants, ExclusionScene, classify_probes_within_boxes};
 pub(crate) use hit::SceneTracer;
-use lightmap_sample::LightmapSampler;
 #[cfg(test)]
 use placement::fluid_bindings;
 use placement::{PlacedProbe, PlacementScene, place_probes, up_facing_faces};
 #[cfg(test)]
 use placement_log::PlacementLog;
 pub(crate) use placement_memo::MemoUse;
-use placement_memo::{place_or_replay, placement_key};
+use placement_memo::{place_or_replay, placement_key, placement_prefix};
+use prefilter::colour_mip_count;
+use probe_cache::{DerivedScene, IdentityScene, ProbeCache};
 #[cfg(test)]
 use probe_capture::capture_section;
-use probe_capture::{capture_probes, capture_units};
+use probe_capture::{CapturedSection, capture_probes, capture_units};
 pub(crate) use probe_capture::CapturePhaseTimes;
 pub(crate) use tile::ProbeTile;
 use probe_log::log_probes;
 use roster::{check_roster, references};
-use sdf_lights::SdfLights;
 use self_transparency::transparent_faces;
-use sh_sample::{PRODUCTION_PROBE_OCCLUSION, ShVolumeSampler};
 use shading::CaptureScene;
 use share::log_negative_references;
-#[cfg(test)]
-use stage_key::cache_key;
-use stage_key::{
-    TracedScene, cache_key_from, cache_payload, parse_cache_payload, placement_prefix_with,
-    world_prefix_with,
-};
 
-/// Cache stage identity for the whole id-54 section.
+/// Cache stage identity of every probe's entry and summary.
 const STAGE_ID: &str = "reflection_probes";
-/// Bump when capture shading, sampling or the payload changes. Placement
-/// enters the key as its output, so a placement change re-keys by itself.
+/// Bump when capture shading, sampling or a probe part's layout changes.
+/// Placement enters each probe's key as its output, so a placement change
+/// re-keys by itself.
 /// 3: animated direct and indirect at reference, sdf lights, light share.
 /// 4: the distance tile (mean inverse L1 hit distance per texel).
 /// 5, 6: unused; never reuse them, as their entries may sit in local caches.
@@ -210,7 +208,9 @@ const STAGE_ID: &str = "reflection_probes";
 /// ids 22, 25, 27, 34, 52 and 59, not their serialised bytes.
 /// 19: closest-hit, fill and excluded-hull ties break on stable identity
 /// (triangle, face and brush), not index.
-const STAGE_VERSION: u32 = 19;
+/// 20: one entry and one hit-face summary per probe, keyed on stable
+/// identity and derived inputs, in place of the whole-section entry.
+const STAGE_VERSION: u32 = 20;
 
 /// What the stage reads. Everything here enters its cache key.
 pub(crate) struct ReflectionProbeInputs<'a> {
@@ -318,7 +318,7 @@ pub(crate) fn placed_bindings(
     fluid_bindings(&probes)
 }
 
-/// What one run of the stage produced and how its two memos served it.
+/// What one run of the stage produced and how its caches served it.
 #[derive(Debug, Default)]
 pub(crate) struct ReflectionProbeOutcome {
     /// Id 54, or `None` when no probe is kept, so the section is omitted.
@@ -327,7 +327,8 @@ pub(crate) struct ReflectionProbeOutcome {
     /// only.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) placement: MemoUse,
-    /// The whole-stage capture entry. Read by tests only.
+    /// The per-probe cache taken as one: a hit when every probe was served
+    /// from its entry, a miss when any was captured. Read by tests only.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) capture: MemoUse,
     /// Where a fresh capture's time went; zero when nothing was captured.
@@ -335,6 +336,19 @@ pub(crate) struct ReflectionProbeOutcome {
     /// Primary rays a fresh capture traced; zero when nothing was captured.
     #[cfg(test)]
     pub(crate) primary_rays: u64,
+    /// Probes served from their entries.
+    #[cfg(test)]
+    pub(crate) probes_hit: usize,
+    /// Per probe, in placement order, whether its entry served it.
+    #[cfg(test)]
+    pub(crate) served: Vec<bool>,
+    /// Probes captured whole.
+    #[cfg(test)]
+    pub(crate) captured_whole: usize,
+    /// Key and derive operations: identity keys, then each summary face,
+    /// lattice probe, delta cell and sdf window derived.
+    #[cfg(test)]
+    pub(crate) key_work: u64,
 }
 
 /// Id 54 for the level, from the cache when its key hits.
@@ -453,17 +467,14 @@ fn bake_or_load_with(
         return Ok(ReflectionProbeOutcome::default());
     };
     let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
-    // Placement's output keys the capture. Its memo keys on what it reads, so
-    // a no-op or light-only edit places nothing and replays its drop
-    // warnings. Only a build with a cache hashes the world: placement the
-    // geometry it reads, the capture all of it.
+    // Placement's memo keys on what placement reads, so a no-op or
+    // light-only edit places nothing and replays its drop warnings. Only a
+    // build with a cache hashes the geometry placement reads.
     let classifier = PointClassifier::new(
         inputs.tree,
         inputs.exterior_leaves,
         inputs.environment_volumes,
     );
-    // The stamped state's digests, taken where a key first reads them; both
-    // prefixes share one BVH-primitive buffer.
     let stamped;
     let keyed_inputs;
     let inputs = match (stage_cache, inputs.geometry_digests) {
@@ -477,16 +488,10 @@ fn bake_or_load_with(
         }
         _ => inputs,
     };
-    let scene = stage_cache.map(|_| TracedScene::of(inputs)).transpose()?;
-    let world = scene
-        .as_ref()
-        .map(|scene| world_prefix_with(inputs, scene))
-        .transpose()?;
     let placement_memo = stage_cache
-        .zip(scene.as_ref())
-        .map(|(cache, scene)| {
+        .map(|cache| {
             let key = placement_key(
-                &placement_prefix_with(inputs, scene)?,
+                &placement_prefix(inputs)?,
                 inputs.reflection_volumes,
                 &world_faces,
                 inputs.tree,
@@ -514,7 +519,8 @@ fn bake_or_load_with(
             )
         },
     )?;
-    // One unit for placement, then each probe's capture rows and prefilter.
+    // One unit for placement, then each probe's capture rows and prefilter,
+    // cached or fresh.
     control.publish_total(1 + capture_units(probes.len(), inputs.tile));
     control.advance(
         if placement == MemoUse::Hit {
@@ -526,24 +532,19 @@ fn bake_or_load_with(
     );
     if probes.is_empty() {
         return Ok(ReflectionProbeOutcome {
-            section: None,
             placement,
-            capture: MemoUse::NotRun,
-            phase_times: CapturePhaseTimes::default(),
-            #[cfg(test)]
-            primary_rays: 0,
+            ..ReflectionProbeOutcome::default()
         });
     }
 
-    // References are a cheap function of the keyed descriptors; computed
-    // before the lookup so a warm build logs the lights no probe stores, as
-    // a cold one does.
+    // References are a cheap function of the descriptors; every build logs
+    // the lights no probe stores and checks the roster, as a cold one does.
     let references = references(&inputs.sh_volume.animation_descriptors);
     log_negative_references(&references);
+    check_roster(inputs, references.len())?;
 
     // Classification follows placement and the cap, which never see it, and
-    // runs on every build: each probe's excluded set, its hulls and their
-    // contacts key the capture.
+    // runs on every build: each probe's excluded set keys its capture.
     anyhow::ensure!(
         inputs.capture_override.len() == inputs.brush_volumes.len()
             && inputs.face_brushes.len() == inputs.geometry.face_index_ranges.len(),
@@ -601,113 +602,123 @@ fn bake_or_load_with(
         );
     }
 
-    // Capture is a pure function of the keyed inputs, so a hit skips it.
-    // The key folds every input, id 22's digest included, so only a build
-    // with a cache computes it.
-    let keyed = stage_cache
-        .zip(world)
-        .map(|(cache, world)| {
-            cache_key_from(
-                world,
-                inputs,
-                &probes,
-                &exclusions,
+    let max_distance = bounds.diagonal() as f32 + 1.0;
+    let scene = CaptureScene::of_stage(inputs, tracer, brushes, &references, max_distance)?;
+    let mip_count = colour_mip_count(&probes, inputs.tile);
+    // Each probe's identity, summary and derived inputs are keyed only by a
+    // build with a cache: `--release` and `--no-cache` touch no probe part.
+    let probe_cache = stage_cache.map(|cache| {
+        ProbeCache::new(
+            cache,
+            IdentityScene::new(
+                inputs.geometry,
+                brushes,
                 constants,
+                inputs.glossy_reflections,
+                inputs.tile,
+                max_distance,
                 crate::ray_traversal::TRACER_EPOCH,
-            )
-            .map(|key| (cache, key))
-        })
-        .transpose()?;
-    if let Some((section, reports)) = keyed
-        .as_ref()
-        .and_then(|(cache, key)| cache.get(key))
-        .and_then(|bytes| {
-            parse_cache_payload(&bytes)
-                .map_err(|e| log::warn!("[cache] corrupt reflection_probes entry, re-baking: {e}"))
-                .ok()
-        })
-    {
-        log::info!("[cache] reflection_probes hit");
-        control.advance_cached(capture_units(probes.len(), inputs.tile));
-        log_probes(&section, &reports);
-        warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
-        return Ok(ReflectionProbeOutcome {
-            section: Some(section),
-            placement,
-            capture: MemoUse::Hit,
-            phase_times: CapturePhaseTimes::default(),
-            #[cfg(test)]
-            primary_rays: 0,
-        });
-    }
-    let capture = if keyed.is_some() {
-        log::info!("[cache] reflection_probes miss");
-        MemoUse::Miss
-    } else {
-        MemoUse::Uncached
-    };
-
-    check_roster(inputs, references.len())?;
-    let sh = ShVolumeSampler::new(inputs.sh_volume, PRODUCTION_PROBE_OCCLUSION)?
-        .with_depth_tiles(inputs.depth_tiles)?;
-    let deltas = inputs
-        .delta_sh
-        .as_ref()
-        .map(|delta| {
-            DeltaShSampler::new(
-                delta,
-                &sh,
-                inputs.sh_volume.tile_dimension,
-                inputs.sh_volume.grid_dimensions,
+            ),
+            DerivedScene::new(
+                &scene,
+                inputs.texture_keys,
+                inputs.emissive_textures,
                 &references,
-            )
-        })
-        .transpose()?;
-    let scene = CaptureScene {
-        tracer,
-        brushes,
-        materials: SurfaceMaterials::new(
-            &inputs.geometry.texture_names.names,
-            inputs.texture_keys,
-            inputs.emissive_textures,
-            inputs.prm_root,
-        ),
-        emissive: EmissiveFaceFactors::new(
-            inputs.emissive_volumes,
-            inputs.geometry.geometry.faces.len(),
-        ),
-        area_glow: AreaGlowFaces::new(
-            inputs.area_glow,
-            &inputs.sh_volume.animation_descriptors,
-            inputs.geometry.geometry.faces.len(),
-        ),
-        lightmap: LightmapSampler::new(inputs.lightmap),
-        sh,
-        animated_direct: inputs
-            .animated_weight_maps
-            .as_ref()
-            .map(|maps| AnimatedDirectSampler::new(maps, inputs.lightmap)),
-        deltas,
-        sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
-        max_distance: bounds.diagonal() as f32 + 1.0,
-        tile: inputs.tile,
-    };
-    let captured = capture_probes(&scene, &probes, &exclusions, &references, control)?;
-    let (section, reports, phase_times) = (captured.section, captured.reports, captured.times);
-    log_phase_times(&phase_times);
-    if let Some((cache, key)) = &keyed {
-        cache.put(key, &cache_payload(&section, &reports));
+            ),
+            inputs.tile,
+            mip_count,
+        )
+    });
+    let tally_before = stage_cache.map(PartTally::of);
+    let captured = capture_probes(
+        &scene,
+        &probes,
+        &exclusions,
+        &references,
+        probe_cache.as_ref(),
+        mip_count,
+        control,
+    )?;
+    let CapturedSection {
+        section,
+        reports,
+        times: phase_times,
+        hit,
+        ..
+    } = &captured;
+    let whole = probes.len() - hit;
+    if whole > 0 {
+        log_phase_times(phase_times);
     }
-    log_probes(&section, &reports);
-    warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
+    if let (Some(cache), Some(before)) = (stage_cache, tally_before) {
+        PartTally::of(cache).since(before).log(*hit, probes.len());
+    }
+    log_probes(section, reports);
+    warn_hidden_reflectors(section, &probes, inputs.environment_volumes, &world_faces);
     Ok(ReflectionProbeOutcome {
-        section: Some(section),
-        placement,
-        capture,
-        phase_times,
         #[cfg(test)]
         primary_rays: captured.primary_rays,
+        #[cfg(test)]
+        probes_hit: captured.hit,
+        #[cfg(test)]
+        served: captured.served.clone(),
+        #[cfg(test)]
+        captured_whole: whole,
+        #[cfg(test)]
+        key_work: probe_cache.as_ref().map_or(0, ProbeCache::key_work),
+        section: Some(captured.section),
+        placement,
+        capture: match (stage_cache, whole) {
+            (None, _) => MemoUse::Uncached,
+            (Some(_), 0) => MemoUse::Hit,
+            (Some(_), _) => MemoUse::Miss,
+        },
+        phase_times: captured.times,
     })
+}
+
+/// This build's probe entry and summary reads and writes, in bytes.
+#[derive(Debug, Clone, Copy)]
+struct PartTally {
+    entries: [u64; 2],
+    summaries: [u64; 2],
+}
+
+impl PartTally {
+    fn of(cache: &StageCache) -> Self {
+        let bytes = |part| {
+            let tally = cache.probe_part_tally(part);
+            [tally.read_bytes, tally.written_bytes]
+        };
+        Self {
+            entries: bytes(ProbePart::Entry),
+            summaries: bytes(ProbePart::Summary),
+        }
+    }
+
+    fn since(self, before: Self) -> Self {
+        let less = |a: [u64; 2], b: [u64; 2]| [a[0] - b[0], a[1] - b[1]];
+        Self {
+            entries: less(self.entries, before.entries),
+            summaries: less(self.summaries, before.summaries),
+        }
+    }
+
+    /// The stage's one cache line: a hit when every probe was served, else
+    /// a miss, then probes served and captured whole and the bytes its parts
+    /// moved.
+    fn log(self, hit: usize, probes: usize) {
+        log::info!(
+            "[cache] {STAGE_ID} {}: {hit} of {probes} probe(s) hit, {} captured whole; entries \
+             {} B read, {} B written; summaries {} B read, {} B written",
+            if hit == probes { "hit" } else { "miss" },
+            probes - hit,
+            self.entries[0],
+            self.entries[1],
+            self.summaries[0],
+            self.summaries[1],
+        );
+    }
 }
 
 /// One line naming where a fresh capture's time went, summed over workers.

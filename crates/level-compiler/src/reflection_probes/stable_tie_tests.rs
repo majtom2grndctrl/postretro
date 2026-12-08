@@ -19,7 +19,7 @@ const PILLAR_TOP: f64 = 48.0;
 /// beside it. Brushes standing in water cut its surface into pieces whose
 /// shape follows brush and side order (id 52's surface cut), which moves
 /// the capture point's rounding; this fixture tests the capture's own ties.
-fn pool() -> String {
+pub(super) fn pool() -> String {
     pool_between(-96.0, PILLAR_MIN[0] - 16.0)
 }
 
@@ -30,7 +30,7 @@ fn pool() -> String {
 /// - the floor split under the pillars into two brushes whose top sides are
 ///   coplanar, so a ray leaving the pillars downward fills from either
 ///   covering side at one distance.
-fn tie_room() -> Vec<String> {
+pub(super) fn tie_room() -> Vec<String> {
     let mut world = textured_room();
     // Replace the one floor slab with two meeting under the pillars' centre.
     let floor = world.remove(0);
@@ -55,7 +55,7 @@ fn tie_room() -> Vec<String> {
 }
 
 /// `world` re-saved with its brushes and each brush's sides in reverse.
-fn reversed(world: &[String]) -> Vec<String> {
+pub(super) fn reversed(world: &[String]) -> Vec<String> {
     world
         .iter()
         .rev()

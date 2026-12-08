@@ -8,9 +8,10 @@ use super::capture_exclusion_test_fixtures::{CaptureFixture, pool_between, textu
 use super::exclusion_stage_tests::pipeline_build;
 use super::placement_memo::PLACEMENT_STAGE;
 use super::placement_test_fixtures::{box_brush, entity, reflection_volume};
-use super::{MemoUse, STAGE_ID, bake_or_load_reflection_probes};
+use super::probe_cache_test_fixtures::reads_and_writes;
+use super::{MemoUse, bake_or_load_reflection_probes};
 use crate::bake_control::BakeControl;
-use crate::cache::StageCache;
+use crate::cache::{ProbePart, StageCache};
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -128,7 +129,11 @@ fn placement_memo_hits_unless_placement_moves_and_replays_its_warnings() {
     logs.clear();
     let cache = pipeline_build(warm.path(), &map, &base);
     assert_eq!(hits_and_writes(&cache, PLACEMENT_STAGE), (1, 0), "no-op");
-    assert_eq!(hits_and_writes(&cache, STAGE_ID), (1, 0), "no-op capture");
+    assert_eq!(
+        reads_and_writes(&cache, ProbePart::Entry),
+        (1, 0),
+        "no-op capture"
+    );
     assert_eq!(probe_warnings(&logs), cold_warnings, "a hit replays");
     assert_eq!(warm_prl(), base_prl, "no-op");
 
@@ -152,7 +157,7 @@ fn placement_memo_hits_unless_placement_moves_and_replays_its_warnings() {
         "animated light move"
     );
     assert_eq!(
-        hits_and_writes(&cache, STAGE_ID),
+        reads_and_writes(&cache, ProbePart::Entry),
         (0, 1),
         "an animated light move re-captures"
     );

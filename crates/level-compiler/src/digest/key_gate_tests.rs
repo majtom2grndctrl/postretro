@@ -23,6 +23,9 @@ const KEY_MARKS: &[&str] = &[
     "blake3::hash(",
     "Hasher::new()",
     "&mut Hasher",
+    // The reflection-probe cache's domain-separated hasher.
+    "Fold::new(",
+    "&mut Fold",
 ];
 
 /// The reviewed serialisations inside key-building code, none of a section
@@ -127,8 +130,11 @@ const KNOWN_KEY_BUILDERS: &[(&str, &str)] = &[
     ("cell_residency_bake.rs", "walk_cell_bytes"),
     ("surface_radiance/layer.rs", "layer_geometry_digest"),
     ("surface_radiance/volume.rs", "volume_key"),
-    ("reflection_probes/stage_key.rs", "cache_key_from"),
-    ("reflection_probes/stage_key.rs", "placement_prefix_with"),
+    ("reflection_probes/probe_cache/identity.rs", "key"),
+    ("reflection_probes/probe_cache/identity.rs", "stable_geometry"),
+    ("reflection_probes/probe_cache/derived.rs", "derive"),
+    ("reflection_probes/probe_cache/lookup.rs", "entry_key"),
+    ("reflection_probes/placement_memo.rs", "placement_prefix"),
     ("cell_visibility_bake.rs", "cell_visibility_cache_key"),
     ("pack/cluster_sh_payloads/gathered.rs", "digest"),
     ("pipeline/lightmap_stage/block_memo.rs", "block_key_input"),

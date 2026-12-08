@@ -1,6 +1,8 @@
 // Reflection-probe SDF lights: the runtime's per-fragment top-four selection and its diffuse term, on the CPU.
 // See: context/lib/rendering_pipeline.md §4 (Lighting architecture map) · shaders sdf_light_select.wgsl, forward.wgsl
 
+use std::collections::BTreeSet;
+
 use glam::Vec3;
 use postretro_level_format::alpha_lights::{
     AlphaFalloffModel, AlphaLightType, AlphaLightsSection, AlphaShadowType,
@@ -163,13 +165,94 @@ impl SdfLights {
         &self.spec[index as usize]
     }
 
-    /// The bytes the capture reads from these lights, for the stage key: each
-    /// sdf light with its spec index, the spec count and the chunk grid.
-    pub(crate) fn key_bytes(&self, chunk_list: &ChunkLightListSection) -> Vec<u8> {
+    /// Whether a chunk grid windows the selection.
+    pub(crate) fn has_grid(&self) -> bool {
+        self.grid.is_some()
+    }
+
+    /// Chunk cells in the grid; 0 without one, where every selection reads
+    /// the whole buffer.
+    pub(crate) fn window_count(&self) -> usize {
+        self.grid
+            .as_ref()
+            .map_or(0, |grid| grid.dims.iter().map(|&d| d as usize).product())
+    }
+
+    /// What every selection reads besides its window, for a probe cache
+    /// key: whether any sdf light exists (none skips the selection) and the
+    /// chunk grid's lattice, or that there is none.
+    pub(crate) fn key_params(&self) -> Vec<u8> {
+        let mut out = vec![u8::from(self.is_empty()), u8::from(self.grid.is_some())];
+        if let Some(grid) = &self.grid {
+            for value in grid.origin.to_array().into_iter().chain([grid.cell_size]) {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            for value in grid.dims {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    /// Add to `out` the chunk cell of every point in `[lo, hi]` inside the
+    /// grid, as [`Self::select`] finds a point's cell. A point outside the
+    /// grid selects nothing. Without a grid every point reads the whole
+    /// buffer, which [`Self::window_key`] of `None` names.
+    pub(crate) fn cells_near(&self, lo: Vec3, hi: Vec3, out: &mut BTreeSet<u32>) {
+        let Some(grid) = &self.grid else {
+            return;
+        };
+        let dims = grid.dims.map(|d| d as f32);
+        let cell = |p: Vec3| ((p - grid.origin) / grid.cell_size).floor();
+        let (first, last) = (cell(lo), cell(hi));
+        let range = |axis: usize| {
+            let from = first[axis].max(0.0);
+            let to = last[axis].min(dims[axis] - 1.0);
+            (from <= to).then_some((from as u32, to as u32))
+        };
+        let (Some(x), Some(y), Some(z)) = (range(0), range(1), range(2)) else {
+            return;
+        };
+        for cz in z.0..=z.1 {
+            for cy in y.0..=y.1 {
+                for cx in x.0..=x.1 {
+                    out.insert(cz * grid.dims[0] * grid.dims[1] + cy * grid.dims[0] + cx);
+                }
+            }
+        }
+    }
+
+    /// What a selection in chunk cell `cell` (`None`: the whole buffer,
+    /// without a grid) reads: each sdf light its window considers, in window
+    /// order, by its content and its rank by spec index among them. The
+    /// selection ties to the lower spec index, so ranks decide it as indices
+    /// do, and a light added or removed outside the window moves no rank.
+    pub(crate) fn window_key(&self, cell: Option<u32>) -> Vec<u8> {
+        let window: Vec<u32> = match (&self.grid, cell) {
+            (Some(grid), Some(cell)) => grid
+                .offsets
+                .get(cell as usize)
+                .map(|&(offset, count)| {
+                    (0..count)
+                        .filter_map(|j| grid.indices.get((offset + j) as usize).copied())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => (0..self.spec.len() as u32).collect(),
+        };
+        let lights: Vec<u32> = window
+            .into_iter()
+            .filter(|&index| self.spec.get(index as usize).is_some_and(|light| light.sdf))
+            .collect();
+        let mut ranked = lights.clone();
+        ranked.sort_unstable();
+        ranked.dedup();
         let mut out = Vec::new();
-        out.extend_from_slice(&(self.spec.len() as u64).to_le_bytes());
-        for (index, light) in self.spec.iter().enumerate().filter(|(_, l)| l.sdf) {
-            out.extend_from_slice(&(index as u32).to_le_bytes());
+        out.extend_from_slice(&(lights.len() as u64).to_le_bytes());
+        for index in lights {
+            let rank = ranked.binary_search(&index).expect("collected above") as u32;
+            out.extend_from_slice(&rank.to_le_bytes());
+            let light = &self.spec[index as usize];
             for v in light
                 .position
                 .to_array()
@@ -184,7 +267,6 @@ impl SdfLights {
             out.extend_from_slice(&light.light_type.to_le_bytes());
             out.extend_from_slice(&light.falloff_model.to_le_bytes());
         }
-        out.extend_from_slice(&chunk_list.to_bytes());
         out
     }
 

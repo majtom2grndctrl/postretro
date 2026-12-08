@@ -1,4 +1,4 @@
-// Reflection-probe section capture: every probe's tiles and light share, traced row-parallel and assembled into id 54.
+// Reflection-probe section capture: every probe's tiles and light share, served from its entry or traced row-parallel, assembled into id 54.
 // See: context/lib/resource_management.md §5.2 · build_pipeline.md §PRL section IDs (id 54)
 
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
@@ -16,13 +16,16 @@ use crate::bake_control::BakeControl;
 use super::capture::{RowCapture, capture_row, encode_distance_tile};
 use super::capture_exclusion::ProbeExclusion;
 use super::placement::{PlacedProbe, fluid_bindings, world_bindings};
-use super::prefilter::{colour_mip_count, encode_colour_chain_timed};
+#[cfg(test)]
+use super::prefilter::colour_mip_count;
+use super::prefilter::encode_colour_chain_timed;
 use super::shading::CaptureScene;
-use super::share::{ShareHemisphere, ShareReport, ShareSums};
+use super::probe_cache::{Lookup, ProbeCache, Served};
+use super::share::{ProbeShares, ShareHemisphere, ShareReport, ShareSums};
 use super::tile::ProbeTile;
 
 /// [`capture_probes`] with each probe's primary rays skipping its
-/// `excluded` brushes (sorted brush indices, one set per probe).
+/// `excluded` brushes (sorted brush indices, one set per probe), uncached.
 #[cfg(test)]
 pub(super) fn capture_section(
     scene: &CaptureScene<'_>,
@@ -42,7 +45,8 @@ pub(super) fn capture_section(
         .zip(excluded)
         .map(|(probe, excluded)| ProbeExclusion::new(&scene.tracer, scene.brushes, excluded, probe))
         .collect();
-    capture_probes(scene, probes, &exclusions, references, control)
+    let mip_count = colour_mip_count(probes, scene.tile);
+    capture_probes(scene, probes, &exclusions, references, None, mip_count, control)
         .map(|captured| (captured.section, captured.reports))
 }
 
@@ -59,9 +63,14 @@ pub(crate) struct CapturePhaseTimes {
 }
 
 /// Progress units capturing `probes` probes of `tile` advances: one per
-/// tile row, plus one per probe's colour-mip prefilter.
+/// tile row, plus one per probe's colour-mip prefilter. A probe served from
+/// its entry advances its units cached.
 pub(super) fn capture_units(probes: usize, tile: ProbeTile) -> usize {
-    probes * (tile.interior() as usize + 1)
+    probes * probe_units(tile)
+}
+
+fn probe_units(tile: ProbeTile) -> usize {
+    tile.interior() as usize + 1
 }
 
 /// What [`capture_probes`] produced.
@@ -69,6 +78,11 @@ pub(super) struct CapturedSection {
     pub(super) section: ReflectionProbesSection,
     pub(super) reports: Vec<ShareReport>,
     pub(super) times: CapturePhaseTimes,
+    /// Probes served from their entries; the rest were captured whole.
+    pub(super) hit: usize,
+    /// Per probe, in placement order, whether its entry served it.
+    #[cfg(test)]
+    pub(super) served: Vec<bool>,
     /// Primary rays traced, one per supersample of every interior texel.
     #[cfg(test)]
     pub(super) primary_rays: u64,
@@ -78,29 +92,36 @@ pub(super) struct CapturedSection {
 struct EncodedProbe {
     colour: Vec<u8>,
     distance: Vec<u8>,
-    share: ShareSums,
+    share: ProbeShares,
+    /// The faces its rays shaded, sorted: its hit-face summary's source.
+    faces: Vec<u32>,
     times: CapturePhaseTimes,
     #[cfg(test)]
     primary_rays: u64,
 }
 
 /// Capture every probe's colour and distance tiles and light share, each
-/// probe's primary rays under its exclusion (one per probe).
+/// probe's primary rays under its exclusion (one per probe), or serve them
+/// from its cache entry when `cache` holds one.
 ///
 /// Probes run a window at a time, the window as wide as the governor's
-/// permits: within it, work items are tile rows, so one probe spreads
-/// across workers; then each probe in it prefilters and encodes, and the
-/// window's float rows are released before the next opens. So the stage
-/// holds at most a window of probes' float rows beside the encoded section,
-/// whatever the probe count. Rows land in item order and each probe's share
-/// sums merge in row order, so the bytes never depend on the worker count
-/// or the window. Advances [`capture_units`] progress units, all fresh; the
-/// stage publishes the total.
+/// permits: within it each probe is keyed and, on a hit, served; the rest
+/// capture with tile rows as work items, so one probe spreads across
+/// workers; then each prefilters and encodes, files its entry and summary,
+/// and the window's float rows are released before the next opens. So the
+/// stage holds at most a window of probes' float rows beside the encoded
+/// section, whatever the probe count. The section assembles in placement
+/// order, served and fresh probes interleaved; rows land in item order and
+/// each probe's share sums merge in row order, so the bytes never depend on
+/// the worker count, the window or the cache. Advances [`capture_units`]
+/// progress units; the stage publishes the total.
 pub(super) fn capture_probes(
     scene: &CaptureScene<'_>,
     probes: &[PlacedProbe],
     exclusions: &[ProbeExclusion<'_>],
     references: &[[f32; 3]],
+    cache: Option<&ProbeCache<'_>>,
+    mip_count: u32,
     control: &BakeControl,
 ) -> anyhow::Result<CapturedSection> {
     anyhow::ensure!(
@@ -110,7 +131,6 @@ pub(super) fn capture_probes(
         probes.len()
     );
     let tile = scene.tile;
-    let mip_count = colour_mip_count(probes, tile);
     // Sized exactly up front, so growing them never holds two copies.
     let mut colour = Vec::with_capacity(
         probes.len()
@@ -125,36 +145,81 @@ pub(super) fn capture_probes(
             )
             .expect("the f16 inverse-L1 format is known"),
     );
-    let mut sums = Vec::with_capacity(probes.len());
+    let mut shares = Vec::with_capacity(probes.len());
     let mut times = CapturePhaseTimes::default();
+    let mut hit = 0;
+    #[cfg(test)]
+    let mut served_probes = Vec::with_capacity(probes.len());
     #[cfg(test)]
     let mut primary_rays = 0;
     let mut start = 0;
     while start < probes.len() {
         let window = control.governor().permits().max(1);
         let end = start.saturating_add(window).min(probes.len());
-        for probe in capture_window(
-            scene,
-            &probes[start..end],
-            &exclusions[start..end],
-            references,
-            control,
-            mip_count,
-        )? {
-            colour.extend(probe.colour);
-            distances.extend(probe.distance);
-            sums.push(probe.share);
-            times.capture += probe.times.capture;
-            times.prefilter += probe.times.prefilter;
-            times.encode += probe.times.encode;
+        // Each probe keyed, and served when its entry holds it.
+        let looked: Vec<(Option<Lookup>, Option<Served>)> = (start..end)
+            .into_par_iter()
+            .map(|index| {
+                let Some(cache) = cache else {
+                    return (None, None);
+                };
+                let _permit = control.governor().enter();
+                let lookup = cache.look_up(&probes[index], &exclusions[index]);
+                let served = cache.serve(&lookup);
+                if served.is_some() {
+                    control.advance_cached(probe_units(tile));
+                }
+                (Some(lookup), served)
+            })
+            .collect();
+        let fresh: Vec<usize> = (start..end)
+            .filter(|&index| looked[index - start].1.is_none())
+            .collect();
+        let captured =
+            capture_window(scene, probes, exclusions, &fresh, references, control, mip_count)?;
+        if let Some(cache) = cache {
+            fresh.par_iter().zip(&captured).for_each(|(&index, probe)| {
+                if let Some(lookup) = &looked[index - start].0 {
+                    let _permit = control.governor().enter();
+                    cache.store(
+                        lookup,
+                        &exclusions[index],
+                        &probe.faces,
+                        &probe.colour,
+                        &probe.distance,
+                        &probe.share,
+                    );
+                }
+            });
+        }
+        let mut captured = captured.into_iter();
+        for (_, served) in looked {
             #[cfg(test)]
-            {
-                primary_rays += probe.primary_rays;
+            served_probes.push(served.is_some());
+            match served {
+                Some(served) => {
+                    colour.extend(served.colour);
+                    distances.extend(served.distance);
+                    shares.push(served.share);
+                    hit += 1;
+                }
+                None => {
+                    let probe = captured.next().expect("one capture per fresh probe");
+                    colour.extend(probe.colour);
+                    distances.extend(probe.distance);
+                    shares.push(probe.share);
+                    times.capture += probe.times.capture;
+                    times.prefilter += probe.times.prefilter;
+                    times.encode += probe.times.encode;
+                    #[cfg(test)]
+                    {
+                        primary_rays += probe.primary_rays;
+                    }
+                }
             }
         }
         start = end;
     }
-    let shares: Vec<_> = sums.iter().map(|sums| sums.finish(references)).collect();
 
     let section = ReflectionProbesSection {
         tile_dimension: tile.dimension(),
@@ -185,24 +250,30 @@ pub(super) fn capture_probes(
         section,
         reports: shares.iter().map(|share| share.report).collect(),
         times,
+        hit,
+        #[cfg(test)]
+        served: served_probes,
         #[cfg(test)]
         primary_rays,
     })
 }
 
-/// One window of probes, captured row-parallel, then each prefiltered and
-/// encoded; returns them encoded, in order, their float rows dropped.
+/// The `fresh` probes (indices into `probes`, ascending) of one window,
+/// captured row-parallel, then each prefiltered and encoded; returns them
+/// encoded, in order, their float rows dropped.
 fn capture_window(
     scene: &CaptureScene<'_>,
     probes: &[PlacedProbe],
     exclusions: &[ProbeExclusion<'_>],
+    fresh: &[usize],
     references: &[[f32; 3]],
     control: &BakeControl,
     mip_count: u32,
 ) -> anyhow::Result<Vec<EncodedProbe>> {
     let interior = scene.tile.interior();
-    let items: Vec<(usize, u32)> = (0..probes.len())
-        .flat_map(|probe| (0..interior).map(move |row| (probe, row)))
+    let items: Vec<(usize, u32)> = fresh
+        .iter()
+        .flat_map(|&probe| (0..interior).map(move |row| (probe, row)))
         .collect();
     let rows = items
         .par_iter()
@@ -222,9 +293,10 @@ fn capture_window(
         })
         .collect::<anyhow::Result<Vec<(RowCapture, Duration)>>>()?;
     let encoded = rows
-        .par_chunks(interior as usize)
-        .zip(probes.par_iter())
-        .map(|(rows, probe)| {
+        .par_chunks(interior.max(1) as usize)
+        .zip(fresh.par_iter())
+        .map(|(rows, &probe)| {
+            let probe = &probes[probe];
             let _permit = control.governor().enter();
             let texels: Vec<&[glam::Vec3]> =
                 rows.iter().map(|(row, _)| row.texels.as_slice()).collect();
@@ -235,15 +307,20 @@ fn capture_window(
                 rows.iter().map(|(row, _)| row.distances.as_slice()).collect();
             let distance = encode_distance_tile(&distance_rows);
             let mut share = ShareSums::default();
+            let mut faces = Vec::new();
             for (row, _) in rows {
                 share.merge(&row.shares);
+                faces.extend_from_slice(&row.faces);
             }
+            faces.sort_unstable();
+            faces.dedup();
             // The colour-mip prefilter and encode: one unit per probe.
             control.advance_fresh(1);
             EncodedProbe {
                 colour,
                 distance,
-                share,
+                share: share.finish(references),
+                faces,
                 times: CapturePhaseTimes {
                     capture: rows.iter().map(|(_, elapsed)| *elapsed).sum(),
                     prefilter: chain.prefilter,

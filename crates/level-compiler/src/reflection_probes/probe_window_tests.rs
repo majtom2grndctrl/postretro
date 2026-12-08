@@ -10,12 +10,13 @@ use super::reflection_probes_test_fixtures::{fluid_volume, up_rect, volumes};
 use super::tests::{lit_floor_room, with_inputs_at};
 use super::tile::ProbeTile;
 use super::*;
+use crate::cache::StageCache;
 use crate::governor::Governor;
 use crate::reporter::StageProgress;
 
 /// `count` separate pools on the lit room's floor, each its own fluid
 /// entity and so its own probe, laid out on a grid clear of the walls.
-fn pools(count: usize) -> EnvironmentVolumesSection {
+pub(super) fn pools(count: usize) -> EnvironmentVolumesSection {
     const STEPS: [f32; 4] = [-2.5, -1.0, 0.5, 2.0];
     assert!(count <= STEPS.len() * STEPS.len());
     volumes(
@@ -74,9 +75,10 @@ fn primary_rays_are_four_per_interior_texel_per_probe_at_each_size() {
     }
 }
 
-/// The stage's peak heap above its inputs, from entry through the section's
-/// return, and the encoded section's bytes: `count` pools at 512² under
-/// `permits` workers.
+/// The stage's peak heap above its inputs, from entry through each probe's
+/// entry and summary writes to the section's return, and the encoded
+/// section's bytes: `count` pools at 512² under `permits` workers, cold over
+/// a fresh cache.
 fn peak_at_512(count: usize, permits: usize) -> (usize, usize) {
     let tile = ProbeTile::authored(512).unwrap();
     let room = lit_floor_room([180, 120, 60, 255]);
@@ -89,22 +91,29 @@ fn peak_at_512(count: usize, permits: usize) -> (usize, usize) {
         Arc::new(Governor::new(permits, false)),
         &StageProgress::indeterminate(),
     );
+    let dir = tempfile::tempdir().unwrap();
+    let cache = StageCache::new(dir.path()).unwrap();
     with_inputs_at(&room, &environment, tile, |inputs| {
         pool.install(|| {
             let window = postretro_sim::alloc_probe::PeakWindow::open();
-            let outcome = bake_or_load_reflection_probes(inputs, None, &control).unwrap();
+            let outcome = bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
             let peak = window.peak_above_open();
             let section = outcome.section.expect("the pools keep their probes");
             assert_eq!(section.probes.len(), count);
+            assert_eq!(
+                cache.probe_part_tally(crate::cache::ProbePart::Entry).writes,
+                count as u64,
+                "every probe files its entry"
+            );
             (peak, section.tiles.len() + section.distances.len())
         })
     })
 }
 
 // At 512² the stage holds at most a window of probes' float rows beside the
-// encoded section: its peak above its inputs stays within workers × one
-// probe's float working set plus the section, flat from N to 2N probes and
-// growing with workers. One probe's float working set is measured: the peak
+// encoded section, each probe's entry write included: its peak above its
+// inputs stays within workers × one probe's float working set plus the
+// section, flat from N to 2N probes and growing with workers. One probe's float working set is measured: the peak
 // of one probe at one worker, less its section. 25% margin on each bound.
 //   cargo test -p postretro-level-compiler --bin prl-build -- --ignored \
 //     the_stage_peak_follows_workers_not_probes --test-threads=1

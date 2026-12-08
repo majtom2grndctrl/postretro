@@ -13,6 +13,8 @@ use super::{CacheKey, StageCache, hex_encode, human_bytes};
 /// Default budget for the reflection-probe category, in bytes (8 GiB),
 /// `--reflection-probe-cache-max-size`. Outside `--cache-max-size` and the SH
 /// ray-record ceiling: the probe stage's parts never count against either.
+// The binary's argument parser reads it; the library's own tests do not.
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) const DEFAULT_PROBE_MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
 /// The category's directory under the cache root.

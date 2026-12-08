@@ -50,6 +50,9 @@ pub(crate) struct RowCapture {
     /// point|₁`, a miss counting 0.
     pub distances: Vec<f32>,
     pub shares: ShareSums,
+    /// The faces the row's rays shaded, sorted and deduplicated: its share
+    /// of the probe's hit-face summary. Never stored in the PRL.
+    pub faces: Vec<u32>,
     /// Primary rays the row traced.
     #[cfg(test)]
     pub primary_rays: u64,
@@ -93,6 +96,7 @@ pub(crate) fn capture_row(
         texels: Vec::with_capacity(texels as usize),
         distances: Vec::with_capacity(texels as usize),
         shares: ShareSums::default(),
+        faces: Vec::new(),
         #[cfg(test)]
         primary_rays: 0,
     };
@@ -108,6 +112,12 @@ pub(crate) fn capture_row(
             #[cfg(test)]
             {
                 out.primary_rays += 1;
+            }
+            // Neighbouring rays mostly shade one face: push only a change.
+            if let Some(face) = scratch.shaded_face
+                && out.faces.last() != Some(&face)
+            {
+                out.faces.push(face);
             }
             inverse_distance += inverse_l1_distance(distance, direction);
             let animated = scratch.animated.lights();
@@ -130,6 +140,10 @@ pub(crate) fn capture_row(
         out.texels.push(sum / samples as f32);
         out.distances.push(inverse_distance / samples as f32);
     }
+    out.faces.sort_unstable();
+    out.faces.dedup();
+    // A probe holds every row until it encodes: keep only the faces.
+    out.faces.shrink_to_fit();
     Ok(out)
 }
 

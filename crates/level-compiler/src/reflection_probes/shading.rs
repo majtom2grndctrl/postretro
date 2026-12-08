@@ -53,6 +53,63 @@ pub(crate) struct CaptureScene<'a> {
     pub tile: super::tile::ProbeTile,
 }
 
+impl<'a> CaptureScene<'a> {
+    /// The scene one stage run captures and keys against: every sampler
+    /// over `inputs`, each animated light at its `references` value, rays
+    /// at most `max_distance` long. Built on every build that keeps a probe,
+    /// so a warm build refuses what a cold one does.
+    pub(crate) fn of_stage(
+        inputs: &super::ReflectionProbeInputs<'a>,
+        tracer: SceneTracer<'a>,
+        brushes: CaptureBrushes<'a>,
+        references: &'a [[f32; 3]],
+        max_distance: f32,
+    ) -> anyhow::Result<Self> {
+        let sh = ShVolumeSampler::new(inputs.sh_volume, super::sh_sample::PRODUCTION_PROBE_OCCLUSION)?
+            .with_depth_tiles(inputs.depth_tiles)?;
+        let deltas = inputs
+            .delta_sh
+            .as_ref()
+            .map(|delta| {
+                DeltaShSampler::new(
+                    delta,
+                    &sh,
+                    inputs.sh_volume.tile_dimension,
+                    inputs.sh_volume.grid_dimensions,
+                    references,
+                )
+            })
+            .transpose()?;
+        let face_count = inputs.geometry.geometry.faces.len();
+        Ok(Self {
+            tracer,
+            brushes,
+            materials: SurfaceMaterials::new(
+                &inputs.geometry.texture_names.names,
+                inputs.texture_keys,
+                inputs.emissive_textures,
+                inputs.prm_root,
+            ),
+            emissive: EmissiveFaceFactors::new(inputs.emissive_volumes, face_count),
+            area_glow: AreaGlowFaces::new(
+                inputs.area_glow,
+                &inputs.sh_volume.animation_descriptors,
+                face_count,
+            ),
+            lightmap: LightmapSampler::new(inputs.lightmap),
+            sh,
+            animated_direct: inputs
+                .animated_weight_maps
+                .as_ref()
+                .map(|maps| AnimatedDirectSampler::new(maps, inputs.lightmap)),
+            deltas,
+            sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
+            max_distance,
+            tile: inputs.tile,
+        })
+    }
+}
+
 /// Each animated light's contribution at one hit, by AnimatedBakedLights
 /// roster index: unit-radiance transport times albedo, so the light's share
 /// of the captured radiance is this times its reference value.
@@ -83,6 +140,10 @@ impl AnimatedTerms {
 pub(crate) struct ShadeScratch {
     /// The animated terms of the last [`CaptureScene::shade`] call.
     pub animated: AnimatedTerms,
+    /// The face the last [`CaptureScene::radiance`] call shaded: the hit's,
+    /// the leak guard's, or a fill's lit face; `None` on a miss. Its probe's
+    /// hit-face summary collects it.
+    pub shaded_face: Option<u32>,
     slots: Vec<SlotRead>,
     slot_deltas: Vec<(u32, Vec3)>,
 }
@@ -116,8 +177,10 @@ impl CaptureScene<'_> {
         let outcome = self.trace(origin, direction, exclusion);
         let Some((surface, distance)) = self.surface_of(&outcome, origin, direction) else {
             scratch.animated.clear();
+            scratch.shaded_face = None;
             return Ok((Vec3::ZERO, None));
         };
+        scratch.shaded_face = Some(surface.face);
         let radiance = self.shade(&surface, distance, sample_angle, scratch)?;
         Ok((radiance, Some(distance)))
     }

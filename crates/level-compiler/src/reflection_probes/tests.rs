@@ -46,7 +46,7 @@ fn empty_tree() -> BspTree {
 }
 
 /// A 4×4 diffuse `.prm` of one sRGB colour, at `key`.
-fn write_solid_prm(dir: &Path, key: [u8; 32], rgba: [u8; 4]) {
+pub(super) fn write_solid_prm(dir: &Path, key: [u8; 32], rgba: [u8; 4]) {
     let mut payload = Vec::new();
     for texels in [16, 4, 1] {
         for _ in 0..texels {
@@ -543,7 +543,7 @@ fn a_level_whose_faces_all_lose_their_probes_emits_no_section() {
 /// A room with every capture term: static lightmap, base and delta SH, two
 /// animated lights' weight maps (one tied with a third for the K-th entry)
 /// and an sdf light.
-fn every_term_room() -> LitFloorRoom {
+pub(super) fn every_term_room() -> LitFloorRoom {
     let mut room = lit_floor_room([200, 60, 20, 255]);
     room.extras.sh = room_sh(0.25);
     room.extras.sh.animation_descriptors = vec![
@@ -613,114 +613,72 @@ fn capture_is_byte_identical_across_worker_counts() {
     assert!(stored.contains(&2) && !stored.contains(&3), "{stored:?}");
 }
 
-/// The stage's cache key for `room` and `environment`, placement run as the
-/// stage runs it.
+/// The per-probe stage key for `room` and `environment`: the entry keys a
+/// cold build files, one per probe.
 fn stage_key(room: &LitFloorRoom, environment: &EnvironmentVolumesSection) -> String {
-    stage_key_under(room, environment, crate::ray_traversal::TRACER_EPOCH)
+    with_inputs(room, environment, stage_key_of)
 }
 
-/// [`stage_key`] under `tracer_epoch`.
-fn stage_key_under(
+/// The per-probe stage key over `inputs`.
+pub(super) fn stage_key_of(inputs: &ReflectionProbeInputs<'_>) -> String {
+    super::probe_cache_test_fixtures::entry_keys(inputs)
+}
+
+/// Each placed probe's identity key over the stage inputs of `room` and
+/// `environment` under `tracer_epoch`, placement and exclusion run as the
+/// stage runs them.
+fn identity_keys_under(
     room: &LitFloorRoom,
     environment: &EnvironmentVolumesSection,
     tracer_epoch: u32,
-) -> String {
-    placed_key(room, environment, |inputs, probes, exclusions| {
-        cache_key(
-            inputs,
-            probes,
-            exclusions,
+) -> Vec<String> {
+    with_inputs(room, environment, |inputs| {
+        let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
+        let bounds = WorldBounds::from_positions(
+            inputs.geometry.geometry.vertices.iter().map(|v| &v.position),
+        )
+        .unwrap();
+        let classifier =
+            PointClassifier::new(inputs.tree, inputs.exterior_leaves, inputs.environment_volumes);
+        let control = BakeControl::unrestricted();
+        let probes = place_probes(
+            inputs.environment_volumes,
+            inputs.reflection_volumes,
+            &[],
+            &PlacementScene {
+                tracer: &tracer,
+                bounds: &bounds,
+                classifier: &classifier,
+                governor: control.governor(),
+                log: &super::placement_log::PlacementLog::default(),
+            },
+            MAX_REFLECTION_PROBES,
+        )
+        .unwrap();
+        let brush_faces = BrushFaces::new(inputs.face_brushes, 0);
+        let brush_ids = crate::brush_identity::StableBrushId::of_all(inputs.brush_volumes);
+        let brushes = CaptureBrushes {
+            volumes: inputs.brush_volumes,
+            face_brushes: inputs.face_brushes,
+            faces: &brush_faces,
+            ids: &brush_ids,
+        };
+        let identity = IdentityScene::new(
+            inputs.geometry,
+            brushes,
             &ExclusionConstants::PRODUCTION,
+            inputs.glossy_reflections,
+            inputs.tile,
+            bounds.diagonal() as f32 + 1.0,
             tracer_epoch,
-        )
-    })
-}
-
-/// `key` over the stage inputs of `room` and `environment`, placement run
-/// as the stage runs it.
-fn placed_key(
-    room: &LitFloorRoom,
-    environment: &EnvironmentVolumesSection,
-    key: impl Fn(
-        &ReflectionProbeInputs<'_>,
-        &[PlacedProbe],
-        &[ProbeExclusion<'_>],
-    ) -> anyhow::Result<crate::cache::CacheKey>,
-) -> String {
-    with_inputs(room, environment, |inputs| placed_key_of(inputs, key))
-}
-
-/// The production stage key over `inputs`, placement run as the stage runs
-/// it.
-pub(super) fn stage_key_of(inputs: &ReflectionProbeInputs<'_>) -> String {
-    placed_key_of(inputs, |inputs, probes, exclusions| {
-        cache_key(
-            inputs,
-            probes,
-            exclusions,
-            &ExclusionConstants::PRODUCTION,
-            crate::ray_traversal::TRACER_EPOCH,
-        )
-    })
-}
-
-/// `key` over `inputs`, placement run as the stage runs it.
-fn placed_key_of(
-    inputs: &ReflectionProbeInputs<'_>,
-    key: impl Fn(
-        &ReflectionProbeInputs<'_>,
-        &[PlacedProbe],
-        &[ProbeExclusion<'_>],
-    ) -> anyhow::Result<crate::cache::CacheKey>,
-) -> String {
-    let environment = inputs.environment_volumes;
-    let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
-    let bounds = WorldBounds::from_positions(
-        inputs.geometry.geometry.vertices.iter().map(|v| &v.position),
-    )
-    .unwrap();
-    let classifier = PointClassifier::new(inputs.tree, inputs.exterior_leaves, environment);
-    let control = BakeControl::unrestricted();
-    let probes = place_probes(
-        environment,
-        inputs.reflection_volumes,
-        &[],
-        &PlacementScene {
-            tracer: &tracer,
-            bounds: &bounds,
-            classifier: &classifier,
-            governor: control.governor(),
-            log: &super::placement_log::PlacementLog::default(),
-        },
-        MAX_REFLECTION_PROBES,
-    )
-    .unwrap();
-    let brush_faces = BrushFaces::new(inputs.face_brushes, 0);
-    let brush_ids = crate::brush_identity::StableBrushId::of_all(inputs.brush_volumes);
-    let brushes = CaptureBrushes {
-        volumes: inputs.brush_volumes,
-        face_brushes: inputs.face_brushes,
-        faces: &brush_faces,
-        ids: &brush_ids,
-    };
-    let exclusions: Vec<ProbeExclusion<'_>> = probes
-        .iter()
-        .map(|probe| ProbeExclusion::new(&tracer, brushes, &[], probe))
-        .collect();
-    key(inputs, &probes, &exclusions).unwrap().as_filename()
-}
-
-/// The legacy key, which serialised the geometry and every section it read:
-/// the oracle for the digest key's hits and misses.
-fn legacy_stage_key(room: &LitFloorRoom, environment: &EnvironmentVolumesSection) -> String {
-    placed_key(room, environment, |inputs, probes, exclusions| {
-        stage_key::legacy_cache_key(
-            inputs,
-            probes,
-            exclusions,
-            &ExclusionConstants::PRODUCTION,
-            crate::ray_traversal::TRACER_EPOCH,
-        )
+        );
+        probes
+            .iter()
+            .map(|probe| {
+                let exclusion = ProbeExclusion::new(&tracer, brushes, &[], probe);
+                identity.key(probe, &exclusion).as_filename()
+            })
+            .collect()
     })
 }
 
@@ -830,32 +788,18 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
     expect_miss(&room, &environment, "animated weight map");
     room.extras.weight_maps = maps;
 
-    // Id 45 enters by its descriptor table alone, which the roster check
-    // reads on a miss: a table that changes misses; the rest of id 45, which
-    // the capture never reads, keeps the key.
+    // The capture reads nothing of id 45: its identity table and payload
+    // key no probe. The roster check reads the table on every build, so a
+    // non-identity one refuses a warm build as a cold one
+    // (`a_non_identity_descriptor_table_in_either_delta_section_refuses_the_build`).
     room.extras.animated_direct = Some(animated_direct_table((0..5).collect()));
-    let with_table = stage_key(&room, &environment);
-    expect_miss(&room, &environment, "animated direct descriptor table");
+    assert_eq!(base, stage_key(&room, &environment), "id 45's identity table");
     room.extras
         .animated_direct
         .as_mut()
         .unwrap()
         .delta_subblocks = vec![1, 2, 3];
-    assert_eq!(
-        with_table,
-        stage_key(&room, &environment),
-        "id 45's payload"
-    );
-    room.extras
-        .animated_direct
-        .as_mut()
-        .unwrap()
-        .animation_descriptor_indices[4] = u32::MAX;
-    assert_ne!(
-        with_table,
-        stage_key(&room, &environment),
-        "a non-identity id-45 table"
-    );
+    assert_eq!(base, stage_key(&room, &environment), "id 45's payload");
     room.extras.animated_direct = None;
 
     room.extras.sh.animation_descriptors[0].brightness[1] = 0.5;
@@ -929,24 +873,17 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
         room.extras.authored.clear();
         stage_key(&room, &environment)
     });
-    assert_eq!(misses, 14);
+    assert_eq!(misses, 13);
 }
 
-// Digest-once keys: over edits to the geometry, each digested section, an
-// absent section and inputs the capture never reads, the digest key hits
-// exactly where the legacy key, which serialised them, hits.
+// Over edits to the geometry, each section the capture reads, an absent
+// section and inputs the capture never reads, the per-probe key misses
+// exactly where the capture can read the edit.
 #[test]
-fn digest_key_hits_and_misses_where_the_legacy_key_does() {
+fn per_probe_key_hits_and_misses_on_each_input_the_capture_reads() {
     let base_room = every_term_room();
     let base_environment = pool();
-    let keys = |room: &LitFloorRoom, environment: &EnvironmentVolumesSection| {
-        (
-            legacy_stage_key(room, environment),
-            stage_key(room, environment),
-        )
-    };
-    let (legacy_base, digest_base) = keys(&base_room, &base_environment);
-    assert_ne!(legacy_base, digest_base, "the digest key is a new key");
+    let digest_base = stage_key(&base_room, &base_environment);
 
     type Edit = fn(&mut LitFloorRoom, &mut EnvironmentVolumesSection);
     let edits: [(&str, bool, Edit); 14] = [
@@ -1012,9 +949,8 @@ fn digest_key_hits_and_misses_where_the_legacy_key_does() {
         let mut room = every_term_room();
         let mut environment = pool();
         edit(&mut room, &mut environment);
-        let (legacy, digest) = keys(&room, &environment);
-        assert_eq!(legacy != legacy_base, misses, "legacy key, {what}");
-        assert_eq!(digest != digest_base, misses, "digest key, {what}");
+        let digest = stage_key(&room, &environment);
+        assert_eq!(digest != digest_base, misses, "{what}");
     }
 }
 
@@ -1023,10 +959,12 @@ fn reflection_probes_key_changes_with_tracer_epoch() {
     let room = every_term_room();
     let environment = pool();
     let epoch = crate::ray_traversal::TRACER_EPOCH;
-    assert_ne!(
-        stage_key_under(&room, &environment, epoch),
-        stage_key_under(&room, &environment, epoch + 1)
+    let (now, bumped) = (
+        identity_keys_under(&room, &environment, epoch),
+        identity_keys_under(&room, &environment, epoch + 1),
     );
+    assert_eq!(now.len(), 1);
+    assert_ne!(now, bumped);
 }
 
 #[test]
@@ -1051,8 +989,8 @@ fn unchanged_inputs_hit_the_stage_cache_with_the_same_section() {
         assert!(logs.records().len() > cold_logs);
         (cold, warm)
     });
-    let access = cache.test_access(STAGE_ID);
-    assert_eq!((access.writes, access.read_hits), (1, 1));
+    let entries = cache.probe_part_tally(crate::cache::ProbePart::Entry);
+    assert_eq!((entries.writes, entries.reads), (1, 1));
     assert_eq!(cold, warm);
     // The warm hit logs the covered share the cold capture computed.
     let covered: Vec<String> = logs
@@ -1082,9 +1020,15 @@ fn only_a_build_with_a_cache_logs_its_lookup() {
         bake_or_load_reflection_probes(inputs, None, &control).unwrap();
         logs.assert_not_logged(LogLevel::Info, "[cache] reflection_probes");
         bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
-        logs.assert_logged_once(LogLevel::Info, "[cache] reflection_probes miss");
+        logs.assert_logged_once(
+            LogLevel::Info,
+            "[cache] reflection_probes miss: 0 of 1 probe(s) hit, 1 captured whole",
+        );
         bake_or_load_reflection_probes(inputs, Some(&cache), &control).unwrap();
-        logs.assert_logged_once(LogLevel::Info, "[cache] reflection_probes hit");
+        logs.assert_logged_once(
+            LogLevel::Info,
+            "[cache] reflection_probes hit: 1 of 1 probe(s) hit, 0 captured whole",
+        );
     });
 }
 
@@ -1237,14 +1181,15 @@ fn capture_shades_a_member_face_at_strength_times_max_times_colour() {
     close(down(&room), Vec3::splat(texel * 2.0));
 }
 
-// Acceptance A9: a volume's max, colour or membership re-keys the capture;
-// its min, tags, and the values of a volume holding no face do not.
+// Acceptance A9: a volume's max, colour or membership re-keys the capture
+// through the factor each hit face reads; its min, tags, and the values of a
+// volume holding no face do not.
 #[test]
 fn cache_key_follows_emissive_volume_max_colour_and_membership_but_not_min() {
     let mut room = every_term_room();
     let environment = pool();
     room.extras.emissive_volumes = vec![
-        emissive_volume(vec![FLOOR as u32], 1.0, [1.0; 3]),
+        emissive_volume(vec![FLOOR as u32], 2.0, [1.0; 3]),
         emissive_volume(Vec::new(), 1.0, [1.0; 3]),
     ];
     let base = stage_key(&room, &environment);
@@ -1257,7 +1202,7 @@ fn cache_key_follows_emissive_volume_max_colour_and_membership_but_not_min() {
             room.extras.emissive_volumes = saved;
             key
         };
-    assert_ne!(base, edited(&|volumes| volumes[0].max = 2.0), "max");
+    assert_ne!(base, edited(&|volumes| volumes[0].max = 3.0), "max");
     assert_ne!(
         base,
         edited(&|volumes| volumes[0].color = [1.0, 0.0, 0.0]),
@@ -1289,25 +1234,21 @@ fn cache_key_follows_emissive_volume_max_colour_and_membership_but_not_min() {
     );
 }
 
-// Digest-once keys: the placement prefix's geometry, folded as the stamped
-// state's component digests, hits and misses where the legacy field-wise
-// fold did: on positions, normals, indices, face ranges and face ids, never
-// on attributes only the capture reads.
+// The placement prefix's geometry, folded as the stamped state's component
+// digests, misses on positions, normals, indices, face ranges and face ids,
+// never on attributes only the capture reads.
 #[test]
-fn placement_geometry_hits_and_misses_where_the_legacy_fold_does() {
-    use super::stage_key::{legacy_placement_geometry, placement_geometry};
+fn placement_geometry_misses_on_what_placement_reads_alone() {
+    use super::placement_memo::placement_geometry;
     use crate::digest::{GeometryDigests, GeometryState};
     use crate::geometry::GeometryResult;
 
     let base = crate::fixture_pipeline::load_fixture("test_animated_weight_maps_mixed").geometry;
     let keys = |geometry: &GeometryResult| {
         let digests = GeometryDigests::of(geometry, GeometryState::Stamped).unwrap();
-        (
-            legacy_placement_geometry(geometry).finalize(),
-            placement_geometry(&digests).finalize(),
-        )
+        placement_geometry(&digests).finalize()
     };
-    let (legacy_base, digest_base) = keys(&base);
+    let digest_base = keys(&base);
     type Edit = fn(&mut GeometryResult);
     let edits: [(&str, bool, Edit); 12] = [
         ("an unchanged copy", false, |_| {}),
@@ -1340,8 +1281,6 @@ fn placement_geometry_hits_and_misses_where_the_legacy_fold_does() {
     for (what, misses, edit) in edits {
         let mut edited = base.clone();
         edit(&mut edited);
-        let (legacy, digest) = keys(&edited);
-        assert_eq!(legacy != legacy_base, misses, "legacy: {what}");
-        assert_eq!(digest != digest_base, misses, "digest: {what}");
+        assert_eq!(keys(&edited) != digest_base, misses, "{what}");
     }
 }

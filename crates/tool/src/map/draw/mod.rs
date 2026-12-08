@@ -6,6 +6,9 @@
 
 pub(crate) mod colour;
 mod font;
+mod marks;
+#[cfg(test)]
+mod marks_tests;
 pub(crate) mod png;
 pub(crate) mod project;
 mod raster;
@@ -17,6 +20,7 @@ mod window;
 
 use crate::map::view::ObjectId;
 use colour::Rgb;
+pub(crate) use marks::{CEILING, classes as marks_by_class};
 pub(crate) use scene::draw;
 pub(crate) use window::Window;
 
@@ -50,9 +54,21 @@ pub(crate) enum Drawn {
     Note,
 }
 
-/// What a shape draws: the object whose descriptor names it, and how.
+impl Drawn {
+    /// The word the legend prints.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Filled(_) => "filled",
+            Self::Outlined(_) => "outlined",
+            Self::Glyph => "glyph",
+            Self::Note => "note",
+        }
+    }
+}
+
+/// What a shape draws: the object it belongs to, and how.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Mark {
+pub(crate) struct Record {
     /// A world brush, or the entity whose brush or origin this is.
     pub(crate) object: ObjectId,
     pub(crate) drawn: Drawn,
@@ -60,20 +76,57 @@ pub(crate) struct Mark {
     pub(crate) shape: usize,
 }
 
-/// The display list both writers read, in paint order.
+/// A box in image pixels from the top-left corner: left, top, right,
+/// bottom.
+pub(crate) type PixelBox = [f64; 4];
+
+/// An object the view drew: one whose shape shows at least one pixel of
+/// the image.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Shown {
+    /// A world brush or an entity; a brush entity once, for all its brushes.
+    pub(crate) object: ObjectId,
+    /// A brush entity filled when any of its brushes filled.
+    pub(crate) drawn: Drawn,
+    /// The part of its shape the image shows.
+    pub(crate) pixels: PixelBox,
+    /// Where its label goes: a glyph's centre, or the centre of the part of
+    /// a brush's outline the image shows; a brush entity's first drawn
+    /// brush's.
+    pub(crate) anchor: [f64; 2],
+    /// Its number on the image, from 1.
+    pub(crate) mark: Option<usize>,
+}
+
+/// What a selection marked: present when a render asked for marks.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct Marking {
+    /// The marked objects in number order: entry 0 is mark 1.
+    pub(crate) marked: Vec<ObjectId>,
+    /// Selected objects that drew no mark, in `find`'s order.
+    pub(crate) unmarked: Vec<ObjectId>,
+}
+
+/// The display list both writers read, in paint order, and the legend.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Drawing {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) shapes: Vec<Shape>,
-    pub(crate) marks: Vec<Mark>,
+    pub(crate) records: Vec<Record>,
+    /// Every object drawn, in `find`'s order.
+    pub(crate) objects: Vec<Shown>,
+    pub(crate) marking: Option<Marking>,
+    /// Each class drawn as a glyph, with its colour, sorted by class.
+    pub(crate) colours: Vec<(String, Rgb)>,
 }
 
 impl Drawing {
-    /// How many marks were drawn each way: filled, outlined, glyphs (notes
+    /// How many shapes were drawn each way: filled, outlined, glyphs (notes
     /// included).
     pub(crate) fn counts(&self) -> (usize, usize, usize) {
-        let count = |test: fn(&Drawn) -> bool| self.marks.iter().filter(|m| test(&m.drawn)).count();
+        let count =
+            |test: fn(&Drawn) -> bool| self.records.iter().filter(|m| test(&m.drawn)).count();
         (
             count(|drawn| matches!(drawn, Drawn::Filled(_))),
             count(|drawn| matches!(drawn, Drawn::Outlined(_))),

@@ -57,52 +57,22 @@ impl Canvas {
         self.pixels[at..at + 3].copy_from_slice(&[colour.0, colour.1, colour.2]);
     }
 
-    /// Every pixel whose centre lies inside the polygon: on each row, the
-    /// span between the edges crossing the row's centre line, left edge
-    /// inclusive.
     fn fill(&mut self, points: &[[f64; 2]], colour: Rgb) {
-        let low = points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-        let high = points
-            .iter()
-            .map(|p| p[1])
-            .fold(f64::NEG_INFINITY, f64::max);
-        let first = (low - 0.5).ceil().max(0.0) as i64;
-        let last = ((high - 0.5).ceil() as i64).min(self.height as i64);
-        for row in first..last {
-            let centre = row as f64 + 0.5;
-            let mut crossings: Vec<f64> = Vec::new();
-            for index in 0..points.len() {
-                let [ax, ay] = points[index];
-                let [bx, by] = points[(index + 1) % points.len()];
-                if (ay <= centre && centre < by) || (by <= centre && centre < ay) {
-                    crossings.push(ax + (centre - ay) * (bx - ax) / (by - ay));
-                }
-            }
-            crossings.sort_by(f64::total_cmp);
-            for [left, right] in crossings.as_chunks::<2>().0 {
-                let start = (left - 0.5).ceil().max(0.0) as i64;
-                let end = ((right - 0.5).ceil() as i64).min(self.width as i64);
-                for column in start..end {
-                    self.set(column, row, colour);
-                }
+        for [row, start, end] in spans(points, self.width as i64, self.height as i64) {
+            for column in start..end {
+                self.set(column, row, colour);
             }
         }
     }
 
     fn stroke(&mut self, points: &[[f64; 2]], colour: Rgb) {
         for index in 0..points.len() {
-            self.line(points[index], points[(index + 1) % points.len()], colour);
-        }
-    }
-
-    /// The pixels a one-pixel line from `a` to `b` passes through.
-    fn line(&mut self, a: [f64; 2], b: [f64; 2], colour: Rgb) {
-        let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0) as i64;
-        for step in 0..=steps {
-            let along = step as f64 / steps as f64;
-            let x = a[0] + (b[0] - a[0]) * along;
-            let y = a[1] + (b[1] - a[1]) * along;
-            self.set(x.floor() as i64, y.floor() as i64, colour);
+            let (a, b) = (points[index], points[(index + 1) % points.len()]);
+            let steps = line_steps(a, b);
+            for step in 0..=steps {
+                let [x, y] = line_pixel(a, b, steps, step);
+                self.set(x, y, colour);
+            }
         }
     }
 
@@ -131,4 +101,99 @@ impl Canvas {
             }
         }
     }
+}
+
+/// Whether a polygon paints at least one pixel of a `width` by `height`
+/// image, by the rules the canvas paints with: when `filled`, a pixel centre
+/// inside it; and a sample of its one-pixel outline. An outline around the
+/// whole image paints nothing of it.
+pub(super) fn shows(points: &[[f64; 2]], filled: bool, width: u32, height: u32) -> bool {
+    let (width, height) = (i64::from(width), i64::from(height));
+    if filled && !spans(points, width, height).is_empty() {
+        return true;
+    }
+    (0..points.len()).any(|index| {
+        let (a, b) = (points[index], points[(index + 1) % points.len()]);
+        line_shows(a, b, width, height)
+    })
+}
+
+/// Each image row's span of pixels whose centres lie inside the polygon,
+/// left edge inclusive, clipped to the image: `[row, start, end)`. Empty
+/// spans are left out.
+fn spans(points: &[[f64; 2]], width: i64, height: i64) -> Vec<[i64; 3]> {
+    let low = points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let high = points
+        .iter()
+        .map(|p| p[1])
+        .fold(f64::NEG_INFINITY, f64::max);
+    let first = (low - 0.5).ceil().max(0.0) as i64;
+    let last = ((high - 0.5).ceil() as i64).min(height);
+    let mut spans = Vec::new();
+    for row in first..last {
+        let centre = row as f64 + 0.5;
+        let mut crossings: Vec<f64> = Vec::new();
+        for index in 0..points.len() {
+            let [ax, ay] = points[index];
+            let [bx, by] = points[(index + 1) % points.len()];
+            if (ay <= centre && centre < by) || (by <= centre && centre < ay) {
+                crossings.push(ax + (centre - ay) * (bx - ax) / (by - ay));
+            }
+        }
+        crossings.sort_by(f64::total_cmp);
+        for [left, right] in crossings.as_chunks::<2>().0 {
+            let start = (left - 0.5).ceil().max(0.0) as i64;
+            let end = ((right - 0.5).ceil() as i64).min(width);
+            if start < end {
+                spans.push([row, start, end]);
+            }
+        }
+    }
+    spans
+}
+
+/// How many steps a one-pixel line from `a` to `b` takes; it samples
+/// `steps + 1` points, ends included.
+fn line_steps(a: [f64; 2], b: [f64; 2]) -> i64 {
+    (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0) as i64
+}
+
+/// The pixel the line's `step`th sample falls in.
+fn line_pixel(a: [f64; 2], b: [f64; 2], steps: i64, step: i64) -> [i64; 2] {
+    let along = step as f64 / steps as f64;
+    let x = a[0] + (b[0] - a[0]) * along;
+    let y = a[1] + (b[1] - a[1]) * along;
+    [x.floor() as i64, y.floor() as i64]
+}
+
+/// Whether a sample of the line from `a` to `b` lands in the image. Only
+/// the steps near the image are tried, so a long edge far outside it
+/// costs nothing.
+fn line_shows(a: [f64; 2], b: [f64; 2], width: i64, height: i64) -> bool {
+    // The part of the line within a pixel of the image, as a range of `t`
+    // from 0 at `a` to 1 at `b` (Liang–Barsky).
+    let (mut low, mut high) = (0.0_f64, 1.0_f64);
+    for (axis, limit) in [(0, width as f64), (1, height as f64)] {
+        let delta = b[axis] - a[axis];
+        let (near, far) = (-1.0 - a[axis], limit + 1.0 - a[axis]);
+        if delta == 0.0 {
+            if near > 0.0 || far < 0.0 {
+                return false;
+            }
+            continue;
+        }
+        let (t0, t1) = (near / delta, far / delta);
+        low = low.max(t0.min(t1));
+        high = high.min(t0.max(t1));
+    }
+    if low > high {
+        return false;
+    }
+    let steps = line_steps(a, b);
+    let first = ((low * steps as f64).floor() as i64).max(0);
+    let last = ((high * steps as f64).ceil() as i64).min(steps);
+    (first..=last).any(|step| {
+        let [x, y] = line_pixel(a, b, steps, step);
+        (0..width).contains(&x) && (0..height).contains(&y)
+    })
 }

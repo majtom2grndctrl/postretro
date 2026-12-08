@@ -150,7 +150,7 @@ fn spec(verb: &str) -> Spec {
         },
         "render" => Spec {
             valued: &["--plan", "--section", "--elevation", "-o"],
-            switches: &["--descriptors"],
+            switches: &["--marks"],
             ..Spec::default()
         },
         _ => Spec::default(),
@@ -166,6 +166,8 @@ pub(crate) struct Refusal {
     candidates: Vec<(String, String)>,
     /// Whether candidates print their file.
     with_files: bool,
+    /// Counts by class, for a render refused over its mark ceiling.
+    counts: Vec<(String, usize)>,
 }
 
 impl Refusal {
@@ -175,7 +177,13 @@ impl Refusal {
             failure,
             candidates: Vec::new(),
             with_files: false,
+            counts: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_counts(mut self, counts: Vec<(String, usize)>) -> Self {
+        self.counts = counts;
+        self
     }
 
     pub(crate) fn output(self, json: bool) -> Output {
@@ -208,6 +216,13 @@ impl Refusal {
                     })
                     .collect();
                 error.push("candidates", Json::Array(candidates));
+            }
+            if !self.counts.is_empty() {
+                let mut counts = Fields::new();
+                for (class, count) in &self.counts {
+                    counts.push(class, *count);
+                }
+                error.push("counts", counts);
             }
             output.stdout = Fields::new()
                 .with("file", self.file.clone())
@@ -262,6 +277,7 @@ fn ambiguous(input: &Input, map: usize, index: &Index<'_>, ambiguous: Ambiguous)
             .map(|&object| (file.clone(), index.descriptor(object).to_string()))
             .collect(),
         with_files: false,
+        counts: Vec::new(),
     }
 }
 
@@ -376,6 +392,7 @@ fn exactly_one(
                 })
                 .collect(),
             with_files: input.is_directory,
+            counts: Vec::new(),
         });
     }
     Ok(())

@@ -13,11 +13,11 @@ use crate::map::index::Index;
 use crate::map::output::{Output, json_string};
 use crate::map::test_maps::{cuboid, entity, map, parse, plain, planes_brush, worldspawn};
 
-fn run(args: &[&str]) -> Output {
+pub(super) fn run(args: &[&str]) -> Output {
     crate::map::execute(args.iter().map(OsString::from).collect())
 }
 
-fn json(output: &Output) -> serde_json::Value {
+pub(super) fn json(output: &Output) -> serde_json::Value {
     serde_json::from_str(&output.stdout)
         .unwrap_or_else(|_| panic!("one JSON object on stdout: {output:?}"))
 }
@@ -31,14 +31,14 @@ struct Seen {
     centre: [f64; 2],
 }
 
-/// What a view of the whole map draws, without descriptors.
+/// What a view of the whole map draws, without marks.
 fn seen(text: &str, projection: Projection) -> Vec<Seen> {
     let document = parse(text);
     let index = Index::build(&document);
     let window = Window::of(&index, &projection, None);
-    let drawing = draw(&index, &projection, &window, false);
+    let drawing = draw(&index, &projection, &window, None);
     drawing
-        .marks
+        .records
         .iter()
         .map(|mark| {
             let Shape::Polygon { points, .. } = &drawing.shapes[mark.shape] else {
@@ -204,7 +204,7 @@ fn transparent_tagged_classes_draw_as_outlines() {
 /// Cut brushes of distinct textures that do not overlap, one below the
 /// cut, a see-through volume, a region, a light and a note, none over
 /// another's fill.
-fn mixed_map() -> String {
+pub(super) fn mixed_map() -> String {
     map(&[
         worldspawn(&[
             textured([0.0, 0.0, 0.0], [64.0, 64.0, 64.0], "concrete/a"),
@@ -240,29 +240,29 @@ fn mixed_map() -> String {
     ])
 }
 
-struct Scratch {
-    directory: tempfile::TempDir,
+pub(super) struct Scratch {
+    pub(super) directory: tempfile::TempDir,
 }
 
 impl Scratch {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             directory: tempfile::tempdir().expect("a temp dir"),
         }
     }
 
-    fn path(&self, name: &str) -> String {
+    pub(super) fn path(&self, name: &str) -> String {
         self.directory.path().join(name).display().to_string()
     }
 
-    fn write(&self, name: &str, text: &str) -> String {
+    pub(super) fn write(&self, name: &str, text: &str) -> String {
         let path = self.path(name);
         std::fs::write(&path, text).expect("a map writes");
         path
     }
 
     /// Run `render` writing `name`, and read back what it wrote.
-    fn render(&self, map: &str, name: &str, flags: &[&str]) -> Vec<u8> {
+    pub(super) fn render(&self, map: &str, name: &str, flags: &[&str]) -> Vec<u8> {
         let target = self.path(name);
         let mut args = vec!["render", map];
         args.extend_from_slice(flags);
@@ -274,7 +274,7 @@ impl Scratch {
 }
 
 /// Every `<polygon>` the SVG fills: its points and fill colour.
-fn svg_fills(svg: &str) -> Vec<(Vec<[f64; 2]>, String)> {
+pub(super) fn svg_fills(svg: &str) -> Vec<(Vec<[f64; 2]>, String)> {
     let attribute = |line: &str, name: &str| -> String {
         let start = line.find(&format!(" {name}=\"")).expect("the attribute") + name.len() + 3;
         line[start..]
@@ -300,7 +300,7 @@ fn svg_fills(svg: &str) -> Vec<(Vec<[f64; 2]>, String)> {
 }
 
 /// RGB rows of a PNG, and its width.
-fn png_pixels(bytes: &[u8]) -> (Vec<u8>, usize) {
+pub(super) fn png_pixels(bytes: &[u8]) -> (Vec<u8>, usize) {
     let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
         .read_info()
         .expect("a PNG");
@@ -329,38 +329,40 @@ fn png_centre_pixels_match_svg_fills() {
         let pixel = Rgb(pixels[at], pixels[at + 1], pixels[at + 2]);
         assert_eq!(&pixel.hex(), fill, "centre {x},{y} of {points:?}");
     }
-
-    let described =
-        String::from_utf8(scratch.render(&file, "b.svg", &["--plan", "32", "--descriptors"]))
-            .expect("UTF-8");
-    let document = parse(&mixed_map());
-    let index = Index::build(&document);
-    let projection = Projection::plan(32.0);
-    let window = Window::of(&index, &projection, None);
-    let drawing = draw(&index, &projection, &window, true);
-    assert!(drawing.marks.len() >= 9);
-    for mark in &drawing.marks {
-        let descriptor = index.descriptor(mark.object);
-        assert!(
-            described.contains(&format!(">{descriptor}</text>")),
-            "{descriptor} is not written on the image"
-        );
-    }
 }
 
 #[test]
 fn render_reruns_write_identical_bytes() {
     let scratch = Scratch::new();
     let file = scratch.write("a.map", &mixed_map());
+    let marked = ["kind:entity", "--marks"];
     for (name, flags) in [
-        ("plan.svg", vec!["--plan", "32", "--descriptors"]),
-        ("plan.png", vec!["--plan", "32", "--descriptors"]),
-        ("section.png", vec!["--section", "y=20", "--descriptors"]),
+        ("plan.svg", vec!["--plan", "32"]),
+        ("plan.png", vec!["--plan", "32"]),
+        ("section.png", vec!["--section", "y=20"]),
         ("elevation.svg", vec!["--elevation", "-x=500"]),
     ] {
-        let first = scratch.render(&file, name, &flags);
-        let second = scratch.render(&file, name, &flags);
-        assert!(first == second, "{name} differs between runs");
+        for marks in [false, true] {
+            let mut flags = flags.clone();
+            if marks {
+                flags.extend_from_slice(&marked);
+            }
+            let first = scratch.render(&file, name, &flags);
+            let second = scratch.render(&file, name, &flags);
+            assert!(first == second, "{name} {flags:?} differs between runs");
+        }
+    }
+    // The legend, object list and colour key rerun alike, in text and JSON.
+    let target = scratch.path("legend.png");
+    for json in [false, true] {
+        let mut args = vec!["render", &file, "kind:entity", "--marks", "--plan", "32"];
+        args.extend_from_slice(&["-o", &target]);
+        if json {
+            args.push("--json");
+        }
+        let first = run(&args);
+        assert_eq!(first.code, 0, "{first:?}");
+        assert_eq!(first, run(&args));
     }
 }
 
@@ -513,7 +515,7 @@ fn render_with_selection_needs_a_match_and_writes_only_its_image() {
 
 /// Research pin R-21 (context/plans/done/E26--map-cli-read-surface/research.md).
 #[test]
-fn render_in_region_windows_the_view_on_the_regions_objects() {
+fn render_in_region_windows_the_whole_region() {
     let wall = |min: [f64; 3], max: [f64; 3]| plain(min, max);
     let text = map(&[
         worldspawn(&[
@@ -570,11 +572,11 @@ fn render_in_region_windows_the_view_on_the_regions_objects() {
         assert_eq!(output.code, 0, "{output:?}");
         json(&output)["window"].clone()
     };
-    // The walls, pillar and lights span -16..272; the margin is 32.
-    assert_eq!(
-        window(&["in:room"]),
-        serde_json::json!({"x": [-48, 304], "y": [-48, 304]})
-    );
+    // The region spans -32..288; the margin is 32. It holds the whole
+    // region, not only what the selection matched in it.
+    let room = serde_json::json!({"x": [-64, 320], "y": [-64, 320]});
+    assert_eq!(window(&["in:room"]), room);
+    assert_eq!(window(&["class:light", "in:room"]), room);
     let whole = window(&[]);
     assert!(
         whole["x"][1].as_f64().expect("a number") > 2064.0,
@@ -617,8 +619,8 @@ fn render_with_face_lines_reversed_writes_identical_bytes() {
         std::fs::read(&backward).expect("a map")
     );
     for (name, flags) in [
-        ("plan.svg", vec!["--plan", "8", "--descriptors"]),
-        ("plan.png", vec!["--plan", "8", "--descriptors"]),
+        ("plan.svg", vec!["kind:brush", "--plan", "8", "--marks"]),
+        ("plan.png", vec!["kind:brush", "--plan", "8", "--marks"]),
         ("section.png", vec!["--section", "x=332"]),
     ] {
         let a = scratch.render(&forward, &format!("a-{name}"), &flags);
@@ -680,16 +682,19 @@ fn render_with_two_in_terms_windows_both_regions_in_any_order() {
     let scratch = Scratch::new();
     let file = scratch.write("a.map", &text);
     let target = scratch.path("a.png");
-    let window = |first: &str, second: &str| {
-        let output = run(&[
-            "render", &file, first, second, "--plan", "64", "-o", &target, "--json",
-        ]);
+    let window = |terms: &[&str]| {
+        let mut args = vec!["render", &file];
+        args.extend_from_slice(terms);
+        args.extend_from_slice(&["--plan", "64", "-o", &target, "--json"]);
+        let output = run(&args);
         assert_eq!(output.code, 0, "{output:?}");
         json(&output)["window"].clone()
     };
-    let both = window("in:west", "in:east");
-    assert_eq!(both, window("in:east", "in:west"));
+    let both = window(&["in:west", "in:east"]);
+    assert_eq!(both, window(&["in:east", "in:west"]));
     assert_eq!(both["x"], serde_json::json!([-51.2, 1075.2]));
+    // Whatever the selection matches inside them.
+    assert_eq!(both, window(&["kind:brush", "in:east", "in:west"]));
 }
 
 #[test]
@@ -703,10 +708,11 @@ fn render_json_matches_its_golden() {
     let output = run(&[
         "render",
         "tests/fixtures/map/golden.map",
+        "class:light",
         "in:hall",
         "--plan",
         "16",
-        "--descriptors",
+        "--marks",
         "-o",
         &target,
         "--json",

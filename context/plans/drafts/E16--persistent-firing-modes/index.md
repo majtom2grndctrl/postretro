@@ -56,13 +56,17 @@ const wait = activation.wait;
 export const shockMode = defineAttackMode({ label: "SHOCK", icon: "ui/modes/shock.png", damageType: shock });
 export const corrosiveMode = defineAttackMode({ label: "CORROSIVE", icon: "ui/modes/corrosive.png", damageType: corrosive });
 
+// A weapon lists the modes it offers and names no keys or verbs. The engine's mode commands,
+// `cycle_attack_mode_next`, `cycle_attack_mode_previous` and `select_attack_mode_1` … `_10`,
+// act on whatever weapon is in hand; the manifest's `input` block sets their default bindings (below).
 export const elementalRifle = defineEntity({
   canonicalName: "elemental_rifle",
   components: {
     weapon: {
       // ...existing combat, resource and placement fields; damageType is the default for modes that set none
       primary: { trigger: "hold", recoveryMs: 110, steps: [shot] },
-      modes: [shockMode, corrosiveMode], // select_attack_mode_1 → shockMode, select_attack_mode_2 → corrosiveMode
+      modes: [shockMode, corrosiveMode], // select_attack_mode_1 reaches shockMode, select_attack_mode_2 corrosiveMode
+      // No `secondary`: alt-fire does nothing on this gun, and the bound commands alone select its modes.
     },
   },
 });
@@ -87,6 +91,8 @@ export const selectorRifle = defineEntity({
     weapon: {
       // ...existing combat, resource and placement fields
       primary: { trigger: "press", recoveryMs: 120, steps: [shot] },
+      // Optional, per weapon: here alt-fire cycles modes too. An activation makes alt-fire shoot instead,
+      // and omitting it leaves alt-fire unused, as on the elemental rifle. The bound commands work in every case.
       secondary: attackMode.cycle(), // or attackMode.select(auto), or an activation
       modes: [semi, burst, auto, bolt],
       defaultMode: semi, // optional; the first listed mode otherwise
@@ -99,16 +105,19 @@ export const selectorRifle = defineEntity({
 // An NPC attack fires a mode its weapon lists; omitted, the weapon's default. `weapon` takes the handle.
 const spray = defineAttack({ weapon: modalRifle, mode: burst /* positioning, draws, release… */ });
 
+// Scripts read the mode but never select it: selection is predicted within the tick, and reactions run after it.
 // Per player on the host, registered in defineMod({ playerEvents }): fires once for the changing player only.
 export const onBurst = players().on(becomes(attackMode.is(burst)), [/* reactions */]);
 ```
 ```ts
-// The manifest `input` block sets this game's default bindings for each device class, as for any command.
-// Defaults only: players rebind every command, keyboard and mouse or gamepad, in the controls panel.
+// The mode commands are engine verbs, bound like any other command. The manifest `input` block sets
+// this game's defaults for each device class; players rebind every command, keyboard and mouse or
+// gamepad, in the controls panel.
 export default defineMod({
   name: "Acme Elements", id: "acme.elements", version: "1.0.0",
   damageTypes: [shock, corrosive],
   input: { commands: {
+    cycle_attack_mode_next: { keyboardMouse: [{ input: "KeyT" }] }, // gamepad keeps the engine default
     cycle_wieldable_previous: { gamepad: [] }, // frees dpad_left; dpad_right still cycles weapons
     select_attack_mode_1: { keyboardMouse: [{ input: "KeyV" }], gamepad: [{ input: "dpad_left" }] },
     select_attack_mode_2: { keyboardMouse: [{ input: "KeyB" }], gamepad: [{ input: "dpad_down" }] },

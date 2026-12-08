@@ -30,7 +30,13 @@ fn render(binary: &Path, map: &Path, image: &Path) -> (serde_json::Value, Vec<u8
     let output = Command::new(binary)
         .args(["map", "render"])
         .arg(map)
-        .args(["--plan", "32", "--descriptors", "-o"])
+        .args([
+            "bounds:-1,-1,-1..165,65,65",
+            "--plan",
+            "32",
+            "--marks",
+            "-o",
+        ])
         .arg(image)
         .arg("--json")
         .output()
@@ -89,5 +95,30 @@ fn render_from_a_binary_without_sdk_matches_a_checkout_build() {
         fog.contains("stroke=\"#2070d0\""),
         "see-through outline: {fog}"
     );
-    assert!(svg.contains(">fog_volume[100,0,0..164,64,64]</text>"));
+    assert!(
+        svg.contains(">1</text>") && svg.contains(">2</text>"),
+        "{svg}"
+    );
+    // The world brush and the fog volume, numbered in file order.
+    let (report, _) = render(&copied, &map, &folder.path().join("marks.png"));
+    let marked: Vec<(u64, &str)> = report["objects"]
+        .as_array()
+        .expect("an object list")
+        .iter()
+        .map(|object| {
+            (
+                object["mark"]
+                    .as_u64()
+                    .expect("every drawn object is marked"),
+                object["descriptor"].as_str().expect("a descriptor"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            (1, "brush[0,0,0..64,64,64]"),
+            (2, "fog_volume[100,0,0..164,64,64]")
+        ]
+    );
 }

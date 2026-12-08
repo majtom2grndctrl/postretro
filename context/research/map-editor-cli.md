@@ -145,8 +145,9 @@ pairs with its old descriptor; an unpaired move reads as remove plus add.
 **Render.** Orthographic only. Plan cuts at a stated height; section and
 elevation cut along a stated axis line. PNG for an agent to look at, SVG for
 exact reading. Brushes draw as outlines filled by texture family; entities
-draw as class glyphs; regions draw as named outlines. `--descriptors` prints
-each object's descriptor on the image, so an agent can name what it sees.
+draw as class glyphs; regions draw as named outlines. `--marks` numbers each
+selected object on the image and the output maps each number to its
+descriptor, so an agent can name what it sees.
 
 **References.** A rename breaks any script that addresses the old name.
 `refs` lists matches in the map (trigger targets, `carrier` keys, waypoint
@@ -461,7 +462,7 @@ Module boundaries under `crates/tool/src/map/`. What exists: `document`,
 | Linked-set policy | Mirrors or refuses edits inside linked instances | View, Operations |
 | Rules | `check` findings keyed by descriptor | View, Index, Map metadata, Project |
 | Transaction | Runs operations in order, verifies, serialises, saves | All above |
-| Drawing | Orthographic images from the view; descriptors printed on request | View, Index, Map metadata, Project |
+| Drawing | Orthographic images from the view; selected objects numbered on request, with a legend | View, Index, Map metadata, Project |
 | Compile bridge | Runs the compiler and engine beside the tool; turns their output into findings with descriptors and regions | Index, Map metadata, Project, Rules |
 | Queries | Read verbs: listings, `measure`, object diff, references, spatial and play-space queries | View, Index, Map metadata, Project, Compile bridge |
 | Front ends | Verb parsers, recipe reader, output writers | Selection, Transaction, Drawing, Compile bridge, Queries |

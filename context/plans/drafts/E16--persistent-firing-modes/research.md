@@ -81,6 +81,9 @@ Consequences for a modal enemy rifle:
 - Reach varies by a relative `rangeScale` on the mode, so a shared mode stays reusable; the NPC reach gate reads it.
 - One recovery per gun across its modes; the migrated NPCs' pacing is re-tuned by hand.
 - Helpers are the `attackMode` family: `attackMode.cycle()`, `attackMode.select(m)`, `attackMode.is(m)`; the command is `attack_mode_cycle`.
+- After validation: a selection applies on its press, busy or idle, so no pending target exists; the carried mode is saved character data and a wire field; the client owns selection and the host converges to it, as with weapon switches.
+
+Recovery is set per shot (`advance_weapon_activation_with_shell_preemption` writes `cooldown_remaining_ms` from the executing program's `recovery_ms` on each accepted shot), so a burst in flight after a selection would overwrite a raised recovery. `modeSwitchMs` is therefore a hold on new starts beside recovery, not a raise of it.
 
 ## Validation history
 `/validate-plan` at 5f8b7e213 returned Reshape (narrow), 2026-12-07. Held: shared mode handles, instance-owned selection, capture at start, the press lane, NPC attacks naming a mode, the migration. Findings for the owner:
@@ -88,7 +91,7 @@ Consequences for a modal enemy rifle:
 - False premise: the carried loadout is not host-local. A character save holds the whole carried loadout (`scripting.md` §5), and `CarriedLoadoutWire` carries it in the join seed, level starts, checkpoints and `FinalCharacter` (`networking.md` §Session-state ledger).
 - Unstated divergence: weapon switches follow "the client owns selection, so the host converges to it, never the reverse" (`networking.md` §Combat authority); this brief made the host authoritative with refusal.
 - Path's strongest rival named a shape the owner had already ruled out.
-Locks the verdict rests on: one brief for players and NPCs; NPC attacks naming a mode handle; `attackMode.is` pulling in interning and the per-player value.
+Locks the verdict rests on: one brief for players and NPCs; NPC attacks naming a mode handle; `attackMode.is` pulling in interning and the per-player value. The owner accepted all three findings the same day (§Owner rulings), and Path's rival was replaced.
 
 ## Existing lifecycle
 
@@ -123,9 +126,10 @@ Cancellation/resource policy: `context/lib/entity_model.md` §Weapon activations
 |---|---|---|
 | Selection belongs to one instance and owner lifetime | Component, drop, client re-materialization, inventory carry, host request binding, correction | Instance lifetime; Co-op convergence |
 | Captured activation identity stays fixed | Start, charge release, due-shot lookup, prediction/correction, delayed impacts | Captured execution; Co-op convergence; NPC attacks |
-| Selection cannot create resource/recovery state | Selector gate, reload priority, primary gate, cancellation | Input composition; Gates, pending and delay |
-| A pending target is transient and never fires | Busy detection, idle-tick apply before the start gate, discard on switch/drop/death/suspension/disconnect/restore | Gates, pending and delay; Instance lifetime |
-| Every accepted selector press applies at most once | Render latch, fixed intake, host admission, deduplication, correction | Input composition; Co-op convergence; Bounds and delivery |
+| Selection cannot create resource/recovery state | Selector gate, reload priority, primary gate, cancellation | Input composition; Apply on press and delay |
+| A selection queues nothing and fires nothing | Apply on the press tick in every weapon state; the switch hold beside per-shot recovery | Apply on press and delay; Captured execution |
+| Every selector press applies at most once | Render latch, fixed intake, press-lane delivery, the resulting mode on the wire, owner convergence | Input composition; Co-op convergence; Bounds and delivery |
+| A carried mode survives every carry path | Carried loadout, join-seed check, character save, restore fallback | Instance lifetime |
 | Feedback describes that same selection | HUD publication, owner cue, host acknowledgement, observer cue | Per-player value and presentation |
 
 ## Build-time size flags

@@ -87,8 +87,13 @@ The tree, the split timers and the tile-parametrised prefilter are committed so 
   - **Projected time.** Capture time ÷ (1 − clipped share), stored in the entry's `ClipNote` and in no key. The note can be stale after an edit past reach; bytes are unaffected.
   - **Heavy test.** The AC 23 test is an in-process bin test (`probe_reach_heavy_tests.rs`), because it needs per-ray test notes. It uses an author reach of 1 m, since no probe clips at the default on its fixture.
 
-## Owner question pending (2026-12-08)
-- **Share table in probe entries vs the per-light fence.** A hit must restore the probe's share table, which only capture computes. The fence reads "No entry or record holds lighting results … per light". (a) cache it as part of the probe's PRL output, as today's whole-section entry already does, or (b) never cache it, so any probe an animated light reaches re-captures every build. Built as (a), isolated behind `EntryShare`.
+## Owner ruling: share table in probe entries (2026-12-08)
+- **Ruling: (a).** A probe entry caches its share result with its tiles, as part of the probe's shipped PRL output. The pre-brief whole-section entry stored the same bytes.
+- **Declined:**
+  - (b), never caching shares. Every probe an animated light reaches would recompute its shares each build, from records or by re-capture, and AC 3 and AC 9 would be reworded.
+  - (b) until US8633927B2 lapses (about 2027-06), then (a).
+- **Engineering reading.** The share table is per probe, not per surface point. It is finished output held in a CPU build cache and reused by key digest, not a GPU lighting cache.
+- **Counsel question** 4 in `ip-check.md` stays open. The share field (`EntryShare`) stays isolated, so a contrary answer is a small change.
 
 ## Delegated answers
 - **Probe dense-change cutoff: signal and threshold.**

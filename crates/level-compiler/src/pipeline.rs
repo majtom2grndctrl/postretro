@@ -847,6 +847,8 @@ fn run_after_parsing(
     )?;
     #[cfg(test)]
     reflection_probes::file_texel_notes(reflection_probes.texel_notes.clone());
+    #[cfg(test)]
+    reflection_probes::tap_section(reflection_probes.section.as_ref());
     finish_stage(
         &mut timings,
         reporter.as_ref(),

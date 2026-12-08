@@ -34,7 +34,7 @@ fn workspace() -> PathBuf {
 
 /// A content root under `root` holding a copy of `map`, every other
 /// `content/dev` entry linked beside `maps/`.
-fn scratch_content(root: &Path, map: &str) -> PathBuf {
+pub(super) fn scratch_content(root: &Path, map: &str) -> PathBuf {
     let maps = root.join("content/maps");
     std::fs::create_dir_all(&maps).unwrap();
     for entry in std::fs::read_dir(workspace().join("content/dev")).unwrap() {

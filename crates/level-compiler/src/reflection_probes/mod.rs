@@ -103,6 +103,8 @@ mod probe_invalidation_tests;
 #[cfg(test)]
 mod probe_reach_heavy_tests;
 #[cfg(test)]
+mod probe_scale_heavy_tests;
+#[cfg(test)]
 mod probe_reach_test_fixtures;
 #[cfg(test)]
 mod probe_reach_tests;
@@ -114,6 +116,8 @@ mod probe_records_tests;
 mod progress_tests;
 #[cfg(test)]
 mod reflection_probes_test_fixtures;
+#[cfg(test)]
+mod section_tap;
 #[cfg(test)]
 mod probe_window_tests;
 #[cfg(test)]
@@ -180,6 +184,8 @@ use probe_log::{log_phase_times, log_probes};
 pub(crate) use probe_reach::{CaptureReach, ReachReport};
 #[cfg(test)]
 pub(crate) use probe_reach::{TexelNotes, file_texel_notes, take_texel_notes};
+#[cfg(test)]
+pub(crate) use section_tap::tap_section;
 use probe_records::{CurrentGeometry, PartTally, RecordAdmission, WorkCounts, log_cache_line};
 use roster::{check_roster, references};
 use self_transparency::transparent_faces;

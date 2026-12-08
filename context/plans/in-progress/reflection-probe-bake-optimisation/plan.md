@@ -1,7 +1,7 @@
 # reflection-probe-bake-optimisation — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: c956b4228
 
 The brief was read at 20b82be30. Since then, no source in level-compiler, level-format, renderer, render-cpu, cache, reach_geometry, ray_record, tui or `main.rs` has changed. The cited symbols were re-read at c956b4228. No Decision premise is false.

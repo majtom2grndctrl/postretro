@@ -22,7 +22,7 @@ For the next read-surface brief; none breaks a Decision here.
 
 ## Follow-ups from M2
 Owner accepts the collisions for now and may brief a fix when later work needs one.
-- Labels collide in a dense cluster (`class:billboard_emitter bounds:-1832,1432,-128..-1520,2744,768 --plan 64` on campaign-test): a later label covers an earlier one, and adjacent labels read as one number. A fix would try each side of the anchor and take the first free spot, which amends the Decision that labels are not moved apart. The guide and help now say labels can collide.
+- Labels collide in a dense cluster (`class:billboard_emitter bounds:-1832,1432,-128..-1520,2744,768 --plan 64` on campaign-test): a later label covers an earlier one, and adjacent labels read as one number. A fix would try each side of the anchor and take the first free spot, which amends the Decision that labels are not moved apart. The guide and `render --help` now say labels can collide.
 
 ## Delegated answers
 - How a mark is drawn — digits on a small backing box: background fill, text-colour edge, two pixels of padding, the whole box clamped inside the image. A box keeps the digits legible over any fill or outline; plain digits on a mid-tone texture fill are not.

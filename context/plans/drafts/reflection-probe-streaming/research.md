@@ -1,6 +1,6 @@
 # reflection-probe-streaming — research
 
-Derivations behind the brief's decisions. First read at 949a79411; glossy findings at e33d3c44c; re-anchored at d9375f63f (2026-12-03), §Re-anchor.
+Derivations behind the brief's decisions. First read at 949a79411; glossy findings at e33d3c44c; re-anchored at 67047c20a (2026-12-03), §Re-anchor; re-anchored on the bake optimisation branch at 374829657 and main at f3fccfc6f (2026-12-09), §Re-anchor after bake optimisation.
 
 ## Why stream
 Today a water probe is a 128² BC6H colour tile (16 KiB) plus an R16F distance tile (32 KiB). At the 256 cap the arrays cost 12 MiB, the table 61 456 B and the sums 24 576 B, plus 4 B of probe index per vertex (`resource_management.md` §5.3); the stress map fills the cap. On bytes alone streaming is not worth it, which is why `reflection-probes` ruled it out. Two other limits are what actually bind:
@@ -20,9 +20,9 @@ The bytes argument changes with format growth, which only adds to the record. Th
 - Per-probe map: 4 B per level probe (slot + resident flag), vertex-stage only. A storage buffer is unbounded; a vertex-only uniform would cap the level at 16 384 probes. Fluid vertex storage is 5 of 8 (`fluid_pipeline_vertex_storage_and_sampled_textures_stay_within_limits`); fragment storage is 8 of 8.
 - CPU: records 348 B + relation per probe; tiles are not retained in stream mode (today `LevelWorld.reflection_probes` keeps them all).
 - Drain: one install is 49 KB, or 55 KB with the colour chain, plus the 240 B row; the in-play drain budget is 8 MiB, so probes never contend meaningfully with SH or lightmap installs. The drain rank still orders them, so a mandatory probe is never queued behind optional SH.
-- Compile: the stress map's probe stage took 11.49 s for 256 probes; capture cost scales per probe, so keeping several hundred more costs tens of seconds on a 1750 s cold build. The relation bake is a face-bounds against cell-bounds pass.
+- Compile: superseded by bake optimisation's figures (§Re-anchor after bake optimisation, Compile cost). The relation bake is a face-bounds against cell-bounds pass.
 
-Per-device sizing is unnecessary at this size: the pool is a fixed 12–13.3 MiB, under the noise floor of any tier. It still counts against the tier when the tier planner lands. It is whole-resident from that planner's point of view, because it never grows and cannot usefully yield.
+Per-device sizing is unnecessary at 128² (see §Re-anchor after bake optimisation for authored sizes): the pool is a fixed 12–13.3 MiB, under the noise floor of any tier. It still counts against the tier when the tier planner lands. It is whole-resident from that planner's point of view, because it never grows and cannot usefully yield.
 
 ## Findings from glossy-world-reflections (landed 2026-11-25)
 Sources: `../../done/glossy-world-reflections/plan.md` (Block, Corrections, Follow-ups for later briefs, Review panel, Tasks 3, 4, 7, 12); `resource_management.md` §5.3–5.4; `measurements/fluid-base-pass-cost/results-glossy-task12-m8.md`; `measurements/probe-capture-cost/README.md` on branch `scratch/probe-capture-cost`.
@@ -41,7 +41,7 @@ Sources: `../../done/glossy-world-reflections/plan.md` (Block, Corrections, Foll
 - **Fewer world-face probes.** Placement could group glossy faces more coarsely, one box-projected probe per room rather than one per facing, plane height and fitted box. It cannot replace streaming, but it is the first lever if the world-face census overfills its pool (brief, Capacity checkpoint).
 - **Cross-entity grouping.** Suspected of inflating the stress map's count; it does not. Every generated fluid draws its own top height, so merging across entities at one height saves at most a few percent; merging across heights per room would fit the old cap, at a parallax cost on higher planes (`reflection-probe-seams` `research.md` §Grouping evidence). Not a substitute for streaming; real stress content will still outgrow one array.
 - **All-resident below the pool.** Streaming only levels over the pool would spare ordinary maps reads, settle waits and fades. Rejected by the owner: every streamed map runs the full path, eviction included, so it stays exercised (`development_guide.md` §1.3).
-- **Pool sized by device tier.** Needs the tier planner, which is unbuilt; its Auto heuristic is open (wgpu 29 has no portable VRAM query). Waiting on it buys nothing at 4 MiB.
+- **Pool sized by device tier.** Needs the tier planner, which is unbuilt; its Auto heuristic is open (wgpu 29 has no portable VRAM query). Waiting on it buys nothing at 128²; at 512² the pools' bytes are the author's ship choice until the planner lands (§Budget by tile size).
 - **Pool growth like SH and lightmaps.** Those pools grow past their caps for mandatory demand, up to the device layer limit. Here the per-cell fit guarantees mandatory demand fits, so growth would only serve a broken compile guarantee. A refusal-as-miss plus one log line covers that case.
 
 ## Fit set
@@ -86,7 +86,7 @@ unload:    pool, table, map, index buffer released; issuer route dropped with th
 | S9 | Level change mid-read | A probe read in flight when the level unloads | Delivery dropped; no write into level B's pool |
 
 ## Re-anchor (2026-12-03)
-Read at d9375f63f, after glossy-world-reflections (11-25) and local-edit-warm-builds (12-01) landed. Changes from the 11-25 draft:
+Read at 67047c20a, after glossy-world-reflections (11-25) and local-edit-warm-builds (12-01) landed. Changes from the 11-25 draft:
 
 - **Seams retired** (owner, 2026-11-22). Nearby-probe demand, blend and the seams fit-set term are gone. No probe fills another's miss.
 - **Three readers.** Fluid group 4 (arrays, table, sums), the glossy overlay's group 2 (the same, all fragment, no storage bindings) and the fluid reflection pass, which reads the table through its own group alone. Glossy placement stays gated behind `--glossy-reflections` until this lands (`resource_management.md` §5.4 Gate).
@@ -112,8 +112,41 @@ On a vista map nearly every cell is in every camera cell's set, so the per-cell 
 `StreamResource` (`COUNT` = 2), `ReadRoutes` and the shared drain index by resource. Named two-resource seams: `LevelReadIssuer::spawn` (named routes, summed queue capacities), `SettleReport`, `SettleSetSize`, `DrainAdmission`, `prepare_drains` (explicit SH then lightmap), `DrainRank` constructors and the fixed SH-first tie-break, `StreamingRetirement`, and the settle timeout message. Tests build `SettleReport { sh, lightmap }` literally (settle, settling, lifecycle and seam fixtures). One decode pool and one issuer thread serve every resource; teardown order is fixed (SH workers, lightmap session, issuer last).
 
 ### Limits the pools accept
-- **Probe size costs slots.** Both pools are fixed and never grow, so a larger tile costs probe count directly: 256² water captures would cut the water pool from 256 slots to 64.
+- **Probe size costs bytes, not slots.** Slot counts are fixed per class at every authored size (owner, 2026-12-09), so a larger tile grows pool bytes with its area (§Budget by tile size) and never changes which probes a level keeps.
 - **Variable-size payloads.** Per-probe extras of varying size, such as glow delta tiles (`drafts/dynamic-reflection-layer`) or two-pose mover captures (`drafts/mover-aware-reflection-captures.md`), would need their own allocator; one probe, one fixed unit holds only while records are fixed-size.
 - **Drops are level-wide.** A probe dropped by one over-full cell is gone from the whole level.
 - **The sums pass.** It measures under 0.04 ms today (`rendering_pipeline.md` §7.3a). Streaming bounding it is the owner's ruling for counts an order of magnitude larger, not a measured hot path now.
 - **Water on open maps.** Water has one 256-slot pool and no reflection distance, so on vista maps its per-cell fit falls back to the level cap. The only evidence of water pressure is the generated stress map.
+
+## Re-anchor after bake optimisation (2026-12-09)
+Compiler facts read on `reflection-probe-bake-optimisation` at 374829657, which lands before this brief builds (owner, 2026-12-09). Runtime facts read on main at f3fccfc6f.
+
+### What the optimisation changed
+- **Authored tile size.** `ProbeTile::AUTHORED` is 128, 256 and 512, default 128; `--reflection-probe-tile` refuses 1024, though the decoder's `MAX_TILE_DIMENSION` accepts it. The distance tile shares colour mip 0's edge and border, R16F. The runtime already reads the edge from the header.
+- **Per-probe cache.** Each probe's entry holds its whole encoded chain at its mip count, its distance tile and its share rows, keyed on placement output and stable-identity content (`IdentityScene::ray_key`, `DerivedScene::derive`). No key folds a placement index, layer, the cap or the probe count; the cap folds only into `placement_key`. So the per-cell fit, which replaces the cap inside `place_probes`, keys there, and changing it captures only probes newly kept (bake optimisation PR13 already proves this for a lowered cap).
+- **Mip count at serve.** `colour_mip_count` is section-wide and checked at serve, not keyed; `ProbeCache::serve_entry` truncates a full chain to one mip. A per-class count serves the same way: water-only probes keep mip 0, so they need no prefilter even on glossy levels.
+- **Stage order.** The probe stage runs after `run_cell_residency_set`, so id 51 and the runtime cells are at hand for the fit. No probe code reads runtime cells today.
+- **Capture reach retired** (owner, 2026-12-09). The distance-0 sky caveat the optimisation brief passed to this one is gone with it.
+- **Scale fixtures.** `stress-warren-mini-glossy` places 532 probes uncapped, 275 dropped at the cap (task 2); `stress-warren-lit-glossy` is unbuilt. `section_tap` takes the in-memory section before pack, past the 256 refusal in `from_bytes`.
+
+### Budget by tile size
+BC6H is one byte per texel; R16F two. Per slot, borders included, colour chain about 4⁄3 of its top mip:
+
+| Authored edge | Water slot (mip 0 + distance) | World slot (edge ÷ 2, chain + distance) | Water pool at 256 | World pool at 1024 |
+|---|---|---|---|---|
+| 128 | 48 KiB | ≈14 KiB | 12 MiB | ≈14 MiB |
+| 256 | 192 KiB | ≈54 KiB | 48 MiB | ≈54 MiB |
+| 512 | 768 KiB | ≈218 KiB | 192 MiB | ≈218 MiB |
+
+The columns at 256 and 1024 are the layer ceilings, not the slot counts: fixed slot counts (owner, 2026-12-09) come from the census, sized to the worst camera cell plus band and hysteresis room, and are likely far below the ceilings on interior maps. Memory per level scales with tile area at those counts; the owner's aim is the least that keeps the world right where the player is, so two levels fit (E25 U3). A 1024 water slot is 3 MiB; at even 128 water slots that is 384 MiB, which is why the menu stays at 512.
+
+### Mixed probes
+An authored `reflection_volume` covering water and a glossy floor makes one up-facing probe binding both (`resource_management.md` §5.4 Authored probes); derived water and derived glossy probes never share. Water reads mip 0 only and glossy faces read from the minimum-blur mip down, so the two classes need disjoint tiles. A slot in each pool (owner, 2026-12-09) keeps every reader on one pool: fluid group 4 and the fluid reflection pass bind the water pool, the overlay the world pool. The probe installs twice and counts in both fit sets; it ranks as water, as `placement_cap.rs` ranks it today.
+
+### Two resident levels
+E25 U3 holds the active level and a prefetched one; its pre-commit settle already reads the next map's probe settle set (E25 index, U3 Pre-commit settle), and probes stream before U3 because whole-resident arrays are too large for two levels (owner, 2026-12-05). Who owns the pools:
+- **Per load (chosen).** E25 D1 keys renderer resources per load and releases only its own level's at unload; its invariant I2 names a pre-commit settle writing into shared pools as a way to mix two levels' data. Peak probe memory during a seam is two pools.
+- **Shared (owner's lean, if feasible and worth it).** One pool pair, slots tagged by load. It saves one pool's bytes during the overlap. Against it: the compile-time fit sees one map, so the active cell's fit set plus the next map's settle set has no build-time guarantee; the two maps' authored tile sizes can differ, and a pool's arrays have one edge; eviction then ranks across levels, which no controller does today. A shared pool needs a cross-map budget rule first; the owner may take that, for every streamed family, as its own brief. Per-load pools behind a level-owned type keep that door open.
+
+### Compile cost
+Bake optimisation's AC 35 on `stress-warren-mini-glossy` (256 probes, dev, `-j 6`): probe stage cold 15.8 s at 128² and 235 s at 512²; no-op 1.3–1.4 s; a one-light warm edit about 11 s at 128² and 180 s at 512². Capture and prefilter scale per probe, so the uncapped 532 roughly double the cold figures. The SH bake still dominates warm edit builds.

@@ -72,9 +72,14 @@ pub(crate) fn json(output: &Output) -> serde_json::Value {
         .unwrap_or_else(|error| panic!("stdout is one JSON value ({error}): {output:?}"))
 }
 
+/// A light the compiler accepts: it carries `_falloff_range` unless
+/// `extra` gives one.
 fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
     let mut keys = vec![("classname", "light"), ("origin", origin)];
     keys.extend_from_slice(extra);
+    if !extra.iter().any(|(key, _)| *key == "_falloff_range") {
+        keys.push(("_falloff_range", "256"));
+    }
     entity(number, &keys, &[])
 }
 
@@ -134,11 +139,11 @@ fn set_relative_ops_scale_each_light_once_refuse_strings_and_add_per_component()
         ]
     );
 
-    let output = bench.run("set", &["light@0,0,64", "_light_size=big", "--undeclared"]);
+    let output = bench.run("set", &["light@0,0,64", "label=big"]);
     assert_eq!(output.code, 0, "{output:?}");
     let before = bench.text();
-    let output = bench.run("set", &["light@0,0,64", "_light_size*=2"]);
-    assert_refused_unchanged(&bench, &before, &output, &["light@0,0,64", "\"big\""]);
+    let output = bench.run("set", &["light@0,0,64", "label*=2"]);
+    assert_refused_unchanged(&bench, &before, &output, &["label:big", "\"big\""]);
 
     let output = bench.run("set", &["light@128,0,64", "_color+=10 20 30"]);
     assert_eq!(output.code, 0, "{output:?}");
@@ -238,19 +243,19 @@ fn set_relative_op_on_missing_key_refuses_naming_default() {
 #[test]
 fn unset_missing_key_exits_one_with_close_match_and_refuses_under_all() {
     let before = lights(&[
-        ("0 0 64", &[("_falloff_range", "256")]),
-        ("64 0 64", &[("_falloff_rang", "256")]),
+        ("0 0 64", &[("_light_size", "8")]),
+        ("64 0 64", &[("_light_siz", "8")]),
     ]);
     let bench = Bench::new(&before);
-    let output = bench.run("unset", &["light@64,0,64", "_falloff_range"]);
-    assert_refused_unchanged(&bench, &before, &output, &["_falloff_rang`"]);
+    let output = bench.run("unset", &["light@64,0,64", "_light_size"]);
+    assert_refused_unchanged(&bench, &before, &output, &["_light_siz`"]);
 
-    let output = bench.run("unset", &["class:light", "--all", "_falloff_range"]);
+    let output = bench.run("unset", &["class:light", "--all", "_light_size"]);
     assert_refused_unchanged(&bench, &before, &output, &["light@64,0,64", "did you mean"]);
 
-    let output = bench.run("unset", &["light@0,0,64", "_falloff_range"]);
+    let output = bench.run("unset", &["light@0,0,64", "_light_size"]);
     assert_eq!(output.code, 0, "{output:?}");
-    assert!(!bench.text().contains("\"_falloff_range\""));
+    assert!(!bench.text().contains("\"_light_size\""));
 }
 
 #[test]
@@ -385,19 +390,21 @@ fn set_value_forms_refuse_outside_plain_form_and_warn_outside_choices() {
     assert_eq!(output.code, 0, "{output:?}");
     assert!(bench.text().contains("\"light\" \"-30\""));
 
-    let (key, decl) = crate::map::fgd::engine()
-        .class("light")
-        .expect("light is declared")
-        .keys
-        .iter()
-        .find(|decl| !decl.choices.is_empty())
-        .map(|decl| (decl.name.clone(), decl))
-        .expect("light has a choices key");
-    let outside = format!("{key}={}", decl.choices.join("x"));
-    let before = bench.text();
-    let output = bench.run("set", &["light@0,0,64", &outside]);
+    // `carry_yaw` lists 0 and 1; the light check does not read a mover.
+    let bench = Bench::new(&map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[("classname", "kinematic_mover"), ("label", "lift")],
+            &[plain([0.0; 3], [64.0; 3])],
+        ),
+    ]));
+    let output = bench.run("set", &["label:lift", "carry_yaw=2"]);
     assert_eq!(output.code, 0, "{output:?}");
-    assert_ne!(bench.text(), before, "written anyway");
+    assert!(
+        bench.text().contains("\"carry_yaw\" \"2\""),
+        "written anyway"
+    );
     assert!(output.stderr.contains("warning:"), "{}", output.stderr);
 }
 

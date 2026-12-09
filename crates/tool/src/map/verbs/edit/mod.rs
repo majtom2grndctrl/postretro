@@ -5,6 +5,9 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+mod light;
+#[cfg(test)]
+mod light_tests;
 #[cfg(test)]
 mod lock_tests;
 mod refs;
@@ -217,6 +220,23 @@ pub(super) fn conclude(
 ) -> Result<Output, Refusal> {
     let input = &opening.input;
     let file = input.typed.as_str();
+    let mut notes = notes;
+    let before_objects = report::objects(&index.view);
+    let describe = |entity: &crate::map::document::Entity| match before_objects.get(&entity.id) {
+        Some(&object) => shell_word(index.descriptor(object)).into_owned(),
+        None => format!(
+            "the new {}{}",
+            entity.classname(),
+            entity
+                .property("origin")
+                .map(|origin| format!(" at {origin}"))
+                .unwrap_or_default()
+        ),
+    };
+    let problems = light::check(run.before, &run.doc, describe, &mut notes);
+    if !problems.is_empty() {
+        return Err(refused(input, &problems));
+    }
     let finished = run
         .finish()
         .map_err(|message| Refusal::failure(Some(file.to_string()), Failure::Refused(message)))?;

@@ -275,9 +275,10 @@ The design comes from a read-only design pass and was reviewed by the integratin
   - Records compress about 30× at 128² and about 110× at 512². The geometry snapshot is one 50,841 B part per build.
 - **Findings.**
   1. **A warm edit at 512² saves about a quarter of the probe stage.** One light reaches 204 of 256 probes. Re-shade costs about 62% of capture, and every re-shaded probe is prefiltered again.
-  2. **Clipping at `low` makes capture slower, not faster.** Capture took 941 s at `low` against 864 s at `--release` (512²), and 64.7 s against 44.6 s at 128² `high`. Only 0.1–7% of rays clip on this fixture.
-     - Cause: `CaptureScene::clips_ray` traces every bounded miss again, from the reach out to the full distance, only to count the clip for the Build Summary note.
-     - This goes to the review loop.
+  2. **Clipping at `low` neither slows nor speeds capture on this fixture** (corrected 2026-12-08). AC 35 showed `low` slower (941 s against 864 s at 512²; 64.7 s against 44.6 s at 128² `high`), but those runs were taken at different times under different machine load.
+     - **Re-time.** 128², from one warm cache, the probe stage cold each run, alternated, unthrottled, after the clip fix. Capture summed over workers: default reach 74.1 and 85.4 s; reach 0 (full) 78.7 and 83.6 s. That is within run-to-run noise (about ±7%). The section bytes differ as expected, and each config is deterministic.
+     - **The clip test** (`CaptureScene::clips_ray`) cost 1.28 s of about 33 s of capture in the cloud session's measurement. Commit 8d87a91e3 now walks only the span past reach and stops at the first face (0.55 s), with the same clipped-ray count and byte-identical output.
+     - **Why so little:** only 0.1–7% of rays clip on this fixture, so clipping saves little tracing here.
   3. **The SH bake dominates every warm edit build** (205–455 s), outside this brief. The probe stage is about 4% of a 128² warm edit build.
   4. **A light edit after a brush edit runs the judge** (57 s at 512²). Probes not re-traced by the brush build keep their old stamp, by design (task 9 re-stamping).
 - **Path note.** Pack no longer refuses more than 256 probes. Its read-back never decoded id 54, and the section-level cache decode that did is retired. Shipped builds stay capped at placement (256).

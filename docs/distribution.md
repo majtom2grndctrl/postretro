@@ -179,12 +179,19 @@ args = ["--lightmap-density", "0.02"]
 reported as an orphan rather than passing silently, so remove a recipe when you
 stop shipping its level.
 
-Some arguments are refused in `args` because the tool supplies them itself:
+Some arguments are refused in `args`, most because the tool supplies them
+itself:
 
 | Refused in `args` | Why |
 |---|---|
 | `-o`, `--release`, `--bake-fidelity`, `--tui`, `--no-tui` | The tool decides what kind of bake a distribution runs. `--release` is the only shippable one, and it always bakes mover lighting at `high` fidelity. |
 | `--baked-root`, `--cache-dir` | These two must stay consistent between the compiler and the engine. The compiler reads the last occurrence of each, so a recipe naming one would override the tool's and silently send the sidecars somewhere the engine does not look. |
+| `--reflection-probe-cache-max-size` | A shipped map bakes with `--release`, which reads and writes no cache, so a cache budget there would mean nothing. |
+
+A recipe may name `--reflection-probe-tile` to choose how sharp the shipped
+map's reflections are: `args = ["--reflection-probe-tile", "512"]`. The
+shipped bake honours it, so you can iterate at the default `128` and ship at
+`256` or `512`.
 
 `--lightmap-density` must be written as two tokens (`"--lightmap-density",
 "0.02"`, never `"--lightmap-density=0.02"`), and its value must be a finite

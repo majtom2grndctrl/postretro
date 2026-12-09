@@ -3,7 +3,9 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::fgd::{ClassKind, Fgd, KeyDecl, KeyType, ValueCheck, check_value, close_keys, did_you_mean, engine};
+use super::fgd::{
+    ClassKind, Fgd, KeyDecl, KeyType, ValueCheck, check_value, close_keys, did_you_mean, engine,
+};
 
 fn engine_key(class: &str, key: &str) -> &'static KeyDecl {
     engine()

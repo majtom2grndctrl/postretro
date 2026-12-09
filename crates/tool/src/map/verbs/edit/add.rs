@@ -368,7 +368,9 @@ fn mirror(
                 ));
                 continue;
             };
-            copy[1].1 = style::origin_value(carried);
+            if let Some(held) = copy.iter_mut().find(|(name, _)| name == "origin") {
+                held.1 = style::origin_value(carried);
+            }
             place_point(session, &new, carried);
         }
         match facing::turned(classname, &copy, counterpart.motion.linear) {

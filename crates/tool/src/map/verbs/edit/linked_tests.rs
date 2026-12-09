@@ -319,9 +319,10 @@ fn linked_key_protected_in_one_instance_leaves_unselected_values() {
     );
 }
 
-#[test]
-fn linked_edit_in_nested_or_unproved_link_refuses_naming_it() {
-    let nested = map(&[
+/// Link `outer` in two instances, each holding an instance of link
+/// `inner` (`group#2` and `group#4`) with a light in it.
+fn nested_links() -> String {
+    map(&[
         worldspawn(&[]),
         group(1, "1", "outer", &[], &[plain([0.0; 3], [64.0; 3])]),
         group(2, "2", "inner", &[("_tb_group", "1")], &[]),
@@ -329,8 +330,30 @@ fn linked_edit_in_nested_or_unproved_link_refuses_naming_it() {
         group(4, "3", "outer", &[], &[plain([0.0; 3], [64.0; 3])]),
         group(5, "4", "inner", &[("_tb_group", "3")], &[]),
         light(6, "16 8 8", "4", &[]),
-    ]);
-    let bench = Bench::new(&nested);
+    ])
+}
+
+/// A group named `name` with `_tb_id` `id`, then `extra` keys.
+fn named_group(
+    number: usize,
+    id: &str,
+    name: &str,
+    extra: &[(&str, &str)],
+    brushes: &[String],
+) -> String {
+    let mut keys = vec![
+        ("classname", "func_group"),
+        ("_tb_type", "_tb_group"),
+        ("_tb_name", name),
+        ("_tb_id", id),
+    ];
+    keys.extend_from_slice(extra);
+    entity(number, &keys, brushes)
+}
+
+#[test]
+fn linked_edit_in_nested_or_unproved_link_refuses_naming_it() {
+    let bench = Bench::new(&nested_links());
     refuses(
         &bench,
         "set",
@@ -437,40 +460,50 @@ fn linked_facing_of_unpinned_class_refuses_naming_link() {
     );
 }
 
-#[test]
-fn linked_point_only_link_mirrors_with_placements_and_refuses_without() {
-    let point_group = |number: usize, id: &str, transform: Option<&str>| {
-        let mut keys = vec![
-            ("classname", "func_group"),
-            ("_tb_type", "_tb_group"),
-            ("_tb_name", "lamps"),
-            ("_tb_id", id),
-            ("_tb_linked_group_id", "lamps"),
-        ];
-        if let Some(transform) = transform {
-            keys.push(("_tb_transformation", transform));
-        }
-        entity(number, &keys, &[])
-    };
-    let trap = |number: usize, origin: &str, angles: &str, group: &str| {
-        entity(
-            number,
-            &[
-                ("classname", "projectile_trap"),
-                ("origin", origin),
-                ("angles", angles),
-                ("_tb_group", group),
-            ],
-            &[],
-        )
-    };
-    let placed = map(&[
+/// An instance of the point-only link `lamps`, placed by `transform`.
+fn point_group(number: usize, id: &str, transform: Option<&str>) -> String {
+    let mut keys = vec![
+        ("classname", "func_group"),
+        ("_tb_type", "_tb_group"),
+        ("_tb_name", "lamps"),
+        ("_tb_id", id),
+        ("_tb_linked_group_id", "lamps"),
+    ];
+    if let Some(transform) = transform {
+        keys.push(("_tb_transformation", transform));
+    }
+    entity(number, &keys, &[])
+}
+
+/// A projectile trap at `origin` in group `group`, facing by `facing`.
+fn trap(number: usize, origin: &str, facing: (&str, &str), group: &str) -> String {
+    entity(
+        number,
+        &[
+            ("classname", "projectile_trap"),
+            ("origin", origin),
+            facing,
+            ("_tb_group", group),
+        ],
+        &[],
+    )
+}
+
+/// Link `lamps` in two instances, as authored and turned a quarter to x
+/// 512, each holding one trap, facing by `first` and `second`.
+fn lamps(first: (&str, &str), second: (&str, &str)) -> String {
+    map(&[
         worldspawn(&[]),
         point_group(1, "1", None),
-        trap(2, "16 8 8", "0 0 0", "1"),
+        trap(2, "16 8 8", first, "1"),
         point_group(3, "2", Some(TURNED)),
-        trap(4, "504 16 8", "0 90 0", "2"),
-    ]);
+        trap(4, "504 16 8", second, "2"),
+    ])
+}
+
+#[test]
+fn linked_point_only_link_mirrors_with_placements_and_refuses_without() {
+    let placed = lamps(("angles", "0 0 0"), ("angles", "0 90 0"));
     let bench = Bench::new(&placed);
     ok(&bench.run("set", &["projectile_trap@16,8,8", "weapon=dart"]));
     assert_eq!(
@@ -622,4 +655,232 @@ fn lock_whole_instance_holding_a_locked_member_refuses() {
     let bench = Bench::new(&format!("{}{vault}", rooms([&[]; 3])));
     refuses(&bench, "move", &["group#3", "0,0,64"], &["vault"]);
     refuses(&bench, "remove", &["group#3"], &["vault"]);
+}
+
+#[test]
+fn linked_group_with_a_link_id_of_its_own_is_no_link() {
+    // TrenchBroom 2026.2 writes a link id of its own on every group.
+    let before = map(&[
+        worldspawn(&[]),
+        named_group(
+            1,
+            "1",
+            "solo",
+            &[("_tb_linked_group_id", "{a}")],
+            &[plain([0.0; 3], [64.0, 32.0, 16.0])],
+        ),
+        light(2, "16 8 8", "1", &[("light", "100")]),
+        named_group(
+            3,
+            "2",
+            "outer",
+            &[("_tb_linked_group_id", "{b}")],
+            &[plain([256.0, 0.0, 0.0], [320.0, 32.0, 16.0])],
+        ),
+        named_group(
+            4,
+            "3",
+            "inner",
+            &[("_tb_linked_group_id", "{c}"), ("_tb_group", "2")],
+            &[],
+        ),
+        light(5, "272 8 8", "3", &[("light", "100")]),
+    ]);
+    let bench = Bench::new(&before);
+    // Inside a plain group nested in a plain group.
+    ok(&bench.run("set", &["light@272,8,8", "light=200"]));
+    assert_eq!(
+        values(&bench.text(), "light", "light"),
+        some(&["100", "200"])
+    );
+    ok(&bench.run("move", &["group#3", "0,8,0"]));
+    // A plain group, whole.
+    ok(&bench.run("remove", &["group#1"]));
+    assert_eq!(
+        values(&bench.text(), "light", "origin"),
+        some(&["272 16 8"])
+    );
+}
+
+#[test]
+fn linked_removing_every_instance_of_a_link_succeeds() {
+    let bench = Bench::new(&rooms([&[]; 3]));
+    ok(&bench.run("remove", &["--all", "kind:group"]));
+    let after = bench.text();
+    assert!(values(&after, "light", "origin").is_empty(), "{after}");
+    assert!(values(&after, "func_group", "_tb_id").is_empty(), "{after}");
+}
+
+#[test]
+fn linked_whole_inner_instance_inside_an_outer_instance_refuses_naming_it() {
+    let bench = Bench::new(&nested_links());
+    refuses(&bench, "move", &["group#2", "0,0,8"], &["`link:inner`"]);
+    refuses(&bench, "remove", &["group#2"], &["`link:inner`"]);
+}
+
+#[test]
+fn linked_resolve_removes_the_note_from_every_instance() {
+    let note = |number: usize, origin: &str, group: &str| {
+        entity(
+            number,
+            &[
+                ("classname", "map_note"),
+                ("origin", origin),
+                ("text", "fix this"),
+                ("_tb_group", group),
+            ],
+            &[],
+        )
+    };
+    let before = map(&[
+        worldspawn(&[]),
+        group(1, "1", "room", &[], &[plain([0.0; 3], [64.0, 32.0, 16.0])]),
+        light(2, "16 8 8", "1", &[("light", "100")]),
+        note(3, "32 8 8", "1"),
+        group(
+            4,
+            "2",
+            "room",
+            &[("_tb_transformation", TURNED)],
+            &[plain([480.0, 0.0, 0.0], [512.0, 64.0, 16.0])],
+        ),
+        light(5, "504 16 8", "2", &[("light", "100")]),
+        note(6, "504 32 8", "2"),
+        group(
+            7,
+            "3",
+            "room",
+            &[("_tb_transformation", MIRRORED)],
+            &[plain([-576.0, 0.0, 0.0], [-512.0, 32.0, 16.0])],
+        ),
+        light(8, "-528 8 8", "3", &[("light", "100")]),
+        note(9, "-544 8 8", "3"),
+    ]);
+    assert!(proves(&before));
+    let bench = Bench::new(&before);
+    ok(&bench.run(
+        "set",
+        &["light@16,8,8", "light=200", "--resolve", "map_note@32,8,8"],
+    ));
+    let after = bench.text();
+    assert!(values(&after, "map_note", "origin").is_empty(), "{after}");
+    assert_eq!(values(&after, "light", "light"), some(&["200"; 3]));
+    assert!(proves(&after), "{after}");
+}
+
+#[test]
+fn linked_point_only_add_without_facing_key_keeps_instances_copies() {
+    let bench = Bench::new(&lamps(("angles", "0 0 0"), ("angles", "0 90 0")));
+    ok(&bench.run(
+        "add",
+        &["projectile_trap", "--origin", "32,8,8", "--into", "group#1"],
+    ));
+    let after = bench.text();
+    assert_eq!(
+        values(&after, "projectile_trap", "origin"),
+        some(&["16 8 8", "32 8 8", "504 16 8", "504 32 8"])
+    );
+    // The reference's new trap has no facing key; its copy's is turned.
+    let facing = values(&after, "projectile_trap", "angles");
+    assert_eq!(facing[1], None, "{after}");
+    assert!(facing[3].is_some(), "{after}");
+    assert!(proves(&after), "{after}");
+}
+
+#[test]
+fn linked_point_only_up_angle_matches_only_up() {
+    // `angle` -1 faces up, which a yaw of 359 does not.
+    let bench = Bench::new(&lamps(("angle", "359"), ("angle", "-1")));
+    refuses(
+        &bench,
+        "set",
+        &["projectile_trap@16,8,8", "weapon=dart"],
+        &["`link:lamps` are not proved copies"],
+    );
+    let bench = Bench::new(&lamps(("angle", "-1"), ("angle", "-1")));
+    ok(&bench.run("set", &["projectile_trap@16,8,8", "weapon=dart"]));
+}
+
+#[test]
+fn linked_plain_group_and_member_of_another_instance_move_once_each() {
+    // Each instance holds its light in a plain group. `group:pick` takes
+    // the first instance's group (the first instance is `pick`) and the
+    // second instance's light (its group is `pick`), whose copy the first
+    // group holds.
+    let before = map(&[
+        worldspawn(&[]),
+        named_group(
+            1,
+            "1",
+            "pick",
+            &[("_tb_linked_group_id", "room")],
+            &[plain([0.0; 3], [64.0, 32.0, 16.0])],
+        ),
+        named_group(2, "11", "sub", &[("_tb_group", "1")], &[]),
+        light(3, "16 8 8", "11", &[]),
+        named_group(
+            4,
+            "2",
+            "room",
+            &[
+                ("_tb_linked_group_id", "room"),
+                ("_tb_transformation", TURNED),
+            ],
+            &[plain([480.0, 0.0, 0.0], [512.0, 64.0, 16.0])],
+        ),
+        named_group(5, "12", "pick", &[("_tb_group", "2")], &[]),
+        light(6, "504 16 8", "12", &[]),
+        named_group(
+            7,
+            "3",
+            "room",
+            &[
+                ("_tb_linked_group_id", "room"),
+                ("_tb_transformation", MIRRORED),
+            ],
+            &[plain([-576.0, 0.0, 0.0], [-512.0, 32.0, 16.0])],
+        ),
+        named_group(8, "13", "sub", &[("_tb_group", "3")], &[]),
+        light(9, "-528 8 8", "13", &[]),
+    ]);
+    assert!(proves(&before));
+    let bench = Bench::new(&before);
+    ok(&bench.run("move", &["--all", "group:pick", "0,8,0"]));
+    let after = bench.text();
+    assert_eq!(
+        values(&after, "light", "origin"),
+        some(&["16 16 8", "496 16 8", "-528 16 8"])
+    );
+    assert!(proves(&after), "{after}");
+}
+
+#[test]
+fn lock_selected_linked_copy_is_tested_once() {
+    let vault = entity(
+        7,
+        &[
+            ("classname", "map_region"),
+            ("name", "vault"),
+            ("locked", "1"),
+        ],
+        &[plain([-600.0, -10.0, -10.0], [-500.0, 100.0, 100.0])],
+    );
+    let bench = Bench::new(&format!("{}{vault}", rooms([&[]; 3])));
+    let output = bench.run(
+        "set",
+        &[
+            "--all",
+            "link:room",
+            "class:light",
+            "light=200",
+            "--force-lock",
+            "--json",
+        ],
+    );
+    ok(&output);
+    let forced: Vec<String> = notes(&output)
+        .into_iter()
+        .filter(|note| note.contains("--force-lock"))
+        .collect();
+    assert_eq!(forced.len(), 1, "{forced:?}");
 }

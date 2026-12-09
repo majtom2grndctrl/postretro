@@ -146,7 +146,8 @@ impl<'a> Session<'a> {
     }
 
     /// `--resolve <note>`: one `map_note`, removed in the same write, once
-    /// even when the run removes it already.
+    /// even when the run removes it already. A note inside a linked instance
+    /// goes from every instance, as `remove` takes it.
     fn resolve_note(&mut self, typed: &str) -> Result<(), Refusal> {
         let objects = self.select(&[typed.to_string()], false)?;
         let object = objects[0];
@@ -160,10 +161,23 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let id = entity_node(&self.index, object).expect("a note is an entity");
-        if self.run.entity(id).is_some() {
-            self.lock(object);
-            if let Err(reason) = self.run.remove_entity(id) {
+        if self.run.entity(id).is_none() {
+            return Ok(());
+        }
+        let copies = match super::remove::mirrored(self, object) {
+            Ok(copies) => copies,
+            Err(reason) => {
                 self.problems.push(reason);
+                return Ok(());
+            }
+        };
+        for object in std::iter::once(object).chain(copies.into_iter().map(|(copy, _)| copy)) {
+            let id = entity_node(&self.index, object).expect("a note's copy is an entity");
+            if self.run.entity(id).is_some() {
+                self.lock(object);
+                if let Err(reason) = self.run.remove_entity(id) {
+                    self.problems.push(reason);
+                }
             }
         }
         Ok(())

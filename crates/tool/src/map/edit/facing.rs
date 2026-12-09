@@ -20,6 +20,11 @@ pub(crate) fn is_facing_key(key: &str) -> bool {
     matches!(key, ANGLE | ANGLES | MANGLE)
 }
 
+/// The value an absent facing key `key` reads as: no turn.
+pub(crate) fn unturned(key: &str) -> &'static str {
+    if key == ANGLE { "0" } else { "0 0 0" }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Angle,
@@ -36,7 +41,8 @@ enum Kind {
 /// `properties`, and the value TrenchBroom writes there after `linear`;
 /// `None` when the transform leaves every facing key alone. `Err` when the
 /// rule cannot be pinned for the class: one the engine FGD does not
-/// declare, or one whose model is a Quake `.mdl`.
+/// declare, or one whose model is a Quake `.mdl`; or when a light's
+/// `angle`, which holds a yaw only, would point straight up or down.
 pub(crate) fn turned(
     classname: &str,
     properties: &[(String, String)],
@@ -103,18 +109,23 @@ pub(crate) fn turned(
     let rotation = rotation(kind, value);
     let x = (linear * rotation * DVec3::X).normalize();
     let written = match kind {
-        Kind::Angle => angle(x),
         Kind::AngleUpDown if x.z > 0.9 => "-1".to_string(),
         Kind::AngleUpDown if x.z < -0.9 => "-2".to_string(),
-        Kind::AngleUpDown => angle(x),
+        Kind::Angle | Kind::AngleUpDown => angle(x).ok_or_else(|| {
+            format!(
+                "`{key}` holds a yaw only, and in this instance's frame class `{classname}` would \
+                 face straight up or down"
+            )
+        })?,
         Kind::Euler | Kind::EulerPositivePitchDown | Kind::Mangle => {
             let [yaw, pitch, roll] = yaw_pitch_roll(linear * rotation);
+            let whole = |value: f64| format!("{}", value.round());
             let triple = match kind {
-                Kind::Euler => [-pitch, yaw, roll],
-                Kind::EulerPositivePitchDown => [pitch, yaw, roll],
-                _ => [yaw, -pitch, roll],
+                Kind::Euler => [whole(-pitch), whole_yaw(yaw), whole(roll)],
+                Kind::EulerPositivePitchDown => [whole(pitch), whole_yaw(yaw), whole(roll)],
+                _ => [whole_yaw(yaw), whole(-pitch), whole(roll)],
             };
-            triple.map(|value| format!("{}", value.round())).join(" ")
+            triple.join(" ")
         }
     };
     Ok(Some((key.to_string(), written)))
@@ -214,14 +225,24 @@ fn yaw_pitch_roll(m: DMat3) -> [f64; 3] {
 }
 
 /// `getEntityRotationAngle`: the yaw of `direction` on the floor, a whole
-/// degree in `[0, 360)`.
-fn angle(direction: DVec3) -> String {
-    let flat = DVec3::new(direction.x, direction.y, 0.0).normalize();
+/// degree in `[0, 360)`. `None` for a direction straight up or down, which
+/// has no yaw.
+fn angle(direction: DVec3) -> Option<String> {
+    let flat = DVec3::new(direction.x, direction.y, 0.0);
+    if flat.length() < 1e-9 {
+        return None;
+    }
+    let flat = flat.normalize();
     let mut angle = flat.x.clamp(-1.0, 1.0).acos().to_degrees().round();
     if flat.y < 0.0 {
         angle = 360.0 - angle;
     }
-    format!("{}", normalize_degrees(angle).round())
+    Some(whole_yaw(angle))
+}
+
+/// A yaw rounded to a whole degree, then normalised to `[0, 360)`.
+fn whole_yaw(yaw: f64) -> String {
+    format!("{}", normalize_degrees(yaw.round()))
 }
 
 #[cfg(test)]
@@ -245,6 +266,18 @@ mod tests {
         DVec3::new(-1.0, 0.0, 0.0),
         DVec3::new(0.0, 1.0, 0.0),
         DVec3::new(0.0, 0.0, 1.0),
+    );
+    /// A quarter turn about z the other way: x → -y.
+    const BACK_QUARTER: DMat3 = DMat3::from_cols(
+        DVec3::new(0.0, -1.0, 0.0),
+        DVec3::new(1.0, 0.0, 0.0),
+        DVec3::new(0.0, 0.0, 1.0),
+    );
+    /// A quarter turn about y: x → -z.
+    const QUARTER_Y: DMat3 = DMat3::from_cols(
+        DVec3::new(0.0, 0.0, -1.0),
+        DVec3::new(0.0, 1.0, 0.0),
+        DVec3::new(1.0, 0.0, 0.0),
     );
 
     #[test]
@@ -275,6 +308,44 @@ mod tests {
             turned("light", &spot, QUARTER),
             Ok(Some(("mangle".into(), "90 -45 0".into())))
         );
+    }
+
+    #[test]
+    fn light_angle_turned_straight_down_refuses_and_up_down_class_writes_minus_two() {
+        let light = props(&[("angle", "0")]);
+        let refused = turned("light", &light, QUARTER_Y).expect_err("a light's angle has no down");
+        assert!(refused.contains("`angle`"), "{refused}");
+        assert_eq!(
+            turned("projectile_trap", &props(&[("angle", "0")]), QUARTER_Y),
+            Ok(Some(("angle".into(), "-2".into())))
+        );
+    }
+
+    #[test]
+    fn euler_yaw_rounds_then_normalises_into_0_360() {
+        assert_eq!(whole_yaw(-180.0), "180");
+        assert_eq!(whole_yaw(-90.4), "270");
+        assert_eq!(whole_yaw(359.6), "0");
+        assert_eq!(whole_yaw(90.0), "90");
+
+        // The turn the other way gives atan2 a yaw of -90.
+        let (key, value) = turned("light", &props(&[("mangle", "0 -45 0")]), BACK_QUARTER)
+            .expect("pinned")
+            .expect("turned");
+        assert_eq!(key, "mangle");
+        let parts: Vec<&str> = value.split(' ').collect();
+        assert_eq!(parts[0], "270", "{value}");
+        assert_eq!(parts[1].parse::<f64>(), Ok(-45.0), "{value}");
+        assert_eq!(parts[2].parse::<f64>().map(f64::abs), Ok(0.0), "{value}");
+
+        let (_, value) = turned(
+            "projectile_trap",
+            &props(&[("angles", "0 0 0")]),
+            BACK_QUARTER,
+        )
+        .expect("pinned")
+        .expect("turned");
+        assert_eq!(value.split(' ').nth(1), Some("270"), "{value}");
     }
 
     #[test]

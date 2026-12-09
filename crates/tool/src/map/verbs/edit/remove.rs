@@ -118,7 +118,9 @@ fn run(
                 session.lock(object);
                 if session.links.is_instance(group) {
                     let document = session.index.view.document;
-                    session.links.touch_instance(document, group);
+                    if let Err(reason) = session.links.touch_instance(document, group) {
+                        session.problems.push(reason);
+                    }
                 }
                 for id in group_entities(&session.index, group) {
                     if session.run.entity(id).is_some()
@@ -133,9 +135,6 @@ fn run(
     session.finish(seams)
 }
 
-/// The selection without objects a selected container takes with it: a
-/// member of a selected group at any depth, a brush of a selected entity.
-/// Each object once, in selection order.
 /// The copies of `object` in the other instances of the link it sits
 /// inside: none for an object outside every link, or a whole instance.
 pub(super) fn mirrored(
@@ -170,6 +169,9 @@ pub(super) fn mirrored(
         .collect())
 }
 
+/// The selection without objects a selected container takes with it: a
+/// member of a selected group at any depth, a brush of a selected entity.
+/// Each object once, in selection order.
 pub(super) fn outermost(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
     let view = &index.view;
     let groups: Vec<usize> = selected

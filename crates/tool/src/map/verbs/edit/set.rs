@@ -18,6 +18,7 @@ use crate::map::output::Output;
 use crate::map::select;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::{Refusal, usage};
+use crate::map::view::ObjectId;
 
 /// How an assignment changes a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,10 +278,6 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
     )
 }
 
-/// Select entities once as read, apply `edit` to each in file order, and
-/// finish. `edit` gets the working tree, the entity as read, the index as
-/// read and its object, the run's notes, and the problems that refuse the
-/// run; every problem across every object refuses the run together.
 /// The keys an assignment list touches, each once, in order.
 fn touched(assignments: &[Assignment]) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
@@ -307,10 +304,16 @@ struct Class {
     place: Place,
     source: usize,
     counterparts: Vec<Counterpart>,
-    /// Keys any instance's copy lists in `_tb_protected_properties`.
+    /// The union of `_tb_protected_properties` over every instance's copy,
+    /// selected or not: TrenchBroom's sync reads it so, and leaves a key any
+    /// copy protects to each copy.
     protected: Vec<String>,
 }
 
+/// Select entities once as read, apply `edit` to each in file order, and
+/// finish. `edit` gets the working tree, the entity as read, the index as
+/// read and its object, the run's notes, and the problems that refuse the
+/// run; every problem across every object refuses the run together.
 fn edit_entities(
     opening: &Opening,
     args: &Args,
@@ -321,7 +324,7 @@ fn edit_entities(
         &mut Transaction<'_>,
         &Entity,
         &Index<'_>,
-        crate::map::view::ObjectId,
+        ObjectId,
         &dyn Fn(&str) -> bool,
         &mut Notes,
         &mut Vec<String>,
@@ -332,7 +335,7 @@ fn edit_entities(
     let document = &opening.input.maps[0].document;
     let mut classes: Vec<Class> = Vec::new();
     let mut plan = Vec::new();
-    for object in objects {
+    for &object in &objects {
         session.lock(object);
         let Some(id) = entity_node(&session.index, object) else {
             let problem = format!(
@@ -407,7 +410,7 @@ fn edit_entities(
     }
 
     for class in &classes {
-        mirror(&mut session, document, class, keys);
+        mirror(&mut session, document, class, keys, &objects);
     }
     session.finish(seams)
 }
@@ -431,8 +434,15 @@ fn protected_keys<'d>(entities: impl Iterator<Item = &'d Entity>) -> Vec<String>
 
 /// Carry the source's result for each unprotected key into every other
 /// instance's copy, as TrenchBroom's next sync from the source would, and
-/// flag each copy whose earlier value differed from the source's.
-fn mirror(session: &mut Session<'_>, document: &Document, class: &Class, keys: &[String]) {
+/// flag each copy whose earlier value differed from the source's. A copy
+/// among the `selected` objects passed the lock test already.
+fn mirror(
+    session: &mut Session<'_>,
+    document: &Document,
+    class: &Class,
+    keys: &[String],
+    selected: &[ObjectId],
+) {
     let unprotected: Vec<&String> = keys
         .iter()
         .filter(|key| !class.protected.contains(key))
@@ -454,7 +464,9 @@ fn mirror(session: &mut Session<'_>, document: &Document, class: &Class, keys: &
         let Some(object) = session.object_of(counterpart.entity) else {
             continue;
         };
-        session.lock(object);
+        if !selected.contains(&object) {
+            session.lock(object);
+        }
         let name = session.describe(object);
         let linear = counterpart.motion.linear;
         // A facing key turns into the copy's frame, as a re-clone would.

@@ -30,11 +30,6 @@ pub(super) struct Rigid {
 }
 
 impl Rigid {
-    const IDENTITY: Self = Self {
-        linear: DMat3::IDENTITY,
-        translation: DVec3::ZERO,
-    };
-
     pub(super) fn point(&self, point: DVec3) -> DVec3 {
         self.linear * point + self.translation
     }
@@ -88,6 +83,8 @@ pub(super) struct Link {
     pub(super) id: String,
     /// Some instance sits inside another link, or holds one.
     nested: bool,
+    /// Some instance sits inside another link's instance.
+    inside: bool,
     pub(super) instances: Vec<Instance>,
     /// Per instance, the motion onto the first; solved when first asked.
     proof: OnceCell<Result<Vec<Rigid>, String>>,
@@ -128,15 +125,25 @@ impl Links {
                 by_id.entry(id).or_default().push(group);
             }
         }
-        let has_link = |group: usize| view.groups[group].link_id.is_some();
+        // TrenchBroom 2026.2 writes a link id of its own on every group; an
+        // id only one group holds links nothing.
+        by_id.retain(|_, roots| roots.len() > 1);
+        let linked: BTreeSet<&str> = by_id.keys().copied().collect();
+        let has_link = |group: usize| {
+            view.groups[group]
+                .link_id
+                .as_deref()
+                .is_some_and(|id| linked.contains(id))
+        };
         let mut links = Vec::new();
         let mut places = HashMap::new();
         for (id, roots) in by_id {
+            let mut inside = false;
             let mut nested = false;
             let mut instances = Vec::new();
             for root in roots {
                 let source = view.groups[root].source;
-                nested |= view.enclosing_groups(ObjectId::Group(root)).any(has_link);
+                inside |= view.enclosing_groups(ObjectId::Group(root)).any(has_link);
                 let mut members = vec![source];
                 for (entity, held) in view.entities.iter().enumerate() {
                     if view
@@ -152,7 +159,7 @@ impl Links {
                             .enclosing_groups(ObjectId::Group(group))
                             .any(|above| above == root)
                     {
-                        nested |= held.link_id.is_some();
+                        nested |= has_link(group);
                         members.push(held.source);
                     }
                 }
@@ -182,7 +189,8 @@ impl Links {
             }
             links.push(Link {
                 id: id.to_string(),
-                nested,
+                nested: nested || inside,
+                inside,
                 instances,
                 proof: OnceCell::new(),
             });
@@ -208,15 +216,24 @@ impl Links {
     }
 
     /// The link a whole-instance operation on `group` reaches, to prove on
-    /// the result when it proves now.
-    pub(super) fn touch_instance(&self, document: &Document, group: usize) {
-        if let Some(link) = self
+    /// the result when it proves now. `Err` names the link when the
+    /// instance sits inside another link's instance: the operation is then
+    /// an edit inside that link, which the tool does not mirror.
+    pub(super) fn touch_instance(&self, document: &Document, group: usize) -> Result<(), String> {
+        let Some(link) = self
             .links
             .iter()
             .position(|link| link.instances.iter().any(|held| held.group == group))
-            && self.proof(document, link).is_ok()
-        {
-            self.touched.borrow_mut().insert(link);
+        else {
+            return Ok(());
+        };
+        match self.proof(document, link) {
+            Ok(_) => {
+                self.touched.borrow_mut().insert(link);
+                Ok(())
+            }
+            Err(reason) if self.links[link].inside => Err(reason),
+            Err(_) => Ok(()),
         }
     }
 
@@ -260,7 +277,8 @@ impl Links {
     }
 
     /// Each link an operation reached that proved copies before, when the
-    /// result no longer does: the run would part the link.
+    /// result no longer does: the run would part the link. A link the run
+    /// left with one instance or none links nothing, so parts nothing.
     pub(super) fn parted(&self, after: &Document) -> Vec<String> {
         let touched = self.touched.borrow();
         if touched.is_empty() {
@@ -276,7 +294,7 @@ impl Links {
                     .links
                     .iter()
                     .position(|held| &held.id == id)
-                    .is_some_and(|again| now.proof(after, again).is_ok());
+                    .is_none_or(|again| now.proof(after, again).is_ok());
                 (!proved).then(|| {
                     format!(
                         "the edit would leave the instances of `link:{id}` no longer copies of \
@@ -310,10 +328,13 @@ fn prove(document: &Document, link: &Link) -> Result<Vec<Rigid>, String> {
         .flat_map(|instance| &instance.members)
         .all(|&member| document.entities[member].brushes.is_empty());
     let accept = |place: usize, motion: &crate::map::merge::linked::Motion| {
+        // Tidied as `counterparts` tidies, so a quarter turn from a product
+        // of placements meets the exact identity tests downstream.
         let rigid = Rigid {
             linear: motion.rotation,
             translation: motion.translation,
-        };
+        }
+        .tidy();
         let members = &link.instances[place].members;
         members.len() == reference.len()
             && members.iter().zip(reference).all(|(&copy, &original)| {
@@ -371,9 +392,13 @@ fn carries(motion: &Rigid, copy: &Entity, original: &Entity, brushless: bool) ->
     }
     match facing::turned(copy.classname(), &copy.properties, motion.linear) {
         Ok(None) => facing_keys(copy) == facing_keys(original),
-        Ok(Some((key, value))) => original
-            .property(&key)
-            .is_some_and(|held| close_angles(held, &value)),
+        // A key the original lacks faces as the class's unturned default.
+        Ok(Some((key, value))) => {
+            let held = original
+                .property(&key)
+                .unwrap_or_else(|| facing::unturned(&key));
+            close_angles(&key, held, &value)
+        }
         Err(_) => false,
     }
 }
@@ -387,14 +412,19 @@ fn facing_keys(entity: &Entity) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// Two facing values within a degree, each number, yaw taken round the
-/// circle.
-fn close_angles(a: &str, b: &str) -> bool {
+/// Two values of facing key `key` within a degree, each number, yaw taken
+/// round the circle. An `angle` of -1 or -2 means up or down, not a yaw, so
+/// it matches only itself.
+fn close_angles(key: &str, a: &str, b: &str) -> bool {
     let numbers = |text: &str| -> Option<Vec<f64>> {
         text.split_whitespace().map(|t| t.parse().ok()).collect()
     };
+    let up_or_down = |value: f64| key == "angle" && (value == -1.0 || value == -2.0);
     match (numbers(a), numbers(b)) {
-        (Some(a), Some(b)) if a.len() == b.len() => a.iter().zip(&b).all(|(x, y)| {
+        (Some(a), Some(b)) if a.len() == b.len() => a.iter().zip(&b).all(|(&x, &y)| {
+            if up_or_down(x) || up_or_down(y) {
+                return x == y;
+            }
             let gap = (x - y).rem_euclid(360.0);
             gap.min(360.0 - gap) <= 1.0
         }),
@@ -414,10 +444,4 @@ pub(super) fn carried_origin(motion: &Rigid, classname: &str, origin: DVec3) -> 
         (DVec3::from_array(min) + DVec3::from_array(max)) / 2.0
     });
     Some(motion.point(origin + centre) - centre)
-}
-
-impl Default for Rigid {
-    fn default() -> Self {
-        Self::IDENTITY
-    }
 }

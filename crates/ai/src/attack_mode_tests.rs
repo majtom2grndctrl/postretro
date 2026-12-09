@@ -340,3 +340,147 @@ fn npc_mode_projectile_presents_under_its_modes_class() {
     assert_eq!(spawn.descriptor_class, RIFLE);
     assert_eq!(world.projectile(spawn.projectile).source_mode, None);
 }
+
+/// What one of the retired weapon pairs' guns fired, now one modal gun's mode:
+/// damage, reach, shot count, spacing between shots and recovery.
+struct Today {
+    damage: f32,
+    reach: f32,
+    shots: usize,
+    spacing_ms: f32,
+    recovery_ms: f32,
+}
+
+/// Scaled shots land within f32 rounding of the retired guns' numbers.
+const F32_TOLERANCE: f32 = 1.0e-4;
+
+const RIFLE_BURST: Today = Today {
+    damage: 6.0,
+    reach: 12.0,
+    shots: 3,
+    spacing_ms: 120.0,
+    recovery_ms: 1000.0,
+};
+const RIFLE_LONG: Today = Today {
+    damage: 10.0,
+    reach: 20.0,
+    shots: 1,
+    spacing_ms: 0.0,
+    recovery_ms: 750.0,
+};
+const CANNON_BURST: Today = Today {
+    damage: 8.0,
+    reach: 14.0,
+    shots: 3,
+    spacing_ms: 150.0,
+    recovery_ms: 1200.0,
+};
+const CANNON_SHOT: Today = Today {
+    damage: 14.0,
+    reach: 20.0,
+    shots: 1,
+    spacing_ms: 0.0,
+    recovery_ms: 1500.0,
+};
+
+// F1: the limitator, both rifle squads and the arm-cannon mutant each fire one
+// modal gun, and each shipped attack, through its mode, fires what the retired
+// weapon pair fired: `shoot` and `spray` the burst gun's damage, reach, three
+// shots and their spacing, `longshot` the long gun's one shot, each cooling
+// down by that gun's recovery. A target 5 m off is inside every mode's reach;
+// 40 ticks hold a whole burst and end short of every recovery.
+#[test]
+fn modal_npc_guns_keep_todays_numbers() {
+    use super::attack_turn_ticks::shipped_content::{descriptor, dev_manifest};
+
+    let manifest = dev_manifest();
+    let rifle = [
+        ("shoot", &RIFLE_BURST),
+        ("spray", &RIFLE_BURST),
+        ("longshot", &RIFLE_LONG),
+    ];
+    let cannon = [
+        ("shoot", &CANNON_BURST),
+        ("spray", &CANNON_BURST),
+        ("longshot", &CANNON_SHOT),
+    ];
+    for (enemy, gun, attacks) in [
+        ("limitator", "squad_rifle", rifle),
+        ("rifle_trooper", "squad_rifle", rifle),
+        ("rifle_warrior", "squad_rifle", rifle),
+        ("cannon_brute", "arm_cannon", cannon),
+    ] {
+        let shipped = descriptor(&manifest, enemy).behavior.as_ref().unwrap();
+        assert_eq!(shipped.attack_weapons(), [gun], "{enemy} fires one gun");
+        let descriptors = [descriptor(&manifest, gun).clone()];
+        for (attack, today) in attacks {
+            let label = format!("{enemy} `{attack}`");
+            let mode = shipped.attacks[attack].mode.clone();
+            assert!(mode.is_some(), "{label} names its mode");
+            let mut graph = standing_projectile_attack_graph(gun);
+            graph.attacks.get_mut("attack").unwrap().mode = mode;
+
+            let mut registry = EntityRegistry::new();
+            let mut runtime = AiRuntime::deciding_every_tick();
+            spawn_player(&mut registry, Vec3::new(5.0, 0.0, 0.0));
+            let npc = spawn_enemy(
+                &mut registry,
+                Vec3::ZERO,
+                authored_brain(&graph, "strike"),
+                50.0,
+            );
+            let mut shots = Vec::new();
+            let mut cooldown = None;
+            for tick in 0..40 {
+                let result =
+                    tick_persistent_enemy_weapon(&mut registry, &mut runtime, &descriptors, 1);
+                for spawn in result.projectile_spawns {
+                    assert_eq!(spawn.descriptor_class, gun, "{label}");
+                    let projectile = registry
+                        .get_component::<ProjectileComponent>(spawn.projectile)
+                        .unwrap();
+                    shots.push((tick, projectile.damage, projectile.remaining_range));
+                }
+                if cooldown.is_none() && !shots.is_empty() {
+                    cooldown = Some(
+                        registry
+                            .get_component::<BrainComponent>(npc)
+                            .unwrap()
+                            .attack_cooldown_remaining_ms["attack"],
+                    );
+                }
+            }
+
+            assert_eq!(shots.len(), today.shots, "{label}: {shots:?}");
+            assert_eq!(shots[0].0, 0, "{label} fires on its first tick");
+            for (_, damage, reach) in &shots {
+                assert!(
+                    (damage - today.damage).abs() <= F32_TOLERANCE,
+                    "{label} deals {}: {damage}",
+                    today.damage
+                );
+                assert!(
+                    (reach - today.reach).abs() <= F32_TOLERANCE,
+                    "{label} reaches {} m: {reach}",
+                    today.reach
+                );
+            }
+            // A wait rounds up to whole 60 Hz ticks.
+            let spacing = (today.spacing_ms * 60.0 / 1000.0).ceil() as usize;
+            for pair in shots.windows(2) {
+                assert_eq!(
+                    pair[1].0 - pair[0].0,
+                    spacing,
+                    "{label}: shots {} ms apart",
+                    today.spacing_ms
+                );
+            }
+            let cooldown = cooldown.unwrap();
+            assert!(
+                cooldown > today.recovery_ms - 20.0 && cooldown <= today.recovery_ms,
+                "{label} cools by {} ms: {cooldown}",
+                today.recovery_ms
+            );
+        }
+    }
+}

@@ -34,11 +34,11 @@ const START_SCRIPT_TS: &str = r#"
 import { attackTurnFree, brain, defineAttack, defineEntity, defineMod } from "postretro";
 import { heavy, melee, ranged } from "./budget";
 
-const burstRifle = defineEntity({ canonicalName: "enemy_rifle_burst", components: { weapon: {} } });
+const rifle = defineEntity({ canonicalName: "squad_rifle", components: { weapon: {} } });
 
 const jab = defineAttack({ draws: [melee], damage: 8, maxRange: 2, cooldownMs: 1200 });
 const slam = defineAttack({ draws: [melee.with({ cost: 2 }), heavy], damage: 14, maxRange: 3.5, cooldownMs: 1800 });
-const shoot = defineAttack({ draws: [ranged], weapon: burstRifle, standoffDistance: 6 });
+const shoot = defineAttack({ draws: [ranged], weapon: rifle, standoffDistance: 6 });
 
 export default defineMod({
   name: "Surface", id: "e10.surface", version: "1",
@@ -97,11 +97,11 @@ const START_SCRIPT_LUAU: &str = r#"
 local Budget = require("./budget.luau")
 local melee, ranged, heavy = Budget.melee, Budget.ranged, Budget.heavy
 
-local burstRifle = defineEntity({ canonicalName = "enemy_rifle_burst", components = { weapon = {} } })
+local rifle = defineEntity({ canonicalName = "squad_rifle", components = { weapon = {} } })
 
 local jab = defineAttack("jab", { draws = { melee }, damage = 8, maxRange = 2, cooldownMs = 1200 })
 local slam = defineAttack("slam", { draws = { melee:with({ cost = 2 }), heavy }, damage = 14, maxRange = 3.5, cooldownMs = 1800 })
-local shoot = defineAttack("shoot", { draws = { ranged }, weapon = burstRifle, standoffDistance = 6 })
+local shoot = defineAttack("shoot", { draws = { ranged }, weapon = rifle, standoffDistance = 6 })
 
 return defineMod({
   name = "Surface", id = "e10.surface", version = "1",
@@ -214,8 +214,8 @@ fn arena_registry() -> PrimitiveRegistry {
 const HELD_GUARD_TS: &str = r#"
 import { brain, defineAttack, defineEntity, defineMod } from "postretro";
 
-const burstRifle = defineEntity({ canonicalName: "enemy_rifle_burst", components: { weapon: {} } });
-const shoot = defineAttack({ weapon: burstRifle, standoffDistance: 6 });
+const rifle = defineEntity({ canonicalName: "squad_rifle", components: { weapon: {} } });
+const shoot = defineAttack({ weapon: rifle, standoffDistance: 6 });
 
 export default defineMod({
   name: "Held", id: "e10.held", version: "1",
@@ -236,8 +236,8 @@ export default defineMod({
 "#;
 
 const HELD_GUARD_LUAU: &str = r#"
-local burstRifle = defineEntity({ canonicalName = "enemy_rifle_burst", components = { weapon = {} } })
-local shoot = defineAttack("shoot", { weapon = burstRifle, standoffDistance = 6 })
+local rifle = defineEntity({ canonicalName = "squad_rifle", components = { weapon = {} } })
+local shoot = defineAttack("shoot", { weapon = rifle, standoffDistance = 6 })
 
 return defineMod({
   name = "Held", id = "e10.held", version = "1",

@@ -7,17 +7,50 @@ local M = {}
 
 local AttackTokens = require("./scripts/attack-tokens.luau")
 
--- The weapons the real dev content defines; the mount entries and the
+-- The modal weapons the real dev content defines, `enemy-rifle.ts` and
+-- `arm-cannon.ts`, with the modes they list: the mount entries and the
 -- attacks name them by value.
-local burstRifle = defineEntity({ canonicalName = "enemy_rifle_burst", components = { weapon = {} } })
-local longRifle = defineEntity({ canonicalName = "enemy_rifle_long", components = { weapon = {} } })
-local armCannon = defineEntity({ canonicalName = "arm_cannon", components = { weapon = {} } })
+local burstShot = activation.shot({ scale = { damage = 0.6 } })
+local rifleBurst = defineAttackMode("rifleBurst", {
+  label = "BURST",
+  rangeScale = 0.6,
+  primary = {
+    trigger = "press",
+    recoveryMs = 1000,
+    steps = { burstShot, activation.wait(120), burstShot, activation.wait(120), burstShot },
+  },
+})
+local rifleLong = defineAttackMode("rifleLong", { label = "LONG" })
+local rifle = defineEntity({
+  canonicalName = "squad_rifle",
+  components = { weapon = { modes = { rifleBurst, rifleLong }, defaultMode = rifleBurst } },
+})
+local cannonBurstShot = activation.shot({ scale = { damage = 8 / 14 } })
+local cannonBurst = defineAttackMode("cannonBurst", {
+  label = "BURST",
+  rangeScale = 0.7,
+  primary = {
+    trigger = "press",
+    recoveryMs = 1200,
+    steps = {
+      cannonBurstShot, activation.wait(150),
+      cannonBurstShot, activation.wait(150),
+      cannonBurstShot,
+    },
+  },
+})
+local cannonShotMode = defineAttackMode("cannonShot", { label = "SHOT" })
+local armCannon = defineEntity({
+  canonicalName = "arm_cannon",
+  components = { weapon = { modes = { cannonBurst, cannonShotMode }, defaultMode = cannonBurst } },
+})
 
 local aim = defineStance("aim", { animation = "idle_aiming", holdMs = 500 })
 local settle = defineStance("settle", { animation = "idle_aiming" })
 local burst = defineAttack("burst", {
   draws = { AttackTokens.ranged },
-  weapon = burstRifle,
+  weapon = rifle,
+  mode = rifleBurst,
   standoffDistance = 6,
   beginningStance = aim,
   endingStance = settle,
@@ -25,7 +58,8 @@ local burst = defineAttack("burst", {
 })
 local longshot = defineAttack("longshot", {
   draws = { AttackTokens.ranged },
-  weapon = longRifle,
+  weapon = rifle,
+  mode = rifleLong,
   standoffDistance = 6,
   beginningStance = aim,
   endingStance = settle,
@@ -42,10 +76,7 @@ M.surfaceLimitatorEntity = defineEntity({
   components = {
     mesh = {
       model = "models/limitator/model.gltf",
-      mounts = {
-        { item = burstRifle, attachments = { hand_r = "models/ar_4/limitator.gltf" } },
-        { item = longRifle, attachments = { hand_r = "models/ar_4/limitator.gltf" } },
-      },
+      mounts = { { item = rifle, attachments = { hand_r = "models/ar_4/limitator.gltf" } } },
       animations = {
         idle = { clip = "idle", loop = true },
         idle_aiming = { clip = "idle_aiming", loop = true },
@@ -76,6 +107,7 @@ M.surfaceLimitatorEntity = defineEntity({
 local cannonShot = defineAttack("cannonShot", {
   draws = { AttackTokens.ranged },
   weapon = armCannon,
+  mode = cannonShotMode,
   standoffDistance = 8,
   beginningStance = aim,
   endingStance = settle,

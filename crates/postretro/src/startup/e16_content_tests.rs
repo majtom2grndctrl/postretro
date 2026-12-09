@@ -1,9 +1,10 @@
 // The shipped defense-layer content in both runtimes: the dev mod (TypeScript) and the
 // committed `e16-luau-mod` fixture (its Luau mirror) register the same
-// vocabulary and author the same defense descriptors, the dev mod loads
-// clean, its weapons name their types, and an unnamed definer fails with the
-// binding-name diagnostic in each runtime.
-// See: context/lib/scripting.md §11 (Defense layers)
+// vocabulary and author the same defense descriptors, the elemental rifle's
+// modes type its hits alike, the dev mod loads clean, its weapons name their
+// types, and an unnamed definer fails with the binding-name diagnostic in each
+// runtime.
+// See: context/lib/scripting.md §11 (Defense layers) · context/lib/entity_model.md §Components (Attack modes)
 
 use std::path::{Path, PathBuf};
 
@@ -71,15 +72,25 @@ fn entity<'a>(
 }
 
 /// The defense half of a descriptor: its layers and resistances, and a
-/// weapon's damage and type.
+/// weapon's damage and type, with each mode's name and type.
 fn defense_shape(manifest: &ModManifestResult, name: &str) -> serde_json::Value {
     let descriptor = entity(manifest, name);
     let health = descriptor.health.as_ref().map(|health| {
         serde_json::json!({ "max": health.max, "layers": health.layers, "resist": health.resist })
     });
-    let weapon = descriptor.weapon.as_ref().map(
-        |weapon| serde_json::json!({ "damage": weapon.damage, "damageType": weapon.damage_type }),
-    );
+    let weapon = descriptor.weapon.as_ref().map(|weapon| {
+        let modes: Vec<_> = weapon
+            .modes
+            .iter()
+            .map(|mode| serde_json::json!({ "name": mode.name, "damageType": mode.damage_type }))
+            .collect();
+        serde_json::json!({
+            "damage": weapon.damage,
+            "damageType": weapon.damage_type,
+            "modes": modes,
+            "defaultMode": weapon.default_mode,
+        })
+    });
     serde_json::json!({ "health": health, "weapon": weapon })
 }
 
@@ -127,8 +138,7 @@ fn e16_ts_and_luau_mods_produce_identical_vocabulary_manifests() {
         "player",
         "reference_enemy",
         "reference_enemy_shielded",
-        "arc_rifle",
-        "acid_rifle",
+        "elemental_rifle",
     ] {
         assert_eq!(
             defense_shape(&ts, name),
@@ -172,6 +182,46 @@ fn e16_ts_and_luau_mods_produce_identical_vocabulary_manifests() {
             .expect("the booster pads install")
     };
     assert_eq!(pads(&ts), pads(&luau));
+}
+
+// The elemental rifle, in the TS dev mod and its Luau mirror, is one gun whose
+// shock and corrosive modes each deal the retired triangle guns' 12 damage in
+// their own type, shock by default, with alt-fire left unused.
+#[test]
+fn elemental_rifle_modes_deal_the_triangle_guns_damage_and_types() {
+    use postretro_entities::components::weapon::WeaponComponent;
+
+    for (runtime, manifest) in [("TS", dev_manifest()), ("Luau", luau_manifest())] {
+        let descriptor = entity(&manifest, "elemental_rifle")
+            .weapon
+            .as_ref()
+            .unwrap_or_else(|| panic!("{runtime}: the elemental rifle is a weapon"));
+        let names: Vec<_> = descriptor
+            .modes
+            .iter()
+            .map(|mode| mode.name.as_str())
+            .collect();
+        assert_eq!(names, ["shockMode", "corrosiveMode"], "{runtime}");
+        let rifle = WeaponComponent::from_descriptor(descriptor);
+        assert_eq!(
+            rifle.applied_mode,
+            Some(0),
+            "{runtime}: shock is the default"
+        );
+        for (index, damage_type) in [(0, "shock"), (1, "corrosive")] {
+            let stats = rifle.effective_in(Some(index));
+            assert_eq!(stats.damage, 12.0, "{runtime}: mode {index}");
+            assert_eq!(
+                stats.damage_type,
+                Some(damage_type),
+                "{runtime}: mode {index}"
+            );
+            assert!(
+                stats.secondary.is_none() && stats.secondary_route.is_none(),
+                "{runtime}: mode {index} leaves alt-fire unused"
+            );
+        }
+    }
 }
 
 // A Luau descriptor module that requires the vocabulary module again
@@ -244,8 +294,8 @@ fn dev_mod_loads_clean_with_e16_content() {
 }
 
 // Every dev-mod weapon names its type: the plasma bolt plasma, the
-// rocket explosive, the triangle guns shock and corrosive, the incendiary
-// rifle fire, the rest ballistic.
+// rocket explosive, the elemental rifle shock, the incendiary rifle fire, the
+// rest ballistic.
 #[test]
 fn dev_weapons_name_their_damage_types() {
     let manifest = dev_manifest();
@@ -259,8 +309,7 @@ fn dev_weapons_name_their_damage_types() {
         let expected = match name {
             "reference_plasma_bolt" => "plasma",
             "reference_rocket" => "explosive",
-            "arc_rifle" => "shock",
-            "acid_rifle" => "corrosive",
+            "elemental_rifle" => "shock",
             "incendiary_rifle" => "fire",
             _ => "ballistic",
         };

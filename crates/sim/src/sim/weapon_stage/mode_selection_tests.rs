@@ -1,5 +1,6 @@
 // Attack-mode selection on the local weapon path: resolution order, inert
-// presses, held selectors, life-state gating, the switch hold and its cue.
+// presses, held selectors, life-state gating, the switch hold and its cue,
+// and the dev selector rifle as content/dev ships it.
 // See: context/lib/entity_model.md §Components (Attack modes)
 use super::commands::run_local_weapon_command_with_content;
 use crate::collision::CollisionWorld;
@@ -137,6 +138,8 @@ struct Rig {
     pawn: EntityId,
     weapons: Vec<EntityId>,
     tick: u32,
+    /// The projectiles the last step launched.
+    launched: Vec<EntityId>,
 }
 
 impl Rig {
@@ -157,6 +160,7 @@ impl Rig {
             pawn,
             weapons,
             tick: 0,
+            launched: Vec::new(),
         }
     }
 
@@ -247,6 +251,7 @@ impl Rig {
             }),
             input.fire_blocked,
         );
+        self.launched = result.projectile_spawns.clone();
         result
             .weapon_events
             .iter()
@@ -794,4 +799,122 @@ fn second_selection_extends_the_hold() {
     assert_eq!(rig.tick, 10);
     rig.step(next());
     assert_eq!(first_press_fire(&mut rig), 10 + 15);
+}
+
+/// The dev mod's `selector_rifle`, from `content/dev/start-script.ts`
+/// initialized as at boot.
+fn dev_selector_rifle() -> WeaponComponent {
+    use postretro_entities::ScriptCtx;
+    use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
+    use postretro_scripting_core::runtime::{ScriptRuntime, ScriptRuntimeConfig};
+
+    let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
+    let bundle = postretro_script_compiler::bundle_entry(&content.join("start-script.ts"))
+        .expect("the dev mod bundles");
+    let mod_root = tempfile::tempdir().expect("temp mod root");
+    std::fs::write(mod_root.path().join("start-script.js"), bundle).expect("start script writes");
+    let ctx = ScriptCtx::new();
+    let mut primitives = PrimitiveRegistry::new();
+    crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
+    let mut runtime = ScriptRuntime::new(
+        &primitives,
+        &ScriptRuntimeConfig {
+            skip_identity_enforcement: true,
+            ..Default::default()
+        },
+        &ctx,
+    )
+    .expect("script runtime constructs");
+    runtime
+        .run_mod_init(mod_root.path())
+        .expect("the dev mod initializes");
+    let manifest = runtime.mod_manifest().expect("a committed manifest");
+    let descriptor = manifest
+        .entities
+        .iter()
+        .find(|entity| entity.canonical_name.as_deref() == Some("selector_rifle"))
+        .and_then(|entity| entity.weapon.as_ref())
+        .expect("the dev mod ships the selector rifle");
+    let names: Vec<&str> = descriptor
+        .modes
+        .iter()
+        .map(|mode| mode.name.as_str())
+        .collect();
+    assert_eq!(names, ["semi", "burst", "auto", "bolt"]);
+    WeaponComponent::from_descriptor_with_canonical(descriptor, Some("selector_rifle"))
+}
+
+/// Ticks of `held` after `first`: the ticks a shot fired on, counted from
+/// `first`'s tick, and the projectiles launched.
+fn shots(rig: &mut Rig, first: Input, held: Input, ticks: u32) -> (Vec<u32>, Vec<EntityId>) {
+    let start = rig.tick;
+    let (mut fired_on, mut launched) = (Vec::new(), Vec::new());
+    for step in 0..ticks {
+        let tick = rig.tick;
+        let events = rig.step(if step == 0 { first } else { held });
+        let activations = events.iter().filter(|address| **address == "activate");
+        fired_on.extend(activations.map(|_| tick - start));
+        launched.extend(rig.launched.iter().copied());
+    }
+    (fired_on, launched)
+}
+
+// F3: the dev selector rifle, as content/dev ships it, cycles semi, burst,
+// auto and bolt on alt-fire and wraps to semi, each press one selection and one
+// cue that fires nothing; once its 250 ms switch hold ends, each mode fires as
+// authored: semi one shot a press, burst three shots 80 ms apart, auto for as
+// long as the trigger is held, and bolt one of the reference rocket's
+// projectiles a press.
+#[test]
+fn selector_rifle_cycles_its_modes_on_alt_fire() {
+    let mut rig = Rig::one(dev_selector_rifle());
+    assert_eq!(rig.mode(0), Some(0), "semi is the default");
+    let primary = press(ActivationLane::Primary);
+    let held = hold(ActivationLane::Primary);
+    // A switch hold of 250 ms is 15 ticks; a tick to spare.
+    let settle = |rig: &mut Rig| {
+        for _ in 0..16 {
+            assert!(!fired(&rig.step(Input::default())));
+        }
+    };
+
+    // semi: one shot, however long the press is held.
+    let (fired_on, launched) = shots(&mut rig, primary, held, 30);
+    assert_eq!(fired_on, [0], "semi");
+    assert!(launched.is_empty(), "semi hits at once");
+
+    let mut fired_by_mode = Vec::new();
+    for mode in [1, 2, 3, 0] {
+        let events = rig.step(press(ActivationLane::Secondary));
+        assert_eq!(rig.mode(0), Some(mode), "alt-fire cycles to mode {mode}");
+        assert_eq!(cued(&events), 1, "one cue for mode {mode}");
+        assert!(!fired(&events), "selecting mode {mode} fires nothing");
+        settle(&mut rig);
+        fired_by_mode.push(shots(&mut rig, primary, held, 30));
+    }
+    let [burst, auto, bolt, semi] = fired_by_mode.try_into().unwrap();
+
+    // burst: three shots 80 ms apart (5 ticks, rounded up), on one press.
+    assert_eq!(burst.0, [0, 5, 10], "burst");
+    assert!(burst.1.is_empty(), "burst hits at once");
+    // auto: the held trigger keeps firing.
+    assert!(auto.0.len() >= 3, "auto fires while held: {:?}", auto.0);
+    assert!(auto.1.is_empty(), "auto hits at once");
+    // bolt: one rocket a press.
+    assert_eq!(bolt.0, [0], "bolt");
+    let [rocket] = bolt.1[..] else {
+        panic!("bolt launches one projectile: {:?}", bolt.1);
+    };
+    let registry = rig.registry.borrow();
+    let projectile = registry
+        .get_component::<postretro_entities::components::projectile::ProjectileComponent>(rocket)
+        .expect("a projectile");
+    assert_eq!(
+        (projectile.speed, projectile.radius),
+        (30.0, 0.25),
+        "the reference rocket's projectile"
+    );
+    drop(registry);
+    // Wrapped back to semi.
+    assert_eq!(semi.0, [0], "semi again");
 }

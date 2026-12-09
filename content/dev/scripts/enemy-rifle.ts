@@ -1,11 +1,11 @@
-import { activation, defineEntity } from "postretro";
+import { activation, defineAttackMode, defineEntity } from "postretro";
 import type { ProjectileDescriptor, WeaponDescriptor } from "postretro";
 import { ballistic } from "./damage-types";
 
-// DEMO CONTENT — the enemy rifles: projectile weapons enemy attacks resolve by
-// name. Their body and trail reuse the established dev projectile fixtures so
-// the slow, dodgeable enemy shot remains visible on combat-demo without new art
-// assets.
+// DEMO CONTENT — the enemy rifles: projectile weapons enemy attacks and
+// projectile traps fire. Their body and trail reuse the established dev
+// projectile fixtures so the slow, dodgeable enemy shot remains visible on
+// combat-demo without new art assets.
 
 // The single shot: projectile traps volley it.
 export const enemyRifleEntity = defineEntity({
@@ -13,11 +13,32 @@ export const enemyRifleEntity = defineEntity({
   components: { weapon: rifleShot(12) },
 });
 
-// The same shot reaching 20 m: the limitator's careful long shot. Its shot
-// flies 20 m/s for 2 s, 40 m, so it carries the whole reach.
-export const enemyRifleLongEntity = defineEntity({
-  canonicalName: "enemy_rifle_long",
-  components: { weapon: rifleShot(20) },
+// The burst of the limitator's and rifle squads' aim and panicked strafe:
+// three shots 120 ms apart at 0.6 of the long shot's damage and reach (6
+// damage, 12 m), then a second's recovery. The squad's turn holds through the
+// burst.
+const burstShot = activation.shot({ scale: { damage: 0.6 } });
+export const rifleBurst = defineAttackMode({
+  label: "BURST",
+  rangeScale: 0.6,
+  primary: {
+    trigger: "press",
+    recoveryMs: 1000,
+    steps: [burstShot, activation.wait(120), burstShot, activation.wait(120), burstShot],
+  },
+});
+
+// The limitator's careful long shot: the rifle's own primary, one shot
+// reaching 20 m. It flies 20 m/s for 2 s, 40 m, so it carries the whole reach.
+export const rifleLong = defineAttackMode({ label: "LONG" });
+
+// The squads' one rifle, fired in either mode. Both modes share its one
+// recovery: whichever fired last holds the next shot.
+export const squadRifleEntity = defineEntity({
+  canonicalName: "squad_rifle",
+  components: {
+    weapon: { ...rifleShot(20), modes: [rifleBurst, rifleLong], defaultMode: rifleBurst },
+  },
 });
 
 // One shot reaching `range` m, then 750 ms of recovery.
@@ -34,33 +55,6 @@ function rifleShot(range: number): WeaponDescriptor {
     creditSource: "enemy.rifle",
   };
 }
-
-// The limitator's and rifle squads' bursts, the aim's and the panicked
-// strafe's: three shots 120 ms apart, then a second's recovery. The squad's
-// turn holds through the burst.
-export const enemyRifleBurstEntity = defineEntity({
-  canonicalName: "enemy_rifle_burst",
-  components: {
-    weapon: {
-      damage: 6,
-      damageType: ballistic,
-      range: 12,
-      primary: {
-        trigger: "press",
-        recoveryMs: 1000,
-        steps: [
-          activation.shot(), activation.wait(120),
-          activation.shot(), activation.wait(120),
-          activation.shot(),
-        ],
-      },
-      resolution: "projectile",
-      sounds: { fire: "weapons/enemy_rifle_fire" },
-      projectile: enemyRifleProjectile(),
-      creditSource: "enemy.rifle",
-    },
-  },
-});
 
 // One look for every enemy rifle shot.
 export function enemyRifleProjectile(): ProjectileDescriptor {

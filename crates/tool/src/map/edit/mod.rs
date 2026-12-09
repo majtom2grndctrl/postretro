@@ -172,8 +172,8 @@ fn renumber(before: &Document, doc: &mut Document) {
 
 /// Gives `existing` the number `number`. A label written with leading
 /// zeros keeps them while its number holds; a new number is written plain,
-/// as TrenchBroom writes it.
-fn renumbered(existing: &mut Label, number: usize) {
+/// as TrenchBroom writes it. `merge-brushes` renumbers by the same rule.
+pub(crate) fn renumbered(existing: &mut Label, number: usize) {
     if existing.number != number {
         existing
             .before

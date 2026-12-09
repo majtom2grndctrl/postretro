@@ -390,7 +390,9 @@ fn brush_reports(
                 Alignment::of(old_surface, old_normal),
                 Alignment::of(surface, *normal),
             ) {
-                (Some(before), Some(after)) if is_zero(shift) => !same_in_place(&before, &after),
+                (Some(before), Some(after)) if is_zero(shift) => {
+                    !same_in_place(&before, &after, old_normal)
+                }
                 (Some(before), Some(after)) => {
                     let size = common(
                         sizes.old.size(&old_surface.texture),

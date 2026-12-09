@@ -449,6 +449,27 @@ fn edit_json_report_names_the_file_and_lists_changes_in_diff_entry_shape() {
 }
 
 #[test]
+fn diff_reads_a_brush_moved_there_and_back_as_unchanged() {
+    let text = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    let old = Bench::new(&text);
+    let bench = Bench::new(&text);
+    let moved = bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]);
+    assert_eq!(moved.code, 0, "{moved:?}");
+    let back = bench.run("move", &["brush[16,0,0..80,64,64]", "-16,0,0"]);
+    assert_eq!(back.code, 0, "{back:?}");
+    // Each locked move turned every Valve rotation once; the offsets came
+    // back to where they were.
+    assert_ne!(bench.text(), text);
+
+    let output = old.run("diff", &[&bench.path, "--json"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    let report = json(&output);
+    for list in ["changed", "removed", "added"] {
+        assert_eq!(report[list], serde_json::json!([]), "{list}: {report}");
+    }
+}
+
+#[test]
 fn set_undeclared_key_refuses_with_close_match_unless_asked() {
     let before = lights(&[("0 0 64", &[])]);
     let bench = Bench::new(&before);

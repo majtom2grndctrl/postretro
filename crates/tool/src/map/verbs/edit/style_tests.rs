@@ -203,6 +203,20 @@ fn a_value_ending_in_a_backslash_is_refused() {
         );
         assert_eq!(bench.text(), before, "{verb} wrote");
     }
+    // The class name is a value too, and so is refused as one; a quote or
+    // a line break in it would break the line it is written on.
+    for classname in ["light\\", "li\"ght", "light\n", "light\r"] {
+        let output = bench.run("add", &[classname, "--origin", "64,0,64"]);
+        assert_eq!(output.code, 2, "{classname:?}: {output:?}");
+        assert!(
+            output.stderr.contains("is not a class name"),
+            "{classname:?}: {}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before, "{classname:?} wrote");
+    }
+    let output = bench.run("add", &["light\\", "--origin", "64,0,64"]);
+    assert!(output.stderr.contains("backslash"), "{}", output.stderr);
     // A backslash inside a value is fine.
     let output = bench.run("set", &["light@0,0,64", "label=lamp\\one"]);
     assert_eq!(output.code, 0, "{output:?}");

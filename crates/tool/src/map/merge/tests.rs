@@ -925,6 +925,25 @@ fn brush_comments_that_are_not_trenchbrooms_sequence_are_not_renumbered() {
     );
 }
 
+#[test]
+fn a_renumbered_brush_comment_drops_its_leading_zeros_as_trenchbroom_writes_it() {
+    let brushes = [cell([0, 0, 0]), cell([1, 0, 0]), cell([9, 9, 9])];
+    let mut text = String::from("{\n\"classname\" \"worldspawn\"\n");
+    for (label, faces) in ["// brush 00\n", "// brush 01\n", "// brush 02\n"]
+        .iter()
+        .zip(&brushes)
+    {
+        text.push_str(&format!("{label}{{\n{faces}}}\n"));
+    }
+    text.push_str("}\n");
+    let result = merged(&text, false).text;
+    // The first keeps its number and so its zeros; the last takes number 1.
+    assert!(result.contains("// brush 00\n"), "{result}");
+    assert!(result.contains("// brush 1\n"), "{result}");
+    assert!(!result.contains("// brush 01"), "{result}");
+    assert!(!result.contains("// brush 02"), "{result}");
+}
+
 // --- The command ---
 
 fn os(args: &[&str]) -> Vec<OsString> {

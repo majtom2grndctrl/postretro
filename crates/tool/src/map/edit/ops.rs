@@ -7,12 +7,15 @@ use glam::DVec3;
 
 use super::translate;
 use super::{Post, Transaction};
-use crate::map::document::{Brush, Entity, NodeId};
+use crate::map::document::{Brush, Entity, NodeId, SurfaceField};
 use crate::map::query::diff::textures::Size;
 
 /// A group's transformation since it was made or last unlinked.
 const TRANSFORMATION_KEY: &str = "_tb_transformation";
 use crate::map::style;
+
+/// Why a move whose result overflows refuses: no map can hold `inf`.
+const PAST_LIMIT: &str = "would pass the largest number a map can hold";
 
 /// Why an operation cannot run; the run refuses and writes nothing.
 pub(crate) type Refused = String;
@@ -50,7 +53,17 @@ impl Transaction<'_> {
     /// Remove entity `id`, with its brushes. Removing it again is nothing.
     pub(crate) fn remove_entity(&mut self, id: NodeId) -> Result<(), Refused> {
         if let Some(position) = self.doc.entity_position(id) {
+            let brushes: Vec<NodeId> = self.doc.entities[position]
+                .brushes
+                .iter()
+                .map(|brush| brush.id)
+                .collect();
             self.doc.remove_entity(position);
+            // Its brushes go with it, and so does what earlier operations
+            // required of them (a move's presence).
+            for brush in brushes {
+                self.require(Post::Absent(brush));
+            }
         }
         self.require(Post::Absent(id));
         Ok(())
@@ -95,7 +108,21 @@ impl Transaction<'_> {
         let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
         // A zero move would still reprint, re-sort and turn every face.
         if delta != DVec3::ZERO {
-            translate::translate_brush(&mut self.doc.entities[entity].brushes[held], delta, size);
+            let mut moved = self.doc.entities[entity].brushes[held].clone();
+            translate::translate_brush(&mut moved, delta, size);
+            // Texture coordinates are `f32`, so a far move can overflow
+            // them before the points overflow `f64`.
+            let finite = moved.faces.iter().all(|face| {
+                face.points.iter().all(|point| point.is_finite())
+                    && face.surface.fields.iter().all(|field| match field {
+                        SurfaceField::Number(value) => value.is_finite(),
+                        SurfaceField::Word(_) => true,
+                    })
+            });
+            if !finite {
+                return Err(format!("the brush {PAST_LIMIT}"));
+            }
+            self.doc.entities[entity].brushes[held] = moved;
         }
         self.require(Post::Present(id));
         Ok(())
@@ -135,6 +162,9 @@ impl Transaction<'_> {
             let unit = if at % 5 == 0 { 1.0 } else { 0.0 };
             (value - unit).abs() < style::CORRECT_EPSILON
         });
+        if matrix.iter().any(|value| !value.is_finite()) {
+            return Err(format!("the group's {TRANSFORMATION_KEY} {PAST_LIMIT}"));
+        }
         if identity {
             if self
                 .entity(id)
@@ -159,6 +189,9 @@ impl Transaction<'_> {
             None => DVec3::ZERO,
         };
         let moved = origin + delta;
+        if !moved.is_finite() {
+            return Err(format!("its origin {PAST_LIMIT}"));
+        }
         if moved != origin {
             self.set_key(id, "origin", &style::origin_value(moved))?;
         }
@@ -173,9 +206,21 @@ pub(crate) fn parse_vector(text: &str) -> Option<DVec3> {
 }
 
 /// A vector typed on the command line: `x,y,z`, or `x y z` as one word.
+/// A comma separates parts, as does a run of spaces or tabs; a comma with
+/// nothing before or after it (`1,,2,3`) leaves a part out and refuses.
 /// `Err` says why it is not one, for the caller's refusal.
 pub(crate) fn typed_vector(text: &str) -> Result<DVec3, String> {
-    let parts = text.split([',', ' ', '\t']).filter(|part| !part.is_empty());
+    let pieces: Vec<&str> = text
+        .split(',')
+        .map(|piece| piece.trim_matches([' ', '\t']))
+        .collect();
+    if pieces.len() > 1 && pieces.contains(&"") {
+        return Err(format!("`{text}` has an empty part; a vector takes x,y,z"));
+    }
+    let parts = pieces
+        .into_iter()
+        .flat_map(|piece| piece.split([' ', '\t']))
+        .filter(|part| !part.is_empty());
     vector_of(parts).map_err(|fault| match fault {
         Fault::NotFinite(part) => {
             format!("`{text}`: `{part}` is not a finite number; a vector takes x,y,z")

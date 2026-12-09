@@ -169,11 +169,29 @@ impl Alignment {
     }
 }
 
-/// Whether a face that did not move holds the same alignment, a zero scale
-/// read as 1 as TrenchBroom and the compilers read it. Exact, as the
-/// written text compares; Standard axes follow the unchanged plane and the
-/// rotation, so only Valve 220's stated axes are compared.
-pub(crate) fn same_in_place(before: &Alignment, after: &Alignment) -> bool {
+/// Whether a face that ends where it started holds the same alignment, a
+/// zero scale read as 1 as TrenchBroom and the compilers read it. Locked
+/// moves that come back round (`move` there and back) leave the offsets
+/// where they were but turn a Valve 220 rotation once per move, so the
+/// rotation may be turned none to three times; everything else is exact,
+/// as the written text compares. `normal` is the face's normal.
+pub(crate) fn same_in_place(before: &Alignment, after: &Alignment, normal: DVec3) -> bool {
+    let mut turned = before.clone();
+    for _ in 0..LOCK_TURNS {
+        if exactly_same(&turned, after) {
+            return true;
+        }
+        if !turned.valve {
+            return false;
+        }
+        turned = turned.turned_by_lock(normal);
+    }
+    false
+}
+
+/// Exactly the same alignment. Standard axes follow the unchanged plane and
+/// the rotation, so only Valve 220's stated axes are compared.
+fn exactly_same(before: &Alignment, after: &Alignment) -> bool {
     let (before, after) = (before.unit_scaled(), after.unit_scaled());
     before.valve == after.valve
         && before.offset == after.offset
@@ -291,6 +309,32 @@ mod tests {
             assert!(absorbed(&turned(rotation)), "{rotation}");
         }
         assert!(!absorbed(&turned(45.0)));
+    }
+
+    #[test]
+    fn a_face_back_in_place_may_carry_the_turns_of_its_moves() {
+        let before = valve(0.0, 1.0);
+        let turned = |rotation: f64, offset_u: f64| Alignment {
+            rotation,
+            ..valve(offset_u, 1.0)
+        };
+        // u = +x, v = -y on a floor: there and back turns 0 to 270 to 180.
+        for rotation in [0.0, 270.0, 180.0, 90.0] {
+            assert!(
+                same_in_place(&before, &turned(rotation, 0.0), DVec3::Z),
+                "{rotation}"
+            );
+        }
+        assert!(!same_in_place(&before, &turned(45.0, 0.0), DVec3::Z));
+        // The offsets stay exact.
+        assert!(!same_in_place(&before, &turned(180.0, 1.0), DVec3::Z));
+        // A Standard face has no lock turn.
+        let standard = |rotation: f64| Alignment {
+            valve: false,
+            ..turned(rotation, 0.0)
+        };
+        assert!(same_in_place(&standard(0.0), &standard(0.0), DVec3::Z));
+        assert!(!same_in_place(&standard(0.0), &standard(180.0), DVec3::Z));
     }
 
     #[test]

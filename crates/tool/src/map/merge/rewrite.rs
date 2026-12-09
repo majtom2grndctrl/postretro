@@ -6,6 +6,7 @@
 use super::pool::Fate;
 use super::rule::FaceSource;
 use crate::map::document::{Entity, Face, Node};
+use crate::map::edit::renumbered;
 
 /// Carry out `fates` on `entity`, one fate per brush.
 ///
@@ -35,7 +36,7 @@ pub(crate) fn rewrite(entity: &mut Entity, fates: &[Fate]) {
             continue;
         }
         if let Some(label) = brush.label.as_mut().filter(|_| numbered) {
-            label.number = survivors;
+            renumbered(label, survivors);
         }
         survivors += 1;
 

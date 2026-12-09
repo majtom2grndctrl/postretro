@@ -40,7 +40,11 @@ OPTIONS:
   --all      edit every object the selection matches, each once
   --dry-run  print the report and write nothing
   --resolve <note>
-             remove that map_note in the same write
+             remove that map_note in the same write, once, even when the
+             run also removes or changes it; a note inside a linked
+             instance goes from every instance. Anything but a map_note
+             refuses. A --resolve or --into that names nothing or several
+             objects refuses along with the run's other refusals
   --force-lock
              edit objects inside a locked region, flagging each; a locked
              region's own entities, brushes and name stay out of reach.
@@ -98,8 +102,10 @@ fn edit_verb(name: &str) -> Option<String> {
              optional leading minus within 32 bits, a float key any finite\n\
              number, a color255 key three integers 0-255; other types are not\n\
              checked. A value outside a choices list warns and is written. A\n\
-             class the FGD does not declare warns and is written. classname,\n\
-             origin (use move), locked and _tb_* keys refuse.",
+             class the FGD does not declare warns and is written. A value that\n\
+             holds a double quote or a line break, or ends in a backslash, is a\n\
+             bad argument (exit 2). classname, origin (use move), locked and\n\
+             _tb_* keys refuse.",
             "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
              \x20               it only when the author asks for it",
         ),
@@ -119,8 +125,10 @@ fn edit_verb(name: &str) -> Option<String> {
              brushes the selection names (--all for several), which leave their\n\
              owner with their lines unchanged. Taking a brush entity's last brush\n\
              refuses. Keys are checked against the engine FGD as set checks them.\n\
-             The entity goes into the default layer, or --into a group or layer,\n\
-             after its last child.",
+             A class name or value that holds a double quote or a line break, or\n\
+             ends in a backslash, is a bad argument (exit 2). The entity goes\n\
+             into the default layer, or --into a group or layer, after its last\n\
+             child.",
             "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
              \x20               it only when the author asks for it",
         ),

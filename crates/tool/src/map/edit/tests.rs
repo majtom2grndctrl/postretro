@@ -8,7 +8,7 @@ use glam::DVec3;
 use super::{Post, Transaction};
 use crate::map::document::Document;
 use crate::map::style;
-use crate::map::test_maps::parse;
+use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
 const LIGHTS: &str = "// entity 0\n{\n\"classname\" \"worldspawn\"\n}\n\
                       // entity 1\n{\n\"classname\" \"light\"\n\"origin\" \"0 0 64\"\n\"light\" \"200\"\n}\n";
@@ -146,4 +146,84 @@ fn a_renumbered_label_drops_its_leading_zeros_and_a_kept_one_keeps_them() {
     let mut moved = label("// brush 00", 9);
     super::renumbered(&mut moved, 10);
     assert_eq!((moved.before.as_str(), moved.number), ("// brush ", 10));
+}
+
+#[test]
+fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
+    let text = "// entity 0\n{\n\"classname\" \"worldspawn\"\n}\n\
+                // entity 1\n{\n\"classname\" \"light\"\n\"origin\" \"1.7e308 0 0\"\n}\n\
+                // entity 2\n{\n\"classname\" \"func_group\"\n\"_tb_type\" \"_tb_group\"\n\
+                \"_tb_name\" \"lamps\"\n\"_tb_id\" \"1\"\n}\n";
+    let before = parse(text);
+    let (light, group) = (before.entities[1].id, before.entities[2].id);
+    let far = DVec3::new(1e308, 0.0, 0.0);
+    let mut run = Transaction::new(&before);
+    let error = run
+        .translate_origin(light, far)
+        .err()
+        .expect("an origin past f64 refuses");
+    assert!(error.contains("largest number"), "{error}");
+    assert_eq!(
+        run.entity(light).unwrap().property("origin"),
+        Some("1.7e308 0 0")
+    );
+    // One far move of a group fits; a second would write `inf`.
+    run.translate_group(group, far).expect("1e308 is a number");
+    let error = run
+        .translate_group(group, far)
+        .err()
+        .expect("a transformation past f64 refuses");
+    assert!(error.contains("largest number"), "{error}");
+    let done = run.finish().expect("the run checks");
+    assert!(!done.text.contains("inf"), "{}", done.text);
+
+    // A brush's texture coordinates are `f32`: they overflow first.
+    let before = parse(&map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]));
+    let brush = before.entities[0].brushes[0].id;
+    let mut run = Transaction::new(&before);
+    let error = run
+        .translate_brush(brush, DVec3::new(1e39, 0.0, 0.0), |_| [64, 64])
+        .err()
+        .expect("an offset past f32 refuses");
+    assert!(error.contains("largest number"), "{error}");
+    let done = run.finish().expect("the run checks");
+    assert_eq!(done.text, before.print());
+}
+
+#[test]
+fn a_typed_vector_refuses_an_empty_part_and_takes_runs_of_spaces() {
+    use super::ops::typed_vector;
+    let want = DVec3::new(1.0, 2.0, 3.0);
+    for text in ["1,2,3", "1 2 3", "1  2\t3", "1, 2, 3", " 1,2,3 "] {
+        assert_eq!(typed_vector(text), Ok(want), "{text:?}");
+    }
+    for text in ["1,,2,3", "1,2,3,", ",1,2,3", "1, ,2,3"] {
+        let error = typed_vector(text).expect_err(text);
+        assert!(error.contains("empty part"), "{text:?}: {error}");
+    }
+    let error = typed_vector("1,2").expect_err("two parts");
+    assert!(error.contains("is not a vector"), "{error}");
+}
+
+#[test]
+fn removing_an_entity_drops_what_the_run_required_of_its_brushes() {
+    // A malformed note that owns a brush: `move <note> … --resolve <note>`
+    // moves the brush, then removes the note with it.
+    let before = parse(&map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[("classname", "map_note"), ("label", "fix")],
+            &[plain([0.0; 3], [64.0; 3])],
+        ),
+    ]));
+    let note = before.entities[1].id;
+    let brush = before.entities[1].brushes[0].id;
+    let mut run = Transaction::new(&before);
+    run.translate_brush(brush, DVec3::new(0.0, 0.0, 8.0), |_| [64, 64])
+        .expect("move");
+    run.remove_entity(note).expect("remove");
+    let done = run.finish().expect("the run checks");
+    assert_eq!(done.doc.entities.len(), 1);
+    assert!(!done.text.contains("map_note"), "{}", done.text);
 }

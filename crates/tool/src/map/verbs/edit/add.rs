@@ -27,8 +27,14 @@ pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         return Err(usage("add needs a class"));
     }
     let classname = rest.remove(0);
-    if classname.contains(['=', '"', ' ']) || classname.is_empty() {
+    if classname.contains(['=', ' ']) || classname.is_empty() {
         return Err(usage(format!("`{classname}` is not a class name")));
+    }
+    // The class name is the `classname` key's value, written as any other.
+    if let Some(reason) = unwritable(&classname) {
+        return Err(usage(format!(
+            "`{classname}` is not a class name: {reason}"
+        )));
     }
     let (keys, terms): (Vec<String>, Vec<String>) = rest
         .into_iter()

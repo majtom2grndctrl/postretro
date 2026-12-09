@@ -1,5 +1,6 @@
-//! The light check through `set` and `unset`. The `add` row extends this
-//! family when `add` lands.
+//! The light check through `set` and `unset`. Its `add` row,
+//! `light_check_add_without_falloff_range_refuses`, lives in
+//! `remove_tests.rs` beside the other `add` tests.
 //!
 //! See: context/lib/testing_guide.md
 

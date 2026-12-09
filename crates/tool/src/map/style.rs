@@ -87,7 +87,8 @@ pub(crate) fn number(value: f64) -> String {
 }
 
 /// `nan`, `inf` and `-inf`, as a C++ stream and fmt print them. No edit
-/// writes one (vector input refuses them); this keeps the printers total.
+/// writes one: vector input refuses them, and so does a move whose result
+/// overflows (`edit::ops`). This keeps the printers total.
 fn non_finite(value: f64) -> String {
     if value.is_nan() {
         "nan".to_string()

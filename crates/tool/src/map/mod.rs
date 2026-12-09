@@ -104,6 +104,10 @@ number with --all; --dry-run prints the report and writes nothing):
                                     groups, every instance of a link alike
                    --json           print one JSON object on stdout: the
                                     report, or the failure
+                 A run first warns when a save lost part of the last
+                 postretro map write, naming each object; a write warns
+                 while TrenchBroom is running (a note when that cannot be
+                 told). Under --json both are in the report's `warnings`.
 
 An edit leaves untouched objects byte for byte; a changed object prints as
 TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do

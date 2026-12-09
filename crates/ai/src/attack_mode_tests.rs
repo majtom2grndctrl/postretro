@@ -257,3 +257,36 @@ fn npc_attack_cools_by_the_modes_recovery() {
         "the `long` mode's 750 ms, not the weapon's 300: {cooldown}"
     );
 }
+
+#[test]
+fn npc_start_plays_no_cue_and_skips_the_hold() {
+    // A two-second switch delay never applies to an NPC: `other` in `long`
+    // fires once the shared recovery ends, and no event is a selection cue.
+    let mut world = ModalWorld::new(modal_graph(None, Some("long")), 1.5);
+    world.descriptors[0].weapon.as_mut().unwrap().mode_switch_ms = 2000;
+    assert_eq!(flights(&world.ranges(1)), [2.0]);
+    world.enter("strike_other");
+    let mut fired = None;
+    for tick in 0..40 {
+        let result = tick_persistent_enemy_weapon(
+            &mut world.registry,
+            &mut world.runtime,
+            &world.descriptors,
+            1,
+        );
+        assert!(
+            result
+                .events
+                .iter()
+                .all(|event| event.address.as_deref() != Some("mode_select")),
+            "an NPC start plays no selection cue"
+        );
+        if !result.projectile_spawns.is_empty() {
+            fired = Some(tick);
+            break;
+        }
+    }
+    let tick = fired.expect("`other` fires within the shared recovery, not the switch delay");
+    assert!(tick < 25, "{tick}");
+    assert_eq!(world.rifle_mut().mode_switch_hold_until, None);
+}

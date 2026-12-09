@@ -33,6 +33,7 @@ mod attack_mode_tests;
 pub mod execution;
 #[cfg(test)]
 mod execution_tests;
+pub mod mode_selection;
 #[cfg(test)]
 mod mode_shot_tests;
 #[cfg(test)]
@@ -501,6 +502,22 @@ impl ClientFireResolution {
             .collect()
     }
 }
+
+/// The owner's cue for an applied attack-mode change, at its pawn. Presentation
+/// only: no script event carries it.
+pub fn mode_select_emission(shooter: &Emitter, weapon: Option<String>) -> WeaponEmission {
+    WeaponEmission {
+        sounds: None,
+        action: None,
+        shot_id: None,
+        address: MODE_SELECT_ADDRESS,
+        emitter: shooter.clone(),
+        weapon,
+    }
+}
+
+/// The weapon event address of [`mode_select_emission`].
+pub const MODE_SELECT_ADDRESS: &str = "mode_select";
 
 impl WeaponFireEvents {
     #[cfg(test)]

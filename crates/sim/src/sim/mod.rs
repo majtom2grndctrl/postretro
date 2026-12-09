@@ -153,6 +153,9 @@ pub struct SimCommand {
     pub fire_button: FireButtonState,
     pub reload: bool,
     pub secondary_button: FireButtonState,
+    /// Attack-mode selector commands pressed for this tick, resolved against
+    /// the weapon this tick's fire input reaches.
+    pub attack_mode_selector: crate::weapon::mode_selection::AttackModeSelectorInput,
     pub activation: postretro_foundation::ActivationInput,
     /// Slot the local client declares as the source of fire. The host resolves it
     /// from pawn inventory by possession rather than from its active pointer.
@@ -1077,6 +1080,7 @@ mod tests {
 
     pub(super) fn sim_command(fire: bool, reload: bool) -> SimCommand {
         SimCommand {
+            attack_mode_selector: Default::default(),
             assist_held: false,
             input_tick: 0,
             secondary_button: crate::weapon::FireButtonState {

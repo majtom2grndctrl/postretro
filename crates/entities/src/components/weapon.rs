@@ -114,6 +114,18 @@ pub struct WeaponComponent {
     pub applied_mode: Option<u8>,
     #[serde(default)]
     pub mode_switch_ms: u32,
+    /// The client tick from which starts may begin again after an applied mode
+    /// change with a positive `mode_switch_ms`; cleared when the instance leaves
+    /// its holder's inventory.
+    #[serde(default)]
+    pub mode_switch_hold_until: Option<u32>,
+    /// A held primary or secondary input that a mode selection consumed or made:
+    /// inert until released or pressed again. It follows its holder's switch to
+    /// the incoming weapon.
+    #[serde(default)]
+    pub primary_held_past_selection: bool,
+    #[serde(default)]
+    pub secondary_held_past_selection: bool,
     pub damage: f32,
     #[serde(default)]
     pub knockback: Option<KnockbackDescriptor>,
@@ -244,6 +256,9 @@ impl WeaponComponent {
         let (heat, cell) = fresh_heat_cell(desc);
         let attack_modes = postretro_foundation::InstalledAttackMode::table(desc);
         Self {
+            mode_switch_hold_until: None,
+            primary_held_past_selection: false,
+            secondary_held_past_selection: false,
             descriptor_identity: canonical_name.unwrap_or("weapon.unknown").into(),
             activation_clock: 0,
             last_activation_tick: None,

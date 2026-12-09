@@ -54,6 +54,7 @@ pub(crate) enum WeaponCue {
     ReloadShell,
     ReloadComplete,
     Overheat,
+    ModeSelect,
 }
 
 impl WeaponCue {
@@ -68,6 +69,7 @@ impl WeaponCue {
             "reload_shell_loaded" => Some(Self::ReloadShell),
             "reload_completed" => Some(Self::ReloadComplete),
             "overheat" => Some(Self::Overheat),
+            postretro_sim::weapon::MODE_SELECT_ADDRESS => Some(Self::ModeSelect),
             _ => None,
         }
     }
@@ -81,6 +83,7 @@ impl WeaponCue {
             Self::ReloadShell => sounds.reload_shell.as_deref(),
             Self::ReloadComplete => sounds.reload_complete.as_deref(),
             Self::Overheat => sounds.overheat.as_deref(),
+            Self::ModeSelect => sounds.mode_select.as_deref(),
         }
     }
 }
@@ -413,7 +416,9 @@ fn collect_one_activity(
     }
 }
 
-/// Builtin and authored alias dispatch share one frozen originating action.
+/// The named events a weapon emission fires: its address and any authored
+/// alias. Builtin and authored alias dispatch share one frozen originating
+/// action. The selection cue is presentation only and fires none.
 pub(crate) fn weapon_emission_addresses(emission: &WeaponEmission) -> impl Iterator<Item = &str> {
     let alias = emission
         .action
@@ -424,7 +429,9 @@ pub(crate) fn weapon_emission_addresses(emission: &WeaponEmission) -> impl Itera
             "impact" => emits.impact.as_deref(),
             _ => None,
         });
-    std::iter::once(emission.address).chain(alias)
+    std::iter::once(emission.address)
+        .filter(|address| *address != postretro_sim::weapon::MODE_SELECT_ADDRESS)
+        .chain(alias)
 }
 
 #[cfg(test)]
@@ -580,6 +587,41 @@ mod tests {
             ])),
             "the impact carries every contact; audio picks the nearest",
         );
+    }
+
+    #[test]
+    fn mode_select_cue_plays_once_for_the_owner() {
+        let mut sounds = shotgun_sounds();
+        sounds.mode_select = Some("sfx/selector".to_string());
+        let unkeyed = WeaponSounds {
+            mode_select: None,
+            ..shotgun_sounds()
+        };
+        let table = DescriptorSoundTable::build(&[
+            weapon_descriptor("selector", sounds),
+            weapon_descriptor("shotgun", unkeyed),
+        ]);
+        let (registry, pawn) = scene_parts(Vec3::new(1.0, 0.0, 2.0));
+        let mut movers = KinematicMoverRenderCollector::new();
+        let mut scene = AnchorScene {
+            registry: &registry,
+            world: None,
+            movers: &mut movers,
+        };
+        let shooter = emitter(&registry, pawn);
+        // The weapon stage's one emission per applied change plays the key at
+        // the pawn and fires no script event.
+        let cue = postretro_sim::weapon::mode_select_emission(&shooter, Some("selector".into()));
+        let request = weapon_emission_sound(&table, &cue, &mut scene).expect("the cue plays");
+        assert_eq!(request.sound, "sfx/selector");
+        assert_eq!(
+            request.anchor,
+            entity_anchor(pawn, Vec3::new(1.0, 0.0, 2.0))
+        );
+        assert_eq!(weapon_emission_addresses(&cue).count(), 0);
+        // A weapon with no `modeSelect` key plays nothing.
+        let silent = postretro_sim::weapon::mode_select_emission(&shooter, Some("shotgun".into()));
+        assert_eq!(weapon_emission_sound(&table, &silent, &mut scene), None);
     }
 
     #[test]

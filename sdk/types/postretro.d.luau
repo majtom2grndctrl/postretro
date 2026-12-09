@@ -1531,7 +1531,7 @@ export type AudioProfile = {
   ghost: AudioGhostProfile?,
 }
 
---- Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`.
+--- Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`.
 export type CommandId =
   --- Move forward. Digital; a half-axis stick input carries its magnitude. Accepts `press` or `hold`.
   "move_forward"
@@ -1565,7 +1565,7 @@ export type CommandId =
   | "drop"
   --- Primary fire. Accepts only `press`.
   | "shoot"
-  --- Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation.
+  --- Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode.
   | "alt_fire"
   --- Reload. Relevant only when a weapon uses a magazine resource.
   | "reload"
@@ -1595,6 +1595,30 @@ export type CommandId =
   | "cycle_wieldable_previous"
   --- Switch back to the previously wielded item.
   | "toggle_last_wieldable"
+  --- Apply the active weapon's next attack mode, wrapping. Relevant only when a weapon lists two or more modes.
+  | "cycle_attack_mode_next"
+  --- Apply the active weapon's previous attack mode, wrapping. Relevant only when a weapon lists two or more modes.
+  | "cycle_attack_mode_previous"
+  --- Apply the active weapon's attack mode 1. Relevant only when a weapon lists 1 or more modes; unbound by default.
+  | "select_attack_mode_1"
+  --- Apply the active weapon's attack mode 2. Relevant only when a weapon lists 2 or more modes; unbound by default.
+  | "select_attack_mode_2"
+  --- Apply the active weapon's attack mode 3. Relevant only when a weapon lists 3 or more modes; unbound by default.
+  | "select_attack_mode_3"
+  --- Apply the active weapon's attack mode 4. Relevant only when a weapon lists 4 or more modes; unbound by default.
+  | "select_attack_mode_4"
+  --- Apply the active weapon's attack mode 5. Relevant only when a weapon lists 5 or more modes; unbound by default.
+  | "select_attack_mode_5"
+  --- Apply the active weapon's attack mode 6. Relevant only when a weapon lists 6 or more modes; unbound by default.
+  | "select_attack_mode_6"
+  --- Apply the active weapon's attack mode 7. Relevant only when a weapon lists 7 or more modes; unbound by default.
+  | "select_attack_mode_7"
+  --- Apply the active weapon's attack mode 8. Relevant only when a weapon lists 8 or more modes; unbound by default.
+  | "select_attack_mode_8"
+  --- Apply the active weapon's attack mode 9. Relevant only when a weapon lists 9 or more modes; unbound by default.
+  | "select_attack_mode_9"
+  --- Apply the active weapon's attack mode 10. Relevant only when a weapon lists 10 or more modes; unbound by default.
+  | "select_attack_mode_10"
   --- Menu: move focus up. UI commands are always shown.
   | "nav_up"
   --- Menu: move focus down.
@@ -2025,6 +2049,9 @@ export type GameStateRefs = {
     swimming: PlayerComputedRef<boolean>,
     weapon: {
       current: ComputedRef<string>,
+      mode: ComputedRef<string>,
+      modeIndex: ComputedRef<number>,
+      modeLabel: ComputedRef<string>,
       pending: ComputedRef<string>,
       switching: ComputedRef<boolean>,
     },

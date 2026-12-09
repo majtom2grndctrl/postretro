@@ -647,6 +647,7 @@ where
             anim_time,
             tick_dt,
             &mut on_impact,
+            command.attack_mode_selector,
             Some(crate::weapon::execution::ActivationCommand {
                 tick: command.input_tick,
                 pawn: 0,

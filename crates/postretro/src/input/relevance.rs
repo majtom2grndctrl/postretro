@@ -18,6 +18,8 @@ pub struct RelevanceFacts {
     pub secondary: bool,
     /// Any life-state profile declares `assistable`.
     pub assistable: bool,
+    /// The most attack modes any weapon lists.
+    pub attack_modes: u8,
 }
 
 impl RelevanceFacts {
@@ -29,6 +31,7 @@ impl RelevanceFacts {
         magazine: true,
         secondary: true,
         assistable: true,
+        attack_modes: postretro_foundation::MAX_ATTACK_MODES as u8,
     };
 
     /// The union of two fact sets: co-op relevance is local derivation plus
@@ -40,6 +43,7 @@ impl RelevanceFacts {
             magazine: self.magazine || other.magazine,
             secondary: self.secondary || other.secondary,
             assistable: self.assistable || other.assistable,
+            attack_modes: self.attack_modes.max(other.attack_modes),
         }
     }
 }
@@ -65,6 +69,17 @@ pub const fn derived_relevance(command: Command, facts: RelevanceFacts) -> Relev
         Command::Reload => facts.magazine,
         Command::AltFire => facts.secondary,
         Command::Assist => facts.assistable,
+        Command::CycleAttackModeNext | Command::CycleAttackModePrevious => facts.attack_modes >= 2,
+        Command::SelectAttackMode1 => facts.attack_modes >= 1,
+        Command::SelectAttackMode2 => facts.attack_modes >= 2,
+        Command::SelectAttackMode3 => facts.attack_modes >= 3,
+        Command::SelectAttackMode4 => facts.attack_modes >= 4,
+        Command::SelectAttackMode5 => facts.attack_modes >= 5,
+        Command::SelectAttackMode6 => facts.attack_modes >= 6,
+        Command::SelectAttackMode7 => facts.attack_modes >= 7,
+        Command::SelectAttackMode8 => facts.attack_modes >= 8,
+        Command::SelectAttackMode9 => facts.attack_modes >= 9,
+        Command::SelectAttackMode10 => facts.attack_modes >= 10,
         Command::MoveUp | Command::MoveDown => return Relevance::DevOnly,
         Command::MoveForward
         | Command::MoveBack
@@ -145,6 +160,7 @@ mod tests {
     fn data_driven_commands_follow_their_facts() {
         let none = facts();
         let all = RelevanceFacts {
+            attack_modes: 0,
             dash: true,
             crouch: true,
             magazine: true,

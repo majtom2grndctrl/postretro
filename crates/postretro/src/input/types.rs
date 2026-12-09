@@ -36,6 +36,18 @@ pub enum Action {
     CycleWieldableNext,
     CycleWieldablePrevious,
     ToggleLastWieldable,
+    CycleAttackModeNext,
+    CycleAttackModePrevious,
+    SelectAttackMode1,
+    SelectAttackMode2,
+    SelectAttackMode3,
+    SelectAttackMode4,
+    SelectAttackMode5,
+    SelectAttackMode6,
+    SelectAttackMode7,
+    SelectAttackMode8,
+    SelectAttackMode9,
+    SelectAttackMode10,
 }
 
 impl Action {

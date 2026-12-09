@@ -58,6 +58,7 @@ pub(crate) fn sim_command_to_input(cmd: &SimCommand, client_tick: u32) -> InputC
 // client commands to its sim).
 pub(crate) fn input_command_to_sim(input: &InputCommand) -> SimCommand {
     SimCommand {
+        attack_mode_selector: Default::default(),
         input_tick: input.client_tick,
         secondary_button: FireButtonState {
             pressed: input.secondary_button.pressed,
@@ -173,6 +174,7 @@ mod tests {
 
     pub(super) fn sample_sim_command() -> SimCommand {
         SimCommand {
+            attack_mode_selector: Default::default(),
             assist_held: false,
             input_tick: 0,
             secondary_button: crate::weapon::FireButtonState {

@@ -96,6 +96,7 @@ impl Scene {
             &mut mover_states,
             &[],
             &SimCommand {
+                attack_mode_selector: Default::default(),
                 assist_held: false,
                 input_tick: 0,
                 secondary_button: postretro_sim::weapon::FireButtonState {

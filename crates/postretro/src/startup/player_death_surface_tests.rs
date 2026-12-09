@@ -382,6 +382,7 @@ pub(super) struct Consumer {
 }
 pub(super) fn command() -> SimCommand {
     SimCommand {
+        attack_mode_selector: Default::default(),
         assist_held: false,
         input_tick: 0,
         movement: postretro_physics::movement::MovementInput {

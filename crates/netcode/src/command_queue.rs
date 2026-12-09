@@ -1172,6 +1172,7 @@ fn neutral_sim_command(facing_yaw: f32) -> SimCommand {
     use crate::weapon::FireButtonState;
     use glam::Vec2;
     SimCommand {
+        attack_mode_selector: Default::default(),
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
             pressed: false,

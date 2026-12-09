@@ -29,9 +29,12 @@ pub(crate) fn registry_facts(entities: &[EntityTypeDescriptor]) -> RelevanceFact
                 .unwrap_or_default();
             if let Some(weapon) = &entity.weapon {
                 entity_facts.magazine = matches!(weapon.resource, Some(WeaponResource::Ammo(_)));
-                // stat-seam: descriptor read; any mode's secondary makes alt-fire relevant.
+                // stat-seam: descriptor read; any mode's secondary, or a route
+                // that can select, makes alt-fire relevant.
                 entity_facts.secondary = weapon.secondary.is_some()
-                    || weapon.modes.iter().any(|mode| mode.secondary.is_some());
+                    || weapon.modes.iter().any(|mode| mode.secondary.is_some())
+                    || weapon.alt_fire_route_can_act();
+                entity_facts.attack_modes = u8::try_from(weapon.modes.len()).unwrap_or(u8::MAX);
             }
             entity_facts.assistable = entity.life_states.as_ref().is_some_and(|states| {
                 states

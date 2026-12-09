@@ -604,6 +604,7 @@ impl Level {
             use_edges.insert(PlayerId::Remote(PARTNER_CLIENT), true);
         }
         let command = SimCommand {
+            attack_mode_selector: Default::default(),
             assist_held: false,
             input_tick: self.input_tick,
             movement: MovementInput {

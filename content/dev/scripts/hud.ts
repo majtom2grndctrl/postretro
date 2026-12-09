@@ -83,6 +83,16 @@ const weaponLabel = Text({
   bind: bindState(player.weapon.current),
 });
 
+// The active weapon's attack mode, under its name; hidden without modes.
+const modeLabel = Text({
+  content: "",
+  color: color.hud.text,
+  font: font.hud.status,
+  fontSize: 14.0,
+  bind: bindState(player.weapon.modeLabel),
+  visibleWhen: stateCompare(player.weapon.modeIndex, "greaterThan", 0),
+});
+
 const openSeats = Text({
   content: "",
   color: color.hud.text,
@@ -276,7 +286,8 @@ const chargeMeter = VStack(
   ],
 );
 
-// Ammo lives in the lower-right corner, headed by the current weapon's name.
+// Ammo lives in the lower-right corner, headed by the current weapon's name
+// and its attack mode.
 export const ammoReadout = defineUiTree({
   name: "hud.ammo",
   alwaysOn: true,
@@ -291,6 +302,7 @@ export const ammoReadout = defineUiTree({
       },
       [
         weaponLabel,
+        modeLabel,
         HStack(
           {
             gap: spacing.hud.gap,

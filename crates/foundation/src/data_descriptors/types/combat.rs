@@ -530,7 +530,7 @@ pub struct WeaponSounds {
     #[serde(default)]
     pub overheat: Option<String>,
     /// Played for the owner, at its pawn, once per applied attack-mode change.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode_select: Option<String>,
 }
 

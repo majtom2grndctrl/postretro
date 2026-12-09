@@ -4,7 +4,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::projectile_validation::{validate_projectile_descriptor, validate_splash_descriptor};
-use super::{AuthoredHandle, ProjectileDescriptor, ResolutionMode, SplashDescriptor};
+use super::{
+    AuthoredHandle, ProjectileDescriptor, ResolutionMode, SplashDescriptor, WeaponDescriptor,
+};
 use crate::data_descriptors::{DescriptorError, validate_ascii_identifier};
 
 /// At most this many modes per weapon, so every mode has an index command.
@@ -231,6 +233,24 @@ pub(super) fn validate_weapon_modes(
     Ok(())
 }
 
+impl WeaponDescriptor {
+    /// Whether alt-fire's selection route acts from some listed mode. A route
+    /// on a weapon listing fewer than two modes, or one whose target is always
+    /// the mode it is pressed in, never selects, so it leaves alt-fire
+    /// irrelevant.
+    pub fn alt_fire_route_can_act(&self) -> bool {
+        self.modes.iter().enumerate().any(|(index, mode)| {
+            let route = if mode.overrides_secondary() {
+                mode.secondary_route.as_ref()
+            } else {
+                self.secondary_route.as_ref()
+            };
+            let names = self.modes.iter().map(|mode| mode.name.as_str());
+            route.is_some_and(|route| route.target(names, u8::try_from(index).ok()).is_some())
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::WeaponDescriptor;
@@ -378,5 +398,31 @@ mod tests {
         }))
         .unwrap();
         assert!(weapon.modes[0].overrides_splash());
+    }
+
+    #[test]
+    fn alt_fire_route_acts_only_where_it_can_select() {
+        let cycle = json!({"route": "cycle"});
+        let acts = |extra: Value| weapon(extra).unwrap().alt_fire_route_can_act();
+        assert!(acts(
+            json!({"secondaryRoute": cycle, "modes": [{"name": "a"}, {"name": "b"}]})
+        ));
+        assert!(!acts(
+            json!({"secondaryRoute": cycle, "modes": [{"name": "a"}]})
+        ));
+        assert!(!acts(json!({"secondaryRoute": cycle})));
+        assert!(!acts(
+            json!({"secondaryRoute": {"route": "select", "mode": "a"}, "modes": [{"name": "a"}]})
+        ));
+        // Only a mode sets the route, and from that mode it selects.
+        assert!(acts(
+            json!({"modes": [{"name": "a", "secondaryRoute": cycle}, {"name": "b"}]})
+        ));
+        // A route that only ever targets the mode it is pressed in never acts.
+        assert!(!acts(json!({"modes": [
+            {"name": "a", "secondaryRoute": {"route": "select", "mode": "a"}},
+            {"name": "b"},
+        ]})));
+        assert!(!acts(json!({"modes": [{"name": "a"}, {"name": "b"}]})));
     }
 }

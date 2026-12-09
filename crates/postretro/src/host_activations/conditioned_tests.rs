@@ -69,6 +69,7 @@ fn mandated_link() -> LinkConfig {
 
 fn neutral() -> sim::SimCommand {
     sim::SimCommand {
+        attack_mode_selector: Default::default(),
         assist_held: false,
         input_tick: 0,
         movement: crate::movement::MovementInput {

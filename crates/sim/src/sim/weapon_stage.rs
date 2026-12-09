@@ -67,6 +67,8 @@ pub(crate) fn cancel_predicted_shell_reload(
 }
 
 #[cfg(test)]
+mod mode_selection_tests;
+#[cfg(test)]
 mod tests {
     use super::impact::apply_weapon_impact_damage;
     use super::machine::{WeaponMachineTick, tick_weapon_machine};

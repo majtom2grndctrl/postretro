@@ -2193,6 +2193,9 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    mode_switch_hold_until: None,
+                    primary_held_past_selection: false,
+                    secondary_held_past_selection: false,
                     secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(
@@ -2282,6 +2285,9 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    mode_switch_hold_until: None,
+                    primary_held_past_selection: false,
+                    secondary_held_past_selection: false,
                     secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(

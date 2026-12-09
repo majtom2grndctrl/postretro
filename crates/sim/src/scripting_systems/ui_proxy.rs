@@ -227,6 +227,26 @@ fn weapon_state_values(
     (current, pending, inventory.switch_target.is_some())
 }
 
+/// The local active weapon's applied mode as HUD facts: name, 1-based index
+/// (0 with none) and label; empty with no modal weapon in hand.
+fn weapon_mode_values(registry: &EntityRegistry) -> (String, f32, String) {
+    registry
+        .local_player_movement_pawn()
+        .and_then(|pawn| registry.get_component::<Inventory>(pawn).ok())
+        .and_then(Inventory::active_wieldable)
+        .and_then(|weapon| registry.get_component::<WeaponComponent>(weapon).ok())
+        .and_then(|weapon| {
+            weapon.effective().mode.map(|mode| {
+                (
+                    mode.name.to_string(),
+                    f32::from(mode.index) + 1.0,
+                    mode.label.to_string(),
+                )
+            })
+        })
+        .unwrap_or_default()
+}
+
 /// Engine-side producer for player slots consumed by impact policies and HUD.
 pub struct PlayerHudStatePublisher {
     ctx: ScriptCtx,
@@ -576,6 +596,10 @@ impl PlayerHudStatePublisher {
         self.write_hud_slot("player.weapon.current", SlotValue::String(current));
         self.write_hud_slot("player.weapon.pending", SlotValue::String(pending));
         self.write_hud_slot("player.weapon.switching", SlotValue::Boolean(switching));
+        let (mode, mode_index, mode_label) = weapon_mode_values(&self.ctx.registry.borrow());
+        self.write_hud_slot("player.weapon.mode", SlotValue::String(mode));
+        self.write_hud_slot("player.weapon.modeIndex", SlotValue::Number(mode_index));
+        self.write_hud_slot("player.weapon.modeLabel", SlotValue::String(mode_label));
 
         // Spread is local predicted state, so every role publishes it from its
         // own active component before a connected client returns early.
@@ -1280,6 +1304,90 @@ mod tests {
             SlotValue::Boolean(false)
         );
         assert_ne!(outgoing, incoming);
+    }
+
+    #[test]
+    fn hud_mode_facts_follow_the_active_instance() {
+        use crate::scripting::primitives::store::read_store_slot;
+
+        let ctx = ScriptCtx::new();
+        let pawn = spawn_movement_pawn(&ctx);
+        let modeless = spawn_ammo_weapon(&ctx, pawn);
+        let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+            "damage": 10.0, "range": 20.0, "resolution": "hitscan",
+            "primary": {"trigger": "press", "recoveryMs": 100.0, "steps": [{"kind": "shot"}]},
+            "modes": [{"name": "semi", "label": "Semi"}, {"name": "burst", "label": "Burst"}],
+        }))
+        .unwrap();
+        let modal = {
+            let mut registry = ctx.registry.borrow_mut();
+            let id = registry.spawn(Transform::default());
+            let mut weapon = WeaponComponent::from_descriptor(&descriptor.validate().unwrap());
+            weapon.apply_attack_mode(1);
+            registry.set_component(id, weapon).unwrap();
+            let mut inventory = registry.get_component::<Inventory>(pawn).unwrap().clone();
+            inventory.wieldables[1] = Some(id);
+            inventory.active_slot = 1;
+            registry.set_component(pawn, inventory).unwrap();
+            id
+        };
+        let facts = |ctx: &ScriptCtx| {
+            [
+                "player.weapon.mode",
+                "player.weapon.modeIndex",
+                "player.weapon.modeLabel",
+            ]
+            .map(|slot| read_store_slot(ctx, slot).unwrap())
+        };
+        let mut publisher = PlayerHudStatePublisher::new(ctx.clone());
+        for connected_client in [false, true] {
+            publisher.tick_for_role(connected_client, None);
+            assert_eq!(
+                facts(&ctx),
+                [
+                    SlotValue::String("burst".to_string()),
+                    SlotValue::Number(2.0),
+                    SlotValue::String("Burst".to_string()),
+                ],
+                "connected client: {connected_client}"
+            );
+        }
+        // A selection shows on the next publish, with no host round trip.
+        let mut weapon = ctx
+            .registry
+            .borrow()
+            .get_component::<WeaponComponent>(modal)
+            .unwrap()
+            .clone();
+        weapon.apply_attack_mode(0);
+        ctx.registry
+            .borrow_mut()
+            .set_component(modal, weapon)
+            .unwrap();
+        publisher.tick_for_role(true, None);
+        assert_eq!(facts(&ctx)[1], SlotValue::Number(1.0));
+        // A weapon without modes in hand reads empty.
+        let mut inventory = ctx
+            .registry
+            .borrow()
+            .get_component::<Inventory>(pawn)
+            .unwrap()
+            .clone();
+        inventory.active_slot = 0;
+        ctx.registry
+            .borrow_mut()
+            .set_component(pawn, inventory)
+            .unwrap();
+        publisher.tick_for_role(false, None);
+        assert_eq!(
+            facts(&ctx),
+            [
+                SlotValue::String(String::new()),
+                SlotValue::Number(0.0),
+                SlotValue::String(String::new()),
+            ]
+        );
+        assert_ne!(modeless, modal);
     }
 
     #[test]

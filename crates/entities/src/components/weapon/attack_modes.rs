@@ -115,6 +115,18 @@ impl WeaponComponent {
             .map_or(self.applied_mode, |cursor| cursor.mode)
     }
 
+    /// The listed modes' names, in index order.
+    pub fn attack_mode_names(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.attack_modes.iter().map(|mode| &*mode.name)
+    }
+
+    /// Whether an applied mode change still holds starts on `tick`, a client
+    /// tick compared with wrapping.
+    pub fn mode_switch_holds(&self, tick: u32) -> bool {
+        self.mode_switch_hold_until
+            .is_some_and(|until| (until.wrapping_sub(tick) as i32) > 0)
+    }
+
     /// Number of modes this weapon lists.
     pub fn attack_mode_count(&self) -> usize {
         self.attack_modes.len()

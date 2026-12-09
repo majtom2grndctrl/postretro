@@ -1552,6 +1552,7 @@ fn build_sim_command(
         .flatten();
 
     sim::SimCommand {
+        attack_mode_selector: Default::default(),
         input_tick: 0,
         secondary_button: postretro_sim::weapon::FireButtonState {
             pressed: snapshot.button(Action::AltFire) == ButtonState::Pressed,
@@ -8909,6 +8910,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            attack_mode_selector: Default::default(),
             assist_held: false,
             input_tick: 0,
             secondary_button: postretro_sim::weapon::FireButtonState {
@@ -10104,6 +10106,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            attack_mode_selector: Default::default(),
             assist_held: false,
             input_tick: 0,
             secondary_button: postretro_sim::weapon::FireButtonState {
@@ -10367,6 +10370,7 @@ mod tests {
         assert_eq!(author.glyphs.xbox.as_deref(), Some("ui/glyphs/xbox"));
 
         let facts = crate::input::RelevanceFacts {
+            attack_modes: 0,
             dash: true,
             crouch: true,
             magazine: true,
@@ -12964,7 +12968,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            81 + list_slots,
+            84 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

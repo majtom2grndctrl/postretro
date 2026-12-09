@@ -380,6 +380,10 @@ impl TouchSystem {
                 weapon.primary_press_held_over_gate = false;
                 weapon.secondary_press_held_over_gate = false;
                 weapon.release_held_over_gate = None;
+                // A mode switch hold and a selector latch belong to the holder.
+                weapon.mode_switch_hold_until = None;
+                weapon.primary_held_past_selection = false;
+                weapon.secondary_held_past_selection = false;
                 weapon.reload_feedback = Default::default();
                 let _ = registry.set_component(item, weapon);
             }
@@ -1739,6 +1743,9 @@ mod tests {
         weapon.reload_press_consumed = true;
         weapon.primary_press_held_over_gate = true;
         weapon.secondary_press_held_over_gate = true;
+        weapon.mode_switch_hold_until = Some(500);
+        weapon.primary_held_past_selection = true;
+        weapon.secondary_held_past_selection = true;
         let feedback_tick = weapon.begin_reload_feedback_tick();
         weapon.publish_reload_feedback(ReloadFeedback::Started, feedback_tick);
         registry.set_component(item, weapon).unwrap();
@@ -1819,6 +1826,10 @@ mod tests {
         assert!(!weapon.reload_press_consumed);
         assert!(!weapon.primary_press_held_over_gate);
         assert!(!weapon.secondary_press_held_over_gate);
+        // A mode switch hold and a selector latch end with the holder (O18).
+        assert_eq!(weapon.mode_switch_hold_until, None);
+        assert!(!weapon.primary_held_past_selection);
+        assert!(!weapon.secondary_held_past_selection);
         assert_eq!(weapon.reload_feedback, Default::default());
         assert_eq!(
             registry

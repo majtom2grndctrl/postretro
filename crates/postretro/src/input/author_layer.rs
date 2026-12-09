@@ -121,16 +121,14 @@ fn validate_binding(
 struct EntryName<'a> {
     id: &'a str,
     position: usize,
-    /// Whether the command is listed more than once, so its name needs the
-    /// entry's position to say which copy is meant.
-    repeated: bool,
+    /// The position of the copy that replaces this one, if any. The copy that
+    /// applies is named plainly, as it would be listed alone.
     replaced_by: Option<usize>,
 }
 
 impl std::fmt::Display for EntryName<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.replaced_by {
-            None if self.repeated => write!(f, "`{}` (entry {})", self.id, self.position),
             None => write!(f, "`{}`", self.id),
             Some(by) => write!(
                 f,
@@ -290,21 +288,16 @@ pub fn author_layer_from_block(block: Option<&ModInputBlock>) -> AuthorLayer {
     // an unknown command.
     let mut validated: Vec<Option<ValidatedEntry>> = Vec::with_capacity(block.commands.len());
     let mut replaced_by: Vec<Option<usize>> = vec![None; block.commands.len()];
-    let mut repeated = vec![false; block.commands.len()];
     for indices in &copies {
         let last = *indices.last().expect("a group holds its first copy");
         for &index in &indices[..indices.len() - 1] {
             replaced_by[index] = Some(block.commands[last].position);
-        }
-        if indices.len() > 1 {
-            repeated[last] = true;
         }
     }
     for (index, authored) in block.commands.iter().enumerate() {
         let name = EntryName {
             id: &authored.id,
             position: authored.position,
-            repeated: repeated[index],
             replaced_by: replaced_by[index],
         };
         let Some(command) = Command::from_id(&authored.id) else {

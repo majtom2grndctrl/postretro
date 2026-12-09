@@ -90,6 +90,11 @@ fn authored_table_lua(
         }
         (true, false) => {
             let len = indexed.iter().map(|(index, _)| *index).max().unwrap_or(0);
+            // Each hole costs what a QuickJS hole does, since it takes a slot
+            // all the same; charged before the list is allocated.
+            if !budget.spend_many(len - indexed.len()) {
+                return Ok(AuthoredValue::Other);
+            }
             let mut items = vec![AuthoredValue::Absent; len];
             for (index, item) in indexed {
                 items[index - 1] = item;

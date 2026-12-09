@@ -83,6 +83,14 @@ someone holding the previous version's bundle takes.
   earlier report whole. If the final rename fails, the finished report stays as
   `<name>.<pid>.partial`, and the error names it.
 
+### Changed
+
+- A manifest field the engine reads leniently (`input`, `uiImages`,
+  `loading`, `saves`, and a map entry's `loadingTree`) is ignored, with one
+  warning, when it holds more than 65,536 values in all, counting each
+  reference to a shared list again. A list in one of them longer than 4096
+  items is reported as the wrong shape.
+
 ## 0.2.0 — 2026-12-06
 
 ### Upgrading

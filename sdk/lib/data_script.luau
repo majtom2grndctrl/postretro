@@ -946,8 +946,9 @@ function DataScriptSdk.configureCommand(
   settings: ModInputCommandSettings?
 ): ModInputCommand
   local entry = {}
-  -- Settings that are not a table degrade to none, as a spread primitive does
-  -- in TypeScript, rather than failing the start script. Only named fields
+  -- Settings that are not a table configure nothing, rather than failing the
+  -- start script; in TypeScript a spread primitive leaves only keys the
+  -- manifest ignores. Only named fields
   -- carry over: a positional item would make the entry a mixed table, which
   -- the manifest drain refuses.
   if type(settings) == "table" then

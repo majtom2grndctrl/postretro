@@ -1053,6 +1053,27 @@ fn an_override_leaving_a_class_unset_matches_listing_only_the_override() {
 }
 
 #[test]
+fn the_copy_that_applies_warns_as_it_would_listed_alone() {
+    // The surviving copy's own findings warn as usual, in the same words as
+    // when it is the command's only entry.
+    let capture = LogCapture::start();
+    let [(_, alone), _] = drained(
+        "[{ command: 'jump' }, { command: 'dash', keyboardMouse: [{ input: 'KeyNope' }] }]",
+    );
+    capture.clear();
+    author_layer_from_block(Some(&alone));
+    let expected = warnings(&capture);
+    assert_eq!(expected.len(), 1, "{expected:?}");
+    for (runtime, block) in drained(
+        "[{ command: 'dash', label: 'Dash' }, { command: 'jump' }, { command: 'dash', keyboardMouse: [{ input: 'KeyNope' }] }]",
+    ) {
+        capture.clear();
+        author_layer_from_block(Some(&block));
+        assert_eq!(warnings(&capture), expected, "{runtime}");
+    }
+}
+
+#[test]
 fn a_command_listed_three_times_applies_its_last_copy_at_its_first_position() {
     // P1.
     let capture = LogCapture::start();

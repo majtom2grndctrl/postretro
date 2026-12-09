@@ -1304,7 +1304,8 @@ declare function sentiment(fromFaction: string, toFaction: string, values: { sen
 --- category, order and visibility in the controls panel. Pure: returns one
 --- entry and registers nothing, so a result that is never listed configures
 --- nothing. List order is manifest order; a command listed again replaces its
---- earlier entry in that entry's place.
+--- earlier entry in that entry's place, so its conflicts and `order` ties rank
+--- from there.
 declare function configureCommand(command: CommandId, settings: ModInputCommandSettings?): ModInputCommand
 --- Pure identity builder for a fluid declaration in `fluids` on the returned
 --- mod manifest. A map's `fluid_volume` names it through its `fluid` key;

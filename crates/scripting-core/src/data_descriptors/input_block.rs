@@ -46,6 +46,18 @@ impl ValueBudget {
         true
     }
 
+    /// Spend `count` values at once: the holes a list allocates without a
+    /// value to classify. False, spending nothing more, when they do not fit.
+    pub(crate) fn spend_many(&mut self, count: usize) -> bool {
+        if count > self.remaining {
+            self.remaining = 0;
+            self.exhausted = true;
+            return false;
+        }
+        self.remaining -= count;
+        true
+    }
+
     /// Whether a value was refused for want of budget.
     pub(crate) fn exhausted(&self) -> bool {
         self.exhausted

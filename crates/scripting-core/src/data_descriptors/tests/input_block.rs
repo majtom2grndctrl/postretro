@@ -805,6 +805,26 @@ fn input_block_aliased_lists_past_the_value_budget_warn_once_and_drain_to_none()
 }
 
 #[test]
+fn input_block_holes_spend_the_value_budget_alike_in_both_runtimes() {
+    // A list holding one value in its last slot allocates every slot before
+    // it. QuickJS reads each hole; Luau never visits them, so its holes are
+    // charged up front, or a few aliased lists would allocate unbounded.
+    let capture = LogCapture::start();
+    let expected = format!("`input` holds more than {MAX_AUTHORED_VALUES} values; ignoring it");
+    let js = drain_js(&format!(
+        "(() => {{ const sparse = []; sparse[{MAX_AUTHORED_LIST_LEN} - 1] = {{ input: 'ShiftLeft' }}; const entry = {{ command: 'dash', keyboardMouse: sparse }}; return {{ input: {{ commands: Array(64).fill(entry) }} }}; }})()"
+    ));
+    assert_eq!(js, None);
+    capture.assert_logged_once(Level::Warn, &expected);
+    capture.clear();
+    let luau = drain_lua_chunk(&format!(
+        "local entry = {{ command = 'dash', keyboardMouse = {{ [{MAX_AUTHORED_LIST_LEN}] = {{ input = 'ShiftLeft' }} }} }}; local commands = {{}}; for i = 1, 64 do commands[i] = entry end; return {{ input = {{ commands = commands }} }}"
+    ));
+    assert_eq!(luau, None);
+    capture.assert_logged_once(Level::Warn, &expected);
+}
+
+#[test]
 fn input_block_lone_surrogate_string_or_key_degrades_in_quickjs_instead_of_failing() {
     // A lone surrogate has no UTF-8 form. As a value it degrades like any
     // other unusable value, and as a key it makes its object unusable, the
